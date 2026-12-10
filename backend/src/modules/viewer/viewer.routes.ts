@@ -9,6 +9,7 @@ import { ViewerPrivacyController } from "./viewer-privacy.controller";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
+import { prisma } from "../../db/prisma";
 import { semiStaticCache, dynamicCache, noCache } from "../../middlewares/cache-control.middleware";
 
 const controller = new ViewerController();
@@ -178,6 +179,19 @@ viewerApiRoutes.delete(
   dashboardLayoutController.resetLayout
 );
 
+// 每請求最多以高優先級（10）新加入的頻道數（= dashboard 每頁頻道數
+// CHANNELS_PER_PAGE，frontend/src/app/[locale]/dashboard/viewer/page.tsx:26）。
+// 超過者以預設優先級（1）加入；已在監聽者不計入、也不覆寫其優先級。
+// K 算「嘗試加入」的次數（不論成功與否），才能真正限制 JOIN 成本。
+// 注意：前端 httpClient 無 fetch timeout，dashboard 在 effect 內 await 此呼叫，
+// 依序加入的延遲不會造成 timeout，僅影響回應時間。
+const LISTEN_CHANNELS_HIGH_PRIORITY_COUNT = 24;
+
+/** 頻道名稱正規化，須與 chat-listener-manager 一致（小寫、去 # 前綴）。 */
+function normalizeListenChannelName(channelName: string): string {
+  return channelName.toLowerCase().replace(/^#/, "");
+}
+
 // 設定監聽頻道（前端分頁換頁時調用）
 viewerApiRoutes.post(
   "/listen-channels",
@@ -185,6 +199,11 @@ viewerApiRoutes.post(
   validateRequest(schemas.listenChannelsSchema),
   async (req: AuthRequest, res) => {
     try {
+      const viewerId = req.user?.viewerId;
+      if (!viewerId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
       const { channels } = req.body as {
         channels: Array<{ channelName: string; isLive: boolean }>;
       };
@@ -193,25 +212,75 @@ viewerApiRoutes.post(
         return res.status(400).json({ error: "channels array is required" });
       }
 
-      // 只處理開台的頻道
-      const liveChannels = channels.filter((ch) => ch.isLive);
-
-      // 請求監聽這些頻道
-      const results = await Promise.all(
-        liveChannels.map((ch) =>
-          chatListenerManager.requestListen(ch.channelName, {
-            isLive: true,
-            priority: 10, // 用戶正在查看的頁面優先級最高
-          })
+      // 第 1 輪審查 #12：客戶端 isLive 不可信，一律以 DB 為準。
+      // 只保留「使用者有追蹤且 DB 顯示開台中」的頻道，避免任意用戶讓 bot
+      // 加入任意頻道、擠掉其他人的監聽名額。
+      const requestedNames = Array.from(
+        new Set(
+          channels
+            .map((ch) => normalizeListenChannelName(ch.channelName))
+            .filter((name) => name.length > 0)
         )
       );
+      const follows = await prisma.userFollow.findMany({
+        where: { userId: viewerId, userType: "viewer" },
+        select: { channel: { select: { channelName: true, isLive: true } } },
+      });
+      const eligibleNames = new Set(
+        follows
+          .filter((follow) => follow.channel?.isLive)
+          .map((follow) => normalizeListenChannelName(follow.channel.channelName))
+      );
+      const toListen = requestedNames.filter((name) => eligibleNames.has(name));
+      const skippedNotEligible = requestedNames.length - toListen.length;
 
-      const successCount = results.filter((r) => r).length;
+      // 已在監聽者不計入 K，也不傳 priority（requestListen 會直接覆寫原有
+      // 優先級；排在 K 之後的已監聽頻道若被降級，接著就可能被驅逐）。
+      // 已在監聽者狀態不一致時 requestListen 內部會重新 JOIN，不算在 K 裡。
+      const alreadyListening = new Set(
+        chatListenerManager.getChannels().map((info) => info.channelName)
+      );
+
+      // 依序呼叫（不用 Promise.all）：requestListen 先同步檢查容量、await
+      // joinChannel 後才登記；並行送出時每個檢查都看不到彼此的加入，容量
+      // 上限會被完全繞過。依序也能配合 Twitch 的 JOIN 速率限制。
+      const listening: string[] = [];
+      let newJoinAttempts = 0;
+      let skippedCapacity = 0;
+      for (const channelName of toListen) {
+        const isNew = !alreadyListening.has(channelName);
+        const options = isNew
+          ? {
+              isLive: true,
+              priority:
+                newJoinAttempts < LISTEN_CHANNELS_HIGH_PRIORITY_COUNT ? 10 : 1,
+            }
+          : { isLive: true };
+        if (isNew) {
+          newJoinAttempts += 1;
+        }
+        const ok = await chatListenerManager.requestListen(channelName, options);
+        if (ok) {
+          listening.push(channelName);
+        } else if (isNew) {
+          skippedCapacity += 1;
+        }
+      }
+
+      const skippedNotes: string[] = [];
+      if (skippedNotEligible > 0) {
+        skippedNotes.push(`已略過 ${skippedNotEligible} 個未追蹤或未開台的頻道`);
+      }
+      if (skippedCapacity > 0) {
+        skippedNotes.push(`${skippedCapacity} 個因容量不足未能加入`);
+      }
 
       return res.json({
         success: true,
-        message: `正在監聽 ${successCount}/${liveChannels.length} 個開台頻道`,
-        listening: liveChannels.filter((_, i) => results[i]).map((ch) => ch.channelName),
+        message:
+          `正在監聽 ${listening.length}/${toListen.length} 個開台頻道` +
+          (skippedNotes.length > 0 ? `（${skippedNotes.join("，")}）` : ""),
+        listening,
       });
     } catch (error) {
       logger.error("ViewerAPI", "Error setting listen channels:", error);

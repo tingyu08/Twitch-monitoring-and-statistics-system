@@ -208,7 +208,7 @@ model ExtensionHeartbeatDedup {
   viewer  Viewer  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@index([viewerId, channelId])
+  @@index([viewerId, channelId, heartbeatTimestamp]) // 第 1 輪審查 #6：flush 的區間聯集查詢用 (viewer, channel) + 時間範圍過濾
   @@index([createdAt])
   @@map("extension_heartbeat_dedups")
 }

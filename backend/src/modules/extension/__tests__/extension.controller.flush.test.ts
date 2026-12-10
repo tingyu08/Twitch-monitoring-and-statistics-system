@@ -89,7 +89,7 @@ describe("extension.controller flush – low cache limits", () => {
           body: {
             channelName: `lruchannel${i}`,
             duration: 30 + i,
-            timestamp: new Date(Date.now() + i * 60000).toISOString(),
+            timestamp: new Date(Date.now() - i * 60000).toISOString(),
           },
         }),
         makeRes()
@@ -110,7 +110,7 @@ describe("extension.controller flush – low cache limits", () => {
           body: {
             channelName: "dcochannel",
             duration: 30 + i,
-            timestamp: new Date(Date.now() + i * 1000).toISOString(),
+            timestamp: new Date(Date.now() - i * 1000).toISOString(),
           },
         }),
         makeRes()
@@ -123,19 +123,26 @@ describe("extension.controller flush – low cache limits", () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-d1" });
 
     // Add a heartbeat to buffer
+    const ts = new Date(Date.now() - 60_000).toISOString();
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d1" },
-        body: { channelName: "directch1", duration: 30, timestamp: "2026-02-26T14:00:00.000Z" },
+        body: { channelName: "directch1", duration: 30, timestamp: ts },
       }),
       makeRes()
     );
 
-    // Mock dedup to return the heartbeat as accepted
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { dedupKey: "viewer-d1:ch-d1:2026-02-26T14:00:00.000Z:30" },
-    ]);
-    const txMock = { $executeRaw: jest.fn().mockResolvedValue(1) };
+    // Mock dedup to return the heartbeat as accepted (queries run via tx.$queryRaw)
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [{ dedupKey: `viewer-d1:ch-d1:${ts}:30` }];
+        }
+        return [];
+      }),
+    };
     (prisma.$transaction as jest.Mock).mockImplementation(
       async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
     );
@@ -150,47 +157,71 @@ describe("extension.controller flush – low cache limits", () => {
   it("covers accepted.length === 0 early return (lines 198-203)", async () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-d2" });
 
+    const ts = new Date(Date.now() - 120_000).toISOString();
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d2" },
-        body: { channelName: "directch2", duration: 30, timestamp: "2026-02-26T15:00:00.000Z" },
+        body: { channelName: "directch2", duration: 30, timestamp: ts },
       }),
       makeRes()
     );
 
-    // All heartbeats deduped
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+    // All heartbeats deduped: dedup INSERT returns nothing, so no stats are written.
+    // The dedup INSERT now runs inside the transaction, so $transaction IS called.
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
 
     await flushHeartbeatBuffer();
 
-    expect(prisma.$queryRaw).toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(txMock.$queryRaw).toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalled();
+    // daily/lifetime 寫入絕對不能發生（只有 advisory lock 的 $executeRaw 呼叫）
+    const executedSql = (txMock.$executeRaw as jest.Mock).mock.calls.map((call) =>
+      JSON.stringify(call[0])
+    );
+    expect(executedSql.some((sql) => sql.includes("viewer_channel_daily_stats"))).toBe(false);
+    expect(executedSql.some((sql) => sql.includes("viewer_channel_lifetime_stats"))).toBe(false);
   });
 
   it("covers same-day aggregation merge (lines 214-216)", async () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-d3" });
 
     // Two heartbeats for same viewer+channel on same day
+    const tsA = new Date(Date.now() - 180_000).toISOString();
+    const tsB = new Date(Date.now() - 120_000).toISOString();
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d3" },
-        body: { channelName: "directch3", duration: 30, timestamp: "2026-02-26T16:00:00.000Z" },
+        body: { channelName: "directch3", duration: 30, timestamp: tsA },
       }),
       makeRes()
     );
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d3" },
-        body: { channelName: "directch3", duration: 45, timestamp: "2026-02-26T16:01:00.000Z" },
+        body: { channelName: "directch3", duration: 45, timestamp: tsB },
       }),
       makeRes()
     );
 
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { dedupKey: "viewer-d3:ch-d3:2026-02-26T16:00:00.000Z:30" },
-      { dedupKey: "viewer-d3:ch-d3:2026-02-26T16:01:00.000Z:45" },
-    ]);
-    const txMock = { $executeRaw: jest.fn().mockResolvedValue(1) };
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [
+            { dedupKey: `viewer-d3:ch-d3:${tsA}:30` },
+            { dedupKey: `viewer-d3:ch-d3:${tsB}:45` },
+          ];
+        }
+        return [];
+      }),
+    };
     (prisma.$transaction as jest.Mock).mockImplementation(
       async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
     );
@@ -207,17 +238,15 @@ describe("extension.controller flush – low cache limits", () => {
 
   it("covers acceptedHeartbeats.length === 0 post-transaction (lines 290-291)", async () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-d4" });
+    const ts = new Date(Date.now() - 60_000).toISOString();
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d4" },
-        body: { channelName: "directch4", duration: 30, timestamp: "2026-02-26T17:00:00.000Z" },
+        body: { channelName: "directch4", duration: 30, timestamp: ts },
       }),
       makeRes()
     );
 
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { dedupKey: "viewer-d4:ch-d4:2026-02-26T17:00:00.000Z:30" },
-    ]);
     // Transaction returns empty array (e.g. all rows filtered)
     (prisma.$transaction as jest.Mock).mockResolvedValue([]);
 
@@ -229,17 +258,15 @@ describe("extension.controller flush – low cache limits", () => {
     const mockLogger = jest.requireMock("../../../utils/logger").logger;
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-d5" });
 
+    const ts = new Date(Date.now() - 60_000).toISOString();
     await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-d5" },
-        body: { channelName: "directch5", duration: 30, timestamp: "2026-02-26T18:00:00.000Z" },
+        body: { channelName: "directch5", duration: 30, timestamp: ts },
       }),
       makeRes()
     );
 
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { dedupKey: "viewer-d5:ch-d5:2026-02-26T18:00:00.000Z:30" },
-    ]);
     (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("tx-crash"));
 
     // Direct call – exercises the error/catch/finally path
@@ -253,9 +280,6 @@ describe("extension.controller flush – low cache limits", () => {
     // The finally block should have scheduled a retry.
     // Now let the retry timer fire with another error to cover line 145 (warn in catch)
     jest.clearAllMocks();
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { dedupKey: "viewer-d5:ch-d5:2026-02-26T18:00:00.000Z:30" },
-    ]);
     (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("tx-crash-retry"));
 
     // Advance timer to fire the retry
@@ -273,7 +297,7 @@ describe("extension.controller flush – low cache limits", () => {
     const payload = {
       channelName: "bufhit2channel",
       duration: 30,
-      timestamp: new Date("2026-02-27T01:00:00.000Z").toISOString(),
+      timestamp: new Date(Date.now() - 60_000).toISOString(),
     };
 
     // First call – goes into buffer

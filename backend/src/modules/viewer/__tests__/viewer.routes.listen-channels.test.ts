@@ -5,21 +5,35 @@ describe("viewer.routes /listen-channels", () => {
     jest.resetModules();
   });
 
-  const setupApp = () => {
+  const setupApp = ({ withUser = true }: { withUser?: boolean } = {}) => {
     const requestListen = jest.fn();
+    const getChannels = jest.fn(() => []);
+    const userFollowFindMany = jest.fn();
     const logError = jest.fn();
 
     jest.doMock("../../auth/auth.middleware", () => ({
-      requireAuth: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+      requireAuth:
+        () =>
+        (req: Record<string, unknown>, _res: unknown, next: () => void) => {
+          if (withUser) {
+            req.user = { viewerId: "viewer-1" };
+          }
+          next();
+        },
     }));
 
     jest.doMock("../../../middlewares/validate.middleware", () => ({
       validateRequest: () => (_req: unknown, _res: unknown, next: () => void) => next(),
     }));
 
+    jest.doMock("../../db/prisma", () => ({
+      prisma: { userFollow: { findMany: userFollowFindMany } },
+    }));
+
     jest.doMock("../../../services/chat-listener-manager", () => ({
       chatListenerManager: {
         requestListen,
+        getChannels,
       },
     }));
 
@@ -94,6 +108,8 @@ describe("viewer.routes /listen-channels", () => {
     return {
       app: app!,
       requestListen,
+      getChannels,
+      userFollowFindMany,
       logError,
     };
   };
@@ -108,17 +124,124 @@ describe("viewer.routes /listen-channels", () => {
     expect(requestListen).not.toHaveBeenCalled();
   });
 
-  it("returns success payload and only requests live channels", async () => {
-    const { app, requestListen } = setupApp();
+  it("returns 401 when viewerId is missing", async () => {
+    const { app, requestListen } = setupApp({ withUser: false });
 
-    requestListen.mockResolvedValueOnce(true);
-    requestListen.mockResolvedValueOnce(false);
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({ channels: [{ channelName: "live-a", isLive: true }] });
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Not authenticated" });
+    expect(requestListen).not.toHaveBeenCalled();
+  });
+
+  it("ignores client isLive and only requests followed channels that are live in DB", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    userFollowFindMany.mockResolvedValue([
+      { channel: { channelName: "live-a", isLive: true } },
+      { channel: { channelName: "live-b", isLive: false } },
+      // offline-channel is not followed at all
+    ]);
+    requestListen.mockResolvedValue(true);
 
     const response = await request(app)
       .post("/api/viewer/listen-channels")
       .send({
         channels: [
-          { channelName: "offline-channel", isLive: false },
+          { channelName: "offline-channel", isLive: true },
+          { channelName: "live-a", isLive: false },
+          { channelName: "live-b", isLive: true },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      message: "正在監聽 1/1 個開台頻道（已略過 2 個未追蹤或未開台的頻道）",
+      listening: ["live-a"],
+    });
+
+    expect(userFollowFindMany).toHaveBeenCalledWith({
+      where: { userId: "viewer-1", userType: "viewer" },
+      select: { channel: { select: { channelName: true, isLive: true } } },
+    });
+    expect(requestListen).toHaveBeenCalledTimes(1);
+    expect(requestListen).toHaveBeenCalledWith("live-a", { isLive: true, priority: 10 });
+  });
+
+  it("gives priority 10 to the first 24 new joins and priority 1 to the rest", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    const names = Array.from({ length: 25 }, (_, i) => `ch-${String(i + 1).padStart(2, "0")}`);
+    userFollowFindMany.mockResolvedValue(
+      names.map((channelName) => ({ channel: { channelName, isLive: true } }))
+    );
+    requestListen.mockResolvedValue(true);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({ channels: names.map((channelName) => ({ channelName, isLive: true })) });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      message: "正在監聽 25/25 個開台頻道",
+      listening: names,
+    });
+
+    expect(requestListen).toHaveBeenCalledTimes(25);
+    for (let i = 0; i < 24; i++) {
+      expect(requestListen).toHaveBeenNthCalledWith(i + 1, names[i], {
+        isLive: true,
+        priority: 10,
+      });
+    }
+    expect(requestListen).toHaveBeenNthCalledWith(25, names[24], {
+      isLive: true,
+      priority: 1,
+    });
+  });
+
+  it("does not overwrite the priority of already-listening channels", async () => {
+    const { app, requestListen, getChannels, userFollowFindMany } = setupApp();
+
+    getChannels.mockReturnValue([{ channelName: "live-a" }]);
+    userFollowFindMany.mockResolvedValue([
+      { channel: { channelName: "live-a", isLive: true } },
+      { channel: { channelName: "live-b", isLive: true } },
+    ]);
+    requestListen.mockResolvedValue(true);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({
+        channels: [
+          { channelName: "live-a", isLive: true },
+          { channelName: "live-b", isLive: true },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.listening).toEqual(["live-a", "live-b"]);
+    expect(requestListen).toHaveBeenNthCalledWith(1, "live-a", { isLive: true });
+    expect(requestListen).toHaveBeenNthCalledWith(2, "live-b", { isLive: true, priority: 10 });
+  });
+
+  it("reports channels that could not join due to capacity", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    userFollowFindMany.mockResolvedValue([
+      { channel: { channelName: "live-a", isLive: true } },
+      { channel: { channelName: "live-b", isLive: true } },
+    ]);
+    requestListen.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({
+        channels: [
           { channelName: "live-a", isLive: true },
           { channelName: "live-b", isLive: true },
         ],
@@ -127,18 +250,17 @@ describe("viewer.routes /listen-channels", () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
       success: true,
-      message: "正在監聽 1/2 個開台頻道",
+      message: "正在監聽 1/2 個開台頻道（1 個因容量不足未能加入）",
       listening: ["live-a"],
     });
-
-    expect(requestListen).toHaveBeenCalledTimes(2);
-    expect(requestListen).toHaveBeenNthCalledWith(1, "live-a", { isLive: true, priority: 10 });
-    expect(requestListen).toHaveBeenNthCalledWith(2, "live-b", { isLive: true, priority: 10 });
   });
 
   it("returns 500 and logs when listener setup fails", async () => {
-    const { app, requestListen, logError } = setupApp();
+    const { app, requestListen, userFollowFindMany, logError } = setupApp();
 
+    userFollowFindMany.mockResolvedValue([
+      { channel: { channelName: "live-a", isLive: true } },
+    ]);
     requestListen.mockRejectedValueOnce(new Error("boom"));
 
     const response = await request(app)

@@ -76,6 +76,82 @@ let isHeartbeatFlushing = false;
 let heartbeatDedupCleanupTimer: NodeJS.Timeout | null = null;
 let heartbeatFlushFailureCount = 0;
 
+// 第 1 輪審查 #6：伺服器端心跳驗證常數
+// - FUTURE_SLACK_MS：容許客戶端與伺服器時鐘誤差（duration 是心跳數推估，換頻道立即
+//   提交可超前約 28 秒、雙分頁心跳加倍可超前 60 秒；超出的部分裁剪而非拒絕）。
+// - RETRY_WINDOW_MS：區段起點最舊可接受時間。pending session 可能因 401/無 token
+//   隔夜甚至隔數天才重試（等使用者回 dashboard 重新同步 token），24h 是折衷。
+// - DAILY_VIEWER_CAP_SECONDS：每 viewer 每日觀看總量上限。區間聯集已把單頻道每日
+//   總和 bound 在 86400 上下，真正的漏洞是跨頻道偽造（extension 只有單一
+//   currentSession，合法輸出不會同時累積多個頻道），所以上限放在 viewer 維度。
+// - BUFFER_MAX_SIZE：buffer 上限；滿時回 503 背壓（extension 對 5xx 會重試進
+//   pending），絕不靜默丟棄已回 200 的資料。
+const HEARTBEAT_FUTURE_SLACK_MS = 60 * 1000;
+const HEARTBEAT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = Number(
+  process.env.HEARTBEAT_DAILY_VIEWER_CAP_SECONDS || 90000
+);
+const HEARTBEAT_BUFFER_MAX_SIZE = Number(process.env.HEARTBEAT_BUFFER_MAX_SIZE || 5000);
+// 連續失敗這麼多次後，二分拆批重試以隔離毒丸（見 attemptFlushWithBisect）。
+const HEARTBEAT_FLUSH_POISON_BISECT_AFTER = 5;
+// advisory lock 命名空間（兩參數版 pg_advisory_xact_lock 的第一個 key），避免與
+// 其他 advisory lock 撞到；Stage C 用的是單參數版 bigint key，空間不同。
+const HEARTBEAT_ADVISORY_LOCK_NAMESPACE = 727001;
+
+interface TimeInterval {
+  startMs: number;
+  endMs: number;
+}
+
+/** 轉成 UTC 的 `YYYY-MM-DD HH:mm:ss` 字串，供 `::timestamp` 參數使用（不依賴 session TimeZone）。 */
+function toUtcTimestampString(date: Date): string {
+  return date.toISOString().slice(0, 19).replace("T", " ");
+}
+
+/** 合併已按 start 排序的區間，回傳聯集（每段 [start, end)）。 */
+function mergeIntervals(intervals: TimeInterval[]): TimeInterval[] {
+  const merged: TimeInterval[] = [];
+  for (const interval of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && interval.startMs <= last.endMs) {
+      last.endMs = Math.max(last.endMs, interval.endMs);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+  return merged;
+}
+
+/** 區段 [startMs, endMs) 與聯集的重疊秒數（無條件捨去到整秒）。 */
+function overlapSecondsWithUnion(
+  startMs: number,
+  endMs: number,
+  union: TimeInterval[]
+): number {
+  let overlappedMs = 0;
+  for (const interval of union) {
+    if (interval.endMs <= startMs) continue;
+    if (interval.startMs >= endMs) break;
+    overlappedMs += Math.min(interval.endMs, endMs) - Math.max(interval.startMs, startMs);
+  }
+  return Math.floor(overlappedMs / 1000);
+}
+
+/** 是否為資料類錯誤（可據此認定毒丸）。連線類錯誤一律不是，避免 DB 斷線時誤丟資料。 */
+function isDataError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string") {
+    if (code === "P1001" || code === "P1017" || code === "P2024") return false;
+    if (code.startsWith("P20") && code !== "P2024") return true;
+  }
+  const metaCode = (error as { meta?: { code?: unknown } } | null)?.meta?.code;
+  if (typeof metaCode === "string") {
+    // SQLSTATE 22（data exception）/ 23（integrity constraint violation）
+    return metaCode.startsWith("22") || metaCode.startsWith("23");
+  }
+  return false;
+}
+
 function buildHeartbeatKey(viewerId: string, channelId: string, date: Date): string {
   return `${viewerId}:${channelId}:${date.toISOString().slice(0, 10)}`;
 }
@@ -156,11 +232,327 @@ function scheduleHeartbeatFlush(): void {
   heartbeatFlushTimer.unref?.();
 }
 
+/**
+ * 單次 transaction 核心（第 1 輪審查 #6）：dedup、區間聯集裁剪、每日上限、寫入統計
+ * 全部在同一個 transaction 內完成。回傳實際寫入的 heartbeats（裁剪後秒數 > 0 者）。
+ *
+ * 流程：
+ * 1. 依 viewerId 排序上 advisory lock，序列化同 viewer 的並行 flush（也讓每日
+ *    上限的 SELECT 變準；LEAST 只是最後防線）。
+ * 2. 查出本批 (viewer, channel) 在重疊範圍內的既有 dedup 區間。
+ * 3. dedup INSERT（存 A 裁剪後的區間 `[start, start + watchSeconds)`；RETURNING
+ *    決定 accepted）。失敗即整個 transaction 失敗，rollback 使 dedup key 未被
+ *    消耗，下次 flush 可重算，不遺失。
+ * 4. 區間聯集裁剪：可計秒數 = 區段長度 − 與既有聯集（含本批已接受區段）的重疊。
+ *    亂序重試沒問題（periodic 提交先送新區段、再重送舊區段是正常路徑）。
+ * 5. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列，
+ *    依序裁剪；source='chat' 的列會被覆寫，額度要扣掉本批會碰到的所有 chat 列現值。
+ * 6. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）。
+ */
+async function flushEntries(
+  entries: Array<[string, PendingHeartbeat]>
+): Promise<PendingHeartbeat[]> {
+  const allPending = entries.map(([, pending]) => pending);
+  if (allPending.length === 0) return [];
+
+  // 本批 A 裁剪後的區間範圍：[heartbeatTimestamp, +watchSeconds]
+  const segmentStarts = allPending.map((p) => p.heartbeatTimestamp.getTime());
+  const segmentEnds = allPending.map(
+    (p) => p.heartbeatTimestamp.getTime() + p.watchSeconds * 1000
+  );
+  const minStartMs = Math.min(...segmentStarts);
+  const maxEndMs = Math.max(...segmentEnds);
+  const viewerIds = Array.from(new Set(allPending.map((p) => p.viewerId))).sort();
+
+  const written = await prisma.$transaction(async (tx) => {
+    // 1. advisory lock（依 viewerId 排序，防死鎖）
+    for (const viewerId of viewerIds) {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(${HEARTBEAT_ADVISORY_LOCK_NAMESPACE}, hashtext(${viewerId}::text))`
+      );
+    }
+
+    // 2. 既有 dedup 區間（兩邊都有界：下界多留 3600 秒，因 duration ≤ 3600）
+    const pairKeys = Array.from(
+      new Map(allPending.map((p) => [`${p.viewerId}:${p.channelId}`, p])).values()
+    );
+    const existingIntervals = await tx.$queryRaw<
+      Array<{
+        viewerId: string;
+        channelId: string;
+        heartbeatTimestamp: Date;
+        durationSeconds: number;
+      }>
+    >(Prisma.sql`
+      SELECT "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds"
+      FROM extension_heartbeat_dedups
+      WHERE ("viewerId", "channelId") IN (${Prisma.join(
+        pairKeys.map((p) => Prisma.sql`(${p.viewerId}::text, ${p.channelId}::text)`)
+      )})
+        AND "heartbeatTimestamp" > ${toUtcTimestampString(
+          new Date(minStartMs - 3600_000)
+        )}::timestamp
+        AND "heartbeatTimestamp" < ${toUtcTimestampString(
+          new Date(maxEndMs + 1000)
+        )}::timestamp
+        AND "heartbeatTimestamp" + "durationSeconds" * interval '1 second' > ${toUtcTimestampString(
+          new Date(minStartMs)
+        )}::timestamp
+    `);
+
+    // 3. dedup INSERT（存 A 裁剪後的區間；注意 heartbeatTimestamp 用 ::timestamp
+    //    配 UTC 字串，與第 2 步的查詢一致；舊資料是用 ::timestamptz 寫入，伺服器
+    //    TZ 為 UTC 時兩者相同）
+    const pendingByDedupKey = new Map(allPending.map((p) => [p.dedupKey, p]));
+    const dedupInsertRows = allPending.map((pending) =>
+      Prisma.sql`(${randomUUID()}::text, ${pending.dedupKey}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${toUtcTimestampString(
+        pending.heartbeatTimestamp
+      )}::timestamp, ${pending.watchSeconds}::integer)`
+    );
+    const insertedRows = await tx.$queryRaw<Array<{ dedupKey: string }>>(Prisma.sql`
+      INSERT INTO extension_heartbeat_dedups
+        (id, "dedupKey", "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds")
+      VALUES ${Prisma.join(dedupInsertRows)}
+      ON CONFLICT("dedupKey") DO NOTHING
+      RETURNING "dedupKey"
+    `);
+    const acceptedKeys = new Set(insertedRows.map((row) => row.dedupKey));
+
+    // 4. 區間聯集裁剪（只算與既有聯集不重疊的部分）
+    const unionByKey = new Map<string, TimeInterval[]>();
+    for (const row of existingIntervals) {
+      const key = `${row.viewerId}:${row.channelId}`;
+      const startMs = new Date(row.heartbeatTimestamp).getTime();
+      const list = unionByKey.get(key) ?? [];
+      list.push({ startMs, endMs: startMs + row.durationSeconds * 1000 });
+      unionByKey.set(key, list);
+    }
+    for (const [key, list] of unionByKey) {
+      list.sort((a, b) => a.startMs - b.startMs);
+      unionByKey.set(key, mergeIntervals(list));
+    }
+    const countableByDedupKey = new Map<string, number>();
+    const acceptedSorted = allPending
+      .filter((p) => acceptedKeys.has(p.dedupKey))
+      .sort((a, b) => a.heartbeatTimestamp.getTime() - b.heartbeatTimestamp.getTime());
+    for (const pending of acceptedSorted) {
+      const key = `${pending.viewerId}:${pending.channelId}`;
+      const union = unionByKey.get(key) ?? [];
+      const startMs = pending.heartbeatTimestamp.getTime();
+      const endMs = startMs + pending.watchSeconds * 1000;
+      const overlap = overlapSecondsWithUnion(startMs, endMs, union);
+      countableByDedupKey.set(pending.dedupKey, Math.max(0, pending.watchSeconds - overlap));
+      // 把本區段併入聯集，供本批後續區段使用
+      union.push({ startMs, endMs });
+      union.sort((a, b) => a.startMs - b.startMs);
+      unionByKey.set(key, mergeIntervals(union));
+    }
+
+    // 5. 聚合（只取 countable > 0 者），按 (viewer, channel, date)
+    const aggregatedByDay = new Map<string, PendingHeartbeat>();
+    for (const pending of acceptedSorted) {
+      const countable = countableByDedupKey.get(pending.dedupKey) ?? 0;
+      if (countable <= 0) continue;
+      const heartbeatKey = buildHeartbeatKey(pending.viewerId, pending.channelId, pending.date);
+      const existing = aggregatedByDay.get(heartbeatKey);
+      if (existing) {
+        existing.watchSeconds += countable;
+        /* istanbul ignore next - timestamp merge path is covered indirectly in aggregate tests */
+        if (pending.lastWatchedAt > existing.lastWatchedAt) {
+          existing.lastWatchedAt = pending.lastWatchedAt;
+        }
+      } else {
+        aggregatedByDay.set(heartbeatKey, { ...pending, watchSeconds: countable });
+      }
+    }
+    const aggregated = Array.from(aggregatedByDay.values());
+    if (aggregated.length === 0) return [];
+    aggregated.sort(
+      (a, b) =>
+        a.viewerId.localeCompare(b.viewerId) ||
+        a.channelId.localeCompare(b.channelId) ||
+        a.date.getTime() - b.date.getTime()
+    );
+
+    // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
+    //    source='chat' 的列會被覆寫，額度要扣掉本批會寫入的 chat 列現值總和；
+    //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
+    //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑不拿 advisory
+    //    lock，所以總量上限是近似精確，不是絕對保證。
+    const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));
+    const dailyDates = Array.from(
+      new Set(aggregated.map((p) => p.date.toISOString().slice(0, 10)))
+    );
+    const existingDailyRows = await tx.$queryRaw<
+      Array<{
+        viewerId: string;
+        channelId: string;
+        date: Date;
+        watchSeconds: number;
+        source: string;
+      }>
+    >(Prisma.sql`
+      SELECT "viewerId", "channelId", date, "watchSeconds", source
+      FROM viewer_channel_daily_stats
+      WHERE "viewerId" IN (${Prisma.join(
+        dailyViewerIds.map((id) => Prisma.sql`${id}::text`)
+      )})
+        AND date IN (${Prisma.join(dailyDates.map((d) => Prisma.sql`${d}::date`))})
+    `);
+    const aggregatedKeys = new Set(
+      aggregated.map(
+        (p) => `${p.viewerId}:${p.channelId}:${p.date.toISOString().slice(0, 10)}`
+      )
+    );
+    const dayTotals = new Map<string, number>();
+    const chatCreditByDay = new Map<string, number>();
+    for (const row of existingDailyRows) {
+      const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
+      dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
+      if (
+        row.source === "chat" &&
+        aggregatedKeys.has(
+          `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
+        )
+      ) {
+        chatCreditByDay.set(dayKey, (chatCreditByDay.get(dayKey) ?? 0) + row.watchSeconds);
+      }
+    }
+    const remainingByDay = new Map<string, number>();
+    for (const [dayKey, total] of dayTotals) {
+      remainingByDay.set(
+        dayKey,
+        HEARTBEAT_DAILY_VIEWER_CAP_SECONDS - (total - (chatCreditByDay.get(dayKey) ?? 0))
+      );
+    }
+    const clamped: PendingHeartbeat[] = [];
+    for (const pending of aggregated) {
+      const dayKey = `${pending.viewerId}:${pending.date.toISOString().slice(0, 10)}`;
+      const remaining = remainingByDay.get(dayKey) ?? HEARTBEAT_DAILY_VIEWER_CAP_SECONDS;
+      const seconds = Math.min(pending.watchSeconds, Math.max(0, remaining));
+      remainingByDay.set(dayKey, remaining - seconds);
+      if (seconds > 0) {
+        clamped.push({ ...pending, watchSeconds: seconds });
+      }
+    }
+    if (clamped.length === 0) return [];
+
+    // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
+    const dailyRows = clamped.map((pending) =>
+      Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
+        pending.watchSeconds
+      }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
+    );
+    const lifetimeRows = clamped.map((pending) =>
+      Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.lastWatchedAt}::timestamptz, ${pending.watchSeconds}::integer)`
+    );
+
+    await tx.$executeRaw(Prisma.sql`
+      INSERT INTO viewer_channel_daily_stats
+        (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
+      VALUES ${Prisma.join(dailyRows)}
+      ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+        "watchSeconds" = LEAST(
+          CASE
+            WHEN viewer_channel_daily_stats.source = 'chat'
+              THEN excluded."watchSeconds"
+            ELSE viewer_channel_daily_stats."watchSeconds" + excluded."watchSeconds"
+          END,
+          ${HEARTBEAT_DAILY_VIEWER_CAP_SECONDS}::integer
+        ),
+        source = 'extension',
+        "updatedAt" = excluded."updatedAt"
+    `);
+
+    await tx.$executeRaw(Prisma.sql`
+      WITH src ("viewerId", "channelId", "lastWatchedAt", "watchSeconds") AS (
+        VALUES ${Prisma.join(lifetimeRows)}
+      )
+      INSERT INTO viewer_channel_lifetime_stats (
+        id, "viewerId", "channelId", "lastWatchedAt", "totalWatchTimeMinutes",
+        "totalSessions", "avgSessionMinutes", "firstWatchedAt",
+        "totalMessages", "totalChatMessages", "totalSubscriptions", "totalCheers", "totalBits",
+        "trackingStartedAt", "trackingDays", "longestStreakDays", "currentStreakDays",
+        "activeDaysLast30", "activeDaysLast90", "mostActiveMonthCount",
+        "createdAt", "updatedAt"
+      )
+      SELECT
+        gen_random_uuid()::text AS id,
+        src."viewerId",
+        src."channelId",
+        src."lastWatchedAt",
+        CAST(ROUND(src."watchSeconds" / 60.0) AS INTEGER),
+        0, 0, src."lastWatchedAt",
+        0, 0, 0, 0, 0,
+        CURRENT_TIMESTAMP, 0, 0, 0,
+        0, 0, 0,
+        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      FROM src
+      WHERE 1 = 1
+      ON CONFLICT("viewerId", "channelId") DO UPDATE SET
+        "lastWatchedAt" = CASE
+          WHEN excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt"
+            THEN excluded."lastWatchedAt"
+          ELSE viewer_channel_lifetime_stats."lastWatchedAt"
+        END,
+        "totalWatchTimeMinutes" =
+          viewer_channel_lifetime_stats."totalWatchTimeMinutes" + excluded."totalWatchTimeMinutes",
+        "updatedAt" = CURRENT_TIMESTAMP
+    `);
+
+    return clamped;
+  });
+
+  return written;
+}
+
+type FlushAttemptResult = {
+  written: PendingHeartbeat[];
+  dropped: PendingHeartbeat[];
+} | null;
+
+/**
+ * 二分隔離毒丸：整批 transaction 失敗時對半重試，遞迴到單筆。
+ * 單筆只有在「同一層的另一半有成功」時才認定是毒丸而丟棄（證明 DB 是通的，
+ * 失敗是該筆資料本身的問題）；兩半都失敗時回傳 null，由呼叫端整批重排，
+ * 絕不在 DB 斷線時丟資料。
+ */
+async function attemptFlushWithBisect(
+  entries: Array<[string, PendingHeartbeat]>
+): Promise<FlushAttemptResult> {
+  try {
+    const written = await flushEntries(entries);
+    return { written, dropped: [] };
+  } catch {
+    if (entries.length === 1) return null;
+    const mid = Math.ceil(entries.length / 2);
+    const left = await attemptFlushWithBisect(entries.slice(0, mid));
+    const right = await attemptFlushWithBisect(entries.slice(mid));
+    if (left === null && right === null) return null;
+    if (left === null) {
+      return {
+        written: right!.written,
+        dropped: [...right!.dropped, ...entries.slice(0, mid).map(([, p]) => p)],
+      };
+    }
+    if (right === null) {
+      return {
+        written: left.written,
+        dropped: [...left.dropped, ...entries.slice(mid).map(([, p]) => p)],
+      };
+    }
+    return {
+      written: [...left.written, ...right.written],
+      dropped: [...left.dropped, ...right.dropped],
+    };
+  }
+}
+
 /* exported for testing only */
-export async function flushHeartbeatBuffer(): Promise<void> {
+export async function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
   /* istanbul ignore next - defensive reentry/empty-buffer guard */
   if (isHeartbeatFlushing || heartbeatBuffer.size === 0) {
-    return;
+    return [];
   }
 
   isHeartbeatFlushing = true;
@@ -171,154 +563,67 @@ export async function flushHeartbeatBuffer(): Promise<void> {
       heartbeatBuffer.delete(key);
     }
 
-    const allPending = entries.map(([, pending]) => pending);
+    const written = await flushEntries(entries);
 
-    // 階段 1: 嘗試 dedup 過濾（非關鍵路徑，失敗時跳過 dedup 處理所有心跳）
-    let accepted: PendingHeartbeat[] = allPending;
-    try {
-      const pendingByDedupKey = new Map(allPending.map((p) => [p.dedupKey, p]));
-      const dedupInsertRows = allPending.map((pending) =>
-        Prisma.sql`(${randomUUID()}::text, ${pending.dedupKey}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${
-          pending.heartbeatTimestamp
-        }::timestamptz, ${pending.watchSeconds}::integer)`
-      );
-
-      const insertedRows = await prisma.$queryRaw<Array<{ dedupKey: string }>>(Prisma.sql`
-        INSERT INTO extension_heartbeat_dedups
-          (id, "dedupKey", "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds")
-        VALUES ${Prisma.join(dedupInsertRows)}
-        ON CONFLICT("dedupKey") DO NOTHING
-        RETURNING "dedupKey"
-      `);
-
-      accepted = insertedRows
-        .map((row) => pendingByDedupKey.get(row.dedupKey))
-        .filter((pending): pending is PendingHeartbeat => !!pending);
-    } catch (dedupError) {
-      // dedup 表可能不存在或 RETURNING 不被支援，跳過 dedup 直接處理所有心跳
-      logger.warn(
-        "EXTENSION",
-        `Heartbeat dedup check failed (processing all ${allPending.length} heartbeats without dedup)`,
-        dedupError
-      );
-    }
-
-    if (accepted.length === 0) {
-      heartbeatFlushFailureCount = 0;
-      isHeartbeatFlushing = false;
-      /* istanbul ignore next - depends on concurrent writes during flush */
-      if (heartbeatBuffer.size > 0) {
-        scheduleHeartbeatFlush();
-      }
-      return;
-    }
-
-    // 階段 2: 聚合並寫入觀看時間（關鍵路徑）
-    const aggregatedByDay = new Map<string, PendingHeartbeat>();
-
-    for (const pending of accepted) {
-      const heartbeatKey = buildHeartbeatKey(pending.viewerId, pending.channelId, pending.date);
-      const existing = aggregatedByDay.get(heartbeatKey);
-
-      if (existing) {
-        existing.watchSeconds += pending.watchSeconds;
-        /* istanbul ignore next - timestamp merge path is covered indirectly in aggregate tests */
-        if (pending.lastWatchedAt > existing.lastWatchedAt) {
-          existing.lastWatchedAt = pending.lastWatchedAt;
-        }
-      } else {
-        aggregatedByDay.set(heartbeatKey, {
-          ...pending,
-        });
-      }
-    }
-
-    const aggregated = Array.from(aggregatedByDay.values());
-    const dailyRows = aggregated.map((pending) =>
-      Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
-        pending.watchSeconds
-      }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
-    );
-    const lifetimeRows = aggregated.map((pending) =>
-      Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.lastWatchedAt}::timestamptz, ${pending.watchSeconds}::integer)`
-    );
-
-    const acceptedHeartbeats = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw(Prisma.sql`
-        INSERT INTO viewer_channel_daily_stats
-          (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
-        VALUES ${Prisma.join(dailyRows)}
-        ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-          "watchSeconds" = CASE
-            WHEN viewer_channel_daily_stats.source = 'chat'
-              THEN excluded."watchSeconds"
-            ELSE viewer_channel_daily_stats."watchSeconds" + excluded."watchSeconds"
-          END,
-          source = 'extension',
-          "updatedAt" = excluded."updatedAt"
-      `);
-
-      await tx.$executeRaw(Prisma.sql`
-        WITH src ("viewerId", "channelId", "lastWatchedAt", "watchSeconds") AS (
-          VALUES ${Prisma.join(lifetimeRows)}
-        )
-        INSERT INTO viewer_channel_lifetime_stats (
-          id, "viewerId", "channelId", "lastWatchedAt", "totalWatchTimeMinutes",
-          "totalSessions", "avgSessionMinutes", "firstWatchedAt",
-          "totalMessages", "totalChatMessages", "totalSubscriptions", "totalCheers", "totalBits",
-          "trackingStartedAt", "trackingDays", "longestStreakDays", "currentStreakDays",
-          "activeDaysLast30", "activeDaysLast90", "mostActiveMonthCount",
-          "createdAt", "updatedAt"
-        )
-        SELECT
-          gen_random_uuid()::text AS id,
-          src."viewerId",
-          src."channelId",
-          src."lastWatchedAt",
-          CAST(ROUND(src."watchSeconds" / 60.0) AS INTEGER),
-          0, 0, src."lastWatchedAt",
-          0, 0, 0, 0, 0,
-          CURRENT_TIMESTAMP, 0, 0, 0,
-          0, 0, 0,
-          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        FROM src
-        WHERE 1 = 1
-        ON CONFLICT("viewerId", "channelId") DO UPDATE SET
-          "lastWatchedAt" = CASE
-            WHEN excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt"
-              THEN excluded."lastWatchedAt"
-            ELSE viewer_channel_lifetime_stats."lastWatchedAt"
-          END,
-          "totalWatchTimeMinutes" =
-            viewer_channel_lifetime_stats."totalWatchTimeMinutes" + excluded."totalWatchTimeMinutes",
-          "updatedAt" = CURRENT_TIMESTAMP
-      `);
-
-      return accepted;
-    });
-
-    if (acceptedHeartbeats.length === 0) {
-      heartbeatFlushFailureCount = 0;
-      return;
-    }
-
-    const affectedViewerIds = Array.from(
-      new Set(acceptedHeartbeats.map((heartbeat) => heartbeat.viewerId))
-    );
+    const affectedViewerIds = Array.from(new Set(written.map((heartbeat) => heartbeat.viewerId)));
     for (const viewerId of affectedViewerIds) {
       await cacheManager.invalidateTag(`viewer:${viewerId}`);
     }
 
     heartbeatFlushFailureCount = 0;
+    return written;
   } catch (error) {
     heartbeatFlushFailureCount += 1;
+    // 連續失敗達閾值時二分隔離毒丸；否則整批重排（dedup key 因 rollback 未被
+    // 消耗，下次 flush 可重算，不遺失）。
+    if (heartbeatFlushFailureCount >= HEARTBEAT_FLUSH_POISON_BISECT_AFTER) {
+      const result = await attemptFlushWithBisect(entries);
+      if (result !== null) {
+        if (result.dropped.length > 0) {
+          logger.error(
+            "EXTENSION",
+            `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料：${result.dropped
+              .map((p) => p.dedupKey)
+              .join(", ")}`
+          );
+        }
+        const affectedViewerIds = Array.from(
+          new Set(result.written.map((heartbeat) => heartbeat.viewerId))
+        );
+        for (const viewerId of affectedViewerIds) {
+          await cacheManager.invalidateTag(`viewer:${viewerId}`);
+        }
+        heartbeatFlushFailureCount = 0;
+        return result.written;
+      }
+      // 兩半都失敗：無法證明是毒丸；若錯誤屬資料類才丟棄，否則整批重排。
+      if (isDataError(error)) {
+        logger.error(
+          "EXTENSION",
+          `Heartbeat flush 連續失敗且屬資料錯誤，丟棄整批 ${entries.length} 筆：${entries
+            .map(([, p]) => p.dedupKey)
+            .join(", ")}`,
+          error
+        );
+        heartbeatFlushFailureCount = 0;
+        return [];
+      }
+    }
     for (const [key, pending] of entries) {
       /* istanbul ignore next - defensive requeue guard during flush failure */
       if (!heartbeatBuffer.has(key)) {
         heartbeatBuffer.set(key, pending);
       }
     }
+    // 重排後可能暫時超出 buffer 上限（最多多一批），只告警，不裁剪。
+    if (heartbeatBuffer.size > HEARTBEAT_BUFFER_MAX_SIZE) {
+      logger.error(
+        "EXTENSION",
+        `Heartbeat buffer 超出上限（${heartbeatBuffer.size}/${HEARTBEAT_BUFFER_MAX_SIZE}），flush 持續失敗中`
+      );
+    }
     logger.error("EXTENSION", "Flush heartbeat buffer failed", error);
+    return [];
   } finally {
     isHeartbeatFlushing = false;
     if (heartbeatBuffer.size > 0) {
@@ -453,6 +758,51 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
       return;
     }
 
+    const heartbeatTimestamp = new Date(timestamp);
+    if (Number.isNaN(heartbeatTimestamp.getTime())) {
+      res.status(400).json({ error: "Invalid timestamp format" });
+      return;
+    }
+
+    // duration 防禦檢查（schema 已有 max(3600)，直接呼叫 handler 時再擋一次）
+    if (!Number.isInteger(duration) || duration <= 0 || duration > 3600) {
+      res.status(400).json({ error: "Invalid duration" });
+      return;
+    }
+
+    // 第 1 輪審查 #6：伺服器端區間驗證（務必在 isDuplicateHeartbeat 之前，
+    // 否則被拒絕的請求也會寫進 dedup cache）。
+    // timestamp 是區段起點、duration 是心跳數推估的秒數（非實際經過時間）：
+    // 換頻道立即提交可超前約 28 秒、雙分頁心跳加倍可超前 60 秒，所以未來的
+    // 部分用裁剪而非拒絕；只有起點就超前太多時才認定偽造或時鐘壞掉而拒絕。
+    const nowMs = Date.now();
+    const startMs = heartbeatTimestamp.getTime();
+    if (startMs > nowMs + HEARTBEAT_FUTURE_SLACK_MS) {
+      res.status(400).json({ error: "Timestamp is too far in the future" });
+      return;
+    }
+    if (startMs < nowMs - HEARTBEAT_RETRY_WINDOW_MS) {
+      // 超過 24h 的區段（pending session 早該重試完）：回 200 忽略，不回 400，
+      // 免得 extension 把它當錯誤反覆處理。
+      res.json({ success: true, ignored: "stale" });
+      return;
+    }
+    const countableDuration = Math.min(
+      duration,
+      Math.floor((nowMs + HEARTBEAT_FUTURE_SLACK_MS - startMs) / 1000)
+    );
+    if (countableDuration < duration) {
+      logger.warn(
+        "EXTENSION",
+        `Heartbeat duration 已裁剪（viewer=${viewerId}, channel=${channelName}）：` +
+          `請求 ${duration}s，僅計入 ${countableDuration}s`
+      );
+    }
+    if (countableDuration <= 0) {
+      res.json({ success: true, deduped: true });
+      return;
+    }
+
     // 查找頻道
     const channelId = await getCachedChannelId(channelName);
 
@@ -462,21 +812,30 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
       return;
     }
 
+    // Buffer 滿時回 503 背壓（extension 對 5xx 會重試進 pending，不遺失資料）。
+    // 必須在 isDuplicateHeartbeat 之前：它檢查時就會把 key 寫進 cache，
+    // 被 503 擋下的請求若已寫入 cache，重試時會拿到 deduped 而遺失資料。
+    if (heartbeatBuffer.size >= HEARTBEAT_BUFFER_MAX_SIZE) {
+      logger.error(
+        "EXTENSION",
+        `Heartbeat buffer 已滿（${heartbeatBuffer.size}/${HEARTBEAT_BUFFER_MAX_SIZE}），回 503 背壓`
+      );
+      res.status(503).json({ error: "Heartbeat buffer is full, please retry later" });
+      return;
+    }
+
+    // dedupKey 用客戶端送來、未裁剪的 (timestamp, duration) 計算，重試才會對到同一個 key。
     const dedupKey = buildHeartbeatDedupKey(viewerId, channelId, timestamp, duration);
     if (isDuplicateHeartbeat(dedupKey)) {
       res.json({ success: true, deduped: true });
       return;
     }
 
-    const heartbeatTimestamp = new Date(timestamp);
-    if (Number.isNaN(heartbeatTimestamp.getTime())) {
-      res.status(400).json({ error: "Invalid timestamp format" });
-      return;
-    }
-
-    // 更新每日統計
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // 更新每日統計：date 取區段起點的 UTC 午夜（與訊息聚合、watch-time 一致；
+    // 跨午夜的區段不拆分）。watchSeconds 是 A 裁剪後的秒數；重疊裁剪在 flush
+    // 的 transaction 內用 DB 區間聯集做。
+    const date = new Date(startMs);
+    date.setUTCHours(0, 0, 0, 0);
 
     const heartbeatKey = dedupKey;
     const existing = heartbeatBuffer.get(heartbeatKey);
@@ -490,8 +849,8 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
         viewerId,
         channelId,
         heartbeatTimestamp,
-        date: today,
-        watchSeconds: duration,
+        date,
+        watchSeconds: countableDuration,
         lastWatchedAt: new Date(),
       });
     }
@@ -500,7 +859,7 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
 
     logger.info(
       "EXTENSION",
-      `Heartbeat: viewer=${viewerId}, channel=${channelName}, duration=${duration}s`
+      `Heartbeat: viewer=${viewerId}, channel=${channelName}, duration=${countableDuration}s`
     );
 
     res.json({ success: true });

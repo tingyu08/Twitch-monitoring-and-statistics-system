@@ -34,12 +34,16 @@ export const consentSchema = {
 // POST /api/viewer/listen-channels - 設定監聽頻道
 export const listenChannelsSchema = {
   body: z.object({
-    channels: z.array(
-      z.object({
-        channelName: z.string().min(1),
-        isLive: z.boolean(),
-      })
-    ),
+    // 寬鬆上限（約 MAX_FOLLOWS = 2000，Twitch 追蹤上限）：合法 dashboard 不可能
+    // 超過，僅擋濫用；第 1 輪審查 #12 共識：不在 schema 設硬上限 25。
+    channels: z
+      .array(
+        z.object({
+          channelName: z.string().min(1),
+          isLive: z.boolean(),
+        })
+      )
+      .max(2000),
   }),
 };
 

@@ -1,0 +1,417 @@
+/**
+ * Tests for Stage E (#6 heartbeat server-side validation, #12 is covered in
+ * viewer.routes.listen-channels.test.ts).
+ * Uses small env limits so the buffer-full and daily-cap paths are reachable.
+ */
+
+// Set env vars BEFORE module load
+process.env.HEARTBEAT_BUFFER_MAX_SIZE = "2";
+process.env.HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = "100";
+
+jest.mock("../../../db/prisma", () => ({
+  prisma: {
+    channel: { findFirst: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
+  },
+}));
+
+jest.mock("../../../utils/logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+jest.mock("../../../utils/cache-manager", () => ({
+  cacheManager: {
+    delete: jest.fn(),
+    invalidateTag: jest.fn().mockResolvedValue(0),
+  },
+}));
+
+jest.mock("../../auth/jwt.utils", () => ({
+  signExtensionToken: jest.fn(),
+  verifyAccessToken: jest.fn(),
+}));
+
+jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+  getViewerAuthSnapshotById: jest.fn(),
+}));
+
+jest.mock("@prisma/client", () => ({
+  Prisma: {
+    sql: (...args: unknown[]) => args,
+    join: (arr: unknown[]) => arr,
+  },
+  PrismaClient: jest.fn(),
+}));
+
+jest.mock("crypto", () => ({ randomUUID: jest.fn(() => "test-uuid") }));
+
+import { Response } from "express";
+import type { ExtensionAuthRequest } from "../extension.middleware";
+import {
+  postHeartbeatHandler,
+  flushHeartbeatBuffer,
+  _resetHeartbeatStateForTesting,
+} from "../extension.controller";
+import { prisma } from "../../../db/prisma";
+
+function makeRes(): Response {
+  const res = { status: jest.fn(), json: jest.fn() } as unknown as Response;
+  (res.status as jest.Mock).mockReturnValue(res);
+  return res;
+}
+
+function makeReq(overrides: Partial<ExtensionAuthRequest> = {}): ExtensionAuthRequest {
+  return { cookies: {}, body: {}, headers: {}, ...overrides } as ExtensionAuthRequest;
+}
+
+async function sendHeartbeat(
+  viewerId: string,
+  channelName: string,
+  duration: number,
+  timestamp: string
+): Promise<Response> {
+  const res = makeRes();
+  await postHeartbeatHandler(
+    makeReq({
+      extensionUser: { viewerId },
+      body: { channelName, duration, timestamp },
+    }),
+    res
+  );
+  return res;
+}
+
+interface TxMockOptions {
+  dedupKeys: string[];
+  overlapRows?: Array<{
+    viewerId: string;
+    channelId: string;
+    heartbeatTimestamp: Date;
+    durationSeconds: number;
+  }>;
+  dailyRows?: Array<{
+    viewerId: string;
+    channelId: string;
+    date: Date;
+    watchSeconds: number;
+    source: string;
+  }>;
+}
+
+/** txMock：依 SQL 樣板文字分辨查詢種類，回傳設定好的資料。 */
+function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [] }: TxMockOptions) {
+  const txMock = {
+    $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args[0]);
+      if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+        return dedupKeys.map((dedupKey) => ({ dedupKey }));
+      }
+      if (sqlText.includes("FROM extension_heartbeat_dedups")) {
+        return overlapRows;
+      }
+      if (sqlText.includes("FROM viewer_channel_daily_stats")) {
+        return dailyRows;
+      }
+      return [];
+    }),
+  };
+  (prisma.$transaction as jest.Mock).mockImplementation(
+    async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+  );
+  return txMock;
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.resetAllMocks();
+  _resetHeartbeatStateForTesting();
+  (prisma.channel.findFirst as jest.Mock).mockImplementation((args: {
+    where: { channelName: string };
+  }) => Promise.resolve({ id: `ch-${args.where.channelName}` }));
+});
+
+afterEach(() => {
+  _resetHeartbeatStateForTesting();
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+describe("postHeartbeatHandler – interval validation (#6)", () => {
+  it("returns 400 when the segment starts too far in the future", async () => {
+    const res = await sendHeartbeat(
+      "viewer-future",
+      "futurechannel",
+      30,
+      new Date(Date.now() + 120_000).toISOString()
+    );
+    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+      error: "Timestamp is too far in the future",
+    });
+  });
+
+  it("returns 400 for an out-of-range duration", async () => {
+    const res = await sendHeartbeat(
+      "viewer-baddur",
+      "baddurchannel",
+      3601,
+      new Date(Date.now() - 60_000).toISOString()
+    );
+    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Invalid duration" });
+  });
+
+  it("returns 200 ignored stale for segments older than 24h", async () => {
+    const res = await sendHeartbeat(
+      "viewer-stale",
+      "stalechannel",
+      30,
+      new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    );
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true, ignored: "stale" });
+    expect((res.status as jest.Mock)).not.toHaveBeenCalledWith(400);
+  });
+
+  it("clamps a duration that extends past now + slack instead of rejecting", async () => {
+    // [base - 5s, base + 115s]：120s 區段超出 now + 60s slack，裁成 65s 後仍可寫入。
+    // 時間戳對齊到整秒，避免毫秒抖動讓裁剪秒數少 1 秒。
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const ts = new Date(base - 5_000).toISOString();
+    const res = await sendHeartbeat("viewer-clamp", "clampchannel", 120, ts);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+
+    // flush 後應只寫入裁剪後的 65 秒（now + 60s - start = 65s）
+    makeTxMock({ dedupKeys: [`viewer-clamp:ch-clampchannel:${ts}:120`] });
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(65);
+  });
+
+  it("returns 503 when the buffer is full, without poisoning the dedup cache", async () => {
+    const mockLogger = jest.requireMock("../../../utils/logger").logger;
+
+    // Buffer max is 2 in this file: fill it, then the 3rd request gets 503.
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    const ts3 = new Date(Date.now() - 180_000).toISOString();
+    await sendHeartbeat("viewer-bp1", "bpchannel1", 30, ts1);
+    await sendHeartbeat("viewer-bp2", "bpchannel2", 30, ts2);
+
+    const res3 = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
+    expect((res3.status as jest.Mock)).toHaveBeenCalledWith(503);
+    expect((res3.json as jest.Mock)).toHaveBeenCalledWith({
+      error: "Heartbeat buffer is full, please retry later",
+    });
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      "EXTENSION",
+      expect.stringContaining("Heartbeat buffer 已滿")
+    );
+
+    // Drain the buffer, then retry the 3rd payload: it must succeed, not be
+    // reported as deduped (the 503 must not have written its dedup key).
+    makeTxMock({
+      dedupKeys: [
+        `viewer-bp1:ch-bpchannel1:${ts1}:30`,
+        `viewer-bp2:ch-bpchannel2:${ts2}:30`,
+      ],
+    });
+    await flushHeartbeatBuffer();
+
+    const resRetry = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
+    expect((resRetry.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+  });
+});
+
+describe("flushHeartbeatBuffer – interval union clipping (#6)", () => {
+  // 時間戳對齊到整秒，避免毫秒抖動讓重疊秒數少 1 秒。
+  const secondAlignedBase = () => Math.floor(Date.now() / 1000) * 1000;
+
+  it("counts only the non-overlapping part against existing dedup intervals", async () => {
+    const base = secondAlignedBase();
+    // Existing interval [base-300s, base-240s] (60s).
+    const existingStart = new Date(base - 300_000);
+    // seg1 [base-270s, base-210s]: overlaps existing by 30s → countable 30s.
+    const ts1 = new Date(base - 270_000).toISOString();
+    // seg2 [base-210s, base-150s]: no overlap → countable 60s.
+    const ts2 = new Date(base - 210_000).toISOString();
+
+    await sendHeartbeat("viewer-ov", "ovchannel", 60, ts1);
+    await sendHeartbeat("viewer-ov", "ovchannel", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [`viewer-ov:ch-ovchannel:${ts1}:60`, `viewer-ov:ch-ovchannel:${ts2}:60`],
+      overlapRows: [
+        {
+          viewerId: "viewer-ov",
+          channelId: "ch-ovchannel",
+          heartbeatTimestamp: existingStart,
+          durationSeconds: 60,
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(90);
+  });
+
+  it("clips overlapping segments within the same batch", async () => {
+    const base = secondAlignedBase();
+    // seg1 [base-120s, base-60s] (60s), seg2 [base-90s, base-30s] (60s, overlaps 30s).
+    const ts1 = new Date(base - 120_000).toISOString();
+    const ts2 = new Date(base - 90_000).toISOString();
+
+    await sendHeartbeat("viewer-ov2", "ov2channel", 60, ts1);
+    await sendHeartbeat("viewer-ov2", "ov2channel", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [`viewer-ov2:ch-ov2channel:${ts1}:60`, `viewer-ov2:ch-ov2channel:${ts2}:60`],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(90);
+  });
+});
+
+describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
+  it("caps a viewer's daily total across channels", async () => {
+    // Cap is 100 in this file. Two 60s segments on different channels = 120s.
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    await sendHeartbeat("viewer-cap", "capchannel1", 60, ts1);
+    await sendHeartbeat("viewer-cap", "capchannel2", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [
+        `viewer-cap:ch-capchannel1:${ts1}:60`,
+        `viewer-cap:ch-capchannel2:${ts2}:60`,
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(2);
+    expect(written.map((w) => w.watchSeconds).sort((a, b) => a - b)).toEqual([40, 60]);
+  });
+
+  it("does not let a chat-source row compress the extension quota", async () => {
+    // Existing daily row for ch-cap1 is source='chat' with 80s. It will be
+    // overwritten by this batch, so its 80s free up quota: 60 + 40 = 100.
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    await sendHeartbeat("viewer-capchat", "capchatchannel1", 60, ts1);
+    await sendHeartbeat("viewer-capchat", "capchatchannel2", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [
+        `viewer-capchat:ch-capchatchannel1:${ts1}:60`,
+        `viewer-capchat:ch-capchatchannel2:${ts2}:60`,
+      ],
+      dailyRows: [
+        {
+          viewerId: "viewer-capchat",
+          channelId: "ch-capchatchannel1",
+          date: todayUtc,
+          watchSeconds: 80,
+          source: "chat",
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(2);
+    expect(written.map((w) => w.watchSeconds).sort((a, b) => a - b)).toEqual([40, 60]);
+  });
+
+  it("counts an extension-source row against the quota", async () => {
+    // Existing daily row for ch-cap1 is source='extension' with 80s: only 20s
+    // of quota remain, so the first segment is clipped to 20s and the second to 0.
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    await sendHeartbeat("viewer-capext", "capextchannel1", 60, ts1);
+    await sendHeartbeat("viewer-capext", "capextchannel2", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [
+        `viewer-capext:ch-capextchannel1:${ts1}:60`,
+        `viewer-capext:ch-capextchannel2:${ts2}:60`,
+      ],
+      dailyRows: [
+        {
+          viewerId: "viewer-capext",
+          channelId: "ch-capextchannel1",
+          date: todayUtc,
+          watchSeconds: 80,
+          source: "extension",
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(20);
+  });
+});
+
+describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
+  it("isolates and drops a poison row after repeated failures, keeping the good rows", async () => {
+    const mockLogger = jest.requireMock("../../../utils/logger").logger;
+    const tsGood = new Date(Date.now() - 60_000).toISOString();
+    const tsPoison = new Date(Date.now() - 120_000).toISOString();
+    const goodKey = `viewer-good:ch-goodchannel:${tsGood}:30`;
+
+    await sendHeartbeat("viewer-good", "goodchannel", 30, tsGood);
+    await sendHeartbeat("viewer-poison", "poisonchannel", 30, tsPoison);
+
+    // The tx fails while the poison row is in the batch (detected via the
+    // dedup key in the query args), and succeeds otherwise.
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        if (JSON.stringify(args).includes("viewer-poison")) {
+          throw new Error("insert violates foreign key");
+        }
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [{ dedupKey: goodKey }];
+        }
+        return [];
+      }),
+    };
+    let txCalls = 0;
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => {
+        txCalls += 1;
+        // First 6 tx attempts fail (5 direct flushes + the bisect's full-batch
+        // retry); later attempts run the callback.
+        if (txCalls <= 6) {
+          throw new Error("tx boom");
+        }
+        return cb(txMock);
+      }
+    );
+
+    // 5 consecutive failures: the 5th triggers the bisect.
+    let written: Awaited<ReturnType<typeof flushHeartbeatBuffer>> = [];
+    for (let i = 0; i < 5; i++) {
+      written = await flushHeartbeatBuffer();
+    }
+
+    expect(written).toHaveLength(1);
+    expect(written[0].viewerId).toBe("viewer-good");
+    expect(written[0].watchSeconds).toBe(30);
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      "EXTENSION",
+      expect.stringContaining("毒丸資料")
+    );
+    // The poison row was dropped, so the buffer is empty afterwards.
+    expect(await flushHeartbeatBuffer()).toEqual([]);
+  });
+});
