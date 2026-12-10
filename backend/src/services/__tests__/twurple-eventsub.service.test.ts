@@ -1,6 +1,7 @@
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { cacheManager } from "../../utils/cache-manager";
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -45,6 +46,13 @@ jest.mock("../../config/session-write-authority", () => ({
 
 jest.mock("../../constants", () => ({
   WriteGuardKeys: {},
+  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg" },
+}));
+
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: {
+    invalidateTag: jest.fn().mockResolvedValue(1),
+  },
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,6 +62,7 @@ const log = logger as unknown as {
   error: jest.Mock;
 };
 const raw = prisma as unknown as { $executeRaw: jest.Mock };
+const cache = cacheManager as unknown as { invalidateTag: jest.Mock };
 
 function seedCheer(
   streamerId = "streamer-1",
@@ -66,6 +75,8 @@ function seedCheer(
     date,
     totalBits,
     eventCount,
+    failedBits: 0,
+    failedEvents: 0,
     failedAttempts: 0,
   });
 }
@@ -129,9 +140,33 @@ describe("TwurpleEventSubService flushCheerDailyAggBuffer (#15)", () => {
 
     expect(service.cheerDailyAggBuffer.size).toBe(1);
     const item = service.cheerDailyAggBuffer.get("streamer-1:2026-02-26");
+    // 第 2 輪審查 M4：寫入期間進來的新 cheer 只加在 live（50 bits / 1 件），
+    // 取走的舊項目（100 bits / 1 件）搬進 failed；新 cheer 不繼承 failedAttempts。
     expect(item).toEqual(
-      expect.objectContaining({ totalBits: 150, eventCount: 2, failedAttempts: 1 })
+      expect.objectContaining({
+        totalBits: 50,
+        eventCount: 1,
+        failedBits: 100,
+        failedEvents: 1,
+        failedAttempts: 1,
+      })
     );
+  });
+
+  it("writes live + failed totals together on the next flush (M4)", async () => {
+    seedCheer();
+    raw.$executeRaw.mockRejectedValueOnce(new Error("insert failed"));
+    await service.flushCheerDailyAggBuffer();
+    // 失敗後 buffer 只剩 failed 部分（100 bits）；再進一筆新 cheer（50 bits）
+    await service.incrementCheerDailyAgg("streamer-1", "2026-02-26T13:00:00.000Z", 50);
+    raw.$executeRaw.mockResolvedValue(1);
+
+    await service.flushCheerDailyAggBuffer();
+
+    // 下次 flush 寫入 live + failed 的總和（150 bits / 2 件）
+    const lastCall = raw.$executeRaw.mock.calls[raw.$executeRaw.mock.calls.length - 1];
+    expect(JSON.stringify(lastCall[0])).toContain("150");
+    expect(service.cheerDailyAggBuffer.size).toBe(0);
   });
 
   it("drops items after the max consecutive failures and logs an error", async () => {
@@ -155,5 +190,59 @@ describe("TwurpleEventSubService flushCheerDailyAggBuffer (#15)", () => {
       expect.stringContaining("streamer=streamer-1"),
       expect.anything()
     );
+    // 第 2 輪審查 M4：丟棄時失效 REVENUE_BITS_AGG，讓下次檢視從 cheer_events 重建。
+    expect(cache.invalidateTag).toHaveBeenCalledWith("revenue:bits-agg");
+  });
+
+  it("drops only the failed portion and keeps live cheers (M4)", async () => {
+    seedCheer();
+    raw.$executeRaw.mockRejectedValue(new Error("insert failed"));
+    await service.flushCheerDailyAggBuffer(); // 失敗 1 次：failed=100
+    await service.flushCheerDailyAggBuffer(); // 失敗 2 次：failed=100
+    // 第 3 次 flush 期間進來的新 cheer（live 50 bits）不受丟棄影響
+    raw.$executeRaw.mockImplementation(async () => {
+      await service.incrementCheerDailyAgg("streamer-1", "2026-02-26T14:00:00.000Z", 50);
+      throw new Error("insert failed");
+    });
+    await service.flushCheerDailyAggBuffer(); // 失敗 3 次：只丟 failed 部分
+
+    expect(service.cheerDailyAggBuffer.size).toBe(1);
+    const item = service.cheerDailyAggBuffer.get("streamer-1:2026-02-26");
+    expect(item).toEqual(
+      expect.objectContaining({
+        totalBits: 50,
+        eventCount: 1,
+        failedBits: 0,
+        failedEvents: 0,
+        failedAttempts: 0,
+      })
+    );
+    expect(cache.invalidateTag).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates the tag only once when several keys are dropped in one flush (M4)", async () => {
+    seedCheer("streamer-1", "2026-02-26", 100, 1);
+    seedCheer("streamer-2", "2026-02-26", 200, 2);
+    raw.$executeRaw.mockRejectedValue(new Error("insert failed"));
+
+    await service.flushCheerDailyAggBuffer();
+    await service.flushCheerDailyAggBuffer();
+    await service.flushCheerDailyAggBuffer();
+
+    expect(service.cheerDailyAggBuffer.size).toBe(0);
+    expect(cache.invalidateTag).toHaveBeenCalledTimes(1);
+    expect(cache.invalidateTag).toHaveBeenCalledWith("revenue:bits-agg");
+  });
+
+  it("does not throw when invalidateTag fails (M4)", async () => {
+    seedCheer();
+    raw.$executeRaw.mockRejectedValue(new Error("insert failed"));
+    cache.invalidateTag.mockRejectedValueOnce(new Error("redis down"));
+
+    await service.flushCheerDailyAggBuffer();
+    await service.flushCheerDailyAggBuffer();
+    await expect(service.flushCheerDailyAggBuffer()).resolves.toBeUndefined();
+
+    expect(service.cheerDailyAggBuffer.size).toBe(0);
   });
 });

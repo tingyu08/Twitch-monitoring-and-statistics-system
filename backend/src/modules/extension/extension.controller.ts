@@ -12,6 +12,11 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { cacheManager } from "../../utils/cache-manager";
 import {
+  isDataError,
+  isInfrastructureError,
+  errorCodeOf,
+} from "../../utils/db-errors";
+import {
   EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken,
   verifyAccessToken,
@@ -139,21 +144,6 @@ function overlapSecondsWithUnion(
     overlappedMs += Math.min(interval.endMs, endMs) - Math.max(interval.startMs, startMs);
   }
   return Math.floor(overlappedMs / 1000);
-}
-
-/** 是否為資料類錯誤（可據此認定毒丸）。連線類錯誤一律不是，避免 DB 斷線時誤丟資料。 */
-function isDataError(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string") {
-    if (code === "P1001" || code === "P1017" || code === "P2024") return false;
-    if (code.startsWith("P20") && code !== "P2024") return true;
-  }
-  const metaCode = (error as { meta?: { code?: unknown } } | null)?.meta?.code;
-  if (typeof metaCode === "string") {
-    // SQLSTATE 22（data exception）/ 23（integrity constraint violation）
-    return metaCode.startsWith("22") || metaCode.startsWith("23");
-  }
-  return false;
 }
 
 function buildHeartbeatKey(viewerId: string, channelId: string, date: Date): string {
@@ -579,43 +569,87 @@ async function flushEntries(
 
 type FlushAttemptResult = {
   written: PendingHeartbeat[];
-  dropped: PendingHeartbeat[];
-} | null;
+  /** 丟棄的項目，帶錯誤原因（log 才看得出為什麼丟）。 */
+  dropped: Array<{ pending: PendingHeartbeat; errorCode?: string }>;
+  /** 沒寫進去、要重排的項目（帶原本的 key）。 */
+  failed: Array<[string, PendingHeartbeat]>;
+};
 
 /**
  * 二分隔離毒丸：整批 transaction 失敗時對半重試，遞迴到單筆。
- * 單筆只有在「同一層的另一半有成功」時才認定是毒丸而丟棄（證明 DB 是通的，
- * 失敗是該筆資料本身的問題）；兩半都失敗時回傳 null，由呼叫端整批重排，
- * 絕不在 DB 斷線時丟資料。
+ * 單筆只有在錯誤屬資料類時才認定是毒丸而丟棄；連線類一律重排，絕不在 DB
+ * 斷線時丟資料。基礎設施錯誤（P1001 等連線類）提早中止：DB 斷線時再拆也
+ * 寫不進去，直接把整段回傳為 failed。
+ * 永不回傳 null（舊寫法兩半都失敗回 null，呼叫端整批重排或整批丟棄，
+ * DB 抖動時會把整半當毒丸丟掉）。
  */
 async function attemptFlushWithBisect(
   entries: Array<[string, PendingHeartbeat]>
 ): Promise<FlushAttemptResult> {
   try {
     const written = await flushEntries(entries);
-    return { written, dropped: [] };
-  } catch {
-    if (entries.length === 1) return null;
+    return { written, dropped: [], failed: [] };
+  } catch (error) {
+    if (isInfrastructureError(error)) {
+      return { written: [], dropped: [], failed: entries };
+    }
+    if (entries.length === 1) {
+      const [key, pending] = entries[0];
+      if (isDataError(error)) {
+        return {
+          written: [],
+          dropped: [{ pending, errorCode: errorCodeOf(error) }],
+          failed: [],
+        };
+      }
+      return { written: [], dropped: [], failed: [[key, pending]] };
+    }
     const mid = Math.ceil(entries.length / 2);
     const left = await attemptFlushWithBisect(entries.slice(0, mid));
     const right = await attemptFlushWithBisect(entries.slice(mid));
-    if (left === null && right === null) return null;
-    if (left === null) {
-      return {
-        written: right!.written,
-        dropped: [...right!.dropped, ...entries.slice(0, mid).map(([, p]) => p)],
-      };
-    }
-    if (right === null) {
-      return {
-        written: left.written,
-        dropped: [...left.dropped, ...entries.slice(mid).map(([, p]) => p)],
-      };
-    }
     return {
       written: [...left.written, ...right.written],
       dropped: [...left.dropped, ...right.dropped],
+      failed: [...left.failed, ...right.failed],
     };
+  }
+}
+
+/**
+ * 把 flush 失敗的項目排回 buffer（第 2 輪審查 M5）。
+ * Backstop：lastWatchedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
+ * 直接丟棄——server 本來就拒收這麼舊的 session。lastWatchedAt 是 server
+ * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
+ * 不要改用 heartbeatTimestamp（23h59m 才收到的區段第一次失敗就會被丟掉）。
+ * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey。
+ * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
+ */
+function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
+  const nowMs = Date.now();
+  let droppedCount = 0;
+  const droppedSamples: string[] = [];
+  for (const [key, pending] of entries) {
+    /* istanbul ignore next - defensive requeue guard during flush failure */
+    if (heartbeatBuffer.has(key)) continue;
+    if (nowMs - pending.lastWatchedAt.getTime() > HEARTBEAT_RETRY_WINDOW_MS) {
+      droppedCount += 1;
+      if (droppedSamples.length < 5) droppedSamples.push(pending.dedupKey);
+      continue;
+    }
+    heartbeatBuffer.set(key, pending);
+  }
+  if (droppedCount > 0) {
+    logger.error(
+      "EXTENSION",
+      `Heartbeat flush 丟棄 ${droppedCount} 筆超過 24 小時的待重試資料：${droppedSamples.join(", ")}${droppedCount > droppedSamples.length ? " 等" : ""}`
+    );
+  }
+  // 重排後可能暫時超出 buffer 上限（最多多一批），只告警，不裁剪。
+  if (heartbeatBuffer.size > HEARTBEAT_BUFFER_MAX_SIZE) {
+    logger.error(
+      "EXTENSION",
+      `Heartbeat buffer 超出上限（${heartbeatBuffer.size}/${HEARTBEAT_BUFFER_MAX_SIZE}），flush 持續失敗中`
+    );
   }
 }
 
@@ -647,54 +681,48 @@ export async function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
     heartbeatFlushFailureCount += 1;
     // 連續失敗達閾值時二分隔離毒丸；否則整批重排（dedup key 因 rollback 未被
     // 消耗，下次 flush 可重算，不遺失）。
+    let written: PendingHeartbeat[] = [];
+    let toRequeue: Array<[string, PendingHeartbeat]> = entries;
     if (heartbeatFlushFailureCount >= HEARTBEAT_FLUSH_POISON_BISECT_AFTER) {
       const result = await attemptFlushWithBisect(entries);
-      if (result !== null) {
-        if (result.dropped.length > 0) {
-          logger.error(
-            "EXTENSION",
-            `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料：${result.dropped
-              .map((p) => p.dedupKey)
-              .join(", ")}`
-          );
-        }
+      written = result.written;
+      toRequeue = result.failed;
+      if (result.dropped.length > 0) {
+        logger.error(
+          "EXTENSION",
+          `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料：${result.dropped
+            .map(
+              ({ pending, errorCode }) =>
+                `${pending.dedupKey}${errorCode ? ` (${errorCode})` : ""}`
+            )
+            .slice(0, 5)
+            .join(", ")}${result.dropped.length > 5 ? ` 等共 ${result.dropped.length} 筆` : ""}`
+        );
+      }
+      if (written.length > 0) {
         const affectedViewerIds = Array.from(
-          new Set(result.written.map((heartbeat) => heartbeat.viewerId))
+          new Set(written.map((heartbeat) => heartbeat.viewerId))
         );
         for (const viewerId of affectedViewerIds) {
           await cacheManager.invalidateTag(`viewer:${viewerId}`);
         }
+      }
+      // 第 2 輪審查 M5：計數器同時控制 backoff（scheduleHeartbeatFlush 用
+      // `1 << min(count, 5)` 決定重試間隔）。written > 0 或整批都有結果
+      // （failed 為空）才重置；failed 不為空且 written 為空時不重置，保住
+      // backoff——否則 DB 斷線期間 backoff 會從 32 倍掉回 1 倍，一直用基本
+      // 間隔打掛掉的 DB。代價是每次失敗都再 bisect 一次，基礎設施錯誤的提早
+      // 中止把這個代價壓到大約 1 個額外的 transaction。
+      if (written.length > 0 || result.failed.length === 0) {
         heartbeatFlushFailureCount = 0;
-        return result.written;
-      }
-      // 兩半都失敗：無法證明是毒丸；若錯誤屬資料類才丟棄，否則整批重排。
-      if (isDataError(error)) {
-        logger.error(
-          "EXTENSION",
-          `Heartbeat flush 連續失敗且屬資料錯誤，丟棄整批 ${entries.length} 筆：${entries
-            .map(([, p]) => p.dedupKey)
-            .join(", ")}`,
-          error
-        );
-        heartbeatFlushFailureCount = 0;
-        return [];
       }
     }
-    for (const [key, pending] of entries) {
-      /* istanbul ignore next - defensive requeue guard during flush failure */
-      if (!heartbeatBuffer.has(key)) {
-        heartbeatBuffer.set(key, pending);
-      }
+    // 重排（bisect 的 failed 與一般整批失敗都走這裡，24h backstop 兩邊都套用）。
+    requeueHeartbeats(toRequeue);
+    if (toRequeue.length > 0) {
+      logger.error("EXTENSION", "Flush heartbeat buffer failed", error);
     }
-    // 重排後可能暫時超出 buffer 上限（最多多一批），只告警，不裁剪。
-    if (heartbeatBuffer.size > HEARTBEAT_BUFFER_MAX_SIZE) {
-      logger.error(
-        "EXTENSION",
-        `Heartbeat buffer 超出上限（${heartbeatBuffer.size}/${HEARTBEAT_BUFFER_MAX_SIZE}），flush 持續失敗中`
-      );
-    }
-    logger.error("EXTENSION", "Flush heartbeat buffer failed", error);
-    return [];
+    return written;
   } finally {
     isHeartbeatFlushing = false;
     if (heartbeatBuffer.size > 0) {

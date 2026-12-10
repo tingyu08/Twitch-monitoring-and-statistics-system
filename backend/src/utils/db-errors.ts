@@ -1,0 +1,102 @@
+/**
+ * Prisma 資料庫錯誤分類（第 2 輪審查 M5）。
+ *
+ * 用途：判斷一筆寫入失敗是「資料本身有問題（毒丸，可以丟棄）」還是
+ * 「連線／暫時性問題（絕對不能丟，只能重排）」。
+ *
+ * 注意：專案用 Prisma 7 + `@prisma/adapter-pg`，driver adapter 路徑下的 raw
+ * query 錯誤格式未在本環境以真實 PostgreSQL 驗證過。已知兩種可能形狀都支援：
+ * (1) 舊引擎形狀：code=P2010 + meta.code=SQLSTATE；
+ * (2) adapter 形狀：SQLSTATE 藏在 meta.driverAdapterError.cause.code，
+ * 或直接映射成 P2002 等代碼。
+ * 部署前請以真實 PostgreSQL 觸發 23505／22003／23503 與一次連線中斷，
+ * 把 error.constructor.name、code、meta 記下來，確認實際格式後再調整。
+ * 單元測試用手寫的 { code, meta: { code } } 寫不出這個差異，測不出來。
+ */
+
+/** 明確屬於資料錯誤的 Prisma 代碼（SQLSTATE 22／23 類）。 */
+const DATA_ERROR_CODES = new Set([
+  "P2000", // 值超出欄位長度（22001）
+  "P2002", // 唯一約束違反（23505；adapter 會把 23505 映射成 P2002）
+  "P2003", // 外鍵約束違反（23503）
+  "P2004", // 約束違反
+  "P2005", // 值無效
+  "P2006", // 值無效
+  "P2007", // 資料驗證錯誤
+  "P2011", // 空值約束違反（23502）
+  "P2012", // 缺少必要值
+  "P2013", // 缺少必要參數
+  "P2019", // 輸入錯誤
+  "P2020", // 值超出範圍（22003）
+  "P2023", // 資料不一致
+]);
+
+/** 從錯誤物件裡挖出 SQLSTATE（兩種形狀都支援）。 */
+function sqlStateCode(error: unknown): string | null {
+  const meta = (error as { meta?: unknown } | null)?.meta;
+  if (!meta || typeof meta !== "object") return null;
+  const direct = (meta as { code?: unknown }).code;
+  if (typeof direct === "string") return direct;
+  // adapter 形狀：SQLSTATE 藏在 meta.driverAdapterError.cause.code
+  const cause = (
+    meta as { driverAdapterError?: { cause?: { code?: unknown } } }
+  ).driverAdapterError?.cause?.code;
+  if (typeof cause === "string") return cause;
+  return null;
+}
+
+/**
+ * 是否為資料類錯誤（可據此認定毒丸）。
+ * P2010（raw query 失敗）只有在 SQLSTATE 是 22（data exception）／23
+ * （integrity constraint violation）類時才算資料錯誤；舊寫法看到 P20
+ * 開頭就當資料錯誤，但 raw query 的失敗一律是 P2010、真正的 SQLSTATE 藏在
+ * meta.code，所以死鎖、statement timeout、管理員關機、連線數爆掉都會被誤判。
+ * 其餘一律視為 transient：P1xxx、P2024（連線池逾時）、P2028（transaction
+ * 逾時）、P2034（寫入衝突）、非 Prisma 錯誤（pg ECONNREFUSED、RangeError、
+ * TypeError 等）。
+ */
+export function isDataError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string") {
+    if (code === "P2010") {
+      const sqlState = sqlStateCode(error);
+      return (
+        sqlState !== null && (sqlState.startsWith("22") || sqlState.startsWith("23"))
+      );
+    }
+    if (DATA_ERROR_CODES.has(code)) return true;
+  }
+  return false;
+}
+
+/** 確定的基礎設施／連線類錯誤代碼：bisect 遇到就提早中止，不再往下拆。 */
+const INFRASTRUCTURE_ERROR_CODES = new Set([
+  "P1001", // 連不上資料庫伺服器
+  "P1002", // 連線逾時
+  "P1008", // 操作逾時
+  "P1017", // 連線已關閉
+  "P2024", // 連線池逾時
+  "P2037", // 連線數過多
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+]);
+
+/**
+ * 是否為確定的基礎設施／連線類錯誤。
+ * 未知錯誤（沒有錯誤碼）回傳 false：仍拆到單筆，這樣碰到沒有錯誤碼的毒丸時，
+ * 同批的其他筆仍能寫入。
+ */
+export function isInfrastructureError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && INFRASTRUCTURE_ERROR_CODES.has(code);
+}
+
+/** 取出錯誤的 code 字串（沒有就回傳 undefined），供 log 標註丟棄原因。 */
+export function errorCodeOf(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}

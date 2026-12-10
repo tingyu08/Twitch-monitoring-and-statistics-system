@@ -1,0 +1,74 @@
+/**
+ * Tests for the shared Prisma error classifier (Round 2 review, M5).
+ * The classifier is shared by the heartbeat bisect and the cheer flush.
+ */
+import { isDataError, isInfrastructureError, errorCodeOf } from "../db-errors";
+
+function prismaError(code: string, meta?: Record<string, unknown>) {
+  return Object.assign(new Error(`Prisma error ${code}`), { code, meta });
+}
+
+describe("isDataError", () => {
+  it("treats allowlisted Prisma codes as data errors", () => {
+    for (const code of ["P2000", "P2002", "P2003", "P2004", "P2011", "P2019", "P2023"]) {
+      expect(isDataError(prismaError(code))).toBe(true);
+    }
+  });
+
+  it("treats P2010 as a data error only for SQLSTATE 22/23 in meta.code", () => {
+    expect(isDataError(prismaError("P2010", { code: "23505" }))).toBe(true);
+    expect(isDataError(prismaError("P2010", { code: "22003" }))).toBe(true);
+    expect(isDataError(prismaError("P2010", { code: "40001" }))).toBe(false);
+    expect(isDataError(prismaError("P2010"))).toBe(false);
+  });
+
+  it("reads the SQLSTATE from the driver-adapter error shape", () => {
+    const error = prismaError("P2010", {
+      driverAdapterError: { cause: { code: "23505" } },
+    });
+    expect(isDataError(error)).toBe(true);
+  });
+
+  it("treats connection and timeout codes as transient, not data errors", () => {
+    for (const code of ["P1001", "P1002", "P1008", "P1017", "P2024", "P2028", "P2034"]) {
+      expect(isDataError(prismaError(code))).toBe(false);
+    }
+  });
+
+  it("treats plain and non-Prisma errors as transient", () => {
+    expect(isDataError(new Error("tx boom"))).toBe(false);
+    expect(isDataError(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))).toBe(
+      false
+    );
+    expect(isDataError(null)).toBe(false);
+  });
+});
+
+describe("isInfrastructureError", () => {
+  it("matches Prisma connection codes", () => {
+    for (const code of ["P1001", "P1002", "P1008", "P1017", "P2024", "P2037"]) {
+      expect(isInfrastructureError(prismaError(code))).toBe(true);
+    }
+  });
+
+  it("matches pg driver connection error codes", () => {
+    for (const code of ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EPIPE"]) {
+      expect(
+        isInfrastructureError(Object.assign(new Error(code), { code }))
+      ).toBe(true);
+    }
+  });
+
+  it("does not match data errors or plain errors", () => {
+    expect(isInfrastructureError(prismaError("P2003"))).toBe(false);
+    expect(isInfrastructureError(new Error("tx boom"))).toBe(false);
+  });
+});
+
+describe("errorCodeOf", () => {
+  it("returns the string code and undefined otherwise", () => {
+    expect(errorCodeOf(prismaError("P2003"))).toBe("P2003");
+    expect(errorCodeOf(new Error("no code"))).toBeUndefined();
+    expect(errorCodeOf(null)).toBeUndefined();
+  });
+});

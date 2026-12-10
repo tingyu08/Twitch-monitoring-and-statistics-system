@@ -210,12 +210,13 @@ describe("StreamerService", () => {
 
     it("should match weekly rows whose bucketDate comes back as a Date object", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      // 取一週前的星期一（與實作相同的本地星期算法；一定落在 90 天範圍的週格子裡）
+      // 取一週前的星期一（UTC 算法；一定落在 90 天範圍的週格子裡）。
+      // 第 2 輪審查 M3：舊測試用本地 getDay，時區非 UTC 時算出的週一會差一天。
       const ref = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const d = new Date(ref);
-      const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      d.setDate(diff);
+      d.setUTCHours(0, 0, 0, 0);
+      const day = d.getUTCDay();
+      d.setUTCDate(d.getUTCDate() + (day === 0 ? -6 : 1 - day));
       const mondayKey = d.toISOString().split("T")[0];
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         {
@@ -316,26 +317,67 @@ describe("StreamerService", () => {
     });
 
     it("should map weekly aggregate row values when bucketDate matches week key", async () => {
+      // 第 2 輪審查 M3：舊測試用 `now - 7d` 配本地 getDay 算 weekKey。新的 cutoff
+      // 是今天午夜往前 6 天：當天是週日時，`now-7d` 落在上上週日、對應兩週前的
+      // 週一，新 cutoff 卻落在上週一，算出的 key 不在 map 裡。改用 fake timers
+      // 固定在週日與週一，key 一律用 UTC 算。
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      jest.useFakeTimers();
+      try {
+        // 週日 2026-03-08：7d 範圍從上週一 2026-03-02 開始，只跨 1 週。
+        jest.setSystemTime(new Date("2026-03-08T12:00:00.000Z"));
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+          { bucketDate: "2026-03-02", totalSeconds: "7200", sessionCount: "3" },
+        ]);
+        const sundayRes = await getStreamerTimeSeries("s_weekly_match_sun", "7d", "week");
+        const sundayPoint = sundayRes.data.find((entry) => entry.date === "2026-03-02");
+        expect(sundayPoint).toBeDefined();
+        expect(sundayPoint?.totalHours).toBe(2);
+        expect(sundayPoint?.sessionCount).toBe(3);
+        expect(sundayRes.data).toHaveLength(1);
 
-      const now = new Date();
-      const startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      const weekStart = new Date(startDate);
-      const day = weekStart.getDay();
-      const diff = weekStart.getDate() - day + (day === 0 ? -6 : 1);
-      weekStart.setDate(diff);
-      const weekKey = weekStart.toISOString().split("T")[0];
+        // 週一 2026-03-09：7d 範圍從 2026-03-03 開始，跨 2026-03-02 與
+        // 2026-03-09 兩週（ceil((now-cutoff)/WEEK) 會錯算成 1 週）。
+        // 注意：streamerId 換一個，否則第二次呼叫會命中第一次的快取。
+        jest.setSystemTime(new Date("2026-03-09T12:00:00.000Z"));
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+          { bucketDate: "2026-03-09", totalSeconds: "3600", sessionCount: "1" },
+        ]);
+        const mondayRes = await getStreamerTimeSeries("s_weekly_match_mon", "7d", "week");
+        expect(mondayRes.data).toHaveLength(2);
+        expect(mondayRes.data.map((entry) => entry.date)).toEqual([
+          "2026-03-02",
+          "2026-03-09",
+        ]);
+        const mondayPoint = mondayRes.data.find((entry) => entry.date === "2026-03-09");
+        expect(mondayPoint).toBeDefined();
+        expect(mondayPoint?.totalHours).toBe(1);
+        expect(mondayPoint?.sessionCount).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
 
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { bucketDate: weekKey, totalSeconds: "7200", sessionCount: "3" },
-      ]);
-
-      const res = await getStreamerTimeSeries("s_weekly_match", "7d", "week");
-      const point = res.data.find((entry) => entry.date === weekKey);
-
-      expect(point).toBeDefined();
-      expect(point?.totalHours).toBe(2);
-      expect(point?.sessionCount).toBe(3);
+    it("should return exactly N daily points ending today (M3)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      jest.useFakeTimers();
+      try {
+        // 週三 2026-03-11 15:30 UTC：7d 應為 03-05～03-11，剛好 7 點、最後一點是今天。
+        jest.setSystemTime(new Date("2026-03-11T15:30:00.000Z"));
+        const res = await getStreamerTimeSeries("s_daily_exact", "7d", "day");
+        expect(res.data.map((entry) => entry.date)).toEqual([
+          "2026-03-05",
+          "2026-03-06",
+          "2026-03-07",
+          "2026-03-08",
+          "2026-03-09",
+          "2026-03-10",
+          "2026-03-11",
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("should build weekly buckets correctly when start date is Sunday", async () => {

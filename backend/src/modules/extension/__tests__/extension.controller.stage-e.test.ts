@@ -562,7 +562,13 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         if (JSON.stringify(args).includes("viewer-poison")) {
-          throw new Error("insert violates foreign key");
+          // 第 2 輪審查 M5：毒丸必須帶資料類錯誤碼（P2003 外鍵違反），
+          // 新的 isDataError 才會認定丟棄；沒有 code 的 plain Error 是 transient。
+          const fkError = new Error("insert violates foreign key") as Error & {
+            code: string;
+          };
+          fkError.code = "P2003";
+          throw fkError;
         }
         const sqlText = JSON.stringify(args[0]);
         // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
@@ -603,5 +609,134 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     );
     // The poison row was dropped, so the buffer is empty afterwards.
     expect(await flushHeartbeatBuffer()).toEqual([]);
+  });
+
+  it("requeues (does not drop) a transient single-row failure (M5)", async () => {
+    const mockLogger = jest.requireMock("../../../utils/logger").logger;
+    const tsGood = new Date(Date.now() - 60_000).toISOString();
+    const tsTransient = new Date(Date.now() - 120_000).toISOString();
+    const goodKey = `viewer-good:ch-goodchannel:${tsGood}:30`;
+
+    await sendHeartbeat("viewer-good", "goodchannel", 30, tsGood);
+    await sendHeartbeat("viewer-transient", "transientchannel", 30, tsTransient);
+
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        if (JSON.stringify(args).includes("viewer-transient")) {
+          // 沒有 code 的 plain Error：新分類器視為 transient，絕對不丟棄。
+          throw new Error("connection reset");
+        }
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-good" }];
+        }
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [{ dedupKey: goodKey }];
+        }
+        return [];
+      }),
+    };
+    let txCalls = 0;
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => {
+        txCalls += 1;
+        if (txCalls <= 6) {
+          throw new Error("tx boom");
+        }
+        return cb(txMock);
+      }
+    );
+
+    let written: Awaited<ReturnType<typeof flushHeartbeatBuffer>> = [];
+    for (let i = 0; i < 5; i++) {
+      written = await flushHeartbeatBuffer();
+    }
+
+    expect(written).toHaveLength(1);
+    expect(written[0].viewerId).toBe("viewer-good");
+    expect(mockLogger.error).not.toHaveBeenCalledWith(
+      "EXTENSION",
+      expect.stringContaining("毒丸資料")
+    );
+    // transient 項目被重排而非丟棄：下一次 flush 會再試一次（新的 $transaction）。
+    const callsAfterBisect = txCalls;
+    await flushHeartbeatBuffer();
+    expect(txCalls).toBeGreaterThan(callsAfterBisect);
+  });
+
+  it("aborts the bisect early on infrastructure errors (M5)", async () => {
+    const tsA = new Date(Date.now() - 60_000).toISOString();
+    const tsB = new Date(Date.now() - 120_000).toISOString();
+
+    await sendHeartbeat("viewer-a", "achannel", 30, tsA);
+    await sendHeartbeat("viewer-b", "bchannel", 30, tsB);
+
+    const infraError = new Error("Can't reach database server") as Error & {
+      code: string;
+    };
+    infraError.code = "P1001";
+    let txCalls = 0;
+    (prisma.$transaction as jest.Mock).mockImplementation(async () => {
+      txCalls += 1;
+      throw infraError;
+    });
+
+    for (let i = 0; i < 5; i++) {
+      await flushHeartbeatBuffer();
+    }
+
+    // flush 1–4：各 1 個 tx。flush 5：direct 1 個 + bisect 整批 1 個後提早中止
+    // （不再拆成單筆），共 2 個。合計 6 個，不是舊寫法的 4 + 4 = 8 個。
+    expect(txCalls).toBe(6);
+    // 兩筆都還在 buffer：下一次 flush 會再試（新的 $transaction）。
+    const callsAfter = txCalls;
+    await flushHeartbeatBuffer();
+    expect(txCalls).toBeGreaterThan(callsAfter);
+  });
+
+  it("keeps the failure counter (and backoff) during an outage (M5)", async () => {
+    const tsA = new Date(Date.now() - 60_000).toISOString();
+    const tsB = new Date(Date.now() - 120_000).toISOString();
+
+    await sendHeartbeat("viewer-a", "achannel", 30, tsA);
+    await sendHeartbeat("viewer-b", "bchannel", 30, tsB);
+
+    let txCalls = 0;
+    (prisma.$transaction as jest.Mock).mockImplementation(async () => {
+      txCalls += 1;
+      throw new Error("tx boom");
+    });
+
+    for (let i = 0; i < 6; i++) {
+      await flushHeartbeatBuffer();
+    }
+
+    // flush 1–4：各 1 個 tx。flush 5：direct 1 + bisect 3（整批 + 2 單筆）= 4。
+    // flush 6：written 為 0 且 failed 不為空 → 計數器不重置，照樣 bisect = 4。
+    // 合計 12。若重置了，flush 6 只會花 1 個 tx（合計 9）。
+    expect(txCalls).toBe(12);
+  });
+
+  it("drops entries older than 24h on the normal requeue path (M5)", async () => {
+    const mockLogger = jest.requireMock("../../../utils/logger").logger;
+    const ts = new Date(Date.now() - 60_000).toISOString();
+
+    await sendHeartbeat("viewer-old", "oldchannel", 30, ts);
+
+    (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("tx boom"));
+
+    await flushHeartbeatBuffer(); // 第 1 次失敗（< 5 次）：一般整批重排
+    // 25 小時後：backstop 讓下一次重排直接丟棄，不再重試。
+    jest.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+    await flushHeartbeatBuffer();
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      "EXTENSION",
+      expect.stringContaining("超過 24 小時")
+    );
+    // buffer 已空：再 flush 不會再發新的 $transaction。
+    const callsAfterDrop = (prisma.$transaction as jest.Mock).mock.calls.length;
+    await flushHeartbeatBuffer();
+    expect((prisma.$transaction as jest.Mock).mock.calls.length).toBe(callsAfterDrop);
   });
 });

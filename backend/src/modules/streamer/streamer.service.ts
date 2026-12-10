@@ -75,6 +75,28 @@ function resolveRangeDays(range: string): number {
   return 30;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+
+/**
+ * 第 2 輪審查 M3：UTC 午夜起算（不改傳入的物件）。
+ * 舊寫法用 `now - days*DAY` 當 cutoff：cutoff 是「現在的時刻」，第一天只剩
+ * 一部分、最後一天（今天）不在 key 裡，圖表永遠漏掉今天。
+ */
+function startOfUTCDay(date: Date): Date {
+  const d = new Date(date.getTime());
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+}
+
+/** 該日期所在週的週一（UTC 午夜起算，不改傳入的物件）。 */
+function startOfUTCWeek(date: Date): Date {
+  const d = startOfUTCDay(date);
+  const day = d.getUTCDay(); // 0 = 週日
+  d.setUTCDate(d.getUTCDate() + (day === 0 ? -6 : 1 - day));
+  return d;
+}
+
 async function getChannelIdByStreamerId(streamerId: string): Promise<string | null> {
   const cacheKey = `streamer:${streamerId}:channelId`;
   return cacheManager.getOrSet(
@@ -399,7 +421,17 @@ export async function getStreamerTimeSeries(
     async () => {
       const now = new Date();
       const days = resolveRangeDays(range);
-      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      // 第 2 輪審查 M3：cutoff 是「今天 UTC 午夜往前 (days-1) 天」，剛好 N 天、
+      // 最後一天是今天且第一天完整。舊寫法 `now - days*DAY` 讓第一天只剩一部分、
+      // 今天不在 key 裡。注意：只有 getStreamerTimeSeries 改這裡；summary、
+      // heatmap、game stats 仍是滾動視窗，同一頁上視窗定義會略有不同（這輪不擴大範圍）。
+      const cutoffDate = new Date(
+        startOfUTCDay(now).getTime() - (days - 1) * DAY_MS
+      );
+      // 週粒度 SQL 下界用 cutoff 所在週的週一：否則第一個 bucket 只統計
+      // cutoff 那天到週日，但 key 標的是那週週一，第一根柱子會被低估。
+      const queryCutoffDate =
+        granularity === "week" ? startOfUTCWeek(cutoffDate) : cutoffDate;
 
       const channelId = await getChannelIdByStreamerId(streamerId);
 
@@ -420,12 +452,12 @@ export async function getStreamerTimeSeries(
             COUNT(*)::integer AS "sessionCount"
           FROM stream_sessions
           WHERE "channelId" = ${channelId}
-            AND "startedAt" >= ${cutoffDate}
+            AND "startedAt" >= ${queryCutoffDate}
           GROUP BY "startedAt"::date
           ORDER BY "bucketDate" ASC
         `);
 
-        return buildDailyTimeSeries(rows, range, cutoffDate, now);
+        return buildDailyTimeSeries(rows, range, cutoffDate);
       }
 
       const rows = await prisma.$queryRaw<TimeSeriesAggregateRow[]>(Prisma.sql`
@@ -435,7 +467,7 @@ export async function getStreamerTimeSeries(
           COUNT(*)::integer AS "sessionCount"
         FROM stream_sessions
         WHERE "channelId" = ${channelId}
-          AND "startedAt" >= ${cutoffDate}
+          AND "startedAt" >= ${queryCutoffDate}
         GROUP BY date_trunc('week', "startedAt")::date
         ORDER BY "bucketDate" ASC
       `);
@@ -450,14 +482,15 @@ export async function getStreamerTimeSeries(
 function buildDailyTimeSeries(
   rows: TimeSeriesAggregateRow[],
   range: string,
-  startDate: Date,
-  endDate: Date
+  startDate: Date
 ): TimeSeriesResponse {
   const dataMap = new Map<string, { totalSeconds: number; count: number }>();
 
-  const dayCount = Math.ceil((endDate.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000));
+  // 第 2 輪審查 M3：從 cutoff（UTC 午夜）起算，剛好 days 個點、最後一點是今天。
+  // 不再用 ceil((end-start)/DAY)：cutoff 是「現在的時刻」時，第一天只剩一部分。
+  const dayCount = resolveRangeDays(range);
   for (let i = 0; i < dayCount; i++) {
-    const date = new Date(startDate.getTime() + i * 24 * 60 * 60 * 1000);
+    const date = new Date(startDate.getTime() + i * DAY_MS);
     const dateKey = date.toISOString().split("T")[0];
     dataMap.set(dateKey, { totalSeconds: 0, count: 0 });
   }
@@ -488,11 +521,7 @@ function buildDailyTimeSeries(
 }
 
 function getWeekStartIso(date: Date): string {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-  d.setDate(diff);
-  return d.toISOString().split("T")[0];
+  return startOfUTCWeek(date).toISOString().split("T")[0];
 }
 
 function buildWeeklyTimeSeries(
@@ -503,11 +532,16 @@ function buildWeeklyTimeSeries(
 ): TimeSeriesResponse {
   const dataMap = new Map<string, { totalSeconds: number; count: number }>();
 
-  const weekCount = Math.ceil(
-    (endDate.getTime() - startDate.getTime()) / (7 * 24 * 60 * 60 * 1000)
-  );
+  // 第 2 輪審查 M3：從 cutoff 所在週的週一迭代到今天所在週的週一。
+  // 週數用毫秒算（兩端都是週一 00:00 UTC，剛好是整數；7d 跨週一時 ceil
+  // ((now-cutoff)/WEEK) 會算成 1，實際跨 2 週）。數字計數器迭代，不用 ISO
+  // 字串比對當迴圈條件：測試把 toISOString mock 成常數時，字串比對會無限迴圈。
+  const firstWeekStart = startOfUTCWeek(startDate);
+  const lastWeekStart = startOfUTCWeek(endDate);
+  const weekCount =
+    Math.round((lastWeekStart.getTime() - firstWeekStart.getTime()) / WEEK_MS) + 1;
   for (let i = 0; i < weekCount; i++) {
-    const date = new Date(startDate.getTime() + i * 7 * 24 * 60 * 60 * 1000);
+    const date = new Date(firstWeekStart.getTime() + i * WEEK_MS);
     const weekKey = getWeekStartIso(date);
     if (!dataMap.has(weekKey)) {
       dataMap.set(weekKey, { totalSeconds: 0, count: 0 });

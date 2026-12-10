@@ -50,7 +50,8 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
-import { WriteGuardKeys } from "../constants";
+import { WriteGuardKeys, CacheTags } from "../constants";
+import { cacheManager } from "../utils/cache-manager";
 
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const EVENTSUB_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "job";
@@ -104,6 +105,24 @@ type ApiClientWithEventSub = {
   };
 };
 
+/**
+ * cheer 日聚合 buffer 項目（第 2 輪審查 M4）。
+ * live（totalBits/eventCount）與 failed（failedBits/failedEvents）分開追蹤：
+ * 寫入失敗時，取走的項目總數搬進 failed 欄位；寫入期間進來的新 cheer 只加在
+ * live，不繼承 failedAttempts。連續失敗達上限時只丟棄 failed 部分，live 保留。
+ */
+type CheerDailyAggItem = {
+  streamerId: string;
+  date: string;
+  totalBits: number;
+  eventCount: number;
+  failedBits: number;
+  failedEvents: number;
+  // 連續寫入失敗次數：超過上限就丟棄 failed 部分，避免一筆確定性壞資料
+  //（例如 ::date 轉型失敗）讓整批永遠重試、卡住其他好資料。
+  failedAttempts: number;
+};
+
 class TwurpleEventSubService {
   // EventSubMiddleware 透過動態導入，使用 unknown 類型
   private middleware: unknown = null;
@@ -113,18 +132,7 @@ class TwurpleEventSubService {
   private subscribedChannels: Set<string> = new Set();
   private cheerDailyAggReady = false;
   private cheerDailyAggInitPromise: Promise<void> | null = null;
-  private cheerDailyAggBuffer = new Map<
-    string,
-    {
-      streamerId: string;
-      date: string;
-      totalBits: number;
-      eventCount: number;
-      // 連續寫入失敗次數：超過上限就丟棄，避免一筆確定性壞資料
-      //（例如 ::date 轉型失敗）讓整批永遠重試、卡住其他好資料。
-      failedAttempts: number;
-    }
-  >();
+  private cheerDailyAggBuffer = new Map<string, CheerDailyAggItem>();
   private cheerDailyAggFlushTimer: NodeJS.Timeout | null = null;
   private cheerDailyAggFlushing = false;
   private readonly CHEER_DAILY_AGG_FLUSH_INTERVAL_MS = Number(
@@ -220,6 +228,8 @@ class TwurpleEventSubService {
         date,
         totalBits: bits,
         eventCount: 1,
+        failedBits: 0,
+        failedEvents: 0,
         failedAttempts: 0,
       });
     }
@@ -253,9 +263,7 @@ class TwurpleEventSubService {
     // 正在跑的 INSERT 漏掉；先取走才能讓新 cheer 累計到新的 buffer 項目。
     // 只有「已取走」的項目才需要加回（`taken` 在 try 外宣告、delete 後才
     // 賦值；`ensureCheerDailyAggTable` 在取走之前，失敗時什麼都沒取走）。
-    let taken: Array<
-      [string, { streamerId: string; date: string; totalBits: number; eventCount: number; failedAttempts: number }]
-    > = [];
+    let taken: Array<[string, CheerDailyAggItem]> = [];
     try {
       await this.ensureCheerDailyAggTable();
 
@@ -268,8 +276,9 @@ class TwurpleEventSubService {
       }
       taken = entries;
 
+      // 下次 flush 寫入 live + failed 的總和；成功後兩者一起清掉。
       const values = entries.map(([, item]) =>
-        Prisma.sql`(${item.streamerId}::text, ${item.date}::date, ${item.totalBits}::integer, ${item.eventCount}::integer, CURRENT_TIMESTAMP)`
+        Prisma.sql`(${item.streamerId}::text, ${item.date}::date, ${(item.totalBits + item.failedBits)}::integer, ${(item.eventCount + item.failedEvents)}::integer, CURRENT_TIMESTAMP)`
       );
 
       if (values.length > 0) {
@@ -283,34 +292,58 @@ class TwurpleEventSubService {
         `));
       }
     } catch (error) {
-      // 第 1 輪審查 #15：失敗時把取走的項目加回目前 buffer 內同 key 的項目
-      //（寫入期間進來的新 cheer 不會丟）。連續失敗超過上限就丟棄並記 error，
-      // 避免確定性壞資料讓整批永遠重試、卡住其他好資料。
-      // 重複計算風險（可接受，cheer 聚合是估算性質的統計）：(1) withDbRetry
-      // 內部重試時「commit 成功但連線斷掉」會重算一次；(2) 最終失敗又被加回，
-      // 下次 flush 成功時也會重算一次。重試節奏是下一個 flush 週期（2 秒），
-      // 不立即重試（withDbRetry 內部已 backoff 約 6–12 秒）。
-      // 注意：重試期間 cheerDailyAggFlushing=true，滿額強制 flush 不會執行，
-      // buffer 可能暫時超過 5000 筆軟上限，可以接受。
+      // 第 1 輪審查 #15 延續：重複計算風險（可接受，cheer 聚合是估算性質的統計）：
+      // (1) withDbRetry 內部重試時「commit 成功但連線斷掉」會重算一次；
+      // (2) 失敗的 failed 部分被加回，下次 flush 成功時也會重算一次。
+      // 重試節奏是下一個 flush 週期（2 秒），不立即重試（withDbRetry 內部已
+      // backoff 約 6–12 秒）。注意：重試期間 cheerDailyAggFlushing=true，
+      // 滿額強制 flush 不會執行，buffer 可能暫時超過 5000 筆軟上限，可以接受。
+      // 第 2 輪審查 M4：失敗時只把取走的項目總數（live + failed）搬進目前
+      // buffer 同 key 項目的 failed 欄位；寫入期間進來的新 cheer 只加在 live，
+      // 不繼承 failedAttempts。連續失敗超過上限時只丟棄 failed 部分（live 保留），
+      // 並失效 REVENUE_BITS_AGG 讓下次 revenue 檢視從 cheer_events 重建。
+      // 丟的是整個 taken（live + failed），current 完全不動：不要先把 taken 併進
+      // current.failed 再丟，否則 current 的 failed 欄位語意會變亂。
+      // 註：current 一定是取走之後才新建的，它的 failed 欄位必定是 0（帶 failed
+      // 部分的項目都在 taken 裡，Map 的 key 不重複）；max 當防禦。
+      let droppedAny = false;
       for (const [key, item] of taken) {
         const attempts = item.failedAttempts + 1;
         if (attempts >= this.CHEER_DAILY_AGG_MAX_FAILED_FLUSHES) {
           logger.error(
             "TwurpleEventSub",
-            `cheer_daily_agg 連續 ${attempts} 次寫入失敗，丟棄 streamer=${item.streamerId} date=${item.date} totalBits=${item.totalBits} eventCount=${item.eventCount}`,
+            `cheer_daily_agg 連續 ${attempts} 次寫入失敗，丟棄 streamer=${item.streamerId} date=${item.date} totalBits=${item.totalBits + item.failedBits} eventCount=${item.eventCount + item.failedEvents}`,
             error
           );
+          droppedAny = true;
           continue;
         }
         const current = this.cheerDailyAggBuffer.get(key);
         if (current) {
-          current.totalBits += item.totalBits;
-          current.eventCount += item.eventCount;
+          current.failedBits += item.totalBits + item.failedBits;
+          current.failedEvents += item.eventCount + item.failedEvents;
           current.failedAttempts = Math.max(current.failedAttempts, attempts);
           this.cheerDailyAggBuffer.set(key, current);
         } else {
-          this.cheerDailyAggBuffer.set(key, { ...item, failedAttempts: attempts });
+          this.cheerDailyAggBuffer.set(key, {
+            ...item,
+            totalBits: 0,
+            eventCount: 0,
+            failedAttempts: attempts,
+          });
         }
+      }
+      if (droppedAny) {
+        // 丟棄的只是 cheer_daily_agg 這個衍生快取：cheer_events 有原始紀錄，
+        // 下次 revenue 檢視會從 cheer_events 覆寫最近 3 天重建。一次 flush 最多
+        // 失效一次。註：失效的只是 bits_daily_agg_recent_refresh 這個 key；
+        // getBitsStats 結果本身的快取仍要等 5 分鐘 TTL 到期，之後
+        // refreshBitsDailyAgg 覆寫最近 3 天才算修好（最多 5 分鐘延遲，可接受）。
+        // 不用 isDataError 分類：refreshBitsDailyAgg 對最近 3 天是覆寫，buffer
+        // 留著也沒用；3 次失敗不到 1 分鐘，丟棄的日期一定落在 3 天重建視窗內。
+        void cacheManager.invalidateTag(CacheTags.REVENUE_BITS_AGG).catch((err) =>
+          logger.warn("TwurpleEventSub", "invalidate REVENUE_BITS_AGG failed", err)
+        );
       }
       logger.warn("TwurpleEventSub", "flush cheer_daily_agg buffer failed", error);
     } finally {
