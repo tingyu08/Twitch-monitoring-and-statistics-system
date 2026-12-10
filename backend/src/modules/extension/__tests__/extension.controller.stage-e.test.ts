@@ -290,6 +290,32 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
     expect(written[0].viewerId).toBe("viewer-ok");
     expect(written[0].watchSeconds).toBe(60);
   });
+
+  it("filters out viewers who opted out of collectDailyWatchTime (H1)", async () => {
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    await sendHeartbeat("viewer-no-watch", "eligchannel1", 60, ts1);
+
+    // 模擬該 viewer 的 collectDailyWatchTime = false：資格查詢回空
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("FROM viewers")) {
+          return [];
+        }
+        return [];
+      }),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(0);
+    const sqlText = JSON.stringify((txMock.$queryRaw as jest.Mock).mock.calls);
+    expect(sqlText).toContain("viewer_privacy_consents");
+    expect(sqlText).toContain("collectDailyWatchTime");
+  });
 });
 
 describe("flushHeartbeatBuffer – interval union clipping (#6)", () => {

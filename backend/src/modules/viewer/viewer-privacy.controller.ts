@@ -9,6 +9,7 @@ import { Request, Response } from "express";
 import { prisma } from "../../db/prisma";
 import {
   privacyConsentService,
+  PRIVACY_COLLECT_FIELDS,
   type PrivacySettingsUpdate,
 } from "../../services/privacy-consent.service";
 import { accountDeletionService } from "../../services/account-deletion.service";
@@ -89,19 +90,10 @@ export class ViewerPrivacyController {
 
       const settings: PrivacySettingsUpdate = req.body;
 
-      // 驗證輸入
-      const validFields = [
-        "collectDailyWatchTime",
-        "collectWatchTimeDistribution",
-        "collectMonthlyAggregates",
-        "collectChatMessages",
-        "collectInteractions",
-        "collectInteractionFrequency",
-        "collectBadgeProgress",
-        "collectFootprintData",
-        "collectRankings",
-        "collectRadarAnalysis",
-      ];
+      // 驗證輸入。第 3 輪審查 H1：欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
+      // 來源，和 Zod schema 共用同一份；schema 已擋掉拼錯的欄位，這裡是第二
+      // 道防線（viewer-privacy-full.test.ts 的 /無效的欄位/ 測試依賴它）。
+      const validFields: readonly string[] = PRIVACY_COLLECT_FIELDS;
 
       const invalidFields = Object.keys(settings).filter((key) => !validFields.includes(key));
 
@@ -114,6 +106,13 @@ export class ViewerPrivacyController {
 
       // 更新設定
       const updatedConsent = await privacyConsentService.updateConsent(viewer.id, settings);
+
+      // 第 3 輪審查 H1：collectChatMessages 有變動時，讓 viewer lookup 快取
+      // 立刻失效（跟 updatePrivacySettings 的做法一樣；正確性由 flush 時的
+      // 資格過濾保證，快取只清得到本 instance）。
+      if ("collectChatMessages" in settings) {
+        viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
+      }
 
       // 記錄審計日誌
       await prisma.privacyAuditLog.create({

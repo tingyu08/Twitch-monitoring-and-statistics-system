@@ -493,6 +493,43 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(txSql).not.toContain("viewer-paused");
   });
 
+  it("flushBatch does not write messages for viewers who opted out of collectChatMessages (H1)", async () => {
+    const repo = new ViewerMessageRepository();
+    const ts = new Date("2026-02-26T10:00:00.000Z");
+    // 模擬該 viewer 的 collectChatMessages = false：資格查詢回空。
+    const defaultImpl = (txQueryRaw as jest.Mock).getMockImplementation();
+    (txQueryRaw as jest.Mock).mockImplementationOnce(async (...args: unknown[]) => {
+      if (JSON.stringify(args).includes("FROM viewers")) {
+        return [];
+      }
+      return (defaultImpl as (...a: unknown[]) => unknown)(...args);
+    });
+
+    const ok = await (repo as any).flushBatch([
+      {
+        viewerId: "v-nochat",
+        channelId: "c1",
+        messageText: "opted out",
+        messageType: "CHAT",
+        timestamp: ts,
+        badges: null,
+        emotesUsed: null,
+        bitsAmount: null,
+        emoteCount: 0,
+        retryCount: 0,
+      },
+    ]);
+
+    expect(ok).toBe(true);
+    const txSql = JSON.stringify((txQueryRaw as jest.Mock).mock.calls);
+    // 資格檢查必須有 collectChatMessages 過濾
+    expect(txSql).toContain("viewer_privacy_consents");
+    expect(txSql).toContain("collectChatMessages");
+    // 沒有任何訊息被寫入
+    expect(txSql).not.toContain("INSERT INTO viewer_channel_messages");
+    expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalled();
+  });
+
   it("saveMessage sets null sentinel cache when channel not found", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockImplementation((key: string) =>

@@ -224,7 +224,16 @@ describe("ViewerSettingsPage", () => {
     await screen.findByText("settings.privacy.title");
 
     const toggles = screen.getAllByRole("button").filter((button) => button.className.includes("rounded-full"));
+    // toggles[0] 是新增的 pauseCollection 開關（第 3 輪審查 H1），走
+    // viewerApi.updatePrivacySettings；其餘依序是各 collect* 開關。
     await user.click(toggles[0]);
+
+    await waitFor(() => {
+      expect(viewerApi.updatePrivacySettings).toHaveBeenCalledWith(true);
+    });
+    expect(screen.getByText("設定已儲存")).toBeInTheDocument();
+
+    await user.click(toggles[1]);
 
     await waitFor(() => {
       expect(httpClient).toHaveBeenCalledWith("/api/viewer/pref/status", {
@@ -232,13 +241,25 @@ describe("ViewerSettingsPage", () => {
         body: JSON.stringify({ collectDailyWatchTime: false }),
       });
     });
-    expect(screen.getByText("設定已儲存")).toBeInTheDocument();
 
     (httpClient as jest.Mock).mockRejectedValueOnce(new Error("nope"));
-    await user.click(toggles[1]);
+    await user.click(toggles[2]);
     await waitFor(() => {
       expect(screen.getByText("儲存設定失敗，請稍後再試")).toBeInTheDocument();
     });
+  });
+
+  it("disables switches that are not yet effective (H1)", async () => {
+    render(<ViewerSettingsPage />);
+    await screen.findByText("settings.privacy.title");
+
+    const toggles = screen
+      .getAllByRole("button")
+      .filter((button) => button.className.includes("rounded-full"));
+    // pause + collectDailyWatchTime + collectChatMessages 可用，其餘 8 個 disabled
+    expect(toggles).toHaveLength(11);
+    expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(8);
+    expect(screen.getAllByText("settings.privacy.notYetEffective")).toHaveLength(8);
   });
 
   it("exports data and downloads completed exports", async () => {

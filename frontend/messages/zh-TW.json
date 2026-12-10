@@ -278,7 +278,10 @@
       "collectRankingsImpact": "停用後將無法查看排名資訊",
       "collectRadarAnalysis": "雷達圖綜合分析",
       "collectRadarAnalysisDesc": "生成多維度的觀眾行為分析圖",
-      "collectRadarAnalysisImpact": "停用後將無法查看雷達圖"
+      "collectRadarAnalysisImpact": "停用後將無法查看雷達圖",
+      "pauseCollection": "暫停資料收集",
+      "pauseCollectionDesc": "暫停後將不再收集您的觀看時間與聊天記錄，恢復後繼續收集",
+      "notYetEffective": "此開關尚未生效"
     },
     "dataSummary": {
       "title": "您的資料統計",

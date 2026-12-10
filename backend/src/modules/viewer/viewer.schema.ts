@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { PRIVACY_COLLECT_FIELDS } from "../../services/privacy-consent.service";
+import type { PrivacyCollectField } from "../../services/privacy-consent.service";
 
 /**
  * Viewer API 路由的 Zod 驗證 schemas
@@ -25,9 +27,15 @@ const dashboardLayoutItemSchema = z.object({
 const dashboardLayoutSchema = z.array(dashboardLayoutItemSchema).max(50);
 
 // POST /api/viewer/consent - 同意隱私政策
+// 第 3 輪審查 H1：欄位名必須和 controller（viewer.controller.ts:21 讀
+// consented + consentVersion）與前端（viewerApi.submitConsent 送
+// { consented, consentVersion }）一致；舊的 { consent: boolean } 會讓前端
+// 每次都拿到 400。consentVersion 上限 1000：Viewer.consentVersion 是 Int?，
+// 太大會讓 Postgres int4 溢位、回 500。
 export const consentSchema = {
-  body: z.object({
-    consent: z.boolean(),
+  body: z.strictObject({
+    consented: z.boolean(),
+    consentVersion: z.number().int().min(1).max(1000).optional(),
   }),
 };
 
@@ -48,21 +56,28 @@ export const listenChannelsSchema = {
 };
 
 // PATCH /api/viewer/privacy/consent - 更新同意設定
+// 第 3 輪審查 H1：欄位必須和 controller（viewer-privacy.controller.ts 的
+// collect* 清單）一致；舊 schema 只收 trackWatchTime 等，Zod 預設 strip 會
+// 把前端送的 collect* 全部刪掉，變成空 {} 還回 200。欄位清單以
+// PRIVACY_COLLECT_FIELDS 為唯一來源；.strictObject 讓拼錯的欄位直接 400；
+// refine 要求至少一個欄位，否則空 body 也會寫一筆空的 audit log。
+const collectSettingsShape = {} as Record<PrivacyCollectField, z.ZodOptional<z.ZodBoolean>>;
+for (const field of PRIVACY_COLLECT_FIELDS) {
+  collectSettingsShape[field] = z.boolean().optional();
+}
 export const updateConsentSettingsSchema = {
-  body: z.object({
-    trackWatchTime: z.boolean().optional(),
-    trackChatActivity: z.boolean().optional(),
-    allowDataExport: z.boolean().optional(),
-    allowDataDeletion: z.boolean().optional(),
-  }),
+  body: z
+    .strictObject(collectSettingsShape)
+    .refine((o) => Object.keys(o).length > 0, { message: "至少需要一個欄位" }),
 };
 
 // PUT /api/viewer/privacy/settings - 更新隱私設定
+// 第 3 輪審查 H1：controller 全文只讀 pauseCollection，設成必填；
+// dataRetentionDays / allowPublicProfile / allowStatsSharing 在整個 repo
+// 只出現在舊 schema 裡，Prisma 和前端都沒有，刪掉（否則送進來回 200 卻沒有效果）。
 export const updatePrivacySettingsSchema = {
-  body: z.object({
-    dataRetentionDays: z.number().int().min(1).max(730).optional(),
-    allowPublicProfile: z.boolean().optional(),
-    allowStatsSharing: z.boolean().optional(),
+  body: z.strictObject({
+    pauseCollection: z.boolean(),
   }),
 };
 

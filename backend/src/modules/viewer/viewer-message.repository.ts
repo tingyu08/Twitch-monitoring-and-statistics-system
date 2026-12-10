@@ -309,13 +309,28 @@ export class ViewerMessageRepository {
       () =>
         prisma.viewer.findUnique({
           where: { twitchUserId, collectionPaused: false },
-          select: { id: true, consentedAt: true, collectionPaused: true },
+          select: {
+            id: true,
+            consentedAt: true,
+            collectionPaused: true,
+            // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 在入口就
+            // 視為未知（訊息不會進 buffer）；沒有同意記錄 = 全部同意。
+            privacyConsent: { select: { collectChatMessages: true } },
+          },
         }),
       `getCachedViewerId(${twitchUserId})`
     );
 
     // Handle null from retry failure, viewer not found, or viewer without consent.
     if (!result || !(result as { consentedAt?: Date | null }).consentedAt) {
+      cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
+      return null;
+    }
+
+    if (
+      (result as { privacyConsent?: { collectChatMessages?: boolean } | null }).privacyConsent
+        ?.collectChatMessages === false
+    ) {
       cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
       return null;
     }
@@ -691,12 +706,19 @@ export class ViewerMessageRepository {
       const result = await prisma.$transaction(
         async (tx) => {
           const batchViewerIds = Array.from(new Set(dedupedBatch.map((msg) => msg.viewerId)));
+          // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 不寫入。
+          // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不
+          // 影響 FOR SHARE 與刪除 tx 的互斥（FOR SHARE 只鎖 FROM 的 viewers）。
           const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             SELECT id FROM viewers
             WHERE id IN (${Prisma.join(batchViewerIds.map((id) => Prisma.sql`${id}::text`))})
               AND "collectionPaused" = false
               AND "isAnonymized" = false
               AND "consentedAt" IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM viewer_privacy_consents c
+                WHERE c."viewerId" = viewers.id AND c."collectChatMessages" = false
+              )
             ORDER BY id
             FOR SHARE
           `);

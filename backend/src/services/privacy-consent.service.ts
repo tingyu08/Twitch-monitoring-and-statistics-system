@@ -21,19 +21,25 @@ export type PrivacyCategory =
   | "rankings"
   | "radarAnalysis";
 
+// 第 3 輪審查 H1：10 個 collect* 欄位的唯一來源。Zod schema
+//（viewer.schema.ts）與 controller 的 validFields 都用它，不要再寫第三份。
+export const PRIVACY_COLLECT_FIELDS = [
+  "collectDailyWatchTime",
+  "collectWatchTimeDistribution",
+  "collectMonthlyAggregates",
+  "collectChatMessages",
+  "collectInteractions",
+  "collectInteractionFrequency",
+  "collectBadgeProgress",
+  "collectFootprintData",
+  "collectRankings",
+  "collectRadarAnalysis",
+] as const;
+
+export type PrivacyCollectField = (typeof PRIVACY_COLLECT_FIELDS)[number];
+
 // 隱私設定更新 DTO
-export interface PrivacySettingsUpdate {
-  collectDailyWatchTime?: boolean;
-  collectWatchTimeDistribution?: boolean;
-  collectMonthlyAggregates?: boolean;
-  collectChatMessages?: boolean;
-  collectInteractions?: boolean;
-  collectInteractionFrequency?: boolean;
-  collectBadgeProgress?: boolean;
-  collectFootprintData?: boolean;
-  collectRankings?: boolean;
-  collectRadarAnalysis?: boolean;
-}
+export type PrivacySettingsUpdate = Partial<Record<PrivacyCollectField, boolean>>;
 
 // 類別與欄位對照表
 const categoryFieldMap: Record<PrivacyCategory, keyof PrivacySettingsUpdate> = {

@@ -265,12 +265,18 @@ export async function updateViewerWatchTime(
     // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
     const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
     await prisma.$transaction(async (tx) => {
+      // 第 3 輪審查 H1：collectDailyWatchTime = false 的 viewer 不寫入
+      //（訊息估算的觀看時間也是觀看時間）。沒有同意記錄 = 全部同意。
       const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id FROM viewers
         WHERE id = ${viewerId}::text
           AND "collectionPaused" = false
           AND "isAnonymized" = false
           AND "consentedAt" IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM viewer_privacy_consents c
+            WHERE c."viewerId" = viewers.id AND c."collectDailyWatchTime" = false
+          )
         FOR SHARE
       `);
       if (eligible.length === 0) return;

@@ -10,30 +10,39 @@ import { viewerApi } from "@/lib/api/viewer";
 import { httpClient } from "@/lib/api/httpClient";
 
 // 隱私設定類別定義 (Simplified for i18n)
+// 第 3 輪審查 H1：只有 collectDailyWatchTime 與 collectChatMessages 真的有
+// 強制執行（後端寫入路徑的資格檢查）；其餘 8 個沒有獨立的寫入路徑，都是從
+// 同一批原始資料算出來的，開關先設成 disabled 並標示「尚未生效」。
 const privacyCategories = [
   {
     id: "watchTime",
     settings: [
-      { key: "collectDailyWatchTime" },
-      { key: "collectWatchTimeDistribution" },
-      { key: "collectMonthlyAggregates" },
+      { key: "collectDailyWatchTime", enforced: true },
+      { key: "collectWatchTimeDistribution", enforced: false },
+      { key: "collectMonthlyAggregates", enforced: false },
     ],
   },
   {
     id: "messages",
     settings: [
-      { key: "collectChatMessages" },
-      { key: "collectInteractions" },
-      { key: "collectInteractionFrequency" },
+      { key: "collectChatMessages", enforced: true },
+      { key: "collectInteractions", enforced: false },
+      { key: "collectInteractionFrequency", enforced: false },
     ],
   },
   {
     id: "badges",
-    settings: [{ key: "collectBadgeProgress" }, { key: "collectFootprintData" }],
+    settings: [
+      { key: "collectBadgeProgress", enforced: false },
+      { key: "collectFootprintData", enforced: false },
+    ],
   },
   {
     id: "analytics",
-    settings: [{ key: "collectRankings" }, { key: "collectRadarAnalysis" }],
+    settings: [
+      { key: "collectRankings", enforced: false },
+      { key: "collectRadarAnalysis", enforced: false },
+    ],
   },
 ];
 
@@ -63,6 +72,10 @@ export default function ViewerSettingsPage() {
   const [dataSummary, setDataSummary] = useState<DataSummary | null>(null);
   const [privacyLoading, setPrivacyLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // 第 3 輪審查 H1：pauseCollection 是目前唯一全面生效的開關（所有寫入路徑
+  // 都有強制執行），但之前設定頁沒有 UI；補上。
+  const [pauseCollection, setPauseCollection] = useState(false);
+  const [pauseSaving, setPauseSaving] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionStatus, setDeletionStatus] = useState<{
     hasPendingDeletion: boolean;
@@ -96,14 +109,20 @@ export default function ViewerSettingsPage() {
     setPrivacyLoading(true);
     try {
       // Parallel fetch of settings, summary, and deletion status
-      const [consentData, summary, deletionData] = await Promise.all([
+      const [consentData, summary, deletionData, privacySettings] = await Promise.all([
         httpClient<any>("/api/viewer/pref/status").catch(() => null),
         viewerApi.getDataSummary().catch(() => null),
         httpClient<any>("/api/viewer/privacy/deletion-status").catch(() => null),
+        // Promise.resolve：測試裡 viewerApi 是全 mock，getPrivacySettings
+        // 沒設返回值時是 undefined，直接 .catch 會拋 TypeError。
+        Promise.resolve(viewerApi.getPrivacySettings()).catch(() => null),
       ]);
 
       if (consentData) {
         setSettings(consentData.settings || {});
+      }
+      if (privacySettings) {
+        setPauseCollection(privacySettings.pauseCollection);
       }
       if (summary) {
         setDataSummary(summary);
@@ -138,6 +157,25 @@ export default function ViewerSettingsPage() {
       setMessage({ type: "error", text: "儲存設定失敗，請稍後再試" });
     } finally {
       setIsSaving(false);
+      setTimeout(() => setMessage(null), 3000);
+    }
+  };
+
+  // 切換暫停收集（第 3 輪審查 H1：唯一全面生效的開關）
+  const handlePauseToggle = async () => {
+    const newValue = !pauseCollection;
+    setPauseCollection(newValue);
+
+    setPauseSaving(true);
+    try {
+      await viewerApi.updatePrivacySettings(newValue);
+      setMessage({ type: "success", text: "設定已儲存" });
+    } catch (error) {
+      // 回滾
+      setPauseCollection(!newValue);
+      setMessage({ type: "error", text: "儲存設定失敗，請稍後再試" });
+    } finally {
+      setPauseSaving(false);
       setTimeout(() => setMessage(null), 3000);
     }
   };
@@ -323,6 +361,37 @@ export default function ViewerSettingsPage() {
           </div>
         </section>
 
+        {/* Pause Collection Section (第 3 輪審查 H1：唯一全面生效的開關) */}
+        <section className="theme-card p-6">
+          <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
+            {t("settings.privacy.title")}
+          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-white dark:bg-black/20 rounded-lg border border-purple-100 dark:border-white/5 shadow-sm gap-3">
+            <div className="flex-1 min-w-0">
+              <div className="font-medium theme-text-primary">
+                {t("settings.privacy.pauseCollection")}
+              </div>
+              <div className="theme-text-secondary text-sm">
+                {t("settings.privacy.pauseCollectionDesc")}
+              </div>
+            </div>
+
+            <button
+              onClick={handlePauseToggle}
+              disabled={pauseSaving}
+              className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
+                pauseCollection ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
+              } ${pauseSaving ? "opacity-50" : ""}`}
+            >
+              <span
+                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                  pauseCollection ? "left-7" : "left-1"
+                }`}
+              />
+            </button>
+          </div>
+        </section>
+
         {/* Privacy Settings Section (New 2.5 Features) */}
         <section className="theme-card p-6">
           <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
@@ -356,6 +425,11 @@ export default function ViewerSettingsPage() {
                         <div className="theme-text-secondary text-sm">
                           {t(`settings.privacy.${setting.key}Desc`)}
                         </div>
+                        {!setting.enforced && (
+                          <div className="theme-text-muted text-xs mt-1">
+                            {t("settings.privacy.notYetEffective")}
+                          </div>
+                        )}
                         {!settings[setting.key] && (
                           <div className="text-yellow-600 dark:text-yellow-400/80 text-xs mt-1">
                             ⚠️ {t(`settings.privacy.${setting.key}Impact`)}
@@ -365,10 +439,10 @@ export default function ViewerSettingsPage() {
 
                       <button
                         onClick={() => handleToggle(setting.key)}
-                        disabled={isSaving}
+                        disabled={isSaving || !setting.enforced}
                         className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
                           settings[setting.key] ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
-                        } ${isSaving ? "opacity-50" : ""}`}
+                        } ${isSaving || !setting.enforced ? "opacity-50" : ""}`}
                       >
                         <span
                           className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${

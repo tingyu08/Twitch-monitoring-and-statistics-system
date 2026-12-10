@@ -63,7 +63,7 @@ jest.mock("../../auth/auth.middleware", () => ({
 // Mock other controllers used in routes
 jest.mock("../viewer.controller", () => ({
   ViewerController: jest.fn().mockImplementation(() => ({
-    consent: jest.fn(),
+    consent: jest.fn((_req, res) => res.json({ success: true })),
     getChannelStats: jest.fn(),
     getChannels: jest.fn(),
     getChannelDetailAll: jest.fn(),
@@ -93,6 +93,7 @@ app.use("/api/viewer", viewerApiRoutes);
 import { privacyConsentService } from "../../../services/privacy-consent.service";
 import { accountDeletionService } from "../../../services/account-deletion.service";
 import { dataExportService } from "../../../services/data-export.service";
+import { ViewerController } from "../viewer.controller";
 
 describe("Viewer Privacy Routes", () => {
   const mockViewer = {
@@ -132,6 +133,79 @@ describe("Viewer Privacy Routes", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+      // 第 3 輪審查 H1：舊測試只斷言 200，schema 刪掉欄位也抓不到；
+      // 改斷言 updateConsent 收到前端送的欄位原樣。
+      expect(privacyConsentService.updateConsent).toHaveBeenCalledWith("viewer-1", {
+        collectDailyWatchTime: false,
+      });
+    });
+
+    it("should reject a misspelled field (strict schema)", async () => {
+      const res = await request(app)
+        .patch("/api/viewer/pref/status")
+        .send({ collectChatMessage: false });
+
+      expect(res.status).toBe(400);
+    });
+
+    it("should reject an empty body", async () => {
+      const res = await request(app).patch("/api/viewer/pref/status").send({});
+
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe("PUT /privacy/settings (H1)", () => {
+    it("should reject a missing pauseCollection", async () => {
+      const res = await request(app).put("/api/viewer/privacy/settings").send({});
+
+      expect(res.status).toBe(400);
+    });
+
+    it("should accept { pauseCollection: true }", async () => {
+      (mockPrismaClient.viewer.update as jest.Mock).mockResolvedValue({});
+
+      const res = await request(app)
+        .put("/api/viewer/privacy/settings")
+        .send({ pauseCollection: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+    });
+
+    it("should reject the removed dead fields", async () => {
+      const res = await request(app)
+        .put("/api/viewer/privacy/settings")
+        .send({ pauseCollection: true, dataRetentionDays: 30 });
+
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe("POST /consent (H1)", () => {
+    // ViewerController 在此檔案是 mock（第 64-70 行），POST /consent 在這裡
+    // 只能驗證 schema：controller 有沒有被叫到、req.body 是不是解析後的欄位。
+    const getConsentMock = () =>
+      (ViewerController as unknown as jest.Mock).mock.results[0].value.consent as jest.Mock;
+
+    it("accepts { consented, consentVersion } and passes the parsed body through", async () => {
+      const res = await request(app)
+        .post("/api/viewer/consent")
+        .send({ consented: true, consentVersion: 3 });
+
+      expect(res.status).toBe(200);
+      const consentMock = getConsentMock();
+      expect(consentMock).toHaveBeenCalled();
+      expect(consentMock.mock.calls[0][0].body).toEqual({
+        consented: true,
+        consentVersion: 3,
+      });
+    });
+
+    it("rejects the old field name { consent }", async () => {
+      const res = await request(app).post("/api/viewer/consent").send({ consent: true });
+
+      expect(res.status).toBe(400);
     });
   });
 
