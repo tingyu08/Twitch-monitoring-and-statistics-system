@@ -1,4 +1,4 @@
-import { aggregateDailyMessages } from "../aggregate-daily-messages.job";
+import { aggregateDailyMessages, rebuildDailyMessageAggs } from "../aggregate-daily-messages.job";
 import { prisma } from "../../db/prisma";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 
@@ -9,7 +9,7 @@ jest.mock("node-cron", () => ({
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
-    systemSetting: { findUnique: jest.fn() },
+    systemSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -30,17 +30,80 @@ jest.mock("@prisma/client", () => ({
   },
 }));
 
-describe("aggregateDailyMessages resilience", () => {
+const NEW_WATERMARK_KEY = "message_agg_last_closed_day";
+const LEGACY_WATERMARK_KEY = "message_agg_last_aggregated_at";
+
+/** 固定測試時間：2026-12-11 02:30 UTC。已關閉的最新一日是 12/10，重算窗口為 12/09 起。 */
+const NOW = new Date("2026-12-11T02:30:00.000Z");
+
+type MockTx = {
+  $executeRaw: jest.Mock;
+  $queryRaw: jest.Mock;
+  systemSetting: { upsert: jest.Mock };
+};
+
+function createMockTx(): MockTx {
+  return {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+    systemSetting: { upsert: jest.fn().mockResolvedValue({}) },
+  };
+}
+
+/** 從 Prisma.sql identity mock 的呼叫參數中取出所有 Date 值 */
+function collectDates(calls: unknown[][]): Date[] {
+  const dates: Date[] = [];
+  for (const call of calls) {
+    const sqlArgs = call[0] as unknown[];
+    for (const arg of sqlArgs) {
+      if (arg instanceof Date) {
+        dates.push(arg);
+      }
+    }
+  }
+  return dates;
+}
+
+/** 從 Prisma.sql identity mock 的呼叫參數中取出 SQL 文字 */
+function collectSqlTexts(calls: unknown[][]): string[] {
+  return calls.map((call) => {
+    const sqlArgs = call[0] as unknown[];
+    const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+    return strings.join(" ");
+  });
+}
+
+describe("aggregateDailyMessages (replace 模式)", () => {
+  let mockTx: MockTx;
+  let watermarkValue: string | null;
+  let legacyWatermarkValue: string | null;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    mockTx = createMockTx();
+    watermarkValue = null;
+    legacyWatermarkValue = null;
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
-    (prisma.systemSetting.findUnique as jest.Mock).mockResolvedValue(null);
-    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: any) => Promise<unknown>) =>
-      cb({
-        $executeRaw: jest.fn().mockResolvedValue(0),
-        systemSetting: { upsert: jest.fn().mockResolvedValue({}) },
-      })
+    (prisma.systemSetting.findUnique as jest.Mock).mockImplementation(
+      async (args: { where: { key: string } }) => {
+        if (args.where.key === NEW_WATERMARK_KEY) {
+          return watermarkValue === null ? null : { value: watermarkValue };
+        }
+        if (args.where.key === LEGACY_WATERMARK_KEY) {
+          return legacyWatermarkValue === null ? null : { value: legacyWatermarkValue };
+        }
+        return null;
+      }
     );
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: MockTx) => Promise<unknown>) => cb(mockTx)
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it("skips aggregation when circuit breaker is active", async () => {
@@ -50,5 +113,143 @@ describe("aggregateDailyMessages resilience", () => {
 
     expect(prisma.systemSetting.findUnique).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("replaces only closed UTC days and advances the watermark per day", async () => {
+    // 水印停在 12/09 00:00（已處理到 12/08 結束），應處理 12/09 與 12/10
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    const executeRawCalls = mockTx.$executeRaw.mock.calls;
+    const sqlTexts = collectSqlTexts(executeRawCalls);
+    // 每天一次 DELETE + 一次 INSERT
+    expect(sqlTexts.filter((sql) => sql.includes("DELETE FROM")).length).toBe(2);
+    expect(sqlTexts.filter((sql) => sql.includes("INSERT INTO")).length).toBe(2);
+    // 不再用 DATE() 從 timestamp 推算日期，也不做 increment 累加
+    expect(sqlTexts.join(" ")).not.toContain("DATE(");
+    expect(sqlTexts.join(" ")).not.toContain("viewer_channel_message_daily_aggs.\"totalMessages\" +");
+
+    const dates = collectDates(executeRawCalls).map((date) => date.toISOString().slice(0, 10));
+    expect(dates).toContain("2026-12-09");
+    expect(dates).toContain("2026-12-10");
+    // 以 DELETE 呼叫的日期為準：只處理 12/09 與 12/10，開放中的 12/11 絕不碰
+    // （INSERT 的 WHERE 視窗 dayEnd 會帶到次日午夜，不能用全部 Date 值判斷）
+    const deleteDates = collectDates(
+      executeRawCalls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+    ).map((date) => date.toISOString().slice(0, 10));
+    expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
+
+    // 水印逐日推進，最後停在 12/10 結束（12/11 00:00）
+    const upsertCalls = mockTx.systemSetting.upsert.mock.calls;
+    expect(upsertCalls.length).toBe(2);
+    expect(upsertCalls[0][0].update.value).toBe("2026-12-10T00:00:00.000Z");
+    expect(upsertCalls[1][0].update.value).toBe("2026-12-11T00:00:00.000Z");
+  });
+
+  it("advances the watermark on an empty day", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+    mockTx.$executeRaw.mockResolvedValue(0);
+
+    await aggregateDailyMessages();
+
+    // 當天完全沒有訊息仍要推進水印、清掉殘留列
+    expect(mockTx.$executeRaw).toHaveBeenCalled();
+    expect(mockTx.systemSetting.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("rechecks the most recent closed days on every run", async () => {
+    // 水印已超前（處理到 12/10 結束），仍應重算 12/09 與 12/10
+    watermarkValue = "2026-12-11T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    // 以 DELETE 呼叫的日期為準：重算 12/09 與 12/10，開放中的 12/11 絕不碰
+    const deleteDates = collectDates(
+      mockTx.$executeRaw.mock.calls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+    ).map((date) => date.toISOString().slice(0, 10));
+    expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
+  });
+
+  it("migrates the legacy watermark by flooring it to the UTC day", async () => {
+    // 舊水印落在 12/05 當天中間，往下取到 12/05 00:00，應從 12/05 開始處理
+    legacyWatermarkValue = "2026-12-05T15:30:00.000Z";
+
+    await aggregateDailyMessages();
+
+    const deleteDates = collectDates(
+      mockTx.$executeRaw.mock.calls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+    ).map((date) => date.toISOString().slice(0, 10));
+    expect(deleteDates).toEqual([
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+    ]);
+  });
+
+  it("skips remaining days when the day lock is unavailable", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+    mockTx.$queryRaw.mockResolvedValue([{ locked: false }]);
+
+    await aggregateDailyMessages();
+
+    expect(mockTx.$executeRaw).not.toHaveBeenCalled();
+    expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("rebuildDailyMessageAggs", () => {
+  let mockTx: MockTx;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    mockTx = createMockTx();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: MockTx) => Promise<unknown>) => cb(mockTx)
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("rejects a range starting before the retention cutoff", async () => {
+    // 2026-12-11 往回 90 天是 09/12 02:30，第一個完整日是 09/13
+    await expect(
+      rebuildDailyMessageAggs(new Date("2026-09-12T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"))
+    ).rejects.toThrow("保留");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unclosed end day", async () => {
+    await expect(
+      rebuildDailyMessageAggs(new Date("2026-12-09T00:00:00.000Z"), new Date("2026-12-11T00:00:00.000Z"))
+    ).rejects.toThrow("尚未關閉");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rebuilds a valid range without touching the watermark", async () => {
+    const result = await rebuildDailyMessageAggs(
+      new Date("2026-12-09T00:00:00.000Z"),
+      new Date("2026-12-10T00:00:00.000Z")
+    );
+
+    expect(result.processedDays).toBe(2);
+    expect(mockTx.$executeRaw).toHaveBeenCalledTimes(4);
+    expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  it("fails when the day lock is unavailable", async () => {
+    mockTx.$queryRaw.mockResolvedValue([{ locked: false }]);
+
+    await expect(
+      rebuildDailyMessageAggs(new Date("2026-12-10T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"))
+    ).rejects.toThrow("其他實例");
+    expect(mockTx.$executeRaw).not.toHaveBeenCalled();
   });
 });

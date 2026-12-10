@@ -5,7 +5,36 @@
  * - 從 ViewerChannelMessage 表聚合資料到 ViewerChannelMessageDailyAgg 表
  * - 統計每日的留言數、訂閱數、Cheers 數等
  *
- * 排程：每小時執行一次（聚合過去 24 小時的資料）
+ * 排程：每小時執行一次
+ *
+ * 設計（第 1 輪審查 #2 的共識修復：雙寫聚合造成約 2 倍重複計算）：
+ * - 歷史問題：即時 flush（viewer-message.repository.ts）與本 job 都用 increment
+ *   upsert 寫同一張 daily aggs 表，同一則訊息被算兩次。
+ * - 現在只有 flush 寫「開放中」的當天；本 job 只用 replace 重算「已關閉」的完整
+ *   UTC 日，原始訊息表是唯一依據。replace 是冪等的，重算結果只取決於原始表。
+ * - 已關閉的定義：該日結束後再經過 CLOSED_DAY_BUFFER_MS（預設 1 小時），避免
+ *   replace 跟延遲 flush 競態。每次執行除了水印之後的日子，也重算最近
+ *   RECENT_CLOSED_DAYS_TO_RECHECK 個已關閉日，自我修復遲到的訊息。
+ * - 每天在自己的 transaction 內先 DELETE 該日舊列再 INSERT 重算結果：清掉
+ *   cascade 刪除留下的殘列，也清掉 flush 寫入的當日列（原始表才是唯一依據）。
+ *   水印在同一 transaction 內逐日推進，中途失敗不必重做已完成的日子。
+ * - 水印 key 為 message_agg_last_closed_day，值是「已處理的最新已關閉日的結束
+ *   時間」。舊 key message_agg_last_aggregated_at 只在第一次執行時讀一次做遷移
+ *   （往下取到當天 UTC 午夜），之後不再使用。
+ * - 多實例部署：每天用 pg_try_advisory_xact_lock（key 依日期而定）序列化；
+ *   拿不到鎖就跳過本輪剩下的日子，下次執行再試。
+ * - 日期一律以 UTC 日為準，寫入的 date 直接用 dayStart 參數，不從 timestamp
+ *   推算，避免 session 時區影響（date 欄位在 Prisma schema 是不帶時區的
+ *   timestamp，flush 寫入的是 UTC 午夜，兩邊以此對齊）。
+ *
+ * 部署順序（重要）：
+ * 1. 先部署新版 job，確認至少跑過一輪且舊的 increment 寫入不再執行。
+ * 2. 再手動重建歷史資料（見 rebuildDailyMessageAggs）：最近 90 天內的已關閉日。
+ *    超過 90 天的原始訊息已被 data-retention job 刪除，無法重建。
+ * 3. 重建後再跑一次完整 lifetime 更新（runLifetimeStatsUpdate(true)）：每日增量
+ *    lifetime job 用 GREATEST（preventDecreases），不會把已被翻倍的 lifetime
+ *    總數降回來，只有完整更新會用修正後的 daily aggs 覆寫。
+ * 注意：viewer_channel_daily_stats 只有 flush 在寫，job 不碰它，本次不處理。
  */
 
 import cron from "node-cron";
@@ -18,28 +47,174 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 
-const LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
+const LAST_CLOSED_DAY_KEY = "message_agg_last_closed_day";
+const LEGACY_LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
 const AGGREGATE_DAILY_MESSAGES_CRON = process.env.AGGREGATE_DAILY_MESSAGES_CRON || "15 * * * *";
 const CRON_JITTER_MAX_MS = Number.parseInt(
   process.env.AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS || "3000",
   10
 );
 const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
-type AggregationMode = "increment" | "replace";
+
+/** 某日結束後要再等這麼久才視為已關閉（避免 replace 跟延遲 flush 競態） */
+const CLOSED_DAY_BUFFER_MS = 60 * 60 * 1000;
+/** 每次執行除了水印之後的日子，也重算最近這麼多個已關閉日 */
+const RECENT_CLOSED_DAYS_TO_RECHECK = 2;
+/** 原始訊息保留天數（與 data-retention.job.ts 一致）；超過此範圍無法重建 */
+const RAW_MESSAGE_RETENTION_DAYS = 90;
+/** 單次執行最多處理的天數；其餘留待下次執行（水印逐日推進，不會漏） */
+const MAX_DAYS_PER_RUN = 90;
+/** advisory lock key 基礎值；實際 key 為 base + 自 epoch 起的天數 */
+const ADVISORY_LOCK_KEY_BASE = 100000000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 let isAggregating = false;
 
+type AggregationTx = Prisma.TransactionClient;
+
+function utcDayStart(date: Date): Date {
+  const dayStart = new Date(date.getTime());
+  dayStart.setUTCHours(0, 0, 0, 0);
+  return dayStart;
+}
+
+function addUtcDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * DAY_MS);
+}
+
+/** 最晚的已關閉 UTC 日起點：該日結束 + 緩衝 <= now */
+function getLastClosedDayStart(now: Date): Date {
+  const todayStart = utcDayStart(now);
+  if (now.getTime() >= todayStart.getTime() + CLOSED_DAY_BUFFER_MS) {
+    return addUtcDays(todayStart, -1);
+  }
+  return addUtcDays(todayStart, -2);
+}
+
+/** 原始訊息保留期內第一個完整無缺的 UTC 日起點 */
+function getFirstIntactDayStart(now: Date): Date {
+  const cutoff = new Date(now.getTime() - RAW_MESSAGE_RETENTION_DAYS * DAY_MS);
+  const cutoffDayStart = utcDayStart(cutoff);
+  // retention 刪的是 timestamp < cutoff 的訊息；cutoff 當天若非整點午夜，當天資料不完整
+  return cutoffDayStart.getTime() < cutoff.getTime()
+    ? addUtcDays(cutoffDayStart, 1)
+    : cutoffDayStart;
+}
+
 /**
- * 執行訊息聚合
+ * 讀取下一個尚未處理的 UTC 日起點。
+ * 新水印的值是「已處理的最新已關閉日的結束時間」，往下取整後即為下一日起點；
+ * 舊 key 第一次執行時讀一次做遷移（舊值是某個時間點，往下取到當天 UTC 午夜）。
  */
-export async function aggregateDailyMessages(mode: AggregationMode = "increment"): Promise<void> {
+async function readNextDayStart(now: Date): Promise<Date | null> {
+  const setting = await prisma.systemSetting.findUnique({
+    where: { key: LAST_CLOSED_DAY_KEY },
+    select: { value: true },
+  });
+  const parsed = setting ? new Date(setting.value) : null;
+  if (parsed && !Number.isNaN(parsed.getTime())) {
+    return utcDayStart(parsed);
+  }
+
+  const legacy = await prisma.systemSetting.findUnique({
+    where: { key: LEGACY_LAST_AGGREGATED_AT_KEY },
+    select: { value: true },
+  });
+  const legacyParsed = legacy ? new Date(legacy.value) : null;
+  if (legacyParsed && !Number.isNaN(legacyParsed.getTime()) && legacyParsed <= now) {
+    return utcDayStart(legacyParsed);
+  }
+
+  return null;
+}
+
+/**
+ * 以原始訊息表為唯一依據，重建某一完整 UTC 日的聚合。
+ * 同一個 transaction 內先 DELETE 該日舊列再 INSERT 重算結果。
+ * 呼叫前須已取得該日的 advisory lock；回傳寫入的列數。
+ */
+async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
+  const dayEnd = addUtcDays(dayStart, 1);
+
+  await tx.$executeRaw(Prisma.sql`
+    DELETE FROM viewer_channel_message_daily_aggs
+    WHERE date = ${dayStart}::timestamptz
+  `);
+
+  const insertedRows = await tx.$executeRaw(Prisma.sql`
+    INSERT INTO viewer_channel_message_daily_aggs (
+      id,
+      "viewerId",
+      "channelId",
+      date,
+      "totalMessages",
+      "chatMessages",
+      subscriptions,
+      cheers,
+      "giftSubs",
+      raids,
+      "totalBits",
+      "updatedAt"
+    )
+    SELECT
+      gen_random_uuid()::text AS id,
+      "viewerId",
+      "channelId",
+      ${dayStart}::timestamptz AS date,
+      COUNT(*) AS "totalMessages",
+      SUM(CASE WHEN "messageType" = 'CHAT' THEN 1 ELSE 0 END) AS "chatMessages",
+      SUM(CASE WHEN "messageType" = 'SUBSCRIPTION' THEN 1 ELSE 0 END) AS subscriptions,
+      SUM(CASE WHEN "messageType" = 'CHEER' THEN 1 ELSE 0 END) AS cheers,
+      SUM(CASE WHEN "messageType" = 'GIFT_SUBSCRIPTION' THEN 1 ELSE 0 END) AS "giftSubs",
+      SUM(CASE WHEN "messageType" = 'RAID' THEN 1 ELSE 0 END) AS raids,
+      SUM(CASE WHEN "messageType" = 'CHEER' THEN COALESCE("bitsAmount", 0) ELSE 0 END) AS "totalBits",
+      CURRENT_TIMESTAMP AS "updatedAt"
+    FROM viewer_channel_messages
+    WHERE timestamp >= ${dayStart} AND timestamp < ${dayEnd}
+    GROUP BY "viewerId", "channelId"
+  `);
+
+  return Number(insertedRows);
+}
+
+/**
+ * 在某日的 transaction 內取得跨實例鎖。拿不到表示另一實例正在處理同一天，
+ * 呼叫端應跳過本輪剩下的日子（下次執行再試），不要讓兩個實例同時 DELETE+INSERT
+ * 同一天而觸發唯一鍵衝突。
+ */
+async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boolean> {
+  const lockKey = ADVISORY_LOCK_KEY_BASE + Math.floor(dayStart.getTime() / DAY_MS);
+  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
+    Prisma.sql`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`
+  );
+  return rows[0]?.locked === true;
+}
+
+async function processDay(tx: AggregationTx, dayStart: Date): Promise<number> {
+  const insertedRows = await replaceDay(tx, dayStart);
+  await tx.systemSetting.upsert({
+    where: { key: LAST_CLOSED_DAY_KEY },
+    create: { key: LAST_CLOSED_DAY_KEY, value: addUtcDays(dayStart, 1).toISOString() },
+    update: { value: addUtcDays(dayStart, 1).toISOString() },
+  });
+  return insertedRows;
+}
+
+/**
+ * 執行訊息聚合：以 replace 重算已關閉的完整 UTC 日。
+ * 每次處理水印之後尚未處理的日子，並重算最近已關閉的幾天以自我修復遲到訊息；
+ * 空白的日子（當天完全沒有訊息）也會推進水印並清掉殘留列。
+ */
+export async function aggregateDailyMessages(): Promise<void> {
   if (isAggregating) {
-    logger.warn("Cron", `訊息聚合仍在進行中，略過本次觸發 (mode=${mode})`);
+    logger.warn("Cron", "訊息聚合仍在進行中，略過本次觸發");
     return;
   }
 
   isAggregating = true;
   const startTime = Date.now();
-  logger.info("Cron", `開始執行每日訊息聚合任務... (mode=${mode})`);
+  logger.info("Cron", "開始執行每日訊息聚合任務... (replace 模式，僅處理已關閉的 UTC 日)");
 
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Cron", "訊息聚合任務暫停中（circuit breaker），跳過本輪");
@@ -49,100 +224,145 @@ export async function aggregateDailyMessages(mode: AggregationMode = "increment"
 
   try {
     const now = new Date();
-    const defaultFrom = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const setting = await prisma.systemSetting.findUnique({
-      where: { key: LAST_AGGREGATED_AT_KEY },
-      select: { value: true },
-    });
-
-    const parsed = setting ? new Date(setting.value) : null;
-    const fromDate = parsed && !Number.isNaN(parsed.getTime()) && parsed < now ? parsed : defaultFrom;
-
-    if (fromDate >= now) {
-      logger.info("Cron", "聚合時間區間為空，跳過");
-      return;
+    const lastClosedDayStart = getLastClosedDayStart(now);
+    const firstIntactDayStart = getFirstIntactDayStart(now);
+    const watermarkDay = await readNextDayStart(now);
+    const recheckStart = addUtcDays(lastClosedDayStart, -(RECENT_CLOSED_DAYS_TO_RECHECK - 1));
+    let startDay = watermarkDay === null ? recheckStart : watermarkDay;
+    if (startDay.getTime() > recheckStart.getTime()) {
+      startDay = recheckStart;
+    }
+    if (startDay.getTime() < firstIntactDayStart.getTime()) {
+      startDay = firstIntactDayStart;
     }
 
+    let processedDays = 0;
     let upsertCount = 0;
+    let dayCursor = startDay;
 
-    const conflictUpdateSql =
-      mode === "replace"
-        ? Prisma.sql`
-            "totalMessages" = excluded."totalMessages",
-            "chatMessages" = excluded."chatMessages",
-            subscriptions = excluded.subscriptions,
-            cheers = excluded.cheers,
-            "giftSubs" = excluded."giftSubs",
-            raids = excluded.raids,
-            "totalBits" = COALESCE(excluded."totalBits", 0),
-            "updatedAt" = CURRENT_TIMESTAMP
-          `
-        : Prisma.sql`
-            "totalMessages" = viewer_channel_message_daily_aggs."totalMessages" + excluded."totalMessages",
-            "chatMessages" = viewer_channel_message_daily_aggs."chatMessages" + excluded."chatMessages",
-            subscriptions = viewer_channel_message_daily_aggs.subscriptions + excluded.subscriptions,
-            cheers = viewer_channel_message_daily_aggs.cheers + excluded.cheers,
-            "giftSubs" = viewer_channel_message_daily_aggs."giftSubs" + excluded."giftSubs",
-            raids = viewer_channel_message_daily_aggs.raids + excluded.raids,
-            "totalBits" = COALESCE(viewer_channel_message_daily_aggs."totalBits", 0) + COALESCE(excluded."totalBits", 0),
-            "updatedAt" = CURRENT_TIMESTAMP
-          `;
+    while (dayCursor.getTime() <= lastClosedDayStart.getTime() && processedDays < MAX_DAYS_PER_RUN) {
+      const dayStart = dayCursor;
+      let lockAcquired = false;
+      let dayInsertedRows = 0;
 
-    await prisma.$transaction(async (tx) => {
-      const affectedRows = await tx.$executeRaw(Prisma.sql`
-        INSERT INTO viewer_channel_message_daily_aggs (
-          id,
-          "viewerId",
-          "channelId",
-          date,
-          "totalMessages",
-          "chatMessages",
-          subscriptions,
-          cheers,
-          "giftSubs",
-          raids,
-          "totalBits",
-          "updatedAt"
-        )
-        SELECT
-          gen_random_uuid()::text AS id,
-          "viewerId",
-          "channelId",
-          DATE(timestamp) AS date,
-          COUNT(*) AS "totalMessages",
-          SUM(CASE WHEN "messageType" = 'CHAT' THEN 1 ELSE 0 END) AS "chatMessages",
-          SUM(CASE WHEN "messageType" = 'SUBSCRIPTION' THEN 1 ELSE 0 END) AS subscriptions,
-          SUM(CASE WHEN "messageType" = 'CHEER' THEN 1 ELSE 0 END) AS cheers,
-          SUM(CASE WHEN "messageType" = 'GIFT_SUBSCRIPTION' THEN 1 ELSE 0 END) AS "giftSubs",
-          SUM(CASE WHEN "messageType" = 'RAID' THEN 1 ELSE 0 END) AS raids,
-          SUM(CASE WHEN "messageType" = 'CHEER' THEN COALESCE("bitsAmount", 0) ELSE 0 END) AS "totalBits",
-          CURRENT_TIMESTAMP AS "updatedAt"
-        FROM viewer_channel_messages
-        WHERE timestamp >= ${fromDate} AND timestamp < ${now}
-        GROUP BY "viewerId", "channelId", DATE(timestamp)
-        ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-          ${conflictUpdateSql}
-      `);
-      upsertCount = Number(affectedRows);
-
-      await tx.systemSetting.upsert({
-        where: { key: LAST_AGGREGATED_AT_KEY },
-        create: { key: LAST_AGGREGATED_AT_KEY, value: now.toISOString() },
-        update: { value: now.toISOString() },
+      await prisma.$transaction(async (tx) => {
+        lockAcquired = await tryAcquireDayLock(tx, dayStart);
+        if (!lockAcquired) {
+          return;
+        }
+        dayInsertedRows = await processDay(tx, dayStart);
       });
-    });
+
+      if (!lockAcquired) {
+        logger.warn(
+          "Cron",
+          `訊息聚合：${dayStart.toISOString().slice(0, 10)} 已有其他實例在處理，跳過本輪剩下的日子`
+        );
+        break;
+      }
+
+      upsertCount += dayInsertedRows;
+      processedDays += 1;
+      dayCursor = addUtcDays(dayCursor, 1);
+    }
 
     const duration = Date.now() - startTime;
-    if (upsertCount === 0) {
-      logger.info("Cron", `沒有需要聚合的資料 (mode=${mode}, 耗時 ${duration}ms)`);
+    if (processedDays === 0) {
+      logger.info("Cron", `沒有需要聚合的已關閉日期 (耗時 ${duration}ms)`);
     } else {
-      logger.info("Cron", `訊息聚合完成: ${upsertCount} 筆記錄已更新 (mode=${mode}, 耗時 ${duration}ms)`);
+      logger.info(
+        "Cron",
+        `訊息聚合完成: ${processedDays} 天、${upsertCount} 筆記錄已重算 (耗時 ${duration}ms)`
+      );
     }
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Cron", "訊息聚合失敗:", error);
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
     throw error;
+  } finally {
+    isAggregating = false;
+  }
+}
+
+/**
+ * 手動重建指定範圍的每日訊息聚合（部署後修復歷史翻倍資料用）。
+ * 只接受已關閉的完整 UTC 日，且範圍不得早於原始訊息保留期的第一個完整日
+ * （更早的原始訊息已被刪除，重建會把正確數字覆寫成較小的錯誤數字）。
+ * 不動水印；與排程執行共用 isAggregating 鎖，不會同時執行。
+ */
+export async function rebuildDailyMessageAggs(
+  fromDate: Date,
+  toDate: Date
+): Promise<{ processedDays: number; insertedRows: number }> {
+  if (isAggregating) {
+    throw new Error("訊息聚合正在進行中，請稍後再試");
+  }
+
+  const now = new Date();
+  const fromDay = utcDayStart(fromDate);
+  const toDay = utcDayStart(toDate);
+  const lastClosedDayStart = getLastClosedDayStart(now);
+  const firstIntactDayStart = getFirstIntactDayStart(now);
+
+  if (fromDay.getTime() > toDay.getTime()) {
+    throw new Error("重建範圍的起始日不得晚於結束日");
+  }
+  if (toDay.getTime() > lastClosedDayStart.getTime()) {
+    throw new Error("重建範圍的結束日尚未關閉，請只重建已關閉的 UTC 日");
+  }
+  if (fromDay.getTime() < firstIntactDayStart.getTime()) {
+    throw new Error(
+      `重建範圍的起始日早於原始訊息保留期（最早可重建 ${firstIntactDayStart
+        .toISOString()
+        .slice(0, 10)}，原始訊息只保留 ${RAW_MESSAGE_RETENTION_DAYS} 天）`
+    );
+  }
+
+  isAggregating = true;
+  const startTime = Date.now();
+  logger.info(
+    "Cron",
+    `手動重建每日訊息聚合：${fromDay.toISOString().slice(0, 10)} 至 ${toDay
+      .toISOString()
+      .slice(0, 10)}`
+  );
+
+  try {
+    let processedDays = 0;
+    let insertedRows = 0;
+    let dayCursor = fromDay;
+
+    while (dayCursor.getTime() <= toDay.getTime()) {
+      const dayStart = dayCursor;
+      let lockAcquired = false;
+      let dayInsertedRows = 0;
+
+      await prisma.$transaction(async (tx) => {
+        lockAcquired = await tryAcquireDayLock(tx, dayStart);
+        if (!lockAcquired) {
+          return;
+        }
+        dayInsertedRows = await replaceDay(tx, dayStart);
+      });
+
+      if (!lockAcquired) {
+        throw new Error(
+          `重建失敗：${dayStart.toISOString().slice(0, 10)} 已有其他實例在處理，請稍後再試`
+        );
+      }
+
+      insertedRows += dayInsertedRows;
+      processedDays += 1;
+      dayCursor = addUtcDays(dayCursor, 1);
+    }
+
+    const duration = Date.now() - startTime;
+    logger.info(
+      "Cron",
+      `手動重建完成: ${processedDays} 天、${insertedRows} 筆記錄已重算 (耗時 ${duration}ms)`
+    );
+    return { processedDays, insertedRows };
   } finally {
     isAggregating = false;
   }
@@ -168,22 +388,4 @@ export function startMessageAggregationJob(): void {
   });
 
   logger.info("Cron", "訊息聚合任務已啟動 (每小時執行)");
-}
-
-/**
- * 手動觸發聚合（用於測試或管理員操作）
- */
-export async function manualAggregation(mode: AggregationMode = "increment"): Promise<{
-  success: boolean;
-  message: string;
-}> {
-  try {
-    await aggregateDailyMessages(mode);
-    return { success: true, message: `聚合任務執行成功 (mode=${mode})` };
-  } catch (error) {
-    return {
-      success: false,
-      message: `聚合任務執行失敗: ${error instanceof Error ? error.message : "未知錯誤"}`,
-    };
-  }
 }
