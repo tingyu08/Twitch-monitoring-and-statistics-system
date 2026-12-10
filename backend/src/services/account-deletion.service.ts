@@ -9,7 +9,7 @@ import { prisma } from "../db/prisma";
 import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { logger } from "../utils/logger";
-import { decryptToken } from "../utils/crypto.utils";
+import { revokeTwitchTokensBestEffort } from "./twitch-token-revocation";
 import { invalidateViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import * as fs from "fs";
@@ -46,41 +46,6 @@ export interface AnonymizationResult {
     exportFilesDeleted: number;
     streamerAnonymized: boolean;
   };
-}
-
-/**
- * 盡力向 Twitch 撤銷 token（best-effort，失敗不擋刪除）。
- * 注意：DB 裡的 token 列一定會刪掉（見 executeAnonymization），這裡只是
- * 讓 Twitch 端的 token 也失效，避免殘留在備份等處的加密 token 被拿去用。
- */
-async function revokeTwitchTokensBestEffort(
-  encryptedAccessTokens: string[]
-): Promise<void> {
-  const clientId = process.env.TWITCH_CLIENT_ID;
-  if (!clientId) {
-    logger.warn("AccountDeletion", "TWITCH_CLIENT_ID 未設定，跳過 Twitch 端 token 撤銷");
-    return;
-  }
-
-  for (const encrypted of encryptedAccessTokens) {
-    try {
-      const accessToken = decryptToken(encrypted);
-      const response = await fetch("https://id.twitch.tv/oauth2/revoke", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ client_id: clientId, token: accessToken }),
-      });
-      if (!response.ok) {
-        logger.warn(
-          "AccountDeletion",
-          `Twitch token 撤銷失敗（HTTP ${response.status}），繼續執行刪除`
-        );
-      }
-    } catch (error) {
-      // 撤銷失敗不擋刪除：DB 列刪除後 app 內已無法使用該 token
-      logger.warn("AccountDeletion", "Twitch token 撤銷失敗，繼續執行刪除", error);
-    }
-  }
 }
 
 export class AccountDeletionService {

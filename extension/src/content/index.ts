@@ -47,6 +47,14 @@ if (ALLOWED_ORIGINS.includes(window.location.origin)) {
         }
       );
     }
+
+    // 第 2 輪審查 M2：dashboard 登出時通知 background 清掉 token 與待上傳
+    // session，避免登出後錄的觀看紀錄上傳給下一個登入者。放在同一個白名單
+    // listener 內：Twitch 頁面不註冊這個 listener，收不到也轉發不了 BMAD_LOGOUT。
+    if (data?.type === "BMAD_LOGOUT") {
+      console.log("[Bmad] Received logout from web app");
+      chrome.runtime.sendMessage({ type: "LOGOUT" });
+    }
   });
 }
 

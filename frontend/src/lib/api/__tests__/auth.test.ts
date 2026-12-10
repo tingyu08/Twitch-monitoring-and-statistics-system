@@ -137,6 +137,39 @@ describe("auth.ts", () => {
       expect(result).toEqual(mockResponse);
     });
 
+    it("posts BMAD_LOGOUT to the extension before calling the backend (M2)", async () => {
+      const postMessageSpy = jest.spyOn(window, "postMessage");
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "Logged out successfully" }),
+      } as Response);
+
+      await logout();
+
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        { type: "BMAD_LOGOUT" },
+        window.location.origin
+      );
+      // BMAD_LOGOUT 在 fetch 之前送出，後端失敗也不影響
+      expect(postMessageSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        (global.fetch as jest.Mock).mock.invocationCallOrder[0]
+      );
+      postMessageSpy.mockRestore();
+    });
+
+    it("still posts BMAD_LOGOUT when the backend call fails (M2)", async () => {
+      const postMessageSpy = jest.spyOn(window, "postMessage");
+      (global.fetch as jest.Mock).mockRejectedValueOnce(new Error("Fetch failed"));
+
+      await expect(logout()).rejects.toThrow("Fetch failed");
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        { type: "BMAD_LOGOUT" },
+        window.location.origin
+      );
+      postMessageSpy.mockRestore();
+    });
+
     it("should throw when response is not ok", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({
         ok: false,

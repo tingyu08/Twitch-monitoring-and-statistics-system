@@ -20,12 +20,15 @@ describe("auth.routes", () => {
 
   let routerFactoryMock: jest.Mock;
   let requireAuthMock: jest.Mock;
+  let resolveLogoutUserMock: jest.Mock;
+  let socketTokenHandler: jest.Mock;
   let authControllerCtorMock: jest.Mock;
 
   let clearAuthCookiesMock: jest.Mock;
+  let revokeMock: jest.Mock;
   let prismaMock: {
     viewer: { update: jest.Mock };
-    twitchToken: { deleteMany: jest.Mock };
+    twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
   };
   let getFollowedChannelsMock: jest.Mock;
   let loggerMock: { info: jest.Mock; warn: jest.Mock; error: jest.Mock };
@@ -42,6 +45,8 @@ describe("auth.routes", () => {
     callbackHandler = jest.fn();
     exchangeHandler = jest.fn();
     refreshHandler = jest.fn();
+    socketTokenHandler = jest.fn();
+    resolveLogoutUserMock = jest.fn();
 
     authGuardForMe = jest.fn();
     authGuardForLogout = jest.fn();
@@ -65,13 +70,18 @@ describe("auth.routes", () => {
       twitchCallback: callbackHandler,
       exchange: exchangeHandler,
       refresh: refreshHandler,
+      getSocketToken: socketTokenHandler,
     }));
 
     clearAuthCookiesMock = jest.fn();
     prismaMock = {
       viewer: { update: jest.fn() },
-      twitchToken: { deleteMany: jest.fn() },
+      twitchToken: {
+        deleteMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
     };
+    revokeMock = jest.fn().mockResolvedValue(undefined);
     getFollowedChannelsMock = jest.fn();
     loggerMock = {
       info: jest.fn(),
@@ -94,6 +104,11 @@ describe("auth.routes", () => {
 
     jest.doMock("../auth.middleware", () => ({
       requireAuth: requireAuthMock,
+      resolveLogoutUser: resolveLogoutUserMock,
+    }));
+
+    jest.doMock("../../services/twitch-token-revocation", () => ({
+      revokeTwitchTokensBestEffort: revokeMock,
     }));
 
     jest.doMock("../../../db/prisma", () => ({
@@ -135,6 +150,7 @@ describe("auth.routes", () => {
   });
 
   it("registers authenticated API routes with middleware and handlers", () => {
+    // requireAuth 只用在 /me 與 /socket-token；第 2 輪審查 M1：登出改掛 resolveLogoutUser。
     expect(requireAuthMock).toHaveBeenCalledTimes(2);
     expect(requireAuthMock).toHaveBeenNthCalledWith(1);
     expect(requireAuthMock).toHaveBeenNthCalledWith(2);
@@ -142,8 +158,13 @@ describe("auth.routes", () => {
     expect(apiRouter.get).toHaveBeenCalledWith("/me", authGuardForMe, routesModule.getMeHandler);
     expect(apiRouter.post).toHaveBeenCalledWith(
       "/logout",
-      authGuardForLogout,
+      resolveLogoutUserMock,
       routesModule.logoutHandler
+    );
+    expect(apiRouter.post).toHaveBeenCalledWith(
+      "/socket-token",
+      authGuardForLogout,
+      socketTokenHandler
     );
   });
 
@@ -371,5 +392,60 @@ describe("auth.routes", () => {
     expect(prismaMock.twitchToken.deleteMany).not.toHaveBeenCalled();
     expect(snapshotServiceMock.invalidateViewerAuthSnapshot).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+  });
+
+  it("logoutHandler revokes Twitch tokens after responding (viewer branch, M1)", async () => {
+    const req = {
+      user: {
+        role: "viewer",
+        viewerId: "viewer-4",
+        twitchUserId: "tw-4",
+      },
+    } as any;
+    const res = {
+      json: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+    } as any;
+
+    prismaMock.twitchToken.findMany.mockResolvedValueOnce([
+      { accessToken: "enc-1" },
+      { accessToken: "enc-2" },
+    ]);
+
+    await routesModule.logoutHandler(req, res);
+
+    // select 的 where 條件必須和 deleteMany 完全一致
+    expect(prismaMock.twitchToken.findMany).toHaveBeenCalledWith({
+      where: { viewerId: "viewer-4" },
+      select: { accessToken: true },
+    });
+    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
+      where: { viewerId: "viewer-4" },
+    });
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-2"]);
+  });
+
+  it("logoutHandler still returns 200 when the Twitch revoke fails (M1)", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-6",
+        twitchUserId: "tw-6",
+      },
+    } as any;
+    const res = {
+      json: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+    } as any;
+
+    prismaMock.twitchToken.findMany.mockResolvedValueOnce([{ accessToken: "enc-9" }]);
+    revokeMock.mockRejectedValueOnce(new Error("twitch down"));
+
+    await expect(routesModule.logoutHandler(req, res)).resolves.toBeUndefined();
+
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+    expect(revokeMock).toHaveBeenCalledWith(["enc-9"]);
   });
 });

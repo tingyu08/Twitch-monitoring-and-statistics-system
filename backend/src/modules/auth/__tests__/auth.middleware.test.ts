@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import {
   requireAuth,
   requireAdmin,
+  resolveLogoutUser,
   AuthRequest,
   authMiddleware,
   __authMiddlewareTestables,
@@ -18,9 +19,17 @@ jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
   getViewerTokenVersionCacheKey: (viewerId: string) => `auth:viewer:${viewerId}:token_version`,
 }));
+jest.mock("../../../db/prisma", () => ({
+  prisma: {
+    viewer: {
+      findUnique: jest.fn(),
+    },
+  },
+}));
 
 import { cacheManager } from "../../../utils/cache-manager";
 import { getViewerAuthSnapshotById } from "../../viewer/viewer-auth-snapshot.service";
+import { prisma } from "../../../db/prisma";
 
 describe("auth.middleware", () => {
   let mockReq: Partial<AuthRequest>;
@@ -369,5 +378,115 @@ describe("auth.middleware - requireAdmin", () => {
     process.env.ADMIN_TWITCH_USER_IDS = "111,222";
     requireAdmin(makeReq("222"), asResponse(mockRes), mockNext);
     expect(mockNext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
+  const findUniqueMock = prisma.viewer.findUnique as jest.Mock;
+
+  let mockReq: Partial<AuthRequest>;
+  let mockRes: Partial<Response>;
+  let mockNext: NextFunction;
+  let jsonMock: jest.Mock;
+  let statusMock: jest.Mock;
+
+  beforeEach(() => {
+    jsonMock = jest.fn();
+    statusMock = jest.fn().mockReturnValue({ json: jsonMock });
+    mockReq = { cookies: {} };
+    mockRes = { status: statusMock, json: jsonMock };
+    mockNext = jest.fn();
+    jest.clearAllMocks();
+    findUniqueMock.mockResolvedValue({ tokenVersion: 3 });
+  });
+
+  function accessPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      viewerId: "viewer-1",
+      twitchUserId: "tw-1",
+      displayName: "Viewer One",
+      role: "streamer",
+      tokenType: "access",
+      tokenVersion: 3,
+      ...overrides,
+    };
+  }
+
+  function refreshPayload(overrides: Record<string, unknown> = {}) {
+    return { ...accessPayload(), tokenType: "refresh", ...overrides };
+  }
+
+  it("accepts a valid access token with matching tokenVersion", async () => {
+    mockReq.cookies = { auth_token: "valid-access" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(mockReq.user).toEqual(accessPayload());
+    expect(mockNext).toHaveBeenCalled();
+    expect(findUniqueMock).toHaveBeenCalledWith({
+      where: { id: "viewer-1" },
+      select: { tokenVersion: true },
+    });
+  });
+
+  it("falls back to the refresh token when the access tokenVersion mismatches", async () => {
+    mockReq.cookies = { auth_token: "stale-access", refresh_token: "valid-refresh" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
+    (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(refreshPayload());
+    findUniqueMock.mockResolvedValueOnce({ tokenVersion: 2 }).mockResolvedValueOnce({
+      tokenVersion: 3,
+    });
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(mockReq.user).toEqual(refreshPayload());
+    expect(mockNext).toHaveBeenCalled();
+  });
+
+  it("treats an access token without tokenVersion as a mismatch and falls back", async () => {
+    mockReq.cookies = { auth_token: "no-version-access", refresh_token: "valid-refresh" };
+    const { tokenVersion: _removed, ...noVersion } = accessPayload();
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(noVersion);
+    (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(refreshPayload());
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(findUniqueMock).toHaveBeenCalledTimes(1);
+    expect(mockReq.user).toEqual(refreshPayload());
+    expect(mockNext).toHaveBeenCalled();
+  });
+
+  it("returns 401 when both tokens are invalid", async () => {
+    mockReq.cookies = { auth_token: "bad-access", refresh_token: "bad-refresh" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(null);
+    (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(null);
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(statusMock).toHaveBeenCalledWith(401);
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when the viewer no longer exists", async () => {
+    mockReq.cookies = { auth_token: "valid-access" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
+    findUniqueMock.mockResolvedValue(null);
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(statusMock).toHaveBeenCalledWith(401);
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when the version lookup throws", async () => {
+    mockReq.cookies = { auth_token: "valid-access" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
+    findUniqueMock.mockRejectedValue(new Error("db down"));
+
+    await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(statusMock).toHaveBeenCalledWith(500);
+    expect(mockNext).not.toHaveBeenCalled();
   });
 });

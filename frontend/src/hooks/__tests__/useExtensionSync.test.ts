@@ -163,4 +163,35 @@ describe("useExtensionSync", () => {
 
     includesSpy.mockRestore();
   });
+
+  it("does not post the token when the user changes during the fetch (M2)", async () => {
+    // fetch 期間登出：舊 token 絕不能在 BMAD_LOGOUT 之後又被送進 extension。
+    let resolveFetch: (value: { token: string; expiresIn: number }) => void = () => {};
+    mockedHttpClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { result, rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-123" as string | null },
+    });
+
+    const syncPromise = act(async () => {
+      await result.current.syncToExtension();
+    });
+    // fetch 還沒回來時登出
+    rerender({ userId: null });
+    await act(async () => {
+      resolveFetch({ token: "stale-jwt", expiresIn: 3600 });
+      await syncPromise;
+    });
+
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),
+      expect.anything()
+    );
+    postMessageSpy.mockRestore();
+  });
 });

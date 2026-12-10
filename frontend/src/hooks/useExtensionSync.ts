@@ -5,7 +5,7 @@
  * P0 Security: Now fetches dedicated JWT token instead of passing raw viewerId
  */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { httpClient } from "@/lib/api/httpClient";
 
 interface ExtensionStatus {
@@ -27,6 +27,19 @@ export function useExtensionSync(userId: string | null) {
     isInstalled: false,
     isConnected: false,
   });
+
+  // 第 2 輪審查 M2：syncToExtension 的 fetch 是非同步的，fetch 期間使用者可能
+  // 已經登出（userId 變 null 或換人）或元件已卸載；回來後若 userId 變了，
+  // 就不再把舊 token 送進 extension（否則 BMAD_LOGOUT 之後又存回舊 token）。
+  // ref 在 render 時直接同步，保證 fetch 前抓到的值是最新的。
+  const userIdRef = useRef<string | null>(userId);
+  userIdRef.current = userId;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 監聽 Extension 回應
   useEffect(() => {
@@ -54,11 +67,18 @@ export function useExtensionSync(userId: string | null) {
 
   // P0 Security: Fetch dedicated JWT token and sync to extension
   const syncToExtension = useCallback(async () => {
+    const userIdAtFetchStart = userIdRef.current;
     try {
       // Fetch dedicated extension JWT from backend
       const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
         method: "POST",
       });
+
+      // 第 2 輪審查 M2：fetch 期間登出或換人了，不再把舊 token 送進 extension。
+      if (!mountedRef.current || userIdRef.current !== userIdAtFetchStart) {
+        console.log("[Bmad] User changed during token fetch, skipping extension sync");
+        return;
+      }
 
       if (response.token) {
         // P0 Security: Use specific origin instead of "*"

@@ -65,6 +65,17 @@ export async function getMe(): Promise<UserInfo> {
 }
 
 export async function logout(): Promise<{ message: string }> {
+  // 第 2 輪審查 M2：先通知 extension 清掉 token 與待上傳 session，再打後端。
+  // 放在 fetch 之前，後端失敗或超時也不影響。getMe() 的 logout_pending 重試
+  // 路徑也會再送一次，無害（使用者本來就是登出狀態）。
+  try {
+    if (typeof window !== "undefined") {
+      window.postMessage({ type: "BMAD_LOGOUT" }, window.location.origin);
+    }
+  } catch {
+    // 通知失敗不擋登出
+  }
+
   // 調用 Next.js 代理路由，確保 Cookie 被正確清除
   // 不再直接調用後端，因為跨域 Cookie 清除在某些瀏覽器環境下不穩定
   const response = await fetch("/api/auth/logout", {
