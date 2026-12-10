@@ -12,7 +12,6 @@ import { performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
 import monitoringRoutes from "./routes/monitoring.routes";
-import twitchRoutes from "./routes/twitch.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
@@ -119,9 +118,6 @@ class App {
     this.express.use("/api/viewer", viewerApiRoutes);
     this.express.use("/api/streamer", streamerRoutes);
     this.express.use("/api/proxy", proxyRoutes);
-
-    // Twitch API 代理路由，例如 /api/twitch/*
-    this.express.use("/api/twitch", twitchRoutes);
 
     // 受保護的效能監控路由，僅限 ADMIN_TWITCH_USER_IDS 白名單內的使用者
     this.express.use(

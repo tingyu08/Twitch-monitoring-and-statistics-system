@@ -336,6 +336,43 @@ describe("ViewerController", () => {
       expect(mockedGetChannelStats.mock.calls[0][4]).toBeInstanceOf(Date);
     });
 
+    it("returns 400 when custom range exceeds 365 days", async () => {
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query: { startDate: "2025-01-01", endDate: "2026-01-02" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Date range must not exceed 365 days" });
+      expect(mockedGetChannelStats).not.toHaveBeenCalled();
+    });
+
+    it("accepts a custom range of exactly 365 days", async () => {
+      mockedGetChannelStats.mockResolvedValue({
+        dailyStats: [],
+        timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
+      });
+
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query: { startDate: "2025-01-01", endDate: "2026-01-01" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelStats(req, res);
+
+      expect(mockedGetChannelStats).toHaveBeenCalledTimes(1);
+      expect(res.json).toHaveBeenCalledWith({
+        dailyStats: [],
+        timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
+      });
+    });
+
     it("logs warning for slow queries", async () => {
       const nowSpy = jest
         .spyOn(Date, "now")

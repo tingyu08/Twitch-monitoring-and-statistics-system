@@ -3,7 +3,7 @@ import { recordConsent, getChannelStats, getFollowedChannels } from "./viewer.se
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
-import { CacheTags } from "../../constants";
+import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 import { getChannelGameStatsAndViewerTrends } from "../streamer/streamer.service";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
@@ -68,9 +68,23 @@ export class ViewerController {
       if (startDate > endDate) {
         return res.status(400).json({ error: "startDate must be before endDate" });
       }
+      // 第 3 輪審查 M1：自訂範圍沒有上限會讓 service 的逐日填補迴圈與
+      // 快取寫入爆炸（?startDate=0001-01-01&endDate=9999-12-31 約 365 萬筆）。
+      // 先正規化到 UTC 午夜再算差距（service 也是這樣正規化，原始 Date
+      // 直接比會在跨日時差一邊）；上限與 days 參數一致。
+      const normalizedStart = new Date(startDate);
+      normalizedStart.setUTCHours(0, 0, 0, 0);
+      const normalizedEnd = new Date(endDate);
+      normalizedEnd.setUTCHours(0, 0, 0, 0);
+      if (
+        (normalizedEnd.getTime() - normalizedStart.getTime()) / 86400000 >
+        MAX_STATS_RANGE_DAYS
+      ) {
+        return res.status(400).json({ error: "Date range must not exceed 365 days" });
+      }
     } else {
       days = parseInt(getStringWithDefault(req.query.days, "30"), 10);
-      if (isNaN(days) || days < 1 || days > 365) {
+      if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
         return res.status(400).json({ error: "days must be between 1 and 365" });
       }
     }
@@ -126,7 +140,7 @@ export class ViewerController {
     const days = parseInt(getStringWithDefault(req.query.days, "30"), 10);
     const rangeKey = days === 7 ? "7d" : days === 90 ? "90d" : "30d";
 
-    if (isNaN(days) || days < 1 || days > 365) {
+    if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
       return res.status(400).json({ error: "days must be between 1 and 365" });
     }
 

@@ -191,6 +191,38 @@ describe("viewer.service", () => {
       });
     });
 
+    it("throws RangeError when custom range exceeds MAX_STATS_RANGE_DAYS", async () => {
+      await expect(
+        getChannelStats(
+          "viewer-1",
+          "c1",
+          30,
+          new Date("2025-01-01T00:00:00.000Z"),
+          new Date("2026-01-02T00:00:00.000Z")
+        )
+      ).rejects.toThrow(RangeError);
+
+      // 防線在 getOrSet 之前：超大結果不進快取、不查 DB
+      expect(cache.getOrSetWithTags).not.toHaveBeenCalled();
+      expect(prisma.viewerChannelDailyStat.findMany).not.toHaveBeenCalled();
+      expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("accepts a custom range of exactly MAX_STATS_RANGE_DAYS", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats(
+        "viewer-1",
+        "c1",
+        30,
+        new Date("2025-01-01T00:00:00.000Z"),
+        new Date("2026-01-01T00:00:00.000Z")
+      );
+
+      expect(result.dailyStats).toHaveLength(366);
+    });
+
     it("falls back to cache getOrSet when tag API is unavailable", async () => {
       cache.getOrSetWithTags = undefined;
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);

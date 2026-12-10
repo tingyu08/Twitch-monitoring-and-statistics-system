@@ -204,29 +204,33 @@ export class DataExportService {
     // 完成更新會丟 P2025，剛產生的 ZIP 會變成孤兒檔案（cleanup 只靠 rows
     // 找檔案，永遠清不掉，裡面還有個人資料）。記錄 downloadPath，
     // P2025 時把檔案清掉，不再嘗試標示 failed（列已不存在）。
+    // 第 3 輪審查 M9：完成更新與 audit log 改用同一個 batch transaction——
+    // audit 是隱私合規紀錄，「每個 completed 的匯出都有一筆 audit」值得保留；
+    // audit 失敗時整筆 rollback，catch 刪檔、標 failed，佇列重試會重新產生。
     let downloadPath: string | undefined;
     try {
       downloadPath = await this.generateExport(job.viewerId, job.id);
 
-      await prisma.exportJob.update({
-        where: { id: job.id },
-        data: {
-          status: "completed",
-          downloadPath,
-          errorMessage: null,
-        },
-      });
-
-      await prisma.privacyAuditLog.create({
-        data: {
-          viewerId: job.viewerId,
-          action: "data_exported",
-          details: JSON.stringify({
-            jobId: job.id,
-            expiresAt: job.expiresAt.toISOString(),
-          }),
-        },
-      });
+      await prisma.$transaction([
+        prisma.exportJob.update({
+          where: { id: job.id },
+          data: {
+            status: "completed",
+            downloadPath,
+            errorMessage: null,
+          },
+        }),
+        prisma.privacyAuditLog.create({
+          data: {
+            viewerId: job.viewerId,
+            action: "data_exported",
+            details: JSON.stringify({
+              jobId: job.id,
+              expiresAt: job.expiresAt.toISOString(),
+            }),
+          },
+        }),
+      ]);
     } catch (error) {
       if (isRecordNotFoundError(error)) {
         if (downloadPath) {
@@ -239,13 +243,32 @@ export class DataExportService {
         return;
       }
 
-      await prisma.exportJob.update({
-        where: { id: job.id },
-        data: {
-          status: "failed",
-          errorMessage: error instanceof Error ? error.message : "未知錯誤",
-        },
-      });
+      // 第 3 輪審查 M9：不論哪一步失敗，只要 ZIP 已產生就先清掉——
+      // 否則完成更新失敗（downloadPath 沒寫進 row）或 audit 失敗（row 已是
+      // completed 但檔案還在）都會留下孤兒檔；佇列有 attempts: 3，缺口
+      // 發生一次會重試再產生一個，孤兒檔會乘以 3。downloadPath 只在
+      // generateExport 成功回傳後才賦值，失敗時是 undefined，不會誤刪。
+      // 注意「不確定是否已 commit」的邊界：連線在 COMMIT 後才斷時 DB 其實
+      // 已是 completed，但檔案被刪了——下載端有 existsSync 防護，cleanup
+      // 之後也會把它標成 expired，可以接受。
+      if (downloadPath) {
+        await unlinkBestEffort(downloadPath);
+      }
+
+      // 標 failed 時同時把 downloadPath 寫回 null，避免 row 指向已刪除的檔案。
+      // 標 failed 本身也可能失敗（例如 DB 斷線），那時不要蓋掉原始錯誤。
+      try {
+        await prisma.exportJob.update({
+          where: { id: job.id },
+          data: {
+            status: "failed",
+            downloadPath: null,
+            errorMessage: error instanceof Error ? error.message : "未知錯誤",
+          },
+        });
+      } catch (markFailedError) {
+        logger.error("DataExport", `匯出工作 ${job.id} 標示失敗時又失敗`, markFailedError);
+      }
 
       throw error;
     }
@@ -303,6 +326,9 @@ export class DataExportService {
       if (exists) {
         await fs.promises.rm(exportDir, { recursive: true, force: true });
       }
+      // 第 3 輪審查 M9：zipPath 不在 exportDir 底下，半成品 ZIP 不會被上面
+      // 的 rm 清掉（例如 createZipArchive 寫到一半失敗），也要清掉。
+      await unlinkBestEffort(zipPath);
       throw error;
     }
   }
@@ -572,7 +598,15 @@ export class DataExportService {
       const archive = archiver("zip", { zlib: { level: 9 } });
 
       output.on("close", () => resolve());
-      archive.on("error", (err) => reject(err));
+      // 第 3 輪審查 M9：pipe 不會轉送錯誤，output（WriteStream）本來沒有
+      // error 監聽器；磁碟滿（ENOSPC）或權限錯誤時會變成 uncaught exception，
+      // 或讓 Promise 永遠不結束。
+      output.on("error", (err) => reject(err));
+      archive.on("error", (err) => {
+        // 先關掉還開著的檔案描述子，再 reject，避免 unlink 時檔案還被佔用。
+        output.destroy();
+        reject(err);
+      });
 
       archive.pipe(output);
       archive.directory(sourceDir, false);
@@ -607,9 +641,12 @@ export class DataExportService {
     const now = new Date();
 
     // 找到所有過期的匯出任務
+    // 第 3 輪審查 M9：不再只看 status: "completed"——修完之後 failed 的 row
+    // 不會再有 downloadPath，但歷史上已存在的孤兒檔（failed 卻有 downloadPath
+    // 的 row、標 failed 也失敗的殘留 row）也要能被清掉；把狀態改成 expired
+    // 沒有壞處，errorMessage 還會保留。
     const expiredJobs = await prisma.exportJob.findMany({
       where: {
-        status: "completed",
         expiresAt: { lte: now },
         downloadPath: { not: null },
       },
@@ -651,11 +688,54 @@ export class DataExportService {
       });
     }
 
+    // 第 3 輪審查 M9：目錄掃描當後備，取代一次性手動清理——涵蓋歷史孤兒檔、
+    // process 在 processing 期間被 kill（ZIP 已寫好、row 還沒更新，之後只會
+    // 被 stale reclaim 收掉 row，檔案沒人管）、以及任何沒料到的路徑。
+    // expiresAt 在建立 job 時就設定（EXPORT_EXPIRY_HOURS 後），檔案 mtime
+    // 一定晚於這個時間，所以超過「有效期 + 1 小時」的 ZIP 一定已經過期，
+    // 不需要查 DB 對照。只比對 .zip，不碰還在產生中的暫存目錄。
+    cleaned += await this.sweepOrphanExportZips(now);
+
     if (cleaned > 0) {
       logger.info("DataExport", `已清理 ${cleaned} 個過期的匯出檔案`);
     }
 
     return cleaned;
+  }
+
+  /**
+   * 掃描 EXPORT_DIR，刪除超過有效期的孤兒匯出 ZIP（DB 裡沒有對應 row、
+   * 或 row 的 downloadPath 已經不在了）。失敗只 log，不影響呼叫端。
+   */
+  private async sweepOrphanExportZips(now: Date): Promise<number> {
+    const cutoffMs = now.getTime() - (EXPORT_EXPIRY_HOURS + 1) * 60 * 60 * 1000;
+    let swept = 0;
+    let fileNames: string[];
+    try {
+      fileNames = await fs.promises.readdir(EXPORT_DIR);
+    } catch (error) {
+      logger.error("DataExport", "掃描匯出目錄失敗", error);
+      return 0;
+    }
+
+    for (const fileName of fileNames) {
+      if (!fileName.startsWith("viewer-data-export-") || !fileName.endsWith(".zip")) {
+        continue;
+      }
+      const filePath = path.join(EXPORT_DIR, fileName);
+      try {
+        const stat = await fs.promises.stat(filePath);
+        if (stat.mtimeMs > cutoffMs) {
+          continue;
+        }
+        await fs.promises.unlink(filePath);
+        swept++;
+      } catch (error) {
+        logger.error("DataExport", `清理孤兒匯出檔案失敗（${filePath}）`, error);
+      }
+    }
+
+    return swept;
   }
 }
 

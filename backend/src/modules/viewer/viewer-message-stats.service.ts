@@ -1,8 +1,8 @@
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
-import { CacheTags } from "../../constants";
+import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 
-const MAX_RANGE_DAYS = 365;
+const MAX_RANGE_DAYS = MAX_STATS_RANGE_DAYS;
 const MAX_DAILY_BREAKDOWN_ROWS = 400;
 
 export interface ViewerMessageStatsResult {

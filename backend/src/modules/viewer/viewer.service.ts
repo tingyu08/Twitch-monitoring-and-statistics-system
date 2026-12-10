@@ -25,7 +25,7 @@ async function getOrSetWithOptionalTags<T>(
   return cacheManager.getOrSet(key, factory, ttl);
 }
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
-import { CacheTags } from "../../constants";
+import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 
 // P2 Note: GroupByStatResult 保留供未來 groupBy 查詢使用
 // interface GroupByStatResult {
@@ -188,6 +188,18 @@ export async function getChannelStats(
     (queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24)
   );
 
+  // 第 3 輪審查 M1：防線——controller 已擋 400，但 service 也可能被其他
+  // 呼叫者直接呼叫；範圍過大時逐日填補迴圈會產生數百萬筆物件，
+  // 並寫進快取。
+  // 用 throw 不用 clamp：靜默 clamp 會讓呼叫者拿到以為是全範圍、實際只有
+  // 365 天的資料。位置在 getOrSet 之前，避免超大結果進快取。
+  if (
+    (queryEndDate.getTime() - queryStartDate.getTime()) / 86400000 >
+    MAX_STATS_RANGE_DAYS
+  ) {
+    throw new RangeError(`Date range must not exceed ${MAX_STATS_RANGE_DAYS} days`);
+  }
+
   // 快取鍵（包含 viewerId, channelId, days）
   // 第 1 輪審查 #14：自訂範圍要放起訖日，否則 1/1–1/31 與 3/1–3/31
   // 同天數會撞到同一個 key；預設滾動窗口維持 ${days}d，否則每次都 miss。
@@ -253,10 +265,13 @@ export async function getChannelStats(
         messageCount: number;
         emoteCount: number;
       }> = [];
+      // 第 3 輪審查 M1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
+      // setHours/setDate；伺服器 TZ 不是 UTC 時起點會被拉到前一天、
+      // 整串錯位一天。
       const cursor = new Date(queryStartDate);
-      cursor.setHours(0, 0, 0, 0);
+      cursor.setUTCHours(0, 0, 0, 0);
       const end = new Date(queryEndDate);
-      end.setHours(23, 59, 59, 999);
+      end.setUTCHours(23, 59, 59, 999);
       while (cursor <= end) {
         const dateKey = cursor.toISOString().split("T")[0];
         const existing = statsMap.get(dateKey);
@@ -266,7 +281,7 @@ export async function getChannelStats(
           messageCount: existing?.messageCount ?? 0,
           emoteCount: existing?.emoteCount ?? 0,
         });
-        cursor.setDate(cursor.getDate() + 1);
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
       }
 
       // 構建頻道基本資訊

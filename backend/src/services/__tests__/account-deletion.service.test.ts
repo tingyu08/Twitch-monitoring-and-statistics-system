@@ -337,9 +337,6 @@ describe("AccountDeletionService", () => {
         twitchUserId: "twitch-123",
       });
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "streamer-1" });
-      (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([
-        { id: "job-1", downloadPath: "/tmp/exports/a.zip" },
-      ]);
       (prisma.twitchToken.findMany as jest.Mock).mockResolvedValueOnce([
         { accessToken: "enc-token" },
       ]);
@@ -356,7 +353,11 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 6 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 9 }) },
-        exportJob: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        // 第 3 輪審查 M9：匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
+        // 不再事先讀清單（讀清單與 tx 之間完成的匯出會變孤兒）。
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([{ downloadPath: "/tmp/exports/a.zip" }]),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { update: jest.fn().mockResolvedValue({}) },
@@ -426,7 +427,16 @@ describe("AccountDeletionService", () => {
         },
       });
       expect(tx.extensionHeartbeatDedup.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
-      expect(tx.exportJob.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
+      // 第 3 輪審查 M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.$queryRaw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          strings: expect.arrayContaining([
+            expect.stringContaining('DELETE FROM "export_jobs"'),
+          ]),
+          values: [viewerId],
+        })
+      );
       expect(tx.viewerDashboardLayout.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       expect(tx.viewerPrivacyConsent.delete).toHaveBeenCalledWith({ where: { viewerId } });
       expect(tx.deletionRequest.update).toHaveBeenCalledWith({
@@ -476,7 +486,6 @@ describe("AccountDeletionService", () => {
         twitchUserId: "twitch-123",
       });
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValueOnce(null);
-      (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
       (prisma.twitchToken.findMany as jest.Mock).mockResolvedValueOnce([]);
 
       const tx = {
@@ -489,7 +498,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        exportJob: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        $queryRaw: jest.fn().mockResolvedValue([]),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockRejectedValue(new Error("missing consent")) },
         deletionRequest: { update: jest.fn().mockRejectedValue(new Error("missing request")) },
@@ -531,7 +540,6 @@ describe("AccountDeletionService", () => {
         twitchUserId: "twitch-123",
       });
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValueOnce(null);
-      (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
       (prisma.twitchToken.findMany as jest.Mock).mockResolvedValueOnce([]);
 
       const tx = {
@@ -546,6 +554,53 @@ describe("AccountDeletionService", () => {
       expect(logger.info).not.toHaveBeenCalled();
       // transaction 失敗時不 unlink 匯出檔案（rows 還在，下次可重試）
       expect(fs.promises.unlink).not.toHaveBeenCalled();
+    });
+    it("unlinks export files returned by the in-transaction DELETE … RETURNING, including jobs completed after deletion started", async () => {
+      // 第 3 輪審查 M9：舊做法在 tx 外先讀清單，一個在讀清單與 tx 之間才
+      // 完成的匯出（讀的時候 downloadPath 還是 null）會變孤兒；tx 內
+      // DELETE … RETURNING 會等它的 row lock、重新評估後刪掉最新版本，
+      // 回傳的路徑包含它。
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: viewerId,
+        isAnonymized: false,
+        twitchUserId: "twitch-123",
+      });
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.twitchToken.findMany as jest.Mock).mockResolvedValueOnce([]);
+
+      const tx = {
+        viewer: { update: jest.fn().mockResolvedValue({}) },
+        twitchToken: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelMessageDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelDailyStat: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelLifetimeStats: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        $queryRaw: jest.fn().mockResolvedValue([
+          { downloadPath: "/tmp/exports/late.zip" },
+          { downloadPath: null },
+        ]),
+        viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
+        deletionRequest: { update: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      };
+
+      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+        async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
+      );
+
+      const result = await service.executeAnonymization(viewerId);
+
+      expect(prisma.exportJob.findMany).not.toHaveBeenCalled();
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(fs.promises.unlink).toHaveBeenCalledTimes(1);
+      expect(fs.promises.unlink).toHaveBeenCalledWith("/tmp/exports/late.zip");
+      expect(result.deletedCounts).toEqual(
+        expect.objectContaining({ exportJobs: 2, exportFilesDeleted: 1 })
+      );
     });
   });
 

@@ -6,6 +6,7 @@
  */
 
 import { prisma } from "../db/prisma";
+import { Prisma } from "@prisma/client";
 import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { logger } from "../utils/logger";
@@ -230,13 +231,10 @@ export class AccountDeletionService {
       select: { id: true },
     });
 
-    // 匯出 ZIP 的路徑：transaction 內刪 rows，commit 後才 unlink 檔案
-    //（檔案 unlink 不能 rollback，順序反過來會留下孤兒檔案或誤刪）。
-    const exportJobs = await prisma.exportJob.findMany({
-      where: { viewerId, downloadPath: { not: null } },
-      select: { id: true, downloadPath: true },
-    });
-
+    // 匯出 ZIP 的路徑不在 transaction 之前讀取：第 3 輪審查 M9 指出，tx 外
+    // 先讀清單有 race——一個在「讀清單」與「tx 刪 rows」之間完成的匯出，
+    // 讀的時候 downloadPath 還是 null、不在清單裡，ZIP 會變孤兒。改在 tx
+    // 內用 DELETE … RETURNING 一次拿回要刪的路徑（見 3f）。
     // 盡力向 Twitch 撤銷 token（失敗不擋刪除；DB 列一定會刪）。
     const tokens = await prisma.twitchToken.findMany({
       where: {
@@ -258,6 +256,8 @@ export class AccountDeletionService {
     // 這個 invariant 不依賴改了哪個欄位：改 twitchUserId（unique）拿的是
     // FOR UPDATE，改 collectionPaused 只拿 FOR NO KEY UPDATE——FOR SHARE
     // 才是讓「暫停」與「刪除」兩條路徑都正確的關鍵。
+    // tx 內 DELETE … RETURNING 拿回的匯出檔案路徑，commit 後才 unlink。
+    let deletedExportPaths: string[] = [];
     const result = await prisma.$transaction(async (tx) => {
       // 1. 匿名化 Viewer 表；tokenVersion +1 使殘留的 JWT 立即失效；
       //    consentedAt/consentVersion 清空當縱深防禦（就算有快取殘留，
@@ -352,10 +352,21 @@ export class AccountDeletionService {
         where: { viewerId },
       });
 
-      // 3f. 刪除匯出工作 rows（檔案在 commit 後才 unlink）
-      const deletedExportJobs = await tx.exportJob.deleteMany({
-        where: { viewerId },
-      });
+      // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
+      //（檔案在 commit 後才 unlink）。第 3 輪審查 M9：tx 內 DELETE …
+      // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——
+      // 匯出的完成更新先 commit：DELETE 會等它的 row lock，重新評估後刪掉
+      // 最新版本，RETURNING 拿到新的 downloadPath；更新在 DELETE 之後才
+      // 執行：拿到 P2025，由 processExportJob 的既有分支 unlink。表名
+      // export_jobs 來自 ExportJob 的 @@map，欄位沒有 @map 所以是駝峰命名。
+      // 這條語句不是 tx 的第一條，不影響 M6 的 invariant（viewer UPDATE
+      // 仍是第一條）。
+      const deletedExportRows = await tx.$queryRaw<Array<{ downloadPath: string | null }>>(
+        Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${viewerId} RETURNING "downloadPath"`
+      );
+      deletedExportPaths = deletedExportRows
+        .map((row) => row.downloadPath)
+        .filter((downloadPath): downloadPath is string => Boolean(downloadPath));
 
       // 4. 刪除儀表板佈局
       const deletedLayouts = await tx.viewerDashboardLayout.deleteMany({
@@ -403,25 +414,23 @@ export class AccountDeletionService {
         messageAggs: deletedMessageAggs.count,
         follows: deletedFollows.count,
         heartbeatDedups: deletedHeartbeatDedups.count,
-        exportJobs: deletedExportJobs.count,
+        exportJobs: deletedExportRows.length,
         streamerAnonymized,
       };
     });
 
     // commit 成功後才 unlink 匯出 ZIP（失敗只 log，不影響刪除結果；
     // transaction 失敗時 rows 還在、檔案也還在，下次可重試）。
+    // 路徑來自 tx 內
+    // DELETE … RETURNING，包含刪除開始後才完成的匯出；路徑不進回傳的
+    // deletedCounts（只是檔案系統路徑，不該出現在 API 回應裡）。
     let exportFilesDeleted = 0;
-    for (const job of exportJobs) {
-      if (!job.downloadPath) continue;
+    for (const downloadPath of deletedExportPaths) {
       try {
-        await fs.promises.unlink(job.downloadPath);
+        await fs.promises.unlink(downloadPath);
         exportFilesDeleted += 1;
       } catch (error) {
-        logger.error(
-          "AccountDeletion",
-          `刪除匯出檔案失敗（${job.downloadPath}）`,
-          error
-        );
+        logger.error("AccountDeletion", `刪除匯出檔案失敗（${downloadPath}）`, error);
       }
     }
 
