@@ -33,6 +33,18 @@ function getRequiredEnv(key: string, defaultValue?: string): string {
   return value || "";
 }
 
+// 輔助函數：解析逗號分隔的清單（去除空白與空項目）
+function parseCommaSeparatedList(value: string | undefined): string[] {
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
@@ -44,6 +56,12 @@ export const env = {
   jwtSecret: getRequiredEnv("APP_JWT_SECRET"),
   frontendUrl: process.env.FRONTEND_URL ?? "http://localhost:3000",
   viewerTokenEncryptionKey: getRequiredEnv("VIEWER_TOKEN_ENCRYPTION_KEY"),
+  // 允許使用 admin 路由的 Twitch user ID 白名單（ADMIN_TWITCH_USER_IDS，逗號分隔）。
+  // 以 getter 在每次讀取時解析，讓 requireAdmin 於請求時取得最新設定。
+  // 清單為空時 admin 路由拒絕所有人（fail closed）。
+  get adminTwitchUserIds(): string[] {
+    return parseCommaSeparatedList(process.env.ADMIN_TWITCH_USER_IDS);
+  },
 };
 
 // 生產環境嚴格驗證已由 getRequiredEnv() 處理
@@ -54,6 +72,12 @@ if (!isProduction && !isTest) {
   if (!env.twitchClientId || !env.twitchClientSecret) {
     console.warn(
       "[backend/env] TWITCH_CLIENT_ID 或 TWITCH_CLIENT_SECRET 尚未設定，Twitch OAuth 相關功能將無法正常運作。"
+    );
+  }
+
+  if (env.adminTwitchUserIds.length === 0) {
+    console.warn(
+      "[backend/env] ADMIN_TWITCH_USER_IDS 尚未設定，/api/admin/* 與 /api/monitoring 將拒絕所有請求。"
     );
   }
 }

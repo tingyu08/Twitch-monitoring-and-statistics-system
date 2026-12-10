@@ -18,7 +18,8 @@ export class ViewerMessageStatsController {
         return res.status(400).json({ error: "viewerId and channelId are required" });
       }
 
-      if (req.user?.role === "viewer" && req.user.viewerId !== viewerId) {
+      // 不論 role，一律只能讀取自己的 viewerId（登入者的 role 皆為 "streamer"）
+      if (!req.user?.viewerId || req.user.viewerId !== viewerId) {
         return res.status(403).json({ error: "Forbidden" });
       }
 

@@ -2,7 +2,11 @@ import type { Request, Response, NextFunction } from "express";
 import { verifyAccessToken, type JWTPayload, type UserRole } from "./jwt.utils";
 import { cacheManager } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
-import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.service";
+import { env } from "../../config/env";
+import {
+  getViewerAuthSnapshotById,
+  getViewerTokenVersionCacheKey,
+} from "../viewer/viewer-auth-snapshot.service";
 
 // 擴展 Express Request 類型以包含 user 資訊
 export interface AuthRequest extends Request {
@@ -31,7 +35,7 @@ async function requireAuthHandler(
     if (decoded.viewerId && decoded.tokenVersion !== undefined) {
       // P1 Opt: 快取 Token Version 查詢，避免每個請求都打擊遠端 Turso DB
       // 這大幅減少了 Round Trip Latency (N requests * RTT)
-      const cacheKey = `auth:viewer:${decoded.viewerId}:token_version`;
+      const cacheKey = getViewerTokenVersionCacheKey(decoded.viewerId);
 
       const currentVersion = await cacheManager.getOrSetWithTags(
         cacheKey,
@@ -96,6 +100,22 @@ export function requireAuth(
 
 // 為了向後兼容，也導出 authMiddleware
 export const authMiddleware = requireAuth;
+
+/**
+ * 限制僅 ADMIN_TWITCH_USER_IDS 白名單內的使用者可存取（需掛在 requireAuth 之後）。
+ * Fail closed：白名單未設定或為空時拒絕所有人。
+ * 白名單於每次請求時讀取，不在模組載入時固定。
+ */
+export function requireAdmin(req: Request, res: Response, next: NextFunction): Response | void {
+  const twitchUserId = (req as AuthRequest).user?.twitchUserId;
+  const allowlist = env.adminTwitchUserIds;
+
+  if (!twitchUserId || allowlist.length === 0 || !allowlist.includes(twitchUserId)) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+
+  next();
+}
 
 export const __authMiddlewareTestables = {
   requireAuthHandler,

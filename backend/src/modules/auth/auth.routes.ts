@@ -69,14 +69,18 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
 export async function logoutHandler(req: AuthRequest, res: Response): Promise<void> {
   clearAuthCookies(res);
 
-  if (req.user?.role === "viewer" && req.user.viewerId) {
+  // 只要 JWT 帶有 viewerId（不論 role），就遞增 tokenVersion 讓既有 JWT 全部失效。
+  // 目前登入流程簽發的 JWT 一律是 role "streamer" 並帶 viewerId，因此不能依 role 判斷。
+  if (req.user?.viewerId) {
     await prisma.viewer.update({
       where: { id: req.user.viewerId },
       data: { tokenVersion: { increment: 1 } },
     });
 
     invalidateViewerAuthSnapshot(req.user.viewerId, req.user.twitchUserId);
+  }
 
+  if (req.user?.role === "viewer" && req.user.viewerId) {
     await prisma.twitchToken.deleteMany({
       where: { viewerId: req.user.viewerId },
     });

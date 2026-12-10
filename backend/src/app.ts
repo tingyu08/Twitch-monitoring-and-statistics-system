@@ -16,7 +16,7 @@ import monitoringRoutes from "./routes/monitoring.routes";
 import twitchRoutes from "./routes/twitch.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
-import { requireAuth } from "./modules/auth/auth.middleware";
+import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
 import { getRedisClient } from "./utils/redis-client";
 
 // Rate limiting 設定
@@ -133,17 +133,19 @@ class App {
     // Twitch API 代理路由，例如 /api/twitch/*
     this.express.use("/api/twitch", twitchRoutes);
 
-    // 受保護的效能監控路由，僅限 streamer 角色
+    // 受保護的效能監控路由，僅限 ADMIN_TWITCH_USER_IDS 白名單內的使用者
     this.express.use(
       "/api/admin/performance",
       requireAuth(["streamer"]),
+      requireAdmin,
       performanceRoutes
     );
 
-    // 受保護的 token 管理路由，僅限 streamer 角色
+    // 受保護的 token 管理路由，僅限 ADMIN_TWITCH_USER_IDS 白名單內的使用者
     this.express.use(
       "/api/admin/tokens",
       requireAuth(["streamer"]),
+      requireAdmin,
       tokenManagementRoutes
     );
 
@@ -153,7 +155,12 @@ class App {
     // 條件啟用的監控 API
     // 只有在設定 ENABLE_MONITORING=true 時才開放。
     if (process.env.ENABLE_MONITORING === "true") {
-      this.express.use("/api/monitoring", requireAuth(["streamer"]), monitoringRoutes);
+      this.express.use(
+        "/api/monitoring",
+        requireAuth(["streamer"]),
+        requireAdmin,
+        monitoringRoutes
+      );
     }
 
     this.express.use("/api/sync", extensionRoutes);

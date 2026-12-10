@@ -1,6 +1,7 @@
-import { Response, NextFunction } from "express";
+import type { Request, Response, NextFunction } from "express";
 import {
   requireAuth,
+  requireAdmin,
   AuthRequest,
   authMiddleware,
   __authMiddlewareTestables,
@@ -15,6 +16,7 @@ jest.mock("../../../utils/cache-manager", () => ({
 }));
 jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
+  getViewerTokenVersionCacheKey: (viewerId: string) => `auth:viewer:${viewerId}:token_version`,
 }));
 
 import { cacheManager } from "../../../utils/cache-manager";
@@ -278,5 +280,94 @@ describe("auth.middleware - tokenVersion checks", () => {
     expect(mockRes.status).toHaveBeenCalledWith(401);
     expect(mockRes.json).toHaveBeenCalledWith({ error: "Token expired" });
     expect(mockNext).not.toHaveBeenCalled();
+  });
+});
+
+describe("auth.middleware - requireAdmin", () => {
+  const ORIGINAL_ADMIN_IDS = process.env.ADMIN_TWITCH_USER_IDS;
+
+  let mockRes: { status: jest.Mock; json: jest.Mock };
+  let mockNext: jest.Mock;
+
+  function makeReq(twitchUserId?: string): Request {
+    const user = twitchUserId ? { twitchUserId, role: "streamer" } : undefined;
+    return { user } as unknown as Request;
+  }
+
+  function asResponse(res: { status: jest.Mock; json: jest.Mock }): Response {
+    return res as unknown as Response;
+  }
+
+  beforeEach(() => {
+    mockNext = jest.fn();
+    mockRes = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn().mockReturnThis(),
+    };
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_ADMIN_IDS === undefined) {
+      delete process.env.ADMIN_TWITCH_USER_IDS;
+    } else {
+      process.env.ADMIN_TWITCH_USER_IDS = ORIGINAL_ADMIN_IDS;
+    }
+  });
+
+  it("calls next when twitchUserId is in the allowlist", () => {
+    process.env.ADMIN_TWITCH_USER_IDS = "111, 222 ,333";
+
+    requireAdmin(makeReq("222"), asResponse(mockRes), mockNext);
+
+    expect(mockNext).toHaveBeenCalled();
+    expect(mockRes.status).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 when twitchUserId is not in the allowlist", () => {
+    process.env.ADMIN_TWITCH_USER_IDS = "111,222";
+
+    requireAdmin(makeReq("999"), asResponse(mockRes), mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(403);
+    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("fails closed (403) when the allowlist is unset", () => {
+    delete process.env.ADMIN_TWITCH_USER_IDS;
+
+    requireAdmin(makeReq("111"), asResponse(mockRes), mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(403);
+    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("fails closed (403) when the allowlist is empty or only separators", () => {
+    process.env.ADMIN_TWITCH_USER_IDS = " , ,";
+
+    requireAdmin(makeReq("111"), asResponse(mockRes), mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(403);
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 when req.user is missing", () => {
+    process.env.ADMIN_TWITCH_USER_IDS = "111";
+
+    requireAdmin(makeReq(), asResponse(mockRes), mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(403);
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("reads the allowlist at request time", () => {
+    process.env.ADMIN_TWITCH_USER_IDS = "111";
+    requireAdmin(makeReq("222"), asResponse(mockRes), mockNext);
+    expect(mockNext).not.toHaveBeenCalled();
+
+    process.env.ADMIN_TWITCH_USER_IDS = "111,222";
+    requireAdmin(makeReq("222"), asResponse(mockRes), mockNext);
+    expect(mockNext).toHaveBeenCalledTimes(1);
   });
 });

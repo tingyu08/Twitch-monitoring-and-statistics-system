@@ -316,6 +316,41 @@ describe("auth.routes", () => {
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
       where: { streamerId: "streamer-1" },
     });
+    expect(prismaMock.viewer.update).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+  });
+
+  it("logoutHandler bumps viewer tokenVersion for streamer-role users that carry a viewerId", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-2",
+        viewerId: "viewer-5",
+        twitchUserId: "tw-5",
+      },
+    } as any;
+    const res = {
+      json: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+    } as any;
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
+    expect(prismaMock.viewer.update).toHaveBeenCalledWith({
+      where: { id: "viewer-5" },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    // 會連同 tokenVersion 快取 key 一起清除（見 viewer-auth-snapshot.service 測試）
+    expect(snapshotServiceMock.invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
+      "viewer-5",
+      "tw-5"
+    );
+    // twitchToken 刪除行為維持依 role：streamer 依 streamerId 刪除
+    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
+      where: { streamerId: "streamer-2" },
+    });
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 

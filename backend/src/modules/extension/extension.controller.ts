@@ -393,6 +393,13 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
       return;
     }
 
+    // 與 refresh 相同的嚴格比對：登出後 tokenVersion 已遞增，舊的 access token 不得再換發
+    // extension token（未帶 tokenVersion 的 access token 也一併拒絕，fail closed）。
+    if (payload.tokenVersion !== viewer.tokenVersion) {
+      res.status(401).json({ error: "Token has been invalidated" });
+      return;
+    }
+
     // P1 Fix: Generate dedicated extension JWT with tokenVersion (1 hour expiry)
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 

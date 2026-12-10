@@ -19,6 +19,7 @@ jest.mock("../../../db/prisma", () => ({
 import {
   getViewerAuthSnapshotById,
   getViewerAuthSnapshotByTwitchUserId,
+  getViewerTokenVersionCacheKey,
   invalidateViewerAuthSnapshot,
   ViewerAuthSnapshot,
 } from "../viewer-auth-snapshot.service";
@@ -177,11 +178,12 @@ describe("viewer-auth-snapshot.service", () => {
   });
 
   describe("invalidateViewerAuthSnapshot", () => {
-    it("只傳 viewerId 時應只刪除 by-id 的快取", () => {
+    it("只傳 viewerId 時應刪除 by-id 與 tokenVersion 的快取", () => {
       invalidateViewerAuthSnapshot("viewer1");
 
-      expect(mockDelete).toHaveBeenCalledTimes(1);
+      expect(mockDelete).toHaveBeenCalledTimes(2);
       expect(mockDelete).toHaveBeenCalledWith("viewer-auth:id:viewer1");
+      expect(mockDelete).toHaveBeenCalledWith("auth:viewer:viewer1:token_version");
     });
 
     it("只傳 twitchUserId 時應只刪除 by-twitch-id 的快取", () => {
@@ -191,18 +193,25 @@ describe("viewer-auth-snapshot.service", () => {
       expect(mockDelete).toHaveBeenCalledWith("viewer-auth:twitch:twitch-123");
     });
 
-    it("兩個 id 都傳入時應同時刪除兩個快取 key", () => {
+    it("兩個 id 都傳入時應同時刪除三個快取 key", () => {
       invalidateViewerAuthSnapshot("viewer1", "twitch-123");
 
-      expect(mockDelete).toHaveBeenCalledTimes(2);
+      expect(mockDelete).toHaveBeenCalledTimes(3);
       expect(mockDelete).toHaveBeenCalledWith("viewer-auth:id:viewer1");
       expect(mockDelete).toHaveBeenCalledWith("viewer-auth:twitch:twitch-123");
+      expect(mockDelete).toHaveBeenCalledWith(getViewerTokenVersionCacheKey("viewer1"));
     });
 
     it("不傳任何參數時不應呼叫 delete", () => {
       invalidateViewerAuthSnapshot();
 
       expect(mockDelete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getViewerTokenVersionCacheKey", () => {
+    it("應回傳 auth middleware 使用的 tokenVersion 快取 key", () => {
+      expect(getViewerTokenVersionCacheKey("viewer1")).toBe("auth:viewer:viewer1:token_version");
     });
   });
 });

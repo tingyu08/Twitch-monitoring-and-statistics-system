@@ -223,8 +223,36 @@ describe("getExtensionTokenHandler", () => {
     expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Viewer not found" });
   });
 
-  it("returns token on success", async () => {
+  it("returns 401 if access token tokenVersion is stale", async () => {
+    (verifyAccessToken as jest.Mock).mockReturnValue({ viewerId: "v1", tokenVersion: 2 });
+    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({ tokenVersion: 3 });
+
+    const req = makeReq({ cookies: { auth_token: "stale-token" } });
+    const res = makeRes();
+
+    await getExtensionTokenHandler(req, res);
+
+    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(signExtensionToken).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 if access token has no tokenVersion (fail closed)", async () => {
     (verifyAccessToken as jest.Mock).mockReturnValue({ viewerId: "v1" });
+    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({ tokenVersion: 3 });
+
+    const req = makeReq({ cookies: { auth_token: "legacy-token" } });
+    const res = makeRes();
+
+    await getExtensionTokenHandler(req, res);
+
+    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(signExtensionToken).not.toHaveBeenCalled();
+  });
+
+  it("returns token on success", async () => {
+    (verifyAccessToken as jest.Mock).mockReturnValue({ viewerId: "v1", tokenVersion: 3 });
     (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({ tokenVersion: 3 });
     (signExtensionToken as jest.Mock).mockReturnValue("signed-extension-jwt");
 

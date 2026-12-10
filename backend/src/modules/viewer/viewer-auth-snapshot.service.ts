@@ -23,6 +23,14 @@ function byTwitchIdKey(twitchUserId: string): string {
   return `viewer-auth:twitch:${twitchUserId}`;
 }
 
+/**
+ * requireAuth 快取 viewer tokenVersion 所用的 key。
+ * auth.middleware 與 invalidateViewerAuthSnapshot 共用，確保登出後立即失效。
+ */
+export function getViewerTokenVersionCacheKey(viewerId: string): string {
+  return `auth:viewer:${viewerId}:token_version`;
+}
+
 function cacheSnapshot(snapshot: ViewerAuthSnapshot): void {
   const tags = [`viewer:${snapshot.id}`, CacheTags.VIEWER_AUTH_SNAPSHOT];
   cacheManager.setWithTags(byIdKey(snapshot.id), snapshot, VIEWER_AUTH_SNAPSHOT_TTL_SECONDS, tags);
@@ -95,6 +103,7 @@ export async function getViewerAuthSnapshotByTwitchUserId(
 export function invalidateViewerAuthSnapshot(viewerId?: string, twitchUserId?: string): void {
   if (viewerId) {
     cacheManager.delete(byIdKey(viewerId));
+    cacheManager.delete(getViewerTokenVersionCacheKey(viewerId));
   }
 
   if (twitchUserId) {
