@@ -17,6 +17,8 @@ import { dataExportQueue } from "../../utils/data-export-queue";
 import { logger } from "../../utils/logger";
 import { getSingleStringValue } from "../../utils/request-values";
 import { getViewerAuthSnapshotByTwitchUserId } from "./viewer-auth-snapshot.service";
+import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
+import { viewerMessageRepository } from "./viewer-message.repository";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -477,12 +479,19 @@ export class ViewerPrivacyController {
         return;
       }
 
+      // 第 1 輪審查 #8：暫停收集用獨立旗標，不再借用 isAnonymized
+      //（舊寫法會讓暫停的使用者被誤判為「已被匿名化」，刪除請求永遠卡住）。
       await prisma.viewer.update({
         where: { id: viewer.id },
         data: {
-          isAnonymized: pauseCollection,
+          collectionPaused: pauseCollection,
         },
       });
+
+      // 讓暫停/恢復立刻生效（優化；正確性由各 ingestion 路徑 flush 時的
+      // 資格過濾保證，快取只清得到本 instance）。
+      invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
+      viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
 
       res.json({
         success: true,
@@ -509,7 +518,7 @@ export class ViewerPrivacyController {
       }
 
       res.json({
-        pauseCollection: viewer.isAnonymized,
+        pauseCollection: viewer.collectionPaused,
         consentGivenAt: viewer.consentedAt,
       });
     } catch (error) {

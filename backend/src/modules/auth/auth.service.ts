@@ -64,6 +64,9 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
             update: {
               channelName: payload.channelName,
               channelUrl: payload.channelUrl,
+              // 第 1 輪審查 #8：帳號刪除時頻道會改為外部頻道（streamerId 設 null），
+              // 重新登入時要把它接回新的 Streamer 列，否則新 Streamer 沒有頻道。
+              streamerId: payload.streamerId,
             },
             create: {
               streamerId: payload.streamerId,

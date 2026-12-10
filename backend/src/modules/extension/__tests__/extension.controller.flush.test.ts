@@ -140,6 +140,10 @@ describe("extension.controller flush – low cache limits", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return [{ dedupKey: `viewer-d1:ch-d1:${ts}:30` }];
         }
+        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-d1" }];
+        }
         return [];
       }),
     };
@@ -170,7 +174,14 @@ describe("extension.controller flush – low cache limits", () => {
     // The dedup INSERT now runs inside the transaction, so $transaction IS called.
     const txMock = {
       $executeRaw: jest.fn().mockResolvedValue(1),
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-d2" }];
+        }
+        return [];
+      }),
     };
     (prisma.$transaction as jest.Mock).mockImplementation(
       async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
@@ -218,6 +229,10 @@ describe("extension.controller flush – low cache limits", () => {
             { dedupKey: `viewer-d3:ch-d3:${tsA}:30` },
             { dedupKey: `viewer-d3:ch-d3:${tsB}:45` },
           ];
+        }
+        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-d3" }];
         }
         return [];
       }),

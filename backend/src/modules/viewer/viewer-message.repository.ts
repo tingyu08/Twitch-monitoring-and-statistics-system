@@ -308,8 +308,8 @@ export class ViewerMessageRepository {
     const result = await retryOnTursoErrorForTesting(
       () =>
         prisma.viewer.findUnique({
-          where: { twitchUserId },
-          select: { id: true, consentedAt: true },
+          where: { twitchUserId, collectionPaused: false },
+          select: { id: true, consentedAt: true, collectionPaused: true },
         }),
       `getCachedViewerId(${twitchUserId})`
     );
@@ -328,6 +328,15 @@ export class ViewerMessageRepository {
     return viewerId;
   }
 
+  /**
+   * 第 1 輪審查 #8：暫停/恢復收集、刪除帳號後，讓 viewer lookup 快取立即失效。
+   * 只是「讓效果更快出現」的優化，正確性由 flush 時的資格過濾保證
+   * （快取只清得到本 instance，跨 instance 仍以 flush 過濾為準）。
+   */
+  invalidateViewerLookupCache(twitchUserId: string): void {
+    cacheManager.delete(CacheKeys.viewerLookup(twitchUserId));
+  }
+
   private async resolveViewerIds(batch: BufferedMessage[]): Promise<BufferedMessage[]> {
     const unresolved = batch.filter((message) => !message.viewerId && message.twitchUserId);
     if (unresolved.length === 0) {
@@ -340,6 +349,9 @@ export class ViewerMessageRepository {
       where: {
         twitchUserId: { in: twitchUserIds },
         consentedAt: { not: null },
+        // 第 1 輪審查 #8：暫停收集 / 已匿名化的 viewer 不再收訊息
+        collectionPaused: false,
+        isAnonymized: false,
       },
       select: { id: true, twitchUserId: true },
     });
@@ -646,9 +658,29 @@ export class ViewerMessageRepository {
         return true;
       }
 
+      // 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
+      // 訊息進 buffer 時可能已帶 viewerId（saveMessage 直接寫入），之後才暫停
+      // 或刪除；跨 instance 的舊快取也可能撐到 TTL 到期。只有在寫入前的這一查
+      // 能保證不寫入。watch-time targets 由同一批訊息衍生，一併被擋。
+      const batchViewerIds = Array.from(new Set(resolvedBatch.map((msg) => msg.viewerId)));
+      const eligibleRows = await prisma.viewer.findMany({
+        where: {
+          id: { in: batchViewerIds },
+          collectionPaused: false,
+          isAnonymized: false,
+          consentedAt: { not: null },
+        },
+        select: { id: true },
+      });
+      const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
+      const eligibleBatch = resolvedBatch.filter((msg) => eligibleViewerIds.has(msg.viewerId));
+      if (eligibleBatch.length === 0) {
+        return true;
+      }
+
       const now = Date.now();
       const dedupedBatch: BufferedMessage[] = [];
-      for (const msg of resolvedBatch) {
+      for (const msg of eligibleBatch) {
         const fingerprint = msg.fingerprint || this.buildMessageFingerprint(msg);
       if (this.isRecentDuplicate(fingerprint, now)) {
         continue;

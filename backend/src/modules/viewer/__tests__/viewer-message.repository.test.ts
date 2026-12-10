@@ -410,6 +410,58 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
   });
 
+  it("flushBatch filters out paused/anonymized viewers at flush time (#8)", async () => {
+    const repo = new ViewerMessageRepository();
+    const ts = new Date("2026-02-26T10:00:00.000Z");
+    // 兩則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
+    // 再查 DB，只有 flush 時的資格過濾會查一次。
+    (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([{ id: "viewer-ok" }]);
+
+    const ok = await (repo as any).flushBatch([
+      {
+        viewerId: "viewer-ok",
+        channelId: "c1",
+        messageText: "hello",
+        messageType: "CHAT",
+        timestamp: ts,
+        badges: null,
+        emotesUsed: null,
+        bitsAmount: null,
+        emoteCount: 0,
+        retryCount: 0,
+      },
+      {
+        viewerId: "viewer-paused",
+        channelId: "c1",
+        messageText: "should be dropped",
+        messageType: "CHAT",
+        timestamp: ts,
+        badges: null,
+        emotesUsed: null,
+        bitsAmount: null,
+        emoteCount: 0,
+        retryCount: 0,
+      },
+    ]);
+
+    expect(ok).toBe(true);
+    expect(prisma.viewer.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["viewer-ok", "viewer-paused"] },
+        collectionPaused: false,
+        isAnonymized: false,
+        consentedAt: { not: null },
+      },
+      select: { id: true },
+    });
+    // 只有合格 viewer 的訊息被寫入
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const insertedSql = JSON.stringify((prisma.$queryRaw as jest.Mock).mock.calls);
+    expect(insertedSql).toContain("viewer-ok");
+    expect(insertedSql).not.toContain("viewer-paused");
+    expect(insertedSql).not.toContain("should be dropped");
+  });
+
   it("saveMessage sets null sentinel cache when channel not found", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockImplementation((key: string) =>

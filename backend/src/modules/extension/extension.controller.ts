@@ -252,7 +252,7 @@ function scheduleHeartbeatFlush(): void {
 async function flushEntries(
   entries: Array<[string, PendingHeartbeat]>
 ): Promise<PendingHeartbeat[]> {
-  const allPending = entries.map(([, pending]) => pending);
+  let allPending = entries.map(([, pending]) => pending);
   if (allPending.length === 0) return [];
 
   // 本批 A 裁剪後的區間範圍：[heartbeatTimestamp, +watchSeconds]
@@ -271,6 +271,28 @@ async function flushEntries(
         Prisma.sql`SELECT pg_advisory_xact_lock(${HEARTBEAT_ADVISORY_LOCK_NAMESPACE}, hashtext(${viewerId}::text))`
       );
     }
+
+    // 1b. 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
+    // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，
+    // buffer 裡也可能殘留舊心跳；只有在寫入前的這一查能保證不寫入。
+    // 放在 lock 之後、dedup INSERT 之前：不合格者的 dedup key 不被消耗。
+    const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM viewers
+      WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
+        AND "collectionPaused" = false
+        AND "isAnonymized" = false
+        AND "consentedAt" IS NOT NULL
+    `);
+    const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
+    const filteredCount = allPending.filter((p) => !eligibleViewerIds.has(p.viewerId)).length;
+    if (filteredCount > 0) {
+      logger.debug(
+        "EXTENSION",
+        `Heartbeat flush 過濾掉 ${filteredCount} 筆已暫停/已刪除/未同意 viewer 的心跳`
+      );
+    }
+    allPending = allPending.filter((p) => eligibleViewerIds.has(p.viewerId));
+    if (allPending.length === 0) return [];
 
     // 2. 既有 dedup 區間（兩邊都有界：下界多留 3600 秒，因 duration ≤ 3600）
     const pairKeys = Array.from(
@@ -747,6 +769,14 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     const viewerId = req.extensionUser?.viewerId;
     if (!viewerId) {
       res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+
+    // 第 1 輪審查 #8：已暫停收集的 viewer 不收心跳（middleware 已把
+    // collectionPaused 掛在 extensionUser 上，不用再查一次）。回 200 忽略，
+    // 不回 400，免得 extension 把它當錯誤反覆處理。
+    if (req.extensionUser?.collectionPaused) {
+      res.json({ success: true, ignored: "paused" });
       return;
     }
 

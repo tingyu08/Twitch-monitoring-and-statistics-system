@@ -34,6 +34,7 @@ const mockSnapshot: ViewerAuthSnapshot = {
   consentedAt: new Date("2025-01-01"),
   consentVersion: 1,
   isAnonymized: false,
+  collectionPaused: false,
 };
 
 describe("viewer-auth-snapshot.service", () => {
@@ -117,6 +118,7 @@ describe("viewer-auth-snapshot.service", () => {
           consentedAt: true,
           consentVersion: true,
           isAnonymized: true,
+          collectionPaused: true,
         },
       });
     });
@@ -172,6 +174,7 @@ describe("viewer-auth-snapshot.service", () => {
           consentedAt: true,
           consentVersion: true,
           isAnonymized: true,
+          collectionPaused: true,
         },
       });
     });

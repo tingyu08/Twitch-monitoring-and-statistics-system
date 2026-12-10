@@ -13,6 +13,7 @@ export interface ViewerAuthSnapshot {
   consentedAt: Date | null;
   consentVersion: number;
   isAnonymized: boolean;
+  collectionPaused: boolean;
 }
 
 function byIdKey(viewerId: string): string {
@@ -57,6 +58,7 @@ export async function getViewerAuthSnapshotById(
           consentedAt: true,
           consentVersion: true,
           isAnonymized: true,
+          collectionPaused: true,
         },
       }),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
@@ -86,6 +88,7 @@ export async function getViewerAuthSnapshotByTwitchUserId(
           consentedAt: true,
           consentVersion: true,
           isAnonymized: true,
+          collectionPaused: true,
         },
       }),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,

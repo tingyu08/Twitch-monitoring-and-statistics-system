@@ -109,6 +109,12 @@ function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [] }: TxMockOptio
       if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
         return dedupKeys.map((dedupKey) => ({ dedupKey }));
       }
+      // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
+      if (sqlText.includes("FROM viewers")) {
+        return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map((id) => ({
+          id,
+        }));
+      }
       if (sqlText.includes("FROM extension_heartbeat_dedups")) {
         return overlapRows;
       }
@@ -162,6 +168,23 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     );
     expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
     expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Invalid duration" });
+  });
+
+  it("returns 200 ignored paused for a paused viewer", async () => {
+    const res = await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-paused", collectionPaused: true },
+        body: {
+          channelName: "pausedchannel",
+          duration: 30,
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
+        },
+      }),
+      makeRes()
+    );
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true, ignored: "paused" });
+    // 不進 buffer：flush 後什麼都沒有
+    expect(await flushHeartbeatBuffer()).toEqual([]);
   });
 
   it("returns 200 ignored stale for segments older than 24h", async () => {
@@ -222,6 +245,38 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
 
     const resRetry = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
     expect((resRetry.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+  });
+});
+
+describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
+  it("drops segments of paused/anonymized/unconsented viewers at flush time", async () => {
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    await sendHeartbeat("viewer-ok", "eligchannel1", 60, ts1);
+    await sendHeartbeat("viewer-paused", "eligchannel2", 60, ts2);
+
+    // 只有 viewer-ok 合格；viewer-paused 在 flush 時被過濾掉
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-ok" }];
+        }
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [{ dedupKey: `viewer-ok:ch-eligchannel1:${ts1}:60` }];
+        }
+        return [];
+      }),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].viewerId).toBe("viewer-ok");
+    expect(written[0].watchSeconds).toBe(60);
   });
 });
 
@@ -379,6 +434,10 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
           throw new Error("insert violates foreign key");
         }
         const sqlText = JSON.stringify(args[0]);
+        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-good" }];
+        }
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return [{ dedupKey: goodKey }];
         }

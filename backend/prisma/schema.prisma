@@ -40,6 +40,7 @@ model Viewer {
   updatedAt      DateTime                 @updatedAt
   isAnonymized   Boolean                  @default(false)
   anonymizedAt   DateTime?
+  collectionPaused Boolean                @default(false) // 第 1 輪審查 #8：暫停收集獨立旗標（不再借用 isAnonymized）
   consentedAt    DateTime?
   consentVersion Int?
   deletedAt      DateTime? // Story 2.5: 軟刪除時間戳

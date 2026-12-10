@@ -289,6 +289,30 @@ describe("DataExportService", () => {
         },
       });
     });
+
+    it("unlinks the generated ZIP and returns when the job row was deleted mid-generation (P2025)", async () => {
+      const job = {
+        id: "job-1",
+        viewerId: "viewer-1",
+        status: "processing",
+        expiresAt: new Date("2026-02-26T00:00:00.000Z"),
+      } as any;
+      const zipPath = "./exports/viewer-data-export-viewer-1.zip";
+
+      (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
+      jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const p2025 = Object.assign(new Error("Record to update not found."), { code: "P2025" });
+      (prisma.exportJob.update as jest.Mock).mockRejectedValueOnce(p2025);
+
+      // 第 1 輪審查 #8：列在產生期間被刪（例如帳號刪除），完成更新丟 P2025；
+      // 剛產生的 ZIP 是孤兒，必須清掉，且不應再嘗試標示 failed、不應丟錯。
+      await service.processExportJob("job-1");
+
+      expect(unlinkSpy).toHaveBeenCalledWith(zipPath);
+      expect(prisma.exportJob.update).toHaveBeenCalledTimes(1);
+      expect(prisma.privacyAuditLog.create).not.toHaveBeenCalled();
+    });
   });
 
   describe("cleanupExpiredExports", () => {

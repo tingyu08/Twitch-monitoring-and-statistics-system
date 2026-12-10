@@ -62,6 +62,25 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
+/** Prisma P2025：要更新/刪除的記錄不存在（列在操作期間被刪掉）。 */
+function isRecordNotFoundError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "P2025";
+}
+
+/** 盡力刪除檔案（失敗只 log，不丟錯）。 */
+async function unlinkBestEffort(filePath: string): Promise<boolean> {
+  try {
+    if (!(await pathExists(filePath))) {
+      return false;
+    }
+    await fs.promises.unlink(filePath);
+    return true;
+  } catch (error) {
+    logger.error("DataExport", `刪除匯出檔案失敗（${filePath}）`, error);
+    return false;
+  }
+}
+
 export class DataExportService {
   private initialized = false;
 
@@ -149,8 +168,13 @@ export class DataExportService {
       return;
     }
 
+    // 第 1 輪審查 #8：若 job 列在產生匯出期間被刪掉（例如帳號刪除），
+    // 完成更新會丟 P2025，剛產生的 ZIP 會變成孤兒檔案（cleanup 只靠 rows
+    // 找檔案，永遠清不掉，裡面還有個人資料）。記錄 downloadPath，
+    // P2025 時把檔案清掉，不再嘗試標示 failed（列已不存在）。
+    let downloadPath: string | undefined;
     try {
-      const downloadPath = await this.generateExport(job.viewerId, job.id);
+      downloadPath = await this.generateExport(job.viewerId, job.id);
 
       await prisma.exportJob.update({
         where: { id: job.id },
@@ -172,6 +196,17 @@ export class DataExportService {
         },
       });
     } catch (error) {
+      if (isRecordNotFoundError(error)) {
+        if (downloadPath) {
+          await unlinkBestEffort(downloadPath);
+        }
+        logger.warn(
+          "DataExport",
+          `匯出工作 ${job.id} 在產生期間被刪除，已清除剛產生的檔案`
+        );
+        return;
+      }
+
       await prisma.exportJob.update({
         where: { id: job.id },
         data: {

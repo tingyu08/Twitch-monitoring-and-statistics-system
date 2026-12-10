@@ -11,6 +11,8 @@ import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.servic
 export interface ExtensionAuthRequest extends Request {
   extensionUser?: {
     viewerId: string;
+    // 第 1 輪審查 #8：middleware 已查過 snapshot，直接掛上來，handler 不用再查一次
+    collectionPaused?: boolean;
   };
 }
 
@@ -61,6 +63,7 @@ export async function extensionAuthMiddleware(
     // Attach viewer info to request
     req.extensionUser = {
       viewerId: payload.viewerId,
+      collectionPaused: viewer.collectionPaused,
     };
 
     next();

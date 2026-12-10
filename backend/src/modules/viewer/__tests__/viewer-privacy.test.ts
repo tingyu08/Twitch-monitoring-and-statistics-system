@@ -101,6 +101,7 @@ describe("Viewer Privacy Routes", () => {
     displayName: "Test User",
     consentedAt: new Date(),
     isAnonymized: false,
+    collectionPaused: false,
   };
 
   beforeEach(() => {

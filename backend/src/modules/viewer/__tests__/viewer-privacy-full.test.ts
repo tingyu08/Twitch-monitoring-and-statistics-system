@@ -67,6 +67,11 @@ jest.mock("../../../utils/logger", () => ({
 
 jest.mock("../viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotByTwitchUserId: jest.fn(),
+  invalidateViewerAuthSnapshot: jest.fn(),
+}));
+
+jest.mock("../viewer-message.repository", () => ({
+  viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
 jest.mock("fs", () => ({
@@ -148,6 +153,7 @@ const MOCK_VIEWER = {
   displayName: "Tester",
   consentedAt: new Date("2024-01-01"),
   isAnonymized: false,
+  collectionPaused: false,
   consentVersion: 1,
 };
 
@@ -723,6 +729,11 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.pauseCollection).toBe(true);
+      // 第 1 輪審查 #8：暫停寫 collectionPaused，不再借用 isAnonymized
+      expect(mockPrisma.viewer.update).toHaveBeenCalledWith({
+        where: { id: "viewer-1" },
+        data: { collectionPaused: true },
+      });
     });
 
     it("resumes data collection", async () => {
@@ -732,6 +743,10 @@ describe("ViewerPrivacyController – full coverage", () => {
         .send({ pauseCollection: false });
       expect(res.status).toBe(200);
       expect(res.body.pauseCollection).toBe(false);
+      expect(mockPrisma.viewer.update).toHaveBeenCalledWith({
+        where: { id: "viewer-1" },
+        data: { collectionPaused: false },
+      });
     });
 
     it("returns 400 when pauseCollection is not boolean", async () => {

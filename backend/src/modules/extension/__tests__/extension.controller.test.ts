@@ -303,6 +303,12 @@ describe("flushHeartbeatBuffer paths", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return dedupKeys.map((dedupKey) => ({ dedupKey }));
         }
+        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
+        if (sqlText.includes("FROM viewers")) {
+          return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map(
+            (id) => ({ id })
+          );
+        }
         return [];
       }),
     };
