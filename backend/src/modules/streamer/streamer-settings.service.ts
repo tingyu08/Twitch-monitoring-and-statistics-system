@@ -1,8 +1,12 @@
 import { prisma } from "../../db/prisma";
-import { TwitchOAuthClient } from "../auth/twitch-oauth.client";
 import { env } from "../../config/env";
-import { decryptToken, encryptToken } from "../../utils/crypto.utils";
+import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
+import {
+  refreshAndPersistToken,
+  isRefreshTokenInvalidError,
+} from "../../services/token-refresh";
+import { twurpleAuthService } from "../../services/twurple-auth.service";
 import {
   type CreateTemplateDto,
   type UpdateTemplateDto,
@@ -25,12 +29,6 @@ export interface UpdateChannelInfoDto {
 }
 
 export class StreamerSettingsService {
-  private twitchClient: TwitchOAuthClient;
-
-  constructor() {
-    this.twitchClient = new TwitchOAuthClient();
-  }
-
   private getChannelApiUrl(broadcasterId: string): string {
     return `https://api.twitch.tv/helix/channels?broadcaster_id=${broadcasterId}`;
   }
@@ -98,46 +96,41 @@ export class StreamerSettingsService {
         "StreamerSettings",
         `Token expired for streamer ${streamerId}, attempting refresh...`
       );
+      // 第 3 輪審查 H2：try 只包刷新。原本 try 同時包刷新與刷新後的重送，
+      // 刷新成功、重送時網路錯誤也會被誤判成 token 失效。
       try {
         accessToken = await this.refreshAndSaveToken(tokenRecord.id, tokenRecord.refreshToken);
-        response = await sendRequest(accessToken);
       } catch (refreshError) {
-        logger.error("StreamerSettings", "Token refresh failed:", refreshError);
-        await prisma.twitchToken.update({
-          where: { id: tokenRecord.id },
-          data: { status: "expired", failureCount: { increment: 1 } },
-        });
+        // 只有 refresh token 本身失效才標 INVALID（failureCount 直接寫滿，
+        // 與 TokenValidationService.MAX_FAILURE_COUNT 一致，避免
+        // getTokensNeedingRefresh 再撈到它）；暫時性失敗不改狀態。
+        if (isRefreshTokenInvalidError(refreshError)) {
+          logger.error("StreamerSettings", "Refresh token invalid, marking token invalid");
+          await prisma.twitchToken.update({
+            where: { id: tokenRecord.id },
+            data: { status: "invalid", failureCount: 3 },
+          });
+        } else {
+          logger.error("StreamerSettings", "Token refresh failed (transient):", refreshError);
+        }
         throw new Error("Token expired and refresh failed. Please re-authenticate.");
       }
+      response = await sendRequest(accessToken);
     }
 
     return response;
   }
 
   /**
-   * 內部方法：刷新 Token 並更新資料庫
+   * 內部方法：刷新 Token 並更新資料庫（第 3 輪審查 H2：共用 helper，
+   * 避免兩邊各寫一份、其中一份漏寫 expiresAt）。
    */
   private async refreshAndSaveToken(
     tokenId: string,
     encryptedRefreshToken: string
   ): Promise<string> {
-    const refreshToken = decryptToken(encryptedRefreshToken);
-    const newTokenData = await this.twitchClient.refreshAccessToken(refreshToken);
-
-    // 更新資料庫
-    await prisma.twitchToken.update({
-      where: { id: tokenId },
-      data: {
-        accessToken: encryptToken(newTokenData.access_token),
-        refreshToken: encryptToken(newTokenData.refresh_token),
-        status: "active",
-        failureCount: 0,
-        updatedAt: new Date(),
-      },
-    });
-
-    logger.info("StreamerSettings", `Token ${tokenId} refreshed successfully`);
-    return newTokenData.access_token;
+    const { accessToken } = await refreshAndPersistToken(tokenId, encryptedRefreshToken);
+    return accessToken;
   }
 
   /**
@@ -222,6 +215,9 @@ export class StreamerSettingsService {
 
   /**
    * 搜尋遊戲分類
+   * 第 3 輪審查 M6：改用 app access token（`search/categories` 支援 app
+   * token）。之前用任意一位使用者的 OAuth token，會消耗別人的 token 與
+   * rate limit 額度，那筆 token 過期時所有人搜尋都靜默回空陣列。
    */
   async searchGames(
     query: string
@@ -230,30 +226,42 @@ export class StreamerSettingsService {
       return [];
     }
 
-    // 需要使用 app access token 或 user access token
-    // 這裡簡化處理，使用第一個可用的 streamer token
-    const token = await prisma.twitchToken.findFirst({
-      where: { status: "active" },
-      orderBy: { updatedAt: "desc" },
-    });
-
-    if (!token) {
+    let provider;
+    try {
+      provider = await twurpleAuthService.getAppAuthProvider();
+    } catch (error) {
+      logger.warn(
+        "StreamerSettings",
+        "Missing Twitch credentials for game search, returning empty results",
+        error
+      );
       return [];
     }
 
-    try {
-      const accessToken = decryptToken(token.accessToken);
-      const response = await fetch(
+    const fetchCategories = (accessToken: string) =>
+      fetch(
         `https://api.twitch.tv/helix/search/categories?query=${encodeURIComponent(query)}&first=10`,
         {
           headers: {
-            "Client-Id": env.twitchClientId,
-            Authorization: `Bearer ${accessToken}`,
+            // Client-Id 必須和 token 來自同一個 client，否則回 401。
+            "Client-Id": twurpleAuthService.getClientId(),
+            Authorization: "Bearer " + accessToken,
           },
         }
       );
 
+    try {
+      const { accessToken } = await provider.getAppAccessToken();
+      let response = await fetchCategories(accessToken);
+
+      if (response.status === 401) {
+        // 強制換新一次再試；第二次 401 就回空陣列，不無限重試。
+        const { accessToken: freshToken } = await provider.getAppAccessToken(true);
+        response = await fetchCategories(freshToken);
+      }
+
       if (!response.ok) {
+        logger.warn("StreamerSettings", `Game search failed with status ${response.status}`);
         return [];
       }
 
@@ -263,7 +271,8 @@ export class StreamerSettingsService {
         name: game.name,
         boxArtUrl: game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "",
       }));
-    } catch {
+    } catch (error) {
+      logger.warn("StreamerSettings", "Game search failed", error);
       return [];
     }
   }

@@ -10,10 +10,19 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-jest.mock("../../auth/twitch-oauth.client", () => ({
-  TwitchOAuthClient: jest.fn().mockImplementation(() => ({
-    refreshAccessToken: jest.fn(),
-  })),
+// 第 3 輪審查 H2/M6：refresh 走共用的 token-refresh helper；遊戲搜尋走
+// twurpleAuthService 的 app provider。兩個都在此 mock。
+jest.mock("../../../services/token-refresh", () => ({
+  refreshAndPersistToken: jest.fn(),
+  isRefreshTokenInvalidError: (error: unknown) =>
+    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+}));
+
+jest.mock("../../../services/twurple-auth.service", () => ({
+  twurpleAuthService: {
+    getAppAuthProvider: jest.fn(),
+    getClientId: jest.fn().mockReturnValue("test-client-id"),
+  },
 }));
 
 jest.mock("../../../config/env", () => ({
@@ -45,7 +54,9 @@ jest.mock("../template.service", () => ({
 }));
 
 import { prisma } from "../../../db/prisma";
-import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
+import { decryptToken } from "../../../utils/crypto.utils";
+import { refreshAndPersistToken } from "../../../services/token-refresh";
+import { twurpleAuthService } from "../../../services/twurple-auth.service";
 import { logger } from "../../../utils/logger";
 import { StreamerSettingsService } from "../streamer-settings.service";
 import { templateService } from "../template.service";
@@ -53,7 +64,8 @@ import { templateService } from "../template.service";
 describe("StreamerSettingsService", () => {
   let service: StreamerSettingsService;
   let fetchMock: jest.Mock;
-  let mockRefreshAccessToken: jest.Mock;
+  let mockRefreshAndPersistToken: jest.Mock;
+  let mockGetAppAccessToken: jest.Mock;
   let mockTemplateCreate: jest.Mock;
   let mockTemplateFindAll: jest.Mock;
   let mockTemplateUpdate: jest.Mock;
@@ -102,10 +114,14 @@ describe("StreamerSettingsService", () => {
     });
 
     (decryptToken as jest.Mock).mockImplementation((token: string) => `dec:${token}`);
-    mockRefreshAccessToken.mockResolvedValue({
-      access_token: "new-access-token",
-      refresh_token: "new-refresh-token",
-      expires_in: 3600,
+    mockRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
+    mockRefreshAndPersistToken.mockResolvedValue({
+      accessToken: "new-access-token",
+      expiresIn: 3600,
+    });
+    mockGetAppAccessToken = jest.fn().mockResolvedValue({ accessToken: "test-access-token" });
+    (twurpleAuthService.getAppAuthProvider as jest.Mock).mockResolvedValue({
+      getAppAccessToken: mockGetAppAccessToken,
     });
 
     mockTemplateCreate = templateService.create as jest.Mock;
@@ -225,19 +241,9 @@ describe("StreamerSettingsService", () => {
       const result = await service.getChannelInfo("streamer-1");
 
       expect(result?.title).toBe("Recovered");
-      expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-refresh");
-      expect(prisma.twitchToken.update).toHaveBeenCalledWith({
-        where: { id: "token-1" },
-        data: {
-          accessToken: "enc:new-access-token",
-          refreshToken: "enc:new-refresh-token",
-          status: "active",
-          failureCount: 0,
-          updatedAt: expect.any(Date),
-        },
-      });
-      expect(encryptToken).toHaveBeenCalledWith("new-access-token");
-      expect(encryptToken).toHaveBeenCalledWith("new-refresh-token");
+      expect(mockRefreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-refresh");
+      // DB 更新由共用的 refresh helper 做（已 mock），service 不自己再寫。
+      expect(prisma.twitchToken.update).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenNthCalledWith(
         1,
         "https://api.twitch.tv/helix/channels?broadcaster_id=broadcaster-1",
@@ -256,9 +262,22 @@ describe("StreamerSettingsService", () => {
       );
     });
 
-    it("marks token expired and throws when refresh fails", async () => {
+    it("does not update the DB when refresh fails transiently (H2)", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
-      mockRefreshAccessToken.mockRejectedValue(new Error("refresh failed"));
+      mockRefreshAndPersistToken.mockRejectedValue(new Error("Failed to refresh access token"));
+
+      await expect(service.getChannelInfo("streamer-1")).rejects.toThrow(
+        "Token expired and refresh failed. Please re-authenticate."
+      );
+
+      expect(prisma.twitchToken.update).not.toHaveBeenCalled();
+    });
+
+    it("marks token INVALID with failureCount=MAX when the refresh token is dead (H2)", async () => {
+      fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
+      mockRefreshAndPersistToken.mockRejectedValue(
+        new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
+      );
 
       await expect(service.getChannelInfo("streamer-1")).rejects.toThrow(
         "Token expired and refresh failed. Please re-authenticate."
@@ -266,13 +285,8 @@ describe("StreamerSettingsService", () => {
 
       expect(prisma.twitchToken.update).toHaveBeenCalledWith({
         where: { id: "token-1" },
-        data: { status: "expired", failureCount: { increment: 1 } },
+        data: { status: "invalid", failureCount: 3 },
       });
-      expect(logger.error).toHaveBeenCalledWith(
-        "StreamerSettings",
-        "Token refresh failed:",
-        expect.any(Error)
-      );
     });
   });
 
@@ -357,13 +371,44 @@ describe("StreamerSettingsService", () => {
       expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
     });
 
-    it("returns empty when there is no active token", async () => {
-      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue(null);
+    it("returns empty and warns when app provider credentials are missing (M6)", async () => {
+      (twurpleAuthService.getAppAuthProvider as jest.Mock).mockRejectedValue(
+        new Error("Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET")
+      );
 
       const result = await service.searchGames("elden ring");
 
       expect(result).toEqual([]);
       expect(fetchMock).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "StreamerSettings",
+        "Missing Twitch credentials for game search, returning empty results",
+        expect.any(Error)
+      );
+    });
+
+    it("forces a fresh app token once on 401 and retries (M6)", async () => {
+      fetchMock
+        .mockResolvedValueOnce(mockResponse({ ok: false, status: 401 }))
+        .mockResolvedValueOnce(
+          mockResponse({
+            ok: true,
+            status: 200,
+            json: {
+              data: [{ id: "1", name: "Elden Ring", box_art_url: "https://img/{width}x{height}.jpg" }],
+            },
+          })
+        );
+      mockGetAppAccessToken
+        .mockResolvedValueOnce({ accessToken: "app-token-1" })
+        .mockResolvedValueOnce({ accessToken: "app-token-2" });
+
+      const result = await service.searchGames("elden ring");
+
+      expect(result).toEqual([{ id: "1", name: "Elden Ring", boxArtUrl: "https://img/52x72.jpg" }]);
+      expect(mockGetAppAccessToken).toHaveBeenCalledTimes(2);
+      expect(mockGetAppAccessToken).toHaveBeenNthCalledWith(2, true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it("returns empty when Twitch search API is non-ok", async () => {

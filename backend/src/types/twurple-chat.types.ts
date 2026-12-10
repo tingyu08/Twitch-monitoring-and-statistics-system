@@ -121,4 +121,9 @@ export interface ChatClientInterface {
   ): void;
   onDisconnect(callback: (manually: boolean, reason: Error | undefined) => void): void;
   onConnect(callback: () => void): void;
+  // 第 3 輪審查 M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
+  // fake client 沒有這個方法，呼叫端以 typeof 檢查。
+  onAuthenticationFailure?(
+    callback: (text: string, retryCount: number) => void
+  ): void;
 }

@@ -23,6 +23,7 @@ interface JobResult {
     total: number;
     valid: number;
     invalid: number;
+    transient: number;
   };
   errors: string[];
 }
@@ -68,6 +69,7 @@ async function executeValidateTokensJob(): Promise<JobResult> {
         total: result.total,
         valid: result.valid,
         invalid: result.invalid,
+        transient: result.transient,
       },
       errors: result.errors,
     };
@@ -76,17 +78,19 @@ async function executeValidateTokensJob(): Promise<JobResult> {
 
     logger.info(
       JOB_NAME,
-      `任務完成，耗時 ${durationMs}ms。有效: ${result.valid}, 無效: ${result.invalid}`,
+      `任務完成，耗時 ${durationMs}ms。有效: ${result.valid}, 無效: ${result.invalid}, 暫時性失敗: ${result.transient}`,
       { stats: jobResult.stats }
     );
 
     // 如果有大量失效的 Token，記錄警告
+    // 第 3 輪審查 H2：分母排除暫時性失敗，否則網路一斷就會誤報失效率過高。
     if (result.invalid > 0) {
-      const invalidRate = (result.invalid / result.total) * 100;
+      const decisive = result.total - result.transient;
+      const invalidRate = decisive > 0 ? (result.invalid / decisive) * 100 : 0;
       if (invalidRate > 10) {
         logger.warn(
           JOB_NAME,
-          `Token 失效率過高: ${invalidRate.toFixed(1)}% (${result.invalid}/${result.total})`
+          `Token 失效率過高: ${invalidRate.toFixed(1)}% (${result.invalid}/${decisive})`
         );
       }
     }
@@ -101,7 +105,7 @@ async function executeValidateTokensJob(): Promise<JobResult> {
       startTime,
       endTime,
       durationMs,
-      stats: { total: 0, valid: 0, invalid: 0 },
+      stats: { total: 0, valid: 0, invalid: 0, transient: 0 },
       errors: [error instanceof Error ? error.message : "Unknown error"],
     };
 

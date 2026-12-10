@@ -8,6 +8,7 @@ jest.mock("../../services/token-validation.service", () => ({
       total: 10,
       valid: 8,
       invalid: 2,
+      transient: 0,
       errors: [],
     }),
     getTokenStats: jest.fn().mockResolvedValue({ active: 8, expired: 2 }),
@@ -44,7 +45,7 @@ describe("validateTokensJob", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 8, invalid: 2, errors: [],
+      total: 10, valid: 8, invalid: 2, transient: 0, errors: [],
     });
   });
 
@@ -64,16 +65,28 @@ describe("validateTokensJob", () => {
 
   it("logs warning when invalid rate > 10%", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 2, invalid: 8, errors: [],
+      total: 10, valid: 2, invalid: 8, transient: 0, errors: [],
     });
     const result = await validateTokensJob() as { success: boolean };
     expect(result.success).toBe(true);
     expect(logger.warn).toHaveBeenCalled();
   });
 
+  it("excludes transient failures from the invalid-rate denominator (H2)", async () => {
+    // 10 顆裡 1 顆真的 invalid、1 顆暫時性失敗：舊分母 10 會算成 10%（不告警），
+    // 新分母 10 - 1 = 9 會算成 11.1%（告警）。
+    (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
+      total: 10, valid: 8, invalid: 1, transient: 1, errors: [],
+    });
+    const result = await validateTokensJob() as { success: boolean; stats: { transient: number } };
+    expect(result.success).toBe(true);
+    expect(result.stats.transient).toBe(1);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
   it("does not log warning when invalid rate <= 10%", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 9, invalid: 1, errors: [],
+      total: 10, valid: 9, invalid: 1, transient: 0, errors: [],
     });
     await validateTokensJob();
     expect(logger.warn).not.toHaveBeenCalled();
@@ -103,7 +116,7 @@ describe("validateTokensJob", () => {
     let callCount = 0;
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockImplementation(async () => {
       callCount++;
-      return { total: 1, valid: 1, invalid: 0, errors: [] };
+      return { total: 1, valid: 1, invalid: 0, transient: 0, errors: [] };
     });
 
     await Promise.all([validateTokensJob(), validateTokensJob()]);

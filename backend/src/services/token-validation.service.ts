@@ -11,6 +11,10 @@ import { prisma } from "../db/prisma";
 import axios from "axios";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
+import {
+  refreshAndPersistToken,
+  isRefreshTokenInvalidError,
+} from "./token-refresh";
 
 // Token 狀態常量
 export const TokenStatus = {
@@ -27,6 +31,13 @@ interface ValidationResult {
   status: TokenStatusType;
   message: string;
   shouldRetry: boolean;
+  /**
+   * 第 3 輪審查 H2：暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
+   * transient 結果不計入失敗次數、不改 DB 狀態；呼叫端在回傳前把 status
+   * 改成 DB 現狀，避免管理員看到一個只是網路斷線的 token 被顯示為 invalid。
+   * 只有 401 才是真正的驗證失敗。
+   */
+  transient: boolean;
 }
 
 interface TwitchValidateResponse {
@@ -123,6 +134,7 @@ class TokenValidationService {
           status: TokenStatus.ACTIVE,
           message: `Token valid, expires in ${data.expires_in} seconds`,
           shouldRetry: false,
+          transient: false,
         };
       }
 
@@ -131,13 +143,16 @@ class TokenValidationService {
         const errorBody = response.data || {};
         const message = errorBody.message || "Invalid access token";
 
-        // 判斷是過期還是已撤銷
+        // 判斷是過期還是已撤銷。注意：Twitch 對過期和撤銷都回同一個
+        // "invalid access token"，只看 401 分不出來；真正的判斷在
+        // validateAndUpdateToken() 靠刷新結果做。
         if (message.toLowerCase().includes("expired")) {
           return {
             isValid: false,
             status: TokenStatus.EXPIRED,
             message: "Token has expired",
             shouldRetry: true, // 可嘗試刷新
+            transient: false,
           };
         }
 
@@ -146,15 +161,18 @@ class TokenValidationService {
           status: TokenStatus.INVALID,
           message: message,
           shouldRetry: false,
+          transient: false,
         };
       }
 
-      // 其他錯誤
+      // 其他錯誤（429、其他 4xx、5xx 雖被 validateStatus 放行才到這裡）：
+      // 第 3 輪審查 H2：全部當暫時性失敗，不計入失敗次數。
       return {
         isValid: false,
         status: TokenStatus.INVALID,
         message: `Unexpected status code: ${response.status}`,
         shouldRetry: true,
+        transient: true,
       };
     } catch (error) {
       logger.error("Token Validation", "Failed to validate token", error);
@@ -163,6 +181,7 @@ class TokenValidationService {
         status: TokenStatus.INVALID,
         message: error instanceof Error ? error.message : "Unknown error",
         shouldRetry: true, // 網路錯誤可重試
+        transient: true, // 第 3 輪審查 H2：網路錯誤不算驗證失敗
       };
     }
   }
@@ -181,6 +200,7 @@ class TokenValidationService {
         status: TokenStatus.INVALID,
         message: "Token not found in database",
         shouldRetry: false,
+        transient: false,
       };
     }
 
@@ -207,8 +227,64 @@ class TokenValidationService {
           },
         });
       }
+    } else if (result.transient) {
+      // 第 3 輪審查 H2：暫時性失敗不計入失敗次數、不改狀態；回傳的 status
+      // 改成 DB 現狀，避免管理員看到 invalid。
+      logger.warn("Token Validation", `Token ${tokenId} validation transient failure`, {
+        message: result.message,
+      });
+      return { ...result, status: token.status as TokenStatusType };
+    } else if (token.refreshToken) {
+      // 401：Twitch 對過期和撤銷回同一個 "invalid access token"，只看 401
+      // 分不出來，先試 refresh，靠刷新結果決定狀態。
+      try {
+        await refreshAndPersistToken(token.id, token.refreshToken);
+        return {
+          isValid: true,
+          status: TokenStatus.ACTIVE,
+          message: "Token refreshed successfully",
+          shouldRetry: false,
+          transient: false,
+        };
+      } catch (refreshError) {
+        if (isRefreshTokenInvalidError(refreshError)) {
+          // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
+          // 讓 getTokensNeedingRefresh() 不會再撈到它。
+          await prisma.twitchToken.update({
+            where: { id: tokenId },
+            data: {
+              status: TokenStatus.INVALID,
+              failureCount: this.MAX_FAILURE_COUNT,
+            },
+          });
+          logger.warn(
+            "Token Validation",
+            `Token ${tokenId} refresh token invalid, marked invalid`,
+            { message: refreshError instanceof Error ? refreshError.message : "Unknown error" }
+          );
+          return {
+            isValid: false,
+            status: TokenStatus.INVALID,
+            message: "Refresh token is invalid or expired",
+            shouldRetry: false,
+            transient: false,
+          };
+        }
+
+        // 暫時性刷新失敗：DB 不動。
+        logger.warn("Token Validation", `Token ${tokenId} refresh transient failure`, {
+          message: refreshError instanceof Error ? refreshError.message : "Unknown error",
+        });
+        return {
+          isValid: false,
+          status: token.status as TokenStatusType,
+          message: refreshError instanceof Error ? refreshError.message : "Unknown error",
+          shouldRetry: true,
+          transient: true,
+        };
+      }
     } else {
-      // Token 無效，增加失敗計數
+      // 401 且沒有 refreshToken：維持現況，連續失敗 3 次後寫入狀態。
       const newFailureCount = token.failureCount + 1;
       const newStatus = newFailureCount >= this.MAX_FAILURE_COUNT ? result.status : token.status;
 
@@ -237,10 +313,12 @@ class TokenValidationService {
     total: number;
     valid: number;
     invalid: number;
+    transient: number;
     errors: string[];
   }> {
     let valid = 0;
     let invalid = 0;
+    let transient = 0;
     let total = 0;
     const errors: string[] = [];
 
@@ -280,6 +358,10 @@ class TokenValidationService {
         (result, token) => {
           if (result.isValid) {
             valid++;
+          } else if (result.transient) {
+            // 第 3 輪審查 H2：暫時性失敗不算 invalid。
+            transient++;
+            errors.push(`Token ${token.id} (${token.ownerType}): ${result.message} (transient)`);
           } else {
             invalid++;
             errors.push(`Token ${token.id} (${token.ownerType}): ${result.message}`);
@@ -307,15 +389,65 @@ class TokenValidationService {
 
     logger.info(
       "Token Validation",
-      `Validation complete: ${valid} valid, ${invalid} invalid out of ${total}`
+      `Validation complete: ${valid} valid, ${invalid} invalid, ${transient} transient out of ${total}`
     );
 
     return {
       total,
       valid,
       invalid,
+      transient,
       errors,
     };
+  }
+
+  /**
+   * 一次性修復被誤標為 invalid 的 Token（第 3 輪審查 H2）。
+   *
+   * 正式環境裡已經被這個 bug 誤標成 invalid 的 token，排程不會自己恢復
+   * （只掃 active）。由 admin 端點手動觸發：對有 refreshToken 的 invalid
+   * token 逐筆試刷新，成功就改回 active。刷新失敗本來就是 INVALID，
+   * 所以這樣做沒有風險。不要放進每日排程。
+   */
+  async recoverInvalidTokensWithRefresh(): Promise<{
+    total: number;
+    recovered: number;
+    stillInvalid: number;
+    skipped: number;
+  }> {
+    const tokens = await prisma.twitchToken.findMany({
+      where: {
+        status: TokenStatus.INVALID,
+        refreshToken: { not: null },
+      },
+      select: { id: true, refreshToken: true },
+      orderBy: { id: "asc" },
+      take: this.TOKEN_SCAN_BATCH_SIZE,
+    });
+
+    let recovered = 0;
+    let stillInvalid = 0;
+    let skipped = 0;
+
+    for (const token of tokens) {
+      try {
+        await refreshAndPersistToken(token.id, token.refreshToken as string);
+        recovered++;
+      } catch (error) {
+        if (isRefreshTokenInvalidError(error)) {
+          stillInvalid++;
+        } else {
+          skipped++;
+        }
+      }
+    }
+
+    logger.info(
+      "Token Validation",
+      `Recover invalid tokens: ${recovered} recovered, ${stillInvalid} still invalid, ${skipped} skipped out of ${tokens.length}`
+    );
+
+    return { total: tokens.length, recovered, stillInvalid, skipped };
   }
 
   /**

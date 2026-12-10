@@ -83,6 +83,31 @@ router.post("/validate-all", async (_req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/admin/tokens/recover-invalid
+ * 一次性修復被誤標為 invalid 的 Token（第 3 輪審查 H2）
+ * 對有 refreshToken 的 invalid token 逐筆試刷新，成功就改回 active。
+ * 刷新失敗本來就是 INVALID，沒有風險。不放進每日排程，只手動觸發。
+ */
+router.post("/recover-invalid", async (_req: Request, res: Response) => {
+  try {
+    logger.info("Token Admin", "Manual invalid-token recovery triggered");
+
+    const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
+
+    res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    logger.error("Token Admin", "Failed to recover invalid tokens", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to recover invalid tokens",
+    });
+  }
+});
+
+/**
  * POST /api/admin/tokens/:tokenId/validate
  * 驗證單個 Token
  */

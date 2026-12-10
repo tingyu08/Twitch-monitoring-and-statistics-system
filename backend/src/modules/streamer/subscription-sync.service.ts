@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { TwitchOAuthClient } from "../auth/twitch-oauth.client";
 import { streamerLogger } from "../../utils/logger";
 import { decryptToken } from "../../utils/crypto.utils";
+import { pickActiveStreamerToken } from "../../services/twitch-token-picker";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -40,12 +41,9 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
     }
 
     // 2. 取得實況主的 Twitch access token
-    const token = await prisma.twitchToken.findFirst({
-      where: {
-        ownerType: "streamer",
-        streamerId,
-      },
-    });
+    // 第 3 輪審查 L5：只挑 active 的 token，取最新一筆；錯誤訊息維持
+    // "No Twitch token found"（streamer.controller.ts 靠這個字串對應 401）。
+    const token = await pickActiveStreamerToken({ streamerId });
 
     if (!token) {
       throw new Error(`No Twitch token found for streamer ID: ${streamerId}`);

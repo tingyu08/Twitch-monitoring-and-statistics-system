@@ -11,6 +11,8 @@ import { logger } from "../utils/logger";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
+import { TokenStatus } from "./token-validation.service";
+import { pickActiveStreamerToken } from "./twitch-token-picker";
 import type {
   ChatClientInterface,
   TwitchChatMessage,
@@ -37,6 +39,23 @@ const MAX_CHANNEL_ID_CACHE_SIZE = 500;
 // P0 Memory Safety: 時間戳數組最大長度限制（避免高流量頻道記憶體洩漏）
 const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
 
+// 第 3 輪審查 M5：背景重試間隔。初始化失敗（無可用 token、auth 失敗、
+// 最後一次重試也失敗）後 5 分鐘再試一次，讓主播重新登入後不用重啟就能恢復。
+const CHAT_RETRY_DELAY_MS = 5 * 60 * 1000;
+
+/**
+ * 第 3 輪審查 M5：判斷是不是 auth 類錯誤（token 已死）。
+ * Twurple 會拋 `InvalidTokenError` / `InvalidTokenTypeError`，以及帶
+ * `statusCode` 的 `HttpStatusCodeError`（400/401）；字串比對只當備案。
+ */
+function isAuthError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { name?: string; statusCode?: number; message?: string };
+  if (err.name === "InvalidTokenError" || err.name === "InvalidTokenTypeError") return true;
+  if (err.statusCode === 400 || err.statusCode === 401) return true;
+  return /invalid(\s|_)?token|unauthorized|\b401\b/i.test(err.message ?? "");
+}
+
 export class TwurpleChatService {
   private chatClient: ChatClientInterface | null = null;
   private channels: Set<string> = new Set();
@@ -54,6 +73,14 @@ export class TwurpleChatService {
   private cleanupInterval: NodeJS.Timeout | null = null;
   // P1 Optimization: channelName -> channelId cache for room-based broadcasting
   private channelIdCache: Map<string, string> = new Map();
+  // 第 3 輪審查 M5：初始化失敗後的背景重試 timer（disconnect 時清除）。
+  private retryTimer: NodeJS.Timeout | null = null;
+  // 第 3 輪審查 M5：防止 initialize() 重入（timer 觸發時若還在初始化就跳過）。
+  private initializing = false;
+  // 第 3 輪審查 M5：目前聊天 bot 用的 token id（auth 失敗時標記用）。
+  private currentTokenId: string | null = null;
+  // 第 3 輪審查 M5：onAuthenticationFailure 可能連續觸發多次，只處理第一次。
+  private handlingAuthFailure = false;
 
   constructor() {
     // P1 Memory: Start periodic cleanup to prevent unbounded Map growth
@@ -159,68 +186,122 @@ export class TwurpleChatService {
 
   /**
    * 初始化並連接到 Twitch 聊天（帶重試機制）
-   * @param maxRetries 最大重試次數
-   * @param retryDelayMs 重試延遲（毫秒）
+   * 第 3 輪審查 M5：auth 失敗的 token 標 INVALID 後換下一筆再試；沒有可用
+   * token 或最後一次重試也失敗時，排 5 分鐘後的背景重試（主播重新登入後
+   * 不用重啟就能恢復）。timeout 類錯誤維持原本的退避重試（同一筆 token）。
+   * @param maxRetries timeout 類錯誤的最大重試次數
+   * @param retryDelayMs timeout 類錯誤的重試延遲（毫秒）
    */
   public async initialize(maxRetries = 3, retryDelayMs = 5000): Promise<void> {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        await this.initializeInternal();
-        return; // 成功則直接返回
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        const isRetryable =
-          errorMessage.includes("timeout") ||
-          errorMessage.includes("ETIMEDOUT") ||
-          errorMessage.includes("ECONNRESET") ||
-          errorMessage.includes("Connect Timeout") ||
-          errorMessage.includes("UND_ERR");
+    if (this.initializing) return;
+    this.initializing = true;
+    try {
+      const triedTokenIds: string[] = [];
+      let timeoutAttempts = 0;
 
-        if (isRetryable && attempt < maxRetries) {
-          const delay = retryDelayMs * attempt; // 指數退避：5s, 10s, 15s
-          logger.warn(
-            "Twurple Chat",
-            `初始化失敗 (${errorMessage.substring(0, 50)}...)，重試 ${attempt}/${maxRetries}，等待 ${delay / 1000}s`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          continue;
+      while (true) {
+        let tokenRecord: Awaited<ReturnType<typeof pickActiveStreamerToken>>;
+        try {
+          tokenRecord = await pickActiveStreamerToken({
+            streamerId: process.env.TWITCH_CHAT_BOT_STREAMER_ID || undefined,
+            excludeIds: triedTokenIds,
+          });
+        } catch (error) {
+          // 查 token 時 DB 出錯：記 log、排背景重試，不要把錯誤丟回啟動流程。
+          logger.error("Twurple Chat", "查詢聊天 bot token 失敗", error);
+          this.scheduleRetry();
+          return;
         }
 
-        // 最後一次嘗試失敗或非可重試錯誤
-        logger.error("Twurple Chat", `連接 Twitch Chat 失敗（第 ${attempt} 次嘗試）`, error);
-        this.isConnected = false;
-        return;
+        if (!tokenRecord || !tokenRecord.refreshToken) {
+          logger.warn(
+            "Twurple Chat",
+            "資料庫中找不到可用的使用者 Token，請先登入 Twitch。聊天室監聽已停用。"
+          );
+          this.scheduleRetry();
+          return;
+        }
+
+        try {
+          await this.initializeInternal(tokenRecord);
+          return; // 成功則直接返回
+        } catch (error) {
+          if (isAuthError(error)) {
+            // auth 失敗的 token 標 INVALID，下次不再先挑到它；換下一筆再試。
+            triedTokenIds.push(tokenRecord.id);
+            await this.markTokenInvalid(tokenRecord.id);
+            continue;
+          }
+
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          const isRetryable =
+            errorMessage.includes("timeout") ||
+            errorMessage.includes("ETIMEDOUT") ||
+            errorMessage.includes("ECONNRESET") ||
+            errorMessage.includes("Connect Timeout") ||
+            errorMessage.includes("UND_ERR");
+
+          if (isRetryable && timeoutAttempts < maxRetries - 1) {
+            timeoutAttempts += 1;
+            const delay = retryDelayMs * timeoutAttempts; // 指數退避：5s, 10s
+            logger.warn(
+              "Twurple Chat",
+              `初始化失敗 (${errorMessage.substring(0, 50)}...)，重試 ${timeoutAttempts}/${maxRetries}，等待 ${delay / 1000}s`
+            );
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            continue;
+          }
+
+          // 最後一次嘗試失敗或非可重試錯誤：排背景重試，不再無限期停擺。
+          logger.error("Twurple Chat", "連接 Twitch Chat 失敗", error);
+          this.isConnected = false;
+          this.scheduleRetry();
+          return;
+        }
       }
+    } finally {
+      this.initializing = false;
+    }
+  }
+
+  /**
+   * 排背景重試（第 3 輪審查 M5）。只排一個；`unref()` 避免擋住行程退出；
+   * `disconnect()` 時清除。
+   */
+  private scheduleRetry(delayMs = CHAT_RETRY_DELAY_MS): void {
+    if (this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.initialize();
+    }, delayMs);
+    this.retryTimer.unref?.();
+  }
+
+  /**
+   * 把一筆 token 標成 INVALID（第 3 輪審查 M5）。只改 status，不動
+   * failureCount（那是驗證排程的計數）。
+   */
+  private async markTokenInvalid(tokenId: string): Promise<void> {
+    try {
+      await prisma.twitchToken.update({
+        where: { id: tokenId },
+        data: { status: TokenStatus.INVALID },
+      });
+      logger.warn("Twurple Chat", `Token ${tokenId} 已標記為 invalid`);
+    } catch (error) {
+      logger.error("Twurple Chat", `標記 token ${tokenId} 為 invalid 失敗`, error);
     }
   }
 
   /**
    * 內部初始化邏輯（不帶重試）
    */
-  private async initializeInternal(): Promise<void> {
+  private async initializeInternal(
+    tokenRecord: NonNullable<Awaited<ReturnType<typeof pickActiveStreamerToken>>>
+  ): Promise<void> {
     const { ChatClient } = await importTwurpleChat();
 
-    // 從資料庫獲取第一個有 Token 的使用者（通常是您自己）
-    const tokenRecord = await prisma.twitchToken.findFirst({
-      where: {
-        refreshToken: { not: null },
-      },
-      include: {
-        streamer: {
-          include: {
-            channels: true, // 需要獲取頻道的英文 channelName
-          },
-        },
-      },
-    });
-
-    if (!tokenRecord || !tokenRecord.refreshToken) {
-      logger.warn(
-        "Twurple Chat",
-        "資料庫中找不到可用的使用者 Token，請先登入 Twitch。聊天室監聽已停用。"
-      );
-      return;
-    }
+    this.currentTokenId = tokenRecord.id;
 
     const clientId = process.env.TWITCH_CLIENT_ID || "";
     const clientSecret = process.env.TWITCH_CLIENT_SECRET || "";
@@ -263,10 +344,26 @@ export class TwurpleChatService {
             expiresAt: newTokenData.expiresIn
               ? new Date(Date.now() + newTokenData.expiresIn * 1000)
               : null,
+            // 第 3 輪審查 M5：刷新成功也要把狀態寫回 active、failureCount
+            // 歸零，否則驗證排程之前標的 invalid 會一直留在 DB 上。
+            status: TokenStatus.ACTIVE,
+            failureCount: 0,
           },
         });
       }
     );
+
+    // 第 3 輪審查 M5：刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
+    // 時只會靜默斷線、DB 狀態不更新。
+    authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
+      logger.error("Twurple Chat", "Token 刷新失敗", error);
+      // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
+      if (isAuthError(error)) {
+        await this.markTokenInvalid(tokenRecord.id);
+      }
+      await this.disconnect();
+      this.scheduleRetry();
+    });
 
     // 添加使用者的 Token（這是可能超時的步驟）
     await authProvider.addUserForToken(
@@ -299,6 +396,12 @@ export class TwurpleChatService {
       "Twurple Chat",
       `已連接至 Twitch Chat: ${tokenRecord.streamer?.displayName} (自動刷新)`
     );
+
+    // disconnect() 會清掉 cleanup interval；背景重試後重新初始化時要重開，
+    // 否則熱度追蹤的 Map 會無限增長。
+    if (!this.cleanupInterval) {
+      this.startCleanupInterval();
+    }
 
     // 自動加入自己的頻道（即使未開台也能監聽）
     // 注意：必須使用英文 channelName (login)，而非中文 displayName
@@ -370,6 +473,36 @@ export class TwurpleChatService {
       logger.info("Twurple Chat", "已連接/重連");
       void this.rejoinTrackedChannels();
     });
+
+    // 監聽驗證失敗（第 3 輪審查 M5：`connect()` 在驗證完成前就回傳，IRC
+    // 驗證失敗不會 reject，要靠這個事件；Twurple 自己也會用 backoff 重試，
+    // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
+    if (typeof this.chatClient.onAuthenticationFailure === "function") {
+      this.chatClient.onAuthenticationFailure((text: string, retryCount: number) => {
+        void this.handleAuthenticationFailure(text, retryCount);
+      });
+    }
+  }
+
+  /**
+   * IRC 驗證失敗的處理（第 3 輪審查 M5）：把目前這筆 token 標 INVALID、
+   * 停掉 Twurple 自己的重試迴圈、排背景重選。可能連續觸發多次，只處理第一次。
+   */
+  private async handleAuthenticationFailure(text: string, retryCount: number): Promise<void> {
+    if (this.handlingAuthFailure) return;
+    this.handlingAuthFailure = true;
+    try {
+      logger.error("Twurple Chat", `聊天驗證失敗（第 ${retryCount} 次）：${text}`);
+      this.isConnected = false;
+      const tokenId = this.currentTokenId;
+      if (tokenId) {
+        await this.markTokenInvalid(tokenId);
+      }
+      await this.disconnect();
+      this.scheduleRetry();
+    } finally {
+      this.handlingAuthFailure = false;
+    }
   }
 
   private async rejoinTrackedChannels(): Promise<void> {
@@ -746,6 +879,13 @@ export class TwurpleChatService {
    * 斷開連接
    */
   public async disconnect(): Promise<void> {
+    // 第 3 輪審查 M5：清掉背景重試 timer（否則 disconnect 後還會自己重連）。
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.currentTokenId = null;
+
     // P1 Memory: Clear cleanup interval
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);

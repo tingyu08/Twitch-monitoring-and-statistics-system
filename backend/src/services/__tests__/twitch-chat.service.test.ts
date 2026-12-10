@@ -341,6 +341,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({
       RefreshingAuthProvider: jest.fn().mockImplementation(() => ({
         onRefresh: jest.fn(),
+        onRefreshFailure: jest.fn(),
         addUserForToken: jest.fn().mockResolvedValue(undefined),
       })),
     });
@@ -405,6 +406,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     };
     const provider = {
       onRefresh: jest.fn(),
+      onRefreshFailure: jest.fn(),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -457,7 +459,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(initSpy).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       "Twurple Chat",
-      "連接 Twitch Chat 失敗（第 1 次嘗試）",
+      "連接 Twitch Chat 失敗",
       expect.any(Error)
     );
     await service.disconnect();
@@ -1381,6 +1383,263 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       channels: ["a", "b"],
       channelCount: 2,
     });
+    await service.disconnect();
+  });
+});
+
+describe("TwurpleChatService token picking and retry (M5)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.TWITCH_CLIENT_ID = "cid";
+    process.env.TWITCH_CLIENT_SECRET = "csecret";
+    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+    (importTwurpleChat as jest.Mock).mockResolvedValue({
+      ChatClient: jest.fn().mockImplementation(() => ({
+        onMessage: jest.fn(),
+        onSub: jest.fn(),
+        onResub: jest.fn(),
+        onSubGift: jest.fn(),
+        onRaid: jest.fn(),
+        onDisconnect: jest.fn(),
+        onConnect: jest.fn(),
+        onAuthenticationFailure: jest.fn(),
+        connect: jest.fn().mockResolvedValue(undefined),
+        join: jest.fn().mockResolvedValue(undefined),
+        part: jest.fn().mockResolvedValue(undefined),
+        quit: jest.fn(),
+      })),
+    });
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => ({
+        onRefresh: jest.fn(),
+        onRefreshFailure: jest.fn(),
+        addUserForToken: jest.fn().mockResolvedValue(undefined),
+      })),
+    });
+    (decryptToken as jest.Mock).mockImplementation((v: string) => `dec:${v}`);
+    (encryptToken as jest.Mock).mockImplementation((v: string) => `enc:${v}`);
+    (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
+      id: "token-1",
+      accessToken: "a1",
+      refreshToken: "r1",
+      expiresAt: new Date(Date.now() + 3600_000),
+      updatedAt: new Date(Date.now() - 1000),
+      streamer: {
+        displayName: "Owner",
+        channels: [{ channelName: "owner_channel" }],
+      },
+    });
+    (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+  });
+
+  it("only picks active streamer tokens, newest first", async () => {
+    const service = new TwurpleChatService();
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockResolvedValue(undefined);
+
+    await service.initialize();
+
+    expect(prisma.twitchToken.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          refreshToken: { not: null },
+          ownerType: "streamer",
+          status: "active",
+        }),
+        orderBy: { updatedAt: "desc" },
+      })
+    );
+    expect(initSpy).toHaveBeenCalledTimes(1);
+    await service.disconnect();
+  });
+
+  it("pins the bot to TWITCH_CHAT_BOT_STREAMER_ID when set", async () => {
+    process.env.TWITCH_CHAT_BOT_STREAMER_ID = "streamer-9";
+    const service = new TwurpleChatService();
+    jest.spyOn(service as any, "initializeInternal").mockResolvedValue(undefined);
+
+    await service.initialize();
+
+    expect(prisma.twitchToken.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ streamerId: "streamer-9" }),
+      })
+    );
+    await service.disconnect();
+  });
+
+  it("marks the auth-failed token INVALID and tries the next token", async () => {
+    const service = new TwurpleChatService();
+    (prisma.twitchToken.findFirst as jest.Mock)
+      .mockResolvedValueOnce({
+        id: "token-1",
+        accessToken: "a1",
+        refreshToken: "r1",
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+        streamer: { displayName: "A", channels: [] },
+      })
+      .mockResolvedValueOnce({
+        id: "token-2",
+        accessToken: "a2",
+        refreshToken: "r2",
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+        streamer: { displayName: "B", channels: [] },
+      });
+    const authError = new Error("invalid token");
+    authError.name = "InvalidTokenError";
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(authError)
+      .mockResolvedValueOnce(undefined);
+
+    await service.initialize();
+
+    expect(initSpy).toHaveBeenCalledTimes(2);
+    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+      where: { id: "token-1" },
+      data: { status: "invalid" },
+    });
+    // 第二次挑選排除已失敗的 token-1。
+    expect((prisma.twitchToken.findFirst as jest.Mock).mock.calls[1][0].where).toEqual(
+      expect.objectContaining({ id: { notIn: ["token-1"] } })
+    );
+    await service.disconnect();
+  });
+
+  it("schedules a background retry when no token is available, cleared by disconnect", async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TwurpleChatService();
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await service.initialize();
+
+      expect((service as any).retryTimer).not.toBeNull();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Twurple Chat",
+        "資料庫中找不到可用的使用者 Token，請先登入 Twitch。聊天室監聽已停用。"
+      );
+
+      // 5 分鐘後重試：仍然沒有 token，再排一次。
+      await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect((service as any).retryTimer).not.toBeNull();
+
+      await service.disconnect();
+      expect((service as any).retryTimer).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("onRefresh writes status active and failureCount 0", async () => {
+    const service = new TwurpleChatService();
+    let onRefresh: ((userId: string, data: unknown) => Promise<void>) | undefined;
+    const provider = {
+      onRefresh: jest.fn((cb: (userId: string, data: unknown) => Promise<void>) => {
+        onRefresh = cb;
+      }),
+      onRefreshFailure: jest.fn(),
+      addUserForToken: jest.fn().mockResolvedValue(undefined),
+    };
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
+    });
+
+    await service.initialize();
+    expect(onRefresh).toBeDefined();
+
+    await onRefresh!("user-1", {
+      accessToken: "na",
+      refreshToken: "nr",
+      expiresIn: 3600,
+      obtainmentTimestamp: Date.now(),
+    });
+
+    expect(prisma.twitchToken.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "token-1" },
+        data: expect.objectContaining({ status: "active", failureCount: 0 }),
+      })
+    );
+    await service.disconnect();
+  });
+
+  it("onRefreshFailure marks the token INVALID on auth errors and schedules a retry", async () => {
+    const service = new TwurpleChatService();
+    let onRefreshFailure: ((userId: string, error: Error) => Promise<void>) | undefined;
+    const provider = {
+      onRefresh: jest.fn(),
+      onRefreshFailure: jest.fn(
+        (cb: (userId: string, error: Error) => Promise<void>) => {
+          onRefreshFailure = cb;
+        }
+      ),
+      addUserForToken: jest.fn().mockResolvedValue(undefined),
+    };
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
+    });
+
+    await service.initialize();
+    expect(onRefreshFailure).toBeDefined();
+
+    const authError = new Error("invalid token");
+    authError.name = "InvalidTokenError";
+    await onRefreshFailure!("user-1", authError);
+
+    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+      where: { id: "token-1" },
+      data: { status: "invalid" },
+    });
+    expect((service as any).retryTimer).not.toBeNull();
+    await service.disconnect();
+  });
+
+  it("onAuthenticationFailure marks the token INVALID and schedules a retry", async () => {
+    const service = new TwurpleChatService();
+    let onAuthFailure: ((text: string, retryCount: number) => void) | undefined;
+    const fakeChatClient = {
+      onMessage: jest.fn(),
+      onSub: jest.fn(),
+      onResub: jest.fn(),
+      onSubGift: jest.fn(),
+      onRaid: jest.fn(),
+      onDisconnect: jest.fn(),
+      onConnect: jest.fn(),
+      onAuthenticationFailure: jest.fn((cb: (text: string, retryCount: number) => void) => {
+        onAuthFailure = cb;
+      }),
+      connect: jest.fn().mockResolvedValue(undefined),
+      join: jest.fn().mockResolvedValue(undefined),
+      part: jest.fn().mockResolvedValue(undefined),
+      quit: jest.fn(),
+    };
+    (importTwurpleChat as jest.Mock).mockResolvedValue({
+      ChatClient: jest.fn().mockImplementation(() => fakeChatClient),
+    });
+
+    await service.initialize();
+    expect(service.getStatus().connected).toBe(true);
+    expect(onAuthFailure).toBeDefined();
+
+    onAuthFailure!("Login authentication failed", 1);
+    // handler 是 async（void 呼叫），等一個 tick。
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+      where: { id: "token-1" },
+      data: { status: "invalid" },
+    });
+    expect(service.getStatus().connected).toBe(false);
+    expect(fakeChatClient.quit).toHaveBeenCalled();
+    expect((service as any).retryTimer).not.toBeNull();
     await service.disconnect();
   });
 });

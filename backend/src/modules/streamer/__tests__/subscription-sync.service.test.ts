@@ -105,6 +105,31 @@ describe("SubscriptionSyncService", () => {
         "No Twitch token found for streamer ID: s1"
       );
     });
+
+    it("only picks active streamer tokens, newest first (L5)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({
+        id: "c1",
+        twitchChannelId: "t1",
+      });
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
+        accessToken: "at",
+      });
+      (prisma.channelDailyStat.findUnique as jest.Mock).mockResolvedValue(null);
+      mockGetBroadcasterSubscriptions.mockResolvedValue({ total: 100 });
+
+      await syncSubscriptionSnapshot("s1");
+
+      expect(prisma.twitchToken.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            ownerType: "streamer",
+            streamerId: "s1",
+            status: "active",
+          }),
+          orderBy: { updatedAt: "desc" },
+        })
+      );
+    });
   });
 
   describe("getSubscriptionTrend", () => {

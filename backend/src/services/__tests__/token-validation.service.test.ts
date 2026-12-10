@@ -32,11 +32,22 @@ jest.mock("../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((t: string) => `decrypted_${t}`),
 }));
 
+// 第 3 輪審查 H2：token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
+// 由 token-refresh.test.ts 覆蓋）。isRefreshTokenInvalidError 照真的邏輯寫。
+jest.mock("../token-refresh", () => ({
+  refreshAndPersistToken: jest.fn(),
+  isRefreshTokenInvalidError: (error: unknown) =>
+    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+}));
+
 import axios from "axios";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { decryptToken } from "../../utils/crypto.utils";
 import { tokenValidationService, TokenStatus } from "../token-validation.service";
+import { refreshAndPersistToken } from "../token-refresh";
+
+const mockedRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
 
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 const mockedFindUnique = prisma.twitchToken.findUnique as jest.Mock;
@@ -134,6 +145,21 @@ describe("validateToken", () => {
     expect(result.isValid).toBe(false);
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toContain("500");
+    // 第 3 輪審查 H2：5xx 是暫時性失敗，不是驗證失敗。
+    expect(result.transient).toBe(true);
+  });
+
+  it("returns transient:true when status code is 429", async () => {
+    mockedAxios.get.mockResolvedValue({
+      status: 429,
+      data: {},
+    });
+
+    const result = await tokenValidationService.validateToken("someToken");
+
+    expect(result.isValid).toBe(false);
+    expect(result.shouldRetry).toBe(true);
+    expect(result.transient).toBe(true);
   });
 
   it("passes validateStatus callback that accepts status codes below 500", async () => {
@@ -161,6 +187,8 @@ describe("validateToken", () => {
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toBe("Network error");
     expect(logger.error).toHaveBeenCalled();
+    // 第 3 輪審查 H2：網路錯誤是暫時性失敗。
+    expect(result.transient).toBe(true);
   });
 
   it("returns Unknown error when axios rejects with a non-Error value", async () => {
@@ -326,6 +354,87 @@ describe("validateAndUpdateToken", () => {
       })
     );
   });
+  // 第 3 輪審查 H2：401 先試 refresh，靠刷新結果決定狀態。
+  it("refreshes the token on 401 and returns valid when refresh succeeds", async () => {
+    const token = makeToken({ refreshToken: "enc-refresh", failureCount: 2 });
+    mockedFindUnique.mockResolvedValue(token);
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    mockedRefreshAndPersistToken.mockResolvedValue({
+      accessToken: "new-access",
+      expiresIn: 14400,
+    });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(mockedRefreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-refresh");
+    expect(result.isValid).toBe(true);
+    expect(result.status).toBe(TokenStatus.ACTIVE);
+    expect(result.transient).toBe(false);
+    // DB 更新由共用的 refresh helper 做，validateAndUpdateToken 不自己再寫。
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("marks token INVALID with failureCount=MAX when the refresh token is dead", async () => {
+    const token = makeToken({ refreshToken: "enc-refresh", failureCount: 1 });
+    mockedFindUnique.mockResolvedValue(token);
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    mockedRefreshAndPersistToken.mockRejectedValue(
+      new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
+    );
+    mockedUpdate.mockResolvedValue({});
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result.isValid).toBe(false);
+    expect(result.status).toBe(TokenStatus.INVALID);
+    expect(result.transient).toBe(false);
+    expect(mockedUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "token-1" },
+        data: expect.objectContaining({ status: TokenStatus.INVALID, failureCount: 3 }),
+      })
+    );
+  });
+
+  it("does not touch the DB when refresh fails transiently", async () => {
+    const token = makeToken({ refreshToken: "enc-refresh", failureCount: 1 });
+    mockedFindUnique.mockResolvedValue(token);
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    mockedRefreshAndPersistToken.mockRejectedValue(
+      new Error("Failed to refresh access token")
+    );
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result.isValid).toBe(false);
+    expect(result.transient).toBe(true);
+    // 回傳的 status 是 DB 現狀，不是 INVALID。
+    expect(result.status).toBe(TokenStatus.ACTIVE);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the DB on transient validation failure and keeps DB status", async () => {
+    const token = makeToken({ failureCount: 2 });
+    mockedFindUnique.mockResolvedValue(token);
+    mockedAxios.get.mockResolvedValue({ status: 500, data: {} });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result.isValid).toBe(false);
+    expect(result.transient).toBe(true);
+    expect(result.status).toBe(TokenStatus.ACTIVE);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -376,6 +485,34 @@ describe("validateAllActiveTokens", () => {
     expect(result.errors).toHaveLength(1);
   });
 
+  it("counts transient failures separately and does not count them as invalid (H2)", async () => {
+    const batch = [
+      { id: "t1", ownerType: "streamer", streamerId: "s1", viewerId: null },
+      { id: "t2", ownerType: "viewer", streamerId: null, viewerId: "v1" },
+    ];
+    mockedFindMany.mockResolvedValueOnce(batch).mockResolvedValueOnce([]);
+
+    mockedFindUnique
+      .mockResolvedValueOnce(makeToken({ id: "t1", accessToken: "enc1" }))
+      .mockResolvedValueOnce(makeToken({ id: "t2", accessToken: "enc2" }));
+
+    mockedAxios.get
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { expires_in: 100, client_id: "c", login: "l", scopes: [], user_id: "u" },
+      })
+      .mockResolvedValueOnce({ status: 500, data: {} });
+
+    mockedUpdate.mockResolvedValue({});
+
+    const result = await tokenValidationService.validateAllActiveTokens();
+
+    expect(result.total).toBe(2);
+    expect(result.valid).toBe(1);
+    expect(result.invalid).toBe(0);
+    expect(result.transient).toBe(1);
+  });
+
   it("counts token as invalid and adds to errors when validateAndUpdateToken throws", async () => {
     const batch = [{ id: "t-err", ownerType: "streamer", streamerId: "s1", viewerId: null }];
     mockedFindMany.mockResolvedValueOnce(batch).mockResolvedValueOnce([]);
@@ -405,11 +542,12 @@ describe("validateAllActiveTokens", () => {
         status: TokenStatus.ACTIVE,
         message: "ok",
         shouldRetry: false,
+        transient: false,
       });
 
     try {
       const result = await tokenValidationService.validateAllActiveTokens();
-      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, errors: [] });
+      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, transient: 0, errors: [] });
       expect(validateSpy).toHaveBeenCalledWith("t1");
     } finally {
       validateSpy.mockRestore();
@@ -433,6 +571,7 @@ describe("validateAllActiveTokens", () => {
             total: number;
             valid: number;
             invalid: number;
+            transient: number;
             errors: string[];
           }>;
           validateAndUpdateToken: (tokenId: string) => Promise<{
@@ -440,6 +579,7 @@ describe("validateAllActiveTokens", () => {
             status: string;
             message: string;
             shouldRetry: boolean;
+            transient: boolean;
           }>;
           getValidationConcurrencyLimit: () => number;
         };
@@ -456,13 +596,14 @@ describe("validateAllActiveTokens", () => {
         status: TokenStatus.ACTIVE,
         message: "ok",
         shouldRetry: false,
+        transient: false,
       });
       const setTimeoutSpy = jest.spyOn(global, "setTimeout");
 
       expect(isolatedService.getValidationConcurrencyLimit()).toBe(3);
 
       const result = await isolatedService.validateAllActiveTokens();
-      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, errors: [] });
+      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, transient: 0, errors: [] });
       expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1);
 
       validateSpy.mockRestore();
@@ -569,6 +710,7 @@ describe("validateAllActiveTokens", () => {
         status: TokenStatus.ACTIVE,
         message: "ok",
         shouldRetry: false,
+        transient: false,
       });
 
     try {
@@ -599,6 +741,7 @@ describe("validateAllActiveTokens", () => {
         status: TokenStatus.ACTIVE,
         message: "ok",
         shouldRetry: false,
+        transient: false,
       });
 
     try {
@@ -854,5 +997,42 @@ describe("getTokenStats", () => {
     const result = await tokenValidationService.getTokenStats();
 
     expect(result).toEqual({});
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// recoverInvalidTokensWithRefresh (H2, one-off fix)
+// ─────────────────────────────────────────────────────────────────────────────
+describe("recoverInvalidTokensWithRefresh", () => {
+  it("refreshes invalid tokens with a refresh token and reports the counts", async () => {
+    mockedFindMany.mockResolvedValue([
+      { id: "t1", refreshToken: "enc-r1" },
+      { id: "t2", refreshToken: "enc-r2" },
+      { id: "t3", refreshToken: "enc-r3" },
+    ]);
+    mockedRefreshAndPersistToken
+      .mockResolvedValueOnce({ accessToken: "new-a1", expiresIn: 14400 })
+      .mockRejectedValueOnce(
+        new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
+      )
+      .mockRejectedValueOnce(new Error("Failed to refresh access token"));
+
+    const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
+
+    expect(result).toEqual({ total: 3, recovered: 1, stillInvalid: 1, skipped: 1 });
+    expect(mockedFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: TokenStatus.INVALID, refreshToken: { not: null } },
+      })
+    );
+  });
+
+  it("returns zero counts when there is nothing to recover", async () => {
+    mockedFindMany.mockResolvedValue([]);
+
+    const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
+
+    expect(result).toEqual({ total: 0, recovered: 0, stillInvalid: 0, skipped: 0 });
+    expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
   });
 });

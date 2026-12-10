@@ -1,5 +1,8 @@
 import { Router } from "express";
-import { requireAuth } from "../auth/auth.middleware";
+import rateLimit from "express-rate-limit";
+import { requireAuth, type AuthRequest } from "../auth/auth.middleware";
+import { RATE_LIMITS } from "../../config/revenue.config";
+import { createRateLimitStore } from "../../utils/rate-limit-store";
 import {
   getSummaryHandler,
   getStreamerSummaryByIdHandler,
@@ -28,6 +31,29 @@ import {
 } from "../../middlewares/cache-control.middleware";
 
 const router = Router();
+
+/**
+ * 第 3 輪審查 L5：手動同步訂閱的專屬 limiter。key 用 streamerId（照
+ * revenue.routes.ts 的 getStreamerKey，登入後才能打的端點按使用者計數
+ * 才合理）；次數共用 RATE_LIMITS.SYNC（5 分鐘 3 次），與 /revenue/sync
+ * 一致。注意：/revenue/sync 的 limiter 沒有傳 store（in-memory），兩個
+ * 端點的計數目前不共用——既有限制，輪流打兩個端點仍可繞過，記錄在此，
+ * 這輪不改 revenue.routes.ts。
+ */
+const getStreamerKey = (req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string } ? R : never) => {
+  const authReq = req as AuthRequest;
+  return authReq.user?.streamerId || "unknown";
+};
+
+const syncSubscriptionsLimiter = rateLimit({
+  windowMs: RATE_LIMITS.SYNC.windowMs,
+  max: RATE_LIMITS.SYNC.max,
+  keyGenerator: getStreamerKey,
+  message: { error: "Too many sync requests, please wait 5 minutes" },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore("rl:sync-subs:"),
+});
 
 // Epic 4: 實況設定與模板管理路由
 router.use("/", streamerSettingsRoutes);
@@ -79,7 +105,7 @@ router.get("/me/videos", requireAuth(), getVideosHandler);
 router.get("/me/clips", requireAuth(), getClipsHandler);
 
 // POST /api/streamer/me/sync-subscriptions - 手動同步訂閱數據
-router.post("/me/sync-subscriptions", requireAuth(), syncSubscriptionsHandler);
+router.post("/me/sync-subscriptions", requireAuth(), syncSubscriptionsLimiter, syncSubscriptionsHandler);
 
 // GET /api/streamer/:streamerId/summary?range=30d - 查詢指定 streamer 的統計（開發模式）
 // ⚠️ 注意：這是開發/測試用的端點，生產環境應加上權限控制

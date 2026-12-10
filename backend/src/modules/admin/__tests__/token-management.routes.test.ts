@@ -5,6 +5,12 @@
 jest.mock("../../../services/token-validation.service", () => ({
   tokenValidationService: {
     markTokenStatus: jest.fn().mockResolvedValue(undefined),
+    recoverInvalidTokensWithRefresh: jest.fn().mockResolvedValue({
+      total: 0,
+      recovered: 0,
+      stillInvalid: 0,
+      skipped: 0,
+    }),
     getTokensNeedingRefresh: jest.fn().mockResolvedValue([
       { id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" },
     ]),
@@ -144,6 +150,34 @@ describe("token-management.routes", () => {
   // ====================================================
   // POST /:tokenId/validate
   // ====================================================
+  describe("POST /recover-invalid (H2)", () => {
+    it("recovers invalid tokens with a refresh token and returns the counts", async () => {
+      (tokenValidationService.recoverInvalidTokensWithRefresh as jest.Mock).mockResolvedValue({
+        total: 3,
+        recovered: 1,
+        stillInvalid: 1,
+        skipped: 1,
+      });
+
+      const res = await request(app).post("/api/admin/tokens/recover-invalid");
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toEqual({ total: 3, recovered: 1, stillInvalid: 1, skipped: 1 });
+    });
+
+    it("returns 500 when recovery fails", async () => {
+      (tokenValidationService.recoverInvalidTokensWithRefresh as jest.Mock).mockRejectedValue(
+        new Error("DB down")
+      );
+
+      const res = await request(app).post("/api/admin/tokens/recover-invalid");
+
+      expect(res.status).toBe(500);
+      expect(res.body.success).toBe(false);
+    });
+  });
+
   describe("POST /:tokenId/validate", () => {
     it("validates single token", async () => {
       const res = await request(app).post(
