@@ -953,7 +953,7 @@ export class ViewerMessageRepository {
                 subscriptions = viewer_channel_message_daily_aggs.subscriptions + excluded.subscriptions,
                 cheers = viewer_channel_message_daily_aggs.cheers + excluded.cheers,
                 "giftSubs" = viewer_channel_message_daily_aggs."giftSubs" + excluded."giftSubs",
-                raids = viewer_channel_message_daily_aggs.raids + excluded."totalBits",
+                raids = viewer_channel_message_daily_aggs.raids + excluded."raids",
                 "totalBits" = COALESCE(viewer_channel_message_daily_aggs."totalBits", 0) + COALESCE(excluded."totalBits", 0),
                 "updatedAt" = CURRENT_TIMESTAMP
             `);
