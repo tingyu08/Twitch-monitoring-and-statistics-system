@@ -3,7 +3,7 @@
  * Covers: isRunning guard, empty channels, syncChannelStats, updateDailyStats paths
  */
 
-import { ChannelStatsSyncJob } from "../channel-stats-sync.job";
+import { ChannelStatsSyncJob, __channelStatsTestables } from "../channel-stats-sync.job";
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -14,7 +14,6 @@ jest.mock("../../db/prisma", () => ({
       update: jest.fn(),
     },
     streamSession: {
-      groupBy: undefined, // force fallback path by default; override per-test
       findMany: jest.fn(),
     },
     $executeRaw: jest.fn(),
@@ -82,8 +81,6 @@ function makeChannel(
 }
 
 function setupEmptyDailyStats() {
-  // Force the fallback (non-groupBy) path by ensuring groupBy is not a function
-  (prisma.streamSession as unknown as Record<string, unknown>).groupBy = undefined;
   (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
 }
@@ -276,35 +273,75 @@ describe("ChannelStatsSyncJob", () => {
     });
   });
 
-  // ── updateDailyStats - fallback path (no groupBy) ──────────────────
+  // ── updateDailyStats - overlap aggregation ─────────────────────────
 
-  describe("updateDailyStats - fallback aggregation path", () => {
-    it("should aggregate sessions and call $executeRaw when sessions exist", async () => {
+  describe("updateDailyStats - overlap aggregation", () => {
+    // 以 UTC 午夜為準的今天/昨天（與實作相同的算法）
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setUTCHours(0, 0, 0, 0);
+    const yesterdayStart = new Date(todayStart);
+    yesterdayStart.setUTCDate(yesterdayStart.getUTCDate() - 1);
+    const todayKey = todayStart.toISOString().slice(0, 10);
+    const yesterdayKey = yesterdayStart.toISOString().slice(0, 10);
+
+    // 跨午夜場：昨天 23:00 → 今天 01:00；今天白天場：10:00 → 11:00
+    const crossMidnight = {
+      channelId: "ch1",
+      startedAt: new Date(yesterdayStart.getTime() + 23 * 60 * 60 * 1000),
+      endedAt: new Date(todayStart.getTime() + 1 * 60 * 60 * 1000),
+      avgViewers: 100,
+      peakViewers: 200,
+    };
+    const todaySession = {
+      channelId: "ch1",
+      startedAt: new Date(todayStart.getTime() + 10 * 60 * 60 * 1000),
+      endedAt: new Date(todayStart.getTime() + 11 * 60 * 60 * 1000),
+      avgViewers: 50,
+      peakViewers: 150,
+    };
+
+    beforeEach(() => {
+      (prisma.streamSession.findMany as jest.Mock).mockImplementation(async (args: any) => {
+        // 依查詢的日期（endedAt.gt）回傳該天的 session
+        const dayKey = (args.where.endedAt.gt as Date).toISOString().slice(0, 10);
+        if (dayKey === yesterdayKey) return [crossMidnight];
+        if (dayKey === todayKey) return [crossMidnight, todaySession];
+        return [];
+      });
+    });
+
+    it("counts a cross-midnight session on both days (yesterday backfill)", async () => {
       const channels = [makeChannel()];
       (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
-
-      // Provide sessions for fallback aggregation
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        {
-          channelId: "ch1",
-          durationSeconds: 3600,
-          avgViewers: 100,
-          peakViewers: 200,
-        },
-        {
-          channelId: "ch1",
-          durationSeconds: 1800,
-          avgViewers: 50,
-          peakViewers: 150,
-        },
-      ]);
       (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
 
       const result = await job.execute();
 
-      expect(prisma.$executeRaw).toHaveBeenCalled();
-      expect(result.dailyStatsUpdated).toBe(1);
+      // 昨天與今天各寫一列（同一頻道）
+      expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(result.dailyStatsUpdated).toBe(2);
+    });
+
+    it("queries overlapping sessions with UTC day boundaries", async () => {
+      const channels = [makeChannel()];
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
+      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
+      (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+
+      await job.execute();
+
+      const calls = (prisma.streamSession.findMany as jest.Mock).mock.calls;
+      expect(calls[0][0].where).toEqual({
+        startedAt: { lt: todayStart },
+        endedAt: { gt: yesterdayStart },
+      });
+      expect(calls[1][0].where).toEqual({
+        startedAt: { lt: new Date(todayStart.getTime() + 24 * 60 * 60 * 1000) },
+        endedAt: { gt: todayStart },
+      });
     });
 
     it("should return dailyStatsUpdated: 0 when no sessions exist", async () => {
@@ -321,53 +358,82 @@ describe("ChannelStatsSyncJob", () => {
       // No entries, no $executeRaw call
       expect(prisma.$executeRaw).not.toHaveBeenCalled();
     });
-
-    it("should handle sessions with null viewer counts gracefully", async () => {
-      const channels = [makeChannel()];
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
-      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
-
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        {
-          channelId: "ch1",
-          durationSeconds: null,
-          avgViewers: null,
-          peakViewers: null,
-        },
-      ]);
-      (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
-
-      const result = await job.execute();
-
-      expect(result.dailyStatsUpdated).toBe(1);
-    });
   });
 
-  // ── updateDailyStats - groupBy path ──────────────────────────────────
+  // ── aggregateSessionsForDay (pure function) ──────────────────────────
 
-  describe("updateDailyStats - groupBy path", () => {
-    it("should use groupBy aggregation when prisma.streamSession.groupBy is available", async () => {
-      const channels = [makeChannel()];
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
-      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
+  describe("aggregateSessionsForDay", () => {
+    const dayStart = new Date("2026-02-26T00:00:00.000Z");
+    const prevDayStart = new Date("2026-02-25T00:00:00.000Z");
 
-      // Enable groupBy path
-      (prisma.streamSession as unknown as Record<string, unknown>).groupBy = jest
-        .fn()
-        .mockResolvedValue([
-          {
-            channelId: "ch1",
-            _sum: { durationSeconds: 7200, avgViewers: 300 },
-            _max: { peakViewers: 500 },
-            _count: { _all: 3 },
-          },
-        ]);
-      (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+    it("splits a cross-midnight session across the day boundary", () => {
+      const session = {
+        channelId: "ch1",
+        startedAt: new Date("2026-02-25T23:00:00.000Z"),
+        endedAt: new Date("2026-02-26T01:00:00.000Z"),
+        avgViewers: 100,
+        peakViewers: 200,
+      };
 
-      const result = await job.execute();
+      const prevDay = __channelStatsTestables.aggregateSessionsForDay([session], prevDayStart);
+      expect(prevDay.get("ch1")).toEqual({
+        streamSeconds: 3600,
+        avgViewersSum: 100,
+        peakViewers: 200,
+        count: 1,
+      });
 
-      expect(prisma.streamSession.groupBy).toHaveBeenCalled();
-      expect(result.dailyStatsUpdated).toBe(1);
+      const nextDay = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
+      expect(nextDay.get("ch1")).toEqual({
+        streamSeconds: 3600,
+        avgViewersSum: 100,
+        peakViewers: 200,
+        count: 1,
+      });
+    });
+
+    it("excludes a session ending exactly at midnight from the next day", () => {
+      const session = {
+        channelId: "ch1",
+        startedAt: new Date("2026-02-25T22:00:00.000Z"),
+        endedAt: new Date("2026-02-26T00:00:00.000Z"),
+        avgViewers: 100,
+        peakViewers: 200,
+      };
+
+      const nextDay = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
+      expect(nextDay.size).toBe(0);
+    });
+
+    it("excludes live sessions (endedAt null)", () => {
+      const session = {
+        channelId: "ch1",
+        startedAt: new Date("2026-02-26T10:00:00.000Z"),
+        endedAt: null,
+        avgViewers: 100,
+        peakViewers: 200,
+      };
+
+      const result = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
+      expect(result.size).toBe(0);
+    });
+
+    it("handles sessions with null viewer counts gracefully", () => {
+      const session = {
+        channelId: "ch1",
+        startedAt: new Date("2026-02-26T10:00:00.000Z"),
+        endedAt: new Date("2026-02-26T11:00:00.000Z"),
+        avgViewers: null,
+        peakViewers: null,
+      };
+
+      const result = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
+      expect(result.get("ch1")).toEqual({
+        streamSeconds: 3600,
+        avgViewersSum: 0,
+        peakViewers: 0,
+        count: 1,
+      });
     });
   });
 

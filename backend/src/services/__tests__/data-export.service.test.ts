@@ -166,6 +166,43 @@ describe("DataExportService", () => {
       );
     });
 
+    it("reclaims stale processing jobs older than 2h before creating a new one", async () => {
+      // 第 1 輪審查次要項目：重啟後卡住的匯出（memory-adapter 模式下舊 job
+      // 列還留在 processing、沒有 worker 會再碰它）。建立前先把逾時的
+      // processing job 標成 failed，讓出位置。
+      const createdJob = {
+        id: "job-new",
+        viewerId: "viewer-1",
+        status: "processing",
+      } as any;
+
+      jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
+      jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-1" });
+      (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
+      (prisma.exportJob.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.exportJob.create as jest.Mock).mockResolvedValueOnce(createdJob);
+
+      const result = await service.createExportJob("viewer-1");
+
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            viewerId: "viewer-1",
+            status: "processing",
+            createdAt: expect.objectContaining({ lt: expect.any(Date) }),
+          }),
+          data: expect.objectContaining({ status: "failed" }),
+        })
+      );
+      expect(result).toEqual({
+        success: true,
+        message: "資料匯出任務已建立",
+        job: createdJob,
+        queued: true,
+      });
+    });
+
     it("initializes export directory only once per service instance", async () => {
       const accessSpy = jest
         .spyOn(fs.promises, "access")

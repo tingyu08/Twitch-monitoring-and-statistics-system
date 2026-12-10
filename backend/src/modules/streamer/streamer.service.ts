@@ -51,9 +51,20 @@ interface StreamerSummaryRow {
 }
 
 interface TimeSeriesAggregateRow {
-  bucketDate: string;
+  // 注意：Prisma 的 $queryRaw 會把 Postgres date 欄位反序列化成 JS Date
+  //（UTC 午夜），不是字串；型別要反映實際回傳值。
+  bucketDate: string | Date;
   totalSeconds: number | bigint | string | null;
   sessionCount: number | bigint | string | null;
+}
+
+// 第 1 輪審查次要項目：直接拿 Date 當 Map key 永遠比對不到字串 key，
+// 整段 time-series 會全是 0。先正規化成 YYYY-MM-DD 字串。
+function toDateKey(value: string | Date): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  return value.slice(0, 10);
 }
 
 const HEATMAP_AGGREGATE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -452,7 +463,7 @@ function buildDailyTimeSeries(
   }
 
   for (const row of rows) {
-    const dateKey = row.bucketDate;
+    const dateKey = toDateKey(row.bucketDate);
     if (!dataMap.has(dateKey)) continue;
     dataMap.set(dateKey, {
       totalSeconds: toNumber(row.totalSeconds),
@@ -504,7 +515,7 @@ function buildWeeklyTimeSeries(
   }
 
   for (const row of rows) {
-    const weekKey = row.bucketDate;
+    const weekKey = toDateKey(row.bucketDate);
     const existing = dataMap.get(weekKey);
     if (!existing) continue;
     existing.totalSeconds = toNumber(row.totalSeconds);

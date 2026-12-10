@@ -264,7 +264,7 @@ describe("getExtensionTokenHandler", () => {
     expect(signExtensionToken).toHaveBeenCalledWith("v1", 3);
     expect((res.json as jest.Mock)).toHaveBeenCalledWith({
       token: "signed-extension-jwt",
-      expiresIn: 3600,
+      expiresIn: 7 * 24 * 60 * 60, // 7 天，與 refresh token 壽命一致
     });
   });
 

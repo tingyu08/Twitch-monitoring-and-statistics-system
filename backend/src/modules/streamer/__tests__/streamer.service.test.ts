@@ -186,6 +186,52 @@ describe("StreamerService", () => {
       expect(res.granularity).toBe("day");
     });
 
+    it("should match rows whose bucketDate comes back as a Date object", async () => {
+      // 第 1 輪審查次要項目：Prisma $queryRaw 會把 Postgres date 欄位反序列化
+      // 成 JS Date（UTC 午夜），不是字串。舊程式直接拿 Date 當 Map key，
+      // 永遠比對不到字串 key，整段 time-series 全是 0。
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      const today = new Date();
+      const dateKey = today.toISOString().split("T")[0];
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        {
+          bucketDate: new Date(`${dateKey}T00:00:00.000Z`),
+          totalSeconds: 3600,
+          sessionCount: 2,
+        },
+      ]);
+
+      const res = await getStreamerTimeSeries("s1", "7d", "day");
+      const point = res.data.find((d) => d.date === dateKey);
+      expect(point).toBeDefined();
+      expect(point?.totalHours).toBe(1);
+      expect(point?.sessionCount).toBe(2);
+    });
+
+    it("should match weekly rows whose bucketDate comes back as a Date object", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      // 取一週前的星期一（與實作相同的本地星期算法；一定落在 90 天範圍的週格子裡）
+      const ref = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const d = new Date(ref);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      d.setDate(diff);
+      const mondayKey = d.toISOString().split("T")[0];
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        {
+          bucketDate: new Date(`${mondayKey}T00:00:00.000Z`),
+          totalSeconds: 7200,
+          sessionCount: 3,
+        },
+      ]);
+
+      const res = await getStreamerTimeSeries("s1", "90d", "week");
+      const point = res.data.find((d) => d.date === mondayKey);
+      expect(point).toBeDefined();
+      expect(point?.totalHours).toBe(2);
+      expect(point?.sessionCount).toBe(3);
+    });
+
     it("should aggregate data by week for 90d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);

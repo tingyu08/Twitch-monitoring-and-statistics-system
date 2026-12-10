@@ -8,13 +8,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { httpClient } from "@/lib/api/httpClient";
 
-// P0 Security: Allowed origins for postMessage
-const ALLOWED_ORIGINS = [
-  "http://localhost:3000",
-  "https://twitch-monitoring-and-statistics-sy.vercel.app",
-  "https://twitch-monitoring-and-statistics-system.vercel.app",
-];
-
 interface ExtensionStatus {
   isInstalled: boolean;
   isConnected: boolean;
@@ -38,10 +31,11 @@ export function useExtensionSync(userId: string | null) {
   // 監聽 Extension 回應
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      // P0 Security: Validate origin instead of just checking source
+      // 第 1 輪審查次要項目：舊寫法檢查的是頁面自己的 origin，不是訊息
+      // 來源，形同沒檢查。BMAD_* 回應只來自同頁的 content script，
+      // 直接要求 event.origin === window.location.origin（同源訊息）。
       if (event.source !== window) return;
-      // Only process messages from our own page context
-      if (!ALLOWED_ORIGINS.includes(window.location.origin)) return;
+      if (event.origin !== window.location.origin) return;
 
       if (event.data?.type === "BMAD_EXTENSION_READY") {
         console.log("[Bmad] Extension detected");

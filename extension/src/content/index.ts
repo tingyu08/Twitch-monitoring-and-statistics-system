@@ -19,27 +19,36 @@ const ALLOWED_ORIGINS = [
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 
 // ============ Token Sync ============
-window.addEventListener("message", (event) => {
-  // P0 Security: Validate origin strictly
-  if (!ALLOWED_ORIGINS.includes(event.origin)) return;
+// 第 1 輪審查次要項目：這個 content script 同時注入 dashboard 與 *.twitch.tv。
+// 只在頁面本身就是白名單來源（dashboard）時才註冊 token listener；在
+// Twitch 頁面不註冊，否則 Twitch 頁面上的任意 script 都能 postMessage 偽造
+// BMAD_SYNC_TOKEN，background 只驗 JWT 格式，會被拿來劫持追蹤資料。
+// handler 進一步要求 event.source === window 且
+// event.origin === window.location.origin（只收同源訊息），不接受跨來源。
+if (ALLOWED_ORIGINS.includes(window.location.origin)) {
+  window.addEventListener("message", (event) => {
+    // P0 Security: Validate origin strictly
+    if (event.source !== window) return;
+    if (event.origin !== window.location.origin) return;
 
-  const data = event.data;
-  if (data?.type === "BMAD_SYNC_TOKEN" && data.token) {
-    console.log("[Bmad] Received token from web app");
+    const data = event.data;
+    if (data?.type === "BMAD_SYNC_TOKEN" && data.token) {
+      console.log("[Bmad] Received token from web app");
 
-    // 轉發給 Background
-    chrome.runtime.sendMessage(
-      {
-        type: "SYNC_TOKEN",
-        token: data.token,
-      },
-      () => {
-        // P0 Security: Use specific origin instead of "*"
-        window.postMessage({ type: "BMAD_SYNC_SUCCESS" }, event.origin);
-      }
-    );
-  }
-});
+      // 轉發給 Background
+      chrome.runtime.sendMessage(
+        {
+          type: "SYNC_TOKEN",
+          token: data.token,
+        },
+        () => {
+          // P0 Security: Use specific origin instead of "*"
+          window.postMessage({ type: "BMAD_SYNC_SUCCESS" }, event.origin);
+        }
+      );
+    }
+  });
+}
 
 // ============ Twitch 偵測 ============
 function getTwitchChannel(): string | null {

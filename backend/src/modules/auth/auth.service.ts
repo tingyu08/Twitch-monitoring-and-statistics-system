@@ -1,4 +1,4 @@
-import { exchangeCodeForToken, fetchTwitchUser } from "./twitch-oauth.client";
+import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import { signAccessToken, signRefreshToken, type JWTPayload } from "./jwt.utils";
 import { prisma } from "../../db/prisma";
 import { encryptToken } from "../../utils/crypto.utils";
@@ -244,19 +244,10 @@ export async function handleStreamerTwitchCallback(
         expiresAt,
         status: "active",
         failureCount: 0,
-        scopes: JSON.stringify([
-          "user:read:email",
-          "channel:read:subscriptions",
-          "analytics:read:games",
-          "analytics:read:extensions",
-          "chat:read",
-          "chat:edit",
-          "user:read:follows",
-          "user:read:subscriptions",
-          "user:read:blocked_users",
-          "user:manage:blocked_users",
-          "whispers:read",
-        ]),
+        // 第 1 輪審查次要項目：存 token 回應實際授權的 scope，不要手寫清單
+        //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個
+        // 未使用的 scope）。回應沒帶 scope 時才 fallback 到請求的清單。
+        scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
       },
     }),
   ]);

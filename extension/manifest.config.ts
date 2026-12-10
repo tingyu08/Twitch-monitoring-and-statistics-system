@@ -4,8 +4,17 @@ import { defineManifest } from "@crxjs/vite-plugin";
 // VITE_API_BASE_URL 帶入（與 background fetch 目標同一來源，不會不一致）。
 // vite.config.ts 只解析一次 URL 後傳進來；不要在這裡讀 import.meta.env，
 // 這個檔案是在 Node 端執行的。
-export function createManifest(apiBaseUrl: string) {
+export function createManifest(apiBaseUrl: string, isProduction = false) {
   const backendOrigin = new URL(apiBaseUrl).origin;
+  const dashboardMatches = [
+    "https://twitch-monitoring-and-statistics-sy.vercel.app/*",
+    "https://twitch-monitoring-and-statistics-system.vercel.app/*",
+  ];
+  // 第 1 輪審查次要項目：production build 不信任 localhost。localhost:3000
+  // 只在開發模式的 matches 裡（本機 dashboard 需要 content script 同步 token）。
+  if (!isProduction) {
+    dashboardMatches.unshift("http://localhost:3000/*");
+  }
   return defineManifest({
     manifest_version: 3,
     name: "Twitch Watch Tracker",
@@ -25,12 +34,7 @@ export function createManifest(apiBaseUrl: string) {
     },
     content_scripts: [
       {
-        matches: [
-          "*://*.twitch.tv/*",
-          "http://localhost:3000/*",
-          "https://twitch-monitoring-and-statistics-sy.vercel.app/*",
-          "https://twitch-monitoring-and-statistics-system.vercel.app/*",
-        ],
+        matches: ["*://*.twitch.tv/*", ...dashboardMatches],
         js: ["src/content/index.ts"],
         run_at: "document_end",
       },

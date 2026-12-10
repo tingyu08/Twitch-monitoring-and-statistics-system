@@ -40,6 +40,6 @@ export default defineConfig(({ mode, command }) => {
   }
 
   return {
-    plugins: [react(), crx({ manifest: createManifest(url.origin) })],
+    plugins: [react(), crx({ manifest: createManifest(url.origin, mode === "production") })],
   };
 });

@@ -130,10 +130,16 @@ describe("Story 3.3: Jobs Integration", () => {
         ])
       );
 
-      // Mock findMany specifically for updateDailyStats to ensure it returns data
+      // Mock findMany specifically for updateDailyStats to ensure it returns data.
+      // updateDailyStats 按重疊秒數聚合，需要 startedAt/endedAt（今天 10:00–11:00）；
+      // 昨天那次查詢會因為重疊為 0 而不寫入，所以只算今天一列。
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
       const mockSessions = [
         {
           channelId: "c1",
+          startedAt: new Date(todayStart.getTime() + 10 * 60 * 60 * 1000),
+          endedAt: new Date(todayStart.getTime() + 11 * 60 * 60 * 1000),
           durationSeconds: 3600,
           avgViewers: 50,
           peakViewers: 100,

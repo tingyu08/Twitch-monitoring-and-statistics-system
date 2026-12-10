@@ -34,7 +34,12 @@ export interface ExtensionJWTPayload {
 
 const ACCESS_EXPIRES_IN = "1h"; // Story 2.1 要求
 const REFRESH_EXPIRES_IN = "7d";
-const EXTENSION_EXPIRES_IN = "1h"; // P0 Security: Extension tokens expire in 1 hour
+// 第 1 輪審查次要項目：extension token 原本只有 1 小時，dashboard 關掉 1 小時
+// 後 background 拿 401、清掉 token、追蹤就停了。改成 7 天，剛好等於
+// REFRESH_EXPIRES_IN——extension token 的壽命不該超過使用者 session 的壽命。
+// 撤銷機制不受影響：登出或刪帳號會讓 tokenVersion +1，middleware 驗證時會擋掉。
+// 不做成 env 可覆寫，用單一常數就好。簽發與回應共用同一個秒數常數。
+export const EXTENSION_TOKEN_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
 
 export function signAccessToken(payload: Omit<JWTPayload, "tokenType">): string {
   return jwt.sign({ ...payload, tokenType: "access" as const }, env.jwtSecret, {
@@ -75,7 +80,7 @@ export function signExtensionToken(viewerId: string, tokenVersion: number): stri
     tokenType: "extension",
   };
   return jwt.sign(payload, env.jwtSecret, {
-    expiresIn: EXTENSION_EXPIRES_IN,
+    expiresIn: EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   });
 }
 

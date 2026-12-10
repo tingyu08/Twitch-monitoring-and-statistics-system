@@ -135,7 +135,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ============ Heartbeat 處理 ============
+// 第 1 輪審查次要項目：多分頁重複計數。每個 Twitch 分頁每 30 秒各送一次
+// heartbeat，兩個分頁看同一頻道會讓 heartbeatCount 兩倍速成長、提交的
+// 時長跟著翻倍。同一頻道 25 秒內只計一次（分頁自己的下一次約 30 秒後才
+// 到，不會誤擋；最差情況約多算 1.2 倍，實際接近 1 倍）。
+// 檢查與更新必須在 handleHeartbeat 第一個 await 之前同步完成，否則切換
+// session 時的 await 空檔會讓第二則 heartbeat 讀到舊狀態、把同一個
+// session 送兩次。MV3 service worker 重啟後這個 map 會消失，最多多算
+// 一次，可以接受。
+const lastCountedHeartbeatAt = new Map<string, number>();
+const HEARTBEAT_DEDUP_WINDOW_MS = 25000;
+
 async function handleHeartbeat(channel: string, timestamp: string) {
+  const now = Date.now();
+  const lastCounted = lastCountedHeartbeatAt.get(channel) ?? 0;
+  if (now - lastCounted < HEARTBEAT_DEDUP_WINDOW_MS) {
+    // 同一頻道 25 秒內的重複 heartbeat（另一分頁送的），整個忽略，
+    // 不能讓它切換 session 或開始新 session。
+    return;
+  }
+  lastCountedHeartbeatAt.set(channel, now);
+
   if (!currentSession || currentSession.channel !== channel) {
     // 如果正在看別的頻道，先提交舊的
     if (currentSession && currentSession.heartbeatCount > 0) {

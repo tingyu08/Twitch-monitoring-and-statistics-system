@@ -11,7 +11,11 @@ import { randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { cacheManager } from "../../utils/cache-manager";
-import { signExtensionToken, verifyAccessToken } from "../auth/jwt.utils";
+import {
+  EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
+  signExtensionToken,
+  verifyAccessToken,
+} from "../auth/jwt.utils";
 import type { ExtensionAuthRequest } from "./extension.middleware";
 import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.service";
 
@@ -734,7 +738,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
 
     res.json({
       token: extensionToken,
-      expiresIn: 3600, // 1 hour in seconds
+      expiresIn: EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
     });
   } catch (error) {
     logger.error("EXTENSION", "Token generation error:", error);

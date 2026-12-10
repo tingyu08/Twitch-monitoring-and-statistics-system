@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import axios from "axios";
 import { handleStreamerTwitchCallback } from "./auth.service";
-import { TwitchOAuthClient } from "./twitch-oauth.client";
+import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import {
   signAccessToken,
   signRefreshToken,
@@ -102,25 +102,9 @@ export class AuthController {
       // 3. 取得帶有 State 的授權 URL (統一登入：請求所有權限)
       const authUrl = this.twitchClient.getOAuthUrl(state, {
         redirectUri: env.twitchRedirectUri,
-        // 統一登入：合併實況主 + 觀眾所需的所有權限
-        scopes: [
-          // 實況主權限
-          "user:read:email",
-          "channel:read:subscriptions",
-          "analytics:read:games",
-          "analytics:read:extensions",
-          // Epic 4: 快速操作中心
-          "channel:manage:broadcast", // 編輯標題/分類/標籤
-          "bits:read", // 讀取 Bits 贊助
-          // 觀眾權限
-          "chat:read",
-          "chat:edit",
-          "user:read:follows", // Story 3.6: 追蹤同步
-          "user:read:subscriptions",
-          "user:read:blocked_users",
-          "user:manage:blocked_users",
-          "whispers:read",
-        ],
+        // 統一登入：合併實況主 + 觀眾所需的所有權限（清單見
+        // TWITCH_LOGIN_SCOPES，只列實際有用的 scope）
+        scopes: TWITCH_LOGIN_SCOPES,
       });
 
       // 4. 導向

@@ -17,6 +17,13 @@ import { logger } from "../utils/logger";
 const EXPORT_DIR = process.env.EXPORT_STORAGE_PATH || "./exports";
 // 匯出檔案有效期（小時）
 const EXPORT_EXPIRY_HOURS = parseInt(process.env.EXPORT_EXPIRY_HOURS || "24");
+// 第 1 輪審查次要項目：processing 卡住多久才算逾時可回收。正常匯出幾分鐘
+// 就完成，2 小時很安全；memory-adapter 模式下重啟後沒有 worker 會再碰
+// 舊 job，靠這個在建立新匯出時釋放位置。
+const STALE_PROCESSING_JOB_TTL_MS = parseInt(
+  process.env.EXPORT_STALE_PROCESSING_JOB_TTL_MS || String(2 * 60 * 60 * 1000),
+  10
+);
 
 export interface ExportJobResult {
   success: boolean;
@@ -116,6 +123,31 @@ export class DataExportService {
         success: false,
         message: "找不到觀眾記錄",
       };
+    }
+
+    // 第 1 輪審查次要項目：重啟後卡住的匯出。memory-adapter 模式下沒有
+    // BullMQ，processExportJob 在記憶體 queue 裡跑；重啟後舊 job 列還留在
+    // processing、沒有任何 worker 會再碰它，既有任務檢查會讓使用者 24 小時
+    // 內都建不出新匯出。建立前先把建立超過 2 小時的 processing job 標成
+    // failed，讓出位置；舊 job 就算之後又完成也只會按 jobId 把自己的列寫回
+    // completed，不影響新任務。不用排程回收，建立時回收就夠了。
+    const staleThreshold = new Date(Date.now() - STALE_PROCESSING_JOB_TTL_MS);
+    const reclaimed = await prisma.exportJob.updateMany({
+      where: {
+        viewerId,
+        status: "processing",
+        createdAt: { lt: staleThreshold },
+      },
+      data: {
+        status: "failed",
+        errorMessage: "匯出任務逾時（超過 2 小時未完成），已自動釋放",
+      },
+    });
+    if (reclaimed.count > 0) {
+      logger.warn(
+        "DataExport",
+        `已回收 ${reclaimed.count} 個逾時的匯出任務 (viewerId: ${viewerId})`
+      );
     }
 
     const existingJob = await prisma.exportJob.findFirst({

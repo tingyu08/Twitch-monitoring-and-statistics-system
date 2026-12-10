@@ -62,6 +62,31 @@ export interface TwitchUser {
   profile_image_url?: string;
 }
 
+// 第 1 輪審查次要項目：登入時請求的 scope 清單（單一來源，auth.controller
+// 與 auth.service 共用，避免手寫清單漂移）。
+// 只列實際有用的 scope：user:read:email（登入）、channel:read:subscriptions
+//（收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
+// channel.cheer 訂閱需要授權方有 bits:read）、chat:read（聊天監聽）、
+// chat:edit、user:read:follows（追蹤同步的過濾條件）。
+// chat:edit 雖然程式碼沒有主動發訊息，但 ChatClient 不是 readOnly 模式，
+// 依 twurple 要求連線時 token 必須同時有 chat:read 與 chat:edit；拿掉它
+// 要同時改 readOnly: true 並在 dev 實測連線，留待以後。
+// 已移除未使用的 scope：analytics:read:games、analytics:read:extensions、
+// user:read:subscriptions、user:read:blocked_users、
+// user:manage:blocked_users、whispers:read。
+export const TWITCH_LOGIN_SCOPES = [
+  // 實況主權限
+  "user:read:email",
+  "channel:read:subscriptions",
+  // Epic 4: 快速操作中心
+  "channel:manage:broadcast", // 編輯標題/分類/標籤
+  "bits:read", // 讀取 Bits 贊助
+  // 觀眾權限
+  "chat:read",
+  "chat:edit",
+  "user:read:follows", // Story 3.6: 追蹤同步
+];
+
 export class TwitchOAuthClient {
   private readonly clientId = env.twitchClientId;
   private readonly clientSecret = env.twitchClientSecret;
@@ -74,12 +99,7 @@ export class TwitchOAuthClient {
    * @param state 防止 CSRF 的隨機字串
    */
   public getOAuthUrl(state: string, options?: { redirectUri?: string; scopes?: string[] }): string {
-    const scopes = options?.scopes ?? [
-      "user:read:email",
-      "channel:read:subscriptions",
-      "analytics:read:games",
-      "analytics:read:extensions",
-    ];
+    const scopes = options?.scopes ?? TWITCH_LOGIN_SCOPES;
 
     const url = new URL("https://id.twitch.tv/oauth2/authorize");
     url.searchParams.append("client_id", this.clientId);
@@ -98,6 +118,9 @@ export class TwitchOAuthClient {
     access_token: string;
     refresh_token: string;
     expires_in: number;
+    // Twitch 回應實際有 scope 欄位（授權成功的 scope 清單）；舊型別沒宣告，
+    // auth.service 只能手寫清單存 DB，容易漂移。
+    scope?: string[];
   }> {
     const response = await withOAuthRetry(() =>
       axios.post(this.tokenUrl, null, {
@@ -253,6 +276,7 @@ export async function exchangeCodeForToken(
   access_token: string;
   refresh_token: string;
   expires_in: number;
+  scope?: string[];
 }> {
   return clientInstance.getAccessToken(code, options);
 }

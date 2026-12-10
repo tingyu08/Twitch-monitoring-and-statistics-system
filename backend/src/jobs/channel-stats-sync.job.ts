@@ -33,6 +33,58 @@ export interface ChannelStatsSyncResult {
   dailyStatsUpdated: number;
 }
 
+interface DailySessionRow {
+  channelId: string;
+  startedAt: Date;
+  endedAt: Date | null;
+  avgViewers: number | null;
+  peakViewers: number | null;
+}
+
+// 第 1 輪審查次要項目：把 session 按與當天的重疊秒數切分後依頻道聚合。
+// 跨午夜的場（例如 23:00–01:00）前一天與後一天各得 3600 秒；直播中
+//（endedAt 為空）與重疊為 0 的不列入（剛好在 00:00 結束的場不算進隔天）。
+function aggregateSessionsForDay(
+  sessions: DailySessionRow[],
+  dayStart: Date
+): Map<string, { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }> {
+  const dayEnd = new Date(dayStart);
+  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+  const aggMap = new Map<
+    string,
+    { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }
+  >();
+
+  for (const session of sessions) {
+    if (!session.endedAt) continue;
+    const overlapStart = Math.max(session.startedAt.getTime(), dayStart.getTime());
+    const overlapEnd = Math.min(session.endedAt.getTime(), dayEnd.getTime());
+    const overlapSeconds = Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+    if (overlapSeconds <= 0) continue;
+
+    const current = aggMap.get(session.channelId) || {
+      streamSeconds: 0,
+      avgViewersSum: 0,
+      peakViewers: 0,
+      count: 0,
+    };
+
+    current.streamSeconds += overlapSeconds;
+    current.avgViewersSum += session.avgViewers || 0;
+    current.peakViewers = Math.max(current.peakViewers, session.peakViewers || 0);
+    current.count += 1;
+
+    aggMap.set(session.channelId, current);
+  }
+
+  return aggMap;
+}
+
+export const __channelStatsTestables = {
+  aggregateSessionsForDay,
+};
+
 export class ChannelStatsSyncJob {
   private isRunning = false;
 
@@ -184,119 +236,79 @@ export class ChannelStatsSyncJob {
 
   /**
    * Update/Create daily stats
+   *
+   * 第 1 輪審查次要項目：跨午夜 session 之前完全遺失——每小時只算「今天」，
+   * 且只取 startedAt >= 今天、endedAt 不為空的 session。23:00–01:00 的場
+   * 在第 1 天還沒結束（endedAt 為空）所以不算，第 2 天 startedAt < 今天
+   * 所以也不算，永遠寫不進 channel_daily_stats。
+   * 改為：每次執行同時算昨天與今天（午夜後的第一次執行回補昨天；每天最後
+   * 一次是 23:35，之後 00:35 那次只算新的一天會掉資料），以 UTC 午夜為
+   * 邊界，取與當天重疊的 session，按重疊秒數切分（23:00–01:00 的場：
+   * 前一天 3600 秒、後一天 3600 秒）。durationSeconds 語意與
+   * endedAt - startedAt 一致（結束 session 時以此公式寫入），所以重疊秒數
+   * 直接由 startedAt/endedAt 算出。
+   * 注意：連續超過 2 個午夜的直播（極少見），最早那幾天不會被回補。
    */
   private async updateDailyStats(): Promise<number> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setUTCHours(0, 0, 0, 0);
+    const yesterdayStart = new Date(todayStart);
+    yesterdayStart.setUTCDate(yesterdayStart.getUTCDate() - 1);
 
-    let groupedStats: Array<{
-      channelId: string;
-      _sum: { durationSeconds: number | null; avgViewers: number | null };
-      _max: { peakViewers: number | null };
-      _count: { _all: number };
-    }> = [];
-
-    if (typeof prisma.streamSession.groupBy === "function") {
-      // 直接在 DB 端聚合，避免將所有 session 拉回應用層做 JS 分組
-      const groupedStatsRaw = await prisma.streamSession.groupBy({
-        by: ["channelId"],
-        where: {
-          startedAt: { gte: today },
-          endedAt: { not: null },
-        },
-        _sum: {
-          durationSeconds: true,
-          avgViewers: true,
-        },
-        _max: {
-          peakViewers: true,
-        },
-        _count: {
-          _all: true,
-        },
-      });
-
-      groupedStats = groupedStatsRaw.map((row) => ({
-        channelId: row.channelId,
-        _sum: {
-          durationSeconds: row._sum.durationSeconds ?? null,
-          avgViewers: row._sum.avgViewers ?? null,
-        },
-        _max: {
-          peakViewers: row._max.peakViewers ?? null,
-        },
-        _count: {
-          _all: row._count._all,
-        },
-      }));
-    } else {
-      // 測試 mock 或舊 client fallback：維持相容性
-      const sessions = await prisma.streamSession.findMany({
-        where: {
-          startedAt: { gte: today },
-          endedAt: { not: null },
-        },
-        select: {
-          channelId: true,
-          durationSeconds: true,
-          avgViewers: true,
-          peakViewers: true,
-        },
-      });
-
-      const aggMap = new Map<
-        string,
-        { durationSeconds: number; avgViewersSum: number; peakViewers: number; count: number }
-      >();
-
-      for (const session of sessions) {
-        const current = aggMap.get(session.channelId) || {
-          durationSeconds: 0,
-          avgViewersSum: 0,
-          peakViewers: 0,
-          count: 0,
-        };
-
-        current.durationSeconds += session.durationSeconds || 0;
-        current.avgViewersSum += session.avgViewers || 0;
-        current.peakViewers = Math.max(current.peakViewers, session.peakViewers || 0);
-        current.count += 1;
-
-        aggMap.set(session.channelId, current);
-      }
-
-      groupedStats = Array.from(aggMap.entries()).map(([channelId, value]) => ({
-        channelId,
-        _sum: {
-          durationSeconds: value.durationSeconds,
-          avgViewers: value.avgViewersSum,
-        },
-        _max: {
-          peakViewers: value.peakViewers,
-        },
-        _count: {
-          _all: value.count,
-        },
-      }));
+    let updated = 0;
+    for (const dayStart of [yesterdayStart, todayStart]) {
+      updated += await this.updateDailyStatsForDay(dayStart);
     }
+    return updated;
+  }
+
+  private async updateDailyStatsForDay(dayStart: Date): Promise<number> {
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+    // 日期用 'YYYY-MM-DD' 字串傳入，避免受 DB session 時區影響。
+    const dayKey = dayStart.toISOString().slice(0, 10);
+
+    // 與當天重疊的 session：endedAt 嚴格大於今天開始（剛好在 00:00 結束的
+    // 不算進隔天的 streamCount），startedAt 早於明天開始。endedAt 為空
+    // （直播中）的 session 還沒結束，不列入。
+    const sessions = await prisma.streamSession.findMany({
+      where: {
+        startedAt: { lt: dayEnd },
+        endedAt: { gt: dayStart },
+      },
+      select: {
+        channelId: true,
+        startedAt: true,
+        endedAt: true,
+        avgViewers: true,
+        peakViewers: true,
+      },
+    });
+
+    const aggMap = aggregateSessionsForDay(sessions, dayStart);
+
+    const entries = Array.from(aggMap.entries()).map(([channelId, value]) => ({
+      channelId,
+      streamSeconds: value.streamSeconds,
+      avgViewers: value.count > 0 ? Math.round(value.avgViewersSum / value.count) : null,
+      peakViewers: value.peakViewers,
+      count: value.count,
+    }));
 
     // Update or create daily stats（set-based SQL upsert）
-    const entries = groupedStats;
     let updated = 0;
 
     for (let i = 0; i < entries.length; i += BATCH_SIZE) {
       const batch = entries.slice(i, i + BATCH_SIZE);
       const values = batch.map((stats) => {
-        const avgViewers =
-          stats._count._all > 0 ? Math.round((stats._sum.avgViewers ?? 0) / stats._count._all) : null;
-
         return Prisma.sql`(
           ${stats.channelId}::text,
-          ${today}::date,
-          ${stats._sum.durationSeconds ?? 0}::integer,
-          ${stats._count._all}::integer,
-          ${avgViewers}::integer,
-          ${stats._max.peakViewers ?? 0}::integer
+          ${dayKey}::date,
+          ${stats.streamSeconds}::integer,
+          ${stats.count}::integer,
+          ${stats.avgViewers}::integer,
+          ${stats.peakViewers}::integer
         )`;
       });
 
