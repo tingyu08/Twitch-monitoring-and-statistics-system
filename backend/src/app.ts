@@ -17,6 +17,7 @@ import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
 import { createRateLimitStore, shouldSkipApiRateLimit } from "./utils/rate-limit-store";
+import { env } from "./config/env";
 
 // Rate limiting 設定
 const isDev = process.env.NODE_ENV === "development";
@@ -72,11 +73,17 @@ class App {
 
     // 1. 先設定 CORS，再進入後續 Rate Limiting 與 API 處理
     // 讓瀏覽器預檢與跨網域請求都能拿到正確的 CORS headers。
+    // 第 2 輪審查 L4：origin 從 env.frontendUrl 讀（production 缺 FRONTEND_URL
+    // 時 env.ts 已在啟動時 throw）；new URL(...).origin 正規化，避免尾斜線
+    // 比對不到；localhost 只在非 production 出現。
+    const frontendOrigin = new URL(env.frontendUrl).origin;
+    const corsOrigins =
+      process.env.NODE_ENV === "production"
+        ? [frontendOrigin]
+        : [frontendOrigin, "http://localhost:3000", "http://127.0.0.1:3000"];
     this.express.use(
       cors({
-        origin: process.env.FRONTEND_URL
-          ? [process.env.FRONTEND_URL, "http://localhost:3000", "http://127.0.0.1:3000"]
-          : ["http://localhost:3000", "http://127.0.0.1:3000"],
+        origin: corsOrigins,
         credentials: true,
         methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
         allowedHeaders: ["Content-Type", "Authorization"],

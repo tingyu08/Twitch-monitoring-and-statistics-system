@@ -3,10 +3,17 @@ import { shouldSkipApiRateLimit } from "../rate-limit-store";
 // 第 1 輪審查 #7：apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
 // "/api" 前綴。舊寫法 req.path.startsWith("/api/health") 永遠比對不到。
 describe("shouldSkipApiRateLimit", () => {
-  it("skips the root and health endpoints", () => {
+  it("skips the root and the public health endpoints", () => {
     expect(shouldSkipApiRateLimit("/")).toBe(true);
     expect(shouldSkipApiRateLimit("/health")).toBe(true);
-    expect(shouldSkipApiRateLimit("/health/db")).toBe(true);
+    expect(shouldSkipApiRateLimit("/health/ping")).toBe(true);
+  });
+
+  it("does not skip the auth-protected health endpoints (L1)", () => {
+    expect(shouldSkipApiRateLimit("/health/detailed")).toBe(false);
+    expect(shouldSkipApiRateLimit("/health/listeners")).toBe(false);
+    expect(shouldSkipApiRateLimit("/health/distributed")).toBe(false);
+    expect(shouldSkipApiRateLimit("/health/db")).toBe(false);
   });
 
   it("skips extension routes, which have their own limiters", () => {

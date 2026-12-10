@@ -58,6 +58,21 @@ import {
 
 describe("ViewerMessageRepository flush batch emits", () => {
   const txExecuteRaw = jest.fn();
+  const txQueryRaw = jest.fn();
+
+  // 第 2 輪審查 M6：tx 內的 $queryRaw 依 SQL 文字分流。資格查詢回傳 IN 清單裡
+  // 的 id（viewer-paused 除外，見 #8 測試）；INSERT 回傳足夠的 dedup key
+  //（測試批最多 4 則，10 個一定夠，persistedBatch 走整批分支）。
+  function collectBareWords(value: unknown, out: string[] = []): string[] {
+    if (typeof value === "string") {
+      if (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value)) out.push(value);
+      return out;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) collectBareWords(item, out);
+    }
+    return out;
+  }
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -72,9 +87,22 @@ describe("ViewerMessageRepository flush batch emits", () => {
       { messageDedupKey: "k2" },
       { messageDedupKey: "k3" },
     ]);
+    txQueryRaw.mockImplementation(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args);
+      if (sqlText.includes("FROM viewers")) {
+        return collectBareWords(args)
+          .filter((id) => id !== "viewer-paused")
+          .map((id) => ({ id }));
+      }
+      if (sqlText.includes("INSERT INTO viewer_channel_messages")) {
+        return Array.from({ length: 10 }, (_, i) => ({ messageDedupKey: `k${i + 1}` }));
+      }
+      return [];
+    });
     (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: any) => Promise<unknown>) =>
       callback({
         $executeRaw: txExecuteRaw,
+        $queryRaw: txQueryRaw,
       })
     );
     txExecuteRaw.mockResolvedValue(1);
@@ -132,7 +160,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ok = await (repo as any).flushBatch(batch);
 
     expect(ok).toBe(true);
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    // 第 2 輪審查 M6：INSERT 移進 tx，tx.$queryRaw 共 2 次（資格檢查 + INSERT）。
+    expect(txQueryRaw).toHaveBeenCalledTimes(2);
     expect(txExecuteRaw).toHaveBeenCalledTimes(3);
 
     expect(webSocketGateway.emitViewerStatsBatch).toHaveBeenCalledWith(
@@ -249,7 +278,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
   });
 
-  it("returns true and retries lifetime stats when aggregate transaction fails after raw messages persisted", async () => {
+  it("returns false and requeues the whole batch when the transaction fails (M6 all-or-nothing)", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
 
@@ -268,17 +297,23 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
+    // 第 2 輪審查 M6：INSERT + 聚合在同一個 tx 裡，tx 失敗時什麼都沒落地，
+    // 整批重排（舊的 lifetime 備援重試已刪除，那是另一條繞過資格檢查的寫入路徑）。
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("aggregate failed"));
-    (prisma.$executeRaw as jest.Mock).mockResolvedValueOnce(1);
 
     const ok = await (repo as any).flushBatch(batch);
 
-    expect(ok).toBe(true);
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:v9");
+    expect(ok).toBe(false);
+    expect((repo as any).retryBuffer).toHaveLength(1);
+    expect((repo as any).retryBuffer[0].message.retryCount).toBe(1);
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:v9");
     expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalled();
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
+    // tx 失敗時 fingerprint 不 mark，下一輪重排後 DB dedup 會再擋一次。
+    const fingerprint = (repo as any).buildMessageFingerprint(batch[0]);
+    expect((repo as any).recentMessageFingerprints.has(fingerprint)).toBe(false);
+    // 獨立的 lifetime 備援重試已刪除：頂層 $executeRaw 不再被呼叫。
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   it("returns false and pushes message into retry buffer when raw insert fails", async () => {
@@ -300,9 +335,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    (prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(
-      new Error("insert failed")
-    );
+    // 第 2 輪審查 M6：INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
+    const defaultTxQueryRaw = (txQueryRaw as jest.Mock).getMockImplementation();
+    (txQueryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+      if (JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")) {
+        throw new Error("insert failed");
+      }
+      return (defaultTxQueryRaw as (...a: unknown[]) => unknown)(...args);
+    });
 
     const ok = await (repo as any).flushBatch(batch);
 
@@ -362,7 +402,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(ok).toBe(true);
     expect(prisma.viewer.upsert).not.toHaveBeenCalled();
-    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(txQueryRaw).not.toHaveBeenCalled();
     expect(logger.debug).toHaveBeenCalledWith(
       "ViewerMessage",
       "最近 30 秒內略過了 1 筆未授權或陌生 Viewer 的訊息"
@@ -403,7 +443,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     ]);
 
     expect(ok).toBe(true);
-    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(txQueryRaw).not.toHaveBeenCalled();
     expect(logger.debug).toHaveBeenCalledWith(
       "ViewerMessage",
       "最近 30 秒內略過了 1 筆未授權或陌生 Viewer 的訊息"
@@ -414,8 +454,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
     // 兩則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
-    // 再查 DB，只有 flush 時的資格過濾會查一次。
-    (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([{ id: "viewer-ok" }]);
+    // 再查 DB；第 2 輪審查 M6：資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。
 
     const ok = await (repo as any).flushBatch([
       {
@@ -445,21 +484,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     ]);
 
     expect(ok).toBe(true);
-    expect(prisma.viewer.findMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["viewer-ok", "viewer-paused"] },
-        collectionPaused: false,
-        isAnonymized: false,
-        consentedAt: { not: null },
-      },
-      select: { id: true },
-    });
+    expect(prisma.viewer.findMany).not.toHaveBeenCalled();
+    // 資格檢查 SQL 含 FOR SHARE（與刪除 tx 的 UPDATE viewers 互斥）。
+    const txSql = JSON.stringify((txQueryRaw as jest.Mock).mock.calls);
+    expect(txSql).toContain("FOR SHARE");
     // 只有合格 viewer 的訊息被寫入
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    const insertedSql = JSON.stringify((prisma.$queryRaw as jest.Mock).mock.calls);
-    expect(insertedSql).toContain("viewer-ok");
-    expect(insertedSql).not.toContain("viewer-paused");
-    expect(insertedSql).not.toContain("should be dropped");
+    expect(txSql).toContain("viewer-ok");
+    expect(txSql).not.toContain("viewer-paused");
   });
 
   it("saveMessage sets null sentinel cache when channel not found", async () => {
@@ -560,9 +591,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
         retryCount: 3,
       },
     ];
-    (prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(
-      new Error("insert failed")
-    );
+    // 第 2 輪審查 M6：INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
+    const defaultTxQueryRaw = (txQueryRaw as jest.Mock).getMockImplementation();
+    (txQueryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+      if (JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")) {
+        throw new Error("insert failed");
+      }
+      return (defaultTxQueryRaw as (...a: unknown[]) => unknown)(...args);
+    });
 
     const ok = await (repo as any).flushBatch(batch);
 
@@ -740,7 +776,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
         where: { channelName: { in: ["demo"] } },
       })
     );
-    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(txQueryRaw).toHaveBeenCalled();
   });
 
   it("logs saveMessage error when cached lookup throws", async () => {
@@ -787,13 +823,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect((repo as any).flushTimer).not.toBeNull();
   });
 
-  it("logs fallback retry failure when aggregate and standalone retry both fail", async () => {
+  it("requeues the whole batch when resolve fails before dedup exists (M6/L2)", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
     const batch = [
       {
-        viewerId: "vf",
-        channelId: "cf",
+        viewerId: "v-resolve",
+        channelId: "c-resolve",
         messageText: "x",
         messageType: "CHAT",
         timestamp: ts,
@@ -805,15 +841,45 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("aggregate failed"));
-    (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("fallback failed"));
+    // 第 2 輪審查 L2：resolve 階段拋錯時 batch 已從 buffer 移除，舊寫法直接
+    // 丟失；現在 catch 重排原始 batch（dedupedBatch 這時還沒產生）。
+    jest.spyOn(repo as any, "resolveChannelIds").mockRejectedValueOnce(new Error("resolve failed"));
 
     const ok = await (repo as any).flushBatch(batch);
 
+    expect(ok).toBe(false);
+    expect((repo as any).retryBuffer).toHaveLength(1);
+    expect((repo as any).retryBuffer[0].message.retryCount).toBe(1);
+    expect(txQueryRaw).not.toHaveBeenCalled();
+  });
+
+  it("returns true without requeue when post-commit side effects fail (M6)", async () => {
+    const repo = new ViewerMessageRepository();
+    const ts = new Date("2026-02-26T10:00:00.000Z");
+
+    (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+    const ok = await (repo as any).flushBatch([
+      {
+        viewerId: "v-side",
+        channelId: "c-side",
+        messageText: "x",
+        messageType: "CHAT",
+        timestamp: ts,
+        badges: null,
+        emotesUsed: null,
+        bitsAmount: null,
+        emoteCount: 0,
+        retryCount: 0,
+      },
+    ]);
+
+    // 第 2 輪審查 M6：資料已落地，commit 後的 invalidate 失敗不觸發重排。
     expect(ok).toBe(true);
+    expect((repo as any).retryBuffer).toHaveLength(0);
     expect(logger.error).toHaveBeenCalledWith(
       "ViewerMessage",
-      "寫入 lifetime_stats 的備援重試也失敗；後續將由週期性聚合任務補回資料",
+      "批次寫入 commit 後副作用失敗（資料已落地，不重排）",
       expect.any(Error)
     );
   });
@@ -1149,19 +1215,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
   });
 
-  it("flushBatch tracks subscription, gift, raid, and fallback aggregate retry success", async () => {
+  it("flushBatch tracks subscription, gift, raid, and cheer aggregates on the success path", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
 
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { messageDedupKey: "k-sub" },
-      { messageDedupKey: "k-gift" },
-      { messageDedupKey: "k-raid" },
-      { messageDedupKey: "k-cheer" },
-    ]);
-    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("aggregate failed"));
-    (prisma.$executeRaw as jest.Mock).mockResolvedValueOnce(1);
-
+    // 第 2 輪審查 M6：舊測試測的是「aggregate tx 失敗 → lifetime 備援重試成功」，
+    // 備援重試已刪除（另一條繞過資格檢查的寫入路徑）；改測成功路徑的聚合。
     const ok = await (repo as any).flushBatch([
       {
         viewerId: "vf1",
@@ -1218,11 +1277,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
     ]);
 
     expect(ok).toBe(true);
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(logger.info).toHaveBeenCalledWith(
-      "ViewerMessage",
-      expect.stringContaining("lifetime_stats 備援重試成功")
-    );
+    // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime）。
+    expect(txExecuteRaw).toHaveBeenCalledTimes(3);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:vf1");
   });
 

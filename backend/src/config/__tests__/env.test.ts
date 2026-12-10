@@ -236,3 +236,34 @@ describe("env - development environment (NODE_ENV=development)", () => {
     warnSpy.mockRestore();
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tests: production environment (NODE_ENV=production)
+// ─────────────────────────────────────────────────────────────────────────────
+describe("env - production environment (NODE_ENV=production)", () => {
+  it("throws when FRONTEND_URL is missing in production (L4)", () => {
+    expect(() => {
+      loadEnvModule({
+        NODE_ENV: "production",
+        TWITCH_CLIENT_ID: "cid",
+        TWITCH_CLIENT_SECRET: "csecret",
+        APP_JWT_SECRET: "jwt-secret",
+        VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+        FRONTEND_URL: undefined,
+      });
+    }).toThrow("FRONTEND_URL");
+  });
+
+  it("uses provided FRONTEND_URL in production", () => {
+    const { env } = loadEnvModule({
+      NODE_ENV: "production",
+      TWITCH_CLIENT_ID: "cid",
+      TWITCH_CLIENT_SECRET: "csecret",
+      APP_JWT_SECRET: "jwt-secret",
+      VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+      FRONTEND_URL: "https://dashboard.example.com",
+    });
+
+    expect(env.frontendUrl).toBe("https://dashboard.example.com");
+  });
+});

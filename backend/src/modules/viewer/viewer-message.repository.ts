@@ -648,6 +648,11 @@ export class ViewerMessageRepository {
   private async flushBatch(batch: BufferedMessage[]): Promise<boolean> {
     if (batch.length === 0) return true;
 
+    // 第 2 輪審查 M6 + L2：整個 flushBatch 一個 try + 一條重排路徑。
+    // 寫入前的 resolve 失敗（:633 之前 batch 已從 buffer 移除）以前會直接丟失，
+    // 現在 catch 一律重排原始 batch（過濾掉的訊息下一輪再被過濾一次、重複的被
+    // isRecentDuplicate 擋掉，結果無害）。
+    try {
       const channelsResolvedBatch = await this.resolveChannelIds(batch);
       if (channelsResolvedBatch.length === 0) {
         return true;
@@ -658,480 +663,355 @@ export class ViewerMessageRepository {
         return true;
       }
 
-      // 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
-      // 訊息進 buffer 時可能已帶 viewerId（saveMessage 直接寫入），之後才暫停
-      // 或刪除；跨 instance 的舊快取也可能撐到 TTL 到期。只有在寫入前的這一查
-      // 能保證不寫入。watch-time targets 由同一批訊息衍生，一併被擋。
-      const batchViewerIds = Array.from(new Set(resolvedBatch.map((msg) => msg.viewerId)));
-      const eligibleRows = await prisma.viewer.findMany({
-        where: {
-          id: { in: batchViewerIds },
-          collectionPaused: false,
-          isAnonymized: false,
-          consentedAt: { not: null },
-        },
-        select: { id: true },
-      });
-      const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
-      const eligibleBatch = resolvedBatch.filter((msg) => eligibleViewerIds.has(msg.viewerId));
-      if (eligibleBatch.length === 0) {
-        return true;
-      }
-
       const now = Date.now();
       const dedupedBatch: BufferedMessage[] = [];
-      for (const msg of eligibleBatch) {
+      for (const msg of resolvedBatch) {
         const fingerprint = msg.fingerprint || this.buildMessageFingerprint(msg);
-      if (this.isRecentDuplicate(fingerprint, now)) {
-        continue;
-      }
-
-      dedupedBatch.push({
-        ...msg,
-        fingerprint,
-      });
-    }
-
-    if (dedupedBatch.length === 0) {
-      return true;
-    }
-
-    const messageAggIncrements = new Map<
-      string,
-      {
-        viewerId: string;
-        channelId: string;
-        date: Date;
-        totalMessages: number;
-        chatMessages: number;
-        subscriptions: number;
-        cheers: number;
-        giftSubs: number;
-        raids: number;
-        totalBits: number;
-      }
-    >();
-
-    const dailyStatIncrements = new Map<
-      string,
-      {
-        viewerId: string;
-        channelId: string;
-        date: Date;
-        messageCount: number;
-        emoteCount: number;
-      }
-    >();
-
-    const lifetimeIncrements = new Map<
-      string,
-      {
-        viewerId: string;
-        channelId: string;
-        totalMessages: number;
-        totalChatMessages: number;
-        totalSubscriptions: number;
-        totalCheers: number;
-        totalBits: number;
-        lastWatchedAt: Date;
-      }
-    >();
-
-    let messagesPersisted = false;
-
-    try {
-      const messageValues = dedupedBatch.map(
-        (msg) =>
-          Prisma.sql`(${msg.fingerprint}::text, ${msg.viewerId}::text, ${msg.channelId}::text, ${msg.messageText}::text, ${msg.messageType}::text, ${msg.timestamp}::timestamptz, ${msg.badges}::text, ${msg.emotesUsed}::text, ${msg.bitsAmount}::integer, CURRENT_TIMESTAMP)`
-      );
-
-      // 先落地原始訊息（DB dedup），縮短後續聚合交易範圍
-      const insertedRows = await prisma.$queryRaw<Array<{ messageDedupKey: string }>>(Prisma.sql`
-        WITH src (
-          "messageDedupKey",
-          "viewerId",
-          "channelId",
-          "messageText",
-          "messageType",
-          timestamp,
-          badges,
-          "emotesUsed",
-          "bitsAmount",
-          "createdAt"
-        ) AS (
-          VALUES ${Prisma.join(messageValues)}
-        )
-        INSERT INTO viewer_channel_messages (
-          id,
-          "messageDedupKey",
-          "viewerId",
-          "channelId",
-          "messageText",
-          "messageType",
-          timestamp,
-          badges,
-          "emotesUsed",
-          "bitsAmount",
-          "createdAt"
-        )
-        SELECT
-          gen_random_uuid()::text AS id,
-          src."messageDedupKey",
-          src."viewerId",
-          src."channelId",
-          src."messageText",
-          src."messageType",
-          src.timestamp,
-          src.badges,
-          src."emotesUsed",
-          src."bitsAmount",
-          src."createdAt"
-        FROM src
-        WHERE 1 = 1
-        ON CONFLICT("messageDedupKey") DO NOTHING
-        RETURNING "messageDedupKey"
-      `);
-      messagesPersisted = true;
-      for (const msg of dedupedBatch) {
-        /* istanbul ignore next - fingerprint persistence is an internal dedup optimization */
-        if (msg.fingerprint) {
-          this.markFingerprintPersisted(msg.fingerprint, now);
-        }
-      }
-
-      const insertedDedupKeys = new Set(insertedRows.map((row) => row.messageDedupKey));
-      const persistedBatch =
-        insertedRows.length >= dedupedBatch.length
-          ? dedupedBatch
-          : dedupedBatch.filter((msg) => !!msg.fingerprint && insertedDedupKeys.has(msg.fingerprint));
-
-      if (persistedBatch.length === 0) {
-        return true;
-      }
-
-      const watchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
-
-      for (const msg of persistedBatch) {
-        const date = new Date(msg.timestamp);
-        date.setUTCHours(0, 0, 0, 0);
-        const key = `${msg.viewerId}:${msg.channelId}:${date.getTime()}`;
-
-        watchTimeTargets.set(key, {
-          viewerId: msg.viewerId,
-          channelId: msg.channelId,
-          date,
-        });
-
-        const agg = messageAggIncrements.get(key) || {
-          viewerId: msg.viewerId,
-          channelId: msg.channelId,
-          date,
-          totalMessages: 0,
-          chatMessages: 0,
-          subscriptions: 0,
-          cheers: 0,
-          giftSubs: 0,
-          raids: 0,
-          totalBits: 0,
-        };
-
-        agg.totalMessages += 1;
-        if (msg.messageType === "CHAT") agg.chatMessages += 1;
-        if (msg.messageType === "SUBSCRIPTION") agg.subscriptions += 1;
-        if (msg.messageType === "CHEER") agg.cheers += 1;
-        if (msg.messageType === "GIFT_SUBSCRIPTION") agg.giftSubs += 1;
-        if (msg.messageType === "RAID") agg.raids += 1;
-        if (msg.bitsAmount) agg.totalBits += msg.bitsAmount;
-
-        messageAggIncrements.set(key, agg);
-
-        const daily = dailyStatIncrements.get(key) || {
-          viewerId: msg.viewerId,
-          channelId: msg.channelId,
-          date,
-          messageCount: 0,
-          emoteCount: 0,
-        };
-
-        daily.messageCount += 1;
-        daily.emoteCount += msg.emoteCount;
-        dailyStatIncrements.set(key, daily);
-
-        const lifetimeKey = `${msg.viewerId}:${msg.channelId}`;
-        const lifetime = lifetimeIncrements.get(lifetimeKey) || {
-          viewerId: msg.viewerId,
-          channelId: msg.channelId,
-          totalMessages: 0,
-          totalChatMessages: 0,
-          totalSubscriptions: 0,
-          totalCheers: 0,
-          totalBits: 0,
-          lastWatchedAt: msg.timestamp,
-        };
-
-        lifetime.totalMessages += 1;
-        if (msg.messageType === "CHAT") lifetime.totalChatMessages += 1;
-        if (msg.messageType === "SUBSCRIPTION") lifetime.totalSubscriptions += 1;
-        if (msg.messageType === "CHEER") lifetime.totalCheers += 1;
-        if (msg.bitsAmount) lifetime.totalBits += msg.bitsAmount;
-        if (msg.timestamp > lifetime.lastWatchedAt) {
-          lifetime.lastWatchedAt = msg.timestamp;
-        }
-        lifetimeIncrements.set(lifetimeKey, lifetime);
-      }
-
-      await prisma.$transaction(async (tx) => {
-
-        const messageAggRows = Array.from(messageAggIncrements.values());
-        /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
-        if (messageAggRows.length > 0) {
-          const aggValues = messageAggRows.map((agg) =>
-            Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date}::timestamptz, ${agg.totalMessages}::integer, ${
-              agg.chatMessages
-            }::integer, ${agg.subscriptions}::integer, ${agg.cheers}::integer, ${agg.giftSubs}::integer, ${agg.raids}::integer, ${agg.totalBits}::integer)`
-          );
-
-          await tx.$executeRaw(Prisma.sql`
-            WITH src (
-              "viewerId",
-              "channelId",
-              date,
-              "totalMessages",
-              "chatMessages",
-              subscriptions,
-              cheers,
-              "giftSubs",
-              raids,
-              "totalBits"
-            ) AS (
-              VALUES ${Prisma.join(aggValues)}
-            )
-            INSERT INTO viewer_channel_message_daily_aggs (
-              id,
-              "viewerId",
-              "channelId",
-              date,
-              "totalMessages",
-              "chatMessages",
-              subscriptions,
-              cheers,
-              "giftSubs",
-              raids,
-              "totalBits",
-              "updatedAt"
-            )
-            SELECT
-              gen_random_uuid()::text AS id,
-              src."viewerId",
-              src."channelId",
-              src.date,
-              src."totalMessages",
-              src."chatMessages",
-              src.subscriptions,
-              src.cheers,
-              src."giftSubs",
-              src.raids,
-              src."totalBits",
-              CURRENT_TIMESTAMP
-            FROM src
-            WHERE 1 = 1
-            ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-              "totalMessages" = viewer_channel_message_daily_aggs."totalMessages" + excluded."totalMessages",
-              "chatMessages" = viewer_channel_message_daily_aggs."chatMessages" + excluded."chatMessages",
-              subscriptions = viewer_channel_message_daily_aggs.subscriptions + excluded.subscriptions,
-              cheers = viewer_channel_message_daily_aggs.cheers + excluded.cheers,
-              "giftSubs" = viewer_channel_message_daily_aggs."giftSubs" + excluded."giftSubs",
-              raids = viewer_channel_message_daily_aggs.raids + excluded.raids,
-              "totalBits" = COALESCE(viewer_channel_message_daily_aggs."totalBits", 0) + COALESCE(excluded."totalBits", 0),
-              "updatedAt" = CURRENT_TIMESTAMP
-          `);
-        }
-
-        const dailyRows = Array.from(dailyStatIncrements.values());
-        /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
-        if (dailyRows.length > 0) {
-          const dailyValues = dailyRows.map((daily) =>
-            Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date}::timestamptz, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
-          );
-
-          await tx.$executeRaw(Prisma.sql`
-            WITH src (
-              "viewerId",
-              "channelId",
-              date,
-              "messageCount",
-              "emoteCount"
-            ) AS (
-              VALUES ${Prisma.join(dailyValues)}
-            )
-            INSERT INTO viewer_channel_daily_stats (
-              id,
-              "viewerId",
-              "channelId",
-              date,
-              "watchSeconds",
-              "messageCount",
-              "emoteCount",
-              source,
-              "createdAt",
-              "updatedAt"
-            )
-            SELECT
-              gen_random_uuid()::text AS id,
-              src."viewerId",
-              src."channelId",
-              src.date,
-              0,
-              src."messageCount",
-              src."emoteCount",
-              'chat',
-              CURRENT_TIMESTAMP,
-              CURRENT_TIMESTAMP
-            FROM src
-            WHERE 1 = 1
-            ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-              "messageCount" = viewer_channel_daily_stats."messageCount" + excluded."messageCount",
-              "emoteCount" = viewer_channel_daily_stats."emoteCount" + excluded."emoteCount",
-              "updatedAt" = CURRENT_TIMESTAMP
-          `);
-        }
-
-        const lifetimeRows = Array.from(lifetimeIncrements.values());
-        /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
-        if (lifetimeRows.length > 0) {
-          const lifetimeValues = lifetimeRows.map((lifetime) =>
-            Prisma.sql`(${lifetime.viewerId}::text, ${lifetime.channelId}::text, ${lifetime.totalMessages}::integer, ${
-              lifetime.totalChatMessages
-            }::integer, ${lifetime.totalSubscriptions}::integer, ${lifetime.totalCheers}::integer, ${lifetime.totalBits}::integer, ${
-              lifetime.lastWatchedAt
-            }::timestamptz)`
-          );
-
-          await tx.$executeRaw(Prisma.sql`
-            WITH src (
-              "viewerId",
-              "channelId",
-              "totalMessages",
-              "totalChatMessages",
-              "totalSubscriptions",
-              "totalCheers",
-              "totalBits",
-              "lastWatchedAt"
-            ) AS (
-              VALUES ${Prisma.join(lifetimeValues)}
-            )
-            INSERT INTO viewer_channel_lifetime_stats (
-              id,
-              "viewerId",
-              "channelId",
-              "totalWatchTimeMinutes",
-              "totalSessions",
-              "avgSessionMinutes",
-              "firstWatchedAt",
-              "lastWatchedAt",
-              "totalMessages",
-              "totalChatMessages",
-              "totalSubscriptions",
-              "totalCheers",
-              "totalBits",
-              "trackingStartedAt",
-              "trackingDays",
-              "longestStreakDays",
-              "currentStreakDays",
-              "activeDaysLast30",
-              "activeDaysLast90",
-              "mostActiveMonthCount",
-              "createdAt",
-              "updatedAt"
-            )
-            SELECT
-              gen_random_uuid()::text AS id,
-              src."viewerId",
-              src."channelId",
-              0,
-              0,
-              0,
-              src."lastWatchedAt",
-              src."lastWatchedAt",
-              src."totalMessages",
-              src."totalChatMessages",
-              src."totalSubscriptions",
-              src."totalCheers",
-              src."totalBits",
-              CURRENT_TIMESTAMP,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              CURRENT_TIMESTAMP,
-              CURRENT_TIMESTAMP
-            FROM src
-            WHERE 1 = 1
-            ON CONFLICT("viewerId", "channelId") DO UPDATE SET
-              "totalMessages" = viewer_channel_lifetime_stats."totalMessages" + excluded."totalMessages",
-              "totalChatMessages" = viewer_channel_lifetime_stats."totalChatMessages" + excluded."totalChatMessages",
-              "totalSubscriptions" = viewer_channel_lifetime_stats."totalSubscriptions" + excluded."totalSubscriptions",
-              "totalCheers" = viewer_channel_lifetime_stats."totalCheers" + excluded."totalCheers",
-              "totalBits" = viewer_channel_lifetime_stats."totalBits" + excluded."totalBits",
-              "lastWatchedAt" = CASE
-                WHEN viewer_channel_lifetime_stats."lastWatchedAt" IS NULL THEN excluded."lastWatchedAt"
-                WHEN excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt" THEN excluded."lastWatchedAt"
-                ELSE viewer_channel_lifetime_stats."lastWatchedAt"
-              END,
-              "updatedAt" = CURRENT_TIMESTAMP
-          `);
-        }
-      });
-
-      this.enqueueWatchTimeTargets(watchTimeTargets.values());
-
-      const viewerDeltaMap = new Map<string, Map<string, number>>();
-      const affectedViewerIds = new Set<string>();
-
-      for (const daily of dailyStatIncrements.values()) {
-        if (daily.messageCount <= 0) {
+        if (this.isRecentDuplicate(fingerprint, now)) {
           continue;
         }
 
-        affectedViewerIds.add(daily.viewerId);
-        const perViewer = viewerDeltaMap.get(daily.viewerId) || new Map<string, number>();
-        perViewer.set(daily.channelId, (perViewer.get(daily.channelId) || 0) + daily.messageCount);
-        viewerDeltaMap.set(daily.viewerId, perViewer);
+        dedupedBatch.push({
+          ...msg,
+          fingerprint,
+        });
       }
 
-      for (const [viewerId, perChannel] of viewerDeltaMap.entries()) {
-        const updates = Array.from(perChannel.entries()).map(([channelId, messageCountDelta]) => ({
-          channelId,
-          messageCountDelta,
-        }));
-
-        if (updates.length === 1) {
-          webSocketGateway.emitViewerStats(viewerId, updates[0]);
-        } else {
-          webSocketGateway.emitViewerStatsBatch(viewerId, updates);
-        }
+      if (dedupedBatch.length === 0) {
+        return true;
       }
 
-      for (const viewerId of affectedViewerIds) {
-        await cacheManager.invalidateTag(`viewer:${viewerId}`);
-      }
-      return true;
-    } catch (error) {
-      logger.error("ViewerMessage", "批次寫入訊息失敗", error);
+      // 第 2 輪審查 M6：INSERT + 三個聚合 upsert 在同一個 tx 裡，all-or-nothing。
+      // tx 內的資格檢查用 FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
+      // UPDATE viewers 互斥：刪除先走，flush 等它提交後讀到 isAnonymized=true
+      // 而跳過；flush 先走，刪除等到 flush 提交、再刪掉新列。ORDER BY id 只是
+      // 保險（shared lock 彼此不互斥，真正互斥的只有刪除那一列的 UPDATE）。
+      // timeout 取捨：FOR SHARE 可能要等一個正在跑的刪除 tx（刪重度使用者的
+      // 全部訊息可能要好幾秒），給 15 秒；逾時整批重排、最多 3 次後丟棄。
+      const result = await prisma.$transaction(
+        async (tx) => {
+          const batchViewerIds = Array.from(new Set(dedupedBatch.map((msg) => msg.viewerId)));
+          const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            SELECT id FROM viewers
+            WHERE id IN (${Prisma.join(batchViewerIds.map((id) => Prisma.sql`${id}::text`))})
+              AND "collectionPaused" = false
+              AND "isAnonymized" = false
+              AND "consentedAt" IS NOT NULL
+            ORDER BY id
+            FOR SHARE
+          `);
+          const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
+          const eligibleBatch = dedupedBatch.filter((msg) => eligibleViewerIds.has(msg.viewerId));
+          if (eligibleBatch.length === 0) {
+            return null;
+          }
 
-      // 原始訊息已寫入時，不可整批重送，避免重複訊息
-      if (messagesPersisted) {
-        logger.warn(
-          "ViewerMessage",
-          `Raw messages persisted but aggregate transaction failed for ${lifetimeIncrements.size} viewer-channel pairs; attempting standalone lifetime_stats retry`
-        );
+          const messageValues = eligibleBatch.map(
+            (msg) =>
+              Prisma.sql`(${msg.fingerprint}::text, ${msg.viewerId}::text, ${msg.channelId}::text, ${msg.messageText}::text, ${msg.messageType}::text, ${msg.timestamp}::timestamptz, ${msg.badges}::text, ${msg.emotesUsed}::text, ${msg.bitsAmount}::integer, CURRENT_TIMESTAMP)`
+          );
 
-        // 嘗試單獨重試 lifetime_stats 更新（最關鍵的聚合）
-        try {
-          const lifetimeRows = Array.from(lifetimeIncrements.values());
-          /* istanbul ignore next - fallback SQL retry block is defensive recovery logic */
+          // 先落地原始訊息（DB dedup），與後續聚合在同一個 tx 內
+          const insertedRows = await tx.$queryRaw<Array<{ messageDedupKey: string }>>(Prisma.sql`
+            WITH src (
+              "messageDedupKey",
+              "viewerId",
+              "channelId",
+              "messageText",
+              "messageType",
+              timestamp,
+              badges,
+              "emotesUsed",
+              "bitsAmount",
+              "createdAt"
+            ) AS (
+              VALUES ${Prisma.join(messageValues)}
+            )
+            INSERT INTO viewer_channel_messages (
+              id,
+              "messageDedupKey",
+              "viewerId",
+              "channelId",
+              "messageText",
+              "messageType",
+              timestamp,
+              badges,
+              "emotesUsed",
+              "bitsAmount",
+              "createdAt"
+            )
+            SELECT
+              gen_random_uuid()::text AS id,
+              src."messageDedupKey",
+              src."viewerId",
+              src."channelId",
+              src."messageText",
+              src."messageType",
+              src.timestamp,
+              src.badges,
+              src."emotesUsed",
+              src."bitsAmount",
+              src."createdAt"
+            FROM src
+            WHERE 1 = 1
+            ON CONFLICT("messageDedupKey") DO NOTHING
+            RETURNING "messageDedupKey"
+          `);
+
+          const insertedDedupKeys = new Set(insertedRows.map((row) => row.messageDedupKey));
+          const persistedBatch =
+            insertedRows.length >= eligibleBatch.length
+              ? eligibleBatch
+              : eligibleBatch.filter(
+                  (msg) => !!msg.fingerprint && insertedDedupKeys.has(msg.fingerprint)
+                );
+
+          if (persistedBatch.length === 0) {
+            return null;
+          }
+
+          // INSERT 與聚合之間的增量建立是純記憶體運算，原樣搬進 tx 內。
+          const watchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
+          const messageAggIncrements = new Map<
+            string,
+            {
+              viewerId: string;
+              channelId: string;
+              date: Date;
+              totalMessages: number;
+              chatMessages: number;
+              subscriptions: number;
+              cheers: number;
+              giftSubs: number;
+              raids: number;
+              totalBits: number;
+            }
+          >();
+          const dailyStatIncrements = new Map<
+            string,
+            {
+              viewerId: string;
+              channelId: string;
+              date: Date;
+              messageCount: number;
+              emoteCount: number;
+            }
+          >();
+          const lifetimeIncrements = new Map<
+            string,
+            {
+              viewerId: string;
+              channelId: string;
+              totalMessages: number;
+              totalChatMessages: number;
+              totalSubscriptions: number;
+              totalCheers: number;
+              totalBits: number;
+              lastWatchedAt: Date;
+            }
+          >();
+
+          for (const msg of persistedBatch) {
+            const date = new Date(msg.timestamp);
+            date.setUTCHours(0, 0, 0, 0);
+            const key = `${msg.viewerId}:${msg.channelId}:${date.getTime()}`;
+
+            watchTimeTargets.set(key, {
+              viewerId: msg.viewerId,
+              channelId: msg.channelId,
+              date,
+            });
+
+            const agg = messageAggIncrements.get(key) || {
+              viewerId: msg.viewerId,
+              channelId: msg.channelId,
+              date,
+              totalMessages: 0,
+              chatMessages: 0,
+              subscriptions: 0,
+              cheers: 0,
+              giftSubs: 0,
+              raids: 0,
+              totalBits: 0,
+            };
+
+            agg.totalMessages += 1;
+            if (msg.messageType === "CHAT") agg.chatMessages += 1;
+            if (msg.messageType === "SUBSCRIPTION") agg.subscriptions += 1;
+            if (msg.messageType === "CHEER") agg.cheers += 1;
+            if (msg.messageType === "GIFT_SUBSCRIPTION") agg.giftSubs += 1;
+            if (msg.messageType === "RAID") agg.raids += 1;
+            if (msg.bitsAmount) agg.totalBits += msg.bitsAmount;
+
+            messageAggIncrements.set(key, agg);
+
+            const daily = dailyStatIncrements.get(key) || {
+              viewerId: msg.viewerId,
+              channelId: msg.channelId,
+              date,
+              messageCount: 0,
+              emoteCount: 0,
+            };
+
+            daily.messageCount += 1;
+            daily.emoteCount += msg.emoteCount;
+            dailyStatIncrements.set(key, daily);
+
+            const lifetimeKey = `${msg.viewerId}:${msg.channelId}`;
+            const lifetime = lifetimeIncrements.get(lifetimeKey) || {
+              viewerId: msg.viewerId,
+              channelId: msg.channelId,
+              totalMessages: 0,
+              totalChatMessages: 0,
+              totalSubscriptions: 0,
+              totalCheers: 0,
+              totalBits: 0,
+              lastWatchedAt: msg.timestamp,
+            };
+
+            lifetime.totalMessages += 1;
+            if (msg.messageType === "CHAT") lifetime.totalChatMessages += 1;
+            if (msg.messageType === "SUBSCRIPTION") lifetime.totalSubscriptions += 1;
+            if (msg.messageType === "CHEER") lifetime.totalCheers += 1;
+            if (msg.bitsAmount) lifetime.totalBits += msg.bitsAmount;
+            if (msg.timestamp > lifetime.lastWatchedAt) {
+              lifetime.lastWatchedAt = msg.timestamp;
+            }
+            lifetimeIncrements.set(lifetimeKey, lifetime);
+          }
+
+          // 三組 upsert 的列按 (viewerId, channelId, date) 排序：heartbeat tx
+          // 也會 upsert 同樣的 daily/lifetime 列，順序不一致可能死鎖。
+          const byViewerChannelDate = <
+            T extends { viewerId: string; channelId: string; date?: Date },
+          >(
+            a: T,
+            b: T
+          ) =>
+            a.viewerId.localeCompare(b.viewerId) ||
+            a.channelId.localeCompare(b.channelId) ||
+            (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0);
+
+          const messageAggRows = Array.from(messageAggIncrements.values()).sort(
+            byViewerChannelDate
+          );
+          /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
+          if (messageAggRows.length > 0) {
+            const aggValues = messageAggRows.map((agg) =>
+              Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date}::timestamptz, ${agg.totalMessages}::integer, ${
+                agg.chatMessages
+              }::integer, ${agg.subscriptions}::integer, ${agg.cheers}::integer, ${agg.giftSubs}::integer, ${agg.raids}::integer, ${agg.totalBits}::integer)`
+            );
+
+            await tx.$executeRaw(Prisma.sql`
+              WITH src (
+                "viewerId",
+                "channelId",
+                date,
+                "totalMessages",
+                "chatMessages",
+                subscriptions,
+                cheers,
+                "giftSubs",
+                raids,
+                "totalBits"
+              ) AS (
+                VALUES ${Prisma.join(aggValues)}
+              )
+              INSERT INTO viewer_channel_message_daily_aggs (
+                id,
+                "viewerId",
+                "channelId",
+                date,
+                "totalMessages",
+                "chatMessages",
+                subscriptions,
+                cheers,
+                "giftSubs",
+                raids,
+                "totalBits",
+                "updatedAt"
+              )
+              SELECT
+                gen_random_uuid()::text AS id,
+                src."viewerId",
+                src."channelId",
+                src.date,
+                src."totalMessages",
+                src."chatMessages",
+                src.subscriptions,
+                src.cheers,
+                src."giftSubs",
+                src.raids,
+                src."totalBits",
+                CURRENT_TIMESTAMP
+              FROM src
+              WHERE 1 = 1
+              ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+                "totalMessages" = viewer_channel_message_daily_aggs."totalMessages" + excluded."totalMessages",
+                "chatMessages" = viewer_channel_message_daily_aggs."chatMessages" + excluded."chatMessages",
+                subscriptions = viewer_channel_message_daily_aggs.subscriptions + excluded.subscriptions,
+                cheers = viewer_channel_message_daily_aggs.cheers + excluded.cheers,
+                "giftSubs" = viewer_channel_message_daily_aggs."giftSubs" + excluded."giftSubs",
+                raids = viewer_channel_message_daily_aggs.raids + excluded."totalBits",
+                "totalBits" = COALESCE(viewer_channel_message_daily_aggs."totalBits", 0) + COALESCE(excluded."totalBits", 0),
+                "updatedAt" = CURRENT_TIMESTAMP
+            `);
+          }
+
+          const dailyRows = Array.from(dailyStatIncrements.values()).sort(byViewerChannelDate);
+          /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
+          if (dailyRows.length > 0) {
+            const dailyValues = dailyRows.map((daily) =>
+              Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date}::timestamptz, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
+            );
+
+            await tx.$executeRaw(Prisma.sql`
+              WITH src (
+                "viewerId",
+                "channelId",
+                date,
+                "messageCount",
+                "emoteCount"
+              ) AS (
+                VALUES ${Prisma.join(dailyValues)}
+              )
+              INSERT INTO viewer_channel_daily_stats (
+                id,
+                "viewerId",
+                "channelId",
+                date,
+                "watchSeconds",
+                "messageCount",
+                "emoteCount",
+                source,
+                "createdAt",
+                "updatedAt"
+              )
+              SELECT
+                gen_random_uuid()::text AS id,
+                src."viewerId",
+                src."channelId",
+                src.date,
+                0,
+                src."messageCount",
+                src."emoteCount",
+                'chat',
+                CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP
+              FROM src
+              WHERE 1 = 1
+              ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+                "messageCount" = viewer_channel_daily_stats."messageCount" + excluded."messageCount",
+                "emoteCount" = viewer_channel_daily_stats."emoteCount" + excluded."emoteCount",
+                "updatedAt" = CURRENT_TIMESTAMP
+            `);
+          }
+
+          const lifetimeRows = Array.from(lifetimeIncrements.values()).sort(
+            (a, b) => a.viewerId.localeCompare(b.viewerId) || a.channelId.localeCompare(b.channelId)
+          );
+          /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
           if (lifetimeRows.length > 0) {
             const lifetimeValues = lifetimeRows.map((lifetime) =>
               Prisma.sql`(${lifetime.viewerId}::text, ${lifetime.channelId}::text, ${lifetime.totalMessages}::integer, ${
@@ -1141,7 +1021,7 @@ export class ViewerMessageRepository {
               }::timestamptz)`
             );
 
-            await prisma.$executeRaw(Prisma.sql`
+            await tx.$executeRaw(Prisma.sql`
               WITH src (
                 "viewerId",
                 "channelId",
@@ -1216,50 +1096,84 @@ export class ViewerMessageRepository {
                 END,
                 "updatedAt" = CURRENT_TIMESTAMP
             `);
-            logger.info(
-              "ViewerMessage",
-              `lifetime_stats 備援重試成功，已補寫 ${lifetimeRows.length} 組配對資料`
-            );
           }
-        } catch (retryError) {
-          logger.error(
-            "ViewerMessage",
-            "寫入 lifetime_stats 的備援重試也失敗；後續將由週期性聚合任務補回資料",
-            retryError
-          );
+
+          return {
+            persistedBatch,
+            dailyStatIncrements,
+            watchTimeTargets,
+          };
+        },
+        { maxWait: 5000, timeout: 15000 }
+      );
+
+      // commit 之後才 mark fingerprint：維持舊行為，對 dedupedBatch 的全部訊息
+      // mark（包含 ON CONFLICT 撞到的那些）；tx 失敗時不 mark，下一輪重排後
+      // DB dedup 會再擋一次。
+      for (const msg of dedupedBatch) {
+        /* istanbul ignore next - fingerprint persistence is an internal dedup optimization */
+        if (msg.fingerprint) {
+          this.markFingerprintPersisted(msg.fingerprint, now);
         }
+      }
 
-        const watchTimeTargets = Array.from(dailyStatIncrements.values(), (daily) => ({
-          viewerId: daily.viewerId,
-          channelId: daily.channelId,
-          date: daily.date,
-        }));
-
-        this.enqueueWatchTimeTargets(watchTimeTargets);
-
-        // 無論 retry 成功與否，都清除受影響觀眾的快取，確保下次 API 請求取得最新資料
-        const affectedViewerIds = new Set<string>();
-        for (const daily of dailyStatIncrements.values()) {
-          /* istanbul ignore next - trivial positive-count guard in recovery path */
-          if (daily.messageCount > 0) {
-            affectedViewerIds.add(daily.viewerId);
-          }
-        }
-        for (const viewerId of affectedViewerIds) {
-          await cacheManager.invalidateTag(`viewer:${viewerId}`);
-        }
-
+      if (result === null) {
         return true;
       }
 
-      const retryableMessages = dedupedBatch
+      // commit 之後的副作用另外包 try/catch：資料已落地，這些失敗不該觸發整批
+      // 重排（否則 flushBuffers 會 break、整個 flush 迴圈停下來）。
+      try {
+        this.enqueueWatchTimeTargets(result.watchTimeTargets.values());
+
+        const viewerDeltaMap = new Map<string, Map<string, number>>();
+        const affectedViewerIds = new Set<string>();
+
+        for (const daily of result.dailyStatIncrements.values()) {
+          if (daily.messageCount <= 0) {
+            continue;
+          }
+
+          affectedViewerIds.add(daily.viewerId);
+          const perViewer = viewerDeltaMap.get(daily.viewerId) || new Map<string, number>();
+          perViewer.set(daily.channelId, (perViewer.get(daily.channelId) || 0) + daily.messageCount);
+          viewerDeltaMap.set(daily.viewerId, perViewer);
+        }
+
+        for (const [viewerId, perChannel] of viewerDeltaMap.entries()) {
+          const updates = Array.from(perChannel.entries()).map(([channelId, messageCountDelta]) => ({
+            channelId,
+            messageCountDelta,
+          }));
+
+          if (updates.length === 1) {
+            webSocketGateway.emitViewerStats(viewerId, updates[0]);
+          } else {
+            webSocketGateway.emitViewerStatsBatch(viewerId, updates);
+          }
+        }
+
+        for (const viewerId of affectedViewerIds) {
+          await cacheManager.invalidateTag(`viewer:${viewerId}`);
+        }
+      } catch (sideEffectError) {
+        logger.error("ViewerMessage", "批次寫入 commit 後副作用失敗（資料已落地，不重排）", sideEffectError);
+      }
+      return true;
+    } catch (error) {
+      logger.error("ViewerMessage", "批次寫入訊息失敗", error);
+
+      // 第 2 輪審查 M6：all-or-nothing，失敗時什麼都沒落地，整批重排。
+      // 重排原始 batch（不是 dedupedBatch）：resolve 階段就拋錯時 dedupedBatch
+      // 還沒產生；被過濾掉的訊息下一輪再被過濾一次。
+      const retryableMessages = batch
         .map((message) => ({
           ...message,
           retryCount: message.retryCount + 1,
         }))
         .filter((message) => message.retryCount <= MESSAGE_BATCH_MAX_RETRIES);
 
-      const droppedMessages = dedupedBatch.length - retryableMessages.length;
+      const droppedMessages = batch.length - retryableMessages.length;
 
       if (retryableMessages.length > 0) {
         this.enqueueRetryMessages(retryableMessages);
@@ -1276,6 +1190,7 @@ export class ViewerMessageRepository {
       return false;
     }
   }
+
 }
 
 export const viewerMessageRepository = new ViewerMessageRepository();

@@ -7,20 +7,22 @@
  */
 
 // ============ 常數定義 ============
-// 第 1 輪審查 #7：後端位址改由建置期環境變數 VITE_API_BASE_URL 決定，不再寫死。
-// 正式建置沒設會直接失敗（見 vite.config.ts）；這裡的 localhost fallback 只
-// 在本機開發沒設 .env 時生效，絕不會出現在正式建置產物裡。
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000";
+// 第 1 輪審查 #7：後端位址由建置期注入的 __API_ORIGIN__ 決定（見 vite.config.ts），
+// 與 manifest 的 host_permissions 同一個正規化過的 origin，不再寫死也不 fallback。
+// 正式建置沒設 VITE_API_BASE_URL 會直接失敗。
+// __API_ORIGIN__ 由 vite.config.ts 以 define 注入，型別見 src/vite-env.d.ts。
+const API_BASE_URL = __API_ORIGIN__;
 const SUBMIT_ALARM_NAME = "bmad-submit-session";
 const SUBMIT_INTERVAL_MINUTES = 1; // chrome.alarms 最小間隔為 1 分鐘
 const MAX_RETRY_ATTEMPTS = 3;
 const PENDING_SESSIONS_KEY = "bmadPendingSessions";
 const VIEWER_ID_KEY = "bmadViewerId";
 
-// 第 2 輪審查 M2：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
+// 第 2 輪審查 M2 + L5：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
 // 相同）。background 的 SYNC_TOKEN / LOGOUT 只接受這些來源的訊息，縱深防禦。
+// localhost 只在開發模式信任（與 manifest 一致）。
 const DASHBOARD_ORIGINS = [
-  "http://localhost:3000",
+  ...(import.meta.env.MODE === "development" ? ["http://localhost:3000"] : []),
   "https://twitch-monitoring-and-statistics-sy.vercel.app",
   "https://twitch-monitoring-and-statistics-system.vercel.app",
 ];

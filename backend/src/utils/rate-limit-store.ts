@@ -24,7 +24,13 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   if (path === "/") {
     return true;
   }
+  // 第 2 輪審查 L1：/health/detailed、/listeners、/distributed 已加 auth，
+  // 不再無條件跳過限流；只有公開的 /health 與 /health/ping 跳過（deploy.sh
+  // 每 5 秒 poll，429 會觸發假 rollback；uptime monitor 也打這裡）。
+  if (path === "/health" || path === "/health/ping") {
+    return true;
+  }
   // 以路徑段比對，避免 "/extensionx" 這類前綴相近的路徑被誤跳過。
-  const skipPrefixes = ["/health", "/extension", "/sync"];
+  const skipPrefixes = ["/extension", "/sync"];
   return skipPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }

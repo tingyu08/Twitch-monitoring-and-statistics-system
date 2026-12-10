@@ -30,6 +30,15 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
+// 第 2 輪審查 L1：/detailed、/listeners、/distributed 已加 auth；既有功能測試
+// 把兩個 middleware mock 成直接放行，接線（401/403/200）另見 health.routes.auth.test.ts。
+jest.mock("../../auth/auth.middleware", () => ({
+  requireAuth: () =>
+    (_req: Request, _res: Response, next: NextFunction) =>
+      next(),
+  requireAdmin: (_req: Request, _res: Response, next: NextFunction) => next(),
+}));
+
 jest.mock("../../../services/distributed-coordinator", () => ({
   distributedCoordinator: {
     getAllInstances: jest.fn().mockResolvedValue([]),
@@ -41,7 +50,7 @@ jest.mock("../../../services/distributed-coordinator", () => ({
 
 import request from "supertest";
 import express from "express";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { healthRoutes } from "../health.routes";
 import { prisma } from "../../../db/prisma";
 import { chatListenerManager } from "../../../services/chat-listener-manager";
@@ -139,8 +148,9 @@ describe("health.routes", () => {
       jest.useRealTimers();
 
       expect((res.status as jest.Mock)).toHaveBeenCalledWith(503);
+      // 第 2 輪審查 L1：不回傳 error.message，固定回 Database connection failed。
       expect((res.json as jest.Mock)).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "unhealthy", error: "DB check timeout" })
+        expect.objectContaining({ status: "unhealthy", error: "Database connection failed" })
       );
     });
 

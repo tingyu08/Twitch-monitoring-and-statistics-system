@@ -10,6 +10,8 @@ import { distributedCoordinator } from "../../services/distributed-coordinator";
 import { twurpleChatService } from "../../services/twitch-chat.service";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
+import { logger } from "../../utils/logger";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware";
 
 const healthRoutes = Router();
 
@@ -72,10 +74,13 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
   } catch (error) {
     lastDbCheckSuccess = false;
 
+    // 第 2 輪審查 L1：不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
+    // DB 主機和埠；真正的錯誤只寫 log。deploy.sh 只看 r.ok，不受影響。
+    logger.error("Health", "基本健康檢查失敗", error);
     res.status(503).json({
       status: "unhealthy",
       timestamp: new Date().toISOString(),
-      error: error instanceof Error ? error.message : "Database connection failed",
+      error: "Database connection failed",
     });
   }
 });
@@ -83,8 +88,12 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
 /**
  * 詳細健康檢查
  * GET /api/health/detailed
+ *
+ * 第 2 輪審查 L1：列出頻道、instance、channel lock 等內部資訊，必須登入且為
+ * 管理員（與 /api/admin/performance 相同模式）。/ 與 /ping 維持公開、
+ * 不限流（deploy.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
  */
-healthRoutes.get("/detailed", async (_req: Request, res: Response) => {
+healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, async (_req: Request, res: Response) => {
   try {
     // 1. 資料庫檢查
     let dbStatus = "healthy";
@@ -165,8 +174,10 @@ healthRoutes.get("/detailed", async (_req: Request, res: Response) => {
 /**
  * 監聽器狀態
  * GET /api/health/listeners
+ *
+ * 第 2 輪審查 L1：列出頻道名，僅限管理員。
  */
-healthRoutes.get("/listeners", (_req: Request, res: Response) => {
+healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, (_req: Request, res: Response) => {
   const health = chatListenerManager.getHealthStatus();
   const stats = chatListenerManager.getStats();
   const channels = chatListenerManager.getChannels();
@@ -186,8 +197,10 @@ healthRoutes.get("/listeners", (_req: Request, res: Response) => {
 /**
  * 分佈式協調器狀態
  * GET /api/health/distributed
+ *
+ * 第 2 輪審查 L1：列出 instance ID、channel lock 與 heartbeat，僅限管理員。
  */
-healthRoutes.get("/distributed", async (_req: Request, res: Response) => {
+healthRoutes.get("/distributed", requireAuth(["streamer"]), requireAdmin, async (_req: Request, res: Response) => {
   const instances = await distributedCoordinator.getAllInstances();
   const locks = await distributedCoordinator.getChannelLocks();
   const currentInstanceId = distributedCoordinator.getInstanceId();

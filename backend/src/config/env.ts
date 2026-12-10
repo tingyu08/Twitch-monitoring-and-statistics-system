@@ -54,7 +54,12 @@ export const env = {
   twitchViewerRedirectUri:
     process.env.TWITCH_VIEWER_REDIRECT_URI ?? "http://localhost:4000/auth/viewer/callback",
   jwtSecret: getRequiredEnv("APP_JWT_SECRET"),
-  frontendUrl: process.env.FRONTEND_URL ?? "http://localhost:3000",
+  // 第 2 輪審查 L4：production 時 FRONTEND_URL 必填。getRequiredEnv 的
+  // production 檢查在 defaultValue fallback 之前，所以 production 缺失仍會
+  // throw，不再退回 localhost。它同時被 app.ts CORS、auth.controller.ts
+  // OAuth redirect 與 proxy.routes.ts 的 Access-Control-Allow-Origin 使用，
+  // 一處修正蓋掉三處。
+  frontendUrl: getRequiredEnv("FRONTEND_URL", "http://localhost:3000"),
   viewerTokenEncryptionKey: getRequiredEnv("VIEWER_TOKEN_ENCRYPTION_KEY"),
   // 允許使用 admin 路由的 Twitch user ID 白名單（ADMIN_TWITCH_USER_IDS，逗號分隔）。
   // 以 getter 在每次讀取時解析，讓 requireAdmin 於請求時取得最新設定。

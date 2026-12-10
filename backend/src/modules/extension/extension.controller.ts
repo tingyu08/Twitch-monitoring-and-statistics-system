@@ -271,12 +271,17 @@ async function flushEntries(
     // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，
     // buffer 裡也可能殘留舊心跳；只有在寫入前的這一查能保證不寫入。
     // 放在 lock 之後、dedup INSERT 之前：不合格者的 dedup key 不被消耗。
+    // 第 2 輪審查 M6：FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
+    // UPDATE viewers 互斥（advisory lock 保留：它還負責序列化同一 viewer
+    // 的並行 flush，dedup 區間重疊計算依賴它）。
     const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id FROM viewers
       WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
         AND "collectionPaused" = false
         AND "isAnonymized" = false
         AND "consentedAt" IS NOT NULL
+      ORDER BY id
+      FOR SHARE
     `);
     const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
     const filteredCount = allPending.filter((p) => !eligibleViewerIds.has(p.viewerId)).length;

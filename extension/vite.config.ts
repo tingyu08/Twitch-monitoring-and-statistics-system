@@ -26,20 +26,31 @@ export default defineConfig(({ mode, command }) => {
   }
 
   const url = new URL(apiBaseUrl);
-  if (mode === "production") {
+  // 第 2 輪審查 L5：https + 無 path 的要求套用到所有非開發 mode（不只
+  // production——vite build --mode staging 以前會跳過檢查）。只有 development
+  // 信任 localhost 與 http 後端；vite build --mode development 產出的就是
+  // 信任 localhost/http 的開發版建置，這是刻意的。
+  if (mode !== "development") {
     if (url.protocol !== "https:") {
       throw new Error(
-        `VITE_API_BASE_URL must use https in production builds, got: ${apiBaseUrl}`
+        `VITE_API_BASE_URL must use https in non-development builds, got: ${apiBaseUrl}`
       );
     }
     if (url.pathname !== "/") {
       throw new Error(
-        `VITE_API_BASE_URL must not contain a path in production builds, got: ${apiBaseUrl}`
+        `VITE_API_BASE_URL must not contain a path in non-development builds, got: ${apiBaseUrl}`
       );
     }
   }
 
   return {
-    plugins: [react(), crx({ manifest: createManifest(url.origin, mode === "production") })],
+    // 第 2 輪審查 L5：把正規化過的 origin 注入程式碼，background 與 manifest
+    // 用同一個值。以前 background 直接讀 import.meta.env.VITE_API_BASE_URL：
+    // 設成 https://x.app/ 時能通過上面的檢查，但組 URL 會變成
+    // https://x.app//api/...（雙斜線）；fallback 也一併刪掉。
+    define: {
+      __API_ORIGIN__: JSON.stringify(url.origin),
+    },
+    plugins: [react(), crx({ manifest: createManifest(url.origin, mode === "development") })],
   };
 });

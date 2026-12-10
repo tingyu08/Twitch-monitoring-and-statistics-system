@@ -10,8 +10,10 @@
  */
 
 // ============ 常數定義 ============
+// 第 2 輪審查 L5：localhost 只在開發模式信任（與 manifest 一致）；staging 等
+// 非開發 build 不信任 localhost dashboard。
 const ALLOWED_ORIGINS = [
-  "http://localhost:3000",
+  ...(import.meta.env.MODE === "development" ? ["http://localhost:3000"] : []),
   "https://twitch-monitoring-and-statistics-sy.vercel.app",
   "https://twitch-monitoring-and-statistics-system.vercel.app",
 ];

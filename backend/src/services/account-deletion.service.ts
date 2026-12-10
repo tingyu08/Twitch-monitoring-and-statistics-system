@@ -251,6 +251,13 @@ export class AccountDeletionService {
     // 使用 transaction 確保資料一致性
     const anonymizedUserId = `DELETED_USER_${randomUUID().slice(0, 8)}`;
 
+    // 第 2 輪審查 M6 invariant：viewer 列的 UPDATE 必須維持這個 tx 的第一條
+    // 語句。寫入端（訊息 flush、heartbeat flush、watch-time upsert）都在自己
+    // 的 tx 內以 FOR SHARE 鎖 viewer 列再檢查資格，與這裡的 UPDATE 互斥；
+    // 若 UPDATE 不是第一條語句、刪除 tx 先拿了別的鎖，互斥保證就失效。注意
+    // 這個 invariant 不依賴改了哪個欄位：改 twitchUserId（unique）拿的是
+    // FOR UPDATE，改 collectionPaused 只拿 FOR NO KEY UPDATE——FOR SHARE
+    // 才是讓「暫停」與「刪除」兩條路徑都正確的關鍵。
     const result = await prisma.$transaction(async (tx) => {
       // 1. 匿名化 Viewer 表；tokenVersion +1 使殘留的 JWT 立即失效；
       //    consentedAt/consentVersion 清空當縱深防禦（就算有快取殘留，
