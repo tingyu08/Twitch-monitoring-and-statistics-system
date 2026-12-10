@@ -1,0 +1,438 @@
+/**
+ * Background service worker tests (Round 3, stage Q: H3 + M2).
+ *
+ * The module registers listeners and calls initialize() as a side effect of
+ * import, so every test imports it fresh via vi.resetModules() after
+ * installing a hand-written globalThis.chrome mock, and drives it only
+ * through the captured listeners.
+ *
+ * NOTE: these tests are not run in the review environment (project code is
+ * never executed there); run `cd extension && npm test` before deploy.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const DASHBOARD_URL =
+  "https://twitch-monitoring-and-statistics-system.vercel.app/dashboard";
+const PENDING_SESSIONS_KEY = "bmadPendingSessions";
+const VIEWER_A = "viewer-a";
+const VIEWER_B = "viewer-b";
+
+function makeJwt(viewerId: string): string {
+  const payload = Buffer.from(JSON.stringify({ viewerId })).toString("base64url");
+  return `header.${payload}.signature`;
+}
+
+interface PendingItem {
+  id?: string;
+  channel: string;
+  startTime: string;
+  heartbeatCount: number;
+  viewerId: string | null;
+  pendingAttempts: number;
+}
+
+type MessageListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0];
+type AlarmListener = Parameters<typeof chrome.alarms.onAlarm.addListener>[0];
+type StartupListener = Parameters<typeof chrome.runtime.onStartup.addListener>[0];
+type FetchResponse = { ok: boolean; status: number };
+
+let store: Map<string, unknown>;
+let messageListener: MessageListener | null;
+let alarmListener: AlarmListener | null;
+let startupListener: StartupListener | null;
+let alarms: Map<string, { name: string }>;
+let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
+let deferNextGet: boolean;
+let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
+
+function storageSnapshot(keys: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (store.has(key)) out[key] = store.get(key);
+  }
+  return out;
+}
+
+function installChromeMock(): void {
+  store = new Map();
+  messageListener = null;
+  alarmListener = null;
+  startupListener = null;
+  alarms = new Map();
+  deferredGets = [];
+  deferNextGet = false;
+  fetchImpl = null;
+
+  const mock = {
+    storage: {
+      local: {
+        get: vi.fn((keys: string[]) => {
+          const snapshot = storageSnapshot(keys);
+          if (deferNextGet) {
+            deferNextGet = false;
+            return new Promise<Record<string, unknown>>((resolve) => {
+              deferredGets.push({ snapshot, resolve: () => resolve(snapshot) });
+            });
+          }
+          return Promise.resolve(snapshot);
+        }),
+        set: vi.fn((items: Record<string, unknown>) => {
+          for (const [key, value] of Object.entries(items)) store.set(key, value);
+          return Promise.resolve();
+        }),
+        remove: vi.fn((keys: string | string[]) => {
+          for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key);
+          return Promise.resolve();
+        }),
+      },
+    },
+    runtime: {
+      onMessage: {
+        addListener: vi.fn((fn: MessageListener) => {
+          messageListener = fn;
+        }),
+      },
+      onStartup: {
+        addListener: vi.fn((fn: StartupListener) => {
+          startupListener = fn;
+        }),
+      },
+    },
+    alarms: {
+      get: vi.fn((name: string) => Promise.resolve(alarms.get(name))),
+      create: vi.fn((name: string) => {
+        alarms.set(name, { name });
+      }),
+      clear: vi.fn((name: string) => {
+        alarms.delete(name);
+        return Promise.resolve(true);
+      }),
+      onAlarm: {
+        addListener: vi.fn((fn: AlarmListener) => {
+          alarmListener = fn;
+        }),
+      },
+    },
+  };
+
+  vi.stubGlobal("chrome", mock);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (!fetchImpl) throw new Error("fetch called without fetchImpl");
+      return fetchImpl(url);
+    })
+  );
+}
+
+async function importBackground(): Promise<void> {
+  vi.resetModules();
+  await import("../background/index");
+}
+
+function getPending(): PendingItem[] {
+  const stored = store.get(PENDING_SESSIONS_KEY);
+  return Array.isArray(stored) ? (stored as PendingItem[]) : [];
+}
+
+function sendMessage(
+  message: Record<string, unknown>,
+  senderUrl = DASHBOARD_URL
+): Promise<unknown> {
+  return new Promise((resolve) => {
+    if (!messageListener) throw new Error("no message listener registered");
+    messageListener(
+      message,
+      { url: senderUrl } as chrome.runtime.MessageSender,
+      (response) => resolve(response)
+    );
+  });
+}
+
+async function fireAlarm(): Promise<void> {
+  if (!alarmListener) throw new Error("no alarm listener registered");
+  await alarmListener({ name: "bmad-submit-session" });
+}
+
+function resolveDeferredGets(): void {
+  const queued = deferredGets;
+  deferredGets = [];
+  for (const entry of queued) entry.resolve();
+}
+
+/** Yield to the microtask queue only (safe under fake timers). */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await Promise.resolve();
+  }
+}
+
+function seedViewerA(): void {
+  store.set("bmadToken", makeJwt(VIEWER_A));
+  store.set("bmadViewerId", VIEWER_A);
+}
+
+describe("background service worker (stage Q)", () => {
+  beforeEach(() => {
+    installChromeMock();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.resetModules();
+  });
+
+  describe("H3: cold start must not overwrite logout / account switch", () => {
+    it("LOGOUT dispatched while the storage read is pending is not overwritten by the late read", async () => {
+      seedViewerA();
+      store.set("bmadCurrentSession", {
+        channel: "live1",
+        startTime: new Date().toISOString(),
+        heartbeatCount: 5,
+        viewerId: VIEWER_A,
+      });
+      deferNextGet = true;
+      await importBackground();
+      expect(startupListener).not.toBeNull();
+
+      const logoutResponse = sendMessage({ type: "LOGOUT" });
+      // The late read resolves with the pre-logout snapshot (call-time).
+      resolveDeferredGets();
+      await expect(logoutResponse).resolves.toEqual({ success: true });
+      await flush();
+
+      expect(store.has("bmadToken")).toBe(false);
+      expect(store.has("bmadViewerId")).toBe(false);
+      expect(store.has("bmadCurrentSession")).toBe(false);
+      expect(store.has(PENDING_SESSIONS_KEY)).toBe(false);
+      const status = await sendMessage({ type: "GET_STATUS" });
+      expect(status).toEqual({ isAuthenticated: false, currentChannel: null, heartbeatCount: 0 });
+    });
+
+    it("SYNC_TOKEN to another viewer while the storage read is pending wins over the late read", async () => {
+      seedViewerA();
+      store.set("bmadCurrentSession", {
+        channel: "live1",
+        startTime: new Date().toISOString(),
+        heartbeatCount: 5,
+        viewerId: VIEWER_A,
+      });
+      deferNextGet = true;
+      await importBackground();
+
+      const tokenB = makeJwt(VIEWER_B);
+      const syncResponse = sendMessage({ type: "SYNC_TOKEN", token: tokenB });
+      resolveDeferredGets();
+      await expect(syncResponse).resolves.toEqual({ success: true });
+      await flush();
+
+      expect(store.get("bmadToken")).toBe(tokenB);
+      expect(store.get("bmadViewerId")).toBe(VIEWER_B);
+      // A's session was dropped by the account switch, not restored.
+      expect(store.has("bmadCurrentSession")).toBe(false);
+    });
+
+    it("HEARTBEAT before init is stamped with the loaded viewerId", async () => {
+      seedViewerA();
+      deferNextGet = true;
+      await importBackground();
+
+      const ack = await sendMessage({
+        type: "HEARTBEAT",
+        channel: "live1",
+        timestamp: new Date().toISOString(),
+      });
+      expect(ack).toEqual({ success: true });
+      resolveDeferredGets();
+      await vi.waitFor(() => {
+        const session = store.get("bmadCurrentSession") as { viewerId?: string } | undefined;
+        expect(session?.viewerId).toBe(VIEWER_A);
+      });
+
+      const status = await sendMessage({ type: "GET_STATUS" });
+      expect(status).toEqual({ isAuthenticated: true, currentChannel: "live1", heartbeatCount: 1 });
+    });
+  });
+
+  describe("M2: pending retry budget", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it("live submit failing 500 through all backoff retries stays in pending, and the same-tick retry keeps it", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status: 500 });
+      await importBackground();
+
+      await sendMessage({ type: "HEARTBEAT", channel: "ch1", timestamp: new Date().toISOString() });
+      // Switch channels: the old session is submitted with backoff (1s/2s/4s).
+      sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
+      await vi.advanceTimersByTimeAsync(8000);
+      await flush();
+
+      let pending = getPending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0].channel).toBe("ch1");
+      expect(pending[0].pendingAttempts).toBe(0);
+
+      // Same tick: alarm submits ch2 (live, backoff) then retries pending.
+      const alarm = fireAlarm();
+      await vi.advanceTimersByTimeAsync(8000);
+      await alarm;
+      await flush();
+
+      pending = getPending();
+      expect(pending).toHaveLength(2);
+      const ch1 = pending.find((s) => s.channel === "ch1");
+      const ch2 = pending.find((s) => s.channel === "ch2");
+      expect(ch1?.pendingAttempts).toBe(1);
+      expect(ch2?.pendingAttempts).toBe(0);
+
+      // Backend recovers: next alarm drains everything.
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await fireAlarm();
+      await flush();
+      expect(getPending()).toHaveLength(0);
+    });
+
+    it("a session saved while the retry loop is in flight survives the merge write-back", async () => {
+      seedViewerA();
+      const startTime = new Date().toISOString();
+      store.set(PENDING_SESSIONS_KEY, [
+        {
+          id: "a1",
+          channel: "old",
+          startTime,
+          heartbeatCount: 2,
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        },
+      ]);
+      let resolveFetchA!: (value: FetchResponse) => void;
+      let firstFetch = true;
+      fetchImpl = () => {
+        if (firstFetch) {
+          firstFetch = false;
+          return new Promise<FetchResponse>((resolve) => {
+            resolveFetchA = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false, status: 500 });
+      };
+      await importBackground();
+
+      // Start the retry loop; its fetch for the old session stays pending.
+      // (The module's own initialize() retry holds the guard and does this
+      // loop; the alarm's retry returns early on the guard.)
+      const alarmPromise = fireAlarm();
+      await flush();
+      // Meanwhile a live channel switch saves a new pending session.
+      await sendMessage({ type: "HEARTBEAT", channel: "live1", timestamp: new Date().toISOString() });
+      sendMessage({ type: "HEARTBEAT", channel: "live2", timestamp: new Date().toISOString() });
+      await vi.advanceTimersByTimeAsync(8000);
+      await flush();
+      expect(getPending().some((s) => s.channel === "live1")).toBe(true);
+
+      // The retry loop's fetch finally fails; the merge must keep both.
+      resolveFetchA({ ok: false, status: 500 });
+      await alarmPromise;
+      await flush();
+      const pending = getPending();
+      expect(pending).toHaveLength(2);
+      expect(pending.some((s) => s.channel === "old" && s.pendingAttempts === 1)).toBe(true);
+      expect(pending.some((s) => s.channel === "live1")).toBe(true);
+    });
+
+    it("logout during savePendingSession's get/set does not resurrect the session", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status: 500 });
+      await importBackground();
+
+      await sendMessage({ type: "HEARTBEAT", channel: "ch1", timestamp: new Date().toISOString() });
+      deferNextGet = true;
+      sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
+      // Run the backoff; the save's storage read stays deferred.
+      await vi.advanceTimersByTimeAsync(8000);
+      await flush();
+      expect(deferredGets).toHaveLength(1);
+
+      const logoutResponse = sendMessage({ type: "LOGOUT" });
+      resolveDeferredGets();
+      await expect(logoutResponse).resolves.toEqual({ success: true });
+      await flush();
+
+      expect(store.has(PENDING_SESSIONS_KEY)).toBe(false);
+      expect(store.has("bmadToken")).toBe(false);
+    });
+  });
+
+  describe("M2: pending expiry", () => {
+    it("pending sessions older than 24h are pruned even while logged out", async () => {
+      const oldStart = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+      store.set(PENDING_SESSIONS_KEY, [
+        {
+          id: "old-1",
+          channel: "old",
+          startTime: oldStart,
+          heartbeatCount: 4,
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        },
+      ]);
+      await importBackground();
+      await vi.waitFor(() => expect(getPending()).toHaveLength(0));
+    });
+  });
+
+  describe("M2: worker restart mid-loop", () => {
+    it("re-importing the module mid-loop leaves no duplicate pending sessions", async () => {
+      seedViewerA();
+      const startTime = new Date().toISOString();
+      store.set(PENDING_SESSIONS_KEY, [
+        {
+          id: "a1",
+          channel: "old",
+          startTime,
+          heartbeatCount: 2,
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        },
+      ]);
+      let resolveFetchA!: (value: FetchResponse) => void;
+      let firstFetch = true;
+      fetchImpl = () => {
+        if (firstFetch) {
+          firstFetch = false;
+          return new Promise<FetchResponse>((resolve) => {
+            resolveFetchA = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false, status: 500 });
+      };
+      await importBackground();
+
+      // Instance 1 starts its retry loop and suspends on the deferred fetch.
+      const alarmPromise = fireAlarm();
+      await flush();
+
+      // Worker "dies" and restarts: fresh module instance, same storage.
+      await importBackground();
+      await flush();
+      // Instance 2's retry already ran (fetch 500) and wrote back once.
+      await vi.waitFor(() => {
+        const pending = getPending();
+        expect(pending).toHaveLength(1);
+        expect(pending[0].pendingAttempts).toBe(1);
+      });
+
+      // Instance 1's loop finally finishes; its merge must not duplicate.
+      resolveFetchA({ ok: false, status: 500 });
+      await alarmPromise;
+      await flush();
+      const pending = getPending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0].channel).toBe("old");
+    });
+  });
+});

@@ -17,6 +17,13 @@ const SUBMIT_INTERVAL_MINUTES = 1; // chrome.alarms 最小間隔為 1 分鐘
 const MAX_RETRY_ATTEMPTS = 3;
 const PENDING_SESSIONS_KEY = "bmadPendingSessions";
 const VIEWER_ID_KEY = "bmadViewerId";
+/**
+ * pending session 最長保留 24h（第 3 輪審查 M2）：與後端
+ * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts:99）一致，超過這個
+ * 年齡後端也不收了。淘汰改以年齡為準，不再是 3-strike。
+ */
+const PENDING_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_PENDING_SESSIONS = 100;
 
 // 第 2 輪審查 M2 + L5：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
 // 相同）。background 的 SYNC_TOKEN / LOGOUT 只接受這些來源的訊息，縱深防禦。
@@ -41,7 +48,44 @@ interface WatchSession {
 }
 
 interface PendingSession extends WatchSession {
-  retryCount: number;
+  /**
+   * 唯一 id（第 3 輪審查 M2）：合併寫回時用它認出「這一輪處理過的項目」。
+   * 存入時以 crypto.randomUUID() 產生；舊版存入的項目沒有 id，認的時候
+   * fallback 用 viewerId + channel + startTime 組合鍵。
+   */
+  id?: string;
+  /**
+   * pending 期間的 5xx / 網路錯誤次數（第 3 輪審查 M2）：遙測用，不再是
+   * 淘汰規則——淘汰改以 24h 年齡為準（見 PENDING_SESSION_MAX_AGE_MS）。
+   */
+  pendingAttempts: number;
+}
+
+/**
+ * pending 寫入的互斥鎖（第 3 輪審查 M2）：savePendingSession、retry 的合併寫回、
+ * dropSessionsForOtherViewer、handleLogout 的 remove 都走這條 promise 鏈，
+ * 讀-改-寫不再互相覆寫。鎖只包 storage 讀寫，絕不橫跨 fetch。
+ */
+let pendingWriteQueue: Promise<void> = Promise.resolve();
+function withPendingLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = pendingWriteQueue.then(fn, fn);
+  pendingWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/** pending session 的認證鍵：新版用 id，舊版存入的項目 fallback 用組合鍵。 */
+function pendingSessionId(session: PendingSession): string {
+  return session.id ?? `${session.viewerId ?? ""}|${session.channel}|${session.startTime}`;
+}
+
+/** 過期（或 startTime 解析不出來）就當過期：後端不會收。 */
+function isPendingSessionExpired(session: PendingSession): boolean {
+  const startMs = Date.parse(session.startTime);
+  if (Number.isNaN(startMs)) return true;
+  return Date.now() - startMs > PENDING_SESSION_MAX_AGE_MS;
 }
 
 // ============ 狀態管理 ============
@@ -93,7 +137,10 @@ function isDashboardSender(sender: chrome.runtime.MessageSender): boolean {
 }
 
 // ============ 初始化 ============
-async function initialize() {
+// 第 3 輪審查 H3：loadState 只做 storage 讀取 + 寫回；重試 pending 與設定 alarm
+// 不在裡面——retryPendingSessions 在後端掛掉時可能跑好幾分鐘，冷啟動的
+// LOGOUT / HEARTBEAT 不能等它。
+async function loadState(): Promise<void> {
   // 載入 Token 和 Session 狀態
   const result = await chrome.storage.local.get([
     "bmadToken",
@@ -125,18 +172,42 @@ async function initialize() {
     };
     console.log("[Bmad BG] Session restored:", currentSession?.channel);
   }
+}
 
-  // 處理之前失敗的 pending sessions
-  await retryPendingSessions();
+/**
+ * ready 只 gate loadState（第 3 輪審查 H3）。所有訊息 / alarm handler 都先
+ * await ready，冷啟動時不會在讀取完成前用舊狀態覆寫剛處理完的登出 / 換人。
+ * loadState 失敗時 ready 也不會一直 rejected（catch 後 resolve），handler
+ * 仍能跑，只是用空狀態開始。
+ * 注意：這個 const 必須放在 addListener 之前。MV3 service worker 是同步
+ * 評估完整個模組才交付喚醒它的事件，所以 callback 不可能在 const 還沒
+ * 賦值前執行（沒有 TDZ 洞）；放前面只是讓未來重構也不會踩到。
+ */
+const ready: Promise<void> = loadState().catch((error) => {
+  console.error("[Bmad BG] Failed to load state", error);
+});
 
-  // 設定定時提交 alarm（取代 setInterval）
-  await setupSubmitAlarm();
+/** initialize 只跑一次：模組載入與 onStartup 共用同一個 promise。 */
+let initializePromise: Promise<void> | null = null;
+function initialize(): Promise<void> {
+  if (initializePromise) return initializePromise;
+  initializePromise = (async () => {
+    await ready;
+    await setupSubmitAlarm();
+    await retryPendingSessions();
+  })();
+  return initializePromise;
 }
 
 // P1 Fix: 使用 chrome.alarms 取代 setInterval（MV3 Service Worker 相容）
+// 第 3 輪審查 Q：只在 alarm 不存在時建立。heartbeat 每 30 秒會喚醒可能被暫停
+// 的 worker，每次載入都 clear + 重建會一直把 alarm 往後推、永遠不觸發。
 async function setupSubmitAlarm() {
-  // 先清除舊的 alarm
-  await chrome.alarms.clear(SUBMIT_ALARM_NAME);
+  const existing = await chrome.alarms.get(SUBMIT_ALARM_NAME);
+  if (existing) {
+    console.log("[Bmad BG] Submit alarm already exists");
+    return;
+  }
 
   // 建立週期性 alarm
   chrome.alarms.create(SUBMIT_ALARM_NAME, {
@@ -150,6 +221,8 @@ async function setupSubmitAlarm() {
 // 處理 alarm 觸發
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === SUBMIT_ALARM_NAME) {
+    // 第 3 輪審查 H3：等 loadState 完成再處理，冷啟動時不拿空狀態送。
+    await ready;
     await handlePeriodicSubmit();
   }
 });
@@ -163,7 +236,13 @@ async function handlePeriodicSubmit() {
     currentSession.startTime = new Date().toISOString();
     await persistCurrentSession();
 
-    await submitSessionWithRetry(sessionToSubmit);
+    // 第 3 輪審查 M2：持久化由呼叫端負責。submitWithBackoff 只回狀態不存；
+    // 只有暫時性失敗（5xx/網路）、限流、認證過期才留 pending，永久 4xx
+    // （rejected）與無法歸屬（dropped）不留。
+    const status = await submitWithBackoff(sessionToSubmit);
+    if (status === "transient" || status === "rate-limited" || status === "auth-pending") {
+      await savePendingSession(sessionToSubmit);
+    }
   }
 
   // 也嘗試重試之前失敗的 sessions
@@ -185,16 +264,20 @@ async function persistCurrentSession() {
  * 這只是清潔，不能當成保證——真正的防線是送出前的歸屬檢查。
  */
 async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
-  const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-  const stored = result[PENDING_SESSIONS_KEY];
-  const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
-  const kept = pendingSessions.filter((s) => s.viewerId === nextViewerId);
-  if (kept.length !== pendingSessions.length) {
-    console.log(
-      `[Bmad BG] Dropped ${pendingSessions.length - kept.length} pending sessions of another viewer`
-    );
-    await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
-  }
+  // 第 3 輪審查 M2：pending 的讀-改-寫走共用鎖，避免與 retry 的合併寫回
+  // 或 savePendingSession 互相覆寫。
+  await withPendingLock(async () => {
+    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+    const stored = result[PENDING_SESSIONS_KEY];
+    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const kept = pendingSessions.filter((s) => s.viewerId === nextViewerId);
+    if (kept.length !== pendingSessions.length) {
+      console.log(
+        `[Bmad BG] Dropped ${pendingSessions.length - kept.length} pending sessions of another viewer`
+      );
+      await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
+    }
+  });
   if (currentSession && currentSession.viewerId !== nextViewerId) {
     currentSession = null;
     await persistCurrentSession();
@@ -207,82 +290,97 @@ async function handleLogout(): Promise<void> {
   authToken = null;
   bmadViewerId = null;
   currentSession = null;
-  await chrome.storage.local.remove([
-    "bmadToken",
-    VIEWER_ID_KEY,
-    "bmadCurrentSession",
-    PENDING_SESSIONS_KEY,
-  ]);
+  // 第 3 輪審查 M2：remove 也走共用鎖，否則 retry 的合併寫回可能在 remove
+  // 之後把舊 pending 又寫回來（epoch 檢查是第二層防線，見 retryPendingSessions）。
+  await withPendingLock(async () => {
+    await chrome.storage.local.remove([
+      "bmadToken",
+      VIEWER_ID_KEY,
+      "bmadCurrentSession",
+      PENDING_SESSIONS_KEY,
+    ]);
+  });
   console.log("[Bmad BG] Logged out, token and sessions cleared");
 }
 
 // ============ 訊息處理 ============
+// 第 3 輪審查 H3：listener 本身保持同步（回傳 true 讓 sendResponse 有效；
+// async listener 回 Promise 在舊版 Chrome 會被當成關閉 port），本體包在
+// async IIFE 裡先 await ready。HEARTBEAT 只回 ack，可以立刻回應，處理
+// 本身仍等 ready。await ready 是 handleHeartbeat 之前唯一的 await，所以
+// dedup 的 check-and-set 順序不受影響（見 handleHeartbeat 的註解）。
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "SYNC_TOKEN") {
-    // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
-    if (typeof message.token === "string" && message.token.split(".").length === 3) {
-      // 第 2 輪審查 M2：解不出 viewerId 的 token 不要存進 authToken，否則會出現
-      // 「有 token 但無法歸屬」的第三種狀態。
-      const nextViewerId = decodeTokenViewerId(message.token);
-      if (!nextViewerId) {
-        console.warn("[Bmad BG] Token has no viewerId, rejected");
-        sendResponse({ success: false, error: "Token has no viewerId" });
-      } else if (!isDashboardSender(sender)) {
-        console.warn("[Bmad BG] SYNC_TOKEN from untrusted sender, rejected");
+  if (message.type === "HEARTBEAT") {
+    sendResponse({ success: true });
+    void ready.then(() => handleHeartbeat(message.channel, message.timestamp));
+    return true;
+  }
+
+  void (async () => {
+    await ready;
+    if (message.type === "SYNC_TOKEN") {
+      // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
+      if (typeof message.token === "string" && message.token.split(".").length === 3) {
+        // 第 2 輪審查 M2：解不出 viewerId 的 token 不要存進 authToken，否則會出現
+        // 「有 token 但無法歸屬」的第三種狀態。
+        const nextViewerId = decodeTokenViewerId(message.token);
+        if (!nextViewerId) {
+          console.warn("[Bmad BG] Token has no viewerId, rejected");
+          sendResponse({ success: false, error: "Token has no viewerId" });
+        } else if (!isDashboardSender(sender)) {
+          console.warn("[Bmad BG] SYNC_TOKEN from untrusted sender, rejected");
+          sendResponse({ success: false, error: "Untrusted sender" });
+        } else {
+          const prevViewerId = bmadViewerId;
+          authToken = message.token;
+          bmadViewerId = nextViewerId;
+          chrome.storage.local.set({
+            bmadToken: message.token,
+            [VIEWER_ID_KEY]: nextViewerId,
+          });
+          console.log("[Bmad BG] Token synced and saved");
+          if (prevViewerId && prevViewerId !== nextViewerId) {
+            // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。
+            // 同一人換 token 不動任何 session。
+            sessionEpoch++;
+            dropSessionsForOtherViewer(nextViewerId).then(() => {
+              sendResponse({ success: true });
+            });
+          } else {
+            sendResponse({ success: true });
+          }
+        }
+      } else {
+        console.warn("[Bmad BG] Invalid token format received");
+        sendResponse({ success: false, error: "Invalid token format" });
+      }
+    }
+
+    // 第 2 輪審查 M2：dashboard 登出時清掉 token、viewerId、currentSession 與
+    // 全部 pending sessions，避免登出後錄的觀看紀錄上傳給下一個登入者。
+    // 只在 dashboard 白名單 listener 註冊（content script 那側），Twitch 頁面
+    // 收不到也轉發不了 BMAD_LOGOUT，不怕偽造。
+    if (message.type === "LOGOUT") {
+      if (!isDashboardSender(sender)) {
+        console.warn("[Bmad BG] LOGOUT from untrusted sender, rejected");
         sendResponse({ success: false, error: "Untrusted sender" });
       } else {
-        const prevViewerId = bmadViewerId;
-        authToken = message.token;
-        bmadViewerId = nextViewerId;
-        chrome.storage.local.set({
-          bmadToken: message.token,
-          [VIEWER_ID_KEY]: nextViewerId,
-        });
-        console.log("[Bmad BG] Token synced and saved");
-        if (prevViewerId && prevViewerId !== nextViewerId) {
-          // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。
-          // 同一人換 token 不動任何 session。
-          sessionEpoch++;
-          dropSessionsForOtherViewer(nextViewerId).then(() => {
-            sendResponse({ success: true });
-          });
-        } else {
+        handleLogout().then(() => {
           sendResponse({ success: true });
-        }
+        });
       }
-    } else {
-      console.warn("[Bmad BG] Invalid token format received");
-      sendResponse({ success: false, error: "Invalid token format" });
     }
-  }
 
-  // 第 2 輪審查 M2：dashboard 登出時清掉 token、viewerId、currentSession 與
-  // 全部 pending sessions，避免登出後錄的觀看紀錄上傳給下一個登入者。
-  // 只在 dashboard 白名單 listener 註冊（content script 那側），Twitch 頁面
-  // 收不到也轉發不了 BMAD_LOGOUT，不怕偽造。
-  if (message.type === "LOGOUT") {
-    if (!isDashboardSender(sender)) {
-      console.warn("[Bmad BG] LOGOUT from untrusted sender, rejected");
-      sendResponse({ success: false, error: "Untrusted sender" });
-    } else {
-      handleLogout().then(() => {
-        sendResponse({ success: true });
+    if (message.type === "GET_STATUS") {
+      sendResponse({
+        isAuthenticated: !!authToken,
+        currentChannel: currentSession?.channel || null,
+        heartbeatCount: currentSession?.heartbeatCount || 0,
       });
     }
-  }
-
-  if (message.type === "HEARTBEAT") {
-    handleHeartbeat(message.channel, message.timestamp);
-    sendResponse({ success: true });
-  }
-
-  if (message.type === "GET_STATUS") {
-    sendResponse({
-      isAuthenticated: !!authToken,
-      currentChannel: currentSession?.channel || null,
-      heartbeatCount: currentSession?.heartbeatCount || 0,
-    });
-  }
+  })().catch((error) => {
+    console.error("[Bmad BG] Message handling failed", error);
+  });
 
   return true; // 保持 sendResponse 有效
 });
@@ -310,14 +408,10 @@ async function handleHeartbeat(channel: string, timestamp: string) {
   lastCountedHeartbeatAt.set(channel, now);
 
   if (!currentSession || currentSession.channel !== channel) {
-    // 如果正在看別的頻道，先提交舊的
-    if (currentSession && currentSession.heartbeatCount > 0) {
-      await submitSessionWithRetry(currentSession);
-    }
-
-    // 開始新 Session（第 2 輪審查 M2：以 bmadViewerId 蓋章；401 過期後它還在，
-    // 所以過期期間的 session 仍有正確的章，等本人重新同步後上傳；登出後為 null，
-    // 新 session 蓋 null 章、送出時丟棄）
+    // 第 3 輪審查 Q：先裝新 session 再送舊的拷貝。以前是把 live 的
+    // currentSession 傳進最長約 7 秒的退避，期間另一分頁的舊頻道 heartbeat
+    // 會繼續累加同一個物件、新 session 也要等送完才開始。
+    const previousSession = currentSession;
     currentSession = {
       channel,
       startTime: timestamp,
@@ -325,6 +419,15 @@ async function handleHeartbeat(channel: string, timestamp: string) {
       viewerId: bmadViewerId,
     };
     console.log(`[Bmad BG] New session: ${channel}`);
+
+    // 如果正在看別的頻道，提交舊的
+    if (previousSession && previousSession.heartbeatCount > 0) {
+      // 第 3 輪審查 M2：持久化由呼叫端負責（見 handlePeriodicSubmit 的註解）。
+      const status = await submitWithBackoff(previousSession);
+      if (status === "transient" || status === "rate-limited" || status === "auth-pending") {
+        await savePendingSession(previousSession);
+      }
+    }
   } else {
     currentSession.heartbeatCount++;
     console.log(`[Bmad BG] Heartbeat #${currentSession.heartbeatCount} for ${channel}`);
@@ -340,12 +443,24 @@ async function handleHeartbeat(channel: string, timestamp: string) {
 // 一般 4xx 丟掉——遇到 429 要原樣留 pending、不消耗重試次數。
 // 第 2 輪審查 M2：dropped（無法歸屬或已換人，直接丟棄）、auth-pending
 //（401 過期，比照 429 保留、不消耗重試次數，等本人重新同步後上傳）。
-type SubmitStatus = "success" | "rate-limited" | "failed" | "dropped" | "auth-pending";
+// 第 3 輪審查 M2：failed 拆成 transient（5xx / 網路錯誤，可重試）與
+// rejected（其他 4xx，永久失敗，直接丟棄），pending 迴圈靠這個區分
+// 「停下來等」與「丟掉」。
+type SubmitStatus =
+  | "success"
+  | "rate-limited"
+  | "transient"
+  | "rejected"
+  | "dropped"
+  | "auth-pending";
 
-async function submitSessionWithRetry(
-  session: WatchSession,
-  retryCount: number = 0
-): Promise<SubmitStatus> {
+/**
+ * 單次提交（第 3 輪審查 M2）：只做歸屬檢查 + 一次 fetch，不做退避、不存
+ * pending。持久化由呼叫端負責（live 呼叫端在 transient / rate-limited /
+ * auth-pending 時呼叫 savePendingSession；pending 迴圈自己是寫回的唯一
+ * 寫入者）。
+ */
+async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
   // 每個 heartbeat 代表 30 秒
   const durationSeconds = session.heartbeatCount * 30;
 
@@ -354,8 +469,7 @@ async function submitSessionWithRetry(
   }
 
   // 第 2 輪審查 M2：歸屬檢查。真正的防線在這裡（pending 寫回可能競態，
-  // retryPendingSessions 的 epoch 檢查只是輔助）。handleRetry 退避後會重新
-  // 進入 submit、會再檢查一次。
+  // retryPendingSessions 的 epoch 檢查只是輔助）。
   if (!session.viewerId) {
     // null 章（記錄時沒有 token）無法歸屬，直接丟棄，不要認領給下一個登入者。
     console.warn("[Bmad BG] Dropping unattributed session (no viewerId stamp)");
@@ -372,8 +486,7 @@ async function submitSessionWithRetry(
   }
   if (!tokenUsed) {
     // 沒有 token（401 過期或尚未同步）：章還在（bmadViewerId 未清），等本人
-    // 重新同步後上傳；savePendingSession 會在已登出時丟棄。
-    await savePendingSession(session, retryCount);
+    // 重新同步後上傳；呼叫端會把它存進 pending。
     return "auth-pending";
   }
 
@@ -407,112 +520,157 @@ async function submitSessionWithRetry(
         authToken = null;
         await chrome.storage.local.remove("bmadToken");
       }
-      await savePendingSession(session, retryCount);
       return "auth-pending";
     }
 
     if (response.status === 429) {
       // 第 1 輪審查 #7：限流不立即重試（視窗 15 分鐘，退避只有幾秒一定失敗），
-      // 也不消耗重試次數；原樣存回 pending，等下一個週期再送。
+      // 也不消耗重試次數；呼叫端存回 pending，等下一個週期再送。
       console.warn("[Bmad BG] Rate limited (429), keeping session pending without retry");
-      await savePendingSession(session, retryCount);
       return "rate-limited";
     }
 
     if (response.status >= 500) {
-      // 伺服器錯誤，進行重試
+      // 伺服器錯誤：暫時性失敗，呼叫端決定要不要重試 / 留 pending。
       console.warn(`[Bmad BG] Server error ${response.status}, will retry`);
-      return await handleRetry(session, retryCount);
+      return "transient";
     }
 
-    // 其他錯誤（4xx），記錄但不重試
+    // 其他錯誤（4xx），永久失敗，記錄但不重試、不留 pending。
     console.error(`[Bmad BG] Request failed with status ${response.status}`);
-    return "failed";
+    return "rejected";
   } catch (error) {
-    // 網路錯誤，進行重試
+    // 網路錯誤，暫時性失敗。
     console.error("[Bmad BG] Network error:", error instanceof Error ? error.message : "Unknown");
-    return await handleRetry(session, retryCount);
+    return "transient";
   }
 }
 
-// P0 Fix: 指數退避重試邏輯
-async function handleRetry(session: WatchSession, retryCount: number): Promise<SubmitStatus> {
-  if (retryCount >= MAX_RETRY_ATTEMPTS) {
-    console.warn("[Bmad BG] Max retries reached, saving to pending");
-    await savePendingSession(session, retryCount);
-    return "failed";
+/**
+ * Live 提交的退避（第 3 輪審查 M2）：submitOnce 的 plain loop，1 + 3 次、
+ * 間隔 1s/2s/4s，只重試 transient。舊的 handleRetry + 遞迴已刪除；
+ * pending 迴圈不走這裡——它直接呼叫 submitOnce，一分鐘的 alarm 本身
+ * 就是退避。
+ */
+async function submitWithBackoff(session: WatchSession): Promise<SubmitStatus> {
+  let status: SubmitStatus = "transient";
+  for (let attempt = 0; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+    status = await submitOnce(session);
+    if (status !== "transient") {
+      return status;
+    }
+    if (attempt < MAX_RETRY_ATTEMPTS) {
+      const delayMs = Math.pow(2, attempt) * 1000;
+      console.log(
+        `[Bmad BG] Retrying in ${delayMs}ms (attempt ${attempt + 1}/${MAX_RETRY_ATTEMPTS})`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
-
-  // 指數退避：1s, 2s, 4s
-  const delayMs = Math.pow(2, retryCount) * 1000;
-  console.log(`[Bmad BG] Retrying in ${delayMs}ms (attempt ${retryCount + 1}/${MAX_RETRY_ATTEMPTS})`);
-
-  await new Promise((resolve) => setTimeout(resolve, delayMs));
-  return await submitSessionWithRetry(session, retryCount + 1);
+  return status;
 }
 
 // P0 Fix: 儲存失敗的 session 以便稍後重試
-async function savePendingSession(session: WatchSession, retryCount: number) {
-  // 第 2 輪審查 M2：只保留屬於目前 bmadViewerId 的 session。已登出
-  // （bmadViewerId 為 null）或已換人時，in-flight 提交在這裡被丟棄，
-  // 不會把 LOGOUT 剛清掉的 pending 又寫回來。
-  if (!bmadViewerId || session.viewerId !== bmadViewerId) {
-    console.warn("[Bmad BG] Dropping session not owned by current viewer");
-    return;
-  }
+async function savePendingSession(session: WatchSession) {
+  // 第 3 輪審查 M2：讀-改-寫走共用鎖；歸屬檢查在鎖「裡面」重做一次——
+  // 檢查與 get 之間若登出發生，鎖外的檢查擋不住，鎖內的才擋得住。
+  // （第 2 輪審查 M2：只保留屬於目前 bmadViewerId 的 session。已登出
+  // 或已換人時，in-flight 提交在這裡被丟棄，不會把 LOGOUT 剛清掉的
+  // pending 又寫回來。）
+  await withPendingLock(async () => {
+    if (!bmadViewerId || session.viewerId !== bmadViewerId) {
+      console.warn("[Bmad BG] Dropping session not owned by current viewer");
+      return;
+    }
 
-  const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-  const stored = result[PENDING_SESSIONS_KEY];
-  const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+    const stored = result[PENDING_SESSIONS_KEY];
+    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
 
-  // 限制 pending sessions 數量，避免無限堆積
-  if (pendingSessions.length >= 100) {
-    pendingSessions.shift(); // 移除最舊的
-  }
+    // 限制 pending sessions 數量，避免無限堆積
+    if (pendingSessions.length >= MAX_PENDING_SESSIONS) {
+      pendingSessions.shift(); // 移除最舊的
+    }
 
-  pendingSessions.push({
-    ...session,
-    retryCount,
+    pendingSessions.push({
+      ...session,
+      id: crypto.randomUUID(),
+      pendingAttempts: 0,
+    });
+
+    await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: pendingSessions });
+    console.log(`[Bmad BG] Saved pending session, total: ${pendingSessions.length}`);
   });
+}
 
-  await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: pendingSessions });
-  console.log(`[Bmad BG] Saved pending session, total: ${pendingSessions.length}`);
+/**
+ * 刪掉過期的 pending（第 3 輪審查 M2）。retryPendingSessions 在 !authToken
+ * 提早返回之前先跑它，所以登出期間的 401 pending 也會被清掉，不會無限留著。
+ */
+async function pruneExpiredPendingSessions(): Promise<void> {
+  await withPendingLock(async () => {
+    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+    const stored = result[PENDING_SESSIONS_KEY];
+    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const kept = pendingSessions.filter((s) => !isPendingSessionExpired(s));
+    if (kept.length !== pendingSessions.length) {
+      console.log(
+        `[Bmad BG] Pruned ${pendingSessions.length - kept.length} expired pending sessions`
+      );
+      await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
+    }
+  });
 }
 
 // P0 Fix: 重試之前失敗的 sessions
 async function retryPendingSessions() {
-  if (!authToken) {
-    return; // 沒有 token 就不嘗試
-  }
-
-  const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-  const stored = result[PENDING_SESSIONS_KEY];
-  const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
-
-  if (pendingSessions.length === 0) {
-    return;
-  }
-
-  // 第 2 輪審查 M2：in-flight guard。initialize() 在模組載入與 onStartup 都
-  // 會執行，兩個並行 retry 會彼此覆寫 pending。
+  // 第 3 輪審查 Q：in-flight guard 必須在第一個 await 之前就設好——檢查
+  // 與設定之間若有 await，兩個呼叫端可能同時通過檢查。
   if (retryInFlight) {
     return;
   }
   retryInFlight = true;
-  const epochAtStart = sessionEpoch;
-
-  console.log(`[Bmad BG] Retrying ${pendingSessions.length} pending sessions`);
-
-  const stillPending: PendingSession[] = [];
-
   try {
+    // 先清過期（登出時也要清，才 bound 得住 401 期間的 pending）。
+    await pruneExpiredPendingSessions();
+
+    if (!authToken) {
+      return; // 沒有 token 就不嘗試
+    }
+
+    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+    const stored = result[PENDING_SESSIONS_KEY];
+    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+
+    if (pendingSessions.length === 0) {
+      return;
+    }
+
+    const epochAtStart = sessionEpoch;
+    // 第 3 輪審查 M2：這一輪「處理過」的 id = 原本讀到的全部，包含 429 /
+    // 5xx break 後沒碰到的尾巴——合併寫回時它們要被扣掉，再由 stillPending
+    // 補回來，否則尾巴會出現兩次。
+    const processedIds = new Set(pendingSessions.map(pendingSessionId));
+
+    console.log(`[Bmad BG] Retrying ${pendingSessions.length} pending sessions`);
+
+    const stillPending: PendingSession[] = [];
+
     for (let i = 0; i < pendingSessions.length; i++) {
       const session = pendingSessions[i];
-      const status = await submitSessionWithRetry(session, session.retryCount);
+      if (isPendingSessionExpired(session)) {
+        continue; // 迴圈期間才過期的，直接丟棄
+      }
+
+      // 第 3 輪審查 M2：每項每 tick 只 fetch 一次，不做 inline backoff——
+      // 一分鐘的 alarm 本身就是退避。連續對後端打 100 次 5xx 沒有意義。
+      const status = await submitOnce(session);
+      if (status === "success" || status === "dropped" || status === "rejected") {
+        // 成功、無法歸屬、永久 4xx：不再保留。
+        continue;
+      }
       if (status === "rate-limited" || status === "auth-pending") {
         // 第 1 輪審查 #7：限流時立即停止，剩下的原樣保留（不消耗重試次數）。
-        // submit 裡已把當筆以原 retryCount 存回 pending；這裡把當筆與剩下的
-        // 一併保留，最後的 set 會覆寫 storage，不會重複。
         // 401 過期比照 429：token 失效對後面的 session 也一樣，停在這裡等
         // 本人重新同步。
         stillPending.push(session);
@@ -521,28 +679,49 @@ async function retryPendingSessions() {
         }
         break;
       }
-      if (status === "dropped") {
-        // 第 2 輪審查 M2：已丟棄（無法歸屬或已換人），不再保留。
-        continue;
+      // transient（5xx / 網路錯誤）：次數 +1 後停下來，剩下的原樣保留；
+      // 後端掛了，繼續打只是浪費。
+      stillPending.push({
+        ...session,
+        pendingAttempts: (session.pendingAttempts ?? 0) + 1,
+      });
+      for (let j = i + 1; j < pendingSessions.length; j++) {
+        stillPending.push(pendingSessions[j]);
       }
-      if (status === "failed" && session.retryCount < MAX_RETRY_ATTEMPTS) {
-        // 如果還沒達到最大重試次數，保留
-        stillPending.push({ ...session, retryCount: session.retryCount + 1 });
-      }
-      // 如果成功或達到最大重試，就不再保留
+      break;
     }
+
+    // 第 3 輪審查 M2：合併寫回（在短鎖裡做，絕不橫跨 fetch）。從最新的
+    // storage 出發，扣掉這一輪處理過的項目，再補回還要留的——迴圈期間
+    // savePendingSession 存進來的新項目不會被覆寫掉。
+    await withPendingLock(async () => {
+      // 第二層防線：寫回前 epoch 變了（迴圈期間 LOGOUT 或換人），放棄寫回，
+      // 否則會把剛清掉的 pending 復活。
+      if (epochAtStart !== sessionEpoch) {
+        console.log("[Bmad BG] Pending sessions changed during retry, skipping write-back");
+        return;
+      }
+      const freshResult = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+      const freshStored = freshResult[PENDING_SESSIONS_KEY];
+      const fresh: PendingSession[] = Array.isArray(freshStored) ? freshStored : [];
+      // 換人後留下來的只可能是新使用者的；登出後（bmadViewerId 為 null）
+      // 全部丟棄，不要合併回去。
+      const survivors = bmadViewerId
+        ? stillPending.filter((s) => s.viewerId === bmadViewerId)
+        : [];
+      const merged = [
+        ...fresh.filter((s) => !processedIds.has(pendingSessionId(s))),
+        ...survivors,
+      ];
+      // 100 項上限在合併後才套用。
+      while (merged.length > MAX_PENDING_SESSIONS) {
+        merged.shift();
+      }
+      await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: merged });
+    });
   } finally {
     retryInFlight = false;
   }
-
-  // 第 2 輪審查 M2：epoch 檢查。retry 期間 LOGOUT 或換人清過 pending，
-  // 寫回會把舊資料復活，放棄寫回。
-  if (epochAtStart !== sessionEpoch) {
-    console.log("[Bmad BG] Pending sessions changed during retry, skipping write-back");
-    return;
-  }
-
-  await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: stillPending });
 }
 
 // ============ 啟動 ============

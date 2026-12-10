@@ -52,7 +52,7 @@ Extension (extension/)
 - Build: `cd extension && npm run build`
 - Lint: `cd extension && npm run lint`
 - Preview: `cd extension && npm run preview`
-- Tests: no test script defined yet.
+- Test (Vitest): `cd extension && npm test`
 
 Formatting and Style (Repo-wide)
 - Use 2 spaces, LF, and final newline (see `.editorconfig`).
