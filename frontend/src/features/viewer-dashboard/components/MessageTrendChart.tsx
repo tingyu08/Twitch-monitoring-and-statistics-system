@@ -11,6 +11,7 @@ import {
   Legend,
 } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
+import { formatMonthDay } from "@/lib/utils/format-date";
 import { useTranslations } from "next-intl";
 
 interface MessageTrendChartProps {
@@ -54,8 +55,9 @@ export function MessageTrendChart({
               tickLine={false}
               axisLine={false}
               tickFormatter={(value) => {
-                const date = new Date(value);
-                return `${date.getMonth() + 1}/${date.getDate()}`;
+                // 第 3 輪審查 L1：後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date()
+                // 再取本地 getMonth()/getDate()，UTC 以西的時區會少一天。
+                return formatMonthDay(value);
               }}
             />
             <YAxis

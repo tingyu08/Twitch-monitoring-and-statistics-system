@@ -3,6 +3,7 @@
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import type { TimeSeriesDataPoint } from "@/lib/api/streamer";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
+import { formatMonthDay } from "@/lib/utils/format-date";
 import { useTranslations } from "next-intl";
 
 interface TimeSeriesChartProps {
@@ -13,9 +14,10 @@ interface TimeSeriesChartProps {
 export function TimeSeriesChart({ data, granularity }: TimeSeriesChartProps) {
   const t = useTranslations("streamer.charts.timeSeries");
 
+  // 第 3 輪審查 L1：後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date() 再取
+  // 本地 getMonth()/getDate()，UTC 以西的時區會少一天。改用切字串。
   const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
-    return `${date.getMonth() + 1}/${date.getDate()}`;
+    return formatMonthDay(dateStr);
   };
 
   const formatXAxis = (value: string) => {

@@ -18,7 +18,11 @@ export const TrackingDaysCard = React.forwardRef<
   let startedText = "-";
   if (startDate) {
     try {
-      startedText = new Date(startDate).toLocaleDateString();
+      // 第 3 輪審查 L1：startDate 是每日統計的 UTC 午夜（firstWatchedAt 來自
+      // dailyStatsAgg._min.date）；不指定時區時 UTC 以西的使用者會早一天。
+      startedText = new Date(startDate).toLocaleDateString(undefined, {
+        timeZone: "UTC",
+      });
     } catch (e) {}
   }
 

@@ -1,0 +1,13 @@
+-- 第 3 輪審查 L7：固定 DB session 時區為 UTC
+-- schema 的 DateTime 欄位都是 `timestamp(3)`（無時區，沒有 @db.Timestamptz），
+-- 多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入這些欄位，轉換依
+-- 賴 session TimeZone；若 Postgres 伺服器時區不是 UTC，raw SQL 寫的 date row
+-- 會與 Prisma Client（寫 UTC 時刻值）寫的 row 漂移、變成同一天的兩個 row。
+-- 角色預設值會在每條伺服器端連線建立時套用，跟 pooler 模式無關（連線字串的
+-- `options=-c TimeZone=UTC` 會被 PgBouncer 拒絕或靜默忽略；PrismaPg 也沒有可
+-- 靠的連線後 hook）。一般角色可以設定自己的預設值，不需要 superuser。
+-- 只對新連線生效，pooler 已經開著的連線要等回收後才會套用。
+-- 部署時套用（本檔案僅為 migration 記錄，不會自動執行）。
+-- 套用前先在正式環境跑 `SHOW TimeZone`：若已經是 UTC，這只是一道防護；若不
+-- 是 UTC，先停下來——既有資料可能已經漂移，那是資料遷移問題，不在本輪範圍。
+ALTER ROLE CURRENT_USER SET timezone = 'UTC';

@@ -23,6 +23,7 @@ import {
 } from "../services/eventsub.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 import { logger } from "../utils/logger";
+import { requireAdmin, requireAuth } from "../modules/auth/auth.middleware";
 
 const router = Router();
 
@@ -123,9 +124,12 @@ router.post("/callback", verifyEventSubSignature, async (req: EventSubRequest, r
 
 /**
  * GET /eventsub/status
- * 檢查 EventSub 服務狀態 (開發用)
+ * 檢查 EventSub 服務狀態
+ *
+ * 第 3 輪審查 L2：以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
+ * 與 /api/health/detailed 相同模式：必須登入且為管理員。
  */
-router.get("/status", (_req: Request, res: Response) => {
+router.get("/status", requireAuth(["streamer"]), requireAdmin, (_req: Request, res: Response) => {
   const status = twurpleEventSubService.getStatus();
   res.json({
     ...status,

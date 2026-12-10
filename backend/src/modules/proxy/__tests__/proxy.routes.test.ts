@@ -58,8 +58,24 @@ describe("Proxy Routes", () => {
         expect.objectContaining({
           responseType: "arraybuffer",
           timeout: 10000,
+          maxContentLength: 2 * 1024 * 1024,
         })
       );
+    });
+
+    it("should redirect to fallback when upstream exceeds the size limit", async () => {
+      // 第 3 輪審查，階段 S 辯論的新 Low：axios 的 maxContentLength 超過時
+      // 會 reject（code ERR_BAD_RESPONSE），走既有的 catch 轉址到預設頭像。
+      const oversizeError = Object.assign(new Error("maxContentLength size of 2097152 exceeded"), {
+        code: "ERR_BAD_RESPONSE",
+      });
+      mockedAxios.get.mockRejectedValueOnce(oversizeError);
+
+      const url = encodeURIComponent("https://static-cdn.jtvnw.net/avatar-123.png");
+      const response = await request(app).get(`/api/proxy/avatar?url=${url}`);
+
+      expect(response.status).toBe(302);
+      expect(response.headers.location).toContain("ui-avatars.com");
     });
 
     it("should allow ui-avatars.com domain", async () => {

@@ -5,6 +5,13 @@ import { logger } from "../../utils/logger";
 
 const router = express.Router();
 
+// 頭像圖片大小上限（第 3 輪審查，階段 S 辯論的新 Low）：Twitch CDN 的頭像是
+// 300×300，通常不到 200 KB；ui-avatars 的圖更小。沒設上限時，惡意上游可以
+// 回傳超大檔案把整個 response 讀進記憶體（responseType: "arraybuffer"）。
+// 超過上限時 axios 會 reject，走既有的 catch 轉址到預設頭像（使用端是 <img>，
+// 轉址才一致，不回 413/502）。
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+
 /**
  * 驗證 hostname 是否為允許的網域
  * 使用精確匹配避免繞過攻擊 (e.g., evil-static-cdn.jtvnw.net.attacker.com)
@@ -53,6 +60,7 @@ router.get("/avatar", async (req, res) => {
       responseType: "arraybuffer",
       timeout: 10000, // 10 秒超時
       maxRedirects: 0,
+      maxContentLength: AVATAR_MAX_BYTES,
       headers: {
         "User-Agent": "TwitchAnalytics/1.0",
       },

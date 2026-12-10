@@ -37,6 +37,13 @@ if (process.env.NODE_ENV === "development") {
 
 const adapter = new PrismaPg({ connectionString: databaseUrl });
 
+// 第 3 輪審查 L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
+// `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
+// 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊會漂移。
+// 固定方式是資料庫角色預設值（見 migrations/manual_20261211_db_session_timezone_utc.sql），
+// 不是連線字串的 `options=-c TimeZone=UTC`（會被 PgBouncer 拒絕或靜默忽略）。
+// warmupConnection 會檢查 session 時區，不是 UTC 時寫 error log（見 checkSessionTimeZone）。
+
 const prismaOptions = {
   adapter,
   log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
@@ -57,6 +64,38 @@ let isConnectionWarmed = false;
 let keepAliveStarted = false;
 let shutdownHooksRegistered = false;
 let warmupPromise: Promise<boolean> | null = null;
+
+/**
+ * 檢查目前 DB session 的時區是否為 UTC。
+ *
+ * 第 3 輪審查 L7：raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
+ * `timestamp(3)` 欄位時依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，
+ * 兩邊漂移會變成同一天的兩個 row。角色預設值（見 migration）是真正的修復，
+ * 這裡只是啟動時的哨兵：不是 UTC 時寫 error log，但不讓預熱失敗（連線本身
+ * 是通的，擋預熱只會讓 update-live-status 停擺）。永遠不丟錯。
+ */
+async function checkSessionTimeZone(): Promise<void> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ timezone?: unknown }>>`
+      SELECT current_setting('TimeZone') AS timezone
+    `;
+    const timezone = Array.isArray(rows) ? rows[0]?.timezone : undefined;
+    if (typeof timezone !== "string") {
+      logger.debug("Prisma", "無法讀取 session TimeZone，跳過檢查");
+      return;
+    }
+    if (timezone !== "UTC" && timezone !== "Etc/UTC") {
+      logger.error(
+        "Prisma",
+        `DB session 時區是 ${timezone}，不是 UTC：raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP ` +
+          `寫入 timestamp(3) 欄位時會與 Prisma Client 寫的 UTC 時刻值漂移。請套用 ` +
+          `migrations/manual_20261211_db_session_timezone_utc.sql（ALTER ROLE 設定時區）`
+      );
+    }
+  } catch (error) {
+    logger.debug("Prisma", "檢查 session TimeZone 時失敗，跳過檢查", error);
+  }
+}
 
 /**
  * 預熱資料庫連線
@@ -98,6 +137,8 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
           isConnectionWarmed = true;
           registerShutdownHooks();
           logger.info("Prisma", `連線預熱成功 (第 ${attempt} 次嘗試)`);
+          // 第 3 輪審查 L7：啟動時檢查 session 時區（best-effort，見上）。
+          await checkSessionTimeZone();
           return true;
         }
       } catch (error) {

@@ -41,13 +41,17 @@ jest.mock("../../utils/logger", () => ({
 
 import request from "supertest";
 import express from "express";
+import cookieParser from "cookie-parser";
 import { eventSubRoutes } from "../eventsub.routes";
 import { verifyEventSubSignature } from "../../middleware/eventsub.middleware";
 import { eventSubService } from "../../services/eventsub.service";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
+import { signAccessToken } from "../../modules/auth/jwt.utils";
 
+// 第 3 輪審查 L2：測試 app 刻意不掛全域 express.json()——正式環境的 app.ts
+// 也會跳過 /eventsub 路徑，body 只由 router 層的 json({ verify }) 解析，
+// 這樣 rawBody 才會正確設定。以前這裡掛了全域解析器，正好複製了正式環境的 bug。
 const app = express();
-app.use(express.json());
 app.use("/eventsub", eventSubRoutes);
 
 // removed makeEventSubMiddleware
@@ -58,21 +62,69 @@ describe("EventSub Routes", () => {
   });
 
   // ============================================================
-  // GET /eventsub/status
+  // GET /eventsub/status — 第 3 輪審查 L2：必須登入且為管理員
   // ============================================================
-  describe("GET /eventsub/status", () => {
-    it("returns service status", async () => {
+  describe("GET /eventsub/status — auth", () => {
+    const authApp = express();
+    authApp.use(express.json());
+    authApp.use(cookieParser());
+    authApp.use("/eventsub", eventSubRoutes);
+
+    const ORIGINAL_ADMIN_IDS = process.env.ADMIN_TWITCH_USER_IDS;
+
+    beforeEach(() => {
+      process.env.ADMIN_TWITCH_USER_IDS = "admin-1";
       process.env.EVENTSUB_ENABLED = "true";
       process.env.EVENTSUB_CALLBACK_URL = "https://example.com/eventsub";
       (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: true });
+    });
 
-      const res = await request(app).get("/eventsub/status");
+    afterEach(() => {
+      if (ORIGINAL_ADMIN_IDS === undefined) {
+        delete process.env.ADMIN_TWITCH_USER_IDS;
+      } else {
+        process.env.ADMIN_TWITCH_USER_IDS = ORIGINAL_ADMIN_IDS;
+      }
+      delete process.env.EVENTSUB_ENABLED;
+      delete process.env.EVENTSUB_CALLBACK_URL;
+    });
+
+    function adminToken(): string {
+      return signAccessToken({
+        twitchUserId: "admin-1",
+        displayName: "Admin",
+        role: "streamer",
+      });
+    }
+
+    function nonAdminToken(): string {
+      return signAccessToken({
+        twitchUserId: "user-1",
+        displayName: "User",
+        role: "streamer",
+      });
+    }
+
+    it("returns 401 without a token", async () => {
+      const res = await request(authApp).get("/eventsub/status");
+      expect(res.status).toBe(401);
+    });
+
+    it("returns 403 for a non-admin streamer", async () => {
+      const res = await request(authApp)
+        .get("/eventsub/status")
+        .set("Cookie", [`auth_token=${nonAdminToken()}`]);
+      expect(res.status).toBe(403);
+    });
+
+    it("returns 200 for an admin streamer", async () => {
+      const res = await request(authApp)
+        .get("/eventsub/status")
+        .set("Cookie", [`auth_token=${adminToken()}`]);
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty("initialized");
       expect(res.body).toHaveProperty("enabled");
-
-      delete process.env.EVENTSUB_ENABLED;
-      delete process.env.EVENTSUB_CALLBACK_URL;
+      expect(res.body).toHaveProperty("callbackUrl", "https://example.com/eventsub");
     });
   });
 
@@ -80,7 +132,11 @@ describe("EventSub Routes", () => {
     const rawApp = express();
     rawApp.use("/eventsub", eventSubRoutes);
 
+    let capturedRawBody: unknown;
     (verifyEventSubSignature as jest.Mock).mockImplementationOnce((req: any, _res: any, next: any) => {
+      // 第 3 輪審查 L2：以前這個案例沒有真的檢查 rawBody；現在斷言 router 層
+      // 的 json({ verify }) 確實把原始 body 存進 req.rawBody。
+      capturedRawBody = req.rawBody;
       req.eventsubMessageType = "webhook_callback_verification";
       next();
     });
@@ -92,6 +148,7 @@ describe("EventSub Routes", () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toBe("raw-check");
+    expect(capturedRawBody).toBe('{"challenge":"raw-check"}');
   });
 
   // ============================================================

@@ -1,5 +1,9 @@
 import crypto from "crypto";
-import { verifyEventSubSignature, EVENTSUB_MESSAGE_TYPE } from "../eventsub.middleware";
+import {
+  verifyEventSubSignature,
+  clearSeenEventSubMessageIds,
+  EVENTSUB_MESSAGE_TYPE,
+} from "../eventsub.middleware";
 
 jest.mock("../../utils/logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -35,6 +39,9 @@ const makeReqResNext = (overrides: Partial<{
   const res: any = {
     status: jest.fn().mockReturnThis(),
     json: jest.fn().mockReturnThis(),
+    send: jest.fn().mockReturnThis(),
+    on: jest.fn().mockReturnThis(),
+    statusCode: 200,
   };
   const next = jest.fn();
   return { req, res, next };
@@ -46,6 +53,9 @@ function computeValidSignature(messageId: string, timestamp: string, body: strin
 
 describe("verifyEventSubSignature", () => {
   beforeEach(() => {
+    // 第 3 輪審查 L2：去重表是模組級的 Map，每個案例開始前清掉，否則預設
+    // 的 messageId（msg-123）會在第一個案例後就被去重。
+    clearSeenEventSubMessageIds();
     process.env.EVENTSUB_SECRET = SECRET;
   });
 
@@ -116,7 +126,10 @@ describe("verifyEventSubSignature", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("should use req.body JSON when rawBody is absent", () => {
+  it("should return 403 when rawBody is absent", () => {
+    // 第 3 輪審查 L2：沒有 rawBody 就直接拒絕，不再 fallback 到
+    // JSON.stringify(req.body)——re-serialize 後的格式可能與 Twitch 簽名時
+    // 的原始 body 不同，會誤拒合法事件。
     const messageId = "msg-456";
     const timestamp = new Date().toISOString();
     const bodyObj = { event: "channel.update" };
@@ -133,14 +146,22 @@ describe("verifyEventSubSignature", () => {
       // No rawBody property
       body: bodyObj,
     };
-    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    const res: any = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn().mockReturnThis(),
+      send: jest.fn().mockReturnThis(),
+      on: jest.fn().mockReturnThis(),
+      statusCode: 200,
+    };
     const next = jest.fn();
 
     verifyEventSubSignature(req, res, next);
-    expect(next).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ error: "Missing raw body" });
+    expect(next).not.toHaveBeenCalled();
   });
 
-  it("should use string body directly when rawBody is absent and body is string", () => {
+  it("should return 403 when rawBody is absent and body is a string", () => {
     const messageId = "msg-789";
     const timestamp = new Date().toISOString();
     const bodyStr = '{"event":"sub"}';
@@ -155,11 +176,66 @@ describe("verifyEventSubSignature", () => {
       },
       body: bodyStr,
     };
-    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    const res: any = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn().mockReturnThis(),
+      send: jest.fn().mockReturnThis(),
+      on: jest.fn().mockReturnThis(),
+      statusCode: 200,
+    };
     const next = jest.fn();
 
     verifyEventSubSignature(req, res, next);
-    expect(next).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ error: "Missing raw body" });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("should return 403 for a future timestamp beyond the allowed skew", () => {
+    const futureTimestamp = new Date(Date.now() + 6 * 60 * 1000).toISOString();
+    const { req, res, next } = makeReqResNext({ timestamp: futureTimestamp });
+    verifyEventSubSignature(req, res, next);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ error: "Timestamp expired" });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("should return 403 for a non-parseable timestamp", () => {
+    const { req, res, next } = makeReqResNext({ timestamp: "not-a-date" });
+    verifyEventSubSignature(req, res, next);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ error: "Timestamp expired" });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("should return 204 for a duplicate messageId within the window", () => {
+    const first = makeReqResNext({ messageId: "msg-dup" });
+    verifyEventSubSignature(first.req, first.res, first.next);
+    expect(first.next).toHaveBeenCalled();
+
+    const second = makeReqResNext({ messageId: "msg-dup" });
+    verifyEventSubSignature(second.req, second.res, second.next);
+    // 重送要回 2xx，不要回 403——回 403 會被 Twitch 算成投遞失敗，
+    // 累積下來訂閱會被撤銷（notification_failures_exceeded）。
+    expect(second.res.status).toHaveBeenCalledWith(204);
+    expect(second.next).not.toHaveBeenCalled();
+  });
+
+  it("should allow retry with the same messageId after the handler returns 5xx", () => {
+    const first = makeReqResNext({ messageId: "msg-retry" });
+    verifyEventSubSignature(first.req, first.res, first.next);
+    expect(first.next).toHaveBeenCalled();
+
+    // 模擬 handler 回 5xx：res finish 時把 id 從去重表移除。
+    const finishHandler = first.res.on.mock.calls.find(
+      ([event]: [string]) => event === "finish"
+    )[1];
+    first.res.statusCode = 500;
+    finishHandler();
+
+    const second = makeReqResNext({ messageId: "msg-retry" });
+    verifyEventSubSignature(second.req, second.res, second.next);
+    expect(second.next).toHaveBeenCalled();
   });
 });
 

@@ -145,4 +145,37 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     expect(mod.isConnectionReady()).toBe(true);
     expect(mod.getConnectionGovernanceStatus().keepAliveStarted).toBe(true);
   });
+
+  it("warmupConnection logs error when session TimeZone is not UTC", async () => {
+    // 第 3 輪審查 L7：啟動時的哨兵——raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP
+    // 依賴 session TimeZone，不是 UTC 時寫 error log，但預熱本身仍算成功。
+    mockPrismaClient.$queryRaw
+      .mockResolvedValueOnce([{ ping: 1 }])
+      .mockResolvedValueOnce([{ timezone: "America/New_York" }]);
+    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const error = require("../../utils/logger").logger.error as jest.Mock;
+
+    jest.useFakeTimers();
+    const warmed = await mod.warmupConnection(1, 1000);
+
+    expect(warmed).toBe(true);
+    expect(mod.isConnectionReady()).toBe(true);
+    expect(error).toHaveBeenCalledWith("Prisma", expect.stringContaining("America/New_York"));
+  });
+
+  it("warmupConnection does not log a TimeZone error when the session is UTC", async () => {
+    mockPrismaClient.$queryRaw
+      .mockResolvedValueOnce([{ ping: 1 }])
+      .mockResolvedValueOnce([{ timezone: "UTC" }]);
+    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const error = require("../../utils/logger").logger.error as jest.Mock;
+
+    jest.useFakeTimers();
+    const warmed = await mod.warmupConnection(1, 1000);
+
+    expect(warmed).toBe(true);
+    expect(error).not.toHaveBeenCalledWith("Prisma", expect.stringContaining("時區"));
+  });
 });

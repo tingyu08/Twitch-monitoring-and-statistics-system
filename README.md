@@ -347,6 +347,16 @@ cd backend
 npx prisma migrate deploy  # 套用所有 migration 至 Supabase
 ```
 
+> **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
+> `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
+> 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊漂移會
+> 變成同一天的兩個 row。部署時手動套用
+> `backend/prisma/migrations/manual_20261211_db_session_timezone_utc.sql`
+>（`ALTER ROLE CURRENT_USER SET timezone = 'UTC'`；該檔案不會自動執行）。
+> 套用前先在正式環境跑 `SHOW TimeZone`：若已經是 UTC，這只是一道防護；若不是
+> UTC，先停下來——既有資料可能已經漂移，那是資料遷移問題。後端啟動時也會檢查
+> session 時區，不是 UTC 時寫 error log。
+
 ### 5. 啟動開發伺服器
 
 **啟動後端** (Terminal 1)

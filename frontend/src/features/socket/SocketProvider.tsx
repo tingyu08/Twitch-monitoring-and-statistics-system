@@ -87,6 +87,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Connect/disconnect based on user authentication - only when user actually changes
+  // 第 3 輪審查 L4：這裡刻意不處理「已登入使用者 A 切換成已登入使用者 B」——
+  // 同一個 SPA 生命週期裡碰不到：fetchUser 只在 mount 時跑一次（AuthContext），
+  // refresh 在正式程式碼裡沒有呼叫端，logout 會整頁跳轉，login 是 OAuth 整頁
+  // 重導；user 只會從 null 變成 A。另一個分頁登入成 B 時，這個分頁的 user
+  // 根本不會變，重連邏輯也修不到那種情況，所以不在這裡加防禦性分支。
   useEffect(() => {
     const userChanged = prevUserRef.current !== user;
     const wasLoggedIn = !!prevUserRef.current;
