@@ -6,6 +6,7 @@
  */
 
 import { prisma } from "../db/prisma";
+import { Prisma } from "@prisma/client";
 import { logger } from "../utils/logger";
 
 // 配置常數
@@ -255,27 +256,34 @@ export async function updateViewerWatchTime(
     const totalWatchSeconds = accumulator.totalSeconds;
 
     // 更新資料庫
-    await prisma.viewerChannelDailyStat.upsert({
-      where: {
-        viewerId_channelId_date: {
-          viewerId,
-          channelId,
-          date: dayStart,
-        },
-      },
-      create: {
-        viewerId,
-        channelId,
-        date: dayStart,
-        watchSeconds: Math.round(totalWatchSeconds),
-        messageCount: totalMessages,
-        emoteCount: 0,
-        source: MESSAGE_DRIVEN_SOURCE,
-      },
-      update: {
-        watchSeconds: Math.round(totalWatchSeconds),
-        source: MESSAGE_DRIVEN_SOURCE,
-      },
+    // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
+    // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
+    // 列再寫（這裡不拿 lock，read-then-write 會競爭）。列已是 extension 時，
+    // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
+    // 第 2 輪審查 M6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
+    // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
+    // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
+    const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
+    await prisma.$transaction(async (tx) => {
+      const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM viewers
+        WHERE id = ${viewerId}::text
+          AND "collectionPaused" = false
+          AND "isAnonymized" = false
+          AND "consentedAt" IS NOT NULL
+        FOR SHARE
+      `);
+      if (eligible.length === 0) return;
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO viewer_channel_daily_stats
+          (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
+        VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+          "watchSeconds" = excluded."watchSeconds",
+          source = excluded.source,
+          "updatedAt" = CURRENT_TIMESTAMP
+        WHERE viewer_channel_daily_stats.source <> 'extension'
+      `);
     });
 
     if (WATCH_TIME_DEBUG_LOGS) {

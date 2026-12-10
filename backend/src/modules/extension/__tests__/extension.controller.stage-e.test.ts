@@ -98,16 +98,28 @@ interface TxMockOptions {
     watchSeconds: number;
     source: string;
   }>;
+  // 第 2 輪審查 H2：daily upsert CTE 回傳的變化量列（up - old）。
+  dailyDeltaRows?: Array<{
+    viewerId: string;
+    channelId: string;
+    date: Date;
+    deltaSeconds: number;
+  }>;
 }
 
 /** txMock：依 SQL 樣板文字分辨查詢種類，回傳設定好的資料。 */
-function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [] }: TxMockOptions) {
+function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [], dailyDeltaRows }: TxMockOptions) {
   const txMock = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn(async (...args: unknown[]) => {
       const sqlText = JSON.stringify(args[0]);
       if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
         return dedupKeys.map((dedupKey) => ({ dedupKey }));
+      }
+      // 第 2 輪審查 H2：daily upsert 的 CTE（WITH old/up ... RETURNING）
+      // 回傳設定好的變化量列；沒設定時回空陣列，lifetime 走 fallback。
+      if (sqlText.includes("INSERT INTO viewer_channel_daily_stats")) {
+        return dailyDeltaRows ?? [];
       }
       // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
       if (sqlText.includes("FROM viewers")) {
@@ -412,6 +424,125 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
     expect(written[0].watchSeconds).toBe(20);
+  });
+
+  it("does not let a message-source row compress the extension quota", async () => {
+    // 第 2 輪審查 H2：'message' 列（訊息推算的估算值）與 'chat' 列一樣會被
+    // 本批覆寫，所以它的 80s 也要扣回額度：60 + 40 = 100。
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    const ts2 = new Date(Date.now() - 120_000).toISOString();
+    await sendHeartbeat("viewer-capmsg", "capmsgchannel1", 60, ts1);
+    await sendHeartbeat("viewer-capmsg", "capmsgchannel2", 60, ts2);
+
+    makeTxMock({
+      dedupKeys: [
+        `viewer-capmsg:ch-capmsgchannel1:${ts1}:60`,
+        `viewer-capmsg:ch-capmsgchannel2:${ts2}:60`,
+      ],
+      dailyRows: [
+        {
+          viewerId: "viewer-capmsg",
+          channelId: "ch-capmsgchannel1",
+          date: todayUtc,
+          watchSeconds: 80,
+          source: "message",
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(2);
+    expect(written.map((w) => w.watchSeconds).sort((a, b) => a - b)).toEqual([40, 60]);
+  });
+
+  it("replaces message rows in the daily upsert and credits lifetime only the delta", async () => {
+    // 第 2 輪審查 H2：實測秒數取代估算值、不要疊加；lifetime 只加 daily 列
+    // 的變化量（且不往下修），不是原始秒數。
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    await sendHeartbeat("viewer-delta", "deltachannel1", 60, ts1);
+
+    const txMock = makeTxMock({
+      dedupKeys: [`viewer-delta:ch-deltachannel1:${ts1}:60`],
+      dailyRows: [
+        {
+          viewerId: "viewer-delta",
+          channelId: "ch-deltachannel1",
+          date: todayUtc,
+          watchSeconds: 3600,
+          source: "message",
+        },
+      ],
+      // 實測 60s 取代估算 3600s：變化量 -3540，lifetime 不往下修（取 0）。
+      dailyDeltaRows: [
+        {
+          viewerId: "viewer-delta",
+          channelId: "ch-deltachannel1",
+          date: todayUtc,
+          deltaSeconds: -3540,
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(60);
+
+    // daily upsert 的取代規則涵蓋 'chat' 與 'message'
+    const dailyCteCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")
+    );
+    expect(dailyCteCall).toBeDefined();
+    expect(JSON.stringify(dailyCteCall![0])).toContain("IN ('chat', 'message')");
+
+    // lifetime 沒有拿到負的變化量（-3540 不應出現在 lifetime 語句裡）
+    const lifetimeCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
+    );
+    expect(lifetimeCall).toBeDefined();
+    expect(JSON.stringify(lifetimeCall![0])).not.toContain("-3540");
+  });
+
+  it("credits lifetime the positive daily delta, not the raw pending seconds", async () => {
+    // 第 2 輪審查 H2：daily 列從 100s 被取代成 12345s（變化量 +12245），
+    // lifetime 應加變化量——用一個不會撞號的數字證明走的是 delta 路徑。
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const ts1 = new Date(Date.now() - 60_000).toISOString();
+    await sendHeartbeat("viewer-delta2", "delta2channel1", 60, ts1);
+
+    const txMock = makeTxMock({
+      dedupKeys: [`viewer-delta2:ch-delta2channel1:${ts1}:60`],
+      dailyRows: [
+        {
+          viewerId: "viewer-delta2",
+          channelId: "ch-delta2channel1",
+          date: todayUtc,
+          watchSeconds: 10,
+          source: "extension",
+        },
+      ],
+      dailyDeltaRows: [
+        {
+          viewerId: "viewer-delta2",
+          channelId: "ch-delta2channel1",
+          date: todayUtc,
+          deltaSeconds: 12245,
+        },
+      ],
+    });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+
+    const lifetimeCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
+    );
+    expect(lifetimeCall).toBeDefined();
+    expect(JSON.stringify(lifetimeCall![0])).toContain("12245");
   });
 });
 

@@ -6,9 +6,7 @@ jest.mock("../../db/prisma", () => ({
     viewerChannelMessage: {
       findMany: jest.fn(),
     },
-    viewerChannelDailyStat: {
-      upsert: jest.fn(),
-    },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -25,6 +23,39 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { updateViewerWatchTime, __watchTimeTestables } from "../watch-time.service";
 
+// 第 2 輪審查 H2：實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
+// 用一個 spy 記錄每次 upsert 的 watchSeconds/messageCount，讓既有的斷言形狀不變。
+const upsertSpy = jest.fn();
+
+function setupTxMock(eligible = true) {
+  const txMock = {
+    $queryRaw: jest.fn().mockResolvedValue(eligible ? [{ id: "viewer-1" }] : []),
+    $executeRaw: jest.fn(async (sql: { strings: string[]; values: unknown[] }) => {
+      if (JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")) {
+        // VALUES 順序：viewerId, channelId, dayStart, watchSeconds, messageCount, source
+        const values = (sql as { values: unknown[] }).values;
+        upsertSpy({
+          where: {
+            viewerId_channelId_date: { viewerId: values[0], channelId: values[1] },
+          },
+          create: {
+            viewerId: values[0],
+            channelId: values[1],
+            watchSeconds: values[3],
+            messageCount: values[4],
+          },
+          update: { watchSeconds: values[3] },
+        });
+      }
+      return 1;
+    }),
+  };
+  (prisma.$transaction as jest.Mock).mockImplementation(
+    async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+  );
+  return txMock;
+}
+
 describe("watch-time.service updateViewerWatchTime", () => {
   const viewerId = "viewer-1";
   const channelId = "channel-1";
@@ -32,6 +63,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    upsertSpy.mockClear();
+    setupTxMock();
   });
 
   it("returns early in single-writer mode without hitting DB", async () => {
@@ -39,7 +72,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
     expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
-    expect(prisma.viewerChannelDailyStat.upsert).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("recalculates and upserts when allowOverwrite is true", async () => {
@@ -51,14 +84,14 @@ describe("watch-time.service updateViewerWatchTime", () => {
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:10:00.000Z") },
     ]);
-    (prisma.viewerChannelDailyStat.upsert as jest.Mock).mockResolvedValue({});
+    (upsertSpy as jest.Mock).mockResolvedValue({});
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
     expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledTimes(1);
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           viewerId_channelId_date: expect.objectContaining({
@@ -83,7 +116,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerChannelDailyStat.upsert).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("splits sessions when message gap exceeds post buffer", async () => {
@@ -95,7 +128,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           watchSeconds: 1800,
@@ -120,7 +153,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // start clipped to 09:00, final end 09:16 => 960 seconds
@@ -145,7 +178,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       "更新觀看時數失敗",
       expect.any(Error)
     );
-    expect(prisma.viewerChannelDailyStat.upsert).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("clips split-session previous end by stream end", async () => {
@@ -160,7 +193,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // first segment: 08:55 -> 09:10 => 900 sec; second segment clips to 0
@@ -182,7 +215,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // both inferred segments fall before stream start after clipping => 0 sec
@@ -210,7 +243,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 第一段 09:25->09:40 = 900 秒；第二段 14:25->14:40 = 900 秒
@@ -242,7 +275,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         }),
       })
     );
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 第一段起點 23:57 被 clamp 到當天 00:00：00:00->00:12 = 720 秒；
@@ -263,7 +296,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 23:50->00:05 被 clamp 到當天結束 00:00 = 600 秒（不含隔天的 5 分鐘）
@@ -283,7 +316,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 起點 21:58、終點 clamp 到 22:00 = 120 秒（與單場時代行為一致）
@@ -303,7 +336,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({ watchSeconds: 0 }),
       })
@@ -323,7 +356,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 取最晚開始的新場：終點 clamp 到 20:45，20:25->20:45 = 1200 秒
@@ -346,7 +379,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
           // 兩則訊息差距 8 分鐘 < 10 分鐘，不拆段；終點用最後一則訊息的
@@ -356,5 +389,51 @@ describe("watch-time.service updateViewerWatchTime", () => {
         }),
       })
     );
+  });
+
+  it("does not overwrite extension-sourced rows (H2)", async () => {
+    // 第 2 輪審查 H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
+    // raw upsert 帶 WHERE source <> 'extension'。
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
+      startedAt: new Date("2026-02-26T09:00:00.000Z"),
+      endedAt: new Date("2026-02-26T12:00:00.000Z"),
+    }]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:10:00.000Z") },
+    ]);
+
+    const txMock = setupTxMock();
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    const upsertCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")
+    );
+    expect(upsertCall).toBeDefined();
+    expect(JSON.stringify(upsertCall![0])).toContain(
+      "WHERE viewer_channel_daily_stats.source <> 'extension'"
+    );
+    // 資格查詢以 FOR SHARE 鎖住 viewer 列（第 2 輪審查 M6 殘留窗口）
+    const eligibilityCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("FROM viewers")
+    );
+    expect(eligibilityCall).toBeDefined();
+    expect(JSON.stringify(eligibilityCall![0])).toContain("FOR SHARE");
+  });
+
+  it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
+      startedAt: new Date("2026-02-26T09:00:00.000Z"),
+      endedAt: new Date("2026-02-26T12:00:00.000Z"),
+    }]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:10:00.000Z") },
+    ]);
+
+    setupTxMock(false);
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 });

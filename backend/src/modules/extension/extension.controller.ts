@@ -250,7 +250,8 @@ function scheduleHeartbeatFlush(): void {
  * 4. 區間聯集裁剪：可計秒數 = 區段長度 − 與既有聯集（含本批已接受區段）的重疊。
  *    亂序重試沒問題（periodic 提交先送新區段、再重送舊區段是正常路徑）。
  * 5. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列，
- *    依序裁剪；source='chat' 的列會被覆寫，額度要扣掉本批會碰到的所有 chat 列現值。
+ *    依序裁剪；source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會碰到的
+ *    所有這類列現值。
  * 6. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）。
  */
 async function flushEntries(
@@ -401,7 +402,7 @@ async function flushEntries(
     );
 
     // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
-    //    source='chat' 的列會被覆寫，額度要扣掉本批會寫入的 chat 列現值總和；
+    //    source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會寫入的這類列現值總和；
     //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
     //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑不拿 advisory
     //    lock，所以總量上限是近似精確，不是絕對保證。
@@ -436,7 +437,7 @@ async function flushEntries(
       const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
       dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
       if (
-        row.source === "chat" &&
+        (row.source === "chat" || row.source === "message") &&
         aggregatedKeys.has(
           `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
         )
@@ -464,31 +465,75 @@ async function flushEntries(
     if (clamped.length === 0) return [];
 
     // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
+    // 第 2 輪審查 H2：實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
+    // watchSeconds=0）與 'message' 列（訊息推算的估算值）都直接被取代；
+    // 已是 'extension' 的列才相加。反之 watch-time 也不覆寫 'extension' 列
+    //（見 watch-time.service.ts 的 WHERE source <> 'extension'）。
+    // 已知限制：同一天「早上聊天估算 + 晚上 extension 實測」時，早上的估算
+    // 會被實測取代而遺失；要兩者兼得需分欄（estimatedSeconds /
+    // measuredSeconds）加 migration，超出本階段範圍。
     const dailyRows = clamped.map((pending) =>
       Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
         pending.watchSeconds
       }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
     );
-    const lifetimeRows = clamped.map((pending) =>
-      Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.lastWatchedAt}::timestamptz, ${pending.watchSeconds}::integer)`
+    const dailyKeys = clamped.map(
+      (pending) =>
+        Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date)`
     );
 
-    await tx.$executeRaw(Prisma.sql`
-      INSERT INTO viewer_channel_daily_stats
-        (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
-      VALUES ${Prisma.join(dailyRows)}
-      ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-        "watchSeconds" = LEAST(
-          CASE
-            WHEN viewer_channel_daily_stats.source = 'chat'
-              THEN excluded."watchSeconds"
-            ELSE viewer_channel_daily_stats."watchSeconds" + excluded."watchSeconds"
-          END,
-          ${HEARTBEAT_DAILY_VIEWER_CAP_SECONDS}::integer
-        ),
-        source = 'extension',
-        "updatedAt" = excluded."updatedAt"
+    // 第 2 輪審查 H2：lifetime 改加 daily 列的「變化量」，不是原始秒數。
+    // 舊寫法在 daily 被取代時仍把完整秒數加進 lifetime，多算的部分永遠
+    // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
+    // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
+    const dailyDeltas = await tx.$queryRaw<
+      Array<{ viewerId: string; channelId: string; date: Date; deltaSeconds: number }>
+    >(Prisma.sql`
+      WITH old AS (
+        SELECT "viewerId", "channelId", date, "watchSeconds"
+        FROM viewer_channel_daily_stats
+        WHERE ("viewerId", "channelId", date) IN (VALUES ${Prisma.join(dailyKeys)})
+      ),
+      up AS (
+        INSERT INTO viewer_channel_daily_stats
+          (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
+        VALUES ${Prisma.join(dailyRows)}
+        ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+          "watchSeconds" = LEAST(
+            CASE
+              WHEN viewer_channel_daily_stats.source IN ('chat', 'message')
+                THEN excluded."watchSeconds"
+              ELSE viewer_channel_daily_stats."watchSeconds" + excluded."watchSeconds"
+            END,
+            ${HEARTBEAT_DAILY_VIEWER_CAP_SECONDS}::integer
+          ),
+          source = 'extension',
+          "updatedAt" = excluded."updatedAt"
+        RETURNING "viewerId", "channelId", date, "watchSeconds"
+      )
+      SELECT up."viewerId" AS "viewerId", up."channelId" AS "channelId", up.date AS date,
+        up."watchSeconds" - COALESCE(old."watchSeconds", 0) AS "deltaSeconds"
+      FROM up
+      LEFT JOIN old
+        ON old."viewerId" = up."viewerId"
+        AND old."channelId" = up."channelId"
+        AND old.date = up.date
     `);
+    const deltaByKey = new Map(
+      dailyDeltas.map((row) => [
+        `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`,
+        row.deltaSeconds,
+      ])
+    );
+    // 變化量可能為負（實測秒數小於被取代的估算值）。lifetime 不往下修：
+    // 當天的估算值在 nightly fold 之前還沒進 lifetime，負變化量會把沒加
+    // 過的秒數扣掉、造成低估；且 lifetime 各路徑皆不遞減（preventDecreases）。
+    // 取 max(0, delta)。既有漂移部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
+    const lifetimeRows = clamped.map((pending) => {
+      const key = `${pending.viewerId}:${pending.channelId}:${pending.date.toISOString().slice(0, 10)}`;
+      const deltaSeconds = Math.max(0, deltaByKey.get(key) ?? pending.watchSeconds);
+      return Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.lastWatchedAt}::timestamptz, ${deltaSeconds}::integer)`;
+    });
 
     await tx.$executeRaw(Prisma.sql`
       WITH src ("viewerId", "channelId", "lastWatchedAt", "watchSeconds") AS (
