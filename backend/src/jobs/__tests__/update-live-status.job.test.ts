@@ -29,6 +29,8 @@ jest.mock("../../db/prisma", () => ({
     $queryRaw: jest.fn(),
   },
   isConnectionReady: jest.fn().mockReturnValue(true),
+  // 第 3 輪審查 M8：守衛失敗時自己重試預熱，mock 也要有它。
+  warmupConnection: jest.fn().mockResolvedValue(false),
 }));
 
 jest.mock("../../services/websocket.gateway", () => ({
@@ -98,7 +100,7 @@ jest.mock("@prisma/client", () => ({
 
 import cron from "node-cron";
 import { buildChangedChannelUpdateQuery, updateLiveStatusFn } from "../update-live-status.job";
-import { prisma, isConnectionReady } from "../../db/prisma";
+import { prisma, isConnectionReady, warmupConnection } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { runWithWriteGuard } from "../job-write-guard";
@@ -201,6 +203,43 @@ describe("updateLiveStatusFn", () => {
       "Jobs",
       expect.stringContaining("circuit breaker")
     );
+  });
+
+  // ── DB connection guard (M8) ─────────────────────────────────────────────
+
+  describe("DB connection guard (M8)", () => {
+    it("skips before the first DB query when not ready and warmup fails", async () => {
+      (isConnectionReady as jest.Mock).mockReturnValue(false);
+      (warmupConnection as jest.Mock).mockResolvedValue(false);
+
+      await updateLiveStatusFn();
+
+      expect(warmupConnection).toHaveBeenCalledWith(1, 5000);
+      expect(prisma.channel.groupBy).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Jobs",
+        expect.stringContaining("尚未就緒且預熱失敗")
+      );
+    });
+
+    it("heals itself when warmup succeeds and continues to the first query", async () => {
+      (isConnectionReady as jest.Mock).mockReturnValue(false);
+      (warmupConnection as jest.Mock).mockResolvedValue(true);
+
+      await updateLiveStatusFn();
+
+      expect(warmupConnection).toHaveBeenCalledWith(1, 5000);
+      expect(prisma.channel.groupBy).toHaveBeenCalled();
+    });
+
+    it("does not call warmup when the connection is already ready", async () => {
+      (isConnectionReady as jest.Mock).mockReturnValue(true);
+
+      await updateLiveStatusFn();
+
+      expect(warmupConnection).not.toHaveBeenCalled();
+      expect(prisma.channel.groupBy).toHaveBeenCalled();
+    });
   });
 
   // ── Error handling ───────────────────────────────────────────────────────

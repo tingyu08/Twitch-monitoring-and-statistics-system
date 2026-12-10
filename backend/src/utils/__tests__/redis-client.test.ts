@@ -467,3 +467,101 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     jest.useRealTimers();
   });
 });
+
+describe("redis-client – reconnect (M4)", () => {
+  let rc: typeof import("../redis-client");
+  // 這個 describe 自己的 on() 註冊（MockRedis 是共用的，calls 會跨 describe
+  // 累積，必須用 import 前的長度切出屬於這次 initRedis 的部分）。
+  let myOnCalls: Array<[string, (...args: unknown[]) => void]>;
+
+  function getHandler(event: string): ((...args: unknown[]) => void) | undefined {
+    return myOnCalls.find(([name]) => name === event)?.[1];
+  }
+
+  beforeEach(async () => {
+    jest.resetModules();
+    process.env.REDIS_URL = "redis://localhost:6379";
+    const onCallsBefore = mockRedisInstance.on.mock.calls.length;
+    rc = await import("../redis-client");
+    await rc.initRedis();
+    myOnCalls = mockRedisInstance.on.mock.calls.slice(onCallsBefore) as Array<
+      [string, (...args: unknown[]) => void]
+    >;
+  });
+
+  afterEach(() => {
+    delete process.env.REDIS_URL;
+  });
+
+  it("retryStrategy returns a bounded delay and never null", () => {
+    const options = MockRedis.mock.calls[MockRedis.mock.calls.length - 1][1] as {
+      retryStrategy: (times: number) => number | null;
+    };
+    expect(options.retryStrategy(1)).toBe(50);
+    expect(options.retryStrategy(10)).toBe(500);
+    expect(options.retryStrategy(40)).toBe(2000);
+    expect(options.retryStrategy(1000)).toBe(2000);
+  });
+
+  it("close flips redisReady false, ready flips it back true", () => {
+    expect(rc.isRedisReady()).toBe(true);
+    expect(rc.getRedisClient()).toBe(mockRedisInstance);
+
+    getHandler("close")?.();
+    expect(rc.isRedisReady()).toBe(false);
+    expect(rc.getRedisClient()).toBeNull();
+
+    getHandler("ready")?.();
+    expect(rc.isRedisReady()).toBe(true);
+    expect(rc.getRedisClient()).toBe(mockRedisInstance);
+  });
+
+  it("end flips redisReady false", () => {
+    expect(rc.isRedisReady()).toBe(true);
+    getHandler("end")?.();
+    expect(rc.isRedisReady()).toBe(false);
+    expect(rc.getRedisClient()).toBeNull();
+  });
+});
+
+describe("redis-client – initially-down Redis heals via reconnect (M4)", () => {
+  let rc: typeof import("../redis-client");
+  let failingInstance: { on: jest.Mock; connect: jest.Mock };
+
+  beforeEach(async () => {
+    jest.resetModules();
+    process.env.REDIS_URL = "redis://localhost:9999";
+
+    failingInstance = {
+      on: jest.fn().mockReturnThis(),
+      connect: jest.fn().mockRejectedValue(new Error("ECONNREFUSED")),
+    };
+    const mockFailingRedis = jest.fn().mockImplementation(() => failingInstance);
+
+    jest.mock("ioredis", () => ({ __esModule: true, default: mockFailingRedis }));
+    jest.mock("../logger", () => ({
+      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    }));
+
+    rc = await import("../redis-client");
+    await rc.initRedis();
+  });
+
+  afterEach(() => {
+    delete process.env.REDIS_URL;
+  });
+
+  it("initRedis returns false while down, but a later ready event restores it", () => {
+    expect(rc.isRedisReady()).toBe(false);
+    expect(rc.getRedisClient()).toBeNull();
+
+    const readyHandler = failingInstance.on.mock.calls.find(
+      ([name]: [string]) => name === "ready"
+    )?.[1] as (() => void) | undefined;
+    expect(readyHandler).toBeDefined();
+    readyHandler?.();
+
+    expect(rc.isRedisReady()).toBe(true);
+    expect(rc.getRedisClient()).toBe(failingInstance);
+  });
+});

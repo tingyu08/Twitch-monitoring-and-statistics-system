@@ -1,4 +1,4 @@
-import { prisma, isConnectionReady } from "../db/prisma";
+import { prisma, isConnectionReady, warmupConnection } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 
 import { webSocketGateway } from "../services/websocket.gateway";
@@ -464,6 +464,15 @@ export async function updateLiveStatusFn() {
   }
 
   try {
+    // 第 3 輪審查 M8：守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
+    // 才檢查 isConnectionReady()，等於 DB 明明通了還跳過本輪；且失敗時
+    // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
+    // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
+    if (!isConnectionReady() && !(await warmupConnection(1, 5000))) {
+      logger.warn("Jobs", "資料庫連線尚未就緒且預熱失敗，跳過本輪直播狀態更新");
+      return;
+    }
+
     // 1. 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次 Turso 網路往返）
     const countRows = await retryDatabaseOperation(() =>
       prisma.channel.groupBy({
@@ -519,12 +528,6 @@ export async function updateLiveStatusFn() {
     let checkUpdateBudget = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE;
 
     let cursorId: string | undefined;
-
-    // 檢查資料庫連線狀態
-    if (!isConnectionReady()) {
-      logger.warn("Jobs", "資料庫連線尚未預熱，跳過 DB 更新以避免超時");
-      return;
-    }
 
     while (true) {
       const fetchedBatch = await fetchMonitoredChannelBatch(cursorId);

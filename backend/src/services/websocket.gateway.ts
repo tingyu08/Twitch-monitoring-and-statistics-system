@@ -112,6 +112,14 @@ export class WebSocketGateway {
       pubClient.on("error", (err) => logger.warn("WebSocket", "Redis 發送端錯誤", err));
       subClient.on("error", (err) => logger.warn("WebSocket", "Redis 訂閱端錯誤", err));
 
+      // 第 3 輪審查 M4：重連狀態可見性。duplicate 繼承 base client 的
+      // retryStrategy 會自己重連（subscriber 的 autoResubscribe 預設 true，
+      // 重連後自動重新訂閱、廣播自行恢復），這裡只補狀態 log。
+      pubClient.on("close", () => logger.warn("WebSocket", "Redis 發送端連線中斷，等待自動重連"));
+      pubClient.on("ready", () => logger.info("WebSocket", "Redis 發送端已重新連線"));
+      subClient.on("close", () => logger.warn("WebSocket", "Redis 訂閱端連線中斷，等待自動重連"));
+      subClient.on("ready", () => logger.info("WebSocket", "Redis 訂閱端已重新連線"));
+
       await Promise.all([pubClient.connect(), subClient.connect()]);
 
       this.pubClient = pubClient;

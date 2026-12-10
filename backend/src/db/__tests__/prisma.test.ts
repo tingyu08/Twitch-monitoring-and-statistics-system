@@ -4,8 +4,12 @@
  * 改成印出實際的主機，且絕不能帶出帳號或密碼。
  */
 
+const mockPrismaClient = {
+  $queryRaw: jest.fn(),
+};
+
 jest.mock("@prisma/client", () => ({
-  PrismaClient: jest.fn().mockImplementation(() => ({})),
+  PrismaClient: jest.fn().mockImplementation(() => mockPrismaClient),
 }));
 
 jest.mock("@prisma/adapter-pg", () => ({
@@ -104,5 +108,41 @@ describe("db/prisma 啟動 log", () => {
     expect(dbLog).toContain("PostgreSQL @ twitch-db:5432/twitch");
     expect(infoLogs.join("\n")).not.toContain("Supabase");
     expect(infoLogs.join("\n")).not.toContain("s3cret");
+  });
+});
+
+describe("db/prisma warmup 與 keep-alive（M8）", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it("預熱失敗時 keep-alive 照樣啟動，之後 ping 成功就恢復連線就緒", async () => {
+    // 先失敗：預熱 1 次就回 false。
+    mockPrismaClient.$queryRaw.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
+
+    jest.useFakeTimers();
+    const warmed = await mod.warmupConnection(1, 1000);
+    expect(warmed).toBe(false);
+    expect(mod.isConnectionReady()).toBe(false);
+    // 預熱失敗也不該擋 keep-alive，否則永遠沒人再試。
+    expect(mod.getConnectionGovernanceStatus().keepAliveStarted).toBe(true);
+
+    // DB 恢復：下一次 keep-alive ping（預設 5 分鐘）成功。
+    mockPrismaClient.$queryRaw.mockResolvedValue([{ ping: 1 }]);
+    await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(mod.isConnectionReady()).toBe(true);
+  });
+
+  it("預熱成功時 keep-alive 也啟動", async () => {
+    mockPrismaClient.$queryRaw.mockResolvedValue([{ ping: 1 }]);
+    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
+
+    jest.useFakeTimers();
+    const warmed = await mod.warmupConnection(1, 1000);
+    expect(warmed).toBe(true);
+    expect(mod.isConnectionReady()).toBe(true);
+    expect(mod.getConnectionGovernanceStatus().keepAliveStarted).toBe(true);
   });
 });

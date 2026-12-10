@@ -3,7 +3,8 @@ import app from "./app";
 import { unifiedTwitchService } from "./services/unified-twitch.service";
 import { chatListenerManager } from "./services/chat-listener-manager";
 import { webSocketGateway } from "./services/websocket.gateway";
-import { startAllJobs } from "./jobs";
+import { startAllJobs, stopAllJobs } from "./jobs";
+import { runGracefulShutdown } from "./shutdown";
 import { twurpleEventSubService } from "./services/twurple-eventsub.service";
 import { logger } from "./utils/logger";
 import { memoryMonitor } from "./utils/memory-monitor";
@@ -101,58 +102,43 @@ function gracefulShutdown(signal: string) {
 
   clearPendingStartupTasks();
 
-  // 給予 10 秒完成關閉
+  // 給予 10 秒完成關閉（流程本身也以 10 秒為期限，見 shutdown.ts）
   const forceExitTimeout = setTimeout(() => {
     console.log("⚠️ 強制關閉（超時 10 秒）");
     process.exit(1);
   }, 10000);
 
-  // 停止接受新連線
-  httpServer.close(async () => {
-    console.log("✅ HTTP 伺服器已關閉");
-
-    try {
-      await viewerMessageRepository.flushPendingMessages();
-      console.log("✅ 已刷新訊息緩衝區");
-    } catch (error) {
-      console.error("❌ 刷新訊息緩衝區失敗", error);
-    }
-
-    try {
-      // 停止聊天監聽器
-      await chatListenerManager.stop();
-      console.log("✅ 聊天監聽器已停止");
-    } catch (error) {
-      console.error("❌ 停止聊天監聽器失敗", error);
-    }
-
-    try {
-      await webSocketGateway.shutdown();
-      console.log("✅ WebSocket Redis 連線已關閉");
-    } catch (error) {
-      console.error("❌ 關閉 WebSocket Redis 連線失敗", error);
-    }
-
-    try {
-      await Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]);
-      console.log("✅ Queue workers 已關閉");
-    } catch (error) {
-      console.error("❌ 關閉 Queue workers 失敗", error);
-    }
-
-    try {
-      // 關閉資料庫連線
-      const { prisma } = await import("./db/prisma");
-      await prisma.$disconnect();
-      console.log("✅ 資料庫連線已關閉");
-    } catch (error) {
-      console.error("❌ 關閉資料庫連線失敗", error);
-    }
-
-    clearTimeout(forceExitTimeout);
-    console.log("🏁 優雅關閉完成");
-    process.exit(0);
-  });
+  // 第 3 輪審查 H4：線性關閉流程抽到 shutdown.ts（可單元測試）。
+  // 順序：停定時任務 → 斷聊天 → 關 HTTP → 斷 WebSocket → 排乾訊息 →
+  // 關 queues → 斷殘留連線 → 斷 DB。
+  runGracefulShutdown(
+    {
+      stopAllJobs: () => stopAllJobs(),
+      shutdownChat: () => chatListenerManager.shutdown(),
+      httpServer,
+      shutdownGateway: () => webSocketGateway.shutdown(),
+      drainMessages: (deadlineMs) => viewerMessageRepository.drainForShutdown(deadlineMs),
+      shutdownQueues: () =>
+        Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]).then(
+          () => undefined
+        ),
+      disconnectPrisma: async () => {
+        const { prisma } = await import("./db/prisma");
+        await prisma.$disconnect();
+      },
+    },
+    { deadlineMs: 10000 }
+  )
+    .then(() => {
+      clearTimeout(forceExitTimeout);
+      console.log("🏁 優雅關閉完成");
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error("❌ 優雅關閉失敗", error);
+      clearTimeout(forceExitTimeout);
+      process.exit(1);
+    });
 }
 
 // 註冊信號處理器
@@ -188,7 +174,13 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       const { warmupConnection } = await import("./db/prisma");
       const connectionReady = await warmupConnection(2, 8000);
       if (!connectionReady) {
-        logger.warn("Server", "Prisma 連線預熱失敗，將在首次請求時重試");
+        // 第 3 輪審查 M8：以前這裡寫「將在首次請求時重試」，但沒有任何
+        // 首次請求重試的路徑。實際的恢復路徑是 keep-alive（背景定時 ping）
+        // 與 update-live-status 每輪自行重試預熱。
+        logger.warn(
+          "Server",
+          "Prisma 連線預熱失敗，keep-alive 與 update-live-status 會在背景重試預熱"
+        );
       }
 
       // 0.05 嘗試連線 Redis（連不上則自動 fallback 到 In-Memory 模式）

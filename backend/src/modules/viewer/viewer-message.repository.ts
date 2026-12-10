@@ -167,6 +167,16 @@ export class ViewerMessageRepository {
   private flushTimer: NodeJS.Timeout | null = null;
   private flushInProgress = false;
   private flushRequested = false;
+  /**
+   * 飛行中的 flush（第 3 輪審查 H4）：關機排水要等它跑完，而不是睡 100ms
+   * 猜它跑完了。
+   */
+  private flushPromise: Promise<void> | null = null;
+  /**
+   * 關機排水進行中（第 3 輪審查 H4）：為 true 時 scheduleFlush 不再重排
+   * timer（行程都要退出了，排了也不會跑）。
+   */
+  private shuttingDown = false;
   private watchTimeFlushInProgress = false;
   private overflowDropCount = 0;
   private lastOverflowWarnAt = 0;
@@ -536,10 +546,65 @@ export class ViewerMessageRepository {
   }
 
   async flushPendingMessages(): Promise<void> {
-    if (this.messageBuffer.length === 0) {
+    // 第 3 輪審查 H4：messageBuffer 空了不代表沒事——retryBuffer 也可能有貨。
+    if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
       return;
     }
     await this.flushBuffers();
+  }
+
+  /**
+   * 關機排水（第 3 輪審查 H4）：由 shutdown.ts 呼叫。先擋掉之後的排程 flush，
+   * 等飛行中的 flush 跑完，把 retry buffer 一次性搬進來，再循環 flush 直到
+   * 兩個 buffer 都空或超過期限；剩下的記數回傳給呼叫端寫 log 後丟棄。
+   */
+  async drainForShutdown(deadlineMs: number): Promise<{ dropped: number }> {
+    this.shuttingDown = true;
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+
+    const deadline = Date.now() + Math.max(0, deadlineMs);
+    this.forcePromoteRetryMessages();
+
+    while (Date.now() < deadline) {
+      if (this.flushPromise) {
+        await this.flushPromise;
+      }
+      await this.flushBuffers();
+      if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
+        return { dropped: 0 };
+      }
+      // flushBuffers 失敗一批就停（等 retry 的 readyAt）；短暫等待再試，
+      // 也讓 disconnect 後飛行中的訊息有機會進 buffer。
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    const dropped = this.messageBuffer.length + this.retryBuffer.length;
+    this.messageBuffer = [];
+    this.retryBuffer = [];
+    return { dropped };
+  }
+
+  /**
+   * 關機時把 retry buffer 的項目一次性搬進 messageBuffer（第 3 輪審查 H4）：
+   * 不等 readyAt——關機後沒有「稍後」。只搬到 MESSAGE_BATCH_MAX_SIZE 為止；
+   * 失敗的批次會經正常路徑重排（retryCount +1、新的 readyAt），
+   * MESSAGE_BATCH_MAX_RETRIES 封頂，不會無限轉圈。
+   */
+  private forcePromoteRetryMessages(): void {
+    if (this.retryBuffer.length === 0) {
+      return;
+    }
+    const room = MESSAGE_BATCH_MAX_SIZE - this.messageBuffer.length;
+    if (room <= 0) {
+      return;
+    }
+    const promoted = this.retryBuffer.splice(0, room);
+    for (const entry of promoted) {
+      this.messageBuffer.push(entry.message);
+    }
   }
 
   private enqueueMessage(message: BufferedMessage): void {
@@ -576,7 +641,8 @@ export class ViewerMessageRepository {
   }
 
   private scheduleFlush(): void {
-    if (this.flushTimer) return;
+    // 第 3 輪審查 H4：關機排水進行中不再重排 timer，行程都要退出了。
+    if (this.shuttingDown || this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
       this.flushBuffers().catch((err) =>
         logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err)
@@ -624,13 +690,22 @@ export class ViewerMessageRepository {
     this.retryBuffer = pending;
   }
 
-  private async flushBuffers(): Promise<void> {
+  /**
+   * 第 3 輪審查 H4：flush 進行中時回傳飛行中的 promise（而不是直接 return），
+   * 關機排水才能等它跑完；新的一輪開始時才換 promise。
+   */
+  private flushBuffers(): Promise<void> {
     if (this.flushInProgress) {
       this.flushRequested = true;
-      return;
+      return this.flushPromise ?? Promise.resolve();
     }
 
     this.flushInProgress = true;
+    this.flushPromise = this.runFlushBuffers();
+    return this.flushPromise;
+  }
+
+  private async runFlushBuffers(): Promise<void> {
     this.flushRequested = false;
 
     if (this.flushTimer) {

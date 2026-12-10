@@ -76,6 +76,11 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
   warmupPromise = (async () => {
     logger.info("Prisma", "開始預熱連線...");
 
+    // 第 3 輪審查 M8：keep-alive 不管預熱成不成功都要跑。以前只在預熱成功
+    // 時啟動，預熱失敗就永遠沒人再試，isConnectionWarmed 卡在 false 直到
+    // 重啟；keep-alive 的 ping 成功時會自己把 isConnectionWarmed 翻回 true。
+    startConnectionKeepAlive();
+
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       let timeoutTimer: NodeJS.Timeout | null = null;
       try {
@@ -91,7 +96,6 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
 
         if (result) {
           isConnectionWarmed = true;
-          startConnectionKeepAlive();
           registerShutdownHooks();
           logger.info("Prisma", `連線預熱成功 (第 ${attempt} 次嘗試)`);
           return true;

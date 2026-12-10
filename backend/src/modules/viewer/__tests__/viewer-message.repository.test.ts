@@ -951,6 +951,123 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(flushSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("flushPendingMessages calls flushBuffers when only retryBuffer has entries (H4)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).retryBuffer = [
+      {
+        message: {
+          viewerId: "v",
+          channelId: "c",
+          messageText: "m",
+          messageType: "CHAT",
+          timestamp: new Date("2026-02-26T10:00:00.000Z"),
+          badges: null,
+          emotesUsed: null,
+          bitsAmount: null,
+          emoteCount: 0,
+          retryCount: 1,
+        },
+        readyAt: Date.now() + 10_000,
+      },
+    ];
+    const flushSpy = jest.spyOn(repo as any, "flushBuffers").mockResolvedValue(undefined);
+
+    await repo.flushPendingMessages();
+
+    expect(flushSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("drainForShutdown force-promotes unready retry entries and drains them (H4)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).retryBuffer = [
+      {
+        message: {
+          viewerId: "v",
+          channelId: "c",
+          messageText: "m",
+          messageType: "CHAT",
+          timestamp: new Date("2026-02-26T10:00:00.000Z"),
+          badges: null,
+          emotesUsed: null,
+          bitsAmount: null,
+          emoteCount: 0,
+          retryCount: 1,
+        },
+        readyAt: Date.now() + 10_000,
+      },
+    ];
+    jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+
+    const result = await repo.drainForShutdown(5000);
+
+    expect(result).toEqual({ dropped: 0 });
+    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect((repo as any).retryBuffer).toHaveLength(0);
+    // 排水後不再重排 timer。
+    expect((repo as any).shuttingDown).toBe(true);
+    (repo as any).scheduleFlush();
+    expect((repo as any).flushTimer).toBeNull();
+  });
+
+  it("drainForShutdown waits for an in-flight flush before draining (H4)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).messageBuffer.push({
+      viewerId: "v",
+      channelId: "c",
+      messageText: "m",
+      messageType: "CHAT",
+      timestamp: new Date("2026-02-26T10:00:00.000Z"),
+      badges: null,
+      emotesUsed: null,
+      bitsAmount: null,
+      emoteCount: 0,
+      retryCount: 0,
+    });
+    let resolveFlushBatch!: (value: boolean) => void;
+    const flushBatchPromise = new Promise<boolean>((resolve) => {
+      resolveFlushBatch = resolve;
+    });
+    jest.spyOn(repo as any, "flushBatch").mockReturnValue(flushBatchPromise);
+
+    void repo.flushBuffers();
+    const drainPromise = repo.drainForShutdown(5000);
+    let drainDone = false;
+    drainPromise.then(() => {
+      drainDone = true;
+    });
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+    expect(drainDone).toBe(false);
+
+    resolveFlushBatch(true);
+    await expect(drainPromise).resolves.toEqual({ dropped: 0 });
+  });
+
+  it("drainForShutdown returns the dropped count when the deadline passes (H4)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).messageBuffer.push({
+      viewerId: "v",
+      channelId: "c",
+      messageText: "m",
+      messageType: "CHAT",
+      timestamp: new Date("2026-02-26T10:00:00.000Z"),
+      badges: null,
+      emotesUsed: null,
+      bitsAmount: null,
+      emoteCount: 0,
+      retryCount: 0,
+    });
+    jest.spyOn(repo as any, "flushBatch").mockResolvedValue(false);
+
+    const drainPromise = repo.drainForShutdown(300);
+    await jest.advanceTimersByTimeAsync(500);
+
+    await expect(drainPromise).resolves.toEqual({ dropped: 1 });
+    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect((repo as any).retryBuffer).toHaveLength(0);
+  });
+
   it("logs overflow drop warning only when warn interval elapsed", async () => {
     const repo = new ViewerMessageRepository();
     (repo as any).messageBuffer = Array.from({ length: 3000 }, () => ({}));

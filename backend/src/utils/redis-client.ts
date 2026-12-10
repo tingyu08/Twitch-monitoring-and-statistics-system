@@ -63,21 +63,52 @@ export async function initRedis(): Promise<boolean> {
         maxRetriesPerRequest: 1,
         enableReadyCheck: true,
         lazyConnect: true, // 不自動連線，等手動 connect()
-        retryStrategy: () => null, // 連不上就放棄，不無限重試
+        // 第 3 輪審查 M4：以前 retryStrategy 回 null，斷線後永遠不重連，
+        // redisReady 還一直是 true。改成有上限的退避（ioredis 預設值），
+        // 斷線後背景持續重試。
+        retryStrategy: (times: number) => Math.min(times * 50, 2000),
       });
 
+      // 第 3 輪審查 M4：連線狀態只在狀態轉換時寫 log。以前 error handler
+      // 每次重試都 warn 一次，Redis 掛掉期間每約 2 秒洗一條 log。
       client.on("error", (error: unknown) => {
-        logger.warn("Redis", "Redis client error", error);
+        logger.debug("Redis", "Redis client error", error);
       });
 
-      await client.connect();
+      client.on("ready", () => {
+        if (!redisReady) {
+          logger.info("Redis", "Redis 已連線");
+        }
+        redisReady = true;
+      });
+
+      client.on("close", () => {
+        if (redisReady) {
+          logger.warn("Redis", "Redis 連線已中斷，將自動重連");
+        }
+        redisReady = false;
+      });
+
+      client.on("end", () => {
+        if (redisReady) {
+          logger.warn("Redis", "Redis 連線已結束");
+        }
+        redisReady = false;
+      });
+
+      // 第 3 輪審查 M4：先把 client 存起來再 connect。connect() 在 Redis
+      // 一開始就掛掉時會 reject，但 client 會在背景持續重連、ready 事件
+      // 到時把 redisReady 翻回 true；以前 catch 把 client 設回 null，
+      // 等於把這個正在重連的 client 漏掉，之後再 init 也只會建第二個。
       redisClient = client;
+      await client.connect();
       redisReady = true;
       logger.info("Redis", "Redis connected");
     } catch (error) {
-      logger.warn("Redis", "Redis 無法連線，將使用 In-Memory 模式", error);
-      redisClient = null;
+      // 不把 redisClient 設回 null：client 仍在背景按 retryStrategy 重連，
+      // ready 事件到時會自動恢復。只把旗標留在 false。
       redisReady = false;
+      logger.warn("Redis", "Redis 無法連線，將在背景持續重試（連上後自動恢復）", error);
     }
   })();
 

@@ -76,6 +76,24 @@ export class ChatListenerManager {
   }
 
   /**
+   * 優雅關閉（第 3 輪審查 H4）：先停健康檢查，再停分佈式協調器，最後斷開
+   * Twurple 聊天連線。quit 會一次離開所有頻道，不用逐一 leaveChannel；
+   * disconnect 也會清掉重試 timer，onDisconnect 不會再連回來。
+   * 注意：disconnect 後仍可能有飛行中的訊息在幾百毫秒後寫進 buffer
+   *（saveMessage 會先等 getCachedViewerId 的 DB 查詢），關機的 drain
+   * loop 要用 polling 吸收它們，不能只 flush 一次。
+   */
+  public async shutdown(): Promise<void> {
+    this.stop();
+
+    if (ENABLE_DISTRIBUTED_MODE) {
+      await distributedCoordinator.stop();
+    }
+
+    await twurpleChatService.disconnect();
+  }
+
+  /**
    * 請求監聽頻道
    */
   public async requestListen(
