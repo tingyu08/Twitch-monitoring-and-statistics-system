@@ -16,6 +16,11 @@ export interface JWTPayload {
   tokenVersion?: number; // 用於 Token 失效機制
   role: UserRole;
   tokenType: TokenType;
+  // Registered claims added by jsonwebtoken on sign; present on decoded tokens only.
+  // Must be stripped before re-signing, otherwise jwt.sign rejects `expiresIn`.
+  iat?: number;
+  exp?: number;
+  nbf?: number;
 }
 
 // P0 Security: Dedicated Extension JWT payload (minimal data exposure)

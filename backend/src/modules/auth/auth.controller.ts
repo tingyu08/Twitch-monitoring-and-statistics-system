@@ -248,32 +248,48 @@ export class AuthController {
       return res.status(401).json({ error: "Missing refresh token" });
     }
 
-    const payload = verifyRefreshToken(refreshToken);
-    if (!payload) {
-      return res.status(401).json({ error: "Invalid refresh token" });
-    }
-
-    // P0 Security Fix: Validate tokenVersion to prevent use of invalidated tokens
-    // After logout, tokenVersion is incremented, making old tokens invalid
-    if (payload.viewerId) {
-      const viewer = await getViewerAuthSnapshotById(payload.viewerId);
-
-      if (!viewer) {
-        return res.status(401).json({ error: "User not found" });
+    try {
+      const payload = verifyRefreshToken(refreshToken);
+      if (!payload) {
+        return res.status(401).json({ error: "Invalid refresh token" });
       }
 
-      // If tokenVersion in JWT doesn't match DB, token has been invalidated (user logged out)
-      if (payload.tokenVersion !== viewer.tokenVersion) {
-        invalidateViewerAuthSnapshot(payload.viewerId, viewer.twitchUserId);
-        clearAuthCookies(res);
-        return res.status(401).json({ error: "Token has been invalidated" });
-      }
-    }
+      // P0 Security Fix: Validate tokenVersion to prevent use of invalidated tokens
+      // After logout, tokenVersion is incremented, making old tokens invalid
+      if (payload.viewerId) {
+        const viewer = await getViewerAuthSnapshotById(payload.viewerId);
 
-    const { tokenType: _tokenType, ...rest } = payload;
-    const newAccess = signAccessToken(rest);
-    const newRefresh = signRefreshToken(rest);
-    setAuthCookies(res, newAccess, newRefresh);
-    return res.json({ message: "refreshed" });
+        if (!viewer) {
+          return res.status(401).json({ error: "User not found" });
+        }
+
+        // If tokenVersion in JWT doesn't match DB, token has been invalidated (user logged out)
+        if (payload.tokenVersion !== viewer.tokenVersion) {
+          invalidateViewerAuthSnapshot(payload.viewerId, viewer.twitchUserId);
+          clearAuthCookies(res);
+          return res.status(401).json({ error: "Token has been invalidated" });
+        }
+      }
+
+      // Strip registered claims from the decoded token: jsonwebtoken refuses to sign a payload
+      // that already has `exp` when `expiresIn` is also passed.
+      const {
+        tokenType: _tokenType,
+        iat: _iat,
+        exp: _exp,
+        nbf: _nbf,
+        ...rest
+      } = payload;
+      const newAccess = signAccessToken(rest);
+      const newRefresh = signRefreshToken(rest);
+      setAuthCookies(res, newAccess, newRefresh);
+      return res.json({ message: "refreshed" });
+    } catch (error) {
+      // 避免日誌洩漏敏感資訊（不記錄 token 內容）
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      const errorName = error instanceof Error ? error.name : "UnknownError";
+      authLogger.error("Token Refresh Error", { errorName, errorMessage });
+      return res.status(500).json({ error: "Failed to refresh token" });
+    }
   };
 }

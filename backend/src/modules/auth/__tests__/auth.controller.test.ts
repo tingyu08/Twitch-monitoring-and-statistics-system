@@ -7,6 +7,7 @@ import * as ViewerAuthSnapshotService from "../../viewer/viewer-auth-snapshot.se
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../../../config/env";
+import { authLogger } from "../../../utils/logger";
 
 // Must mock prisma before auth modules are loaded (auth.controller -> auth.service -> prisma)
 jest.mock("../../../db/prisma", () => ({
@@ -602,6 +603,112 @@ describe("AuthController", () => {
       // signAccessToken should NOT have tokenType in its argument
       const signAccessArgs = (JwtUtils.signAccessToken as jest.Mock).mock.calls[0][0];
       expect(signAccessArgs).not.toHaveProperty("tokenType");
+    });
+
+    it("should strip iat/exp/nbf registered claims from payload before signing", async () => {
+      mockReq.cookies = { refresh_token: "old_rt" };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
+        viewerId: "viewer-1",
+        twitchUserId: "twitch-1",
+        tokenVersion: 1,
+        tokenType: "refresh",
+        iat: 1700000000,
+        exp: 1700604800,
+        nbf: 1700000000,
+      });
+      (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("at2");
+      (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("rt2");
+
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      const signAccessArgs = (JwtUtils.signAccessToken as jest.Mock).mock.calls[0][0];
+      const signRefreshArgs = (JwtUtils.signRefreshToken as jest.Mock).mock.calls[0][0];
+      for (const args of [signAccessArgs, signRefreshArgs]) {
+        expect(args).not.toHaveProperty("iat");
+        expect(args).not.toHaveProperty("exp");
+        expect(args).not.toHaveProperty("nbf");
+        expect(args).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
+      }
+      expect(cookieMock).toHaveBeenCalledWith("auth_token", "at2", expect.any(Object));
+      expect(cookieMock).toHaveBeenCalledWith("refresh_token", "rt2", expect.any(Object));
+      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
+    });
+
+    it("should re-sign a real decoded refresh token (with iat/exp) using actual jwt utils", async () => {
+      const actualJwt = jest.requireActual<typeof JwtUtils>("../jwt.utils");
+      const oldRefresh = actualJwt.signRefreshToken({
+        viewerId: "viewer-1",
+        twitchUserId: "twitch-1",
+        displayName: "Viewer One",
+        role: "viewer",
+        tokenVersion: 1,
+      });
+      const decoded = actualJwt.verifyRefreshToken(oldRefresh);
+      expect(decoded).toHaveProperty("iat");
+      expect(decoded).toHaveProperty("exp");
+
+      // Guard: jsonwebtoken refuses to re-sign a payload that still carries `exp`,
+      // which is exactly what the refresh handler used to do.
+      const { tokenType: _tokenType, ...withClaims } = decoded!;
+      expect(() => actualJwt.signAccessToken(withClaims)).toThrow(/exp/);
+
+      mockReq.cookies = { refresh_token: oldRefresh };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(decoded);
+      (JwtUtils.signAccessToken as jest.Mock).mockImplementationOnce(actualJwt.signAccessToken);
+      (JwtUtils.signRefreshToken as jest.Mock).mockImplementationOnce(actualJwt.signRefreshToken);
+
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).not.toHaveBeenCalled();
+      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
+
+      const cookieValue = (name: string): string =>
+        cookieMock.mock.calls.find(([cookieName]) => cookieName === name)?.[1];
+      const newAccess = actualJwt.verifyAccessToken(cookieValue("auth_token"));
+      const newRefresh = actualJwt.verifyRefreshToken(cookieValue("refresh_token"));
+      expect(newAccess).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
+      expect(newRefresh).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
+      expect(newAccess!.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    });
+
+    it("should return 500 JSON and not set cookies when signing fails", async () => {
+      mockReq.cookies = { refresh_token: "old_rt" };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
+        streamerId: "s1",
+        tokenType: "refresh",
+      });
+      (JwtUtils.signAccessToken as jest.Mock).mockImplementationOnce(() => {
+        throw new Error("Bad options.expiresIn option the payload already has an exp property");
+      });
+
+      // Must resolve (not reject) so Express never sees an unhandled rejection
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(500);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Failed to refresh token" });
+      expect(cookieMock).not.toHaveBeenCalled();
+      expect(authLogger.error).toHaveBeenCalledWith(
+        "Token Refresh Error",
+        expect.objectContaining({ errorName: "Error" })
+      );
+    });
+
+    it("should return 500 JSON when the viewer snapshot lookup fails", async () => {
+      mockReq.cookies = { refresh_token: "old_rt" };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
+        viewerId: "viewer-1",
+        tokenVersion: 1,
+        tokenType: "refresh",
+      });
+      (ViewerAuthSnapshotService.getViewerAuthSnapshotById as jest.Mock).mockRejectedValueOnce(
+        new Error("db down")
+      );
+
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(500);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Failed to refresh token" });
+      expect(JwtUtils.signAccessToken).not.toHaveBeenCalled();
     });
   });
 
