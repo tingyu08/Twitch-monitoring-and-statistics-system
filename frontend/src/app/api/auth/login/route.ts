@@ -1,21 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { TWITCH_LOGIN_SCOPES } from "@/lib/auth/twitch-scopes";
 
-const OAUTH_SCOPES = [
-  "user:read:email",
-  "channel:read:subscriptions",
-  "analytics:read:games",
-  "analytics:read:extensions",
-  "channel:manage:broadcast",
-  "bits:read",
-  "chat:read",
-  "chat:edit",
-  "user:read:follows",
-  "user:read:subscriptions",
-  "user:read:blocked_users",
-  "user:manage:blocked_users",
-  "whispers:read",
-];
+const OAUTH_SCOPES = TWITCH_LOGIN_SCOPES;
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 

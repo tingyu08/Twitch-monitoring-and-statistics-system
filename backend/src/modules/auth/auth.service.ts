@@ -223,6 +223,19 @@ export async function handleStreamerTwitchCallback(
     ? new Date(Date.now() + tokenData.expires_in * 1000)
     : null;
 
+  // 第 2 輪審查 H3：若 Twitch 回應的實際 scope 含清單以外的 scope（例如
+  // 前端登入路由改了清單、後端沒跟上），記 warn 抓漂移；已存的 token 在
+  // 使用者重新登入前仍保有舊 scope，refresh 不會縮減。
+  if (tokenData.scope) {
+    const extraScopes = tokenData.scope.filter((scope) => !TWITCH_LOGIN_SCOPES.includes(scope));
+    if (extraScopes.length > 0) {
+      logger.warn(
+        "Auth",
+        `Twitch 授權回應含 TWITCH_LOGIN_SCOPES 以外的 scope：${extraScopes.join(", ")}`
+      );
+    }
+  }
+
   // 優化：使用 deleteMany + create 替代 findFirst + update/create
   // deleteMany 不會失敗即使沒有符合的記錄
   await prisma.$transaction([

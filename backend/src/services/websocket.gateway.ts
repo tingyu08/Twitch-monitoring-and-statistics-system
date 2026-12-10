@@ -4,6 +4,11 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import type Redis from "ioredis";
 import { logger } from "../utils/logger";
 import { getRedisClient } from "../utils/redis-client";
+import { verifySocketToken } from "../modules/auth/jwt.utils";
+import { getViewerAuthSnapshotById } from "../modules/viewer/viewer-auth-snapshot.service";
+
+// 第 2 輪審查 H1：每條 socket 最多加入的 channel 房間數，防 room-flooding。
+const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
 
 interface ViewerChannelStats {
   channelId: string;
@@ -30,6 +35,36 @@ export class WebSocketGateway {
   private readonly MAX_PENDING_UPDATES = Number(process.env.MAX_PENDING_CHANNEL_UPDATES || 5000);
   private readonly CORS_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
 
+  // 第 2 輪審查 H1：連線前先驗證 socket token。前端 socket 直接連後端、
+  // HttpOnly cookie 到不了 handshake，所以用 POST /api/auth/socket-token
+  // 簽發的 60 秒短效 token 做 auth（每次重連重新取）。匿名 handshake
+  // 直接拒絕——SocketProvider 只在有 user 時才連線。
+  // 驗證通過後把 viewerId 存在 socket.data，伺服器端直接加入 viewer 房間，
+  // 不再接受 client 傳來的 viewerId。
+  private registerAuthMiddleware(): void {
+    if (!this.io) return;
+    this.io.use(async (socket, next) => {
+      try {
+        const token = socket.handshake.auth?.token;
+        if (typeof token !== "string" || token.length === 0) {
+          return next(new Error("missing socket token"));
+        }
+        const payload = verifySocketToken(token);
+        if (!payload) {
+          return next(new Error("invalid socket token"));
+        }
+        const viewer = await getViewerAuthSnapshotById(payload.viewerId);
+        if (!viewer || payload.tokenVersion !== viewer.tokenVersion) {
+          return next(new Error("socket token invalidated"));
+        }
+        socket.data.viewerId = payload.viewerId;
+        next();
+      } catch (err) {
+        next(err instanceof Error ? err : new Error("socket auth failed"));
+      }
+    });
+  }
+
   public initialize(httpServer: HttpServer) {
     this.io = new Server(httpServer, {
       cors: {
@@ -42,6 +77,8 @@ export class WebSocketGateway {
       pingTimeout: 60000,
       pingInterval: 25000,
     });
+
+    this.registerAuthMiddleware();
 
     this.io.on("connection", (socket: Socket) => {
       this.handleConnection(socket);
@@ -89,10 +126,26 @@ export class WebSocketGateway {
   private handleConnection(socket: Socket) {
     logger.debug("WebSocket", `Client connected: ${socket.id}`);
 
+    // 第 2 輪審查 H1：viewer 房間由伺服器端依驗證過的 token 加入，
+    // 不再接受 client 傳來的 viewerId。
+    const viewerId = socket.data.viewerId as string | undefined;
+    if (viewerId) {
+      socket.join(`viewer:${viewerId}`);
+    }
+
     // P1 Memory: Join channel-specific rooms for targeted broadcasting
     socket.on("join-channel", (payload: string | { channelId?: string }) => {
       const channelId = typeof payload === "string" ? payload : payload?.channelId;
       if (channelId && typeof channelId === "string") {
+        // 第 2 輪審查 H1：每條 socket 的 channel 房間數上限，防 room-flooding。
+        const channelRooms = [...socket.rooms].filter((room) => room.startsWith("channel:"));
+        if (!socket.rooms.has(`channel:${channelId}`) && channelRooms.length >= MAX_CHANNEL_ROOMS_PER_SOCKET) {
+          logger.warn(
+            "WebSocket",
+            `Client ${socket.id} reached channel room limit (${MAX_CHANNEL_ROOMS_PER_SOCKET}), ignoring join-channel: ${channelId}`
+          );
+          return;
+        }
         socket.join(`channel:${channelId}`);
         // logger.debug("WebSocket", `Client ${socket.id} joined room: channel:${channelId}`);
       }
@@ -108,12 +161,11 @@ export class WebSocketGateway {
     });
 
     // P1 Memory: Join viewer-specific room for personal updates
-    socket.on("join-viewer", (payload: string | { viewerId?: string }) => {
-      const viewerId = typeof payload === "string" ? payload : payload?.viewerId;
-      if (viewerId && typeof viewerId === "string") {
-        socket.join(`viewer:${viewerId}`);
-        // logger.debug("WebSocket", `Client ${socket.id} joined room: viewer:${viewerId}`);
-      }
+    // 第 2 輪審查 H1：no-op。viewer 房間已在連線時由伺服器端依驗證過的
+    // token 加入；保留這個 handler 只是為了讓舊版前端 bundle 不會壞，
+    // 傳來的 viewerId 一律忽略。
+    socket.on("join-viewer", () => {
+      logger.debug("WebSocket", `Client ${socket.id} sent deprecated join-viewer (ignored)`);
     });
 
     socket.on("disconnect", (reason) => {
@@ -286,6 +338,16 @@ export class WebSocketGateway {
   public getConnectionCount(): number {
     if (!this.io) return 0;
     return this.io.sockets.sockets.size;
+  }
+
+  /**
+   * 第 2 輪審查 H1：斷開某位 viewer 的所有 socket（登出時呼叫）。
+   * 只 bump tokenVersion 不夠——已開的 socket 還會繼續收到 viewer 房間的
+   * 事件。經 Redis adapter 也有效。
+   */
+  public disconnectViewerSockets(viewerId: string): void {
+    if (!this.io) return;
+    this.io.in(`viewer:${viewerId}`).disconnectSockets();
   }
 
   public async shutdown(): Promise<void> {

@@ -12,7 +12,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuthSession();
   const t = useTranslations("common.notifications");
   const joinedChannelsRef = useRef<Set<string>>(new Set());
-  const joinedViewerRef = useRef<string | null>(null);
   const prevUserRef = useRef<typeof user>(null);
 
   // Event handlers for WebSocket lifecycle
@@ -20,11 +19,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     (socket: Socket) => {
       console.log("[SocketProvider] Connected:", socket.id);
 
-      // Re-join rooms on reconnect
-      if (user?.viewerId) {
-        socket.emit("join-viewer", user.viewerId);
-        joinedViewerRef.current = user.viewerId;
-      }
+      // 第 2 輪審查 H1：viewer 房間已由伺服器端在連線時依驗證過的 socket
+      // token 直接加入，不再由 client 發 join-viewer（舊事件已成 no-op）。
 
       // Re-join any previously joined channels
       joinedChannelsRef.current.forEach((channelId) => {
@@ -107,7 +103,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     } else if (!isLoggedIn && wasLoggedIn) {
       // User logged out
       joinedChannelsRef.current.clear();
-      joinedViewerRef.current = null;
       disconnect();
     }
   }, [user, connect, disconnect]);
@@ -177,14 +172,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       socket.off("stream.raid", handleStreamRaid);
     };
   }, [socket, t]);
-
-  // Join viewer room when user changes
-  useEffect(() => {
-    if (socket && connected && user?.viewerId && joinedViewerRef.current !== user.viewerId) {
-      socket.emit("join-viewer", user.viewerId);
-      joinedViewerRef.current = user.viewerId;
-    }
-  }, [socket, connected, user?.viewerId]);
 
   // Log reconnection attempts for debugging
   useEffect(() => {

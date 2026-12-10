@@ -11,8 +11,18 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 import { io, Socket } from "socket.io-client";
+import { httpClient } from "@/lib/api/httpClient";
 
 const SOCKET_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
+
+// 第 2 輪審查 H1：向後端換取 60 秒短效 socket token（POST /api/auth/socket-token，
+// 同源 rewrite，帶 HttpOnly cookie）。每次連線都重新取，不要快取。
+async function fetchSocketToken(): Promise<string> {
+  const data = await httpClient<{ token: string }>("/api/auth/socket-token", {
+    method: "POST",
+  });
+  return data.token;
+}
 
 // Reconnection constants
 const INITIAL_DELAY_MS = 1000; // 1 second
@@ -200,6 +210,18 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       reconnection: false,
       // Connection timeout
       timeout: 10000,
+      // 第 2 輪審查 H1：socket token 只有 60 秒效期，每次（重）連線都要
+      // 重新取一個新的，所以用 auth 函數而不是靜態 token。取 token 走
+      // 同源 /api rewrite（帶 HttpOnly cookie），失敗時交空物件讓
+      // 伺服器端 io.use 拒絕這次 handshake。
+      auth: (cb) => {
+        fetchSocketToken()
+          .then((token) => cb({ token }))
+          .catch((err) => {
+            console.error("[WebSocket] Failed to fetch socket token:", err);
+            cb({});
+          });
+      },
     });
 
     // Connection established

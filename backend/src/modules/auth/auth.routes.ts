@@ -5,6 +5,7 @@ import type { Response } from "express";
 import { prisma } from "../../db/prisma";
 import { getFollowedChannels } from "../viewer/viewer.service";
 import { logger } from "../../utils/logger";
+import { webSocketGateway } from "../../services/websocket.gateway";
 import {
   getViewerAuthSnapshotById,
   invalidateViewerAuthSnapshot,
@@ -24,6 +25,9 @@ const apiRouter = Router();
 apiRouter.get("/me", requireAuth(), getMeHandler);
 apiRouter.post("/logout", requireAuth(), logoutHandler);
 apiRouter.post("/refresh", authController.refresh);
+// 第 2 輪審查 H1：WebSocket 專用短效 token（60 秒，每次重連重新取）。
+// 走 /api/auth 掛載點，共用 apiLimiter（100/15min/IP）。
+apiRouter.post("/socket-token", requireAuth(), authController.getSocketToken);
 
 // Handler 函數（保留原有函數供測試使用）
 export async function getMeHandler(req: AuthRequest, res: Response): Promise<void> {
@@ -78,6 +82,14 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
     });
 
     invalidateViewerAuthSnapshot(req.user.viewerId, req.user.twitchUserId);
+
+    // 第 2 輪審查 H1：登出後已開的 socket 也要斷線，否則 tokenVersion 失效了
+    // 還繼續收 viewer 房間的事件（經 Redis adapter 也有效）。
+    try {
+      webSocketGateway.disconnectViewerSockets(req.user.viewerId);
+    } catch (err) {
+      logger.warn("AuthAPI", "Failed to disconnect viewer sockets on logout:", err);
+    }
   }
 
   if (req.user?.role === "viewer" && req.user.viewerId) {

@@ -4,8 +4,10 @@ import axios from "axios";
 import { handleStreamerTwitchCallback } from "./auth.service";
 import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import {
+  SOCKET_TOKEN_EXPIRES_IN_SECONDS,
   signAccessToken,
   signRefreshToken,
+  signSocketToken,
   verifyRefreshToken,
 } from "./jwt.utils";
 import { env } from "../../config/env";
@@ -274,6 +276,40 @@ export class AuthController {
       const errorName = error instanceof Error ? error.name : "UnknownError";
       authLogger.error("Token Refresh Error", { errorName, errorMessage });
       return res.status(500).json({ error: "Failed to refresh token" });
+    }
+  };
+
+  // 第 2 輪審查 H1：簽發 WebSocket 專用短效 token。前端 socket 直接連
+  // 後端、HttpOnly cookie 到不了 handshake，所以 socket 連線時用這個
+  // token 做 auth（每次重連都重新取一個；效期只有 60 秒）。
+  // 仿 getExtensionTokenHandler 的嚴格比對：登出後 tokenVersion 已遞增，
+  // 舊的 access token 不得再換發 socket token。no-store：token 不可被快取。
+  public getSocketToken = async (req: Request, res: Response) => {
+    try {
+      const viewerId = (req as { user?: { viewerId?: string } }).user?.viewerId;
+      if (!viewerId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      const viewer = await getViewerAuthSnapshotById(viewerId);
+      if (!viewer) {
+        return res.status(401).json({ error: "Viewer not found" });
+      }
+
+      const tokenVersion = (req as { user?: { tokenVersion?: number } }).user?.tokenVersion;
+      if (tokenVersion !== viewer.tokenVersion) {
+        return res.status(401).json({ error: "Token has been invalidated" });
+      }
+
+      const socketToken = signSocketToken(viewerId, viewer.tokenVersion);
+      res.set("Cache-Control", "no-store");
+      return res.json({
+        token: socketToken,
+        expiresIn: SOCKET_TOKEN_EXPIRES_IN_SECONDS,
+      });
+    } catch (error) {
+      authLogger.error("Socket Token Error", error);
+      return res.status(500).json({ error: "Failed to issue socket token" });
     }
   };
 }

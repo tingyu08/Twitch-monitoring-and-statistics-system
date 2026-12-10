@@ -2,7 +2,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../../config/env";
 
 export type UserRole = "streamer" | "viewer";
-export type TokenType = "access" | "refresh" | "extension";
+export type TokenType = "access" | "refresh" | "extension" | "socket";
 
 export interface JWTPayload {
   streamerId?: string;
@@ -88,6 +88,40 @@ export function verifyExtensionToken(token: string): ExtensionJWTPayload | null 
   try {
     const decoded = jwt.verify(token, env.jwtSecret) as ExtensionJWTPayload;
     if (decoded.tokenType !== "extension") return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+// 第 2 輪審查 H1：WebSocket 專用短效 token。前端 socket 直接連後端、
+// HttpOnly cookie 到不了 handshake，所以用 token auth；效期只有 60 秒，
+// 因為每次（重）連線都會重新取一個新的，靜態 token 放著不用也會過期。
+export interface SocketJWTPayload {
+  viewerId: string;
+  tokenVersion: number; // P1 Fix: 加入 tokenVersion 用於 Token 失效機制
+  tokenType: "socket";
+  iat?: number;
+  exp?: number;
+}
+
+export const SOCKET_TOKEN_EXPIRES_IN_SECONDS = 60;
+
+export function signSocketToken(viewerId: string, tokenVersion: number): string {
+  const payload: Omit<SocketJWTPayload, "iat" | "exp"> = {
+    viewerId,
+    tokenVersion,
+    tokenType: "socket",
+  };
+  return jwt.sign(payload, env.jwtSecret, {
+    expiresIn: SOCKET_TOKEN_EXPIRES_IN_SECONDS,
+  });
+}
+
+export function verifySocketToken(token: string): SocketJWTPayload | null {
+  try {
+    const decoded = jwt.verify(token, env.jwtSecret) as SocketJWTPayload;
+    if (decoded.tokenType !== "socket") return null;
     return decoded;
   } catch {
     return null;
