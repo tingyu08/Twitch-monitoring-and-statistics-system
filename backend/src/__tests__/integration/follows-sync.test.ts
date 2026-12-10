@@ -121,20 +121,23 @@ describe("Story 3.6: Sync User Follows Job", () => {
         .mockResolvedValueOnce([]); // No viewers
 
       // Mock: Twitch returns 2 followed channels
-      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue([
-        {
-          broadcasterId: "ext1",
-          broadcasterLogin: "external_streamer_1",
-          broadcasterName: "External Streamer 1",
-          followedAt: new Date(),
-        },
-        {
-          broadcasterId: "ext2",
-          broadcasterLogin: "external_streamer_2",
-          broadcasterName: "External Streamer 2",
-          followedAt: new Date(),
-        },
-      ]);
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [
+          {
+            broadcasterId: "ext1",
+            broadcasterLogin: "external_streamer_1",
+            broadcasterName: "External Streamer 1",
+            followedAt: new Date(),
+          },
+          {
+            broadcasterId: "ext2",
+            broadcasterLogin: "external_streamer_2",
+            broadcasterName: "External Streamer 2",
+            followedAt: new Date(),
+          },
+        ],
+        status: "complete",
+      });
 
       // Mock: No existing follows in DB
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
@@ -182,14 +185,17 @@ describe("Story 3.6: Sync User Follows Job", () => {
         ])
         .mockResolvedValueOnce([]);
 
-      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue([
-        {
-          broadcasterId: "ext1",
-          broadcasterLogin: "existing_channel",
-          broadcasterName: "Existing Channel",
-          followedAt: new Date(),
-        },
-      ]);
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [
+          {
+            broadcasterId: "ext1",
+            broadcasterLogin: "existing_channel",
+            broadcasterName: "Existing Channel",
+            followedAt: new Date(),
+          },
+        ],
+        status: "complete",
+      });
 
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -230,7 +236,10 @@ describe("Story 3.6: Sync User Follows Job", () => {
         .mockResolvedValueOnce([]);
 
       // User no longer follows any channels
-      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue([]);
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [],
+        status: "complete",
+      });
 
       // But has existing follow in DB
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
@@ -293,14 +302,17 @@ describe("Story 3.6: Sync User Follows Job", () => {
         ])
         .mockResolvedValueOnce([]);
 
-      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue([
-        {
-          broadcasterId: "inactive-ch",
-          broadcasterLogin: "reactivated_channel",
-          broadcasterName: "Reactivated Channel",
-          followedAt: new Date(),
-        },
-      ]);
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [
+          {
+            broadcasterId: "inactive-ch",
+            broadcasterLogin: "reactivated_channel",
+            broadcasterName: "Reactivated Channel",
+            followedAt: new Date(),
+          },
+        ],
+        status: "complete",
+      });
 
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -372,14 +384,17 @@ describe("Story 3.6: Sync User Follows Job", () => {
         .mockResolvedValueOnce([]);
 
       // Both follow the same channel
-      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue([
-        {
-          broadcasterId: "shared-ch",
-          broadcasterLogin: "shared_channel",
-          broadcasterName: "Shared Channel",
-          followedAt: new Date(),
-        },
-      ]);
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [
+          {
+            broadcasterId: "shared-ch",
+            broadcasterLogin: "shared_channel",
+            broadcasterName: "Shared Channel",
+            followedAt: new Date(),
+          },
+        ],
+        status: "complete",
+      });
 
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -405,6 +420,91 @@ describe("Story 3.6: Sync User Follows Job", () => {
       expect(result.usersProcessed).toBe(2);
       expect(result.channelsCreated).toBe(0); // Already exists
       expect(result.followsCreated).toBe(2); // Both users have follow records (1 per user)
+    });
+
+    it("should not delete follows when the follow list is incomplete (error)", async () => {
+      (prisma.twitchToken.findMany as jest.Mock)
+        .mockResolvedValueOnce([
+          {
+            streamerId: "s1",
+            streamer: { twitchUserId: "twitch123" },
+            accessToken: "token123",
+          },
+        ])
+        .mockResolvedValueOnce([]);
+
+      // Twitch API failed midway: partial list, must not be used for deletion
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [],
+        status: "error",
+      });
+
+      // But has existing follow in DB
+      (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "uf1",
+          userId: "s1",
+          channelId: "ch1",
+          channel: { twitchChannelId: "old-channel" },
+        },
+      ]);
+
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.userFollow.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+      const result = await job.execute();
+
+      expect(result.followsRemoved).toBe(0);
+      expect(result.usersFailed).toBe(1);
+      expect(result.usersProcessed).toBe(0);
+      expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("should not delete follows when the follow list is truncated", async () => {
+      (prisma.twitchToken.findMany as jest.Mock)
+        .mockResolvedValueOnce([
+          {
+            streamerId: "s1",
+            streamer: { twitchUserId: "twitch123" },
+            accessToken: "token123",
+          },
+        ])
+        .mockResolvedValueOnce([]);
+
+      // List truncated at MAX_FOLLOWS: known incomplete, must not be used for deletion
+      (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+        items: [
+          {
+            broadcasterId: "ext1",
+            broadcasterLogin: "external_streamer_1",
+            broadcasterName: "External Streamer 1",
+            followedAt: new Date(),
+          },
+        ],
+        status: "truncated",
+      });
+
+      (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "uf1",
+          userId: "s1",
+          channelId: "ch1",
+          channel: { twitchChannelId: "old-channel" },
+        },
+      ]);
+
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.userFollow.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+      const result = await job.execute();
+
+      expect(result.followsRemoved).toBe(0);
+      expect(result.usersTruncated).toBe(1);
+      expect(result.usersProcessed).toBe(1);
+      expect(result.usersFailed).toBe(0);
+      expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
     });
   });
 });

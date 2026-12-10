@@ -359,6 +359,19 @@ describe("TwurpleHelixService", () => {
       expect(logger.error).toHaveBeenCalled();
     });
 
+    it("getStreamsByUserIdsStrict throws on exception instead of returning empty", async () => {
+      mockStreamsApi.getStreamsByUserIds.mockRejectedValue(new Error("boom"));
+
+      await expect(twurpleHelixService.getStreamsByUserIdsStrict(["1"])).rejects.toThrow("boom");
+    });
+
+    it("getStreamsByUserIdsStrict returns empty without calling API when ids are empty", async () => {
+      const result = await twurpleHelixService.getStreamsByUserIdsStrict([]);
+
+      expect(result).toEqual([]);
+      expect(mockStreamsApi.getStreamsByUserIds).not.toHaveBeenCalled();
+    });
+
     it("isChannelLive returns true only for live stream type", async () => {
       mockStreamsApi.getStreamByUserId.mockResolvedValueOnce({
         id: "s1",
@@ -444,8 +457,10 @@ describe("TwurpleHelixService", () => {
         tokenInfo
       );
 
-      expect(firstResult).toHaveLength(1);
-      expect(secondResult).toHaveLength(1);
+      expect(firstResult.items).toHaveLength(1);
+      expect(firstResult.status).toBe("complete");
+      expect(secondResult.items).toHaveLength(1);
+      expect(secondResult.status).toBe("complete");
       expect(mockRefreshingAuthProviderCtor).toHaveBeenCalledTimes(1);
       expect(mockApiClientCtor).toHaveBeenCalledTimes(1);
     });
@@ -616,7 +631,8 @@ describe("TwurpleHelixService", () => {
 
       const result = await twurpleHelixService.getFollowedChannels("user-max", "legacy-token-1234567890123456");
 
-      expect(result).toHaveLength(2000);
+      expect(result.items).toHaveLength(2000);
+      expect(result.status).toBe("truncated");
       expect(logger.warn).toHaveBeenCalled();
     });
 
@@ -627,7 +643,7 @@ describe("TwurpleHelixService", () => {
 
       const result = await twurpleHelixService.getFollowedChannels("user-fail", "legacy-token-1234");
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ items: [], status: "error" });
       expect(logger.error).toHaveBeenCalled();
     });
   });

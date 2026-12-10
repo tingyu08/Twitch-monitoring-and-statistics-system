@@ -11,7 +11,11 @@ import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
-import { twurpleHelixService } from "../services/twitch-helix.service";
+import {
+  twurpleHelixService,
+  type FollowedChannel,
+  type FollowedChannelsStatus,
+} from "../services/twitch-helix.service";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
@@ -418,6 +422,8 @@ export interface SyncUserFollowsResult {
   channelsDeactivated: number;
   // Monitoring fields
   usersFailed: number;
+  /** 追蹤清單被截斷（超過 MAX_FOLLOWS）的人數：同步算成功，但刪除被跳過 */
+  usersTruncated: number;
   totalMonitoredChannels: number;
   executionTimeMs: number;
 }
@@ -459,6 +465,7 @@ export class SyncUserFollowsJob {
         followsRemoved: 0,
         channelsDeactivated: 0,
         usersFailed: 0,
+        usersTruncated: 0,
         totalMonitoredChannels: 0,
         executionTimeMs: 0,
       };
@@ -478,6 +485,7 @@ export class SyncUserFollowsJob {
         followsRemoved: 0,
         channelsDeactivated: 0,
         usersFailed: 0,
+        usersTruncated: 0,
         totalMonitoredChannels: 0,
         executionTimeMs: 0,
       };
@@ -490,6 +498,7 @@ export class SyncUserFollowsJob {
       followsRemoved: 0,
       channelsDeactivated: 0,
       usersFailed: 0,
+      usersTruncated: 0,
       totalMonitoredChannels: 0,
       executionTimeMs: 0,
     };
@@ -513,6 +522,7 @@ export class SyncUserFollowsJob {
                 const userResult = await this.syncUserFollows(user);
                 return {
                   success: true,
+                  followStatus: userResult.followStatus,
                   channelsCreated: userResult.channelsCreated,
                   followsCreated: userResult.followsCreated,
                   followsRemoved: userResult.followsRemoved,
@@ -521,6 +531,7 @@ export class SyncUserFollowsJob {
                 logger.error("Jobs", `同步使用者 ${user.twitchUserId} 追蹤名單失敗`, error);
                 return {
                   success: false,
+                  followStatus: "error" as FollowedChannelsStatus,
                   channelsCreated: 0,
                   followsCreated: 0,
                   followsRemoved: 0,
@@ -532,7 +543,16 @@ export class SyncUserFollowsJob {
 
         for (const taskResult of taskResults) {
           if (taskResult.success) {
-            result.usersProcessed++;
+            // 清單抓取失敗（error）算失敗：upsert 的資料保留，但不計入已處理；
+            // 清單被截斷（truncated）算成功，但另外計數（每輪都可能發生，不能算失敗）。
+            if (taskResult.followStatus === "error") {
+              result.usersFailed++;
+            } else {
+              result.usersProcessed++;
+              if (taskResult.followStatus === "truncated") {
+                result.usersTruncated++;
+              }
+            }
             result.channelsCreated += taskResult.channelsCreated;
             result.followsCreated += taskResult.followsCreated;
             result.followsRemoved += taskResult.followsRemoved;
@@ -557,7 +577,9 @@ export class SyncUserFollowsJob {
         `✅ Sync User Follows Job 完成: ${result.usersProcessed} 使用者, ` +
           `${result.channelsCreated} 新頻道, ${result.followsCreated} 新追蹤, ` +
           `${result.followsRemoved} 移除追蹤, ${result.channelsDeactivated} 停用頻道, ` +
-          `${result.usersFailed} 失敗, ${result.totalMonitoredChannels} 監控中, ` +
+          `${result.usersFailed} 失敗, ` +
+          (result.usersTruncated > 0 ? `${result.usersTruncated} 截斷, ` : "") +
+          `${result.totalMonitoredChannels} 監控中, ` +
           `耗時 ${result.executionTimeMs}ms`
       );
 
@@ -715,11 +737,13 @@ export class SyncUserFollowsJob {
     channelsCreated: number;
     followsCreated: number;
     followsRemoved: number;
+    followStatus: FollowedChannelsStatus;
   }> {
     const result = {
       channelsCreated: 0,
       followsCreated: 0,
       followsRemoved: 0,
+      followStatus: "complete" as FollowedChannelsStatus,
     };
 
     // 1. 從 Twitch 獲取追蹤名單 (使用完整 Token 資訊以支援自動刷新)
@@ -727,16 +751,18 @@ export class SyncUserFollowsJob {
     const decryptedRefreshToken = user.refreshToken ? decryptToken(user.refreshToken) : "";
 
     // 使用 tokenInfo 參數以支援 Token 自動刷新
-    const followedChannels = await twurpleHelixService.getFollowedChannels(
-      user.twitchUserId,
-      undefined, // 不使用舊的 userAccessToken 參數
-      {
-        accessToken: decryptedAccessToken,
-        refreshToken: decryptedRefreshToken,
-        expiresAt: user.expiresAt,
-        tokenId: user.tokenId,
-      }
-    );
+    const { items: followedChannels, status: followStatus } =
+      await twurpleHelixService.getFollowedChannels(
+        user.twitchUserId,
+        undefined, // 不使用舊的 userAccessToken 參數
+        {
+          accessToken: decryptedAccessToken,
+          refreshToken: decryptedRefreshToken,
+          expiresAt: user.expiresAt,
+          tokenId: user.tokenId,
+        }
+      );
+    result.followStatus = followStatus;
 
     // 2. 獲取目前資料庫中的追蹤記錄（只 select 需要的欄位以減少記憶體）
     const existingFollows = await this.withDbRetry(() =>
@@ -824,7 +850,7 @@ export class SyncUserFollowsJob {
       broadcasterLogin: string;
     }> = [];
     const channelsToUpdate: string[] = [];
-    const newFollowedChannels: typeof followedChannels = [];
+    const newFollowedChannels: FollowedChannel[] = [];
 
     for (const follow of followedChannels) {
       const existingFollow = existingFollowMap.get(follow.broadcasterId);
@@ -1026,6 +1052,17 @@ export class SyncUserFollowsJob {
     }
 
     // 7. 批量刪除不再追蹤的記錄
+    // 只有追蹤清單完整時才能刪除：API 中途失敗或清單被截斷時，沒出現的頻道
+    // 很可能只是沒抓到，刪掉會讓使用者失去追蹤、甚至停用該頻道的監控。
+    // 不完整時只跳過刪除（已抓到的追蹤照常 upsert），留待下次同步再處理。
+    if (followStatus !== "complete") {
+      logger.warn(
+        "Jobs",
+        `追蹤清單不完整（${followStatus}），跳過刪除步驟：使用者 ${user.twitchUserId}`
+      );
+      scheduleSummaryRefresh(user.id);
+      return result;
+    }
     const followIdsToDelete = Array.from(existingFollowMap.values()).map(
       (f: ExistingFollow) => f.id
     );
@@ -1431,11 +1468,19 @@ export async function triggerFollowSyncForUser(
 
     let fetchedFollowCount = 0;
     let pendingChunk: FollowedChannelRecord[] = [];
-
-    for await (const follow of twurpleHelixService.iterateFollowedChannels(
+    // 用 yield* 包裝拿 generator 的回傳值（完整性狀態）；中途 break 或 throw 時
+    // 拿不到回傳值（yield* 回傳 undefined），followStatus 保持預設的 "error"，
+    // 刪除一定會被跳過。
+    let followStatus: FollowedChannelsStatus = "error";
+    const followIterator = twurpleHelixService.iterateFollowedChannels(
       viewer.twitchUserId,
       accessToken
-    )) {
+    );
+    async function* trackedFollows(): AsyncGenerator<FollowedChannel, void, void> {
+      followStatus = (yield* followIterator) ?? "error";
+    }
+
+    for await (const follow of trackedFollows()) {
       pendingChunk.push({
         broadcasterId: follow.broadcasterId,
         broadcasterLogin: follow.broadcasterLogin,
@@ -1459,6 +1504,17 @@ export async function triggerFollowSyncForUser(
     logger.info("Jobs", `📋 從 Twitch 取得 ${fetchedFollowCount} 個追蹤頻道`);
 
     // 批次刪除不再追蹤的記錄（修復 N+1 問題）
+    // 只有清單完整時才能刪除；不完整時跳過（已抓到的追蹤照常保留），留待下次同步。
+    if (followStatus !== "complete") {
+      logger.warn(
+        "Jobs",
+        `追蹤清單不完整（${followStatus}），跳過刪除步驟：使用者 ${viewer.twitchUserId}`
+      );
+      logger.info("Jobs", `✅ 追蹤同步完成（清單不完整，未刪除）: 新增 ${created}, 移除 0`);
+      scheduleSummaryRefresh(viewerId);
+      scheduleLiveStatusRefresh();
+      return;
+    }
     const oldFollowIds = Array.from(existingFollowMap.values()).map(
       (f: TriggerExistingFollow) => f.id
     );

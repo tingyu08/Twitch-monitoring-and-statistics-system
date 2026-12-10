@@ -1,6 +1,7 @@
 import { StreamStatusJob } from "../stream-status.job";
 import { prisma } from "../../db/prisma";
 import { unifiedTwitchService } from "../../services/unified-twitch.service";
+import { chatListenerManager } from "../../services/chat-listener-manager";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 
 jest.mock("node-cron", () => ({
@@ -21,6 +22,7 @@ jest.mock("../../db/prisma", () => ({
 jest.mock("../../services/unified-twitch.service", () => ({
   unifiedTwitchService: {
     getStreamsByUserIds: jest.fn().mockResolvedValue([]),
+    getStreamsByUserIdsStrict: jest.fn().mockResolvedValue([]),
   },
 }));
 
@@ -67,6 +69,7 @@ describe("StreamStatusJob resilience", () => {
     (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
     (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([]);
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
   });
 
   it("skips execution when circuit breaker is active", async () => {
@@ -81,6 +84,8 @@ describe("StreamStatusJob resilience", () => {
       offline: 0,
       newSessions: 0,
       endedSessions: 0,
+      skipped: 0,
+      degraded: false,
     });
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
   });
@@ -104,7 +109,7 @@ describe("StreamStatusJob resilience", () => {
 
     await job.execute();
 
-    expect(unifiedTwitchService.getStreamsByUserIds).not.toHaveBeenCalled();
+    expect(unifiedTwitchService.getStreamsByUserIdsStrict).not.toHaveBeenCalled();
     expect(prisma.streamSession.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
@@ -117,5 +122,85 @@ describe("StreamStatusJob resilience", () => {
         }),
       })
     );
+  });
+
+  it("skips channels whose batch query fails instead of ending their sessions", async () => {
+    const job = new StreamStatusJob();
+    const startedAt = new Date("2026-03-11T10:00:00.000Z");
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: true,
+        lastLiveCheckAt: null,
+        currentViewerCount: 10,
+        currentTitle: "Old",
+        currentGameName: "Game",
+        currentStreamStartedAt: startedAt,
+      },
+    ]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "s1",
+        channelId: "c1",
+        startedAt,
+        avgViewers: 10,
+        peakViewers: 10,
+        title: "Old",
+        category: "Game",
+      },
+    ]);
+    // 首次與重試都失敗：該批頻道必須被跳過，而不是當成離線
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockRejectedValue(
+      new Error("twitch api down")
+    );
+
+    const result = await job.execute();
+
+    expect(result.skipped).toBe(1);
+    expect(result.degraded).toBe(true);
+    expect(result.endedSessions).toBe(0);
+    expect(result.offline).toBe(0);
+    expect(prisma.streamSession.update).not.toHaveBeenCalled();
+    expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed batch once before skipping it", async () => {
+    const job = new StreamStatusJob();
+    const startedAt = new Date("2026-03-11T10:00:00.000Z");
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: false,
+        lastLiveCheckAt: null,
+        currentViewerCount: 0,
+        currentTitle: "",
+        currentGameName: "",
+        currentStreamStartedAt: null,
+      },
+    ]);
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock)
+      .mockRejectedValueOnce(new Error("transient network error"))
+      .mockResolvedValueOnce([
+        {
+          id: "stream-1",
+          userId: "t1",
+          userName: "demo",
+          title: "Live now",
+          gameName: "Game",
+          viewerCount: 42,
+          startedAt,
+        },
+      ]);
+
+    const result = await job.execute();
+
+    expect(unifiedTwitchService.getStreamsByUserIdsStrict).toHaveBeenCalledTimes(2);
+    expect(result.skipped).toBe(0);
+    expect(result.newSessions).toBe(1);
+    expect(result.online).toBe(1);
   });
 });

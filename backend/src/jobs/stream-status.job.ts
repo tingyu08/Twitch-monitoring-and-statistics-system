@@ -69,6 +69,10 @@ export interface StreamStatusResult {
   offline: number;
   newSessions: number;
   endedSessions: number;
+  /** 查詢失敗而跳過的頻道數（保持原狀態，不結束 session、不停監聽） */
+  skipped: number;
+  /** 本輪是否有任何批次查詢失敗（結果不完整） */
+  degraded: boolean;
 }
 
 export class StreamStatusJob {
@@ -104,6 +108,8 @@ export class StreamStatusJob {
         offline: 0,
         newSessions: 0,
         endedSessions: 0,
+        skipped: 0,
+        degraded: false,
       };
     }
 
@@ -115,6 +121,8 @@ export class StreamStatusJob {
         offline: 0,
         newSessions: 0,
         endedSessions: 0,
+        skipped: 0,
+        degraded: false,
       };
     }
 
@@ -131,6 +139,8 @@ export class StreamStatusJob {
         offline: 0,
         newSessions: 0,
         endedSessions: 0,
+        skipped: 0,
+        degraded: false,
       };
     }
 
@@ -140,6 +150,8 @@ export class StreamStatusJob {
       offline: 0,
       newSessions: 0,
       endedSessions: 0,
+      skipped: 0,
+      degraded: false,
     };
 
     // 設定超時保護 - 使用 AbortController 模式
@@ -152,6 +164,8 @@ export class StreamStatusJob {
       await this.doExecute(result, () => timeoutTriggered);
 
       const duration = Date.now() - startTime;
+      const skippedNote = result.skipped > 0 ? `、${result.skipped} 個跳過` : "";
+      const degradedNote = result.degraded ? "（degraded：本輪查詢全部失敗）" : "";
 
       // 檢查是否因超時而提前結束
       if (timeoutTriggered) {
@@ -163,12 +177,12 @@ export class StreamStatusJob {
         // 只在有新場次或結束場次時輸出 info
         logger.info(
           "JOB",
-          `開播狀態任務完成（${duration}ms）：${result.online} 個開播、${result.offline} 個離線、${result.newSessions} 個新場次、${result.endedSessions} 個結束場次`
+          `開播狀態任務完成（${duration}ms）：${result.online} 個開播、${result.offline} 個離線、${result.newSessions} 個新場次、${result.endedSessions} 個結束場次${skippedNote}${degradedNote}`
         );
       } else {
         logger.debug(
           "JOB",
-          `開播狀態任務完成（${duration}ms）：${result.online} 個開播、${result.offline} 個離線`
+          `開播狀態任務完成（${duration}ms）：${result.online} 個開播、${result.offline} 個離線${skippedNote}${degradedNote}`
         );
       }
 
@@ -237,9 +251,31 @@ export class StreamStatusJob {
       staleTwitchChannelIds.push(channel.twitchChannelId);
     }
 
-    const liveStreams = await this.fetchStreamStatuses(staleTwitchChannelIds);
+    const { streams: liveStreams, failedChannelIds } = await this.fetchStreamStatuses(
+      staleTwitchChannelIds
+    );
     for (const stream of liveStreams) {
       liveStreamMap.set(stream.userId, stream);
+    }
+
+    // 查詢失敗的頻道本輪完全跳過：不計 online/offline、不結束 session、
+    // 不停聊天監聽（第 1 輪審查 #13）。注意 endStreamSession 用 new Date() 當
+    // 結束時間，跳過只會讓直播時長晚一輪（約 5 分鐘）結算，遠好過誤判下播。
+    const failedChannelIdSet = new Set(failedChannelIds);
+    if (failedChannelIds.length > 0) {
+      result.skipped = failedChannelIds.length;
+      if (
+        staleTwitchChannelIds.length > 0 &&
+        failedChannelIds.length === staleTwitchChannelIds.length
+      ) {
+        result.degraded = true;
+        logger.error(
+          "JOB",
+          "開播狀態查詢全部失敗，本輪結果不可靠（degraded），所有頻道狀態保持不變"
+        );
+      } else {
+        logger.warn("JOB", `開播狀態查詢失敗，跳過 ${failedChannelIds.length} 個頻道`);
+      }
     }
 
     logger.debug(
@@ -260,6 +296,11 @@ export class StreamStatusJob {
 
     // 將任務分組進行並行處理
     const tasks = channels.map((channel) => async () => {
+      // 查詢失敗的頻道：跳過整個 task（連 stopListening 也不能跑），保持原狀態
+      if (failedChannelIdSet.has(channel.twitchChannelId)) {
+        return;
+      }
+
       // 檢查是否已超時
       if (isTimedOut()) return;
 
@@ -363,10 +404,25 @@ export class StreamStatusJob {
 
   /**
    * 批次查詢開播狀態
+   *
+   * 失敗的批次會原地重試一次（間隔約 1 秒，補網路錯誤與 5xx；Twurple 內部
+   * 會處理 429 排隊）；重試仍失敗時，該批頻道會列入 failedChannelIds，
+   * 由呼叫端跳過（保持原狀態），絕對不能當成離線處理（第 1 輪審查 #13）。
    */
-  private async fetchStreamStatuses(twitchChannelIds: string[]) {
+  private async fetchStreamStatuses(twitchChannelIds: string[]): Promise<{
+    streams: Array<{
+      id: string;
+      userId: string;
+      userName: string;
+      title: string;
+      gameName: string;
+      viewerCount: number;
+      startedAt: Date;
+    }>;
+    failedChannelIds: string[];
+  }> {
     if (twitchChannelIds.length === 0) {
-      return [];
+      return { streams: [], failedChannelIds: [] };
     }
 
     const allStreams: Array<{
@@ -378,16 +434,25 @@ export class StreamStatusJob {
       viewerCount: number;
       startedAt: Date;
     }> = [];
+    const failedChannelIds: string[] = [];
 
     // 分批查詢 (每批最多 100 個)
     for (let i = 0; i < twitchChannelIds.length; i += MAX_CHANNELS_PER_BATCH) {
       const batch = twitchChannelIds.slice(i, i + MAX_CHANNELS_PER_BATCH);
 
       try {
-        const streams = await unifiedTwitchService.getStreamsByUserIds(batch);
+        const streams = await unifiedTwitchService.getStreamsByUserIdsStrict(batch);
         allStreams.push(...streams);
       } catch (error) {
-        logger.error("JOB", `批次查詢失敗（${i}-${i + batch.length}）`, error);
+        logger.warn("JOB", `批次查詢失敗（${i}-${i + batch.length}），1 秒後重試一次`, error);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          const streams = await unifiedTwitchService.getStreamsByUserIdsStrict(batch);
+          allStreams.push(...streams);
+        } catch (retryError) {
+          logger.error("JOB", `批次查詢重試失敗，跳過 ${batch.length} 個頻道`, retryError);
+          failedChannelIds.push(...batch);
+        }
       }
 
       // 記憶體/CPU 優化：僅在記憶體壓力高時短暫休息
@@ -396,7 +461,7 @@ export class StreamStatusJob {
       }
     }
 
-    return allStreams;
+    return { streams: allStreams, failedChannelIds };
   }
 
   private hasFreshChannelStatus(channel: MonitoredChannel, now: Date): boolean {

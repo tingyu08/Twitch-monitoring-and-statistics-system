@@ -6,6 +6,7 @@ import { unifiedTwitchService } from "../../services/unified-twitch.service";
 jest.mock("../../services/unified-twitch.service", () => ({
   unifiedTwitchService: {
     getStreamsByUserIds: jest.fn(),
+    getStreamsByUserIdsStrict: jest.fn(),
     getChannelInfo: jest.fn(),
     getChannelInfoById: jest.fn(),
     getChannelInfoByIds: jest.fn(),
@@ -58,7 +59,7 @@ describe("Story 3.3: Jobs Integration", () => {
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]); // Mock active sessions
       (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "s1" });
-      (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         {
           id: "s1",
           userId: "t1",
@@ -93,7 +94,7 @@ describe("Story 3.3: Jobs Integration", () => {
         { id: "s1", channelId: "c1" },
       ]); // Mock active sessions
       (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "s1" });
-      (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         {
           id: "s1",
           userId: "t1",

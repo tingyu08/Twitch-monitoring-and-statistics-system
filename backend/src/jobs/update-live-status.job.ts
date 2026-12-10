@@ -487,8 +487,10 @@ export async function updateLiveStatusFn() {
 
     // 2. 初始化 API Client (使用單例模式或確保釋放)
     // 這裡我們直接使用 twurpleHelixService 封裝好的方法，它已經處理了 ApiClient 的生命週期
-    // 但是這裡需要批量查詢，twurpleHelixService.getStreamsByUserIds 已經有實現
+    // 但是這裡需要批量查詢，twurpleHelixService.getStreamsByUserIdsStrict 已經有實現
     // 所以我們不需要在這裡手動初始化 ApiClient
+    // 注意：必須用 Strict 版——寬容版失敗時回傳空陣列，會把開播中的頻道誤寫成
+    // 離線並推播下播，還會讓 stream-status 誤信新鮮快照而結束 session（第 1 輪審查 #13）
 
     const { twurpleHelixService } = await import("../services/twitch-helix.service");
 
@@ -513,6 +515,7 @@ export async function updateLiveStatusFn() {
     let processedCount = 0;
     let onlineChanges = 0;
     let offlineChanges = 0;
+    let skippedBatchCount = 0;
     let checkUpdateBudget = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE;
 
     let cursorId: string | undefined;
@@ -572,7 +575,7 @@ export async function updateLiveStatusFn() {
         const changedTwitchIds = new Set<string>();
 
         try {
-          const streams = await twurpleHelixService.getStreamsByUserIds(twitchIds);
+          const streams = await twurpleHelixService.getStreamsByUserIdsStrict(twitchIds);
           const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
 
           for (const channel of batch) {
@@ -698,7 +701,10 @@ export async function updateLiveStatusFn() {
             }
           }
         } catch (err) {
-          logger.error("Jobs", `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}）`, err);
+          // 查詢失敗：整批跳過，不寫狀態、不推播、不更新 lastLiveCheckAt，
+          // 下次執行再查。絕對不能把查不到的頻道當成離線。
+          skippedBatchCount++;
+          logger.error("Jobs", `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`, err);
         }
 
         if (i + BATCH_SIZE < channels.length) {
@@ -726,15 +732,16 @@ export async function updateLiveStatusFn() {
 
     // 4. 輸出結果
     const duration = Date.now() - startTime;
+    const skippedNote = skippedBatchCount > 0 ? `，${skippedBatchCount} 批查詢失敗已跳過` : "";
     if (onlineChanges > 0 || offlineChanges > 0) {
       logger.info(
         "Jobs",
-        `直播狀態更新: ${onlineChanges} 個上線, ${offlineChanges} 個下線 (${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates}/${processedCount}) [${duration}ms]`
+        `直播狀態更新: ${onlineChanges} 個上線, ${offlineChanges} 個下線 (${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates}/${processedCount}${skippedNote}) [${duration}ms]`
       );
     } else {
       logger.debug(
         "Jobs",
-        `✅ 直播狀態更新完成: 已檢查 ${processedCount} 個頻道, ${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates} [${duration}ms]`
+        `✅ 直播狀態更新完成: 已檢查 ${processedCount} 個頻道, ${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates}${skippedNote} [${duration}ms]`
       );
     }
 

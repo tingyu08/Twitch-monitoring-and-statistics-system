@@ -428,6 +428,15 @@ export class UnifiedTwitchService {
     return twurpleHelixService.getStreamsByUserIds(userIds);
   }
 
+  /**
+   * 批量獲取直播狀態詳細資訊（嚴格版）：失敗時 throw。
+   * 會據此寫入狀態或結束 session 的呼叫端必須用這個版本，詳見
+   * twurpleHelixService.getStreamsByUserIdsStrict 的註解。
+   */
+  async getStreamsByUserIdsStrict(userIds: string[]) {
+    return twurpleHelixService.getStreamsByUserIdsStrict(userIds);
+  }
+
   // ========== 服務狀態 ==========
 
   /**

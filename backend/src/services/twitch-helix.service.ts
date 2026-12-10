@@ -8,7 +8,7 @@
  * - 獲取追蹤者數據
  */
 
-import type { ApiClient } from "@twurple/api";
+import type { ApiClient, HelixStream } from "@twurple/api";
 import { prisma } from "../db/prisma";
 import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
@@ -72,6 +72,14 @@ export interface FollowedChannel {
   followedAt: Date;
 }
 
+/**
+ * 追蹤清單的完整性狀態（第 1 輪審查 #3）：
+ * - complete：完整跑完分頁，清單可信，可用來刪除已退追的記錄。
+ * - error：抓取中途失敗，清單不完整，絕對不能用來刪除。
+ * - truncated：追蹤數超過 MAX_FOLLOWS 被截斷，清單已知不完整，不能用來刪除。
+ */
+export type FollowedChannelsStatus = "complete" | "error" | "truncated";
+
 // Token 資訊介面（用於支援自動刷新）
 export interface UserTokenInfo {
   accessToken: string;
@@ -81,6 +89,25 @@ export interface UserTokenInfo {
 }
 
 const MAX_FOLLOWS = 2000;
+
+/** 將 Twurple 的直播物件轉成內部 TwitchStream 格式 */
+function toTwitchStream(stream: HelixStream): TwitchStream {
+  return {
+    id: stream.id,
+    userId: stream.userId,
+    userLogin: stream.userName,
+    userName: stream.userDisplayName,
+    gameId: stream.gameId,
+    gameName: stream.gameName,
+    type: stream.type,
+    title: stream.title,
+    viewerCount: stream.viewers,
+    startedAt: stream.startDate,
+    language: stream.language,
+    thumbnailUrl: stream.thumbnailUrl,
+    isMature: stream.isMature,
+  };
+}
 
 // ========== 服務實作 ==========
 
@@ -274,39 +301,33 @@ class TwurpleHelixService {
   }
 
   /**
-   * 批量獲取直播狀態
+   * 批量獲取直播狀態（嚴格版）：失敗時 throw，由呼叫端決定如何處理。
+   * 注意：不要把失敗吞掉回傳空陣列——呼叫端會把「查不到」誤認為「離線」，
+   * 進而結束進行中的直播 session（第 1 輪審查 #13）。
    */
-  async getStreamsByUserIds(userIds: string[]): Promise<TwitchStream[]> {
+  async getStreamsByUserIdsStrict(userIds: string[]): Promise<TwitchStream[]> {
     if (userIds.length === 0) return [];
 
+    const api = await this.getApiClient();
+    const allStreams: TwitchStream[] = [];
+
+    for (let i = 0; i < userIds.length; i += 100) {
+      const chunk = userIds.slice(i, i + 100);
+      const streams = await api.streams.getStreamsByUserIds(chunk);
+      allStreams.push(...streams.map(toTwitchStream));
+    }
+
+    return allStreams;
+  }
+
+  /**
+   * 批量獲取直播狀態（寬容版）：失敗時回傳空陣列。
+   * 僅供不需要區分「失敗」與「離線」的呼叫端使用（例如純顯示用途）；
+   * 任何會據此寫入狀態或結束 session 的呼叫端都必須改用 Strict 版。
+   */
+  async getStreamsByUserIds(userIds: string[]): Promise<TwitchStream[]> {
     try {
-      const api = await this.getApiClient();
-      const allStreams: TwitchStream[] = [];
-
-      for (let i = 0; i < userIds.length; i += 100) {
-        const chunk = userIds.slice(i, i + 100);
-        const streams = await api.streams.getStreamsByUserIds(chunk);
-
-        allStreams.push(
-          ...streams.map((stream) => ({
-            id: stream.id,
-            userId: stream.userId,
-            userLogin: stream.userName,
-            userName: stream.userDisplayName,
-            gameId: stream.gameId,
-            gameName: stream.gameName,
-            type: stream.type,
-            title: stream.title,
-            viewerCount: stream.viewers,
-            startedAt: stream.startDate,
-            language: stream.language,
-            thumbnailUrl: stream.thumbnailUrl,
-            isMature: stream.isMature,
-          }))
-        );
-      }
-
-      return allStreams;
+      return await this.getStreamsByUserIdsStrict(userIds);
     } catch (error) {
       logger.error("Twurple Helix", "批量獲取直播狀態失敗", error);
       return [];
@@ -449,11 +470,18 @@ class TwurpleHelixService {
     return this.getApiClient();
   }
 
+  /**
+   * 逐頁取得使用者追蹤的頻道（async generator）。
+   * 回傳值是清單的完整性狀態（第 1 輪審查 #3）：完整跑完為 "complete"；
+   * 抓取中途失敗為 "error"；超過 MAX_FOLLOWS 被截斷為 "truncated"。
+   * 呼叫端絕對不能用不完整的清單來刪除既有追蹤記錄。
+   * 注意：for await 會忽略回傳值，要拿狀態請用 yield* 包裝或手動驅動 iterator。
+   */
   async *iterateFollowedChannels(
     userId: string,
     userAccessToken?: string,
     tokenInfo?: UserTokenInfo
-  ): AsyncGenerator<FollowedChannel, void, void> {
+  ): AsyncGenerator<FollowedChannel, FollowedChannelsStatus, void> {
     try {
       const api = await this.getFollowedChannelsApiClient(userId, userAccessToken, tokenInfo);
       const paginator = api.channels.getFollowedChannelsPaginated(userId);
@@ -470,26 +498,39 @@ class TwurpleHelixService {
         count += 1;
         if (count >= MAX_FOLLOWS) {
           logger.warn("Twurple Helix", `用戶 ${userId} 追蹤數量超過 ${MAX_FOLLOWS}，已截斷`);
-          break;
+          return "truncated";
         }
       }
 
       logger.info("Twurple Helix", `已獲取 ${count} 個追蹤頻道 (User ID: ${userId})`);
+      return "complete";
     } catch (error) {
       logger.error("Twurple Helix", `獲取用戶追蹤列表失敗: ${userId}`, error);
+      return "error";
     }
   }
 
+  /**
+   * 一次取得使用者追蹤的全部頻道，並回報清單是否完整。
+   * 只有 status 為 "complete" 時，清單才能用來刪除已退追的記錄。
+   */
   async getFollowedChannels(
     userId: string,
     userAccessToken?: string,
     tokenInfo?: UserTokenInfo
-  ): Promise<FollowedChannel[]> {
-    const results: FollowedChannel[] = [];
-    for await (const follow of this.iterateFollowedChannels(userId, userAccessToken, tokenInfo)) {
-      results.push(follow);
+  ): Promise<{ items: FollowedChannel[]; status: FollowedChannelsStatus }> {
+    const items: FollowedChannel[] = [];
+    // 預設為 error：消費端中途 break 或 throw 時，yield* 會被中斷而拿不到回傳值
+    // （yield* 回傳 undefined），此時清單一定不完整，必須當成 error 處理。
+    let status: FollowedChannelsStatus = "error";
+    const inner = this.iterateFollowedChannels(userId, userAccessToken, tokenInfo);
+    async function* tracked(): AsyncGenerator<FollowedChannel, void, void> {
+      status = (yield* inner) ?? "error";
     }
-    return results;
+    for await (const follow of tracked()) {
+      items.push(follow);
+    }
+    return { items, status };
   }
 
   async getChannelSnapshotsByIds(userIds: string[]): Promise<TwitchChannelSnapshot[]> {
