@@ -166,9 +166,22 @@ export async function getChannelStats(
   customStartDate?: Date,
   customEndDate?: Date
 ): Promise<ViewerChannelStatsResponse> {
-  const queryEndDate = customEndDate || new Date();
-  const queryStartDate =
-    customStartDate || new Date(new Date().setDate(queryEndDate.getDate() - days));
+  // 複製一份再算，避免改到呼叫端傳進來的 Date 物件
+  const queryEndDate = new Date(customEndDate || new Date());
+  // 第 1 輪審查 #14：預設起日從 queryEndDate 往回推（不要用「現在」的年月
+  // 配 endDate 的日，跨月會算錯），且用 UTC 日期運算。
+  const queryStartDate = customStartDate
+    ? new Date(customStartDate)
+    : new Date(new Date(queryEndDate).setUTCDate(queryEndDate.getUTCDate() - days));
+
+  // 自訂範圍先正規化到 UTC 午夜：daily 統計的 date 都是 UTC 午夜，帶時間的
+  // ISO 字串（例如 2026-01-01T12:00Z）若不先正規化，會跟同一個 key 對到
+  // 不同的查詢結果（start 12:00 會排除 1/1 那列）。
+  const hasCustomRange = Boolean(customStartDate || customEndDate);
+  if (hasCustomRange) {
+    queryStartDate.setUTCHours(0, 0, 0, 0);
+    queryEndDate.setUTCHours(0, 0, 0, 0);
+  }
 
   // 計算實際天數差異
   const actualDays = Math.ceil(
@@ -176,7 +189,13 @@ export async function getChannelStats(
   );
 
   // 快取鍵（包含 viewerId, channelId, days）
-  const cacheKey = `viewer:${viewerId}:channel:${channelId}:stats:${actualDays}d`;
+  // 第 1 輪審查 #14：自訂範圍要放起訖日，否則 1/1–1/31 與 3/1–3/31
+  // 同天數會撞到同一個 key；預設滾動窗口維持 ${days}d，否則每次都 miss。
+  const cacheKey = hasCustomRange
+    ? `viewer:${viewerId}:channel:${channelId}:stats:custom:${queryStartDate
+        .toISOString()
+        .slice(0, 10)}:${queryEndDate.toISOString().slice(0, 10)}`
+    : `viewer:${viewerId}:channel:${channelId}:stats:${actualDays}d`;
 
   // 使用適應性 TTL 快取
   const ttl = getAdaptiveTTL(CacheTTL.SHORT, cacheManager);

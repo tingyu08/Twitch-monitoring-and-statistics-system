@@ -1,7 +1,7 @@
 jest.mock("../../db/prisma", () => ({
   prisma: {
     streamSession: {
-      findFirst: jest.fn(),
+      findMany: jest.fn(),
     },
     viewerChannelMessage: {
       findMany: jest.fn(),
@@ -37,16 +37,16 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("returns early in single-writer mode without hitting DB", async () => {
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: false });
 
-    expect(prisma.streamSession.findFirst).not.toHaveBeenCalled();
+    expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
     expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
     expect(prisma.viewerChannelDailyStat.upsert).not.toHaveBeenCalled();
   });
 
   it("recalculates and upserts when allowOverwrite is true", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
       startedAt: new Date("2026-02-26T09:00:00.000Z"),
       endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    });
+    }]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:10:00.000Z") },
@@ -55,7 +55,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.streamSession.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
@@ -76,18 +76,18 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("does not upsert when no messages found", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    expect(prisma.streamSession.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelDailyStat.upsert).not.toHaveBeenCalled();
   });
 
   it("splits sessions when message gap exceeds post buffer", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T11:00:00.000Z") },
@@ -109,10 +109,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("clips final session end time by stream end", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
       startedAt: new Date("2026-02-26T09:00:00.000Z"),
       endedAt: new Date("2026-02-26T09:20:00.000Z"),
-    });
+    }]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:05:00.000Z") },
       { timestamp: new Date("2026-02-26T09:06:00.000Z") },
@@ -134,7 +134,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("handles query failures without throwing", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockRejectedValue(new Error("db down"));
+    (prisma.streamSession.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
 
     await expect(
       updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
@@ -149,10 +149,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("clips split-session previous end by stream end", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
       startedAt: new Date("2026-02-26T08:00:00.000Z"),
       endedAt: new Date("2026-02-26T09:20:00.000Z"),
-    });
+    }]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:00:00.000Z") },
       { timestamp: new Date("2026-02-26T09:40:00.000Z") },
@@ -171,10 +171,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("clips split-session next start by stream start", async () => {
-    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
       startedAt: new Date("2026-02-26T10:00:00.000Z"),
       endedAt: null,
-    });
+    }]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:00:00.000Z") },
       { timestamp: new Date("2026-02-26T09:40:00.000Z") },
@@ -195,5 +195,166 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("finalizeAccumulator returns accumulator unchanged when session bounds are missing", () => {
     const acc = { currentStart: null, lastMessage: null, totalSeconds: 12 };
     expect(__watchTimeTestables.finalizeAccumulator(acc)).toEqual(acc);
+  });
+
+  it("counts the second stream on the same day (#10)", async () => {
+    // 舊程式只取當日第一場，第二場的訊息會被第一場的 endedAt 壓到 0
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T09:00:00.000Z"), endedAt: new Date("2026-02-26T10:00:00.000Z") },
+      { startedAt: new Date("2026-02-26T14:00:00.000Z"), endedAt: new Date("2026-02-26T15:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T09:30:00.000Z") },
+      { timestamp: new Date("2026-02-26T14:30:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 第一段 09:25->09:40 = 900 秒；第二段 14:25->14:40 = 900 秒
+          watchSeconds: 1800,
+        }),
+      })
+    );
+  });
+
+  it("counts cross-midnight stream messages on the next day (#10)", async () => {
+    const nextDay = new Date("2026-02-27T10:00:00.000Z");
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T23:00:00.000Z"), endedAt: new Date("2026-02-27T01:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-27T00:02:00.000Z") },
+      { timestamp: new Date("2026-02-27T00:20:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, nextDay, { allowOverwrite: true });
+
+    // 重疊查詢必須找得到前一天開始的場
+    expect(prisma.streamSession.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          channelId,
+          startedAt: { lt: new Date("2026-02-28T00:00:00.000Z") },
+          OR: [{ endedAt: null }, { endedAt: { gte: new Date("2026-02-27T00:00:00.000Z") } }],
+        }),
+      })
+    );
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 第一段起點 23:57 被 clamp 到當天 00:00：00:00->00:12 = 720 秒；
+          // 第二段 00:15->00:30 = 900 秒
+          watchSeconds: 1620,
+        }),
+      })
+    );
+  });
+
+  it("clamps a segment ending after midnight to the day boundary (#10)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T23:00:00.000Z"), endedAt: new Date("2026-02-27T01:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T23:55:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 23:50->00:05 被 clamp 到當天結束 00:00 = 600 秒（不含隔天的 5 分鐘）
+          watchSeconds: 600,
+        }),
+      })
+    );
+  });
+
+  it("counts post-stream chat as ~0 by clamping to the previous session end (#10)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T22:03:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 起點 21:58、終點 clamp 到 22:00 = 120 秒（與單場時代行為一致）
+          watchSeconds: 120,
+        }),
+      })
+    );
+  });
+
+  it("clamps pre-stream chat to the first session start (#10)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T19:50:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 0 }),
+      })
+    );
+  });
+
+  it("picks the latest-started session when a stale unclosed session overlaps (#10)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      // 殘留未關閉的舊場（endedAt 一直是 null）
+      { startedAt: new Date("2026-02-25T20:00:00.000Z"), endedAt: null },
+      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T20:45:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T20:30:00.000Z") },
+      { timestamp: new Date("2026-02-26T20:40:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 取最晚開始的新場：終點 clamp 到 20:45，20:25->20:45 = 1200 秒
+          //（若誤取殘留舊場，終點不 clamp，會是 1500 秒）
+          watchSeconds: 1200,
+        }),
+      })
+    );
+  });
+
+  it("uses the last message's session for a segment spanning two sessions (#10)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T21:00:00.000Z") },
+      { startedAt: new Date("2026-02-26T21:05:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T20:58:00.000Z") },
+      { timestamp: new Date("2026-02-26T21:06:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(prisma.viewerChannelDailyStat.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          // 兩則訊息差距 8 分鐘 < 10 分鐘，不拆段；終點用最後一則訊息的
+          // B 場 clamp 到 21:16：20:53->21:16 = 1380 秒
+          //（若誤用第一則訊息的 A 場 clamp 到 21:00，只剩 420 秒）
+          watchSeconds: 1380,
+        }),
+      })
+    );
   });
 });

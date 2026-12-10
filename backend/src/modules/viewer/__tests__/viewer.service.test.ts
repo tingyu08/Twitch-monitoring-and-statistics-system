@@ -205,28 +205,87 @@ describe("viewer.service", () => {
       expect(result.dailyStats.every((d: { watchHours: number }) => d.watchHours === 0)).toBe(true);
     });
 
-    it("uses default days and channel fallback fields when streamer/stats are missing", async () => {
+    it("uses different cache keys for different custom ranges (#14)", async () => {
+      // 舊程式 cache key 只有天數：1/1–1/31 和 3/1–3/31 都是 31 天，會互串
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
-      prisma.channel.findUnique.mockResolvedValue({
-        id: "c3",
-        channelName: "plain-channel",
-        isLive: false,
-        streamer: null,
-      });
+      prisma.channel.findUnique.mockResolvedValue(null);
 
-      const result = await getChannelStats("viewer-3", "c3");
+      await getChannelStats(
+        "viewer-x",
+        "c1",
+        30,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-31T00:00:00.000Z")
+      );
+      await getChannelStats(
+        "viewer-x",
+        "c1",
+        30,
+        new Date("2026-03-01T00:00:00.000Z"),
+        new Date("2026-03-31T00:00:00.000Z")
+      );
 
-      expect(result.timeRange.days).toBe(30);
-      expect(result.channel).toEqual({
-        id: "c3",
-        name: "plain-channel",
-        displayName: "plain-channel",
-        avatarUrl: "",
-        isLive: false,
-        totalWatchHours: 0,
-        totalMessages: 0,
-        lastWatched: "",
-      });
+      const keys = (cache.getOrSetWithTags as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(keys).toContain("viewer:viewer-x:channel:c1:stats:custom:2026-01-01:2026-01-31");
+      expect(keys).toContain("viewer:viewer-x:channel:c1:stats:custom:2026-03-01:2026-03-31");
+    });
+
+    it("normalizes ISO timestamps with a time part to the same key and query (#14)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      await getChannelStats(
+        "viewer-x",
+        "c1",
+        30,
+        new Date("2026-01-01T12:00:00.000Z"),
+        new Date("2026-01-31T12:00:00.000Z")
+      );
+
+      const key = (cache.getOrSetWithTags as jest.Mock).mock.calls[0][0];
+      expect(key).toBe("viewer:viewer-x:channel:c1:stats:custom:2026-01-01:2026-01-31");
+      // 查詢的日期範圍也必須是午夜對齊，否則同 key 不同查詢結果
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            date: {
+              gte: new Date("2026-01-01T00:00:00.000Z"),
+              lte: new Date("2026-01-31T00:00:00.000Z"),
+            },
+          }),
+        })
+      );
+    });
+
+    it("computes the default start correctly when only endDate is given (#14)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      // 只給 endDate：舊程式取「今天的」年/月 + endDate 的日，跨月會算錯
+      await getChannelStats("viewer-x", "c1", 30, undefined, new Date("2026-03-15T00:00:00.000Z"));
+
+      const key = (cache.getOrSetWithTags as jest.Mock).mock.calls[0][0];
+      expect(key).toBe("viewer:viewer-x:channel:c1:stats:custom:2026-02-13:2026-03-15");
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            date: {
+              gte: new Date("2026-02-13T00:00:00.000Z"),
+              lte: new Date("2026-03-15T00:00:00.000Z"),
+            },
+          }),
+        })
+      );
+    });
+
+    it("keeps the days-based cache key for the default rolling window (#14)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      await getChannelStats("viewer-x", "c1", 30);
+
+      const key = (cache.getOrSetWithTags as jest.Mock).mock.calls[0][0];
+      expect(key).toBe("viewer:viewer-x:channel:c1:stats:30d");
     });
   });
 

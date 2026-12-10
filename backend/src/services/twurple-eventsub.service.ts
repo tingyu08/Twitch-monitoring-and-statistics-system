@@ -113,7 +113,18 @@ class TwurpleEventSubService {
   private subscribedChannels: Set<string> = new Set();
   private cheerDailyAggReady = false;
   private cheerDailyAggInitPromise: Promise<void> | null = null;
-  private cheerDailyAggBuffer = new Map<string, { streamerId: string; date: string; totalBits: number; eventCount: number }>();
+  private cheerDailyAggBuffer = new Map<
+    string,
+    {
+      streamerId: string;
+      date: string;
+      totalBits: number;
+      eventCount: number;
+      // 連續寫入失敗次數：超過上限就丟棄，避免一筆確定性壞資料
+      //（例如 ::date 轉型失敗）讓整批永遠重試、卡住其他好資料。
+      failedAttempts: number;
+    }
+  >();
   private cheerDailyAggFlushTimer: NodeJS.Timeout | null = null;
   private cheerDailyAggFlushing = false;
   private readonly CHEER_DAILY_AGG_FLUSH_INTERVAL_MS = Number(
@@ -124,6 +135,11 @@ class TwurpleEventSubService {
   );
   private readonly CHEER_DAILY_AGG_MAX_BUFFER_SIZE = Number(
     process.env.CHEER_DAILY_AGG_MAX_BUFFER_SIZE || 5000
+  );
+  // 第 1 輪審查 #15：同一批 cheer 連續寫入失敗這麼多次後就丟棄並記 error，
+  // 避免確定性壞資料（例如 ::date 轉型失敗）讓整批永遠重試。
+  private readonly CHEER_DAILY_AGG_MAX_FAILED_FLUSHES = Number(
+    process.env.CHEER_DAILY_AGG_MAX_FAILED_FLUSHES || 3
   );
   private static readonly CHEER_DAILY_AGG_INIT_MAX_RETRIES = 3;
   private static readonly CHEER_DAILY_AGG_INIT_RETRY_BASE_MS = 200;
@@ -204,6 +220,7 @@ class TwurpleEventSubService {
         date,
         totalBits: bits,
         eventCount: 1,
+        failedAttempts: 0,
       });
     }
 
@@ -231,6 +248,14 @@ class TwurpleEventSubService {
     }
 
     this.cheerDailyAggFlushing = true;
+    // 第 1 輪審查 #15：維持先取走（take-first）。`incrementCheerDailyAgg`
+    // 會原地改 buffer 物件，寫入期間進來的 cheer 若還留在 buffer 裡會被
+    // 正在跑的 INSERT 漏掉；先取走才能讓新 cheer 累計到新的 buffer 項目。
+    // 只有「已取走」的項目才需要加回（`taken` 在 try 外宣告、delete 後才
+    // 賦值；`ensureCheerDailyAggTable` 在取走之前，失敗時什麼都沒取走）。
+    let taken: Array<
+      [string, { streamerId: string; date: string; totalBits: number; eventCount: number; failedAttempts: number }]
+    > = [];
     try {
       await this.ensureCheerDailyAggTable();
 
@@ -241,6 +266,7 @@ class TwurpleEventSubService {
       for (const [key] of entries) {
         this.cheerDailyAggBuffer.delete(key);
       }
+      taken = entries;
 
       const values = entries.map(([, item]) =>
         Prisma.sql`(${item.streamerId}::text, ${item.date}::date, ${item.totalBits}::integer, ${item.eventCount}::integer, CURRENT_TIMESTAMP)`
@@ -257,6 +283,35 @@ class TwurpleEventSubService {
         `));
       }
     } catch (error) {
+      // 第 1 輪審查 #15：失敗時把取走的項目加回目前 buffer 內同 key 的項目
+      //（寫入期間進來的新 cheer 不會丟）。連續失敗超過上限就丟棄並記 error，
+      // 避免確定性壞資料讓整批永遠重試、卡住其他好資料。
+      // 重複計算風險（可接受，cheer 聚合是估算性質的統計）：(1) withDbRetry
+      // 內部重試時「commit 成功但連線斷掉」會重算一次；(2) 最終失敗又被加回，
+      // 下次 flush 成功時也會重算一次。重試節奏是下一個 flush 週期（2 秒），
+      // 不立即重試（withDbRetry 內部已 backoff 約 6–12 秒）。
+      // 注意：重試期間 cheerDailyAggFlushing=true，滿額強制 flush 不會執行，
+      // buffer 可能暫時超過 5000 筆軟上限，可以接受。
+      for (const [key, item] of taken) {
+        const attempts = item.failedAttempts + 1;
+        if (attempts >= this.CHEER_DAILY_AGG_MAX_FAILED_FLUSHES) {
+          logger.error(
+            "TwurpleEventSub",
+            `cheer_daily_agg 連續 ${attempts} 次寫入失敗，丟棄 streamer=${item.streamerId} date=${item.date} totalBits=${item.totalBits} eventCount=${item.eventCount}`,
+            error
+          );
+          continue;
+        }
+        const current = this.cheerDailyAggBuffer.get(key);
+        if (current) {
+          current.totalBits += item.totalBits;
+          current.eventCount += item.eventCount;
+          current.failedAttempts = Math.max(current.failedAttempts, attempts);
+          this.cheerDailyAggBuffer.set(key, current);
+        } else {
+          this.cheerDailyAggBuffer.set(key, { ...item, failedAttempts: attempts });
+        }
+      }
       logger.warn("TwurpleEventSub", "flush cheer_daily_agg buffer failed", error);
     } finally {
       this.cheerDailyAggFlushing = false;

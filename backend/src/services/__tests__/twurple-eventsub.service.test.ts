@@ -1,0 +1,159 @@
+import { twurpleEventSubService } from "../twurple-eventsub.service";
+import { prisma } from "../../db/prisma";
+import { logger } from "../../utils/logger";
+
+jest.mock("../../db/prisma", () => ({
+  prisma: {
+    $executeRaw: jest.fn(),
+  },
+}));
+
+jest.mock("../../utils/logger", () => ({
+  logger: {
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  },
+}));
+
+// 直通，不重試：寫入失敗要立即拋出，測試只驗證 flush 本身的加回/丟棄邏輯。
+jest.mock("../../utils/db-retry", () => ({
+  retryDatabaseOperation: (operation: () => Promise<unknown>) => operation(),
+}));
+
+jest.mock("../../utils/dynamic-import", () => ({
+  importTwurpleApi: jest.fn(),
+  importTwurpleEventSub: jest.fn(),
+}));
+
+jest.mock("../twurple-auth.service", () => ({
+  twurpleAuthService: {},
+}));
+
+jest.mock("../websocket.gateway", () => ({
+  webSocketGateway: {},
+}));
+
+jest.mock("../../jobs/job-write-guard", () => ({
+  runWithWriteGuard: jest.fn((fn: () => Promise<unknown>) => fn()),
+}));
+
+jest.mock("../../config/session-write-authority", () => ({
+  getSessionWriteAuthority: jest.fn(() => "job"),
+}));
+
+jest.mock("../../constants", () => ({
+  WriteGuardKeys: {},
+}));
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const service = twurpleEventSubService as any;
+const log = logger as unknown as {
+  warn: jest.Mock;
+  error: jest.Mock;
+};
+const raw = prisma as unknown as { $executeRaw: jest.Mock };
+
+function seedCheer(
+  streamerId = "streamer-1",
+  date = "2026-02-26",
+  totalBits = 100,
+  eventCount = 1
+): void {
+  service.cheerDailyAggBuffer.set(`${streamerId}:${date}`, {
+    streamerId,
+    date,
+    totalBits,
+    eventCount,
+    failedAttempts: 0,
+  });
+}
+
+describe("TwurpleEventSubService flushCheerDailyAggBuffer (#15)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service.cheerDailyAggBuffer.clear();
+    service.cheerDailyAggFlushing = false;
+    service.cheerDailyAggReady = false;
+    service.cheerDailyAggInitPromise = null;
+    if (service.cheerDailyAggFlushTimer) {
+      clearTimeout(service.cheerDailyAggFlushTimer);
+      service.cheerDailyAggFlushTimer = null;
+    }
+  });
+
+  afterEach(() => {
+    if (service.cheerDailyAggFlushTimer) {
+      clearTimeout(service.cheerDailyAggFlushTimer);
+      service.cheerDailyAggFlushTimer = null;
+    }
+  });
+
+  it("writes the batch and clears the buffer on success", async () => {
+    seedCheer();
+    raw.$executeRaw.mockResolvedValue(1);
+
+    await service.flushCheerDailyAggBuffer();
+
+    expect(raw.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(service.cheerDailyAggBuffer.size).toBe(0);
+  });
+
+  it("does not add back items when ensureCheerDailyAggTable fails", async () => {
+    // init 在取走之前就失敗：什麼都沒取走，所以 catch 不該加回任何東西。
+    seedCheer();
+    service.cheerDailyAggInitPromise = Promise.reject(new Error("init down"));
+
+    await service.flushCheerDailyAggBuffer();
+
+    expect(raw.$executeRaw).not.toHaveBeenCalled();
+    // 原本的項目還在 buffer 裡（只出現一次，不是被加回兩次）
+    expect(service.cheerDailyAggBuffer.size).toBe(1);
+    const item = service.cheerDailyAggBuffer.get("streamer-1:2026-02-26");
+    expect(item).toEqual(
+      expect.objectContaining({ totalBits: 100, eventCount: 1, failedAttempts: 0 })
+    );
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it("merges cheers arriving during a failed flush into the retried item", async () => {
+    seedCheer();
+    raw.$executeRaw.mockImplementation(async () => {
+      // 寫入期間進來的新 cheer：buffer 裡是新的項目，失敗後要和取走的合併
+      await service.incrementCheerDailyAgg("streamer-1", "2026-02-26T12:00:00.000Z", 50);
+      throw new Error("insert failed");
+    });
+
+    await service.flushCheerDailyAggBuffer();
+
+    expect(service.cheerDailyAggBuffer.size).toBe(1);
+    const item = service.cheerDailyAggBuffer.get("streamer-1:2026-02-26");
+    expect(item).toEqual(
+      expect.objectContaining({ totalBits: 150, eventCount: 2, failedAttempts: 1 })
+    );
+  });
+
+  it("drops items after the max consecutive failures and logs an error", async () => {
+    seedCheer();
+    raw.$executeRaw.mockRejectedValue(new Error("insert failed"));
+
+    await service.flushCheerDailyAggBuffer(); // 失敗 1 次：加回
+    expect(service.cheerDailyAggBuffer.size).toBe(1);
+    await service.flushCheerDailyAggBuffer(); // 失敗 2 次：加回
+    expect(service.cheerDailyAggBuffer.size).toBe(1);
+    await service.flushCheerDailyAggBuffer(); // 失敗 3 次：丟棄 + error
+
+    expect(service.cheerDailyAggBuffer.size).toBe(0);
+    expect(log.error).toHaveBeenCalledWith(
+      "TwurpleEventSub",
+      expect.stringContaining("連續 3 次寫入失敗"),
+      expect.anything()
+    );
+    expect(log.error).toHaveBeenCalledWith(
+      "TwurpleEventSub",
+      expect.stringContaining("streamer=streamer-1"),
+      expect.anything()
+    );
+  });
+});

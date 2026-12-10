@@ -14,29 +14,85 @@ const POST_MESSAGE_BUFFER_MIN = 10; // 最後一則訊息後保守延伸 10 分�
 const MESSAGE_DRIVEN_SOURCE = "message";
 const WATCH_TIME_DEBUG_LOGS = process.env.WATCH_TIME_DEBUG_LOGS === "true";
 
+interface StreamSessionBounds {
+  startedAt: Date;
+  endedAt: Date | null;
+}
+
 interface WatchTimeAccumulator {
   currentStart: Date | null;
   lastMessage: Date | null;
   totalSeconds: number;
+  // 該區段最後一則訊息所屬的 session（關閉區段時 clamp 終點用）。
+  // 必須用 lastMessage 的 session，不能用目前這則的——跨場區段的終點
+  // 屬於上一場，拿目前這則的 session 來 clamp 等於沒有 clamp。
+  lastSession?: StreamSessionBounds | null;
+}
+
+/**
+ * 找訊息所屬的 session：startedAt <= msgTime 中 startedAt 最晚的一場。
+ * 當天完全沒有 session 時回傳 null（不 clamp，沿用紀錄缺失時的行為）。
+ * 訊息早於所有 session 時回傳第一場（開播前的聊天 clamp 到第一場開始，
+ * 約等於 0，與單場時代的行為一致）。
+ * 殘留未關閉的 session（endedAt null）與新場次重疊時，取最晚開始者。
+ */
+function findSessionFor(
+  sessions: StreamSessionBounds[],
+  msgTime: Date
+): StreamSessionBounds | null {
+  if (sessions.length === 0) return null;
+  let found: StreamSessionBounds | null = null;
+  for (const session of sessions) {
+    if (session.startedAt.getTime() <= msgTime.getTime()) {
+      found = session;
+    } else {
+      break; // sessions 已按 startedAt 排序
+    }
+  }
+  return found ?? sessions[0];
 }
 
 function accumulateWatchTime(
   accumulator: WatchTimeAccumulator,
   msgTime: Date,
-  streamStartTime?: Date,
-  streamEndTime?: Date
+  sessions: StreamSessionBounds[],
+  dayStart?: Date,
+  dayEnd?: Date
 ): WatchTimeAccumulator {
-  if (!accumulator.currentStart || !accumulator.lastMessage) {
-    let startTime = new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000);
-
-    if (streamStartTime && startTime < streamStartTime) {
-      startTime = streamStartTime;
+  const session = findSessionFor(sessions, msgTime);
+  // 區段起點不得早於所屬 session 開始，也不得早於當天開始
+  const clampStart = (time: Date): Date => {
+    let clamped = time;
+    if (session && clamped < session.startedAt) {
+      clamped = session.startedAt;
     }
+    if (dayStart && clamped < dayStart) {
+      clamped = dayStart;
+    }
+    return clamped;
+  };
+  // 區段終點不得晚於所屬 session 結束，也不得晚於當天結束
+  const clampEnd = (time: Date, endSession: StreamSessionBounds | null | undefined): Date => {
+    let clamped = time;
+    if (endSession?.endedAt && clamped > endSession.endedAt) {
+      clamped = endSession.endedAt;
+    }
+    if (dayEnd && clamped > dayEnd) {
+      clamped = dayEnd;
+    }
+    return clamped;
+  };
+
+  if (!accumulator.currentStart || !accumulator.lastMessage) {
+    const startTime = clampStart(
+      new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000)
+    );
 
     return {
       currentStart: startTime,
       lastMessage: msgTime,
       totalSeconds: accumulator.totalSeconds,
+      lastSession: session,
     };
   }
 
@@ -45,22 +101,20 @@ function accumulateWatchTime(
   );
 
   if (msgTime > previousSessionEnd) {
-    let endTime = previousSessionEnd;
-    if (streamEndTime && endTime > streamEndTime) {
-      endTime = streamEndTime;
-    }
+    // 用 lastMessage 的 session clamp 前一段的終點
+    const endTime = clampEnd(previousSessionEnd, accumulator.lastSession);
 
     const durationSeconds = Math.max(0, (endTime.getTime() - accumulator.currentStart.getTime()) / 1000);
 
-    let nextStart = new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000);
-    if (streamStartTime && nextStart < streamStartTime) {
-      nextStart = streamStartTime;
-    }
+    const nextStart = clampStart(
+      new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000)
+    );
 
     return {
       currentStart: nextStart,
       lastMessage: msgTime,
       totalSeconds: accumulator.totalSeconds + durationSeconds,
+      lastSession: session,
     };
   }
 
@@ -68,20 +122,26 @@ function accumulateWatchTime(
     currentStart: accumulator.currentStart,
     lastMessage: msgTime,
     totalSeconds: accumulator.totalSeconds,
+    lastSession: session,
   };
 }
 
 function finalizeAccumulator(
   accumulator: WatchTimeAccumulator,
-  streamEndTime?: Date
+  dayStart?: Date,
+  dayEnd?: Date
 ): WatchTimeAccumulator {
   if (accumulator.currentStart && accumulator.lastMessage) {
     let endTime = new Date(
       accumulator.lastMessage.getTime() + POST_MESSAGE_BUFFER_MIN * 60 * 1000
     );
 
-    if (streamEndTime && endTime > streamEndTime) {
-      endTime = streamEndTime;
+    // 用 lastMessage 的 session clamp 終點，再 clamp 到當天結束
+    if (accumulator.lastSession?.endedAt && endTime > accumulator.lastSession.endedAt) {
+      endTime = accumulator.lastSession.endedAt;
+    }
+    if (dayEnd && endTime > dayEnd) {
+      endTime = dayEnd;
     }
 
     return {
@@ -130,19 +190,18 @@ export async function updateViewerWatchTime(
     dayStart.setUTCHours(0, 0, 0, 0);
 
     const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayEnd.getDate() + 1);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
-    // 嘗試獲取該頻道當天的直播 Session（如果有的話）
-    let streamStartTime: Date | undefined;
-    let streamEndTime: Date | undefined;
-
-    const streamSession = await prisma.streamSession.findFirst({
+    // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
+    // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
+    // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
+    const streamSessions = await prisma.streamSession.findMany({
       where: {
         channelId,
         startedAt: {
-          gte: dayStart,
           lt: dayEnd,
         },
+        OR: [{ endedAt: null }, { endedAt: { gte: dayStart } }],
       },
       select: {
         startedAt: true,
@@ -152,11 +211,6 @@ export async function updateViewerWatchTime(
         startedAt: "asc",
       },
     });
-
-    if (streamSession) {
-      streamStartTime = streamSession.startedAt;
-      streamEndTime = streamSession.endedAt || undefined;
-    }
 
     let accumulator: WatchTimeAccumulator = {
       currentStart: null,
@@ -186,8 +240,9 @@ export async function updateViewerWatchTime(
       accumulator = accumulateWatchTime(
         accumulator,
         message.timestamp,
-        streamStartTime,
-        streamEndTime
+        streamSessions,
+        dayStart,
+        dayEnd
       );
     }
 
@@ -195,7 +250,7 @@ export async function updateViewerWatchTime(
       return;
     }
 
-    accumulator = finalizeAccumulator(accumulator, streamEndTime);
+    accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
 
     const totalWatchSeconds = accumulator.totalSeconds;
 
