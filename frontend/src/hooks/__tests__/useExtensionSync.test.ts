@@ -98,7 +98,7 @@ describe("useExtensionSync", () => {
       await result.current.syncToExtension();
     });
 
-    expect(mockedHttpClient).toHaveBeenCalledWith("/api/sync/auth-token", {
+    expect(mockedHttpClient).toHaveBeenCalledWith("/api/extension/auth-token", {
       method: "POST",
     });
     expect(postMessageSpy).toHaveBeenCalledWith(
@@ -156,7 +156,7 @@ describe("useExtensionSync", () => {
 
     await waitFor(() => {
       expect(result.current.isInstalled).toBe(true);
-      expect(mockedHttpClient).toHaveBeenCalledWith("/api/sync/auth-token", {
+      expect(mockedHttpClient).toHaveBeenCalledWith("/api/extension/auth-token", {
         method: "POST",
       });
     });

@@ -3,7 +3,6 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { RedisStore, type RedisReply } from "rate-limit-redis";
 import { oauthRoutes, apiRoutes } from "./modules/auth/auth.routes";
 import { streamerRoutes } from "./modules/streamer/streamer.routes";
 import { viewerApiRoutes } from "./modules/viewer/viewer.routes";
@@ -17,23 +16,10 @@ import twitchRoutes from "./routes/twitch.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
-import { getRedisClient } from "./utils/redis-client";
+import { createRateLimitStore, shouldSkipApiRateLimit } from "./utils/rate-limit-store";
 
 // Rate limiting 設定
 const isDev = process.env.NODE_ENV === "development";
-const redisClient = getRedisClient();
-
-function createRateLimitStore(prefix: string): RedisStore | undefined {
-  if (!redisClient) {
-    return undefined;
-  }
-
-  return new RedisStore({
-    prefix,
-    sendCommand: (...args: string[]) =>
-      redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
-  });
-}
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 分鐘
@@ -41,10 +27,7 @@ const apiLimiter = rateLimit({
   message: { error: "Too many requests, please try again later." },
   standardHeaders: true, // 啟用標準 RateLimit-* headers
   legacyHeaders: false, // 停用舊版 X-RateLimit-* headers
-  skip: (req) => {
-    // 跳過首頁與健康檢查端點
-    return req.path === "/" || req.path.startsWith("/api/health");
-  },
+  skip: (req) => shouldSkipApiRateLimit(req.path),
   store: createRateLimitStore("rl:api:"),
 });
 
@@ -163,6 +146,11 @@ class App {
       );
     }
 
+    // 第 1 輪審查 #7：extension 實際打的是 /api/extension/heartbeat，舊掛載點
+    // /api/sync 讓它永遠 404。改掛 /api/extension 為正式路徑；/api/sync 只留
+    // 給還開著舊版前端 bundle 的分頁（舊版打 /api/sync/auth-token），下一個
+    // 前端部署週期後可移除。部署順序：先上後端（兩個掛載點並存），再上前端。
+    this.express.use("/api/extension", extensionRoutes);
     this.express.use("/api/sync", extensionRoutes);
 
     // EventSub webhook 路由（Twitch 事件通知回呼）

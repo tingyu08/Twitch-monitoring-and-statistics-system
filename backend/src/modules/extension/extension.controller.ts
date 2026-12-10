@@ -692,7 +692,7 @@ async function getCachedChannelId(channelName: string): Promise<string | null> {
 }
 
 /**
- * POST /api/extension/token
+ * POST /api/extension/auth-token（舊掛載點 /api/sync/auth-token 為 alias，見 app.ts）
  * Generate a dedicated extension JWT token for authenticated users
  * Requires: auth_token cookie (normal authentication)
  */

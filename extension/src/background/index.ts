@@ -7,7 +7,10 @@
  */
 
 // ============ 常數定義 ============
-const API_BASE_URL = "https://mao-twitch-analytics.zeabur.app";
+// 第 1 輪審查 #7：後端位址改由建置期環境變數 VITE_API_BASE_URL 決定，不再寫死。
+// 正式建置沒設會直接失敗（見 vite.config.ts）；這裡的 localhost fallback 只
+// 在本機開發沒設 .env 時生效，絕不會出現在正式建置產物裡。
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000";
 const SUBMIT_ALARM_NAME = "bmad-submit-session";
 const SUBMIT_INTERVAL_MINUTES = 1; // chrome.alarms 最小間隔為 1 分鐘
 const MAX_RETRY_ATTEMPTS = 3;
@@ -156,21 +159,26 @@ async function handleHeartbeat(channel: string, timestamp: string) {
 }
 
 // ============ P0 Fix: 帶重試的 Session 提交 ============
+// 提交結果：呼叫端要區分「限流」與「失敗」。429 不能當成 5xx 立即重試
+//（退避只有 1s/2s/4s，限流視窗是 15 分鐘，重試一定失敗），也不能當成
+// 一般 4xx 丟掉——遇到 429 要原樣留 pending、不消耗重試次數。
+type SubmitStatus = "success" | "rate-limited" | "failed";
+
 async function submitSessionWithRetry(
   session: WatchSession,
   retryCount: number = 0
-): Promise<boolean> {
+): Promise<SubmitStatus> {
   if (!authToken) {
     console.warn("[Bmad BG] No auth token, saving to pending");
     await savePendingSession(session, retryCount);
-    return false;
+    return "failed";
   }
 
   // 每個 heartbeat 代表 30 秒
   const durationSeconds = session.heartbeatCount * 30;
 
   if (durationSeconds <= 0) {
-    return true; // 沒有資料要提交
+    return "success"; // 沒有資料要提交
   }
 
   try {
@@ -189,7 +197,7 @@ async function submitSessionWithRetry(
 
     if (response.ok) {
       console.log(`[Bmad BG] Submitted ${durationSeconds}s for ${session.channel}`);
-      return true;
+      return "success";
     }
 
     // P0 Fix: 區分 HTTP 錯誤類型
@@ -200,7 +208,15 @@ async function submitSessionWithRetry(
       await chrome.storage.local.remove("bmadToken");
       // 保存 session 等待重新認證
       await savePendingSession(session, 0);
-      return false;
+      return "failed";
+    }
+
+    if (response.status === 429) {
+      // 第 1 輪審查 #7：限流不立即重試（視窗 15 分鐘，退避只有幾秒一定失敗），
+      // 也不消耗重試次數；原樣存回 pending，等下一個週期再送。
+      console.warn("[Bmad BG] Rate limited (429), keeping session pending without retry");
+      await savePendingSession(session, retryCount);
+      return "rate-limited";
     }
 
     if (response.status >= 500) {
@@ -211,7 +227,7 @@ async function submitSessionWithRetry(
 
     // 其他錯誤（4xx），記錄但不重試
     console.error(`[Bmad BG] Request failed with status ${response.status}`);
-    return false;
+    return "failed";
   } catch (error) {
     // 網路錯誤，進行重試
     console.error("[Bmad BG] Network error:", error instanceof Error ? error.message : "Unknown");
@@ -220,11 +236,11 @@ async function submitSessionWithRetry(
 }
 
 // P0 Fix: 指數退避重試邏輯
-async function handleRetry(session: WatchSession, retryCount: number): Promise<boolean> {
+async function handleRetry(session: WatchSession, retryCount: number): Promise<SubmitStatus> {
   if (retryCount >= MAX_RETRY_ATTEMPTS) {
     console.warn("[Bmad BG] Max retries reached, saving to pending");
     await savePendingSession(session, retryCount);
-    return false;
+    return "failed";
   }
 
   // 指數退避：1s, 2s, 4s
@@ -273,9 +289,20 @@ async function retryPendingSessions() {
 
   const stillPending: PendingSession[] = [];
 
-  for (const session of pendingSessions) {
-    const success = await submitSessionWithRetry(session, session.retryCount);
-    if (!success && session.retryCount < MAX_RETRY_ATTEMPTS) {
+  for (let i = 0; i < pendingSessions.length; i++) {
+    const session = pendingSessions[i];
+    const status = await submitSessionWithRetry(session, session.retryCount);
+    if (status === "rate-limited") {
+      // 第 1 輪審查 #7：限流時立即停止，剩下的原樣保留（不消耗重試次數）。
+      // submit 裡已把當筆以原 retryCount 存回 pending；這裡把當筆與剩下的
+      // 一併保留，最後的 set 會覆寫 storage，不會重複。
+      stillPending.push(session);
+      for (let j = i + 1; j < pendingSessions.length; j++) {
+        stillPending.push(pendingSessions[j]);
+      }
+      break;
+    }
+    if (status === "failed" && session.retryCount < MAX_RETRY_ATTEMPTS) {
       // 如果還沒達到最大重試次數，保留
       stillPending.push({ ...session, retryCount: session.retryCount + 1 });
     }

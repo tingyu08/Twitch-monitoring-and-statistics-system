@@ -64,7 +64,7 @@
 
 ```
 twitch-watch-tracker-extension/
-├── manifest.json              # 擴充功能設定 (Manifest V3)
+├── manifest.config.ts         # 擴充功能設定 (Manifest V3，程式產生，host_permissions 由 VITE_API_BASE_URL 帶入)
 ├── src/
 │   ├── background/
 │   │   └── service-worker.ts  # 背景 Service Worker

@@ -81,3 +81,16 @@ export default defineConfig([
   },
 ]);
 ```
+
+## Configuration
+
+後端 API 位址由建置期環境變數 `VITE_API_BASE_URL` 決定（例如
+`https://mao-twitch-analytics.zeabur.app`），寫在 extension 目錄的 `.env`
+或建置時傳入。正式建置（`vite build`）沒設會直接失敗；本機開發（`vite`）
+沒設時預設 `http://localhost:4000`。同一個值同時用在兩處：background
+service worker 的 fetch 目標，以及程式產生的 manifest（`manifest.config.ts`）
+裡的 `host_permissions`——改 host 不用改程式碼。
+
+注意：新增 host_permission 屬於權限升級，若經 Chrome Web Store 發布，
+Chrome 會先停用擴充功能，直到使用者重新同意授權才恢復。
+

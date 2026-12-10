@@ -1,0 +1,30 @@
+import { RedisStore, type RedisReply } from "rate-limit-redis";
+import { getRedisClient } from "./redis-client";
+
+// Rate limiting 共用 store：有 Redis 時用 Redis（多實例一致），沒有時回傳
+// undefined，讓 express-rate-limit 改用內建 MemoryStore。
+export function createRateLimitStore(prefix: string): RedisStore | undefined {
+  const redisClient = getRedisClient();
+  if (!redisClient) {
+    return undefined;
+  }
+
+  return new RedisStore({
+    prefix,
+    sendCommand: (...args: string[]) =>
+      redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
+  });
+}
+
+// 第 1 輪審查 #7：apiLimiter 是掛在 "/api" 之下的（app.use("/api", apiLimiter)），
+// 所以 skip 裡的 req.path 已經被剝掉 "/api" 前綴（例如 "/extension/heartbeat"、
+// "/health"）。舊寫法 req.path.startsWith("/api/health") 永遠比對不到，是既有 bug。
+// extension 路由（/extension、/sync）有自己專屬的 limiter，要跳過共用 limiter。
+export function shouldSkipApiRateLimit(path: string): boolean {
+  if (path === "/") {
+    return true;
+  }
+  // 以路徑段比對，避免 "/extensionx" 這類前綴相近的路徑被誤跳過。
+  const skipPrefixes = ["/health", "/extension", "/sync"];
+  return skipPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}

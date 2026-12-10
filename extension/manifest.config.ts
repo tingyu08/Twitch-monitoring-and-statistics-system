@@ -1,0 +1,39 @@
+import { defineManifest } from "@crxjs/vite-plugin";
+
+// 第 1 輪審查 #7：manifest 改由程式產生，host_permissions 從同一個
+// VITE_API_BASE_URL 帶入（與 background fetch 目標同一來源，不會不一致）。
+// vite.config.ts 只解析一次 URL 後傳進來；不要在這裡讀 import.meta.env，
+// 這個檔案是在 Node 端執行的。
+export function createManifest(apiBaseUrl: string) {
+  const backendOrigin = new URL(apiBaseUrl).origin;
+  return defineManifest({
+    manifest_version: 3,
+    name: "Twitch Watch Tracker",
+    version: "1.0.0",
+    description: "精準追蹤 Twitch 觀看時數並同步至 Bmad 儀表板",
+    action: {
+      default_popup: "index.html",
+    },
+    permissions: ["storage", "alarms"],
+    // 後端 origin 必須在 host_permissions，MV3 service worker 才能繞過 CORS
+    // 打後端（後端 CORS allowlist 沒有 chrome-extension:// origin）。
+    // Chrome match pattern 一定要有 path（https://host/*），且不帶 port。
+    host_permissions: ["*://*.twitch.tv/*", `${backendOrigin}/*`],
+    background: {
+      service_worker: "src/background/index.ts",
+      type: "module",
+    },
+    content_scripts: [
+      {
+        matches: [
+          "*://*.twitch.tv/*",
+          "http://localhost:3000/*",
+          "https://twitch-monitoring-and-statistics-sy.vercel.app/*",
+          "https://twitch-monitoring-and-statistics-system.vercel.app/*",
+        ],
+        js: ["src/content/index.ts"],
+        run_at: "document_end",
+      },
+    ],
+  });
+}
