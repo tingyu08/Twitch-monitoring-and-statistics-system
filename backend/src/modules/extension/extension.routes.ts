@@ -47,7 +47,7 @@ const extensionTokenLimiter = rateLimit({
 
 // POST /api/extension/heartbeat：驗證後以 viewerId 為 key（NAT 後多使用者
 // 不互相拖累），額度 300 次 / 15 分鐘。正常流量約 15 次 / 視窗，額度要容納
-// pending 最多 100 筆的重送爆量。驗證未過不可能走到這裡，fallback 只是防禦。
+// pending 重送（extension 每 tick 最多 15 筆，見 background MAX_PENDING_RETRY_PER_TICK）。驗證未過不可能走到這裡，fallback 只是防禦。
 const heartbeatViewerLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 300,

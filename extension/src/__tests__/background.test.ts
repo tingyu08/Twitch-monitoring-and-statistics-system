@@ -373,6 +373,66 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
+  describe("review-r4-AC: pending cap and heartbeat gap", () => {
+    it("retries at most 15 pending sessions per tick", async () => {
+      seedViewerA();
+      const startTime = new Date().toISOString();
+      store.set(
+        PENDING_SESSIONS_KEY,
+        Array.from({ length: 20 }, (_, i) => ({
+          id: `p${i}`,
+          channel: `ch${i}`,
+          startTime,
+          heartbeatCount: 2,
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        }))
+      );
+      let fetchCount = 0;
+      fetchImpl = () => {
+        fetchCount++;
+        return Promise.resolve({ ok: true, status: 200 });
+      };
+
+      await importBackground();
+      await flush();
+
+      expect(fetchCount).toBe(15);
+      expect(getPending()).toHaveLength(5);
+    });
+
+    it("same-channel heartbeat after a long gap starts a new session", async () => {
+      seedViewerA();
+      const oldStart = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+      store.set("bmadCurrentSession", {
+        channel: "live1",
+        startTime: oldStart,
+        heartbeatCount: 2,
+        viewerId: VIEWER_A,
+      });
+      let fetchCount = 0;
+      fetchImpl = () => {
+        fetchCount++;
+        return Promise.resolve({ ok: true, status: 200 });
+      };
+      await importBackground();
+      await flush();
+
+      const now = new Date().toISOString();
+      await sendMessage({ type: "HEARTBEAT", channel: "live1", timestamp: now });
+      await flush();
+
+      // 舊段被提交，新段從這次 heartbeat 起算
+      expect(fetchCount).toBeGreaterThanOrEqual(1);
+      const status = (await sendMessage({ type: "GET_STATUS" })) as {
+        heartbeatCount: number;
+      };
+      expect(status.heartbeatCount).toBe(1);
+      const current = store.get("bmadCurrentSession") as { startTime: string };
+      expect(current.startTime).toBe(now);
+    });
+  });
+
   describe("M2: pending expiry", () => {
     it("pending sessions older than 24h are pruned even while logged out", async () => {
       const oldStart = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();

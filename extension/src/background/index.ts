@@ -23,7 +23,12 @@ const VIEWER_ID_KEY = "bmadViewerId";
  * 年齡後端也不收了。淘汰改以年齡為準，不再是 3-strike。
  */
 const PENDING_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_PENDING_SESSIONS = 100;
+// 第 4 輪審查 AC：上限要裝得下 24h 重試視窗（每分鐘一筆 = 1440），
+// 原本 100 筆在 token 過期約 100 分鐘後就開始無聲丟資料。
+const MAX_PENDING_SESSIONS = 1500;
+// 每 tick 最多重送 15 筆：後端 heartbeatViewerLimiter 300 次/15 分鐘，
+// live 提交占約 15 次/15 分鐘，15 筆/分鐘合計約 240，不會撞 429。
+const MAX_PENDING_RETRY_PER_TICK = 15;
 
 // 第 2 輪審查 M2 + L5：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
 // 相同）。background 的 SYNC_TOKEN / LOGOUT 只接受這些來源的訊息，縱深防禦。
@@ -407,7 +412,19 @@ async function handleHeartbeat(channel: string, timestamp: string) {
   }
   lastCountedHeartbeatAt.set(channel, now);
 
-  if (!currentSession || currentSession.channel !== channel) {
+  // 第 4 輪審查 AC：同頻道但時間不連續（暫停後恢復、筆電睡眠、service
+  // worker 重啟後從 storage 恢復舊 session）不能沿用舊 startTime，否則
+  // 觀看時間記到錯誤的 UTC 日，隔超過 24h 還會被後端以 stale 丟棄。
+  // heartbeat 每 30 秒一次，預期結束時間 = startTime + count*30s，
+  // 超過 90 秒沒 heartbeat 就視為新的一段，舊段走正常提交流程。
+  const heartbeatGapMs =
+    currentSession && currentSession.channel === channel && currentSession.heartbeatCount > 0
+      ? new Date(timestamp).getTime() -
+        (new Date(currentSession.startTime).getTime() +
+          currentSession.heartbeatCount * 30 * 1000)
+      : 0;
+
+  if (!currentSession || currentSession.channel !== channel || heartbeatGapMs > 90 * 1000) {
     // 第 3 輪審查 Q：先裝新 session 再送舊的拷貝。以前是把 live 的
     // currentSession 傳進最長約 7 秒的退避，期間另一分頁的舊頻道 heartbeat
     // 會繼續累加同一個物件、新 session 也要等送完才開始。
@@ -428,6 +445,12 @@ async function handleHeartbeat(channel: string, timestamp: string) {
         await savePendingSession(previousSession);
       }
     }
+  } else if (currentSession.heartbeatCount === 0) {
+    // 週期提交後 count 歸零、startTime 停在提交時刻；閒置後恢復時
+    // startTime 要從這次 heartbeat 重新起算。
+    currentSession.startTime = timestamp;
+    currentSession.heartbeatCount = 1;
+    console.log(`[Bmad BG] Heartbeat #1 for ${channel} (resumed)`);
   } else {
     currentSession.heartbeatCount++;
     console.log(`[Bmad BG] Heartbeat #${currentSession.heartbeatCount} for ${channel}`);
@@ -646,18 +669,22 @@ async function retryPendingSessions() {
       return;
     }
 
+    // 第 4 輪審查 AC：每 tick 只處理前 MAX_PENDING_RETRY_PER_TICK 筆，
+    // processedIds 只從 slice 建，沒處理到的尾巴自然留在 fresh 裡。
+    const batch = pendingSessions.slice(0, MAX_PENDING_RETRY_PER_TICK);
+
     const epochAtStart = sessionEpoch;
     // 第 3 輪審查 M2：這一輪「處理過」的 id = 原本讀到的全部，包含 429 /
     // 5xx break 後沒碰到的尾巴——合併寫回時它們要被扣掉，再由 stillPending
     // 補回來，否則尾巴會出現兩次。
-    const processedIds = new Set(pendingSessions.map(pendingSessionId));
+    const processedIds = new Set(batch.map(pendingSessionId));
 
     console.log(`[Bmad BG] Retrying ${pendingSessions.length} pending sessions`);
 
     const stillPending: PendingSession[] = [];
 
-    for (let i = 0; i < pendingSessions.length; i++) {
-      const session = pendingSessions[i];
+    for (let i = 0; i < batch.length; i++) {
+      const session = batch[i];
       if (isPendingSessionExpired(session)) {
         continue; // 迴圈期間才過期的，直接丟棄
       }
@@ -674,8 +701,8 @@ async function retryPendingSessions() {
         // 401 過期比照 429：token 失效對後面的 session 也一樣，停在這裡等
         // 本人重新同步。
         stillPending.push(session);
-        for (let j = i + 1; j < pendingSessions.length; j++) {
-          stillPending.push(pendingSessions[j]);
+        for (let j = i + 1; j < batch.length; j++) {
+          stillPending.push(batch[j]);
         }
         break;
       }
@@ -685,8 +712,8 @@ async function retryPendingSessions() {
         ...session,
         pendingAttempts: (session.pendingAttempts ?? 0) + 1,
       });
-      for (let j = i + 1; j < pendingSessions.length; j++) {
-        stillPending.push(pendingSessions[j]);
+      for (let j = i + 1; j < batch.length; j++) {
+        stillPending.push(batch[j]);
       }
       break;
     }
@@ -713,7 +740,7 @@ async function retryPendingSessions() {
         ...fresh.filter((s) => !processedIds.has(pendingSessionId(s))),
         ...survivors,
       ];
-      // 100 項上限在合併後才套用。
+      // 上限在合併後才套用。
       while (merged.length > MAX_PENDING_SESSIONS) {
         merged.shift();
       }
