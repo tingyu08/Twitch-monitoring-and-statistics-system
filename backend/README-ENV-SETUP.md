@@ -11,13 +11,11 @@ TWITCH_CLIENT_ID=your_twitch_client_id_here
 TWITCH_CLIENT_SECRET=your_twitch_client_secret_here
 TWITCH_REDIRECT_URI=http://localhost:3000/auth/callback
 
-# ─── Supabase 資料庫 ─────────────────────────────────────────
-# 請到 https://supabase.com/dashboard 建立專案後取得連線字串
-# Transaction Mode（一般查詢，走 PgBouncer port 6543）
-DATABASE_URL=postgresql://postgres.xxxx:password@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true
+# ─── PostgreSQL 資料庫（VM 本機）─────────────────────────────
+DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>
 
-# Session Mode（Prisma migrate 專用，走直連 port 5432）
-DIRECT_DATABASE_URL=postgresql://postgres.xxxx:password@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres
+# 選填：Prisma CLI（migrate）專用連線；未設定時沿用 DATABASE_URL
+# DIRECT_DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>
 
 # ─── JWT ─────────────────────────────────────────────────────
 # 生產環境請使用強隨機字串（建議 64 字元以上）
@@ -45,31 +43,32 @@ NODE_ENV=development
 
 ---
 
-## 二、設定 Supabase 資料庫
+## 二、設定 PostgreSQL 資料庫
 
-本專案使用 **Supabase（PostgreSQL）** 作為資料庫，透過 Prisma ORM 存取。
+本專案使用 VM 本機的 **PostgreSQL** 作為資料庫，透過 Prisma ORM 存取。
 
-### 建立 Supabase 專案
+### 建立資料庫與使用者
 
-1. 前往 [Supabase Dashboard](https://supabase.com/dashboard)
-2. 點擊 **New Project**，選擇組織與區域（建議選亞太區：`ap-northeast-1`）
-3. 設定資料庫密碼（請記住，後續連線字串會用到）
+在 VM 上安裝 PostgreSQL 後，建立專用的使用者與資料庫（名稱與密碼請自行決定）：
 
-### 取得連線字串
+```sql
+CREATE USER <user> WITH PASSWORD '<password>';
+CREATE DATABASE <db> OWNER <user>;
+```
 
-進入專案後，前往 **Project Settings → Database → Connection string**：
+### 連線字串
 
-| 用途 | 模式 | Port | 對應環境變數 |
-|---|---|---|---|
-| 一般查詢 / 應用程式執行 | Transaction Mode | `6543` | `DATABASE_URL` |
-| Prisma migrate / schema push | Session Mode | `5432` | `DIRECT_DATABASE_URL` |
+| 用途 | 對應環境變數 |
+|---|---|
+| 應用程式執行（必填） | `DATABASE_URL` |
+| Prisma CLI（migrate）專用（選填，未設定時沿用 `DATABASE_URL`） | `DIRECT_DATABASE_URL` |
 
 連線字串格式：
 ```
-postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:[port]/postgres
+postgresql://<user>:<password>@<host>:<port>/<db>
 ```
 
-> **Transaction Mode** 需在 `DATABASE_URL` 結尾加上 `?pgbouncer=true`
+> 後端與 PostgreSQL 在同一台 VM 時 `<host>` 通常是 `localhost`，`<port>` 預設 `5432`。
 
 ### 執行資料庫 Migration
 
@@ -79,11 +78,6 @@ npx prisma migrate deploy   # 套用所有 migration（生產 / CI 用）
 # 或開發時使用：
 npx prisma migrate dev
 ```
-
-### 注意事項
-
-- Supabase 預設開啟 **Row Level Security（RLS）**，本專案透過 Prisma service role 存取，不受 RLS 限制
-- 不要使用 Supabase 的 Pooler REST API，請直接使用 PostgreSQL 連線字串
 
 ---
 
@@ -105,4 +99,4 @@ npm run dev
 
 - **不要**將 `.env` 檔案 commit 到版本控制，`.gitignore` 已排除
 - 生產環境（Zeabur / Railway 等）請在平台的環境變數設定介面填入，不要使用 `.env` 檔
-- `DATABASE_URL` 與 `DIRECT_DATABASE_URL` 都是必填，缺一不可
+- `DATABASE_URL` 必填（未設定時後端啟動即失敗）；`DIRECT_DATABASE_URL` 選填

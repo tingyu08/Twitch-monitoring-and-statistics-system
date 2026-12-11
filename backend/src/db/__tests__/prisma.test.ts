@@ -83,10 +83,10 @@ describe("describeDatabaseTarget", () => {
 
   it("不帶出帳號、密碼與查詢參數", () => {
     const description = describeDatabaseTarget(
-      "postgresql://postgres.abcdef:topsecret@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+      "postgresql://postgres.abcdef:topsecret@pooler.db.example.com:6543/postgres?pgbouncer=true"
     );
 
-    expect(description).toBe("PostgreSQL @ aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres");
+    expect(description).toBe("PostgreSQL @ pooler.db.example.com:6543/postgres");
     expect(description).not.toContain("topsecret");
     expect(description).not.toContain("abcdef");
     expect(description).not.toContain("pgbouncer");

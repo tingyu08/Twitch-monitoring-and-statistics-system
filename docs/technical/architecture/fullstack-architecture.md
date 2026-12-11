@@ -310,7 +310,7 @@ POST /api/ingest/run (受保護；通常只供排程觸發)
 - **部署建議**：
   - 前端：Next.js App 可部署在 Vercel / 自建 Node 容器。
   - 後端 API + Job：Docker 容器（Kubernetes / ECS / Cloud Run 等）。
-  - DB：Managed PostgreSQL（RDS / Cloud SQL / Supabase 等）。
+  - DB：PostgreSQL（目前部署於 VPS 本機）。
 
 ---
 
