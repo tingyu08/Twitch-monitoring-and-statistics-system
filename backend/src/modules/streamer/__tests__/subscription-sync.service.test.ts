@@ -89,6 +89,44 @@ describe("SubscriptionSyncService", () => {
       );
     });
 
+    it("treats yesterday subsTotal=0 as a real baseline (BM N4)", async () => {
+      // 第 6 輪審查 BM：0 是合法快照，delta 應為 current - 0，不是 null
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({
+        id: "c1",
+        twitchChannelId: "t1",
+      });
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({ accessToken: "at" });
+      (prisma.channelDailyStat.findUnique as jest.Mock).mockResolvedValue({ subsTotal: 0 });
+      mockGetBroadcasterSubscriptions.mockResolvedValue({ total: 7 });
+
+      await syncSubscriptionSnapshot("s1");
+
+      expect(prisma.channelDailyStat.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ subsDelta: 7 }),
+          create: expect.objectContaining({ subsDelta: 7 }),
+        })
+      );
+    });
+
+    it("keeps subsDelta null when yesterday has no snapshot (BM N4)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({
+        id: "c1",
+        twitchChannelId: "t1",
+      });
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({ accessToken: "at" });
+      (prisma.channelDailyStat.findUnique as jest.Mock).mockResolvedValue({ subsTotal: null });
+      mockGetBroadcasterSubscriptions.mockResolvedValue({ total: 7 });
+
+      await syncSubscriptionSnapshot("s1");
+
+      expect(prisma.channelDailyStat.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ subsDelta: null }),
+        })
+      );
+    });
+
     it("should throw if channel not found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       await expect(syncSubscriptionSnapshot("s1")).rejects.toThrow("No channel found");

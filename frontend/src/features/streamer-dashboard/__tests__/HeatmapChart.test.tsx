@@ -133,6 +133,60 @@ describe('HeatmapChart', () => {
     offsetSpy.mockRestore();
   });
 
+  // 第 6 輪審查 BM：半小時時區要先 round 再 wrap 跨日，否則 x.5 進位到 24 會丟格
+  describe('half-hour timezone offsets', () => {
+    const EMPTY_COLOR = 'rgb(31, 41, 55)'; // #1f2937
+    // 列順序為 Mon..Sat, Sun（dayOfWeek 1..6, 0），每列 24 格
+    const ROW_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+    const coloredCells = () =>
+      screen
+        .getAllByRole('gridcell')
+        .map((cell, idx) => ({
+          dayOfWeek: ROW_ORDER[Math.floor(idx / 24)],
+          hour: idx % 24,
+          color: (cell as HTMLElement).style.backgroundColor,
+        }))
+        .filter((cell) => cell.color !== EMPTY_COLOR);
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('wraps 23.5 to the next day hour 0 instead of dropping it (UTC+5:30)', () => {
+      jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-330);
+
+      // 週一 18:00 UTC + 5.5 = 23.5 -> round 24 -> 週二 00:00
+      render(<HeatmapChart data={[{ dayOfWeek: 1, hour: 18, value: 2 }]} />);
+
+      expect(coloredCells()).toEqual([
+        expect.objectContaining({ dayOfWeek: 2, hour: 0 }),
+      ]);
+    });
+
+    it('keeps -0.5 on the same day hour 0 instead of dropping it (UTC-3:30)', () => {
+      jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(210);
+
+      // 週一 03:00 UTC - 3.5 = -0.5 -> round 0 -> 週一 00:00
+      render(<HeatmapChart data={[{ dayOfWeek: 1, hour: 3, value: 2 }]} />);
+
+      expect(coloredCells()).toEqual([
+        expect.objectContaining({ dayOfWeek: 1, hour: 0 }),
+      ]);
+    });
+
+    it('wraps Saturday late hours into Sunday (UTC+5:30)', () => {
+      jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-330);
+
+      // 週六 20:00 UTC + 5.5 = 25.5 -> round 26 -> 週日 02:00
+      render(<HeatmapChart data={[{ dayOfWeek: 6, hour: 20, value: 2 }]} />);
+
+      expect(coloredCells()).toEqual([
+        expect.objectContaining({ dayOfWeek: 0, hour: 2 }),
+      ]);
+    });
+  });
+
   it('uses an empty peak suffix when all heatmap values are zero', () => {
     render(<HeatmapChart data={[{ dayOfWeek: 1, hour: 10, value: 0 }]} />);
 

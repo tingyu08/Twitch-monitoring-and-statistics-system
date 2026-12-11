@@ -13,6 +13,7 @@ import { logger } from "../utils/logger";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "./job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
+import { computeFinalAvgViewers, finalAvgViewersData } from "../services/stream-session-avg";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { WriteGuardKeys } from "../constants";
 import {
@@ -698,15 +699,18 @@ export class StreamStatusJob {
       (endedAt.getTime() - activeSession.startedAt.getTime()) / 1000
     );
 
-    await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, () =>
-      prisma.streamSession.update({
+    await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
+      // 第 6 輪審查 BM：直播中 avgViewers 是 EMA 近似，結束時用 metrics 真平均寫回
+      const finalAvg = await computeFinalAvgViewers(activeSession.id);
+      await prisma.streamSession.update({
         where: { id: activeSession.id },
         data: {
           endedAt,
           durationSeconds,
+          ...finalAvgViewersData(finalAvg),
         },
-      })
-    );
+      });
+    });
 
     logger.info(
       "JOB",

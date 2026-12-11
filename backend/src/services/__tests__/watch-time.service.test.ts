@@ -391,6 +391,69 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
+  it("does not double-count overlap when the message gap is 10-15 minutes (BM N1)", async () => {
+    // 第 6 輪審查 BM：舊算法第一段 09:55->10:10，第二段 10:07->10:22，
+    // 10:07~10:10 重疊被算兩次（1800 秒）。修正後第二段起點取前段終點 10:10。
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
+      startedAt: new Date("2026-02-26T09:00:00.000Z"),
+      endedAt: new Date("2026-02-26T12:00:00.000Z"),
+    }]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:12:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // 09:55->10:22 = 1620 秒
+        create: expect.objectContaining({ watchSeconds: 1620 }),
+      })
+    );
+  });
+
+  it("keeps segments contiguous without overlap at 14- and 15-minute gaps (BM N1)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:14:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:29:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // 09:55->10:10、10:10->10:24、10:24->10:39，連續無重疊 = 09:55->10:39 = 2640 秒
+        //（舊算法 900+900+900 = 2700 秒，多算 10:09~10:10 的 60 秒）
+        create: expect.objectContaining({ watchSeconds: 2640 }),
+      })
+    );
+  });
+
+  it("does not pull the next segment start before a later session start (BM N1)", async () => {
+    // 前段終點被 A 場 endedAt clamp 到 10:08；新段起點 clamp 到 B 場開始 10:09，
+    // max 取 10:09，不會把兩場之間的下線空檔補進來。
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      { startedAt: new Date("2026-02-26T09:00:00.000Z"), endedAt: new Date("2026-02-26T10:08:00.000Z") },
+      { startedAt: new Date("2026-02-26T10:09:00.000Z"), endedAt: new Date("2026-02-26T12:00:00.000Z") },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+      { timestamp: new Date("2026-02-26T10:12:00.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // 09:55->10:08 = 780 秒；10:09->10:22 = 780 秒
+        create: expect.objectContaining({ watchSeconds: 1560 }),
+      })
+    );
+  });
+
   it("does not overwrite extension-sourced rows (H2)", async () => {
     // 第 2 輪審查 H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
     // raw upsert 帶 WHERE source <> 'extension'。

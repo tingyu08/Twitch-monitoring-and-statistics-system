@@ -49,26 +49,17 @@ export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChart
     const offsetHours = -(new Date().getTimezoneOffset() / 60);
 
     return data.map((cell) => {
-      // 加上偏移量
-      let newHour = cell.hour + offsetHours;
-      let newDay = cell.dayOfWeek;
+      // 第 6 輪審查 BM：先四捨五入再處理跨日。半小時時區（如印度 +5.5）
+      // 若先 wrap 再 round，18 + 5.5 = 23.5 會 round 成 24，落在不存在的
+      // 第 24 格而整格消失。dayOfWeek 為 0(Sun) - 6(Sat)。
+      const shiftedHour = Math.round(cell.hour + offsetHours);
+      const dayShift = Math.floor(shiftedHour / 24);
+      const newHour = shiftedHour - dayShift * 24;
+      const newDay = (((cell.dayOfWeek + dayShift) % 7) + 7) % 7;
 
-      // 處理跨日 (往未來)
-      if (newHour >= 24) {
-        newHour -= 24;
-        // 假設 dayOfWeek 是 0(Sun) - 6(Sat)
-        newDay = (newDay + 1) % 7;
-      }
-      // 處理跨日 (往過去)
-      else if (newHour < 0) {
-        newHour += 24;
-        newDay = (newDay - 1 + 7) % 7;
-      }
-
-      // 如果時區有半小時間隔 (如印度 +5.5)，四捨五入到最近的小時
       return {
         ...cell,
-        hour: Math.round(newHour),
+        hour: newHour,
         dayOfWeek: newDay,
       };
     });

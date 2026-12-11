@@ -44,6 +44,7 @@ interface StreamSessionResult {
 }
 import { twurpleAuthService } from "./twurple-auth.service";
 import { webSocketGateway } from "./websocket.gateway";
+import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -844,13 +845,15 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
           // 計算時長
           const endedAt = new Date();
           durationSeconds = Math.floor((endedAt.getTime() - openSession.startedAt.getTime()) / 1000);
+          // 第 6 輪審查 BM：結束時用 stream_metrics 真平均取代直播中的 EMA 近似
+          const finalAvg = await computeFinalAvgViewers(openSession.id);
 
           // 使用重試機制更新 session 和頻道狀態（使用 transaction）
           await retryDatabaseOperation(() =>
             prisma.$transaction([
               prisma.streamSession.update({
                 where: { id: openSession.id },
-                data: { endedAt, durationSeconds },
+                data: { endedAt, durationSeconds, ...finalAvgViewersData(finalAvg) },
               }),
               prisma.channel.update({
                 where: { id: channel.id },

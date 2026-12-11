@@ -22,7 +22,7 @@ jest.mock("../../db/prisma", () => ({
       create: jest.fn(),
       update: jest.fn(),
     },
-    streamMetric: { create: jest.fn() },
+    streamMetric: { create: jest.fn(), aggregate: jest.fn() },
   },
 }));
 
@@ -77,6 +77,7 @@ describe("StreamStatusJob resilience", () => {
     (prisma.streamSession.create as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
+    (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({ _avg: { viewerCount: null } });
     (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([]);
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
   });
@@ -259,5 +260,93 @@ describe("StreamStatusJob resilience", () => {
     expect(result.skipped).toBe(0);
     expect(result.newSessions).toBe(1);
     expect(result.online).toBe(1);
+  });
+
+  it("writes the true metrics average to avgViewers when ending a session (BM N3)", async () => {
+    // 第 6 輪審查 BM：直播中 avgViewers 以 EMA 近似（此例現值 10），下播時改寫
+    // stream_metrics 的 AVG(viewerCount)
+    const job = new StreamStatusJob();
+    const startedAt = new Date(Date.now() - 2 * 3600 * 1000);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: true,
+        lastLiveCheckAt: null,
+        currentViewerCount: 10,
+        currentTitle: "Old",
+        currentGameName: "Game",
+        currentStreamStartedAt: startedAt,
+      },
+    ]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "s1",
+        channelId: "c1",
+        startedAt,
+        avgViewers: 10,
+        peakViewers: 300,
+        title: "Old",
+        category: "Game",
+      },
+    ]);
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
+    (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({
+      _avg: { viewerCount: 150.5 },
+    });
+
+    const result = await job.execute();
+
+    expect(result.endedSessions).toBe(1);
+    expect(prisma.streamMetric.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { streamSessionId: "s1" } })
+    );
+    expect(prisma.streamSession.update).toHaveBeenCalledWith({
+      where: { id: "s1" },
+      data: {
+        endedAt: expect.any(Date),
+        durationSeconds: expect.any(Number),
+        avgViewers: 151,
+      },
+    });
+  });
+
+  it("keeps the EMA avgViewers when the ended session has no metrics (BM N3)", async () => {
+    const job = new StreamStatusJob();
+    const startedAt = new Date(Date.now() - 3600 * 1000);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: true,
+        lastLiveCheckAt: null,
+        currentViewerCount: 10,
+        currentTitle: "Old",
+        currentGameName: "Game",
+        currentStreamStartedAt: startedAt,
+      },
+    ]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "s1",
+        channelId: "c1",
+        startedAt,
+        avgViewers: 10,
+        peakViewers: 10,
+        title: "Old",
+        category: "Game",
+      },
+    ]);
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
+
+    await job.execute();
+
+    const endCall = (prisma.streamSession.update as jest.Mock).mock.calls.find(
+      ([arg]) => arg.where.id === "s1" && arg.data.endedAt
+    );
+    expect(endCall).toBeDefined();
+    expect(endCall![0].data).not.toHaveProperty("avgViewers");
   });
 });

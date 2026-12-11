@@ -437,6 +437,10 @@ describe("LifetimeStatsAggregatorService", () => {
     );
     // recentCutoff 只用來判斷要不要重算，不再當 UPDATE 範圍
     expect(sqlArg.values).not.toContainEqual(expect.any(Date));
+    // 第 6 輪審查 BM：同分同名次，PERCENT_RANK 的 ORDER BY 不得帶 id tie-breaker
+    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes")');
+    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalMessages")');
+    expect(queryText).not.toMatch(/PERCENT_RANK\(\) OVER \(ORDER BY [^)]*, id\)/);
   });
 
   it("updatePercentileRankings skips SQL when less than 2 rows", async () => {

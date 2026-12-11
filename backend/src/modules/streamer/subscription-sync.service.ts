@@ -78,9 +78,10 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
       },
     });
 
-    const subsDelta = yesterdayStats?.subsTotal
-      ? currentSubsTotal - yesterdayStats.subsTotal
-      : null; // 如果沒有昨天的資料，delta 為 null
+    // 第 6 輪審查 BM：昨天 subsTotal=0 是合法快照，不能用 truthy 判斷，
+    // 否則 0 -> N 的 delta 會被寫成 null。只有沒有昨天資料（或欄位為 null）時才是 null。
+    const subsDelta =
+      yesterdayStats?.subsTotal != null ? currentSubsTotal - yesterdayStats.subsTotal : null;
 
     // 6. Upsert 今天的 ChannelDailyStat
     await prisma.channelDailyStat.upsert({

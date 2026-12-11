@@ -37,7 +37,12 @@ interface PendingHeartbeat {
   heartbeatTimestamp: Date;
   date: Date;
   watchSeconds: number;
+  // 第 6 輪審查 BM：實際觀看結束時間（區段起點 + 計入秒數），寫進 lifetime
+  // lastWatchedAt。不能用伺服器收到時間：pending 重送 / buffer 延遲 flush 時
+  // 會把幾小時前的觀看記成「剛剛」。
   lastWatchedAt: Date;
+  // 伺服器收到請求的時間，只給 requeue backstop 判斷「在 buffer 裡待超過 24h」用。
+  receivedAt: Date;
 }
 
 const CHANNEL_ID_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -682,10 +687,12 @@ async function attemptFlushWithBisect(
 
 /**
  * 把 flush 失敗的項目排回 buffer（第 2 輪審查 M5）。
- * Backstop：lastWatchedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
- * 直接丟棄——server 本來就拒收這麼舊的 session。lastWatchedAt 是 server
+ * Backstop：receivedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
+ * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
  * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
- * 不要改用 heartbeatTimestamp（23h59m 才收到的區段第一次失敗就會被丟掉）。
+ * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
+ * 失敗就會被丟掉）。第 6 輪審查 BM 起 lastWatchedAt 改為實際觀看結束時間，
+ * backstop 改看 receivedAt。
  * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey。
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
  */
@@ -696,7 +703,7 @@ function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
   for (const [key, pending] of entries) {
     /* istanbul ignore next - defensive requeue guard during flush failure */
     if (heartbeatBuffer.has(key)) continue;
-    if (nowMs - pending.lastWatchedAt.getTime() > HEARTBEAT_RETRY_WINDOW_MS) {
+    if (nowMs - pending.receivedAt.getTime() > HEARTBEAT_RETRY_WINDOW_MS) {
       droppedCount += 1;
       if (droppedSamples.length < 5) droppedSamples.push(pending.dedupKey);
       continue;
@@ -1117,9 +1124,15 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     date.setUTCHours(0, 0, 0, 0);
 
     const heartbeatKey = dedupKey;
+    // 第 6 輪審查 BM：lastWatchedAt 用實際觀看結束時間，不是伺服器時間
+    const watchedUntil = new Date(startMs + countableDuration * 1000);
     const existing = heartbeatBuffer.get(heartbeatKey);
     if (existing) {
-      existing.lastWatchedAt = new Date();
+      // 同一 dedupKey = 同一 (timestamp, duration)。lastWatchedAt 不動：它要與
+      // 已存的 watchSeconds 一致（首次若被未來裁剪，這次的 countableDuration
+      // 可能較大，但 watchSeconds 不會跟著改）。receivedAt 照舊刷新（保留原本
+      // 「重送會延長 backstop」的行為）。
+      existing.receivedAt = new Date();
       res.json({ success: true, deduped: true });
       return;
     } else {
@@ -1130,7 +1143,8 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
         heartbeatTimestamp,
         date,
         watchSeconds: countableDuration,
-        lastWatchedAt: new Date(),
+        lastWatchedAt: watchedUntil,
+        receivedAt: new Date(),
       });
     }
 

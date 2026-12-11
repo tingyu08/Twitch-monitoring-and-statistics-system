@@ -107,9 +107,13 @@ function accumulateWatchTime(
 
     const durationSeconds = Math.max(0, (endTime.getTime() - accumulator.currentStart.getTime()) / 1000);
 
-    const nextStart = clampStart(
+    // 第 6 輪審查 BM：訊息間隔 10~15 分鐘時，新段起點（msg-5min）會早於
+    // 前一段終點，重疊部分被算兩次。新段起點取 max(clampStart, 前段終點)；
+    // 前段終點已按前一場 session clamp，跨場時不會把下線空檔算進來。
+    const clampedNextStart = clampStart(
       new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000)
     );
+    const nextStart = clampedNextStart < endTime ? endTime : clampedNextStart;
 
     return {
       currentStart: nextStart,

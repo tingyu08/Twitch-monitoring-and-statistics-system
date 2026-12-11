@@ -535,6 +535,8 @@ export class LifetimeStatsAggregatorService {
     // 第 6 輪審查 BL：有人變動時整個頻道的排名都可能位移，舊寫法只寫回
     // 近期變動的列（JOIN changed），其他人的百分位會永遠停在舊值。改為全頻道
     // 重算，但只寫值真的有變的列（IS DISTINCT FROM），避免無謂的整表 UPDATE。
+    // 第 6 輪審查 BM：ORDER BY 不含 id，同分者同名次（PERCENT_RANK 的 peer
+    // 語意）；加 id 會讓同分的人依 cuid 字串順序拿到不同百分位。
     await prisma.$executeRaw(Prisma.sql`
       WITH base AS (
         SELECT id, "totalWatchTimeMinutes", "totalMessages"
@@ -544,8 +546,8 @@ export class LifetimeStatsAggregatorService {
       ranked AS (
         SELECT
           id,
-          PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes", id) * 100.0 AS "watchPercentile",
-          PERCENT_RANK() OVER (ORDER BY "totalMessages", id) * 100.0 AS "messagePercentile"
+          PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes") * 100.0 AS "watchPercentile",
+          PERCENT_RANK() OVER (ORDER BY "totalMessages") * 100.0 AS "messagePercentile"
         FROM base
       )
       UPDATE viewer_channel_lifetime_stats AS target

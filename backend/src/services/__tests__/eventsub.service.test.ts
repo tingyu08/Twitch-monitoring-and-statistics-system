@@ -12,6 +12,9 @@ jest.mock("../../db/prisma", () => ({
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    streamMetric: {
+      aggregate: jest.fn(),
+    },
   },
 }));
 
@@ -172,6 +175,56 @@ describe("EventSubService", () => {
           durationSeconds: expect.any(Number),
         },
       });
+    });
+
+    it("writes back the true metrics average as avgViewers on end (BM N3)", async () => {
+      // 第 6 輪審查 BM：直播中 avgViewers 是 EMA，結束時改寫 stream_metrics 真平均
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "c1", channelName: "User" });
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+        id: "s1",
+        startedAt: new Date(Date.now() - 3600000),
+      });
+      (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({
+        _avg: { viewerCount: 87.4 },
+      });
+
+      await eventSubService.handleStreamOffline({
+        broadcaster_user_id: "123",
+        broadcaster_user_login: "user",
+        broadcaster_user_name: "User",
+      });
+
+      expect(prisma.streamMetric.aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { streamSessionId: "s1" } })
+      );
+      expect(prisma.streamSession.update).toHaveBeenCalledWith({
+        where: { id: "s1" },
+        data: {
+          endedAt: expect.any(Date),
+          durationSeconds: expect.any(Number),
+          avgViewers: 87,
+        },
+      });
+    });
+
+    it("keeps the existing avgViewers when the session has no metrics (BM N3)", async () => {
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "c1", channelName: "User" });
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+        id: "s1",
+        startedAt: new Date(Date.now() - 3600000),
+      });
+      (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({
+        _avg: { viewerCount: null },
+      });
+
+      await eventSubService.handleStreamOffline({
+        broadcaster_user_id: "123",
+        broadcaster_user_login: "user",
+        broadcaster_user_name: "User",
+      });
+
+      const data = (prisma.streamSession.update as jest.Mock).mock.calls[0][0].data;
+      expect(data).not.toHaveProperty("avgViewers");
     });
 
     it("should skip if channel not found", async () => {

@@ -796,6 +796,67 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
   });
 });
 
+// 第 6 輪審查 BM：lastWatchedAt 是實際觀看結束時間（起點 + 計入秒數），
+// 不是伺服器收到請求的時間；requeue backstop 改看 receivedAt。
+describe("heartbeat lastWatchedAt uses the actual watch end (BM N6)", () => {
+  it("sets lastWatchedAt to startMs + countableDuration, not server time", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const start = base - 2 * 60 * 60 * 1000; // 2 小時前開始的 pending 區段
+    const ts = new Date(start).toISOString();
+
+    await sendHeartbeat("viewer-lw", "lwchannel", 1800, ts);
+    const txMock = makeTxMock({ dedupKeys: [`viewer-lw:ch-lwchannel:${ts}:1800`] });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].lastWatchedAt.getTime()).toBe(start + 1800 * 1000);
+
+    // lifetime upsert 帶的也是觀看結束時間
+    const lifetimeCall = (txMock.$executeRaw as jest.Mock).mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
+    );
+    expect(lifetimeCall).toBeDefined();
+    expect(JSON.stringify(lifetimeCall![0])).toContain(new Date(start + 1800 * 1000).toISOString());
+    expect(JSON.stringify(lifetimeCall![0])).not.toContain(new Date(base).toISOString());
+  });
+
+  it("uses the future-clipped duration for lastWatchedAt", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const start = base - 10_000; // 10 秒前開始，卻宣稱 600 秒 → 未來部分被裁剪
+    const ts = new Date(start).toISOString();
+
+    await sendHeartbeat("viewer-fc", "fcchannel", 600, ts);
+    makeTxMock({ dedupKeys: [`viewer-fc:ch-fcchannel:${ts}:600`] });
+
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    const end = written[0].lastWatchedAt.getTime();
+    expect(end).toBeLessThan(start + 600 * 1000);
+    expect(end).toBe(start + written[0].watchSeconds * 1000);
+  });
+
+  it("keeps the 24h requeue backstop on receive time, not on lastWatchedAt", async () => {
+    const mockLogger = jest.requireMock("../../../utils/logger").logger;
+    // 23 小時前的區段：觀看結束時間已接近 24h 窗口，但才剛收到
+    const ts = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
+
+    await sendHeartbeat("viewer-rq", "rqchannel", 60, ts);
+    (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("tx boom"));
+
+    await flushHeartbeatBuffer();
+    // 2 小時後：lastWatchedAt 已超過 24h，但 receivedAt 只過了 2h，不能丟
+    jest.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
+    await flushHeartbeatBuffer();
+    expect(mockLogger.error).not.toHaveBeenCalledWith(
+      "EXTENSION",
+      expect.stringContaining("超過 24 小時")
+    );
+    const callsBefore = (prisma.$transaction as jest.Mock).mock.calls.length;
+    await flushHeartbeatBuffer();
+    expect((prisma.$transaction as jest.Mock).mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+});
+
 describe("heartbeat shutdown drain (round 5 AH)", () => {
   it("returns 503 when shutdown starts during channel lookup, before dedup/buffer writes", async () => {
     const ts = new Date(Date.now() - 60_000).toISOString();

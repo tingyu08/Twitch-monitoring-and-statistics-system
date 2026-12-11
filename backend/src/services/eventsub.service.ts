@@ -7,6 +7,7 @@
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
 
 // EventSub 事件類型
 export const EVENTSUB_TYPES = {
@@ -212,12 +213,15 @@ export class EventSubService {
       // 結束 StreamSession
       const endedAt = new Date();
       const durationSeconds = Math.floor((endedAt.getTime() - session.startedAt.getTime()) / 1000);
+      // 第 6 輪審查 BM：結束時用 stream_metrics 真平均取代直播中的 EMA 近似
+      const finalAvg = await computeFinalAvgViewers(session.id);
 
       await prisma.streamSession.update({
         where: { id: session.id },
         data: {
           endedAt,
           durationSeconds,
+          ...finalAvgViewersData(finalAvg),
         },
       });
 
