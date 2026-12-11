@@ -23,6 +23,12 @@ const EXPIRED_DELETION_CONCURRENCY = Math.max(
   Number(process.env.ACCOUNT_DELETION_EXECUTION_CONCURRENCY || 4)
 );
 
+class DeletionRequestNotPendingError extends Error {}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "P2002";
+}
+
 export interface DeletionRequestResult {
   success: boolean;
   message: string;
@@ -55,7 +61,6 @@ export class AccountDeletionService {
    * 請求刪除帳號（開始 7 天冷靜期）
    */
   async requestDeletion(viewerId: string): Promise<DeletionRequestResult> {
-    // 檢查觀眾是否存在
     const viewer = await prisma.viewer.findUnique({
       where: { id: viewerId },
       select: {
@@ -73,71 +78,95 @@ export class AccountDeletionService {
     });
 
     if (!viewer) {
-      return {
-        success: false,
-        message: "找不到觀眾記錄",
-      };
+      return { success: false, message: "找不到觀眾記錄" };
     }
 
-    // 檢查是否已有待處理的刪除請求
-    if (viewer.deletionRequest) {
-      if (viewer.deletionRequest.status === "pending") {
-        return {
-          success: false,
-          message: "已有待處理的刪除請求",
-          deletionRequest: viewer.deletionRequest,
-          scheduledAt: viewer.deletionRequest.executionScheduledAt,
-        };
-      }
-
-      // 如果之前的請求已取消，允許重新建立
-      if (viewer.deletionRequest.status === "cancelled") {
-        await prisma.deletionRequest.delete({
-          where: { id: viewer.deletionRequest.id },
-        });
-      }
-    }
-
-    // 計算執行時間 (7 天後)
     const executionScheduledAt = new Date();
     executionScheduledAt.setDate(executionScheduledAt.getDate() + COOLING_PERIOD_DAYS);
 
-    // 建立刪除請求
-    const deletionRequest = await prisma.deletionRequest.create({
-      data: {
-        viewerId,
-        executionScheduledAt,
-        status: "pending",
-      },
-    });
+    const existingResult = (request: DeletionRequest): DeletionRequestResult =>
+      request.status === "pending"
+        ? {
+            success: false,
+            message: "已有待處理的刪除請求",
+            deletionRequest: request,
+            scheduledAt: request.executionScheduledAt,
+          }
+        : {
+            success: false,
+            message: `無法建立刪除請求，目前狀態為: ${request.status}`,
+            deletionRequest: request,
+            scheduledAt: request.executionScheduledAt,
+          };
 
-    // 記錄審計日誌
-    await prisma.privacyAuditLog.create({
-      data: {
-        viewerId,
-        action: "deletion_requested",
-        details: JSON.stringify({
-          scheduledAt: executionScheduledAt.toISOString(),
-          coolingPeriodDays: COOLING_PERIOD_DAYS,
-        }),
-      },
-    });
-
-    // 記錄保留日誌
-    await prisma.dataRetentionLog.create({
-      data: {
-        viewerId,
-        action: "user_delete",
-        reason: "使用者請求刪除帳號",
-      },
-    });
-
-    return {
-      success: true,
-      message: `帳號刪除請求已建立，將在 ${COOLING_PERIOD_DAYS} 天後執行`,
-      deletionRequest,
-      scheduledAt: executionScheduledAt,
+    const recordLogs = async (): Promise<void> => {
+      await prisma.privacyAuditLog.create({
+        data: {
+          viewerId,
+          action: "deletion_requested",
+          details: JSON.stringify({
+            scheduledAt: executionScheduledAt.toISOString(),
+            coolingPeriodDays: COOLING_PERIOD_DAYS,
+          }),
+        },
+      });
+      await prisma.dataRetentionLog.create({
+        data: {
+          viewerId,
+          action: "user_delete",
+          reason: "使用者請求刪除帳號",
+        },
+      });
     };
+
+    const successResult = async (request: DeletionRequest): Promise<DeletionRequestResult> => {
+      await recordLogs();
+      return {
+        success: true,
+        message: `帳號刪除請求已建立，將在 ${COOLING_PERIOD_DAYS} 天後執行`,
+        deletionRequest: request,
+        scheduledAt: executionScheduledAt,
+      };
+    };
+
+    const reactivateCancelled = async (requestId: string): Promise<DeletionRequestResult> => {
+      const reactivated = await prisma.deletionRequest.updateMany({
+        where: { id: requestId, status: "cancelled" },
+        data: {
+          status: "pending",
+          requestedAt: new Date(),
+          executionScheduledAt,
+        },
+      });
+      if (reactivated.count === 1) {
+        const request = await prisma.deletionRequest.findUnique({ where: { viewerId } });
+        if (request) return successResult(request);
+      }
+      const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
+      return current
+        ? existingResult(current)
+        : { success: false, message: "找不到刪除請求" };
+    };
+
+    if (viewer.deletionRequest) {
+      if (viewer.deletionRequest.status === "cancelled") {
+        return reactivateCancelled(viewer.deletionRequest.id);
+      }
+      return existingResult(viewer.deletionRequest);
+    }
+
+    try {
+      const deletionRequest = await prisma.deletionRequest.create({
+        data: { viewerId, executionScheduledAt, status: "pending" },
+      });
+      return successResult(deletionRequest);
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+      const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
+      if (!current) throw error;
+      if (current.status === "cancelled") return reactivateCancelled(current.id);
+      return existingResult(current);
+    }
   }
 
   /**
@@ -149,10 +178,7 @@ export class AccountDeletionService {
     });
 
     if (!deletionRequest) {
-      return {
-        success: false,
-        message: "找不到刪除請求",
-      };
+      return { success: false, message: "找不到刪除請求" };
     }
 
     if (deletionRequest.status !== "pending") {
@@ -162,13 +188,26 @@ export class AccountDeletionService {
       };
     }
 
-    // 更新狀態為已取消
-    const updated = await prisma.deletionRequest.update({
-      where: { viewerId },
+    // 第 6 輪審查 AX：conditional update 與執行端最後的 pending→executed
+    // 互斥；誰先 commit 誰贏，輸的一方 count=0，不會把 executed 蓋成 cancelled。
+    const cancelled = await prisma.deletionRequest.updateMany({
+      where: { viewerId, status: "pending" },
       data: { status: "cancelled" },
     });
+    if (cancelled.count === 0) {
+      const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
+      return {
+        success: false,
+        message: current
+          ? `無法撤銷，刪除請求狀態為: ${current.status}`
+          : "找不到刪除請求",
+      };
+    }
+    const updated = await prisma.deletionRequest.findUnique({ where: { viewerId } });
+    if (!updated) {
+      return { success: false, message: "找不到刪除請求" };
+    }
 
-    // 記錄審計日誌
     await prisma.privacyAuditLog.create({
       data: {
         viewerId,
@@ -180,7 +219,6 @@ export class AccountDeletionService {
       },
     });
 
-    // 記錄保留日誌
     await prisma.dataRetentionLog.create({
       data: {
         viewerId,
@@ -236,16 +274,8 @@ export class AccountDeletionService {
     // 先讀清單有 race——一個在「讀清單」與「tx 刪 rows」之間完成的匯出，
     // 讀的時候 downloadPath 還是 null、不在清單裡，ZIP 會變孤兒。改在 tx
     // 內用 DELETE … RETURNING 一次拿回要刪的路徑（見 3f）。
-    // 盡力向 Twitch 撤銷 token（失敗不擋刪除；DB 列一定會刪）。
-    const tokens = await prisma.twitchToken.findMany({
-      where: {
-        OR: streamer
-          ? [{ viewerId }, { streamerId: streamer.id }]
-          : [{ viewerId }],
-      },
-      select: { accessToken: true },
-    });
-    await revokeTwitchTokensBestEffort(tokens.map((token) => token.accessToken));
+    // 第 6 輪審查 AX：Twitch token 也改在 tx 內 DELETE … RETURNING，commit
+    // 後才向 Twitch 撤銷；撤銷刪除請求若勝出，tx rollback，token 完全不動。
 
     // 使用 transaction 確保資料一致性
     const anonymizedUserId = `DELETED_USER_${randomUUID().slice(0, 8)}`;
@@ -259,7 +289,10 @@ export class AccountDeletionService {
     // 才是讓「暫停」與「刪除」兩條路徑都正確的關鍵。
     // tx 內 DELETE … RETURNING 拿回的匯出檔案路徑，commit 後才 unlink。
     let deletedExportPaths: string[] = [];
-    const result = await prisma.$transaction(async (tx) => {
+    let deletedAccessTokens: string[] = [];
+    let result;
+    try {
+      result = await prisma.$transaction(async (tx) => {
       // 1. 匿名化 Viewer 表；tokenVersion +1 使殘留的 JWT 立即失效；
       //    consentedAt/consentVersion 清空當縱深防禦（就算有快取殘留，
       //    consent 檢查也會擋下來）；collectionPaused 歸零。
@@ -306,13 +339,15 @@ export class AccountDeletionService {
       //    viewerId 與 streamerId（ownerType: "streamer"），所以按 viewerId
       //    刪一定會連 streamer 的 token 一併撤銷——這是必然發生且預期的
       //    （使用者已要求刪除帳號），不是邊緣情況。
-      const deletedTokens = await tx.twitchToken.deleteMany({
-        where: {
-          OR: streamer
-            ? [{ viewerId }, { streamerId: streamer.id }]
-            : [{ viewerId }],
-        },
-      });
+      const deletedTokenRows = streamer
+        ? await tx.$queryRaw<Array<{ accessToken: string }>>(
+            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamer.id} RETURNING "accessToken"`
+          )
+        : await tx.$queryRaw<Array<{ accessToken: string }>>(
+            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken"`
+          );
+      deletedAccessTokens = deletedTokenRows.map((row) => row.accessToken);
+      const deletedTokens = { count: deletedTokenRows.length };
 
       // 3. 刪除敏感詳細記錄 - 聊天訊息
       const deletedMessages = await tx.viewerChannelMessage.deleteMany({
@@ -381,15 +416,7 @@ export class AccountDeletionService {
         })
         .catch((): null => null); // 可能不存在
 
-      // 6. 更新刪除請求狀態
-      await tx.deletionRequest
-        .update({
-          where: { viewerId },
-          data: { status: "executed" },
-        })
-        .catch((): null => null); // 可能不存在
-
-      // 7. 記錄審計日誌（稽核紀錄本身保留，不刪）
+      // 6. 記錄審計日誌（稽核紀錄本身保留，不刪）
       await tx.privacyAuditLog.create({
         data: {
           viewerId,
@@ -403,6 +430,22 @@ export class AccountDeletionService {
           }),
         },
       });
+
+      // 7. 最後一條語句才 claim 刪除請求：仍是 pending 且已到期才執行。
+      // cancel 若先 commit，這裡 count=0 並 throw，整個 tx rollback，
+      // 資料與 token 都不動；executionScheduledAt 條件避免取消後重新申請
+      // 的新一列被舊 cron 批次提早執行。
+      const claimed = await tx.deletionRequest.updateMany({
+        where: {
+          viewerId,
+          status: "pending",
+          executionScheduledAt: { lte: new Date() },
+        },
+        data: { status: "executed" },
+      });
+      if (claimed.count === 0) {
+        throw new DeletionRequestNotPendingError("刪除請求已撤銷或尚未到期");
+      }
 
       return {
         messages: deletedMessages.count,
@@ -418,7 +461,20 @@ export class AccountDeletionService {
         exportJobs: deletedExportRows.length,
         streamerAnonymized,
       };
-    });
+      });
+    } catch (error) {
+      if (error instanceof DeletionRequestNotPendingError) {
+        return { success: false, message: error.message };
+      }
+      throw error;
+    }
+
+    // commit 後立即失效本機快取並斷開 socket，再 unlink/revoke；舊
+    // tokenVersion 不能在逐檔 unlink 期間繼續有效（第 6 輪審查 AX）。
+    viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
+    refreshViewerAuthSnapshot(viewerId, [viewer.twitchUserId, anonymizedUserId]);
+    webSocketGateway.disconnectViewerSockets(viewerId);
+    await revokeTwitchTokensBestEffort(deletedAccessTokens);
 
     // commit 成功後才 unlink 匯出 ZIP（失敗只 log，不影響刪除結果；
     // transaction 失敗時 rows 還在、檔案也還在，下次可重試）。
@@ -434,14 +490,6 @@ export class AccountDeletionService {
         logger.error("AccountDeletion", `刪除匯出檔案失敗（${downloadPath}）`, error);
       }
     }
-
-    // 舊 twitchUserId 的快取失效：否則舊 lookup 在 TTL 內會把聊天訊息
-    // 繼續寫到已匿名化的 viewer 名下（flush 時的資格過濾是最後防線）。
-    viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
-    refreshViewerAuthSnapshot(viewerId, [viewer.twitchUserId, anonymizedUserId]);
-    // 第 5 輪審查 AP：刪帳號也要斷開既有 socket（比照登出），否則已連線
-    // 的 socket 在 tokenVersion 失效後仍留在 viewer 房間收事件。
-    webSocketGateway.disconnectViewerSockets(viewerId);
 
     logger.info(
       "AccountDeletion",

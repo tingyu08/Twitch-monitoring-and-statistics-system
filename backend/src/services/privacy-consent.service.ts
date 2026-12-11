@@ -61,23 +61,20 @@ export class PrivacyConsentService {
    * 首次登入時呼叫，所有收集項目預設為啟用 (Opt-Out 模式)
    */
   async createDefaultConsent(viewerId: string): Promise<ViewerPrivacyConsent> {
-    // 檢查是否已存在
-    const existing = await prisma.viewerPrivacyConsent.findUnique({
-      where: { viewerId },
-    });
-
-    if (existing) {
+    // 第 6 輪審查 AX：upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
+    // update:{} 不動既有 collect* 設定。
+    try {
+      return await prisma.viewerPrivacyConsent.upsert({
+        where: { viewerId },
+        create: { viewerId, consentVersion: "v1.0" },
+        update: {},
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+      const existing = await prisma.viewerPrivacyConsent.findUnique({ where: { viewerId } });
+      if (!existing) throw error;
       return existing;
     }
-
-    // 建立預設同意 (全部啟用)
-    return prisma.viewerPrivacyConsent.create({
-      data: {
-        viewerId,
-        consentVersion: "v1.0",
-        // 所有欄位使用 Prisma schema 中的預設值 (true)
-      },
-    });
   }
 
   /**
@@ -96,20 +93,19 @@ export class PrivacyConsentService {
     viewerId: string,
     settings: PrivacySettingsUpdate
   ): Promise<ViewerPrivacyConsent> {
-    // 確保同意記錄存在
-    const existing = await this.getConsent(viewerId);
-    if (!existing) {
-      // 若不存在，先建立預設再更新
-      await this.createDefaultConsent(viewerId);
+    try {
+      return await prisma.viewerPrivacyConsent.upsert({
+        where: { viewerId },
+        create: { viewerId, consentVersion: "v1.0", ...settings },
+        update: settings,
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+      return prisma.viewerPrivacyConsent.update({
+        where: { viewerId },
+        data: settings,
+      });
     }
-
-    return prisma.viewerPrivacyConsent.update({
-      where: { viewerId },
-      data: {
-        ...settings,
-        updatedAt: new Date(),
-      },
-    });
   }
 
   /**

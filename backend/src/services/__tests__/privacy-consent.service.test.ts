@@ -4,6 +4,7 @@ jest.mock("../../db/prisma", () => ({
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      upsert: jest.fn(),
     },
   },
 }));
@@ -36,30 +37,24 @@ describe("PrivacyConsentService", () => {
     service = new PrivacyConsentService();
   });
 
-  it("createDefaultConsent returns existing row if found", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
+  it("createDefaultConsent upserts without overwriting existing settings", async () => {
+    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockResolvedValueOnce(consentRow);
 
     const result = await service.createDefaultConsent(viewerId);
 
     expect(result).toEqual(consentRow);
-    expect(prisma.viewerPrivacyConsent.create).not.toHaveBeenCalled();
+    expect(prisma.viewerPrivacyConsent.upsert).toHaveBeenCalledWith({
+      where: { viewerId },
+      create: { viewerId, consentVersion: "v1.0" },
+      update: {},
+    });
   });
 
-  it("createDefaultConsent creates default row when missing", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(null);
-    (prisma.viewerPrivacyConsent.create as jest.Mock).mockResolvedValueOnce(consentRow);
+  it("createDefaultConsent re-reads existing row on P2002 race", async () => {
+    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockRejectedValueOnce({ code: "P2002" });
+    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
 
-    const result = await service.createDefaultConsent(viewerId);
-
-    expect(result).toEqual(consentRow);
-    expect(prisma.viewerPrivacyConsent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          viewerId,
-          consentVersion: "v1.0",
-        },
-      })
-    );
+    await expect(service.createDefaultConsent(viewerId)).resolves.toEqual(consentRow);
   });
 
   it("getConsent proxies findUnique", async () => {
@@ -71,9 +66,8 @@ describe("PrivacyConsentService", () => {
     expect(prisma.viewerPrivacyConsent.findUnique).toHaveBeenCalledWith({ where: { viewerId } });
   });
 
-  it("updateConsent updates existing consent directly", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
-    (prisma.viewerPrivacyConsent.update as jest.Mock).mockResolvedValueOnce({
+  it("updateConsent upserts settings atomically", async () => {
+    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockResolvedValueOnce({
       ...consentRow,
       collectChatMessages: true,
     });
@@ -81,20 +75,15 @@ describe("PrivacyConsentService", () => {
     const result = await service.updateConsent(viewerId, { collectChatMessages: true });
 
     expect(result.collectChatMessages).toBe(true);
-    expect(prisma.viewerPrivacyConsent.create).not.toHaveBeenCalled();
-    expect(prisma.viewerPrivacyConsent.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { viewerId },
-        data: expect.objectContaining({ collectChatMessages: true }),
-      })
-    );
+    expect(prisma.viewerPrivacyConsent.upsert).toHaveBeenCalledWith({
+      where: { viewerId },
+      create: { viewerId, consentVersion: "v1.0", collectChatMessages: true },
+      update: { collectChatMessages: true },
+    });
   });
 
-  it("updateConsent creates defaults first when consent missing", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
-    (prisma.viewerPrivacyConsent.create as jest.Mock).mockResolvedValueOnce(consentRow);
+  it("updateConsent falls back to update on P2002 race", async () => {
+    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockRejectedValueOnce({ code: "P2002" });
     (prisma.viewerPrivacyConsent.update as jest.Mock).mockResolvedValueOnce({
       ...consentRow,
       collectRankings: false,
@@ -103,8 +92,10 @@ describe("PrivacyConsentService", () => {
     const result = await service.updateConsent(viewerId, { collectRankings: false });
 
     expect(result.collectRankings).toBe(false);
-    expect(prisma.viewerPrivacyConsent.create).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerPrivacyConsent.update).toHaveBeenCalledTimes(1);
+    expect(prisma.viewerPrivacyConsent.update).toHaveBeenCalledWith({
+      where: { viewerId },
+      data: { collectRankings: false },
+    });
   });
 
   it("checkConsent returns true by default when consent is missing", async () => {
