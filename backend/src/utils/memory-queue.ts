@@ -31,7 +31,17 @@ export interface QueueOptions {
   overflowFilePath?: string;
 }
 
-type JobProcessor<T> = (data: T) => Promise<void>;
+/**
+ * 第 6 輪審查 BQ：processor 第二個參數帶目前重試次數，讓呼叫端能判斷
+ * 這次是不是最後一次嘗試（retries >= maxRetries）。只看第一個參數的既有
+ * processor 不受影響。
+ */
+export interface JobAttemptContext {
+  retries: number;
+  maxRetries: number;
+}
+
+type JobProcessor<T> = (data: T, context: JobAttemptContext) => Promise<void>;
 
 const OVERFLOW_LOCK_WAIT_MS = 25;
 const OVERFLOW_LOCK_MAX_WAIT_MS = 250;
@@ -532,7 +542,7 @@ export class MemoryQueue<T = unknown> {
 
     try {
       logger.debug("MemoryQueue", `Processing job ${job.id}...`);
-      await this.processor(job.data);
+      await this.processor(job.data, { retries: job.retries, maxRetries: this.maxRetries });
       logger.debug("MemoryQueue", `Job ${job.id} completed successfully`);
     } catch (error) {
       logger.error("MemoryQueue", `Job ${job.id} failed:`, error);

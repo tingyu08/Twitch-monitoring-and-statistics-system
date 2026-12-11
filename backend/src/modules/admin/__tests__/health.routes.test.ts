@@ -54,6 +54,11 @@ import type { NextFunction, Request, Response } from "express";
 import { healthRoutes } from "../health.routes";
 import { prisma } from "../../../db/prisma";
 import { chatListenerManager } from "../../../services/chat-listener-manager";
+import {
+  markStartupFailure,
+  markStartupSuccess,
+  resetStartupStateForTests,
+} from "../../../utils/startup-state";
 
 const app = express();
 app.use(express.json());
@@ -72,6 +77,7 @@ describe("health.routes", () => {
       { channelName: "testchan", isLive: true, priority: 1, lastActivity: new Date().toISOString() },
     ]);
     process.env.ENABLE_DISTRIBUTED_MODE = originalDistributedMode;
+    resetStartupStateForTests();
   });
 
   afterAll(() => {
@@ -99,6 +105,30 @@ describe("health.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.status).toBe("healthy");
       expect(res.body.cached).toBe(false);
+    });
+
+    // 第 6 輪審查 BQ：背景服務初始化失敗反映在 degraded，但仍回 200
+    //（deploy.sh 只看 r.ok），且不洩漏元件名稱或錯誤細節。
+    it("reports degraded=false when all background services initialized", async () => {
+      const res = await request(app).get("/api/health/");
+      expect(res.status).toBe(200);
+      expect(res.body.degraded).toBe(false);
+    });
+
+    it("reports degraded=true with 200 when a background service failed to initialize", async () => {
+      markStartupFailure("twitch");
+      const res = await request(app).get("/api/health/");
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe("healthy");
+      expect(res.body.degraded).toBe(true);
+      expect(JSON.stringify(res.body)).not.toContain("twitch");
+    });
+
+    it("clears degraded once the component later initializes successfully", async () => {
+      markStartupFailure("eventsub");
+      markStartupSuccess("eventsub");
+      const res = await request(app).get("/api/health/");
+      expect(res.body.degraded).toBe(false);
     });
 
     it("returns 503 unhealthy when db check fails (cache expired)", async () => {
@@ -166,6 +196,16 @@ describe("health.routes", () => {
       expect(res.body.status).toBe("healthy");
       expect(res.body.components).toHaveProperty("database");
       expect(res.body.components).toHaveProperty("twitchChat");
+    });
+
+    it("lists failed startup components for admins (BQ)", async () => {
+      markStartupFailure("tokenManagement");
+      const res = await request(app).get("/api/health/detailed");
+      expect(res.status).toBe(200);
+      expect(res.body.components.startup).toEqual({
+        status: "degraded",
+        failedComponents: ["tokenManagement"],
+      });
     });
 
     it("returns overall unhealthy when db fails", async () => {

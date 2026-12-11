@@ -24,6 +24,9 @@ const STALE_PROCESSING_JOB_TTL_MS = parseInt(
   process.env.EXPORT_STALE_PROCESSING_JOB_TTL_MS || String(2 * 60 * 60 * 1000),
   10
 );
+// 第 6 輪審查 BQ：errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
+const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
+const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";
 
 export interface ExportJobResult {
   success: boolean;
@@ -207,7 +210,17 @@ export class DataExportService {
     });
   }
 
-  async processExportJob(jobId: string): Promise<void> {
+  /**
+   * @param options.isFinalAttempt 第 6 輪審查 BQ：佇列會自動重試；只有最後一次
+   *   嘗試失敗才標 failed，中間失敗維持 processing（避免使用者看到 failed 後
+   *   又被重試改回 completed，或 failed 讓出位置後重複建立匯出）。直接呼叫
+   *   （無佇列重試）時預設為 true。
+   */
+  async processExportJob(
+    jobId: string,
+    options: { isFinalAttempt?: boolean } = {}
+  ): Promise<void> {
+    const isFinalAttempt = options.isFinalAttempt ?? true;
     const job = await prisma.exportJob.findUnique({ where: { id: jobId } });
 
     if (!job) {
@@ -274,16 +287,30 @@ export class DataExportService {
         await unlinkBestEffort(downloadPath);
       }
 
+      // 第 6 輪審查 BQ：原始錯誤只進 logger（可能含檔案路徑、DB 主機等內部
+      // 細節），DB 的 errorMessage 會回給使用者，只存固定訊息。
+      logger.error(
+        "DataExport",
+        `匯出工作 ${job.id} 失敗（${isFinalAttempt ? "最後一次嘗試" : "將由佇列重試"}）`,
+        error
+      );
+
       // 標 failed 時同時把 downloadPath 寫回 null，避免 row 指向已刪除的檔案。
       // 標 failed 本身也可能失敗（例如 DB 斷線），那時不要蓋掉原始錯誤。
+      // 第 6 輪審查 BQ：非最後一次嘗試只更新 errorMessage、維持 processing。
       try {
         await prisma.exportJob.update({
           where: { id: job.id },
-          data: {
-            status: "failed",
-            downloadPath: null,
-            errorMessage: error instanceof Error ? error.message : "未知錯誤",
-          },
+          data: isFinalAttempt
+            ? {
+                status: "failed",
+                downloadPath: null,
+                errorMessage: EXPORT_FAILED_USER_MESSAGE,
+              }
+            : {
+                downloadPath: null,
+                errorMessage: EXPORT_RETRYING_USER_MESSAGE,
+              },
         });
       } catch (markFailedError) {
         logger.error("DataExport", `匯出工作 ${job.id} 標示失敗時又失敗`, markFailedError);

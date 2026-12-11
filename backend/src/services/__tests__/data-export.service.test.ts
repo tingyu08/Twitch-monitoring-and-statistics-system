@@ -377,12 +377,13 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          errorMessage: "zip failed",
+          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
     });
 
-    it("uses fallback unknown error message for non-Error throw values", async () => {
+    it("stores the fixed user message for non-Error throw values", async () => {
       const job = {
         id: "job-1",
         viewerId: "viewer-1",
@@ -400,9 +401,66 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          errorMessage: "未知錯誤",
+          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
+    });
+
+    // 第 6 輪審查 BQ：佇列會重試，非最後一次嘗試不可標 failed。
+    it("keeps the job processing on a non-final attempt and only records the retry message", async () => {
+      const job = {
+        id: "job-1",
+        viewerId: "viewer-1",
+        status: "processing",
+        expiresAt: new Date("2026-02-26T00:00:00.000Z"),
+      } as any;
+
+      (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
+      jest
+        .spyOn(service as any, "generateExport")
+        .mockRejectedValueOnce(new Error("ENOSPC: /srv/exports/secret-path"));
+
+      await expect(
+        service.processExportJob("job-1", { isFinalAttempt: false })
+      ).rejects.toThrow("ENOSPC");
+
+      expect(prisma.exportJob.update).toHaveBeenCalledTimes(1);
+      expect(prisma.exportJob.update).toHaveBeenCalledWith({
+        where: { id: "job-1" },
+        data: {
+          downloadPath: null,
+          errorMessage: "匯出暫時失敗，系統將自動重試",
+        },
+      });
+      const updateData = (prisma.exportJob.update as jest.Mock).mock.calls[0][0].data;
+      expect(updateData).not.toHaveProperty("status");
+    });
+
+    it("never persists the raw error message and logs it instead", async () => {
+      const job = {
+        id: "job-1",
+        viewerId: "viewer-1",
+        status: "processing",
+        expiresAt: new Date("2026-02-26T00:00:00.000Z"),
+      } as any;
+      const rawError = new Error("connect ECONNREFUSED db.internal:5432");
+
+      (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
+      jest.spyOn(service as any, "generateExport").mockRejectedValueOnce(rawError);
+
+      await expect(service.processExportJob("job-1", { isFinalAttempt: true })).rejects.toBe(
+        rawError
+      );
+
+      const persisted = JSON.stringify((prisma.exportJob.update as jest.Mock).mock.calls);
+      expect(persisted).not.toContain("ECONNREFUSED");
+      expect(persisted).not.toContain("db.internal");
+      expect(logger.error).toHaveBeenCalledWith(
+        "DataExport",
+        expect.stringContaining("job-1"),
+        rawError
+      );
     });
 
     it("unlinks the generated ZIP and marks failed when completing the job fails with a non-P2025 error", async () => {
@@ -431,7 +489,8 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          errorMessage: "db down",
+          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
     });

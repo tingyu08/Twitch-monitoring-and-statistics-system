@@ -316,6 +316,35 @@ describe("MemoryQueue basic operations", () => {
     expect(attempts).toBeGreaterThanOrEqual(1);
   });
 
+  // 第 6 輪審查 BQ：processor 收到 retries/maxRetries，呼叫端據此判斷最後一次嘗試。
+  it("passes the retry count to the processor on each attempt", async () => {
+    const queue = new MemoryQueue<string>({
+      concurrency: 1,
+      maxQueueSize: 10,
+      maxRetries: 2,
+      retryDelayMs: 5,
+    });
+
+    const contexts: Array<{ retries: number; maxRetries: number }> = [];
+    queue.process(async (_data, context) => {
+      contexts.push({ ...context });
+      throw new Error("processing error");
+    });
+
+    queue.add("failing-job");
+
+    const deadline = Date.now() + 2000;
+    while (contexts.length < 3 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(contexts).toEqual([
+      { retries: 0, maxRetries: 2 },
+      { retries: 1, maxRetries: 2 },
+      { retries: 2, maxRetries: 2 },
+    ]);
+  });
+
   it("should respect concurrency limit", async () => {
     const queue = new MemoryQueue<string>({
       concurrency: 2,

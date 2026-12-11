@@ -291,7 +291,8 @@
       "pauseTitle": "Data Collection",
       "pauseCollection": "Pause Data Collection",
       "pauseCollectionDesc": "While paused, your watch time and chat messages will no longer be collected.",
-      "notYetEffective": "This switch is not yet effective"
+      "notYetEffective": "This switch is not yet effective",
+      "pauseLoadError": "Unable to load data collection status. This setting cannot be changed right now."
     },
     "dataSummary": {
       "title": "Your Data Summary",
@@ -310,7 +311,8 @@
       "logoutDesc": "Log out of this account, your data will be retained",
       "delete": "Delete My Account",
       "deleteDesc": "Request permanent deletion of your account and all data (includes 7-day cooling-off period)",
-      "deleteButton": "Delete Account"
+      "deleteButton": "Delete Account",
+      "deletionStatusLoadError": "Unable to load account deletion status. Account deletion is unavailable right now."
     },
     "deleteModal": {
       "title": "Confirm Account Deletion",

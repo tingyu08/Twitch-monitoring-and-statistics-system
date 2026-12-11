@@ -8,7 +8,15 @@ export interface DataExportJobData {
   exportJobId: string;
 }
 
-type QueueProcessor = (data: DataExportJobData) => Promise<void>;
+/**
+ * 第 6 輪審查 BQ：佇列會自動重試，processor 需要知道這次是否為最後一次
+ * 嘗試——只有最後一次失敗才該把匯出標成 failed。
+ */
+export interface DataExportAttemptInfo {
+  isFinalAttempt: boolean;
+}
+
+type QueueProcessor = (data: DataExportJobData, attempt: DataExportAttemptInfo) => Promise<void>;
 
 interface QueueStatus {
   queued: number;
@@ -58,7 +66,10 @@ class MemoryDataExportQueueAdapter implements DataExportQueueAdapter {
   });
 
   process(processor: QueueProcessor): void {
-    this.queue.process(processor);
+    // 第 6 輪審查 BQ：記憶體佇列以 retries/maxRetries 判斷最後一次嘗試。
+    this.queue.process((data, { retries, maxRetries }) =>
+      processor(data, { isFinalAttempt: retries >= maxRetries })
+    );
   }
 
   async add(data: DataExportJobData, priority: number = 0): Promise<string | null> {
@@ -106,7 +117,12 @@ class BullMQDataExportQueueAdapter implements DataExportQueueAdapter {
 
     this.worker = new Worker<DataExportJobData>(
       "data-export",
-      async (job: { data: DataExportJobData }) => processor(job.data),
+      // 第 6 輪審查 BQ：attemptsMade 是「先前已失敗的次數」（失敗後才 +1），
+      // 所以本次是第 attemptsMade + 1 次；達到 opts.attempts 即最後一次。
+      async (job: { data: DataExportJobData; attemptsMade: number; opts: JobsOptions }) =>
+        processor(job.data, {
+          isFinalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+        }),
       {
         connection: {
           ...this.connection,

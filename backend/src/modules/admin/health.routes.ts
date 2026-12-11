@@ -11,6 +11,7 @@ import { twurpleChatService } from "../../services/twitch-chat.service";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
+import { getFailedStartupComponents, isStartupDegraded } from "../../utils/startup-state";
 import { requireAdmin, requireAuth } from "../auth/auth.middleware";
 
 const healthRoutes = Router();
@@ -38,6 +39,13 @@ healthRoutes.get("/ping", (_req: Request, res: Response) => {
 /**
  * 基本健康檢查（含快取優化）
  * GET /api/health
+ *
+ * 第 6 輪審查 BQ：加 degraded 欄位，反映背景服務（Token 管理、Twitch、
+ * EventSub）初始化是否失敗。只回布林值，不列元件與錯誤（公開端點）。
+ * degraded 時仍回 200：deploy.sh 只看 r.ok，背景服務多半依賴外部
+ * Twitch API／token，外部故障不該讓部署回滾成舊版（舊版一樣連不上），
+ * 也不該讓 orchestrator 反覆重啟一個仍能服務 API 的容器。只有資料庫
+ * 不通（真的無法服務）才回 503。
  */
 healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
@@ -47,6 +55,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     if (now - lastDbCheckTime < DB_CHECK_CACHE_MS && lastDbCheckSuccess) {
       return res.json({
         status: "healthy",
+        degraded: isStartupDegraded(),
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
         cached: true,
@@ -67,6 +76,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
 
     res.json({
       status: "healthy",
+      degraded: isStartupDegraded(),
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
       cached: false,
@@ -79,6 +89,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     logger.error("Health", "基本健康檢查失敗", error);
     res.status(503).json({
       status: "unhealthy",
+      degraded: isStartupDegraded(),
       timestamp: new Date().toISOString(),
       error: "Database connection failed",
     });
@@ -147,6 +158,11 @@ healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, async (_r
         cache: {
           status: "healthy",
           ...cacheStats,
+        },
+        // 第 6 輪審查 BQ：僅管理員端點列出初始化失敗的元件名稱（不含錯誤細節）。
+        startup: {
+          status: isStartupDegraded() ? "degraded" : "healthy",
+          failedComponents: getFailedStartupComponents(),
         },
       },
       system: {

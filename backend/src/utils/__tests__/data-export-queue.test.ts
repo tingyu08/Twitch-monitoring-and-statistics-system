@@ -34,7 +34,8 @@ describe("data-export-queue", () => {
       const { dataExportQueue } = await import("../data-export-queue");
       const processor = jest.fn();
       dataExportQueue.process(processor);
-      expect(mockMemoryQueueProcess).toHaveBeenCalledWith(processor);
+      // 第 6 輪審查 BQ：adapter 包一層，把 retries 轉成 isFinalAttempt。
+      expect(mockMemoryQueueProcess).toHaveBeenCalledWith(expect.any(Function));
 
       await expect(dataExportQueue.add({ exportJobId: "exp-1" }, 5)).resolves.toBe("mem-job-id");
       await expect(dataExportQueue.getStatus()).resolves.toEqual({
@@ -49,6 +50,28 @@ describe("data-export-queue", () => {
       await expect(dataExportQueue.shutdown()).resolves.toBeUndefined();
     });
 
+    // 第 6 輪審查 BQ：只有 retries 達 maxRetries 的那次才是最後一次嘗試。
+    it("maps memory queue retries to isFinalAttempt", async () => {
+      const { dataExportQueue } = await import("../data-export-queue");
+      const processor = jest.fn().mockResolvedValue(undefined);
+      dataExportQueue.process(processor);
+
+      const wrapped = mockMemoryQueueProcess.mock.calls[0]?.[0] as (
+        data: { exportJobId: string },
+        ctx: { retries: number; maxRetries: number }
+      ) => Promise<void>;
+
+      await wrapped({ exportJobId: "exp-1" }, { retries: 0, maxRetries: 2 });
+      await wrapped({ exportJobId: "exp-1" }, { retries: 1, maxRetries: 2 });
+      await wrapped({ exportJobId: "exp-1" }, { retries: 2, maxRetries: 2 });
+
+      expect(processor.mock.calls.map((call) => call[1])).toEqual([
+        { isFinalAttempt: false },
+        { isFinalAttempt: false },
+        { isFinalAttempt: true },
+      ]);
+    });
+
     it("covers internal percentile helper and memory adapter directly", async () => {
       const mod = await import("../data-export-queue");
       expect(mod.__dataExportQueueTestables.percentile([], 0.95)).toBe(0);
@@ -57,7 +80,7 @@ describe("data-export-queue", () => {
       const adapter = new mod.__dataExportQueueTestables.MemoryDataExportQueueAdapter();
       const processor = jest.fn();
       adapter.process(processor);
-      expect(mockMemoryQueueProcess).toHaveBeenCalledWith(processor);
+      expect(mockMemoryQueueProcess).toHaveBeenCalledWith(expect.any(Function));
       await expect(adapter.add({ exportJobId: "exp-default" })).resolves.toBe("mem-job-id");
       await expect(adapter.add({ exportJobId: "exp-direct" }, 2)).resolves.toBe("mem-job-id");
     });
@@ -151,11 +174,52 @@ describe("data-export-queue", () => {
       dataExportQueue.process(processor);
 
       const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as
-        | ((job: { data: { exportJobId: string } }) => Promise<void>)
+        | ((job: {
+            data: { exportJobId: string };
+            attemptsMade: number;
+            opts: { attempts?: number };
+          }) => Promise<void>)
         | undefined;
 
-      await workerProcessor?.({ data: { exportJobId: "exp-pass-through" } });
-      expect(processor).toHaveBeenCalledWith({ exportJobId: "exp-pass-through" });
+      await workerProcessor?.({
+        data: { exportJobId: "exp-pass-through" },
+        attemptsMade: 0,
+        opts: { attempts: 3 },
+      });
+      expect(processor).toHaveBeenCalledWith(
+        { exportJobId: "exp-pass-through" },
+        { isFinalAttempt: false }
+      );
+    });
+
+    // 第 6 輪審查 BQ：attemptsMade 是先前失敗次數；第 attempts 次才是最後一次。
+    it("marks only the last BullMQ attempt as final", async () => {
+      const { dataExportQueue } = await setupBullModule();
+      const processor = jest.fn().mockResolvedValue(undefined);
+      dataExportQueue.process(processor);
+
+      const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as (job: {
+        data: { exportJobId: string };
+        attemptsMade: number;
+        opts: { attempts?: number };
+      }) => Promise<void>;
+
+      for (const attemptsMade of [0, 1, 2]) {
+        await workerProcessor({
+          data: { exportJobId: "exp-1" },
+          attemptsMade,
+          opts: { attempts: 3 },
+        });
+      }
+      // 沒設 attempts（BullMQ 預設 1 次）時第一次就是最後一次。
+      await workerProcessor({ data: { exportJobId: "exp-2" }, attemptsMade: 0, opts: {} });
+
+      expect(processor.mock.calls.map((call) => call[1])).toEqual([
+        { isFinalAttempt: false },
+        { isFinalAttempt: false },
+        { isFinalAttempt: true },
+        { isFinalAttempt: true },
+      ]);
     });
 
     it("logs failed worker events", async () => {

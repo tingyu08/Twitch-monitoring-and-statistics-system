@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { ZodError, ZodTypeAny } from "zod";
 
+import { logger } from "../utils/logger";
+
 export interface ValidationTarget {
   body?: ZodTypeAny;
   query?: ZodTypeAny;
@@ -21,8 +23,17 @@ export const validateRequest =
 
       // 驗證 query
       if (schema.query) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        req.query = (await schema.query.parseAsync(req.query)) as any;
+        // 第 6 輪審查 BQ：Express 5 的 req.query 是 prototype 上只有 getter 的
+        // 屬性，直接賦值在 strict mode 會丟 TypeError（必定 500）。改在 req
+        // 實例上 defineProperty 覆寫，呼叫端照舊讀 req.query 拿到解析後的值
+        //（選這個而不是 res.locals，是為了與既有讀 req.query 的 handler 相容）。
+        const parsedQuery: unknown = await schema.query.parseAsync(req.query);
+        Object.defineProperty(req, "query", {
+          value: parsedQuery,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       }
 
       // 驗證 params
@@ -43,7 +54,9 @@ export const validateRequest =
         });
       }
 
-      // 其他錯誤
+      // 其他錯誤（第 6 輪審查 BQ：以前靜默回 500，現在記錄原始錯誤；
+      // 回應維持固定訊息，不洩漏細節）
+      logger.error("Validation", "請求驗證時發生非預期錯誤", error);
       return res.status(500).json({
         error: "Internal Server Error",
       });

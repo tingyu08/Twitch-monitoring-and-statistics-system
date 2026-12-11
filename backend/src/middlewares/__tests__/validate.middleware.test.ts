@@ -1,5 +1,14 @@
-import { validateRequest } from "../validate.middleware";
+import express from "express";
+import type { Request, Response } from "express";
+import request from "supertest";
 import { z } from "zod";
+
+import { logger } from "../../utils/logger";
+import { validateRequest } from "../validate.middleware";
+
+jest.mock("../../utils/logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
 
 const makeRes = () => {
   const res: any = {};
@@ -115,5 +124,57 @@ describe("validateRequest", () => {
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json).toHaveBeenCalledWith({ error: "Internal Server Error" });
     expect(next).not.toHaveBeenCalled();
+    // 第 6 輪審查 BQ：非 ZodError 不再靜默，記錄原始錯誤。
+    expect(logger.error).toHaveBeenCalledWith(
+      "Validation",
+      expect.any(String),
+      expect.objectContaining({ message: "Unexpected error" })
+    );
+  });
+});
+
+// 第 6 輪審查 BQ：Express 5 的 req.query 只有 getter，直接賦值必定 500。
+// 用真的 express app + supertest 驗證 query schema 可用、且轉換後的值
+// 會出現在 req.query 給後續 handler。
+describe("validateRequest with a real Express 5 app", () => {
+  const buildApp = () => {
+    const app = express();
+    app.get(
+      "/items",
+      validateRequest({
+        query: z.object({
+          page: z.coerce.number().int().min(1),
+          tag: z.string().optional(),
+        }),
+      }),
+      (req: Request, res: Response) => {
+        res.json({ query: req.query, pageType: typeof req.query.page });
+      }
+    );
+    return app;
+  };
+
+  beforeEach(() => {
+    (logger.error as jest.Mock).mockClear();
+  });
+
+  it("exposes the parsed query on req.query instead of returning 500", async () => {
+    const res = await request(buildApp()).get("/items?page=2&tag=x");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ query: { page: 2, tag: "x" }, pageType: "number" });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for an invalid query", async () => {
+    const res = await request(buildApp()).get("/items?page=0");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("Validation Error");
+    expect(res.body.details[0].path).toBe("page");
+  });
+
+  it("strips unknown query keys per the schema", async () => {
+    const res = await request(buildApp()).get("/items?page=1&extra=1");
+    expect(res.status).toBe(200);
+    expect(res.body.query).toEqual({ page: 1 });
   });
 });

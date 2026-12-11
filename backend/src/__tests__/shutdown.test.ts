@@ -5,7 +5,14 @@
  * HTTP close → WebSocket → drain → queues → Prisma, and a drain that hangs
  * still reaches $disconnect by the deadline.
  */
-import { runGracefulShutdown, type ShutdownDeps } from "../shutdown";
+import { EventEmitter } from "events";
+
+import {
+  createGracefulShutdownTrigger,
+  registerShutdownProcessHandlers,
+  runGracefulShutdown,
+  type ShutdownDeps,
+} from "../shutdown";
 
 jest.mock("../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -104,7 +111,13 @@ describe("runGracefulShutdown (H4)", () => {
     expect(steps.find((s) => s.step === "drain-messages")?.ok).toBe(false);
   });
 
-  it("records the dropped count when the drain drops messages", async () => {
+  // 第 6 輪審查 BQ：丟棄資料標 ok:false 並以 error 記錄，不再是 INFO + ok。
+  it("marks the drain step failed and logs an error when data is dropped", async () => {
+    const { logger } = jest.requireMock("../utils/logger") as {
+      logger: { info: jest.Mock; error: jest.Mock };
+    };
+    logger.info.mockClear();
+    logger.error.mockClear();
     const deps = createDeps();
     deps.drainMessages.mockResolvedValue({ dropped: 3 });
     deps.drainHeartbeats.mockResolvedValue({ dropped: 2 });
@@ -112,11 +125,14 @@ describe("runGracefulShutdown (H4)", () => {
     const { steps } = await runGracefulShutdown(deps, { deadlineMs: 1000 });
 
     const drainStep = steps.find((s) => s.step === "drain-messages");
-    expect(drainStep?.ok).toBe(true);
+    expect(drainStep?.ok).toBe(false);
     expect(drainStep?.detail).toContain("3");
     const heartbeatStep = steps.find((s) => s.step === "drain-heartbeats");
-    expect(heartbeatStep?.ok).toBe(true);
+    expect(heartbeatStep?.ok).toBe(false);
     expect(heartbeatStep?.detail).toContain("2");
+    expect(logger.error).toHaveBeenCalledWith("Server", expect.stringContaining("丟棄 3 筆訊息"));
+    expect(logger.error).toHaveBeenCalledWith("Server", expect.stringContaining("丟棄 2 筆心跳"));
+    expect(logger.info).not.toHaveBeenCalledWith("Server", expect.stringContaining("丟棄"));
   });
 
   it("continues past a failing step instead of aborting the shutdown", async () => {
@@ -128,5 +144,91 @@ describe("runGracefulShutdown (H4)", () => {
     expect(steps.find((s) => s.step === "stop-chat")?.ok).toBe(false);
     expect(deps.disconnectPrisma).toHaveBeenCalledTimes(1);
     expect(steps.find((s) => s.step === "disconnect-prisma")?.ok).toBe(true);
+  });
+});
+
+// 第 6 輪審查 BQ：uncaughtException 關機後必須以非 0 結束。
+describe("graceful shutdown exit codes (BQ)", () => {
+  let logSpy: jest.SpyInstance;
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
+  });
+
+  function setup(run: () => Promise<unknown> = () => Promise.resolve()) {
+    const exit = jest.fn();
+    const onStart = jest.fn();
+    const shutdown = createGracefulShutdownTrigger({ run, exit, onStart, forceExitMs: 1000 });
+    const proc = new EventEmitter();
+    registerShutdownProcessHandlers(proc as unknown as NodeJS.Process, shutdown.trigger);
+    return { exit, onStart, shutdown, proc };
+  }
+
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  it.each([
+    ["SIGTERM", 0],
+    ["SIGINT", 0],
+  ])("exits with 0 after %s", async (signal, code) => {
+    const { exit, onStart, shutdown, proc } = setup();
+    proc.emit(signal);
+    await flush();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(shutdown.isShuttingDown()).toBe(true);
+    expect(exit).toHaveBeenCalledWith(code);
+  });
+
+  it("exits with 1 after an uncaught exception and logs it", async () => {
+    const { logger } = jest.requireMock("../utils/logger") as { logger: { error: jest.Mock } };
+    const { exit, proc } = setup();
+    const error = new Error("boom");
+    proc.emit("uncaughtException", error);
+    await flush();
+    expect(logger.error).toHaveBeenCalledWith("Server", "未捕獲的例外", error);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("ignores later signals once shutting down (first exit code wins)", async () => {
+    const { exit, proc } = setup();
+    proc.emit("uncaughtException", new Error("boom"));
+    proc.emit("SIGTERM");
+    await flush();
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("exits with 1 when the shutdown sequence itself fails", async () => {
+    const { exit, proc } = setup(() => Promise.reject(new Error("shutdown failed")));
+    proc.emit("SIGTERM");
+    await flush();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("force-exits with 1 when the shutdown sequence hangs", () => {
+    jest.useFakeTimers();
+    try {
+      const { exit, proc } = setup(() => new Promise(() => undefined));
+      proc.emit("SIGTERM");
+      jest.advanceTimersByTime(1000);
+      expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not shut down on unhandledRejection", async () => {
+    const { exit, shutdown, proc } = setup();
+    proc.emit("unhandledRejection", new Error("rejected"));
+    await flush();
+    expect(shutdown.isShuttingDown()).toBe(false);
+    expect(exit).not.toHaveBeenCalled();
   });
 });

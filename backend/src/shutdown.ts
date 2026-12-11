@@ -122,24 +122,24 @@ export async function runGracefulShutdown(
     record("drain-heartbeats", false, "超過排水期限，繼續關閉");
   } else {
     const [messageResult, heartbeatResult] = drainResults;
+    // 第 6 輪審查 BQ：丟棄資料是資料遺失，不能記 INFO 且標 ok——dropped > 0
+    // 時標 ok:false，由 record 以 error 等級記錄。
     if (messageResult.status === "fulfilled") {
+      const { dropped } = messageResult.value;
       record(
         "drain-messages",
-        true,
-        messageResult.value.dropped > 0
-          ? `期限內丟棄 ${messageResult.value.dropped} 筆訊息`
-          : undefined
+        dropped === 0,
+        dropped > 0 ? `期限內丟棄 ${dropped} 筆訊息` : undefined
       );
     } else {
       record("drain-messages", false, errorDetail(messageResult.reason));
     }
     if (heartbeatResult.status === "fulfilled") {
+      const { dropped } = heartbeatResult.value;
       record(
         "drain-heartbeats",
-        true,
-        heartbeatResult.value.dropped > 0
-          ? `期限內丟棄 ${heartbeatResult.value.dropped} 筆心跳`
-          : undefined
+        dropped === 0,
+        dropped > 0 ? `期限內丟棄 ${dropped} 筆心跳` : undefined
       );
     } else {
       record("drain-heartbeats", false, errorDetail(heartbeatResult.reason));
@@ -192,4 +192,78 @@ export async function runGracefulShutdown(
   }
 
   return { steps };
+}
+
+/**
+ * 第 6 輪審查 BQ：關機觸發器（從 server.ts 抽出，方便測試 exit code）。
+ *
+ * 以前 uncaughtException 也走同一條 gracefulShutdown，關完一律 exit(0)，
+ * process manager / Docker 會把崩潰當成正常結束（restart: on-failure 不重啟、
+ * 監控看不到異常）。現在由呼叫端帶 exitCode：SIGTERM/SIGINT 為 0、
+ * uncaughtException 為 1；關機流程失敗或超時一律 1。
+ */
+export interface GracefulShutdownTriggerDeps {
+  /** 第一次觸發時、開始關機前呼叫（例如清掉延遲啟動的 timer）。 */
+  onStart?: () => void;
+  run: () => Promise<unknown>;
+  exit: (code: number) => void;
+  forceExitMs: number;
+}
+
+export function createGracefulShutdownTrigger(deps: GracefulShutdownTriggerDeps): {
+  trigger: (signal: string, exitCode?: number) => void;
+  isShuttingDown: () => boolean;
+} {
+  let shuttingDown = false;
+
+  const trigger = (signal: string, exitCode: number = 0): void => {
+    if (shuttingDown) {
+      console.log(`⚠️ 已經在關閉中，忽略 ${signal}`);
+      return;
+    }
+    shuttingDown = true;
+    console.log(`\n🛑 收到 ${signal}，開始優雅關閉...`);
+
+    deps.onStart?.();
+
+    const forceExitTimeout = setTimeout(() => {
+      console.log(`⚠️ 強制關閉（超時 ${Math.round(deps.forceExitMs / 1000)} 秒）`);
+      deps.exit(1);
+    }, deps.forceExitMs);
+
+    deps
+      .run()
+      .then(() => {
+        clearTimeout(forceExitTimeout);
+        console.log(`🏁 優雅關閉完成（exit ${exitCode}）`);
+        deps.exit(exitCode);
+      })
+      .catch((error: unknown) => {
+        console.error("❌ 優雅關閉失敗", error);
+        clearTimeout(forceExitTimeout);
+        deps.exit(1);
+      });
+  };
+
+  return { trigger, isShuttingDown: () => shuttingDown };
+}
+
+/**
+ * 第 6 輪審查 BQ：註冊程序層級的關機訊號。正常停止訊號以 0 結束，
+ * 未捕獲例外以 1 結束（unhandledRejection 維持只記錄、不關閉）。
+ */
+export function registerShutdownProcessHandlers(
+  proc: Pick<NodeJS.Process, "on">,
+  trigger: (signal: string, exitCode?: number) => void
+): void {
+  proc.on("SIGTERM", () => trigger("SIGTERM", 0));
+  proc.on("SIGINT", () => trigger("SIGINT", 0));
+  proc.on("uncaughtException", (error: Error) => {
+    logger.error("Server", "未捕獲的例外", error);
+    trigger("uncaughtException", 1);
+  });
+  proc.on("unhandledRejection", (reason: unknown) => {
+    logger.error("Server", "未處理的 Promise 拒絕", reason);
+    // 不關閉，只記錄
+  });
 }

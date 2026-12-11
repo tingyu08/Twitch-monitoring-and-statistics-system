@@ -55,6 +55,15 @@ test.describe("Viewer Privacy Settings", () => {
       await route.fulfill({ json: { hasPendingDeletion: false } });
     });
 
+    // 第 6 輪審查 BQ：暫停開關要等 privacy settings 載入成功才可用
+    await page.route("**/api/viewer/privacy/settings", async (route) => {
+      if (route.request().method() === "GET") {
+        await route.fulfill({ json: { pauseCollection: false, consentGivenAt: null } });
+        return;
+      }
+      await route.fulfill({ json: { success: true, message: "ok" } });
+    });
+
     // Mock preference status endpoints used by settings + consent banner
     await page.route("**/api/viewer/pref/status", async (route) => {
       if (route.request().method() === "GET") {

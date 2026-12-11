@@ -207,9 +207,12 @@ describe("ViewerPrivacyController – export queue process callback (line 40)", 
 
     // Invoke it with a mock job
     (dataExportService.processExportJob as jest.Mock).mockResolvedValue(undefined);
-    processCallback({ exportJobId: "test-export-job-123" });
+    processCallback({ exportJobId: "test-export-job-123" }, { isFinalAttempt: false });
 
-    expect(dataExportService.processExportJob).toHaveBeenCalledWith("test-export-job-123");
+    // 第 6 輪審查 BQ：最後一次嘗試資訊要傳到 service。
+    expect(dataExportService.processExportJob).toHaveBeenCalledWith("test-export-job-123", {
+      isFinalAttempt: false,
+    });
   });
 });
 

@@ -51,6 +51,11 @@ describe("ViewerSettingsPage", () => {
       success: true,
       message: "ok",
     });
+    // 第 6 輪審查 BQ：暫停開關要等 privacy settings 載入成功才可用，預設給成功值。
+    (viewerApi.getPrivacySettings as jest.Mock).mockResolvedValue({
+      pauseCollection: false,
+      consentGivenAt: null,
+    });
     (viewerApi.getDataSummary as jest.Mock).mockResolvedValue({
       totalMessages: 100,
       totalAggregations: 10,
@@ -230,6 +235,8 @@ describe("ViewerSettingsPage", () => {
     const toggles = screen.getAllByRole("button").filter((button) => button.className.includes("rounded-full"));
     // toggles[0] 是新增的 pauseCollection 開關（第 3 輪審查 H1），走
     // viewerApi.updatePrivacySettings；其餘依序是各 collect* 開關。
+    // 第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用。
+    await waitFor(() => expect(toggles[0]).toBeEnabled());
     await user.click(toggles[0]);
 
     await waitFor(() => {
@@ -264,8 +271,11 @@ describe("ViewerSettingsPage", () => {
       .getAllByRole("button")
       .filter((button) => button.className.includes("rounded-full"));
     // pause + collectDailyWatchTime + collectChatMessages 可用，其餘 8 個 disabled
+    //（第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用）
     expect(toggles).toHaveLength(11);
-    expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(8);
+    await waitFor(() => {
+      expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(8);
+    });
     expect(screen.getAllByText("settings.privacy.notYetEffective")).toHaveLength(8);
   });
 
@@ -369,8 +379,9 @@ describe("ViewerSettingsPage", () => {
     });
   });
 
-  it("handles partial privacy data failures and cancel modal dismissal", async () => {
-    const user = userEvent.setup();
+  // 第 6 輪審查 BQ：以前這裡把「deletion-status 讀取失敗仍可按刪除」寫成預期
+  // 行為；現在讀取失敗要顯示錯誤並停用刪除，直到載入成功。
+  it("shows a load error and disables deletion when deletion-status fails", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     (viewerApi.getDataSummary as jest.Mock).mockRejectedValue(new Error("async summary error"));
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
@@ -384,13 +395,69 @@ describe("ViewerSettingsPage", () => {
     });
 
     render(<ViewerSettingsPage />);
+
+    expect(
+      await screen.findByText("settings.dataManagement.deletionStatusLoadError")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    ).toBeDisabled();
+    // privacy settings 正常載入時暫停開關不受影響
+    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
+    expect(screen.queryByText("settings.privacy.pauseLoadError")).not.toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+
+  it("shows a load error and disables the pause switch when privacy settings fail", async () => {
+    const user = userEvent.setup();
+    // viewerApi.getPrivacySettings 失敗時回 null（內部已 catch）
+    (viewerApi.getPrivacySettings as jest.Mock).mockResolvedValue(null);
+
+    render(<ViewerSettingsPage />);
+
+    expect(await screen.findByText("settings.privacy.pauseLoadError")).toBeInTheDocument();
+    const pauseSwitch = screen.getByRole("button", { name: "settings.privacy.pauseCollection" });
+    expect(pauseSwitch).toBeDisabled();
+    await user.click(pauseSwitch);
+    expect(viewerApi.updatePrivacySettings).not.toHaveBeenCalled();
+    // 刪除狀態正常載入時刪除鈕仍可用
+    expect(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    ).toBeEnabled();
+  });
+
+  it("keeps deletion and pause disabled while the status is still loading", async () => {
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/privacy/deletion-status" && !options?.method) {
+        return new Promise(() => undefined);
+      }
+      return Promise.resolve({ settings: {} });
+    });
+
+    render(<ViewerSettingsPage />);
     await screen.findByText("settings.dataManagement.title");
 
-    await user.click(screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" }));
+    expect(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
+    expect(
+      screen.queryByText("settings.dataManagement.deletionStatusLoadError")
+    ).not.toBeInTheDocument();
+  });
+
+  it("allows dismissing the delete confirmation modal", async () => {
+    const user = userEvent.setup();
+    render(<ViewerSettingsPage />);
+    const deleteButton = await screen.findByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+
+    await user.click(deleteButton);
     expect(screen.getByText("⚠️ 確認刪除帳號")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "common.cancel" }));
     expect(screen.queryByText("⚠️ 確認刪除帳號")).not.toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   it("logs when privacy data loading throws before Promise.all resolves", async () => {
@@ -413,6 +480,15 @@ describe("ViewerSettingsPage", () => {
         expect.any(Error)
       );
     });
+    // 第 6 輪審查 BQ：整批載入失敗時兩項都顯示錯誤並停用
+    expect(
+      await screen.findByText("settings.dataManagement.deletionStatusLoadError")
+    ).toBeInTheDocument();
+    expect(screen.getByText("settings.privacy.pauseLoadError")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
 
     errorSpy.mockRestore();
   });

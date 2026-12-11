@@ -4,10 +4,15 @@ import { unifiedTwitchService } from "./services/unified-twitch.service";
 import { chatListenerManager } from "./services/chat-listener-manager";
 import { webSocketGateway } from "./services/websocket.gateway";
 import { startAllJobs, stopAllJobs } from "./jobs";
-import { runGracefulShutdown } from "./shutdown";
+import {
+  createGracefulShutdownTrigger,
+  registerShutdownProcessHandlers,
+  runGracefulShutdown,
+} from "./shutdown";
 import { twurpleEventSubService } from "./services/twurple-eventsub.service";
 import { logger } from "./utils/logger";
 import { memoryMonitor } from "./utils/memory-monitor";
+import { markStartupFailure, markStartupSuccess } from "./utils/startup-state";
 import { viewerMessageRepository } from "./modules/viewer/viewer-message.repository";
 import { revenueSyncQueue } from "./utils/revenue-sync-queue";
 import { dataExportQueue } from "./utils/data-export-queue";
@@ -26,7 +31,6 @@ const httpServer = http.createServer(app);
 webSocketGateway.initialize(httpServer);
 
 // ========== 優雅關閉處理 ==========
-let isShuttingDown = false;
 const startupTimeoutHandles = new Set<NodeJS.Timeout>();
 const startupImmediateHandles = new Set<NodeJS.Immediate>();
 
@@ -66,7 +70,7 @@ function clearPendingStartupTasks(): void {
 let jobsStarted = false;
 
 function startJobsWithMemoryGuard(attempt: number = 1): void {
-  if (jobsStarted || isShuttingDown) {
+  if (jobsStarted || shutdownTrigger.isShuttingDown()) {
     return;
   }
 
@@ -96,71 +100,42 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
   }, JOB_START_RETRY_DELAY_MS);
 }
 
-function gracefulShutdown(signal: string) {
-  if (isShuttingDown) {
-    console.log(`⚠️ 已經在關閉中，忽略 ${signal}`);
-    return;
-  }
-  isShuttingDown = true;
-  console.log(`\n🛑 收到 ${signal}，開始優雅關閉...`);
-
-  clearPendingStartupTasks();
-
+// 第 6 輪審查 BQ：觸發/強制退出/exit code 邏輯抽到 shutdown.ts（可測）。
+// gracefulShutdown 帶 exitCode：SIGTERM/SIGINT 為 0、uncaughtException 為 1，
+// 以前崩潰後也 exit(0)，Docker restart policy 與監控都看不到異常。
+const shutdownTrigger = createGracefulShutdownTrigger({
+  onStart: clearPendingStartupTasks,
   // 給予 10 秒完成關閉（流程本身也以 10 秒為期限，見 shutdown.ts）
-  const forceExitTimeout = setTimeout(() => {
-    console.log("⚠️ 強制關閉（超時 10 秒）");
-    process.exit(1);
-  }, 10000);
-
+  forceExitMs: 10000,
+  exit: (code) => process.exit(code),
   // 第 3 輪審查 H4：線性關閉流程抽到 shutdown.ts（可單元測試）。
   // 順序：停定時任務 → 斷聊天 → 關 HTTP → 斷 WebSocket → 排乾訊息 →
   // 關 queues → 斷殘留連線 → 斷 DB。
-  runGracefulShutdown(
-    {
-      stopAcceptingHeartbeats: () => stopAcceptingHeartbeats(),
-      stopAllJobs: () => stopAllJobs(),
-      shutdownChat: () => chatListenerManager.shutdown(),
-      httpServer,
-      shutdownGateway: () => webSocketGateway.shutdown(),
-      drainMessages: (deadlineMs) => viewerMessageRepository.drainForShutdown(deadlineMs),
-      drainHeartbeats: (deadlineMs) => drainHeartbeatsForShutdown(deadlineMs),
-      shutdownQueues: () =>
-        Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]).then(
-          (): void => undefined
-        ),
-      disconnectPrisma: async () => {
-        const { prisma } = await import("./db/prisma");
-        await prisma.$disconnect();
+  run: () =>
+    runGracefulShutdown(
+      {
+        stopAcceptingHeartbeats: () => stopAcceptingHeartbeats(),
+        stopAllJobs: () => stopAllJobs(),
+        shutdownChat: () => chatListenerManager.shutdown(),
+        httpServer,
+        shutdownGateway: () => webSocketGateway.shutdown(),
+        drainMessages: (deadlineMs) => viewerMessageRepository.drainForShutdown(deadlineMs),
+        drainHeartbeats: (deadlineMs) => drainHeartbeatsForShutdown(deadlineMs),
+        shutdownQueues: () =>
+          Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]).then(
+            (): void => undefined
+          ),
+        disconnectPrisma: async () => {
+          const { prisma } = await import("./db/prisma");
+          await prisma.$disconnect();
+        },
       },
-    },
-    { deadlineMs: 10000 }
-  )
-    .then(() => {
-      clearTimeout(forceExitTimeout);
-      console.log("🏁 優雅關閉完成");
-      process.exit(0);
-    })
-    .catch((error) => {
-      console.error("❌ 優雅關閉失敗", error);
-      clearTimeout(forceExitTimeout);
-      process.exit(1);
-    });
-}
-
-// 註冊信號處理器
-process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => gracefulShutdown("SIGINT"));
-
-// 處理未捕獲的錯誤
-process.on("uncaughtException", (error) => {
-  logger.error("Server", "未捕獲的例外", error);
-  gracefulShutdown("uncaughtException");
+      { deadlineMs: 10000 }
+    ),
 });
 
-process.on("unhandledRejection", (reason) => {
-  logger.error("Server", "未處理的 Promise 拒絕", reason);
-  // 不關閉，只記錄
-});
+// 註冊信號處理器與未捕獲錯誤處理（SIGTERM/SIGINT → 0、uncaughtException → 1）
+registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
 
 httpServer.listen(PORT, "0.0.0.0", async () => {
   console.log(`伺服器運行於 http://0.0.0.0:${PORT}`);
@@ -250,8 +225,11 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
           const { initializeTokenManagement } = await import("./services/token-management.init");
           await initializeTokenManagement();
           logger.info("Server", "Token 管理系統初始化完成");
+          markStartupSuccess("tokenManagement");
         } catch (error) {
           logger.error("Server", "Token 管理系統初始化失敗", error);
+          // 第 6 輪審查 BQ：初始化失敗反映在 /api/health 的 degraded。
+          markStartupFailure("tokenManagement");
         }
       }, 1000);
 
@@ -265,8 +243,10 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
           await unifiedTwitchService.initialize();
           await chatListenerManager.start();
           logger.info("Server", "Twitch 服務初始化完成");
+          markStartupSuccess("twitch");
         } catch (error) {
           logger.error("Server", "Twitch 服務初始化失敗", error);
+          markStartupFailure("twitch");
         }
       }, twitchInitDelay);
 
@@ -286,8 +266,10 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
               pathPrefix: "/api/eventsub",
             });
             logger.info("Server", "Twurple EventSub 初始化成功");
+            markStartupSuccess("eventsub");
           } catch (error) {
             logger.error("Server", "EventSub 初始化失敗", error);
+            markStartupFailure("eventsub");
           }
         }, eventsubDelay);
       } else {
@@ -295,6 +277,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       }
     } catch (error) {
       logger.error("Server", "背景服務初始化失敗", error);
+      markStartupFailure("backgroundInit");
     }
   });
 });

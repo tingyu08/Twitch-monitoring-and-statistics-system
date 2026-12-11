@@ -39,8 +39,9 @@ export class ViewerPrivacyController {
 
   constructor() {
     if (!ViewerPrivacyController.exportQueueInitialized) {
-      dataExportQueue.process(async ({ exportJobId }) => {
-        await dataExportService.processExportJob(exportJobId);
+      // 第 6 輪審查 BQ：把佇列的最後一次嘗試資訊傳下去，只有最後一次才標 failed。
+      dataExportQueue.process(async ({ exportJobId }, { isFinalAttempt }) => {
+        await dataExportService.processExportJob(exportJobId, { isFinalAttempt });
       });
       ViewerPrivacyController.exportQueueInitialized = true;
     }

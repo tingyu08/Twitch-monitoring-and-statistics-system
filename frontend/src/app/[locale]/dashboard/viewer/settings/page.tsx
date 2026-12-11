@@ -76,6 +76,12 @@ export default function ViewerSettingsPage() {
   // 都有強制執行），但之前設定頁沒有 UI；補上。
   const [pauseCollection, setPauseCollection] = useState(false);
   const [pauseSaving, setPauseSaving] = useState(false);
+  // 第 6 輪審查 BQ：以前 privacy settings / deletion-status 讀取失敗都靜默吞掉，
+  // 開關顯示預設值（未暫停）、刪除鈕可按，使用者會依錯誤狀態操作。改成記錄
+  // 是否載入成功：未成功（載入中或失敗）時停用對應操作，失敗時顯示錯誤。
+  const [pauseLoaded, setPauseLoaded] = useState(false);
+  const [pauseLoadError, setPauseLoadError] = useState(false);
+  const [deletionStatusError, setDeletionStatusError] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionStatus, setDeletionStatus] = useState<{
     hasPendingDeletion: boolean;
@@ -121,17 +127,28 @@ export default function ViewerSettingsPage() {
       if (consentData) {
         setSettings(consentData.settings || {});
       }
-      if (privacySettings) {
+      // 第 6 輪審查 BQ：getPrivacySettings 失敗回 null（不 throw），要明確判斷。
+      if (privacySettings && typeof privacySettings.pauseCollection === "boolean") {
         setPauseCollection(privacySettings.pauseCollection);
+        setPauseLoaded(true);
+        setPauseLoadError(false);
+      } else {
+        setPauseLoadError(true);
       }
       if (summary) {
         setDataSummary(summary);
       }
-      if (deletionData) {
+      if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
         setDeletionStatus(deletionData);
+        setDeletionStatusError(false);
+      } else {
+        setDeletionStatusError(true);
       }
     } catch (error) {
       console.error("Failed to load privacy data:", error);
+      // 第 6 輪審查 BQ：整批失敗時兩項狀態都視為未載入。
+      setPauseLoadError(true);
+      setDeletionStatusError(true);
     } finally {
       setPrivacyLoading(false);
     }
@@ -163,6 +180,8 @@ export default function ViewerSettingsPage() {
 
   // 切換暫停收集（第 3 輪審查 H1：唯一全面生效的開關）
   const handlePauseToggle = async () => {
+    // 第 6 輪審查 BQ：狀態未載入成功時不可切換（不知道目前值）。
+    if (!pauseLoaded) return;
     const newValue = !pauseCollection;
     setPauseCollection(newValue);
 
@@ -401,14 +420,20 @@ export default function ViewerSettingsPage() {
               <div className="theme-text-secondary text-sm">
                 {t("settings.privacy.pauseCollectionDesc")}
               </div>
+              {pauseLoadError && (
+                <div role="alert" className="text-red-600 dark:text-red-400 text-xs mt-1">
+                  {t("settings.privacy.pauseLoadError")}
+                </div>
+              )}
             </div>
 
             <button
               onClick={handlePauseToggle}
-              disabled={pauseSaving}
+              disabled={pauseSaving || !pauseLoaded}
+              aria-label={t("settings.privacy.pauseCollection")}
               className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
                 pauseCollection ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
-              } ${pauseSaving ? "opacity-50" : ""}`}
+              } ${pauseSaving || !pauseLoaded ? "opacity-50" : ""}`}
             >
               <span
                 className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
@@ -592,12 +617,18 @@ export default function ViewerSettingsPage() {
                 <p className="text-sm text-red-500/70 dark:text-red-300/70">
                   {t("settings.dataManagement.deleteDesc")}
                 </p>
+                {deletionStatusError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-1">
+                    {t("settings.dataManagement.deletionStatusLoadError")}
+                  </p>
+                )}
               </div>
+              {/* 第 6 輪審查 BQ：刪除狀態未載入成功前停用（可能已有待處理請求） */}
               <button
                 onClick={() => setShowDeleteModal(true)}
-                disabled={deletionStatus?.hasPendingDeletion}
+                disabled={!deletionStatus || deletionStatus.hasPendingDeletion}
                 className={`flex-shrink-0 px-6 py-2 rounded-lg font-medium transition-colors ${
-                  deletionStatus?.hasPendingDeletion
+                  !deletionStatus || deletionStatus.hasPendingDeletion
                     ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"
                     : "bg-red-600 hover:bg-red-700 text-white"
                 }`}
