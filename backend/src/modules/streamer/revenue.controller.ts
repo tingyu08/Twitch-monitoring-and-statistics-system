@@ -202,6 +202,12 @@ export class RevenueController {
 
       // 更友善的錯誤訊息
       if (err.message === "SYNC_TIMEOUT") {
+        // 第 5 輪審查 AR：504 時 sync 可能已部分寫入，清快取避免舊數字。
+        try {
+          cacheManager.deleteRevenueCache(getStreamerId(req));
+        } catch {
+          // 取不到 streamerId 就跳過
+        }
         return res.status(504).json({
           error: "Sync timeout - try again later",
           details:

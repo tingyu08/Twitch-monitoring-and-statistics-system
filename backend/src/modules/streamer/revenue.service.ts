@@ -516,7 +516,14 @@ export class RevenueService {
         );
         // 清除快取的 client，下次重建
         this.twurpleClients.delete(broadcasterId);
-        throw new Error("Permission denied - requires Affiliate/Partner status");
+        // 第 5 輪審查 AR：401 多半是缺 scope 或 token 失效，不要誤報成
+        // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
+        // 是聊天 bot / follow sync 在用的）。
+        throw new Error(
+          apiError.statusCode === 401
+            ? "Token invalid or missing required scope - please re-login"
+            : "Permission denied - requires Affiliate/Partner status"
+        );
       }
       throw error;
     }
@@ -569,7 +576,7 @@ export class RevenueService {
               WHERE "streamerId" = ${streamerId}
                 AND "snapshotDate" >= ${startDate.toISOString()}
               ORDER BY "snapshotDate" ASC
-              LIMIT 90
+              LIMIT ${effectiveDays + 1}
             `
           );
 
@@ -642,7 +649,7 @@ export class RevenueService {
               WHERE "streamerId" = ${streamerId}
                 AND date >= ${startDateKey}
               ORDER BY date ASC
-              LIMIT 90
+              LIMIT ${effectiveDays + 1}
             `
           );
 

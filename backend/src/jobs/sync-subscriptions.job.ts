@@ -2,6 +2,7 @@ import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { revenueService } from "../modules/streamer/revenue.service";
+import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
 import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync-queue";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -32,6 +33,9 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
     ),
   ]);
 
+  // 第 5 輪審查 AR：cron sync 後先清舊快取再 prewarm，否則使用者看到
+  // 的是 sync 前的舊數字直到 TTL 到期。
+  cacheManager.deleteRevenueCache(streamerId);
   await revenueService.prewarmRevenueCache(streamerId);
 
   logger.debug("Jobs", `已同步 ${streamerName || streamerId} 的訂閱快照`);

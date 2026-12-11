@@ -4,6 +4,7 @@ import { revenueController } from "./revenue.controller";
 import { requireAuth } from "../auth/auth.middleware";
 import { requireStreamer } from "./streamer.middleware";
 import { RATE_LIMITS } from "../../config/revenue.config";
+import { noCache } from "../../middlewares/cache-control.middleware";
 import type { AuthRequest } from "../auth/auth.middleware";
 
 const router = Router();
@@ -59,6 +60,6 @@ router.get("/top-supporters", (req, res) => revenueController.getTopSupporters(r
 router.post("/sync", syncLimiter, (req, res) => revenueController.syncSubscriptions(req, res));
 
 // GET /api/streamer/revenue/export?format=csv&days=30 - 匯出報表
-router.get("/export", exportLimiter, (req, res) => revenueController.exportReport(req, res));
+router.get("/export", noCache, exportLimiter, (req, res) => revenueController.exportReport(req, res));
 
 export default router;

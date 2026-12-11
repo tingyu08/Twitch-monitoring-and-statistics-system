@@ -122,12 +122,14 @@ viewerApiRoutes.post(
 
 viewerApiRoutes.get(
   "/privacy/export/:jobId",
+  noCache,
   requireAuth(["viewer"]),
   privacyController.getExportStatus.bind(privacyController)
 );
 
 viewerApiRoutes.get(
   "/privacy/export/:jobId/download",
+  noCache,
   requireAuth(["viewer"]),
   privacyController.downloadExport.bind(privacyController)
 );

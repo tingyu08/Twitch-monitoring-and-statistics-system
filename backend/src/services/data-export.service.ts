@@ -150,42 +150,46 @@ export class DataExportService {
       );
     }
 
-    const existingJob = await prisma.exportJob.findFirst({
-      where: {
-        viewerId,
-        status: { in: ["processing", "completed"] },
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    // 第 5 輪審查 AR：同時送出兩次匯出請求會建兩個 job。用 advisory
+    // lock 把「檢查既有 job + 建立」串行化（同一 viewer）。
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`export:${viewerId}`}))`;
+      const existingJob = await tx.exportJob.findFirst({
+        where: {
+          viewerId,
+          status: { in: ["processing", "completed"] },
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      });
 
-    if (existingJob) {
+      if (existingJob) {
+        return {
+          success: true,
+          message: "已有可用的匯出任務",
+          job: existingJob,
+          queued: false,
+        };
+      }
+
+      const expiresAt = new Date();
+      expiresAt.setHours(expiresAt.getHours() + EXPORT_EXPIRY_HOURS);
+
+      const job = await tx.exportJob.create({
+        data: {
+          viewerId,
+          status: "processing",
+          expiresAt,
+        },
+      });
+
       return {
         success: true,
-        message: "已有可用的匯出任務",
-        job: existingJob,
-        queued: false,
+        message: "資料匯出任務已建立",
+        job,
+        queued: true,
       };
-    }
-
-    // 建立匯出任務記錄
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + EXPORT_EXPIRY_HOURS);
-
-    const job = await prisma.exportJob.create({
-      data: {
-        viewerId,
-        status: "processing",
-        expiresAt,
-      },
     });
-
-    return {
-      success: true,
-      message: "資料匯出任務已建立",
-      job,
-      queued: true,
-    };
   }
 
   async processExportJob(jobId: string): Promise<void> {
@@ -597,7 +601,7 @@ export class DataExportService {
   private async generateReadme(exportDir: string): Promise<void> {
     const readme = `# Twitch Analytics 個人資料匯出
 
-本壓縮包包含您在 Twitch Analytics 平台上的所有個人資料。
+本壓縮包包含您在 Twitch Analytics 平台上的個人資料匯出（基本資料、隱私設定、觀看與留言統計聚合）。原始聊天訊息全文等資料不在本匯出範圍內，如需取得請聯繫支援團隊。
 
 ## 檔案說明
 
