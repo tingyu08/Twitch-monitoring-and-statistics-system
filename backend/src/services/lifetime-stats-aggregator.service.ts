@@ -84,6 +84,24 @@ function isEmptyLifetimeStats(stats: LifetimeStatsResult): boolean {
   );
 }
 
+/**
+ * 第 6 輪審查 BU：activeDaysLast30/90 的視窗起點（含當天）。以前用「現在 - 30/90 天」
+ * 再 ::date，配上 `d >= 起點` 會包含今天在內共 31/91 個日曆日。改為今天 UTC 午夜往回
+ * 29/89 天，剛好 30/90 天。aggregator 與 update-lifetime-stats job 的 stale 偵測共用
+ * 這個函式，兩邊定義一致，否則重算後仍「不一致」會每天重複重算。
+ */
+export function getActiveDaysWindowStarts(now: Date = new Date()): {
+  thirtyDaysAgo: Date;
+  ninetyDaysAgo: Date;
+} {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return {
+    thirtyDaysAgo: new Date(todayUtcMidnight - 29 * dayMs),
+    ninetyDaysAgo: new Date(todayUtcMidnight - 89 * dayMs),
+  };
+}
+
 export class LifetimeStatsAggregatorService {
   private readonly percentileRecomputeWindowHours = Math.max(
     1,
@@ -356,8 +374,8 @@ export class LifetimeStatsAggregatorService {
    */
   private async calculateStats(viewerId: string, channelId: string): Promise<LifetimeStatsResult> {
     const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    // 第 6 輪審查 BU：30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
+    const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
 
     // P1 Fix: 使用資料庫聚合函數計算總和，避免載入所有記錄到記憶體
     const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] = await Promise.all([

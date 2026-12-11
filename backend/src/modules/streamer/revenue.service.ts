@@ -41,7 +41,12 @@ export interface RevenueOverview {
     eventCount: number;
   };
   totalEstimatedRevenue: number;
+  // 第 6 輪審查 BU：查詢逾時時回最後一次成功的舊值並標記 stale；正常回應不帶此欄位
+  stale?: true;
 }
+
+// 第 6 輪審查 BU：逾時統一丟這個 message，controller 依此回 504
+export const REVENUE_QUERY_TIMEOUT = "QUERY_TIMEOUT";
 
 const BITS_DAILY_AGG_REFRESH_TTL_SECONDS = 120;
 const BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS = 24 * 60 * 60;
@@ -119,10 +124,13 @@ export class RevenueService {
     await new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  // 第 6 輪審查 BU：以前丟 DB_QUERY_TIMEOUT 再被各 getter 吞成 [] / 全 0 並寫進快取，
+  // controller 的 504（BS）永遠到不了。改丟 QUERY_TIMEOUT 且不吞，getOrSetWithTags
+  // 的 factory reject 時不會寫快取。
   private async withQueryTimeout<T>(operation: () => Promise<T>, timeoutMs = 20000): Promise<T> {
     let timer: NodeJS.Timeout | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("DB_QUERY_TIMEOUT")), timeoutMs);
+      timer = setTimeout(() => reject(new Error(REVENUE_QUERY_TIMEOUT)), timeoutMs);
     });
 
     try {
@@ -589,14 +597,12 @@ export class RevenueService {
             estimatedRevenue: snap.estimatedRevenue || 0,
           }));
         } catch (error) {
-          const err = error as Error;
-          if (err.message === "DB_QUERY_TIMEOUT") {
+          // 第 6 輪審查 BU：逾時不再吞成 []（會被快取且讓前端以為沒有訂閱），往上丟給 504
+          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
             logger.error(
               "RevenueService",
               `getSubscriptionStats query timeout for streamer ${streamerId}`
             );
-            // 超時時返回空陣列
-            return [];
           }
           throw error;
         }
@@ -663,11 +669,9 @@ export class RevenueService {
             eventCount: Number(row.eventCount),
           }));
         } catch (error) {
-          const err = error as Error;
-          if (err.message === "DB_QUERY_TIMEOUT") {
+          // 第 6 輪審查 BU：逾時不再吞成 []，往上丟給 504
+          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
             logger.error("RevenueService", `getBitsStats query timeout for streamer ${streamerId}`);
-            // 超時時返回空陣列，避免拖垮整個系統
-            return [];
           }
           throw error;
         }
@@ -691,6 +695,31 @@ export class RevenueService {
     const cacheKey = CacheKeys.revenueOverview(streamerId);
     const staleKey = `${cacheKey}:stale`;
 
+    // 第 6 輪審查 BU：逾時時 factory 直接 reject（不寫主快取、不把全 0 寫進 staleKey）。
+    // 只有 staleKey 裡有「上次成功查到的真值」才回它並標 stale: true，且不寫回主快取，
+    // 下一次請求會重新查；完全沒有舊值就讓 QUERY_TIMEOUT 往上丟，controller 回 504。
+    // 保留 stale 回退的理由：overview 是收益頁首屏，短暫 DB 壅塞時顯示「標記過的舊值」
+    // 比整塊錯誤好；staleKey 只在成功時寫（TTL MEDIUM），不會再出現假 0。
+    try {
+      return await this.loadRevenueOverview(streamerId, cacheKey, staleKey);
+    } catch (error) {
+      if ((error as Error).message !== REVENUE_QUERY_TIMEOUT) {
+        throw error;
+      }
+      logger.error("RevenueService", `getRevenueOverview query timeout for streamer ${streamerId}`);
+      const stale = cacheManager.get<RevenueOverview>(staleKey);
+      if (stale) {
+        return { ...stale, stale: true };
+      }
+      throw error;
+    }
+  }
+
+  private loadRevenueOverview(
+    streamerId: string,
+    cacheKey: string,
+    staleKey: string
+  ): Promise<RevenueOverview> {
     return cacheManager.getOrSetWithTags(
       cacheKey,
       async () => {
@@ -700,81 +729,51 @@ export class RevenueService {
         startOfMonth.setHours(0, 0, 0, 0);
         const startOfMonthKey = this.toDateKey(startOfMonth);
 
-        try {
-          await this.ensureBitsDailyAggFresh(streamerId, startOfMonthKey);
+        await this.ensureBitsDailyAggFresh(streamerId, startOfMonthKey);
 
-          // 使用 Promise.all 平行查詢，避免 SQLite 事務鎖定
-          const [latestSnapshot, bitsRows] = await this.withQueryTimeout(() =>
-            Promise.all([
-              prisma.subscriptionSnapshot.findFirst({
-                where: { streamerId },
-                orderBy: { snapshotDate: "desc" },
-              }),
-              prisma.$queryRaw<Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>>`
-                SELECT
-                  COALESCE(SUM("totalBits"), 0) as "totalBits",
-                  COALESCE(SUM("eventCount"), 0) as "eventCount"
-                FROM cheer_daily_agg
-                WHERE "streamerId" = ${streamerId}
-                  AND date >= ${startOfMonthKey}
-              `,
-            ])
-          );
+        // 使用 Promise.all 平行查詢，避免 SQLite 事務鎖定
+        const [latestSnapshot, bitsRows] = await this.withQueryTimeout(() =>
+          Promise.all([
+            prisma.subscriptionSnapshot.findFirst({
+              where: { streamerId },
+              orderBy: { snapshotDate: "desc" },
+            }),
+            prisma.$queryRaw<Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>>`
+              SELECT
+                COALESCE(SUM("totalBits"), 0) as "totalBits",
+                COALESCE(SUM("eventCount"), 0) as "eventCount"
+              FROM cheer_daily_agg
+              WHERE "streamerId" = ${streamerId}
+                AND date >= ${startOfMonthKey}
+            `,
+          ])
+        );
 
-          const totalBits = Number(bitsRows[0]?.totalBits || 0);
-          const bitsEventCount = Number(bitsRows[0]?.eventCount || 0);
-          const bitsRevenue = totalBits * BITS_TO_USD_RATE;
+        const totalBits = Number(bitsRows[0]?.totalBits || 0);
+        const bitsEventCount = Number(bitsRows[0]?.eventCount || 0);
+        const bitsRevenue = totalBits * BITS_TO_USD_RATE;
 
-          const subRevenue = latestSnapshot?.estimatedRevenue || 0;
+        const subRevenue = latestSnapshot?.estimatedRevenue || 0;
 
-          const payload = {
-            subscriptions: {
-              current: latestSnapshot?.totalSubscribers || 0,
-              estimatedMonthlyRevenue: subRevenue,
-              tier1: latestSnapshot?.tier1Count || 0,
-              tier2: latestSnapshot?.tier2Count || 0,
-              tier3: latestSnapshot?.tier3Count || 0,
-            },
-            bits: {
-              totalBits,
-              estimatedRevenue: bitsRevenue,
-              eventCount: bitsEventCount,
-            },
-            totalEstimatedRevenue: subRevenue + bitsRevenue,
-          };
+        const payload = {
+          subscriptions: {
+            current: latestSnapshot?.totalSubscribers || 0,
+            estimatedMonthlyRevenue: subRevenue,
+            tier1: latestSnapshot?.tier1Count || 0,
+            tier2: latestSnapshot?.tier2Count || 0,
+            tier3: latestSnapshot?.tier3Count || 0,
+          },
+          bits: {
+            totalBits,
+            estimatedRevenue: bitsRevenue,
+            eventCount: bitsEventCount,
+          },
+          totalEstimatedRevenue: subRevenue + bitsRevenue,
+        };
 
-          cacheManager.set(staleKey, payload, CacheTTL.MEDIUM);
-          return payload;
-        } catch (error) {
-          const err = error as Error;
-          if (err.message === "DB_QUERY_TIMEOUT") {
-            logger.error(
-              "RevenueService",
-              `getRevenueOverview query timeout for streamer ${streamerId}`
-            );
-            // 超時時返回空數據
-            const stale = cacheManager.get<RevenueOverview>(staleKey);
-            if (stale) {
-              return stale;
-            }
-
-            const fallback = {
-              subscriptions: {
-                current: 0,
-                estimatedMonthlyRevenue: 0,
-                tier1: 0,
-                tier2: 0,
-                tier3: 0,
-              },
-              bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
-              totalEstimatedRevenue: 0,
-            };
-
-            cacheManager.set(staleKey, fallback, CacheTTL.MEDIUM);
-            return fallback;
-          }
-          throw error;
-        }
+        // 第 6 輪審查 BU：staleKey 只寫成功查到的真值
+        cacheManager.set(staleKey, payload, CacheTTL.MEDIUM);
+        return payload;
       },
       CacheTTL.SHORT,
       [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW]

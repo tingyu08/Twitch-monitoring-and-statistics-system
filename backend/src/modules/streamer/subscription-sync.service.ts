@@ -154,36 +154,73 @@ export async function getSubscriptionTrend(
     };
   }
 
-  // 3. 查詢指定期間的 ChannelDailyStat (只取有訂閱資料的記錄)
-  const stats = await prisma.channelDailyStat.findMany({
-    where: {
-      channelId: channel.id,
-      date: {
-        gte: cutoffDate,
-      },
-      subsTotal: {
-        not: null, // 只取有訂閱資料的記錄
-      },
-    },
-    select: {
-      date: true,
-      subsTotal: true,
-      subsDelta: true,
-    },
-    orderBy: {
-      date: "asc",
-    },
-  });
+  // 第 6 輪審查 BU：cron（jobs/sync-subscriptions.job.ts -> revenueService）只寫
+  // subscription_snapshots，從不寫 channel_daily_stats.subsTotal，以前趨勢圖讀後者
+  // 所以永遠是空的。改讀 subscription_snapshots：totalSubscribers -> subsTotal，
+  // subsDelta 用 LAG 取前一筆快照，只有前一筆剛好是前一天才算（沿用「相較前一日」
+  // 語意，缺日回 null）；LAG 在內層對 cutoff 前一天起算，視窗第一天也能有 delta。
+  // 日期一律以 UTC 取 YYYY-MM-DD（與 revenue 訂閱統計一致）。回傳欄位形狀不變。
+  const lagStart = new Date(cutoffDate.getTime() - 24 * 60 * 60 * 1000);
+  const snapshotRows = await prisma.$queryRaw<
+    Array<{ snapshotDate: Date; subsTotal: number; subsDelta: number | null }>
+  >`
+    SELECT "snapshotDate", "subsTotal", "subsDelta"
+    FROM (
+      SELECT
+        "snapshotDate",
+        "totalSubscribers" AS "subsTotal",
+        CASE
+          WHEN LAG("snapshotDate") OVER w = "snapshotDate" - INTERVAL '1 day'
+            THEN "totalSubscribers" - LAG("totalSubscribers") OVER w
+          ELSE NULL
+        END AS "subsDelta"
+      FROM subscription_snapshots
+      WHERE "streamerId" = ${streamerId}
+        AND "snapshotDate" >= ${lagStart.toISOString()}
+      WINDOW w AS (ORDER BY "snapshotDate" ASC)
+    ) t
+    WHERE "snapshotDate" >= ${cutoffDate.toISOString()}
+    ORDER BY "snapshotDate" ASC
+  `;
 
-  // 4. 將資料轉換為 SubscriptionDataPoint[]
-  const dataPoints: SubscriptionDataPoint[] = stats.map((stat) => ({
-    date: stat.date.toISOString().split("T")[0], // YYYY-MM-DD
-    subsTotal: stat.subsTotal,
-    subsDelta: stat.subsDelta,
+  let dataPoints: SubscriptionDataPoint[] = snapshotRows.map((row) => ({
+    date: new Date(row.snapshotDate).toISOString().split("T")[0],
+    subsTotal: Number(row.subsTotal),
+    subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
 
+  // 第 6 輪審查 BU：舊的手動同步路徑（POST /me/sync-subscriptions）仍寫
+  // channel_daily_stats；沒有任何 snapshot 時退回讀舊表，不破壞既有資料。
+  if (dataPoints.length === 0) {
+    const stats = await prisma.channelDailyStat.findMany({
+      where: {
+        channelId: channel.id,
+        date: {
+          gte: cutoffDate,
+        },
+        subsTotal: {
+          not: null, // 只取有訂閱資料的記錄
+        },
+      },
+      select: {
+        date: true,
+        subsTotal: true,
+        subsDelta: true,
+      },
+      orderBy: {
+        date: "asc",
+      },
+    });
+
+    dataPoints = stats.map((stat) => ({
+      date: stat.date.toISOString().split("T")[0], // YYYY-MM-DD
+      subsTotal: stat.subsTotal,
+      subsDelta: stat.subsDelta,
+    }));
+  }
+
   // 5. 計算實際可用天數
-  const availableDays = stats.length;
+  const availableDays = dataPoints.length;
 
   return {
     range,

@@ -42,7 +42,8 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 jest.mock("../../../services/watch-time.service", () => ({
-  updateViewerWatchTime: jest.fn().mockResolvedValue(undefined),
+  // 第 6 輪審查 BU：回傳 true = 成功，false = 失敗（以前回 void）
+  updateViewerWatchTime: jest.fn().mockResolvedValue(true),
 }));
 
 import { prisma } from "../../../db/prisma";
@@ -1188,6 +1189,73 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // timer 已清掉，不會在關機後再重算一次
     await jest.advanceTimersByTimeAsync(60_000);
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+  });
+
+  // 第 6 輪審查 BU：updateViewerWatchTime 吞錯回 false，failed / dropped 要真的算進去
+  it("drainForShutdown counts recalcs that report failure as dropped (BU)", async () => {
+    const repo = new ViewerMessageRepository();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+      { viewerId: "v2", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+    ]);
+
+    const result = await repo.drainForShutdown(5000);
+
+    expect(result).toEqual({ dropped: 1 });
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {
+    const repo = new ViewerMessageRepository();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "ok", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+      { viewerId: "bad", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+    ]);
+
+    await (repo as any).flushPendingWatchTimeTargets();
+
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:ok");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:bad");
+  });
+
+  it("recalculates watch-time targets with bounded concurrency (BU)", async () => {
+    const repo = new ViewerMessageRepository();
+    let active = 0;
+    let maxActive = 0;
+    const resolvers: Array<() => void> = [];
+    (updateViewerWatchTime as jest.Mock).mockImplementation(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise<void>((resolve) => resolvers.push(resolve));
+      active -= 1;
+      return true;
+    });
+    (repo as any).enqueueWatchTimeTargets(
+      Array.from({ length: 10 }, (_, i) => ({
+        viewerId: `v${i}`,
+        channelId: "c",
+        date: new Date("2026-02-26T00:00:00.000Z"),
+      }))
+    );
+
+    const flush = (repo as any).flushPendingWatchTimeTargets() as Promise<number>;
+    await Promise.resolve();
+    expect(active).toBe(4);
+    expect((repo as any).watchTimeInFlightCount).toBe(10);
+
+    while (resolvers.length > 0) {
+      resolvers.shift()?.();
+      await jest.advanceTimersByTimeAsync(0);
+    }
+
+    await expect(flush).resolves.toBe(0);
+    expect(maxActive).toBe(4);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(10);
+    expect((repo as any).watchTimeInFlightCount).toBe(0);
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
   });
 
   it("fingerprint dedup map is capped and evicts oldest (BA)", () => {

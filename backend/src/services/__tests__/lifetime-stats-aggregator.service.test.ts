@@ -1,4 +1,7 @@
-import { LifetimeStatsAggregatorService } from "../lifetime-stats-aggregator.service";
+import {
+  getActiveDaysWindowStarts,
+  LifetimeStatsAggregatorService,
+} from "../lifetime-stats-aggregator.service";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 
@@ -709,5 +712,21 @@ describe("LifetimeStatsAggregatorService", () => {
 
     const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
     expect(sqlArg.values).toContainEqual(mockDate);
+  });
+});
+
+// 第 6 輪審查 BU：activeDaysLast30/90 視窗以前是 31/91 天
+describe("getActiveDaysWindowStarts", () => {
+  it("covers exactly 30/90 calendar days including today (UTC)", () => {
+    const now = new Date("2026-12-11T23:30:00.000Z");
+    const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
+
+    expect(thirtyDaysAgo.toISOString()).toBe("2026-11-12T00:00:00.000Z");
+    expect(ninetyDaysAgo.toISOString()).toBe("2026-09-13T00:00:00.000Z");
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const today = Date.UTC(2026, 11, 11);
+    expect((today - thirtyDaysAgo.getTime()) / dayMs + 1).toBe(30);
+    expect((today - ninetyDaysAgo.getTime()) / dayMs + 1).toBe(90);
   });
 });

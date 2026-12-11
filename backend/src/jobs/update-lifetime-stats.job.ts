@@ -4,7 +4,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { importPLimit } from "../utils/esm-import";
-import { lifetimeStatsAggregator } from "../services/lifetime-stats-aggregator.service";
+import {
+  getActiveDaysWindowStarts,
+  lifetimeStatsAggregator,
+} from "../services/lifetime-stats-aggregator.service";
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 
 // 批次處理大小
@@ -152,9 +155,9 @@ async function collectStaleTargets(
   }
 
   if (!shouldStop()) {
-    const dayMs = 24 * 60 * 60 * 1000;
-    const thirtyDaysAgo = new Date(todayUtcMidnight - 30 * dayMs);
-    const ninetyDaysAgo = new Date(todayUtcMidnight - 90 * dayMs);
+    // 第 6 輪審查 BU：以前 -30/-90 天配 >= 是 31/91 天；改用與 aggregator 相同的
+    // getActiveDaysWindowStarts（-29/-89 天，含今天剛好 30/90 天），定義一致才不會誤判 stale
+    const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
     const mismatched = await prisma.$queryRaw<
       Array<{ viewerId: string; channelId: string }>
     >(Prisma.sql`

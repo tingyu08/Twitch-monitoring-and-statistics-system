@@ -47,8 +47,14 @@ export const VIEWER_NULL_LOOKUP_TTL_SECONDS = CacheTTL.LONG;
 // 活躍聊天者一天內重讀 O(n^2) 筆。拉長到 60 秒（timer 不因新 target 重設，
 // 所以這就是同一 target 的最小重算間隔），讀取量約降為 1/12；代價是觀看時數
 // 最多晚約 1 分鐘更新，而這個值本身就以分鐘為粒度、儀表板也不是秒級刷新。
-// 關機 drainForShutdown 會直接 flush pending targets，不等 timer，不會丟資料。
+// 第 6 輪審查 BU 更正：關機 drainForShutdown 會直接 flush pending targets、不等
+// timer，但仍受關機期限限制——期限內沒算完的 target 會被丟棄並計入 dropped（
+// 訊息本身已落地，只是該觀眾當天的觀看時數要等下一則訊息才會再重算）。60 秒內
+// 累積的 target 變多，所以 flush 改為限並行（WATCH_TIME_RECALC_CONCURRENCY）。
 const WATCH_TIME_RECALC_DEBOUNCE_MS = 60_000;
+// 第 6 輪審查 BU：每個 target 是 2 次讀 + 1 個小 transaction；4 條並行在預設連線池內，
+// 不會把聊天批次寫入的連線吃光，又能讓關機排水快約 4 倍。
+const WATCH_TIME_RECALC_CONCURRENCY = 4;
 const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
   10
@@ -288,21 +294,43 @@ export class ViewerMessageRepository {
 
     const promise = (async (): Promise<number> => {
       let failed = 0;
-      try {
-        for (const target of targets) {
+      let nextIndex = 0;
+      // 第 6 輪審查 BU：
+      // - updateViewerWatchTime 會吞錯，改看回傳值才是真實的 failed 計數。
+      // - 限並行排水（WATCH_TIME_RECALC_CONCURRENCY），減少關機期限內丟掉的 target；
+      //   watchTimeInFlightCount 逐筆遞減，逾時時 dropped 只算真的沒做完的。
+      // - 訊息批次 commit 時就失效過 viewer tag，但觀看時數最多 60 秒後才重算，
+      //   中間被重新填入的快取會帶舊時數；重算成功後再失效一次。
+      const worker = async (): Promise<void> => {
+        while (nextIndex < targets.length) {
+          const target = targets[nextIndex++];
+          let ok = false;
           try {
-            await updateViewerWatchTime(target.viewerId, target.channelId, target.date, {
+            ok = await updateViewerWatchTime(target.viewerId, target.channelId, target.date, {
               allowOverwrite: true,
             });
           } catch (error) {
-            failed += 1;
             logger.error(
               "ViewerMessage",
               `Watch-time 重算失敗 viewer=${target.viewerId} channel=${target.channelId}`,
               error
             );
           }
+          if (ok) {
+            try {
+              await cacheManager.invalidateTag(`viewer:${target.viewerId}`);
+            } catch (error) {
+              logger.warn("ViewerMessage", "Watch-time 重算後失效 viewer 快取失敗", error);
+            }
+          } else {
+            failed += 1;
+          }
+          this.watchTimeInFlightCount = Math.max(0, this.watchTimeInFlightCount - 1);
         }
+      };
+      try {
+        const workerCount = Math.min(WATCH_TIME_RECALC_CONCURRENCY, targets.length);
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
         return failed;
       } finally {
         this.watchTimeInFlightCount = 0;

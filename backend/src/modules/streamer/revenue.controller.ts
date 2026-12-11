@@ -299,6 +299,12 @@ export class RevenueController {
           // 使用 streaming PDF export
           return this.streamPdfExport(res, overview, subscriptionStats, bitsStats, days);
         } catch (pdfError) {
+          // 第 6 輪審查 BU：service 逾時改往上丟 QUERY_TIMEOUT，PDF 匯出也回 504，
+          // 不再產生空表格 / 全 0 的報表或籠統的 500。
+          if ((pdfError as Error).message === "QUERY_TIMEOUT") {
+            logger.warn("RevenueController", "Revenue PDF export query timeout");
+            return sendQueryTimeout(res);
+          }
           logger.error("RevenueController", "PDF generation failed:", pdfError);
           // 降級策略：如果 PDF 生成失敗，建議使用 CSV
           return res.status(500).json({
@@ -458,6 +464,12 @@ export class RevenueController {
     doc.moveDown(0.5);
     doc.fontSize(11).font("Helvetica");
     doc.text(`Total Estimated Revenue: $${overview.totalEstimatedRevenue.toFixed(2)}`);
+    // 第 6 輪審查 BU：overview 逾時回的是標記過的舊值，報表上註明
+    if (overview.stale) {
+      doc.fontSize(9).font("Helvetica-Oblique");
+      doc.text("(Overview data may be outdated: latest query timed out)");
+      doc.fontSize(11).font("Helvetica");
+    }
     doc.moveDown(0.5);
 
     // 訂閱統計

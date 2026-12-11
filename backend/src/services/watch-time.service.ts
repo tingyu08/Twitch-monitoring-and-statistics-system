@@ -174,20 +174,22 @@ function finalizeAccumulator(
  * @param options.allowOverwrite - 是否允許覆蓋現有資料（預設 false）
  *   - `false` (預設): 跳過重算
  *   - `true`: 從訊息重新計算並覆蓋當日資料
+ * @returns 第 6 輪審查 BU：成功（含合法略過：不允許覆寫 / 當天無訊息 / viewer 不符資格）
+ *   回 true；DB 錯誤回 false。以前錯誤在這裡被吞掉回 void，呼叫端的 failed 計數永遠是 0。
  */
 export async function updateViewerWatchTime(
   viewerId: string,
   channelId: string,
   date: Date,
   options?: { allowOverwrite?: boolean }
-): Promise<void> {
+): Promise<boolean> {
   try {
     if (!options?.allowOverwrite) {
       logger.debug(
         "WatchTime",
         `Skip overwrite recalculation for viewer ${viewerId} channel ${channelId} (single writer mode)`
       );
-      return;
+      return true;
     }
 
     // 正規化日期到當天開始
@@ -252,7 +254,7 @@ export async function updateViewerWatchTime(
     }
 
     if (totalMessages === 0) {
-      return;
+      return true;
     }
 
     accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
@@ -302,8 +304,10 @@ export async function updateViewerWatchTime(
         `已更新觀看時數：viewer=${viewerId}，channel=${channelId}，${Math.round(totalWatchSeconds / 60)} 分鐘`
       );
     }
+    return true;
   } catch (error) {
     logger.error("WatchTime", "更新觀看時數失敗", error);
+    return false;
   }
 }
 

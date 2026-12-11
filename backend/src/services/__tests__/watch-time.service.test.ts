@@ -68,7 +68,9 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("returns early in single-writer mode without hitting DB", async () => {
-    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: false });
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: false })
+    ).resolves.toBe(true);
 
     expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
     expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
@@ -86,7 +88,9 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ]);
     (upsertSpy as jest.Mock).mockResolvedValue({});
 
-    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).resolves.toBe(true);
 
     expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
@@ -166,12 +170,13 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  it("handles query failures without throwing", async () => {
+  // 第 6 輪審查 BU：錯誤仍不往外丟，但回 false 讓呼叫端的 failed 計數是真的
+  it("handles query failures without throwing and reports failure", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
 
     await expect(
       updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
 
     expect(logger.error).toHaveBeenCalledWith(
       "WatchTime",

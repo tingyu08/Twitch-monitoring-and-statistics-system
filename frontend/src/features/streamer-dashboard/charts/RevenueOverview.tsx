@@ -22,6 +22,8 @@ interface RevenueOverviewData {
     eventCount: number;
   };
   totalEstimatedRevenue: number;
+  // 第 6 輪審查 BU：後端查詢逾時時回最後一次成功的舊值並標 stale: true
+  stale?: boolean;
 }
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
@@ -130,6 +132,11 @@ export function RevenueOverview() {
             </p>
           </div>
         </div>
+        {data.stale && (
+          <p role="status" className="text-xs text-amber-400 mt-4">
+            {t("staleOverview")}
+          </p>
+        )}
         <p className="text-xs text-gray-500 mt-4">{t("revenueDisclaimer")}</p>
       </div>
 

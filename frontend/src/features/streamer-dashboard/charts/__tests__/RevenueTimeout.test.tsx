@@ -61,6 +61,23 @@ describe("revenue charts on 504 QUERY_TIMEOUT", () => {
     expect(screen.queryByText("totalEstRevenue")).not.toBeInTheDocument();
   });
 
+  // 第 6 輪審查 BU：後端逾時但有真舊值時回 200 + stale: true，要顯示提示
+  it("RevenueOverview shows a stale hint when backend marks data stale", async () => {
+    mockFetchWithRefresh.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        subscriptions: { current: 1, estimatedMonthlyRevenue: 2, tier1: 1, tier2: 0, tier3: 0 },
+        bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
+        totalEstimatedRevenue: 2,
+        stale: true,
+      }),
+    } as unknown as Response);
+
+    render(<RevenueOverview />);
+    expect(await screen.findByRole("status")).toHaveTextContent("staleOverview");
+  });
+
   it("SubscriptionStats shows the error state instead of the empty state", async () => {
     render(<SubscriptionStats days={30} />);
     expect(await screen.findByText("Failed to load subscription data")).toBeInTheDocument();

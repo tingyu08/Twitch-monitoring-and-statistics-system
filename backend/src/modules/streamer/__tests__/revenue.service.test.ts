@@ -118,14 +118,13 @@ describe("RevenueService", () => {
     ]);
   });
 
-  it("getSubscriptionStats returns [] on DB timeout", async () => {
+  // 第 6 輪審查 BU：逾時不再吞成 []，往上丟 QUERY_TIMEOUT 讓 controller 回 504
+  it("getSubscriptionStats rethrows QUERY_TIMEOUT", async () => {
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("DB_QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
 
-    const data = await service.getSubscriptionStats("streamer-1", 30);
-
-    expect(data).toEqual([]);
+    await expect(service.getSubscriptionStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
       expect.stringContaining("getSubscriptionStats query timeout")
@@ -152,15 +151,13 @@ describe("RevenueService", () => {
     ]);
   });
 
-  it("getBitsStats returns [] on DB timeout", async () => {
+  it("getBitsStats rethrows QUERY_TIMEOUT", async () => {
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("DB_QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
 
-    const data = await service.getBitsStats("streamer-1", 30);
-
-    expect(data).toEqual([]);
+    await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
       expect.stringContaining("getBitsStats query timeout")
@@ -198,11 +195,11 @@ describe("RevenueService", () => {
     expect(cacheManager.set).toHaveBeenCalled();
   });
 
-  it("getRevenueOverview returns stale cache on timeout", async () => {
+  it("getRevenueOverview returns stale cache (marked) on timeout", async () => {
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("DB_QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
     (cacheManager.get as jest.Mock).mockReturnValue({
       subscriptions: {
         current: 1,
@@ -220,6 +217,7 @@ describe("RevenueService", () => {
     expect(data).toEqual(
       expect.objectContaining({
         subscriptions: expect.objectContaining({ current: 1 }),
+        stale: true,
       })
     );
   });
@@ -245,7 +243,7 @@ describe("RevenueService", () => {
     jest.useFakeTimers();
     const pending = (service as any).withQueryTimeout(() => new Promise(() => {}), 5);
     jest.advanceTimersByTime(10);
-    await expect(pending).rejects.toThrow("DB_QUERY_TIMEOUT");
+    await expect(pending).rejects.toThrow("QUERY_TIMEOUT");
     jest.useRealTimers();
   });
 
@@ -500,18 +498,18 @@ describe("RevenueService", () => {
     await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("db boom");
   });
 
-  it("getRevenueOverview validates streamerId and creates fallback when stale missing", async () => {
+  // 第 6 輪審查 BU：沒有真舊值時不再造全 0 fallback（也不寫進 staleKey），直接丟 QUERY_TIMEOUT
+  it("getRevenueOverview validates streamerId and throws QUERY_TIMEOUT when stale missing", async () => {
     await expect(service.getRevenueOverview("")).rejects.toThrow("Invalid streamerId");
 
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("DB_QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
     (cacheManager.get as jest.Mock).mockReturnValue(undefined);
 
-    const fallback = await service.getRevenueOverview("streamer-1");
-    expect(fallback.totalEstimatedRevenue).toBe(0);
-    expect(cacheManager.set).toHaveBeenCalled();
+    await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("QUERY_TIMEOUT");
+    expect(cacheManager.set).not.toHaveBeenCalled();
   });
 
   it("getTopSupporters validates streamerId", async () => {

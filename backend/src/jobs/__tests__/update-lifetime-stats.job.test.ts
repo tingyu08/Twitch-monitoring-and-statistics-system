@@ -30,6 +30,9 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 jest.mock("../../services/lifetime-stats-aggregator.service", () => ({
+  // 第 6 輪審查 BU：視窗起點用真的實作，job 與 aggregator 共用同一定義
+  getActiveDaysWindowStarts: jest.requireActual("../../services/lifetime-stats-aggregator.service")
+    .getActiveDaysWindowStarts,
   lifetimeStatsAggregator: {
     aggregateStats: jest.fn().mockResolvedValue(undefined),
     updatePercentileRankings: jest.fn().mockResolvedValue(undefined),
@@ -251,6 +254,24 @@ describe("update-lifetime-stats.job", () => {
       expect((prisma as any).$queryRaw).toHaveBeenCalledTimes(1);
       expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
       expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 BU：視窗含今天剛好 30/90 天（今天 UTC 午夜 -29/-89 天），不是 31/91
+    it("uses 30/90-day windows (-29d/-89d) in the activeDays mismatch query", async () => {
+      await run(false);
+
+      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+        values: unknown[];
+      };
+      const dates = sql.values.filter((v): v is Date => v instanceof Date);
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const dayMs = 24 * 60 * 60 * 1000;
+      expect(dates.map((d) => d.getTime())).toEqual(
+        expect.arrayContaining([todayUtc - 29 * dayMs, todayUtc - 89 * dayMs])
+      );
+      expect(dates.map((d) => d.getTime())).not.toContain(todayUtc - 30 * dayMs);
+      expect(dates.map((d) => d.getTime())).not.toContain(todayUtc - 90 * dayMs);
     });
 
     it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
