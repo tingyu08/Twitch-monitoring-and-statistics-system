@@ -845,6 +845,17 @@ describe("CacheManager", () => {
       expect(redisMock.redisDeleteKeys).toHaveBeenCalledWith(["clear-key"]);
     });
 
+    it("clearLocal drops L1 entries without touching Redis (review-r6-BZ)", () => {
+      redisCache.set("local-only-key", "v");
+      redisMock.redisDeleteKeys.mockClear();
+      redisMock.redisDeleteByPrefix.mockClear();
+      const keys = redisCache.clearLocal();
+      expect(keys).toEqual(["local-only-key"]);
+      expect(redisCache.getStats().itemCount).toBe(0);
+      expect(redisMock.redisDeleteKeys).not.toHaveBeenCalled();
+      expect(redisMock.redisDeleteByPrefix).not.toHaveBeenCalled();
+    });
+
     it("does not write a non-cacheable factory result to Redis (review-r6-BL)", async () => {
       const factory = jest.fn().mockResolvedValue("partial");
       const result = await redisCache.getOrSetWithTags("bff-redis", factory, 60, ["t"], {

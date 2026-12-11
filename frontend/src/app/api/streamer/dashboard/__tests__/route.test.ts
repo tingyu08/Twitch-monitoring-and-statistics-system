@@ -84,4 +84,28 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(response.status).toBe(200);
     expect(errorSpy).not.toHaveBeenCalled();
   });
+
+  // 第 6 輪審查 BZ：帶 cookie 的上游請求不可進 Next Data Cache；瀏覽器端仍 private 快取
+  it("fetches upstream with no-store and keeps private Cache-Control", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({}),
+    });
+    global.fetch = fetchMock as never;
+
+    const response = (await GET(makeRequest())) as unknown as {
+      headers: Record<string, string>;
+    };
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init).toMatchObject({ cache: "no-store", headers: { cookie: SECRET_COOKIE } });
+      expect(init).not.toHaveProperty("next");
+    }
+    expect(response.headers["Cache-Control"]).toBe(
+      "private, max-age=30, stale-while-revalidate=30"
+    );
+  });
 });

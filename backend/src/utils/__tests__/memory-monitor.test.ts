@@ -1,22 +1,30 @@
-import { MemoryMonitor } from "../memory-monitor";
+import { MemoryMonitor, resolveHeapThresholdsMB } from "../memory-monitor";
+import { cacheManager } from "../cache-manager";
 
 jest.mock("../cache-manager", () => ({
-  cacheManager: { clear: jest.fn() },
+  cacheManager: { clear: jest.fn(), clearLocal: jest.fn() },
 }));
 
-function mockMemoryUsage(rssMB: number) {
+jest.mock("../logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+// 第 6 輪審查 BZ：門檻改看 heapUsed；rss 固定 600MB 證明 RSS 不再觸發
+function mockMemoryUsage(heapUsedMB: number) {
   return jest.spyOn(process, "memoryUsage").mockReturnValue({
-    rss: rssMB * 1024 * 1024,
-    heapUsed: 50 * 1024 * 1024,
-    heapTotal: 100 * 1024 * 1024,
+    rss: 600 * 1024 * 1024,
+    heapUsed: heapUsedMB * 1024 * 1024,
+    heapTotal: Math.max(heapUsedMB, 100) * 1024 * 1024,
     external: 5 * 1024 * 1024,
     arrayBuffers: 0,
   });
 }
 
+
 describe("MemoryMonitor", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    jest.clearAllMocks();
   });
 
   afterEach(() => {
@@ -72,11 +80,11 @@ describe("MemoryMonitor", () => {
       mockMemoryUsage(200);
       const monitor = new MemoryMonitor(400, 480);
       const stats = monitor.check();
-      expect(stats.rss).toBe(200);
-      expect(stats.heapUsed).toBe(50);
+      expect(stats.rss).toBe(600);
+      expect(stats.heapUsed).toBe(200);
     });
 
-    it("should call handleWarning when rss >= warningThresholdMB", () => {
+    it("should call handleWarning when heapUsed >= warningThresholdMB", () => {
       mockMemoryUsage(410);
       const monitor = new MemoryMonitor(400, 480);
       const spy = jest.spyOn(monitor as any, "handleWarning");
@@ -84,7 +92,7 @@ describe("MemoryMonitor", () => {
       expect(spy).toHaveBeenCalled();
     });
 
-    it("should call handleCritical when rss >= criticalThresholdMB", () => {
+    it("should call handleCritical when heapUsed >= criticalThresholdMB", () => {
       mockMemoryUsage(490);
       const monitor = new MemoryMonitor(400, 480);
       const spy = jest.spyOn(monitor as any, "handleCritical");
@@ -92,7 +100,7 @@ describe("MemoryMonitor", () => {
       expect(spy).toHaveBeenCalled();
     });
 
-    it("should not call warnings when rss is below thresholds", () => {
+    it("should not call warnings when heapUsed is below thresholds (even with high RSS)", () => {
       mockMemoryUsage(100);
       const monitor = new MemoryMonitor(400, 480);
       const warnSpy = jest.spyOn(monitor as any, "handleWarning");
@@ -109,6 +117,7 @@ describe("MemoryMonitor", () => {
       const monitor = new MemoryMonitor(400, 480);
       const result = monitor.getStats();
       expect(result).toContain("200MB");
+      expect(result).toContain("RSS: 600MB");
       expect(result).toContain("Heap Used");
     });
   });
@@ -170,25 +179,25 @@ describe("MemoryMonitor", () => {
   });
 
   describe("isNearLimit / isOverLimit", () => {
-    it("isNearLimit returns true when rss >= warningThreshold", () => {
+    it("isNearLimit returns true when heapUsed >= warningThreshold", () => {
       mockMemoryUsage(401);
       const monitor = new MemoryMonitor(400, 480);
       expect(monitor.isNearLimit()).toBe(true);
     });
 
-    it("isNearLimit returns false when rss < warningThreshold", () => {
+    it("isNearLimit returns false when heapUsed < warningThreshold", () => {
       mockMemoryUsage(100);
       const monitor = new MemoryMonitor(400, 480);
       expect(monitor.isNearLimit()).toBe(false);
     });
 
-    it("isOverLimit returns true when rss >= criticalThreshold", () => {
+    it("isOverLimit returns true when heapUsed >= criticalThreshold", () => {
       mockMemoryUsage(481);
       const monitor = new MemoryMonitor(400, 480);
       expect(monitor.isOverLimit()).toBe(true);
     });
 
-    it("isOverLimit returns false when rss < criticalThreshold", () => {
+    it("isOverLimit returns false when heapUsed < criticalThreshold", () => {
       mockMemoryUsage(200);
       const monitor = new MemoryMonitor(400, 480);
       expect(monitor.isOverLimit()).toBe(false);
@@ -223,6 +232,86 @@ describe("MemoryMonitor", () => {
       jest.advanceTimersByTime(6000); // past 5s TTL
       monitor.isNearLimit();
       expect(spy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("critical handling (review-r6-BZ)", () => {
+    afterEach(() => {
+      delete process.env.MEMORY_WARNING_MB;
+      delete process.env.MEMORY_CRITICAL_MB;
+      delete process.env.MEMORY_HEAP_WARNING_RATIO;
+      delete process.env.MEMORY_HEAP_CRITICAL_RATIO;
+    });
+
+    it("requires consecutive critical checks before clearing", () => {
+      mockMemoryUsage(490);
+      const monitor = new MemoryMonitor(400, 480, {
+        criticalConfirmChecks: 2,
+        criticalCooldownMs: 60000,
+      });
+      const gcSpy = jest.spyOn(monitor as any, "tryGC");
+
+      monitor.check();
+      expect(gcSpy).not.toHaveBeenCalled();
+      expect(cacheManager.clearLocal).not.toHaveBeenCalled();
+
+      monitor.check();
+      expect(gcSpy).toHaveBeenCalledTimes(1);
+      expect(cacheManager.clearLocal).toHaveBeenCalledTimes(1);
+    });
+
+    it("resets confirmation when heap drops below critical", () => {
+      const monitor = new MemoryMonitor(400, 480, {
+        criticalConfirmChecks: 2,
+        criticalCooldownMs: 60000,
+      });
+      mockMemoryUsage(490);
+      monitor.check();
+      mockMemoryUsage(100);
+      monitor.check();
+      mockMemoryUsage(490);
+      monitor.check();
+      expect(cacheManager.clearLocal).not.toHaveBeenCalled();
+    });
+
+    it("applies cooldown between critical actions", () => {
+      mockMemoryUsage(490);
+      const monitor = new MemoryMonitor(400, 480, {
+        criticalConfirmChecks: 1,
+        criticalCooldownMs: 60000,
+      });
+
+      monitor.check();
+      monitor.check();
+      monitor.check();
+      expect(cacheManager.clearLocal).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(61000);
+      monitor.check();
+      expect(cacheManager.clearLocal).toHaveBeenCalledTimes(2);
+    });
+
+    it("never clears Redis (cacheManager.clear) under memory pressure", () => {
+      mockMemoryUsage(490);
+      const monitor = new MemoryMonitor(400, 480, { criticalConfirmChecks: 1 });
+      monitor.check();
+      expect(cacheManager.clearLocal).toHaveBeenCalled();
+      expect(cacheManager.clear).not.toHaveBeenCalled();
+    });
+
+    it("derives thresholds from heap_size_limit by default", () => {
+      expect(resolveHeapThresholdsMB(500)).toEqual({ warningMB: 400, criticalMB: 450 });
+    });
+
+    it("honors MEMORY_HEAP_*_RATIO env overrides", () => {
+      process.env.MEMORY_HEAP_WARNING_RATIO = "0.5";
+      process.env.MEMORY_HEAP_CRITICAL_RATIO = "0.6";
+      expect(resolveHeapThresholdsMB(500)).toEqual({ warningMB: 250, criticalMB: 300 });
+    });
+
+    it("ignores invalid ratio env values", () => {
+      process.env.MEMORY_HEAP_CRITICAL_RATIO = "1.5";
+      expect(resolveHeapThresholdsMB(500).criticalMB).toBe(450);
     });
   });
 });

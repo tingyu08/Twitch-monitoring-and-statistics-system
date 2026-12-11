@@ -100,6 +100,18 @@ describe("StreamStatusJob resilience", () => {
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
   });
 
+  it("marks result degraded when skipped for memory pressure (review-r6-BZ)", async () => {
+    const { memoryMonitor } = jest.requireMock("../../utils/memory-monitor");
+    (memoryMonitor.isOverLimit as jest.Mock).mockReturnValueOnce(true);
+    const job = new StreamStatusJob();
+
+    const result = await job.execute();
+
+    expect(result.degraded).toBe(true);
+    expect(result.checked).toBe(0);
+    expect(prisma.channel.findMany).not.toHaveBeenCalled();
+  });
+
   it("reuses recent channel snapshots before calling Twitch API", async () => {
     const job = new StreamStatusJob();
     const startedAt = new Date("2026-03-11T10:00:00.000Z");

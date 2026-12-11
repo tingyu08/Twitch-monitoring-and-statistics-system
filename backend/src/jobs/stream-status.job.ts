@@ -134,6 +134,9 @@ export class StreamStatusJob {
 
     // 記憶體檢查：如果記憶體不足，跳過此次執行
     if (memoryMonitor.isOverLimit()) {
+      // 第 6 輪審查 BZ：跳過本輪不可靜默回全 0 + degraded:false（看起來像「全部離線」），
+      // 標記 degraded 並留 warn log。
+      logger.warn("JOB", "記憶體超限，跳過本輪開播狀態檢查（degraded）");
       return {
         checked: 0,
         online: 0,
@@ -141,7 +144,7 @@ export class StreamStatusJob {
         newSessions: 0,
         endedSessions: 0,
         skipped: 0,
-        degraded: false,
+        degraded: true,
       };
     }
 

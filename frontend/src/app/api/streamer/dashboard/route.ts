@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
-const DASHBOARD_REVALIDATE_SECONDS = 30;
 const DASHBOARD_CACHE_CONTROL = "private, max-age=30, stale-while-revalidate=30";
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
@@ -32,7 +31,9 @@ export async function GET(request: Request) {
     const fetchJson = async (path: string) => {
       const response = await fetch(`${backendOrigin}${path}`, {
         headers,
-        next: { revalidate: DASHBOARD_REVALIDATE_SECONDS },
+        // 第 6 輪審查 BZ：請求帶使用者 cookie，不可寫入 Next Data Cache（跨使用者共用）；
+        // 瀏覽器端快取仍由回應的 private Cache-Control 控制。
+        cache: "no-store",
       });
 
       if (!response.ok) {

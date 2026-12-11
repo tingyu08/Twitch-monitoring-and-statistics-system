@@ -352,19 +352,7 @@ export class CacheManager {
    * 清除所有快取
    */
   clear(): void {
-    const keysSnapshot = Array.from(this.cache.keys());
-    this.invalidateFillsMatching(() => true);
-
-    this.cache.clear();
-    this.expiryBuckets.clear();
-    this.keyToExpiryBucket.clear();
-    this.pendingPromises.clear();
-    this.currentMemoryUsage = 0;
-    this.stats.itemCount = 0;
-    this.stats.memoryUsage = 0;
-    this.tagIndex.clear();
-    this.prefixIndex.clear();
-    this.lastSegmentIndex.clear();
+    const keysSnapshot = this.clearLocal();
 
     if (this.redisEnabled) {
       if (keysSnapshot.length > 0) {
@@ -379,6 +367,29 @@ export class CacheManager {
         );
       }
     }
+  }
+
+  /**
+   * 只清本機 L1 快取，不動 Redis L2。
+   * 第 6 輪審查 BZ：記憶體壓力只需釋放本 process 的 heap；刪 Redis 不省本機記憶體，
+   * 反而讓其他實例與重啟後全面 cache miss、回源 DB/Twitch 放大負載。
+   * @returns 清除前的本機 key 快照
+   */
+  clearLocal(): string[] {
+    const keysSnapshot = Array.from(this.cache.keys());
+    this.invalidateFillsMatching(() => true);
+
+    this.cache.clear();
+    this.expiryBuckets.clear();
+    this.keyToExpiryBucket.clear();
+    this.pendingPromises.clear();
+    this.currentMemoryUsage = 0;
+    this.stats.itemCount = 0;
+    this.stats.memoryUsage = 0;
+    this.tagIndex.clear();
+    this.prefixIndex.clear();
+    this.lastSegmentIndex.clear();
+    return keysSnapshot;
   }
 
   /**
