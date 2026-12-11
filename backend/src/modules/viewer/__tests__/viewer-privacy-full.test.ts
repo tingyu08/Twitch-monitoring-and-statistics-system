@@ -586,6 +586,10 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       const res = await request(app).get("/api/viewer/privacy/export/job-nodisk/download");
       expect(res.status).toBe(404);
+      expect(mockPrisma.exportJob.update).toHaveBeenCalledWith({
+        where: { id: "job-nodisk" },
+        data: expect.objectContaining({ status: "expired", downloadPath: null }),
+      });
     });
 
     it("returns 500 on service throw", async () => {

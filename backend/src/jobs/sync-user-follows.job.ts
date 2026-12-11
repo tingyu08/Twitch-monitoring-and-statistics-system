@@ -1126,16 +1126,21 @@ export class SyncUserFollowsJob {
 
     // 使用 updateMany 批次更新（修復 N+1 問題）
     const orphanedIds = orphanedChannels.map((c: { id: string }) => c.id);
-    await this.withDbRetry(() =>
+    const updated = await this.withDbRetry(() =>
       prisma.channel.updateMany({
-      where: { id: { in: orphanedIds } },
-      data: { isMonitored: false },
+        where: {
+          id: { in: orphanedIds },
+          source: "external",
+          isMonitored: true,
+          userFollows: { none: {} },
+        },
+        data: { isMonitored: false },
       })
     );
 
-    logger.info("Jobs", `🧹 停用 ${orphanedChannels.length} 個無人追蹤的外部頻道`);
+    logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
 
-    return orphanedChannels.length;
+    return updated.count;
   }
 
   /**

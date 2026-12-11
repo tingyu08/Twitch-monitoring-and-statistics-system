@@ -204,18 +204,25 @@ function ensureHeartbeatDedupCleanupTimer(): void {
   heartbeatDedupCleanupTimer.unref?.();
 }
 
-function scheduleHeartbeatFlush(): void {
+function scheduleHeartbeatFlush(immediate = false): void {
   if (!heartbeatAccepting) {
     return;
   }
   ensureHeartbeatDedupCleanupTimer();
 
   if (heartbeatFlushTimer) {
-    return;
+    if (!immediate || heartbeatFlushFailureCount > 0) {
+      return;
+    }
+    clearTimeout(heartbeatFlushTimer);
+    heartbeatFlushTimer = null;
   }
 
   const retryMultiplier = Math.min(1 << Math.min(heartbeatFlushFailureCount, 5), 32);
-  const delayMs = HEARTBEAT_FLUSH_INTERVAL_MS * retryMultiplier;
+  const delayMs =
+    immediate && heartbeatFlushFailureCount === 0
+      ? 0
+      : HEARTBEAT_FLUSH_INTERVAL_MS * retryMultiplier;
 
   heartbeatFlushTimer = setTimeout(
     /* istanbul ignore next - callback behavior is covered through higher-level heartbeat tests */
@@ -716,6 +723,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
   }
 
   isHeartbeatFlushing = true;
+  let cleanSuccess = false;
   let entries: Array<[string, PendingHeartbeat]> = [];
   try {
     entries = Array.from(heartbeatBuffer.entries()).slice(0, HEARTBEAT_FLUSH_BATCH_SIZE);
@@ -732,6 +740,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     }
 
     heartbeatFlushFailureCount = 0;
+    cleanSuccess = true;
     return written;
   } catch (error) {
     heartbeatFlushFailureCount += 1;
@@ -783,7 +792,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     isHeartbeatFlushing = false;
     heartbeatInFlightCount = 0;
     if (heartbeatAccepting && heartbeatBuffer.size > 0) {
-      scheduleHeartbeatFlush();
+      scheduleHeartbeatFlush(cleanSuccess);
     }
   }
 }

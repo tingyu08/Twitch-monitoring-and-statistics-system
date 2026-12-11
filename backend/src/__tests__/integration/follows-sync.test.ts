@@ -286,7 +286,12 @@ describe("Story 3.6: Sync User Follows Job", () => {
 
       expect(result.channelsDeactivated).toBe(1);
       expect(prisma.channel.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ["orphan-ch1"] } },
+        where: {
+          id: { in: ["orphan-ch1"] },
+          source: "external",
+          isMonitored: true,
+          userFollows: { none: {} },
+        },
         data: { isMonitored: false },
       });
     });

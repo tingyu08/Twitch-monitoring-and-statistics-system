@@ -43,6 +43,7 @@ const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
   10
 );
+const MESSAGE_FINGERPRINT_MAX_SIZE = 50_000;
 
 interface BufferedMessage {
   viewerId: string | null;
@@ -177,7 +178,9 @@ export class ViewerMessageRepository {
    * timer（行程都要退出了，排了也不會跑）。
    */
   private shuttingDown = false;
-  private watchTimeFlushInProgress = false;
+  private watchTimeFlushPromise: Promise<number> | null = null;
+  private watchTimeInFlightCount = 0;
+  private fingerprintEvictionCount = 0;
   private overflowDropCount = 0;
   private lastOverflowWarnAt = 0;
   private skippedUnauthorizedViewerCount = 0;
@@ -208,10 +211,10 @@ export class ViewerMessageRepository {
   }
 
   private cleanupRecentFingerprints(now: number): void {
+    // TTL 固定且 mark 時 delete+set，Map 順序即到期順序；掃到第一個未過期就停。
     for (const [fingerprint, expireAt] of this.recentMessageFingerprints.entries()) {
-      if (expireAt <= now) {
-        this.recentMessageFingerprints.delete(fingerprint);
-      }
+      if (expireAt > now) break;
+      this.recentMessageFingerprints.delete(fingerprint);
     }
   }
 
@@ -222,7 +225,21 @@ export class ViewerMessageRepository {
   }
 
   private markFingerprintPersisted(fingerprint: string, now: number): void {
+    this.cleanupRecentFingerprints(now);
+    this.recentMessageFingerprints.delete(fingerprint);
     this.recentMessageFingerprints.set(fingerprint, now + Math.max(60_000, MESSAGE_DEDUP_TTL_MS));
+    while (this.recentMessageFingerprints.size > MESSAGE_FINGERPRINT_MAX_SIZE) {
+      const oldest = this.recentMessageFingerprints.keys().next().value;
+      if (!oldest) break;
+      this.recentMessageFingerprints.delete(oldest);
+      this.fingerprintEvictionCount += 1;
+      if (this.fingerprintEvictionCount === 1 || this.fingerprintEvictionCount % 1000 === 0) {
+        logger.warn(
+          "ViewerMessage",
+          `訊息 fingerprint 去重表已達上限 ${MESSAGE_FINGERPRINT_MAX_SIZE}，累計淘汰 ${this.fingerprintEvictionCount} 筆最舊項目`
+        );
+      }
+    }
   }
 
   private enqueueWatchTimeTargets(targets: Iterable<WatchTimeRecalculationTarget>): void {
@@ -235,7 +252,7 @@ export class ViewerMessageRepository {
   }
 
   private scheduleWatchTimeFlush(): void {
-    if (this.watchTimeFlushTimer) {
+    if (this.shuttingDown || this.watchTimeFlushTimer) {
       return;
     }
 
@@ -247,27 +264,48 @@ export class ViewerMessageRepository {
     this.watchTimeFlushTimer.unref?.();
   }
 
-  private async flushPendingWatchTimeTargets(): Promise<void> {
-    if (this.watchTimeFlushInProgress || this.pendingWatchTimeTargets.size === 0) {
-      return;
+  private flushPendingWatchTimeTargets(): Promise<number> {
+    if (this.watchTimeFlushPromise) {
+      return this.watchTimeFlushPromise;
+    }
+    if (this.pendingWatchTimeTargets.size === 0) {
+      return Promise.resolve(0);
     }
 
-    this.watchTimeFlushInProgress = true;
     const targets = Array.from(this.pendingWatchTimeTargets.values());
     this.pendingWatchTimeTargets.clear();
+    this.watchTimeInFlightCount = targets.length;
 
-    try {
-      for (const target of targets) {
-        await updateViewerWatchTime(target.viewerId, target.channelId, target.date, {
-          allowOverwrite: true,
-        });
+    const promise = (async (): Promise<number> => {
+      let failed = 0;
+      try {
+        for (const target of targets) {
+          try {
+            await updateViewerWatchTime(target.viewerId, target.channelId, target.date, {
+              allowOverwrite: true,
+            });
+          } catch (error) {
+            failed += 1;
+            logger.error(
+              "ViewerMessage",
+              `Watch-time 重算失敗 viewer=${target.viewerId} channel=${target.channelId}`,
+              error
+            );
+          }
+        }
+        return failed;
+      } finally {
+        this.watchTimeInFlightCount = 0;
+        if (this.watchTimeFlushPromise === promise) {
+          this.watchTimeFlushPromise = null;
+        }
+        if (!this.shuttingDown && this.pendingWatchTimeTargets.size > 0) {
+          this.scheduleWatchTimeFlush();
+        }
       }
-    } finally {
-      this.watchTimeFlushInProgress = false;
-      if (this.pendingWatchTimeTargets.size > 0) {
-        this.scheduleWatchTimeFlush();
-      }
-    }
+    })();
+    this.watchTimeFlushPromise = promise;
+    return promise;
   }
 
   private logOverflowDrop(): void {
@@ -585,6 +623,10 @@ export class ViewerMessageRepository {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
+    if (this.watchTimeFlushTimer) {
+      clearTimeout(this.watchTimeFlushTimer);
+      this.watchTimeFlushTimer = null;
+    }
 
     const deadline = Date.now() + Math.max(0, deadlineMs);
     this.forcePromoteRetryMessages();
@@ -595,16 +637,40 @@ export class ViewerMessageRepository {
       }
       await this.flushBuffers();
       if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
-        return { dropped: 0 };
+        break;
       }
-      // flushBuffers 失敗一批就停（等 retry 的 readyAt）；短暫等待再試，
-      // 也讓 disconnect 後飛行中的訊息有機會進 buffer。
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
-    const dropped = this.messageBuffer.length + this.retryBuffer.length;
+    let dropped = this.messageBuffer.length + this.retryBuffer.length;
     this.messageBuffer = [];
     this.retryBuffer = [];
+
+    // 第 6 輪審查 BA：訊息 flush 會產生 watch-time targets，必須在訊息
+    // drain 後再排乾；debounce timer 是 unref，不處理會在關機時直接遺失。
+    while (
+      Date.now() < deadline &&
+      (this.pendingWatchTimeTargets.size > 0 || this.watchTimeFlushPromise)
+    ) {
+      const remainingMs = deadline - Date.now();
+      const flushPromise = this.flushPendingWatchTimeTargets();
+      const result = await Promise.race([
+        flushPromise.then((failed) => ({ timedOut: false as const, failed })),
+        new Promise<{ timedOut: true }>((resolve) =>
+          setTimeout(() => resolve({ timedOut: true }), remainingMs)
+        ),
+      ]);
+      if ("failed" in result) {
+        dropped += result.failed;
+      } else {
+        break;
+      }
+    }
+    if (this.pendingWatchTimeTargets.size > 0 || this.watchTimeFlushPromise) {
+      dropped += this.pendingWatchTimeTargets.size + this.watchTimeInFlightCount;
+      this.pendingWatchTimeTargets.clear();
+    }
+
     return { dropped };
   }
 

@@ -157,4 +157,22 @@ describe("SyncUserFollowsJob resilience", () => {
     // 清單不完整：既有追蹤絕對不能刪
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
   });
+  it("orphan cleanup rechecks follows in updateMany where clause", async () => {
+    const job = new SyncUserFollowsJob();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-orphan" }]);
+    (prisma.channel.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
+
+    const result = await (job as any).cleanupUnfollowedChannels();
+
+    expect(result).toBe(0);
+    expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["ch-orphan"] },
+        source: "external",
+        isMonitored: true,
+        userFollows: { none: {} },
+      },
+      data: { isMonitored: false },
+    });
+  });
 });

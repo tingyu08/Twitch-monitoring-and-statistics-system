@@ -334,7 +334,15 @@ export class ViewerPrivacyController {
 
       // 檢查檔案是否存在
       if (!fs.existsSync(job.downloadPath)) {
-        res.status(404).json({ error: "匯出檔案不存在" });
+        await prisma.exportJob.update({
+          where: { id: job.id },
+          data: {
+            status: "expired",
+            downloadPath: null,
+            errorMessage: "匯出檔案已遺失，請重新匯出",
+          },
+        });
+        res.status(404).json({ error: "匯出檔案不存在，請重新匯出" });
         return;
       }
 

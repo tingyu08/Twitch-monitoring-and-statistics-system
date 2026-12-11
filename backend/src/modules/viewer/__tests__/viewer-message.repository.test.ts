@@ -1126,6 +1126,37 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect((repo as any).retryBuffer).toHaveLength(0);
   });
 
+  it("drainForShutdown flushes pending watch-time targets (BA)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).pendingWatchTimeTargets.set("v:c:1", {
+      viewerId: "v",
+      channelId: "c",
+      date: new Date("2026-02-26T00:00:00.000Z"),
+    });
+
+    const result = await repo.drainForShutdown(5000);
+
+    expect(result).toEqual({ dropped: 0 });
+    expect(updateViewerWatchTime).toHaveBeenCalledWith(
+      "v",
+      "c",
+      new Date("2026-02-26T00:00:00.000Z"),
+      { allowOverwrite: true }
+    );
+  });
+
+  it("fingerprint dedup map is capped and evicts oldest (BA)", () => {
+    const repo = new ViewerMessageRepository();
+    const now = Date.now();
+    for (let i = 0; i < 50_000; i++) {
+      (repo as any).recentMessageFingerprints.set(`fp-${i}`, now + 60_000);
+    }
+    (repo as any).markFingerprintPersisted("fp-new", now);
+    expect((repo as any).recentMessageFingerprints.size).toBe(50_000);
+    expect((repo as any).recentMessageFingerprints.has("fp-0")).toBe(false);
+    expect((repo as any).recentMessageFingerprints.has("fp-new")).toBe(true);
+  });
+
   it("logs overflow drop warning only when warn interval elapsed", async () => {
     const repo = new ViewerMessageRepository();
     (repo as any).messageBuffer = Array.from({ length: 3000 }, () => ({}));

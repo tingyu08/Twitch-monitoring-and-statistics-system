@@ -156,6 +156,7 @@ describe("DataExportService", () => {
         id: "job-existing",
         viewerId: "viewer-1",
         status: "completed",
+        downloadPath: "/tmp/exports/existing.zip",
       } as any;
 
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
@@ -177,6 +178,29 @@ describe("DataExportService", () => {
       expect(txMock.$executeRaw.mock.calls[0][0].join("")).toContain(
         "pg_advisory_xact_lock"
       );
+    });
+
+    it("expires completed job with missing file and creates a new one", async () => {
+      const existingJob = {
+        id: "job-missing-file",
+        viewerId: "viewer-1",
+        status: "completed",
+        downloadPath: "/tmp/exports/gone.zip",
+      } as any;
+      const createdJob = { id: "job-new", viewerId: "viewer-1", status: "processing" } as any;
+      jest.spyOn(fs.promises, "access").mockRejectedValue(new Error("missing"));
+      jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-1" });
+      (prisma.exportJob.findFirst as jest.Mock).mockResolvedValueOnce(existingJob);
+      (prisma.exportJob.create as jest.Mock).mockResolvedValueOnce(createdJob);
+
+      const result = await service.createExportJob("viewer-1");
+
+      expect(prisma.exportJob.update).toHaveBeenCalledWith({
+        where: { id: "job-missing-file" },
+        data: expect.objectContaining({ status: "expired", downloadPath: null }),
+      });
+      expect(result).toEqual(expect.objectContaining({ job: createdJob, queued: true }));
     });
 
     it("creates a new processing job when no reusable job exists", async () => {

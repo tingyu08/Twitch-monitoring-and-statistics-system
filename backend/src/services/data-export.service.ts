@@ -164,12 +164,27 @@ export class DataExportService {
       });
 
       if (existingJob) {
-        return {
-          success: true,
-          message: "已有可用的匯出任務",
-          job: existingJob,
-          queued: false,
-        };
+        const completedFileMissing =
+          existingJob.status === "completed" &&
+          (!existingJob.downloadPath || !(await pathExists(existingJob.downloadPath)));
+        if (!completedFileMissing) {
+          return {
+            success: true,
+            message: "已有可用的匯出任務",
+            job: existingJob,
+            queued: false,
+          };
+        }
+        // 第 6 輪審查 BA：部署重建容器後 DB 仍是 completed、檔案卻消失，
+        // 不能再把使用者擋在「已有可用任務」；標 expired 後建立新任務。
+        await tx.exportJob.update({
+          where: { id: existingJob.id },
+          data: {
+            status: "expired",
+            downloadPath: null,
+            errorMessage: "匯出檔案已遺失，請重新匯出",
+          },
+        });
       }
 
       const expiresAt = new Date();
