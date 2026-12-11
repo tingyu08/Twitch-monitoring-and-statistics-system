@@ -46,6 +46,15 @@ jobs:
       - name: Generate Prisma client
         working-directory: backend
         run: npx prisma generate
+      # baseline 必須能在空 PostgreSQL 上完整套用，且套用後與 schema 無差異
+      - name: Verify migrations on empty PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/twitch_migrations_ci
+        run: |
+          echo 'CREATE DATABASE twitch_migrations_ci;' | DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres npx prisma db execute --stdin
+          npx prisma migrate deploy
+          npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - name: Typecheck
         working-directory: backend
         run: npx tsc --noEmit -p tsconfig.json

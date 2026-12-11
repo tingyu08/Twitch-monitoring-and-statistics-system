@@ -1,27 +1,112 @@
-# Migrations 說明（重要）
+# Migrations 說明
 
-這個目錄底下的正式 migration（`20251208...` 到 `20251217...`）是
-**SQLite 時期**產生的：SQL 是 SQLite 語法（例如 `DATETIME`），
-`migration_lock.toml` 的 provider 也是 `sqlite`。
+`0_init` 是 PostgreSQL 的 baseline migration（2026-12-11 重建），
+由當時的 `backend/prisma/schema.prisma` 以
+`prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`
+產生。SQLite 時期的舊 migration 已移除；當年手動套用的 SQL 封存在
+[`../legacy-manual-sql/`](../legacy-manual-sql/)，其 schema 效果已涵蓋在
+`0_init` 裡，**不要**在新環境重跑那些檔案（多數是 SQLite 語法，
+在 PostgreSQL 上會失敗或建出錯誤欄位）。
 
-專案的資料庫後來遷移到 **PostgreSQL**（VPS 本機），
-`backend/prisma/schema.prisma` 的 provider 是 `postgresql`。因此：
+## 新環境建立 schema
 
-- **不要**對 PostgreSQL 執行 `prisma migrate deploy` 或 `prisma migrate dev`：
-  provider 不一致會先報錯（P3019），就算繞過去，SQLite 語法的 SQL
-  在 PostgreSQL 上也會失敗。
-- **不要**只把 `migration_lock.toml` 的 provider 改成 `postgresql`：
-  那只會讓錯誤訊息消失，migration 本身仍然套用不了。
-- 現況是 **schema 變更手動套用**：部署流程沒有自動 migration
-  （見 `deploy/vps/deploy.sh`），`manual_*.sql` 依各檔案說明手動執行。
-- 新環境建立 schema：用 `npx prisma db push` 依 `schema.prisma` 建表，
-  再依需要手動套用 `manual_*.sql`。
+```bash
+cd backend
+npx prisma migrate deploy
+```
 
-## 待辦：PostgreSQL baseline 重建
+不要用 `prisma db push` 建正式環境的 schema（不會留下 migration 紀錄）。
+建好後，另外手動處理 DB session 時區（見下方「時區」）。
 
-正式修法是重新建立 PostgreSQL 的 migration baseline（封存舊的 SQLite
-migration、用 `prisma migrate diff --from-empty --to-schema-datamodel`
-產生 `0_init`、在正式資料庫上 `prisma migrate resolve --applied 0_init`、
-並處理 `manual_*.sql` 的歸屬）。這會動到正式資料庫的 migration
-metadata，需要先確認 VPS 資料庫目前的實際 schema 與建立方式，
-由維運者決定時機後再做。在那之前，維持手動套用的現況。
+## 既有正式資料庫（VPS）首次接上 baseline
+
+正式資料庫在 baseline 重建之前就已存在且有資料，**不要**直接跑
+`migrate deploy`——它會真的執行 `0_init` 的建表 SQL，因表已存在而失敗，
+並留下一筆失敗紀錄。要先把 `0_init` 標記為已套用。順序如下，
+全程在 VPS 上執行（先確認含 `0_init` 的版本已部署上去；部署本身不跑
+migration，是安全的）。`$DB_URL` 換成正式資料庫的連線字串；
+PostgreSQL 若在 compose 裡，psql 改用 `docker compose exec <db服務> psql ...`。
+
+```sh
+# 1. 備份，並確認備份可讀
+pg_dump -Fc -f ~/backups/twitch_$(date -u +%Y%m%dT%H%M%SZ).dump "$DB_URL"
+pg_restore -l ~/backups/twitch_*.dump | head
+
+# 2. 檢查 migration 紀錄表（唯讀）
+psql "$DB_URL" -c "SELECT to_regclass('public._prisma_migrations');"
+# 若不是 NULL，再看內容：
+psql "$DB_URL" -c '\d public._prisma_migrations'
+psql "$DB_URL" -c "SELECT migration_name, started_at, finished_at, rolled_back_at
+                   FROM public._prisma_migrations ORDER BY started_at;"
+
+# 3. 比對正式 DB 與 schema（唯讀，不寫入 DB）
+#    0_init 由 schema 產生，所以這一步等於比對正式 DB 與 0_init。
+#    exit 0（空 diff）才能繼續；exit 2（有差異）先停下處理差異，不要 resolve。
+docker exec -w /src/backend twitch-backend npx prisma migrate diff \
+  --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code
+```
+
+第 2 步的結果分三種：
+
+- **表不存在**：直接跳到第 5 步，`resolve` 會自動建表。
+- **表裡只有舊 SQLite migration 的 5 筆紀錄**
+  （`20251208080907_init`、`20251211_viewer_consent`、
+  `20251215053159_add_viewer_messages`、`20251216035751_add_lifetime_stats`、
+  `20251217060327_add_privacy_controls`）：
+  先匯出留底，再整張表 DROP（不用 DELETE——若這張表是從 SQLite
+  連資料複製過來的，欄位型別可能不對），讓 `resolve` 重建：
+
+  ```sh
+  # 4. 匯出舊紀錄後移除整張表（有預期外的列就中止）
+  psql "$DB_URL" -c "\copy (SELECT * FROM public._prisma_migrations) TO '$HOME/backups/prisma_migrations_legacy.csv' CSV HEADER"
+  psql "$DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+  BEGIN;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM public._prisma_migrations
+               WHERE migration_name NOT IN ('20251208080907_init','20251211_viewer_consent',
+                 '20251215053159_add_viewer_messages','20251216035751_add_lifetime_stats',
+                 '20251217060327_add_privacy_controls')) THEN
+      RAISE EXCEPTION 'unexpected rows in _prisma_migrations, abort';
+    END IF;
+  END $$;
+  DROP TABLE public._prisma_migrations;
+  COMMIT;
+  SQL
+  ```
+
+- **有其他名稱的紀錄（包括 `0_init`）**：停下調查，不要繼續。
+
+```sh
+# 5. 標記 baseline 為已套用（不執行建表 SQL）
+docker exec -w /src/backend twitch-backend npx prisma migrate resolve --applied 0_init
+
+# 6. 確認結果
+docker exec -w /src/backend twitch-backend npx prisma migrate status   # 預期 up to date
+docker exec -w /src/backend twitch-backend npx prisma migrate deploy   # 預期 No pending migrations
+```
+
+注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
+改了之後 `migrate dev` 會報「modified after applied」。schema 之後的變更
+一律新增 migration。
+
+## 時區（手動，不在 baseline 裡）
+
+DB session 時區必須是 UTC，理由與步驟見
+[`../legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql`](../legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql)。
+這支刻意不併入 `0_init`：正式 DB 的 baseline 是用 resolve 標記、不會執行，
+併入也幫不到正式環境；且 `ALTER ROLE CURRENT_USER` 套用的是執行
+migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW TimeZone`，
+是 UTC 才執行；不是 UTC 先停下（既有資料可能已漂移）。
+
+## 本機開發
+
+`prisma migrate dev` 需要 shadow database：開發用角色要有 `CREATEDB`
+權限，或在 `backend/prisma.config.ts` 設定 `datasource.shadowDatabaseUrl`
+指向一個可丟棄的資料庫。
+
+## 部署限制
+
+`deploy/vps/deploy.sh` 目前不會跑 migration，回滾也不會倒回 schema。
+新增 migration 後，要另外在 VPS 上手動 `prisma migrate deploy`
+（或先把自動化補進部署流程再依賴它）。

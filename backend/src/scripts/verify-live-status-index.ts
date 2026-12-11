@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   if (indexRows.length === 0) {
     console.error(`缺少索引: ${REQUIRED_INDEX}`);
     console.error(
-      "請在目標資料庫套用 prisma/migrations/manual_20260219_channels_isMonitored_id_idx.sql"
+      "請在目標資料庫套用 prisma/legacy-manual-sql/manual_20260219_channels_isMonitored_id_idx.sql"
     );
     process.exitCode = 1;
     return;

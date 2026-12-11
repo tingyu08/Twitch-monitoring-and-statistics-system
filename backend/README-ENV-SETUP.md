@@ -72,13 +72,13 @@ postgresql://<user>:<password>@<host>:<port>/<db>
 
 ### 資料庫 Schema 初始化
 
-> ⚠️ `backend/prisma/migrations/` 底下的 migration 是 SQLite 時期的歷史
-> （`migration_lock.toml` 的 provider 也是 `sqlite`），無法直接套用到
-> PostgreSQL，**不要**對 PostgreSQL 跑 `prisma migrate deploy` / `migrate dev`。
-> 現況是 schema 變更手動套用（部署流程沒有自動 migration）；新環境請用
-> `npx prisma db push` 依 schema 建立資料表，`migrations/manual_*.sql`
-> 依各檔案說明手動套用。PostgreSQL migration baseline 重建為待辦事項，
-> 詳見 [`prisma/migrations/README.md`](./prisma/migrations/README.md)。
+> `prisma/migrations/0_init` 是 PostgreSQL 的 baseline（2026-12-11 重建）。
+> 新環境在 `backend/` 執行 `npx prisma migrate deploy` 建立資料表；
+> 既有正式資料庫首次接上 baseline 要先標記已套用
+> （`prisma migrate resolve --applied 0_init`），**不要**直接跑
+> `migrate deploy`。完整步驟見
+> [`prisma/migrations/README.md`](./prisma/migrations/README.md)。
+> 部署流程目前不會自動跑 migration。
 
 ---
 

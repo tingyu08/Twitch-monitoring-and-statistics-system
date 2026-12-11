@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   const stillPresent = REMOVED_INDEX_NAMES.filter((indexName) => existing.has(indexName));
 
   if (stillPresent.length > 0) {
-    console.error("以下冗餘索引仍存在，請先套用 manual_20260210_index_cleanup.sql:");
+    console.error("以下冗餘索引仍存在，請先套用 prisma/legacy-manual-sql/manual_20260210_index_cleanup.sql:");
     stillPresent.forEach((indexName) => console.error(`  - ${indexName}`));
     process.exitCode = 1;
   } else {

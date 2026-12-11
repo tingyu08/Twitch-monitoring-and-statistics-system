@@ -40,7 +40,7 @@ const adapter = new PrismaPg({ connectionString: databaseUrl });
 // 第 3 輪審查 L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
 // `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
 // 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊會漂移。
-// 固定方式是資料庫角色預設值（見 migrations/manual_20261211_db_session_timezone_utc.sql），
+// 固定方式是資料庫角色預設值（見 prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql），
 // 不是連線字串的 `options=-c TimeZone=UTC`（會被 PgBouncer 拒絕或靜默忽略）。
 // warmupConnection 會檢查 session 時區，不是 UTC 時寫 error log（見 checkSessionTimeZone）。
 
@@ -89,7 +89,7 @@ async function checkSessionTimeZone(): Promise<void> {
         "Prisma",
         `DB session 時區是 ${timezone}，不是 UTC：raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP ` +
           `寫入 timestamp(3) 欄位時會與 Prisma Client 寫的 UTC 時刻值漂移。請套用 ` +
-          `migrations/manual_20261211_db_session_timezone_utc.sql（ALTER ROLE 設定時區）`
+          `prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql（ALTER ROLE 設定時區）`
       );
     }
   } catch (error) {
