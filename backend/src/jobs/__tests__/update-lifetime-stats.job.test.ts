@@ -5,6 +5,7 @@ import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewe
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
+    $queryRaw: jest.fn(),
     viewerChannelDailyStat: {
       findMany: jest.fn(),
       groupBy: jest.fn(),
@@ -80,6 +81,7 @@ describe("update-lifetime-stats.job", () => {
     ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
 
     // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
     // as clearAllMocks resets call history but not implementations from jest.mock factory
@@ -244,19 +246,25 @@ describe("update-lifetime-stats.job", () => {
         "ch-stale",
         { preventDecreases: true }
       );
-      // review-r4-AF: boundary ranges are today-45..today-29 and today-105..today-89 (UTC)
-      const groupByCalls = (prisma.viewerChannelDailyStat as any).groupBy.mock.calls;
-      expect(groupByCalls).toHaveLength(2);
-      const ranges = groupByCalls.map((call: any[]) => call[0].where.date);
-      for (const range of ranges) {
-        expect(range.lte.getTime() - range.gte.getTime()).toBe(16 * 24 * 60 * 60 * 1000);
-      }
-      const now = Date.now();
-      const dayMs = 24 * 60 * 60 * 1000;
-      expect(ranges[0].lte.getTime()).toBeLessThanOrEqual(now - 28 * dayMs);
-      expect(ranges[0].lte.getTime()).toBeGreaterThan(now - 30 * dayMs);
-      expect(ranges[1].lte.getTime()).toBeLessThanOrEqual(now - 88 * dayMs);
-      expect(ranges[1].lte.getTime()).toBeGreaterThan(now - 90 * dayMs);
+      // review-r5-AJ: activeDays stale 檢查改為 mismatch 查詢，不再用
+      // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
+      expect((prisma as any).$queryRaw).toHaveBeenCalledTimes(1);
+      expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
+      expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
+    });
+
+    it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+        { viewerId: "v-mismatch", channelId: "ch-mismatch" },
+      ]);
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
+        "v-mismatch",
+        "ch-mismatch",
+        { preventDecreases: true }
+      );
     });
   });
 
@@ -336,7 +344,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // stale boundary ranges use groupBy, not findMany (review-r4-AF)
+      // stale activeDays 檢查用 $queryRaw，不用 findMany（review-r5-AJ）
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(1);
     });
 
@@ -427,6 +435,7 @@ describe("update-lifetime-stats.job", () => {
     ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
 
       // Should not skip (isRunning was reset in finally)
       await run(false);

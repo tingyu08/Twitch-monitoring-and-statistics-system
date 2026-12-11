@@ -112,19 +112,16 @@ async function collectTargetsFromMessageAgg(
 }
 
 /**
- * 第 4 輪審查 AA：增量更新只挑 26 小時內有變動的配對，但
- * currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
+ * 第 4 輪審查 AA + 第 5 輪審查 AJ：增量更新只挑 26 小時內有變動的配對，
+ * 但 currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
  * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
- * 精準挑出「今天會變」的配對（不要用 activeDaysLast90 > 0，那幾乎是
- * 90 天內出現過的全部配對，每天全量重算會撞 MAX_RUNTIME_MS）：
  * - streak 將斷：currentStreakDays > 0 且 lastWatchedAt 早於昨天 UTC 午夜
- *   （或為 null）。active_dates 含訊息日、最後活躍日 >= lastWatchedAt，
- *   所以這是安全超集合；重算後 streak 歸零就自然離開集合。
- * - 30/90 天計數將減少：只有在 today-30 / today-90 附近有紀錄的配對
- *   計數才會下降。窗口加寬到 today-45..today-29 與 today-105..today-89
- *   （第 4 輪審查 AE）：job 漏跑/超時約兩週內都能補回，重算是冪等的；
- *   超過兩週的極端情況手動跑一次 fullUpdate 補。date 查詢靠
- *   20261211193000 migration 的 date 索引。
+ *   （或為 null）。重算後 streak 歸零就自然離開集合。
+ * - activeDays 不一致：直接用與 aggregator 相同定義重算最近 90 天的
+ *   cnt30/cnt90，只挑與 lifetime 現值不一致的配對。重算後值相等就離開
+ *   集合，不會像加寬邊界窗口那樣同一配對連續 34 天重算；沒處理到的
+ *   配對仍不一致、隔天還在集合裡，依 updatedAt 由舊到新處理避免 starvation。
+ *   漏跑幾天也自我修復，不需要窗口或 statsComputedAt migration。
  */
 async function collectStaleTargets(
   targets: Set<string>,
@@ -154,30 +151,41 @@ async function collectStaleTargets(
     if (rows.length < TARGET_QUERY_BATCH_SIZE) break;
   }
 
-  const dayMs = 24 * 60 * 60 * 1000;
-  const boundaryRanges = [
-    { gte: new Date(todayUtcMidnight - 45 * dayMs), lte: new Date(todayUtcMidnight - 29 * dayMs) },
-    { gte: new Date(todayUtcMidnight - 105 * dayMs), lte: new Date(todayUtcMidnight - 89 * dayMs) },
-  ];
-  // 第 4 輪審查 AF：groupBy 直接拿去重後的配對，不要逐列分頁掃 17 天的
-  // 原始列（每天都來的觀眾單表就有 17 列，游標分頁還可能每頁重排序）。
   if (!shouldStop()) {
-    const grouped = await Promise.all(
-      boundaryRanges.flatMap((range) => [
-        prisma.viewerChannelDailyStat.groupBy({
-          by: ["viewerId", "channelId"],
-          where: { date: range },
-        }),
-        prisma.viewerChannelMessageDailyAgg.groupBy({
-          by: ["viewerId", "channelId"],
-          where: { date: range },
-        }),
-      ])
-    );
-    for (const rows of grouped) {
-      for (const row of rows) {
-        appendPairTarget(targets, row.viewerId, row.channelId);
-      }
+    const dayMs = 24 * 60 * 60 * 1000;
+    const thirtyDaysAgo = new Date(todayUtcMidnight - 30 * dayMs);
+    const ninetyDaysAgo = new Date(todayUtcMidnight - 90 * dayMs);
+    const mismatched = await prisma.$queryRaw<
+      Array<{ viewerId: string; channelId: string }>
+    >(Prisma.sql`
+      WITH active_dates AS (
+        SELECT "viewerId", "channelId", date AS d
+        FROM viewer_channel_daily_stats
+        WHERE date >= ${ninetyDaysAgo}::date
+        UNION
+        SELECT "viewerId", "channelId", date AS d
+        FROM viewer_channel_message_daily_aggs
+        WHERE date >= ${ninetyDaysAgo}::date
+      ),
+      counts AS (
+        SELECT
+          "viewerId",
+          "channelId",
+          COUNT(*) FILTER (WHERE d >= ${thirtyDaysAgo}::date) AS cnt30,
+          COUNT(*) AS cnt90
+        FROM active_dates
+        GROUP BY "viewerId", "channelId"
+      )
+      SELECT ls."viewerId" AS "viewerId", ls."channelId" AS "channelId"
+      FROM viewer_channel_lifetime_stats ls
+      LEFT JOIN counts c
+        ON c."viewerId" = ls."viewerId" AND c."channelId" = ls."channelId"
+      WHERE COALESCE(c.cnt30, 0) <> ls."activeDaysLast30"
+         OR COALESCE(c.cnt90, 0) <> ls."activeDaysLast90"
+      ORDER BY ls."updatedAt" ASC, ls."viewerId" ASC, ls."channelId" ASC
+    `);
+    for (const row of mismatched) {
+      appendPairTarget(targets, row.viewerId, row.channelId);
     }
   }
 }
@@ -294,10 +302,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       logger.info("CronJob", `找到 ${targets.size} 組觀眾-頻道配對需要更新`);
       await processTargets(targets, targets.size);
 
-      // 第 4 輪審查 AA/AF：stale 配對（streak/activeDays 隨時間下降）在
-      // changed 配對之後處理，但只用總時間上限的 60%：排名與摘要刷新
-      // 共用同一個 shouldStop，stale 把時間吃完會害 changed 配對的
-      // 排名/摘要也被截斷。stale 沒處理完的部分靠加寬窗口隔天補。
+      // 第 4 輪審查 AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
+      // 隨時間下降）在 changed 配對之後處理，但只用總時間上限的 60%：
+      // 排名與摘要刷新共用同一個 shouldStop，stale 把時間吃完會害
+      // changed 配對的排名/摘要也被截斷。stale 沒處理完的部分值仍
+      // 不一致，隔天還會被選中（updatedAt 舊的優先），不會遺失。
       const staleShouldStop = () => Date.now() - startTime > MAX_RUNTIME_MS * 0.6;
       const staleTargets = new Set<string>();
       await collectStaleTargets(staleTargets, staleShouldStop);
