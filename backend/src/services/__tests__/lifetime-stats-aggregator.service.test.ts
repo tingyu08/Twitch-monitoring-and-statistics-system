@@ -119,6 +119,55 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(sqlArg.values).toContain("2025-12");
   });
 
+  // 第 6 輪審查 CJ：觀看類欄位只算 watchSeconds > 0 的日子，活動日欄位維持任何活動日
+  it("counts sessions/first/last watch only from days with watchSeconds > 0", async () => {
+    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { watchSeconds: 3600 },
+      _count: 1,
+      _min: { date: new Date("2025-12-05T00:00:00Z") },
+      _max: { date: new Date("2025-12-05T00:00:00Z") },
+    });
+    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
+      _sum: {
+        totalMessages: 10,
+        chatMessages: 10,
+        subscriptions: 0,
+        cheers: 0,
+        totalBits: 0,
+      },
+    });
+    (prisma.$queryRaw as jest.Mock)
+      .mockResolvedValueOnce([
+        {
+          trackingStartedAt: "2025-12-01",
+          trackingDays: 3,
+          activeDaysLast30: 3,
+          activeDaysLast90: 3,
+          mostActiveMonth: "2025-12",
+          mostActiveMonthCount: 3,
+        },
+      ])
+      .mockResolvedValueOnce([{ longestStreakDays: 1, currentStreakDays: 0 }]);
+
+    await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
+
+    expect(prisma.viewerChannelDailyStat.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { viewerId, channelId, watchSeconds: { gt: 0 } },
+      })
+    );
+    const values = (prisma.$executeRaw as jest.Mock).mock.calls[0][0].values as unknown[];
+    // VALUES 順序：viewerId, channelId, totalWatchTimeMinutes, totalSessions,
+    // avgSessionMinutes, firstWatchedAt, lastWatchedAt, 5 個訊息欄位, trackingStartedAt, trackingDays
+    expect(values[2]).toBe(60);
+    expect(values[3]).toBe(1);
+    expect(values[4]).toBe(60);
+    expect(values[5]).toEqual(new Date("2025-12-05T00:00:00Z"));
+    expect(values[6]).toEqual(new Date("2025-12-05T00:00:00Z"));
+    expect(values[12]).toEqual(new Date("2025-12-01"));
+    expect(values[13]).toBe(3);
+  });
+
   it("should calculate streak correctly", async () => {
     const dates = ["2025-12-01", "2025-12-02", "2025-12-03", "2025-12-05", "2025-12-06"];
 

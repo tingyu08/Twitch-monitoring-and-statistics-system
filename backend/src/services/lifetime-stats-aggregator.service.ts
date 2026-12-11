@@ -381,8 +381,14 @@ export class LifetimeStatsAggregatorService {
     // P1 Fix: 使用資料庫聚合函數計算總和，避免載入所有記錄到記憶體
     const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] = await Promise.all([
         // 聚合觀看時間統計
+        // 第 6 輪審查 CJ：只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
+        // 以前會被算進 totalSessions/avgSessionMinutes/first/lastWatchedAt，與 CB 頻道頁
+        // 摘要（sessionCount 只計 watchSeconds > 0）定義不一致。_sum 不受影響（0 不改變總和）。
+        // trackingDays/activeDays/streak 仍由下方 active_dates 以「任何活動日」計算。
+        // 注意：增量 job 用 preventDecreases（GREATEST），既有偏高的 totalSessions 與偏早的
+        // firstWatchedAt 不會自動修正，部署後需手動跑一次 runLifetimeStatsUpdate(true)。
         prisma.viewerChannelDailyStat.aggregate({
-          where: { viewerId, channelId },
+          where: { viewerId, channelId, watchSeconds: { gt: 0 } },
           _sum: { watchSeconds: true },
           _count: true,
           _min: { date: true },

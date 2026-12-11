@@ -356,6 +356,11 @@ NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 > run 仍顯示成功但帶有「未部署（非 main 最新提交）」warning。若較新提交的 backend CI 失敗，
 > 線上不會更新，需人工處理，步驟見 [`deploy/vps/README.md`](./deploy/vps/README.md)。
 
+> **lifetime 觀看欄位定義調整（第 6 輪審查 CJ）**：`totalSessions`、`avgSessionMinutes`、
+> `firstWatchedAt`、`lastWatchedAt` 改為只算 `watchSeconds > 0` 的觀看日（純聊天日不計），
+> 與頻道頁摘要一致。每日增量 job 不會把舊的偏高值往下修，部署後需手動跑一次
+> `runLifetimeStatsUpdate(true)`（完整重算）。
+
 > **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
 > `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
 > 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊漂移會
