@@ -11,6 +11,9 @@ jest.mock("../../db/prisma", () => ({
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
     },
+    viewerChannelLifetimeStats: {
+      findMany: jest.fn(),
+    },
   },
 }));
 
@@ -72,6 +75,7 @@ describe("update-lifetime-stats.job", () => {
     // Default: both findMany return empty arrays (no targets)
     (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
 
     // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
     // as clearAllMocks resets call history but not implementations from jest.mock factory
@@ -195,22 +199,46 @@ describe("update-lifetime-stats.job", () => {
       expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
     });
 
-    it("logs error when aggregateStats throws (propagates through Promise.all)", async () => {
+    it("continues when one aggregateStats throws (allSettled, review-r4-AA)", async () => {
       const rows = makeRows(3, "inc");
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
 
-      // p-limit propagates the rejection up through Promise.all to the outer catch
       (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
         new Error("DB error")
       );
 
       await run(false);
 
+      // 三組都嘗試了，失敗只記 warn，不中止整個 job
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(3);
       const { logger } = jest.requireMock("../../utils/logger");
-      expect(logger.error).toHaveBeenCalledWith(
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("1/3 組配對更新失敗")
+      );
+      expect(logger.error).not.toHaveBeenCalledWith(
         "CronJob",
         "Lifetime Stats 更新失敗:",
         expect.any(Error)
+      );
+    });
+
+    it("also processes stale pairs whose streak/activeDays decay over time (review-r4-AA)", async () => {
+      ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([
+        { id: "lt-1", viewerId: "v-stale", channelId: "ch-stale" },
+      ]);
+
+      await run(false);
+
+      expect((prisma as any).viewerChannelLifetimeStats.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ currentStreakDays: { gt: 0 } }),
+        })
+      );
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
+        "v-stale",
+        "ch-stale",
+        { preventDecreases: true }
       );
     });
   });
@@ -291,8 +319,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // Only 1 call since short page terminates the loop
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(1);
+      // 1 call for changed targets (short page) + 1 stale boundary-date query (review-r4-AA)
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
     });
 
     it("fetches additional pages when a full page (= BATCH_SIZE) is returned", async () => {
@@ -306,7 +334,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
+      // 2 pages of changed targets + 1 stale boundary-date query (review-r4-AA)
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(3);
     });
 
     it("uses cursor-based pagination: second page includes cursor and skip=1", async () => {
@@ -334,7 +363,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
+      // 2 pages of changed targets + 1 stale boundary-date query (review-r4-AA)
+      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(3);
     });
 
     it("fetches 3 pages when first two are full and third is empty", async () => {
@@ -379,6 +409,7 @@ describe("update-lifetime-stats.job", () => {
       jest.clearAllMocks();
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
 
       // Should not skip (isRunning was reset in finally)
       await run(false);

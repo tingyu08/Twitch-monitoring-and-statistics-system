@@ -110,6 +110,56 @@ async function collectTargetsFromMessageAgg(
   }
 }
 
+/**
+ * 第 4 輪審查 AA：增量更新只挑 26 小時內有變動的配對，但
+ * currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
+ * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
+ * 精準挑出「今天會變」的配對（不要用 activeDaysLast90 > 0，那幾乎是
+ * 90 天內出現過的全部配對，每天全量重算會撞 MAX_RUNTIME_MS）：
+ * - streak 將斷：currentStreakDays > 0 且 lastWatchedAt 早於昨天 UTC 午夜
+ *   （或為 null）。active_dates 含訊息日、最後活躍日 >= lastWatchedAt，
+ *   所以這是安全超集合；重算後 streak 歸零就自然離開集合。
+ * - 30/90 天計數將減少：只有在 today-30 / today-90 附近有紀錄的配對
+ *   計數才會下降，前後各多留一天緩衝，重算是冪等的。
+ *   date 查詢靠 20261211193000 migration 的 date 索引。
+ */
+async function collectStaleTargets(
+  targets: Set<string>,
+  shouldStop: () => boolean = () => false
+): Promise<void> {
+  const now = new Date();
+  const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const yesterdayUtcMidnight = new Date(todayUtcMidnight - 24 * 60 * 60 * 1000);
+
+  let cursorId: string | undefined;
+  while (!shouldStop()) {
+    const rows = await prisma.viewerChannelLifetimeStats.findMany({
+      where: {
+        currentStreakDays: { gt: 0 },
+        OR: [{ lastWatchedAt: null }, { lastWatchedAt: { lt: yesterdayUtcMidnight } }],
+      },
+      select: { id: true, viewerId: true, channelId: true },
+      orderBy: { id: "asc" },
+      take: TARGET_QUERY_BATCH_SIZE,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+    });
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      appendPairTarget(targets, row.viewerId, row.channelId);
+    }
+    cursorId = rows[rows.length - 1]?.id;
+    if (rows.length < TARGET_QUERY_BATCH_SIZE) break;
+  }
+
+  const boundaryDates = [29, 30, 31, 89, 90, 91].map(
+    (daysAgo) => new Date(todayUtcMidnight - daysAgo * 24 * 60 * 60 * 1000)
+  );
+  await Promise.all([
+    collectTargetsFromDailyStats(targets, { date: { in: boundaryDates } }, shouldStop),
+    collectTargetsFromMessageAgg(targets, { date: { in: boundaryDates } }, shouldStop),
+  ]);
+}
+
 export const updateLifetimeStatsJob = () => {
   // 每天凌晨 2 點執行
   cron.schedule("0 2 * * *", async () => {
@@ -158,7 +208,9 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
 
         const batch = targetArray.slice(i, i + BATCH_SIZE);
 
-        await Promise.all(
+        // 第 4 輪審查 AA：allSettled——一個配對失敗不要中止整個 job
+        // （目標含 stale 配對後變多，影響範圍更大），記錄失敗筆數即可。
+        const results = await Promise.allSettled(
           batch.map((target) =>
             limit(async () => {
               const [viewerId, channelId] = target.split("|");
@@ -170,6 +222,13 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
             })
           )
         );
+        const failedCount = results.filter((r) => r.status === "rejected").length;
+        if (failedCount > 0) {
+          logger.warn(
+            "CronJob",
+            `Lifetime Stats 本批 ${failedCount}/${batch.length} 組配對更新失敗，繼續處理其餘配對`
+          );
+        }
 
         processed += batch.length;
         if (processed % 100 === 0 || i + BATCH_SIZE >= targetArray.length) {
@@ -208,6 +267,18 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
 
       logger.info("CronJob", `找到 ${targets.size} 組觀眾-頻道配對需要更新`);
       await processTargets(targets, targets.size);
+
+      // 第 4 輪審查 AA：stale 配對（streak/activeDays 隨時間下降）在
+      // changed 配對之後處理，超時截斷時先犧牲 stale 部分。
+      const staleTargets = new Set<string>();
+      await collectStaleTargets(staleTargets, shouldStop);
+      for (const target of targets) {
+        staleTargets.delete(target);
+      }
+      if (staleTargets.size > 0) {
+        logger.info("CronJob", `找到 ${staleTargets.size} 組 stale 配對需要更新`);
+        await processTargets(staleTargets, staleTargets.size);
+      }
     }
 
     // 批次更新受影響頻道的 Ranking
