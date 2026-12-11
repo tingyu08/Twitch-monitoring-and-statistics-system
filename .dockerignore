@@ -31,9 +31,14 @@ backups
 # 觀眾資料匯出檔（含個資）：執行期才產生，不該被打包進映像
 backend/exports
 
-# Frontend/extension source not needed for backend image
-frontend
-extension
+# Frontend/extension source not needed for backend image, but their
+# package.json files are required for npm ci to validate the root
+# workspace lockfile (round 6 BB). Exclude contents, then re-include
+# only the manifests; excluding the parent dirs would block re-inclusion.
+frontend/*
+!frontend/package.json
+extension/*
+!extension/package.json
 
 # OS files
 .DS_Store

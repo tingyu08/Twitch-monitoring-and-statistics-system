@@ -12,11 +12,18 @@ ENV TZ=UTC
 
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
-# 複製 backend package.json（利用 Docker layer cache）
-COPY backend/package*.json ./backend/
+# 第 6 輪審查 BB：正式映像必須依 root lockfile 安裝。backend 沒有自己的
+# package-lock.json，舊寫法只複製 backend/package*.json 後 npm install，
+# 會在每次 build 重新解析 semver 範圍，正式環境版本不可重現。
+# npm workspaces 的 lockfile 同時描述三個 workspace，缺少任一
+# package.json 都會讓 npm ci 判定 lockfile 與 manifests 不一致。
+COPY package.json package-lock.json ./
+COPY backend/package.json ./backend/
+COPY frontend/package.json ./frontend/
+COPY extension/package.json ./extension/
 
-# 安裝 backend 依賴（建置階段需要 devDependencies 的型別套件）
-RUN cd backend && npm install --include=dev --loglevel=error
+# 只安裝 backend workspace（含 root）；建置階段需要 devDependencies。
+RUN npm ci --workspace backend --include-workspace-root --loglevel=error
 
 # 複製 backend 原始碼
 COPY backend ./backend
@@ -24,8 +31,10 @@ COPY backend ./backend
 # 建構 backend
 RUN cd backend && npm run build
 
-# 建構完成後移除 devDependencies，縮小正式映像
-RUN cd backend && npm prune --omit=dev
+# 建構完成後移除 devDependencies，縮小正式映像。
+# prune 必須限定 backend workspace：在 root 直接 prune 會依完整 lockfile
+# 把 frontend 的 production dependencies（例如 next）也裝進正式映像。
+RUN npm prune --omit=dev --workspace backend --include-workspace-root --loglevel=error
 
 EXPOSE 8080
 

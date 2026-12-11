@@ -176,7 +176,7 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "找不到上一次成功部署的版本，部署"
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$base" "$GITHUB_SHA" -- backend Dockerfile .dockerignore deploy/vps; then
+          elif git diff --quiet "$base" "$GITHUB_SHA" -- backend Dockerfile .dockerignore deploy/vps package.json package-lock.json frontend/package.json extension/package.json; then
             echo "自上次部署（$base）以來 backend/、Dockerfile、deploy/vps/ 沒有變更，略過部署"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
@@ -200,5 +200,7 @@ jobs:
           # 這把金鑰在 VPS 上被 forced command 綁死，只能把 tar 交給 deploy_entry.sh，
           # 不能執行任意指令。backend/exports 是觀眾個資匯出檔，不送上去
           git archive --format=tar --add-file=REVISION HEAD \
-              Dockerfile .dockerignore backend deploy/vps ':(exclude)backend/exports' \
+              Dockerfile .dockerignore backend deploy/vps \
+              package.json package-lock.json frontend/package.json extension/package.json \
+              ':(exclude)backend/exports' \
             | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes ubuntu@"$VPS_HOST"
