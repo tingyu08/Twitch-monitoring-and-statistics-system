@@ -21,6 +21,10 @@ SERVICE=twitch-backend
 IMAGE=twitch-backend
 # 啟動時要初始化 EventSub 訂閱與快取預熱，比一般服務慢
 HEALTH_SECONDS=${DEPLOY_HEALTH_SECONDS:-180}
+# 第 6 輪審查 BJ：首次健康後再觀察一段時間，涵蓋 server 延遲啟動的
+# token/chat/EventSub/jobs（production jobs 約 60 秒才啟動），期間
+# 容器重啟或健康檢查失敗就回滾，而不是已寫 REVISION 才崩。
+OBSERVE_SECONDS=${DEPLOY_OBSERVE_SECONDS:-90}
 
 log() { echo "[deploy $(date -u +%H:%M:%S)] $*"; }
 
@@ -37,6 +41,23 @@ healthy() {
         elapsed=$((elapsed + 5))
     done
     return 1
+}
+
+container_fingerprint() {
+    docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$SERVICE" 2>/dev/null || echo "unknown"
+}
+
+healthy_and_stable() {
+    fingerprint_before=$(container_fingerprint)
+    healthy || return 1
+    log "首次健康檢查通過，觀察 ${OBSERVE_SECONDS} 秒確認延遲啟動任務無崩潰"
+    sleep "$OBSERVE_SECONDS"
+    fingerprint_after=$(container_fingerprint)
+    if [ "$fingerprint_before" != "$fingerprint_after" ]; then
+        log "觀察期間容器已重啟（$fingerprint_before -> $fingerprint_after）"
+        return 1
+    fi
+    healthy
 }
 
 restore_src() {
@@ -86,7 +107,7 @@ main() {
     log "換上新版"
     docker compose up -d --no-build --no-deps "$SERVICE" || rollback
 
-    healthy || rollback
+    healthy_and_stable || rollback
 
     echo "$revision" > "$APP/REVISION"
     docker image prune -f >/dev/null

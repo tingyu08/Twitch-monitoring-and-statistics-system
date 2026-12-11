@@ -39,6 +39,9 @@ RUN npm prune --omit=dev --workspace backend --include-workspace-root --loglevel
 # 第 6 輪審查 BF：deploy 健康檢查寫死 8080，程式預設 PORT=4000；
 # 映像內固定 8080，VPS compose 仍可覆蓋。
 ENV PORT=8080
+# 正式映像固定 production，避免 compose 未設時 secure cookie/trust
+# proxy/env 必填檢查被跳過（compose 仍可覆蓋）。
+ENV NODE_ENV=production
 EXPOSE 8080
 
 # 啟動（使用記憶體優化參數）

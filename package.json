@@ -2,7 +2,7 @@
   "name": "twitch-analytics-monorepo",
   "private": true,
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "workspaces": [
     "backend",
