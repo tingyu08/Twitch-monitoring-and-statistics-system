@@ -1,12 +1,12 @@
 /**
  * Tests for updateLiveStatusFn
  *
- * Note: Tests that require scannedCount > 0 would trigger a dynamic
+ * Note: paths with scannedCount > 0 trigger a dynamic
  * `await import("../services/twitch-helix.service")` inside the job.
- * Jest's jest.mock() intercepts static imports but NOT dynamic import()
- * in CJS-compiled modules when using --experimental-vm-modules.
- * Therefore only paths reachable with scannedCount === 0 or thrown errors
- * are tested here; they still cover the core guard / error-handling logic.
+ * Under `npm test` (--experimental-vm-modules) that import goes through the ESM
+ * loader and jest.mock() cannot intercept it, so the twitch-helix mock below is
+ * registered with both jest.mock() and jest.unstable_mockModule()
+ * (第 6 輪審查 BL 的 channels_list 失效測試依賴這點).
  */
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -89,6 +89,21 @@ jest.mock("../../constants", () => ({
   },
 }));
 
+// 第 6 輪審查 BL：job 內以 `await import()` 動態載入。npm test 帶
+// --experimental-vm-modules，動態 import 走 ESM loader，jest.mock 攔不到，
+// 要用 unstable_mockModule；直接跑 jest（無 vm-modules）時則走 CJS require，
+// 由 jest.mock 攔截。兩者都註冊，兩種跑法都能測完整一輪的快取失效行為。
+const mockGetStreamsByUserIdsStrict = jest.fn();
+const mockTwitchHelixModule = () => ({
+  twurpleHelixService: {
+    getStreamsByUserIdsStrict: (...args: unknown[]) => mockGetStreamsByUserIdsStrict(...args),
+  },
+});
+jest.mock("../../services/twitch-helix.service", () => mockTwitchHelixModule());
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
+}
+
 jest.mock("@prisma/client", () => ({
   Prisma: {
     sql: (...args: unknown[]) => args,
@@ -99,7 +114,13 @@ jest.mock("@prisma/client", () => ({
 // ── Imports (after jest.mock) ───────────────────────────────────────────────
 
 import cron from "node-cron";
-import { buildChangedChannelUpdateQuery, startUpdateLiveStatusJob, updateLiveStatusFn } from "../update-live-status.job";
+import {
+  affectsFollowedChannelsList,
+  buildChangedChannelUpdateQuery,
+  startUpdateLiveStatusJob,
+  updateLiveStatusFn,
+} from "../update-live-status.job";
+import { cacheManager } from "../../utils/cache-manager";
 import { prisma, isConnectionReady, warmupConnection } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
@@ -315,5 +336,142 @@ describe("buildChangedChannelUpdateQuery", () => {
     expect(queryText).toContain('"currentViewerCount" IS DISTINCT FROM updates."viewerCount"::integer');
     expect(queryText).toContain('"currentTitle" IS DISTINCT FROM updates."titleValue"::text');
     expect(queryText).toContain('"currentGameName" IS DISTINCT FROM updates."gameNameValue"::text');
+  });
+});
+
+describe("affectsFollowedChannelsList (review-r6-BL)", () => {
+  const startedAt = new Date("2026-12-01T10:00:00.000Z");
+  const liveChannel = {
+    isLive: true,
+    currentTitle: "Title",
+    currentGameName: "Game",
+    currentStreamStartedAt: startedAt,
+  };
+  const sameStream = { title: "Title", gameName: "Game", startedAt };
+
+  it("ignores pure viewerCount changes", () => {
+    expect(affectsFollowedChannelsList(liveChannel, sameStream)).toBe(false);
+  });
+
+  it("detects going live and going offline", () => {
+    expect(
+      affectsFollowedChannelsList(
+        { ...liveChannel, isLive: false, currentStreamStartedAt: null },
+        sameStream
+      )
+    ).toBe(true);
+    expect(affectsFollowedChannelsList(liveChannel, undefined)).toBe(true);
+  });
+
+  it("ignores channels that stay offline", () => {
+    expect(
+      affectsFollowedChannelsList({ ...liveChannel, isLive: false }, undefined)
+    ).toBe(false);
+  });
+
+  it("detects title, game and stream restart changes", () => {
+    expect(affectsFollowedChannelsList(liveChannel, { ...sameStream, title: "New" })).toBe(true);
+    expect(affectsFollowedChannelsList(liveChannel, { ...sameStream, gameName: "Other" })).toBe(
+      true
+    );
+    expect(
+      affectsFollowedChannelsList(liveChannel, {
+        ...sameStream,
+        startedAt: new Date("2026-12-01T12:00:00.000Z"),
+      })
+    ).toBe(true);
+  });
+});
+
+describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
+  const startedAt = new Date("2026-12-01T10:00:00.000Z");
+
+  function channelRow(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      twitchChannelId: `tw-${id}`,
+      channelName: `name-${id}`,
+      isLive: true,
+      lastLiveCheckAt: new Date(),
+      currentViewerCount: 100,
+      currentTitle: "Title",
+      currentGameName: "Game",
+      currentStreamStartedAt: startedAt,
+      ...overrides,
+    };
+  }
+
+  function stream(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      userId: `tw-${id}`,
+      viewerCount: 100,
+      title: "Title",
+      gameName: "Game",
+      startedAt,
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+      { isLive: true, _count: { id: 3 } },
+    ]);
+  });
+
+  it("does not invalidate when only viewerCount changes (DB still updated)", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([stream("a", { viewerCount: 999 })]);
+
+    await updateLiveStatusFn();
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("invalidates once when a channel goes offline", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
+
+    await updateLiveStatusFn();
+
+    expect(cacheManager.invalidateTag).toHaveBeenCalledTimes(1);
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+  });
+
+  it("invalidates only once per job even with several changed channels", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([
+      channelRow("a"),
+      channelRow("b", { isLive: false, currentStreamStartedAt: null }),
+      channelRow("c"),
+    ]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([
+      stream("a", { title: "Changed" }),
+      stream("b"),
+      // c 下播
+    ]);
+
+    await updateLiveStatusFn();
+
+    expect(cacheManager.invalidateTag).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fail the job when invalidation throws", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
+    (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+    await updateLiveStatusFn();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Jobs",
+      "失效追蹤頻道列表快取失敗",
+      expect.any(Error)
+    );
+    expect(logger.error).not.toHaveBeenCalledWith(
+      "Jobs",
+      expect.stringContaining("直播狀態更新任務執行失敗"),
+      expect.anything()
+    );
   });
 });

@@ -19,6 +19,7 @@ const mockRedisInstance = {
   scan: jest.fn(),
   sadd: jest.fn(),
   smembers: jest.fn(),
+  zrange: jest.fn(),
   eval: jest.fn(),
 };
 
@@ -97,11 +98,11 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
   });
 
   it("redisTagAddKeys is a no-op for empty keys", async () => {
-    await expect(rc.redisTagAddKeys("tag", [])).resolves.toBeUndefined();
+    await expect(rc.redisTagAddKeys("tag", [], 60)).resolves.toBeUndefined();
   });
 
   it("redisTagAddKeys is a no-op when no client", async () => {
-    await expect(rc.redisTagAddKeys("tag", ["k1"])).resolves.toBeUndefined();
+    await expect(rc.redisTagAddKeys("tag", ["k1"], 60)).resolves.toBeUndefined();
   });
 
   it("redisTagGetKeys returns []", async () => {
@@ -141,6 +142,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
       scan: jest.fn().mockResolvedValue(["0", []]),
       sadd: jest.fn().mockResolvedValue(1),
       smembers: jest.fn().mockResolvedValue(["bmad:cache:k1"]),
+      zrange: jest.fn().mockResolvedValue(["bmad:cache:k1", "bmad:cache:k2"]),
       eval: jest.fn().mockResolvedValue(1),
     };
 
@@ -210,17 +212,49 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(count).toBe(2);
   });
 
-  it("redisTagAddKeys calls sadd", async () => {
-    await expect(rc.redisTagAddKeys("tag1", ["key1"])).resolves.toBeUndefined();
+  // 第 6 輪審查 BL：tag 索引改為有 TTL 的 ZSET，寫入時清掉過期成員
+  it("redisTagAddKeys adds to a TTL-bounded zset via one Lua script", async () => {
+    const client = rc.getRedisClient() as any;
+    await expect(rc.redisTagAddKeys("tag1", ["key1"], 180)).resolves.toBeUndefined();
+
+    expect(client.sadd).not.toHaveBeenCalled();
+    expect(client.eval).toHaveBeenCalledTimes(1);
+    const [script, numKeys, zsetKey, legacyKey, ttlMs, legacyTtl, ...members] =
+      client.eval.mock.calls[0];
+    expect(numKeys).toBe(2);
+    expect(zsetKey).toBe("bmad:cache-tagz:tag1");
+    expect(legacyKey).toBe("bmad:cache-tag:tag1");
+    expect(ttlMs).toBe(180_000);
+    expect(legacyTtl).toBe(24 * 60 * 60);
+    expect(members).toEqual(["bmad:cache:key1"]);
+    // 成員 score = 到期時間；寫入時修剪過期成員；TTL 只往後延，不會早於成員過期
+    expect(script).toContain("ZADD");
+    expect(script).toContain("ZREMRANGEBYSCORE");
+    expect(script).toMatch(/PTTL[\s\S]*< ttl[\s\S]*PEXPIRE/);
+    // 舊版永久 SET 只在沒有 TTL 時補一次
+    expect(script).toContain("redis.call('TTL', KEYS[2]) == -1");
   });
 
-  it("redisTagGetKeys returns stripped keys", async () => {
+  it("redisTagAddKeys clamps non-positive / invalid TTL to 1 second", async () => {
+    const client = rc.getRedisClient() as any;
+    await rc.redisTagAddKeys("tag1", ["key1"], 0);
+    await rc.redisTagAddKeys("tag1", ["key1"], Number.NaN);
+    expect(client.eval.mock.calls[0][4]).toBe(1000);
+    expect(client.eval.mock.calls[1][4]).toBe(1000);
+  });
+
+  it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
+    const client = rc.getRedisClient() as any;
     const keys = await rc.redisTagGetKeys("tag1");
-    expect(keys).toEqual(["k1"]);
+    expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:tag1", 0, -1);
+    expect(client.smembers).toHaveBeenCalledWith("bmad:cache-tag:tag1");
+    expect(keys.sort()).toEqual(["k1", "k2"]);
   });
 
-  it("redisTagDelete calls del on tag key", async () => {
+  it("redisTagDelete deletes both zset and legacy set keys", async () => {
+    const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1")).resolves.toBeUndefined();
+    expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:tag1", "bmad:cache-tag:tag1");
   });
 
   it("redisAcquireLock returns true on OK", async () => {
@@ -348,6 +382,7 @@ describe("redis-client – error handling paths", () => {
       scan: jest.fn().mockRejectedValue(new Error("Redis scan error")),
       sadd: jest.fn().mockRejectedValue(new Error("Redis sadd error")),
       smembers: jest.fn().mockRejectedValue(new Error("Redis smembers error")),
+      zrange: jest.fn().mockRejectedValue(new Error("Redis zrange error")),
       eval: jest.fn().mockRejectedValue(new Error("Redis eval error")),
     };
     const mockErrorRedis = jest.fn().mockImplementation(() => errorInstance);
@@ -383,7 +418,7 @@ describe("redis-client – error handling paths", () => {
   });
 
   it("redisTagAddKeys handles error gracefully", async () => {
-    await expect(rc.redisTagAddKeys("tag", ["k1"])).resolves.toBeUndefined();
+    await expect(rc.redisTagAddKeys("tag", ["k1"], 60)).resolves.toBeUndefined();
   });
 
   it("redisTagGetKeys returns [] on error", async () => {

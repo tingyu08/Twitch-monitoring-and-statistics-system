@@ -226,7 +226,7 @@ export async function handleStreamerTwitchCallback(
   logger.info("Auth", `Processing unified login for: ${user.display_name} (${user.id})`);
   logger.info("Auth", `Viewer record upserted: ${viewerRecord.id}`);
 
-  // 第 4 輪審查 Y：訊息入口對未註冊者寫 30 秒 null sentinel 並直接丟棄訊息；
+  // 第 4 輪審查 Y：訊息入口對未註冊者寫 null sentinel（第 6 輪審查 BL 起 10 分鐘）並直接丟棄訊息；
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。
   // 直接刪 key（格式見 viewer-message.repository 的 CacheKeys.viewerLookup），
   // 不 import repository 以免循環依賴。

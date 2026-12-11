@@ -95,7 +95,7 @@ jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () =>
   },
 }));
 
-jest.mock("@/features/streamer-dashboard/charts", () => ({
+jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
   ChartLoading: ({ message }: any) => <div>{message}</div>,
   ChartError: ({ error, onRetry }: any) => <button type="button" onClick={onRetry}>{error}</button>,
   ChartEmpty: ({ title }: any) => <div>{title}</div>,

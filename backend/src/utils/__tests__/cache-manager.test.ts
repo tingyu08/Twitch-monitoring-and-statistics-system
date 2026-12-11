@@ -264,6 +264,59 @@ describe("CacheManager", () => {
       expect(cache.get("viewer:v2:channels_list")).toBe("d2");
       expect(cache.get("viewer:v3:channels_list")).toBeNull();
     });
+
+    // 第 6 輪審查 BL：entry 記錄自己的 tags，removeLocal 只處理這些 tag
+    it("removes a deleted key only from its own tag buckets and drops empty buckets", () => {
+      cache.setWithTags("k1", "v1", 300, ["t1", "shared"]);
+      cache.setWithTags("k2", "v2", 300, ["shared"]);
+      const tagIndex = (cache as unknown as { tagIndex: Map<string, Set<string>> }).tagIndex;
+
+      cache.delete("k1");
+
+      expect(tagIndex.has("t1")).toBe(false);
+      expect(Array.from(tagIndex.get("shared") ?? [])).toEqual(["k2"]);
+    });
+
+    it("does not iterate unrelated tags when removing a key", () => {
+      for (let i = 0; i < 50; i++) {
+        cache.setWithTags(`other-${i}`, i, 300, [`other-tag-${i}`]);
+      }
+      cache.setWithTags("target", "v", 300, ["target-tag"]);
+      const tagIndex = (cache as unknown as { tagIndex: Map<string, Set<string>> }).tagIndex;
+      const getSpy = jest.spyOn(tagIndex, "get");
+      const entriesSpy = jest.spyOn(tagIndex, "entries");
+
+      cache.delete("target");
+
+      expect(entriesSpy).not.toHaveBeenCalled();
+      expect(getSpy.mock.calls.map(([tag]) => tag)).toEqual(["target-tag"]);
+      expect(tagIndex.has("target-tag")).toBe(false);
+      expect(tagIndex.size).toBe(50);
+    });
+
+    it("keeps old tags when overwriting a key so tag invalidation still reaches it", async () => {
+      cache.setWithTags("k1", "v1", 300, ["old-tag"]);
+      cache.setWithTags("k1", "v2", 300, ["new-tag"]);
+
+      expect(await cache.invalidateTag("old-tag")).toBe(1);
+      expect(cache.get("k1")).toBeNull();
+      const tagIndex = (cache as unknown as { tagIndex: Map<string, Set<string>> }).tagIndex;
+      // 刪除時連帶清掉 new-tag 的 bucket（沒有殘留）
+      expect(tagIndex.has("new-tag")).toBe(false);
+    });
+
+    it("cleans tag buckets when tagged entries expire", () => {
+      jest.useFakeTimers();
+      try {
+        cache.setWithTags("exp-key", "v", 1, ["exp-tag"]);
+        jest.advanceTimersByTime(1500);
+        expect(cache.get("exp-key")).toBeNull();
+        const tagIndex = (cache as unknown as { tagIndex: Map<string, Set<string>> }).tagIndex;
+        expect(tagIndex.has("exp-tag")).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   // ========== deleteRevenueCache ==========
@@ -363,6 +416,49 @@ describe("CacheManager", () => {
       // Invalidate tag
       await cache.invalidateTag("streamer:s1");
       expect(cache.get("revenue:s1:overview")).toBeNull();
+    });
+
+    // 第 6 輪審查 BL：部分失敗的聚合結果回給呼叫者，但不寫快取
+    it("returns but does not cache the value when shouldCache returns false", async () => {
+      const factory = jest.fn().mockResolvedValue({ partial: true });
+      const shouldCache = jest.fn().mockReturnValue(false);
+
+      const result = await cache.getOrSetWithTags("bff:k", factory, 300, ["bff-tag"], {
+        shouldCache,
+      });
+
+      expect(result).toEqual({ partial: true });
+      expect(shouldCache).toHaveBeenCalledWith({ partial: true });
+      expect(cache.get("bff:k")).toBeNull();
+      const tagIndex = (cache as unknown as { tagIndex: Map<string, Set<string>> }).tagIndex;
+      expect(tagIndex.has("bff-tag")).toBe(false);
+
+      // 下一次請求會重新執行 factory
+      await cache.getOrSetWithTags("bff:k", factory, 300, ["bff-tag"], { shouldCache });
+      expect(factory).toHaveBeenCalledTimes(2);
+    });
+
+    it("shares a non-cacheable result with concurrent waiters", async () => {
+      let resolveFactory!: (value: string) => void;
+      const factory = jest.fn(
+        () => new Promise<string>((resolve) => (resolveFactory = resolve))
+      );
+      const options = { shouldCache: () => false };
+
+      const p1 = cache.getOrSetWithTags("bff:shared", factory, 300, [], options);
+      const p2 = cache.getOrSetWithTags("bff:shared", factory, 300, [], options);
+      await Promise.resolve();
+      resolveFactory("partial");
+
+      await expect(Promise.all([p1, p2])).resolves.toEqual(["partial", "partial"]);
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(cache.get("bff:shared")).toBeNull();
+    });
+
+    it("caches normally when shouldCache returns true", async () => {
+      const factory = jest.fn().mockResolvedValue("full");
+      await cache.getOrSetWithTags("bff:ok", factory, 300, [], { shouldCache: () => true });
+      expect(cache.get("bff:ok")).toBe("full");
     });
   });
 
@@ -721,8 +817,9 @@ describe("CacheManager", () => {
 
       expect(result).toBe("tagged-data");
       await Promise.resolve(); // let async redis calls settle
-      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag1", ["tagged-key"]);
-      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag2", ["tagged-key"]);
+      // 第 6 輪審查 BL：Redis tag 索引要知道成員 TTL，才能修剪與設定自身 TTL
+      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag1", ["tagged-key"], 60);
+      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag2", ["tagged-key"], 60);
     });
 
     it("should invalidate tag combining local and Redis keys", async () => {
@@ -746,6 +843,18 @@ describe("CacheManager", () => {
       redisCache.set("clear-key", "v");
       redisCache.clear();
       expect(redisMock.redisDeleteKeys).toHaveBeenCalledWith(["clear-key"]);
+    });
+
+    it("does not write a non-cacheable factory result to Redis (review-r6-BL)", async () => {
+      const factory = jest.fn().mockResolvedValue("partial");
+      const result = await redisCache.getOrSetWithTags("bff-redis", factory, 60, ["t"], {
+        shouldCache: () => false,
+      });
+      await Promise.resolve();
+      expect(result).toBe("partial");
+      expect(redisMock.redisSetJson).not.toHaveBeenCalledWith("bff-redis", "partial", 60);
+      expect(redisMock.redisTagAddKeys).not.toHaveBeenCalledWith("t", ["bff-redis"], 60);
+      expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
 
     it("should set value in Redis on setInternal", async () => {

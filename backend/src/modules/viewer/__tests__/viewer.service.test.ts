@@ -125,6 +125,14 @@ describe("viewer.service", () => {
         },
       });
     });
+
+    it("invalidates the chat viewer lookup sentinel after consent (review-r6-BL)", async () => {
+      prisma.viewer.update.mockResolvedValue({ id: "viewer-1", twitchUserId: "tu-1" });
+
+      await recordConsent("viewer-1");
+
+      expect(cache.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
+    });
   });
 
   describe("getChannelStats", () => {

@@ -532,17 +532,14 @@ export class LifetimeStatsAggregatorService {
       return;
     }
 
+    // 第 6 輪審查 BL：有人變動時整個頻道的排名都可能位移，舊寫法只寫回
+    // 近期變動的列（JOIN changed），其他人的百分位會永遠停在舊值。改為全頻道
+    // 重算，但只寫值真的有變的列（IS DISTINCT FROM），避免無謂的整表 UPDATE。
     await prisma.$executeRaw(Prisma.sql`
       WITH base AS (
         SELECT id, "totalWatchTimeMinutes", "totalMessages"
         FROM viewer_channel_lifetime_stats
         WHERE "channelId" = ${channelId}
-      ),
-      changed AS (
-        SELECT id
-        FROM viewer_channel_lifetime_stats
-        WHERE "channelId" = ${channelId}
-          AND "updatedAt" >= ${recentCutoff}
       ),
       ranked AS (
         SELECT
@@ -556,9 +553,12 @@ export class LifetimeStatsAggregatorService {
         "watchTimePercentile" = ranked."watchPercentile",
         "messagePercentile" = ranked."messagePercentile"
       FROM ranked
-      JOIN changed ON changed.id = ranked.id
       WHERE target.id = ranked.id
         AND target."channelId" = ${channelId}
+        AND (
+          target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"
+          OR target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"
+        )
     `);
 
     logger.info(

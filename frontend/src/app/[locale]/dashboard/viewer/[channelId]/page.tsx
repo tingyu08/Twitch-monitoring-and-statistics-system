@@ -73,7 +73,8 @@ export default function ViewerChannelStatsPage() {
   // P1 優化：使用 React Query 管理頻道詳細資料，自動處理快取、去重和 race condition
   const {
     data: result,
-    isLoading: loading,
+    isLoading,
+    isPlaceholderData,
     error: queryError,
   } = useChannelDetail(
     channelId || "",
@@ -82,6 +83,9 @@ export default function ViewerChannelStatsPage() {
   );
 
   const error = queryError ? queryError.message : null;
+  // 第 6 輪審查 BL：切換範圍時沿用舊資料（placeholder），只在完全沒有資料時才整頁
+  // spinner；新範圍載入中改由選擇器 disabled 與圖表 loading 表示。
+  const loading = isLoading || isPlaceholderData;
 
   // 解構資料
   const stats = result?.channelStats || null;
@@ -115,7 +119,7 @@ export default function ViewerChannelStatsPage() {
     );
   }, []);
 
-  if (authLoading || loading) {
+  if (authLoading || (isLoading && !result)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>

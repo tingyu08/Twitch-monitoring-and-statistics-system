@@ -157,6 +157,11 @@ export async function recordConsent(viewerId: string, version: number = 1) {
   });
   // 第 4 輪審查 X：getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
   invalidateViewerAuthSnapshot(viewerId, updated.twitchUserId);
+  // 第 6 輪審查 BL：未同意者的訊息 lookup sentinel 拉長到 10 分鐘，同意後
+  // 要立刻失效，否則同意後 10 分鐘內的訊息都被丟掉。直接刪 key（格式見
+  // viewer-message.repository 的 CacheKeys.viewerLookup），與 auth.service 相同，
+  // 不 import repository 以免拉進訊息管線的依賴。
+  cacheManager.delete(`lookup:viewer:${updated.twitchUserId}`);
   return updated;
 }
 

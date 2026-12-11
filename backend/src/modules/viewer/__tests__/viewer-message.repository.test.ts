@@ -457,7 +457,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const lookup = await (repo as any).getCachedViewerId("tu-no-consent");
 
     expect(lookup).toEqual({ kind: "skip" });
-    expect(cacheManager.set).toHaveBeenCalledWith("lookup:viewer:tu-no-consent", "__NULL__", 30);
+    // 第 6 輪審查 BL：viewer sentinel 10 分鐘且只寫本機快取
+    expect(cacheManager.set).toHaveBeenCalledWith("lookup:viewer:tu-no-consent", "__NULL__", 600, {
+      localOnly: true,
+    });
   });
 
   it("flushBatch drops messages from existing but unconsented viewers", async () => {

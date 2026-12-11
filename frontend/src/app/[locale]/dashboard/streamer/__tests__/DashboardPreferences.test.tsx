@@ -55,11 +55,7 @@ jest.mock('@/features/streamer-dashboard/hooks/useChartData', () => ({
   }),
 }));
 
-jest.mock('@/features/streamer-dashboard/charts', () => ({
-  TimeSeriesChart: () => <div data-testid="mock-timeseries" />,
-  HeatmapChart: () => <div data-testid="mock-heatmap" />,
-  SubscriptionTrendChart: () => <div data-testid="mock-subscription" />,
-  GameStatsChart: () => <div data-testid="mock-game-stats" />,
+jest.mock('@/features/streamer-dashboard/charts/ChartStates', () => ({
   ChartLoading: () => <div>loading</div>,
   ChartError: () => <div>error</div>,
   ChartEmpty: () => <div>empty</div>,

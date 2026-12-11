@@ -426,8 +426,17 @@ describe("LifetimeStatsAggregatorService", () => {
     const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
     const queryText = sqlArg.strings.join(" ");
     expect(queryText).not.toContain("updatedAt = CURRENT_TIMESTAMP");
-    expect(queryText).toContain("JOIN changed ON changed.id = ranked.id");
     expect(queryText).not.toContain("SELECT ranked.");
+    // 第 6 輪審查 BL：全頻道重算，不再只寫近期變動的列；只寫值有變的列
+    expect(queryText).not.toContain("JOIN changed");
+    expect(queryText).toContain(
+      'target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"'
+    );
+    expect(queryText).toContain(
+      'target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"'
+    );
+    // recentCutoff 只用來判斷要不要重算，不再當 UPDATE 範圍
+    expect(sqlArg.values).not.toContainEqual(expect.any(Date));
   });
 
   it("updatePercentileRankings skips SQL when less than 2 rows", async () => {

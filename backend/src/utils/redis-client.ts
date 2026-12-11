@@ -2,7 +2,13 @@ import Redis, { type RedisOptions } from "ioredis";
 import { logger } from "./logger";
 
 const CACHE_PREFIX = "bmad:cache:";
+// 舊版 tag 索引（SET、無 TTL）。第 6 輪審查 BL 改用 TAG_ZSET_PREFIX；舊 key 只讀/刪，
+// 並在同一 tag 下次寫入時補上 TTL，讓既有永久 SET 自然消失。
 const TAG_PREFIX = "bmad:cache-tag:";
+const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
+// 舊 SET 補的 TTL：舊實例寫入的 key TTL 不會超過這個（保守取 24h），過了就沒有
+// 需要靠它失效的 key。
+const LEGACY_TAG_SET_TTL_SECONDS = 24 * 60 * 60;
 
 let redisClient: Redis | null = null;
 let redisFailureCount = 0;
@@ -293,20 +299,67 @@ export async function redisDeleteBySuffix(suffix: string): Promise<number> {
 }
 
 function tagKey(tag: string): string {
+  return `${TAG_ZSET_PREFIX}${tag}`;
+}
+
+function legacyTagKey(tag: string): string {
   return `${TAG_PREFIX}${tag}`;
 }
 
-export async function redisTagAddKeys(tag: string, keys: string[]): Promise<void> {
+/**
+ * 第 6 輪審查 BL：tag 索引改成 ZSET（member = cache key，score = 該 key 的到期時間 ms）。
+ * 舊版 SET 沒有 TTL，活躍 tag 的成員只增不減（key 早已過期仍留在 SET 裡）。
+ * 單純 sadd 後 expire 會在每次寫入重置 TTL，活躍 tag 永不過期、成員照樣累積；
+ * 只在新建時 expire 則 tag 可能早於成員過期，失效時漏刪。所以：
+ * - 每次寫入順手 ZREMRANGEBYSCORE 清掉已過期成員 → 大小上限 = 仍存活的 key 數
+ * - tag key 的 TTL 只往後延到「最晚到期成員」（PTTL < ttl 才 PEXPIRE），不會早於成員過期；
+ *   沒有新寫入時整個 tag 隨最後一個成員一起過期
+ * 用 Lua 一次完成，避免多實例並發時 PEXPIRE 互相覆蓋成較短值；時間取 Redis TIME，
+ * 不受各實例時鐘偏差影響（需 Redis >= 5 的 effects replication，BullMQ 本來就要求）。
+ */
+const TAG_ADD_SCRIPT = `
+local ttl = tonumber(ARGV[1])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+for i = 3, #ARGV do
+  redis.call('ZADD', KEYS[1], now + ttl, ARGV[i])
+end
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+if redis.call('PTTL', KEYS[1]) < ttl then
+  redis.call('PEXPIRE', KEYS[1], ttl)
+end
+if redis.call('TTL', KEYS[2]) == -1 then
+  redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]))
+end
+return 1
+`;
+
+export async function redisTagAddKeys(
+  tag: string,
+  keys: string[],
+  ttlSeconds: number
+): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client || keys.length === 0) return;
 
+  // 與 redisSetJson 相同的下限，tag 成員到期時間 >= 對應 cache key 的到期時間
+  const ttlMs = (Number.isFinite(ttlSeconds) ? Math.max(1, Math.ceil(ttlSeconds)) : 1) * 1000;
+
   try {
-    await client.sadd(tagKey(tag), ...keys.map((key) => cacheKey(key)));
+    await client.eval(
+      TAG_ADD_SCRIPT,
+      2,
+      tagKey(tag),
+      legacyTagKey(tag),
+      ttlMs,
+      LEGACY_TAG_SET_TTL_SECONDS,
+      ...keys.map((key) => cacheKey(key))
+    );
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis sadd failed for tag=${tag}`, error);
+    logger.warn("Redis", `Redis tag add failed for tag=${tag}`, error);
   }
 }
 
@@ -315,13 +368,20 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
   if (!client) return [];
 
   try {
-    const values = await client.smembers(tagKey(tag));
+    // 已過期成員可能還沒被下次寫入清掉，一併回傳無妨（刪不存在的 key 是 no-op）。
+    // 舊版 SET 也讀，滾動部署期間舊實例寫入的 key 仍能被失效。
+    const [values, legacyValues] = await Promise.all([
+      client.zrange(tagKey(tag), 0, -1),
+      client.smembers(legacyTagKey(tag)),
+    ]);
     markRedisSuccess();
-    return values.map((value) => value.replace(CACHE_PREFIX, ""));
+    return Array.from(new Set([...values, ...legacyValues])).map((value) =>
+      value.replace(CACHE_PREFIX, "")
+    );
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis smembers failed for tag=${tag}`, error);
+    logger.warn("Redis", `Redis tag members failed for tag=${tag}`, error);
     return [];
   }
 }
@@ -331,7 +391,7 @@ export async function redisTagDelete(tag: string): Promise<void> {
   if (!client) return;
 
   try {
-    await client.del(tagKey(tag));
+    await client.del(tagKey(tag), legacyTagKey(tag));
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);

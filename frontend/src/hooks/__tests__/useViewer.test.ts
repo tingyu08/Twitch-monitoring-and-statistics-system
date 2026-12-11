@@ -331,6 +331,55 @@ describe("viewer hooks", () => {
     expect(result.current.data).toEqual(payload);
   });
 
+  // 第 6 輪審查 BL：切換範圍保留舊資料，換頻道不保留
+  it("useChannelDetail keeps previous range data as placeholder within the same channel", async () => {
+    const queryClient = createQueryClient();
+    const first = { channelStats: null, messageStats: null, gameStats: [], viewerTrends: [] };
+    let resolveSecond!: (value: typeof first) => void;
+    mockedViewerApi.getChannelDetailAll
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)));
+
+    const { result, rerender } = renderHook(
+      ({ days }: { days: number }) => useChannelDetail("channel-1", days),
+      { wrapper: createWrapper(queryClient), initialProps: { days: 7 } }
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ days: 30 });
+
+    await waitFor(() => expect(result.current.isFetching).toBe(true));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.data).toBe(first);
+
+    const second = { ...first, gameStats: [] };
+    resolveSecond(second);
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    expect(result.current.data).toBe(second);
+  });
+
+  it("useChannelDetail does not reuse another channel's data as placeholder", async () => {
+    const queryClient = createQueryClient();
+    const first = { channelStats: null, messageStats: null, gameStats: [], viewerTrends: [] };
+    mockedViewerApi.getChannelDetailAll
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    const { result, rerender } = renderHook(
+      ({ channelId }: { channelId: string }) => useChannelDetail(channelId, 7),
+      { wrapper: createWrapper(queryClient), initialProps: { channelId: "channel-1" } }
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ channelId: "channel-2" });
+
+    await waitFor(() => expect(result.current.isFetching).toBe(true));
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isPlaceholderData).toBe(false);
+    expect(result.current.data).toBeUndefined();
+  });
+
   it("useChannelDetail exposes query error state", async () => {
     const queryClient = createQueryClient(false);
     mockedViewerApi.getChannelDetailAll.mockRejectedValue(new Error("detail failed"));

@@ -38,6 +38,11 @@ const RETRY_BUFFER_MAX_SIZE = MESSAGE_BATCH_MAX_SIZE;
 const BUFFER_OVERFLOW_WARN_INTERVAL_MS = 30 * 1000;
 const CACHE_NULL_SENTINEL = "__NULL__";
 const NULL_LOOKUP_TTL_SECONDS = CacheTTL.SHORT;
+// 第 6 輪審查 BL：非註冊/未同意聊天者的 sentinel 是最大宗的 lookup（每個陌生
+// 聊天者一筆），30 秒就過期等於每 30 秒對同一批人重查 DB。拉長到 10 分鐘並
+// localOnly（getCachedViewerId 只讀本機快取，寫 Redis 純屬浪費）。登入、同意、
+// 暫停/恢復、collectChatMessages 變更、刪除帳號都會主動失效 lookup。
+export const VIEWER_NULL_LOOKUP_TTL_SECONDS = CacheTTL.LONG;
 const WATCH_TIME_RECALC_DEBOUNCE_MS = 5000;
 const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
@@ -349,8 +354,9 @@ export class ViewerMessageRepository {
    *   每批 flush 還要多一次 findMany。
    * - unknown：查詢失敗（retry helper 回 null）。enqueue 等 flush 時重新解析，
    *   且不寫 sentinel（以前失敗也寫 30 秒 sentinel，等於把訊息丟掉）。
-   * 新註冊 viewer 的 sentinel 窗口（30 秒）由登入時刪 lookup 快取消除
-   * （auth.service 登入 upsert 後 cacheManager.delete）。
+   * 新註冊 viewer 的 sentinel 窗口（第 6 輪審查 BL 起為 10 分鐘）由登入時刪
+   * lookup 快取消除（auth.service 登入 upsert 後 cacheManager.delete），
+   * 同意（recordConsent / acceptAllConsent）也會失效。
    */
   private async getCachedViewerId(
     twitchUserId: string
@@ -395,7 +401,9 @@ export class ViewerMessageRepository {
       !row.consentedAt ||
       row.privacyConsent?.collectChatMessages === false
     ) {
-      cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
+      cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, VIEWER_NULL_LOOKUP_TTL_SECONDS, {
+        localOnly: true,
+      });
       return { kind: "skip" };
     }
 

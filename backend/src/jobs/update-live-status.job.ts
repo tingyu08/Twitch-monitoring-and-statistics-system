@@ -61,6 +61,34 @@ type MonitoredChannelRow = {
   currentStreamStartedAt: Date | null;
 };
 
+/**
+ * 第 6 輪審查 BL：channels_list（追蹤頻道列表）是否需要失效。
+ * 只有開播/下播、標題、遊戲、開播時間（換場）變動才算；單純 viewerCount
+ * 變動不算——活躍頻道幾乎每分鐘都在變，以前因此每輪都把全部 viewer 的
+ * channels_list 清光。列表上的觀眾數靠快取 TTL（CacheTTL.MEDIUM 3 分鐘，
+ * adaptive 下更短）更新，即時數字另有 WebSocket channel.update 推播。
+ */
+export function affectsFollowedChannelsList(
+  channel: Pick<
+    MonitoredChannelRow,
+    "isLive" | "currentTitle" | "currentGameName" | "currentStreamStartedAt"
+  >,
+  stream: { title: string; gameName: string; startedAt?: Date | null } | undefined
+): boolean {
+  const isLive = !!stream;
+  if (channel.isLive !== isLive) {
+    return true;
+  }
+  if (!stream) {
+    return false;
+  }
+  return (
+    channel.currentTitle !== stream.title ||
+    channel.currentGameName !== stream.gameName ||
+    channel.currentStreamStartedAt?.getTime() !== (stream.startedAt ?? null)?.getTime()
+  );
+}
+
 function getPollGroup(channelId: string, groups: number): number {
   let sum = 0;
   for (let i = 0; i < channelId.length; i++) {
@@ -330,11 +358,6 @@ async function updateChannelsWithChanges(
     }
   }
 
-  // 清除快取
-  if (liveUpdates.length > 0) {
-    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-  }
-
   // 更新未變化但需要更新檢查時間的頻道
   const unchangedChannelsNeedingUpdate = checkUpdateCandidates.filter(
     (c) => !changedTwitchIds.has(c.twitchChannelId)
@@ -529,6 +552,8 @@ export async function updateLiveStatusFn() {
     let offlineChanges = 0;
     let skippedBatchCount = 0;
     let checkUpdateBudget = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE;
+    // 第 6 輪審查 BL：整輪累積，結束時最多失效一次 channels_list
+    let followedChannelsListDirty = false;
 
     let cursorId: string | undefined;
 
@@ -588,6 +613,9 @@ export async function updateLiveStatusFn() {
             const stream = streamMap.get(channel.twitchChannelId);
             const isLive = !!stream;
             const wasLive = channel.isLive;
+            if (!followedChannelsListDirty && affectsFollowedChannelsList(channel, stream)) {
+              followedChannelsListDirty = true;
+            }
 
             if (isLive) {
               liveCount++;
@@ -720,6 +748,17 @@ export async function updateLiveStatusFn() {
 
       if (fetchedBatch.length < CHANNEL_QUERY_BATCH_SIZE) {
         break;
+      }
+    }
+
+    // 第 6 輪審查 BL：以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
+    // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
+    // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
+    if (followedChannelsListDirty) {
+      try {
+        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+      } catch (error) {
+        logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
       }
     }
 

@@ -83,7 +83,7 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useSubscriptionTrendData: (...args: unknown[]) => mockUseSubscriptionTrendData(...args),
 }));
 
-jest.mock("@/features/streamer-dashboard/charts", () => ({
+jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
   ChartLoading: () => <div>loading</div>,
   ChartError: () => <div>error</div>,
   ChartEmpty: () => <div>empty</div>,

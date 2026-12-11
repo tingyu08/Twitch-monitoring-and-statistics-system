@@ -144,6 +144,7 @@ import { accountDeletionService } from "../../../services/account-deletion.servi
 import { dataExportService } from "../../../services/data-export.service";
 import { dataExportQueue } from "../../../utils/data-export-queue";
 import { getViewerAuthSnapshotByTwitchUserId } from "../viewer-auth-snapshot.service";
+import { viewerMessageRepository } from "../viewer-message.repository";
 import * as fs from "fs";
 
 // ---- Fixtures ----
@@ -377,6 +378,10 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+      // 第 6 輪審查 BL：同意後立刻失效 10 分鐘的訊息 lookup sentinel
+      expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
+        "test-twitch-id"
+      );
     });
 
     it("returns 401 when viewer not found", async () => {

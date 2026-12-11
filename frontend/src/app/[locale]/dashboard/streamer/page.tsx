@@ -9,12 +9,14 @@ import { isStreamer, type StreamerInfo } from "@/lib/api/auth";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { StreamSummaryCards } from "@/features/streamer-dashboard/components/StreamSummaryCards";
 import { DisplayPreferences } from "@/features/streamer-dashboard/components/DisplayPreferences";
+// 第 6 輪審查 BL：直接從 ChartStates 引入，不經 charts barrel——barrel 會把所有
+// 圖表元件（含 recharts）拉進頁面 chunk，抵銷下方 dynamic import 的拆分。
 import {
   ChartLoading,
   ChartError,
   ChartEmpty,
   ChartDataLimitedBanner,
-} from "@/features/streamer-dashboard/charts";
+} from "@/features/streamer-dashboard/charts/ChartStates";
 import {
   useTimeSeriesData,
   useHeatmapData,

@@ -3,7 +3,7 @@
  * P1 優化：統一管理 Viewer 相關的資料請求，自動處理快取和去重
  */
 
-import { useQuery, UseQueryResult, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, UseQueryResult, useQueryClient } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
 import type {
   FollowedChannel,
@@ -102,6 +102,10 @@ export function useChannelDetail(
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）
     gcTime: 10 * 60 * 1000, // 10 分鐘後清除快取
     enabled: !!channelId, // 只有在有 channelId 時才執行查詢
+    // 第 6 輪審查 BL：切換時間範圍時保留上一個範圍的資料（isPlaceholderData=true），
+    // 頁面不再整頁 spinner 重掛。只在同一頻道內保留，換頻道不能顯示別台的資料。
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === channelId ? keepPreviousData(previousData) : undefined,
   });
 }
 

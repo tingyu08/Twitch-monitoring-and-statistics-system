@@ -172,6 +172,8 @@ export class ViewerController {
         ? `channel-detail-all:${viewerId}:${channelId}:custom:${startDateQuery}:${endDateQuery}`
         : `channel-detail-all:${viewerId}:${channelId}:${days}d`;
     const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
+    // 只有本請求的 factory 真的執行時才會被設定；commitFill 用的也是本請求的 options。
+    let hasPartialFailure = false;
 
     try {
       const result = await cacheManager.getOrSetWithTags(
@@ -217,6 +219,10 @@ export class ViewerController {
           const viewerTrends =
             analyticsResult.status === "fulfilled" ? analyticsResult.value.viewerTrends : null;
 
+          hasPartialFailure = [channelStatsResult, messageStatsResult, analyticsResult].some(
+            (settled) => settled.status === "rejected"
+          );
+
           // 記錄失敗的請求
           if (channelStatsResult.status === "rejected") {
             logger.warn("BFF", "取得頻道統計失敗", channelStatsResult.reason);
@@ -236,7 +242,10 @@ export class ViewerController {
           };
         },
         ttl,
-        [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_BFF]
+        [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_BFF],
+        // 第 6 輪審查 BL：任一子查詢失敗時照樣回部分結果給前端（回應形狀不變），
+        // 但不寫快取，否則暫時性錯誤會被快取 TTL 長度。
+        { shouldCache: () => !hasPartialFailure }
       );
 
       const duration = Date.now() - requestStart;

@@ -27,6 +27,8 @@ interface CacheEntry<T> {
   value: T;
   expiresAt: number;
   size: number; // 估計的記憶體大小（bytes）
+  /** 第 6 輪審查 BL：entry 自己記錄所屬 tags，removeLocal 只需處理這些 tag，不再掃全部 tagIndex。 */
+  tags?: string[];
 }
 
 interface CacheStats {
@@ -50,6 +52,12 @@ const CACHE_CLEAR_REDIS_NAMESPACE =
 export interface CacheSetOptions {
   /** 只使用本機快取，不讀寫 Redis。auth snapshot/tokenVersion 使用，避免舊值經 Redis 復活。 */
   localOnly?: boolean;
+  /**
+   * 第 6 輪審查 BL：getOrSet 系列專用。factory 結果傳入後回 false 就不寫入快取
+   * （本機與 Redis 皆不寫），但仍照常回傳給呼叫者與合併中的等待者。
+   * 用於部分失敗的聚合結果：回給前端可以，但不能快取 TTL 長度。
+   */
+  shouldCache?: (value: unknown) => boolean;
 }
 
 interface FillToken {
@@ -143,12 +151,6 @@ export class CacheManager {
       this.evictOldest();
     }
 
-    const entry: CacheEntry<T> = {
-      value,
-      expiresAt: Date.now() + ttlSeconds * 1000,
-      size,
-    };
-
     // 如果 key 已存在，先減去舊值的大小
     const existing = this.cache.get(key);
     if (existing) {
@@ -156,6 +158,19 @@ export class CacheManager {
       this.untrackKeyIndexes(key);
       this.untrackExpiry(key);
     }
+
+    // 第 6 輪審查 BL：覆寫時沿用舊 entry 的 tags（tagIndex 原本就不會因覆寫而移除
+    // 舊 tag，行為不變），讓 entry.tags 與 tagIndex 保持一致。
+    const entryTags =
+      existing?.tags && existing.tags.length > 0
+        ? Array.from(new Set([...existing.tags, ...tags]))
+        : tags;
+    const entry: CacheEntry<T> = {
+      value,
+      expiresAt: Date.now() + ttlSeconds * 1000,
+      size,
+      ...(entryTags.length > 0 ? { tags: entryTags } : {}),
+    };
 
     this.cache.set(key, entry as CacheEntry<unknown>);
     this.trackKeyIndexes(key);
@@ -170,7 +185,8 @@ export class CacheManager {
       );
       if (tags.length > 0) {
         for (const tag of tags) {
-          void redisTagAddKeys(tag, [key]).catch((err) =>
+          // 第 6 輪審查 BL：帶上 TTL，Redis tag 索引據此清掉過期成員並設定自身 TTL
+          void redisTagAddKeys(tag, [key], ttlSeconds).catch((err) =>
             logger.warn("Cache", `Redis tagAddKeys failed for tag ${tag}`, err)
           );
         }
@@ -260,6 +276,10 @@ export class CacheManager {
       return value;
     }
 
+    if (options.shouldCache && !options.shouldCache(value)) {
+      return value;
+    }
+
     this.setInternal(key, value, ttlSeconds, tags, options);
     return value;
   }
@@ -275,7 +295,12 @@ export class CacheManager {
       this.stats.memoryUsage = this.currentMemoryUsage;
     }
 
-    for (const [tag, keys] of this.tagIndex.entries()) {
+    // 第 6 輪審查 BL：只處理 entry 自己的 tags（O(該 entry 的 tag 數)），不再每次
+    // 刪除/過期/LRU 淘汰都掃全部 tagIndex（O(全部 tag 數)）。tagIndex 只在
+    // setInternal 跟著 entry 一起寫入，沒有 entry 的 key 不會在 tagIndex 裡。
+    for (const tag of entry?.tags ?? []) {
+      const keys = this.tagIndex.get(tag);
+      if (!keys) continue;
       keys.delete(key);
       if (keys.size === 0) {
         this.tagIndex.delete(tag);

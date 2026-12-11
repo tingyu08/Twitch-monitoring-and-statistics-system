@@ -558,8 +558,14 @@ describe("ViewerController", () => {
         "channel-detail-all:viewer-1:channel-1:30d",
         expect.any(Function),
         120,
-        ["viewer:viewer-1", "channel:channel-1", CacheTags.VIEWER_BFF]
+        ["viewer:viewer-1", "channel:channel-1", CacheTags.VIEWER_BFF],
+        { shouldCache: expect.any(Function) }
       );
+      // 第 6 輪審查 BL：全部成功時可寫快取
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache({})).toBe(true);
       expect(mockedGetChannelStats).toHaveBeenCalledWith("viewer-1", "channel-1", 30, undefined, undefined);
       expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
       expect(res.json).toHaveBeenCalledWith({
@@ -596,7 +602,8 @@ describe("ViewerController", () => {
         "channel-detail-all:viewer-1:channel-1:custom:2026-01-01:2026-01-10",
         expect.any(Function),
         120,
-        expect.any(Array)
+        expect.any(Array),
+        expect.any(Object)
       );
       expect(mockedGetChannelStats).toHaveBeenCalledWith(
         "viewer-1",
@@ -634,6 +641,11 @@ describe("ViewerController", () => {
         gameStats: null,
         viewerTrends: null,
       });
+      // 第 6 輪審查 BL：部分失敗的結果照樣回前端，但不寫快取
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache({})).toBe(false);
       expect(mockedLogger.warn).toHaveBeenCalledWith(
         "BFF",
         "取得頻道統計失敗",
@@ -671,6 +683,10 @@ describe("ViewerController", () => {
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
       });
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache({})).toBe(false);
       expect(mockedLogger.warn).toHaveBeenCalledWith(
         "BFF",
         "取得訊息統計失敗",
