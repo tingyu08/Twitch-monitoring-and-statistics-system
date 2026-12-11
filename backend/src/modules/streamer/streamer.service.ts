@@ -661,7 +661,7 @@ async function getGameStatsByChannelId(channelId: string, cutoffDate: Date): Pro
     SELECT
       COALESCE(category, 'Uncategorized') AS "gameName",
       SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
-      SUM(COALESCE("avgViewers", 0) * COALESCE("durationSeconds", 0)) AS "weightedViewersSum",
+      SUM(COALESCE("avgViewers", 0)::bigint * COALESCE("durationSeconds", 0)) AS "weightedViewersSum",
       MAX(COALESCE("peakViewers", 0)) AS "peakViewers",
       COUNT(*) AS "streamCount"
     FROM stream_sessions

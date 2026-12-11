@@ -566,35 +566,49 @@ export class StreamStatusJob {
   ): Promise<void> {
     let isGenuinelyNew = false;
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
-      // 先確認此 twitchStreamId 是否已存在（含已結束的 session）
-      const existing = await prisma.streamSession.findUnique({
-        where: { twitchStreamId: stream.id },
-        select: { endedAt: true },
+      // 第 6 輪審查 BD：twitchStreamId 有兩種來源——Helix 真實 id 與
+      // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
+      // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
+      // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
+      const existing = await prisma.streamSession.findFirst({
+        where: {
+          OR: [
+            { twitchStreamId: stream.id },
+            { channelId: channel.id, startedAt: stream.startedAt },
+          ],
+        },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, twitchStreamId: true, peakViewers: true },
       });
       isGenuinelyNew = !existing;
 
-      // Upsert：若是已結束的 session（same twitchStreamId），重新開啟避免無限「新開播」
-      const session = await prisma.streamSession.upsert({
-        where: { twitchStreamId: stream.id },
-        create: {
-          channelId: channel.id,
-          twitchStreamId: stream.id,
-          startedAt: stream.startedAt,
-          title: stream.title,
-          category: stream.gameName,
-          avgViewers: stream.viewerCount,
-          peakViewers: stream.viewerCount,
-        },
-        update: {
-          title: stream.title,
-          category: stream.gameName,
-          peakViewers: { set: stream.viewerCount },
-          endedAt: null,
-          durationSeconds: null,
-        },
-      });
+      const isSyntheticId = stream.id.startsWith("channel:");
+      const session = existing
+        ? await prisma.streamSession.update({
+            where: { id: existing.id },
+            data: {
+              // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
+              ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
+              title: stream.title,
+              category: stream.gameName,
+              // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
+              peakViewers: Math.max(existing.peakViewers ?? 0, stream.viewerCount),
+              endedAt: null,
+              durationSeconds: null,
+            },
+          })
+        : await prisma.streamSession.create({
+            data: {
+              channelId: channel.id,
+              twitchStreamId: stream.id,
+              startedAt: stream.startedAt,
+              title: stream.title,
+              category: stream.gameName,
+              avgViewers: stream.viewerCount,
+              peakViewers: stream.viewerCount,
+            },
+          });
 
-      // 直接使用 session.id 建立 metric
       await prisma.streamMetric.create({
         data: {
           streamSessionId: session.id,

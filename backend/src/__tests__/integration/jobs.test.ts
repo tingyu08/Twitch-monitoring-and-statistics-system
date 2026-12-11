@@ -58,7 +58,7 @@ describe("Story 3.3: Jobs Integration", () => {
       ]);
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]); // Mock active sessions
-      (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "s1" });
+      (prisma.streamSession.create as jest.Mock).mockResolvedValue({ id: "s1" });
       (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         {
           id: "s1",
@@ -73,7 +73,7 @@ describe("Story 3.3: Jobs Integration", () => {
 
       await streamStatusJob.execute();
 
-      expect(prisma.streamSession.upsert).toHaveBeenCalled();
+      expect(prisma.streamSession.create).toHaveBeenCalled();
     });
 
     it("should update session if already live", async () => {

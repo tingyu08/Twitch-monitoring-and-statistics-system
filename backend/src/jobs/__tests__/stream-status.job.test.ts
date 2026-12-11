@@ -14,7 +14,14 @@ jest.mock("node-cron", () => ({
 jest.mock("../../db/prisma", () => ({
   prisma: {
     channel: { findMany: jest.fn() },
-    streamSession: { findUnique: jest.fn(), findMany: jest.fn(), upsert: jest.fn(), update: jest.fn() },
+    streamSession: {
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      upsert: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
     streamMetric: { create: jest.fn() },
   },
 }));
@@ -65,8 +72,10 @@ describe("StreamStatusJob resilience", () => {
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamSession.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "session-1" });
+    (prisma.streamSession.create as jest.Mock).mockResolvedValue({ id: "session-1" });
+    (prisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
     (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([]);
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
@@ -110,9 +119,9 @@ describe("StreamStatusJob resilience", () => {
     await job.execute();
 
     expect(unifiedTwitchService.getStreamsByUserIdsStrict).not.toHaveBeenCalled();
-    expect(prisma.streamSession.upsert).toHaveBeenCalledWith(
+    expect(prisma.streamSession.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({
+        data: expect.objectContaining({
           channelId: "c1",
           title: "Live now",
           category: "Game",
@@ -122,6 +131,54 @@ describe("StreamStatusJob resilience", () => {
         }),
       })
     );
+  });
+
+  it("reopens same startedAt session across id sources without peak regression (BD)", async () => {
+    const job = new StreamStatusJob();
+    const startedAt = new Date("2026-03-11T10:00:00.000Z");
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: false,
+        lastLiveCheckAt: null,
+        currentViewerCount: 0,
+        currentTitle: "",
+        currentGameName: "",
+        currentStreamStartedAt: null,
+      },
+    ]);
+    // 既有 session 由快照合成 id 建立、已結束、歷史峰值 500。
+    (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+      id: "session-old",
+      twitchStreamId: `channel:c1:${startedAt.toISOString()}`,
+      peakViewers: 500,
+    });
+    (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+      {
+        id: "real-stream-id",
+        userId: "t1",
+        userName: "demo",
+        title: "Live again",
+        gameName: "Game",
+        viewerCount: 42,
+        startedAt,
+      },
+    ]);
+
+    await job.execute();
+
+    expect(prisma.streamSession.create).not.toHaveBeenCalled();
+    expect(prisma.streamSession.update).toHaveBeenCalledWith({
+      where: { id: "session-old" },
+      data: expect.objectContaining({
+        twitchStreamId: "real-stream-id",
+        peakViewers: 500,
+        endedAt: null,
+        durationSeconds: null,
+      }),
+    });
   });
 
   it("skips channels whose batch query fails instead of ending their sessions", async () => {

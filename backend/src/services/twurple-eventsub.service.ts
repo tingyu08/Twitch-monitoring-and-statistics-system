@@ -988,9 +988,15 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       }
 
       const cheeredAt = new Date();
+      // 第 6 輪審查 BD：cheeredDate 直接在 create 寫入（UTC 午夜，與舊
+      // UPDATE 的 ::date 語意一致）。舊寫法 create 與 UPDATE 不在同一
+      // transaction，UPDATE 失敗或程序中斷會讓 cheeredDate 永久 NULL，
+      // 該筆 bits 被收益聚合與 CSV 匯出排除且永不回補。
+      const cheeredDate = new Date(
+        Date.UTC(cheeredAt.getUTCFullYear(), cheeredAt.getUTCMonth(), cheeredAt.getUTCDate())
+      );
 
-      // 儲存 CheerEvent
-      const createdCheerEvent = await this.withDbRetry(() =>
+      await this.withDbRetry(() =>
         prisma.cheerEvent.create({
           data: {
             streamerId: streamer.id,
@@ -1000,16 +1006,10 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
             message: event.message,
             isAnonymous: event.isAnonymous,
             cheeredAt,
+            cheeredDate,
           },
         })
       );
-
-      await this.withDbRetry(() => prisma.$executeRaw`
-        UPDATE cheer_events
-        SET "cheeredDate" = ${cheeredAt}::date
-        WHERE id = ${createdCheerEvent.id}
-          AND "cheeredDate" IS NULL
-      `);
 
       await this.incrementCheerDailyAgg(streamer.id, cheeredAt.toISOString(), event.bits);
 
