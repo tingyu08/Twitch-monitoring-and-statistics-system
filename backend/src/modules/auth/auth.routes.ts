@@ -39,10 +39,15 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
     let consentedAt: string | null = null;
     let consentVersion: number | null = null;
 
-    if (req.user?.role === "viewer" && req.user.viewerId) {
+    // 第 4 輪審查 X：JWT 一律 role "streamer" 帶 viewerId，舊條件
+    // role === "viewer" 永遠不成立，consentedAt/consentVersion 永遠回 JWT 裡的舊值。
+    if (req.user?.viewerId) {
       const viewerRecord = await getViewerAuthSnapshotById(req.user.viewerId);
 
-      consentedAt = viewerRecord?.consentedAt?.toISOString() ?? null;
+      // snapshot 經 Redis 快取 JSON 化後 consentedAt 會是字串，不能直接 .toISOString()
+      consentedAt = viewerRecord?.consentedAt
+        ? new Date(viewerRecord.consentedAt).toISOString()
+        : null;
       consentVersion = viewerRecord?.consentVersion ?? null;
 
       // P1 優化：預熱 channels 快取，讓使用者進入 dashboard 時資料已經準備好

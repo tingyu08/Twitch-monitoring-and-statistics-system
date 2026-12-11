@@ -216,6 +216,38 @@ describe("auth.routes", () => {
     );
   });
 
+  it("getMeHandler works for streamer role with viewerId and string consentedAt from Redis cache (review-r4-X)", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-1",
+        twitchUserId: "tw-1",
+      },
+    } as any;
+    const res = {
+      json: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+    } as any;
+
+    // Redis JSON 化後 consentedAt 是字串，不是 Date
+    snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
+      consentedAt: "2026-03-01T00:00:00.000Z",
+      consentVersion: 3,
+    });
+    getFollowedChannelsMock.mockResolvedValue([]);
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.status).not.toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        consentedAt: "2026-03-01T00:00:00.000Z",
+        consentVersion: 3,
+      })
+    );
+  });
+
   it("getMeHandler logs warning when preheat fails", async () => {
     const req = {
       user: {

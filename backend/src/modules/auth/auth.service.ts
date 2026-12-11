@@ -196,10 +196,11 @@ export async function handleStreamerTwitchCallback(
     }),
     prisma.viewer.upsert({
       where: { twitchUserId: user.id },
+      // 第 4 輪審查 X：不要每次登入覆寫 consentedAt，保留首次同意時間（稽核語意）；
+      // 既有列 consentedAt 為 null 時在下方補寫。
       update: {
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        consentedAt: new Date(),
       },
       create: {
         twitchUserId: user.id,
@@ -210,6 +211,16 @@ export async function handleStreamerTwitchCallback(
       },
     }),
   ]);
+
+  if (!viewerRecord.consentedAt) {
+    const consentedAt = new Date();
+    await prisma.viewer.update({
+      where: { id: viewerRecord.id },
+      data: { consentedAt, consentVersion: viewerRecord.consentVersion ?? 1 },
+    });
+    viewerRecord.consentedAt = consentedAt;
+    viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
+  }
 
   logger.info("Auth", `Processing unified login for: ${user.display_name} (${user.id})`);
   logger.info("Auth", `Viewer record upserted: ${viewerRecord.id}`);

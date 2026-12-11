@@ -114,17 +114,22 @@ describe("ViewerController", () => {
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
-    it("returns 403 when user role is not viewer", async () => {
+    it("allows streamer role with viewerId (login JWTs are always streamer, review-r4-X)", async () => {
+      mockedRecordConsent.mockResolvedValue({
+        id: "viewer-1",
+        consentedAt: new Date("2026-01-01T00:00:00.000Z"),
+        consentVersion: 1,
+      } as Awaited<ReturnType<typeof recordConsent>>);
       const req = makeReq({
         user: { viewerId: "viewer-1", role: "streamer" } as AuthRequest["user"],
+        body: { consented: true },
       });
       const res = makeRes();
 
       await controller.consent(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
-      expect(mockedRecordConsent).not.toHaveBeenCalled();
+      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", 1);
+      expect(res.status).not.toHaveBeenCalledWith(403);
     });
 
     it("returns 403 when viewerId is missing", async () => {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
+import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 
 async function getOrSetWithOptionalTags<T>(
   key: string,
@@ -147,13 +148,16 @@ export interface ViewerChannelStatsResponse {
  * 記錄觀看者同意條款
  */
 export async function recordConsent(viewerId: string, version: number = 1) {
-  return await prisma.viewer.update({
+  const updated = await prisma.viewer.update({
     where: { id: viewerId },
     data: {
       consentedAt: new Date(),
       consentVersion: version,
     },
   });
+  // 第 4 輪審查 X：getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
+  invalidateViewerAuthSnapshot(viewerId, updated.twitchUserId);
+  return updated;
 }
 
 /**

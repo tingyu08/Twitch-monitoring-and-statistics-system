@@ -14,7 +14,10 @@ const BFF_SLOW_QUERY_THRESHOLD_MS = Number(process.env.BFF_SLOW_QUERY_THRESHOLD_
 export class ViewerController {
   private readonly BFF_TIMEOUT_MS = 10000;
   public consent = async (req: AuthRequest, res: Response) => {
-    if (!req.user || req.user.role !== "viewer" || !req.user.viewerId) {
+    // 第 4 輪審查 X：登入簽發的 JWT 一律 role "streamer" 並帶 viewerId，
+    // 要求 role === "viewer" 會讓 consent 永遠 403。比照 getChannelStats，
+    // 只要求 viewerId（路由層 requireAuth(["viewer"]) 已放行 streamer super role）。
+    if (!req.user || !req.user.viewerId) {
       return res.status(403).json({ error: "Forbidden" });
     }
 

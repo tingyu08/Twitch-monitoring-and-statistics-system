@@ -70,6 +70,7 @@ jest.mock("../../../db/prisma", () => {
     },
     viewer: {
       upsert: jest.fn(),
+      update: jest.fn(),
     },
     channel: {
       upsert: jest.fn(),
@@ -140,6 +141,7 @@ describe("auth.service", () => {
     (fetchTwitchUser as jest.Mock).mockResolvedValue(twitchUser);
     (prisma.streamer.upsert as jest.Mock).mockResolvedValue(streamerRecord);
     (prisma.viewer.upsert as jest.Mock).mockResolvedValue(viewerRecord);
+    (prisma.viewer.update as jest.Mock).mockResolvedValue(viewerRecord);
     (prisma.twitchToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.twitchToken.create as jest.Mock).mockResolvedValue({ id: "token-1" });
     (prisma.channel.upsert as jest.Mock).mockResolvedValue({ id: "channel-1" });
@@ -185,6 +187,10 @@ describe("auth.service", () => {
         })
       );
       expect(signRefreshToken).toHaveBeenCalledWith(expect.any(Object));
+      // review-r4-X: 登入不覆寫首次同意時間
+      const upsertArg = (prisma.viewer.upsert as jest.Mock).mock.calls[0][0];
+      expect(upsertArg.update).not.toHaveProperty("consentedAt");
+      expect(prisma.viewer.update).not.toHaveBeenCalled();
     });
 
     it("uses provided redirect URI", async () => {
@@ -254,8 +260,16 @@ describe("auth.service", () => {
       const result = await handleStreamerTwitchCallback("oauth-code");
 
       expect(result.streamer.avatarUrl).toBe("");
+      // review-r4-X: consentedAt 為 null 的既有列在登入時補寫首次同意時間
+      expect(prisma.viewer.update).toHaveBeenCalledWith({
+        where: { id: "viewer-1" },
+        data: { consentedAt: expect.any(Date), consentVersion: 1 },
+      });
       expect(signAccessToken).toHaveBeenCalledWith(
-        expect.objectContaining({ consentedAt: null, consentVersion: null })
+        expect.objectContaining({
+          consentedAt: "2025-01-01T00:00:00.000Z",
+          consentVersion: 1,
+        })
       );
     });
 
