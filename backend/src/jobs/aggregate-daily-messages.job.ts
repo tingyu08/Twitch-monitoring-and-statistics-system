@@ -69,6 +69,9 @@ const MAX_DAYS_PER_RUN = 90;
 const ADVISORY_LOCK_KEY_BASE = 100000000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// 第 6 輪審查 BV：每日聚合 interactive transaction 明確設定 timeout/maxWait
+// （比照 viewer-message.repository），不依賴 Prisma 預設（timeout 5s / maxWait 2s）。
+const AGGREGATE_DAY_TX_OPTIONS = { maxWait: 5000, timeout: 15000 } as const;
 
 let isAggregating = false;
 
@@ -257,7 +260,7 @@ export async function aggregateDailyMessages(): Promise<void> {
           return;
         }
         dayInsertedRows = await processDay(tx, dayStart);
-      });
+      }, AGGREGATE_DAY_TX_OPTIONS);
 
       if (!lockAcquired) {
         logger.warn(
@@ -350,7 +353,7 @@ export async function rebuildDailyMessageAggs(
           return;
         }
         dayInsertedRows = await replaceDay(tx, dayStart);
-      });
+      }, AGGREGATE_DAY_TX_OPTIONS);
 
       if (!lockAcquired) {
         throw new Error(

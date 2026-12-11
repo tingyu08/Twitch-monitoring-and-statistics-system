@@ -461,7 +461,10 @@ export class AccountDeletionService {
         exportJobs: deletedExportRows.length,
         streamerAnonymized,
       };
-      });
+      },
+      // 第 6 輪審查 BV：明確 timeout/maxWait（比照 viewer-message.repository），
+      // 不依賴 Prisma 預設（timeout 5s / maxWait 2s），大量訊息刪除不致被預設值中斷。
+      { maxWait: 5000, timeout: 15000 });
     } catch (error) {
       if (error instanceof DeletionRequestNotPendingError) {
         return { success: false, message: error.message };

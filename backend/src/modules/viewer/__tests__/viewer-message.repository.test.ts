@@ -1206,6 +1206,81 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
   });
 
+  // 第 6 輪審查 BV：buffer 空但 saveMessage 還在等 lookup 時，drain 不能先結束
+  describe("drainForShutdown with in-flight saveMessage (BV)", () => {
+    const chatMessage = {
+      twitchUserId: "tu-inflight",
+      username: "raw",
+      displayName: "Raw",
+      messageText: "late",
+      messageType: "CHAT",
+      timestamp: new Date("2026-02-26T10:00:00.000Z"),
+      badges: null,
+      emotes: null,
+      bits: 0,
+    };
+
+    function deferLookup(repo: ViewerMessageRepository) {
+      let resolveLookup!: (value: { kind: "found"; viewerId: string }) => void;
+      jest.spyOn(repo as any, "getCachedViewerId").mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveLookup = resolve;
+        })
+      );
+      return () => resolveLookup({ kind: "found", viewerId: "v-inflight" });
+    }
+
+    it("waits for an in-flight save to enqueue and flushes it", async () => {
+      const repo = new ViewerMessageRepository();
+      const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+      const resolveLookup = deferLookup(repo);
+
+      const savePromise = repo.saveMessage("demo", chatMessage as any);
+      const drainPromise = repo.drainForShutdown(5000);
+      let drainDone = false;
+      void drainPromise.then(() => {
+        drainDone = true;
+      });
+
+      await jest.advanceTimersByTimeAsync(250);
+      expect(drainDone).toBe(false);
+
+      resolveLookup();
+      await savePromise;
+      await jest.advanceTimersByTimeAsync(200);
+
+      await expect(drainPromise).resolves.toEqual({ dropped: 0 });
+      expect(flushBatch).toHaveBeenCalledWith([
+        expect.objectContaining({ messageText: "late", viewerId: "v-inflight" }),
+      ]);
+      expect((repo as any).messageBuffer).toHaveLength(0);
+    });
+
+    it("counts saves still in flight at the deadline as dropped and discards them on arrival", async () => {
+      const repo = new ViewerMessageRepository();
+      const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+      const resolveLookup = deferLookup(repo);
+
+      const savePromise = repo.saveMessage("demo", chatMessage as any);
+      const drainPromise = repo.drainForShutdown(300);
+      await jest.advanceTimersByTimeAsync(500);
+
+      await expect(drainPromise).resolves.toEqual({ dropped: 1 });
+
+      resolveLookup();
+      await savePromise;
+
+      expect((repo as any).messageBuffer).toHaveLength(0);
+      expect(flushBatch).not.toHaveBeenCalled();
+      expect((repo as any).lateDropAfterDrainCount).toBe(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "ViewerMessage",
+        expect.stringContaining("關機排水結束後才到達的訊息已丟棄")
+      );
+      expect((repo as any).saveInFlightCount).toBe(0);
+    });
+  });
+
   it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);

@@ -194,6 +194,19 @@ export class ViewerMessageRepository {
    * timer（行程都要退出了，排了也不會跑）。
    */
   private shuttingDown = false;
+  /**
+   * 第 6 輪審查 BV：saveMessage 從 viewer lookup 開始到 enqueue 結束的進行中
+   * 筆數。關機 drain 要等它歸零（受期限約束）才算排乾，否則 lookup 還在等
+   * DB 的訊息會在 buffer 剛清空、drain 回傳後才 enqueue 而靜默遺失。
+   */
+  private saveInFlightCount = 0;
+  /**
+   * 第 6 輪審查 BV：訊息 drain 迴圈已結束。之後才到的 enqueue 不會再被
+   * flush——直接丟棄並記錄；這些訊息在 drain 結束時已以 saveInFlightCount
+   * 計入 dropped，這裡不再重複累計回傳值，只累計 lateDropAfterDrainCount 供 log。
+   */
+  private messageDrainClosed = false;
+  private lateDropAfterDrainCount = 0;
   private watchTimeFlushPromise: Promise<number> | null = null;
   private watchTimeInFlightCount = 0;
   private fingerprintEvictionCount = 0;
@@ -593,6 +606,8 @@ export class ViewerMessageRepository {
       ? MessageParser.fromRawMessage(messageInput)
       : messageInput;
 
+    // 第 6 輪審查 BV：進行中計數涵蓋 lookup 到 enqueue，finally 遞減。
+    this.saveInFlightCount += 1;
     try {
       // 1. 使用快取查找 Viewer（避免重複 DB 查詢）
       const lookup = await this.getCachedViewerId(message.twitchUserId);
@@ -642,6 +657,8 @@ export class ViewerMessageRepository {
       // Message counts are now fetched via React Query refetchInterval instead
     } catch (error) {
       logger.error("ViewerMessage", "儲存訊息失敗", error);
+    } finally {
+      this.saveInFlightCount -= 1;
     }
   }
 
@@ -677,13 +694,23 @@ export class ViewerMessageRepository {
         await this.flushPromise;
       }
       await this.flushBuffers();
-      if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
+      // 第 6 輪審查 BV：buffer 空還不夠，saveMessage 進行中的訊息稍後才會
+      // enqueue；兩者都歸零才結束（仍受 deadline 約束）。
+      if (
+        this.messageBuffer.length === 0 &&
+        this.retryBuffer.length === 0 &&
+        this.saveInFlightCount === 0
+      ) {
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
-    let dropped = this.messageBuffer.length + this.retryBuffer.length;
+    // 第 6 輪審查 BV：關閉訊息入口後，期限內沒完成的 saveMessage 一律視為遺失
+    // 計入 dropped（上界：其中可能有本來就會被 skip 的訊息）；之後真的到達
+    // enqueueMessage 時只丟棄並記錄，不重複計數。
+    this.messageDrainClosed = true;
+    let dropped = this.messageBuffer.length + this.retryBuffer.length + this.saveInFlightCount;
     this.messageBuffer = [];
     this.retryBuffer = [];
 
@@ -736,6 +763,18 @@ export class ViewerMessageRepository {
   }
 
   private enqueueMessage(message: BufferedMessage): void {
+    // 第 6 輪審查 BV：drain 已結束，buffer 不會再被 flush；明確丟棄並記錄，
+    // 而不是放進 buffer 靜默遺失。已在 drainForShutdown 以進行中筆數計入 dropped。
+    if (this.messageDrainClosed) {
+      this.lateDropAfterDrainCount += 1;
+      logger.warn(
+        "ViewerMessage",
+        `關機排水結束後才到達的訊息已丟棄（累計 ${this.lateDropAfterDrainCount} 筆，` +
+          `channel=${message.channelName}）`
+      );
+      return;
+    }
+
     if (this.messageBuffer.length >= MESSAGE_BATCH_SOFT_THRESHOLD && !this.flushInProgress) {
       this.flushBuffers().catch((err) =>
         logger.error("ViewerMessage", "高壓狀態下刷新訊息緩衝區失敗", err)
