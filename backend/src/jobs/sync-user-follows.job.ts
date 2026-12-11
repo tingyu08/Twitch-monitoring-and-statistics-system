@@ -644,6 +644,8 @@ export class SyncUserFollowsJob {
         where: {
           ownerType: "streamer",
           streamerId: { not: null },
+          // 第 5 輪審查 AQ：失效 token 不要每小時拿去打 Twitch
+          status: "active",
           scopes: { contains: "user:read:follows" },
         },
         include: { streamer: true, viewer: true },
@@ -695,6 +697,7 @@ export class SyncUserFollowsJob {
         where: {
           ownerType: "viewer",
           viewerId: { not: null },
+          status: "active",
           scopes: { contains: "user:read:follows" },
         },
         include: { viewer: true },
@@ -871,6 +874,13 @@ export class SyncUserFollowsJob {
 
       if (existingFollow) {
         existingFollowMap.delete(follow.broadcasterId);
+        // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
+        // isMonitored=false，cron 路徑原本只在新 follow 時恢復，頻道會
+        // 永久不被監控。既有 follow 也要恢復。
+        const channel = existingChannelMap.get(follow.broadcasterId);
+        if (channel && !channel.isMonitored) {
+          channelsToUpdate.push(channel.id);
+        }
       } else {
         newFollowedChannels.push(follow);
         const channel = existingChannelMap.get(follow.broadcasterId);

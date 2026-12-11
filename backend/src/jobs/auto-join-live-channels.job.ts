@@ -2,6 +2,7 @@ import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { chatListenerManager } from "../services/chat-listener-manager";
+import { twurpleChatService } from "../services/twitch-chat.service";
 import { logger } from "../utils/logger";
 
 // 每 5 分鐘執行，在第 2 分鐘觸發（錯開 Stream Status Job）
@@ -61,16 +62,24 @@ export class AutoJoinLiveChannelsJob {
         return;
       }
 
+      const joinedChannels = new Set(
+        twurpleChatService.getStatus().channels.map((name) => name.toLowerCase())
+      );
       for (const channel of monitoredChannels) {
         if (channel.isLive) {
+          // 第 5 輪審查 AQ：照樣呼叫 requestListen（保留狀態不一致時
+          // 重新 join 的自我修復），但只有真的要送 JOIN 時才等 600ms；
+          // 已加入的頻道每輪都等，500 個直播頻道一輪就超過排程間隔。
+          const alreadyJoined = joinedChannels.has(channel.channelName.toLowerCase());
           await chatListenerManager.requestListen(channel.channelName, {
             isLive: true,
             priority: 10,
           });
-          // 避免觸發 Twitch IRC 速率限制
-          // Twurple _joinRateLimiter: bucketSize=20, timeFrame=11000ms
-          // 11000ms / 600ms ≈ 18 joins/11s，安全低於 20 上限（原 300ms 會超限觸發 queue 警告）
-          await new Promise((resolve) => setTimeout(resolve, 600));
+          if (!alreadyJoined) {
+            // 避免觸發 Twitch IRC 速率限制
+            // Twurple _joinRateLimiter: bucketSize=20, timeFrame=11000ms
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
         } else {
           await chatListenerManager.stopListening(channel.channelName);
         }

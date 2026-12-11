@@ -8,6 +8,7 @@
  * - 獲取追蹤者數據
  */
 
+import { createHash } from "crypto";
 import type { ApiClient, HelixStream } from "@twurple/api";
 import { prisma } from "../db/prisma";
 import { encryptToken } from "../utils/crypto.utils";
@@ -376,7 +377,13 @@ class TwurpleHelixService {
     let api: ApiClient;
 
     if (tokenInfo) {
-      const cacheKey = `token:${tokenInfo.tokenId}`;
+      // 第 5 輪審查 AQ：cache key 加 token 指紋，重新授權/別處 refresh
+      // 後不要一直用舊憑證的 ApiClient。
+      const tokenFingerprint = createHash("sha256")
+        .update(tokenInfo.refreshToken)
+        .digest("hex")
+        .slice(0, 16);
+      const cacheKey = `token:${tokenInfo.tokenId}:${tokenFingerprint}`;
       const cachedClient = this.getRememberedUserApiClient(cacheKey);
       if (cachedClient) {
         return cachedClient;
