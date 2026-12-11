@@ -638,6 +638,8 @@ interface GameStatsRow {
 }
 
 interface SessionAnalyticsRow {
+  // 第 6 輪審查 BO N1：帶出場次 id，讓前端以 sessionId 查小時分佈
+  id: string;
   startedAt: Date;
   durationSeconds: number | null;
   avgViewers: number | null;
@@ -705,6 +707,7 @@ async function getGameStatsByChannelId(
 
 function buildViewerTrendsFromSessions(sessions: SessionAnalyticsRow[]): ViewerTrendPoint[] {
   return sessions.map((session) => ({
+    sessionId: session.id,
     date: session.startedAt.toISOString(),
     title: session.title || "Untitled",
     avgViewers: session.avgViewers || 0,
@@ -762,6 +765,8 @@ export async function getChannelGameStats(
 }
 
 export interface ViewerTrendPoint {
+  /** 第 6 輪審查 BO N1：StreamSession id，供 stream-hourly?sessionId= 精準查詢 */
+  sessionId: string;
   date: string;
   title: string;
   avgViewers: number;
@@ -793,6 +798,7 @@ export async function getChannelViewerTrends(
           startedAt: { gte: cutoffDate },
         },
         select: {
+          id: true,
           startedAt: true,
           title: true,
           avgViewers: true,
@@ -829,6 +835,7 @@ export async function getChannelGameStatsAndViewerTrends(
             startedAt: { gte: cutoffDate },
           },
           select: {
+            id: true,
             startedAt: true,
             title: true,
             avgViewers: true,
@@ -873,6 +880,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
             startedAt: { gte: startDate, lt: endDateExclusive },
           },
           select: {
+            id: true,
             startedAt: true,
             title: true,
             avgViewers: true,

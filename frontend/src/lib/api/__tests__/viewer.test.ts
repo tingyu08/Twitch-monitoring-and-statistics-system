@@ -825,16 +825,43 @@ describe("viewer api", () => {
       const payload = [{ timestamp: "2025-01-01T00:00:00Z", viewers: 12 }];
       mockHttpClient.mockResolvedValueOnce(payload);
 
-      const result = await viewerApi.getChannelStreamHourlyStats("ch-h", "2025-01-01");
+      const result = await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01" });
 
       expect(result).toEqual(payload);
       expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-h/stream-hourly?date=2025-01-01");
     });
 
+    // 第 6 輪審查 BO N1：有 sessionId 時優先以 sessionId 查詢，不再送 date
+    it("prefers sessionId over date for stream hourly stats", async () => {
+      mockHttpClient.mockResolvedValueOnce([]);
+
+      await viewerApi.getChannelStreamHourlyStats("ch-h", {
+        sessionId: "sess-2",
+        date: "2025-01-01T18:00:00.000Z",
+      });
+
+      expect(mockHttpClient).toHaveBeenCalledWith(
+        "/api/streamer/ch-h/stream-hourly?sessionId=sess-2"
+      );
+    });
+
+    it("encodes legacy ISO timestamp date and skips request without target", async () => {
+      mockHttpClient.mockResolvedValueOnce([]);
+
+      await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01T18:00:00.000Z" });
+      expect(mockHttpClient).toHaveBeenCalledWith(
+        "/api/streamer/ch-h/stream-hourly?date=2025-01-01T18%3A00%3A00.000Z"
+      );
+
+      mockHttpClient.mockClear();
+      await expect(viewerApi.getChannelStreamHourlyStats("ch-h", {})).resolves.toBeNull();
+      expect(mockHttpClient).not.toHaveBeenCalled();
+    });
+
     it("returns null when fetching stream hourly stats fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("hourly failed"));
 
-      const result = await viewerApi.getChannelStreamHourlyStats("ch-h", "2025-01-01");
+      const result = await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01" });
 
       expect(result).toBeNull();
       expect(warnSpy).toHaveBeenCalledWith(

@@ -88,6 +88,8 @@ describe("ViewerDashboardPage", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-03-12T12:00:00.000Z"));
+    // 第 6 輪審查 BO N4：預設成功（真實 API 成功時回 { success: true, ... }，失敗回 null）
+    mockSetListenChannels.mockResolvedValue({ success: true, message: "ok", listening: [] });
 
     mockAuthLoading = false;
     mockAuthUser = {
@@ -314,6 +316,33 @@ describe("ViewerDashboardPage", () => {
       socketHandlers.get("stream.online")?.({ channelName: "livealpha" });
       unmount();
     });
+  });
+
+  // 第 6 輪審查 BO N4：通知失敗（回 null）要還原去重 key，下次輪詢同一清單仍會重送；
+  // 成功之後同一清單則不再重送。
+  it("re-sends listen channels on the next poll when the previous notification failed", async () => {
+    mockChannels = buildChannels().slice(0, 2);
+    mockSetListenChannels.mockResolvedValueOnce(null);
+
+    const { rerender } = render(<ViewerDashboardPage />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(1);
+
+    mockChannels = [...mockChannels];
+    rerender(<ViewerDashboardPage />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
+
+    mockChannels = [...mockChannels];
+    rerender(<ViewerDashboardPage />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
   });
 
   it("updates channels by channelName and tolerates null channel collections", async () => {

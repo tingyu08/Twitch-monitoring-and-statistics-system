@@ -469,6 +469,7 @@ describe("streamer-stats.controller", () => {
     it("uses fallback values for null title/category/viewer fields", async () => {
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
         {
+          id: "sess-1",
           startedAt: new Date("2026-01-02T10:00:00Z"),
           title: null,
           category: null,
@@ -490,6 +491,8 @@ describe("streamer-stats.controller", () => {
         durationHours: number;
       }>;
       expect(data[0]).toMatchObject({
+        // 第 6 輪審查 BO N1：公開 viewer-trends 也帶 sessionId
+        sessionId: "sess-1",
         title: "Untitled",
         category: "Just Chatting",
         avgViewers: 0,
@@ -512,7 +515,15 @@ describe("streamer-stats.controller", () => {
     });
 
     // 第 6 輪審查 BK N3：date 必須是 YYYY-MM-DD 且為真實日期。
-    it.each(["2026-02-30", "2026-13-01", "2026-1-1", "not-a-date", "2026-01-01T00:00:00Z"])(
+    // 第 6 輪審查 BO N1：另相容舊前端的 UTC ISO timestamp，但非 UTC / 無效時間仍拒絕。
+    it.each([
+      "2026-02-30",
+      "2026-13-01",
+      "2026-1-1",
+      "not-a-date",
+      "2026-01-01T00:00:00",
+      "2026-01-01T25:00:00Z",
+    ])(
       "returns 400 for invalid date %p",
       async (date) => {
         const req = { params: { streamerId: "ch1" }, query: { date } } as unknown as Request;
@@ -539,9 +550,6 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.json).toHaveBeenCalledWith([]);
@@ -563,9 +571,6 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.json).toHaveBeenCalled();
@@ -586,9 +591,6 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.json).toHaveBeenCalled();
@@ -609,9 +611,6 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ viewers: number }>;
@@ -632,11 +631,91 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
+      expect(res.json).toHaveBeenCalledWith([]);
+    });
+
+    // 第 6 輪審查 BO N1：sessionId 路徑
+    describe("sessionId", () => {
+      const sessionRow = (id: string, startedAt: string) => ({
+        id,
+        startedAt: new Date(startedAt),
+        durationSeconds: 3600,
+        avgViewers: 100,
+        peakViewers: 150,
+        metrics: [{ timestamp: new Date(startedAt), viewerCount: id === "s2" ? 222 : 111 }],
+      });
+
+      it("queries by id scoped to the channel and caches per session", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(
+          sessionRow("s2", "2026-01-01T18:00:00Z")
+        );
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { sessionId: "s2", date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(prisma.streamSession.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: "s2", channelId: "ch1" } })
+        );
+        expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+          "channel:ch1:streamhourly:session:s2",
+          expect.any(Function),
+          expect.any(Number),
+          expect.any(Array)
+        );
+        expect(res.json).toHaveBeenCalledWith([
+          { timestamp: "2026-01-01T18:00:00.000Z", viewers: 222 },
+        ]);
+      });
+
+      it("returns 404 when session does not exist or belongs to another channel", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { sessionId: "other-channel-session" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(res.json).toHaveBeenCalledWith({ error: "Session not found" });
+      });
+
+      it.each(["a b", "x".repeat(65), "s1;drop", "../s1"])(
+        "returns 400 for malformed sessionId %p",
+        async (sessionId) => {
+          const req = { params: { streamerId: "ch1" }, query: { sessionId } } as unknown as Request;
+          const res = mockRes();
+          await getPublicStreamHourlyHandler(req, res);
+          expect(res.status).toHaveBeenCalledWith(400);
+          expect(prisma.streamSession.findFirst).not.toHaveBeenCalled();
+        }
+      );
+    });
+
+    // 第 6 輪審查 BO N1：舊前端傳完整 ISO timestamp（BFF ViewerTrendPoint.date）
+    it("accepts legacy full ISO timestamp and searches from that instant", async () => {
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+      const req = {
+        params: { streamerId: "ch1" },
+        query: { date: "2026-01-01T18:00:00.000Z" },
+      } as unknown as Request;
+      const res = mockRes();
+      await getPublicStreamHourlyHandler(req, res);
+      expect(res.status).not.toHaveBeenCalled();
+      expect(prisma.streamSession.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            channelId: "ch1",
+            startedAt: {
+              gte: new Date("2026-01-01T18:00:00.000Z"),
+              lt: new Date("2026-01-02T18:00:00.000Z"),
+            },
+          },
+        })
+      );
       expect(res.json).toHaveBeenCalledWith([]);
     });
 
@@ -646,9 +725,6 @@ describe("streamer-stats.controller", () => {
         params: { streamerId: "ch1" },
         query: { date: "2026-01-01" },
       } as unknown as Request;
-      (getSingleStringValue as jest.Mock)
-        .mockReturnValueOnce("ch1")
-        .mockReturnValueOnce("2026-01-01");
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(500);

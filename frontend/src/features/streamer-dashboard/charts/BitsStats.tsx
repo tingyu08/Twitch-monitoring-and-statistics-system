@@ -38,6 +38,9 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
 
     const fetchData = async () => {
       setLoading(true);
+      // 第 6 輪審查 BO N3：重新抓取（days 變更）時先清掉上一次的錯誤，
+      // 否則成功後仍卡在錯誤畫面（比照 RevenueOverview）。
+      setError(null);
       try {
         // 開發環境直接連接後端以避免 Next.js rewrites 延遲
         const [bitsRes, supportersRes] = await Promise.all([

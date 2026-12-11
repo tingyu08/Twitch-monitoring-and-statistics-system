@@ -12,24 +12,45 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   channelId: string;
   date: string | null;
+  /** 第 6 輪審查 BO N1：以場次 id 查詢；缺少時（舊快取資料）退回 date */
+  sessionId?: string | null;
   title: string | null;
 }
 
-export function StreamHourlyDialog({ open, onOpenChange, channelId, date, title }: Props) {
+export function StreamHourlyDialog({
+  open,
+  onOpenChange,
+  channelId,
+  date,
+  sessionId,
+  title,
+}: Props) {
   const t = useTranslations();
   const [data, setData] = useState<HourlyViewerStat[]>([]);
   const [loading, setLoading] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open && channelId && date) {
-      setLoading(true);
-      viewerApi
-        .getChannelStreamHourlyStats(channelId, date)
-        .then((res) => setData(res || []))
-        .finally(() => setLoading(false));
+    if (!open || !channelId || (!sessionId && !date)) {
+      return;
     }
-  }, [open, channelId, date]);
+    // 第 6 輪審查 BO N2：切換場次時先清掉上一場資料，並以 cancelled 旗標丟棄
+    // 過期回應，避免較慢的舊請求覆蓋新場次的圖表或提前關掉 loading。
+    let cancelled = false;
+    setData([]);
+    setLoading(true);
+    viewerApi
+      .getChannelStreamHourlyStats(channelId, sessionId ? { sessionId } : { date })
+      .then((res) => {
+        if (!cancelled) setData(res || []);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, channelId, date, sessionId]);
 
   // Handle overlay click to close
   const handleOverlayClick = (e: React.MouseEvent) => {

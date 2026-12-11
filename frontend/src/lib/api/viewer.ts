@@ -10,6 +10,8 @@ function formatLocalDate(date: Date): string {
 export type GameStats = StreamerGameStats;
 
 export interface ViewerTrendPoint {
+  /** 第 6 輪審查 BO N1：StreamSession id，用於查該場小時分佈（舊快取資料可能缺） */
+  sessionId?: string;
   date: string;
   title: string;
   avgViewers: number;
@@ -590,11 +592,21 @@ export const viewerApi = {
    */
   async getChannelStreamHourlyStats(
     channelId: string,
-    date: string
+    target: { sessionId?: string | null; date?: string | null }
   ): Promise<HourlyViewerStat[] | null> {
+    // 第 6 輪審查 BO N1：優先以 sessionId 精準指定場次（同日多場也正確）；
+    // date 只作為舊快取資料（沒有 sessionId）的相容退路。
+    const params = new URLSearchParams();
+    if (target.sessionId) {
+      params.set("sessionId", target.sessionId);
+    } else if (target.date) {
+      params.set("date", target.date);
+    } else {
+      return null;
+    }
     try {
       return await httpClient<HourlyViewerStat[]>(
-        `/api/streamer/${channelId}/stream-hourly?date=${date}`
+        `/api/streamer/${channelId}/stream-hourly?${params.toString()}`
       );
     } catch (err) {
       console.warn("Failed to fetch stream hourly stats", err);

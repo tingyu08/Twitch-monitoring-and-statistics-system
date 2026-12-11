@@ -466,6 +466,8 @@ export default function ViewerChannelStatsPage() {
           onOpenChange={setIsHourlyModalOpen}
           channelId={channelId || ""}
           date={selectedStream?.date || null}
+          // 第 6 輪審查 BO N1：改以場次 id 查小時分佈
+          sessionId={selectedStream?.sessionId || null}
           title={selectedStream?.title || null}
         />
 
