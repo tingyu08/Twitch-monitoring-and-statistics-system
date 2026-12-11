@@ -7,6 +7,7 @@
 
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { assertSeedTargetAllowed } from "../src/utils/seed-guard";
 
 // 資料庫為 PostgreSQL（VM 本機），連線字串由 DATABASE_URL 提供，
 // 與 src/db/prisma.ts 使用同一個 adapter。
@@ -15,6 +16,11 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error("DATABASE_URL 環境變數未設定，請設定 PostgreSQL 連線字串");
 }
+
+// 第 4 輪審查 U：seed 會清空多張表，連線前先確認目標不是正式 DB
+// （正式 DB 就在本機，host 是 localhost 不能當安全依據）。
+const seedTarget = assertSeedTargetAllowed(databaseUrl);
+console.log(`Seed 目標：${seedTarget.host}/${seedTarget.database}`);
 
 const adapter = new PrismaPg({ connectionString: databaseUrl });
 
