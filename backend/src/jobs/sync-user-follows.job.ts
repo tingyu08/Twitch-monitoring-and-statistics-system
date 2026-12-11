@@ -244,6 +244,12 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
       if (parsed.liveStatusRefreshPending) {
         scheduleLiveStatusRefresh();
       }
+
+      // 第 6 輪審查 BI：關機存下的 summary 待辦重啟後要排 flush，
+      // 否則要等之後別人的追蹤變動才會一起刷新，summary 一直是舊的。
+      if (pendingSummaryRefreshViewerIds.size > 0) {
+        scheduleSummaryFlushTimer();
+      }
     } catch {
       // ignore if state file does not exist or invalid
     } finally {
@@ -327,6 +333,19 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   await persistMaintenanceState();
 }
 
+function scheduleSummaryFlushTimer(): void {
+  if (summaryRefreshTimer) {
+    return;
+  }
+  summaryRefreshTimer = setTimeout(() => {
+    summaryRefreshTimer = null;
+    void flushPendingSummaryRefreshes().catch((err) =>
+      logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
+    );
+  }, SUMMARY_REFRESH_DEBOUNCE_MS);
+  summaryRefreshTimer.unref?.();
+}
+
 function scheduleSummaryRefresh(viewerId: string): void {
   void ensureMaintenanceStateLoaded().catch((err) =>
     logger.warn("Jobs", "ensureMaintenanceStateLoaded failed in scheduleSummaryRefresh", err)
@@ -336,18 +355,7 @@ function scheduleSummaryRefresh(viewerId: string): void {
     logger.warn("Jobs", "persistMaintenanceState failed in scheduleSummaryRefresh", err)
   );
 
-  if (summaryRefreshTimer) {
-    return;
-  }
-
-  summaryRefreshTimer = setTimeout(() => {
-    summaryRefreshTimer = null;
-    void flushPendingSummaryRefreshes().catch((err) =>
-      logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
-    );
-  }, SUMMARY_REFRESH_DEBOUNCE_MS);
-
-  summaryRefreshTimer.unref?.();
+  scheduleSummaryFlushTimer();
 }
 
 async function flushLiveStatusRefresh(): Promise<void> {

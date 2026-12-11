@@ -108,7 +108,11 @@ class BullMQDataExportQueueAdapter implements DataExportQueueAdapter {
       "data-export",
       async (job: { data: DataExportJobData }) => processor(job.data),
       {
-        connection: this.connection,
+        connection: {
+          ...this.connection,
+          maxRetriesPerRequest: null,
+          enableOfflineQueue: true,
+        },
         concurrency: 1,
       }
     );

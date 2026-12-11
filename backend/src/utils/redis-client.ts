@@ -398,8 +398,14 @@ export function getBullMQConnectionOptions(): RedisOptions | null {
       username: url.username || undefined,
       password: url.password || undefined,
       db: url.pathname && url.pathname !== "/" ? Number(url.pathname.slice(1)) || 0 : 0,
-      maxRetriesPerRequest: null,
+      // 第 6 輪審查 BI：producer 連線不可無限排隊。maxRetriesPerRequest
+      // null + offline queue 預設開啟時，Redis 斷線會讓 queue.add/
+      // getJobCounts 永遠不 resolve，匯出請求與 cron 入列卡死。
+      // Worker 端在 adapter 內覆寫回 null（BullMQ 阻塞命令需要）。
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
       enableReadyCheck: true,
+      ...(url.protocol === "rediss:" ? { tls: {} } : {}),
     };
   } catch {
     logger.warn("Redis", "Invalid REDIS_URL for BullMQ, fallback to memory queue");

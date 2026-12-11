@@ -146,10 +146,23 @@ export async function runGracefulShutdown(
     }
   }
 
-  // 6. 關 queue workers。
+  // 6. 關 queue workers。第 6 輪審查 BI：必須有期限，worker.close()
+  // 等進行中 job 或 Redis 斷線時可能卡住，讓 force-exit 以 exit(1)
+  // 結束、Prisma disconnect 跑不到。預算為尾段保留扣掉 DB 保留。
+  const queueBudgetMs = Math.max(
+    0,
+    startedAt + deadlineMs - PRISMA_DISCONNECT_RESERVE_MS - Date.now()
+  );
   try {
-    await deps.shutdownQueues();
-    record("shutdown-queues", true);
+    const queueResult = await Promise.race([
+      deps.shutdownQueues().then((): "done" => "done"),
+      sleep(queueBudgetMs).then((): "timeout" => "timeout"),
+    ]);
+    if (queueResult === "timeout") {
+      record("shutdown-queues", false, "超過關閉期限，繼續關閉");
+    } else {
+      record("shutdown-queues", true);
+    }
   } catch (error) {
     record("shutdown-queues", false, errorDetail(error));
   }
