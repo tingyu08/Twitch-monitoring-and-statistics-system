@@ -776,11 +776,15 @@ export class ViewerMessageRepository {
 
       const now = Date.now();
       const dedupedBatch: BufferedMessage[] = [];
+      // 第 5 輪審查 AM：同批內 fingerprint 相同也要擋（多條 IRC 連線
+      // 同時收同一則訊息時，isRecentDuplicate 只擋已寫入過的）。
+      const batchFingerprints = new Set<string>();
       for (const msg of resolvedBatch) {
         const fingerprint = msg.fingerprint || this.buildMessageFingerprint(msg);
-        if (this.isRecentDuplicate(fingerprint, now)) {
+        if (batchFingerprints.has(fingerprint) || this.isRecentDuplicate(fingerprint, now)) {
           continue;
         }
+        batchFingerprints.add(fingerprint);
 
         dedupedBatch.push({
           ...msg,

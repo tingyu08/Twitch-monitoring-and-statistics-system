@@ -194,6 +194,19 @@ export class TwurpleChatService {
    */
   public async initialize(maxRetries = 3, retryDelayMs = 5000): Promise<void> {
     if (this.initializing) return;
+    // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
+    // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
+    // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
+    // currentTokenId 指向不存在的列，必須重建。
+    if (this.isConnected && this.chatClient && this.currentTokenId) {
+      const current = await prisma.twitchToken.findUnique({
+        where: { id: this.currentTokenId },
+        select: { status: true },
+      });
+      if (current?.status === TokenStatus.ACTIVE) {
+        return;
+      }
+    }
     this.initializing = true;
     try {
       const triedTokenIds: string[] = [];
@@ -333,8 +346,8 @@ export class TwurpleChatService {
       ) => {
         logger.info("Twurple Chat", `Token 已刷新：${userId}`);
 
-        // 更新資料庫中的 Token
-        await prisma.twitchToken.update({
+        // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
+        await prisma.twitchToken.updateMany({
           where: { id: tokenRecord.id },
           data: {
             accessToken: encryptToken(newTokenData.accessToken),
@@ -356,6 +369,8 @@ export class TwurpleChatService {
     // 第 3 輪審查 M5：刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
     // 時只會靜默斷線、DB 狀態不更新。
     authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
+      // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
+      if (this.currentTokenId !== tokenRecord.id) return;
       logger.error("Twurple Chat", "Token 刷新失敗", error);
       // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
       if (isAuthError(error)) {
@@ -378,7 +393,16 @@ export class TwurpleChatService {
       ["chat"]
     );
 
-    // 建立 Chat Client
+    // 建立 Chat Client（先 quit 舊的，避免多條連線同時收訊息重複計數）
+    if (this.chatClient) {
+      try {
+        this.chatClient.quit();
+      } catch {
+        // 舊 client 已斷線時 quit 可能 throw，忽略
+      }
+      this.chatClient = null;
+      this.isConnected = false;
+    }
     this.chatClient = new ChatClient({
       authProvider,
       channels: [], // 初始為空，稍後動態加入
@@ -418,49 +442,59 @@ export class TwurpleChatService {
    */
   private setupEventHandlers(): void {
     if (!this.chatClient) return;
+    // AM：handler 綁在 this 上，舊 client quit 後的事件不能覆蓋新 client
+    // 狀態（onDisconnect 把 isConnected 設 false 等），每個 handler 先驗身分。
+    const client = this.chatClient;
+    const isCurrent = () => client === this.chatClient;
 
     // 監聽一般訊息
-    this.chatClient.onMessage(
+    client.onMessage(
       (channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+        if (!isCurrent()) return;
         this.handleMessage(channel, user, text, msg);
       }
     );
 
     // 監聯訂閱事件
-    this.chatClient.onSub(
+    client.onSub(
       (channel: string, user: string, subInfo: TwitchSubInfo, msg: TwitchChatMessage | null) => {
+        if (!isCurrent()) return;
         this.handleSubscription(channel, user, subInfo, msg);
       }
     );
 
     // 監聽續訂事件
-    this.chatClient.onResub(
+    client.onResub(
       (channel: string, user: string, subInfo: TwitchSubInfo, msg: TwitchChatMessage | null) => {
+        if (!isCurrent()) return;
         this.handleSubscription(channel, user, subInfo, msg);
       }
     );
 
     // 監聽贈送訂閱
-    this.chatClient.onSubGift(
+    client.onSubGift(
       (
         channel: string,
         user: string,
         subInfo: TwitchGiftSubInfo,
         msg: TwitchChatMessage | null
       ) => {
+        if (!isCurrent()) return;
         this.handleGiftSub(channel, user, subInfo, msg);
       }
     );
 
     // 監聽揪團 (Raid)
-    this.chatClient.onRaid(
+    client.onRaid(
       (channel: string, user: string, raidInfo: TwitchRaidInfo, msg: TwitchChatMessage | null) => {
+        if (!isCurrent()) return;
         this.handleRaid(channel, user, raidInfo, msg);
       }
     );
 
     // 監聽斷線事件
-    this.chatClient.onDisconnect((manually: boolean, reason: Error | undefined) => {
+    client.onDisconnect((manually: boolean, reason: Error | undefined) => {
+      if (!isCurrent()) return;
       this.isConnected = false;
       if (!manually) {
         logger.warn("Twurple Chat", `已斷線：${reason}`);
@@ -468,7 +502,8 @@ export class TwurpleChatService {
     });
 
     // 監聽重連事件
-    this.chatClient.onConnect(() => {
+    client.onConnect(() => {
+      if (!isCurrent()) return;
       this.isConnected = true;
       logger.info("Twurple Chat", "已連接/重連");
       void this.rejoinTrackedChannels();
@@ -477,8 +512,9 @@ export class TwurpleChatService {
     // 監聽驗證失敗（第 3 輪審查 M5：`connect()` 在驗證完成前就回傳，IRC
     // 驗證失敗不會 reject，要靠這個事件；Twurple 自己也會用 backoff 重試，
     // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
-    if (typeof this.chatClient.onAuthenticationFailure === "function") {
-      this.chatClient.onAuthenticationFailure((text: string, retryCount: number) => {
+    if (typeof client.onAuthenticationFailure === "function") {
+      client.onAuthenticationFailure((text: string, retryCount: number) => {
+        if (!isCurrent()) return;
         void this.handleAuthenticationFailure(text, retryCount);
       });
     }
@@ -725,7 +761,7 @@ export class TwurpleChatService {
         displayName: subInfo.displayName || user,
         messageText: subInfo.message || "",
         messageType: "SUBSCRIPTION",
-        timestamp: new Date(),
+        timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
@@ -762,7 +798,7 @@ export class TwurpleChatService {
         displayName: subInfo.gifterDisplayName || user,
         messageText: `Gifted sub to ${subInfo.displayName}`,
         messageType: "GIFT_SUBSCRIPTION",
-        timestamp: new Date(),
+        timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
@@ -799,7 +835,7 @@ export class TwurpleChatService {
         displayName: raidInfo.displayName || user,
         messageText: `Raid with ${viewerCount} viewers`,
         messageType: "RAID",
-        timestamp: new Date(),
+        timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
