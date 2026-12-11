@@ -82,6 +82,9 @@ const HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS = Number(
 const heartbeatBuffer = new Map<string, PendingHeartbeat>();
 let heartbeatFlushTimer: NodeJS.Timeout | null = null;
 let isHeartbeatFlushing = false;
+let heartbeatFlushPromise: Promise<PendingHeartbeat[]> | null = null;
+let heartbeatInFlightCount = 0;
+let heartbeatAccepting = true;
 let heartbeatDedupCleanupTimer: NodeJS.Timeout | null = null;
 let heartbeatFlushFailureCount = 0;
 
@@ -202,6 +205,9 @@ function ensureHeartbeatDedupCleanupTimer(): void {
 }
 
 function scheduleHeartbeatFlush(): void {
+  if (!heartbeatAccepting) {
+    return;
+  }
   ensureHeartbeatDedupCleanupTimer();
 
   if (heartbeatFlushTimer) {
@@ -665,10 +671,8 @@ function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
   }
 }
 
-/* exported for testing only */
-export async function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
-  /* istanbul ignore next - defensive reentry/empty-buffer guard */
-  if (isHeartbeatFlushing || heartbeatBuffer.size === 0) {
+async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
+  if (heartbeatBuffer.size === 0) {
     return [];
   }
 
@@ -676,6 +680,7 @@ export async function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
   let entries: Array<[string, PendingHeartbeat]> = [];
   try {
     entries = Array.from(heartbeatBuffer.entries()).slice(0, HEARTBEAT_FLUSH_BATCH_SIZE);
+    heartbeatInFlightCount = entries.length;
     for (const [key] of entries) {
       heartbeatBuffer.delete(key);
     }
@@ -737,10 +742,98 @@ export async function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
     return written;
   } finally {
     isHeartbeatFlushing = false;
-    if (heartbeatBuffer.size > 0) {
+    heartbeatInFlightCount = 0;
+    if (heartbeatAccepting && heartbeatBuffer.size > 0) {
       scheduleHeartbeatFlush();
     }
   }
+}
+
+/* exported for testing only */
+export function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
+  if (heartbeatFlushPromise) {
+    return heartbeatFlushPromise;
+  }
+  const promise = flushHeartbeatBufferOnce().finally(() => {
+    if (heartbeatFlushPromise === promise) {
+      heartbeatFlushPromise = null;
+    }
+  });
+  heartbeatFlushPromise = promise;
+  return promise;
+}
+
+/**
+ * 第 5 輪審查 AH：關機一開始就停止接受新心跳。handler 之後回 503，
+ * extension 會把 session 放進 pending 重試，不會像回 200 後遺失。
+ * 已在 handler 內 await channel lookup 的請求，會在寫入 buffer 前再檢查一次。
+ */
+export function stopAcceptingHeartbeats(): void {
+  heartbeatAccepting = false;
+  if (heartbeatFlushTimer) {
+    clearTimeout(heartbeatFlushTimer);
+    heartbeatFlushTimer = null;
+  }
+}
+
+async function awaitWithDeadline<T>(
+  promise: Promise<T>,
+  deadlineAt: number
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  const remainingMs = deadlineAt - Date.now();
+  if (remainingMs <= 0) {
+    return { timedOut: true };
+  }
+  let timeoutId: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timeoutId = setTimeout(() => resolve({ timedOut: true }), remainingMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+/**
+ * 第 5 輪審查 AH：關機時排乾已回 200 的心跳 buffer。
+ * 先等 timer 觸發的進行中 flush，再逐批 flush；DB 故障導致整批 requeue
+ * 且 buffer 沒變小時立即停止，避免在關機期限內無限重試。
+ */
+export async function drainHeartbeatsForShutdown(
+  deadlineMs: number
+): Promise<{ dropped: number }> {
+  stopAcceptingHeartbeats();
+  const deadlineAt = Date.now() + Math.max(0, deadlineMs);
+
+  while (heartbeatBuffer.size > 0 || heartbeatFlushPromise) {
+    if (Date.now() >= deadlineAt) {
+      break;
+    }
+    const before = heartbeatBuffer.size + heartbeatInFlightCount;
+    try {
+      const result = await awaitWithDeadline(flushHeartbeatBuffer(), deadlineAt);
+      if (result.timedOut) {
+        break;
+      }
+    } catch (error) {
+      logger.warn("EXTENSION", "Heartbeat drain flush failed", error);
+      break;
+    }
+    const after = heartbeatBuffer.size + heartbeatInFlightCount;
+    if (after === 0) {
+      break;
+    }
+    if (after >= before) {
+      break;
+    }
+  }
+
+  return { dropped: heartbeatBuffer.size + heartbeatInFlightCount };
 }
 
 async function getCachedChannelId(channelName: string): Promise<string | null> {
@@ -849,6 +942,9 @@ export function _resetHeartbeatStateForTesting(): void {
   heartbeatDedupCache.clear();
   channelIdCache.clear();
   isHeartbeatFlushing = false;
+  heartbeatFlushPromise = null;
+  heartbeatInFlightCount = 0;
+  heartbeatAccepting = true;
   heartbeatFlushFailureCount = 0;
 }
 
@@ -858,6 +954,13 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     const viewerId = req.extensionUser?.viewerId;
     if (!viewerId) {
       res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+
+    // 第 5 輪審查 AH：關機後回 503 讓 extension pending 重試，不要回 200
+    // 把資料放進即將消失的記憶體 buffer。
+    if (!heartbeatAccepting) {
+      res.status(503).json({ error: "Server is shutting down, please retry later" });
       return;
     }
 
@@ -928,6 +1031,14 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     if (!channelId) {
       logger.debug("EXTENSION", `Channel not found: ${channelName}`);
       res.json({ success: true, message: "Channel not tracked" });
+      return;
+    }
+
+    // 第 5 輪審查 AH：channel lookup await 期間可能開始關機；寫入 buffer
+    // 前再檢查一次，且必須在 isDuplicateHeartbeat 之前，避免 503 占用 dedup key。
+    // 從這裡到 heartbeatBuffer.set 全是同步程式碼，不會再被 drain 插隊。
+    if (!heartbeatAccepting) {
+      res.status(503).json({ error: "Server is shutting down, please retry later" });
       return;
     }
 

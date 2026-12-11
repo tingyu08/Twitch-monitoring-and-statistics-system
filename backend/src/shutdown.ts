@@ -13,6 +13,8 @@ import type { Server } from "http";
 import { logger } from "./utils/logger";
 
 export interface ShutdownDeps {
+  /** 關機一開始就停止接受新心跳（extension controller）。 */
+  stopAcceptingHeartbeats: () => void;
   /** 停掉所有 cron（./jobs 的 stopAllJobs）。 */
   stopAllJobs: () => void;
   /** 斷開聊天監聽（ChatListenerManager.shutdown）。 */
@@ -22,6 +24,8 @@ export interface ShutdownDeps {
   shutdownGateway: () => Promise<void>;
   /** 排乾訊息 buffer，超過期限回傳丟棄數。 */
   drainMessages: (deadlineMs: number) => Promise<{ dropped: number }>;
+  /** 排乾 extension 心跳 buffer，超過期限回傳丟棄數。 */
+  drainHeartbeats: (deadlineMs: number) => Promise<{ dropped: number }>;
   /** 關掉 queue workers。 */
   shutdownQueues: () => Promise<void>;
   /** 斷開 Prisma。 */
@@ -62,6 +66,15 @@ export async function runGracefulShutdown(
   const errorDetail = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
 
+  // 0. 先停止接受新心跳。已建立的 keep-alive 連線在後續步驟期間仍可能
+  // 送進請求；回 503 讓 extension pending 重試，避免回 200 後遺失。
+  try {
+    deps.stopAcceptingHeartbeats();
+    record("stop-heartbeats", true);
+  } catch (error) {
+    record("stop-heartbeats", false, errorDetail(error));
+  }
+
   // 1. 停定時任務，不再產生新工作。
   try {
     deps.stopAllJobs();
@@ -93,27 +106,44 @@ export async function runGracefulShutdown(
     record("close-websocket", false, errorDetail(error));
   }
 
-  // 5. 排乾訊息 buffer。絕對期限 = 開始時間 + 總期限 − 後段保留；
-  // drain 自己跑超過時用 race 放行（強制退出計時器是最後防線），
-  // 但 $disconnect 一定會跑到。
+  // 5. 並行排乾訊息與心跳 buffer，共用同一絕對期限（開始時間 + 總期限
+  // − 後段保留）；drain 自己跑超過時用 race 放行（強制退出計時器是最後
+  // 防線），但 $disconnect 一定會跑到。
   const drainBudgetMs = Math.max(
     0,
     startedAt + deadlineMs - SHUTDOWN_TAIL_RESERVE_MS - Date.now()
   );
-  try {
-    const drainResult = await Promise.race([
-      deps.drainMessages(drainBudgetMs),
-      sleep(drainBudgetMs).then(() => ({ dropped: -1, timedOut: true as const })),
-    ]);
-    if ("timedOut" in drainResult) {
-      record("drain-messages", false, "超過排水期限，繼續關閉");
-    } else if (drainResult.dropped > 0) {
-      record("drain-messages", true, `期限內丟棄 ${drainResult.dropped} 筆訊息`);
+  const drainResults = await Promise.race([
+    Promise.allSettled([deps.drainMessages(drainBudgetMs), deps.drainHeartbeats(drainBudgetMs)]),
+    sleep(drainBudgetMs).then(() => null),
+  ]);
+  if (drainResults === null) {
+    record("drain-messages", false, "超過排水期限，繼續關閉");
+    record("drain-heartbeats", false, "超過排水期限，繼續關閉");
+  } else {
+    const [messageResult, heartbeatResult] = drainResults;
+    if (messageResult.status === "fulfilled") {
+      record(
+        "drain-messages",
+        true,
+        messageResult.value.dropped > 0
+          ? `期限內丟棄 ${messageResult.value.dropped} 筆訊息`
+          : undefined
+      );
     } else {
-      record("drain-messages", true);
+      record("drain-messages", false, errorDetail(messageResult.reason));
     }
-  } catch (error) {
-    record("drain-messages", false, errorDetail(error));
+    if (heartbeatResult.status === "fulfilled") {
+      record(
+        "drain-heartbeats",
+        true,
+        heartbeatResult.value.dropped > 0
+          ? `期限內丟棄 ${heartbeatResult.value.dropped} 筆心跳`
+          : undefined
+      );
+    } else {
+      record("drain-heartbeats", false, errorDetail(heartbeatResult.reason));
+    }
   }
 
   // 6. 關 queue workers。

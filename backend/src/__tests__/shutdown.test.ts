@@ -12,10 +12,12 @@ jest.mock("../utils/logger", () => ({
 }));
 
 function createDeps(overrides: Partial<ShutdownDeps> = {}): ShutdownDeps & {
+  stopAcceptingHeartbeats: jest.Mock;
   stopAllJobs: jest.Mock;
   shutdownChat: jest.Mock;
   shutdownGateway: jest.Mock;
   drainMessages: jest.Mock;
+  drainHeartbeats: jest.Mock;
   shutdownQueues: jest.Mock;
   disconnectPrisma: jest.Mock;
   httpServer: { close: jest.Mock; closeAllConnections: jest.Mock };
@@ -25,11 +27,13 @@ function createDeps(overrides: Partial<ShutdownDeps> = {}): ShutdownDeps & {
     closeAllConnections: jest.fn(),
   };
   return {
+    stopAcceptingHeartbeats: jest.fn(),
     stopAllJobs: jest.fn(),
     shutdownChat: jest.fn().mockResolvedValue(undefined),
     httpServer: httpServer as unknown as ShutdownDeps["httpServer"],
     shutdownGateway: jest.fn().mockResolvedValue(undefined),
     drainMessages: jest.fn().mockResolvedValue({ dropped: 0 }),
+    drainHeartbeats: jest.fn().mockResolvedValue({ dropped: 0 }),
     shutdownQueues: jest.fn().mockResolvedValue(undefined),
     disconnectPrisma: jest.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -42,10 +46,12 @@ describe("runGracefulShutdown (H4)", () => {
     const { steps } = await runGracefulShutdown(deps, { deadlineMs: 1000 });
 
     expect(steps.map((s) => s.step)).toEqual([
+      "stop-heartbeats",
       "stop-jobs",
       "stop-chat",
       "close-websocket",
       "drain-messages",
+      "drain-heartbeats",
       "shutdown-queues",
       "close-all-connections",
       "disconnect-prisma",
@@ -53,10 +59,12 @@ describe("runGracefulShutdown (H4)", () => {
     expect(steps.every((s) => s.ok)).toBe(true);
 
     const order = [
+      deps.stopAcceptingHeartbeats.mock.invocationCallOrder[0],
       deps.stopAllJobs.mock.invocationCallOrder[0],
       deps.shutdownChat.mock.invocationCallOrder[0],
       deps.shutdownGateway.mock.invocationCallOrder[0],
       deps.drainMessages.mock.invocationCallOrder[0],
+      deps.drainHeartbeats.mock.invocationCallOrder[0],
       deps.shutdownQueues.mock.invocationCallOrder[0],
       deps.disconnectPrisma.mock.invocationCallOrder[0],
     ];
@@ -99,12 +107,16 @@ describe("runGracefulShutdown (H4)", () => {
   it("records the dropped count when the drain drops messages", async () => {
     const deps = createDeps();
     deps.drainMessages.mockResolvedValue({ dropped: 3 });
+    deps.drainHeartbeats.mockResolvedValue({ dropped: 2 });
 
     const { steps } = await runGracefulShutdown(deps, { deadlineMs: 1000 });
 
     const drainStep = steps.find((s) => s.step === "drain-messages");
     expect(drainStep?.ok).toBe(true);
     expect(drainStep?.detail).toContain("3");
+    const heartbeatStep = steps.find((s) => s.step === "drain-heartbeats");
+    expect(heartbeatStep?.ok).toBe(true);
+    expect(heartbeatStep?.detail).toContain("2");
   });
 
   it("continues past a failing step instead of aborting the shutdown", async () => {

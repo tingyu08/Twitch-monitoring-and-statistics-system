@@ -57,7 +57,13 @@ import { prisma } from "../../../db/prisma";
 // here, after the env vars are set.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const controller = require("../extension.controller") as typeof import("../extension.controller");
-const { postHeartbeatHandler, flushHeartbeatBuffer, _resetHeartbeatStateForTesting } = controller;
+const {
+  postHeartbeatHandler,
+  flushHeartbeatBuffer,
+  stopAcceptingHeartbeats,
+  drainHeartbeatsForShutdown,
+  _resetHeartbeatStateForTesting,
+} = controller;
 
 function makeRes(): Response {
   const res = { status: jest.fn(), json: jest.fn() } as unknown as Response;
@@ -769,5 +775,50 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     const callsAfterDrop = (prisma.$transaction as jest.Mock).mock.calls.length;
     await flushHeartbeatBuffer();
     expect((prisma.$transaction as jest.Mock).mock.calls.length).toBe(callsAfterDrop);
+  });
+});
+
+describe("heartbeat shutdown drain (round 5 AH)", () => {
+  it("returns 503 when shutdown starts during channel lookup, before dedup/buffer writes", async () => {
+    const ts = new Date(Date.now() - 60_000).toISOString();
+    let resolveChannel!: (value: { id: string }) => void;
+    (prisma.channel.findFirst as jest.Mock).mockImplementation(
+      () =>
+        new Promise<{ id: string }>((resolve) => {
+          resolveChannel = resolve;
+        })
+    );
+
+    const res = makeRes();
+    const handlerPromise = postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-shutdown" },
+        body: { channelName: "shutdownchannel", duration: 30, timestamp: ts },
+      }),
+      res
+    );
+    stopAcceptingHeartbeats();
+    resolveChannel({ id: "ch-shutdownchannel" });
+    await handlerPromise;
+
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(503);
+    expect(await drainHeartbeatsForShutdown(1000)).toEqual({ dropped: 0 });
+  });
+
+  it("drains buffered heartbeats on shutdown", async () => {
+    const ts = new Date(Date.now() - 60_000).toISOString();
+    await sendHeartbeat("viewer-drain", "drainchannel", 30, ts);
+    makeTxMock({ dedupKeys: [`viewer-drain:ch-drainchannel:${ts}:30`] });
+
+    expect(await drainHeartbeatsForShutdown(1000)).toEqual({ dropped: 0 });
+  });
+
+  it("stops after one no-progress flush failure and reports dropped count", async () => {
+    const ts = new Date(Date.now() - 60_000).toISOString();
+    await sendHeartbeat("viewer-drain-fail", "drainfailchannel", 30, ts);
+    (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("tx boom"));
+
+    expect(await drainHeartbeatsForShutdown(1000)).toEqual({ dropped: 1 });
+    expect((prisma.$transaction as jest.Mock).mock.calls).toHaveLength(1);
   });
 });

@@ -11,6 +11,10 @@ import { memoryMonitor } from "./utils/memory-monitor";
 import { viewerMessageRepository } from "./modules/viewer/viewer-message.repository";
 import { revenueSyncQueue } from "./utils/revenue-sync-queue";
 import { dataExportQueue } from "./utils/data-export-queue";
+import {
+  drainHeartbeatsForShutdown,
+  stopAcceptingHeartbeats,
+} from "./modules/extension/extension.controller";
 
 const PORT = parseInt(process.env.PORT || "4000", 10);
 const JOB_START_RETRY_DELAY_MS = 5 * 60 * 1000;
@@ -113,11 +117,13 @@ function gracefulShutdown(signal: string) {
   // 關 queues → 斷殘留連線 → 斷 DB。
   runGracefulShutdown(
     {
+      stopAcceptingHeartbeats: () => stopAcceptingHeartbeats(),
       stopAllJobs: () => stopAllJobs(),
       shutdownChat: () => chatListenerManager.shutdown(),
       httpServer,
       shutdownGateway: () => webSocketGateway.shutdown(),
       drainMessages: (deadlineMs) => viewerMessageRepository.drainForShutdown(deadlineMs),
+      drainHeartbeats: (deadlineMs) => drainHeartbeatsForShutdown(deadlineMs),
       shutdownQueues: () =>
         Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]).then(
           (): void => undefined
