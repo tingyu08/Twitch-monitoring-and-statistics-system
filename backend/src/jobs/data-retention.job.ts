@@ -7,6 +7,7 @@
 
 import { Prisma } from "@prisma/client";
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 
 import { accountDeletionService } from "../services/account-deletion.service";
 import { dataExportService } from "../services/data-export.service";
@@ -104,15 +105,28 @@ export class DataRetentionJob {
   /**
    * 啟動 Cron Job
    */
-  start(): void {
+  private scheduledTask: ScheduledTask | null = null;
+
+  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  stop(): void {
+    this.scheduledTask?.stop();
+    this.scheduledTask?.destroy?.();
+    this.scheduledTask = null;
+  }
+
+  start(): ScheduledTask {
+    if (this.scheduledTask) {
+      return this.scheduledTask;
+    }
     logger.info(
       "DataRetention",
       `Job 已排程: ${DATA_RETENTION_CRON} (messageDeleteBatchSize=${this.MESSAGE_DELETE_BATCH_SIZE})`
     );
 
-    cron.schedule(DATA_RETENTION_CRON, async () => {
+    this.scheduledTask = cron.schedule(DATA_RETENTION_CRON, async () => {
       await this.execute();
     });
+    return this.scheduledTask;
   }
 
   /**

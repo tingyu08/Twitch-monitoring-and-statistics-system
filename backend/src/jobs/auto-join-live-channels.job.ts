@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
@@ -9,7 +10,19 @@ const CHECK_LIVE_CRON = process.env.CHECK_LIVE_CRON || "0 2-59/5 * * * *";
 export class AutoJoinLiveChannelsJob {
   private isRunning = false;
 
-  start(): void {
+  private scheduledTask: ScheduledTask | null = null;
+
+  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  stop(): void {
+    this.scheduledTask?.stop();
+    this.scheduledTask?.destroy?.();
+    this.scheduledTask = null;
+  }
+
+  start(): ScheduledTask {
+    if (this.scheduledTask) {
+      return this.scheduledTask;
+    }
     logger.info("Jobs", `📋 Auto Join Live Channels Job 已排程: ${CHECK_LIVE_CRON}`);
 
     // 啟動時立即執行一次
@@ -17,9 +30,10 @@ export class AutoJoinLiveChannelsJob {
       logger.error("Jobs", "初始 Auto Join 執行失敗", err);
     });
 
-    cron.schedule(CHECK_LIVE_CRON, async () => {
+    this.scheduledTask = cron.schedule(CHECK_LIVE_CRON, async () => {
       await this.execute();
     });
+    return this.scheduledTask;
   }
 
   async execute(): Promise<void> {

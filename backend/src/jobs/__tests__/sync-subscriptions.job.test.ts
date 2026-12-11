@@ -48,7 +48,9 @@ import cron from "node-cron";
 import { prisma } from "../../db/prisma";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 
-import "../sync-subscriptions.job";
+import { startSyncSubscriptionsJob } from "../sync-subscriptions.job";
+
+startSyncSubscriptionsJob();
 
 describe("sync-subscriptions resilience", () => {
   const scheduleMock = cron.schedule as jest.Mock;

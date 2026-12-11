@@ -38,6 +38,7 @@
  */
 
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
@@ -376,9 +377,9 @@ export async function rebuildDailyMessageAggs(
 /**
  * 啟動定時任務
  */
-export function startMessageAggregationJob(): void {
+export function startMessageAggregationJob(): ScheduledTask {
   // 每小時執行一次（預設每小時第 15 分鐘）
-  cron.schedule(AGGREGATE_DAILY_MESSAGES_CRON, async () => {
+  const task = cron.schedule(AGGREGATE_DAILY_MESSAGES_CRON, async () => {
     if (CRON_JITTER_MAX_MS > 0) {
       const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
       if (jitterMs > 0) {
@@ -393,4 +394,5 @@ export function startMessageAggregationJob(): void {
   });
 
   logger.info("Cron", "訊息聚合任務已啟動 (每小時執行)");
+  return task;
 }

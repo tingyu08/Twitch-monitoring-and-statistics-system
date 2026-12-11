@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
@@ -69,12 +70,13 @@ export class CleanupExtensionHeartbeatDedupJob {
 
 export const cleanupExtensionHeartbeatDedupJobInstance = new CleanupExtensionHeartbeatDedupJob();
 
-export const cleanupExtensionHeartbeatDedupJob = cron.schedule(
-  CLEANUP_HEARTBEAT_DEDUP_CRON,
-  async () => {
+// 第 4 輪審查 AB：工廠函式，import 時不啟動（node-cron schedule() 會立即開始），
+// 由 jobs/index 分階段呼叫並收集 task 以便關機停止。
+export function startCleanupExtensionHeartbeatDedupJob(): ScheduledTask {
+  return cron.schedule(CLEANUP_HEARTBEAT_DEDUP_CRON, async () => {
     await cleanupExtensionHeartbeatDedupJobInstance.run();
-  }
-);
+  });
+}
 
 // 向下相容的函數匯出
 export async function cleanupExtensionHeartbeatDedupFn(): Promise<void> {

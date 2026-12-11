@@ -15,6 +15,7 @@ import {
 } from "../utils/job-circuit-breaker";
 
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 
 // 防止重複執行的鎖
 let isRunning = false;
@@ -436,15 +437,17 @@ export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.
  * 更新所有頻道的即時直播狀態
  * 頻率：每 1 分鐘由 cron 觸發（優化後執行時間大幅縮短）
  */
-export const updateLiveStatusJob = cron.schedule(UPDATE_LIVE_STATUS_CRON, async () => {
+export function startUpdateLiveStatusJob(): ScheduledTask {
+  return cron.schedule(UPDATE_LIVE_STATUS_CRON, async () => {
   if (CRON_JITTER_MAX_MS > 0) {
     const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
     if (jitterMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, jitterMs));
     }
   }
-  await updateLiveStatusFn();
-});
+    await updateLiveStatusFn();
+  });
+}
 
 export async function updateLiveStatusFn() {
   // 防止重複執行：如果上一次執行還沒完成，跳過此次執行

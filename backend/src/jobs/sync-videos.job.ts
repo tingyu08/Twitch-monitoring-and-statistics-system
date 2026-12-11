@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
@@ -119,7 +120,8 @@ async function shouldSkipBatch(maxMemoryMB: number, context: string): Promise<bo
   return false;
 }
 
-export const syncVideosJob = cron.schedule("0 0 */6 * * *", async () => {
+export function startSyncVideosJob(): ScheduledTask {
+  return cron.schedule("0 0 */6 * * *", async () => {
   if (isRunning) {
     logger.warn("Jobs", "Sync Videos Job 正在執行中，跳過此次排程");
     return;
@@ -297,3 +299,4 @@ export const syncVideosJob = cron.schedule("0 0 */6 * * *", async () => {
     isRunning = false;
   }
 });
+}

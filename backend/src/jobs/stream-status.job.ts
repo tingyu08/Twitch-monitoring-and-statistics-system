@@ -6,6 +6,7 @@
  */
 
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { logger } from "../utils/logger";
@@ -82,10 +83,22 @@ export class StreamStatusJob {
   /**
    * 啟動 Cron Job
    */
-  start(): void {
+  private scheduledTask: ScheduledTask | null = null;
+
+  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  stop(): void {
+    this.scheduledTask?.stop();
+    this.scheduledTask?.destroy?.();
+    this.scheduledTask = null;
+  }
+
+  start(): ScheduledTask {
+    if (this.scheduledTask) {
+      return this.scheduledTask;
+    }
     logger.info("JOB", `開播狀態任務已排程：${STREAM_STATUS_CRON}`);
 
-    cron.schedule(STREAM_STATUS_CRON, async () => {
+    this.scheduledTask = cron.schedule(STREAM_STATUS_CRON, async () => {
       if (CRON_JITTER_MAX_MS > 0) {
         const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
         if (jitterMs > 0) {
@@ -94,6 +107,7 @@ export class StreamStatusJob {
       }
       await this.execute();
     });
+    return this.scheduledTask;
   }
 
   /**

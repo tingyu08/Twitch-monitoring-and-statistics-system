@@ -62,8 +62,10 @@ import { logger } from "../../utils/logger";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 
-// Import the job – this triggers cron.schedule() and registers the handler
-import "../sync-videos.job";
+// review-r4-AB: import 不再啟動 cron，呼叫工廠函式才註冊 handler
+import { startSyncVideosJob } from "../sync-videos.job";
+
+startSyncVideosJob();
 
 // ── Capture the cron handler and expression before resetAllMocks wipes mock.calls ─────
 

@@ -99,7 +99,7 @@ jest.mock("@prisma/client", () => ({
 // ── Imports (after jest.mock) ───────────────────────────────────────────────
 
 import cron from "node-cron";
-import { buildChangedChannelUpdateQuery, updateLiveStatusFn } from "../update-live-status.job";
+import { buildChangedChannelUpdateQuery, startUpdateLiveStatusJob, updateLiveStatusFn } from "../update-live-status.job";
 import { prisma, isConnectionReady, warmupConnection } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
@@ -127,15 +127,15 @@ beforeEach(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("updateLiveStatusJob", () => {
-  it("schedules cron job with the correct expression", () => {
+  it("does not schedule on import; startUpdateLiveStatusJob registers the cron (review-r4-AB)", () => {
     const mockSchedule = cron.schedule as jest.Mock;
-    // Expression is captured from the module-level call that happened at import time.
-    // resetAllMocks() runs after beforeAll, so we read it from the module registry.
-    const cronExpression = jest.requireMock("node-cron").schedule.mock?.calls?.[0]?.[0];
-    // The expression is either the env var or the default – just verify it's a string.
-    expect(typeof cronExpression === "string" || cronExpression === undefined).toBe(true);
-    // Or verify schedule was called at least once when module loaded:
-    expect(mockSchedule).toBeDefined();
+    expect(mockSchedule).not.toHaveBeenCalled();
+
+    startUpdateLiveStatusJob();
+
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(typeof mockSchedule.mock.calls[0][0]).toBe("string");
+    expect(typeof mockSchedule.mock.calls[0][1]).toBe("function");
   });
 });
 

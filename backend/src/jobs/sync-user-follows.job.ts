@@ -6,6 +6,7 @@
  */
 
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { randomUUID } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
@@ -438,10 +439,22 @@ export class SyncUserFollowsJob {
   /**
    * 啟動 Cron Job
    */
-  start(): void {
+  private scheduledTask: ScheduledTask | null = null;
+
+  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  stop(): void {
+    this.scheduledTask?.stop();
+    this.scheduledTask?.destroy?.();
+    this.scheduledTask = null;
+  }
+
+  start(): ScheduledTask {
+    if (this.scheduledTask) {
+      return this.scheduledTask;
+    }
     logger.info("Jobs", `📋 Sync User Follows Job 已排程: ${SYNC_FOLLOWS_CRON}`);
 
-    cron.schedule(SYNC_FOLLOWS_CRON, async () => {
+    this.scheduledTask = cron.schedule(SYNC_FOLLOWS_CRON, async () => {
       if (DB_JITTER_MAX_MS > 0) {
         const jitterMs = Math.floor(Math.random() * DB_JITTER_MAX_MS);
         if (jitterMs > 0) {
@@ -450,6 +463,7 @@ export class SyncUserFollowsJob {
       }
       await this.execute();
     });
+    return this.scheduledTask;
   }
 
   /**

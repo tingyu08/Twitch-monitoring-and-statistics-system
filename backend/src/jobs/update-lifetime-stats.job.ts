@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
@@ -160,9 +161,9 @@ async function collectStaleTargets(
   ]);
 }
 
-export const updateLifetimeStatsJob = () => {
+export const updateLifetimeStatsJob = (): ScheduledTask => {
   // 每天凌晨 2 點執行
-  cron.schedule("0 2 * * *", async () => {
+  return cron.schedule("0 2 * * *", async () => {
     await runLifetimeStatsUpdate();
   });
 };

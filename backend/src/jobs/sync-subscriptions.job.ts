@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { revenueService } from "../modules/streamer/revenue.service";
 import { logger } from "../utils/logger";
@@ -53,7 +54,8 @@ const CRON_JITTER_MAX_MS = Number.parseInt(
 );
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 
-export const syncSubscriptionsJob = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, async () => {
+export function startSyncSubscriptionsJob(): ScheduledTask {
+  return cron.schedule(SYNC_SUBSCRIPTIONS_CRON, async () => {
   if (CRON_JITTER_MAX_MS > 0) {
     const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
     if (jitterMs > 0) {
@@ -118,3 +120,4 @@ export const syncSubscriptionsJob = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, async
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
   }
 });
+}

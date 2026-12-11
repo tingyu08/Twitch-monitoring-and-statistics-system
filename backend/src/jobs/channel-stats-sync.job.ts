@@ -6,6 +6,7 @@
  */
 
 import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
@@ -91,10 +92,22 @@ export class ChannelStatsSyncJob {
   /**
    * 啟動排程任務
    */
-  start(): void {
+  private scheduledTask: ScheduledTask | null = null;
+
+  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  stop(): void {
+    this.scheduledTask?.stop();
+    this.scheduledTask?.destroy?.();
+    this.scheduledTask = null;
+  }
+
+  start(): ScheduledTask {
+    if (this.scheduledTask) {
+      return this.scheduledTask;
+    }
     logger.info("ChannelStatsSync", `頻道統計同步任務已排程：${CHANNEL_STATS_CRON}`);
 
-    cron.schedule(CHANNEL_STATS_CRON, async () => {
+    this.scheduledTask = cron.schedule(CHANNEL_STATS_CRON, async () => {
       if (CRON_JITTER_MAX_MS > 0) {
         const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
         if (jitterMs > 0) {
@@ -103,6 +116,7 @@ export class ChannelStatsSyncJob {
       }
       await this.execute();
     });
+    return this.scheduledTask;
   }
 
   /**

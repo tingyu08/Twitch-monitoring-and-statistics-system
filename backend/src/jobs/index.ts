@@ -15,10 +15,11 @@ import {
   initializeFollowSyncMaintenance,
 } from "./sync-user-follows.job";
 import { validateTokensJob } from "./validate-tokens.job";
-import { syncVideosJob } from "./sync-videos.job";
-import { syncSubscriptionsJob } from "./sync-subscriptions.job";
-import { updateLiveStatusJob } from "./update-live-status.job";
-import { cleanupExtensionHeartbeatDedupJob } from "./cleanup-extension-heartbeat-dedup.job";
+import { startSyncVideosJob } from "./sync-videos.job";
+import { startSyncSubscriptionsJob } from "./sync-subscriptions.job";
+import { startUpdateLiveStatusJob } from "./update-live-status.job";
+import { startCleanupExtensionHeartbeatDedupJob } from "./cleanup-extension-heartbeat-dedup.job";
+import { autoJoinLiveChannelsJob } from "./auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
 
@@ -26,6 +27,17 @@ const CHANNEL_STATS_START_RETRY_MS = 5 * 60 * 1000;
 const CHANNEL_STATS_MAX_DELAYED_START_ATTEMPTS = 6;
 const startupTimeoutHandles = new Set<NodeJS.Timeout>();
 const scheduledTasks: ScheduledTask[] = [];
+
+/**
+ * 第 4 輪審查 AB：所有 job 的 task 都收集進 registry，stopAllJobs 才停得掉。
+ * 以前 class 型 start() 丟棄 handle、模組層級 cron.schedule 在 import 時就啟動，
+ * 分階段延遲啟動對後者無效，關機時也停不掉。
+ */
+function registerTask(task: ScheduledTask | null | undefined): void {
+  if (task && !scheduledTasks.includes(task)) {
+    scheduledTasks.push(task);
+  }
+}
 
 function scheduleJobTimeout(callback: () => void, delayMs: number): NodeJS.Timeout {
   const handle = setTimeout(() => {
@@ -47,7 +59,7 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
         `記憶體持續偏高 (${heapUsedMB.toFixed(1)}MB)，已達延遲上限，強制啟動 Channel Stats Sync Job`
       );
     }
-    channelStatsSyncJob.start();
+    registerTask(channelStatsSyncJob.start());
     return;
   }
 
@@ -71,10 +83,10 @@ export function startAllJobs(): void {
   // === 階段 1: 立即啟動核心任務 ===
 
   // Story 3.3: 開播狀態輪詢任務（核心功能）
-  streamStatusJob.start();
+  registerTask(streamStatusJob.start());
 
   // 優化: 即時直播狀態更新任務（核心功能）
-  updateLiveStatusJob.start();
+  registerTask(startUpdateLiveStatusJob());
 
   // Token 驗證任務 - 每天凌晨 4 點執行（低流量時段）
   const tokenValidationTask = cron.schedule("0 4 * * *", async () => {
@@ -86,17 +98,17 @@ export function startAllJobs(): void {
       logger.error("Jobs", "Token 驗證失敗", error);
     }
   });
-  scheduledTasks.push(tokenValidationTask);
+  registerTask(tokenValidationTask);
 
   // === 階段 2: 延遲 5 分鐘後啟動次要任務 ===
   scheduleJobTimeout(() => {
       logger.info("Jobs", "開始啟動次要任務...");
 
       // 訊息聚合任務
-      startMessageAggregationJob();
+      registerTask(startMessageAggregationJob());
 
       // 全時段統計聚合任務
-      updateLifetimeStatsJob();
+      registerTask(updateLifetimeStatsJob());
 
       // Story 3.3: 頻道統計同步任務 (耗資源)
       startChannelStatsSyncWithMemoryGuard();
@@ -107,19 +119,19 @@ export function startAllJobs(): void {
       logger.info("Jobs", "開始啟動低優先級任務...");
 
       // Story 2.5: 資料保留與刪除任務
-      dataRetentionJob.start();
+      registerTask(dataRetentionJob.start());
 
       // Story 3.6: 使用者追蹤同步任務
-      syncUserFollowsJob.start();
+      registerTask(syncUserFollowsJob.start());
 
       // Story 6.4: VOD 與剪輯同步任務
-      syncVideosJob.start();
+      registerTask(startSyncVideosJob());
 
       // Epic 4: 訂閱快照同步任務
-      syncSubscriptionsJob.start();
+      registerTask(startSyncSubscriptionsJob());
 
       // 清理 heartbeat dedup 舊資料
-      cleanupExtensionHeartbeatDedupJob.start();
+      registerTask(startCleanupExtensionHeartbeatDedupJob());
     }, 10 * 60 * 1000); // 延長到 10 分鐘
 
   logger.info("Jobs", "核心定時任務已啟動（其他任務將在背景分階段啟動）");
@@ -133,9 +145,12 @@ export function stopAllJobs(): void {
 
   for (const task of scheduledTasks) {
     task.stop();
-    task.destroy();
+    task.destroy?.();
   }
   scheduledTasks.length = 0;
+
+  // auto-join 由 unified-twitch.service 啟動，不在 registry 裡，另外停
+  autoJoinLiveChannelsJob.stop();
 
   for (const timeoutHandle of startupTimeoutHandles) {
     clearTimeout(timeoutHandle);
