@@ -10,6 +10,7 @@ import { SubscriptionStats } from "@/features/streamer-dashboard/charts/Subscrip
 import { BitsStats } from "@/features/streamer-dashboard/charts/BitsStats";
 import { RevenueOverview } from "@/features/streamer-dashboard/charts/RevenueOverview";
 import { getApiUrl } from "@/lib/api/getApiUrl";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 
 export default function RevenuePage() {
   const t = useTranslations("streamer.revenue");
@@ -28,7 +29,7 @@ export default function RevenuePage() {
     setSyncing(true);
     try {
       // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-      const res = await fetch(getApiUrl("/api/streamer/revenue/sync"), {
+      const res = await fetchWithRefresh(getApiUrl("/api/streamer/revenue/sync"), {
         method: "POST",
         credentials: "include",
       });
@@ -93,7 +94,7 @@ export default function RevenuePage() {
     setShowExportMenu(false);
     try {
       // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-      const res = await fetch(
+      const res = await fetchWithRefresh(
         getApiUrl(`/api/streamer/revenue/export?format=${format}&days=${days}`),
         { credentials: "include" }
       );

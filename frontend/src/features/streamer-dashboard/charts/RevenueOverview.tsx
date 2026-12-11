@@ -6,6 +6,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, DollarSign, Users, Zap, TrendingUp, AlertCircle } from "lucide-react";
 import { getApiUrl } from "@/lib/api/getApiUrl";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 
 interface RevenueOverviewData {
   subscriptions: {
@@ -40,7 +41,7 @@ export function RevenueOverview() {
       setError(null);
       try {
         // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const res = await fetch(getApiUrl("/api/streamer/revenue/overview"), {
+        const res = await fetchWithRefresh(getApiUrl("/api/streamer/revenue/overview"), {
           credentials: "include",
           signal: abortController.signal,
         });

@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "rec
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, TrendingUp, Users, DollarSign } from "lucide-react";
 import { getApiUrl } from "@/lib/api/getApiUrl";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 
 interface SubscriptionData {
   date: string;
@@ -35,7 +36,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
       setError(null);
       try {
         // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const res = await fetch(getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`), {
+        const res = await fetchWithRefresh(getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`), {
           credentials: "include",
           signal: abortController.signal,
         });

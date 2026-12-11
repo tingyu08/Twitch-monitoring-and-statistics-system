@@ -1,4 +1,8 @@
-import { httpClient, resolveApiBaseUrl } from "../httpClient";
+import {
+  httpClient,
+  resolveApiBaseUrl,
+  __resetSessionRefreshForTesting,
+} from "../httpClient";
 
 global.fetch = jest.fn();
 const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>;
@@ -32,6 +36,8 @@ describe("httpClient", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    __resetSessionRefreshForTesting();
+    window.localStorage.removeItem("logout_pending");
     jest.useRealTimers();
     process.env = { ...originalEnv, NODE_ENV: "test" };
     cookieStore = "session=test-cookie";
@@ -159,13 +165,61 @@ describe("httpClient", () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    // review-r4-AD: 401 會先嘗試 refresh，refresh 也 401 才丟原錯誤
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Missing refresh token" }, 401));
 
     await expect(httpClient("/secure")).rejects.toThrow("Unauthorized");
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/auth/refresh",
+      expect.objectContaining({ method: "POST", credentials: "include" })
+    );
 
     expect(warnSpy).toHaveBeenCalledWith("[API]", "Unauthorized access request to:", "/secure");
     infoSpy.mockRestore();
     warnSpy.mockRestore();
     errorSpy.mockRestore();
+  });
+
+  it("refreshes session on 401 and retries the original request once (review-r4-AD)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
+
+    await expect(httpClient("/secure")).resolves.toEqual({ ok: true });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(mockFetch.mock.calls[2][0]).toBe("/secure");
+  });
+
+  it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/auth/refresh")) {
+        return jsonResponse({ message: "refreshed" }, 200);
+      }
+      // 第一次（未帶新 cookie 的模擬）回 401，重試回 200：
+      // 用呼叫次數區分，/a 與 /b 各自第一次 401
+      const callsForUrl = mockFetch.mock.calls.filter((c) => c[0] === url).length;
+      return callsForUrl <= 1
+        ? jsonResponse({ message: "Unauthorized" }, 401)
+        : jsonResponse({ ok: true }, 200);
+    });
+
+    const [a, b] = await Promise.all([httpClient("/a"), httpClient("/b")]);
+
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: true });
+    const refreshCalls = mockFetch.mock.calls.filter((c) =>
+      String(c[0]).includes("/api/auth/refresh")
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it("does not refresh when the refresh endpoint itself returns 401 (review-r4-AD)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Invalid refresh token" }, 401));
+
+    await expect(
+      httpClient("/api/auth/refresh", { method: "POST" })
+    ).rejects.toThrow();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it("handles timeout aborts with a stable timeout message", async () => {

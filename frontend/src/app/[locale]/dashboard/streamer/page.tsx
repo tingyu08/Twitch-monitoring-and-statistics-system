@@ -28,6 +28,7 @@ import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
 import { useSWRConfig } from "swr";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 import type {
   HeatmapResponse,
   SubscriptionTrendResponse,
@@ -152,7 +153,7 @@ export default function StreamerDashboard() {
     const fetchBootstrap = async () => {
       setBootstrapLoaded(false);
       try {
-        const response = await fetch(`/api/streamer/dashboard`, { credentials: "include" });
+        const response = await fetchWithRefresh(`/api/streamer/dashboard`, { credentials: "include" });
 
         if (!response.ok) {
           throw new Error(`Dashboard bootstrap failed: ${response.status}`);

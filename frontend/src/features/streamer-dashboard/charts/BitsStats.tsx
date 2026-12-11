@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, Zap, Trophy, TrendingUp } from "lucide-react";
 import { getApiUrl } from "@/lib/api/getApiUrl";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 
 interface BitsData {
   date: string;
@@ -40,11 +41,11 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
       try {
         // 開發環境直接連接後端以避免 Next.js rewrites 延遲
         const [bitsRes, supportersRes] = await Promise.all([
-          fetch(getApiUrl(`/api/streamer/revenue/bits?days=${days}`), {
+          fetchWithRefresh(getApiUrl(`/api/streamer/revenue/bits?days=${days}`), {
             credentials: "include",
             signal: abortController.signal,
           }),
-          fetch(getApiUrl(`/api/streamer/revenue/top-supporters?limit=5`), {
+          fetchWithRefresh(getApiUrl(`/api/streamer/revenue/top-supporters?limit=5`), {
             credentials: "include",
             signal: abortController.signal,
           }),

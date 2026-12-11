@@ -55,6 +55,93 @@ export class HttpClientError extends Error {
   }
 }
 
+
+/**
+ * Session refresh（第 4 輪審查 AD）：auth_token cookie 只有 1 小時，
+ * refresh_token 7 天，但以前前端從不呼叫 /api/auth/refresh，登入約
+ * 1 小時後整個 session 失效。現在 401 時共用一次 refresh 再重試原請求。
+ * refresh 走同網域 route handler（app/api/auth/refresh），由它轉送
+ * refresh_token 並把後端 Set-Cookie 寫回前端網域，不依賴 rewrite 轉 cookie。
+ * 注意：後端 refresh 每次重簽 7 天 refresh token（滑動式 session），
+ * 活躍使用者不會被強制登出；絕對上限是產品決策，目前不設。
+ */
+let refreshPromise: Promise<boolean> | null = null;
+let lastRefreshSuccessAt = 0;
+
+function isRefreshEligible(url: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (url.includes("/api/auth/refresh") || url.includes("/api/auth/logout")) {
+    return false;
+  }
+  try {
+    if (window.localStorage.getItem("logout_pending") === "true") {
+      return false;
+    }
+  } catch {
+    // localStorage 不可用時照常嘗試 refresh
+  }
+  return true;
+}
+
+export function ensureSession(): Promise<boolean> {
+  if (typeof window === "undefined") {
+    return Promise.resolve(false);
+  }
+  // 剛 refresh 成功過（10 秒內）的併發 401 不必再打一次
+  if (Date.now() - lastRefreshSuccessAt < 10_000) {
+    return Promise.resolve(true);
+  }
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const response = await fetch("/api/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+        });
+        if (response.ok) {
+          lastRefreshSuccessAt = Date.now();
+        }
+        return response.ok;
+      } catch {
+        return false;
+      } finally {
+        // 清掉共用 promise，下一次過期（約 1 小時後）能再 refresh；
+        // 併發 401 在同一個 tick 內共用同一次 refresh。
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+/** 測試用：重置共用 refresh promise。 */
+export function __resetSessionRefreshForTesting(): void {
+  refreshPromise = null;
+  lastRefreshSuccessAt = 0;
+}
+
+/**
+ * 直接用 fetch 的呼叫端共用入口：401 時 refresh 一次再重試原請求一次。
+ * body 必須可重送（字串 / FormData / undefined；目前呼叫端皆是 JSON 字串）。
+ */
+export async function fetchWithRefresh(
+  input: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const response = await fetch(input, init);
+  if (response.status !== 401 || !isRefreshEligible(input)) {
+    return response;
+  }
+  const refreshed = await ensureSession();
+  if (!refreshed) {
+    return response;
+  }
+  return fetch(input, init);
+}
+
 /**
  * 發送 API 請求
  */
@@ -97,16 +184,27 @@ export async function httpClient<T = any>(
     credentials: requestOptions.credentials || "include",
   };
 
-  // 設置超時控制
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
-  config.signal = controller.signal;
-
   try {
     apiLogger.info(`${config.method || "GET"} ${url}`);
 
-    const response = await fetch(url, config);
-    clearTimeout(timeoutId);
+    // 每次嘗試各自建 AbortController/timeout，重試不沿用已 abort 的 signal
+    const attempt = async (): Promise<Response> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeout);
+      try {
+        return await fetch(url, { ...config, signal: controller.signal });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+
+    let response = await attempt();
+    if (response.status === 401 && !skipAuth && isRefreshEligible(url)) {
+      const refreshed = await ensureSession();
+      if (refreshed) {
+        response = await attempt();
+      }
+    }
 
     // 嘗試解析響應
     let data;
@@ -133,7 +231,6 @@ export async function httpClient<T = any>(
 
     return data as T;
   } catch (error) {
-    clearTimeout(timeoutId);
 
     // 處理超時錯誤
     if (error instanceof Error && error.name === "AbortError") {

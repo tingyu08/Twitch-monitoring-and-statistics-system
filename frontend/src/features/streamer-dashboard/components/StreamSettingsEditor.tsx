@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { getApiUrl } from "@/lib/api/getApiUrl";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
 
 interface ChannelSettings {
   title: string;
@@ -84,7 +85,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       setError(null);
       try {
         // 使用 getApiUrl 取得完整後端 URL
-        const res = await fetch(getApiUrl("/api/streamer/settings"), {
+        const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
           credentials: "include",
         });
         if (!res.ok) {
@@ -123,7 +124,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setSearchingGames(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetch(
+      const res = await fetchWithRefresh(
         getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
         {
           credentials: "include",
@@ -173,7 +174,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setLoadingTemplates(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetch(getApiUrl("/api/streamer/templates"), {
+      const res = await fetchWithRefresh(getApiUrl("/api/streamer/templates"), {
         credentials: "include",
       });
       if (res.ok) {
@@ -198,7 +199,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setTemplateActionLoading(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetch(getApiUrl("/api/streamer/templates"), {
+      const res = await fetchWithRefresh(getApiUrl("/api/streamer/templates"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -229,7 +230,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setTemplateActionLoading(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetch(getApiUrl(`/api/streamer/templates/${id}`), {
+      const res = await fetchWithRefresh(getApiUrl(`/api/streamer/templates/${id}`), {
         method: "DELETE",
         credentials: "include",
       });
@@ -266,7 +267,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setSaving(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetch(getApiUrl("/api/streamer/settings"), {
+      const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
