@@ -159,12 +159,27 @@ async function collectStaleTargets(
     { gte: new Date(todayUtcMidnight - 45 * dayMs), lte: new Date(todayUtcMidnight - 29 * dayMs) },
     { gte: new Date(todayUtcMidnight - 105 * dayMs), lte: new Date(todayUtcMidnight - 89 * dayMs) },
   ];
-  await Promise.all(
-    boundaryRanges.flatMap((range) => [
-      collectTargetsFromDailyStats(targets, { date: range }, shouldStop),
-      collectTargetsFromMessageAgg(targets, { date: range }, shouldStop),
-    ])
-  );
+  // 第 4 輪審查 AF：groupBy 直接拿去重後的配對，不要逐列分頁掃 17 天的
+  // 原始列（每天都來的觀眾單表就有 17 列，游標分頁還可能每頁重排序）。
+  if (!shouldStop()) {
+    const grouped = await Promise.all(
+      boundaryRanges.flatMap((range) => [
+        prisma.viewerChannelDailyStat.groupBy({
+          by: ["viewerId", "channelId"],
+          where: { date: range },
+        }),
+        prisma.viewerChannelMessageDailyAgg.groupBy({
+          by: ["viewerId", "channelId"],
+          where: { date: range },
+        }),
+      ])
+    );
+    for (const rows of grouped) {
+      for (const row of rows) {
+        appendPairTarget(targets, row.viewerId, row.channelId);
+      }
+    }
+  }
 }
 
 export const updateLifetimeStatsJob = (): ScheduledTask => {
@@ -197,14 +212,18 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     const limit = pLimit(CONCURRENCY_LIMIT);
     let processed = 0;
 
-    const processTargets = async (targetSet: Set<string>, totalHint?: number): Promise<void> => {
+    const processTargets = async (
+      targetSet: Set<string>,
+      totalHint?: number,
+      stopCheck: () => boolean = shouldStop
+    ): Promise<void> => {
       const targetArray = Array.from(targetSet);
       if (targetArray.length === 0) {
         return;
       }
 
       for (let i = 0; i < targetArray.length; i += BATCH_SIZE) {
-        if (shouldStop()) {
+        if (stopCheck()) {
           timedOut = true;
           logger.warn(
             "CronJob",
@@ -275,16 +294,19 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       logger.info("CronJob", `找到 ${targets.size} 組觀眾-頻道配對需要更新`);
       await processTargets(targets, targets.size);
 
-      // 第 4 輪審查 AA：stale 配對（streak/activeDays 隨時間下降）在
-      // changed 配對之後處理，超時截斷時先犧牲 stale 部分。
+      // 第 4 輪審查 AA/AF：stale 配對（streak/activeDays 隨時間下降）在
+      // changed 配對之後處理，但只用總時間上限的 60%：排名與摘要刷新
+      // 共用同一個 shouldStop，stale 把時間吃完會害 changed 配對的
+      // 排名/摘要也被截斷。stale 沒處理完的部分靠加寬窗口隔天補。
+      const staleShouldStop = () => Date.now() - startTime > MAX_RUNTIME_MS * 0.6;
       const staleTargets = new Set<string>();
-      await collectStaleTargets(staleTargets, shouldStop);
+      await collectStaleTargets(staleTargets, staleShouldStop);
       for (const target of targets) {
         staleTargets.delete(target);
       }
       if (staleTargets.size > 0) {
         logger.info("CronJob", `找到 ${staleTargets.size} 組 stale 配對需要更新`);
-        await processTargets(staleTargets, staleTargets.size);
+        await processTargets(staleTargets, staleTargets.size, staleShouldStop);
       }
     }
 

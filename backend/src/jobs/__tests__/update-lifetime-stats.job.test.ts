@@ -7,9 +7,11 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     viewerChannelDailyStat: {
       findMany: jest.fn(),
+      groupBy: jest.fn(),
     },
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
+      groupBy: jest.fn(),
     },
     viewerChannelLifetimeStats: {
       findMany: jest.fn(),
@@ -75,6 +77,8 @@ describe("update-lifetime-stats.job", () => {
     // Default: both findMany return empty arrays (no targets)
     (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
+    ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
 
     // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
@@ -240,6 +244,19 @@ describe("update-lifetime-stats.job", () => {
         "ch-stale",
         { preventDecreases: true }
       );
+      // review-r4-AF: boundary ranges are today-45..today-29 and today-105..today-89 (UTC)
+      const groupByCalls = (prisma.viewerChannelDailyStat as any).groupBy.mock.calls;
+      expect(groupByCalls).toHaveLength(2);
+      const ranges = groupByCalls.map((call: any[]) => call[0].where.date);
+      for (const range of ranges) {
+        expect(range.lte.getTime() - range.gte.getTime()).toBe(16 * 24 * 60 * 60 * 1000);
+      }
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      expect(ranges[0].lte.getTime()).toBeLessThanOrEqual(now - 28 * dayMs);
+      expect(ranges[0].lte.getTime()).toBeGreaterThan(now - 30 * dayMs);
+      expect(ranges[1].lte.getTime()).toBeLessThanOrEqual(now - 88 * dayMs);
+      expect(ranges[1].lte.getTime()).toBeGreaterThan(now - 90 * dayMs);
     });
   });
 
@@ -319,8 +336,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 1 call for changed targets (short page) + 2 stale boundary-range queries (review-r4-AA/AE)
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(3);
+      // stale boundary ranges use groupBy, not findMany (review-r4-AF)
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(1);
     });
 
     it("fetches additional pages when a full page (= BATCH_SIZE) is returned", async () => {
@@ -334,8 +351,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 2 pages of changed targets + 2 stale boundary-range queries (review-r4-AA/AE)
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(4);
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
     });
 
     it("uses cursor-based pagination: second page includes cursor and skip=1", async () => {
@@ -363,8 +379,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 2 pages of changed targets + 2 stale boundary-range queries (review-r4-AA/AE)
-      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(4);
+      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
     });
 
     it("fetches 3 pages when first two are full and third is empty", async () => {
@@ -409,6 +424,8 @@ describe("update-lifetime-stats.job", () => {
       jest.clearAllMocks();
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
+    ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
 
       // Should not skip (isRunning was reset in finally)
