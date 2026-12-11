@@ -30,7 +30,19 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   if (path === "/health" || path === "/health/ping") {
     return true;
   }
+  // 第 5 輪審查 AI-1：refresh 有專屬 viewer-session limiter；若再疊共用
+  // apiLimiter，Vercel egress IP 共用額度仍會讓使用者被登出。
+  if (path === "/auth/refresh") {
+    return true;
+  }
   // 以路徑段比對，避免 "/extensionx" 這類前綴相近的路徑被誤跳過。
   const skipPrefixes = ["/extension", "/sync"];
   return skipPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+// authLimiter 掛在 "/auth" 之下，req.path 已剝掉 "/auth" 前綴。
+// exchange 有專屬 limiter（Vercel server-to-server 共用 egress IP，額度較寬），
+// 必須從共用 authLimiter skip，否則兩個 limiter 疊加仍卡在 20 次。
+export function shouldSkipAuthRateLimit(path: string): boolean {
+  return path === "/twitch/exchange";
 }

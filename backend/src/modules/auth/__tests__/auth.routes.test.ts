@@ -146,7 +146,12 @@ describe("auth.routes", () => {
 
     expect(oauthRouter.get).toHaveBeenCalledWith("/login", loginHandler);
     expect(oauthRouter.get).toHaveBeenCalledWith("/callback", callbackHandler);
-    expect(oauthRouter.post).toHaveBeenCalledWith("/exchange", exchangeHandler);
+    expect(oauthRouter.post).toHaveBeenCalledWith(
+      "/exchange",
+      expect.any(Function),
+      expect.any(Function),
+      exchangeHandler
+    );
   });
 
   it("registers authenticated API routes with middleware and handlers", () => {
@@ -168,8 +173,12 @@ describe("auth.routes", () => {
     );
   });
 
-  it("registers refresh endpoint without auth middleware", () => {
-    expect(apiRouter.post).toHaveBeenCalledWith("/refresh", refreshHandler);
+  it("registers refresh endpoint with its dedicated limiter and no auth middleware", () => {
+    expect(apiRouter.post).toHaveBeenCalledWith(
+      "/refresh",
+      expect.any(Function),
+      refreshHandler
+    );
   });
 
   it("exports the router instances used during route registration", () => {

@@ -11,6 +11,9 @@ import {
   getViewerAuthSnapshotById,
   invalidateViewerAuthSnapshot,
 } from "../viewer/viewer-auth-snapshot.service";
+import { exchangeLimiter, refreshLimiter } from "./auth-rate-limit";
+import { exchangeBodySchema } from "./auth.schema";
+import { validateRequest } from "../../middlewares/validate.middleware";
 
 // 建立 AuthController 實例
 const authController = new AuthController();
@@ -19,7 +22,12 @@ const authController = new AuthController();
 const oauthRouter = Router();
 oauthRouter.get("/login", authController.login);
 oauthRouter.get("/callback", authController.twitchCallback);
-oauthRouter.post("/exchange", authController.exchange);
+oauthRouter.post(
+  "/exchange",
+  exchangeLimiter,
+  validateRequest({ body: exchangeBodySchema }),
+  authController.exchange
+);
 
 // API 路由（需要認證）
 const apiRouter = Router();
@@ -28,9 +36,9 @@ apiRouter.get("/me", requireAuth(), getMeHandler);
 // 一律 401，tokenVersion 遞增不了、7 天 extension token 繼續有效。
 // resolveLogoutUser 先試 access、再試 refresh（7 天），任一通過即可登出。
 apiRouter.post("/logout", resolveLogoutUser, logoutHandler);
-apiRouter.post("/refresh", authController.refresh);
+apiRouter.post("/refresh", refreshLimiter, authController.refresh);
 // 第 2 輪審查 H1：WebSocket 專用短效 token（60 秒，每次重連重新取）。
-// 走 /api/auth 掛載點，共用 apiLimiter（100/15min/IP）。
+// 走 /api/auth 掛載點，共用 apiLimiter（100/15min/viewer session）。
 apiRouter.post("/socket-token", requireAuth(), authController.getSocketToken);
 
 // Handler 函數（保留原有函數供測試使用）

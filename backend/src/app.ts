@@ -15,7 +15,12 @@ import monitoringRoutes from "./routes/monitoring.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
-import { createRateLimitStore, shouldSkipApiRateLimit } from "./utils/rate-limit-store";
+import {
+  createRateLimitStore,
+  shouldSkipApiRateLimit,
+  shouldSkipAuthRateLimit,
+} from "./utils/rate-limit-store";
+import { getApiRateLimitKey } from "./modules/auth/auth-rate-limit";
 import { env } from "./config/env";
 
 // Rate limiting 設定
@@ -28,6 +33,9 @@ const apiLimiter = rateLimit({
   standardHeaders: true, // 啟用標準 RateLimit-* headers
   legacyHeaders: false, // 停用舊版 X-RateLimit-* headers
   skip: (req) => shouldSkipApiRateLimit(req.path),
+  // 第 5 輪審查 AI-1：已登入請求以 viewer session 計額度，避免 Vercel
+  // rewrite / route handler 的共用 egress IP 讓所有使用者互相拖累。
+  keyGenerator: getApiRateLimitKey,
   store: createRateLimitStore("rl:api:"),
 });
 
@@ -40,6 +48,7 @@ const authLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => shouldSkipAuthRateLimit(req.path),
   store: createRateLimitStore("rl:auth:"),
 });
 
@@ -89,11 +98,15 @@ class App {
       })
     );
 
-    // 2. Rate limiting，降低濫用與 DoS 風險
+    // 2. 先解析 Cookies，讓 rate limiter keyGenerator 與 requireAuth
+    // 讀同一份 req.cookies（同名 cookie 重複時取捨一致）。
+    this.express.use(cookieParser());
+
+    // 3. Rate limiting，降低濫用與 DoS 風險
     this.express.use("/api", apiLimiter);
     this.express.use("/auth", authLimiter);
 
-    // 3. 解析 JSON body，但保留 EventSub webhook 的 raw body 給 Twurple 驗證
+    // 4. 解析 JSON body，但保留 EventSub webhook 的 raw body 給 Twurple 驗證
     // 第 3 輪審查 L2：legacy /eventsub/callback 也要保留 raw body（router 層
     // 的 json({ verify }) 會把它存進 req.rawBody 供 HMAC 驗簽）；只跳過
     // /api/eventsub 時，全域解析器會先把 body 吃掉，router 層的解析器就
@@ -109,9 +122,6 @@ class App {
         express.json({ limit: JSON_BODY_LIMIT })(req, res, next);
       }
     });
-
-    // 4. 解析 Cookies（支援 httpOnly cookie 驗證）
-    this.express.use(cookieParser());
 
     // 5. API 效能監控
     this.express.use(performanceMonitor.middleware());

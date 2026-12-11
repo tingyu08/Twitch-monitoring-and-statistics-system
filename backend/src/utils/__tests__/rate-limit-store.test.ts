@@ -1,4 +1,4 @@
-import { shouldSkipApiRateLimit } from "../rate-limit-store";
+import { shouldSkipApiRateLimit, shouldSkipAuthRateLimit } from "../rate-limit-store";
 
 // 第 1 輪審查 #7：apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
 // "/api" 前綴。舊寫法 req.path.startsWith("/api/health") 永遠比對不到。
@@ -23,9 +23,25 @@ describe("shouldSkipApiRateLimit", () => {
     expect(shouldSkipApiRateLimit("/sync/auth-token")).toBe(true);
   });
 
+  it("skips refresh, which has its own viewer-session limiter", () => {
+    expect(shouldSkipApiRateLimit("/auth/refresh")).toBe(true);
+  });
+
   it("does not skip other API routes", () => {
     expect(shouldSkipApiRateLimit("/viewer/stats")).toBe(false);
     expect(shouldSkipApiRateLimit("/auth/me")).toBe(false);
     expect(shouldSkipApiRateLimit("/extensionx/heartbeat")).toBe(false);
+  });
+});
+
+
+describe("shouldSkipAuthRateLimit", () => {
+  it("skips exchange, which has its own limiter", () => {
+    expect(shouldSkipAuthRateLimit("/twitch/exchange")).toBe(true);
+  });
+
+  it("does not skip login or callback", () => {
+    expect(shouldSkipAuthRateLimit("/twitch/login")).toBe(false);
+    expect(shouldSkipAuthRateLimit("/twitch/callback")).toBe(false);
   });
 });
