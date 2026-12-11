@@ -37,6 +37,23 @@ describe("Logger", () => {
     process.env.NODE_ENV = originalEnv;
   });
 
+  it("text format strips custom Error properties such as axios config (BC)", () => {
+    const originalFormat = process.env.LOG_FORMAT;
+    delete process.env.LOG_FORMAT;
+    const testLogger = new Logger();
+    const err = new Error("boom") as Error & { config: unknown };
+    err.config = { headers: { Authorization: "OAuth FAKE_SECRET_TOKEN" } };
+
+    testLogger.error("Test", "Fail", err);
+
+    const serialized = JSON.stringify((console.error as jest.Mock).mock.calls);
+    expect(serialized).not.toContain("FAKE_SECRET_TOKEN");
+    expect(serialized).not.toContain("Authorization");
+    expect(serialized).toContain("boom");
+    if (originalFormat === undefined) delete process.env.LOG_FORMAT;
+    else process.env.LOG_FORMAT = originalFormat;
+  });
+
   it("should respect LOG_LEVEL threshold", () => {
     const original = process.env.LOG_LEVEL;
     process.env.LOG_LEVEL = "warn";

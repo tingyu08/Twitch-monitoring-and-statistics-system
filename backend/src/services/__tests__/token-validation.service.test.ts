@@ -172,10 +172,13 @@ describe("validateToken", () => {
 
     const config = mockedAxios.get.mock.calls[0][1] as {
       validateStatus: (status: number) => boolean;
+      timeout: number;
     };
 
     expect(config.validateStatus(499)).toBe(true);
     expect(config.validateStatus(500)).toBe(false);
+    // 第 6 輪審查 BC：無逾時會卡死 validate-tokens job。
+    expect(config.timeout).toBe(10_000);
   });
 
   it("returns isValid:false, shouldRetry:true when axios throws an error", async () => {
@@ -189,6 +192,35 @@ describe("validateToken", () => {
     expect(logger.error).toHaveBeenCalled();
     // 第 3 輪審查 H2：網路錯誤是暫時性失敗。
     expect(result.transient).toBe(true);
+  });
+
+  it("does not log raw axios error config containing Authorization (BC)", async () => {
+    const axiosError = new Error("Request failed with status code 503") as Error & {
+      code: string;
+      config: { headers: { Authorization: string } };
+      response: { status: number };
+      isAxiosError: boolean;
+    };
+    axiosError.code = "ERR_BAD_RESPONSE";
+    axiosError.config = { headers: { Authorization: "OAuth FAKE_SECRET_TOKEN" } };
+    axiosError.response = { status: 503 };
+    axiosError.isAxiosError = true;
+    (mockedAxios.isAxiosError as unknown as jest.Mock).mockImplementation(
+      (e: unknown) => Boolean((e as { isAxiosError?: boolean })?.isAxiosError)
+    );
+    mockedAxios.get.mockRejectedValue(axiosError);
+
+    const result = await tokenValidationService.validateToken("FAKE_SECRET_TOKEN");
+
+    expect(result.transient).toBe(true);
+    const logged = JSON.stringify((logger.error as jest.Mock).mock.calls);
+    expect(logged).not.toContain("FAKE_SECRET_TOKEN");
+    expect(logged).not.toContain("Authorization");
+    expect(logger.error).toHaveBeenCalledWith(
+      "Token Validation",
+      "Failed to validate token",
+      expect.objectContaining({ code: "ERR_BAD_RESPONSE", status: 503 })
+    );
   });
 
   it("returns Unknown error when axios rejects with a non-Error value", async () => {

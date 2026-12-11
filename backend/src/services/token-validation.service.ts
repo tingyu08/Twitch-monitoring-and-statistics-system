@@ -124,6 +124,9 @@ class TokenValidationService {
           Authorization: `OAuth ${accessToken}`,
         },
         validateStatus: (status) => status < 500, // 允許 401 等狀態碼，我們自行處理
+        // 第 6 輪審查 BC：axios 預設無逾時，連線卡住會讓 validate-tokens
+        // job 的 currentRunPromise 永遠不 resolve，後續排程全部停擺。
+        timeout: 10_000,
       });
 
       if (response.status === 200) {
@@ -175,7 +178,14 @@ class TokenValidationService {
         transient: true,
       };
     } catch (error) {
-      logger.error("Token Validation", "Failed to validate token", error);
+      // 第 6 輪審查 BC：絕不能把原始 AxiosError 丟給 logger。text 格式
+      // 經 util.inspect 會印出 error.config.headers.Authorization，
+      // 等於把解密後的 Twitch token 明文寫進 docker logs。只記安全欄位。
+      logger.error("Token Validation", "Failed to validate token", {
+        code: axios.isAxiosError(error) ? error.code : undefined,
+        status: axios.isAxiosError(error) ? error.response?.status : undefined,
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
       return {
         isValid: false,
         status: TokenStatus.INVALID,

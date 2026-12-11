@@ -129,19 +129,23 @@ export class Logger {
     }
 
     const prefix = `[${level.toUpperCase()}] [${category}]`;
+    // 第 6 輪審查 BC：text 格式也要正規化 Error。直接把原始 Error 交給
+    // console 會經 util.inspect 印出自訂屬性，例如 AxiosError.config
+    // 內的 Authorization header，等於把 token/密鑰寫進 log。
+    const normalizedArgs = args.map((arg) => normalizeLogArg(arg));
 
     switch (level) {
       case "debug":
-        console.debug(prefix, message, ...args);
+        console.debug(prefix, message, ...normalizedArgs);
         break;
       case "info":
-        console.info(prefix, message, ...args);
+        console.info(prefix, message, ...normalizedArgs);
         break;
       case "warn":
-        console.warn(prefix, message, ...args);
+        console.warn(prefix, message, ...normalizedArgs);
         break;
       case "error":
-        console.error(prefix, message, ...args);
+        console.error(prefix, message, ...normalizedArgs);
         break;
     }
   }
