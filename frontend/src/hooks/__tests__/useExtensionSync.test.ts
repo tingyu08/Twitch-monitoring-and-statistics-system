@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 
+import { logout, resetAuthEpochForTests } from "@/lib/api/auth";
 import { httpClient } from "@/lib/api/httpClient";
 import { useExtensionSync } from "../useExtensionSync";
 
@@ -12,6 +13,7 @@ const mockedHttpClient = httpClient as jest.MockedFunction<typeof httpClient>;
 describe("useExtensionSync", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetAuthEpochForTests();
   });
 
   it("registers and cleans up the message listener", () => {
@@ -185,6 +187,62 @@ describe("useExtensionSync", () => {
       resolveFetch({ token: "stale-jwt", expiresIn: 3600 });
       await syncPromise;
     });
+
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),
+      expect.anything()
+    );
+    postMessageSpy.mockRestore();
+  });
+
+  it("does not start a token fetch after logout but before React commits (AV)", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: "Logged out successfully" }),
+    } as Response);
+    mockedHttpClient.mockResolvedValue({ token: "stale-jwt", expiresIn: 3600 });
+
+    // 刻意不 rerender 成 null，模擬 AuthProvider 尚未 commit、userIdRef 仍是舊值。
+    renderHook(() => useExtensionSync("viewer-123"));
+
+    await act(async () => {
+      await logout();
+    });
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: window,
+          origin: window.location.origin,
+          data: { type: "BMAD_EXTENSION_READY" },
+        })
+      );
+    });
+
+    expect(mockedHttpClient).not.toHaveBeenCalled();
+  });
+
+  it("does not post a token when logout happens during the fetch without a rerender (AV)", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: "Logged out successfully" }),
+    } as Response);
+
+    let resolveFetch: (value: { token: string; expiresIn: number }) => void = () => {};
+    mockedHttpClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+
+    const syncPromise = result.current.syncToExtension();
+    await logout();
+    resolveFetch({ token: "stale-jwt", expiresIn: 3600 });
+    await syncPromise;
 
     expect(postMessageSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),

@@ -1,4 +1,12 @@
-import { getMe, isStreamer, isViewer, logout } from "../auth";
+import {
+  captureAuthEpoch,
+  getMe,
+  isAuthEpochCurrent,
+  isStreamer,
+  isViewer,
+  logout,
+  resetAuthEpochForTests,
+} from "../auth";
 import { httpClient } from "../httpClient";
 
 jest.mock("../httpClient");
@@ -27,6 +35,7 @@ describe("auth.ts", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetAuthEpochForTests();
     localStorage.clear();
     global.fetch = jest.fn();
   });
@@ -114,6 +123,82 @@ describe("auth.ts", () => {
 
       expect(localStorage.getItem("logout_pending")).toBe("true");
       expect(mockHttpClient).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("auth epoch (round 6 AV)", () => {
+    it("logout synchronously invalidates the epoch before the backend responds", async () => {
+      const epoch = captureAuthEpoch();
+      expect(epoch).not.toBeNull();
+
+      let resolveFetch: (value: Response) => void = () => {};
+      (global.fetch as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          })
+      );
+
+      const logoutPromise = logout();
+
+      expect(captureAuthEpoch()).toBeNull();
+      expect(isAuthEpochCurrent(epoch as number)).toBe(false);
+
+      resolveFetch({
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "Logged out successfully" }),
+      } as Response);
+      await logoutPromise;
+    });
+
+    it("getMe started after logout clears the logged-out state on success", async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "Logged out successfully" }),
+      } as Response);
+      await logout();
+      expect(captureAuthEpoch()).toBeNull();
+
+      mockHttpClient.mockResolvedValueOnce(viewerUser);
+      await expect(getMe()).resolves.toEqual(viewerUser);
+
+      expect(captureAuthEpoch()).not.toBeNull();
+    });
+
+    it("getMe started before logout does not clear the logged-out state", async () => {
+      let resolveMe: (value: typeof viewerUser) => void = () => {};
+      mockHttpClient.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMe = resolve;
+          })
+      );
+      const getMePromise = getMe();
+
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "Logged out successfully" }),
+      } as Response);
+      await logout();
+
+      resolveMe(viewerUser);
+      await expect(getMePromise).resolves.toEqual(viewerUser);
+      expect(captureAuthEpoch()).toBeNull();
+    });
+
+    it("logout_pending retry does not clear the logged-out state", async () => {
+      localStorage.setItem("logout_pending", "true");
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "Logged out successfully" }),
+      } as Response);
+
+      await expect(getMe()).rejects.toThrow("Logging out");
+      expect(captureAuthEpoch()).toBeNull();
     });
   });
 

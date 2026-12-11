@@ -2,7 +2,9 @@
 
 import { createContext, useContext, useEffect, useState, useMemo, useRef, type ReactNode } from "react";
 import {
+  captureAuthEpoch,
   getMe,
+  isAuthEpochCurrent,
   logout as apiLogout,
   type UserInfo,
   isStreamer as checkIsStreamer,
@@ -53,17 +55,37 @@ export function AuthProvider({
       return;
     }
 
+    const authEpochAtFetchStart = captureAuthEpoch();
+
     try {
       isFetchingRef.current = true;
       setLoading(true);
       setError(null);
 
       const userData = await getMe();
+
+      // 第 6 輪審查 AV：getMe 在 logout 前開始、logout 後才回來時，舊 user
+      // 不能復活。若 fetch 是在 logout 後開始，getMe 成功會解除登出狀態，
+      // captureAuthEpoch() 重新有值，才允許同頁重新登入寫入 user。
+      const authStillCurrent =
+        authEpochAtFetchStart === null
+          ? captureAuthEpoch() !== null
+          : isAuthEpochCurrent(authEpochAtFetchStart);
+      if (!authStillCurrent) {
+        return;
+      }
+
       setUser(userData);
       isInitializedRef.current = true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch user");
-      setUser(null);
+      const authStillCurrent =
+        authEpochAtFetchStart === null
+          ? captureAuthEpoch() !== null
+          : isAuthEpochCurrent(authEpochAtFetchStart);
+      if (authStillCurrent) {
+        setError(err instanceof Error ? err.message : "Failed to fetch user");
+        setUser(null);
+      }
     } finally {
       setLoading(false);
       isFetchingRef.current = false;

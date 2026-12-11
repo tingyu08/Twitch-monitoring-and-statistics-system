@@ -24,6 +24,25 @@ export interface ViewerInfo {
 
 export type UserInfo = StreamerInfo | ViewerInfo;
 
+// 第 6 輪審查 AV：登出狀態必須在 BMAD_LOGOUT 送出前同步生效，不能等 React
+// commit 後才靠 userIdRef 擋。epoch 擋登出前開始的非同步工作，loggedOut
+// 擋登出後、commit 前才開始的工作；getMe 成功且期間沒有再登出時才解除。
+let authEpoch = 0;
+let loggedOut = false;
+
+export function captureAuthEpoch(): number | null {
+  return loggedOut ? null : authEpoch;
+}
+
+export function isAuthEpochCurrent(epoch: number): boolean {
+  return !loggedOut && epoch === authEpoch;
+}
+
+export function resetAuthEpochForTests(): void {
+  authEpoch = 0;
+  loggedOut = false;
+}
+
 export function isStreamer(user: UserInfo): user is StreamerInfo {
   return user.role === "streamer";
 }
@@ -33,6 +52,8 @@ export function isViewer(user: UserInfo): user is ViewerInfo {
 }
 
 export async function getMe(): Promise<UserInfo> {
+  const startEpoch = authEpoch;
+
   // 如果正在登出過程中，阻止自動登入並嘗試完成登出
   if (typeof window !== "undefined" && localStorage.getItem("logout_pending") === "true") {
     // 嘗試再次調用登出以確保後端 Token 失效
@@ -52,19 +73,32 @@ export async function getMe(): Promise<UserInfo> {
   });
 
   // 支援兩種格式：{ user: UserInfo } 或直接 UserInfo
+  let user: UserInfo | null = null;
   if (response && "user" in response && response.user) {
-    return response.user;
+    user = response.user;
+  } else if (response && "role" in response) {
+    user = response as UserInfo;
   }
 
-  // 直接返回的 UserInfo 格式
-  if (response && "role" in response) {
-    return response as UserInfo;
+  if (!user) {
+    throw new Error("Invalid response from server");
   }
 
-  throw new Error("Invalid response from server");
+  // 只有在 getMe 期間沒有發生 logout 時，成功結果才能解除登出狀態。
+  // logout 前開始、logout 後才回來的舊 user 不得讓 extension sync 復活。
+  if (startEpoch === authEpoch) {
+    loggedOut = false;
+  }
+
+  return user;
 }
 
 export async function logout(): Promise<{ message: string }> {
+  // 第 6 輪審查 AV：先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
+  // extension sync；即使 postMessage 或後端登出失敗，也不能再送舊 token。
+  authEpoch += 1;
+  loggedOut = true;
+
   // 第 2 輪審查 M2：先通知 extension 清掉 token 與待上傳 session，再打後端。
   // 放在 fetch 之前，後端失敗或超時也不影響。getMe() 的 logout_pending 重試
   // 路徑也會再送一次，無害（使用者本來就是登出狀態）。

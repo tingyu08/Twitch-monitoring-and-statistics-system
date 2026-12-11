@@ -5,7 +5,9 @@ import { AuthProvider, resolveViewerId, shouldInitializeAuth, useAuthSession } f
 
 // Mock API functions
 jest.mock('@/lib/api/auth', () => ({
+  captureAuthEpoch: jest.fn(() => 0),
   getMe: jest.fn(),
+  isAuthEpochCurrent: jest.fn(() => true),
   logout: jest.fn(),
   isStreamer: (user: { role?: string }) => user?.role === 'streamer',
   isViewer: (user: { role?: string }) => user?.role === 'viewer',
@@ -15,7 +17,9 @@ jest.mock('@/hooks/useExtensionSync', () => ({
   useExtensionSync: jest.fn(),
 }));
 
+const mockCaptureAuthEpoch = require('@/lib/api/auth').captureAuthEpoch as jest.Mock;
 const mockGetMe = require('@/lib/api/auth').getMe as jest.Mock;
+const mockIsAuthEpochCurrent = require('@/lib/api/auth').isAuthEpochCurrent as jest.Mock;
 const mockLogout = require('@/lib/api/auth').logout as jest.Mock;
 const mockUseExtensionSync = require('@/hooks/useExtensionSync').useExtensionSync as jest.Mock;
 
@@ -50,6 +54,8 @@ function Consumer() {
 describe('AuthContext / AuthProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCaptureAuthEpoch.mockReturnValue(0);
+    mockIsAuthEpochCurrent.mockReturnValue(true);
     mockUseExtensionSync.mockReset();
   });
 
@@ -115,6 +121,59 @@ describe('AuthContext / AuthProvider', () => {
 
     expect(screen.getByTestId('user').textContent).toBe('');
     expect(screen.getByTestId('error').textContent).toContain('network error');
+  });
+
+  it('getMe 在 logout 前開始、logout 後回來時不讓舊 user 復活', async () => {
+    let resolveFetch!: (value: unknown) => void;
+    mockGetMe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+
+    mockIsAuthEpochCurrent.mockReturnValue(false);
+    resolveFetch({
+      streamerId: 's1',
+      twitchUserId: 't1',
+      displayName: 'Stale User',
+      avatarUrl: 'https://example.com/avatar.png',
+      channelUrl: 'https://twitch.tv/test',
+      role: 'streamer',
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(screen.getByTestId('user').textContent).toBe('');
+  });
+
+  it('logout 後開始的 getMe 成功解除登出狀態時允許同頁重新登入', async () => {
+    mockCaptureAuthEpoch.mockReturnValueOnce(null).mockReturnValue(1);
+    mockGetMe.mockResolvedValueOnce({
+      streamerId: 's1',
+      twitchUserId: 't1',
+      displayName: 'Relogin User',
+      avatarUrl: 'https://example.com/avatar.png',
+      channelUrl: 'https://twitch.tv/test',
+      role: 'streamer',
+    });
+
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('user').textContent).toBe('Relogin User');
+    });
   });
 
   it('logout 成功時會清除 user 並導向首頁', async () => {

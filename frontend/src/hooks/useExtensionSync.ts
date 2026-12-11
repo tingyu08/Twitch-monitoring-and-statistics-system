@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
+import { captureAuthEpoch, isAuthEpochCurrent } from "@/lib/api/auth";
 import { httpClient } from "@/lib/api/httpClient";
 
 interface ExtensionStatus {
@@ -75,14 +76,28 @@ export function useExtensionSync(userId: string | null) {
   // P0 Security: Fetch dedicated JWT token and sync to extension
   const syncToExtension = useCallback(async () => {
     const userIdAtFetchStart = userIdRef.current;
+    const authEpochAtFetchStart = captureAuthEpoch();
+
+    // 第 6 輪審查 AV：logout() 已同步標記登出時，即使 React 尚未 commit、
+    // userIdRef 仍是舊值，也不能再開始抓 token。
+    if (authEpochAtFetchStart === null) {
+      console.log("[Bmad] Logged out before token fetch, skipping extension sync");
+      return;
+    }
+
     try {
       // Fetch dedicated extension JWT from backend
       const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
         method: "POST",
       });
 
-      // 第 2 輪審查 M2：fetch 期間登出或換人了，不再把舊 token 送進 extension。
-      if (!mountedRef.current || userIdRef.current !== userIdAtFetchStart) {
+      // 第 2 輪審查 M2 + 第 6 輪 AV：fetch 期間登出或換人了，不再把舊 token
+      // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
+      if (
+        !mountedRef.current ||
+        !isAuthEpochCurrent(authEpochAtFetchStart) ||
+        userIdRef.current !== userIdAtFetchStart
+      ) {
         console.log("[Bmad] User changed during token fetch, skipping extension sync");
         return;
       }
