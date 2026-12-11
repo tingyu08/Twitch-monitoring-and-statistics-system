@@ -11,7 +11,10 @@ import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { logger } from "../utils/logger";
 import { revokeTwitchTokensBestEffort } from "./twitch-token-revocation";
-import { refreshViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapshot.service";
+import {
+  invalidateViewerAuthSnapshot,
+  refreshViewerAuthSnapshot,
+} from "../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { webSocketGateway } from "./websocket.gateway";
 import * as fs from "fs";
@@ -439,6 +442,8 @@ export class AccountDeletionService {
     // 繼續寫到已匿名化的 viewer 名下（flush 時的資格過濾是最後防線）。
     viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
     await refreshViewerAuthSnapshot(viewerId);
+    // 舊 twitchUserId 的 snapshot key 也要刪（匿名化後 ID 已換）。
+    invalidateViewerAuthSnapshot(undefined, viewer.twitchUserId);
     // 第 5 輪審查 AP：刪帳號也要斷開既有 socket（比照登出），否則已連線
     // 的 socket 在 tokenVersion 失效後仍留在 viewer 房間收事件。
     webSocketGateway.disconnectViewerSockets(viewerId);

@@ -388,7 +388,7 @@ export class DataExportService {
   private async generateLifetimeStatsJson(exportDir: string, viewerId: string): Promise<void> {
     const jsonPath = path.join(exportDir, "json", "lifetime-stats.json");
     const jsonStream = this.createExportWriteStream(jsonPath);
-
+    try {
     await this.writeLine(jsonStream, "[\n");
 
     let isFirst = true;
@@ -435,6 +435,9 @@ export class DataExportService {
 
     await this.writeLine(jsonStream, "\n]\n");
     await this.endStream(jsonStream);
+    } finally {
+      jsonStream.destroy();
+    }
   }
 
   // 第 5 輪審查 AN：匯出寫檔 stream 必須掛 error listener，否則磁碟滿
@@ -494,7 +497,7 @@ export class DataExportService {
     const csvPath = path.join(exportDir, "csv", "watch-time-daily.csv");
     const jsonStream = this.createExportWriteStream(jsonPath);
     const csvStream = this.createExportWriteStream(csvPath);
-
+    try {
     await this.writeLine(jsonStream, "[\n");
     await this.writeLine(csvStream, "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數\n");
 
@@ -541,6 +544,10 @@ export class DataExportService {
     await this.writeLine(jsonStream, "\n]");
     await this.endStream(jsonStream);
     await this.endStream(csvStream);
+    } finally {
+      jsonStream.destroy();
+      csvStream.destroy();
+    }
   }
 
   private async generateMessageAggFiles(exportDir: string, viewerId: string): Promise<void> {
@@ -548,7 +555,7 @@ export class DataExportService {
     const csvPath = path.join(exportDir, "csv", "messages-daily.csv");
     const jsonStream = this.createExportWriteStream(jsonPath);
     const csvStream = this.createExportWriteStream(csvPath);
-
+    try {
     await this.writeLine(jsonStream, "[\n");
     await this.writeLine(csvStream, "\ufeff日期,頻道,總留言數,聊天訊息,訂閱,Cheer,禮物訂閱,Raid,Bits數\n");
 
@@ -601,6 +608,10 @@ export class DataExportService {
     await this.writeLine(jsonStream, "\n]");
     await this.endStream(jsonStream);
     await this.endStream(csvStream);
+    } finally {
+      jsonStream.destroy();
+      csvStream.destroy();
+    }
   }
 
   /**
