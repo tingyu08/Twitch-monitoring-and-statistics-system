@@ -679,6 +679,39 @@ describe("postHeartbeatHandler", () => {
     expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 
+  // 第 6 輪審查 BY：dedupKey 用正規化的 toISOString()，同一時刻的不同寫法視為同一筆
+  it("dedupes the same instant sent with a different timestamp representation", async () => {
+    (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-normalize" });
+
+    const instant = new Date(Date.now() - 240_000);
+    instant.setUTCMilliseconds(0);
+    const utcIso = instant.toISOString();
+    // 同一時刻改用 +08:00 表示（不同字串、同一個 Date）
+    const shifted = new Date(instant.getTime() + 8 * 3600_000).toISOString();
+    const offsetIso = `${shifted.slice(0, 19)}+08:00`;
+    expect(new Date(offsetIso).getTime()).toBe(instant.getTime());
+
+    const res1 = makeRes();
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-normalize" },
+        body: { channelName: "normalizechannel", duration: 30, timestamp: utcIso },
+      }),
+      res1
+    );
+    expect((res1.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+
+    const res2 = makeRes();
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-normalize" },
+        body: { channelName: "normalizechannel", duration: 30, timestamp: offsetIso },
+      }),
+      res2
+    );
+    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+  });
+
   it("returns 500 on unexpected error", async () => {
     (prisma.channel.findFirst as jest.Mock).mockRejectedValue(new Error("db exploded"));
 

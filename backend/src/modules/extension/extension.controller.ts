@@ -1111,7 +1111,15 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     }
 
     // dedupKey 用客戶端送來、未裁剪的 (timestamp, duration) 計算，重試才會對到同一個 key。
-    const dedupKey = buildHeartbeatDedupKey(viewerId, channelId, timestamp, duration);
+    // 第 6 輪審查 BY：timestamp 用正規化後的 toISOString()（固定 24 字元），不用原始
+    // 字串，dedupKey 長度才有上限。extension 本來就送 toISOString()，正規化後與
+    // 既有 DB 列的 key 相同，部署前後的重試仍對得上。
+    const dedupKey = buildHeartbeatDedupKey(
+      viewerId,
+      channelId,
+      heartbeatTimestamp.toISOString(),
+      duration
+    );
     if (isDuplicateHeartbeat(dedupKey)) {
       res.json({ success: true, deduped: true });
       return;

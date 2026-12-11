@@ -22,6 +22,16 @@ describe("isDataError", () => {
     expect(isDataError(prismaError("P2010"))).toBe(false);
   });
 
+  // 第 6 輪審查 BY：索引列超過 btree 上限（54000）重試永遠失敗，視為資料錯誤
+  it("treats P2010 with SQLSTATE 54000 (program limit exceeded) as a data error", () => {
+    expect(isDataError(prismaError("P2010", { code: "54000" }))).toBe(true);
+    expect(
+      isDataError(prismaError("P2010", { driverAdapterError: { cause: { code: "54000" } } }))
+    ).toBe(true);
+    // 其他 54 類（如 54001 statement_too_complex）不在範圍內
+    expect(isDataError(prismaError("P2010", { code: "54001" }))).toBe(false);
+  });
+
   it("reads the SQLSTATE from the driver-adapter error shape", () => {
     const error = prismaError("P2010", {
       driverAdapterError: { cause: { code: "23505" } },

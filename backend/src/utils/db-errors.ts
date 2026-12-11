@@ -60,8 +60,11 @@ export function isDataError(error: unknown): boolean {
   if (typeof code === "string") {
     if (code === "P2010") {
       const sqlState = sqlStateCode(error);
+      // 第 6 輪審查 BY：54000（program_limit_exceeded，例如索引列超過 btree 大小
+      // 上限）對同一筆資料重試永遠失敗，也算資料錯誤；否則單筆毒丸會被無限重排。
       return (
-        sqlState !== null && (sqlState.startsWith("22") || sqlState.startsWith("23"))
+        sqlState !== null &&
+        (sqlState.startsWith("22") || sqlState.startsWith("23") || sqlState === "54000")
       );
     }
     if (DATA_ERROR_CODES.has(code)) return true;
