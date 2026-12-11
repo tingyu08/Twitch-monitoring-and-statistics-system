@@ -8,7 +8,7 @@ module.exports = {
     "^.+\\.(js|jsx|mjs)$": "babel-jest",
   },
   transformIgnorePatterns: [
-    "node_modules/(?!(@twurple|@d-fischer|axios|@libsql|uuid|p-limit|p-locate|yocto-queue|fetch-blob|node-fetch|data-uri-to-buffer|formdata-polyfill|nanoid)/)",
+    "node_modules/(?!(@twurple|@d-fischer|axios|uuid|p-limit|p-locate|yocto-queue|fetch-blob|node-fetch|data-uri-to-buffer|formdata-polyfill|nanoid)/)",
   ],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",

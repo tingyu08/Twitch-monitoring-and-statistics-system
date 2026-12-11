@@ -70,14 +70,15 @@ postgresql://<user>:<password>@<host>:<port>/<db>
 
 > 後端與 PostgreSQL 在同一台 VM 時 `<host>` 通常是 `localhost`，`<port>` 預設 `5432`。
 
-### 執行資料庫 Migration
+### 資料庫 Schema 初始化
 
-```bash
-cd backend
-npx prisma migrate deploy   # 套用所有 migration（生產 / CI 用）
-# 或開發時使用：
-npx prisma migrate dev
-```
+> ⚠️ `backend/prisma/migrations/` 底下的 migration 是 SQLite 時期的歷史
+> （`migration_lock.toml` 的 provider 也是 `sqlite`），無法直接套用到
+> PostgreSQL，**不要**對 PostgreSQL 跑 `prisma migrate deploy` / `migrate dev`。
+> 現況是 schema 變更手動套用（部署流程沒有自動 migration）；新環境請用
+> `npx prisma db push` 依 schema 建立資料表，`migrations/manual_*.sql`
+> 依各檔案說明手動套用。PostgreSQL migration baseline 重建為待辦事項，
+> 詳見 [`prisma/migrations/README.md`](./prisma/migrations/README.md)。
 
 ---
 
@@ -98,5 +99,5 @@ npm run dev
 ## 注意事項
 
 - **不要**將 `.env` 檔案 commit 到版本控制，`.gitignore` 已排除
-- 生產環境（Zeabur / Railway 等）請在平台的環境變數設定介面填入，不要使用 `.env` 檔
+- 生產環境的變數放在 VPS 上的 `~/twitch/.env` 與 `docker-compose.yml`（不在 repo 裡），不要把生產值寫進 repo 的 `.env` 範例
 - `DATABASE_URL` 必填（未設定時後端啟動即失敗）；`DIRECT_DATABASE_URL` 選填

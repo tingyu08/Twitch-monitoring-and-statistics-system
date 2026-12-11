@@ -6,8 +6,8 @@ WORKDIR /src
 
 # 第 2 輪審查 L3：固定 Node 時區為 UTC。CMD 直接跑 node，繞過了
 # package.json start 指令裡的 cross-env TZ=UTC，這裡不設就會吃容器預設時區。
-# 注意：Zeabur 後台的環境變數與 VPS docker-compose.yml 的 environment 都會
-# 覆蓋這個 ENV，部署前請確認那兩處沒有把 TZ 設成別的值。
+# 注意：VPS docker-compose.yml 的 environment 會覆蓋這個 ENV，
+# 部署前請確認那邊沒有把 TZ 設成別的值。
 ENV TZ=UTC
 
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*

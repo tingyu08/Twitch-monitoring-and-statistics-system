@@ -85,7 +85,7 @@ export default defineConfig([
 ## Configuration
 
 後端 API 位址由建置期環境變數 `VITE_API_BASE_URL` 決定（例如
-`https://mao-twitch-analytics.zeabur.app`），寫在 extension 目錄的 `.env`
+`https://your-backend.example.com`），寫在 extension 目錄的 `.env`
 或建置時傳入。正式建置（`vite build`）沒設會直接失敗；本機開發（`vite`）
 沒設時預設 `http://localhost:4000`。同一個值同時用在兩處：background
 service worker 的 fetch 目標，以及程式產生的 manifest（`manifest.config.ts`）

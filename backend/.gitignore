@@ -100,9 +100,6 @@ dist
 .DS_Store
 Thumbs.db
 
-# Turso
-turso_*.sql
-
 # Exports
 
 exports/

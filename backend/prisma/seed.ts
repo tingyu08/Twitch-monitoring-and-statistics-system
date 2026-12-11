@@ -6,12 +6,17 @@
  */
 
 import { PrismaClient } from "@prisma/client";
-import { PrismaLibSql } from "@prisma/adapter-libsql";
-import * as path from "path";
+import { PrismaPg } from "@prisma/adapter-pg";
 
-// 建立 libSQL 適配器
-const databaseUrl = process.env.DATABASE_URL || `file:${path.join(__dirname, "./dev.db")}`;
-const adapter = new PrismaLibSql({ url: databaseUrl });
+// 資料庫為 PostgreSQL（VM 本機），連線字串由 DATABASE_URL 提供，
+// 與 src/db/prisma.ts 使用同一個 adapter。
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL 環境變數未設定，請設定 PostgreSQL 連線字串");
+}
+
+const adapter = new PrismaPg({ connectionString: databaseUrl });
 
 const prisma = new PrismaClient({ adapter });
 
@@ -417,6 +422,7 @@ async function main() {
     ];
 
     const messages: Array<{
+      messageDedupKey: string;
       viewerId: string;
       channelId: string;
       messageText: string;
@@ -433,6 +439,7 @@ async function main() {
         timestamp.setHours(randomInt(19, 23), randomInt(0, 59), randomInt(0, 59));
 
         messages.push({
+          messageDedupKey: `seed:${capooViewer.id}:${capooChannelId}:${messages.length}`,
           viewerId: capooViewer.id,
           channelId: capooChannelId,
           messageText: sampleMessages[randomInt(0, sampleMessages.length - 1)],
@@ -504,6 +511,7 @@ async function main() {
     for (const mockChannelId of mockChannelIds) {
       const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
       const mockMessages: Array<{
+        messageDedupKey: string;
         viewerId: string;
         channelId: string;
         messageText: string;
@@ -522,6 +530,7 @@ async function main() {
           timestamp.setHours(randomInt(19, 23), randomInt(0, 59), randomInt(0, 59));
 
           mockMessages.push({
+            messageDedupKey: `seed:${yourViewer.id}:${mockChannelId}:${mockMessages.length}`,
             viewerId: yourViewer.id,
             channelId: mockChannelId,
             messageText: sampleMsgs[randomInt(0, sampleMsgs.length - 1)],

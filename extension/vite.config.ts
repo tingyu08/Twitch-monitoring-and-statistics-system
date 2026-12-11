@@ -18,7 +18,7 @@ export default defineConfig(({ mode, command }) => {
       // 判斷用 command === "build"，不要用 mode === "production"，
       // 否則 vite build --mode staging 會跳過檢查。
       throw new Error(
-        "VITE_API_BASE_URL is required to build the extension (e.g. https://mao-twitch-analytics.zeabur.app)"
+        "VITE_API_BASE_URL is required to build the extension (e.g. https://your-backend.example.com)"
       );
     }
     // serve（本機開發）預設本機後端。

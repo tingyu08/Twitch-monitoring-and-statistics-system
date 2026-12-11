@@ -10,7 +10,7 @@
 | **執行環境** | Node.js         | -      | JavaScript 執行時     |
 | **Web 框架** | Express         | 4.19.2 | HTTP 伺服器與路由     |
 | **ORM**      | Prisma          | 7.1.0  | 資料庫抽象層          |
-| **資料庫**   | SQLite (LibSQL) | -      | 嵌入式資料庫          |
+| **資料庫**   | PostgreSQL      | -      | VM 本機 PostgreSQL    |
 
 ## Twitch 整合架構
 

@@ -214,7 +214,7 @@
 | **Epic 5**  | 即時推送           | WebSocket 通知、Raid Alert             | ✅   |
 | **Epic 6**  | 資料自動化         | VOD/Clips 同步、真實數據採集           | ✅   |
 | **Epic 10** | 瀏覽器擴充         | Chrome Extension 觀看時長追蹤          | ✅   |
-| —           | 生產環境部署       | Vercel (FE) + Zeabur (BE) + Turso (DB) | ✅   |
+| —           | 生產環境部署       | Vercel (FE) + VPS Docker (BE) + PostgreSQL (DB) | ✅   |
 | —           | 效能優化與穩定性   | Code Review、Redis/Queue、批次寫入     | ✅   |
 
 ---
@@ -329,7 +329,7 @@
 | :-------------- | :------------------------------------------------------- |
 | **Frontend**    | Next.js 14 (App Router), TailwindCSS, Zustand, Recharts  |
 | **Backend**     | Express, TypeScript, Prisma ORM, Socket.IO               |
-| **Database**    | Turso (LibSQL) - Edge Compatible                         |
+| **Database**    | PostgreSQL（VPS 本機）                                  |
 | **Cache/Queue** | Redis, Memory Queue (回壓保護)                           |
 | **Integration** | Twurple (Twitch API), Google Analytics                   |
 | **CI/CD**       | GitHub Actions (自動備份、測試、部署)                     |
@@ -344,7 +344,7 @@
 | **自動備份**    | ✅ 已實施 | GitHub Actions 每日凌晨 2 點自動備份      |
 | **備份保留**    | ✅ 已實施 | 保留 30 天備份歷史，可隨時下載恢復         |
 | **手動備份**    | ✅ 已實施 | 提供手動備份腳本，隨時可執行               |
-| **Branch 恢復** | ✅ 已驗證 | Turso PITR 功能可恢復到任意時間點          |
+| **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨資料庫遷移至 VPS 本機 PostgreSQL 失效，現行備份／恢復機制待確認 |
 | **Migration 審查** | ✅ 已強化 | 禁止使用 DROP TABLE 等危險操作          |
 | **寫入護欄**    | ✅ 已實施 | job-write-guard 防止異常批次寫入           |
 | **Auth 強化**   | ✅ 已實施 | OAuth timeout/重試退避、CSRF 保護          |

@@ -21,9 +21,9 @@
 | 服務            | 網址                                                                                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 🖥️ **前端應用** | [https://twitch-monitoring-and-statistics-sy.vercel.app](https://twitch-monitoring-and-statistics-sy.vercel.app)             |
-| 🔌 **後端 API** | [https://mao-twitch-analytics.zeabur.app](https://mao-twitch-analytics.zeabur.app) |
+| 🔌 **後端 API** | 部署於 VPS（Docker），網址見部署設定                                                                                          |
 
-> 📝 **注意**: 後端部署於 Zeabur，首次載入可能需要數秒（如遇冷啟動）
+> 📝 **注意**: 後端與 PostgreSQL 部署在同一台 VPS 上（Docker）
 
 ---
 
@@ -341,10 +341,14 @@ NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 
 ### 4. 資料庫初始化
 
-```bash
-cd backend
-npx prisma migrate deploy  # 套用所有 migration 至 DATABASE_URL 指向的 PostgreSQL
-```
+> ⚠️ `backend/prisma/migrations/` 底下的 migration 是 SQLite 時期的歷史
+> （`migration_lock.toml` 的 provider 也是 `sqlite`），無法直接套用到
+> PostgreSQL，**不要**對 PostgreSQL 跑 `prisma migrate deploy`。
+> 現況是 schema 變更手動套用（部署流程沒有自動 migration，見
+> `deploy/vps/deploy.sh`）；新環境請用 `npx prisma db push` 依 schema
+> 建立資料表，`migrations/manual_*.sql` 依各檔案說明手動套用。
+> PostgreSQL migration baseline 重建為待辦事項，詳見
+> [`backend/prisma/migrations/README.md`](./backend/prisma/migrations/README.md)。
 
 > **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
 > `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
