@@ -1062,14 +1062,19 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       for (const sub of subs) {
         const condition = sub.condition as { broadcaster_user_id?: string };
         if (!condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId) {
-          await apiClient.eventSub.deleteSubscription(sub.id);
-          logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${twitchChannelId}`);
+          try {
+            await apiClient.eventSub.deleteSubscription(sub.id);
+            logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${twitchChannelId}`);
+          } catch {
+            // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）
+          }
         }
       }
 
-      this.subscribedChannels.delete(twitchChannelId);
     } catch (error) {
       logger.error("TwurpleEventSub", `Failed to unsubscribe from ${twitchChannelId}`, error);
+    } finally {
+      this.subscribedChannels.delete(twitchChannelId);
     }
   }
 
