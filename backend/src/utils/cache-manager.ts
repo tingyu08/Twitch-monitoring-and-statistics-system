@@ -47,6 +47,16 @@ const TARGET_PRESSURE_RATIO = 0.75;
 const CACHE_CLEAR_REDIS_NAMESPACE =
   (process.env.CACHE_CLEAR_REDIS_NAMESPACE || "false").toLowerCase() === "true";
 
+export interface CacheSetOptions {
+  /** 只使用本機快取，不讀寫 Redis。auth snapshot/tokenVersion 使用，避免舊值經 Redis 復活。 */
+  localOnly?: boolean;
+}
+
+interface FillToken {
+  invalidated: boolean;
+  tags: string[];
+}
+
 export class CacheManager {
   private cache: Map<string, CacheEntry<unknown>>;
   private expiryBuckets: Map<number, Set<string>>;
@@ -56,6 +66,9 @@ export class CacheManager {
   private currentMemoryUsage: number;
   // P1 Fix: 防止快取擊穿 (Cache Stampede) 的等待隊列
   private pendingPromises: Map<string, Promise<unknown>>;
+  // 第 6 輪審查 AW：fill 期間若有 explicit set/delete/invalidate，舊 factory
+  // 結果不得再寫回快取；pending 也要同步移除，失效後的新呼叫者不能合併到舊 fill。
+  private inflightFills: Map<string, Set<FillToken>>;
   /** 動態判斷 Redis 是否已連線 */
   private get redisEnabled(): boolean {
     return isRedisReady();
@@ -73,6 +86,7 @@ export class CacheManager {
     this.expiryBuckets = new Map();
     this.keyToExpiryBucket = new Map();
     this.pendingPromises = new Map();
+    this.inflightFills = new Map();
 
     this.tagIndex = new Map();
     this.prefixIndex = new Map();
@@ -106,7 +120,8 @@ export class CacheManager {
     key: string,
     value: T,
     ttlSeconds: number = 300,
-    tags: string[] = []
+    tags: string[] = [],
+    options: CacheSetOptions = {}
   ): void {
     const size = this.estimateSize(value);
 
@@ -149,7 +164,7 @@ export class CacheManager {
     this.stats.itemCount = this.cache.size;
     this.stats.memoryUsage = this.currentMemoryUsage;
 
-    if (this.redisEnabled) {
+    if (this.redisEnabled && !options.localOnly) {
       void redisSetJson(key, value, ttlSeconds).catch((err) =>
         logger.warn("Cache", `Redis setJson failed for key ${key}`, err)
       );
@@ -171,44 +186,85 @@ export class CacheManager {
     }
   }
 
-  set<T>(key: string, value: T, ttlSeconds: number = 300): void {
-    this.setInternal(key, value, ttlSeconds, []);
+  set<T>(key: string, value: T, ttlSeconds: number = 300, options: CacheSetOptions = {}): void {
+    this.invalidateFillsForKey(key);
+    this.setInternal(key, value, ttlSeconds, [], options);
   }
 
-  setWithTags<T>(key: string, value: T, ttlSeconds: number = 300, tags: string[] = []): void {
-    this.setInternal(key, value, ttlSeconds, tags);
+  setWithTags<T>(
+    key: string,
+    value: T,
+    ttlSeconds: number = 300,
+    tags: string[] = [],
+    options: CacheSetOptions = {}
+  ): void {
+    this.invalidateFillsForKey(key);
+    this.setInternal(key, value, ttlSeconds, tags, options);
   }
 
-  /**
-   * 獲取快取項目
-   */
-  get<T>(key: string): T | null {
-    const entry = this.cache.get(key) as CacheEntry<T> | undefined;
+  private registerFill(key: string, tags: string[]): FillToken {
+    const token: FillToken = { invalidated: false, tags: [...tags] };
+    const bucket = this.inflightFills.get(key) || new Set<FillToken>();
+    bucket.add(token);
+    this.inflightFills.set(key, bucket);
+    return token;
+  }
 
-    if (!entry) {
-      this.stats.misses++;
-      return null;
+  private unregisterFill(key: string, token: FillToken): void {
+    const bucket = this.inflightFills.get(key);
+    if (!bucket) return;
+    bucket.delete(token);
+    if (bucket.size === 0) {
+      this.inflightFills.delete(key);
+    }
+  }
+
+  private invalidateFillsForKey(key: string): void {
+    const bucket = this.inflightFills.get(key);
+    if (bucket) {
+      for (const token of bucket) {
+        token.invalidated = true;
+      }
+    }
+    this.pendingPromises.delete(key);
+  }
+
+  private invalidateFillsMatching(predicate: (key: string, token: FillToken) => boolean): void {
+    for (const [key, bucket] of this.inflightFills.entries()) {
+      let matched = false;
+      for (const token of bucket) {
+        if (predicate(key, token)) {
+          token.invalidated = true;
+          matched = true;
+        }
+      }
+      if (matched) {
+        this.pendingPromises.delete(key);
+      }
+    }
+  }
+
+  private commitFill<T>(
+    key: string,
+    token: FillToken,
+    value: T,
+    ttlSeconds: number,
+    tags: string[],
+    options: CacheSetOptions = {}
+  ): T {
+    if (token.invalidated) {
+      const existing = this.cache.get(key) as CacheEntry<T> | undefined;
+      if (existing && Date.now() <= existing.expiresAt) {
+        return existing.value;
+      }
+      return value;
     }
 
-    // 檢查是否過期
-    if (Date.now() > entry.expiresAt) {
-      this.delete(key);
-      this.stats.misses++;
-      return null;
-    }
-
-    // LRU: 讀取時提升為最近使用，避免熱點被錯誤淘汰
-    this.cache.delete(key);
-    this.cache.set(key, entry as CacheEntry<unknown>);
-
-    this.stats.hits++;
-    return entry.value;
+    this.setInternal(key, value, ttlSeconds, tags, options);
+    return value;
   }
 
-  /**
-   * 刪除快取項目
-   */
-  delete(key: string): void {
+  private removeLocal(key: string): void {
     const entry = this.cache.get(key);
     if (entry) {
       this.currentMemoryUsage -= entry.size;
@@ -225,6 +281,40 @@ export class CacheManager {
         this.tagIndex.delete(tag);
       }
     }
+  }
+
+  /**
+   * 獲取快取項目
+   */
+  get<T>(key: string): T | null {
+    const entry = this.cache.get(key) as CacheEntry<T> | undefined;
+
+    if (!entry) {
+      this.stats.misses++;
+      return null;
+    }
+
+    // 檢查是否過期
+    if (Date.now() > entry.expiresAt) {
+      this.removeLocal(key);
+      this.stats.misses++;
+      return null;
+    }
+
+    // LRU: 讀取時提升為最近使用，避免熱點被錯誤淘汰
+    this.cache.delete(key);
+    this.cache.set(key, entry as CacheEntry<unknown>);
+
+    this.stats.hits++;
+    return entry.value;
+  }
+
+  /**
+   * 刪除快取項目
+   */
+  delete(key: string): void {
+    this.invalidateFillsForKey(key);
+    this.removeLocal(key);
 
     if (this.redisEnabled) {
       void redisDeleteKey(key).catch((err) =>
@@ -238,6 +328,7 @@ export class CacheManager {
    */
   clear(): void {
     const keysSnapshot = Array.from(this.cache.keys());
+    this.invalidateFillsMatching(() => true);
 
     this.cache.clear();
     this.expiryBuckets.clear();
@@ -271,6 +362,7 @@ export class CacheManager {
    * @returns 刪除的項目數量
    */
   deletePattern(pattern: string): number {
+    this.invalidateFillsMatching((key) => key.startsWith(pattern));
     const indexedKeys = this.prefixIndex.get(pattern);
     const candidateKeys = indexedKeys ? Array.from(indexedKeys) : Array.from(this.cache.keys());
 
@@ -297,6 +389,7 @@ export class CacheManager {
    * @returns 刪除的項目數量
    */
   deleteSuffix(suffix: string): number {
+    this.invalidateFillsMatching((key) => key.endsWith(suffix));
     const useIndexedLookup = suffix.startsWith(":") && suffix.indexOf(":", 1) === -1;
     const indexedKeys = useIndexedLookup ? this.lastSegmentIndex.get(suffix) : null;
     const candidateKeys = indexedKeys ? Array.from(indexedKeys) : Array.from(this.cache.keys());
@@ -336,118 +429,25 @@ export class CacheManager {
    * 取得或設定（防止快取擊穿機制）
    * 如果多個請求同時要求同一個 Key，只會執行一次 factory
    */
-  async getOrSet<T>(key: string, factory: () => Promise<T>, ttlSeconds: number = 300): Promise<T> {
-    // 1. 快速路徑：如果有快取，直接回傳
-    const cached = this.get<T>(key);
-    if (cached !== null) {
-      return cached;
-    }
-
-    if (this.redisEnabled) {
-      const redisCached = await redisGetJson<T>(key);
-      if (redisCached !== null) {
-        this.stats.hits++;
-        this.set(key, redisCached, ttlSeconds);
-        return redisCached;
-      }
-
-      const lockToken = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const lockAcquired = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
-
-      if (!lockAcquired) {
-        for (let i = 0; i < this.redisWaitRetries; i++) {
-          await new Promise((resolve) => setTimeout(resolve, this.redisWaitIntervalMs));
-          const waitedValue = await redisGetJson<T>(key);
-          if (waitedValue !== null) {
-            this.stats.hits++;
-            this.set(key, waitedValue, ttlSeconds);
-            return waitedValue;
-          }
-        }
-      } else {
-        try {
-          const value = await factory();
-          this.setInternal(key, value, ttlSeconds, []);
-          return value;
-        } catch (error) {
-          logger.warn("Cache", `Factory failed for key: ${key}`);
-          throw error;
-        } finally {
-          await redisReleaseLock(key, lockToken);
-        }
-      }
-    }
-
-    // 2. 合併路徑：如果已經有正在進行的查詢，等待它
-    const pending = this.pendingPromises.get(key);
-    if (pending) {
-      // logger.debug("Cache", `Request coalesced for key: ${key}`);
-      return pending as Promise<T>;
-    }
-
-    // 3. 慢速路徑：執行查詢並建立 Promise
-    const promise = (async () => {
-      try {
-        const value = await factory();
-        this.setInternal(key, value, ttlSeconds, []);
-        return value;
-      } catch (error) {
-        logger.warn("Cache", `Factory failed for key: ${key}`);
-        throw error;
-      } finally {
-        // 無論成功失敗，都要移除 pending 標記
-        this.pendingPromises.delete(key);
-      }
-    })();
-
-    this.pendingPromises.set(key, promise);
-    return promise as Promise<T>;
+  async getOrSet<T>(
+    key: string,
+    factory: () => Promise<T>,
+    ttlSeconds: number = 300,
+    options: CacheSetOptions = {}
+  ): Promise<T> {
+    return this.getOrSetWithTags(key, factory, ttlSeconds, [], options);
   }
 
   async getOrSetWithTags<T>(
     key: string,
     factory: () => Promise<T>,
     ttlSeconds: number = 300,
-    tags: string[] = []
+    tags: string[] = [],
+    options: CacheSetOptions = {}
   ): Promise<T> {
     const cached = this.get<T>(key);
     if (cached !== null) {
       return cached;
-    }
-
-    if (this.redisEnabled) {
-      const redisCached = await redisGetJson<T>(key);
-      if (redisCached !== null) {
-        this.stats.hits++;
-        this.setInternal(key, redisCached, ttlSeconds, tags);
-        return redisCached;
-      }
-
-      const lockToken = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const lockAcquired = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
-
-      if (!lockAcquired) {
-        for (let i = 0; i < this.redisWaitRetries; i++) {
-          await new Promise((resolve) => setTimeout(resolve, this.redisWaitIntervalMs));
-          const waitedValue = await redisGetJson<T>(key);
-          if (waitedValue !== null) {
-            this.stats.hits++;
-            this.setInternal(key, waitedValue, ttlSeconds, tags);
-            return waitedValue;
-          }
-        }
-      } else {
-        try {
-          const value = await factory();
-          this.setInternal(key, value, ttlSeconds, tags);
-          return value;
-        } catch (error) {
-          logger.warn("Cache", `Factory failed for key: ${key}`);
-          throw error;
-        } finally {
-          await redisReleaseLock(key, lockToken);
-        }
-      }
     }
 
     const pending = this.pendingPromises.get(key);
@@ -455,21 +455,82 @@ export class CacheManager {
       return pending as Promise<T>;
     }
 
-    const promise = (async () => {
+    // local miss 後、第一個 await 前同步登記 token 與 pending。fill 期間若有
+    // explicit set/delete/invalidate，token 會失效且 pending 被移除：舊結果不
+    // 寫回快取，失效後的新呼叫者也不會合併到舊 fill。
+    const token = this.registerFill(key, tags);
+    let resolvePromise!: (value: T) => void;
+    let rejectPromise!: (error: unknown) => void;
+    const promise = new Promise<T>((resolve, reject) => {
+      resolvePromise = resolve;
+      rejectPromise = reject;
+    });
+    this.pendingPromises.set(key, promise as Promise<unknown>);
+
+    void (async () => {
       try {
+        if (this.redisEnabled && !options.localOnly) {
+          const redisCached = await redisGetJson<T>(key);
+          if (redisCached !== null) {
+            this.stats.hits++;
+            // Redis hit 只回填 local，不再把可能過期的值以完整 TTL 寫回 Redis。
+            resolvePromise(
+              this.commitFill(key, token, redisCached, ttlSeconds, tags, { localOnly: true })
+            );
+            return;
+          }
+
+          const lockToken = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+          const lockAcquired = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
+
+          if (!lockAcquired) {
+            for (let i = 0; i < this.redisWaitRetries; i++) {
+              await new Promise((resolve) => setTimeout(resolve, this.redisWaitIntervalMs));
+              const waitedValue = await redisGetJson<T>(key);
+              if (waitedValue !== null) {
+                this.stats.hits++;
+                resolvePromise(
+                  this.commitFill(key, token, waitedValue, ttlSeconds, tags, {
+                    localOnly: true,
+                  })
+                );
+                return;
+              }
+            }
+          } else {
+            try {
+              const value = await factory();
+              resolvePromise(this.commitFill(key, token, value, ttlSeconds, tags, options));
+              return;
+            } catch (error) {
+              logger.warn("Cache", `Factory failed for key: ${key}`);
+              throw error;
+            } finally {
+              await redisReleaseLock(key, lockToken);
+            }
+          }
+        }
+
         const value = await factory();
-        this.setInternal(key, value, ttlSeconds, tags);
-        return value;
+        resolvePromise(this.commitFill(key, token, value, ttlSeconds, tags, options));
+      } catch (error) {
+        rejectPromise(error);
       } finally {
-        this.pendingPromises.delete(key);
+        this.unregisterFill(key, token);
+        if (this.pendingPromises.get(key) === (promise as Promise<unknown>)) {
+          this.pendingPromises.delete(key);
+        }
       }
     })();
 
-    this.pendingPromises.set(key, promise);
-    return promise as Promise<T>;
+    return promise;
   }
 
   async invalidateTag(tag: string): Promise<number> {
+    // key 尚未進 tagIndex 時也要先讓帶此 tag 的 in-flight fill 失效，
+    // 不能等 redisTagGetKeys 回來才處理。
+    this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
+
     const localKeys = Array.from(this.tagIndex.get(tag) || []);
     let remoteKeys: string[] = [];
 
@@ -554,7 +615,7 @@ export class CacheManager {
         scanned += 1;
         const entry = this.cache.get(key);
         if (entry && now > entry.expiresAt) {
-          this.delete(key);
+          this.removeLocal(key);
           cleaned++;
         } else {
           bucket.delete(key);
@@ -588,7 +649,7 @@ export class CacheManager {
   private evictOldest(): void {
     const firstKey = this.cache.keys().next().value;
     if (firstKey) {
-      this.delete(firstKey);
+      this.removeLocal(firstKey);
     }
   }
 

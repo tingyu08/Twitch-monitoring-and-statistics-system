@@ -76,7 +76,7 @@ describe("auth.routes", () => {
 
     clearAuthCookiesMock = jest.fn();
     prismaMock = {
-      viewer: { update: jest.fn() },
+      viewer: { update: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }) },
       twitchToken: {
         deleteMany: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -353,9 +353,12 @@ describe("auth.routes", () => {
     expect(prismaMock.viewer.update).toHaveBeenCalledWith({
       where: { id: "viewer-4" },
       data: { tokenVersion: { increment: 1 } },
+      select: { twitchUserId: true },
     });
-    // 第 5 輪 AP：登出改 refresh（寫入新 tokenVersion），不再只是失效
-    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4");
+    // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4", [
+      "tw-updated",
+    ]);
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
       where: { viewerId: "viewer-4" },
     });
@@ -403,9 +406,12 @@ describe("auth.routes", () => {
     expect(prismaMock.viewer.update).toHaveBeenCalledWith({
       where: { id: "viewer-5" },
       data: { tokenVersion: { increment: 1 } },
+      select: { twitchUserId: true },
     });
-    // 第 5 輪 AP：登出改 refresh（寫入新 tokenVersion），不再只是失效
-    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5");
+    // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5", [
+      "tw-updated",
+    ]);
     // twitchToken 刪除行為維持依 role：streamer 依 streamerId 刪除
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledTimes(1);
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({

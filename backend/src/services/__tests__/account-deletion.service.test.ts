@@ -50,8 +50,7 @@ jest.mock("../../utils/crypto.utils", () => ({
 }));
 
 jest.mock("../../modules/viewer/viewer-auth-snapshot.service", () => ({
-  invalidateViewerAuthSnapshot: jest.fn(),
-  refreshViewerAuthSnapshot: jest.fn().mockResolvedValue(undefined),
+  refreshViewerAuthSnapshot: jest.fn(),
 }));
 
 jest.mock("../../modules/viewer/viewer-message.repository", () => ({
@@ -68,10 +67,7 @@ jest.mock("../../utils/logger", () => ({
 import * as fs from "fs";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
-import {
-  invalidateViewerAuthSnapshot,
-  refreshViewerAuthSnapshot,
-} from "../../modules/viewer/viewer-auth-snapshot.service";
+import { refreshViewerAuthSnapshot } from "../../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
 import { AccountDeletionService } from "../account-deletion.service";
 
@@ -457,9 +453,11 @@ describe("AccountDeletionService", () => {
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "twitch-123"
       );
-      // 第 5 輪 AP：匿名化後 refresh 新 snapshot，舊 twitchUserId 的 key 另行失效
-      expect(refreshViewerAuthSnapshot).toHaveBeenCalledWith(viewerId);
-      expect(invalidateViewerAuthSnapshot).toHaveBeenCalledWith(undefined, "twitch-123");
+      // 第 6 輪 AW：匿名化後同步刪除 by-id、numeric、舊/匿名 twitch key
+      expect(refreshViewerAuthSnapshot).toHaveBeenCalledWith(viewerId, [
+        "twitch-123",
+        "DELETED_USER_12345678",
+      ]);
       expect(logger.info).toHaveBeenCalledWith(
         "AccountDeletion",
         expect.stringContaining("已匿名化")

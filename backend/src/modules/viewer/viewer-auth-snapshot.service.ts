@@ -32,106 +32,86 @@ export function getViewerTokenVersionCacheKey(viewerId: string): string {
   return `auth:viewer:${viewerId}:token_version`;
 }
 
-function cacheSnapshot(snapshot: ViewerAuthSnapshot): void {
-  // 第 5 輪審查 AP：版本不倒退。登出前讀到的舊 snapshot 若在登出失效後
-  // 才寫回，舊 tokenVersion 會再活一個 TTL；本地已有較新版本就不要覆蓋。
-  const existing = cacheManager.get<ViewerAuthSnapshot>(byIdKey(snapshot.id));
-  if (existing && existing.tokenVersion > snapshot.tokenVersion) {
-    return;
-  }
-  const tags = [`viewer:${snapshot.id}`, CacheTags.VIEWER_AUTH_SNAPSHOT];
-  cacheManager.setWithTags(byIdKey(snapshot.id), snapshot, VIEWER_AUTH_SNAPSHOT_TTL_SECONDS, tags);
-  cacheManager.setWithTags(
-    byTwitchIdKey(snapshot.twitchUserId),
-    snapshot,
-    VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
-    tags
-  );
-}
+const SNAPSHOT_SELECT = {
+  id: true,
+  twitchUserId: true,
+  tokenVersion: true,
+  consentedAt: true,
+  consentVersion: true,
+  isAnonymized: true,
+  collectionPaused: true,
+} as const;
 
+// 第 6 輪審查 AW：auth snapshot 只用本機快取，不讀寫 Redis。Redis 寫入是
+// fire-and-forget 且熔斷時可能被靜默丟棄，舊 tokenVersion 可能在 circuit
+// 恢復後被讀回；localOnly 加上 CacheManager fill token 失效，才能保證
+// 登出後的新請求不會合併到登出前的 fill，也不會把舊 snapshot 寫回。
 export async function getViewerAuthSnapshotById(
   viewerId: string
 ): Promise<ViewerAuthSnapshot | null> {
-  const snapshot = await cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
+  return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byIdKey(viewerId),
     async () =>
       prisma.viewer.findUnique({
         where: { id: viewerId },
-        select: {
-          id: true,
-          twitchUserId: true,
-          tokenVersion: true,
-          consentedAt: true,
-          consentVersion: true,
-          isAnonymized: true,
-          collectionPaused: true,
-        },
+        select: SNAPSHOT_SELECT,
       }),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
-    [`viewer:${viewerId}`, CacheTags.VIEWER_AUTH_SNAPSHOT]
+    [`viewer:${viewerId}`, CacheTags.VIEWER_AUTH_SNAPSHOT],
+    { localOnly: true }
   );
-
-  if (!snapshot) {
-    return null;
-  }
-
-  cacheSnapshot(snapshot);
-  return snapshot;
 }
 
 export async function getViewerAuthSnapshotByTwitchUserId(
   twitchUserId: string
 ): Promise<ViewerAuthSnapshot | null> {
-  const snapshot = await cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
+  return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byTwitchIdKey(twitchUserId),
     async () =>
       prisma.viewer.findUnique({
         where: { twitchUserId },
-        select: {
-          id: true,
-          twitchUserId: true,
-          tokenVersion: true,
-          consentedAt: true,
-          consentVersion: true,
-          isAnonymized: true,
-          collectionPaused: true,
-        },
+        select: SNAPSHOT_SELECT,
       }),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
-    [CacheTags.VIEWER_AUTH_SNAPSHOT]
+    [CacheTags.VIEWER_AUTH_SNAPSHOT],
+    { localOnly: true }
   );
-
-  if (!snapshot) {
-    return null;
-  }
-
-  cacheSnapshot(snapshot);
-  return snapshot;
 }
 
 /**
- * 第 5 輪審查 AS：登出/刪帳號後把新 snapshot 寫進快取（不要只 delete）。
- * 只 delete 的話，登出前讀到舊 snapshot 的請求在 delete 後寫回，舊
- * tokenVersion 仍會活一個 TTL；寫入新版本後，版本不倒退保護會擋掉舊值。
+ * requireAuth 專用 tokenVersion 查詢。直接查 DB 的 tokenVersion，不巢狀讀
+ * 600 秒 snapshot；numeric key 本身快取 60 秒且只存本機。
  */
-export async function refreshViewerAuthSnapshot(viewerId: string): Promise<void> {
-  cacheManager.delete(getViewerTokenVersionCacheKey(viewerId));
-  const snapshot = await prisma.viewer.findUnique({
-    where: { id: viewerId },
-    select: {
-      id: true,
-      twitchUserId: true,
-      tokenVersion: true,
-      consentedAt: true,
-      consentVersion: true,
-      isAnonymized: true,
-      collectionPaused: true,
+export async function getViewerTokenVersion(viewerId: string): Promise<number | null> {
+  return cacheManager.getOrSetWithTags<number | null>(
+    getViewerTokenVersionCacheKey(viewerId),
+    async () => {
+      const viewer = await prisma.viewer.findUnique({
+        where: { id: viewerId },
+        select: { tokenVersion: true },
+      });
+      return viewer?.tokenVersion ?? null;
     },
-  });
-  if (snapshot) {
-    cacheSnapshot(snapshot);
-  } else {
-    invalidateViewerAuthSnapshot(viewerId);
+    60,
+    [`viewer:${viewerId}`, CacheTags.AUTH_TOKEN_VERSION],
+    { localOnly: true }
+  );
+}
+
+/**
+ * tokenVersion 已在 DB 遞增後，同步刪除三個 auth key。
+ *
+ * 第 6 輪審查 AW：有了 fill token 失效，delete 已足以阻止登出前 in-flight
+ * 的舊 snapshot/tokenVersion 寫回，不再需要把新 snapshot 寫入快取；只刪不寫
+ * 也避免 refresh 的 DB 讀取與 consent/pause 更新交錯時把舊欄位寫回 600 秒。
+ * 呼叫端必須在 DB 寫入完成後、回應送出前呼叫，並傳入所有相關 twitchUserId
+ *（刪帳號時包含舊 ID 與匿名化 ID）。
+ */
+export function refreshViewerAuthSnapshot(viewerId: string, twitchUserIds: string[] = []): void {
+  cacheManager.delete(byIdKey(viewerId));
+  cacheManager.delete(getViewerTokenVersionCacheKey(viewerId));
+  for (const twitchUserId of new Set(twitchUserIds.filter(Boolean))) {
+    cacheManager.delete(byTwitchIdKey(twitchUserId));
   }
 }
 

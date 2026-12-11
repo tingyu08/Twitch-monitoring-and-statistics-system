@@ -933,4 +933,135 @@ describe("CacheManager", () => {
       expect(statsAfter.pendingRequests).toBe(0);
     });
   });
+  describe("in-flight fill invalidation (round 6 AW)", () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    it("explicit set during fill wins and stale factory result is not cached", async () => {
+      const fill = deferred<string>();
+      const promise = cache.getOrSetWithTags("auth:key", () => fill.promise, 60, ["viewer:1"]);
+
+      cache.setWithTags("auth:key", "v2", 60, ["viewer:1"], { localOnly: true });
+      fill.resolve("v1");
+
+      await expect(promise).resolves.toBe("v2");
+      expect(cache.get("auth:key")).toBe("v2");
+    });
+
+    it("delete during fill removes pending so a later caller starts a fresh fill", async () => {
+      const stale = deferred<string>();
+      const stalePromise = cache.getOrSet("auth:key", () => stale.promise, 60);
+
+      cache.delete("auth:key");
+      const freshFactory = jest.fn().mockResolvedValue("v2");
+      await expect(cache.getOrSet("auth:key", freshFactory, 60)).resolves.toBe("v2");
+
+      stale.resolve("v1");
+      await expect(stalePromise).resolves.toBe("v2");
+      expect(freshFactory).toHaveBeenCalledTimes(1);
+      expect(cache.get("auth:key")).toBe("v2");
+    });
+
+    it("old fill finally does not remove a newer pending fill", async () => {
+      const stale = deferred<string>();
+      const fresh = deferred<string>();
+      const stalePromise = cache.getOrSet("auth:key", () => stale.promise, 60);
+
+      cache.delete("auth:key");
+      const freshPromise = cache.getOrSet("auth:key", () => fresh.promise, 60);
+      stale.resolve("v1");
+      await stalePromise;
+
+      expect(cache.getStats().pendingRequests).toBe(1);
+      fresh.resolve("v2");
+      await expect(freshPromise).resolves.toBe("v2");
+      expect(cache.get("auth:key")).toBe("v2");
+    });
+
+    it.each([
+      ["clear", () => cache.clear()],
+      ["deletePattern", () => cache.deletePattern("auth:")],
+      ["deleteSuffix", () => cache.deleteSuffix(":token_version")],
+    ])("%s during fill prevents stale write-back", async (_name, invalidate) => {
+      const fill = deferred<string>();
+      const promise = cache.getOrSet("auth:viewer:1:token_version", () => fill.promise, 60);
+
+      invalidate();
+      fill.resolve("v1");
+
+      await expect(promise).resolves.toBe("v1");
+      expect(cache.get("auth:viewer:1:token_version")).toBeNull();
+    });
+
+    it("invalidateTag invalidates a fill before its key enters the tag index", async () => {
+      const fill = deferred<string>();
+      const promise = cache.getOrSetWithTags("auth:key", () => fill.promise, 60, ["viewer:1"]);
+
+      await cache.invalidateTag("viewer:1");
+      fill.resolve("v1");
+
+      await expect(promise).resolves.toBe("v1");
+      expect(cache.get("auth:key")).toBeNull();
+    });
+
+    it("LRU eviction of other keys does not invalidate an in-flight fill", async () => {
+      const smallCache = new CacheManager(0.01);
+      const fill = deferred<string>();
+      const promise = smallCache.getOrSet("auth:key", () => fill.promise, 60);
+
+      for (let i = 0; i < 100; i++) {
+        smallCache.set(`other:${i}`, "x".repeat(100), 60);
+      }
+      fill.resolve("v1");
+
+      await expect(promise).resolves.toBe("v1");
+      expect(smallCache.get("auth:key")).toBe("v1");
+      smallCache.clear();
+    });
+
+    it("localOnly fill and set do not touch Redis", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      jest.clearAllMocks();
+      redisMock.isRedisReady.mockReturnValue(true);
+
+      const result = await cache.getOrSetWithTags(
+        "auth:key",
+        async () => "v1",
+        60,
+        ["viewer:1"],
+        { localOnly: true }
+      );
+      cache.setWithTags("auth:key2", "v2", 60, ["viewer:1"], { localOnly: true });
+
+      expect(result).toBe("v1");
+      expect(redisMock.redisGetJson).not.toHaveBeenCalled();
+      expect(redisMock.redisSetJson).not.toHaveBeenCalled();
+      expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
+      expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();
+    });
+
+    it("delete during Redis get prevents local backfill and Redis rewrite", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      const redisRead = deferred<string>();
+      redisMock.redisGetJson.mockReturnValueOnce(redisRead.promise);
+      redisMock.redisDeleteKey.mockResolvedValue(undefined);
+      redisMock.redisSetJson.mockClear();
+
+      const promise = cache.getOrSet("redis:key", async () => "factory", 60);
+      cache.delete("redis:key");
+      redisRead.resolve("stale-redis");
+
+      await expect(promise).resolves.toBe("stale-redis");
+      expect(cache.get("redis:key")).toBeNull();
+      expect(redisMock.redisSetJson).not.toHaveBeenCalled();
+    });
+  });
+
 });

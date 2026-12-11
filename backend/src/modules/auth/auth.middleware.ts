@@ -5,14 +5,9 @@ import {
   type JWTPayload,
   type UserRole,
 } from "./jwt.utils";
-import { cacheManager } from "../../utils/cache-manager";
-import { CacheTags } from "../../constants";
 import { env } from "../../config/env";
 import { prisma } from "../../db/prisma";
-import {
-  getViewerAuthSnapshotById,
-  getViewerTokenVersionCacheKey,
-} from "../viewer/viewer-auth-snapshot.service";
+import { getViewerTokenVersion } from "../viewer/viewer-auth-snapshot.service";
 
 // 擴展 Express Request 類型以包含 user 資訊
 export interface AuthRequest extends Request {
@@ -39,19 +34,10 @@ async function requireAuthHandler(
 
     // 驗證 tokenVersion（只對 Viewer 進行驗證）
     if (decoded.viewerId && decoded.tokenVersion !== undefined) {
-      // P1 Opt: 快取 Token Version 查詢，避免每個請求都打擊遠端 Turso DB
-      // 這大幅減少了 Round Trip Latency (N requests * RTT)
-      const cacheKey = getViewerTokenVersionCacheKey(decoded.viewerId);
-
-      const currentVersion = await cacheManager.getOrSetWithTags(
-        cacheKey,
-        async () => {
-          const snapshot = await getViewerAuthSnapshotById(decoded.viewerId);
-          return snapshot?.tokenVersion ?? null;
-        },
-        60, // 快取 60 秒
-        [`viewer:${decoded.viewerId}`, CacheTags.AUTH_TOKEN_VERSION]
-      );
+      // 第 6 輪審查 AW：numeric key 直接查 DB tokenVersion、只存本機 60 秒，
+      // 不再巢狀讀 600 秒 snapshot；登出 delete 會讓登出前 fill 失效，登出後
+      // 的新請求不會合併到舊 fill。
+      const currentVersion = await getViewerTokenVersion(decoded.viewerId);
 
       if (currentVersion === null || currentVersion !== decoded.tokenVersion) {
         return res.status(401).json({ error: "Token expired" });
@@ -118,7 +104,7 @@ export const authMiddleware = requireAuth;
  *
  * 安全要點（第 2 輪辯論共識）：
  * - tokenVersion 直接查 DB（prisma.viewer.findUnique），不走
- *   getViewerAuthSnapshotById 的 600 秒快取：多實例退回記憶體快取時，剛撤銷的
+ *   getViewerTokenVersion 的 60 秒本機快取：多實例時其他實例的本機快取仍可能讓剛撤銷的
  *   舊 token 可能在 10 分鐘內仍比對通過，重放就能把剛登入的新 session 再 bump
  *   掉一次。登出很少發生，DB 成本可忽略。
  * - 沒帶 tokenVersion 的 access token 視為不符（落到 refresh），不要照

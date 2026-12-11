@@ -10,14 +10,8 @@ import {
 import * as JwtUtils from "../jwt.utils";
 
 jest.mock("../jwt.utils");
-jest.mock("../../../utils/cache-manager", () => ({
-  cacheManager: {
-    getOrSetWithTags: jest.fn(),
-  },
-}));
 jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
-  getViewerAuthSnapshotById: jest.fn(),
-  getViewerTokenVersionCacheKey: (viewerId: string) => `auth:viewer:${viewerId}:token_version`,
+  getViewerTokenVersion: jest.fn(),
 }));
 jest.mock("../../../db/prisma", () => ({
   prisma: {
@@ -27,8 +21,7 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-import { cacheManager } from "../../../utils/cache-manager";
-import { getViewerAuthSnapshotById } from "../../viewer/viewer-auth-snapshot.service";
+import { getViewerTokenVersion } from "../../viewer/viewer-auth-snapshot.service";
 import { prisma } from "../../../db/prisma";
 
 describe("auth.middleware", () => {
@@ -192,7 +185,7 @@ describe("auth.middleware - tokenVersion checks", () => {
   });
 
   it("should return 401 Token expired when currentVersion is null", async () => {
-    (cacheManager.getOrSetWithTags as jest.Mock).mockResolvedValue(null);
+    (getViewerTokenVersion as jest.Mock).mockResolvedValue(null);
 
     (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue({
       viewerId: "v1",
@@ -208,7 +201,7 @@ describe("auth.middleware - tokenVersion checks", () => {
   });
 
   it("should return 401 Token expired when currentVersion does not match decoded.tokenVersion", async () => {
-    (cacheManager.getOrSetWithTags as jest.Mock).mockResolvedValue(2);
+    (getViewerTokenVersion as jest.Mock).mockResolvedValue(2);
 
     (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue({
       viewerId: "v1",
@@ -234,11 +227,8 @@ describe("auth.middleware - tokenVersion checks", () => {
     expect(mockRes.status).not.toHaveBeenCalled();
   });
 
-  it("should resolve tokenVersion from snapshot callback and continue on match", async () => {
-    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({ tokenVersion: 3 });
-    (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
-      async (_key: string, resolver: () => Promise<number | null>) => resolver()
-    );
+  it("should resolve tokenVersion directly and continue on match", async () => {
+    (getViewerTokenVersion as jest.Mock).mockResolvedValue(3);
 
     (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue({
       viewerId: "viewer-123",
@@ -248,13 +238,7 @@ describe("auth.middleware - tokenVersion checks", () => {
 
     await requireAuth(mockReq, mockRes, mockNext);
 
-    expect(getViewerAuthSnapshotById).toHaveBeenCalledWith("viewer-123");
-    expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
-      "auth:viewer:viewer-123:token_version",
-      expect.any(Function),
-      60,
-      ["viewer:viewer-123", "auth:token-version"]
-    );
+    expect(getViewerTokenVersion).toHaveBeenCalledWith("viewer-123");
     expect(mockNext).toHaveBeenCalled();
   });
 
@@ -266,16 +250,12 @@ describe("auth.middleware - tokenVersion checks", () => {
 
     await requireAuth(mockReq, mockRes, mockNext);
 
-    expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
-    expect(getViewerAuthSnapshotById).not.toHaveBeenCalled();
+    expect(getViewerTokenVersion).not.toHaveBeenCalled();
     expect(mockNext).toHaveBeenCalled();
   });
 
-  it("should return Token expired when snapshot callback resolves to missing tokenVersion", async () => {
-    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue(undefined);
-    (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
-      async (_key: string, resolver: () => Promise<number | null>) => resolver()
-    );
+  it("should return Token expired when tokenVersion lookup resolves to null", async () => {
+    (getViewerTokenVersion as jest.Mock).mockResolvedValue(null);
 
     (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue({
       viewerId: "viewer-456",
@@ -285,7 +265,7 @@ describe("auth.middleware - tokenVersion checks", () => {
 
     await requireAuth(mockReq, mockRes, mockNext);
 
-    expect(getViewerAuthSnapshotById).toHaveBeenCalledWith("viewer-456");
+    expect(getViewerTokenVersion).toHaveBeenCalledWith("viewer-456");
     expect(mockRes.status).toHaveBeenCalledWith(401);
     expect(mockRes.json).toHaveBeenCalledWith({ error: "Token expired" });
     expect(mockNext).not.toHaveBeenCalled();

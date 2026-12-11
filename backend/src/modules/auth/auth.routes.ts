@@ -93,12 +93,13 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
   // 只要 JWT 帶有 viewerId（不論 role），就遞增 tokenVersion 讓既有 JWT 全部失效。
   // 目前登入流程簽發的 JWT 一律是 role "streamer" 並帶 viewerId，因此不能依 role 判斷。
   if (req.user?.viewerId) {
-    await prisma.viewer.update({
+    const updatedViewer = await prisma.viewer.update({
       where: { id: req.user.viewerId },
       data: { tokenVersion: { increment: 1 } },
+      select: { twitchUserId: true },
     });
 
-    await refreshViewerAuthSnapshot(req.user.viewerId);
+    refreshViewerAuthSnapshot(req.user.viewerId, [updatedViewer.twitchUserId]);
 
     // 第 2 輪審查 H1：登出後已開的 socket 也要斷線，否則 tokenVersion 失效了
     // 還繼續收 viewer 房間的事件（經 Redis adapter 也有效）。
