@@ -136,10 +136,15 @@ async function readNextDayStart(now: Date): Promise<Date | null> {
  */
 async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   const dayEnd = addUtcDays(dayStart, 1);
+  // 第 4 輪審查 Z：date/timestamp 是不帶時區的 timestamp，用 UTC 字串參數
+  // ::timestamp 解析，結果不依賴 session TimeZone，也不依賴 pg adapter
+  // 怎麼送 Date 參數的型別。DELETE 靠 date 索引（20261211193000 migration）。
+  const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
+  const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
 
   await tx.$executeRaw(Prisma.sql`
     DELETE FROM viewer_channel_message_daily_aggs
-    WHERE date = ${dayStart}::timestamptz
+    WHERE date = ${dayStartStr}::timestamp
   `);
 
   const insertedRows = await tx.$executeRaw(Prisma.sql`
@@ -161,7 +166,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       gen_random_uuid()::text AS id,
       "viewerId",
       "channelId",
-      ${dayStart}::timestamptz AS date,
+      ${dayStartStr}::timestamp AS date,
       COUNT(*) AS "totalMessages",
       SUM(CASE WHEN "messageType" = 'CHAT' THEN 1 ELSE 0 END) AS "chatMessages",
       SUM(CASE WHEN "messageType" = 'SUBSCRIPTION' THEN 1 ELSE 0 END) AS subscriptions,
@@ -171,7 +176,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       SUM(CASE WHEN "messageType" = 'CHEER' THEN COALESCE("bitsAmount", 0) ELSE 0 END) AS "totalBits",
       CURRENT_TIMESTAMP AS "updatedAt"
     FROM viewer_channel_messages
-    WHERE timestamp >= ${dayStart} AND timestamp < ${dayEnd}
+    WHERE timestamp >= ${dayStartStr}::timestamp AND timestamp < ${dayEndStr}::timestamp
     GROUP BY "viewerId", "channelId"
   `);
 

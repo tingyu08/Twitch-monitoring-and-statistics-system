@@ -172,6 +172,7 @@ model ViewerChannelDailyStat {
   @@unique([viewerId, channelId, date])
   @@index([viewerId]) // 優化：支援 getFollowedChannels 的 groupBy 查詢
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
+  @@index([date]) // 第 4 輪審查 Z：lifetime stale 檢查以 date 查特定日
   @@map("viewer_channel_daily_stats")
 }
 
@@ -235,6 +236,7 @@ model ViewerChannelMessageDailyAgg {
   @@index([viewerId])
   @@index([channelId])
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
+  @@index([date]) // 第 4 輪審查 Z：每小時 replaceDay 的 DELETE WHERE date= 避免全表掃描
   @@map("viewer_channel_message_daily_aggs")
 }
 

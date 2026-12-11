@@ -40,8 +40,12 @@ psql "$DB_URL" -c "SELECT migration_name, started_at, finished_at, rolled_back_a
                    FROM public._prisma_migrations ORDER BY started_at;"
 
 # 3. 比對正式 DB 與 schema（唯讀，不寫入 DB）
-#    0_init 由 schema 產生，所以這一步等於比對正式 DB 與 0_init。
-#    exit 0（空 diff）才能繼續；exit 2（有差異）先停下處理差異，不要 resolve。
+#    注意（第 4 輪審查 Z）：0_init 之後若已有新 migration（例如
+#    20261211193000_add_daily_date_indexes），schema 會比正式 DB 多出那些
+#    migration 的變更，這一步 exit 2 且 diff 只有那些變更，是預期內的：
+#    先完成下方 resolve 0_init，再跑 migrate deploy 把後續 migration 補上。
+#    若 diff 出現後續 migration 以外的差異，先停下處理，不要 resolve。
+#    在只有 0_init 的版本上做 baseline 時，這一步應為 exit 0（空 diff）。
 docker exec -w /src/backend twitch-backend npx prisma migrate diff \
   --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code
 ```
@@ -81,9 +85,10 @@ docker exec -w /src/backend twitch-backend npx prisma migrate diff \
 # 5. 標記 baseline 為已套用（不執行建表 SQL）
 docker exec -w /src/backend twitch-backend npx prisma migrate resolve --applied 0_init
 
-# 6. 確認結果
+# 6. 確認結果，並套用 0_init 之後的 migration（若有）
+docker exec -w /src/backend twitch-backend npx prisma migrate status
+docker exec -w /src/backend twitch-backend npx prisma migrate deploy
 docker exec -w /src/backend twitch-backend npx prisma migrate status   # 預期 up to date
-docker exec -w /src/backend twitch-backend npx prisma migrate deploy   # 預期 No pending migrations
 ```
 
 注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
