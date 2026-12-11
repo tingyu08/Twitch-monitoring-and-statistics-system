@@ -271,7 +271,7 @@ export class RevenueController {
 
       if (format === "csv") {
         // 使用 streaming CSV export 避免記憶體累積
-        return this.streamCsvExport(res, streamerId, days);
+        return await this.streamCsvExport(res, streamerId, days);
       } else {
         // PDF 格式 - 使用 streaming 直接 pipe 到 response
         try {
@@ -308,22 +308,14 @@ export class RevenueController {
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
     const BATCH_SIZE = 50;
 
-    // 設定 response headers
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="revenue-${days}days.csv"`);
-
-    // 寫入 BOM 確保 Excel 正確識別 UTF-8
-    res.write("\ufeff");
-
-    // 寫入 CSV headers
-    res.write("Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n");
-
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
     startDate.setHours(0, 0, 0, 0);
     const startDateOnly = new Date(startDate.toISOString().split("T")[0]);
 
-    // 建立日期到 Bits 的映射（Bits 資料量通常較少，先全部載入）
+    // 第 4 輪審查 V：先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
+    // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。
+    // MAX_DAYS=365、訂閱快照每天至多一列，全部載入最多約 365 列，記憶體無虞。
     const bitsMap = new Map<string, { totalBits: number; eventCount: number }>();
     const bitsResults = await prisma.$queryRaw<
       Array<{ date: string | Date; totalBits: bigint; eventCount: bigint }>
@@ -350,10 +342,17 @@ export class RevenueController {
       });
     }
 
-    // 分批讀取訂閱快照並串流寫入
+    // 分批讀取訂閱快照（全部讀完才開始寫出）
+    type SubRow = {
+      tier1Count: number;
+      tier2Count: number;
+      tier3Count: number;
+      totalSubscribers: number;
+      estimatedRevenue: number | null;
+    };
+    const subsByDate = new Map<string, SubRow[]>();
     let offset = 0;
     let hasMore = true;
-    const processedDates = new Set<string>();
 
     while (hasMore) {
       const subs = await prisma.subscriptionSnapshot.findMany({
@@ -368,27 +367,34 @@ export class RevenueController {
 
       for (const sub of subs) {
         const dateStr = sub.snapshotDate.toISOString().split("T")[0];
-        processedDates.add(dateStr);
-
-        const bits = bitsMap.get(dateStr);
-        const bitsRevenue = bits ? bits.totalBits * BITS_TO_USD_RATE : 0;
-
-        res.write(
-          `${dateStr},${sub.tier1Count},${sub.tier2Count},${sub.tier3Count},` +
-            `${sub.totalSubscribers},${(sub.estimatedRevenue || 0).toFixed(2)},` +
-            `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)}\n`
-        );
+        const rows = subsByDate.get(dateStr) ?? [];
+        rows.push(sub);
+        subsByDate.set(dateStr, rows);
       }
 
       hasMore = subs.length === BATCH_SIZE;
       offset += BATCH_SIZE;
     }
 
-    // 寫入只有 Bits 資料的日期（沒有訂閱快照的日期）
-    for (const [dateStr, bits] of bitsMap.entries()) {
-      if (!processedDates.has(dateStr)) {
-        const bitsRevenue = bits.totalBits * BITS_TO_USD_RATE;
-        res.write(`${dateStr},0,0,0,0,0.00,${bits.totalBits},${bitsRevenue.toFixed(2)}\n`);
+    // 資料到齊才寫出；訂閱與 bits 的日期合併後按日期排序
+    // （以前只有 bits 的日期被接在檔案最後，沒有排序）。
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="revenue-${days}days.csv"`);
+    res.write("\ufeff");
+    res.write("Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n");
+
+    const allDates = Array.from(new Set([...subsByDate.keys(), ...bitsMap.keys()])).sort();
+    for (const dateStr of allDates) {
+      const bits = bitsMap.get(dateStr);
+      const bitsRevenue = bits ? bits.totalBits * BITS_TO_USD_RATE : 0;
+      const rows: Array<SubRow | undefined> = subsByDate.get(dateStr) ?? [undefined];
+
+      for (const sub of rows) {
+        res.write(
+          `${dateStr},${sub?.tier1Count ?? 0},${sub?.tier2Count ?? 0},${sub?.tier3Count ?? 0},` +
+            `${sub?.totalSubscribers ?? 0},${(sub?.estimatedRevenue || 0).toFixed(2)},` +
+            `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)}\n`
+        );
       }
     }
 

@@ -691,6 +691,56 @@ describe("RevenueController", () => {
     });
   });
 
+    it("does not write anything when the bits query fails (review-r4-V)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
+      const res = makeRes();
+
+      await expect(
+        (revenueController as any).streamCsvExport(res, "streamer1", 30)
+      ).rejects.toThrow("db down");
+      expect(res.write).not.toHaveBeenCalled();
+      expect(res.setHeader).not.toHaveBeenCalled();
+      expect(res.end).not.toHaveBeenCalled();
+    });
+
+    it("does not write anything when a later subscription batch fails (review-r4-V)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      const fullBatch = Array.from({ length: 50 }, (_, i) => ({
+        snapshotDate: new Date(Date.UTC(2025, 0, 1 + i)),
+        tier1Count: 1,
+        tier2Count: 0,
+        tier3Count: 0,
+        totalSubscribers: 1,
+        estimatedRevenue: 0,
+      }));
+      (prisma as any).subscriptionSnapshot = {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce(fullBatch)
+          .mockRejectedValueOnce(new Error("batch failed")),
+      };
+      const res = makeRes();
+
+      await expect(
+        (revenueController as any).streamCsvExport(res, "streamer1", 30)
+      ).rejects.toThrow("batch failed");
+      expect(res.write).not.toHaveBeenCalled();
+      expect(res.end).not.toHaveBeenCalled();
+    });
+
+    it("exportReport returns 500 instead of a truncated CSV when the query fails (review-r4-V)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
+      const req = makeReq({ query: { format: "csv", days: "30" } });
+      const res = makeRes();
+
+      await revenueController.exportReport(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({ error: "Failed to export report" });
+      expect(res.write).not.toHaveBeenCalled();
+    });
+  });
+
   // -------------------------------------------------------------------------
   describe("streamPdfExport", () => {
     it("sets pdf headers and ends document", () => {
