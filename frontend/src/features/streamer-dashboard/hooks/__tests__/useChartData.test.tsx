@@ -38,11 +38,7 @@ describe('useChartData Hooks', () => {
         { wrapper }
       );
 
-      expect(result.current.isLoading).toBe(false);
-      expect(result.current.data).toEqual([]);
-
-      await result.current.refresh();
-
+      // BH：無快取時掛載即抓取（bootstrap 失敗不再永遠空圖）
       await waitFor(() => {
         expect(result.current.data).toEqual(mockData);
       });

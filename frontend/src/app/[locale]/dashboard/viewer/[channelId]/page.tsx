@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 import { useRouter, useParams } from "next/navigation";
 
@@ -104,11 +104,16 @@ export default function ViewerChannelStatsPage() {
     }
   };
 
-  const handleCustomRangeChange = (range: CustomDateRange) => {
+  const handleCustomRangeChange = useCallback((range: CustomDateRange) => {
     setTimeRange("custom");
-    setCustomRange(range);
-    // React Query 會自動檢測 days 參數變化並重新請求
-  };
+    setCustomRange((prev) =>
+      prev &&
+      prev.startDate.getTime() === range.startDate.getTime() &&
+      prev.endDate.getTime() === range.endDate.getTime()
+        ? prev
+        : range
+    );
+  }, []);
 
   if (authLoading || loading) {
     return (

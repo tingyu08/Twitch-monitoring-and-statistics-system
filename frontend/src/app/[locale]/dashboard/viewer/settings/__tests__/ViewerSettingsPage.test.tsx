@@ -47,6 +47,10 @@ describe("ViewerSettingsPage", () => {
       loading: false,
       logout: mockLogout,
     });
+    (viewerApi.updatePrivacySettings as jest.Mock).mockResolvedValue({
+      success: true,
+      message: "ok",
+    });
     (viewerApi.getDataSummary as jest.Mock).mockResolvedValue({
       totalMessages: 100,
       totalAggregations: 10,
@@ -171,9 +175,9 @@ describe("ViewerSettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
     expect(screen.getByRole("button", { name: "settings.dataManagement.exporting" })).toBeDisabled();
-    resolveExport?.({ jobId: "job-2", status: "pending" });
+    resolveExport?.({ jobId: "job-2", status: "completed" });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "撤銷刪除" }));

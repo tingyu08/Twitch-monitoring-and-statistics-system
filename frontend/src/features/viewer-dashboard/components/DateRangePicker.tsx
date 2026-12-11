@@ -34,17 +34,26 @@ export function DateRangePicker({ onRangeSelect, disabled = false }: DateRangePi
     };
   }, []);
 
-  // 當選擇完整範圍時觸發回調
+  // 第 6 輪審查 BH：callback 用 ref 保存、同一範圍只觸發一次。舊寫法
+  // deps 含 onRangeSelect，父層每次 render 都是新函式且 setCustomRange
+  // 新物件，形成 effect→state→render→effect 無限循環卡死分頁。
+  const onRangeSelectRef = useRef(onRangeSelect);
+  useEffect(() => {
+    onRangeSelectRef.current = onRangeSelect;
+  }, [onRangeSelect]);
+  const lastEmittedRef = useRef<string | null>(null);
   useEffect(() => {
     if (range?.from && range?.to) {
-      onRangeSelect({
-        startDate: startOfDay(range.from),
-        endDate: startOfDay(range.to),
-      });
-      // 選擇完成後關閉
+      const startDate = startOfDay(range.from);
+      const endDate = startOfDay(range.to);
+      const key = `${startDate.getTime()}:${endDate.getTime()}`;
+      if (lastEmittedRef.current !== key) {
+        lastEmittedRef.current = key;
+        onRangeSelectRef.current({ startDate, endDate });
+      }
       setIsOpen(false);
     }
-  }, [range, onRangeSelect]);
+  }, [range]);
 
   const today = new Date();
   const defaultMonth = subDays(today, 30);

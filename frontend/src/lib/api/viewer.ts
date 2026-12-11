@@ -287,13 +287,10 @@ export interface ViewerMessageStatsResponse {
 // ========== API Functions ==========
 
 export async function getFollowedChannels(): Promise<FollowedChannel[]> {
-  try {
-    const response = await httpClient<unknown>("/api/viewer/channels");
-    return normalizeFollowedChannelsResponse(response);
-  } catch (error) {
-    console.warn("Failed to fetch followed channels, returning empty list", error);
-    return [];
-  }
+  // 第 6 輪審查 BH：錯誤要拋給 React Query，保留舊資料並重試；
+  // 回 [] 會被當成功，暫時性錯誤就把頻道清單清空。
+  const response = await httpClient<unknown>("/api/viewer/channels");
+  return normalizeFollowedChannelsResponse(response);
 }
 
 export const viewerApi = {
@@ -640,8 +637,10 @@ export const viewerApi = {
         channelStats,
       };
     } catch (err) {
+      // 第 6 輪審查 BH：同上，拋錯讓 React Query 顯示錯誤/保留舊資料，
+      // 回 null 會誤顯示「無資料」。
       console.warn("Failed to fetch channel detail", err);
-      return null;
+      throw err;
     }
   },
 };

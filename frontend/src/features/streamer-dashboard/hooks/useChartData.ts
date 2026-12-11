@@ -25,7 +25,9 @@ export function useTimeSeriesData(range: ChartRange, granularity: ChartGranulari
     },
     {
       revalidateOnFocus: false,
-      revalidateOnMount: false,
+      // 第 6 輪審查 BH：bootstrap 成功時快取已有資料，revalidateIfStale
+      // false 不重抓；bootstrap 失敗、無快取時掛載仍會抓取，不再永遠空圖。
+      revalidateIfStale: false,
       revalidateOnReconnect: true,
       dedupingInterval: 30000, // 30秒內不重複請求
     }
@@ -52,7 +54,9 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
     },
     {
       revalidateOnFocus: false,
-      revalidateOnMount: false,
+      // 第 6 輪審查 BH：bootstrap 成功時快取已有資料，revalidateIfStale
+      // false 不重抓；bootstrap 失敗、無快取時掛載仍會抓取，不再永遠空圖。
+      revalidateIfStale: false,
       revalidateOnReconnect: true,
       dedupingInterval: 30000,
     }
@@ -81,7 +85,9 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     },
     {
       revalidateOnFocus: false,
-      revalidateOnMount: false,
+      // 第 6 輪審查 BH：bootstrap 成功時快取已有資料，revalidateIfStale
+      // false 不重抓；bootstrap 失敗、無快取時掛載仍會抓取，不再永遠空圖。
+      revalidateIfStale: false,
       revalidateOnReconnect: true,
       dedupingInterval: 30000,
     }

@@ -38,6 +38,7 @@ export function StreamSummaryCards({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchSummary = async () => {
       if (initialSummary && range === initialRange && appliedInitialRef.current !== initialRange) {
         appliedInitialRef.current = initialRange;
@@ -49,30 +50,43 @@ export function StreamSummaryCards({
         setLoading(true);
         setError(null);
         const data = await getStreamerSummary(range);
-        setSummary(data);
+        // 第 6 輪審查 BH：快速切換範圍時舊回應不得覆蓋新範圍。
+        if (!cancelled) setSummary(data);
       } catch (err) {
+        if (cancelled) return;
         apiLogger.error("Failed to fetch summary:", err);
-        // Using a generic error message or translation
         setError(err instanceof Error ? err.message : "Failed to load stats");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchSummary();
+    return () => {
+      cancelled = true;
+    };
   }, [range, initialSummary, initialRange]);
 
   const getDays = (r: DateRange) => (r === "7d" ? "7" : r === "30d" ? "30" : "90");
 
   if (error) {
+    // 錯誤時保留範圍選擇器，讓使用者能切換範圍恢復。
     return (
-      <div
-        className="bg-red-900/20 border border-red-700 rounded-lg p-6"
-        role="alert"
-        aria-live="assertive"
-      >
-        <p className="text-red-400">⚠️ {error}</p>
-      </div>
+      <section className="space-y-6" aria-label={t("overviewTitle")}>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <h2 id="stats-heading" className="text-2xl theme-text-gradient">
+            {t("overviewTitle")}
+          </h2>
+          <DateRangePicker selectedRange={range} onRangeChange={handleRangeChange} />
+        </div>
+        <div
+          className="bg-red-900/20 border border-red-700 rounded-lg p-6"
+          role="alert"
+          aria-live="assertive"
+        >
+          <p className="text-red-400">⚠️ {error}</p>
+        </div>
+      </section>
     );
   }
 

@@ -159,16 +159,10 @@ describe("viewer api", () => {
       ]);
     });
 
-    it("returns empty array when request fails", async () => {
+    it("throws when request fails so React Query keeps old data (BH)", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("boom"));
 
-      const result = await getFollowedChannels();
-
-      expect(result).toEqual([]);
-      expect(warnSpy).toHaveBeenCalledWith(
-        "Failed to fetch followed channels, returning empty list",
-        expect.any(Error)
-      );
+      await expect(getFollowedChannels()).rejects.toThrow("boom");
     });
   });
 
@@ -529,12 +523,12 @@ describe("viewer api", () => {
       });
     });
 
-    it("returns null for channelDetailAll when request fails", async () => {
+    it("throws for channelDetailAll when request fails (BH)", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("channel detail failed"));
 
-      const result = await viewerApi.getChannelDetailAll("ch-4");
-
-      expect(result).toBeNull();
+      await expect(viewerApi.getChannelDetailAll("ch-4")).rejects.toThrow(
+        "channel detail failed"
+      );
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch channel detail", expect.any(Error));
     });
 

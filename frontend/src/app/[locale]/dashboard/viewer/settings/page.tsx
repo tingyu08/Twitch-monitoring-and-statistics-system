@@ -168,7 +168,12 @@ export default function ViewerSettingsPage() {
 
     setPauseSaving(true);
     try {
-      await viewerApi.updatePrivacySettings(newValue);
+      const result = await viewerApi.updatePrivacySettings(newValue);
+      // 第 6 輪審查 BH：API 失敗回 null，不檢查會誤報已儲存，
+      // 使用者以為停止收集、後端其實還在收。
+      if (!result || result.success !== true) {
+        throw new Error("update privacy settings failed");
+      }
       setMessage({ type: "success", text: "設定已儲存" });
     } catch (error) {
       // 回滾
@@ -188,12 +193,34 @@ export default function ViewerSettingsPage() {
         method: "POST",
       });
 
-      setExportStatus({
-        isExporting: false,
-        jobId: data.jobId,
-        downloadReady: data.status === "completed",
-      });
-      setMessage({ type: "success", text: "資料匯出完成！" });
+      if (data.status === "completed") {
+        setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
+        setMessage({ type: "success", text: "資料匯出完成！" });
+      } else {
+        // 第 6 輪審查 BH：新建 job 是 processing，不能顯示完成；
+        // 輪詢狀態直到 downloadReady 或失敗/逾時。
+        setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
+        setMessage({ type: "success", text: "資料匯出處理中，請稍候…" });
+        for (let attempt = 0; attempt < 30; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          const statusData = await httpClient<any>(`/api/viewer/privacy/export/${data.jobId}`);
+          const job = statusData.job ?? statusData;
+          if (job.downloadReady || job.status === "completed") {
+            setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
+            setMessage({ type: "success", text: "資料匯出完成！" });
+            break;
+          }
+          if (job.status === "failed" || job.status === "expired") {
+            setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
+            setMessage({ type: "error", text: "匯出失敗，請稍後再試" });
+            break;
+          }
+          if (attempt === 29) {
+            setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
+            setMessage({ type: "error", text: "匯出仍在處理中，請稍後再試" });
+          }
+        }
+      }
     } catch (error) {
       setExportStatus({ isExporting: false });
       setMessage({ type: "error", text: "匯出失敗，請稍後再試" });
