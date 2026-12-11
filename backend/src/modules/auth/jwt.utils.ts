@@ -71,6 +71,30 @@ export function verifyRefreshToken(token: string): JWTPayload | null {
   return verifyToken(token, "refresh");
 }
 
+/**
+ * 第 5 輪審查 AN：限流 key 專用。簽章有效但已過期的 token 仍用 viewer
+ * session 當 key，避免過期使用者掉進 Vercel 共用 egress IP bucket 拿到
+ * 429 而非 401、refresh 永遠不觸發。過期超過 7 天不接受，避免拿一堆
+ * 舊 token 換獨立 bucket 繞過 IP 限制。不可用於授權判斷。
+ */
+export function verifyTokenForRateLimitKey(
+  token: string,
+  expectedType: "access" | "refresh"
+): JWTPayload | null {
+  try {
+    const decoded = jwt.verify(token, env.jwtSecret, {
+      ignoreExpiration: true,
+    }) as JWTPayload;
+    if (decoded.tokenType !== expectedType) return null;
+    if (decoded.exp && Date.now() / 1000 - decoded.exp > 7 * 24 * 60 * 60) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 // P0 Security: Extension-specific JWT functions
 // P1 Fix: 加入 tokenVersion 參數
 export function signExtensionToken(viewerId: string, tokenVersion: number): string {

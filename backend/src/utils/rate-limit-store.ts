@@ -1,19 +1,98 @@
 import { RedisStore, type RedisReply } from "rate-limit-redis";
+import type { IncrementResponse, Options, Store } from "express-rate-limit";
 import { getRedisClient } from "./redis-client";
+import { logger } from "./logger";
 
-// Rate limiting 共用 store：有 Redis 時用 Redis（多實例一致），沒有時回傳
-// undefined，讓 express-rate-limit 改用內建 MemoryStore。
-export function createRateLimitStore(prefix: string): RedisStore | undefined {
-  const redisClient = getRedisClient();
-  if (!redisClient) {
-    return undefined;
+/**
+ * 第 5 輪審查 AN：limiter 在模組 import 時建立，此時 Redis 尚未 init
+ * （initRedis 在 listen 後才跑），舊寫法永遠拿到 undefined、全站其實都是
+ * MemoryStore。改 lazy wrapper：第一次請求時 Redis 已就緒就切 RedisStore，
+ * Redis 出錯時退回內建記憶體計數，避免 passOnStoreError=false 讓 Redis
+ * 斷線變成全站 500。切換瞬間計數歸零可接受。
+ */
+class LazyRateLimitStore implements Store {
+  private redisStore: RedisStore | null = null;
+  private options: Options | null = null;
+  private readonly memory = new Map<string, { totalHits: number; resetTime: Date }>();
+
+  constructor(private readonly prefix: string) {}
+
+  init(options: Options): void {
+    this.options = options;
+    this.redisStore?.init(options);
   }
 
-  return new RedisStore({
-    prefix,
-    sendCommand: (...args: string[]) =>
-      redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
-  });
+  private getRedisStore(): RedisStore | null {
+    if (this.redisStore) return this.redisStore;
+    const redisClient = getRedisClient();
+    if (!redisClient) return null;
+    this.redisStore = new RedisStore({
+      prefix: this.prefix,
+      sendCommand: (...args: string[]) =>
+        redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
+    });
+    if (this.options) this.redisStore.init(this.options);
+    return this.redisStore;
+  }
+
+  private memoryIncrement(key: string): IncrementResponse {
+    const windowMs = this.options?.windowMs ?? 15 * 60 * 1000;
+    const now = Date.now();
+    const existing = this.memory.get(key);
+    if (!existing || existing.resetTime.getTime() <= now) {
+      const entry = { totalHits: 1, resetTime: new Date(now + windowMs) };
+      this.memory.set(key, entry);
+      return entry;
+    }
+    existing.totalHits += 1;
+    return existing;
+  }
+
+  async increment(key: string): Promise<IncrementResponse> {
+    const redisStore = this.getRedisStore();
+    if (redisStore) {
+      try {
+        return await redisStore.increment(key);
+      } catch (error) {
+        logger.warn("RateLimit", `Redis store 失敗，退回記憶體計數 (${this.prefix})`, error);
+      }
+    }
+    return this.memoryIncrement(key);
+  }
+
+  async decrement(key: string): Promise<void> {
+    const redisStore = this.getRedisStore();
+    if (redisStore) {
+      try {
+        await redisStore.decrement(key);
+        return;
+      } catch {
+        // 退回記憶體
+      }
+    }
+    const existing = this.memory.get(key);
+    if (existing && existing.totalHits > 0) existing.totalHits -= 1;
+  }
+
+  async resetKey(key: string): Promise<void> {
+    const redisStore = this.getRedisStore();
+    if (redisStore) {
+      try {
+        await redisStore.resetKey(key);
+      } catch {
+        // 退回記憶體
+      }
+    }
+    this.memory.delete(key);
+  }
+
+  async resetAll(): Promise<void> {
+    this.memory.clear();
+  }
+}
+
+export function createRateLimitStore(prefix: string): Store {
+  return new LazyRateLimitStore(prefix);
 }
 
 // 第 1 輪審查 #7：apiLimiter 是掛在 "/api" 之下的（app.use("/api", apiLimiter)），
@@ -36,7 +115,9 @@ export function shouldSkipApiRateLimit(path: string): boolean {
     return true;
   }
   // 以路徑段比對，避免 "/extensionx" 這類前綴相近的路徑被誤跳過。
-  const skipPrefixes = ["/extension", "/sync"];
+  // EventSub webhook 由 Twitch 伺服器打來、已用 HMAC 驗簽；受 IP 限流
+  // 會讓 verification 失敗、訂閱被撤銷（第 5 輪審查 AN）。
+  const skipPrefixes = ["/extension", "/sync", "/eventsub"];
   return skipPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 

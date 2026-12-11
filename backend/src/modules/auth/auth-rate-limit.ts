@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
-import { verifyAccessToken, verifyRefreshToken } from "./jwt.utils";
+import { verifyTokenForRateLimitKey } from "./jwt.utils";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const isDev = process.env.NODE_ENV === "development";
@@ -9,11 +9,11 @@ const isDev = process.env.NODE_ENV === "development";
 function viewerSessionKey(
   req: Request,
   cookieName: "auth_token" | "refresh_token",
-  verify: typeof verifyAccessToken | typeof verifyRefreshToken
+  tokenType: "access" | "refresh"
 ): string {
   const token = req.cookies?.[cookieName];
   if (typeof token === "string" && token) {
-    const payload = verify(token);
+    const payload = verifyTokenForRateLimitKey(token, tokenType);
     if (payload?.viewerId) {
       // tokenVersion 納入 key：登出後舊 token 簽章仍有效，但只能消耗
       // 自己已撤銷 session 的 bucket，不能耗盡新 session 的額度。
@@ -29,11 +29,11 @@ function viewerSessionKey(
  * viewer session 為限流 key；匿名或偽造 token 仍回到 IP key。
  */
 export function getApiRateLimitKey(req: Request): string {
-  return viewerSessionKey(req, "auth_token", verifyAccessToken);
+  return viewerSessionKey(req, "auth_token", "access");
 }
 
 export function getRefreshRateLimitKey(req: Request): string {
-  return viewerSessionKey(req, "refresh_token", verifyRefreshToken);
+  return viewerSessionKey(req, "refresh_token", "refresh");
 }
 
 export const refreshLimiter = rateLimit({

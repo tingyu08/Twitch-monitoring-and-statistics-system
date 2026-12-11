@@ -383,7 +383,7 @@ export class DataExportService {
 
   private async generateLifetimeStatsJson(exportDir: string, viewerId: string): Promise<void> {
     const jsonPath = path.join(exportDir, "json", "lifetime-stats.json");
-    const jsonStream = fs.createWriteStream(jsonPath, { encoding: "utf8" });
+    const jsonStream = this.createExportWriteStream(jsonPath);
 
     await this.writeLine(jsonStream, "[\n");
 
@@ -430,21 +430,58 @@ export class DataExportService {
     }
 
     await this.writeLine(jsonStream, "\n]\n");
-    await new Promise<void>((resolve) => jsonStream.end(resolve));
+    await this.endStream(jsonStream);
+  }
+
+  // 第 5 輪審查 AN：匯出寫檔 stream 必須掛 error listener，否則磁碟滿
+  // 等錯誤變成 uncaughtException，整個 process graceful shutdown。
+  private readonly streamErrors = new WeakMap<fs.WriteStream, Error>();
+
+  private createExportWriteStream(filePath: string): fs.WriteStream {
+    const stream = fs.createWriteStream(filePath, { encoding: "utf8" });
+    stream.on("error", (error) => {
+      this.streamErrors.set(stream, error);
+    });
+    return stream;
   }
 
   private async writeLine(stream: fs.WriteStream, content: string): Promise<void> {
+    const existingError = this.streamErrors.get(stream);
+    if (existingError) throw existingError;
     if (stream.write(content)) {
       return;
     }
-    await once(stream, "drain");
+    await Promise.race([
+      once(stream, "drain"),
+      once(stream, "error").then(([error]) => {
+        throw error as Error;
+      }),
+    ]);
+    const error = this.streamErrors.get(stream);
+    if (error) throw error;
+  }
+
+  private async endStream(stream: fs.WriteStream): Promise<void> {
+    const existingError = this.streamErrors.get(stream);
+    if (existingError) {
+      stream.destroy();
+      throw existingError;
+    }
+    await new Promise<void>((resolve, reject) => {
+      stream.once("error", reject);
+      stream.end(() => {
+        const error = this.streamErrors.get(stream);
+        if (error) reject(error);
+        else resolve();
+      });
+    });
   }
 
   private async generateDailyStatsFiles(exportDir: string, viewerId: string): Promise<void> {
     const jsonPath = path.join(exportDir, "json", "watch-time-stats.json");
     const csvPath = path.join(exportDir, "csv", "watch-time-daily.csv");
-    const jsonStream = fs.createWriteStream(jsonPath, { encoding: "utf8" });
-    const csvStream = fs.createWriteStream(csvPath, { encoding: "utf8" });
+    const jsonStream = this.createExportWriteStream(jsonPath);
+    const csvStream = this.createExportWriteStream(csvPath);
 
     await this.writeLine(jsonStream, "[\n");
     await this.writeLine(csvStream, "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數\n");
@@ -490,15 +527,15 @@ export class DataExportService {
     }
 
     await this.writeLine(jsonStream, "\n]");
-    await new Promise<void>((resolve) => jsonStream.end(resolve));
-    await new Promise<void>((resolve) => csvStream.end(resolve));
+    await this.endStream(jsonStream);
+    await this.endStream(csvStream);
   }
 
   private async generateMessageAggFiles(exportDir: string, viewerId: string): Promise<void> {
     const jsonPath = path.join(exportDir, "json", "message-stats.json");
     const csvPath = path.join(exportDir, "csv", "messages-daily.csv");
-    const jsonStream = fs.createWriteStream(jsonPath, { encoding: "utf8" });
-    const csvStream = fs.createWriteStream(csvPath, { encoding: "utf8" });
+    const jsonStream = this.createExportWriteStream(jsonPath);
+    const csvStream = this.createExportWriteStream(csvPath);
 
     await this.writeLine(jsonStream, "[\n");
     await this.writeLine(csvStream, "\ufeff日期,頻道,總留言數,聊天訊息,訂閱,Cheer,禮物訂閱,Raid,Bits數\n");
@@ -550,8 +587,8 @@ export class DataExportService {
     }
 
     await this.writeLine(jsonStream, "\n]");
-    await new Promise<void>((resolve) => jsonStream.end(resolve));
-    await new Promise<void>((resolve) => csvStream.end(resolve));
+    await this.endStream(jsonStream);
+    await this.endStream(csvStream);
   }
 
   /**

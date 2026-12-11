@@ -23,6 +23,12 @@ describe("shouldSkipApiRateLimit", () => {
     expect(shouldSkipApiRateLimit("/sync/auth-token")).toBe(true);
   });
 
+  it("skips EventSub webhooks, which are HMAC-verified (review-r5-AN)", () => {
+    expect(shouldSkipApiRateLimit("/eventsub")).toBe(true);
+    expect(shouldSkipApiRateLimit("/eventsub/callback")).toBe(true);
+    expect(shouldSkipApiRateLimit("/eventsubx/callback")).toBe(false);
+  });
+
   it("skips refresh, which has its own viewer-session limiter", () => {
     expect(shouldSkipApiRateLimit("/auth/refresh")).toBe(true);
   });
