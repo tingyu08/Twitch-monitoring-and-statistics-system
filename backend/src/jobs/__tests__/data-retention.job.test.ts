@@ -20,6 +20,7 @@ jest.mock("../../services/account-deletion.service", () => ({
 jest.mock("../../services/data-export.service", () => ({
   dataExportService: {
     cleanupExpiredExports: jest.fn(),
+    sweepStaleExportTempDirs: jest.fn(),
   },
 }));
 
@@ -125,6 +126,29 @@ describe("DataRetentionJob", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe("啟動", () => {
+    it("第 6 輪審查 CC：start() 時清一次逾時的匯出暫存目錄", async () => {
+      const cron = jest.requireMock("node-cron") as { schedule: jest.Mock };
+      cron.schedule.mockReturnValue({ stop: jest.fn() });
+      (dataExportService.sweepStaleExportTempDirs as jest.Mock).mockRejectedValueOnce(
+        new Error("sweep failed")
+      );
+      const job = new DataRetentionJob();
+
+      job.start();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(dataExportService.sweepStaleExportTempDirs).toHaveBeenCalledTimes(1);
+      // 失敗只 log，不影響排程啟動
+      expect(logger.error).toHaveBeenCalledWith(
+        "DataRetention",
+        "啟動時清理匯出暫存目錄失敗",
+        expect.any(Error)
+      );
+      job.stop();
+    });
   });
 
   describe("過期訊息", () => {

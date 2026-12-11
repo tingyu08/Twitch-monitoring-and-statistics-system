@@ -186,6 +186,12 @@ export class DataRetentionJob {
     this.scheduledTask = cron.schedule(DATA_RETENTION_CRON, async () => {
       await this.execute();
     });
+
+    // 第 6 輪審查 CC：啟動時先清一次逾時的匯出暫存目錄（上次 process 在匯出
+    // 途中被 kill 留下的明文個資），不必等到每日排程；方法本身不丟錯。
+    void dataExportService.sweepStaleExportTempDirs().catch((error: unknown) => {
+      logger.error("DataRetention", "啟動時清理匯出暫存目錄失敗", error);
+    });
     return this.scheduledTask;
   }
 

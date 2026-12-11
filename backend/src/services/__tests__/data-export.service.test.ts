@@ -657,7 +657,9 @@ describe("DataExportService", () => {
         const mtimeMs = fileName.includes("2026-01-01")
           ? nowMs - 26 * 60 * 60 * 1000
           : nowMs - 60 * 60 * 1000;
-        return { mtimeMs } as any;
+        // 第 6 輪審查 CC：無 .zip 的同名項目視為暫存目錄；這裡回報非目錄，
+        // 只驗證 ZIP 掃描本身（暫存目錄掃描另有測試）。
+        return { mtimeMs, isDirectory: () => false } as any;
       });
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
 
@@ -669,6 +671,66 @@ describe("DataExportService", () => {
         expect.stringContaining("viewer-data-export-abcd1234-2026-01-01")
       );
       expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("sweeps stale export temp directories (killed mid-export) but keeps fresh ones", async () => {
+      // 第 6 輪審查 CC：匯出中途被 kill 留下含個資明文的暫存目錄，mtime 超過
+      // STALE_PROCESSING_JOB_TTL_MS（2h）就遞迴刪除；ZIP 與非匯出項目不碰。
+      (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
+      jest.spyOn(fs.promises, "readdir").mockResolvedValue([
+        "viewer-data-export-abcd1234-job-old-2026-12-11T00-00-00-000Z",
+        "viewer-data-export-abcd1234-job-new-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-2026-12-11T05-00-00-000Z.zip",
+        "other-dir",
+      ] as any);
+      const nowMs = Date.now();
+      jest.spyOn(fs.promises, "stat").mockImplementation(async (targetPath) => {
+        const name = String(targetPath);
+        const mtimeMs = name.includes("job-old") ? nowMs - 3 * 60 * 60 * 1000 : nowMs - 60 * 1000;
+        return { mtimeMs, isDirectory: () => !name.endsWith(".zip") } as any;
+      });
+      jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
+
+      const cleaned = await service.cleanupExpiredExports();
+
+      expect(cleaned).toBe(1);
+      expect(rmSpy).toHaveBeenCalledTimes(1);
+      expect(rmSpy).toHaveBeenCalledWith(expect.stringContaining("job-old"), {
+        recursive: true,
+        force: true,
+      });
+    });
+
+    it("sweepStaleExportTempDirs tolerates a missing export directory", async () => {
+      const enoent = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      jest.spyOn(fs.promises, "readdir").mockRejectedValue(enoent);
+
+      await expect(service.sweepStaleExportTempDirs()).resolves.toBe(0);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("removeExportTempDirsForJobs only removes directories of the given job ids", async () => {
+      // 第 6 輪審查 CC：帳號刪除時依 jobId 精確刪掉暫存目錄，不誤刪他人（viewerId
+      // 前 8 碼相同）的目錄，也不碰 ZIP。
+      jest.spyOn(fs.promises, "readdir").mockResolvedValue([
+        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-job-2-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z.zip",
+      ] as any);
+      jest
+        .spyOn(fs.promises, "stat")
+        .mockResolvedValue({ mtimeMs: Date.now(), isDirectory: () => true } as any);
+      const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
+
+      const removed = await service.removeExportTempDirsForJobs(["job-1"]);
+
+      expect(removed).toBe(1);
+      expect(rmSpy).toHaveBeenCalledTimes(1);
+      expect(rmSpy).toHaveBeenCalledWith(
+        expect.stringContaining("viewer-data-export-abcd1234-job-1-2026"),
+        { recursive: true, force: true }
+      );
     });
   });
 
@@ -924,6 +986,8 @@ describe("DataExportService", () => {
       expect(zipSpy).toHaveBeenCalledTimes(1);
       expect(rmSpy).toHaveBeenCalledTimes(1);
       expect(zipPath).toContain("viewer-data-export-viewer-1");
+      // 第 6 輪審查 CC：名稱帶 jobId，帳號刪除時才能精確清暫存目錄
+      expect(zipPath).toContain("-job-1-");
       expect(zipPath).toMatch(/\.zip$/);
     });
 

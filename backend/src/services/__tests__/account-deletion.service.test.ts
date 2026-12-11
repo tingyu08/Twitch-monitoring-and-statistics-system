@@ -58,6 +58,11 @@ jest.mock("../../modules/viewer/viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
+// 第 6 輪審查 CC：帳號刪除會一併刪匯出暫存目錄
+jest.mock("../data-export.service", () => ({
+  dataExportService: { removeExportTempDirsForJobs: jest.fn().mockResolvedValue(0) },
+}));
+
 jest.mock("../../utils/logger", () => ({
   logger: {
     info: jest.fn(),
@@ -71,6 +76,7 @@ import { logger } from "../../utils/logger";
 import { refreshViewerAuthSnapshot } from "../../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
 import { AccountDeletionService } from "../account-deletion.service";
+import { dataExportService } from "../data-export.service";
 
 describe("AccountDeletionService", () => {
   const viewerId = "viewer-1";
@@ -662,7 +668,10 @@ describe("AccountDeletionService", () => {
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
             ? []
-            : [{ downloadPath: "/tmp/exports/late.zip" }, { downloadPath: null }]
+            : [
+                { id: "job-late", downloadPath: "/tmp/exports/late.zip" },
+                { id: "job-killed", downloadPath: null },
+              ]
         ),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
@@ -682,6 +691,60 @@ describe("AccountDeletionService", () => {
       expect(fs.promises.unlink).toHaveBeenCalledWith("/tmp/exports/late.zip");
       expect(result.deletedCounts).toEqual(
         expect.objectContaining({ exportJobs: 2, exportFilesDeleted: 1 })
+      );
+      // 第 6 輪審查 CC：RETURNING 帶回 id，commit 後清掉對應的匯出暫存目錄
+      //（含中途被 kill、沒有 downloadPath 的 job）。
+      expect(tx.$queryRaw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          strings: expect.arrayContaining([expect.stringContaining('RETURNING "id", "downloadPath"')]),
+        })
+      );
+      expect(dataExportService.removeExportTempDirsForJobs).toHaveBeenCalledWith([
+        "job-late",
+        "job-killed",
+      ]);
+    });
+
+    it("does not fail the deletion when temp directory cleanup throws", async () => {
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: viewerId,
+        isAnonymized: false,
+        twitchUserId: "twitch-123",
+      });
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (dataExportService.removeExportTempDirsForJobs as jest.Mock).mockRejectedValueOnce(
+        new Error("rm failed")
+      );
+      const tx = {
+        viewer: { update: jest.fn().mockResolvedValue({}) },
+        viewerChannelMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelMessageDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelDailyStat: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelLifetimeStats: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
+          sql.strings.join("").includes("twitch_tokens")
+            ? []
+            : [{ id: "job-1", downloadPath: null }]
+        ),
+        viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
+        deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      };
+      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+        async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
+      );
+
+      const result = await service.executeAnonymization(viewerId);
+
+      expect(result.success).toBe(true);
+      expect(logger.error).toHaveBeenCalledWith(
+        "AccountDeletion",
+        "刪除匯出暫存目錄失敗",
+        expect.any(Error)
       );
     });
   });

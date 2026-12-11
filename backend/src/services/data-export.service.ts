@@ -27,6 +27,7 @@ const STALE_PROCESSING_JOB_TTL_MS = parseInt(
 // 第 6 輪審查 BQ：errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
 const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
 const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";
+const EXPORT_NAME_PREFIX = "viewer-data-export-";
 
 export interface ExportJobResult {
   success: boolean;
@@ -323,9 +324,12 @@ export class DataExportService {
   /**
    * 生成匯出資料並打包成 ZIP
    */
-  private async generateExport(viewerId: string, _jobId: string): Promise<string> {
+  private async generateExport(viewerId: string, jobId: string): Promise<string> {
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const exportName = `viewer-data-export-${viewerId.slice(0, 8)}-${timestamp}`;
+    // 第 6 輪審查 CC：名稱帶 jobId（viewerId 只取前 8 碼可能撞名），帳號刪除時
+    // 才能精確找到該 viewer 的暫存目錄。ZIP 同名延用，前綴與 .zip 結尾不變，
+    // 既有 ZIP 掃描與下載（downloadPath 存完整路徑）都相容。
+    const exportName = `${EXPORT_NAME_PREFIX}${viewerId.slice(0, 8)}-${jobId}-${timestamp}`;
     const exportDir = path.join(EXPORT_DIR, exportName);
     const zipPath = path.join(EXPORT_DIR, `${exportName}.zip`);
 
@@ -797,6 +801,8 @@ export class DataExportService {
     // 一定晚於這個時間，所以超過「有效期 + 1 小時」的 ZIP 一定已經過期，
     // 不需要查 DB 對照。只比對 .zip，不碰還在產生中的暫存目錄。
     cleaned += await this.sweepOrphanExportZips(now);
+    // 第 6 輪審查 CC：匯出中途 process 被 kill 會留下含個資明文的暫存目錄。
+    cleaned += await this.sweepStaleExportTempDirs(now);
 
     if (cleaned > 0) {
       logger.info("DataExport", `已清理 ${cleaned} 個過期的匯出檔案`);
@@ -838,6 +844,84 @@ export class DataExportService {
     }
 
     return swept;
+  }
+
+  /** 第 6 輪審查 CC：EXPORT_DIR 下以匯出前綴開頭、非 .zip 的項目（暫存目錄候選）。 */
+  private async listExportTempDirCandidates(): Promise<string[]> {
+    let fileNames: string[];
+    try {
+      fileNames = await fs.promises.readdir(EXPORT_DIR);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+        logger.error("DataExport", "掃描匯出暫存目錄失敗", error);
+      }
+      return [];
+    }
+    return fileNames.filter(
+      (fileName) => fileName.startsWith(EXPORT_NAME_PREFIX) && !fileName.endsWith(".zip")
+    );
+  }
+
+  /**
+   * 第 6 輪審查 CC：匯出途中 process 被 kill（部署、OOM）時 generateExport 的
+   * catch/rm 不會執行，暫存目錄（JSON/CSV 明文個資）永遠留在 EXPORT_DIR。
+   * 刪除 mtime 超過 STALE_PROCESSING_JOB_TTL_MS（預設 2h）的匯出暫存目錄：
+   * 超過這個時間的 processing job 本來就會被 stale reclaim 判定逾時，
+   * 不會誤刪仍在產生中的目錄（含其他 instance 的 worker）。
+   * 由每日 cleanup 與資料保留 job 啟動時呼叫；失敗只 log。
+   */
+  async sweepStaleExportTempDirs(now: Date = new Date()): Promise<number> {
+    const cutoffMs = now.getTime() - STALE_PROCESSING_JOB_TTL_MS;
+    const dirNames = await this.listExportTempDirCandidates();
+    let swept = 0;
+    for (const dirName of dirNames) {
+      const dirPath = path.join(EXPORT_DIR, dirName);
+      try {
+        const stat = await fs.promises.stat(dirPath);
+        if (!stat.isDirectory() || stat.mtimeMs > cutoffMs) {
+          continue;
+        }
+        await fs.promises.rm(dirPath, { recursive: true, force: true });
+        swept++;
+      } catch (error) {
+        logger.error("DataExport", `清理逾時匯出暫存目錄失敗（${dirPath}）`, error);
+      }
+    }
+
+    if (swept > 0) {
+      logger.warn("DataExport", `已清理 ${swept} 個逾時的匯出暫存目錄`);
+    }
+    return swept;
+  }
+
+  /**
+   * 第 6 輪審查 CC：帳號刪除時，依被刪除的 export job id 一併刪掉對應暫存目錄
+   * （目錄名含 jobId）。舊格式（不含 jobId）的目錄交給 sweepStaleExportTempDirs。
+   * 若該 job 仍在產生中，刪目錄會讓 generateExport 寫檔失敗並走既有清理路徑。
+   */
+  async removeExportTempDirsForJobs(jobIds: string[]): Promise<number> {
+    if (jobIds.length === 0) {
+      return 0;
+    }
+    const dirNames = await this.listExportTempDirCandidates();
+    let removed = 0;
+    for (const dirName of dirNames) {
+      if (!jobIds.some((jobId) => dirName.includes(`-${jobId}-`))) {
+        continue;
+      }
+      const dirPath = path.join(EXPORT_DIR, dirName);
+      try {
+        const stat = await fs.promises.stat(dirPath);
+        if (!stat.isDirectory()) {
+          continue;
+        }
+        await fs.promises.rm(dirPath, { recursive: true, force: true });
+        removed++;
+      } catch (error) {
+        logger.error("DataExport", `刪除匯出暫存目錄失敗（${dirPath}）`, error);
+      }
+    }
+    return removed;
   }
 }
 

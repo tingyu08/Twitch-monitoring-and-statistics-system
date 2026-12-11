@@ -1,0 +1,142 @@
+/**
+ * 第 6 輪審查 CC：追蹤摘要刷新失敗要放回 pending 重試（有上限），
+ * 關機 flush 時進行中的 viewer id 也要寫進持久化狀態。
+ */
+
+jest.mock("fs/promises", () => ({
+  readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+  writeFile: jest.fn().mockResolvedValue(undefined),
+  mkdir: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("node-cron", () => ({
+  __esModule: true,
+  default: { schedule: jest.fn(() => ({ stop: jest.fn() })) },
+}));
+jest.mock("../job-error-tracker", () => ({ captureJobError: jest.fn() }));
+jest.mock("../../utils/logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.mock("../../db/prisma", () => ({ prisma: {} }));
+jest.mock("../../services/twitch-helix.service", () => ({ twurpleHelixService: {} }));
+jest.mock("../../utils/crypto.utils", () => ({ decryptToken: jest.fn((v: string) => v) }));
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { delete: jest.fn(), invalidateTag: jest.fn().mockResolvedValue(undefined) },
+}));
+jest.mock("../../utils/db-retry", () => ({
+  retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()),
+}));
+jest.mock("../../utils/redis-client", () => ({
+  isRedisEnabled: jest.fn().mockReturnValue(false),
+  redisGetJson: jest.fn(),
+  redisSetJson: jest.fn(),
+}));
+jest.mock("../../modules/viewer/viewer.service", () => ({
+  refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../utils/esm-import", () => ({
+  importPLimit: jest.fn(async () => ({
+    default: () => (fn: () => Promise<unknown>) => fn(),
+  })),
+}));
+jest.mock("../../utils/job-circuit-breaker", () => ({
+  shouldSkipForCircuitBreaker: jest.fn().mockReturnValue(false),
+  recordJobSuccess: jest.fn(),
+  recordJobFailure: jest.fn(),
+}));
+
+import { writeFile } from "fs/promises";
+
+import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
+import {
+  __followSyncMaintenanceTestables as t,
+  flushPendingFollowSyncMaintenance,
+} from "../sync-user-follows.job";
+
+const refreshMock = refreshViewerChannelSummaryForViewer as jest.Mock;
+const writeFileMock = writeFile as unknown as jest.Mock;
+
+function lastPersistedPendingIds(): string[] {
+  const calls = writeFileMock.mock.calls;
+  const payload = JSON.parse(calls[calls.length - 1][1] as string) as {
+    pendingSummaryViewerIds: string[];
+  };
+  return payload.pendingSummaryViewerIds.sort();
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+describe("follow-sync summary refresh maintenance", () => {
+  beforeEach(async () => {
+    refreshMock.mockReset().mockResolvedValue(undefined);
+    // 清掉前一個測試留下的 timer 與狀態
+    await flushPendingFollowSyncMaintenance();
+    t.pendingSummaryRefreshViewerIds.clear();
+    t.inFlightSummaryRefreshViewerIds.clear();
+    writeFileMock.mockClear();
+  });
+
+  afterAll(async () => {
+    await flushPendingFollowSyncMaintenance();
+  });
+
+  it("puts failed viewers back into pending, persists them and re-arms the timer", async () => {
+    refreshMock.mockImplementation(async (viewerId: string) => {
+      if (viewerId === "v-fail") {
+        throw new Error("db down");
+      }
+    });
+    t.pendingSummaryRefreshViewerIds.add("v-ok");
+    t.pendingSummaryRefreshViewerIds.add("v-fail");
+
+    await t.flushPendingSummaryRefreshes();
+
+    expect(Array.from(t.pendingSummaryRefreshViewerIds)).toEqual(["v-fail"]);
+    expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
+    expect(lastPersistedPendingIds()).toEqual(["v-fail"]);
+    expect(t.hasSummaryRefreshTimer()).toBe(true);
+  });
+
+  it("gives up after the max attempts so a permanently failing viewer is not retried forever", async () => {
+    refreshMock.mockRejectedValue(new Error("always fails"));
+    t.pendingSummaryRefreshViewerIds.add("v-bad");
+
+    // 預設上限 3 次
+    await t.flushPendingSummaryRefreshes();
+    expect(t.pendingSummaryRefreshViewerIds.has("v-bad")).toBe(true);
+    await t.flushPendingSummaryRefreshes();
+    expect(t.pendingSummaryRefreshViewerIds.has("v-bad")).toBe(true);
+    await t.flushPendingSummaryRefreshes();
+
+    expect(refreshMock).toHaveBeenCalledTimes(3);
+    expect(t.pendingSummaryRefreshViewerIds.has("v-bad")).toBe(false);
+    expect(lastPersistedPendingIds()).toEqual([]);
+  });
+
+  it("shutdown flush writes in-flight viewer ids into the persisted state", async () => {
+    let release: () => void = () => undefined;
+    refreshMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    t.pendingSummaryRefreshViewerIds.add("v-inflight");
+
+    const flushing = t.flushPendingSummaryRefreshes();
+    await settle();
+    expect(t.inFlightSummaryRefreshViewerIds.has("v-inflight")).toBe(true);
+    expect(t.pendingSummaryRefreshViewerIds.size).toBe(0);
+
+    await flushPendingFollowSyncMaintenance();
+    expect(lastPersistedPendingIds()).toEqual(["v-inflight"]);
+
+    release();
+    await flushing;
+    expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
+    expect(lastPersistedPendingIds()).toEqual([]);
+  });
+});

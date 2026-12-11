@@ -14,6 +14,7 @@ import { revokeTwitchTokensBestEffort } from "./twitch-token-revocation";
 import { refreshViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { webSocketGateway } from "./websocket.gateway";
+import { dataExportService } from "./data-export.service";
 import * as fs from "fs";
 
 // 冷靜期天數
@@ -289,6 +290,7 @@ export class AccountDeletionService {
     // 才是讓「暫停」與「刪除」兩條路徑都正確的關鍵。
     // tx 內 DELETE … RETURNING 拿回的匯出檔案路徑，commit 後才 unlink。
     let deletedExportPaths: string[] = [];
+    let deletedExportJobIds: string[] = [];
     let deletedAccessTokens: string[] = [];
     let result;
     try {
@@ -397,9 +399,15 @@ export class AccountDeletionService {
       // export_jobs 來自 ExportJob 的 @@map，欄位沒有 @map 所以是駝峰命名。
       // 這條語句不是 tx 的第一條，不影響 M6 的 invariant（viewer UPDATE
       // 仍是第一條）。
-      const deletedExportRows = await tx.$queryRaw<Array<{ downloadPath: string | null }>>(
-        Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${viewerId} RETURNING "downloadPath"`
+      // 第 6 輪審查 CC：一併 RETURNING id，commit 後刪掉對應的匯出暫存目錄。
+      const deletedExportRows = await tx.$queryRaw<
+        Array<{ id: string; downloadPath: string | null }>
+      >(
+        Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${viewerId} RETURNING "id", "downloadPath"`
       );
+      deletedExportJobIds = deletedExportRows
+        .map((row) => row.id)
+        .filter((id): id is string => Boolean(id));
       deletedExportPaths = deletedExportRows
         .map((row) => row.downloadPath)
         .filter((downloadPath): downloadPath is string => Boolean(downloadPath));
@@ -492,6 +500,13 @@ export class AccountDeletionService {
       } catch (error) {
         logger.error("AccountDeletion", `刪除匯出檔案失敗（${downloadPath}）`, error);
       }
+    }
+    // 第 6 輪審查 CC：匯出中途被 kill 留下的暫存目錄（明文個資）也要清掉；
+    // 方法內部失敗只 log，這裡再包一層避免影響刪除結果。
+    try {
+      await dataExportService.removeExportTempDirsForJobs(deletedExportJobIds);
+    } catch (error) {
+      logger.error("AccountDeletion", "刪除匯出暫存目錄失敗", error);
     }
 
     logger.info(

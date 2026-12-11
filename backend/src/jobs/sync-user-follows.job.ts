@@ -193,7 +193,17 @@ const FOLLOW_SYNC_MAINTENANCE_STATE_PATH = path.join(
 const FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY = "jobs:follow-sync:maintenance-state";
 const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 
+// 第 6 輪審查 CC：單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
+const SUMMARY_REFRESH_MAX_ATTEMPTS = Math.max(
+  1,
+  Number(process.env.SUMMARY_REFRESH_MAX_ATTEMPTS || 3) || 3
+);
+
 const pendingSummaryRefreshViewerIds = new Set<string>();
+// 第 6 輪審查 CC：已從 pending 取出、正在刷新的 viewer。持久化時與 pending
+// 合併寫入，關機 flush 時進行中的 id 不會遺失；每筆成功或放回/放棄後才移除。
+const inFlightSummaryRefreshViewerIds = new Set<string>();
+const summaryRefreshFailureCounts = new Map<string, number>();
 let summaryRefreshTimer: NodeJS.Timeout | null = null;
 let liveStatusRefreshTimer: NodeJS.Timeout | null = null;
 let isLiveStatusRefreshing = false;
@@ -270,7 +280,9 @@ async function persistMaintenanceState(): Promise<void> {
   maintenanceStatePersisting = true;
   try {
     const statePayload = {
-      pendingSummaryViewerIds: Array.from(pendingSummaryRefreshViewerIds),
+      pendingSummaryViewerIds: Array.from(
+        new Set([...pendingSummaryRefreshViewerIds, ...inFlightSummaryRefreshViewerIds])
+      ),
       liveStatusRefreshPending:
         liveStatusRefreshPendingFlag || Boolean(liveStatusRefreshTimer) || isLiveStatusRefreshing,
     };
@@ -310,6 +322,9 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
 
   const viewerIds = Array.from(pendingSummaryRefreshViewerIds);
   pendingSummaryRefreshViewerIds.clear();
+  for (const viewerId of viewerIds) {
+    inFlightSummaryRefreshViewerIds.add(viewerId);
+  }
 
   const { default: pLimit } = await importPLimit();
   const limit = pLimit(Math.max(1, SUMMARY_REFRESH_CONCURRENCY));
@@ -322,8 +337,29 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
           try {
             await refreshViewerChannelSummaryForViewer(viewerId);
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
+            summaryRefreshFailureCounts.delete(viewerId);
           } catch (error) {
-            logger.warn("Jobs", `刷新 viewer summary 失敗: ${viewerId}`, error);
+            // 第 6 輪審查 CC：失敗不再直接丟掉，放回 pending 等下一輪重試，
+            // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
+            const attempts = (summaryRefreshFailureCounts.get(viewerId) ?? 0) + 1;
+            if (attempts < SUMMARY_REFRESH_MAX_ATTEMPTS) {
+              summaryRefreshFailureCounts.set(viewerId, attempts);
+              pendingSummaryRefreshViewerIds.add(viewerId);
+              logger.warn(
+                "Jobs",
+                `刷新 viewer summary 失敗（第 ${attempts}/${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，稍後重試）: ${viewerId}`,
+                error
+              );
+            } else {
+              summaryRefreshFailureCounts.delete(viewerId);
+              logger.warn(
+                "Jobs",
+                `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: ${viewerId}`,
+                error
+              );
+            }
+          } finally {
+            inFlightSummaryRefreshViewerIds.delete(viewerId);
           }
         })
       )
@@ -331,6 +367,12 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   }
 
   await persistMaintenanceState();
+
+  // 第 6 輪審查 CC：有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
+  // debounce 間隔同時當作重試退避。
+  if (pendingSummaryRefreshViewerIds.size > 0) {
+    scheduleSummaryFlushTimer();
+  }
 }
 
 function scheduleSummaryFlushTimer(): void {
@@ -426,6 +468,14 @@ export async function flushPendingFollowSyncMaintenance(): Promise<void> {
 
   await persistMaintenanceState();
 }
+
+// 第 6 輪審查 CC：測試用，驗證摘要刷新失敗重試與關機時進行中 id 的持久化。
+export const __followSyncMaintenanceTestables = {
+  flushPendingSummaryRefreshes,
+  pendingSummaryRefreshViewerIds,
+  inFlightSummaryRefreshViewerIds,
+  hasSummaryRefreshTimer: (): boolean => summaryRefreshTimer !== null,
+};
 
 export function initializeFollowSyncMaintenance(): void {
   void ensureMaintenanceStateLoaded().catch((err) =>
