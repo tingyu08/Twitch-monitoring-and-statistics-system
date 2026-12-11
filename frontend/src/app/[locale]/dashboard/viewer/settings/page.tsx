@@ -364,7 +364,7 @@ export default function ViewerSettingsPage() {
         {/* Pause Collection Section (第 3 輪審查 H1：唯一全面生效的開關) */}
         <section className="theme-card p-6">
           <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
-            {t("settings.privacy.title")}
+            {t("settings.privacy.pauseTitle")}
           </h2>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-white dark:bg-black/20 rounded-lg border border-purple-100 dark:border-white/5 shadow-sm gap-3">
             <div className="flex-1 min-w-0">

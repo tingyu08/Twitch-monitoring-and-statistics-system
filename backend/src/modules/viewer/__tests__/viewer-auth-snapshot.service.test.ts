@@ -1,12 +1,14 @@
 const mockGetOrSetWithTags = jest.fn();
 const mockSetWithTags = jest.fn();
 const mockDelete = jest.fn();
+const mockGet = jest.fn().mockReturnValue(null);
 
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
     getOrSetWithTags: (...args: unknown[]) => mockGetOrSetWithTags(...args),
     setWithTags: (...args: unknown[]) => mockSetWithTags(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
+    get: (...args: unknown[]) => mockGet(...args),
   },
 }));
 
@@ -21,6 +23,7 @@ import {
   getViewerAuthSnapshotByTwitchUserId,
   getViewerTokenVersionCacheKey,
   invalidateViewerAuthSnapshot,
+  refreshViewerAuthSnapshot,
   ViewerAuthSnapshot,
 } from "../viewer-auth-snapshot.service";
 import { prisma } from "../../../db/prisma";
@@ -40,6 +43,7 @@ const mockSnapshot: ViewerAuthSnapshot = {
 describe("viewer-auth-snapshot.service", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGet.mockReturnValue(null);
   });
 
   describe("getViewerAuthSnapshotById", () => {
@@ -209,6 +213,59 @@ describe("viewer-auth-snapshot.service", () => {
       invalidateViewerAuthSnapshot();
 
       expect(mockDelete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("版本不倒退（第 5 輪 AP）", () => {
+    it("本地已有較新 tokenVersion 時，舊 snapshot 不覆蓋快取", async () => {
+      mockGetOrSetWithTags.mockResolvedValue(mockSnapshot); // tokenVersion 1
+      mockGet.mockReturnValue({ ...mockSnapshot, tokenVersion: 2 });
+
+      const result = await getViewerAuthSnapshotById("viewer1");
+
+      expect(result).toEqual(mockSnapshot);
+      expect(mockSetWithTags).not.toHaveBeenCalled();
+    });
+
+    it("版本相同或較新時照常寫入兩個 key", async () => {
+      mockGetOrSetWithTags.mockResolvedValue({ ...mockSnapshot, tokenVersion: 2 });
+      mockGet.mockReturnValue({ ...mockSnapshot, tokenVersion: 2 });
+
+      await getViewerAuthSnapshotById("viewer1");
+
+      expect(mockSetWithTags).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("refreshViewerAuthSnapshot（第 5 輪 AS）", () => {
+    it("刪 tokenVersion key 並把 DB 最新 snapshot 寫入兩個 key", async () => {
+      mockFindUnique.mockResolvedValue({ ...mockSnapshot, tokenVersion: 5 });
+
+      await refreshViewerAuthSnapshot("viewer1");
+
+      expect(mockDelete).toHaveBeenCalledWith("auth:viewer:viewer1:token_version");
+      expect(mockSetWithTags).toHaveBeenCalledWith(
+        "viewer-auth:id:viewer1",
+        expect.objectContaining({ tokenVersion: 5 }),
+        expect.any(Number),
+        expect.any(Array)
+      );
+      expect(mockSetWithTags).toHaveBeenCalledWith(
+        "viewer-auth:twitch:twitch-123",
+        expect.objectContaining({ tokenVersion: 5 }),
+        expect.any(Number),
+        expect.any(Array)
+      );
+    });
+
+    it("DB 查不到 viewer 時改走 invalidate", async () => {
+      mockFindUnique.mockResolvedValue(null);
+
+      await refreshViewerAuthSnapshot("viewer1");
+
+      expect(mockSetWithTags).not.toHaveBeenCalled();
+      expect(mockDelete).toHaveBeenCalledWith("viewer-auth:id:viewer1");
+      expect(mockDelete).toHaveBeenCalledWith("auth:viewer:viewer1:token_version");
     });
   });
 

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { __resetSessionRefreshForTesting } from "@/lib/api/httpClient";
 import { StreamSettingsEditor } from "../StreamSettingsEditor";
 
 const mockToastSuccess = jest.fn();
@@ -34,6 +35,8 @@ describe("StreamSettingsEditor", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // fetchWithRefresh 的模組層級 refresh 狀態（10 秒內成功免重打）跨測試外洩
+    __resetSessionRefreshForTesting();
     window.confirm = jest.fn(() => true);
 
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -490,17 +493,53 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("covers non-ok settings and template fetch branches", async () => {
-    (global.fetch as jest.Mock)
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        statusText: "Unauthorized",
-        json: async () => ({}),
-      })
-      .mockResolvedValueOnce({ ok: false, json: async () => [] });
+    // 第 4 輪 AD：401 會先打 /api/auth/refresh 再重試；refresh 也失敗時
+    // 才把原始 401 顯示成 loadError。依 URL 分流 mock，不要用呼叫順序。
+    (global.fetch as jest.Mock).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/refresh")) {
+        return { ok: false, status: 401, statusText: "Unauthorized", json: async () => ({}) };
+      }
+      if (url.endsWith("/api/streamer/settings")) {
+        return { ok: false, status: 401, statusText: "Unauthorized", json: async () => ({}) };
+      }
+      return { ok: false, json: async () => [] };
+    });
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     expect(await screen.findByText("loadError (Error 401: Unauthorized)")).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledWith(
+      "/api/auth/refresh",
+      expect.objectContaining({ method: "POST" })
+    );
+  });
+
+  it("recovers from a 401 by refreshing the session and retrying (AD)", async () => {
+    let settingsCalls = 0;
+    (global.fetch as jest.Mock).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/refresh")) {
+        return createJsonResponse({ message: "refreshed" });
+      }
+      if (url.endsWith("/api/streamer/settings")) {
+        settingsCalls += 1;
+        if (settingsCalls === 1) {
+          return { ok: false, status: 401, statusText: "Unauthorized", json: async () => ({}) };
+        }
+        return createJsonResponse({
+          title: "Recovered title",
+          gameId: "game-1",
+          gameName: "Old Game",
+          tags: [],
+          language: "zh-tw",
+        });
+      }
+      return createJsonResponse([]);
+    });
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    expect(await screen.findByDisplayValue("Recovered title")).toBeInTheDocument();
+    expect(settingsCalls).toBe(2);
   });
 
   it("covers non-ok game search responses", async () => {

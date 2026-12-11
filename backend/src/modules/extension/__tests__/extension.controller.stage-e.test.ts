@@ -107,13 +107,27 @@ interface TxMockOptions {
     watchSeconds: number;
     source: string;
   }>;
-  // 第 2 輪審查 H2：daily upsert CTE 回傳的變化量列（up - old）。
+  // 第 2 輪審查 H2 + 第 5 輪 AK：daily upsert CTE 回傳取代前後的秒數，
+  // lifetime 分鐘增量 = max(0, floor(new/60) - floor(old/60))。
   dailyDeltaRows?: Array<{
     viewerId: string;
     channelId: string;
     date: Date;
-    deltaSeconds: number;
+    oldWatchSeconds: number;
+    newWatchSeconds: number;
   }>;
+}
+
+/** 遞迴收集 tagged-template / Prisma.Sql 參數裡的所有數字值。 */
+function collectNumericParams(value: unknown, out: number[] = []): number[] {
+  if (typeof value === "number") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectNumericParams(item, out);
+  } else if (value && typeof value === "object" && "values" in value) {
+    collectNumericParams((value as { values: unknown }).values, out);
+  }
+  return out;
 }
 
 /** txMock：依 SQL 樣板文字分辨查詢種類，回傳設定好的資料。 */
@@ -513,13 +527,14 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
           source: "message",
         },
       ],
-      // 實測 60s 取代估算 3600s：變化量 -3540，lifetime 不往下修（取 0）。
+      // 實測 60s 取代估算 3600s：floor 差為負，lifetime 不往下修（取 0）。
       dailyDeltaRows: [
         {
           viewerId: "viewer-delta",
           channelId: "ch-deltachannel1",
           date: todayUtc,
-          deltaSeconds: -3540,
+          oldWatchSeconds: 3600,
+          newWatchSeconds: 60,
         },
       ],
     });
@@ -535,17 +550,19 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     expect(dailyCteCall).toBeDefined();
     expect(JSON.stringify(dailyCteCall![0])).toContain("IN ('chat', 'message')");
 
-    // lifetime 沒有拿到負的變化量（-3540 不應出現在 lifetime 語句裡）
+    // lifetime 分鐘增量取 max(0, floor 差) = 0，不往下修
     const lifetimeCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
       JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
     );
     expect(lifetimeCall).toBeDefined();
-    expect(JSON.stringify(lifetimeCall![0])).not.toContain("-3540");
+    expect(collectNumericParams(lifetimeCall)).toContain(0);
   });
 
   it("credits lifetime the positive daily delta, not the raw pending seconds", async () => {
-    // 第 2 輪審查 H2：daily 列從 100s 被取代成 12345s（變化量 +12245），
-    // lifetime 應加變化量——用一個不會撞號的數字證明走的是 delta 路徑。
+    // 第 2 輪審查 H2 + 第 5 輪 AK：daily 列從 119s 被取代成 12300s，
+    // lifetime 分鐘增量 = floor(12300/60) - floor(119/60) = 205 - 1 = 204。
+    // 204 與 ROUND/floor(變化量/60)=203、退回原始秒數的 1 都不同，
+    // 能唯一證明走的是 floor 差路徑。
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
     const ts1 = new Date(Date.now() - 60_000).toISOString();
@@ -567,7 +584,8 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
           viewerId: "viewer-delta2",
           channelId: "ch-delta2channel1",
           date: todayUtc,
-          deltaSeconds: 12245,
+          oldWatchSeconds: 119,
+          newWatchSeconds: 12300,
         },
       ],
     });
@@ -579,7 +597,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
       JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
     );
     expect(lifetimeCall).toBeDefined();
-    expect(JSON.stringify(lifetimeCall![0])).toContain("12245");
+    expect(collectNumericParams(lifetimeCall)).toContain(204);
   });
 });
 

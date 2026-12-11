@@ -35,6 +35,7 @@ describe("auth.routes", () => {
   let snapshotServiceMock: {
     getViewerAuthSnapshotById: jest.Mock;
     invalidateViewerAuthSnapshot: jest.Mock;
+    refreshViewerAuthSnapshot: jest.Mock;
   };
 
   beforeEach(() => {
@@ -91,6 +92,7 @@ describe("auth.routes", () => {
     snapshotServiceMock = {
       getViewerAuthSnapshotById: jest.fn(),
       invalidateViewerAuthSnapshot: jest.fn(),
+      refreshViewerAuthSnapshot: jest.fn().mockResolvedValue(undefined),
     };
 
     jest.doMock("express", () => ({
@@ -126,6 +128,7 @@ describe("auth.routes", () => {
     jest.doMock("../../viewer/viewer-auth-snapshot.service", () => ({
       getViewerAuthSnapshotById: snapshotServiceMock.getViewerAuthSnapshotById,
       invalidateViewerAuthSnapshot: snapshotServiceMock.invalidateViewerAuthSnapshot,
+      refreshViewerAuthSnapshot: snapshotServiceMock.refreshViewerAuthSnapshot,
     }));
 
     jest.isolateModules(() => {
@@ -351,10 +354,8 @@ describe("auth.routes", () => {
       where: { id: "viewer-4" },
       data: { tokenVersion: { increment: 1 } },
     });
-    expect(snapshotServiceMock.invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
-      "viewer-4",
-      "tw-4"
-    );
+    // 第 5 輪 AP：登出改 refresh（寫入新 tokenVersion），不再只是失效
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4");
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
       where: { viewerId: "viewer-4" },
     });
@@ -403,11 +404,8 @@ describe("auth.routes", () => {
       where: { id: "viewer-5" },
       data: { tokenVersion: { increment: 1 } },
     });
-    // 會連同 tokenVersion 快取 key 一起清除（見 viewer-auth-snapshot.service 測試）
-    expect(snapshotServiceMock.invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
-      "viewer-5",
-      "tw-5"
-    );
+    // 第 5 輪 AP：登出改 refresh（寫入新 tokenVersion），不再只是失效
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5");
     // twitchToken 刪除行為維持依 role：streamer 依 streamerId 刪除
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledTimes(1);
     expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
@@ -431,7 +429,7 @@ describe("auth.routes", () => {
 
     expect(prismaMock.viewer.update).not.toHaveBeenCalled();
     expect(prismaMock.twitchToken.deleteMany).not.toHaveBeenCalled();
-    expect(snapshotServiceMock.invalidateViewerAuthSnapshot).not.toHaveBeenCalled();
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 

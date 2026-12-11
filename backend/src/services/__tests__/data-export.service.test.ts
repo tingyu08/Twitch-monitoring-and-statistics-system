@@ -87,6 +87,16 @@ function createMockWritable(options?: { writeReturnValues?: boolean[] }): MockWr
       emitter.once(event, handler);
       return stream;
     }),
+    // events.once(stream, ..., { signal }) 在 abort 時會呼叫 removeListener，
+    // mock 少了它會讓 Node 丟 ERR_INVALID_ARG_TYPE（第 5 輪 AN 的 stream 錯誤處理）。
+    removeListener: jest.fn((event: string, handler: (...args: unknown[]) => void) => {
+      emitter.removeListener(event, handler);
+      return stream;
+    }),
+    off: jest.fn((event: string, handler: (...args: unknown[]) => void) => {
+      emitter.off(event, handler);
+      return stream;
+    }),
     destroy: jest.fn(),
     getContents: () => chunks.join(""),
     emitEvent: (event: string, ...args: unknown[]) => {
@@ -99,10 +109,26 @@ function createMockWritable(options?: { writeReturnValues?: boolean[] }): MockWr
 
 describe("DataExportService", () => {
   let service: DataExportService;
+  let txMock: { $executeRaw: jest.Mock; exportJob: typeof prisma.exportJob };
 
   beforeEach(() => {
     jest.clearAllMocks();
     jest.restoreAllMocks();
+    // createExportJob 用 $transaction(callback) + advisory lock 串行化（第 5 輪 AR），
+    // processExportJob 用 $transaction([...]) 陣列形式；mock 兩種都要真的執行，
+    // 否則 createExportJob 回傳 undefined。tx.exportJob 沿用 prisma.exportJob，
+    // 既有 findFirst/create 斷言不用改。
+    txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      exportJob: prisma.exportJob,
+    };
+    (prisma.$transaction as jest.Mock)
+      .mockReset()
+      .mockImplementation(async (arg: unknown) =>
+        typeof arg === "function"
+          ? (arg as (tx: typeof txMock) => Promise<unknown>)(txMock)
+          : Promise.all(arg as Promise<unknown>[])
+      );
     // createExportJob always runs the stale-job reclaim (exportJob.updateMany, f37c0d4) and
     // reads `.count`; default to "nothing reclaimed". Tests that care override with Once.
     (prisma.exportJob.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
@@ -146,6 +172,11 @@ describe("DataExportService", () => {
         queued: false,
       });
       expect(prisma.exportJob.create).not.toHaveBeenCalled();
+      // 第 5 輪 AR：檢查+建立在 advisory lock 內串行化
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(txMock.$executeRaw.mock.calls[0][0].join("")).toContain(
+        "pg_advisory_xact_lock"
+      );
     });
 
     it("creates a new processing job when no reusable job exists", async () => {

@@ -5,7 +5,7 @@
  * P0 Security: Now fetches dedicated JWT token instead of passing raw viewerId
  */
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
 import { httpClient } from "@/lib/api/httpClient";
 
 interface ExtensionStatus {
@@ -31,11 +31,18 @@ export function useExtensionSync(userId: string | null) {
   // 第 2 輪審查 M2：syncToExtension 的 fetch 是非同步的，fetch 期間使用者可能
   // 已經登出（userId 變 null 或換人）或元件已卸載；回來後若 userId 變了，
   // 就不再把舊 token 送進 extension（否則 BMAD_LOGOUT 之後又存回舊 token）。
-  // ref 在 render 時直接同步，保證 fetch 前抓到的值是最新的。
+  // ref 用 layout effect 同步：commit 階段同步執行，pending fetch 的
+  // continuation 插不進來，保護力等同 render 期間寫入（且不違反
+  // react-hooks/refs 規則）。
   const userIdRef = useRef<string | null>(userId);
-  userIdRef.current = userId;
+  useLayoutEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
   const mountedRef = useRef(true);
   useEffect(() => {
+    // StrictMode 的 mount→cleanup→mount 會跑 cleanup 把它設 false，
+    // effect 主體要設回 true，否則 dev 環境永遠同步不了。
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };

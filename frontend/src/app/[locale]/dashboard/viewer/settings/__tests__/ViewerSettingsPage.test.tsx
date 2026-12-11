@@ -243,7 +243,10 @@ describe("ViewerSettingsPage", () => {
     });
 
     (httpClient as jest.Mock).mockRejectedValueOnce(new Error("nope"));
-    await user.click(toggles[2]);
+    // toggles[2]、[3] 是未生效的 disabled 開關（collectWatchTimeDistribution、
+    // collectMonthlyAggregates），點了不會觸發儲存；要用下一個 enforced 的
+    // collectChatMessages（toggles[4]）驗證失敗回滾。
+    await user.click(toggles[4]);
     await waitFor(() => {
       expect(screen.getByText("儲存設定失敗，請稍後再試")).toBeInTheDocument();
     });

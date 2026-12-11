@@ -191,13 +191,13 @@ describe("httpClient", () => {
   });
 
   it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
-    mockFetch.mockImplementation(async (url: string) => {
-      if (String(url).includes("/api/auth/refresh")) {
+    mockFetch.mockImplementation(async (input) => {
+      if (String(input).includes("/api/auth/refresh")) {
         return jsonResponse({ message: "refreshed" }, 200);
       }
       // 第一次（未帶新 cookie 的模擬）回 401，重試回 200：
       // 用呼叫次數區分，/a 與 /b 各自第一次 401
-      const callsForUrl = mockFetch.mock.calls.filter((c) => c[0] === url).length;
+      const callsForUrl = mockFetch.mock.calls.filter((c) => c[0] === input).length;
       return callsForUrl <= 1
         ? jsonResponse({ message: "Unauthorized" }, 401)
         : jsonResponse({ ok: true }, 200);

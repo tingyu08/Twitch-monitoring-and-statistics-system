@@ -288,6 +288,7 @@
       "collectRadarAnalysis": "Radar Chart Analysis",
       "collectRadarAnalysisDesc": "Generate multi-dimensional viewer behavior analysis",
       "collectRadarAnalysisImpact": "Disabling hides the radar chart",
+      "pauseTitle": "Data Collection",
       "pauseCollection": "Pause Data Collection",
       "pauseCollectionDesc": "While paused, your watch time and chat messages will no longer be collected.",
       "notYetEffective": "This switch is not yet effective"

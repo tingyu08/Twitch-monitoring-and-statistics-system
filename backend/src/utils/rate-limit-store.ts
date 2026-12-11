@@ -15,7 +15,10 @@ class LazyRateLimitStore implements Store {
   private options: Options | null = null;
   private readonly memory = new Map<string, { totalHits: number; resetTime: Date }>();
 
-  constructor(private readonly prefix: string) {
+  // prefix 必須是 public：express-rate-limit 的 Store 介面宣告 prefix?: string，
+  // 執行期 double-count 檢查靠它分辨不同 limiter（改 private 會 typecheck 失敗，
+  // 改名會讓檢查誤報 ERR_ERL_DOUBLE_COUNT）。
+  constructor(readonly prefix: string) {
     // 第 5 輪審查 AS：記憶體計數定期清過期項目，否則每個 IP/viewer
     // key 永久留在 Map 裡無限增長。
     const cleanup = setInterval(() => {

@@ -15,6 +15,7 @@ jest.mock("../../db/prisma", () => ({
     twitchToken: {
       findFirst: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
   },
 }));
@@ -359,6 +360,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       },
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
   });
 
   it("warns and exits when no token record exists", async () => {
@@ -665,7 +667,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
 
     expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "Token 已刷新：u1");
-    expect(prisma.twitchToken.update).toHaveBeenCalledTimes(1);
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledTimes(1);
     expect(encryptToken).toHaveBeenCalledWith("new-access");
     expect(encryptToken).toHaveBeenCalledWith("new-refresh");
 
@@ -945,7 +947,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       accessToken: "new-access-2",
     });
 
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith(
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           refreshToken: "r1",
@@ -1442,6 +1444,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       },
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
@@ -1574,12 +1577,40 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       obtainmentTimestamp: Date.now(),
     });
 
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith(
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "token-1" },
         data: expect.objectContaining({ status: "active", failureCount: 0 }),
       })
     );
+    await service.disconnect();
+  });
+
+  it("onRefresh tolerates the token row being replaced (updateMany count 0)", async () => {
+    const service = new TwurpleChatService();
+    let onRefresh: ((userId: string, data: unknown) => Promise<void>) | undefined;
+    const provider = {
+      onRefresh: jest.fn((cb: (userId: string, data: unknown) => Promise<void>) => {
+        onRefresh = cb;
+      }),
+      onRefreshFailure: jest.fn(),
+      addUserForToken: jest.fn().mockResolvedValue(undefined),
+    };
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
+    });
+    // 列已被重新登入換掉：updateMany 回 count 0，不應丟 P2025 炸掉 callback
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await service.initialize();
+    await expect(
+      onRefresh!("user-1", {
+        accessToken: "na",
+        refreshToken: "nr",
+        expiresIn: 3600,
+        obtainmentTimestamp: Date.now(),
+      })
+    ).resolves.toBeUndefined();
     await service.disconnect();
   });
 

@@ -115,7 +115,7 @@ export async function runGracefulShutdown(
   );
   const drainResults = await Promise.race([
     Promise.allSettled([deps.drainMessages(drainBudgetMs), deps.drainHeartbeats(drainBudgetMs)]),
-    sleep(drainBudgetMs).then(() => null),
+    sleep(drainBudgetMs).then((): null => null),
   ]);
   if (drainResults === null) {
     record("drain-messages", false, "超過排水期限，繼續關閉");

@@ -29,13 +29,15 @@ describe("useExtensionSync", () => {
   });
 
   it("handles extension message events from window", () => {
-    const includesSpy = jest.spyOn(Array.prototype, "includes").mockReturnValue(true);
     const { result } = renderHook(() => useExtensionSync(null));
 
+    // 真實 content script 用 window.postMessage(msg, window.location.origin)，
+    // 事件 source 是 window、origin 是頁面 origin，測試要比照這個形狀。
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: window,
+          origin: window.location.origin,
           data: { type: "BMAD_EXTENSION_READY" },
         })
       );
@@ -48,14 +50,13 @@ describe("useExtensionSync", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: window,
+          origin: window.location.origin,
           data: { type: "BMAD_SYNC_SUCCESS" },
         })
       );
     });
 
     expect(result.current.isConnected).toBe(true);
-
-    includesSpy.mockRestore();
   });
 
   it("ignores events with non-window source and non-allowed origin", () => {
@@ -65,6 +66,7 @@ describe("useExtensionSync", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: null,
+          origin: window.location.origin,
           data: { type: "BMAD_EXTENSION_READY" },
         })
       );
@@ -72,12 +74,11 @@ describe("useExtensionSync", () => {
 
     expect(result.current.isInstalled).toBe(false);
 
-    const includesSpy = jest.spyOn(Array.prototype, "includes").mockReturnValue(false);
-
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: window,
+          origin: "https://evil.example",
           data: { type: "BMAD_EXTENSION_READY" },
         })
       );
@@ -85,8 +86,6 @@ describe("useExtensionSync", () => {
 
     expect(result.current.isInstalled).toBe(false);
     expect(result.current.isConnected).toBe(false);
-
-    includesSpy.mockRestore();
   });
 
   it("syncToExtension fetches token and posts message", async () => {
@@ -138,7 +137,6 @@ describe("useExtensionSync", () => {
   });
 
   it("auto-syncs when user is logged in and extension becomes installed", async () => {
-    const includesSpy = jest.spyOn(Array.prototype, "includes").mockReturnValue(true);
     mockedHttpClient.mockResolvedValue({ token: "auto-jwt", expiresIn: 3600 });
 
     const { result } = renderHook(({ userId }) => useExtensionSync(userId), {
@@ -149,6 +147,7 @@ describe("useExtensionSync", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: window,
+          origin: window.location.origin,
           data: { type: "BMAD_EXTENSION_READY" },
         })
       );
@@ -161,7 +160,6 @@ describe("useExtensionSync", () => {
       });
     });
 
-    includesSpy.mockRestore();
   });
 
   it("does not post the token when the user changes during the fetch (M2)", async () => {
@@ -178,9 +176,9 @@ describe("useExtensionSync", () => {
       initialProps: { userId: "viewer-123" as string | null },
     });
 
-    const syncPromise = act(async () => {
-      await result.current.syncToExtension();
-    });
+    // 不要讓 async act 與 rerender 的 sync act 重疊：React 19 的 act 只在
+    // 最外層 scope 結束時 flush，巢狀 rerender 不會真的 commit，ref 就不會更新。
+    const syncPromise = result.current.syncToExtension();
     // fetch 還沒回來時登出
     rerender({ userId: null });
     await act(async () => {
