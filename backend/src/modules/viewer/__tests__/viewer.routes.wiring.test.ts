@@ -25,8 +25,6 @@ describe("viewer.routes wiring", () => {
       const listenChannelsSchema = { name: "listenChannelsSchema" };
 
       const validateRequest = jest.fn((schema: unknown) => ({ schema }));
-      const dynamicCache = { name: "dynamicCache" };
-      const semiStaticCache = { name: "semiStaticCache" };
       const noCache = { name: "noCache" };
 
       const viewerController = {
@@ -126,8 +124,6 @@ describe("viewer.routes wiring", () => {
         dashboardLayoutController: layoutController,
       }));
       jest.doMock("../../../middlewares/cache-control.middleware", () => ({
-        dynamicCache,
-        semiStaticCache,
         noCache,
       }));
       jest.doMock("../../../services/chat-listener-manager", () => ({
@@ -210,25 +206,25 @@ describe("viewer.routes wiring", () => {
       expect(get).toHaveBeenCalledWith(
         "/stats/:channelId",
         authMiddleware,
-        dynamicCache,
+        noCache,
         viewerController.getChannelStats
       );
       expect(get).toHaveBeenCalledWith(
         "/channel-detail/:channelId",
         authMiddleware,
-        dynamicCache,
+        noCache,
         viewerController.getChannelDetailAll
       );
       expect(get).toHaveBeenCalledWith(
         "/:viewerId/channels/:channelId/message-stats",
         authMiddleware,
-        dynamicCache,
+        noCache,
         messageStatsController.getMessageStats
       );
       expect(get).toHaveBeenCalledWith(
         "/channels",
         authMiddleware,
-        semiStaticCache,
+        noCache,
         viewerController.getChannels
       );
 

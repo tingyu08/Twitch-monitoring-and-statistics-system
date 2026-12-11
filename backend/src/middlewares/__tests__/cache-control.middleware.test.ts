@@ -1,6 +1,5 @@
 import {
   staticDataCache,
-  semiStaticCache,
   dynamicCache,
   privateDataCache,
   privateStaticCache,
@@ -25,15 +24,6 @@ describe("Cache-Control Middleware", () => {
       const { req, res, next, headers } = makeReqResNext();
       staticDataCache(req, res, next);
       expect(headers["Cache-Control"]).toBe("public, max-age=300, stale-while-revalidate=600");
-      expect(next).toHaveBeenCalled();
-    });
-  });
-
-  describe("semiStaticCache", () => {
-    it("should set public max-age=30 and call next", () => {
-      const { req, res, next, headers } = makeReqResNext();
-      semiStaticCache(req, res, next);
-      expect(headers["Cache-Control"]).toBe("public, max-age=30, stale-while-revalidate=60");
       expect(next).toHaveBeenCalled();
     });
   });

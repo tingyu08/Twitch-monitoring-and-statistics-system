@@ -117,8 +117,6 @@ jest.mock("../../../middlewares/validate.middleware", () => ({
   validateRequest: () => (_req: any, _res: any, next: any) => next(),
 }));
 jest.mock("../../../middlewares/cache-control.middleware", () => ({
-  semiStaticCache: (_req: any, _res: any, next: any) => next(),
-  dynamicCache: (_req: any, _res: any, next: any) => next(),
   noCache: (_req: any, _res: any, next: any) => next(),
 }));
 jest.mock("../../../services/chat-listener-manager", () => ({

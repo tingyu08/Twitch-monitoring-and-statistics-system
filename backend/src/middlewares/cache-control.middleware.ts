@@ -16,17 +16,9 @@ export function staticDataCache(_req: Request, res: Response, next: NextFunction
 }
 
 /**
- * 為半靜態資料設置中等時間快取（30 秒）
- * 適用於：channels 列表等定期更新的資料
- */
-export function semiStaticCache(_req: Request, res: Response, next: NextFunction) {
-  res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
-  next();
-}
-
-/**
  * 為動態資料設置短時間快取（10 秒）
- * 適用於：即時統計、訊息統計等
+ * 適用於：公開的即時統計（例如 stream-hourly）。
+ * 注意：public 允許共享快取保存，絕不可用在需要登入的個人資料端點（第 4 輪審查 W）。
  */
 export function dynamicCache(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "public, max-age=10, must-revalidate");

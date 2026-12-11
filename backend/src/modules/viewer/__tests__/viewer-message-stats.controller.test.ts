@@ -10,8 +10,6 @@ jest.mock("../../auth/auth.middleware", () => ({
 
 // 讓 cache-control middleware 直接 pass-through
 jest.mock("../../../middlewares/cache-control.middleware", () => ({
-  semiStaticCache: (_req: any, _res: any, next: any) => next(),
-  dynamicCache: (_req: any, _res: any, next: any) => next(),
   noCache: (_req: any, _res: any, next: any) => next(),
 }));
 

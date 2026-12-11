@@ -10,7 +10,7 @@ import { chatListenerManager } from "../../services/chat-listener-manager";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
 import { prisma } from "../../db/prisma";
-import { semiStaticCache, dynamicCache, noCache } from "../../middlewares/cache-control.middleware";
+import { noCache } from "../../middlewares/cache-control.middleware";
 
 const controller = new ViewerController();
 const messageStatsController = new ViewerMessageStatsController();
@@ -29,7 +29,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/stats/:channelId",
   requireAuth(["viewer"]),
-  dynamicCache, // P2 優化：10 秒快取
+  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
   controller.getChannelStats
 );
 
@@ -37,7 +37,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/channel-detail/:channelId",
   requireAuth(["viewer"]),
-  dynamicCache, // P2 優化：10 秒快取（BFF 聚合端點）
+  noCache, // 第 4 輪審查 W：個人資料不可 public 快取（BFF 聚合端點）
   controller.getChannelDetailAll
 );
 
@@ -45,14 +45,14 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/:viewerId/channels/:channelId/message-stats",
   requireAuth(["viewer"]),
-  dynamicCache, // P2 優化：10 秒快取
+  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
   messageStatsController.getMessageStats
 );
 
 viewerApiRoutes.get(
   "/channels",
   requireAuth(["viewer"]),
-  semiStaticCache, // P2 優化：30 秒快取
+  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
   controller.getChannels
 );
 
