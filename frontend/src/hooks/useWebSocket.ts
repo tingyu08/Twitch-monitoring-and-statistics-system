@@ -84,6 +84,10 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
   const reconnectAttemptRef = useRef(0);
   const currentDelayRef = useRef(INITIAL_DELAY_MS);
   const isManualDisconnectRef = useRef(false);
+  // 第 5 輪審查 AP：socket token 拿 401（httpClient 已自動 refresh 過仍
+  // 401 = session 真的失效）就停止重連，不要每 30 秒無限打限流額度。
+  // connect() 會清掉旗標，重新登入時 SocketProvider 呼叫 connect 恢復。
+  const authFailedRef = useRef(false);
   const isMountedRef = useRef(true);
   const isInitializedRef = useRef(false);
   const scheduleReconnectRef = useRef<(() => void) | null>(null);
@@ -147,7 +151,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
    * Note: Using refs for all external values to avoid dependency issues
    */
   const scheduleReconnect = useCallback(() => {
-    if (isManualDisconnectRef.current) {
+    if (isManualDisconnectRef.current || authFailedRef.current) {
       return;
     }
 
@@ -219,6 +223,9 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
           .then((token) => cb({ token }))
           .catch((err) => {
             console.error("[WebSocket] Failed to fetch socket token:", err);
+            if ((err as { status?: number })?.status === 401) {
+              authFailedRef.current = true;
+            }
             cb({});
           });
       },
@@ -326,6 +333,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       reconnectTimeoutRef.current = null;
     }
     isManualDisconnectRef.current = false;
+    authFailedRef.current = false;
 
     setState((prev) => ({
       ...prev,

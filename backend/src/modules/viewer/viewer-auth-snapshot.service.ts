@@ -33,6 +33,12 @@ export function getViewerTokenVersionCacheKey(viewerId: string): string {
 }
 
 function cacheSnapshot(snapshot: ViewerAuthSnapshot): void {
+  // 第 5 輪審查 AP：版本不倒退。登出前讀到的舊 snapshot 若在登出失效後
+  // 才寫回，舊 tokenVersion 會再活一個 TTL；本地已有較新版本就不要覆蓋。
+  const existing = cacheManager.get<ViewerAuthSnapshot>(byIdKey(snapshot.id));
+  if (existing && existing.tokenVersion > snapshot.tokenVersion) {
+    return;
+  }
   const tags = [`viewer:${snapshot.id}`, CacheTags.VIEWER_AUTH_SNAPSHOT];
   cacheManager.setWithTags(byIdKey(snapshot.id), snapshot, VIEWER_AUTH_SNAPSHOT_TTL_SECONDS, tags);
   cacheManager.setWithTags(
