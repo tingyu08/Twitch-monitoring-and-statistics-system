@@ -75,6 +75,7 @@
     "clickForDetails": "Click for Details",
     "hourlyAnalysis": "Hourly Viewer Analysis",
     "noHourlyData": "No detailed analysis data",
+    "hourlyLoadFailed": "Failed to load hourly data. Please try again.",
     "viewers": "Viewers",
     "sessionCount": "{count} streams",
     "daySessionsTitle": "Stream List",
@@ -557,6 +558,7 @@
         "noVideos": "No Videos",
         "noVideosDesc": "Ensure sync job is running",
         "noClips": "No Clips",
+        "loadFailed": "Failed to load videos. Please try again.",
         "previous": "Previous",
         "next": "Next",
         "page": "Page {page}"

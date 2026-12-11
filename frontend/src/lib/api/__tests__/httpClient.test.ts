@@ -151,12 +151,46 @@ describe("httpClient", () => {
     await expect(httpClient("/test")).rejects.toThrow("Not found");
   });
 
-  it("falls back to status-based error message when payload has no message", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Internal error" }, 500));
+  it("falls back to status-based error message when payload has no error or message", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ code: "X" }, 500));
     mockFetch.mockResolvedValueOnce(textResponse("bad gateway", 502, "text/plain"));
 
     await expect(httpClient("/test-500")).rejects.toThrow("Request failed with status 500");
     await expect(httpClient("/test-502")).rejects.toThrow("Request failed with status 502");
+  });
+
+  // 第 6 輪審查 CF：後端多用 error 欄位，優先 error、其次 message
+  it("prefers payload error over message", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Internal error" }, 500));
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ error: "Internal Server Error", message: "stack detail" }, 500)
+    );
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "", message: "Fallback msg" }, 400));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: { nested: true } }, 400));
+
+    await expect(httpClient("/a")).rejects.toThrow("Internal error");
+    await expect(httpClient("/b")).rejects.toThrow("Internal Server Error");
+    await expect(httpClient("/c")).rejects.toThrow("Fallback msg");
+    await expect(httpClient("/d")).rejects.toThrow("Request failed with status 400");
+  });
+
+  // 第 6 輪審查 CF：429 以本地化訊息取代後端英文技術字串，語系依網址前綴
+  it("maps 429 to a localized message based on the URL locale", async () => {
+    const rateLimited = { error: "Too many requests, please try again later." };
+    mockFetch.mockResolvedValueOnce(jsonResponse(rateLimited, 429));
+    window.history.pushState({}, "", "/dashboard/viewer");
+    await expect(httpClient("/rl")).rejects.toMatchObject({
+      status: 429,
+      message: "請求過於頻繁，請稍後再試。",
+    });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse(rateLimited, 429));
+    window.history.pushState({}, "", "/en/dashboard/viewer");
+    await expect(httpClient("/rl")).rejects.toMatchObject({
+      status: 429,
+      message: "Too many requests. Please try again later.",
+    });
+    window.history.pushState({}, "", "/");
   });
 
   it("logs unauthorized warning in development", async () => {

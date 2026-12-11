@@ -12,11 +12,16 @@ interface Props {
 
 export function ChannelVideosSection({ channelId }: Props) {
   const t = useTranslations("streamer.pages.videos");
+  const tCommon = useTranslations("common");
 
   const [activeTab, setActiveTab] = useState<"vods" | "clips">("vods");
   const [videos, setVideos] = useState<StreamerVideo[]>([]);
   const [clips, setClips] = useState<StreamerClip[]>([]);
   const [loading, setLoading] = useState(false);
+  // 第 6 輪審查 CF：記錄失敗的 `${channelId}:${tab}`，只在目前分頁顯示錯誤；
+  // retryToken 變動會重新觸發 effect（失敗時不寫 loadedDataRef，所以不會被略過）
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
 
   // 追蹤已載入的資料，避免重複請求（包括 Strict Mode）
   const loadedDataRef = useRef<{ channelId: string; tab: "vods" | "clips" } | null>(null);
@@ -41,26 +46,31 @@ export function ChannelVideosSection({ channelId }: Props) {
 
       isFetchingRef.current = true;
       setLoading(true);
+      setErrorKey(null);
 
       try {
         if (activeTab === "vods") {
           const res = await viewerApi.getChannelVideos(channelId, 1, 6);
-          if (res) setVideos(res.data);
+          setVideos(res.data);
         } else {
           const res = await viewerApi.getChannelClips(channelId, 1, 6);
-          if (res) setClips(res.data);
+          setClips(res.data);
         }
         // 記錄已載入的資料
         loadedDataRef.current = { channelId, tab: activeTab };
       } catch (error) {
+        // 第 6 輪審查 CF：失敗不寫 loadedDataRef，顯示錯誤與重試，而不是「無資料」
         console.error("Failed to fetch videos/clips", error);
+        setErrorKey(key);
       } finally {
         setLoading(false);
         isFetchingRef.current = false;
       }
     }
     fetchData();
-  }, [channelId, activeTab]);
+  }, [channelId, activeTab, retryToken]);
+
+  const hasError = errorKey === `${channelId}:${activeTab}`;
 
   return (
     <div className="theme-card p-6 mb-8">
@@ -106,6 +116,20 @@ export function ChannelVideosSection({ channelId }: Props) {
               className="h-48 bg-gray-200 dark:bg-white/5 animate-pulse rounded-xl"
             />
           ))
+        ) : hasError ? (
+          <div
+            role="alert"
+            className="col-span-full flex flex-col items-center gap-3 py-10 theme-text-muted bg-gray-50 dark:bg-white/5 rounded-xl border border-dashed border-gray-200 dark:border-white/10"
+          >
+            <p>{t("loadFailed")}</p>
+            <button
+              type="button"
+              onClick={() => setRetryToken((n) => n + 1)}
+              className="px-3 py-1.5 rounded-md text-sm font-medium bg-purple-600 text-white hover:bg-purple-700"
+            >
+              {tCommon("retry")}
+            </button>
+          </div>
         ) : activeTab === "vods" ? (
           videos.length > 0 ? (
             videos.map((v) => (

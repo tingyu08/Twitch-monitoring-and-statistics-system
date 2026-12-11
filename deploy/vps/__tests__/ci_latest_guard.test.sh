@@ -46,17 +46,24 @@ git clone -q "$WORK/origin.git" "$WORK/checkout"
 
 run_guard() {
   : >"$WORK/out"
-  (cd "$1" && GITHUB_SHA="$2" GITHUB_OUTPUT="$WORK/out" bash "$WORK/guard.sh") >"$WORK/log" 2>&1
+  : >"$WORK/summary"
+  (cd "$1" && GITHUB_SHA="$2" GITHUB_OUTPUT="$WORK/out" GITHUB_STEP_SUMMARY="$WORK/summary" \
+    bash "$WORK/guard.sh") >"$WORK/log" 2>&1
 }
 
 run_guard "$WORK/checkout" "$NEW" && rc=0 || rc=$?
 check "main 最新提交：成功結束" "[ $rc -eq 0 ]"
 check "main 最新提交：latest=true" "grep -qx 'latest=true' '$WORK/out'"
+check "main 最新提交：不輸出 warning、不寫 summary" "! grep -q '::warning' '$WORK/log' && [ ! -s '$WORK/summary' ]"
 
 run_guard "$WORK/checkout" "$OLD" && rc=0 || rc=$?
 check "舊提交（重跑舊 run）：成功結束" "[ $rc -eq 0 ]"
 check "舊提交：latest=false" "grep -qx 'latest=false' '$WORK/out'"
-check "舊提交：輸出 notice" "grep -q '::notice' '$WORK/log'"
+# 第 6 輪審查 CF：略過時要用 warning 明確標示未部署（notice 容易被忽略，較新提交 CI 失敗時
+# 本提交也不會上線），並寫入 run 摘要
+check "舊提交：輸出 warning（非 notice）" "grep -q '::warning' '$WORK/log' && ! grep -q '::notice' '$WORK/log'"
+check "舊提交：warning 標示未部署並指向人工處理" "grep '::warning' '$WORK/log' | grep -q '未部署' && grep '::warning' '$WORK/log' | grep -q 'deploy/vps/README.md'"
+check "舊提交：寫入 step summary" "grep -q '未部署' '$WORK/summary'"
 
 # 遠端 main 在 checkout 之後前進（較新的 push 已進來）：本地 refs 過期也要以遠端為準
 (

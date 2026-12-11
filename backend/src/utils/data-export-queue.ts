@@ -1,5 +1,6 @@
 import { Queue, Worker, type JobsOptions } from "bullmq";
 import type { RedisOptions } from "ioredis";
+import { createThrottledBullMQErrorHandler } from "./bullmq-error-logger";
 import { logger } from "./logger";
 import { MemoryQueue } from "./memory-queue";
 import { getBullMQConnectionOptions } from "./redis-client";
@@ -110,6 +111,8 @@ class BullMQDataExportQueueAdapter implements DataExportQueueAdapter {
         removeOnFail: 100,
       },
     });
+    // 第 6 輪審查 CF：掛 error listener 走 logger 並節流（同類錯誤每分鐘一次）
+    this.queue.on("error", createThrottledBullMQErrorHandler("DataExportQueue", "Queue"));
   }
 
   process(processor: QueueProcessor): void {
@@ -136,6 +139,8 @@ class BullMQDataExportQueueAdapter implements DataExportQueueAdapter {
     this.worker.on("failed", (job: { id?: string } | undefined, error: unknown) => {
       logger.error("DataExportQueue", `Job failed: ${job?.id || "unknown"}`, error);
     });
+    // 第 6 輪審查 CF：Worker 未掛 error listener 時 BullMQ 直接 console.error，繞過 logger
+    this.worker.on("error", createThrottledBullMQErrorHandler("DataExportQueue", "Worker"));
   }
 
   async add(data: DataExportJobData, priority: number = 0): Promise<string | null> {

@@ -490,28 +490,30 @@ export const viewerApi = {
   /**
    * 取得頻道的 VOD 列表 (公開)
    */
-  async getChannelVideos(channelId: string, page = 1, limit = 6): Promise<VideoResponse | null> {
+  async getChannelVideos(channelId: string, page = 1, limit = 6): Promise<VideoResponse> {
     try {
       return await httpClient<VideoResponse>(
         `/api/streamer/${channelId}/videos?page=${page}&limit=${limit}`
       );
     } catch (err) {
+      // 第 6 輪審查 CF：比照 BH 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch videos", err);
-      return null;
+      throw err;
     }
   },
 
   /**
    * 取得頻道的 Clip 列表 (公開)
    */
-  async getChannelClips(channelId: string, page = 1, limit = 6): Promise<ClipResponse | null> {
+  async getChannelClips(channelId: string, page = 1, limit = 6): Promise<ClipResponse> {
     try {
       return await httpClient<ClipResponse>(
         `/api/streamer/${channelId}/clips?page=${page}&limit=${limit}`
       );
     } catch (err) {
+      // 第 6 輪審查 CF：比照 BH 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch clips", err);
-      return null;
+      throw err;
     }
   },
 
@@ -566,8 +568,9 @@ export const viewerApi = {
         `/api/streamer/${channelId}/stream-hourly?${params.toString()}`
       );
     } catch (err) {
+      // 第 6 輪審查 CF：比照 BH 拋錯，讓對話框顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch stream hourly stats", err);
-      return null;
+      throw err;
     }
   },
 

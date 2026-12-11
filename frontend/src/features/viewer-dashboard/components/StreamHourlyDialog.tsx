@@ -28,6 +28,9 @@ export function StreamHourlyDialog({
   const t = useTranslations();
   const [data, setData] = useState<HourlyViewerStat[]>([]);
   const [loading, setLoading] = useState(false);
+  // 第 6 輪審查 CF：API 失敗改拋錯，這裡顯示錯誤與重試，而不是「無詳細分析資料」
+  const [error, setError] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -38,11 +41,15 @@ export function StreamHourlyDialog({
     // 過期回應，避免較慢的舊請求覆蓋新場次的圖表或提前關掉 loading。
     let cancelled = false;
     setData([]);
+    setError(false);
     setLoading(true);
     viewerApi
       .getChannelStreamHourlyStats(channelId, sessionId ? { sessionId } : { date })
       .then((res) => {
         if (!cancelled) setData(res || []);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -50,7 +57,7 @@ export function StreamHourlyDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, channelId, date, sessionId]);
+  }, [open, channelId, date, sessionId, retryToken]);
 
   // Handle overlay click to close
   const handleOverlayClick = (e: React.MouseEvent) => {
@@ -88,6 +95,20 @@ export function StreamHourlyDialog({
           {loading ? (
             <div className="h-[300px] flex items-center justify-center">
               <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-purple-600"></div>
+            </div>
+          ) : error ? (
+            <div
+              role="alert"
+              className="h-[300px] flex flex-col items-center justify-center gap-3 text-gray-500 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10"
+            >
+              <p>{t("charts.hourlyLoadFailed")}</p>
+              <button
+                type="button"
+                onClick={() => setRetryToken((n) => n + 1)}
+                className="px-3 py-1.5 rounded-md text-sm font-medium bg-purple-600 text-white hover:bg-purple-700"
+              >
+                {t("common.retry")}
+              </button>
             </div>
           ) : data.length > 0 ? (
             <div className="h-[300px] w-full">

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { StreamHourlyDialog } from "../StreamHourlyDialog";
 import type { HourlyViewerStat } from "@/lib/api/viewer";
@@ -115,5 +115,23 @@ describe("StreamHourlyDialog", () => {
       await pending.promise;
     });
     expect(screen.getByText("charts.noHourlyData")).toBeInTheDocument();
+  });
+
+  // 第 6 輪審查 CF：失敗顯示錯誤與重試，不是「無詳細分析資料」；重試成功後顯示圖表
+  it("shows error with retry on failure and reloads on retry", async () => {
+    mockGetHourly
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce([{ timestamp: "2026-03-10T14:00:00.000Z", viewers: 77 }]);
+
+    render(<StreamHourlyDialog {...baseProps} sessionId="sess-a" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("charts.hourlyLoadFailed");
+    expect(screen.queryByText("charts.noHourlyData")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+
+    expect(await screen.findByTestId("hourly-chart")).toHaveTextContent("77");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockGetHourly).toHaveBeenCalledTimes(2);
   });
 });

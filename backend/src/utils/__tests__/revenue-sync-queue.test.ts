@@ -84,6 +84,7 @@ describe("revenue-sync-queue", () => {
     const mockQueueGetJobCounts = jest.fn();
     const mockQueueGetJobs = jest.fn();
     const mockQueueClose = jest.fn().mockResolvedValue(undefined);
+    const mockQueueOn = jest.fn();
     const mockWorkerOn = jest.fn();
     const mockWorkerClose = jest.fn().mockResolvedValue(undefined);
     const mockQueueCtor = jest.fn();
@@ -99,6 +100,7 @@ describe("revenue-sync-queue", () => {
           getJobCounts = mockQueueGetJobCounts;
           getJobs = mockQueueGetJobs;
           close = mockQueueClose;
+          on = mockQueueOn;
 
           constructor(...args: unknown[]) {
             mockQueueCtor(...args);
@@ -125,10 +127,46 @@ describe("revenue-sync-queue", () => {
       mockQueueGetJobCounts.mockReset();
       mockQueueGetJobs.mockReset();
       mockQueueClose.mockReset().mockResolvedValue(undefined);
+      mockQueueOn.mockReset();
       mockWorkerOn.mockReset();
       mockWorkerClose.mockReset().mockResolvedValue(undefined);
       mockQueueCtor.mockReset();
       mockWorkerCtor.mockReset();
+    });
+
+    // 第 6 輪審查 CF：Queue/Worker 都要掛 error listener，走 logger 且節流
+    it("routes queue and worker error events to throttled logger", async () => {
+      const { logger } = jest.requireMock("../logger") as {
+        logger: { error: jest.Mock };
+      };
+      const { revenueSyncQueue } = await setupBullModule();
+      revenueSyncQueue.process(jest.fn());
+
+      const queueError = mockQueueOn.mock.calls.find((call) => call[0] === "error")?.[1] as
+        | ((error: unknown) => void)
+        | undefined;
+      const workerError = mockWorkerOn.mock.calls.find((call) => call[0] === "error")?.[1] as
+        | ((error: unknown) => void)
+        | undefined;
+      expect(queueError).toEqual(expect.any(Function));
+      expect(workerError).toEqual(expect.any(Function));
+
+      queueError?.(new Error("ECONNREFUSED"));
+      queueError?.(new Error("ECONNREFUSED"));
+      workerError?.(new Error("ECONNREFUSED"));
+      workerError?.(new Error("ECONNREFUSED"));
+
+      expect(logger.error).toHaveBeenCalledTimes(2);
+      expect(logger.error).toHaveBeenCalledWith(
+        "RevenueQueue",
+        "BullMQ Queue error",
+        expect.any(Error)
+      );
+      expect(logger.error).toHaveBeenCalledWith(
+        "RevenueQueue",
+        "BullMQ Worker error",
+        expect.any(Error)
+      );
     });
 
     it("creates BullMQ adapter and only registers worker once", async () => {

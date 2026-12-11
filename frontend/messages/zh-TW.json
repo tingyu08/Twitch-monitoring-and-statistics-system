@@ -75,6 +75,7 @@
     "clickForDetails": "點擊查看詳細",
     "hourlyAnalysis": "每小時觀眾分析",
     "noHourlyData": "無詳細分析資料",
+    "hourlyLoadFailed": "每小時資料載入失敗，請稍後再試",
     "viewers": "觀眾",
     "sessionCount": "{count} 場直播",
     "daySessionsTitle": "直播列表",
@@ -548,6 +549,7 @@
         "noVideos": "暫無影片",
         "noVideosDesc": "請確認同步任務正在執行中",
         "noClips": "暫無剪輯",
+        "loadFailed": "影片資料載入失敗，請稍後再試",
         "previous": "上一頁",
         "next": "下一頁",
         "page": "第 {page} 頁"

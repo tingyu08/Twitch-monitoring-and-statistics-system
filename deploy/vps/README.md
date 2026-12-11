@@ -52,3 +52,18 @@ sh deploy/vps/deploy.sh /path/dir   # 部署指定目錄
 ```
 
 `deploy.sh` 需從 repo checkout 執行（VPS 上的 `~/twitch-release` 不再包含它）。
+
+## CI 只部署 main 最新提交（第 6 輪審查 CE／CF）
+
+`deploy-backend` job 的「Ensure commit is latest main」步驟會比對遠端 main 與本 run
+的提交，不同就略過部署（防止重跑舊 run 或部署順序顛倒造成降版）。略過時 run 仍顯示
+成功，但會出現 **`未部署（非 main 最新提交）` warning** 並寫入 run 摘要。
+
+邊界情況：提交 A 的 CI 綠、較新的提交 B 的 backend CI 失敗 → B 不部署、A 被略過，
+**線上停在 A 之前的版本**。看到上述 warning 時請人工確認：
+
+1. 到 Actions 查看 main 最新提交的 run：仍在跑就等它結束；成功且已部署則無需處理。
+2. 若最新提交的 backend CI 失敗：修正後推新提交（或 revert 有問題的提交），
+   新提交的 run 通過後會自動部署，A 的變更一併上線。
+3. 不要重跑 A 的 run 來強制部署，守衛會再次擋下；急需上線時先讓 main 回到可通過 CI
+   的狀態，再在 main 上 `workflow_dispatch` 觸發。

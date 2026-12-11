@@ -1,0 +1,76 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+
+import { ChannelVideosSection } from "../ChannelVideosSection";
+
+const mockGetVideos = jest.fn();
+const mockGetClips = jest.fn();
+
+jest.mock("@/lib/api/viewer", () => ({
+  viewerApi: {
+    getChannelVideos: (...args: unknown[]) => mockGetVideos(...args),
+    getChannelClips: (...args: unknown[]) => mockGetClips(...args),
+  },
+}));
+
+jest.mock("next-intl", () => ({
+  useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+}));
+
+jest.mock("next/image", () => ({
+  __esModule: true,
+  default: ({ alt }: { alt: string }) => <span>{alt}</span>,
+}));
+
+const video = {
+  twitchVideoId: "v1",
+  url: "https://twitch.tv/videos/v1",
+  title: "My VOD",
+  thumbnailUrl: null,
+  duration: "1h",
+  createdAt: "2026-03-10T00:00:00.000Z",
+  viewCount: 10,
+};
+
+// 第 6 輪審查 CF：影片/剪輯載入失敗要顯示錯誤與重試，且失敗不寫 loadedDataRef
+describe("ChannelVideosSection", () => {
+  beforeEach(() => {
+    mockGetVideos.mockReset();
+    mockGetClips.mockReset();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("shows error and retry instead of empty state when videos fail, then reloads", async () => {
+    mockGetVideos.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ data: [video] });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("streamer.pages.videos.loadFailed");
+    expect(screen.queryByText("最近 6 天無 VOD 資料")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+
+    expect(await screen.findByText("My VOD")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockGetVideos).toHaveBeenCalledTimes(2);
+  });
+
+  it("scopes the error to the failed tab and refetches it when switching back", async () => {
+    mockGetVideos.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ data: [] });
+    mockGetClips.mockResolvedValueOnce({ data: [] });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    expect(await screen.findByText("尚無 Clips 資料")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+    expect(await screen.findByText("最近 6 天無 VOD 資料")).toBeInTheDocument();
+    expect(mockGetVideos).toHaveBeenCalledTimes(2);
+  });
+});

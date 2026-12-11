@@ -55,6 +55,43 @@ export class HttpClientError extends Error {
   }
 }
 
+/**
+ * 第 6 輪審查 CF：後端錯誤回應多為 `{ error }`（AppError、rate limit、驗證失敗），
+ * 少數用 `{ message }`；以前只讀 message，使用者只看到 "Request failed with status N"。
+ * 改為優先 error、其次 message。429 的後端訊息是英文技術字串，改用本地化訊息。
+ *
+ * i18n 位置：httpClient 不在 React 樹內，無法用 useTranslations，若匯入 messages/*.json
+ * 會把整份翻譯打進 client bundle；目前只有 429 需要本地化，所以就近放一份小對照表，
+ * 語系依網址第一段判斷（localePrefix 為 as-needed，沒有前綴即預設 zh-TW）。
+ */
+const RATE_LIMITED_MESSAGES = {
+  "zh-TW": "請求過於頻繁，請稍後再試。",
+  en: "Too many requests. Please try again later.",
+} as const;
+
+function currentLocale(): keyof typeof RATE_LIMITED_MESSAGES {
+  if (typeof window === "undefined") {
+    return "zh-TW";
+  }
+  const firstSegment = window.location.pathname.split("/")[1];
+  return firstSegment === "en" ? "en" : "zh-TW";
+}
+
+export function resolveErrorMessage(data: unknown, status: number): string {
+  if (status === 429) {
+    return RATE_LIMITED_MESSAGES[currentLocale()];
+  }
+  if (data && typeof data === "object") {
+    const { error, message } = data as { error?: unknown; message?: unknown };
+    if (typeof error === "string" && error.trim()) {
+      return error;
+    }
+    if (typeof message === "string" && message.trim()) {
+      return message;
+    }
+  }
+  return `Request failed with status ${status}`;
+}
 
 /**
  * Session refresh（第 4 輪審查 AD）：auth_token cookie 只有 1 小時，
@@ -221,10 +258,7 @@ export async function httpClient<T = any>(
         apiLogger.warn("Unauthorized access request to:", url);
       }
 
-      const errorMessage =
-        typeof data === "object" && data.message
-          ? data.message
-          : `Request failed with status ${response.status}`;
+      const errorMessage = resolveErrorMessage(data, response.status);
 
       throw new HttpClientError(errorMessage, response.status);
     }

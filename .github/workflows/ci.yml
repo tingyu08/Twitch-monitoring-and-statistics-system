@@ -157,7 +157,15 @@ jobs:
           if [ "$latest" = "$GITHUB_SHA" ]; then
             echo "latest=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=略過部署::$GITHUB_SHA 不是 main 最新提交（$latest），交由最新提交的 run 部署"
+            # 第 6 輪審查 CF：改用 ::warning 並寫入 run 摘要。若較新提交的 backend CI 失敗，
+            # 它不會部署，本提交也被略過 → 線上仍是更舊的版本，而本 run 仍顯示成功。
+            # 不在此查 Actions API 判斷較新 run 的結果（它可能還在跑，等待又會佔住部署鎖），
+            # 改為明確標示「未部署」，由人工確認（處理方式見 deploy/vps/README.md）。
+            msg="$GITHUB_SHA 不是 main 最新提交（$latest），本 run 未部署，交由最新提交的 run 部署。若最新提交的 CI 失敗，線上不會更新，需人工處理（見 deploy/vps/README.md）"
+            echo "::warning title=未部署（非 main 最新提交）::$msg"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '### 未部署（非 main 最新提交）\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            fi
             echo "latest=false" >> "$GITHUB_OUTPUT"
           fi
       # 只改文件或前端時不必重啟後端（重啟會讓聊天機器人斷線、EventSub 重新訂閱）。

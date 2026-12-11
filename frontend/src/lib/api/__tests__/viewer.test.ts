@@ -772,12 +772,11 @@ describe("viewer api", () => {
       expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-v/videos?page=2&limit=9");
     });
 
-    it("returns null when fetching channel videos fails", async () => {
+    // 第 6 輪審查 CF：失敗要拋錯（元件顯示錯誤+重試），不再回 null 誤顯示無資料
+    it("throws when fetching channel videos fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("videos failed"));
 
-      const result = await viewerApi.getChannelVideos("ch-v");
-
-      expect(result).toBeNull();
+      await expect(viewerApi.getChannelVideos("ch-v")).rejects.toThrow("videos failed");
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch videos", expect.any(Error));
     });
 
@@ -791,12 +790,11 @@ describe("viewer api", () => {
       expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-c/clips?page=3&limit=4");
     });
 
-    it("returns null when fetching channel clips fails", async () => {
+    // 第 6 輪審查 CF：失敗要拋錯
+    it("throws when fetching channel clips fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("clips failed"));
 
-      const result = await viewerApi.getChannelClips("ch-c");
-
-      expect(result).toBeNull();
+      await expect(viewerApi.getChannelClips("ch-c")).rejects.toThrow("clips failed");
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch clips", expect.any(Error));
     });
 
@@ -884,12 +882,13 @@ describe("viewer api", () => {
       expect(mockHttpClient).not.toHaveBeenCalled();
     });
 
-    it("returns null when fetching stream hourly stats fails", async () => {
+    // 第 6 輪審查 CF：失敗要拋錯
+    it("throws when fetching stream hourly stats fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("hourly failed"));
 
-      const result = await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01" });
-
-      expect(result).toBeNull();
+      await expect(
+        viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01" })
+      ).rejects.toThrow("hourly failed");
       expect(warnSpy).toHaveBeenCalledWith(
         "Failed to fetch stream hourly stats",
         expect.any(Error)
