@@ -26,8 +26,13 @@ export async function GET(request: Request) {
       });
 
       if (!response.ok) {
-        const text = await response.text();
-        throw new Error(text || `Request failed: ${response.status}`);
+        // 第 4 輪審查 AE：保留上游 status（尤其 401，前端 fetchWithRefresh
+        // 靠它觸發 session refresh）；不要把後端錯誤原文轉送給瀏覽器。
+        const error = new Error(`Request failed: ${response.status}`) as Error & {
+          status?: number;
+        };
+        error.status = response.status;
+        throw error;
       }
 
       return response.json();
@@ -51,10 +56,16 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    const upstreamStatus = (error as { status?: number } | null)?.status;
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Dashboard bootstrap failed" },
       {
-        status: 500,
+        error:
+          upstreamStatus === 401
+            ? "Unauthorized"
+            : "Dashboard bootstrap failed",
+      },
+      {
+        status: upstreamStatus === 401 ? 401 : 500,
         headers: {
           "Cache-Control": NO_STORE_CACHE_CONTROL,
         },

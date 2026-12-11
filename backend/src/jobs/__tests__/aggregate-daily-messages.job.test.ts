@@ -50,7 +50,11 @@ function createMockTx(): MockTx {
   };
 }
 
-/** 從 Prisma.sql identity mock 的呼叫參數中取出所有 Date 值 */
+/**
+ * 從 Prisma.sql identity mock 的呼叫參數中取出所有日期值。
+ * 第 4 輪審查 AE：replaceDay 改傳 UTC 字串參數（YYYY-MM-DD HH:MM:SS）::timestamp，
+ * 不再傳 Date，兩種都要解析。
+ */
 function collectDates(calls: unknown[][]): Date[] {
   const dates: Date[] = [];
   for (const call of calls) {
@@ -58,6 +62,8 @@ function collectDates(calls: unknown[][]): Date[] {
     for (const arg of sqlArgs) {
       if (arg instanceof Date) {
         dates.push(arg);
+      } else if (typeof arg === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(arg)) {
+        dates.push(new Date(arg.replace(" ", "T") + "Z"));
       }
     }
   }
@@ -128,6 +134,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(sqlTexts.filter((sql) => sql.includes("INSERT INTO")).length).toBe(2);
     // 不再用 DATE() 從 timestamp 推算日期，也不做 increment 累加
     expect(sqlTexts.join(" ")).not.toContain("DATE(");
+    // 第 4 輪審查 Z/AE：日期參數用 ::timestamp，不依賴 session TimeZone
+    expect(sqlTexts.join(" ")).toContain("::timestamp");
+    expect(sqlTexts.join(" ")).not.toContain("::timestamptz");
     expect(sqlTexts.join(" ")).not.toContain("viewer_channel_message_daily_aggs.\"totalMessages\" +");
 
     const dates = collectDates(executeRawCalls).map((date) => date.toISOString().slice(0, 10));

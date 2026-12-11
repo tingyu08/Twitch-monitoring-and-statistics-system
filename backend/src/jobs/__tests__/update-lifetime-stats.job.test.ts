@@ -319,8 +319,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 1 call for changed targets (short page) + 1 stale boundary-date query (review-r4-AA)
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
+      // 1 call for changed targets (short page) + 2 stale boundary-range queries (review-r4-AA/AE)
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(3);
     });
 
     it("fetches additional pages when a full page (= BATCH_SIZE) is returned", async () => {
@@ -334,8 +334,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 2 pages of changed targets + 1 stale boundary-date query (review-r4-AA)
-      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(3);
+      // 2 pages of changed targets + 2 stale boundary-range queries (review-r4-AA/AE)
+      expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(4);
     });
 
     it("uses cursor-based pagination: second page includes cursor and skip=1", async () => {
@@ -363,8 +363,8 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // 2 pages of changed targets + 1 stale boundary-date query (review-r4-AA)
-      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(3);
+      // 2 pages of changed targets + 2 stale boundary-range queries (review-r4-AA/AE)
+      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(4);
     });
 
     it("fetches 3 pages when first two are full and third is empty", async () => {

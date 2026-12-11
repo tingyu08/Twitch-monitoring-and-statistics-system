@@ -121,8 +121,10 @@ async function collectTargetsFromMessageAgg(
  *   （或為 null）。active_dates 含訊息日、最後活躍日 >= lastWatchedAt，
  *   所以這是安全超集合；重算後 streak 歸零就自然離開集合。
  * - 30/90 天計數將減少：只有在 today-30 / today-90 附近有紀錄的配對
- *   計數才會下降，前後各多留一天緩衝，重算是冪等的。
- *   date 查詢靠 20261211193000 migration 的 date 索引。
+ *   計數才會下降。窗口加寬到 today-45..today-29 與 today-105..today-89
+ *   （第 4 輪審查 AE）：job 漏跑/超時約兩週內都能補回，重算是冪等的；
+ *   超過兩週的極端情況手動跑一次 fullUpdate 補。date 查詢靠
+ *   20261211193000 migration 的 date 索引。
  */
 async function collectStaleTargets(
   targets: Set<string>,
@@ -152,13 +154,17 @@ async function collectStaleTargets(
     if (rows.length < TARGET_QUERY_BATCH_SIZE) break;
   }
 
-  const boundaryDates = [29, 30, 31, 89, 90, 91].map(
-    (daysAgo) => new Date(todayUtcMidnight - daysAgo * 24 * 60 * 60 * 1000)
+  const dayMs = 24 * 60 * 60 * 1000;
+  const boundaryRanges = [
+    { gte: new Date(todayUtcMidnight - 45 * dayMs), lte: new Date(todayUtcMidnight - 29 * dayMs) },
+    { gte: new Date(todayUtcMidnight - 105 * dayMs), lte: new Date(todayUtcMidnight - 89 * dayMs) },
+  ];
+  await Promise.all(
+    boundaryRanges.flatMap((range) => [
+      collectTargetsFromDailyStats(targets, { date: range }, shouldStop),
+      collectTargetsFromMessageAgg(targets, { date: range }, shouldStop),
+    ])
   );
-  await Promise.all([
-    collectTargetsFromDailyStats(targets, { date: { in: boundaryDates } }, shouldStop),
-    collectTargetsFromMessageAgg(targets, { date: { in: boundaryDates } }, shouldStop),
-  ]);
 }
 
 export const updateLifetimeStatsJob = (): ScheduledTask => {

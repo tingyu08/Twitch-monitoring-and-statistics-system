@@ -689,7 +689,6 @@ describe("RevenueController", () => {
       expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-02,0,0,0,0,0.00,0,0.00"));
       expect(res.end).toHaveBeenCalledTimes(1);
     });
-  });
 
     it("does not write anything when the bits query fails (review-r4-V)", async () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
