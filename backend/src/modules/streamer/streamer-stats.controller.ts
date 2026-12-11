@@ -336,6 +336,9 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
               lt: endOfDay,
             },
           },
+          // 第 6 輪審查 BF：同日多場時固定取最早一場，避免無 orderBy
+          // 回傳任意 session。
+          orderBy: { startedAt: "asc" },
           select: {
             id: true,
             startedAt: true,

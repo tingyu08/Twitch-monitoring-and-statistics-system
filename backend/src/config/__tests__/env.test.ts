@@ -114,7 +114,7 @@ describe("env - test environment (NODE_ENV=test)", () => {
       TWITCH_REDIRECT_URI: undefined,
     });
 
-    expect(env.twitchRedirectUri).toBe("http://localhost:3000/auth/callback");
+    expect(env.twitchRedirectUri).toBe("http://localhost:3000/auth/twitch/callback");
   });
 
   it("uses provided TWITCH_REDIRECT_URI when set", () => {

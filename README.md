@@ -312,7 +312,7 @@ npm install
 # Twitch OAuth
 TWITCH_CLIENT_ID=your_twitch_client_id
 TWITCH_CLIENT_SECRET=your_twitch_client_secret
-TWITCH_REDIRECT_URI=http://localhost:3000/auth/callback
+TWITCH_REDIRECT_URI=http://localhost:3000/auth/twitch/callback
 
 # PostgreSQL 資料庫（VM 本機 PostgreSQL）
 DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>

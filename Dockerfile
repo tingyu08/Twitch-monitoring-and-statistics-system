@@ -36,6 +36,9 @@ RUN cd backend && npm run build
 # 把 frontend 的 production dependencies（例如 next）也裝進正式映像。
 RUN npm prune --omit=dev --workspace backend --include-workspace-root --loglevel=error
 
+# 第 6 輪審查 BF：deploy 健康檢查寫死 8080，程式預設 PORT=4000；
+# 映像內固定 8080，VPS compose 仍可覆蓋。
+ENV PORT=8080
 EXPOSE 8080
 
 # 啟動（使用記憶體優化參數）

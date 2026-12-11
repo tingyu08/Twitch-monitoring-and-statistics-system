@@ -768,7 +768,7 @@ export class SyncUserFollowsJob {
     const decryptedRefreshToken = user.refreshToken ? decryptToken(user.refreshToken) : "";
 
     // 使用 tokenInfo 參數以支援 Token 自動刷新
-    const { items: followedChannels, status: followStatus } =
+    const { items: rawFollowedChannels, status: followStatus } =
       await twurpleHelixService.getFollowedChannels(
         user.twitchUserId,
         undefined, // 不使用舊的 userAccessToken 參數
@@ -780,6 +780,11 @@ export class SyncUserFollowsJob {
         }
       );
     result.followStatus = followStatus;
+    // 第 6 輪審查 BF：Twitch 分頁可能回傳重複 broadcaster，後續批次
+    // INSERT ... ON CONFLICT 同一 statement 影響同一列兩次會整批失敗。
+    const followedChannels = Array.from(
+      new Map(rawFollowedChannels.map((f) => [f.broadcasterId, f])).values()
+    );
 
     // 2. 獲取目前資料庫中的追蹤記錄（只 select 需要的欄位以減少記憶體）
     const existingFollows = await this.withDbRetry(() =>

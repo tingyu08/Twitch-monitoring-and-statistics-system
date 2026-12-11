@@ -616,7 +616,8 @@ async function flushEntries(
       WHERE 1 = 1
       ON CONFLICT("viewerId", "channelId") DO UPDATE SET
         "lastWatchedAt" = CASE
-          WHEN excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt"
+          WHEN viewer_channel_lifetime_stats."lastWatchedAt" IS NULL
+            OR excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt"
             THEN excluded."lastWatchedAt"
           ELSE viewer_channel_lifetime_stats."lastWatchedAt"
         END,

@@ -25,8 +25,13 @@ function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   const dayMap = new Map<string, ViewerTrendPoint[]>();
 
   for (const point of data) {
-    // 從 ISO timestamp 取 YYYY-MM-DD
-    const dayKey = point.date.slice(0, 10);
+    // 第 6 輪審查 BF：以本地日期分組。ISO 字串前 10 碼是 UTC 日期，
+    // UTC+8 凌晨開的台會被歸到前一天，與畫面顯示的本地時間不一致。
+    const local = new Date(point.date);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const dayKey = Number.isNaN(local.getTime())
+      ? point.date.slice(0, 10)
+      : `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`;
     const existing = dayMap.get(dayKey);
     if (existing) {
       existing.push(point);

@@ -50,7 +50,11 @@ export const env = {
   port: Number(process.env.PORT ?? 4000),
   twitchClientId: getRequiredEnv("TWITCH_CLIENT_ID"),
   twitchClientSecret: getRequiredEnv("TWITCH_CLIENT_SECRET"),
-  twitchRedirectUri: process.env.TWITCH_REDIRECT_URI ?? "http://localhost:3000/auth/callback",
+  // 第 6 輪審查 BF：預設值修正為實際 callback 路徑。暫不改 production
+  // 必填：VPS .env 是否有設此變數未確認，改必填可能讓部署直接起不來；
+  // 先修正預設並列入 VPS 確認事項。
+  twitchRedirectUri:
+    process.env.TWITCH_REDIRECT_URI ?? "http://localhost:3000/auth/twitch/callback",
   twitchViewerRedirectUri:
     process.env.TWITCH_VIEWER_REDIRECT_URI ?? "http://localhost:4000/auth/viewer/callback",
   jwtSecret: getRequiredEnv("APP_JWT_SECRET"),
