@@ -130,6 +130,10 @@ class TwurpleEventSubService {
   private apiClient: unknown = null;
   private isInitialized = false;
   private subscribedChannels: Set<string> = new Set();
+  // 第 5 輪審查 AO：authorization_revoked / user_removed 等不可重訂的撤銷，
+  // 記下來讓 reconcile 跳過，避免每輪都打一輪 Twitch API 必失敗。
+  private revokedChannels: Set<string> = new Set();
+  private reconcileTimer: NodeJS.Timeout | null = null;
   private cheerDailyAggReady = false;
   private cheerDailyAggInitPromise: Promise<void> | null = null;
   private cheerDailyAggBuffer = new Map<string, CheerDailyAggItem>();
@@ -399,7 +403,7 @@ class TwurpleEventSubService {
         pathPrefix: config.pathPrefix || "/api/eventsub",
         secret: config.secret,
         logger: {
-          minLevel: "critical", // Reduce log noise from fake channels (400 Bad Request)
+          minLevel: "error", // 第 5 輪 AO：critical 會吞掉訂閱建立失敗
         },
       });
 
@@ -414,10 +418,100 @@ class TwurpleEventSubService {
       logger.info("TwurpleEventSub", "EventSub 服務已就緒，開始監聽事件");
 
       // 7. 訂閱所有被監控的頻道
+      this.registerSubscriptionListeners();
       await this.subscribeToMonitoredChannels();
+      // 第 5 輪審查 AO：訂閱不能只在啟動時建立。新監控頻道、被撤銷的
+      // 訂閱都要靠定期 reconcile 修復，否則即時事件無聲停止到重啟。
+      if (!this.reconcileTimer) {
+        this.reconcileTimer = setInterval(
+          () => void this.reconcileSubscriptions(),
+          Number(process.env.EVENTSUB_RECONCILE_INTERVAL_MS || 30 * 60 * 1000)
+        );
+        this.reconcileTimer.unref?.();
+      }
     } catch (error) {
       logger.error("TwurpleEventSub", "服務初始化失敗", error);
       throw error;
+    }
+  }
+
+  private registerSubscriptionListeners(): void {
+    const middleware = this.middleware as {
+      onRevoke?: (
+        handler: (subscription: unknown, status: string) => void
+      ) => void;
+      onSubscriptionCreateFailure?: (
+        handler: (subscription: unknown, error: Error) => void
+      ) => void;
+    } | null;
+    if (!middleware) return;
+
+    const broadcasterIdOf = (subscription: unknown): string | null => {
+      const condition = (subscription as { condition?: Record<string, unknown> })?.condition;
+      const id = condition?.broadcaster_user_id ?? condition?.broadcasterUserId;
+      return typeof id === "string" ? id : null;
+    };
+
+    middleware.onRevoke?.((subscription, status) => {
+      const broadcasterId = broadcasterIdOf(subscription);
+      logger.warn("TwurpleEventSub", `訂閱被撤銷：${broadcasterId ?? "unknown"} (${status})`);
+      if (!broadcasterId) return;
+      this.subscribedChannels.delete(broadcasterId);
+      const retryable =
+        status === "notification_failures_exceeded" ||
+        status === "webhook_callback_verification_failed";
+      if (retryable) {
+        this.revokedChannels.delete(broadcasterId);
+        const timer = setTimeout(() => void this.reconcileSubscriptions(), 60_000);
+        timer.unref?.();
+      } else {
+        this.revokedChannels.add(broadcasterId);
+      }
+    });
+
+    middleware.onSubscriptionCreateFailure?.((subscription, error) => {
+      const broadcasterId = broadcasterIdOf(subscription);
+      logger.error(
+        "TwurpleEventSub",
+        `訂閱建立失敗：${broadcasterId ?? "unknown"}`,
+        error
+      );
+      if (broadcasterId) {
+        this.subscribedChannels.delete(broadcasterId);
+      }
+    });
+  }
+
+  /**
+   * 第 5 輪審查 AO：定期對帳。補上新監控/被撤銷後可重訂的頻道，
+   * 移除已不監控頻道的訂閱（webhook 有 max_total_cost 上限，只增不減
+   * 會用完額度）。
+   */
+  public async reconcileSubscriptions(): Promise<void> {
+    if (!this.middleware || !this.isInitialized) return;
+    try {
+      const channels = await this.withDbRetry(() =>
+        prisma.channel.findMany({
+          where: { isMonitored: true },
+          select: { twitchChannelId: true, channelName: true },
+        })
+      );
+      const monitored = new Set(channels.map((c) => c.twitchChannelId));
+      for (const channel of channels) {
+        if (
+          !this.subscribedChannels.has(channel.twitchChannelId) &&
+          !this.revokedChannels.has(channel.twitchChannelId)
+        ) {
+          await this.subscribeToChannel(channel.twitchChannelId, channel.channelName);
+        }
+      }
+      for (const twitchChannelId of Array.from(this.subscribedChannels)) {
+        if (!monitored.has(twitchChannelId)) {
+          await this.unsubscribeFromChannel(twitchChannelId);
+        }
+      }
+    } catch (error) {
+      logger.error("TwurpleEventSub", "訂閱 reconcile 失敗", error);
     }
   }
 
@@ -460,6 +554,9 @@ class TwurpleEventSubService {
       return;
     }
 
+    if (this.revokedChannels.has(twitchChannelId)) {
+      return;
+    }
     // 避免重複訂閱
     if (this.subscribedChannels.has(twitchChannelId)) {
       logger.info("TwurpleEventSub", `Already subscribed to ${channelName || twitchChannelId}`);
