@@ -656,7 +656,11 @@ function toNumber(value: number | bigint | string | null | undefined): number {
   return 0;
 }
 
-async function getGameStatsByChannelId(channelId: string, cutoffDate: Date): Promise<GameStats[]> {
+async function getGameStatsByChannelId(
+  channelId: string,
+  cutoffDate: Date,
+  endDateExclusive?: Date
+): Promise<GameStats[]> {
   const rows = await prisma.$queryRaw<GameStatsRow[]>(Prisma.sql`
     SELECT
       COALESCE(category, 'Uncategorized') AS "gameName",
@@ -666,6 +670,7 @@ async function getGameStatsByChannelId(channelId: string, cutoffDate: Date): Pro
       COUNT(*) AS "streamCount"
     FROM stream_sessions
     WHERE "channelId" = ${channelId} AND "startedAt" >= ${cutoffDate}
+      AND (${endDateExclusive ?? null}::timestamp IS NULL OR "startedAt" < ${endDateExclusive ?? null})
     GROUP BY COALESCE(category, 'Uncategorized')
     ORDER BY "totalSeconds" DESC
   `);
@@ -835,6 +840,49 @@ export async function getChannelGameStatsAndViewerTrends(
         }),
       ]);
 
+      return {
+        gameStats,
+        viewerTrends: buildViewerTrendsFromSessions(sessions),
+      };
+    },
+    300
+  );
+}
+
+/**
+ * 第 6 輪審查 BE：任意日期範圍版（自訂範圍/全部/任意天數）。
+ * 舊 BFF 只把 days 桶成 7/30/90d，自訂範圍與「全部」遊戲統計固定 30 天。
+ * startDate 為 UTC 午夜（含），endDateExclusive 為結束日次日 UTC 午夜（不含）。
+ */
+export async function getChannelGameStatsAndViewerTrendsForRange(
+  channelId: string,
+  startDate: Date,
+  endDateExclusive: Date
+): Promise<{ gameStats: GameStats[]; viewerTrends: ViewerTrendPoint[] }> {
+  const cacheKey = `channel:${channelId}:gameStatsAndTrends:range:${startDate
+    .toISOString()
+    .slice(0, 10)}:${endDateExclusive.toISOString().slice(0, 10)}`;
+  return cacheManager.getOrSet(
+    cacheKey,
+    async () => {
+      const [gameStats, sessions] = await Promise.all([
+        getGameStatsByChannelId(channelId, startDate, endDateExclusive),
+        prisma.streamSession.findMany({
+          where: {
+            channelId,
+            startedAt: { gte: startDate, lt: endDateExclusive },
+          },
+          select: {
+            startedAt: true,
+            title: true,
+            avgViewers: true,
+            peakViewers: true,
+            durationSeconds: true,
+            category: true,
+          },
+          orderBy: { startedAt: "asc" },
+        }),
+      ]);
       return {
         gameStats,
         viewerTrends: buildViewerTrendsFromSessions(sessions),

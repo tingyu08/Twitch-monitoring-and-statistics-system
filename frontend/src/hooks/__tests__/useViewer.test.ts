@@ -327,7 +327,7 @@ describe("viewer hooks", () => {
       expect(result.current.isSuccess).toBe(true);
     });
 
-    expect(mockedViewerApi.getChannelDetailAll).toHaveBeenCalledWith("channel-1", 7);
+    expect(mockedViewerApi.getChannelDetailAll).toHaveBeenCalledWith("channel-1", 7, undefined);
     expect(result.current.data).toEqual(payload);
   });
 

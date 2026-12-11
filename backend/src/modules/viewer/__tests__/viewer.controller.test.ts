@@ -3,7 +3,7 @@ import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 import { CacheTags } from "../../../constants";
 import { ViewerController } from "../viewer.controller";
-import { getChannelGameStatsAndViewerTrends } from "../../streamer/streamer.service";
+import { getChannelGameStatsAndViewerTrendsForRange } from "../../streamer/streamer.service";
 import { getAdaptiveTTL, cacheManager, CacheTTL } from "../../../utils/cache-manager";
 import { logger } from "../../../utils/logger";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
@@ -24,7 +24,7 @@ jest.mock("../viewer-message-stats.service", () => ({
 }));
 
 jest.mock("../../streamer/streamer.service", () => ({
-  getChannelGameStatsAndViewerTrends: jest.fn(),
+  getChannelGameStatsAndViewerTrendsForRange: jest.fn(),
 }));
 
 jest.mock("../../../utils/cache-manager", () => ({
@@ -77,9 +77,9 @@ const mockedGetFollowedChannels = getFollowedChannels as jest.MockedFunction<typ
 const mockedGetViewerMessageStats = getViewerMessageStats as jest.MockedFunction<
   typeof getViewerMessageStats
 >;
-const mockedGetChannelGameStatsAndViewerTrends =
-  getChannelGameStatsAndViewerTrends as jest.MockedFunction<
-    typeof getChannelGameStatsAndViewerTrends
+const mockedGetChannelGameStatsAndViewerTrendsForRange =
+  getChannelGameStatsAndViewerTrendsForRange as jest.MockedFunction<
+    typeof getChannelGameStatsAndViewerTrendsForRange
   >;
 const mockedGetAdaptiveTTL = getAdaptiveTTL as jest.MockedFunction<typeof getAdaptiveTTL>;
 const mockedCacheManager = cacheManager as jest.Mocked<typeof cacheManager>;
@@ -530,7 +530,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 10 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [
           {
             gameName: "A",
@@ -560,8 +560,8 @@ describe("ViewerController", () => {
         120,
         ["viewer:viewer-1", "channel:channel-1", CacheTags.VIEWER_BFF]
       );
-      expect(mockedGetChannelStats).toHaveBeenCalledWith("viewer-1", "channel-1", 30);
-      expect(mockedGetChannelGameStatsAndViewerTrends).toHaveBeenCalledWith("channel-1", "30d");
+      expect(mockedGetChannelStats).toHaveBeenCalledWith("viewer-1", "channel-1", 30, undefined, undefined);
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
       expect(res.json).toHaveBeenCalledWith({
         channelStats: expect.any(Object),
         messageStats: expect.any(Object),
@@ -570,13 +570,55 @@ describe("ViewerController", () => {
       });
     });
 
+    it("passes custom start/end dates through BFF instead of recent days (BE)", async () => {
+      mockedGetChannelStats.mockResolvedValue({
+        dailyStats: [],
+        timeRange: { startDate: "2026-01-01", endDate: "2026-01-10", days: 9 },
+      });
+      mockedGetViewerMessageStats.mockResolvedValue({
+        channelId: "channel-1",
+        summary: { totalMessages: 0 },
+      } as Awaited<ReturnType<typeof getViewerMessageStats>>);
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
+        gameStats: [],
+        viewerTrends: [],
+      });
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query: { days: "10", startDate: "2026-01-01", endDate: "2026-01-10" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelDetailAll(req, res);
+
+      expect(mockedCacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+        "channel-detail-all:viewer-1:channel-1:custom:2026-01-01:2026-01-10",
+        expect.any(Function),
+        120,
+        expect.any(Array)
+      );
+      expect(mockedGetChannelStats).toHaveBeenCalledWith(
+        "viewer-1",
+        "channel-1",
+        10,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-10T00:00:00.000Z")
+      );
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith(
+        "channel-1",
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-11T00:00:00.000Z")
+      );
+    });
+
     it("returns partial payload and logs warnings when some sources fail", async () => {
       mockedGetChannelStats.mockRejectedValue(new Error("stats-fail"));
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 10 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockRejectedValue(new Error("analytics-fail"));
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockRejectedValue(new Error("analytics-fail"));
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -610,7 +652,7 @@ describe("ViewerController", () => {
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
       });
       mockedGetViewerMessageStats.mockRejectedValue(new Error("messages-fail"));
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });
@@ -636,7 +678,7 @@ describe("ViewerController", () => {
       );
     });
 
-    it("maps days=7 to rangeKey 7d", async () => {
+    it("maps days=7 to a 7-day date range", async () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-07", days: 7 },
@@ -645,7 +687,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 1 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });
@@ -659,10 +701,10 @@ describe("ViewerController", () => {
 
       await controller.getChannelDetailAll(req, res);
 
-      expect(mockedGetChannelGameStatsAndViewerTrends).toHaveBeenCalledWith("channel-1", "7d");
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
     });
 
-    it("maps days=90 to rangeKey 90d", async () => {
+    it("maps days=90 to a 90-day date range", async () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-03-31", days: 90 },
@@ -671,7 +713,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 1 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });
@@ -685,7 +727,7 @@ describe("ViewerController", () => {
 
       await controller.getChannelDetailAll(req, res);
 
-      expect(mockedGetChannelGameStatsAndViewerTrends).toHaveBeenCalledWith("channel-1", "90d");
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
     });
 
     it("clears timeout in finally block on successful resolution (line 165)", async () => {
@@ -699,7 +741,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 5 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });
@@ -736,7 +778,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 5 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });
@@ -762,7 +804,7 @@ describe("ViewerController", () => {
       mockedGetViewerMessageStats.mockImplementation(
         async () => await new Promise(() => undefined)
       );
-      mockedGetChannelGameStatsAndViewerTrends.mockImplementation(
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockImplementation(
         async () => await new Promise(() => undefined)
       );
 
@@ -818,7 +860,7 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 10 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrends.mockResolvedValue({
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
         viewerTrends: [],
       });

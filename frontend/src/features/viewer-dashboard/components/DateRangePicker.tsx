@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
-import { format, subDays, startOfDay } from "date-fns";
+import { format, subDays, addDays, startOfDay } from "date-fns";
 import { zhTW, enUS } from "date-fns/locale";
 import { useTranslations, useLocale } from "next-intl";
 import "react-day-picker/dist/style.css";
@@ -142,7 +142,12 @@ export function DateRangePicker({ onRangeSelect, disabled = false }: DateRangePi
             selected={range}
             onSelect={setRange}
             locale={dateFnsLocale}
-            disabled={{ after: today }}
+            disabled={{
+              after:
+                range?.from && !range?.to
+                  ? new Date(Math.min(today.getTime(), addDays(range.from, 364).getTime()))
+                  : today,
+            }}
             numberOfMonths={1}
             showOutsideDays
             fixedWeeks

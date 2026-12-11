@@ -232,8 +232,9 @@ describe("viewer.service", () => {
 
       expect(cache.getOrSet).toHaveBeenCalledTimes(1);
       expect(result.channel).toBeNull();
-      // 即使沒有資料，日期填補也會產生 7~8 天的空記錄
-      expect(result.dailyStats.length).toBeGreaterThanOrEqual(7);
+      // 第 6 輪審查 BE：滾動視窗正規化後剛好 7 天，不再多出第一天 0。
+      expect(result.dailyStats).toHaveLength(7);
+      expect(result.timeRange.days).toBe(7);
       expect(result.dailyStats.every((d: { watchHours: number }) => d.watchHours === 0)).toBe(true);
     });
 

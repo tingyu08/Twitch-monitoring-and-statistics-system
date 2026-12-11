@@ -5,7 +5,7 @@ import { logger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
-import { getChannelGameStatsAndViewerTrends } from "../streamer/streamer.service";
+import { getChannelGameStatsAndViewerTrendsForRange } from "../streamer/streamer.service";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
 
 // Turso 雲端基準延遲約 800-1500ms，BFF 慢查詢門檻調高以減少誤報
@@ -139,34 +139,57 @@ export class ViewerController {
       return res.status(400).json({ error: "Channel ID is required" });
     }
 
-    // 解析查詢參數
+    // 解析查詢參數：第 6 輪審查 BE，自訂範圍必須傳 startDate/endDate，
+    // 只傳 days 會把過去範圍顯示成最近 N 天。
     const days = parseInt(getStringWithDefault(req.query.days, "30"), 10);
-    const rangeKey = days === 7 ? "7d" : days === 90 ? "90d" : "30d";
-
-    if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
+    const startDateQuery = getSingleStringValue(req.query.startDate);
+    const endDateQuery = getSingleStringValue(req.query.endDate);
+    let customStart: Date | undefined;
+    let customEnd: Date | undefined;
+    if (startDateQuery || endDateQuery) {
+      if (!startDateQuery || !endDateQuery) {
+        return res.status(400).json({ error: "startDate and endDate are both required" });
+      }
+      customStart = new Date(`${startDateQuery}T00:00:00.000Z`);
+      customEnd = new Date(`${endDateQuery}T00:00:00.000Z`);
+      if (isNaN(customStart.getTime()) || isNaN(customEnd.getTime())) {
+        return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
+      }
+      if (customStart > customEnd) {
+        return res.status(400).json({ error: "startDate must be before endDate" });
+      }
+      if ((customEnd.getTime() - customStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
+        return res.status(400).json({ error: "Date range must not exceed 365 days" });
+      }
+    } else if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
       return res.status(400).json({ error: "days must be between 1 and 365" });
     }
 
     const viewerId = req.user.viewerId;
 
-    // 使用快取
-    const cacheKey = `channel-detail-all:${viewerId}:${channelId}:${days}d`;
+    const cacheKey =
+      customStart && customEnd
+        ? `channel-detail-all:${viewerId}:${channelId}:custom:${startDateQuery}:${endDateQuery}`
+        : `channel-detail-all:${viewerId}:${channelId}:${days}d`;
     const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
 
     try {
       const result = await cacheManager.getOrSetWithTags(
         cacheKey,
         async () => {
-          // 計算日期範圍
-          const endDate = new Date();
-          const startDate = new Date();
-          startDate.setDate(endDate.getDate() - days);
+          // 日期範圍：自訂用起訖日；滾動視窗為今天 UTC 往前 days-1 天，
+          // 與 getChannelStats 的正規化一致，遊戲/趨勢不再桶成 7/30/90。
+          const endDate = customEnd ? new Date(customEnd) : new Date();
+          if (!customEnd) endDate.setUTCHours(0, 0, 0, 0);
+          const startDate = customStart
+            ? new Date(customStart)
+            : new Date(endDate.getTime() - (days - 1) * 86400000);
+          const endExclusive = new Date(endDate.getTime() + 86400000);
 
-          // 並行查詢所有資料源，使用 Promise.allSettled 避免單點失敗
           const queryPromise = Promise.allSettled([
-            getChannelStats(viewerId, channelId, days),
+            getChannelStats(viewerId, channelId, days, customStart, customEnd),
             getViewerMessageStats(viewerId, channelId, startDate.toISOString(), endDate.toISOString()),
-            getChannelGameStatsAndViewerTrends(channelId, rangeKey),
+            getChannelGameStatsAndViewerTrendsForRange(channelId, startDate, endExclusive),
           ]);
 
           let timeoutId: NodeJS.Timeout | undefined;

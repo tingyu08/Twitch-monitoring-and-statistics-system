@@ -75,7 +75,11 @@ export default function ViewerChannelStatsPage() {
     data: result,
     isLoading: loading,
     error: queryError,
-  } = useChannelDetail(channelId || "", getDisplayDays());
+  } = useChannelDetail(
+    channelId || "",
+    getDisplayDays(),
+    timeRange === "custom" ? customRange : null
+  );
 
   const error = queryError ? queryError.message : null;
 

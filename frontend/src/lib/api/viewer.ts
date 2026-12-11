@@ -1,5 +1,12 @@
 import { httpClient } from "./httpClient";
 import type { VideoResponse, ClipResponse, GameStats as StreamerGameStats } from "./streamer";
+// 第 6 輪審查 BE：自訂範圍日期用本地年月日格式化，避免 toISOString
+// 在 UTC+8 把本地午夜轉成前一天。
+function formatLocalDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export type GameStats = StreamerGameStats;
 
 export interface ViewerTrendPoint {
@@ -604,7 +611,8 @@ export const viewerApi = {
    */
   async getChannelDetailAll(
     channelId: string,
-    days = 30
+    days = 30,
+    customRange?: { startDate: Date; endDate: Date } | null
   ): Promise<{
     channelStats: ViewerChannelStats | null;
     messageStats: ViewerMessageStatsResponse | null;
@@ -617,7 +625,11 @@ export const viewerApi = {
         messageStats: ViewerMessageStatsResponse | null;
         gameStats: GameStats[] | null;
         viewerTrends: ViewerTrendPoint[] | null;
-      }>(`/api/viewer/channel-detail/${channelId}?days=${days}`);
+      }>(`/api/viewer/channel-detail/${channelId}?days=${days}${
+        customRange
+          ? `&startDate=${formatLocalDate(customRange.startDate)}&endDate=${formatLocalDate(customRange.endDate)}`
+          : ""
+      }`);
 
       const channelStats = response.channelStats
         ? normalizeViewerChannelStats(channelId, response.channelStats)

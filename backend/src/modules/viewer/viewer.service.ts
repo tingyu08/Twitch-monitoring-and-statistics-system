@@ -185,12 +185,18 @@ export async function getChannelStats(
   if (hasCustomRange) {
     queryStartDate.setUTCHours(0, 0, 0, 0);
     queryEndDate.setUTCHours(0, 0, 0, 0);
+  } else {
+    // 第 6 輪審查 BE：滾動視窗也要正規化到 UTC 午夜。舊寫法 start 保留
+    // 現在時刻，daily 列（UTC 午夜）第一天被 date >= start 排除，再被
+    // 補空迴圈以 0 補回，days=30 變 31 點且第一天固定 0、總量少一天。
+    queryEndDate.setUTCHours(0, 0, 0, 0);
+    queryStartDate.setTime(queryEndDate.getTime() - (days - 1) * 86400000);
   }
 
-  // 計算實際天數差異
-  const actualDays = Math.ceil(
-    (queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24)
-  );
+  // 計算實際天數差異（滾動視窗固定為 days 天）
+  const actualDays = hasCustomRange
+    ? Math.ceil((queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24))
+    : days;
 
   // 第 3 輪審查 M1：防線——controller 已擋 400，但 service 也可能被其他
   // 呼叫者直接呼叫；範圍過大時逐日填補迴圈會產生數百萬筆物件，

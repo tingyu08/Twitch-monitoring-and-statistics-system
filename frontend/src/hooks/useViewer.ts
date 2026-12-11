@@ -76,7 +76,11 @@ export function useChannels() {
  * 取得頻道詳細資料（BFF 聚合端點）
  * 一次取得：channelStats + messageStats + gameStats + viewerTrends
  */
-export function useChannelDetail(channelId: string, days = 30) {
+export function useChannelDetail(
+  channelId: string,
+  days = 30,
+  customRange?: { startDate: Date; endDate: Date } | null
+) {
   return useQuery<
     {
       channelStats: ViewerChannelStats | null;
@@ -86,8 +90,15 @@ export function useChannelDetail(channelId: string, days = 30) {
     } | null,
     Error
   >({
-    queryKey: ["viewer", "channel-detail", channelId, days],
-    queryFn: () => viewerApi.getChannelDetailAll(channelId, days),
+    queryKey: [
+      "viewer",
+      "channel-detail",
+      channelId,
+      days,
+      customRange?.startDate.getTime() ?? null,
+      customRange?.endDate.getTime() ?? null,
+    ],
+    queryFn: () => viewerApi.getChannelDetailAll(channelId, days, customRange),
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）
     gcTime: 10 * 60 * 1000, // 10 分鐘後清除快取
     enabled: !!channelId, // 只有在有 channelId 時才執行查詢
