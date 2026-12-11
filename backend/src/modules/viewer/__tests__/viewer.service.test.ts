@@ -199,6 +199,91 @@ describe("viewer.service", () => {
       });
     });
 
+    it("builds summary from raw watchSeconds, not the zero-padded rounded series (review-r6-CB)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([
+        // 120 秒：逐日四捨五入成 0.0h，舊做法不計次
+        {
+          date: new Date("2026-01-05T00:00:00.000Z"),
+          watchSeconds: 120,
+          messageCount: 1,
+          emoteCount: 0,
+        },
+        // 只有留言沒觀看：不算觀看日、不影響首末日
+        {
+          date: new Date("2026-01-07T00:00:00.000Z"),
+          watchSeconds: 0,
+          messageCount: 2,
+          emoteCount: 1,
+        },
+        // 3 天各 1000 秒：逐日 0.3h 累加 0.9h，原始合計 3000s = 0.8h
+        ...[10, 11, 12].map((d) => ({
+          date: new Date(`2026-01-${d}T00:00:00.000Z`),
+          watchSeconds: 1000,
+          messageCount: 0,
+          emoteCount: 2,
+        })),
+      ]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats(
+        "viewer-1",
+        "c1",
+        30,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-31T00:00:00.000Z")
+      );
+
+      expect(result.summary).toEqual({
+        totalWatchHours: 0.9, // (120 + 3000) / 3600 = 0.866… -> 0.9
+        totalMessages: 3,
+        totalEmotes: 7,
+        sessionCount: 4,
+        averageWatchMinutesPerDay: Math.round(3120 / 60 / 31),
+        firstWatchDate: "2026-01-05",
+        lastWatchDate: "2026-01-12",
+      });
+    });
+
+    it("summary uses raw seconds without per-day rounding drift (review-r6-CB)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue(
+        [10, 11, 12].map((d) => ({
+          date: new Date(`2026-01-${d}T00:00:00.000Z`),
+          watchSeconds: 1000,
+          messageCount: 0,
+          emoteCount: 0,
+        }))
+      );
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats(
+        "viewer-1",
+        "c1",
+        30,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-31T00:00:00.000Z")
+      );
+
+      // 逐日累加會是 0.3 * 3 = 0.9；原始 3000s = 0.83h -> 0.8
+      expect(result.summary.totalWatchHours).toBe(0.8);
+    });
+
+    it("summary has empty first/last dates when there is no watch data (review-r6-CB)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats("viewer-1", "c1", 7);
+
+      expect(result.summary).toEqual({
+        totalWatchHours: 0,
+        totalMessages: 0,
+        totalEmotes: 0,
+        sessionCount: 0,
+        averageWatchMinutesPerDay: 0,
+        firstWatchDate: "",
+        lastWatchDate: "",
+      });
+    });
+
     it("throws RangeError when custom range exceeds MAX_STATS_RANGE_DAYS", async () => {
       await expect(
         getChannelStats(

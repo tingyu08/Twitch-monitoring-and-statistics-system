@@ -375,6 +375,10 @@ export async function getStreamerSummary(
         };
       }
 
+      // 第 6 輪審查 CB：只計已結束（endedAt NOT NULL）的場次。直播中 session
+      // 的 durationSeconds 尚未寫入，被算進場次但時長 0，平均時長會被低估。
+      // 日/週序列採同一規則，與熱力圖（durationSeconds NOT NULL）及場次列表一致；
+      // 不用 now-startedAt 估算，以免未正常關閉的殘留 session 時長無限成長。
       const rows = await prisma.$queryRaw<StreamerSummaryRow[]>(Prisma.sql`
         SELECT
           SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
@@ -382,6 +386,7 @@ export async function getStreamerSummary(
         FROM stream_sessions
         WHERE "channelId" = ${channelId}
           AND "startedAt" >= ${cutoffDate}
+          AND "endedAt" IS NOT NULL
       `);
 
       const totalSeconds = toNumber(rows[0]?.totalSeconds);
@@ -444,6 +449,7 @@ export async function getStreamerTimeSeries(
         };
       }
 
+      // 第 6 輪審查 CB：與 summary 一致，只計已結束場次（見 getStreamerSummary）
       if (granularity === "day") {
         const rows = await prisma.$queryRaw<TimeSeriesAggregateRow[]>(Prisma.sql`
           SELECT
@@ -453,6 +459,7 @@ export async function getStreamerTimeSeries(
           FROM stream_sessions
           WHERE "channelId" = ${channelId}
             AND "startedAt" >= ${queryCutoffDate}
+            AND "endedAt" IS NOT NULL
           GROUP BY "startedAt"::date
           ORDER BY "bucketDate" ASC
         `);
@@ -468,6 +475,7 @@ export async function getStreamerTimeSeries(
         FROM stream_sessions
         WHERE "channelId" = ${channelId}
           AND "startedAt" >= ${queryCutoffDate}
+          AND "endedAt" IS NOT NULL
         GROUP BY date_trunc('week', "startedAt")::date
         ORDER BY "bucketDate" ASC
       `);

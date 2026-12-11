@@ -173,7 +173,8 @@ function buildViewerChannelSummary(
   const totalMessages = dailyStats.reduce((sum, s) => sum + s.messageCount, 0);
   const totalEmotes = dailyStats.reduce((sum, s) => sum + s.emoteCount, 0);
 
-  const sessionCount = dailyStats.filter((s) => s.watchHours > 0).length;
+  const watchedDays = dailyStats.filter((s) => s.watchHours > 0);
+  const sessionCount = watchedDays.length;
 
   const avgWatchMin =
     dailyStats.length > 0 ? Math.round((totalWatchHours * 60) / dailyStats.length) : 0;
@@ -184,8 +185,9 @@ function buildViewerChannelSummary(
     totalEmotes,
     sessionCount,
     averageWatchMinutesPerDay: avgWatchMin,
-    firstWatchDate: dailyStats.length > 0 ? dailyStats[0].date : "",
-    lastWatchDate: dailyStats.length > 0 ? dailyStats[dailyStats.length - 1].date : "",
+    // 第 6 輪審查 CB：後備路徑也以有觀看的日子為首末，不用補零陣列的範圍起訖
+    firstWatchDate: watchedDays.length > 0 ? watchedDays[0].date : "",
+    lastWatchDate: watchedDays.length > 0 ? watchedDays[watchedDays.length - 1].date : "",
   };
 }
 
@@ -323,66 +325,21 @@ export const viewerApi = {
    * 取得特定頻道的統計資料
    */
   async getChannelStats(channelId: string, days = 30): Promise<ViewerChannelStats | null> {
-    let dailyStats: RealViewerDailyStat[] = [];
-    let receivedChannel: ChannelInfo | undefined;
-    let fallbackInfo: Partial<ChannelInfo> | undefined;
+    let response: ViewerChannelStatsBackendResponse | null = null;
 
     try {
       // P1 Perf: 直接查詢後端，後端現在會回傳 channel 資訊，無需先拉取 getFollowedChannels
-      const response = await httpClient<{
-        dailyStats: RealViewerDailyStat[];
-        timeRange: { startDate: string; endDate: string; days: number };
-        channel?: ChannelInfo;
-      }>(`/api/viewer/stats/${channelId}?days=${days}`);
-
-      if (response) {
-        if (Array.isArray(response.dailyStats)) {
-          dailyStats = response.dailyStats;
-        }
-        if (response.channel) {
-          receivedChannel = response.channel;
-        }
-      }
+      response = await httpClient<ViewerChannelStatsBackendResponse>(
+        `/api/viewer/stats/${channelId}?days=${days}`
+      );
     } catch (err) {
       console.warn("Failed to fetch real stats", err);
       // 如果失敗，我們可能需要 fallback，但這通常意味著後端掛了
     }
 
-    // 計算統計摘要
-    const totalWatchHours = dailyStats.reduce((sum, s) => sum + s.watchHours, 0);
-    const totalMessages = dailyStats.reduce((sum, s) => sum + s.messageCount, 0);
-    const totalEmotes = dailyStats.reduce((sum, s) => sum + s.emoteCount, 0);
-
-    const sessionCount = dailyStats.filter((s) => s.watchHours > 0).length;
-
-    const avgWatchMin =
-      dailyStats.length > 0 ? Math.round((totalWatchHours * 60) / dailyStats.length) : 0;
-
-    // 構建 Channel Info (優先使用後端回傳的，否則構建基本物件)
-    const targetChannel: ChannelInfo = receivedChannel || {
-      id: channelId,
-      name: "unknown",
-      displayName: "Loading...",
-      avatarUrl: "",
-      isLive: false,
-      totalWatchHours: 0,
-      totalMessages: 0,
-      lastWatched: "",
-    };
-
-    return {
-      channel: targetChannel,
-      dailyStats,
-      summary: {
-        totalWatchHours: Math.round(totalWatchHours * 10) / 10,
-        totalMessages,
-        totalEmotes,
-        sessionCount,
-        averageWatchMinutesPerDay: avgWatchMin,
-        firstWatchDate: dailyStats.length > 0 ? dailyStats[0].date : "",
-        lastWatchDate: dailyStats.length > 0 ? dailyStats[dailyStats.length - 1].date : "",
-      },
-    };
+    // 第 6 輪審查 CB：與 BFF 路徑一致，優先使用後端以原始 watchSeconds 算的
+    // summary；後端沒給時才退回由補零每日陣列推算。
+    return normalizeViewerChannelStats(channelId, response ?? { dailyStats: [] });
   },
 
   /**

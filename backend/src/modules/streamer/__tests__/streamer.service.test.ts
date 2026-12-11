@@ -152,6 +152,21 @@ describe("StreamerService", () => {
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
+    it("only counts ended sessions so live sessions do not drag down the average (review-r6-CB)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { totalSeconds: 7200, sessionCount: 2 },
+      ]);
+
+      const res = await getStreamerSummary("s_cb_live", "30d");
+
+      const query = (prisma.$queryRaw as jest.Mock).mock.calls[0][0] as {
+        strings: string[];
+      };
+      expect(query.strings.join("?")).toMatch(/"endedAt" IS NOT NULL/);
+      expect(res.avgStreamDurationMinutes).toBe(60);
+    });
+
     it("should treat unknown range as 30d", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
@@ -232,6 +247,21 @@ describe("StreamerService", () => {
       expect(point?.totalHours).toBe(2);
       expect(point?.sessionCount).toBe(3);
     });
+
+    it.each(["day", "week"] as const)(
+      "%s series only counts ended sessions, same as summary (review-r6-CB)",
+      async (granularity) => {
+        (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+
+        await getStreamerTimeSeries(`s_cb_${granularity}`, "30d", granularity);
+
+        const query = (prisma.$queryRaw as jest.Mock).mock.calls[0][0] as {
+          strings: string[];
+        };
+        expect(query.strings.join("?")).toMatch(/"endedAt" IS NOT NULL/);
+      }
+    );
 
     it("should aggregate data by week for 90d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });

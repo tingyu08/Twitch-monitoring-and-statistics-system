@@ -325,9 +325,35 @@ describe("viewer api", () => {
           sessionCount: 1,
           averageWatchMinutesPerDay: 36,
           firstWatchDate: "2025-01-01",
-          lastWatchDate: "2025-01-02",
+          // 第 6 輪審查 CB：01-02 沒有觀看（0h），不再當作最後觀看日
+          lastWatchDate: "2025-01-01",
         },
       });
+    });
+
+    it("prefers backend raw summary over values derived from padded daily series (review-r6-CB)", async () => {
+      const backendSummary = {
+        totalWatchHours: 0.8,
+        totalMessages: 3,
+        totalEmotes: 7,
+        sessionCount: 4,
+        averageWatchMinutesPerDay: 2,
+        firstWatchDate: "2025-01-05",
+        lastWatchDate: "2025-01-12",
+      };
+      mockHttpClient.mockResolvedValueOnce({
+        dailyStats: [
+          { date: "2025-01-01", watchHours: 0, messageCount: 0, emoteCount: 0 },
+          { date: "2025-01-05", watchHours: 0, messageCount: 1, emoteCount: 0 },
+          { date: "2025-01-10", watchHours: 0.3, messageCount: 0, emoteCount: 2 },
+          { date: "2025-01-31", watchHours: 0, messageCount: 0, emoteCount: 0 },
+        ],
+        summary: backendSummary,
+      });
+
+      const result = await viewerApi.getChannelStats("ch-raw", 30);
+
+      expect(result?.summary).toEqual(backendSummary);
     });
 
     it("uses backend channel and ignores non-array dailyStats", async () => {

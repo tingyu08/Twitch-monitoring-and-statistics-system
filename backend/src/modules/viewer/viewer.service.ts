@@ -142,6 +142,20 @@ export interface ViewerChannelStatsResponse {
     days: number;
   };
   channel?: ViewerChannelInfo | null;
+  // 第 6 輪審查 CB：以原始 watchSeconds 計算的摘要（見 getChannelStats）
+  summary: ViewerChannelStatsSummary;
+}
+
+export interface ViewerChannelStatsSummary {
+  totalWatchHours: number;
+  totalMessages: number;
+  totalEmotes: number;
+  /** 範圍內 watchSeconds > 0 的天數 */
+  sessionCount: number;
+  averageWatchMinutesPerDay: number;
+  /** 範圍內第一個有觀看的日期（YYYY-MM-DD），無資料為空字串 */
+  firstWatchDate: string;
+  lastWatchDate: string;
 }
 
 /**
@@ -303,6 +317,35 @@ export async function getChannelStats(
       const totalWatchHours = dailyStats.reduce((sum: number, s: { watchHours: number }) => sum + s.watchHours, 0);
       const totalMessages = dailyStats.reduce((sum: number, s: { messageCount: number }) => sum + s.messageCount, 0);
 
+      // 第 6 輪審查 CB：摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
+      // 每日陣列推算：首次/最後觀看日永遠是範圍起訖、總時數是逐日四捨五入後
+      // 累加（誤差累積）、未滿 3 分鐘（四捨五入成 0.0h）的觀看日不計次。
+      let totalWatchSeconds = 0;
+      let totalEmotes = 0;
+      let sessionCount = 0;
+      let firstWatchDate = "";
+      let lastWatchDate = "";
+      for (const [dateKey, s] of statsMap) {
+        totalWatchSeconds += s.watchSeconds;
+        totalEmotes += s.emoteCount;
+        if (s.watchSeconds > 0) {
+          sessionCount += 1;
+          // statsMap 依 date asc 插入，第一個/最後一個即最早/最晚
+          if (!firstWatchDate) firstWatchDate = dateKey;
+          lastWatchDate = dateKey;
+        }
+      }
+      const summary: ViewerChannelStatsSummary = {
+        totalWatchHours: Math.round((totalWatchSeconds / 3600) * 10) / 10,
+        totalMessages,
+        totalEmotes,
+        sessionCount,
+        averageWatchMinutesPerDay:
+          dailyStats.length > 0 ? Math.round(totalWatchSeconds / 60 / dailyStats.length) : 0,
+        firstWatchDate,
+        lastWatchDate,
+      };
+
       // 如果找不到頻道，使用 fallback
       const channelDisplay: ViewerChannelInfo | null = channelInfo
         ? {
@@ -326,6 +369,7 @@ export async function getChannelStats(
           days: actualDays,
         },
         channel: channelDisplay,
+        summary,
       };
     },
     ttl,
