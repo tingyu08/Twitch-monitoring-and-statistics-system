@@ -350,7 +350,7 @@ NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 > （`prisma migrate resolve --applied 0_init`），**不要**直接跑
 > `migrate deploy`。完整步驟（備份、比對、resolve）見
 > [`backend/prisma/migrations/README.md`](./backend/prisma/migrations/README.md)。
-> 部署流程目前不會自動跑 migration（見 `deploy/vps/deploy.sh`）。
+> 部署流程目前不會自動跑 migration（見 `deploy/vps/deploy_entry.sh` 與 [`deploy/vps/README.md`](./deploy/vps/README.md)）。
 
 > **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
 > `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`

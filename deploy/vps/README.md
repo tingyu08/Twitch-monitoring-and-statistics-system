@@ -1,0 +1,54 @@
+# VPS 部署
+
+- `deploy_entry.sh`：SSH forced command 的入口腳本，安裝在 VPS 的
+  `~/bin/twitch-deploy-entry`。從 stdin 收 CI 送來的 git archive tar，解開後
+  `docker compose build/up`、健康檢查、觀察期，失敗回滾。所有部署邏輯只在這一份。
+- `deploy.sh`：手動重新部署的薄包裝，把 release 目錄打成 tar 餵給已安裝的入口，
+  本身不含部署邏輯。
+- `__tests__/deploy_entry.test.sh`：用假 `docker` 跑入口腳本的 shell 測試
+  （`sh deploy/vps/__tests__/deploy_entry.test.sh`）。
+
+## 安全模型（第 6 輪審查 CA）
+
+入口腳本是自包含的固定腳本：tar 只當建置來源（資料）解開，**不執行 tar 內任何
+腳本，也不會自我更新**。舊版入口會 `exec` tar 內的 `deploy.sh`，而 `deploy.sh`
+又會覆寫入口，等於持有部署金鑰（或能改 CI）的人可在 VPS 執行任意 shell 並持久化。
+
+殘餘風險：tar 內的 `Dockerfile` 與 `backend/` 仍會被建置並上線，這是部署本身的
+性質；`Dockerfile` 的 `RUN` 只在建置容器內執行，不會在 VPS 主機上執行。
+
+## 人工步驟：安裝／更新入口腳本
+
+**VPS 上既有的 `~/bin/twitch-deploy-entry` 是舊版（會執行 tar 內的 deploy.sh）。**
+CI 不再送 `deploy/vps/`，舊入口在下一次部署會因找不到 `deploy.sh` 而失敗（解開
+release 之後、動到線上服務之前），所以首次必須人工登入 VPS 安裝新版：
+
+```sh
+# 在本機，從已審閱的 main 取出入口腳本並傳到 VPS（用個人帳號，不是部署金鑰）
+scp deploy/vps/deploy_entry.sh ubuntu@<VPS>:/tmp/twitch-deploy-entry.new
+
+# 在 VPS 上
+diff -u ~/bin/twitch-deploy-entry /tmp/twitch-deploy-entry.new   # 確認內容
+install -m 755 /tmp/twitch-deploy-entry.new ~/bin/twitch-deploy-entry
+rm /tmp/twitch-deploy-entry.new
+sh -n ~/bin/twitch-deploy-entry
+```
+
+之後的部署**不會**再更新入口腳本；`deploy_entry.sh` 有任何變更，都要重複上面的
+步驟人工更新，CI 也不會因 `deploy/vps/` 變更而觸發部署。
+
+建議一併確認：
+
+- `authorized_keys` 中部署金鑰那行仍是
+  `restrict,command="sh /home/ubuntu/bin/twitch-deploy-entry" ssh-ed25519 ...`。
+- `~/bin` 與 `~/bin/twitch-deploy-entry` 只有 `ubuntu` 可寫（`chmod 755`/`644`
+  以下、擁有者 `ubuntu`）。
+
+## 手動重新部署
+
+```sh
+sh deploy/vps/deploy.sh             # 重新部署 ~/twitch-release（上一次收到的內容）
+sh deploy/vps/deploy.sh /path/dir   # 部署指定目錄
+```
+
+`deploy.sh` 需從 repo checkout 執行（VPS 上的 `~/twitch-release` 不再包含它）。

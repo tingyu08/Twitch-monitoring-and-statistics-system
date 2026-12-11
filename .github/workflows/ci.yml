@@ -176,8 +176,9 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "找不到上一次成功部署的版本，部署"
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$base" "$GITHUB_SHA" -- backend Dockerfile .dockerignore deploy/vps package.json package-lock.json frontend/package.json extension/package.json; then
-            echo "自上次部署（$base）以來 backend/、Dockerfile、deploy/vps/ 沒有變更，略過部署"
+          # 第 6 輪審查 CA：deploy/vps/ 不再送上 VPS（入口腳本需人工安裝），不列入比對
+          elif git diff --quiet "$base" "$GITHUB_SHA" -- backend Dockerfile .dockerignore package.json package-lock.json frontend/package.json extension/package.json; then
+            echo "自上次部署（$base）以來 backend/、Dockerfile 沒有變更，略過部署"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
             echo "自上次部署（$base）以來有後端變更，部署"
@@ -197,10 +198,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           echo "$VPS_HOST $VPS_HOST_KEY" > ~/.ssh/known_hosts
           echo "$GITHUB_SHA" > REVISION
-          # 這把金鑰在 VPS 上被 forced command 綁死，只能把 tar 交給 deploy_entry.sh，
-          # 不能執行任意指令。backend/exports 是觀眾個資匯出檔，不送上去
+          # 這把金鑰在 VPS 上被 forced command 綁死在 ~/bin/twitch-deploy-entry（人工安裝的
+          # deploy/vps/deploy_entry.sh），只能從 stdin 送 tar。第 6 輪審查 CA：入口只把 tar
+          # 當建置來源解開，不執行其中任何腳本、不自我更新，所以不再送 deploy/vps/；
+          # 修改 deploy_entry.sh 不會經由這裡生效，需人工到 VPS 重新安裝。
+          # backend/exports 是觀眾個資匯出檔，不送上去
           git archive --format=tar --add-file=REVISION HEAD \
-              Dockerfile .dockerignore backend deploy/vps \
+              Dockerfile .dockerignore backend \
               package.json package-lock.json frontend/package.json extension/package.json \
               ':(exclude)backend/exports' \
             | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes ubuntu@"$VPS_HOST"

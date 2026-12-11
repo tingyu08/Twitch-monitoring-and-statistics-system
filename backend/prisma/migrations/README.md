@@ -112,6 +112,6 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
 
 ## 部署限制
 
-`deploy/vps/deploy.sh` 目前不會跑 migration，回滾也不會倒回 schema。
+`deploy/vps/deploy_entry.sh`（VPS 部署入口）目前不會跑 migration，回滾也不會倒回 schema。
 新增 migration 後，要另外在 VPS 上手動 `prisma migrate deploy`
 （或先把自動化補進部署流程再依賴它）。

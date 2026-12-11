@@ -1,0 +1,106 @@
+#!/bin/sh
+# 第 6 輪審查 CA：deploy_entry.sh 的 shell 測試，以假 docker 取代真實容器操作。
+# 執行：sh deploy/vps/__tests__/deploy_entry.test.sh
+
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENTRY_SRC="$HERE/../deploy_entry.sh"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+FAILURES=0
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1"; FAILURES=$((FAILURES + 1)); }
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+
+# 假 docker：記錄呼叫，行為由環境變數控制
+mkdir -p "$WORK/fakebin"
+cat >"$WORK/fakebin/docker" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$FAKE_LOG"
+case "$1 $2" in
+  "compose build") [ "${FAKE_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
+  "exec "*) [ "${FAKE_HEALTH:-ok}" = ok ] && exit 0; exit 1 ;;
+  "inspect "*)
+    n=$(cat "$FAKE_LOG.n" 2>/dev/null || echo 0)
+    [ "${FAKE_RESTART:-0}" = 1 ] && n=$((n + 1)) && echo "$n" >"$FAKE_LOG.n"
+    echo "2026-01-01T00:00:00Z $n"; exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$WORK/fakebin/docker"
+
+# 建立測試用的 HOME 與一份 release tar；tar 內放一支會留下記號的 deploy.sh，
+# 用來證明入口不會執行 tar 內的腳本
+setup() {
+    HOME="$WORK/home-$1"
+    mkdir -p "$HOME/bin" "$HOME/twitch/src"
+    echo old >"$HOME/twitch/src/VERSION"
+    cp "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"
+    PAYLOAD="$WORK/payload-$1"
+    mkdir -p "$PAYLOAD/deploy/vps" "$PAYLOAD/backend"
+    echo new >"$PAYLOAD/VERSION"
+    echo "abc123" >"$PAYLOAD/REVISION"
+    printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy.sh"
+    printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy_entry.sh"
+    FAKE_LOG="$WORK/docker-$1.log"
+    export HOME FAKE_LOG
+    unset FAKE_BUILD_FAIL FAKE_HEALTH FAKE_RESTART HS
+}
+
+run_entry() {
+    rc=0
+    tar -C "$PAYLOAD" -cf - . | PATH="$WORK/fakebin:$PATH" DEPLOY_HEALTH_SECONDS="${HS:-5}" \
+        DEPLOY_OBSERVE_SECONDS=0 sh "$HOME/bin/twitch-deploy-entry" >"$WORK/out" 2>&1 || rc=$?
+}
+
+# 1. 成功部署
+setup success
+run_entry
+check "成功部署 exit 0" '[ "$rc" = 0 ]'
+check "成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION")" = abc123 ]'
+check "成功部署更新 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = new ]'
+check "不執行 tar 內腳本" '[ ! -e "$HOME/PWNED" ]'
+check "不自我更新入口" 'cmp -s "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"'
+check "有 compose build/up" 'grep -q "^compose build" "$FAKE_LOG" && grep -q "^compose up" "$FAKE_LOG"'
+
+# 2. 建置失敗：src 還原、不動線上
+setup buildfail
+export FAKE_BUILD_FAIL=1
+run_entry
+check "建置失敗 exit 非 0" '[ "$rc" != 0 ]'
+check "建置失敗還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "建置失敗不 compose up" '! grep -q "^compose up" "$FAKE_LOG"'
+
+# 3. 健康檢查失敗：回滾
+setup unhealthy
+HS=0
+export FAKE_HEALTH=fail
+run_entry
+check "不健康 exit 非 0" '[ "$rc" != 0 ]'
+check "不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "不健康回滾映像" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
+check "不健康不寫 REVISION" '[ ! -e "$HOME/twitch/REVISION" ]'
+
+# 4. BJ 觀察期間容器重啟：回滾
+setup restart
+export FAKE_RESTART=1
+run_entry
+check "觀察期重啟 exit 非 0" '[ "$rc" != 0 ]'
+check "觀察期重啟回滾" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
+
+# 5. tar 內含 symlink：拒收、不動 src
+setup symlink
+ln -s /etc "$PAYLOAD/evil"
+run_entry
+check "symlink 拒收 exit 非 0" '[ "$rc" != 0 ]'
+check "symlink 不動 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "symlink 不呼叫 docker" '[ ! -e "$FAKE_LOG" ]'
+
+if [ "$FAILURES" -gt 0 ]; then
+    echo "$FAILURES 項失敗"
+    cat "$WORK/out"
+    exit 1
+fi
+echo "全部通過"
