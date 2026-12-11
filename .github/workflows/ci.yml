@@ -118,6 +118,10 @@ jobs:
       # build 含 tsc -b，先把型別錯誤擋在 CI，不要等手動打包才發現。
       - name: Build
         working-directory: extension
+        # vite.config.ts 在 build 時要求 VITE_API_BASE_URL（https、無 path），
+        # CI 只驗證能建置，用假 origin 即可（第 5 輪審查 AL）。
+        env:
+          VITE_API_BASE_URL: https://ci.example.invalid
         run: npm run build
 
   deploy-backend:
