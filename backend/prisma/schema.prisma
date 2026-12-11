@@ -134,6 +134,8 @@ model StreamMetric {
   streamSession StreamSession @relation(fields: [streamSessionId], references: [id], onDelete: Cascade)
 
   @@index([streamSessionId, timestamp])
+  // 第 6 輪審查 BT：降採樣以 timestamp 範圍（水印視窗）掃描，需要 timestamp 開頭的索引
+  @@index([timestamp])
   @@map("stream_metrics")
 }
 

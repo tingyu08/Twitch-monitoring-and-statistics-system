@@ -1,0 +1,11 @@
+-- 第 6 輪審查 BT：timestamp 開頭的索引。
+-- data-retention 的 stream_metrics 降採樣改成水印增量，每次只處理
+-- [水印, 截止整點) 的一天視窗；原本只有 ("streamSessionId", timestamp)，
+-- timestamp 不在最前面，範圍查詢仍會全表掃描，視窗化就沒有效果。
+-- 首次執行（沒有水印）找最舊一筆也靠這個索引。
+CREATE INDEX IF NOT EXISTS "stream_metrics_timestamp_idx" ON "stream_metrics"("timestamp");
+-- 註：一般 CREATE INDEX 建置期間會擋寫入。表很大時可先在離峰手動執行
+-- CREATE INDEX CONCURRENTLY IF NOT EXISTS（同名），之後 migrate deploy
+-- 會因 IF NOT EXISTS 直接跳過，不需 resolve。注意：CONCURRENTLY 中途
+-- 失敗會留下同名但 indisvalid=false 的索引（存在卻不被使用），手動建完
+-- 先查 pg_index.indisvalid，false 就 DROP INDEX 後重建。

@@ -43,7 +43,12 @@ const NULL_LOOKUP_TTL_SECONDS = CacheTTL.SHORT;
 // localOnly（getCachedViewerId 只讀本機快取，寫 Redis 純屬浪費）。登入、同意、
 // 暫停/恢復、collectChatMessages 變更、刪除帳號都會主動失效 lookup。
 export const VIEWER_NULL_LOOKUP_TTL_SECONDS = CacheTTL.LONG;
-const WATCH_TIME_RECALC_DEBOUNCE_MS = 5000;
+// 第 6 輪審查 BT：每次重算都重讀該觀眾當天在該頻道的全部訊息，5 秒一次等於
+// 活躍聊天者一天內重讀 O(n^2) 筆。拉長到 60 秒（timer 不因新 target 重設，
+// 所以這就是同一 target 的最小重算間隔），讀取量約降為 1/12；代價是觀看時數
+// 最多晚約 1 分鐘更新，而這個值本身就以分鐘為粒度、儀表板也不是秒級刷新。
+// 關機 drainForShutdown 會直接 flush pending targets，不等 timer，不會丟資料。
+const WATCH_TIME_RECALC_DEBOUNCE_MS = 60_000;
 const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
   10

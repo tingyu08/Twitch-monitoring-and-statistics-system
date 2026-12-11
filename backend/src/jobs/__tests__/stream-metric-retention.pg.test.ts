@@ -19,6 +19,8 @@ const describePg = TEST_POSTGRES_URL ? describe : describe.skip;
 defaults.parseInputDatesAsUTC = true;
 
 const CUTOFF = new Date("2026-09-30T00:00:00Z");
+// 第 6 輪審查 BT：SQL 加了下界；既有案例用足夠早的下界，行為等同舊版
+const FROM = new Date("2026-01-01T00:00:00Z");
 
 interface MetricRow {
   id: string;
@@ -46,8 +48,8 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     );
   }
 
-  async function runDownsample(batchSize = 2000): Promise<number> {
-    const sql = buildStreamMetricDownsampleSql(CUTOFF, batchSize);
+  async function runDownsample(batchSize = 2000, from = FROM): Promise<number> {
+    const sql = buildStreamMetricDownsampleSql(from, CUTOFF, batchSize);
     const result = await client.query(sql.text, sql.values as unknown[]);
     return result.rowCount ?? 0;
   }
@@ -163,6 +165,30 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
       ["2026-09-20T11:00:00", 20],
       ["2026-09-20T12:00:00", 20],
     ]);
+  });
+
+  it("第 6 輪審查 BT：下界之前的資料完全不動（由水印保證已處理過）", async () => {
+    await insertMetric("old-1", "session-old", "2026-09-10T10:00:00", 10);
+    await insertMetric("old-2", "session-old", "2026-09-10T10:30:00", 30);
+    await insertMetric("in-1", "session-in", "2026-09-20T10:00:00", 10);
+    await insertMetric("in-2", "session-in", "2026-09-20T10:30:00", 30);
+
+    expect(await runDownsample(2000, new Date("2026-09-20T00:00:00Z"))).toBe(1);
+    expect(await rowsOf("session-old")).toHaveLength(2);
+    expect((await rowsOf("session-in")).map((r) => r.viewerCount)).toEqual([20]);
+  });
+
+  it("第 6 輪審查 BT：範圍查詢可走 timestamp 索引", async () => {
+    await client.query(`CREATE INDEX ON stream_metrics ("timestamp")`);
+    await client.query(`SET enable_seqscan = off`);
+    try {
+      const sql = buildStreamMetricDownsampleSql(new Date("2026-09-20T00:00:00Z"), CUTOFF, 2000);
+      const plan = await client.query(`EXPLAIN ${sql.text}`, sql.values as unknown[]);
+      const text = plan.rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+      expect(text).toMatch(/Index (Only )?Scan|Bitmap Index Scan/);
+    } finally {
+      await client.query(`RESET enable_seqscan`);
+    }
   });
 
   it("chatCount 全為 NULL 時合併結果仍是 NULL", async () => {

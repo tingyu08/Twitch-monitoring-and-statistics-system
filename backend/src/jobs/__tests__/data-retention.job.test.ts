@@ -6,6 +6,8 @@
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
+    streamMetric: { findFirst: jest.fn() },
+    systemSetting: { findUnique: jest.fn(), upsert: jest.fn() },
   },
 }));
 
@@ -62,8 +64,24 @@ import { DataRetentionJob } from "../data-retention.job";
 type FakeSql = { text: string; values: unknown[] };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+// 固定「現在」在小時中間，驗證截止點會往下取整點
+const NOW_MS = Date.parse("2026-12-11T03:25:00.000Z");
+const CUTOFF_HOUR_MS = Date.parse("2026-11-11T03:00:00.000Z");
 
 const executeRawMock = prisma.$executeRaw as unknown as jest.Mock;
+const findFirstMetricMock = prisma.streamMetric.findFirst as unknown as jest.Mock;
+const findSettingMock = prisma.systemSetting.findUnique as unknown as jest.Mock;
+const upsertSettingMock = prisma.systemSetting.upsert as unknown as jest.Mock;
+
+/** 水印設在截止整點前一天：剛好一個視窗 */
+function mockWatermark(iso: string | null): void {
+  findSettingMock.mockResolvedValue(iso === null ? null : { value: iso });
+}
+
+function watermarkWrites(): string[] {
+  return upsertSettingMock.mock.calls.map(([args]) => args.update.value as string);
+}
 
 function callsTouching(table: string): FakeSql[] {
   return executeRawMock.mock.calls
@@ -99,6 +117,14 @@ describe("DataRetentionJob", () => {
       failed: 0,
     });
     (dataExportService.cleanupExpiredExports as jest.Mock).mockResolvedValue(0);
+    jest.spyOn(Date, "now").mockReturnValue(NOW_MS);
+    mockWatermark(new Date(CUTOFF_HOUR_MS - DAY_MS).toISOString());
+    findFirstMetricMock.mockResolvedValue(null);
+    upsertSettingMock.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe("過期訊息", () => {
@@ -109,12 +135,13 @@ describe("DataRetentionJob", () => {
 
       const [messageQuery] = callsTouching("viewer_channel_messages");
       expect(messageQuery).toBeDefined();
-      expectDateNear(messageQuery.values[0], Date.now() - 90 * DAY_MS);
+      // 訊息截止用 new Date()（真實時間），不受 Date.now spy 影響
+      expectDateNear(messageQuery.values[0], new Date().getTime() - 90 * DAY_MS);
     });
   });
 
   describe("stream_metrics 降採樣", () => {
-    it("只處理 30 天前的資料，並以每批 2000 個小時區段執行", async () => {
+    it("只處理 [水印, 30 天前的整點) 的視窗，並以每批 2000 個小時區段執行", async () => {
       mockExecuteRaw([3]);
 
       await new DataRetentionJob().execute();
@@ -122,8 +149,77 @@ describe("DataRetentionJob", () => {
       const downsampleQueries = callsTouching("stream_metrics");
       expect(downsampleQueries).toHaveLength(1);
       const [query] = downsampleQueries;
-      expectDateNear(query.values[0], Date.now() - 30 * DAY_MS);
-      expect(query.values[1]).toBe(2000);
+      // SQL 參數順序：target(from, before, batch) → merged(from, before) → removed(from, before)
+      expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
+      expect(query.values[1]).toEqual(new Date(CUTOFF_HOUR_MS));
+      expect(query.values[2]).toBe(2000);
+      expect(query.text).toContain('"timestamp" >= ?');
+      // 視窗跑完才推進水印
+      expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
+    });
+
+    it("第 6 輪審查 BT：水印已到截止整點時完全不掃 stream_metrics", async () => {
+      mockWatermark(new Date(CUTOFF_HOUR_MS).toISOString());
+      mockExecuteRaw([]);
+
+      await new DataRetentionJob().execute();
+
+      expect(callsTouching("stream_metrics")).toHaveLength(0);
+      expect(findFirstMetricMock).not.toHaveBeenCalled();
+      expect(upsertSettingMock).not.toHaveBeenCalled();
+    });
+
+    it("第 6 輪審查 BT：沒有水印時從最舊一筆所在整點開始，按天補完積壓", async () => {
+      mockWatermark(null);
+      findFirstMetricMock.mockResolvedValue({
+        timestamp: new Date(CUTOFF_HOUR_MS - 2 * DAY_MS - 30 * 60 * 1000 + 7 * 60 * 1000),
+      });
+      mockExecuteRaw([5, 0, 1]);
+
+      await new DataRetentionJob().execute();
+
+      const firstHour = CUTOFF_HOUR_MS - 2 * DAY_MS - HOUR_MS;
+      const windows = callsTouching("stream_metrics").map((q) => [
+        (q.values[0] as Date).getTime(),
+        (q.values[1] as Date).getTime(),
+      ]);
+      expect(windows).toEqual([
+        [firstHour, firstHour + DAY_MS],
+        [firstHour + DAY_MS, firstHour + 2 * DAY_MS],
+        [firstHour + 2 * DAY_MS, CUTOFF_HOUR_MS],
+      ]);
+      expect(watermarkWrites()).toEqual([
+        new Date(firstHour + DAY_MS).toISOString(),
+        new Date(firstHour + 2 * DAY_MS).toISOString(),
+        new Date(CUTOFF_HOUR_MS).toISOString(),
+      ]);
+      expect(logger.info).toHaveBeenCalledWith("DataRetention", expect.stringContaining("合併了 6"));
+    });
+
+    it("第 6 輪審查 BT：表是空的時直接把水印設到截止整點", async () => {
+      mockWatermark(null);
+      mockExecuteRaw([]);
+
+      await new DataRetentionJob().execute();
+
+      expect(callsTouching("stream_metrics")).toHaveLength(0);
+      expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
+    });
+
+    it("第 6 輪審查 BT：視窗中途失敗不推進水印，下次從同一視窗重跑", async () => {
+      mockExecuteRaw([2000, new Error("deadlock")]);
+      const job = new DataRetentionJob();
+
+      await job.execute();
+
+      expect(upsertSettingMock).not.toHaveBeenCalled();
+
+      executeRawMock.mockClear();
+      mockExecuteRaw([0]);
+      await job.execute();
+
+      const [query] = callsTouching("stream_metrics");
+      expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
     });
 
     it("批次滿載時繼續下一批，直到某批不足一整批為止", async () => {
@@ -165,13 +261,15 @@ describe("DataRetentionJob", () => {
         // 所以照 config/__tests__/env.test.ts 的做法用 require
         let IsolatedJob!: typeof DataRetentionJob;
         let isolatedExecuteRaw!: jest.Mock;
+        let isolatedPrisma!: typeof prisma;
         let isolatedDeletion!: jest.Mock;
         let isolatedExports!: jest.Mock;
         jest.isolateModules(() => {
           // eslint-disable-next-line @typescript-eslint/no-require-imports
           IsolatedJob = require("../data-retention.job").DataRetentionJob;
           // eslint-disable-next-line @typescript-eslint/no-require-imports
-          isolatedExecuteRaw = require("../../db/prisma").prisma.$executeRaw;
+          isolatedPrisma = require("../../db/prisma").prisma;
+          isolatedExecuteRaw = isolatedPrisma.$executeRaw as unknown as jest.Mock;
           // eslint-disable-next-line @typescript-eslint/no-require-imports
           isolatedDeletion = require("../../services/account-deletion.service")
             .accountDeletionService.executeExpiredDeletions;
@@ -182,6 +280,10 @@ describe("DataRetentionJob", () => {
         isolatedDeletion.mockResolvedValue({ processed: 0, success: 0, failed: 0 });
         isolatedExports.mockResolvedValue(0);
         isolatedExecuteRaw.mockResolvedValue(0);
+        (isolatedPrisma.systemSetting.findUnique as unknown as jest.Mock).mockResolvedValue({
+          value: new Date(NOW_MS - 8 * DAY_MS).toISOString(),
+        });
+        (isolatedPrisma.systemSetting.upsert as unknown as jest.Mock).mockResolvedValue({});
 
         await new IsolatedJob().execute();
 
@@ -189,8 +291,8 @@ describe("DataRetentionJob", () => {
           .map(([q]) => q as FakeSql)
           .filter((q) => q.text.includes("stream_metrics"));
         expect(query).toBeDefined();
-        expectDateNear(query.values[0], Date.now() - 7 * DAY_MS);
-        expect(query.values[1]).toBe(50);
+        expect(query.values[1]).toEqual(new Date(Date.parse("2026-12-04T03:00:00.000Z")));
+        expect(query.values[2]).toBe(50);
       } finally {
         restoreEnv("STREAM_METRIC_RAW_RETENTION_DAYS", previousDays);
         restoreEnv("STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE", previousBatch);

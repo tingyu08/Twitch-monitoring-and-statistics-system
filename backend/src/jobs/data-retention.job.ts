@@ -40,32 +40,92 @@ const STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE = readPositiveIntEnv(
   "STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE",
   2000
 );
+// 第 6 輪審查 BT：降採樣水印（ISO 字串，整點）；此時間之前的 stream_metrics 都已合併完
+export const STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY = "stream_metrics_downsampled_before";
+const HOUR_MS = 60 * 60 * 1000;
+
+function floorToHour(value: Date): Date {
+  return new Date(Math.floor(value.getTime() / HOUR_MS) * HOUR_MS);
+}
 
 export class DataRetentionJob {
   private isRunning = false;
   private readonly MESSAGE_DELETE_BATCH_SIZE = DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE;
   private readonly BATCH_DELAY_MS = 200;
 
+  /**
+   * 第 6 輪審查 BT：原本每天、每批都對「截止日前的全部歷史」GROUP BY，成本隨表
+   * 無限成長，且批次間重複掃同一批已合併的列。改成水印增量：
+   * - system_settings 記「此時間之前都已降採樣完」（整點），每次只處理
+   *   [水印, 截止整點)，切成一天一個視窗，配合 timestamp 索引只掃視窗內的列。
+   * - 視窗內所有批次跑完才推進水印；中途失敗下次從同一視窗重跑（SQL 冪等）。
+   * - 第一次執行（沒有水印）從最舊一筆開始，既有積壓與停機期間的積壓都會補完，
+   *   不會因為固定下界視窗而漏掉。
+   * - 截止點往下取整點：原本截止落在小時中間，該小時會被拆成兩次合併、
+   *   第二次把「已合併的平均」和原始列再平均，權重失真。
+   */
   private async batchDownsampleStreamMetrics(before: Date): Promise<number> {
+    const end = floorToHour(before);
+    let from = await this.readDownsampleWatermark();
+    if (!from) {
+      const oldest = await prisma.streamMetric.findFirst({
+        orderBy: { timestamp: "asc" },
+        select: { timestamp: true },
+      });
+      if (!oldest) {
+        // 表是空的：直接記下水印，之後不必再查最舊一筆
+        await this.writeDownsampleWatermark(end);
+        return 0;
+      }
+      from = floorToHour(oldest.timestamp);
+    }
+
     let totalMerged = 0;
 
-    while (true) {
-      const merged = await runWithWriteGuard(WriteGuardKeys.DATA_RETENTION_DOWNSAMPLE_METRICS, () =>
-        prisma.$executeRaw(
-          buildStreamMetricDownsampleSql(before, STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE)
-        )
-      );
+    while (from.getTime() < end.getTime()) {
+      const to = new Date(Math.min(from.getTime() + DAY_MS, end.getTime()));
+      const windowStart = from;
 
-      totalMerged += merged;
+      while (true) {
+        const merged = await runWithWriteGuard(
+          WriteGuardKeys.DATA_RETENTION_DOWNSAMPLE_METRICS,
+          () =>
+            prisma.$executeRaw(
+              buildStreamMetricDownsampleSql(windowStart, to, STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE)
+            )
+        );
 
-      if (merged < STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE) {
-        break;
+        totalMerged += merged;
+
+        if (merged < STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE) {
+          break;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, this.BATCH_DELAY_MS));
       }
 
-      await new Promise((resolve) => setTimeout(resolve, this.BATCH_DELAY_MS));
+      await this.writeDownsampleWatermark(to);
+      from = to;
     }
 
     return totalMerged;
+  }
+
+  private async readDownsampleWatermark(): Promise<Date | null> {
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY },
+      select: { value: true },
+    });
+    const parsed = setting ? new Date(setting.value) : null;
+    return parsed && !Number.isNaN(parsed.getTime()) ? floorToHour(parsed) : null;
+  }
+
+  private async writeDownsampleWatermark(value: Date): Promise<void> {
+    await prisma.systemSetting.upsert({
+      where: { key: STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY },
+      create: { key: STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY, value: value.toISOString() },
+      update: { value: value.toISOString() },
+    });
   }
 
   private async batchDeleteViewerMessages(before: Date): Promise<number> {

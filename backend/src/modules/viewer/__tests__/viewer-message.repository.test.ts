@@ -273,7 +273,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(updateViewerWatchTime).not.toHaveBeenCalled();
 
+    // 第 6 輪審查 BT：debounce 由 5 秒拉長到 60 秒
     await jest.advanceTimersByTimeAsync(5000);
+    expect(updateViewerWatchTime).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(55_000);
 
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
     expect(updateViewerWatchTime).toHaveBeenCalledWith("v1", "c1", new Date("2026-02-26T00:00:00.000Z"), {
@@ -1146,6 +1150,44 @@ describe("ViewerMessageRepository flush batch emits", () => {
       new Date("2026-02-26T00:00:00.000Z"),
       { allowOverwrite: true }
     );
+  });
+
+  it("coalesces watch-time recalcs for the same target within the 60s window (BT)", async () => {
+    const repo = new ViewerMessageRepository();
+    const target = { viewerId: "v", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") };
+
+    (repo as any).enqueueWatchTimeTargets([target]);
+    await jest.advanceTimersByTimeAsync(20_000);
+    (repo as any).enqueueWatchTimeTargets([{ ...target }]);
+    await jest.advanceTimersByTimeAsync(20_000);
+    (repo as any).enqueueWatchTimeTargets([{ ...target }]);
+    expect(updateViewerWatchTime).not.toHaveBeenCalled();
+
+    // timer 從第一次 enqueue 起算，不會被後續 enqueue 重設
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+  });
+
+  it("drainForShutdown flushes targets still waiting on the 60s timer without loss (BT)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+    ]);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(updateViewerWatchTime).not.toHaveBeenCalled();
+
+    const result = await repo.drainForShutdown(5000);
+
+    expect(result).toEqual({ dropped: 0 });
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+    expect((repo as any).watchTimeFlushTimer).toBeNull();
+
+    // timer 已清掉，不會在關機後再重算一次
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
   });
 
   it("fingerprint dedup map is capped and evicts oldest (BA)", () => {
