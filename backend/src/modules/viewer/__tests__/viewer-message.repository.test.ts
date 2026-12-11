@@ -359,7 +359,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
   });
 
-  it("saveMessage defers unknown viewer resolution until batch flush", async () => {
+  it("saveMessage drops messages from unknown viewers instead of buffering them (review-r4-Y)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockImplementation((key: string) =>
       key.startsWith("lookup:viewer") ? "__NULL__" : null
@@ -379,9 +379,35 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(prisma.viewer.upsert).not.toHaveBeenCalled();
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
+    expect((repo as any).messageBuffer).toHaveLength(0);
+  });
+
+  it("saveMessage buffers message when viewer lookup fails, without writing sentinel (review-r4-Y)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    (prisma.viewer.findUnique as jest.Mock).mockRejectedValueOnce(
+      new Error("permission denied")
+    );
+
+    await repo.saveMessage("demo", {
+      twitchUserId: "tu-unknown",
+      username: "user",
+      displayName: "User",
+      messageText: "hi",
+      messageType: "CHAT",
+      timestamp: new Date("2026-02-26T10:00:00.000Z"),
+      badges: null,
+      emotes: null,
+      bits: 0,
+    });
+
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBeNull();
-    expect((repo as any).messageBuffer[0].channelId).toBeNull();
+    expect(cacheManager.set).not.toHaveBeenCalledWith(
+      "lookup:viewer:tu-unknown",
+      "__NULL__",
+      30
+    );
   });
 
   it("flushBatch drops messages from unknown viewers instead of creating them", async () => {
@@ -409,20 +435,28 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(ok).toBe(true);
     expect(prisma.viewer.upsert).not.toHaveBeenCalled();
     expect(txQueryRaw).not.toHaveBeenCalled();
+    // review-r4-Y: flush 解析也不能把 collectChatMessages=false 的人解析出來
+    expect(prisma.viewer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: { privacyConsent: { is: { collectChatMessages: false } } },
+        }),
+      })
+    );
     expect(logger.debug).toHaveBeenCalledWith(
       "ViewerMessage",
       "最近 30 秒內略過了 1 筆未授權或陌生 Viewer 的訊息"
     );
   });
 
-  it("treats viewer without consentedAt as unknown in cached lookup", async () => {
+  it("treats viewer without consentedAt as skip in cached lookup", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
     (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-no-consent", consentedAt: null });
 
-    const viewerId = await (repo as any).getCachedViewerId("tu-no-consent");
+    const lookup = await (repo as any).getCachedViewerId("tu-no-consent");
 
-    expect(viewerId).toBeNull();
+    expect(lookup).toEqual({ kind: "skip" });
     expect(cacheManager.set).toHaveBeenCalledWith("lookup:viewer:tu-no-consent", "__NULL__", 30);
   });
 
@@ -693,9 +727,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     const promise = (repo as any).getCachedViewerId("tu-retry");
     await jest.advanceTimersByTimeAsync(120);
-    const viewerId = await promise;
+    const lookup = await promise;
 
-    expect(viewerId).toBe("viewer-retry");
+    expect(lookup).toEqual({ kind: "found", viewerId: "viewer-retry" });
     expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
     expect(logger.debug).toHaveBeenCalledWith(
       "ViewerMessage",
@@ -719,7 +753,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     const promise = (repo as any).getCachedViewerId("tu-pattern");
     await jest.advanceTimersByTimeAsync(120);
-    await expect(promise).resolves.toBe("viewer-pattern");
+    await expect(promise).resolves.toEqual({ kind: "found", viewerId: "viewer-pattern" });
   });
 
   it("returns cached viewer and channel ids without hitting DB", async () => {

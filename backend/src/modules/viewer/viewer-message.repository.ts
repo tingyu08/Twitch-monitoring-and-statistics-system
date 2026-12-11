@@ -302,55 +302,67 @@ export class ViewerMessageRepository {
    * P1 Memory: Use cacheManager instead of raw Map (with LRU eviction)
    * 使用快取獲取 Viewer ID（減少 DB 查詢）
    */
-  private async getCachedViewerId(twitchUserId: string): Promise<string | null> {
+  /**
+   * 第 4 輪審查 Y：三態 lookup。
+   * - found：已註冊且同意收集，帶 viewerId 進 buffer。
+   * - skip：確定不收（未註冊 / 未同意 / 暫停收集 / collectChatMessages=false，
+   *   含快取的 null sentinel）。saveMessage 直接丟棄，不佔 buffer——
+   *   以前所有陌生聊天者的訊息都進 buffer，滿了會 shift 掉真正 viewer 的訊息，
+   *   每批 flush 還要多一次 findMany。
+   * - unknown：查詢失敗（retry helper 回 null）。enqueue 等 flush 時重新解析，
+   *   且不寫 sentinel（以前失敗也寫 30 秒 sentinel，等於把訊息丟掉）。
+   * 新註冊 viewer 的 sentinel 窗口（30 秒）由登入時刪 lookup 快取消除
+   * （auth.service 登入 upsert 後 cacheManager.delete）。
+   */
+  private async getCachedViewerId(
+    twitchUserId: string
+  ): Promise<
+    { kind: "found"; viewerId: string } | { kind: "skip" } | { kind: "unknown" }
+  > {
     const cacheKey = CacheKeys.viewerLookup(twitchUserId);
 
-    // Try to get from cache first
     const cached = cacheManager.get<string>(cacheKey);
     if (cached !== null) {
       if (cached === CACHE_NULL_SENTINEL) {
-        return null;
+        return { kind: "skip" };
       }
-      return cached;
+      return { kind: "found", viewerId: cached };
     }
 
-    // Query database with retry on transient errors (400, 502, 503, network)
+    // 包一層 { row } 區分「查詢失敗」（helper 回 null）與「查無此人」（{ row: null }）
     const result = await retryOnTursoErrorForTesting(
-      () =>
-        prisma.viewer.findUnique({
+      async () => ({
+        row: await prisma.viewer.findUnique({
           where: { twitchUserId, collectionPaused: false },
           select: {
             id: true,
             consentedAt: true,
             collectionPaused: true,
-            // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 在入口就
-            // 視為未知（訊息不會進 buffer）；沒有同意記錄 = 全部同意。
+            // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 視為不收；
+            // 沒有同意記錄 = 全部同意。
             privacyConsent: { select: { collectChatMessages: true } },
           },
         }),
+      }),
       `getCachedViewerId(${twitchUserId})`
     );
 
-    // Handle null from retry failure, viewer not found, or viewer without consent.
-    if (!result || !(result as { consentedAt?: Date | null }).consentedAt) {
-      cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
-      return null;
+    if (!result) {
+      return { kind: "unknown" };
     }
 
+    const row = result.row;
     if (
-      (result as { privacyConsent?: { collectChatMessages?: boolean } | null }).privacyConsent
-        ?.collectChatMessages === false
+      !row ||
+      !row.consentedAt ||
+      row.privacyConsent?.collectChatMessages === false
     ) {
       cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
-      return null;
+      return { kind: "skip" };
     }
 
-    const viewerId = (result as { id: string }).id;
-
-    // Store in cache (longer TTL for mostly static data)
-    cacheManager.set(cacheKey, viewerId, CacheTTL.LONG);
-
-    return viewerId;
+    cacheManager.set(cacheKey, row.id, CacheTTL.LONG);
+    return { kind: "found", viewerId: row.id };
   }
 
   /**
@@ -377,6 +389,10 @@ export class ViewerMessageRepository {
         // 第 1 輪審查 #8：暫停收集 / 已匿名化的 viewer 不再收訊息
         collectionPaused: false,
         isAnonymized: false,
+        // 第 4 輪審查 Y：collectChatMessages=false 的人不能在這裡被解析出來，
+        // 否則下方會把 viewerId 以 LONG TTL 寫進快取、覆蓋掉 sentinel，
+        // 之後他的訊息全進 buffer（寫入 SQL 雖有過濾，純屬浪費）。
+        NOT: { privacyConsent: { is: { collectChatMessages: false } } },
       },
       select: { id: true, twitchUserId: true },
     });
@@ -500,7 +516,12 @@ export class ViewerMessageRepository {
 
     try {
       // 1. 使用快取查找 Viewer（避免重複 DB 查詢）
-      const viewerId = await this.getCachedViewerId(message.twitchUserId);
+      const lookup = await this.getCachedViewerId(message.twitchUserId);
+      if (lookup.kind === "skip") {
+        this.logSkippedUnauthorizedViewer();
+        return;
+      }
+      const viewerId = lookup.kind === "found" ? lookup.viewerId : null;
 
       // 2. 優先只讀取 channel 快取，cache miss 留給 flush 時批次解析
       const cachedChannel = cacheManager.get<string>(CacheKeys.channelLookup(channelName));

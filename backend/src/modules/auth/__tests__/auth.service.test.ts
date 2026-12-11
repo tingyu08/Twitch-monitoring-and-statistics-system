@@ -19,6 +19,10 @@ jest.mock("../../../config/env", () => ({
   },
 }));
 
+jest.mock("../../../utils/cache-manager", () => ({
+  cacheManager: { delete: jest.fn() },
+}));
+
 jest.mock("../../../utils/logger", () => ({
   logger: {
     info: jest.fn(),
