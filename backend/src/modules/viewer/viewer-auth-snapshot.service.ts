@@ -109,6 +109,32 @@ export async function getViewerAuthSnapshotByTwitchUserId(
   return snapshot;
 }
 
+/**
+ * 第 5 輪審查 AS：登出/刪帳號後把新 snapshot 寫進快取（不要只 delete）。
+ * 只 delete 的話，登出前讀到舊 snapshot 的請求在 delete 後寫回，舊
+ * tokenVersion 仍會活一個 TTL；寫入新版本後，版本不倒退保護會擋掉舊值。
+ */
+export async function refreshViewerAuthSnapshot(viewerId: string): Promise<void> {
+  cacheManager.delete(getViewerTokenVersionCacheKey(viewerId));
+  const snapshot = await prisma.viewer.findUnique({
+    where: { id: viewerId },
+    select: {
+      id: true,
+      twitchUserId: true,
+      tokenVersion: true,
+      consentedAt: true,
+      consentVersion: true,
+      isAnonymized: true,
+      collectionPaused: true,
+    },
+  });
+  if (snapshot) {
+    cacheSnapshot(snapshot);
+  } else {
+    invalidateViewerAuthSnapshot(viewerId);
+  }
+}
+
 export function invalidateViewerAuthSnapshot(viewerId?: string, twitchUserId?: string): void {
   if (viewerId) {
     cacheManager.delete(byIdKey(viewerId));

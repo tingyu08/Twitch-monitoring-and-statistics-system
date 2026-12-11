@@ -9,7 +9,7 @@ import { webSocketGateway } from "../../services/websocket.gateway";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 import {
   getViewerAuthSnapshotById,
-  invalidateViewerAuthSnapshot,
+  refreshViewerAuthSnapshot,
 } from "../viewer/viewer-auth-snapshot.service";
 import { exchangeLimiter, refreshLimiter } from "./auth-rate-limit";
 import { exchangeBodySchema } from "./auth.schema";
@@ -98,7 +98,7 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
       data: { tokenVersion: { increment: 1 } },
     });
 
-    invalidateViewerAuthSnapshot(req.user.viewerId, req.user.twitchUserId);
+    await refreshViewerAuthSnapshot(req.user.viewerId);
 
     // 第 2 輪審查 H1：登出後已開的 socket 也要斷線，否則 tokenVersion 失效了
     // 還繼續收 viewer 房間的事件（經 Redis adapter 也有效）。

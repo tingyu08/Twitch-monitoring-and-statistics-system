@@ -100,6 +100,9 @@ interface EventSubSubscription {
 type ApiClientWithEventSub = {
   eventSub: {
     getSubscriptions(): Promise<{ data: EventSubSubscription[] }>;
+    getSubscriptionsForUserPaginated?: (userId: string) => {
+      getAll(): Promise<EventSubSubscription[]>;
+    };
     deleteSubscription(id: string): Promise<void>;
     deleteAllSubscriptions(): Promise<void>;
   };
@@ -133,6 +136,9 @@ class TwurpleEventSubService {
   // 第 5 輪審查 AO：authorization_revoked / user_removed 等不可重訂的撤銷，
   // 記下來讓 reconcile 跳過，避免每輪都打一輪 Twitch API 必失敗。
   private revokedChannels: Set<string> = new Set();
+  // 第 5 輪審查 AS：被撤銷的單一 topic 待重建（只重建該 topic，不要
+  // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
+  private pendingTopicResubscribe = new Map<string, Set<string>>();
   private reconcileTimer: NodeJS.Timeout | null = null;
   private cheerDailyAggReady = false;
   private cheerDailyAggInitPromise: Promise<void> | null = null;
@@ -446,26 +452,41 @@ class TwurpleEventSubService {
     } | null;
     if (!middleware) return;
 
+    // Twurple EventSubSubscription 沒有公開 condition；公開的是
+    // authUserId 與 id（格式 stream.online.<userId>）。
     const broadcasterIdOf = (subscription: unknown): string | null => {
-      const condition = (subscription as { condition?: Record<string, unknown> })?.condition;
-      const id = condition?.broadcaster_user_id ?? condition?.broadcasterUserId;
-      return typeof id === "string" ? id : null;
+      const sub = subscription as { authUserId?: string | null; id?: string };
+      if (sub?.authUserId) return sub.authUserId;
+      const last = sub?.id?.split(".").pop();
+      return last || null;
+    };
+    const topicOf = (subscription: unknown): string | null => {
+      const id = (subscription as { id?: string })?.id;
+      if (!id) return null;
+      const parts = id.split(".");
+      return parts.length > 1 ? parts.slice(0, -1).join(".") : null;
     };
 
     middleware.onRevoke?.((subscription, status) => {
       const broadcasterId = broadcasterIdOf(subscription);
       logger.warn("TwurpleEventSub", `訂閱被撤銷：${broadcasterId ?? "unknown"} (${status})`);
       if (!broadcasterId) return;
-      this.subscribedChannels.delete(broadcasterId);
       const retryable =
         status === "notification_failures_exceeded" ||
         status === "webhook_callback_verification_failed";
       if (retryable) {
         this.revokedChannels.delete(broadcasterId);
+        const topic = topicOf(subscription);
+        if (topic) {
+          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
+          topics.add(topic);
+          this.pendingTopicResubscribe.set(broadcasterId, topics);
+        }
         const timer = setTimeout(() => void this.reconcileSubscriptions(), 60_000);
         timer.unref?.();
       } else {
         this.revokedChannels.add(broadcasterId);
+        this.subscribedChannels.delete(broadcasterId);
       }
     });
 
@@ -476,9 +497,9 @@ class TwurpleEventSubService {
         `訂閱建立失敗：${broadcasterId ?? "unknown"}`,
         error
       );
-      if (broadcasterId) {
-        this.subscribedChannels.delete(broadcasterId);
-      }
+      // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
+      // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
+      // 每輪重建迴圈。
     });
   }
 
@@ -497,6 +518,12 @@ class TwurpleEventSubService {
         })
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
+      for (const [twitchChannelId, topics] of Array.from(this.pendingTopicResubscribe)) {
+        this.pendingTopicResubscribe.delete(twitchChannelId);
+        if (monitored.has(twitchChannelId) && !this.revokedChannels.has(twitchChannelId)) {
+          await this.subscribeToChannel(twitchChannelId, undefined, topics);
+        }
+      }
       for (const channel of channels) {
         if (
           !this.subscribedChannels.has(channel.twitchChannelId) &&
@@ -548,7 +575,11 @@ class TwurpleEventSubService {
   /**
    * 訂閱單一頻道的事件
    */
-  public async subscribeToChannel(twitchChannelId: string, channelName?: string): Promise<void> {
+  public async subscribeToChannel(
+    twitchChannelId: string,
+    channelName?: string,
+    onlyTopics?: Set<string>
+  ): Promise<void> {
     if (!this.middleware) {
       logger.error("TwurpleEventSub", "Cannot subscribe: middleware not initialized");
       return;
@@ -557,8 +588,8 @@ class TwurpleEventSubService {
     if (this.revokedChannels.has(twitchChannelId)) {
       return;
     }
-    // 避免重複訂閱
-    if (this.subscribedChannels.has(twitchChannelId)) {
+    // 避免重複訂閱（只重建被撤銷 topic 時不跳過）
+    if (!onlyTopics && this.subscribedChannels.has(twitchChannelId)) {
       logger.info("TwurpleEventSub", `Already subscribed to ${channelName || twitchChannelId}`);
       return;
     }
@@ -614,7 +645,7 @@ class TwurpleEventSubService {
       const middleware = this.middleware as Middleware;
 
       // 訂閱 stream.online 事件
-      await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
+      if (!onlyTopics || onlyTopics.has("stream.online")) await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
         logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${event.broadcasterDisplayName}`);
         await this.handleStreamOnline(event.broadcasterId, {
           displayName: event.broadcasterDisplayName,
@@ -623,13 +654,13 @@ class TwurpleEventSubService {
       });
 
       // 訂閱 stream.offline 事件
-      await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
+      if (!onlyTopics || onlyTopics.has("stream.offline")) await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
         logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${event.broadcasterDisplayName}`);
         await this.handleStreamOffline(event.broadcasterId);
       });
 
       // 訂閱 channel.update 事件
-      await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
+      if (!onlyTopics || onlyTopics.has("channel.update")) await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
         logger.info(
           "TwurpleEventSub",
           `📝 CHANNEL UPDATE: ${event.broadcasterDisplayName} - "${event.streamTitle}" [${event.categoryName}]`
@@ -643,6 +674,7 @@ class TwurpleEventSubService {
       // 訂閱 channel.cheer 事件 (Bits 贊助)
       // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
       try {
+        if (!onlyTopics || onlyTopics.has("channel.cheer"))
         await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
           logger.info(
             "TwurpleEventSub",
@@ -999,11 +1031,14 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
 
     try {
       const apiClient = this.apiClient as ApiClientWithEventSub;
-      const subscriptions = await apiClient.eventSub.getSubscriptions();
+      // 第 5 輪審查 AS：getSubscriptions 只回第一頁，改用 per-user 分頁。
+      const subs = apiClient.eventSub.getSubscriptionsForUserPaginated
+        ? await apiClient.eventSub.getSubscriptionsForUserPaginated(twitchChannelId).getAll()
+        : (await apiClient.eventSub.getSubscriptions()).data;
 
-      for (const sub of subscriptions.data) {
+      for (const sub of subs) {
         const condition = sub.condition as { broadcaster_user_id?: string };
-        if (condition.broadcaster_user_id === twitchChannelId) {
+        if (!condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId) {
           await apiClient.eventSub.deleteSubscription(sub.id);
           logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${twitchChannelId}`);
         }

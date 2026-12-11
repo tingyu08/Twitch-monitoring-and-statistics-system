@@ -15,7 +15,17 @@ class LazyRateLimitStore implements Store {
   private options: Options | null = null;
   private readonly memory = new Map<string, { totalHits: number; resetTime: Date }>();
 
-  constructor(private readonly prefix: string) {}
+  constructor(private readonly prefix: string) {
+    // 第 5 輪審查 AS：記憶體計數定期清過期項目，否則每個 IP/viewer
+    // key 永久留在 Map 裡無限增長。
+    const cleanup = setInterval(() => {
+      const now = Date.now();
+      for (const [key, entry] of this.memory) {
+        if (entry.resetTime.getTime() <= now) this.memory.delete(key);
+      }
+    }, 60_000);
+    cleanup.unref?.();
+  }
 
   init(options: Options): void {
     this.options = options;
@@ -23,9 +33,10 @@ class LazyRateLimitStore implements Store {
   }
 
   private getRedisStore(): RedisStore | null {
-    if (this.redisStore) return this.redisStore;
+    // Redis 斷線期間直接走記憶體，不要每個請求先等 ioredis 離線佇列。
     const redisClient = getRedisClient();
     if (!redisClient) return null;
+    if (this.redisStore) return this.redisStore;
     this.redisStore = new RedisStore({
       prefix: this.prefix,
       sendCommand: (...args: string[]) =>

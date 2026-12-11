@@ -215,7 +215,11 @@ export class RevenueController {
         });
       }
 
-      if (err.message?.includes("no valid token") || err.message?.includes("No refresh token")) {
+      if (
+        err.message?.includes("no valid token") ||
+        err.message?.includes("No refresh token") ||
+        err.message?.includes("re-login")
+      ) {
         return res.status(401).json({
           error: "Token expired - please re-login",
           details: "Your Twitch authorization has expired. Please log out and log in again.",

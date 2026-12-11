@@ -194,6 +194,10 @@ export class TwurpleChatService {
    */
   public async initialize(maxRetries = 3, retryDelayMs = 5000): Promise<void> {
     if (this.initializing) return;
+    // 第 5 輪審查 AS：先設旗標再 await 檢查，否則兩個 initialize 同時
+    // 進來都會通過防重入、交錯 quit 對方的 client。
+    this.initializing = true;
+    try {
     // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
     // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
     // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
@@ -207,8 +211,6 @@ export class TwurpleChatService {
         return;
       }
     }
-    this.initializing = true;
-    try {
       const triedTokenIds: string[] = [];
       let timeoutAttempts = 0;
 

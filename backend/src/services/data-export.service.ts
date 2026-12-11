@@ -455,12 +455,20 @@ export class DataExportService {
     if (stream.write(content)) {
       return;
     }
-    await Promise.race([
-      once(stream, "drain"),
-      once(stream, "error").then(([error]) => {
-        throw error as Error;
-      }),
-    ]);
+    const abort = new AbortController();
+    try {
+      await Promise.race([
+        once(stream, "drain", { signal: abort.signal }),
+        once(stream, "error", { signal: abort.signal }).then(([error]) => {
+          throw error as Error;
+        }),
+      ]);
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    } finally {
+      abort.abort();
+    }
     const error = this.streamErrors.get(stream);
     if (error) throw error;
   }
