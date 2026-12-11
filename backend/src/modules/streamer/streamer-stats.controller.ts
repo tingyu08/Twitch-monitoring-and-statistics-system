@@ -9,6 +9,7 @@ import {
 } from "./streamer.service";
 import { streamerLogger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
+import type { CacheSetOptions } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 
@@ -34,6 +35,10 @@ type ViewerTrendRange = keyof typeof VIEWER_TREND_RANGE_DAYS;
 function isViewerTrendRange(value: string): value is ViewerTrendRange {
   return Object.prototype.hasOwnProperty.call(VIEWER_TREND_RANGE_DAYS, value);
 }
+
+// 第 6 輪審查 CH N2：getOrSetWithTags 會把 factory 回的 null 照樣寫進 L1/Redis
+// （讀回時才當未命中），公開端點的「找不到」結果要完全不寫入。
+const CACHE_NON_NULL_ONLY: CacheSetOptions = { shouldCache: (value) => value !== null };
 
 function isValidIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -93,12 +98,26 @@ export async function getPublicGameStatsHandler(req: Request, res: Response): Pr
     const stats = await cacheManager.getOrSetWithTags(
       cacheKey,
       async () => {
+        // 第 6 輪審查 CH N2：比照 viewer-trends，不存在的頻道回 null（null 不進快取），
+        // 也不呼叫 service（它內層還有一層快取），避免任意 channelId 的空結果污染 L1/Redis。
+        const channel = await prisma.channel.findUnique({
+          where: { id: channelId },
+          select: { id: true },
+        });
+        if (!channel) {
+          return null;
+        }
         return await getChannelGameStats(channelId, range as "7d" | "30d" | "90d");
       },
       ttl,
-      [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_GAME_STATS]
+      [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_GAME_STATS],
+      CACHE_NON_NULL_ONLY
     );
 
+    if (stats === null) {
+      res.status(404).json({ error: "Channel not found" });
+      return;
+    }
     res.json(stats);
   } catch (error) {
     streamerLogger.error("Get Public Game Stats Error:", error);
@@ -319,7 +338,8 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
         );
       },
       ttl,
-      [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_VIEWER_TRENDS]
+      [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_VIEWER_TRENDS],
+      CACHE_NON_NULL_ONLY
     );
 
     if (data === null) {
@@ -442,25 +462,29 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     const ttl = getAdaptiveTTL(CacheTTL.VERY_LONG, cacheManager);
     const tags = [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_STREAM_HOURLY];
 
+    // 快取以 session 為單位；factory 回 null 代表找不到（第 6 輪審查 CH N2：null 不寫入快取）
+    const getSessionHourly = (targetSessionId: string) =>
+      cacheManager.getOrSetWithTags(
+        `channel:${channelId}:streamhourly:session:${targetSessionId}`,
+        async () => {
+          const session: HourlySession | null = await prisma.streamSession.findFirst({
+            where: { id: targetSessionId, channelId },
+            select: HOURLY_SESSION_SELECT,
+          });
+          return session ? buildHourlyFromSession(session) : null;
+        },
+        ttl,
+        tags,
+        CACHE_NON_NULL_ONLY
+      );
+
     if (sessionId) {
       if (!SESSION_ID_PATTERN.test(sessionId)) {
         res.status(400).json({ error: "Invalid sessionId parameter." });
         return;
       }
 
-      // 快取以 session 為單位；factory 回 null 代表找不到（null 視為未命中，不會被當成資料）
-      const data = await cacheManager.getOrSetWithTags(
-        `channel:${channelId}:streamhourly:session:${sessionId}`,
-        async () => {
-          const session: HourlySession | null = await prisma.streamSession.findFirst({
-            where: { id: sessionId, channelId },
-            select: HOURLY_SESSION_SELECT,
-          });
-          return session ? buildHourlyFromSession(session) : null;
-        },
-        ttl,
-        tags
-      );
+      const data = await getSessionHourly(sessionId);
 
       if (data === null) {
         res.status(404).json({ error: "Session not found" });
@@ -482,33 +506,40 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     }
     const rangeEnd = new Date(rangeStart.getTime() + 24 * 60 * 60 * 1000);
 
-    // 快取鍵（歷史資料可以長時間快取）
-    const cacheKey = `channel:${channelId}:streamhourly:date:${rangeStart.toISOString()}`;
-
-    const data = await cacheManager.getOrSetWithTags(
-      cacheKey,
-      async () => {
-        const session: HourlySession | null = await prisma.streamSession.findFirst({
-          where: {
-            channelId: channelId,
-            startedAt: {
-              gte: rangeStart,
-              lt: rangeEnd,
-            },
-          },
-          // 第 6 輪審查 BF：同日多場時固定取最早一場，避免無 orderBy
-          // 回傳任意 session。
-          orderBy: { startedAt: "asc" },
-          select: HOURLY_SESSION_SELECT,
-        });
-
-        return session ? buildHourlyFromSession(session) : [];
+    // 第 6 輪審查 CH N2：舊寫法以 rangeStart（ISO timestamp 可到毫秒）當快取鍵，
+    // 同一場可被任意多個 key 重複快取；查無場次的 [] 也被快取 30 分鐘。
+    // 改為先以索引查出場次 id（不帶 metrics），再走與 sessionId 分支相同的
+    // session 快取鍵——快取鍵正規化成「每場一個」，不再有 date 鍵。
+    const match = await prisma.streamSession.findFirst({
+      where: {
+        channelId: channelId,
+        startedAt: {
+          gte: rangeStart,
+          lt: rangeEnd,
+        },
       },
-      ttl,
-      tags
-    );
+      // 第 6 輪審查 BF：同日多場時固定取最早一場，避免無 orderBy
+      // 回傳任意 session。
+      orderBy: { startedAt: "asc" },
+      select: { id: true },
+    });
 
-    res.json(data);
+    if (match) {
+      res.json((await getSessionHourly(match.id)) ?? []);
+      return;
+    }
+
+    // 第 6 輪審查 CH N2：查無場次時比照 viewer-trends，頻道不存在回 404；
+    // 頻道存在但當天沒開台回 []。兩者都不快取。
+    const channel = await prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { id: true },
+    });
+    if (!channel) {
+      res.status(404).json({ error: "Channel not found" });
+      return;
+    }
+    res.json([]);
   } catch (error) {
     streamerLogger.error("Get Public Stream Hourly Error:", error);
     res.status(500).json({ error: "Internal Server Error" });

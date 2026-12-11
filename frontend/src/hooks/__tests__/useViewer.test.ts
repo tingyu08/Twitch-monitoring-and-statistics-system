@@ -1,7 +1,8 @@
 import React, { type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 
+import { HttpClientError } from "@/lib/api/httpClient";
 import {
   viewerApi,
   type FollowedChannel,
@@ -11,6 +12,8 @@ import {
   type ViewerTrendPoint,
 } from "@/lib/api/viewer";
 import {
+  CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS,
+  CHANNELS_POLL_INTERVAL_MS,
   mergeFollowedChannels,
   useChannelDetail,
   useChannels,
@@ -290,6 +293,97 @@ describe("viewer hooks", () => {
 
     expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
     expect(result.current.data?.[0].id).toBe("channel-retry");
+  });
+
+  // 第 6 輪審查 CH N1：429 暫停輪詢、依 Retry-After 退避，退避期間手動 refetch 不打網路
+  describe("useChannels rate-limit backoff", () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    function getRefetchInterval(queryClient: QueryClient): number {
+      const query = queryClient.getQueryCache().find({ queryKey: ["viewer", "channels"] });
+      if (!query) throw new Error("query not found");
+      const option = query.observers[0].options.refetchInterval;
+      if (typeof option !== "function") throw new Error("refetchInterval should be a function");
+      return option(query as never) as number;
+    }
+
+    it("polls every 20 seconds while healthy", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
+    });
+
+    it("does not retry a 429, backs off by Retry-After, and skips the network meanwhile", async () => {
+      // client 預設 retry 3：確認 429 由 hook 的 retry 判斷擋下
+      const queryClient = createQueryClient(3);
+      mockedViewerApi.getFollowedChannels
+        .mockResolvedValueOnce([createChannel({ id: "kept" })])
+        .mockRejectedValueOnce(new HttpClientError("rate limited", 429, 45_000))
+        .mockResolvedValue([createChannel({ id: "fresh" })]);
+
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      await act(async () => {
+        await result.current.refetch();
+      });
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(HttpClientError));
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+      // 舊資料保留
+      expect(result.current.data?.[0].id).toBe("kept");
+
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS);
+      expect(interval).toBeLessThanOrEqual(45_000);
+      const until =
+        queryClient.getQueryState(["viewer", "channels"])!.errorUpdatedAt + 45_000;
+
+      // 退避期間的手動 refetch（可見性 / socket 重連）不打網路，也不延長截止時間
+      await act(async () => {
+        await result.current.refetch();
+      });
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+      const state = queryClient.getQueryState(["viewer", "channels"])!;
+      const error = state.error as HttpClientError;
+      expect(error.status).toBe(429);
+      expect(state.errorUpdatedAt + (error.retryAfterMs ?? 0)).toBeLessThanOrEqual(until);
+      expect(result.current.data?.[0].id).toBe("kept");
+
+      // 退避期滿後恢復打網路與 20 秒輪詢
+      const realNow = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(realNow + 46_000);
+      await act(async () => {
+        await result.current.refetch();
+      });
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(3);
+      expect(result.current.data?.[0].id).toBe("fresh");
+      expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
+    });
+
+    it("falls back to a default backoff when Retry-After is missing", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockRejectedValue(new HttpClientError("rl", 429));
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeGreaterThan(CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS - 5_000);
+      expect(interval).toBeLessThanOrEqual(CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS);
+    });
+
+    it("keeps 20-second polling and retries for non-429 errors", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels
+        .mockRejectedValueOnce(new HttpClientError("boom", 500))
+        .mockRejectedValueOnce(new HttpClientError("boom", 500));
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+      expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
+    });
   });
 
   it("useChannelDetail does not run query when channelId is empty", () => {

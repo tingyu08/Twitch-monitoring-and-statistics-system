@@ -1,6 +1,9 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { ViewerController } from "./viewer.controller";
 import { requireAuth } from "../auth/auth.middleware";
+import { getApiRateLimitKey } from "../auth/auth-rate-limit";
+import { createRateLimitStore } from "../../utils/rate-limit-store";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import * as schemas from "./viewer.schema";
 
@@ -49,8 +52,23 @@ viewerApiRoutes.get(
   messageStatsController.getMessageStats
 );
 
+// 第 6 輪審查 CH N1：/channels 是儀表板 20 秒輪詢端點，已從共用 apiLimiter 跳過
+// （utils/rate-limit-store.ts 的 shouldSkipApiRateLimit），改用專屬 limiter：
+// 以 viewer session 為 key（同 apiLimiter，匿名退回 IP），每分鐘 20 次。
+// 單分頁輪詢 3 次/分，可容納約 5 個分頁加上可見性 / socket 重連的手動刷新。
+export const viewerChannelsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.NODE_ENV === "development" ? 200 : 20,
+  message: { error: "Too many requests, please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: getApiRateLimitKey,
+  store: createRateLimitStore("rl:viewer:channels:"),
+});
+
 viewerApiRoutes.get(
   "/channels",
+  viewerChannelsLimiter,
   requireAuth(["viewer"]),
   noCache, // 第 4 輪審查 W：個人資料不可 public 快取
   controller.getChannels

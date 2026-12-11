@@ -33,6 +33,13 @@ describe("shouldSkipApiRateLimit", () => {
     expect(shouldSkipApiRateLimit("/auth/refresh")).toBe(true);
   });
 
+  // 第 6 輪審查 CH N1：儀表板輪詢端點有專屬 limiter，只跳過完全相符的路徑
+  it("skips the polled /viewer/channels endpoint only", () => {
+    expect(shouldSkipApiRateLimit("/viewer/channels")).toBe(true);
+    expect(shouldSkipApiRateLimit("/viewer/channels/x")).toBe(false);
+    expect(shouldSkipApiRateLimit("/viewer/v1/channels/c1/message-stats")).toBe(false);
+  });
+
   it("does not skip other API routes", () => {
     expect(shouldSkipApiRateLimit("/viewer/stats")).toBe(false);
     expect(shouldSkipApiRateLimit("/auth/me")).toBe(false);

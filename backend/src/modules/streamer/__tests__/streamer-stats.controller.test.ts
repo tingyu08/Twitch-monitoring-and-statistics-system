@@ -84,9 +84,24 @@ import {
 } from "../streamer-stats.controller";
 import { prisma } from "../../../db/prisma";
 import { cacheManager } from "../../../utils/cache-manager";
-import { getStreamerGameStats, getStreamerVideos, getStreamerClips } from "../streamer.service";
+import {
+  getChannelGameStats,
+  getStreamerGameStats,
+  getStreamerVideos,
+  getStreamerClips,
+} from "../streamer.service";
 import { streamerLogger } from "../../../utils/logger";
 import { getSingleStringValue, getStringWithDefault } from "../../../utils/request-values";
+
+// 第 6 輪審查 CH N2：公開端點的 getOrSetWithTags 都帶 shouldCache，null 不寫入快取
+const CACHE_NON_NULL_ONLY_MATCHER = expect.objectContaining({ shouldCache: expect.any(Function) });
+
+function getShouldCache(callIndex = 0): (value: unknown) => boolean {
+  const options = (cacheManager.getOrSetWithTags as jest.Mock).mock.calls[callIndex][4] as {
+    shouldCache: (value: unknown) => boolean;
+  };
+  return options.shouldCache;
+}
 
 function mockRes() {
   const res = {
@@ -210,6 +225,37 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicGameStatsHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+
+    // 第 6 輪審查 CH N2：比照 viewer-trends，不存在的頻道 404、不呼叫 service、不快取
+    it("returns 404 without calling the service when channel does not exist", async () => {
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
+      const req = { params: { streamerId: "ghost" }, query: {} } as unknown as Request;
+      const res = mockRes();
+      await getPublicGameStatsHandler(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(getChannelGameStats).not.toHaveBeenCalled();
+      expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+        "channel:ghost:gamestats:30d",
+        expect.any(Function),
+        expect.any(Number),
+        expect.any(Array),
+        CACHE_NON_NULL_ONLY_MATCHER
+      );
+      const shouldCache = getShouldCache();
+      expect(shouldCache(null)).toBe(false);
+      expect(shouldCache([])).toBe(true);
+    });
+
+    it("returns stats for an existing channel", async () => {
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "ch1" });
+      const req = { params: { streamerId: "ch1" }, query: { range: "7d" } } as unknown as Request;
+      const res = mockRes();
+      await getPublicGameStatsHandler(req, res);
+      expect(getChannelGameStats).toHaveBeenCalledWith("ch1", "7d");
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith([{ game: "Fortnite", hours: 5 }]);
     });
   });
 
@@ -441,7 +487,8 @@ describe("streamer-stats.controller", () => {
         "channel:ch1:viewertrends:30d",
         expect.any(Function),
         expect.any(Number),
-        expect.any(Array)
+        expect.any(Array),
+        CACHE_NON_NULL_ONLY_MATCHER
       );
     });
 
@@ -679,7 +726,8 @@ describe("streamer-stats.controller", () => {
           "channel:ch1:streamhourly:session:s2",
           expect.any(Function),
           expect.any(Number),
-          expect.any(Array)
+          expect.any(Array),
+          CACHE_NON_NULL_ONLY_MATCHER
         );
         expect(res.json).toHaveBeenCalledWith([
           { timestamp: "2026-01-01T18:00:00.000Z", viewers: 222 },
@@ -732,6 +780,80 @@ describe("streamer-stats.controller", () => {
         })
       );
       expect(res.json).toHaveBeenCalledWith([]);
+    });
+
+    // 第 6 輪審查 CH N2：date 分支先查場次 id 再走 session 快取鍵，不再有 date 快取鍵
+    describe("date branch cache normalization (第 6 輪審查 CH N2)", () => {
+      const session = {
+        id: "s9",
+        startedAt: new Date("2026-01-01T18:00:00Z"),
+        durationSeconds: 3600,
+        avgViewers: 100,
+        peakViewers: 150,
+        metrics: [{ timestamp: new Date("2026-01-01T18:00:00Z"), viewerCount: 99 }],
+      };
+
+      it.each(["2026-01-01", "2026-01-01T17:59:59.999Z", "2026-01-01T18:00:00.000Z"])(
+        "date %p resolves to the session cache key",
+        async (date) => {
+          (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(session);
+          const req = { params: { streamerId: "ch1" }, query: { date } } as unknown as Request;
+          const res = mockRes();
+          await getPublicStreamHourlyHandler(req, res);
+          expect(prisma.streamSession.findFirst).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ select: { id: true }, orderBy: { startedAt: "asc" } })
+          );
+          expect(cacheManager.getOrSetWithTags).toHaveBeenCalledTimes(1);
+          expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+            "channel:ch1:streamhourly:session:s9",
+            expect.any(Function),
+            expect.any(Number),
+            expect.any(Array),
+            CACHE_NON_NULL_ONLY_MATCHER
+          );
+          expect(res.json).toHaveBeenCalledWith([
+            { timestamp: "2026-01-01T18:00:00.000Z", viewers: 99 },
+          ]);
+        }
+      );
+
+      it("returns 404 without caching when channel does not exist", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
+        const req = {
+          params: { streamerId: "ghost" },
+          query: { date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+        expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+      });
+
+      it("returns [] without caching for an existing channel with no session that day", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "ch1" });
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith([]);
+        expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+      });
+
+      it("sessionId 404 results are not written to cache", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+        const req = { params: { streamerId: "ch1" }, query: { sessionId: "nope" } } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).toHaveBeenCalledWith(404);
+        expect(getShouldCache()(null)).toBe(false);
+      });
     });
 
     it("returns 500 on error", async () => {

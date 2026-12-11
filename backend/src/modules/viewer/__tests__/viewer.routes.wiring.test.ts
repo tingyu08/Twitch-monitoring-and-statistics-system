@@ -221,8 +221,10 @@ describe("viewer.routes wiring", () => {
         noCache,
         messageStatsController.getMessageStats
       );
+      // 第 6 輪審查 CH N1：/channels 先過專屬 viewerChannelsLimiter
       expect(get).toHaveBeenCalledWith(
         "/channels",
+        expect.any(Function),
         authMiddleware,
         noCache,
         viewerController.getChannels

@@ -47,12 +47,32 @@ interface RequestOptions extends RequestInit {
 
 export class HttpClientError extends Error {
   status: number;
+  /** 第 6 輪審查 CH N1：429 時後端 Retry-After 換算的毫秒數（無或無法解析為 undefined） */
+  retryAfterMs?: number;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, retryAfterMs?: number) {
     super(message);
     this.name = "HttpClientError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+/** 第 6 輪審查 CH N1：Retry-After 可為秒數或 HTTP-date，換算成毫秒。 */
+export function parseRetryAfterMs(value: string | null, now = Date.now()): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  // HTTP-date 一定含英文字（星期 / 月份 / GMT）；V8 的 Date.parse 會把 "-5" 當年份
+  if (!/[A-Za-z]/.test(trimmed)) {
+    return undefined;
+  }
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /**
@@ -260,7 +280,11 @@ export async function httpClient<T = any>(
 
       const errorMessage = resolveErrorMessage(data, response.status);
 
-      throw new HttpClientError(errorMessage, response.status);
+      throw new HttpClientError(
+        errorMessage,
+        response.status,
+        parseRetryAfterMs(response.headers.get("retry-after"))
+      );
     }
 
     return data as T;

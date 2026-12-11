@@ -1,8 +1,24 @@
 import {
   httpClient,
+  parseRetryAfterMs,
   resolveApiBaseUrl,
   __resetSessionRefreshForTesting,
 } from "../httpClient";
+
+// 第 6 輪審查 CH N1
+describe("parseRetryAfterMs", () => {
+  it("parses delta-seconds and HTTP-date, rejects garbage", () => {
+    const now = Date.parse("2026-12-11T00:00:00Z");
+    expect(parseRetryAfterMs("30", now)).toBe(30_000);
+    expect(parseRetryAfterMs(" 0 ", now)).toBe(0);
+    expect(parseRetryAfterMs("Fri, 11 Dec 2026 00:00:45 GMT", now)).toBe(45_000);
+    expect(parseRetryAfterMs("Thu, 10 Dec 2026 23:00:00 GMT", now)).toBe(0);
+    expect(parseRetryAfterMs(null, now)).toBeUndefined();
+    expect(parseRetryAfterMs("", now)).toBeUndefined();
+    expect(parseRetryAfterMs("soon", now)).toBeUndefined();
+    expect(parseRetryAfterMs("-5", now)).toBeUndefined();
+  });
+});
 
 global.fetch = jest.fn();
 const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>;
@@ -191,6 +207,20 @@ describe("httpClient", () => {
       message: "Too many requests. Please try again later.",
     });
     window.history.pushState({}, "", "/");
+  });
+
+  // 第 6 輪審查 CH N1：429 的 Retry-After 帶進 HttpClientError，供輪詢退避
+  it("exposes Retry-After on the thrown error", async () => {
+    const response = jsonResponse({ error: "Too many" }, 429);
+    response.headers.set("Retry-After", "42");
+    mockFetch.mockResolvedValueOnce(response);
+    await expect(httpClient("/rl")).rejects.toMatchObject({ status: 429, retryAfterMs: 42_000 });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Too many" }, 429));
+    await expect(httpClient("/rl")).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: undefined,
+    });
   });
 
   it("logs unauthorized warning in development", async () => {

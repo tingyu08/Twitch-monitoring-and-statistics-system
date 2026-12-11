@@ -128,6 +128,11 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   if (path === "/auth/refresh") {
     return true;
   }
+  // 第 6 輪審查 CH N1：觀眾儀表板每 20 秒輪詢 /viewer/channels，單分頁就吃掉
+  // 共用額度（100/15min）近半、兩分頁即 429；改由 viewer.routes.ts 的專屬 limiter 把關。
+  if (path === "/viewer/channels") {
+    return true;
+  }
   // 以路徑段比對，避免 "/extensionx" 這類前綴相近的路徑被誤跳過。
   // EventSub webhook 由 Twitch 伺服器打來、已用 HMAC 驗簽；受 IP 限流
   // 會讓 verification 失敗、訂閱被撤銷（第 5 輪審查 AN）。

@@ -137,6 +137,28 @@ describe("streamer.routes public vs authenticated endpoints (Round 6 CG N4)", ()
     expect(templates.body).toEqual({ route: "listTemplates" });
   });
 
+  // 第 6 輪審查 CH N2：公開路由的 channelId 格式不合就 400，不進 controller / 快取
+  it.each([
+    ["/api/streamer/has%20space/game-stats"],
+    [`/api/streamer/${"a".repeat(65)}/viewer-trends`],
+    ["/api/streamer/chan:nested/stream-hourly?date=2026-01-01"],
+    ["/api/streamer/a.b/videos"],
+    ["/api/streamer/%E4%B8%AD/clips"],
+  ])("rejects malformed channelId on %s", async (path) => {
+    const res = await request(app).get(path);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Invalid channelId" });
+  });
+
+  it("accepts uuid and numeric Twitch ids as channelId", async () => {
+    const uuid = await request(app).get(
+      "/api/streamer/3f2b8c1e-9a7d-4e21-b5c3-0d6f8a1e2b4c/game-stats"
+    );
+    expect(uuid.status).toBe(200);
+    const numeric = await request(app).get("/api/streamer/123456789/viewer-trends");
+    expect(numeric.status).toBe(200);
+  });
+
   it("keeps /me/* ahead of the public /:streamerId/* routes", async () => {
     const res = await request(app).get("/api/streamer/me/videos").set("x-test-auth", "1");
     expect(res.status).toBe(200);

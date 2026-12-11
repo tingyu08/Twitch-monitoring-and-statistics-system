@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { requireAuth, type AuthRequest } from "../auth/auth.middleware";
 import { RATE_LIMITS } from "../../config/revenue.config";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
+import { isValidChannelId } from "../../utils/channel-id";
 import {
   getSummaryHandler,
   getStreamerSummaryByIdHandler,
@@ -112,6 +113,16 @@ router.post("/me/sync-subscriptions", requireAuth(), syncSubscriptionsLimiter, s
 if (process.env.NODE_ENV !== "production") {
   router.get("/:streamerId/summary", getStreamerSummaryByIdHandler);
 }
+
+// 第 6 輪審查 CH N2：公開端點匿名可打，任意 channelId 會產生快取 key 與 DB 查詢；
+// 凡帶 :streamerId 的路由先驗證格式（與 WebSocket 房間共用同一 pattern）。
+router.param("streamerId", (req, res, next, value: unknown) => {
+  if (!isValidChannelId(value)) {
+    res.status(400).json({ error: "Invalid channelId" });
+    return;
+  }
+  next();
+});
 
 // Public Routes (Viewer Dashboard Access)
 // P2 優化：靜態資料使用長時間快取（5 分鐘）

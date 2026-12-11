@@ -67,4 +67,27 @@ describe("Viewer Routes", () => {
       expect(res.body).toHaveLength(0);
     });
   });
+
+  // 第 6 輪審查 CH N1：/channels 有專屬 limiter（每分鐘 20 次），超額回 429 並帶
+  // Retry-After，讓前端暫停輪詢退避。
+  describe("GET /channels dedicated rate limit", () => {
+    it("returns 429 with Retry-After once the per-minute budget is used up", async () => {
+      (getFollowedChannels as jest.Mock).mockResolvedValue([]);
+      // 獨立 IP（trust proxy + X-Forwarded-For）避免與上面的測試共用計數
+      const limitedApp = express();
+      limitedApp.set("trust proxy", 1);
+      limitedApp.use("/api/viewer", viewerApiRoutes);
+      const call = () =>
+        request(limitedApp).get("/api/viewer/channels").set("X-Forwarded-For", "203.0.113.77");
+
+      for (let i = 0; i < 20; i += 1) {
+        expect((await call()).status).toBe(200);
+      }
+      const limited = await call();
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
+      expect(Number(limited.headers["retry-after"])).toBeLessThanOrEqual(60);
+      expect(getFollowedChannels).toHaveBeenCalledTimes(20);
+    });
+  });
 });
