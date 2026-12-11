@@ -81,6 +81,22 @@ function withPendingLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * SYNC_TOKEN / LOGOUT 的序列化佇列（第 6 輪審查 AY）：兩個 async handler
+ * 若並行，memory 與 chrome.storage 的 set/remove 順序可能交錯，登出後
+ * token 復活或新登入 token 被舊 remove 刪掉。整個 auth mutation 都排隊；
+ * 內部仍可使用 withPendingLock，不會死鎖（pending lock 不等 auth queue）。
+ */
+let authMutationQueue: Promise<void> = Promise.resolve();
+function withAuthMutationLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = authMutationQueue.then(fn, fn);
+  authMutationQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 /** pending session 的認證鍵：新版用 id，舊版存入的項目 fallback 用組合鍵。 */
 function pendingSessionId(session: PendingSession): string {
   return session.id ?? `${session.viewerId ?? ""}|${session.channel}|${session.startTime}`;
@@ -323,6 +339,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   void (async () => {
     await ready;
+    if (message.type === "SYNC_TOKEN" || message.type === "LOGOUT") {
+      await withAuthMutationLock(async () => {
+        await handleAuthMessage(message, sender, sendResponse);
+      });
+      return;
+    }
+    if (message.type === "GET_STATUS") {
+      sendResponse({
+        isAuthenticated: !!authToken,
+        currentChannel: currentSession?.channel || null,
+        heartbeatCount: currentSession?.heartbeatCount || 0,
+      });
+    }
+  })().catch((error) => {
+    console.error("[Bmad BG] Message handling failed", error);
+  });
+
+  return true; // 保持 sendResponse 有效
+});
+
+async function handleAuthMessage(
+  message: { type: string; token?: unknown },
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response: unknown) => void
+): Promise<void> {
     if (message.type === "SYNC_TOKEN") {
       // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
       if (typeof message.token === "string" && message.token.split(".").length === 3) {
@@ -339,7 +380,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const prevViewerId = bmadViewerId;
           authToken = message.token;
           bmadViewerId = nextViewerId;
-          chrome.storage.local.set({
+          await chrome.storage.local.set({
             bmadToken: message.token,
             [VIEWER_ID_KEY]: nextViewerId,
           });
@@ -348,9 +389,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。
             // 同一人換 token 不動任何 session。
             sessionEpoch++;
-            dropSessionsForOtherViewer(nextViewerId).then(() => {
-              sendResponse({ success: true });
-            });
+            await dropSessionsForOtherViewer(nextViewerId);
+            sendResponse({ success: true });
           } else {
             sendResponse({ success: true });
           }
@@ -370,25 +410,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         console.warn("[Bmad BG] LOGOUT from untrusted sender, rejected");
         sendResponse({ success: false, error: "Untrusted sender" });
       } else {
-        handleLogout().then(() => {
-          sendResponse({ success: true });
-        });
+        await handleLogout();
+        sendResponse({ success: true });
       }
     }
 
-    if (message.type === "GET_STATUS") {
-      sendResponse({
-        isAuthenticated: !!authToken,
-        currentChannel: currentSession?.channel || null,
-        heartbeatCount: currentSession?.heartbeatCount || 0,
-      });
-    }
-  })().catch((error) => {
-    console.error("[Bmad BG] Message handling failed", error);
-  });
-
-  return true; // 保持 sendResponse 有效
-});
+}
 
 // ============ Heartbeat 處理 ============
 // 第 1 輪審查次要項目：多分頁重複計數。每個 Twitch 分頁每 30 秒各送一次

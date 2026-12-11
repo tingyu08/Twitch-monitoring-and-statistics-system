@@ -70,6 +70,10 @@ export function useExtensionSync(userId: string | null) {
     };
 
     window.addEventListener("message", handleMessage);
+    // 第 6 輪審查 AY：content script 在 document_end 只送一次 READY，
+    // hydration 慢時 listener 還沒掛上就會錯過。掛上後主動 PING，
+    // content script 會再回一次 READY。
+    window.postMessage({ type: "BMAD_PING" }, window.location.origin);
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 

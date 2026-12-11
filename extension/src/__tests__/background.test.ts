@@ -504,4 +504,60 @@ describe("background service worker (stage Q)", () => {
       expect(pending[0].channel).toBe("old");
     });
   });
+  describe("AY: SYNC_TOKEN / LOGOUT serialization", () => {
+    it("slow token set cannot resurrect token after a later logout", async () => {
+      await importBackground();
+      const chromeMock = (globalThis as unknown as { chrome: typeof chrome }).chrome;
+      let resolveSet!: () => void;
+      chromeMock.storage.local.set = vi.fn(
+        (items: Record<string, unknown>) =>
+          new Promise<void>((resolve) => {
+            resolveSet = () => {
+              for (const [key, value] of Object.entries(items)) store.set(key, value);
+              resolve();
+            };
+          })
+      );
+
+      const syncResponse = sendMessage({ type: "SYNC_TOKEN", token: makeJwt(VIEWER_A) });
+      await flush();
+      const logoutResponse = sendMessage({ type: "LOGOUT" });
+      await flush();
+      resolveSet();
+
+      await expect(syncResponse).resolves.toEqual({ success: true });
+      await expect(logoutResponse).resolves.toEqual({ success: true });
+      expect(store.has("bmadToken")).toBe(false);
+      expect(store.has("bmadViewerId")).toBe(false);
+    });
+
+    it("slow logout remove cannot delete a later login token", async () => {
+      seedViewerA();
+      await importBackground();
+      const chromeMock = (globalThis as unknown as { chrome: typeof chrome }).chrome;
+      let resolveRemove!: () => void;
+      chromeMock.storage.local.remove = vi.fn(
+        (keys: string[]) =>
+          new Promise<void>((resolve) => {
+            resolveRemove = () => {
+              for (const key of keys) store.delete(key);
+              resolve();
+            };
+          })
+      );
+
+      const logoutResponse = sendMessage({ type: "LOGOUT" });
+      await flush();
+      const tokenB = makeJwt(VIEWER_B);
+      const syncResponse = sendMessage({ type: "SYNC_TOKEN", token: tokenB });
+      await flush();
+      resolveRemove();
+
+      await expect(logoutResponse).resolves.toEqual({ success: true });
+      await expect(syncResponse).resolves.toEqual({ success: true });
+      expect(store.get("bmadToken")).toBe(tokenB);
+      expect(store.get("bmadViewerId")).toBe(VIEWER_B);
+    });
+  });
+
 });

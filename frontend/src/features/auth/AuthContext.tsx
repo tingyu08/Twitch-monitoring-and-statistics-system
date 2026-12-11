@@ -106,9 +106,10 @@ export function AuthProvider({
       // 忽略錯誤
     }
 
-    // 非同步調用後端登出 API（設置 3 秒超時）
+    // 非同步調用後端登出 API。client timeout 必須大於 proxy 的 4 秒，
+    // 否則跳轉可能中斷 proxy 回應，cookie 清除/保留結果沒被瀏覽器套用。
     const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("Timeout")), 3000)
+      setTimeout(() => reject(new Error("Timeout")), 6000)
     );
 
     try {

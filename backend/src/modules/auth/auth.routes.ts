@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { Prisma } from "@prisma/client";
 import { AuthController, clearAuthCookies } from "./auth.controller";
 import { requireAuth, resolveLogoutUser, type AuthRequest } from "./auth.middleware";
 import type { Response } from "express";
@@ -88,58 +89,61 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
 }
 
 export async function logoutHandler(req: AuthRequest, res: Response): Promise<void> {
-  clearAuthCookies(res);
+  const viewerId = req.user?.viewerId;
+  const streamerId = req.user?.streamerId;
+  let encryptedTokens: string[] = [];
+  let updatedTwitchUserId: string | null = null;
 
-  // 只要 JWT 帶有 viewerId（不論 role），就遞增 tokenVersion 讓既有 JWT 全部失效。
-  // 目前登入流程簽發的 JWT 一律是 role "streamer" 並帶 viewerId，因此不能依 role 判斷。
-  if (req.user?.viewerId) {
-    const updatedViewer = await prisma.viewer.update({
-      where: { id: req.user.viewerId },
-      data: { tokenVersion: { increment: 1 } },
-      select: { twitchUserId: true },
+  try {
+    // 第 6 輪審查 AY：token 列刪除與 tokenVersion 遞增必須同一個 tx。
+    // 全有全無下，proxy 重試拿到 401（tokenVersion 已不符）就代表後端
+    // 已撤銷；tx 失敗回 500 且不先清 cookie，refresh cookie 還能重試。
+    // token 刪除不依 role 分支，viewerId/streamerId 任一命中都刪。
+    await prisma.$transaction(async (tx) => {
+      if (viewerId && streamerId) {
+        const rows = await tx.$queryRaw<Array<{ accessToken: string }>>(
+          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamerId} RETURNING "accessToken"`
+        );
+        encryptedTokens = rows.map((row) => row.accessToken);
+      } else if (viewerId) {
+        const rows = await tx.$queryRaw<Array<{ accessToken: string }>>(
+          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken"`
+        );
+        encryptedTokens = rows.map((row) => row.accessToken);
+      } else if (streamerId) {
+        const rows = await tx.$queryRaw<Array<{ accessToken: string }>>(
+          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerId} RETURNING "accessToken"`
+        );
+        encryptedTokens = rows.map((row) => row.accessToken);
+      }
+
+      if (viewerId) {
+        const updatedViewer = await tx.viewer.update({
+          where: { id: viewerId },
+          data: { tokenVersion: { increment: 1 } },
+          select: { twitchUserId: true },
+        });
+        updatedTwitchUserId = updatedViewer.twitchUserId;
+      }
     });
+  } catch (error) {
+    logger.error("AuthAPI", "Logout transaction failed", error);
+    res.status(500).json({ error: "Logout failed" });
+    return;
+  }
 
-    refreshViewerAuthSnapshot(req.user.viewerId, [updatedViewer.twitchUserId]);
-
-    // 第 2 輪審查 H1：登出後已開的 socket 也要斷線，否則 tokenVersion 失效了
-    // 還繼續收 viewer 房間的事件（經 Redis adapter 也有效）。
+  if (viewerId && updatedTwitchUserId) {
+    refreshViewerAuthSnapshot(viewerId, [updatedTwitchUserId]);
     try {
-      webSocketGateway.disconnectViewerSockets(req.user.viewerId);
+      webSocketGateway.disconnectViewerSockets(viewerId);
     } catch (err) {
       logger.warn("AuthAPI", "Failed to disconnect viewer sockets on logout:", err);
     }
   }
 
-  // 刪 DB 列之前先查出加密 accessToken，res.json 之後再向 Twitch 撤銷（M1）。
-  // select 的 where 條件必須和 deleteMany 完全一致。Twitch 刷新 token 對
-  // confidential client 不過期，只刪 DB 列不夠，Twitch 端也要失效。
-  let encryptedTokens: string[] = [];
-  if (req.user?.role === "viewer" && req.user.viewerId) {
-    const rows = await prisma.twitchToken.findMany({
-      where: { viewerId: req.user.viewerId },
-      select: { accessToken: true },
-    });
-    encryptedTokens = rows.map((row) => row.accessToken);
-    await prisma.twitchToken.deleteMany({
-      where: { viewerId: req.user.viewerId },
-    });
-  } else if (req.user?.role === "streamer" && req.user.streamerId) {
-    const rows = await prisma.twitchToken.findMany({
-      where: { streamerId: req.user.streamerId },
-      select: { accessToken: true },
-    });
-    encryptedTokens = rows.map((row) => row.accessToken);
-    await prisma.twitchToken.deleteMany({
-      where: { streamerId: req.user.streamerId },
-    });
-  }
-
+  clearAuthCookies(res);
   res.json({ message: "Logged out successfully" });
 
-  // 回應已送出；撤銷是 best-effort（Twitch 卡住有 5 秒逾時，函式本身不 reject），
-  // 失敗不影響登出結果。await 而不用 void：保留測試可觀測性；外層再包 catch，
-  // 防範未來有人改壞 revoke 讓它 reject 時，Express 5 的 error handler 在
-  // header 已送出時直接 destroy socket。
   await revokeTwitchTokensBestEffort(encryptedTokens).catch((err) => {
     logger.warn("AuthAPI", "Failed to revoke Twitch tokens on logout:", err);
   });

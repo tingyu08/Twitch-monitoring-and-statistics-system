@@ -135,7 +135,19 @@ describe("useExtensionSync", () => {
       await result.current.syncToExtension();
     });
 
-    expect(postMessageSpy).not.toHaveBeenCalled();
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),
+      expect.anything()
+    );
+  });
+
+  it("pings extension after listener mounts so a missed READY can recover", () => {
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    renderHook(() => useExtensionSync(null));
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      { type: "BMAD_PING" },
+      window.location.origin
+    );
   });
 
   it("auto-syncs when user is logged in and extension becomes installed", async () => {

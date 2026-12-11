@@ -29,6 +29,8 @@ describe("auth.routes", () => {
   let prismaMock: {
     viewer: { update: jest.Mock };
     twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
+    $queryRaw: jest.Mock;
+    $transaction: jest.Mock;
   };
   let getFollowedChannelsMock: jest.Mock;
   let loggerMock: { info: jest.Mock; warn: jest.Mock; error: jest.Mock };
@@ -81,6 +83,10 @@ describe("auth.routes", () => {
         deleteMany: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(prismaMock)
+      ),
     };
     revokeMock = jest.fn().mockResolvedValue(undefined);
     getFollowedChannelsMock = jest.fn();
@@ -359,9 +365,9 @@ describe("auth.routes", () => {
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4", [
       "tw-updated",
     ]);
-    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
-      where: { viewerId: "viewer-4" },
-    });
+    expect(prismaMock.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({ values: ["viewer-4"] })
+    );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 
@@ -379,9 +385,9 @@ describe("auth.routes", () => {
 
     await routesModule.logoutHandler(req, res);
 
-    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
-      where: { streamerId: "streamer-1" },
-    });
+    expect(prismaMock.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({ values: ["streamer-1"] })
+    );
     expect(prismaMock.viewer.update).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
@@ -412,11 +418,11 @@ describe("auth.routes", () => {
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5", [
       "tw-updated",
     ]);
-    // twitchToken 刪除行為維持依 role：streamer 依 streamerId 刪除
-    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledTimes(1);
-    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
-      where: { streamerId: "streamer-2" },
-    });
+    // 第 6 輪 AY：token 刪除不依 role，viewerId OR streamerId 一次刪
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaMock.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({ values: ["viewer-5", "streamer-2"] })
+    );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 
@@ -434,7 +440,7 @@ describe("auth.routes", () => {
     await routesModule.logoutHandler(req, res);
 
     expect(prismaMock.viewer.update).not.toHaveBeenCalled();
-    expect(prismaMock.twitchToken.deleteMany).not.toHaveBeenCalled();
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
@@ -452,21 +458,16 @@ describe("auth.routes", () => {
       status: jest.fn().mockReturnThis(),
     } as any;
 
-    prismaMock.twitchToken.findMany.mockResolvedValueOnce([
+    prismaMock.$queryRaw.mockResolvedValueOnce([
       { accessToken: "enc-1" },
       { accessToken: "enc-2" },
     ]);
 
     await routesModule.logoutHandler(req, res);
 
-    // select 的 where 條件必須和 deleteMany 完全一致
-    expect(prismaMock.twitchToken.findMany).toHaveBeenCalledWith({
-      where: { viewerId: "viewer-4" },
-      select: { accessToken: true },
-    });
-    expect(prismaMock.twitchToken.deleteMany).toHaveBeenCalledWith({
-      where: { viewerId: "viewer-4" },
-    });
+    expect(prismaMock.$queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({ values: ["viewer-4"] })
+    );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
     expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-2"]);
   });
@@ -485,12 +486,24 @@ describe("auth.routes", () => {
       status: jest.fn().mockReturnThis(),
     } as any;
 
-    prismaMock.twitchToken.findMany.mockResolvedValueOnce([{ accessToken: "enc-9" }]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-9" }]);
     revokeMock.mockRejectedValueOnce(new Error("twitch down"));
 
     await expect(routesModule.logoutHandler(req, res)).resolves.toBeUndefined();
 
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
     expect(revokeMock).toHaveBeenCalledWith(["enc-9"]);
+  });
+  it("logoutHandler returns 500 and does not clear cookies when transaction fails", async () => {
+    const req = { user: { role: "viewer", viewerId: "viewer-7" } } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.$transaction.mockRejectedValueOnce(new Error("db down"));
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ error: "Logout failed" });
+    expect(clearAuthCookiesMock).not.toHaveBeenCalled();
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,7 @@
+jest.mock("../../db/prisma", () => ({
+  prisma: { viewer: { findUnique: jest.fn() } },
+}));
+
 jest.mock("socket.io", () => ({
   Server: jest.fn(),
 }));

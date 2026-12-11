@@ -6,6 +6,7 @@ import { logger } from "../utils/logger";
 import { getRedisClient } from "../utils/redis-client";
 import { verifySocketToken } from "../modules/auth/jwt.utils";
 import { getViewerAuthSnapshotById } from "../modules/viewer/viewer-auth-snapshot.service";
+import { prisma } from "../db/prisma";
 
 // 第 2 輪審查 H1：每條 socket 最多加入的 channel 房間數，防 room-flooding。
 const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
@@ -58,6 +59,7 @@ export class WebSocketGateway {
           return next(new Error("socket token invalidated"));
         }
         socket.data.viewerId = payload.viewerId;
+        socket.data.tokenVersion = payload.tokenVersion;
         next();
       } catch (err) {
         next(err instanceof Error ? err : new Error("socket auth failed"));
@@ -139,6 +141,22 @@ export class WebSocketGateway {
     const viewerId = socket.data.viewerId as string | undefined;
     if (viewerId) {
       socket.join(`viewer:${viewerId}`);
+      // 第 6 輪審查 AY：handshake 可能合併到登出前開始的 snapshot fill，
+      // 在 disconnectViewerSockets 之後才 join。join 後以不經快取的 DB
+      // tokenVersion 再驗一次；登出若在 revalidate 後才發生，socket 已在
+      // room 內，會被 disconnectViewerSockets 抓到。DB 出錯 fail closed。
+      const tokenVersion = socket.data.tokenVersion as number | undefined;
+      void prisma.viewer
+        .findUnique({ where: { id: viewerId }, select: { tokenVersion: true } })
+        .then((viewer) => {
+          if (!viewer || viewer.tokenVersion !== tokenVersion) {
+            socket.disconnect(true);
+          }
+        })
+        .catch((err) => {
+          logger.warn("WebSocket", "Socket token revalidation failed, disconnecting", err);
+          socket.disconnect(true);
+        });
     }
 
     // P1 Memory: Join channel-specific rooms for targeted broadcasting

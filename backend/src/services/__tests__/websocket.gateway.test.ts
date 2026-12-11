@@ -1,3 +1,7 @@
+jest.mock("../../db/prisma", () => ({
+  prisma: { viewer: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 1 }) } },
+}));
+
 jest.mock("../../utils/logger", () => ({
   logger: {
     debug: jest.fn(),
@@ -250,7 +254,7 @@ describe("WebSocketGateway", () => {
       id: "sock-1",
       // Since e4efefb (H1) the io.use auth middleware stores the verified viewerId in
       // socket.data and handleConnection reads it (websocket.gateway.ts:139).
-      data: { viewerId: "v1" },
+      data: { viewerId: "v1", tokenVersion: 1 },
       // H1 room-flood limit reads socket.rooms (websocket.gateway.ts:149-150).
       rooms: new Set<string>(),
       on: jest.fn((event: string, cb: (...args: unknown[]) => void) => {
@@ -259,6 +263,7 @@ describe("WebSocketGateway", () => {
       join: jest.fn(),
       leave: jest.fn(),
       emit: jest.fn(),
+      disconnect: jest.fn(),
     };
     const gateway = new WebSocketGateway();
 
@@ -435,5 +440,27 @@ describe("WebSocketGateway", () => {
         data: { twitchChannelId: "tw-only", title: "update" },
       },
     ]);
+  });
+  it("disconnects socket when DB tokenVersion changed after handshake", async () => {
+    const { prisma } = jest.requireMock("../../db/prisma");
+    prisma.viewer.findUnique.mockResolvedValueOnce({ tokenVersion: 2 });
+    const socket = {
+      id: "sock-stale",
+      data: { viewerId: "v1", tokenVersion: 1 },
+      rooms: new Set<string>(),
+      on: jest.fn(),
+      join: jest.fn(),
+      leave: jest.fn(),
+      emit: jest.fn(),
+      disconnect: jest.fn(),
+    };
+    const gateway = new WebSocketGateway();
+
+    (gateway as any).handleConnection(socket);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(socket.join).toHaveBeenCalledWith("viewer:v1");
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 });
