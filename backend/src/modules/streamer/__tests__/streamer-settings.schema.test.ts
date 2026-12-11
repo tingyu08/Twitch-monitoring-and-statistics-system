@@ -78,4 +78,24 @@ describe("streamer-settings.schema", () => {
       expect(parse(["emoji\u{1F600}"]).success).toBe(false);
     });
   });
+
+  // 第 6 輪審查 CG N2：Twitch 合法語言碼（含小寫地區碼、asl、other）要能通過。
+  it.each(["zh", "zh-hk", "zh-TW", "en", "asl", "other"])("accepts language %s", (language) => {
+    expect(updateSettingsSchema.body.safeParse({ language }).success).toBe(true);
+    expect(
+      createTemplateSchema.body.safeParse({ templateName: "T", title: "Title", language }).success
+    ).toBe(true);
+    expect(updateTemplateSchema.body.safeParse({ language }).success).toBe(true);
+  });
+
+  it.each(["", "english", "zh_tw", "zh-hant", "e", "OTHER1"])("rejects language %s", (language) => {
+    expect(updateSettingsSchema.body.safeParse({ language }).success).toBe(false);
+  });
+
+  // 第 6 輪審查 CG N3：gameId "" 代表清除分類，updateSettings 要放行。
+  it("allows clearing the game category with an empty gameId", () => {
+    const parsed = updateSettingsSchema.body.parse({ gameId: "" });
+    expect(parsed).toEqual({ gameId: "" });
+    expect(updateSettingsSchema.body.safeParse({ gameId: "x".repeat(65) }).success).toBe(false);
+  });
 });

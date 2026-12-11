@@ -284,7 +284,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
-          gameId: selectedGame?.id,
+          // 第 6 輪審查 CG N3：原本有分類、現在清空時送 ""，後端轉給 Twitch
+          // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
+          gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
           tags,
         }),
       });

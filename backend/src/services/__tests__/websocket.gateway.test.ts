@@ -463,4 +463,78 @@ describe("WebSocketGateway", () => {
     expect(socket.join).toHaveBeenCalledWith("viewer:v1");
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
+
+  // 第 6 輪審查 CG N1：channelId 只收 1..64 字元英數與 -_，不合格忽略且 log 不帶原始值。
+  it("ignores invalid join/leave-channel payloads without logging the raw value", () => {
+    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    const socket = {
+      id: "sock-n1",
+      data: {},
+      rooms: new Set<string>(),
+      on: jest.fn((event: string, cb: (...args: unknown[]) => void) => {
+        handlers[event] = cb;
+      }),
+      join: jest.fn(),
+      leave: jest.fn(),
+      emit: jest.fn(),
+      disconnect: jest.fn(),
+    };
+    const gateway = new WebSocketGateway();
+    (gateway as any).handleConnection(socket);
+    (logger.debug as jest.Mock).mockClear();
+    (logger.warn as jest.Mock).mockClear();
+
+    const huge = "x".repeat(100_000);
+    const invalid: unknown[] = [
+      huge,
+      { channelId: huge },
+      "a".repeat(65),
+      "has space",
+      "chan:nested",
+      "",
+      123,
+      null,
+      undefined,
+      { channelId: 42 },
+      ["c1"],
+    ];
+    for (const payload of invalid) {
+      handlers["join-channel"](payload);
+      handlers["leave-channel"](payload);
+    }
+
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(socket.leave).not.toHaveBeenCalled();
+    const logged = JSON.stringify([
+      (logger.debug as jest.Mock).mock.calls,
+      (logger.warn as jest.Mock).mock.calls,
+    ]);
+    expect(logged).not.toContain("xxxxxxxxxx");
+    expect(logged).not.toContain("has space");
+
+    // 合法值：DB uuid、Twitch 數字 ID、剛好 64 字元
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    handlers["join-channel"](uuid);
+    handlers["join-channel"]({ channelId: "141981764" });
+    handlers["join-channel"]("a".repeat(64));
+    handlers["leave-channel"](uuid);
+    expect(socket.join).toHaveBeenCalledWith(`channel:${uuid}`);
+    expect(socket.join).toHaveBeenCalledWith("channel:141981764");
+    expect(socket.join).toHaveBeenCalledWith(`channel:${"a".repeat(64)}`);
+    expect(socket.leave).toHaveBeenCalledWith(`channel:${uuid}`);
+  });
+
+  it("caps incoming socket packet size at 16KB", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require("http") as typeof import("http");
+    const gateway = new WebSocketGateway();
+    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValue(undefined);
+    const server = http.createServer();
+
+    gateway.initialize(server);
+
+    expect((gateway as any).io.engine.opts.maxHttpBufferSize).toBe(16 * 1024);
+    await gateway.shutdown();
+    server.close();
+  });
 });

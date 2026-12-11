@@ -346,6 +346,18 @@ describe("StreamerSettingsService", () => {
       );
     });
 
+    // 第 6 輪審查 CG N3：gameId "" 要原樣送給 Twitch（game_id: "" 代表移除分類）。
+    it("forwards empty gameId to Twitch to clear the category", async () => {
+      fetchMock.mockResolvedValue(mockResponse({ ok: true, status: 204 }));
+
+      await service.updateChannelInfo("streamer-1", { gameId: "" });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.twitch.tv/helix/channels?broadcaster_id=broadcaster-1",
+        expect.objectContaining({ body: JSON.stringify({ game_id: "" }) })
+      );
+    });
+
     it("logs API text body and throws when update fails", async () => {
       fetchMock.mockResolvedValue(
         mockResponse({ ok: false, status: 400, text: "invalid request payload" })

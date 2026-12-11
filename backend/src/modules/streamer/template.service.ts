@@ -6,6 +6,8 @@ export interface CreateTemplateDto {
   gameId?: string;
   gameName?: string;
   tags?: string[];
+  // 第 6 輪審查 CG N2：schema 已收 language，接進 DTO 才會存進 DB。
+  language?: string;
 }
 
 export interface UpdateTemplateDto {
@@ -14,6 +16,8 @@ export interface UpdateTemplateDto {
   gameId?: string;
   gameName?: string;
   tags?: string[];
+  // 第 6 輪審查 CG N2：schema 已收 language，接進 DTO 才會存進 DB。
+  language?: string;
 }
 
 export interface TemplateResponse {
@@ -23,6 +27,7 @@ export interface TemplateResponse {
   gameId: string | null;
   gameName: string | null;
   tags: string[];
+  language: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +45,7 @@ export class TemplateService {
         gameId: data.gameId,
         gameName: data.gameName,
         tags: data.tags ? JSON.stringify(data.tags) : null,
+        language: data.language,
       },
     });
 
@@ -94,6 +100,7 @@ export class TemplateService {
         gameId: data.gameId,
         gameName: data.gameName,
         tags: data.tags ? JSON.stringify(data.tags) : undefined,
+        language: data.language,
       },
     });
 
@@ -126,6 +133,7 @@ export class TemplateService {
     gameId: string | null;
     gameName: string | null;
     tags: string | null;
+    language: string | null;
     createdAt: Date;
     updatedAt: Date;
   }): TemplateResponse {
@@ -136,6 +144,7 @@ export class TemplateService {
       gameId: template.gameId,
       gameName: template.gameName,
       tags: template.tags ? JSON.parse(template.tags) : [],
+      language: template.language,
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,
     };

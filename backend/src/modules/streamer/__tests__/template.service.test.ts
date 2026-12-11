@@ -258,4 +258,41 @@ describe("TemplateService", () => {
 
     await expect(service.create("streamer-1", { templateName: "X" })).rejects.toThrow("db failed");
   });
+
+  // 第 6 輪審查 CG N2：language 要真的寫進 DB 並回傳。
+  it("persists and returns language on create and update", async () => {
+    const row = {
+      id: "tpl-lang",
+      templateName: "Lang",
+      title: "Title",
+      gameId: null as string | null,
+      gameName: null as string | null,
+      tags: null as string | null,
+      language: "zh-hk",
+      createdAt: now,
+      updatedAt: now,
+    };
+    (prisma.streamerSettingTemplate.create as jest.Mock).mockResolvedValue(row);
+    const created = await service.create("streamer-1", {
+      templateName: "Lang",
+      title: "Title",
+      language: "zh-hk",
+    });
+    expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ language: "zh-hk" }),
+    });
+    expect(created.language).toBe("zh-hk");
+
+    (prisma.streamerSettingTemplate.findFirst as jest.Mock).mockResolvedValue(row);
+    (prisma.streamerSettingTemplate.update as jest.Mock).mockResolvedValue({
+      ...row,
+      language: "other",
+    });
+    const updated = await service.update("tpl-lang", "streamer-1", { language: "other" });
+    expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
+      where: { id: "tpl-lang" },
+      data: expect.objectContaining({ language: "other" }),
+    });
+    expect(updated?.language).toBe("other");
+  });
 });

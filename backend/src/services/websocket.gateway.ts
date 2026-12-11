@@ -11,6 +11,21 @@ import { prisma } from "../db/prisma";
 // 第 2 輪審查 H1：每條 socket 最多加入的 channel 房間數，防 room-flooding。
 const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
 
+// 第 6 輪審查 CG N1：join/leave-channel 的 channelId 可能是 DB uuid 或
+// Twitch 數字 ID，只接受 1..64 字元的英數與 -_，擋超長字串佔記憶體與灌 log。
+const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+// 第 6 輪審查 CG N1：client 送上來的事件只有 join/leave-channel 這類小 payload，
+// 單一封包上限從預設 1MB 降到 16KB。
+const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
+
+function parseChannelId(payload: unknown): string | null {
+  const channelId =
+    typeof payload === "string"
+      ? payload
+      : (payload as { channelId?: unknown } | null | undefined)?.channelId;
+  return typeof channelId === "string" && CHANNEL_ID_PATTERN.test(channelId) ? channelId : null;
+}
+
 interface ViewerChannelStats {
   channelId: string;
   messageCount: number;
@@ -80,6 +95,7 @@ export class WebSocketGateway {
       // P1 Memory: Optimize for Zeabur free tier
       pingTimeout: 60000,
       pingInterval: 25000,
+      maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
     });
 
     this.registerAuthMiddleware();
@@ -162,29 +178,34 @@ export class WebSocketGateway {
     }
 
     // P1 Memory: Join channel-specific rooms for targeted broadcasting
-    socket.on("join-channel", (payload: string | { channelId?: string }) => {
-      const channelId = typeof payload === "string" ? payload : payload?.channelId;
-      if (channelId && typeof channelId === "string") {
-        // 第 2 輪審查 H1：每條 socket 的 channel 房間數上限，防 room-flooding。
-        const channelRooms = [...socket.rooms].filter((room) => room.startsWith("channel:"));
-        if (!socket.rooms.has(`channel:${channelId}`) && channelRooms.length >= MAX_CHANNEL_ROOMS_PER_SOCKET) {
-          logger.warn(
-            "WebSocket",
-            `Client ${socket.id} reached channel room limit (${MAX_CHANNEL_ROOMS_PER_SOCKET}), ignoring join-channel: ${channelId}`
-          );
-          return;
-        }
-        socket.join(`channel:${channelId}`);
-        // logger.debug("WebSocket", `Client ${socket.id} joined room: channel:${channelId}`);
+    socket.on("join-channel", (payload: unknown) => {
+      const channelId = parseChannelId(payload);
+      if (!channelId) {
+        // 第 6 輪審查 CG N1：不合格直接忽略，log 不帶原始值。
+        logger.debug("WebSocket", `Client ${socket.id} sent invalid join-channel payload (ignored)`);
+        return;
       }
+      // 第 2 輪審查 H1：每條 socket 的 channel 房間數上限，防 room-flooding。
+      const channelRooms = [...socket.rooms].filter((room) => room.startsWith("channel:"));
+      if (
+        !socket.rooms.has(`channel:${channelId}`) &&
+        channelRooms.length >= MAX_CHANNEL_ROOMS_PER_SOCKET
+      ) {
+        logger.warn(
+          "WebSocket",
+          `Client ${socket.id} reached channel room limit (${MAX_CHANNEL_ROOMS_PER_SOCKET}), ignoring join-channel: ${channelId}`
+        );
+        return;
+      }
+      socket.join(`channel:${channelId}`);
     });
 
     // P1 Memory: Leave channel room when no longer needed
-    socket.on("leave-channel", (payload: string | { channelId?: string }) => {
-      const channelId = typeof payload === "string" ? payload : payload?.channelId;
-      if (channelId && typeof channelId === "string") {
+    socket.on("leave-channel", (payload: unknown) => {
+      // 第 6 輪審查 CG N1：與 join-channel 同樣驗證格式。
+      const channelId = parseChannelId(payload);
+      if (channelId) {
         socket.leave(`channel:${channelId}`);
-        // logger.debug("WebSocket", `Client ${socket.id} left room: channel:${channelId}`);
       }
     });
 

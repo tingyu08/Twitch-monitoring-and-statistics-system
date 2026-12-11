@@ -718,6 +718,54 @@ describe("StreamSettingsEditor", () => {
       expect(mockToastError).toHaveBeenCalledWith("templateDeleteError");
     });
   });
+
+  // 第 6 輪審查 CG N3：原本有分類、清空後儲存要送 gameId ""，讓後端移除 Twitch 分類。
+  it('sends gameId "" when an existing category is cleared', async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Old Game");
+
+    await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
+    const settingsPost = (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+    );
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({
+      title: "Current title",
+      gameId: "",
+      tags: ["alpha"],
+    });
+  });
+
+  it("omits gameId when there was no category to begin with", async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/streamer/settings") && !init?.method) {
+        return Promise.resolve(
+          createJsonResponse({ title: "Current title", gameId: "", gameName: "", tags: [], language: "zh" })
+        );
+      }
+      if (url.endsWith("/api/streamer/templates") && !init?.method) {
+        return Promise.resolve(createJsonResponse([]));
+      }
+      return Promise.resolve(createJsonResponse({ success: true }));
+    });
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
+    const settingsPost = (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+    );
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).not.toHaveProperty("gameId");
+  });
 });
 
 function createJsonResponse(payload: unknown) {

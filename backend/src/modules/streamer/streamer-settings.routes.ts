@@ -10,32 +10,35 @@ import {
 
 const router = Router();
 
-// 所有路由都需要認證
-router.use(requireAuth());
+// 第 6 輪審查 CG N4：原本 router.use(requireAuth()) 掛在 streamer router 的 "/"，
+// 會攔下所有 /api/streamer/* 請求，連後面的公開 /:streamerId/* 端點也要登入。
+// 改成逐路由 requireAuth，只保護本檔的設定 / 模板端點。
 
 // ========== 頻道設定 ==========
 
 // GET /api/streamer/settings - 獲取當前頻道設定
-router.get("/settings", (req, res) => streamerSettingsController.getSettings(req, res));
+router.get("/settings", requireAuth(), (req, res) => streamerSettingsController.getSettings(req, res));
 
 // POST /api/streamer/settings - 更新頻道設定
 router.post(
   "/settings",
+  requireAuth(),
   validateRequest(updateSettingsSchema),
   (req, res) => streamerSettingsController.updateSettings(req, res)
 );
 
 // GET /api/streamer/games/search?q=xxx - 搜尋遊戲分類
-router.get("/games/search", (req, res) => streamerSettingsController.searchGames(req, res));
+router.get("/games/search", requireAuth(), (req, res) => streamerSettingsController.searchGames(req, res));
 
 // ========== 設定模板 ==========
 
 // GET /api/streamer/templates - 列出所有模板
-router.get("/templates", (req, res) => streamerSettingsController.listTemplates(req, res));
+router.get("/templates", requireAuth(), (req, res) => streamerSettingsController.listTemplates(req, res));
 
 // POST /api/streamer/templates - 建立模板
 router.post(
   "/templates",
+  requireAuth(),
   validateRequest(createTemplateSchema),
   (req, res) => streamerSettingsController.createTemplate(req, res)
 );
@@ -43,11 +46,12 @@ router.post(
 // PUT /api/streamer/templates/:id - 更新模板
 router.put(
   "/templates/:id",
+  requireAuth(),
   validateRequest(updateTemplateSchema),
   (req, res) => streamerSettingsController.updateTemplate(req, res)
 );
 
 // DELETE /api/streamer/templates/:id - 刪除模板
-router.delete("/templates/:id", (req, res) => streamerSettingsController.deleteTemplate(req, res));
+router.delete("/templates/:id", requireAuth(), (req, res) => streamerSettingsController.deleteTemplate(req, res));
 
 export default router;
