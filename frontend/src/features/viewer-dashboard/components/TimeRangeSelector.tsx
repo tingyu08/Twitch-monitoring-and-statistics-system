@@ -81,7 +81,12 @@ export function TimeRangeSelector({
         </div>
 
         <div className="flex items-center">
-          <DateRangePicker onRangeSelect={onCustomRangeChange} disabled={disabled} />
+          {/* 第 6 輪審查 BW：切回預設範圍時讓選擇器重設 */}
+          <DateRangePicker
+            onRangeSelect={onCustomRangeChange}
+            disabled={disabled}
+            active={currentRange === "custom"}
+          />
         </div>
       </div>
 

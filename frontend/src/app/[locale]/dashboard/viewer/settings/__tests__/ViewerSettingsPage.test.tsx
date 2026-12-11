@@ -244,6 +244,8 @@ describe("ViewerSettingsPage", () => {
     });
     expect(screen.getByText("設定已儲存")).toBeInTheDocument();
 
+    // 第 6 輪審查 BW：同意開關要等 pref/status 載入成功才啟用。
+    await waitFor(() => expect(toggles[1]).toBeEnabled());
     await user.click(toggles[1]);
 
     await waitFor(() => {
@@ -446,6 +448,98 @@ describe("ViewerSettingsPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  // 第 6 輪審查 BW：pref/status 失敗時 settings 是 {}，以前開關全顯示「關閉」、
+  // 可點且出現 Impact 警告（實際預設全開）。現在要停用、不顯示 Impact 並提示錯誤。
+  it("shows a load error and disables consent switches when pref/status fails", async () => {
+    const user = userEvent.setup();
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method) {
+        return Promise.reject(new Error("pref fail"));
+      }
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve({ hasPendingDeletion: false });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+
+    const alert = await screen.findByText("settings.privacy.consentLoadError");
+    expect(alert).toHaveAttribute("role", "alert");
+    const chatSwitch = screen.getByRole("button", { name: "settings.privacy.collectChatMessages" });
+    const dailySwitch = screen.getByRole("button", {
+      name: "settings.privacy.collectDailyWatchTime",
+    });
+    expect(chatSwitch).toBeDisabled();
+    expect(dailySwitch).toBeDisabled();
+    expect(screen.queryByText(/settings\.privacy\.\w+Impact/)).not.toBeInTheDocument();
+    await user.click(chatSwitch);
+    expect(httpClient).not.toHaveBeenCalledWith(
+      "/api/viewer/pref/status",
+      expect.objectContaining({ method: "PATCH" })
+    );
+    // 其他區塊不受影響
+    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
+  });
+
+  it("treats a pref/status payload without settings as a load failure", async () => {
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method) {
+        return Promise.resolve({ error: "boom" });
+      }
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve({ hasPendingDeletion: false });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+
+    expect(await screen.findByText("settings.privacy.consentLoadError")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+    ).toBeDisabled();
+  });
+
+  it("keeps consent switches disabled without impact warnings while pref/status loads", async () => {
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method) {
+        return new Promise(() => undefined);
+      }
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve({ hasPendingDeletion: false });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+    await screen.findByText("settings.privacy.title");
+
+    expect(
+      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "settings.privacy.collectDailyWatchTime" })
+    ).toBeDisabled();
+    expect(screen.queryByText(/settings\.privacy\.\w+Impact/)).not.toBeInTheDocument();
+    expect(screen.queryByText("settings.privacy.consentLoadError")).not.toBeInTheDocument();
+  });
+
+  it("shows impact warnings only for disabled consents once pref/status loads", async () => {
+    render(<ViewerSettingsPage />);
+
+    const chatSwitch = await screen.findByRole("button", {
+      name: "settings.privacy.collectChatMessages",
+    });
+    await waitFor(() => expect(chatSwitch).toBeEnabled());
+    // 預設 mock：collectChatMessages=false → 顯示 Impact；collectDailyWatchTime=true → 不顯示
+    expect(screen.getByText(/settings\.privacy\.collectChatMessagesImpact/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/settings\.privacy\.collectDailyWatchTimeImpact/)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("settings.privacy.consentLoadError")).not.toBeInTheDocument();
+  });
+
   it("allows dismissing the delete confirmation modal", async () => {
     const user = userEvent.setup();
     render(<ViewerSettingsPage />);
@@ -489,6 +583,11 @@ describe("ViewerSettingsPage", () => {
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
+    // 第 6 輪審查 BW：同意開關也視為未載入
+    expect(screen.getByText("settings.privacy.consentLoadError")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+    ).toBeDisabled();
 
     errorSpy.mockRestore();
   });

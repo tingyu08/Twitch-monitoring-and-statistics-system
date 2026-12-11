@@ -82,6 +82,11 @@ export default function ViewerSettingsPage() {
   const [pauseLoaded, setPauseLoaded] = useState(false);
   const [pauseLoadError, setPauseLoadError] = useState(false);
   const [deletionStatusError, setDeletionStatusError] = useState(false);
+  // 第 6 輪審查 BW：pref/status 讀取失敗或載入中時 settings 是 {}，各開關顯示
+  // 「關閉」且可點，但實際預設是全開，會誤導使用者。比照 BQ pauseCollection：
+  // 未載入成功時停用開關、不顯示 Impact 警告，失敗時顯示錯誤。
+  const [consentLoaded, setConsentLoaded] = useState(false);
+  const [consentLoadError, setConsentLoadError] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionStatus, setDeletionStatus] = useState<{
     hasPendingDeletion: boolean;
@@ -124,8 +129,13 @@ export default function ViewerSettingsPage() {
         Promise.resolve(viewerApi.getPrivacySettings()).catch(() => null),
       ]);
 
-      if (consentData) {
-        setSettings(consentData.settings || {});
+      // 第 6 輪審查 BW：只有拿到 settings 物件才算載入成功。
+      if (consentData && consentData.settings && typeof consentData.settings === "object") {
+        setSettings(consentData.settings);
+        setConsentLoaded(true);
+        setConsentLoadError(false);
+      } else {
+        setConsentLoadError(true);
       }
       // 第 6 輪審查 BQ：getPrivacySettings 失敗回 null（不 throw），要明確判斷。
       if (privacySettings && typeof privacySettings.pauseCollection === "boolean") {
@@ -149,6 +159,8 @@ export default function ViewerSettingsPage() {
       // 第 6 輪審查 BQ：整批失敗時兩項狀態都視為未載入。
       setPauseLoadError(true);
       setDeletionStatusError(true);
+      // 第 6 輪審查 BW：整批失敗時同意設定也視為未載入。
+      setConsentLoadError(true);
     } finally {
       setPrivacyLoading(false);
     }
@@ -156,6 +168,8 @@ export default function ViewerSettingsPage() {
 
   // 切換設定
   const handleToggle = async (key: string) => {
+    // 第 6 輪審查 BW：狀態未載入成功時不可切換（不知道目前值）。
+    if (!consentLoaded) return;
     const newValue = !settings[key];
     const newSettings = { ...settings, [key]: newValue };
     setSettings(newSettings);
@@ -449,6 +463,12 @@ export default function ViewerSettingsPage() {
           <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
             {t("settings.privacy.title")}
           </h2>
+          {/* 第 6 輪審查 BW：同意設定載入失敗提示 */}
+          {consentLoadError && (
+            <div role="alert" className="text-red-600 dark:text-red-400 text-sm mb-4">
+              {t("settings.privacy.consentLoadError")}
+            </div>
+          )}
           <div className="space-y-6">
             {privacyCategories.map((category) => (
               <div
@@ -482,7 +502,7 @@ export default function ViewerSettingsPage() {
                             {t("settings.privacy.notYetEffective")}
                           </div>
                         )}
-                        {!settings[setting.key] && (
+                        {consentLoaded && !settings[setting.key] && (
                           <div className="text-yellow-600 dark:text-yellow-400/80 text-xs mt-1">
                             ⚠️ {t(`settings.privacy.${setting.key}Impact`)}
                           </div>
@@ -491,10 +511,11 @@ export default function ViewerSettingsPage() {
 
                       <button
                         onClick={() => handleToggle(setting.key)}
-                        disabled={isSaving || !setting.enforced}
+                        disabled={isSaving || !setting.enforced || !consentLoaded}
+                        aria-label={t(`settings.privacy.${setting.key}`)}
                         className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
                           settings[setting.key] ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
-                        } ${isSaving || !setting.enforced ? "opacity-50" : ""}`}
+                        } ${isSaving || !setting.enforced || !consentLoaded ? "opacity-50" : ""}`}
                       >
                         <span
                           className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${

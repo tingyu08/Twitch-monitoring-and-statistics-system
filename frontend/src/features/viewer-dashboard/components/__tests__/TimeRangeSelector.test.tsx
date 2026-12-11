@@ -13,12 +13,15 @@ jest.mock("../DateRangePicker", () => ({
   DateRangePicker: ({
     onRangeSelect,
     disabled,
+    active,
   }: {
     onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
     disabled?: boolean;
+    active?: boolean;
   }) => (
     <button
       data-testid="date-range-picker"
+      data-active={String(active)}
       disabled={disabled}
       onClick={() =>
         onRangeSelect({
@@ -161,6 +164,27 @@ describe("TimeRangeSelector", () => {
     );
 
     expect(screen.getByText("custom")).toBeInTheDocument();
+  });
+
+  // 第 6 輪審查 BW：只有 currentRange 是 custom 時選擇器才算 active，切回預設會重設。
+  it("passes active to DateRangePicker based on currentRange", () => {
+    const { rerender } = render(
+      <TimeRangeSelector
+        currentRange="custom"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-active", "true");
+
+    rerender(
+      <TimeRangeSelector
+        currentRange="7"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-active", "false");
   });
 });
 

@@ -10,9 +10,15 @@ import "react-day-picker/dist/style.css";
 interface DateRangePickerProps {
   onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
   disabled?: boolean;
+  // 第 6 輪審查 BW：父層目前是否處於自訂範圍；切回預設時重設內部狀態。
+  active?: boolean;
 }
 
-export function DateRangePicker({ onRangeSelect, disabled = false }: DateRangePickerProps) {
+export function DateRangePicker({
+  onRangeSelect,
+  disabled = false,
+  active = true,
+}: DateRangePickerProps) {
   const t = useTranslations("datePicker");
   const localeStr = useLocale();
   const dateFnsLocale = localeStr === "zh-TW" ? zhTW : enUS;
@@ -54,6 +60,16 @@ export function DateRangePicker({ onRangeSelect, disabled = false }: DateRangePi
       setIsOpen(false);
     }
   }, [range]);
+
+  // 第 6 輪審查 BW：父層切到預設範圍後，選擇器仍顯示舊範圍，且 lastEmittedRef
+  // 去重會讓「再選回同一段」不觸發 callback。active 變 false 時清掉兩者。
+  // 只依賴 active，不碰 callback，不影響上面 BH 的防迴圈。
+  useEffect(() => {
+    if (!active) {
+      lastEmittedRef.current = null;
+      setRange(undefined);
+    }
+  }, [active]);
 
   const today = new Date();
   const defaultMonth = subDays(today, 30);

@@ -283,7 +283,8 @@
       "pauseCollection": "暫停資料收集",
       "pauseCollectionDesc": "暫停後將不再收集您的觀看時間與聊天記錄，恢復後繼續收集",
       "notYetEffective": "此開關尚未生效",
-      "pauseLoadError": "無法載入資料收集狀態，暫時無法變更此設定"
+      "pauseLoadError": "無法載入資料收集狀態，暫時無法變更此設定",
+      "consentLoadError": "無法載入資料收集偏好設定，暫時無法變更這些設定"
     },
     "dataSummary": {
       "title": "您的資料統計",
