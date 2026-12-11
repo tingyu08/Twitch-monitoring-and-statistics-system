@@ -158,6 +158,7 @@
     "all": "All",
     "custom": "Custom Date",
     "showingDays": "Showing data from the past {days} days",
+    "loadFailed": "Failed to load data for this range. Showing the previous range instead.",
     "customRange": "Custom range: {days} days"
   },
   "datePicker": {

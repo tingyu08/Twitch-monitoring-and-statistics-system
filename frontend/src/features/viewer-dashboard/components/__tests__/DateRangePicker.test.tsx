@@ -4,11 +4,16 @@ import userEvent from "@testing-library/user-event";
 import { DateRangePicker } from "../DateRangePicker";
 
 // 用假 DayPicker 直接觸發 onSelect，只驗證元件自己的狀態邏輯。
+// 第 6 輪審查 CD：元件改用 onSelect 第二個參數（點擊日期）自己組範圍，
+// 假元件依序點兩個日期。真 DayPicker 的流程見 DateRangePicker.real.test.tsx。
 jest.mock("react-day-picker", () => ({
-  DayPicker: ({ onSelect }: { onSelect: (range: { from: Date; to: Date }) => void }) => (
+  DayPicker: ({ onSelect }: { onSelect: (range: undefined, clicked: Date) => void }) => (
     <button
       type="button"
-      onClick={() => onSelect({ from: new Date(2025, 0, 1), to: new Date(2025, 0, 10) })}
+      onClick={() => {
+        onSelect(undefined, new Date(2025, 0, 1));
+        onSelect(undefined, new Date(2025, 0, 10));
+      }}
     >
       pick-fixed-range
     </button>

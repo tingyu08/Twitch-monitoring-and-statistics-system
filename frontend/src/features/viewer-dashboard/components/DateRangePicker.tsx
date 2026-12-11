@@ -2,10 +2,40 @@
 
 import { useState, useRef, useEffect } from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
-import { format, subDays, addDays, startOfDay } from "date-fns";
+import {
+  format,
+  subDays,
+  addDays,
+  startOfDay,
+  isBefore,
+  differenceInCalendarDays,
+} from "date-fns";
 import { zhTW, enUS } from "date-fns/locale";
 import { useTranslations, useLocale } from "next-intl";
 import "react-day-picker/dist/style.css";
+
+// 第 6 輪審查 CD：自訂範圍上限（含頭尾天數），與後端 MAX_STATS_RANGE_DAYS 一致。
+export const MAX_CUSTOM_RANGE_DAYS = 365;
+
+/**
+ * 第 6 輪審查 CD：自己算「點一個日期後的範圍」，不用 DayPicker v9 預設的 addToRange。
+ * - 預設（min=0）第一次點擊就回傳 { from: d, to: d }，單擊即送出單日並關閉。
+ * - 若改傳 min={1}，同一天點第二下會被清空，無法選單日。
+ * - 往回點（早於起點）不受 disabled.after 限制，可湊出超過 365 天的範圍。
+ * 規則：沒有起點或範圍已完整 → 以該日為新起點；已有起點 → 組成範圍（同日 = 單日），
+ * 超過上限則改以該日為新起點，不送出。
+ */
+export function nextRange(prev: DateRange | undefined, clicked: Date): DateRange {
+  const day = startOfDay(clicked);
+  if (!prev?.from || prev.to) {
+    return { from: day, to: undefined };
+  }
+  const [from, to] = isBefore(day, prev.from) ? [day, prev.from] : [prev.from, day];
+  if (differenceInCalendarDays(to, from) + 1 > MAX_CUSTOM_RANGE_DAYS) {
+    return { from: day, to: undefined };
+  }
+  return { from, to };
+}
 
 interface DateRangePickerProps {
   onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
@@ -165,14 +195,25 @@ export function DateRangePicker({
             mode="range"
             defaultMonth={defaultMonth}
             selected={range}
-            onSelect={setRange}
+            // 第 6 輪審查 CD：忽略 DayPicker 算好的範圍，只用點擊的日期自己組
+            onSelect={(_next, clicked) => setRange((prev) => nextRange(prev, clicked))}
             locale={dateFnsLocale}
-            disabled={{
-              after:
-                range?.from && !range?.to
-                  ? new Date(Math.min(today.getTime(), addDays(range.from, 364).getTime()))
-                  : today,
-            }}
+            // 第 6 輪審查 CD：選了起點後，前後都只開放上限內的日期
+            disabled={
+              range?.from && !range?.to
+                ? [
+                    {
+                      after: new Date(
+                        Math.min(
+                          today.getTime(),
+                          addDays(range.from, MAX_CUSTOM_RANGE_DAYS - 1).getTime()
+                        )
+                      ),
+                    },
+                    { before: subDays(range.from, MAX_CUSTOM_RANGE_DAYS - 1) },
+                  ]
+                : { after: today }
+            }
             numberOfMonths={1}
             showOutsideDays
             fixedWeeks

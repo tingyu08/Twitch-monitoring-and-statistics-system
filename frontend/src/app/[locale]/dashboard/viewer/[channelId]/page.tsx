@@ -62,6 +62,17 @@ export default function ViewerChannelStatsPage() {
 
   const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
 
+  // 第 6 輪審查 CD：換範圍失敗時不要整頁錯誤（選擇器會跟著消失、無法切回）。
+  // 記住上一個成功載入的範圍，失敗就退回去並在選擇器旁顯示錯誤；
+  // 完全沒有成功過（首次載入失敗）才整頁錯誤。
+  const [lastGoodRange, setLastGoodRange] = useState<{
+    timeRange: TimeRange;
+    customRange: CustomDateRange | null;
+  } | null>(null);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  // 退回時重掛選擇器，清掉自訂日期選擇器內的舊選取與去重狀態，失敗的範圍可再重選。
+  const [selectorResetKey, setSelectorResetKey] = useState(0);
+
   // 計算當前顯示的天數
   const getDisplayDays = () => {
     if (timeRange === "custom" && customRange) {
@@ -93,6 +104,28 @@ export default function ViewerChannelStatsPage() {
   const gameStats = result?.gameStats || null;
   const viewerTrends = result?.viewerTrends || null;
 
+  // 第 6 輪審查 CD：目前範圍成功載入（非 placeholder、無錯誤）就記下來
+  useEffect(() => {
+    if (stats && !isPlaceholderData && !queryError) {
+      setLastGoodRange((prev) =>
+        prev && prev.timeRange === timeRange && prev.customRange === customRange
+          ? prev
+          : { timeRange, customRange }
+      );
+    }
+  }, [stats, isPlaceholderData, queryError, timeRange, customRange]);
+
+  // 第 6 輪審查 CD：載入失敗且有可退回的範圍 → 退回並顯示行內錯誤
+  useEffect(() => {
+    if (!queryError || !lastGoodRange) return;
+    setRangeError(t("timeRange.loadFailed"));
+    setTimeRange(lastGoodRange.timeRange);
+    setCustomRange(lastGoodRange.customRange);
+    setSelectorResetKey((k) => k + 1);
+    // 只在錯誤出現時處理一次；lastGoodRange / t 變動不應重新觸發退回
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryError]);
+
   // 重定向未登入使用者
   useEffect(() => {
     if (!authLoading && !user) {
@@ -101,6 +134,7 @@ export default function ViewerChannelStatsPage() {
   }, [authLoading, user, router]);
 
   const handleRangeChange = (newRange: TimeRange) => {
+    setRangeError(null);
     setTimeRange(newRange);
 
     if (newRange !== "custom") {
@@ -109,6 +143,7 @@ export default function ViewerChannelStatsPage() {
   };
 
   const handleCustomRangeChange = useCallback((range: CustomDateRange) => {
+    setRangeError(null);
     setTimeRange("custom");
     setCustomRange((prev) =>
       prev &&
@@ -119,7 +154,10 @@ export default function ViewerChannelStatsPage() {
     );
   }, []);
 
-  if (authLoading || (isLoading && !result)) {
+  // 第 6 輪審查 CD：失敗但即將退回上一個成功範圍的那一幀，先顯示 spinner 而非整頁錯誤
+  const revertingAfterError = !!queryError && !!lastGoodRange && !stats;
+
+  if (authLoading || (isLoading && !result) || revertingAfterError) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
@@ -243,6 +281,7 @@ export default function ViewerChannelStatsPage() {
 
         <div className="mb-6 flex items-center justify-between flex-wrap gap-4">
           <TimeRangeSelector
+            key={selectorResetKey}
             currentRange={timeRange}
             onRangeChange={handleRangeChange}
             onCustomRangeChange={handleCustomRangeChange}
@@ -256,6 +295,13 @@ export default function ViewerChannelStatsPage() {
               <>{t("timeRange.showingDays", { days: getDisplayDays() })}</>
             )}
           </span>
+
+          {/* 第 6 輪審查 CD：換範圍失敗的行內錯誤，頁面與選擇器保留 */}
+          {rangeError && (
+            <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+              {rangeError}
+            </p>
+          )}
         </div>
 
         {/* 觀看統計摘要 */}

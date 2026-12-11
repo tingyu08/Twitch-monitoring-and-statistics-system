@@ -158,6 +158,7 @@
     "all": "全部",
     "custom": "自訂日期",
     "showingDays": "顯示過去 {days} 天的資料",
+    "loadFailed": "此範圍資料載入失敗，已改回先前的範圍。",
     "customRange": "自訂範圍：{days} 天"
   },
   "datePicker": {
