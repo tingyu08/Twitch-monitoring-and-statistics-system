@@ -495,7 +495,13 @@ async function flushEntries(
     // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
     // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
     const dailyDeltas = await tx.$queryRaw<
-      Array<{ viewerId: string; channelId: string; date: Date; deltaSeconds: number }>
+      Array<{
+        viewerId: string;
+        channelId: string;
+        date: Date;
+        oldWatchSeconds: number;
+        newWatchSeconds: number;
+      }>
     >(Prisma.sql`
       WITH old AS (
         SELECT "viewerId", "channelId", date, "watchSeconds"
@@ -520,7 +526,8 @@ async function flushEntries(
         RETURNING "viewerId", "channelId", date, "watchSeconds"
       )
       SELECT up."viewerId" AS "viewerId", up."channelId" AS "channelId", up.date AS date,
-        up."watchSeconds" - COALESCE(old."watchSeconds", 0) AS "deltaSeconds"
+        COALESCE(old."watchSeconds", 0) AS "oldWatchSeconds",
+        up."watchSeconds" AS "newWatchSeconds"
       FROM up
       LEFT JOIN old
         ON old."viewerId" = up."viewerId"
@@ -530,21 +537,53 @@ async function flushEntries(
     const deltaByKey = new Map(
       dailyDeltas.map((row) => [
         `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`,
-        row.deltaSeconds,
+        row,
       ])
     );
-    // 變化量可能為負（實測秒數小於被取代的估算值）。lifetime 不往下修：
-    // 當天的估算值在 nightly fold 之前還沒進 lifetime，負變化量會把沒加
-    // 過的秒數扣掉、造成低估；且 lifetime 各路徑皆不遞減（preventDecreases）。
-    // 取 max(0, delta)。既有漂移部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
-    const lifetimeRows = clamped.map((pending) => {
+    // 第 5 輪審查 AK：lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
+    // 舊寫法每批四捨五入，30 秒一批會變 1 分鐘，頻繁短 flush 系統性灌水。
+    // floor(new/60)-floor(old/60) 讓累計增量恰好等於 daily 總秒數的 floor，
+    // 餘數留在 daily 列裡自然結轉。變化量可能為負（實測秒數小於被取代的
+    // 估算值、或每日上限裁剪）：lifetime 不往下修，取 max(0, ...)。
+    // 既有灌水部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
+    // 同一配對本批跨兩天時先按配對聚合，避免同一 INSERT ... ON CONFLICT
+    // 出現重複 conflict key（PostgreSQL "cannot affect row a second time"）。
+    const lifetimeByPair = new Map<
+      string,
+      { viewerId: string; channelId: string; lastWatchedAt: Date; watchMinutes: number }
+    >();
+    for (const pending of clamped) {
       const key = `${pending.viewerId}:${pending.channelId}:${pending.date.toISOString().slice(0, 10)}`;
-      const deltaSeconds = Math.max(0, deltaByKey.get(key) ?? pending.watchSeconds);
-      return Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.lastWatchedAt}::timestamptz, ${deltaSeconds}::integer)`;
-    });
+      const delta = deltaByKey.get(key);
+      const oldWatchSeconds = delta?.oldWatchSeconds ?? 0;
+      const newWatchSeconds = delta?.newWatchSeconds ?? pending.watchSeconds;
+      const watchMinutes = Math.max(
+        0,
+        Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60)
+      );
+      const pairKey = `${pending.viewerId}:${pending.channelId}`;
+      const existing = lifetimeByPair.get(pairKey);
+      if (existing) {
+        existing.watchMinutes += watchMinutes;
+        if (pending.lastWatchedAt > existing.lastWatchedAt) {
+          existing.lastWatchedAt = pending.lastWatchedAt;
+        }
+      } else {
+        lifetimeByPair.set(pairKey, {
+          viewerId: pending.viewerId,
+          channelId: pending.channelId,
+          lastWatchedAt: pending.lastWatchedAt,
+          watchMinutes,
+        });
+      }
+    }
+    const lifetimeRows = Array.from(lifetimeByPair.values()).map(
+      (row) =>
+        Prisma.sql`(${row.viewerId}::text, ${row.channelId}::text, ${row.lastWatchedAt}::timestamptz, ${row.watchMinutes}::integer)`
+    );
 
     await tx.$executeRaw(Prisma.sql`
-      WITH src ("viewerId", "channelId", "lastWatchedAt", "watchSeconds") AS (
+      WITH src ("viewerId", "channelId", "lastWatchedAt", "watchMinutes") AS (
         VALUES ${Prisma.join(lifetimeRows)}
       )
       INSERT INTO viewer_channel_lifetime_stats (
@@ -560,7 +599,7 @@ async function flushEntries(
         src."viewerId",
         src."channelId",
         src."lastWatchedAt",
-        CAST(ROUND(src."watchSeconds" / 60.0) AS INTEGER),
+        src."watchMinutes",
         0, 0, src."lastWatchedAt",
         0, 0, 0, 0, 0,
         CURRENT_TIMESTAMP, 0, 0, 0,

@@ -245,6 +245,76 @@ describe("extension.controller flush – low cache limits", () => {
     expect(prisma.$transaction).toHaveBeenCalled();
   });
 
+  it("aggregates same-pair two-date lifetime minutes by floor difference (review-r5-AK)", async () => {
+    jest.setSystemTime(new Date("2026-12-12T00:10:00.000Z"));
+    (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-ak" });
+    const tsA = "2026-12-11T23:59:00.000Z";
+    const tsB = "2026-12-12T00:01:00.000Z";
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-ak" },
+        body: { channelName: "akchannel", duration: 90, timestamp: tsA },
+      }),
+      makeRes()
+    );
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-ak" },
+        body: { channelName: "akchannel", duration: 60, timestamp: tsB },
+      }),
+      makeRes()
+    );
+
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [
+            { dedupKey: `viewer-ak:ch-ak:${tsA}:90` },
+            { dedupKey: `viewer-ak:ch-ak:${tsB}:60` },
+          ];
+        }
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-ak" }];
+        }
+        if (sqlText.includes("oldWatchSeconds")) {
+          return [
+            {
+              viewerId: "viewer-ak",
+              channelId: "ch-ak",
+              date: new Date("2026-12-11T00:00:00.000Z"),
+              oldWatchSeconds: 0,
+              newWatchSeconds: 90,
+            },
+            {
+              viewerId: "viewer-ak",
+              channelId: "ch-ak",
+              date: new Date("2026-12-12T00:00:00.000Z"),
+              oldWatchSeconds: 50,
+              newWatchSeconds: 110,
+            },
+          ];
+        }
+        return [];
+      }),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
+
+    await flushHeartbeatBuffer();
+
+    const lifetimeCall = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((call) => JSON.stringify(call[0]))
+      .find((sql) => sql.includes("viewer_channel_lifetime_stats"));
+    expect(lifetimeCall).toBeDefined();
+    // floor(90/60)-floor(0/60) + floor(110/60)-floor(50/60) = 1 + 1 = 2,
+    // and the pair appears once (aggregated before ON CONFLICT upsert).
+    expect(lifetimeCall).toContain(",2]");
+    expect(lifetimeCall!.split("viewer-ak").length - 1).toBe(1);
+  });
+
   it("covers empty-buffer early return (line 154)", async () => {
     // Buffer is empty – flushHeartbeatBuffer returns immediately
     await flushHeartbeatBuffer();
