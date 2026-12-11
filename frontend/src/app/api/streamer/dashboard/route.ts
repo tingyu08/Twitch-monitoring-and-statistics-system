@@ -102,6 +102,11 @@ export async function GET(request: Request) {
     if (passthroughStatus === 429 && upstream?.retryAfter) {
       headers["Retry-After"] = upstream.retryAfter;
     }
+    // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
+    console.error("[Streamer Dashboard] Upstream request failed", {
+      status: upstreamStatus ?? null,
+      message: error instanceof Error ? error.message : String(error),
+    });
     return NextResponse.json(
       {
         error:

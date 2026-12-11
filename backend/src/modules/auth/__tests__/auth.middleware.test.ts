@@ -21,8 +21,13 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
+jest.mock("../../../utils/logger", () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
 import { getViewerTokenVersion } from "../../viewer/viewer-auth-snapshot.service";
 import { prisma } from "../../../db/prisma";
+import { logger } from "../../../utils/logger";
 
 describe("auth.middleware", () => {
   let mockReq: Partial<AuthRequest>;
@@ -93,15 +98,57 @@ describe("auth.middleware", () => {
     expect(mockNext).toHaveBeenCalled();
   });
 
-  it("should handle unexpected errors with 401", async () => {
+  // 第 6 輪審查 BX：非預期例外改 503 + logger.error（舊版吞成 401 無 log）
+  it("should log and return 503 on unexpected errors", async () => {
     mockReq.cookies = { auth_token: "good" };
+    const err = new Error("Unexpected");
     (JwtUtils.verifyAccessToken as jest.Mock).mockImplementation(() => {
-      throw new Error("Unexpected");
+      throw err;
     });
 
     await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext);
 
+    expect(statusMock).toHaveBeenCalledWith(503);
+    expect(jsonMock).toHaveBeenCalledWith({ error: "Authentication service unavailable" });
+    expect(logger.error).toHaveBeenCalledWith(
+      "AuthMiddleware",
+      "requireAuth failed with unexpected error",
+      err
+    );
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 (not 401) when tokenVersion lookup fails, so clients keep retrying", async () => {
+    mockReq.cookies = { auth_token: "good" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue({
+      viewerId: "v1",
+      tokenVersion: 1,
+      role: "viewer",
+    });
+    const dbErr = new Error("db down");
+    (getViewerTokenVersion as jest.Mock).mockRejectedValueOnce(dbErr);
+
+    await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext);
+
+    expect(statusMock).toHaveBeenCalledWith(503);
+    expect(statusMock).not.toHaveBeenCalledWith(401);
+    expect(logger.error).toHaveBeenCalledWith(
+      "AuthMiddleware",
+      "requireAuth failed with unexpected error",
+      dbErr
+    );
+    expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  it("still returns 401 without error log when JWT verification fails", async () => {
+    mockReq.cookies = { auth_token: "bad" };
+    (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(null);
+    (logger.error as jest.Mock).mockClear();
+
+    await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext);
+
     expect(statusMock).toHaveBeenCalledWith(401);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it("requireAuthHandler uses default allowedRoles parameter", async () => {
@@ -462,11 +509,18 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
   it("returns 500 when the version lookup throws", async () => {
     mockReq.cookies = { auth_token: "valid-access" };
     (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
-    findUniqueMock.mockRejectedValue(new Error("db down"));
+    const dbErr = new Error("db down");
+    findUniqueMock.mockRejectedValue(dbErr);
 
     await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
 
     expect(statusMock).toHaveBeenCalledWith(500);
+    // 第 6 輪審查 BX：catch 必須留 log
+    expect(logger.error).toHaveBeenCalledWith(
+      "AuthMiddleware",
+      "resolveLogoutUser failed",
+      dbErr
+    );
     expect(mockNext).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import {
 import { env } from "../../config/env";
 import { prisma } from "../../db/prisma";
 import { getViewerTokenVersion } from "../viewer/viewer-auth-snapshot.service";
+import { logger } from "../../utils/logger";
 
 // 擴展 Express Request 類型以包含 user 資訊
 export interface AuthRequest extends Request {
@@ -61,8 +62,12 @@ async function requireAuthHandler(
     }
 
     next();
-  } catch {
-    return res.status(401).json({ error: "Unauthorized" });
+  } catch (error) {
+    // 第 6 輪審查 BX：JWT 驗證失敗走上面 decoded === null 的 401；會進到這裡
+    // 的是 DB/快取等基礎設施例外。舊版吞成 401 且無 log，前端 useWebSocket
+    // 收到 socket-token 401 就永久停止重連。改記 log 並回 503（可重試）。
+    logger.error("AuthMiddleware", "requireAuth failed with unexpected error", error);
+    return res.status(503).json({ error: "Authentication service unavailable" });
   }
 }
 
@@ -165,7 +170,9 @@ export async function resolveLogoutUser(
     }
 
     return res.status(401).json({ error: "Unauthorized" });
-  } catch {
+  } catch (error) {
+    // 第 6 輪審查 BX：補 log，不再無聲回 500
+    logger.error("AuthMiddleware", "resolveLogoutUser failed", error);
     return res.status(500).json({ error: "Failed to resolve logout user" });
   }
 }

@@ -83,7 +83,9 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
     };
 
     res.json(response);
-  } catch {
+  } catch (error) {
+    // 第 6 輪審查 BX：補 log，不再無聲回 500
+    logger.error("AuthAPI", "GET /me failed", error);
     res.status(500).json({ error: "Failed to load user profile" });
   }
 }

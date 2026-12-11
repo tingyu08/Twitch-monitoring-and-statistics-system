@@ -62,7 +62,9 @@ export class WebSocketGateway {
         socket.data.tokenVersion = payload.tokenVersion;
         next();
       } catch (err) {
-        next(err instanceof Error ? err : new Error("socket auth failed"));
+        // 第 6 輪審查 BX：DB/快取錯誤原文不回給客戶端，先記 log 再回固定訊息
+        logger.warn("WebSocket", "Socket handshake auth failed", err);
+        next(new Error("socket auth failed"));
       }
     });
   }

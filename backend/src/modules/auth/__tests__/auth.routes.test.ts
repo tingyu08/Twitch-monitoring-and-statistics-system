@@ -310,6 +310,12 @@ describe("auth.routes", () => {
 
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json).toHaveBeenCalledWith({ error: "Failed to load user profile" });
+    // 第 6 輪審查 BX：catch 必須留 log
+    expect(loggerMock.error).toHaveBeenCalledWith(
+      "AuthAPI",
+      "GET /me failed",
+      expect.any(Error)
+    );
   });
 
   it("getMeHandler skips viewer snapshot lookup when viewerId is missing", async () => {

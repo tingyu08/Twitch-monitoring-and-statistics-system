@@ -64,7 +64,11 @@ export async function POST(request: NextRequest) {
     }
 
     return response;
-  } catch {
+  } catch (error) {
+    // 第 6 輪審查 BX：上游失敗留 server log；只記 message，不記 cookie/body
+    console.error("[Auth Refresh] Upstream request failed", {
+      message: error instanceof Error ? error.message : String(error),
+    });
     return NextResponse.json(
       { error: "Failed to refresh token" },
       { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }

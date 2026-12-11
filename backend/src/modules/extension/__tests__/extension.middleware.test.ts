@@ -4,6 +4,7 @@ import type { ExtensionAuthRequest } from "../extension.middleware";
 import { extensionAuthMiddleware } from "../extension.middleware";
 import { verifyExtensionToken } from "../../auth/jwt.utils";
 import { getViewerAuthSnapshotById } from "../../viewer/viewer-auth-snapshot.service";
+import { logger } from "../../../utils/logger";
 
 jest.mock("../../auth/jwt.utils", () => ({
   verifyExtensionToken: jest.fn(),
@@ -11,6 +12,10 @@ jest.mock("../../auth/jwt.utils", () => ({
 
 jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
+}));
+
+jest.mock("../../../utils/logger", () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
 function makeReq(overrides: Partial<ExtensionAuthRequest> = {}): ExtensionAuthRequest {
@@ -157,5 +162,11 @@ describe("extension.middleware", () => {
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json).toHaveBeenCalledWith({ error: "Authentication error" });
     expect(next).not.toHaveBeenCalled();
+    // 第 6 輪審查 BX：catch 必須留 log
+    expect(logger.error).toHaveBeenCalledWith(
+      "ExtensionAuth",
+      "extensionAuthMiddleware failed",
+      expect.any(Error)
+    );
   });
 });

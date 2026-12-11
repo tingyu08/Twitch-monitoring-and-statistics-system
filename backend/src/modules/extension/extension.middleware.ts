@@ -6,6 +6,7 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyExtensionToken, type ExtensionJWTPayload } from "../auth/jwt.utils";
 import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.service";
+import { logger } from "../../utils/logger";
 
 // Extend Express Request to include extension user
 export interface ExtensionAuthRequest extends Request {
@@ -67,7 +68,9 @@ export async function extensionAuthMiddleware(
     };
 
     next();
-  } catch {
+  } catch (error) {
+    // 第 6 輪審查 BX：補 log，不再無聲回 500
+    logger.error("ExtensionAuth", "extensionAuthMiddleware failed", error);
     res.status(500).json({ error: "Authentication error" });
   }
 }
