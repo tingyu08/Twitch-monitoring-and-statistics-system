@@ -197,6 +197,7 @@ const pendingSummaryRefreshViewerIds = new Set<string>();
 let summaryRefreshTimer: NodeJS.Timeout | null = null;
 let liveStatusRefreshTimer: NodeJS.Timeout | null = null;
 let isLiveStatusRefreshing = false;
+let liveStatusRefreshPendingFlag = false;
 let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
@@ -264,7 +265,8 @@ async function persistMaintenanceState(): Promise<void> {
   try {
     const statePayload = {
       pendingSummaryViewerIds: Array.from(pendingSummaryRefreshViewerIds),
-      liveStatusRefreshPending: Boolean(liveStatusRefreshTimer) || isLiveStatusRefreshing,
+      liveStatusRefreshPending:
+        liveStatusRefreshPendingFlag || Boolean(liveStatusRefreshTimer) || isLiveStatusRefreshing,
     };
 
     if (isRedisEnabled()) {
@@ -356,6 +358,7 @@ async function flushLiveStatusRefresh(): Promise<void> {
   }
 
   isLiveStatusRefreshing = true;
+  liveStatusRefreshPendingFlag = false;
   try {
     const { updateLiveStatusFn } = await import("./update-live-status.job");
     await updateLiveStatusFn();
@@ -369,6 +372,7 @@ async function flushLiveStatusRefresh(): Promise<void> {
 }
 
 function scheduleLiveStatusRefresh(): void {
+  liveStatusRefreshPendingFlag = true;
   void ensureMaintenanceStateLoaded().catch((err) =>
     logger.warn("Jobs", "ensureMaintenanceStateLoaded failed in scheduleLiveStatusRefresh", err)
   );
@@ -391,6 +395,13 @@ function scheduleLiveStatusRefresh(): void {
   liveStatusRefreshTimer.unref?.();
 }
 
+/**
+ * 關機路徑（stopAllJobs 呼叫）：只持久化待辦狀態，不執行刷新。
+ * 第 6 輪審查 BG：舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WS）
+ * 與 summary 刷新，和 shutdown 排水搶連線池且不受期限控管，每次部署
+ * 都多打一輪並在半途被砍。待辦寫入 state，下次啟動由
+ * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。
+ */
 export async function flushPendingFollowSyncMaintenance(): Promise<void> {
   await ensureMaintenanceStateLoaded();
 
@@ -402,10 +413,9 @@ export async function flushPendingFollowSyncMaintenance(): Promise<void> {
   if (liveStatusRefreshTimer) {
     clearTimeout(liveStatusRefreshTimer);
     liveStatusRefreshTimer = null;
+    liveStatusRefreshPendingFlag = true;
   }
 
-  await flushPendingSummaryRefreshes();
-  await flushLiveStatusRefresh();
   await persistMaintenanceState();
 }
 

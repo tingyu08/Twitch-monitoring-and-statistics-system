@@ -120,7 +120,7 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
     await expect(rc.redisReleaseLock("key", "token")).resolves.toBeUndefined();
   });
 
-  it("getBullMQConnectionOptions returns null when not ready", () => {
+  it("getBullMQConnectionOptions returns null when REDIS_URL unset", () => {
     expect(rc.getBullMQConnectionOptions()).toBeNull();
   });
 });
@@ -297,8 +297,12 @@ describe("redis-client – connection failure fallback", () => {
     expect(rc.isRedisReady()).toBe(false);
   });
 
-  it("getBullMQConnectionOptions returns null when not ready", () => {
-    expect(rc.getBullMQConnectionOptions()).toBeNull();
+  it("getBullMQConnectionOptions returns options from REDIS_URL even before ready (BG)", () => {
+    // 佇列 singleton 在模組載入時選 adapter，initRedis 尚未跑；
+    // 以 redisReady 為門檻會讓 BullMQ 永遠選不到。
+    const opts = rc.getBullMQConnectionOptions();
+    expect(opts?.host).toBe("localhost");
+    expect(opts?.port).toBe(9999);
   });
 });
 

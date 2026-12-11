@@ -381,8 +381,10 @@ export async function redisReleaseLock(key: string, token: string): Promise<void
 }
 
 export function getBullMQConnectionOptions(): RedisOptions | null {
-  if (!redisReady) return null;
-
+  // 第 6 輪審查 BG：不能以 redisReady 為門檻。佇列 singleton 在模組載入
+  // 時就選 adapter，而 initRedis 在 listen 後才跑，redisReady 當時必為
+  // false，BullMQ 永遠選不到。改只看 REDIS_URL 是否設定，連線與重試
+  // 交給 BullMQ/ioredis 自己處理。
   const redisUrl = getRedisUrl();
   if (!redisUrl) {
     return null;
