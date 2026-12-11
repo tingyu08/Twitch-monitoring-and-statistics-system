@@ -91,22 +91,7 @@ export class LifetimeStatsAggregatorService {
       if (preventDecreases) {
         await this.upsertStatsPreventDecrease(viewerId, channelId, stats);
       } else {
-        await prisma.viewerChannelLifetimeStats.upsert({
-          where: {
-            viewerId_channelId: {
-              viewerId,
-              channelId,
-            },
-          },
-          create: {
-            viewerId,
-            channelId,
-            ...stats,
-          },
-          update: {
-            ...stats,
-          },
-        });
+        await this.upsertStatsFull(viewerId, channelId, stats);
       }
 
       logger.info("LifetimeStats", `Aggregated stats for viewer ${viewerId} channel ${channelId}`);
@@ -143,20 +128,13 @@ export class LifetimeStatsAggregatorService {
       });
     }
 
-    return prisma.viewerChannelLifetimeStats.upsert({
+    await this.upsertStatsFull(viewerId, channelId, stats);
+    return prisma.viewerChannelLifetimeStats.findUnique({
       where: {
         viewerId_channelId: {
           viewerId,
           channelId,
         },
-      },
-      create: {
-        viewerId,
-        channelId,
-        ...stats,
-      },
-      update: {
-        ...stats,
       },
       include: {
         channel: {
@@ -194,6 +172,7 @@ export class LifetimeStatsAggregatorService {
         "currentStreakDays",
         "activeDaysLast30",
         "activeDaysLast90",
+        "mostActiveMonth",
         "mostActiveMonthCount",
         "createdAt",
         "updatedAt"
@@ -217,6 +196,7 @@ export class LifetimeStatsAggregatorService {
         ${stats.currentStreakDays},
         ${stats.activeDaysLast30},
         ${stats.activeDaysLast90},
+        ${stats.mostActiveMonth},
         ${stats.mostActiveMonthCount},
         CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP
@@ -236,7 +216,7 @@ export class LifetimeStatsAggregatorService {
         "firstWatchedAt" = CASE
           WHEN viewer_channel_lifetime_stats."firstWatchedAt" IS NULL THEN excluded."firstWatchedAt"
           WHEN excluded."firstWatchedAt" IS NULL THEN viewer_channel_lifetime_stats."firstWatchedAt"
-          WHEN viewer_channel_lifetime_stats."firstWatchedAt" <= excluded."firstWatchedAt"
+          WHEN viewer_channel_lifetime_stats."firstWatchedAt" < excluded."firstWatchedAt" + INTERVAL '1 day'
             THEN viewer_channel_lifetime_stats."firstWatchedAt"
           ELSE excluded."firstWatchedAt"
         END,
@@ -278,6 +258,71 @@ export class LifetimeStatsAggregatorService {
         "currentStreakDays" = excluded."currentStreakDays",
         "activeDaysLast30" = excluded."activeDaysLast30",
         "activeDaysLast90" = excluded."activeDaysLast90",
+        "mostActiveMonth" = excluded."mostActiveMonth",
+        "mostActiveMonthCount" = excluded."mostActiveMonthCount",
+        "updatedAt" = CURRENT_TIMESTAMP
+    `);
+  }
+
+
+  /**
+   * 完整重算 upsert（第 6 輪審查 AZ）：總量允許下降，但 first/lastWatchedAt
+   * 若既有精確時間落在重算日期的同一天，保留精確值，不要被 daily date
+   * 的 UTC 午夜覆蓋。mostActiveMonth 與 count 必須一起寫。
+   */
+  private async upsertStatsFull(
+    viewerId: string,
+    channelId: string,
+    stats: LifetimeStatsResult
+  ): Promise<void> {
+    await prisma.$executeRaw(Prisma.sql`
+      INSERT INTO viewer_channel_lifetime_stats (
+        id, "viewerId", "channelId", "totalWatchTimeMinutes", "totalSessions",
+        "avgSessionMinutes", "firstWatchedAt", "lastWatchedAt", "totalMessages",
+        "totalChatMessages", "totalSubscriptions", "totalCheers", "totalBits",
+        "trackingStartedAt", "trackingDays", "longestStreakDays", "currentStreakDays",
+        "activeDaysLast30", "activeDaysLast90", "mostActiveMonth",
+        "mostActiveMonthCount", "createdAt", "updatedAt"
+      ) VALUES (
+        gen_random_uuid()::text, ${viewerId}, ${channelId},
+        ${stats.totalWatchTimeMinutes}, ${stats.totalSessions}, ${stats.avgSessionMinutes},
+        ${stats.firstWatchedAt}, ${stats.lastWatchedAt}, ${stats.totalMessages},
+        ${stats.totalChatMessages}, ${stats.totalSubscriptions}, ${stats.totalCheers},
+        ${stats.totalBits}, ${stats.trackingStartedAt}, ${stats.trackingDays},
+        ${stats.longestStreakDays}, ${stats.currentStreakDays}, ${stats.activeDaysLast30},
+        ${stats.activeDaysLast90}, ${stats.mostActiveMonth}, ${stats.mostActiveMonthCount},
+        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      )
+      ON CONFLICT("viewerId", "channelId") DO UPDATE SET
+        "totalWatchTimeMinutes" = excluded."totalWatchTimeMinutes",
+        "totalSessions" = excluded."totalSessions",
+        "avgSessionMinutes" = excluded."avgSessionMinutes",
+        "firstWatchedAt" = CASE
+          WHEN excluded."firstWatchedAt" IS NOT NULL
+            AND viewer_channel_lifetime_stats."firstWatchedAt" >= excluded."firstWatchedAt"
+            AND viewer_channel_lifetime_stats."firstWatchedAt" < excluded."firstWatchedAt" + INTERVAL '1 day'
+            THEN viewer_channel_lifetime_stats."firstWatchedAt"
+          ELSE excluded."firstWatchedAt"
+        END,
+        "lastWatchedAt" = CASE
+          WHEN excluded."lastWatchedAt" IS NOT NULL
+            AND viewer_channel_lifetime_stats."lastWatchedAt" >= excluded."lastWatchedAt"
+            AND viewer_channel_lifetime_stats."lastWatchedAt" < excluded."lastWatchedAt" + INTERVAL '1 day'
+            THEN viewer_channel_lifetime_stats."lastWatchedAt"
+          ELSE excluded."lastWatchedAt"
+        END,
+        "totalMessages" = excluded."totalMessages",
+        "totalChatMessages" = excluded."totalChatMessages",
+        "totalSubscriptions" = excluded."totalSubscriptions",
+        "totalCheers" = excluded."totalCheers",
+        "totalBits" = excluded."totalBits",
+        "trackingStartedAt" = excluded."trackingStartedAt",
+        "trackingDays" = excluded."trackingDays",
+        "longestStreakDays" = excluded."longestStreakDays",
+        "currentStreakDays" = excluded."currentStreakDays",
+        "activeDaysLast30" = excluded."activeDaysLast30",
+        "activeDaysLast90" = excluded."activeDaysLast90",
+        "mostActiveMonth" = excluded."mostActiveMonth",
         "mostActiveMonthCount" = excluded."mostActiveMonthCount",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
@@ -506,12 +551,14 @@ export class LifetimeStatsAggregatorService {
           PERCENT_RANK() OVER (ORDER BY "totalMessages", id) * 100.0 AS "messagePercentile"
         FROM base
       )
-      UPDATE viewer_channel_lifetime_stats
+      UPDATE viewer_channel_lifetime_stats AS target
       SET
-        "watchTimePercentile" = (SELECT ranked."watchPercentile" FROM ranked WHERE ranked.id = viewer_channel_lifetime_stats.id),
-        "messagePercentile" = (SELECT ranked."messagePercentile" FROM ranked WHERE ranked.id = viewer_channel_lifetime_stats.id)
-      WHERE "channelId" = ${channelId}
-        AND id IN (SELECT id FROM changed)
+        "watchTimePercentile" = ranked."watchPercentile",
+        "messagePercentile" = ranked."messagePercentile"
+      FROM ranked
+      JOIN changed ON changed.id = ranked.id
+      WHERE target.id = ranked.id
+        AND target."channelId" = ${channelId}
     `);
 
     logger.info(

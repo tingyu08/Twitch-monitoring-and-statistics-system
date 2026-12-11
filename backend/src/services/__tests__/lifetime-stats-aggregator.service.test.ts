@@ -97,21 +97,23 @@ describe("LifetimeStatsAggregatorService", () => {
     });
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
-        { d: new Date("2025-12-01") },
-        { d: new Date("2025-12-02") },
-      ])
-      .mockResolvedValueOnce([
         {
+          trackingStartedAt: "2025-12-01",
+          trackingDays: 2,
           activeDaysLast30: 2,
           activeDaysLast90: 2,
           mostActiveMonth: "2025-12",
           mostActiveMonthCount: 2,
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([{ longestStreakDays: 2, currentStreakDays: 0 }]);
 
     await service.aggregateStats(viewerId, channelId);
 
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.strings.join(" ")).toContain('"mostActiveMonth"');
+    expect(sqlArg.values).toContain("2025-12");
   });
 
   it("should calculate streak correctly", async () => {
@@ -231,28 +233,28 @@ describe("LifetimeStatsAggregatorService", () => {
       },
     });
     (prisma.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce([{ d: new Date("2025-12-16") }])
       .mockResolvedValueOnce([
         {
+          trackingStartedAt: "2025-12-16",
+          trackingDays: 1,
           activeDaysLast30: 1,
           activeDaysLast90: 1,
           mostActiveMonth: "2025-12",
           mostActiveMonthCount: 1,
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([{ longestStreakDays: 1, currentStreakDays: 1 }]);
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(prisma.viewerChannelLifetimeStats.findUnique).not.toHaveBeenCalled();
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          totalWatchTimeMinutes: 30,
-          totalMessages: 10,
-        }),
-      })
-    );
+    expect(prisma.viewerChannelLifetimeStats.upsert).not.toHaveBeenCalled();
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.strings.join(" ")).toContain('"mostActiveMonth" = excluded."mostActiveMonth"');
+    expect(sqlArg.values).toContain(30);
+    expect(sqlArg.values).toContain(10);
+    expect(sqlArg.values).toContain("2025-12");
   });
 
   it("aggregateStatsWithChannel returns row with channel when preventDecreases is true", async () => {
@@ -355,7 +357,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledTimes(1);
   });
 
-  it("aggregateStatsWithChannel uses upsert include when preventDecreases is false", async () => {
+  it("aggregateStatsWithChannel raw-upserts then reads channel when preventDecreases is false", async () => {
     (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
       _sum: { watchSeconds: 600 },
       _count: 1,
@@ -388,7 +390,7 @@ describe("LifetimeStatsAggregatorService", () => {
           currentStreakDays: 1,
         },
       ]);
-    (prisma.viewerChannelLifetimeStats.upsert as jest.Mock).mockResolvedValue({
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue({
       viewerId,
       channelId,
       channel: { channelName: "demo" },
@@ -398,7 +400,8 @@ describe("LifetimeStatsAggregatorService", () => {
       preventDecreases: false,
     });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: { channel: { select: { channelName: true } } },
       })
@@ -423,6 +426,8 @@ describe("LifetimeStatsAggregatorService", () => {
     const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
     const queryText = sqlArg.strings.join(" ");
     expect(queryText).not.toContain("updatedAt = CURRENT_TIMESTAMP");
+    expect(queryText).toContain("JOIN changed ON changed.id = ranked.id");
+    expect(queryText).not.toContain("SELECT ranked.");
   });
 
   it("updatePercentileRankings skips SQL when less than 2 rows", async () => {
@@ -492,13 +497,8 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          trackingStartedAt: new Date("2025-11-20T00:00:00.000Z"),
-        }),
-      })
-    );
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.values).toContainEqual(new Date("2025-11-20T00:00:00.000Z"));
   });
 
   it("normalizes Date trackingStartedAt in activity summary", async () => {
@@ -537,13 +537,8 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          trackingStartedAt: new Date("2025-11-21T00:00:00.000Z"),
-        }),
-      })
-    );
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.values).toContainEqual(new Date("2025-11-21T00:00:00.000Z"));
   });
 
   it("normalizes non-iso string trackingStartedAt in activity summary", async () => {
@@ -582,13 +577,8 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          trackingStartedAt: new Date("2025-11-22T00:00:00.000Z"),
-        }),
-      })
-    );
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.values).toContainEqual(new Date("2025-11-22T00:00:00.000Z"));
   });
 
   it("falls back to current time when numeric trackingStartedAt is invalid", async () => {
@@ -627,13 +617,8 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          trackingStartedAt: mockDate,
-        }),
-      })
-    );
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.values).toContainEqual(mockDate);
   });
 
   it("falls back to current time when non-iso string trackingStartedAt is invalid", async () => {
@@ -672,12 +657,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelLifetimeStats.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          trackingStartedAt: mockDate,
-        }),
-      })
-    );
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(sqlArg.values).toContainEqual(mockDate);
   });
 });
