@@ -1,6 +1,7 @@
 import type { Response } from "express";
 import { dashboardLayoutService } from "./dashboard-layout.service";
 import { logger } from "../../utils/logger";
+import { BadRequestError, NotFoundError } from "../../utils/errors";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { getSingleStringValue } from "../../utils/request-values";
 
@@ -40,6 +41,13 @@ export class DashboardLayoutController {
       await dashboardLayoutService.saveLayout(viewerId, channelId, layout);
       res.json({ success: true });
     } catch (error) {
+      // 第 6 輪審查 BK N7：channel 不存在回 404、layout 格式錯誤回 400。
+      if (error instanceof NotFoundError) {
+        return res.status(404).json({ error: "Channel not found" });
+      }
+      if (error instanceof BadRequestError) {
+        return res.status(400).json({ error: "Invalid layout format" });
+      }
       logger.error("DashboardLayout", "Error saving layout", error);
       res.status(500).json({ error: "Internal server error" });
     }

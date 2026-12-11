@@ -12,6 +12,37 @@ import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manage
 import { CacheTags } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 
+// 第 6 輪審查 BK N2：分頁參數一律正規化成正整數；page 下限 1、limit 夾在
+// 1..100，負數 / 0 / NaN 都回到安全值，避免把負 offset 或 take 傳進 service。
+const DEFAULT_PAGE_LIMIT = 20;
+const MAX_PAGE_LIMIT = 100;
+
+function parsePagination(rawPage: unknown, rawLimit: unknown): { page: number; limit: number } {
+  const page = parseInt(getStringWithDefault(rawPage, "1"), 10);
+  const limit = parseInt(getStringWithDefault(rawLimit, String(DEFAULT_PAGE_LIMIT)), 10);
+  return {
+    page: Number.isFinite(page) && page >= 1 ? page : 1,
+    limit: Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_PAGE_LIMIT) : DEFAULT_PAGE_LIMIT,
+  };
+}
+
+// 第 6 輪審查 BK N3：公開趨勢 range 只接受白名單；stream-hourly 的 date 必須是
+// YYYY-MM-DD 且為真實日期（2026-02-30 會被 Date 自動進位，要拒絕）。
+const VIEWER_TREND_RANGE_DAYS = { "7d": 7, "30d": 30, "90d": 90 } as const;
+type ViewerTrendRange = keyof typeof VIEWER_TREND_RANGE_DAYS;
+
+function isViewerTrendRange(value: string): value is ViewerTrendRange {
+  return Object.prototype.hasOwnProperty.call(VIEWER_TREND_RANGE_DAYS, value);
+}
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 /**
  * 取得遊戲/分類統計
  * GET /api/streamer/me/game-stats?range=30d
@@ -86,13 +117,9 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
       res.status(401).json({ error: "Unauthorized" });
       return;
     }
-    const page = parseInt(getStringWithDefault(req.query.page, "1"), 10) || 1;
-    const limit = parseInt(getStringWithDefault(req.query.limit, "20"), 10) || 20;
+    const { page, limit } = parsePagination(req.query.page, req.query.limit);
 
-    // Max limit
-    const safeLimit = Math.min(limit, 100);
-
-    const result = await getStreamerVideos(streamerId, safeLimit, page);
+    const result = await getStreamerVideos(streamerId, limit, page);
     res.json(result);
   } catch (error) {
     streamerLogger.error("Get Videos Error:", error);
@@ -111,11 +138,9 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
       res.status(401).json({ error: "Unauthorized" });
       return;
     }
-    const page = parseInt(getStringWithDefault(req.query.page, "1"), 10) || 1;
-    const limit = parseInt(getStringWithDefault(req.query.limit, "20"), 10) || 20;
-    const safeLimit = Math.min(limit, 100);
+    const { page, limit } = parsePagination(req.query.page, req.query.limit);
 
-    const result = await getStreamerClips(streamerId, safeLimit, page);
+    const result = await getStreamerClips(streamerId, limit, page);
     res.json(result);
   } catch (error) {
     streamerLogger.error("Get Clips Error:", error);
@@ -227,7 +252,11 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
     }
 
     const range = getStringWithDefault(req.query.range, "30d");
-    const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
+    if (!isViewerTrendRange(range)) {
+      res.status(400).json({ error: "Invalid range parameter." });
+      return;
+    }
+    const days = VIEWER_TREND_RANGE_DAYS[range];
 
     // 快取鍵
     const cacheKey = `channel:${channelId}:viewertrends:${range}`;
@@ -305,6 +334,10 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
 
     if (!channelId || !date) {
       res.status(400).json({ error: "channelId and date required" });
+      return;
+    }
+    if (!isValidIsoDate(date)) {
+      res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
       return;
     }
 

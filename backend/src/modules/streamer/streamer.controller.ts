@@ -180,7 +180,11 @@ export async function syncSubscriptionsHandler(req: AuthRequest, res: Response):
         return;
       }
       if (error.message.includes("No Twitch token found")) {
-        res.status(401).json({ error: "Twitch token not found. Please re-authenticate." });
+        // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + code，避免與 app session 401 混淆。
+        res.status(403).json({
+          error: "Twitch token not found. Please re-authenticate.",
+          code: "TWITCH_REAUTH_REQUIRED",
+        });
         return;
       }
       if (error.message.includes("Unauthorized") || error.message.includes("Forbidden")) {

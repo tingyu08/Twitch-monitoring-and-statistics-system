@@ -23,6 +23,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { logger } from "../../../utils/logger";
+import { BadRequestError } from "../../../utils/errors";
 import { streamerSettingsController } from "../streamer-settings.controller";
 import { streamerSettingsService } from "../streamer-settings.service";
 
@@ -125,15 +126,23 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith({ success: true });
     });
 
-    it("returns 400 when update result is false", async () => {
-      (streamerSettingsService.updateChannelInfo as jest.Mock).mockResolvedValue(false);
-      const req = makeReq({ body: { title: "Updated title" } });
+    // 第 6 輪審查 BK N5：原本「回 false 就 400」的分支不可達已移除；Twitch
+    // 拒絕內容時 service 丟 BadRequestError，controller 回 400。
+    it("returns 400 with code when Twitch rejects the update", async () => {
+      (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
+        new BadRequestError("Twitch API error: 400", "TWITCH_CHANNEL_UPDATE_REJECTED")
+      );
+      const req = makeReq({ body: { tags: ["valid"] } });
       const res = makeRes();
 
       await streamerSettingsController.updateSettings(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to update settings" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Twitch rejected the settings update. Please check title, category and tags.",
+        code: "TWITCH_CHANNEL_UPDATE_REJECTED",
+      });
+      expect(logger.error).not.toHaveBeenCalled();
     });
 
     it("returns 500 and logs when update throws", async () => {

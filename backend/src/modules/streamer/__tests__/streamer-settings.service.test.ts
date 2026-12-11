@@ -58,6 +58,7 @@ import { decryptToken } from "../../../utils/crypto.utils";
 import { refreshAndPersistToken } from "../../../services/token-refresh";
 import { twurpleAuthService } from "../../../services/twurple-auth.service";
 import { logger } from "../../../utils/logger";
+import { BadRequestError } from "../../../utils/errors";
 import { StreamerSettingsService } from "../streamer-settings.service";
 import { templateService } from "../template.service";
 
@@ -350,15 +351,28 @@ describe("StreamerSettingsService", () => {
         mockResponse({ ok: false, status: 400, text: "invalid request payload" })
       );
 
-      await expect(service.updateChannelInfo("streamer-1", { title: "bad" })).rejects.toThrow(
-        "Twitch API error: 400"
-      );
+      const promise = service.updateChannelInfo("streamer-1", { title: "bad" });
+      // 第 6 輪審查 BK N5：Twitch 4xx 內容錯誤要包成可辨識的 BadRequestError。
+      await expect(promise).rejects.toBeInstanceOf(BadRequestError);
+      await expect(promise).rejects.toMatchObject({
+        message: "Twitch API error: 400",
+        statusCode: 400,
+        code: "TWITCH_CHANNEL_UPDATE_REJECTED",
+      });
 
       expect(logger.error).toHaveBeenCalledWith(
         "StreamerSettings",
         "updateChannelInfo error:",
         "invalid request payload"
       );
+    });
+
+    it.each([403, 429, 500])("keeps Twitch %i as a generic (non-400) error", async (status) => {
+      fetchMock.mockResolvedValue(mockResponse({ ok: false, status, text: "nope" }));
+
+      const promise = service.updateChannelInfo("streamer-1", { title: "x" });
+      await expect(promise).rejects.toThrow(`Twitch API error: ${status}`);
+      await expect(promise).rejects.not.toBeInstanceOf(BadRequestError);
     });
   });
 

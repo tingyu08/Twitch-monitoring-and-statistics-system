@@ -196,6 +196,16 @@ describe("StreamSettingsEditor", () => {
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateCreateSuccess");
     });
+    // 第 6 輪審查 BK N4：建立模板時要一併送出 gameName。
+    const templatePost = (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/templates") && init?.method === "POST"
+    );
+    expect(JSON.parse(String(templatePost?.[1]?.body))).toMatchObject({
+      templateName: "New Template",
+      gameId: "game-3",
+      gameName: "Search Result",
+    });
 
     await user.clear(screen.getByPlaceholderText("streamTitlePlaceholder"));
     await user.type(screen.getByPlaceholderText("streamTitlePlaceholder"), "Updated title");
@@ -264,6 +274,60 @@ describe("StreamSettingsEditor", () => {
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateDeleteSuccess");
     });
+  });
+
+  // 第 6 輪審查 BK N4：舊模板只有 gameId（gameName 為 null）時仍要套用分類。
+  it("applies a template game when only gameId is stored", async () => {
+    const user = userEvent.setup();
+    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/streamer/settings") && !init?.method) {
+        return Promise.resolve(
+          createJsonResponse({
+            title: "Current title",
+            gameId: "game-1",
+            gameName: "Old Game",
+            tags: [],
+            language: "zh-tw",
+          })
+        );
+      }
+      if (url.endsWith("/api/streamer/templates") && !init?.method) {
+        return Promise.resolve(
+          createJsonResponse([
+            {
+              id: "tpl-id-only",
+              templateName: "Id Only",
+              title: "Id Only Title",
+              gameId: "game-9",
+              gameName: null,
+              tags: [],
+              language: "zh-tw",
+            },
+          ])
+        );
+      }
+      return Promise.resolve(createJsonResponse({ success: true }));
+    });
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.selectOptions(screen.getByRole("combobox"), "tpl-id-only");
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Id Only Title")).toBeInTheDocument();
+    });
+    expect(screen.getByPlaceholderText("gameCategoryPlaceholder")).toHaveValue("game-9");
+
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess");
+    });
+    const settingsPost = (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+    );
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).toMatchObject({ gameId: "game-9" });
   });
 
   it("shows tag limit error and loads template without a game", async () => {

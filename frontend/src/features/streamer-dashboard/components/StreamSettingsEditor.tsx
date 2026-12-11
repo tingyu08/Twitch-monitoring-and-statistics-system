@@ -37,8 +37,9 @@ interface Template {
   id: string;
   templateName: string;
   title: string;
-  gameId: string;
-  gameName: string;
+  // DB 欄位可為 null（舊模板可能只存了 gameId）。
+  gameId: string | null;
+  gameName: string | null;
   tags: string[];
   language: string;
 }
@@ -159,6 +160,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         toast.error(t("tagsHint"));
         return;
       }
+      // 第 6 輪審查 BK：Twitch tag 只能英數字（後端 schema 同步驗證），
+      // 前端先擋，避免儲存時只看到通用錯誤。
+      if (!/^[\p{L}\p{N}]{1,25}$/u.test(tagInput.trim())) {
+        toast.error(t("tagsInvalid"));
+        return;
+      }
       if (!tags.includes(tagInput.trim())) {
         setTags([...tags, tagInput.trim()]);
       }
@@ -207,6 +214,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
           templateName: newTemplateName,
           title,
           gameId: selectedGame?.id,
+          // 第 6 輪審查 BK N4：一併存 gameName，載入模板時才能顯示分類名稱。
+          gameName: selectedGame?.name,
           tags,
         }),
       });
@@ -248,10 +257,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
 
   const loadTemplate = (template: Template) => {
     setTitle(template.title);
-    if (template.gameId && template.gameName) {
+    // 第 6 輪審查 BK N4：只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
+    // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
+    if (template.gameId) {
       setSelectedGame({
         id: template.gameId,
-        name: template.gameName,
+        name: template.gameName ?? template.gameId,
         boxArtUrl: "", // 模板中可能沒有圖片 URL，這沒關係
       });
     } else {

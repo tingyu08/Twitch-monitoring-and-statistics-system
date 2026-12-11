@@ -364,6 +364,7 @@
       "tags": "標籤",
       "tagsPlaceholder": "輸入標籤後按 Enter",
       "tagsHint": "最多 10 個標籤",
+      "tagsInvalid": "標籤只能包含文字與數字（最多 25 字）",
       "language": "語言",
       "applyTemplate": "套用模板",
       "saveAsTemplate": "儲存為模板",

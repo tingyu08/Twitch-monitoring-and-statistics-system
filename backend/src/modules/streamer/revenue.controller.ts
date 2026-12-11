@@ -220,8 +220,12 @@ export class RevenueController {
         err.message?.includes("No refresh token") ||
         err.message?.includes("re-login")
       ) {
-        return res.status(401).json({
+        // 第 6 輪審查 BK N6：Twitch 授權失效不是本站 session 失效，回 401 會讓
+        // 前端 fetchWithRefresh 誤以為 app session 過期去刷新 / 登出；改回 403
+        // 並帶穩定 code 讓前端辨識。
+        return res.status(403).json({
           error: "Token expired - please re-login",
+          code: "TWITCH_REAUTH_REQUIRED",
           details: "Your Twitch authorization has expired. Please log out and log in again.",
         });
       }

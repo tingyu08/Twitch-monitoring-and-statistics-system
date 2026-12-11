@@ -2,6 +2,7 @@ import type { Response } from "express";
 import { streamerSettingsService } from "./streamer-settings.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
+import { BadRequestError } from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
 
 export class StreamerSettingsController {
@@ -30,12 +31,19 @@ export class StreamerSettingsController {
       if (!streamerId) {
         return res.status(403).json({ error: "Not a streamer or not authenticated" });
       }
-      const success = await streamerSettingsService.updateChannelInfo(streamerId, req.body);
-      if (success) {
-        return res.json({ success: true });
-      }
-      return res.status(400).json({ error: "Failed to update settings" });
+      // 第 6 輪審查 BK N5：service 失敗一律丟錯、成功才回 true，原本
+      // `success === false` 的 400 分支不可達，移除；Twitch 拒絕內容時改由
+      // BadRequestError 走下方 catch 回 400。
+      await streamerSettingsService.updateChannelInfo(streamerId, req.body);
+      return res.json({ success: true });
     } catch (error) {
+      if (error instanceof BadRequestError) {
+        logger.warn("StreamerSettings", "Twitch rejected settings update:", error.message);
+        return res.status(400).json({
+          error: "Twitch rejected the settings update. Please check title, category and tags.",
+          code: error.code,
+        });
+      }
       logger.error("StreamerSettings", "Update settings error:", error);
       return res.status(500).json({ error: "Internal server error" });
     }

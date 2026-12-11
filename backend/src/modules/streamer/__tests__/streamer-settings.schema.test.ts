@@ -50,4 +50,32 @@ describe("streamer-settings.schema", () => {
     expect(valid.success).toBe(true);
     expect(invalid.success).toBe(false);
   });
+
+  // 第 6 輪審查 BK N5：tags 只允許 Unicode 字母與數字（trim 後）。
+  describe("tags", () => {
+    const schemas = [
+      ["updateSettings", (tags: string[]) => updateSettingsSchema.body.safeParse({ tags })],
+      [
+        "createTemplate",
+        (tags: string[]) =>
+          createTemplateSchema.body.safeParse({ templateName: "T", title: "Title", tags }),
+      ],
+      ["updateTemplate", (tags: string[]) => updateTemplateSchema.body.safeParse({ tags })],
+    ] as const;
+
+    it.each(schemas)("%s accepts letters/numbers incl. CJK and trims", (_name, parse) => {
+      const result = parse(["  English1 ", "\u4e2d\u6587", "\u65e5\u672c\u8a9e2"]);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.tags).toEqual(["English1", "\u4e2d\u6587", "\u65e5\u672c\u8a9e2"]);
+      }
+    });
+
+    it.each(schemas)("%s rejects tags with spaces or symbols", (_name, parse) => {
+      expect(parse(["two words"]).success).toBe(false);
+      expect(parse(["tag-with-dash"]).success).toBe(false);
+      expect(parse(["#hashtag"]).success).toBe(false);
+      expect(parse(["emoji\u{1F600}"]).success).toBe(false);
+    });
+  });
 });

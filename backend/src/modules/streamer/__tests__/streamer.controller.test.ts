@@ -260,7 +260,8 @@ describe("StreamerController", () => {
     it("should handle error with specific messages", async () => {
       const errorPairs = [
         { msg: "No channel found", status: 404 },
-        { msg: "No Twitch token found", status: 401 },
+        // 第 6 輪審查 BK N6：Twitch 授權失效改回 403。
+        { msg: "No Twitch token found", status: 403 },
         { msg: "Unauthorized", status: 403 },
         { msg: "Forbidden", status: 403 },
         { msg: "Other", status: 500 },
@@ -276,6 +277,20 @@ describe("StreamerController", () => {
         );
         expect(statusMock).toHaveBeenLastCalledWith(pair.status);
       }
+    });
+
+    it("returns TWITCH_REAUTH_REQUIRED code when Twitch token is missing", async () => {
+      (SubService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValueOnce(
+        new Error("No Twitch token found for streamer")
+      );
+      await StreamerController.syncSubscriptionsHandler(
+        mockReq as AuthRequest,
+        mockRes as Response
+      );
+      expect(statusMock).toHaveBeenLastCalledWith(403);
+      expect(jsonMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ code: "TWITCH_REAUTH_REQUIRED" })
+      );
     });
 
     it("should handle non-error objects gracefully", async () => {

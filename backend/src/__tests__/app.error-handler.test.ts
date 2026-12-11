@@ -1,0 +1,99 @@
+import request from "supertest";
+
+// 第 6 輪審查 BK N1：對 app.ts 真實掛載的全域 error handler 斷言。
+// 把 /api/health 換成會丟錯的測試 router，才能打到 5xx 與自訂 4xx 路徑；
+// body-parser 的 400/413 則直接走真實的全域 JSON 解析器。
+jest.mock("../modules/admin/health.routes", () => {
+  const { Router: MockRouter } = jest.requireActual<typeof import("express")>("express");
+  const router = MockRouter();
+  router.get("/boom", (_req, _res, next) => next(new Error("secret internal detail")));
+  router.get("/teapot", (_req, _res, next) =>
+    next(Object.assign(new Error("leaky 4xx detail"), { status: 418, expose: true }))
+  );
+  router.get("/unexposed-4xx", (_req, _res, next) =>
+    next(Object.assign(new Error("not exposed"), { statusCode: 404, expose: false }))
+  );
+  return { healthRoutes: router };
+});
+
+import app from "../app";
+import { logger } from "../utils/logger";
+
+describe("global error handler (第 6 輪審查 BK N1)", () => {
+  const originalEnv = process.env.NODE_ENV;
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+    process.env.NODE_ENV = originalEnv;
+  });
+
+  it("returns 400 Invalid JSON for malformed JSON bodies", async () => {
+    const response = await request(app)
+      .post("/api/extension/heartbeat")
+      .set("Content-Type", "application/json")
+      .send('{"channelName": ');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: "Invalid JSON" });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns 413 Payload too large for oversized JSON bodies", async () => {
+    const response = await request(app)
+      .post("/api/extension/heartbeat")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ blob: "x".repeat(2 * 1024 * 1024) }));
+
+    expect(response.status).toBe(413);
+    expect(response.body).toEqual({ error: "Payload too large" });
+  });
+
+  it("keeps other exposed 4xx status codes with a generic message", async () => {
+    const response = await request(app).get("/api/health/teapot");
+
+    expect(response.status).toBe(418);
+    expect(response.body).toEqual({ error: "I'm a Teapot" });
+    expect(JSON.stringify(response.body)).not.toContain("leaky");
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("treats non-exposed errors as 500 and logs them", async () => {
+    process.env.NODE_ENV = "production";
+    const response = await request(app).get("/api/health/unexposed-4xx");
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal Server Error" });
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("logs 5xx errors and hides details outside development", async () => {
+    process.env.NODE_ENV = "production";
+    const response = await request(app).get("/api/health/boom");
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal Server Error" });
+    expect(errorSpy).toHaveBeenCalledWith(
+      "APP",
+      expect.stringContaining("GET"),
+      expect.objectContaining({ message: "secret internal detail" })
+    );
+  });
+
+  it("keeps message and stack for 5xx in development", async () => {
+    process.env.NODE_ENV = "development";
+    const response = await request(app).get("/api/health/boom");
+
+    expect(response.status).toBe(500);
+    expect(response.body).toMatchObject({
+      error: "Internal Server Error",
+      message: "secret internal detail",
+    });
+    expect(typeof response.body.stack).toBe("string");
+    expect(errorSpy).toHaveBeenCalled();
+  });
+});

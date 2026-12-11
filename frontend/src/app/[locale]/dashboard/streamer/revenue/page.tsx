@@ -65,7 +65,9 @@ export default function RevenuePage() {
             t("subscriptionLimitExceeded") ||
               "Channel has too many subscribers. Please contact support for enterprise solutions."
           );
-        } else if (res.status === 401) {
+        } else if (errorData.code === "TWITCH_REAUTH_REQUIRED" || res.status === 401) {
+          // 第 6 輪審查 BK N6：後端 Twitch 授權失效改回 403 + code，必須在
+          // 一般 403（權限不足）分支之前判斷。
           toast.error(t("syncAuthError") || "Please re-login to sync");
         } else if (res.status === 403) {
           toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");

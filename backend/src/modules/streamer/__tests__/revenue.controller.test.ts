@@ -406,7 +406,8 @@ describe("RevenueController", () => {
       );
     });
 
-    it("returns 401 when token is invalid", async () => {
+    // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
+    it("returns 403 TWITCH_REAUTH_REQUIRED when token is invalid", async () => {
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
         new Error("no valid token")
       );
@@ -415,9 +416,12 @@ describe("RevenueController", () => {
       const res = makeRes();
       await revenueController.syncSubscriptions(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Token expired - please re-login" })
+        expect.objectContaining({
+          error: "Token expired - please re-login",
+          code: "TWITCH_REAUTH_REQUIRED",
+        })
       );
     });
 

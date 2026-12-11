@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
+import { BadRequestError } from "../../utils/errors";
 import {
   refreshAndPersistToken,
   isRefreshTokenInvalidError,
@@ -207,6 +208,21 @@ export class StreamerSettingsService {
     if (!response.ok) {
       const errorText = await response.text();
       logger.error("StreamerSettings", "updateChannelInfo error:", errorText);
+      // 第 6 輪審查 BK N5：Twitch 對內容本身的 4xx（無效 tag / game_id / 標題等）
+      // 包成 BadRequestError，controller 才能回 400 而不是 500。401/403（授權）
+      // 與 429（限流）不是使用者輸入問題，維持一般錯誤。
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 401 &&
+        response.status !== 403 &&
+        response.status !== 429
+      ) {
+        throw new BadRequestError(
+          `Twitch API error: ${response.status}`,
+          "TWITCH_CHANNEL_UPDATE_REJECTED"
+        );
+      }
       throw new Error(`Twitch API error: ${response.status}`);
     }
 

@@ -1,3 +1,4 @@
+import { STATUS_CODES } from "http";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -22,6 +23,8 @@ import {
 } from "./utils/rate-limit-store";
 import { getApiRateLimitKey } from "./modules/auth/auth-rate-limit";
 import { env } from "./config/env";
+import { logger } from "./utils/logger";
+import { AppError } from "./utils/errors";
 
 // Rate limiting 設定
 const isDev = process.env.NODE_ENV === "development";
@@ -183,8 +186,37 @@ class App {
     });
 
     // Global error handler (must be registered last)
-    this.express.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    this.express.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
       const error = err instanceof Error ? err : new Error("Unknown error");
+
+      // 第 6 輪審查 BK N1：body-parser 等中介層丟出的 4xx（expose=true）要保留
+      // 原狀態碼，不能一律變 500；payload 用固定訊息，不回傳 parser 細節。
+      const errorProps = (typeof err === "object" && err !== null ? err : {}) as {
+        status?: unknown;
+        statusCode?: unknown;
+        expose?: unknown;
+        type?: unknown;
+      };
+      const rawStatus = errorProps.status ?? errorProps.statusCode;
+      const status = typeof rawStatus === "number" ? rawStatus : NaN;
+      if (Number.isInteger(status) && status >= 400 && status < 500 && errorProps.expose === true) {
+        if (status === 400 && errorProps.type === "entity.parse.failed") {
+          return res.status(400).json({ error: "Invalid JSON" });
+        }
+        if (status === 413) {
+          return res.status(413).json({ error: "Payload too large" });
+        }
+        // 其他 4xx 只回標準狀態文字，不帶 err.message。
+        return res.status(status).json({ error: STATUS_CODES[status] ?? "Bad Request" });
+      }
+
+      // 第 6 輪審查 BK：AppError 子類是可預期的業務錯誤（isOperational），
+      // 若經 next(err) 進到這裡，4xx 應保留原狀態碼與 code，不要變 500。
+      if (err instanceof AppError && err.statusCode >= 400 && err.statusCode < 500) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+
+      logger.error("APP", `Unhandled error on ${req.method} ${req.path}`, error);
 
       // Ensure we don't leak details in production
       if (process.env.NODE_ENV === "development") {

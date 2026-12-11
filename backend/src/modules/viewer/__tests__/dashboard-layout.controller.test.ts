@@ -12,6 +12,7 @@ jest.mock("../dashboard-layout.service", () => ({
 jest.mock("../../../utils/logger", () => ({ logger: { error: jest.fn() } }));
 
 import { dashboardLayoutService } from "../dashboard-layout.service";
+import { NotFoundError } from "../../../utils/errors";
 
 function makeRes(): jest.Mocked<Partial<Response>> {
   const json = jest.fn().mockReturnThis();
@@ -173,6 +174,25 @@ describe("DashboardLayoutController", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
       expect(statusRes.json).toHaveBeenCalledWith({ error: "Internal server error" });
+    });
+
+    // 第 6 輪審查 BK N7
+    it("should return 404 when the channel does not exist", async () => {
+      (dashboardLayoutService.saveLayout as jest.Mock).mockRejectedValue(
+        new NotFoundError("Channel not found", "CHANNEL_NOT_FOUND")
+      );
+
+      const req = makeReq({
+        user: { viewerId: "v1" } as any,
+        body: { channelId: "missing", layout: mockLayout },
+      });
+      const res = makeRes();
+
+      await controller.saveLayout(req, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      expect(statusRes.json).toHaveBeenCalledWith({ error: "Channel not found" });
     });
   });
 

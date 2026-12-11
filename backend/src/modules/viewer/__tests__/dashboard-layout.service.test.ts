@@ -3,13 +3,14 @@ jest.mock("../../../db/prisma", () => ({
     viewerDashboardLayout: {
       findUnique: jest.fn(),
       upsert: jest.fn(),
-      delete: jest.fn(),
+      deleteMany: jest.fn(),
     },
   },
 }));
 
 import { prisma } from "../../../db/prisma";
 import { DashboardLayoutService } from "../dashboard-layout.service";
+import { NotFoundError } from "../../../utils/errors";
 
 describe("DashboardLayoutService", () => {
   const service = new DashboardLayoutService();
@@ -136,23 +137,49 @@ describe("DashboardLayoutService", () => {
     });
   });
 
+  // 第 6 輪審查 BK N7：channel 不存在（FK P2003）轉 NotFoundError。
+  describe("saveLayout channel not found", () => {
+    it("maps P2003 foreign key violation to NotFoundError", async () => {
+      (prisma.viewerDashboardLayout.upsert as jest.Mock).mockRejectedValue(
+        Object.assign(new Error("Foreign key constraint failed"), { code: "P2003" })
+      );
+
+      await expect(service.saveLayout(viewerId, "missing-channel", validLayout)).rejects.toBeInstanceOf(
+        NotFoundError
+      );
+    });
+
+    it("rethrows other database errors unchanged", async () => {
+      const dbError = new Error("db down");
+      (prisma.viewerDashboardLayout.upsert as jest.Mock).mockRejectedValue(dbError);
+
+      await expect(service.saveLayout(viewerId, channelId, validLayout)).rejects.toBe(dbError);
+    });
+  });
+
+  // 第 6 輪審查 BK N7：reset 改 deleteMany，冪等。
   describe("resetLayout", () => {
     it("deletes saved layout for viewer and channel", async () => {
-      const deleted = { viewerId, channelId, layout: "[]" };
-      (prisma.viewerDashboardLayout.delete as jest.Mock).mockResolvedValue(deleted);
+      (prisma.viewerDashboardLayout.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
 
       const result = await service.resetLayout(viewerId, channelId);
 
-      expect(prisma.viewerDashboardLayout.delete).toHaveBeenCalledWith({
-        where: { viewerId_channelId: { viewerId, channelId } },
+      expect(prisma.viewerDashboardLayout.deleteMany).toHaveBeenCalledWith({
+        where: { viewerId, channelId },
       });
-      expect(result).toBe(deleted);
+      expect(result).toEqual({ count: 1 });
     });
 
-    it("maps delete failures to a stable error", async () => {
-      (prisma.viewerDashboardLayout.delete as jest.Mock).mockRejectedValue(new Error("db fail"));
+    it("succeeds when there is no saved layout (idempotent)", async () => {
+      (prisma.viewerDashboardLayout.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
 
-      await expect(service.resetLayout(viewerId, channelId)).rejects.toThrow("Invalid layout format");
+      await expect(service.resetLayout(viewerId, "never-saved")).resolves.toEqual({ count: 0 });
+    });
+
+    it("propagates real database failures", async () => {
+      (prisma.viewerDashboardLayout.deleteMany as jest.Mock).mockRejectedValue(new Error("db fail"));
+
+      await expect(service.resetLayout(viewerId, channelId)).rejects.toThrow("db fail");
     });
   });
 });

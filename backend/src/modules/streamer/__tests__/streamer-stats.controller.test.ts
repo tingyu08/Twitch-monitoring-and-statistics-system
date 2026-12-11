@@ -257,6 +257,19 @@ describe("streamer-stats.controller", () => {
       await getVideosHandler(req, res);
       expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", 20, 1);
     });
+
+    // 第 6 輪審查 BK N2：負數 / 0 不能穿透成負 offset 或 take=0。
+    it.each([
+      ["-5", "-10", 1, 1],
+      ["0", "0", 1, 1],
+      ["3", "500", 100, 3],
+      ["2", "1", 1, 2],
+    ])("normalizes page=%s limit=%s to limit=%i page=%i", async (page, limit, expLimit, expPage) => {
+      const req = mockAuthReq({ query: { page, limit } });
+      const res = mockRes();
+      await getVideosHandler(req, res);
+      expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", expLimit, expPage);
+    });
   });
 
   // ====================================================
@@ -294,6 +307,20 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getClipsHandler(req, res);
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 20, 1);
+    });
+
+    it("clamps negative page/limit to 1 (第 6 輪審查 BK N2)", async () => {
+      const req = mockAuthReq({ query: { page: "-3", limit: "-1" } });
+      const res = mockRes();
+      await getClipsHandler(req, res);
+      expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 1, 1);
+    });
+
+    it("caps limit at 100 (第 6 輪審查 BK N2)", async () => {
+      const req = mockAuthReq({ query: { page: "1", limit: "1000" } });
+      const res = mockRes();
+      await getClipsHandler(req, res);
+      expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 100, 1);
     });
   });
 
@@ -396,6 +423,28 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
+    // 第 6 輪審查 BK N3：range 白名單，非法值不能被當成 30d 並污染快取 key。
+    it.each(["14d", "abc", "30D", ""])("returns 400 for invalid range %p", async (range) => {
+      const req = { params: { streamerId: "ch1" }, query: { range } } as unknown as Request;
+      const res = mockRes();
+      await getPublicViewerTrendsHandler(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Invalid range parameter." });
+      expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+    });
+
+    it("defaults to 30d and uses the normalized range in the cache key", async () => {
+      const req = { params: { streamerId: "ch1" }, query: {} } as unknown as Request;
+      const res = mockRes();
+      await getPublicViewerTrendsHandler(req, res);
+      expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+        "channel:ch1:viewertrends:30d",
+        expect.any(Function),
+        expect.any(Number),
+        expect.any(Array)
+      );
+    });
+
     it("throws Channel not found when channel does not exist", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
       const req = { params: { streamerId: "notexist" }, query: { range: "30d" } } as unknown as Request;
@@ -460,6 +509,28 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    // 第 6 輪審查 BK N3：date 必須是 YYYY-MM-DD 且為真實日期。
+    it.each(["2026-02-30", "2026-13-01", "2026-1-1", "not-a-date", "2026-01-01T00:00:00Z"])(
+      "returns 400 for invalid date %p",
+      async (date) => {
+        const req = { params: { streamerId: "ch1" }, query: { date } } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+        expect(prisma.streamSession.findFirst).not.toHaveBeenCalled();
+      }
+    );
+
+    it("accepts a real leap day", async () => {
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
+      const req = { params: { streamerId: "ch1" }, query: { date: "2028-02-29" } } as unknown as Request;
+      const res = mockRes();
+      await getPublicStreamHourlyHandler(req, res);
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith([]);
     });
 
     it("returns empty array when no session found", async () => {

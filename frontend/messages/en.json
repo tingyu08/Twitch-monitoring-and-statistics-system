@@ -373,6 +373,7 @@
       "tags": "Tags",
       "tagsPlaceholder": "Type tag and press Enter",
       "tagsHint": "Max 10 tags",
+      "tagsInvalid": "Tags can only contain letters and numbers (max 25 characters)",
       "language": "Language",
       "applyTemplate": "Apply Template",
       "saveAsTemplate": "Save as Template",

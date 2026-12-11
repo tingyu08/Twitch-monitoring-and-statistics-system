@@ -484,10 +484,12 @@ describe("Streamer Integration Tests", () => {
         new Error("No Twitch token found for streamer ID: test-streamer-123")
       );
 
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(401);
+      // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
+      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(403);
 
       expect(response.body).toHaveProperty("error");
       expect(response.body.error).toContain("Twitch token not found");
+      expect(response.body.code).toBe("TWITCH_REAUTH_REQUIRED");
     });
 
     it("應該處理 Twitch API 未授權錯誤", async () => {
