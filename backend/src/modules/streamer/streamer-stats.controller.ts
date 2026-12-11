@@ -270,8 +270,10 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
           select: { id: true },
         });
 
+        // 第 6 輪審查 BS：不存在的 channel 以前 throw 變 500；改回 null
+        // （同 stream-hourly，null 視為未命中不會被快取），由外層回 404。
         if (!channel) {
-          throw new Error("Channel not found");
+          return null;
         }
 
         const startDate = new Date();
@@ -320,6 +322,10 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
       [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_VIEWER_TRENDS]
     );
 
+    if (data === null) {
+      res.status(404).json({ error: "Channel not found" });
+      return;
+    }
     res.json(data);
   } catch (error) {
     streamerLogger.error("Get Public Viewer Trends Error:", error);

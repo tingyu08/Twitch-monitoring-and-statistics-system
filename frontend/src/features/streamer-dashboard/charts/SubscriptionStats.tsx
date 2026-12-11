@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
-import { Loader2, TrendingUp, Users, DollarSign } from "lucide-react";
+import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-react";
 import { getApiUrl } from "@/lib/api/getApiUrl";
 import { fetchWithRefresh } from "@/lib/api/httpClient";
 
@@ -92,7 +92,18 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
     );
   }
 
-  if (error || data.length === 0) {
+  // 第 6 輪審查 BS：錯誤（含後端逾時 504）要顯示錯誤訊息，不能跟「沒有訂閱資料」
+  // 共用同一個空狀態，否則使用者會以為真的沒有訂閱收入。
+  if (error) {
+    return (
+      <div className="text-center py-12 text-gray-400">
+        <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
+        <p>{error}</p>
+      </div>
+    );
+  }
+
+  if (data.length === 0) {
     return (
       <div className="text-center py-12 text-gray-400">
         <Users className="w-12 h-12 mx-auto mb-4 opacity-50" />

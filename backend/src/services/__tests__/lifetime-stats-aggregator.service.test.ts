@@ -414,6 +414,43 @@ describe("LifetimeStatsAggregatorService", () => {
     );
   });
 
+  // 第 6 輪審查 BS：完全沒有資料時不 upsert 全 0 列，回 null 讓上層走空結構
+  it("aggregateStatsWithChannel skips upsert and returns null when stats are all zero", async () => {
+    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { watchSeconds: null },
+      _count: 0,
+      _min: { date: null },
+      _max: { date: null },
+    });
+    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
+      _sum: {
+        totalMessages: null,
+        chatMessages: null,
+        subscriptions: null,
+        cheers: null,
+        totalBits: null,
+      },
+    });
+    (prisma.$queryRaw as jest.Mock)
+      .mockResolvedValueOnce([
+        {
+          trackingStartedAt: null,
+          trackingDays: 0,
+          activeDaysLast30: 0,
+          activeDaysLast90: 0,
+          mostActiveMonth: null,
+          mostActiveMonthCount: 0,
+        },
+      ])
+      .mockResolvedValueOnce([{ longestStreakDays: 0, currentStreakDays: 0 }]);
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.aggregateStatsWithChannel(viewerId, channelId);
+
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(result).toBeNull();
+  });
+
   it("updatePercentileRankings executes ranking SQL when enough rows", async () => {
     (prisma.viewerChannelLifetimeStats.count as jest.Mock)
       .mockResolvedValueOnce(2)

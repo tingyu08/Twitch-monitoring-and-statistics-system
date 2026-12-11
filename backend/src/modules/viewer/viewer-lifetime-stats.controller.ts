@@ -1,5 +1,6 @@
 import type { Response } from "express";
 import { viewerLifetimeStatsService } from "./viewer-lifetime-stats.service";
+import { LifetimeStatsChannelNotFoundError } from "./viewer-lifetime-stats.errors";
 import { logger } from "../../utils/logger";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { getSingleStringValue } from "../../utils/request-values";
@@ -68,6 +69,10 @@ export class ViewerLifetimeStatsController {
 
       res.json(result);
     } catch (error) {
+      // 第 6 輪審查 BS：不存在的 channelId 回 404 而非 500
+      if (error instanceof LifetimeStatsChannelNotFoundError) {
+        return res.status(404).json({ error: "Channel not found" });
+      }
       logger.error("ViewerLifetimeStats", "Error getting lifetime stats", error);
       res.status(500).json({ error: "Internal server error" });
     }

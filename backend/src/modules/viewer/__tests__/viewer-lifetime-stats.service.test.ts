@@ -3,6 +3,9 @@ jest.mock("../../../db/prisma", () => ({
     viewerChannelLifetimeStats: {
       findUnique: jest.fn(),
     },
+    channel: {
+      findUnique: jest.fn(),
+    },
   },
 }));
 
@@ -22,6 +25,7 @@ import { prisma } from "../../../db/prisma";
 import { badgeService } from "../../../services/badge.service";
 import { lifetimeStatsAggregator } from "../../../services/lifetime-stats-aggregator.service";
 import { ViewerLifetimeStatsService } from "../viewer-lifetime-stats.service";
+import { LifetimeStatsChannelNotFoundError } from "../viewer-lifetime-stats.errors";
 
 describe("ViewerLifetimeStatsService", () => {
   const service = new ViewerLifetimeStatsService();
@@ -56,6 +60,7 @@ describe("ViewerLifetimeStatsService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "c1" });
   });
 
   it("returns mapped lifetime stats when existing record found", async () => {
@@ -100,6 +105,26 @@ describe("ViewerLifetimeStatsService", () => {
     const result = await service.getStats("v1", "c1");
 
     expect(result).toBeNull();
+  });
+
+  // 第 6 輪審查 BS：不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）
+  it("throws LifetimeStatsChannelNotFoundError without aggregating when channel is missing", async () => {
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.getStats("v1", "missing")).rejects.toBeInstanceOf(
+      LifetimeStatsChannelNotFoundError
+    );
+    expect(lifetimeStatsAggregator.aggregateStatsWithChannel).not.toHaveBeenCalled();
+  });
+
+  it("does not query channel when lifetime stat already exists", async () => {
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(baseStat);
+    (badgeService.checkBadges as jest.Mock).mockReturnValue([]);
+
+    await service.getStats("v1", "c1");
+
+    expect(prisma.channel.findUnique).not.toHaveBeenCalled();
   });
 
   it("caps and rounds radar scores at expected thresholds", () => {

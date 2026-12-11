@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { badgeService } from "../../services/badge.service";
 import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregator.service";
 import type { ViewerChannelLifetimeStats } from "@prisma/client";
+import { LifetimeStatsChannelNotFoundError } from "./viewer-lifetime-stats.errors";
 
 export class ViewerLifetimeStatsService {
   async getStats(viewerId: string, channelId: string) {
@@ -18,7 +19,16 @@ export class ViewerLifetimeStatsService {
     });
 
     // 2. 如果沒有資料，首次訪問時即時觸發彙總
+    // 第 6 輪審查 BS：已有彙總列代表 channel 必定存在（FK），只有沒列時才查 channel，
+    // 不存在就回 404，不進入彙總。
     if (!stat) {
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { id: true },
+      });
+      if (!channel) {
+        throw new LifetimeStatsChannelNotFoundError(channelId);
+      }
       stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
     }
 

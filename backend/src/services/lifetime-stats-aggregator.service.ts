@@ -71,6 +71,19 @@ function normalizeDateToDay(value: unknown): string | null {
   return null;
 }
 
+// 第 6 輪審查 BS：觀看、訊息、活躍日都為 0 即視為「沒有任何資料」
+function isEmptyLifetimeStats(stats: LifetimeStatsResult): boolean {
+  return (
+    stats.totalSessions === 0 &&
+    stats.totalWatchTimeMinutes === 0 &&
+    stats.totalMessages === 0 &&
+    stats.totalSubscriptions === 0 &&
+    stats.totalCheers === 0 &&
+    stats.totalBits === 0 &&
+    stats.trackingDays === 0
+  );
+}
+
 export class LifetimeStatsAggregatorService {
   private readonly percentileRecomputeWindowHours = Math.max(
     1,
@@ -108,6 +121,15 @@ export class LifetimeStatsAggregatorService {
   ) {
     const stats = await this.calculateStats(viewerId, channelId);
     const preventDecreases = options?.preventDecreases ?? true;
+
+    // 第 6 輪審查 BS：完全沒有活動資料時不寫 DB（以前首次訪問就 upsert 一筆
+    // 全 0 列，污染排名母體）；直接讀既有列，沒有就回 null 讓上層走空結構分支。
+    if (isEmptyLifetimeStats(stats)) {
+      return prisma.viewerChannelLifetimeStats.findUnique({
+        where: { viewerId_channelId: { viewerId, channelId } },
+        include: { channel: { select: { channelName: true } } },
+      });
+    }
 
     if (preventDecreases) {
       await this.upsertStatsPreventDecrease(viewerId, channelId, stats);

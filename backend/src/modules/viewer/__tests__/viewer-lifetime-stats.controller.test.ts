@@ -4,6 +4,7 @@ import type { AuthRequest } from "../../auth/auth.middleware";
 import { logger } from "../../../utils/logger";
 import { viewerLifetimeStatsService } from "../viewer-lifetime-stats.service";
 import { ViewerLifetimeStatsController } from "../viewer-lifetime-stats.controller";
+import { LifetimeStatsChannelNotFoundError } from "../viewer-lifetime-stats.errors";
 
 jest.mock("../viewer-lifetime-stats.service", () => ({
   viewerLifetimeStatsService: {
@@ -213,6 +214,25 @@ describe("ViewerLifetimeStatsController", () => {
       );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+    });
+
+    // 第 6 輪審查 BS：不存在的 channelId 回 404，不記 error log
+    it("returns 404 when channel does not exist", async () => {
+      mockedViewerLifetimeStatsService.getStats.mockRejectedValue(
+        new LifetimeStatsChannelNotFoundError("missing")
+      );
+
+      const req = makeReq({
+        params: { channelId: "missing" },
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+      });
+      const res = makeRes();
+
+      await controller.getLifetimeStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(mockedLogger.error).not.toHaveBeenCalled();
     });
   });
 });

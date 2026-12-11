@@ -445,15 +445,30 @@ describe("streamer-stats.controller", () => {
       );
     });
 
-    it("throws Channel not found when channel does not exist", async () => {
+    // 第 6 輪審查 BS：不存在的 channel 回 404（以前 throw 變 500），且不查 session
+    it("returns 404 when channel does not exist", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
       const req = { params: { streamerId: "notexist" }, query: { range: "30d" } } as unknown as Request;
       (getSingleStringValue as jest.Mock).mockReturnValue("notexist");
       (getStringWithDefault as jest.Mock).mockReturnValue("30d");
       const res = mockRes();
       await getPublicViewerTrendsHandler(req, res);
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(streamerLogger.error).toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
+      expect(streamerLogger.error).not.toHaveBeenCalled();
+    });
+
+    it("returns 200 with [] for an existing channel without sessions", async () => {
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "ch1" });
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+      const req = { params: { streamerId: "ch1" }, query: { range: "30d" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+      (getStringWithDefault as jest.Mock).mockReturnValue("30d");
+      const res = mockRes();
+      await getPublicViewerTrendsHandler(req, res);
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith([]);
     });
 
     it("returns 500 on unexpected error", async () => {

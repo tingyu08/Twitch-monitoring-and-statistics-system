@@ -24,6 +24,15 @@ function getStreamerId(req: AuthRequest): string {
   return streamerId;
 }
 
+// 第 6 輪審查 BS：查詢逾時以前回 200 + 全 0 / 空陣列，前端會當成「真的沒有收入」
+// 顯示。改回 504 + 穩定 code，讓前端走錯誤 UI。
+function sendQueryTimeout(res: Response) {
+  return res.status(504).json({
+    error: "Revenue query timeout - please try again later",
+    code: "QUERY_TIMEOUT",
+  });
+}
+
 export class RevenueController {
   /**
    * GET /api/streamer/revenue/overview - 收益總覽
@@ -50,14 +59,7 @@ export class RevenueController {
 
       if (err.message === "QUERY_TIMEOUT") {
         logger.warn("RevenueController", "Revenue overview query timeout");
-        // 降級策略：返回空數據而不是 502
-        return res.json({
-          subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
-          bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
-          totalEstimatedRevenue: 0,
-          _timeout: true,
-          _message: "查詢超時，請稍後重試或聯繫支援",
-        });
+        return sendQueryTimeout(res);
       }
 
       logger.error("RevenueController", "Get revenue overview error:", error);
@@ -98,8 +100,7 @@ export class RevenueController {
 
       if (err.message === "QUERY_TIMEOUT") {
         logger.warn("RevenueController", "Subscription stats query timeout");
-        // 降級策略：返回空陣列
-        return res.json([]);
+        return sendQueryTimeout(res);
       }
 
       logger.error("RevenueController", "Get subscription stats error:", error);
@@ -140,8 +141,7 @@ export class RevenueController {
 
       if (err.message === "QUERY_TIMEOUT") {
         logger.warn("RevenueController", "Bits stats query timeout");
-        // 降級策略：返回空陣列
-        return res.json([]);
+        return sendQueryTimeout(res);
       }
 
       logger.error("RevenueController", "Get bits stats error:", error);

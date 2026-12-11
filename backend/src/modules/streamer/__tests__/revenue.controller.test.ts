@@ -152,7 +152,8 @@ describe("RevenueController", () => {
       );
     });
 
-    it("returns timeout fallback object with _timeout: true when service takes too long", async () => {
+    // 第 6 輪審查 BS：逾時回 504 + QUERY_TIMEOUT，不再回 200 + 假 0
+    it("returns 504 QUERY_TIMEOUT when service takes too long", async () => {
       jest.useFakeTimers();
       (revenueService.getRevenueOverview as jest.Mock).mockImplementation(
         () => new Promise(() => {}) // never resolves
@@ -167,7 +168,11 @@ describe("RevenueController", () => {
       await p;
       jest.useRealTimers();
 
-      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ _timeout: true }));
+      expect(res.status).toHaveBeenCalledWith(504);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: "QUERY_TIMEOUT", error: expect.any(String) })
+      );
+      expect(res.json).not.toHaveBeenCalledWith(expect.objectContaining({ _timeout: true }));
     });
 
     it("returns 500 when streamerId is missing from req.user", async () => {
@@ -222,7 +227,7 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(mockStats);
     });
 
-    it("returns timeout fallback [] on timeout", async () => {
+    it("returns 504 QUERY_TIMEOUT on timeout (第 6 輪審查 BS)", async () => {
       jest.useFakeTimers();
       (revenueService.getSubscriptionStats as jest.Mock).mockImplementation(
         () => new Promise(() => {}) // never resolves
@@ -237,7 +242,9 @@ describe("RevenueController", () => {
       await p;
       jest.useRealTimers();
 
-      expect(res.json).toHaveBeenCalledWith([]);
+      expect(res.status).toHaveBeenCalledWith(504);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "QUERY_TIMEOUT" }));
+      expect(res.json).not.toHaveBeenCalledWith([]);
     });
 
     it("returns 500 on service error", async () => {
@@ -282,7 +289,7 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(mockStats);
     });
 
-    it("returns timeout fallback [] on timeout", async () => {
+    it("returns 504 QUERY_TIMEOUT on timeout (第 6 輪審查 BS)", async () => {
       jest.useFakeTimers();
       (revenueService.getBitsStats as jest.Mock).mockImplementation(
         () => new Promise(() => {}) // never resolves
@@ -297,7 +304,9 @@ describe("RevenueController", () => {
       await p;
       jest.useRealTimers();
 
-      expect(res.json).toHaveBeenCalledWith([]);
+      expect(res.status).toHaveBeenCalledWith(504);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "QUERY_TIMEOUT" }));
+      expect(res.json).not.toHaveBeenCalledWith([]);
     });
 
     it("handles undefined timer id in getBitsStats finally branch", async () => {
