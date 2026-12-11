@@ -18,7 +18,10 @@ const VIEWER_A = "viewer-a";
 const VIEWER_B = "viewer-b";
 
 function makeJwt(viewerId: string): string {
-  const payload = Buffer.from(JSON.stringify({ viewerId })).toString("base64url");
+  const payload = btoa(JSON.stringify({ viewerId }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
   return `header.${payload}.signature`;
 }
 
@@ -157,7 +160,7 @@ function sendMessage(
 
 async function fireAlarm(): Promise<void> {
   if (!alarmListener) throw new Error("no alarm listener registered");
-  await alarmListener({ name: "bmad-submit-session" });
+  await alarmListener({ name: "bmad-submit-session", scheduledTime: Date.now() });
 }
 
 function resolveDeferredGets(): void {

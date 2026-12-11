@@ -70,6 +70,56 @@ jobs:
           TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
         run: npm test -- --reporters=default --reporters=github-actions
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci --workspace frontend --include-workspace-root
+      # next-env.d.ts 會 import .next/dev/types/routes.d.ts；乾淨 checkout
+      # 沒有 .next，先產生 Next 型別再跑 tsc。
+      - name: Generate Next types
+        working-directory: frontend
+        run: npx next typegen
+      - name: Typecheck
+        working-directory: frontend
+        run: npx tsc --noEmit
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Test
+        working-directory: frontend
+        run: npm test -- --reporters=default --reporters=github-actions
+
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install extension dependencies
+        run: npm ci --workspace extension --include-workspace-root
+      - name: Lint
+        working-directory: extension
+        run: npm run lint
+      - name: Test
+        working-directory: extension
+        run: npm test
+      # build 含 tsc -b，先把型別錯誤擋在 CI，不要等手動打包才發現。
+      - name: Build
+        working-directory: extension
+        run: npm run build
+
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: [backend]
@@ -103,7 +153,9 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           auth="Authorization: Bearer $GH_TOKEN"
           base=""
-          runs=$(curl -fsSL -H "$auth" "$api/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=30" \
+          # frontend/extension job 失敗會讓整個 run 是 failure，但後端可能已部署成功；
+          # 查 completed 再用下面 jq 驗證 Deploy to VPS step，不要漏掉部署基準。
+          runs=$(curl -fsSL -H "$auth" "$api/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
             | jq -r '.workflow_runs[] | "\(.id) \(.head_sha)"') || runs=""
           while read -r run_id sha; do
             [ -n "$run_id" ] || continue
