@@ -119,8 +119,8 @@ TWITCH_CLIENT_ID=your_client_id
 TWITCH_CLIENT_SECRET=your_client_secret
 
 # 聊天監聽（Twurple Chat）
-TWITCH_BOT_USERNAME=your_bot_username
-TWITCH_BOT_OAUTH_TOKEN=oauth:your_token
+# 選填：指定聊天監聽使用的實況主 streamerId；未設定時由 token picker 挑選
+# TWITCH_CHAT_BOT_STREAMER_ID=
 ```
 
 ---

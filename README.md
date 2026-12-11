@@ -321,6 +321,8 @@ DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>
 
 # JWT
 APP_JWT_SECRET=your_jwt_secret_key
+# Viewer token 加密金鑰（必填，32 bytes base64；產生：openssl rand -base64 32）
+VIEWER_TOKEN_ENCRYPTION_KEY=your_base64_32byte_key_here
 
 # CORS
 FRONTEND_URL=http://localhost:3000

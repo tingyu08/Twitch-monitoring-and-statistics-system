@@ -53,7 +53,7 @@ NODE_ENV=development
 # Twitch OAuth
 TWITCH_CLIENT_ID=your_twitch_client_id
 TWITCH_CLIENT_SECRET=your_twitch_client_secret
-TWITCH_REDIRECT_URI=http://localhost:3000/auth/callback
+TWITCH_REDIRECT_URI=http://localhost:3000/auth/twitch/callback
 
 # Backend API
 API_BASE_URL=http://localhost:4000

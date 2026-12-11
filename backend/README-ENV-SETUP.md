@@ -9,7 +9,7 @@
 # 請到 https://dev.twitch.tv/console/apps 建立應用程式
 TWITCH_CLIENT_ID=your_twitch_client_id_here
 TWITCH_CLIENT_SECRET=your_twitch_client_secret_here
-TWITCH_REDIRECT_URI=http://localhost:3000/auth/callback
+TWITCH_REDIRECT_URI=http://localhost:3000/auth/twitch/callback
 
 # ─── PostgreSQL 資料庫（VM 本機）─────────────────────────────
 DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>
@@ -20,6 +20,8 @@ DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<db>
 # ─── JWT ─────────────────────────────────────────────────────
 # 生產環境請使用強隨機字串（建議 64 字元以上）
 APP_JWT_SECRET=dev-secret-change-in-production
+# Viewer token 加密金鑰（必填，32 bytes base64；產生：openssl rand -base64 32）
+VIEWER_TOKEN_ENCRYPTION_KEY=your_base64_32byte_key_here
 
 # ─── 服務設定 ─────────────────────────────────────────────────
 FRONTEND_URL=http://localhost:3000
@@ -35,7 +37,7 @@ NODE_ENV=development
 2. 登入 Twitch 帳號，點擊 **Register Your Application**
 3. 填寫應用程式資訊：
    - **Name**：你的應用程式名稱
-   - **OAuth Redirect URLs**：`http://localhost:3000/auth/callback`
+   - **OAuth Redirect URLs**：`http://localhost:3000/auth/twitch/callback`
    - **Category**：Website Integration
 4. 建立後取得：
    - **Client ID** → 填入 `TWITCH_CLIENT_ID`
