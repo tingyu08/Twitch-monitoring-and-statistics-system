@@ -158,7 +158,7 @@ describe("StreamStatusJob resilience", () => {
     });
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
       {
-        id: "real-stream-id",
+        id: "222", // Helix 真實 stream id 為純數字（BR）
         userId: "t1",
         userName: "demo",
         title: "Live again",
@@ -174,7 +174,7 @@ describe("StreamStatusJob resilience", () => {
     expect(prisma.streamSession.update).toHaveBeenCalledWith({
       where: { id: "session-old" },
       data: expect.objectContaining({
-        twitchStreamId: "real-stream-id",
+        twitchStreamId: "222",
         peakViewers: 500,
         endedAt: null,
         durationSeconds: null,
@@ -468,6 +468,23 @@ describe("StreamStatusJob resilience", () => {
     it("does not split when a synthetic-id session upgrades to a real id", async () => {
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
         activeSession(`channel:c1:${oldStartedAt.toISOString()}`),
+      ]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", oldStartedAt),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(0);
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({ endedSessions: 0, newSessions: 0, online: 1 })
+      );
+    });
+
+    it("does not split an eventsub synthetic-id session when Helix id arrives (BR)", async () => {
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        activeSession(`eventsub_t1_${oldStartedAt.getTime()}`),
       ]);
       (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         apiStream("222", oldStartedAt),

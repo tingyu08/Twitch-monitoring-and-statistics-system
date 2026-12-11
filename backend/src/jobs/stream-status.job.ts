@@ -543,8 +543,8 @@ export class StreamStatusJob {
    * 第 6 輪審查 BN：判斷目前直播是否與進行中 session 為不同場次。
    * - startedAt 相差超過 60 秒 → 不同場
    * - 兩邊皆為 Helix 真實 id 且不同 → 不同場
-   * - 任一邊為合成 id（channel:<id>:<startedAt>）只比 startedAt，
-   *   避免合成 id 升級為真實 id 時誤切。
+   * - 任一邊為合成 id（channel:<id>:<startedAt> 或 eventsub_<id>_<ms>）
+   *   只比 startedAt，避免合成 id 升級為真實 id 時誤切（第 6 輪審查 BR）。
    */
   private isDifferentStream(
     activeSession: { twitchStreamId: string | null; startedAt: Date },
@@ -558,8 +558,9 @@ export class StreamStatusJob {
     }
 
     const sessionId = activeSession.twitchStreamId;
-    const bothReal =
-      !!sessionId && !sessionId.startsWith("channel:") && !stream.id.startsWith("channel:");
+    // 第 6 輪審查 BR：Helix 真實 stream id 是純數字；channel:/eventsub_
+    // 都是合成 id。只認 channel: 會把 eventsub_ 誤判真實 id 而切場。
+    const bothReal = !!sessionId && /^\d+$/.test(sessionId) && /^\d+$/.test(stream.id);
     return bothReal && sessionId !== stream.id;
   }
 
@@ -630,13 +631,13 @@ export class StreamStatusJob {
       const existingId = existing?.twitchStreamId;
       const incompatibleExisting =
         !!existingId &&
-        !existingId.startsWith("channel:") &&
-        !stream.id.startsWith("channel:") &&
+        /^\d+$/.test(existingId) &&
+        /^\d+$/.test(stream.id) &&
         existingId !== stream.id;
       const reusableExisting = incompatibleExisting ? null : existing;
       isGenuinelyNew = !reusableExisting;
 
-      const isSyntheticId = stream.id.startsWith("channel:");
+      const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id（BR）
       const session = reusableExisting
         ? await prisma.streamSession.update({
             where: { id: reusableExisting.id },
