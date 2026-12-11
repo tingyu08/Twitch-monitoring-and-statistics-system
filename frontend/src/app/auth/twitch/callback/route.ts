@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
@@ -37,11 +38,13 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const backendDataUrl =
-      process.env.NEXT_PUBLIC_BACKEND_URL ||
-      process.env.BACKEND_URL ||
-      process.env.NEXT_PUBLIC_API_BASE_URL ||
-      "http://127.0.0.1:4000";
+    const backendDataUrl = resolveBackendOrigin();
+    if (!backendDataUrl) {
+      console.error("[Auth Callback] Backend URL is not configured");
+      return withNoStore(
+        NextResponse.redirect(new URL("/?authError=server_config", request.url))
+      );
+    }
 
     // 必須傳遞 redirect_uri，因為 Twitch 要求交換 token 時的 redirect_uri
     // 必須與授權請求時完全相同

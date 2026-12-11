@@ -27,10 +27,28 @@ const nextConfig = {
     root: path.join(__dirname, ".."),
   },
   async rewrites() {
-    const backendUrl =
-      process.env.NEXT_PUBLIC_BACKEND_URL ||
-      process.env.BACKEND_URL ||
-      (process.env.NODE_ENV === "production" ? "" : "http://localhost:4000");
+    // 與 src/lib/server/backend-url.ts 的 resolveBackendOrigin 保持相同順序
+    // 與 origin 正規化（next.config 無法 import TS util，兩邊互相註明）。
+    const candidates = [
+      process.env.BACKEND_URL,
+      process.env.NEXT_PUBLIC_BACKEND_URL,
+      process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.NEXT_PUBLIC_API_URL,
+    ];
+    let backendUrl = "";
+    for (const candidate of candidates) {
+      const value = candidate?.trim();
+      if (!value) continue;
+      try {
+        backendUrl = new URL(value).origin;
+        break;
+      } catch {
+        continue;
+      }
+    }
+    if (!backendUrl && process.env.NODE_ENV !== "production") {
+      backendUrl = "http://localhost:4000";
+    }
 
     if (!backendUrl) {
       return [];

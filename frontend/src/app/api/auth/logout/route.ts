@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 // 強制動態渲染
 export const dynamic = "force-dynamic";
-
-const BACKEND_URL =
-  process.env.BACKEND_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:4000";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
@@ -27,16 +23,31 @@ export async function POST(request: NextRequest) {
     const cookieString = cookieParts.join("; ");
 
     // 調用後端登出 API
-    await fetch(`${BACKEND_URL}/api/auth/logout`, {
-      method: "POST",
-      headers: {
+    const backendOrigin = resolveBackendOrigin();
+    if (!backendOrigin) {
+      console.error("[Auth Logout] Backend URL is not configured");
+    } else {
+      const backendResponse = await fetch(`${backendOrigin}/api/auth/logout`, {
+        method: "POST",
+        headers: {
         Cookie: cookieString,
-        "Content-Type": "application/json",
-      },
-      signal: controller.signal,
-    });
-  } catch {
-    // 忽略錯誤（超時或網路問題）
+          "Content-Type": "application/json",
+        },
+        signal: controller.signal,
+      });
+      if (!backendResponse.ok) {
+        // 後端沒成功登出時 tokenVersion 不會遞增、extension token 仍有效；
+        // 至少留下 log，不要靜默失敗（仍清前端 cookie）。
+        console.error(
+          `[Auth Logout] Backend logout failed with status ${backendResponse.status}`
+        );
+      }
+    }
+  } catch (error) {
+    console.error(
+      "[Auth Logout] Backend logout request failed:",
+      error instanceof Error ? error.message : error
+    );
   } finally {
     clearTimeout(timeoutId);
   }

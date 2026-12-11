@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 // 強制動態渲染
 export const dynamic = "force-dynamic";
-
-const BACKEND_URL =
-  process.env.BACKEND_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:4000";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
@@ -25,11 +21,20 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const backendOrigin = resolveBackendOrigin();
+  if (!backendOrigin) {
+    console.error("[Auth Refresh] Backend URL is not configured");
+    return NextResponse.json(
+      { error: "Backend URL is not configured" },
+      { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
+    );
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const backendResponse = await fetch(`${BACKEND_URL}/api/auth/refresh`, {
+    const backendResponse = await fetch(`${backendOrigin}/api/auth/refresh`, {
       method: "POST",
       headers: {
         Cookie: `refresh_token=${refreshToken}`,

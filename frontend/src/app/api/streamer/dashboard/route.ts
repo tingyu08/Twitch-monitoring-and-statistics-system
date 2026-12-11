@@ -1,15 +1,25 @@
 import { NextResponse } from "next/server";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  (process.env.NODE_ENV === "production" ? "" : "http://localhost:4000");
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const DASHBOARD_REVALIDATE_SECONDS = 30;
 const DASHBOARD_CACHE_CONTROL = "private, max-age=30, stale-while-revalidate=30";
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
+type UpstreamError = Error & { status?: number; retryAfter?: string | null };
+
 export async function GET(request: Request) {
+  const backendOrigin = resolveBackendOrigin();
+  if (!backendOrigin) {
+    console.error("[Streamer Dashboard] Backend URL is not configured");
+    return NextResponse.json(
+      { error: "Backend URL is not configured" },
+      {
+        status: 502,
+        headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
+      }
+    );
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const range = searchParams.get("range") || "30d";
@@ -20,55 +30,92 @@ export async function GET(request: Request) {
     const headers = { cookie };
 
     const fetchJson = async (path: string) => {
-      const response = await fetch(`${API_BASE_URL}${path}`, {
+      const response = await fetch(`${backendOrigin}${path}`, {
         headers,
         next: { revalidate: DASHBOARD_REVALIDATE_SECONDS },
       });
 
       if (!response.ok) {
-        // 第 4 輪審查 AE：保留上游 status（尤其 401，前端 fetchWithRefresh
-        // 靠它觸發 session refresh）；不要把後端錯誤原文轉送給瀏覽器。
-        const error = new Error(`Request failed: ${response.status}`) as Error & {
-          status?: number;
-        };
+        // 第 4 輪審查 AE + 第 5 輪 AI-2：保留上游 status（401 讓前端
+        // fetchWithRefresh 觸發 session refresh；429/403 不要偽裝成 500）；
+        // 不要把後端錯誤原文轉送給瀏覽器。
+        const error = new Error(`Request failed: ${response.status}`) as UpstreamError;
         error.status = response.status;
+        error.retryAfter = response.headers.get("retry-after");
         throw error;
       }
 
       return response.json();
     };
 
-    const [summary, timeSeries, heatmap, subscriptionTrend] = await Promise.all([
+    const results = await Promise.allSettled([
       fetchJson(`/api/streamer/me/summary?range=${range}`),
       fetchJson(`/api/streamer/me/time-series?range=${range}&granularity=${granularity}`),
       fetchJson(`/api/streamer/me/heatmap?range=${range}`),
       fetchJson(`/api/streamer/me/subscription-trend?range=${subsRange}`),
     ]);
 
-    return NextResponse.json({
-      summary,
-      timeSeries,
-      heatmap,
-      subscriptionTrend,
-    }, {
-      headers: {
-        "Cache-Control": DASHBOARD_CACHE_CONTROL,
+    const failures = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (failures.length > 0) {
+      // 多個上游錯誤同時發生時，401 優先（前端要先 refresh），其次 429、403。
+      const priority = [401, 429, 403];
+      const chosen =
+        priority
+          .map((status) =>
+            failures.find(
+              (failure) => (failure.reason as UpstreamError | null)?.status === status
+            )
+          )
+          .find(Boolean) ?? failures[0];
+      throw chosen.reason;
+    }
+
+    const [summary, timeSeries, heatmap, subscriptionTrend] = results.map(
+      (result) => (result as PromiseFulfilledResult<unknown>).value
+    );
+
+    return NextResponse.json(
+      {
+        summary,
+        timeSeries,
+        heatmap,
+        subscriptionTrend,
       },
-    });
+      {
+        headers: {
+          "Cache-Control": DASHBOARD_CACHE_CONTROL,
+        },
+      }
+    );
   } catch (error) {
-    const upstreamStatus = (error as { status?: number } | null)?.status;
+    const upstream = error as UpstreamError | null;
+    const upstreamStatus = upstream?.status;
+    const passthroughStatus =
+      upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
+        ? upstreamStatus
+        : 500;
+    const headers: Record<string, string> = {
+      "Cache-Control": NO_STORE_CACHE_CONTROL,
+    };
+    if (passthroughStatus === 429 && upstream?.retryAfter) {
+      headers["Retry-After"] = upstream.retryAfter;
+    }
     return NextResponse.json(
       {
         error:
-          upstreamStatus === 401
+          passthroughStatus === 401
             ? "Unauthorized"
-            : "Dashboard bootstrap failed",
+            : passthroughStatus === 429
+              ? "Too many requests"
+              : passthroughStatus === 403
+                ? "Forbidden"
+                : "Dashboard bootstrap failed",
       },
       {
-        status: upstreamStatus === 401 ? 401 : 500,
-        headers: {
-          "Cache-Control": NO_STORE_CACHE_CONTROL,
-        },
+        status: passthroughStatus,
+        headers,
       }
     );
   }

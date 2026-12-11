@@ -335,7 +335,8 @@ NODE_ENV=development
 **前端 (`frontend/.env.local`)**
 
 ```env
-NEXT_PUBLIC_API_URL=http://localhost:4000/api
+NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_BACKEND_URL=http://localhost:4000
 NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 ```
 
