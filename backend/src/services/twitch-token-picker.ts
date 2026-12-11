@@ -15,12 +15,26 @@
 import { prisma } from "../db/prisma";
 
 export async function pickActiveStreamerToken(options: {
-  /** Pin the bot/sync to one streamer (e.g. TWITCH_CHAT_BOT_STREAMER_ID). */
-  streamerId?: string;
+  /**
+   * Pin the bot/sync to one streamer (e.g. TWITCH_CHAT_BOT_STREAMER_ID).
+   * 第 6 輪審查 CI：必填。統一登入下每位登入者的 token 都是 ownerType "streamer"，
+   * 不指定擁有者等於「任挑一位使用者的 token」，會冒用該使用者身分連 IRC。
+   */
+  streamerId: string | null | undefined;
   /** Token ids already tried and rejected in this round (auth failure). */
   excludeIds?: string[];
+  /**
+   * 第 6 輪審查 CI：僅限非 production 的開發便利（TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true）；
+   * production 一律忽略，未指定擁有者直接回 null。
+   */
+  devAllowAnyOwner?: boolean;
 }) {
-  const { streamerId, excludeIds } = options;
+  const { streamerId, excludeIds, devAllowAnyOwner } = options;
+
+  // 第 6 輪審查 CI：未指定擁有者時不挑 token（除非非 production 且顯式開啟開發開關）。
+  if (!streamerId && !(devAllowAnyOwner && process.env.NODE_ENV !== "production")) {
+    return null;
+  }
 
   return prisma.twitchToken.findFirst({
     where: {

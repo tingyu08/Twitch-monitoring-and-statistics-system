@@ -211,6 +211,30 @@ export class TwurpleChatService {
         return;
       }
     }
+      // 第 6 輪審查 CI：統一登入下每位登入者的 token 都是 ownerType "streamer"，
+      // 未指定 bot 擁有者時舊寫法會任挑一位使用者的 token 連 IRC 並加入最多 80 個頻道
+      // （冒用身分、未揭露）。現在必須設 TWITCH_CHAT_BOT_STREAMER_ID；未設定時停用聊天監聽。
+      // 非 production 可用 TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true 顯式開啟舊的便利行為
+      //（僅限本機開發資料庫，勿對含真實使用者的資料庫開啟）。env 不會在執行中改變，不排重試。
+      const botStreamerId = process.env.TWITCH_CHAT_BOT_STREAMER_ID?.trim() || null;
+      const devAllowAnyOwner =
+        process.env.NODE_ENV !== "production" &&
+        process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN === "true";
+      if (!botStreamerId) {
+        if (!devAllowAnyOwner) {
+          logger.warn(
+            "Twurple Chat",
+            "未設定 TWITCH_CHAT_BOT_STREAMER_ID，聊天室監聽已停用（不會借用任何登入使用者的 token）。"
+          );
+          return;
+        }
+        logger.warn(
+          "Twurple Chat",
+          "TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true：開發模式下改用任一登入者的 token 連聊天室，" +
+            "請勿對含真實使用者的資料庫開啟。"
+        );
+      }
+
       const triedTokenIds: string[] = [];
       let timeoutAttempts = 0;
 
@@ -218,8 +242,9 @@ export class TwurpleChatService {
         let tokenRecord: Awaited<ReturnType<typeof pickActiveStreamerToken>>;
         try {
           tokenRecord = await pickActiveStreamerToken({
-            streamerId: process.env.TWITCH_CHAT_BOT_STREAMER_ID || undefined,
+            streamerId: botStreamerId,
             excludeIds: triedTokenIds,
+            devAllowAnyOwner,
           });
         } catch (error) {
           // 查 token 時 DB 出錯：記 log、排背景重試，不要把錯誤丟回啟動流程。

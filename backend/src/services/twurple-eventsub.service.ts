@@ -681,12 +681,8 @@ class TwurpleEventSubService {
       try {
         if (!onlyTopics || onlyTopics.has("channel.cheer"))
         this.rememberSubscription(twitchChannelId, await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
-          logger.info(
-            "TwurpleEventSub",
-            `💎 CHEER: ${event.userDisplayName || "Anonymous"} cheered ${
-              event.bits
-            } bits to ${event.broadcasterDisplayName}`
-          );
+          // 第 6 輪審查 CI：不在正式 log 記觀眾名稱與頻道（個人行為明細）。
+          logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
           await this.handleChannelCheer(event);
         }));
       } catch {

@@ -968,7 +968,8 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
     // P1 Fix: Generate dedicated extension JWT with tokenVersion (1 hour expiry)
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 
-    logger.info("EXTENSION", `Generated extension token for viewer: ${payload.viewerId}`);
+    // 第 6 輪審查 CI：不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
+    logger.debug("EXTENSION", "Generated extension token");
 
     res.json({
       token: extensionToken,
@@ -1070,10 +1071,10 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
       Math.floor((nowMs + HEARTBEAT_FUTURE_SLACK_MS - startMs) / 1000)
     );
     if (countableDuration < duration) {
+      // 第 6 輪審查 CI：此處尚未經同意/偏好篩選，不記 viewer/channel 明細。
       logger.warn(
         "EXTENSION",
-        `Heartbeat duration 已裁剪（viewer=${viewerId}, channel=${channelName}）：` +
-          `請求 ${duration}s，僅計入 ${countableDuration}s`
+        `Heartbeat duration 已裁剪：請求 ${duration}s，僅計入 ${countableDuration}s`
       );
     }
     if (countableDuration <= 0) {
@@ -1158,9 +1159,11 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
 
     scheduleHeartbeatFlush();
 
-    logger.info(
+    // 第 6 輪審查 CI：心跳在 flush 的同意/偏好篩選之前，不得把 viewer+channel 寫進正式 log
+    //（會繞過選擇退出）。降 debug 且只留數量監控。
+    logger.debug(
       "EXTENSION",
-      `Heartbeat: viewer=${viewerId}, channel=${channelName}, duration=${countableDuration}s`
+      `Heartbeat buffered: duration=${countableDuration}s, bufferSize=${heartbeatBuffer.size}`
     );
 
     res.json({ success: true });

@@ -125,7 +125,8 @@ export class LifetimeStatsAggregatorService {
         await this.upsertStatsFull(viewerId, channelId, stats);
       }
 
-      logger.info("LifetimeStats", `Aggregated stats for viewer ${viewerId} channel ${channelId}`);
+      // 第 6 輪審查 CI：不在正式 log 記 viewer+channel 組合（個人行為明細）。
+      logger.debug("LifetimeStats", "Aggregated lifetime stats");
     } catch (error) {
       logger.error("LifetimeStats", `Error aggregating stats for viewer ${viewerId}: ${error}`);
       throw error;

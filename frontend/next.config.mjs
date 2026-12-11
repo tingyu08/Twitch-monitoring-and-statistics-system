@@ -26,6 +26,21 @@ const nextConfig = {
     // Point Turbopack at the shared parent so it can resolve hoisted packages.
     root: path.join(__dirname, ".."),
   },
+  // 第 6 輪審查 CI：防點擊劫持，全路徑禁止被任何來源以 iframe 嵌入
+  //（已 grep 確認前端/extension 沒有合法的 iframe 嵌入需求）。
+  // X-Frame-Options 給舊瀏覽器，CSP frame-ancestors 給新瀏覽器；只加這一條指令，
+  // 不影響其他資源載入。
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     // 與 src/lib/server/backend-url.ts 的 resolveBackendOrigin 保持相同順序
     // 與 origin 正規化（next.config 無法 import TS util，兩邊互相註明）。

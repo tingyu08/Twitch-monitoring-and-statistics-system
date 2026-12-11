@@ -282,10 +282,8 @@ export class EventSubService {
    * 處理訂閱事件
    */
   async handleSubscription(event: ChannelSubscribeEvent): Promise<void> {
-    logger.info(
-      "EventSub",
-      `訂閱事件: ${event.user_name} → ${event.broadcaster_user_name} (Tier ${event.tier})`
-    );
+    // 第 6 輪審查 CI：不在正式 log 記哪位觀眾訂閱了哪個頻道（個人行為明細）。
+    logger.debug("EventSub", `訂閱事件 (Tier ${event.tier})`);
 
     // TODO: 記錄訂閱事件到統計表
   }
@@ -294,8 +292,8 @@ export class EventSubService {
    * 處理 Cheer 事件
    */
   async handleCheer(event: ChannelCheerEvent): Promise<void> {
-    const username = event.is_anonymous ? "匿名" : event.user_name;
-    logger.info("EventSub", `Cheer 事件: ${username} → ${event.broadcaster_user_name} (${event.bits} bits)`);
+    // 第 6 輪審查 CI：不在正式 log 記哪位觀眾對哪個頻道贊助（個人行為明細）。
+    logger.debug("EventSub", `Cheer 事件 (${event.bits} bits)`);
 
     // TODO: 記錄 Cheer 事件到統計表
   }

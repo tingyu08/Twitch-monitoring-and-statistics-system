@@ -51,6 +51,18 @@ import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
 
+// 第 6 輪審查 CI：未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
+const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
+beforeEach(() => {
+  process.env.TWITCH_CHAT_BOT_STREAMER_ID = "streamer-1";
+  delete process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN;
+});
+afterEach(() => {
+  delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+  delete process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN;
+  process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+});
+
 describe("TwurpleChatService heat detection", () => {
   let nowMs = 1_000_000;
 
@@ -1406,7 +1418,6 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     jest.clearAllMocks();
     process.env.TWITCH_CLIENT_ID = "cid";
     process.env.TWITCH_CLIENT_SECRET = "csecret";
-    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
     (importTwurpleChat as jest.Mock).mockResolvedValue({
       ChatClient: jest.fn().mockImplementation(() => ({
         onMessage: jest.fn(),
@@ -1447,10 +1458,6 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
   });
 
-  afterEach(() => {
-    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
-  });
-
   it("only picks active streamer tokens, newest first", async () => {
     const service = new TwurpleChatService();
     const initSpy = jest
@@ -1484,6 +1491,60 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       expect.objectContaining({
         where: expect.objectContaining({ streamerId: "streamer-9" }),
       })
+    );
+    await service.disconnect();
+  });
+
+  // 第 6 輪審查 CI：未指定 bot 擁有者時不得借用任一登入者的 token。
+  it("disables chat listening in production when TWITCH_CHAT_BOT_STREAMER_ID is unset", async () => {
+    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+    process.env.NODE_ENV = "production";
+    // production 下就算開了開發開關也要忽略
+    process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
+    const service = new TwurpleChatService();
+    const initSpy = jest.spyOn(service as any, "initializeInternal");
+
+    await service.initialize();
+
+    expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
+    expect(initSpy).not.toHaveBeenCalled();
+    expect((service as any).retryTimer).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Twurple Chat",
+      expect.stringContaining("未設定 TWITCH_CHAT_BOT_STREAMER_ID")
+    );
+    await service.disconnect();
+  });
+
+  it("disables chat listening in development without the explicit dev opt-in", async () => {
+    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+    process.env.NODE_ENV = "development";
+    const service = new TwurpleChatService();
+
+    await service.initialize();
+
+    expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
+    expect(service.getStatus().connected).toBe(false);
+    await service.disconnect();
+  });
+
+  it("falls back to any streamer token only with the dev opt-in outside production", async () => {
+    delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+    process.env.NODE_ENV = "development";
+    process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
+    const service = new TwurpleChatService();
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockResolvedValue(undefined);
+
+    await service.initialize();
+
+    const where = (prisma.twitchToken.findFirst as jest.Mock).mock.calls[0][0].where;
+    expect(where).not.toHaveProperty("streamerId");
+    expect(initSpy).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Twurple Chat",
+      expect.stringContaining("TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true")
     );
     await service.disconnect();
   });
