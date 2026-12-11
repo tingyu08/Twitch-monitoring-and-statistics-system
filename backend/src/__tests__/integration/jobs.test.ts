@@ -90,8 +90,10 @@ describe("Story 3.3: Jobs Integration", () => {
         peakViewers: 10,
         avgViewers: 10,
       });
+      // 第 6 輪審查 BN：job 會比對 session/stream 的 startedAt 判斷重開台，fixture 需提供
+      const startedAt = new Date("2026-03-11T10:00:00.000Z");
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        { id: "s1", channelId: "c1" },
+        { id: "s1", channelId: "c1", startedAt },
       ]); // Mock active sessions
       (prisma.streamSession.upsert as jest.Mock).mockResolvedValue({ id: "s1" });
       (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
@@ -101,6 +103,7 @@ describe("Story 3.3: Jobs Integration", () => {
           title: "Live",
           gameName: "Game",
           viewerCount: 20,
+          startedAt,
         },
       ]);
 

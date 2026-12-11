@@ -30,6 +30,8 @@ const JOB_CIRCUIT_BREAKER_NAME = "stream-status";
 // Twitch API 單次查詢最大頻道數
 const MAX_CHANNELS_PER_BATCH = 100;
 const ACTIVE_SESSION_QUERY_CHUNK = 500;
+// 第 6 輪審查 BN：startedAt 差在此範圍內視為同一場直播（容忍各來源時間誤差）
+const SAME_STREAM_STARTED_AT_TOLERANCE_MS = 60 * 1000;
 
 // 超時時間（毫秒）- 優化：增加到 4 分鐘以處理大量頻道（286+）
 const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
@@ -58,6 +60,8 @@ interface MonitoredChannel {
 interface ActiveStreamSession {
   id: string;
   channelId: string;
+  /** 第 6 輪審查 BN：用於判斷是否為重開台（不同場直播） */
+  twitchStreamId: string | null;
   startedAt: Date;
   avgViewers: number | null;
   peakViewers: number | null;
@@ -331,6 +335,21 @@ export class StreamStatusJob {
             result.newSessions++;
           }
           result.online++;
+        } else if (
+          isLive &&
+          stream &&
+          activeSession &&
+          STREAM_STATUS_WRITES_SESSION &&
+          this.isDifferentStream(activeSession, stream)
+        ) {
+          // 第 6 輪審查 BN：兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
+          // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
+          // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
+          await this.endStreamSession(activeSession, stream.startedAt);
+          result.endedSessions++;
+          await this.createStreamSession(channel, stream);
+          result.newSessions++;
+          result.online++;
         } else if (isLive && stream && activeSession) {
           // 持續開播：更新 session 資訊 (直接使用 activeSession 物件，不需再查詢)
           await this.updateStreamSession(activeSession, stream);
@@ -521,6 +540,30 @@ export class StreamStatusJob {
   }
 
   /**
+   * 第 6 輪審查 BN：判斷目前直播是否與進行中 session 為不同場次。
+   * - startedAt 相差超過 60 秒 → 不同場
+   * - 兩邊皆為 Helix 真實 id 且不同 → 不同場
+   * - 任一邊為合成 id（channel:<id>:<startedAt>）只比 startedAt，
+   *   避免合成 id 升級為真實 id 時誤切。
+   */
+  private isDifferentStream(
+    activeSession: { twitchStreamId: string | null; startedAt: Date },
+    stream: { id: string; startedAt: Date }
+  ): boolean {
+    const startedAtDiffMs = Math.abs(
+      stream.startedAt.getTime() - activeSession.startedAt.getTime()
+    );
+    if (startedAtDiffMs > SAME_STREAM_STARTED_AT_TOLERANCE_MS) {
+      return true;
+    }
+
+    const sessionId = activeSession.twitchStreamId;
+    const bothReal =
+      !!sessionId && !sessionId.startsWith("channel:") && !stream.id.startsWith("channel:");
+    return bothReal && sessionId !== stream.id;
+  }
+
+  /**
    * 分批查詢 active sessions（降低 DB 壓力）
    */
   private async fetchActiveSessions(channelIds: string[]): Promise<ActiveStreamSession[]> {
@@ -539,6 +582,7 @@ export class StreamStatusJob {
         select: {
           id: true,
           channelId: true,
+          twitchStreamId: true,
           startedAt: true,
           avgViewers: true,
           peakViewers: true,
@@ -581,19 +625,28 @@ export class StreamStatusJob {
         orderBy: { createdAt: "asc" },
         select: { id: true, twitchStreamId: true, peakViewers: true },
       });
-      isGenuinelyNew = !existing;
+      // 第 6 輪審查 BN：以 startedAt 找到的既有 session 若兩邊都是真實 id
+      // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
+      const existingId = existing?.twitchStreamId;
+      const incompatibleExisting =
+        !!existingId &&
+        !existingId.startsWith("channel:") &&
+        !stream.id.startsWith("channel:") &&
+        existingId !== stream.id;
+      const reusableExisting = incompatibleExisting ? null : existing;
+      isGenuinelyNew = !reusableExisting;
 
       const isSyntheticId = stream.id.startsWith("channel:");
-      const session = existing
+      const session = reusableExisting
         ? await prisma.streamSession.update({
-            where: { id: existing.id },
+            where: { id: reusableExisting.id },
             data: {
               // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
               ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
               title: stream.title,
               category: stream.gameName,
               // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
-              peakViewers: Math.max(existing.peakViewers ?? 0, stream.viewerCount),
+              peakViewers: Math.max(reusableExisting.peakViewers ?? 0, stream.viewerCount),
               endedAt: null,
               durationSeconds: null,
             },
@@ -693,8 +746,15 @@ export class StreamStatusJob {
   /**
    * 結束 StreamSession（優化版：直接更新）
    */
-  private async endStreamSession(activeSession: { id: string; startedAt: Date }): Promise<void> {
-    const endedAt = new Date();
+  private async endStreamSession(
+    activeSession: { id: string; startedAt: Date },
+    endedAtOverride?: Date
+  ): Promise<void> {
+    // 第 6 輪審查 BN：重開台切分時以新場次 startedAt 結束舊 session；
+    // 不得早於舊 session 的 startedAt（避免負時長）。
+    const endedAt = endedAtOverride
+      ? new Date(Math.max(endedAtOverride.getTime(), activeSession.startedAt.getTime()))
+      : new Date();
     const durationSeconds = Math.floor(
       (endedAt.getTime() - activeSession.startedAt.getTime()) / 1000
     );

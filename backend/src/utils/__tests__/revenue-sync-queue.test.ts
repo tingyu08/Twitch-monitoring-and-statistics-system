@@ -143,6 +143,23 @@ describe("revenue-sync-queue", () => {
       expect(mockWorkerOn).toHaveBeenCalledWith("failed", expect.any(Function));
     });
 
+    // 第 6 輪審查 BN：Worker 連線必須覆寫 producer 設定（兩個 adapter 一致）
+    it("overrides worker connection options for blocking BullMQ worker", async () => {
+      const { revenueSyncQueue } = await setupBullModule();
+      revenueSyncQueue.process(jest.fn());
+
+      expect(mockWorkerCtor).toHaveBeenCalledTimes(1);
+      expect(mockWorkerCtor.mock.calls[0]?.[2]).toEqual({
+        connection: {
+          host: "localhost",
+          port: 6379,
+          maxRetriesPerRequest: null,
+          enableOfflineQueue: true,
+        },
+        concurrency: 2,
+      });
+    });
+
     it("passes BullMQ worker job data into the processor", async () => {
       const { revenueSyncQueue } = await setupBullModule();
       const processor = jest.fn().mockResolvedValue(undefined);

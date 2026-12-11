@@ -349,4 +349,190 @@ describe("StreamStatusJob resilience", () => {
     expect(endCall).toBeDefined();
     expect(endCall![0].data).not.toHaveProperty("avgViewers");
   });
+
+  describe("restart detection (BN)", () => {
+    // 第 6 輪審查 BN：兩次輪詢間重開台不得併入舊 session
+    const oldStartedAt = new Date("2026-03-11T10:00:00.000Z");
+    const liveChannel = {
+      id: "c1",
+      twitchChannelId: "t1",
+      channelName: "demo",
+      isLive: true,
+      lastLiveCheckAt: null,
+      currentViewerCount: 10,
+      currentTitle: "Old",
+      currentGameName: "Game",
+      currentStreamStartedAt: oldStartedAt,
+    };
+    const activeSession = (twitchStreamId: string | null) => ({
+      id: "s1",
+      channelId: "c1",
+      twitchStreamId,
+      startedAt: oldStartedAt,
+      avgViewers: 10,
+      peakViewers: 10,
+      title: "Old",
+      category: "Game",
+    });
+    const apiStream = (id: string, startedAt: Date) => ({
+      id,
+      userId: "t1",
+      userName: "demo",
+      title: "New",
+      gameName: "Game",
+      viewerCount: 20,
+      startedAt,
+    });
+    const endCalls = () =>
+      (prisma.streamSession.update as jest.Mock).mock.calls.filter(
+        ([arg]) => arg.where.id === "s1" && arg.data.endedAt
+      );
+
+    beforeEach(() => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([liveChannel]);
+    });
+
+    it("selects twitchStreamId when fetching active sessions", async () => {
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamSession.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ twitchStreamId: true }),
+        })
+      );
+    });
+
+    it("ends the old session at the new startedAt and creates a new one on restart", async () => {
+      const newStartedAt = new Date("2026-03-11T13:00:00.000Z");
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", newStartedAt),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(1);
+      expect(endCalls()[0][0].data).toEqual(
+        expect.objectContaining({ endedAt: newStartedAt, durationSeconds: 3 * 3600 })
+      );
+      expect(prisma.streamSession.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            channelId: "c1",
+            twitchStreamId: "222",
+            startedAt: newStartedAt,
+          }),
+        })
+      );
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({ endedSessions: 1, newSessions: 1, online: 1, offline: 0 })
+      );
+    });
+
+    it("splits when both real ids differ even if startedAt is within tolerance", async () => {
+      const newStartedAt = new Date(oldStartedAt.getTime() + 30 * 1000);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", newStartedAt),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(1);
+      expect(prisma.streamSession.create).toHaveBeenCalledTimes(1);
+      expect(result.newSessions).toBe(1);
+    });
+
+    it("does not split the same stream (same id, startedAt jitter within 60s)", async () => {
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("111", new Date(oldStartedAt.getTime() + 20 * 1000)),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(0);
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      expect(prisma.streamSession.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "s1" },
+          data: expect.objectContaining({ title: "New" }),
+        })
+      );
+      expect(result).toEqual(
+        expect.objectContaining({ endedSessions: 0, newSessions: 0, online: 1 })
+      );
+    });
+
+    it("does not split when a synthetic-id session upgrades to a real id", async () => {
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        activeSession(`channel:c1:${oldStartedAt.toISOString()}`),
+      ]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", oldStartedAt),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(0);
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({ endedSessions: 0, newSessions: 0, online: 1 })
+      );
+    });
+
+    it("still splits a synthetic-id session when startedAt differs by more than 60s", async () => {
+      const newStartedAt = new Date(oldStartedAt.getTime() + 2 * 60 * 1000);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        activeSession(`channel:c1:${oldStartedAt.toISOString()}`),
+      ]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", newStartedAt),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(endCalls()).toHaveLength(1);
+      expect(endCalls()[0][0].data.endedAt).toEqual(newStartedAt);
+      expect(result.newSessions).toBe(1);
+    });
+
+    it("does not write sessions on restart when eventsub is the session authority", async () => {
+      // 模組層常數在 import 時決定，需在隔離 registry 中以 eventsub 重新載入
+      let isolatedPrisma!: typeof prisma;
+      let isolatedTwitch!: typeof unifiedTwitchService;
+      let IsolatedJob!: typeof StreamStatusJob;
+      jest.isolateModules(() => {
+        /* eslint-disable @typescript-eslint/no-require-imports */
+        (
+          require("../../config/session-write-authority").getSessionWriteAuthority as jest.Mock
+        ).mockReturnValue("eventsub");
+        isolatedPrisma = require("../../db/prisma").prisma;
+        isolatedTwitch = require("../../services/unified-twitch.service").unifiedTwitchService;
+        IsolatedJob = require("../stream-status.job").StreamStatusJob;
+        /* eslint-enable @typescript-eslint/no-require-imports */
+      });
+      (isolatedPrisma.channel.findMany as jest.Mock).mockResolvedValue([liveChannel]);
+      (isolatedPrisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        activeSession("111"),
+      ]);
+      (isolatedPrisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "s1" });
+      (isolatedPrisma.streamMetric.create as jest.Mock).mockResolvedValue({});
+      (isolatedTwitch.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        apiStream("222", new Date("2026-03-11T13:00:00.000Z")),
+      ]);
+
+      const result = await new IsolatedJob().execute();
+
+      const isolatedEndCalls = (isolatedPrisma.streamSession.update as jest.Mock).mock.calls.filter(
+        ([arg]) => arg.data.endedAt
+      );
+      expect(isolatedEndCalls).toHaveLength(0);
+      expect(isolatedPrisma.streamSession.create).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({ endedSessions: 0, newSessions: 0, online: 1 })
+      );
+    });
+  });
 });

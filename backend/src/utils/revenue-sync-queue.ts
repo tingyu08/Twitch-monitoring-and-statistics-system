@@ -110,7 +110,13 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
       "revenue-sync",
       async (job: { data: RevenueSyncJobData }) => processor(job.data),
       {
-        connection: this.connection,
+        // 第 6 輪審查 BN：producer 連線（BI）為 maxRetriesPerRequest:1 / offline queue 關閉，
+        // Worker 需阻塞式長輪詢，必須覆寫回 BullMQ 要求的設定（與 data-export-queue 一致）。
+        connection: {
+          ...this.connection,
+          maxRetriesPerRequest: null,
+          enableOfflineQueue: true,
+        },
         concurrency: 2,
       }
     );
