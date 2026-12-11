@@ -1471,7 +1471,7 @@ export async function triggerFollowSyncForUser(
     // 用 yield* 包裝拿 generator 的回傳值（完整性狀態）；中途 break 或 throw 時
     // 拿不到回傳值（yield* 回傳 undefined），followStatus 保持預設的 "error"，
     // 刪除一定會被跳過。
-    let followStatus: FollowedChannelsStatus = "error";
+    let followStatus = "error" as FollowedChannelsStatus;
     const followIterator = twurpleHelixService.iterateFollowedChannels(
       viewer.twitchUserId,
       accessToken

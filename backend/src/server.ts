@@ -120,7 +120,7 @@ function gracefulShutdown(signal: string) {
       drainMessages: (deadlineMs) => viewerMessageRepository.drainForShutdown(deadlineMs),
       shutdownQueues: () =>
         Promise.all([revenueSyncQueue.shutdown(), dataExportQueue.shutdown()]).then(
-          () => undefined
+          (): void => undefined
         ),
       disconnectPrisma: async () => {
         const { prisma } = await import("./db/prisma");
