@@ -26,7 +26,7 @@ describe("viewer.routes /listen-channels", () => {
       validateRequest: () => (_req: unknown, _res: unknown, next: () => void) => next(),
     }));
 
-    jest.doMock("../../db/prisma", () => ({
+    jest.doMock("../../../db/prisma", () => ({
       prisma: { userFollow: { findMany: userFollowFindMany } },
     }));
 

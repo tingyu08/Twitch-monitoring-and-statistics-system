@@ -47,14 +47,17 @@ jest.mock("@prisma/client", () => ({
 
 jest.mock("crypto", () => ({ randomUUID: jest.fn(() => "test-uuid") }));
 
-import { Response } from "express";
+import type { Response } from "express";
 import type { ExtensionAuthRequest } from "../extension.middleware";
-import {
-  postHeartbeatHandler,
-  flushHeartbeatBuffer,
-  _resetHeartbeatStateForTesting,
-} from "../extension.controller";
 import { prisma } from "../../../db/prisma";
+
+// The controller reads HEARTBEAT_BUFFER_MAX_SIZE / HEARTBEAT_DAILY_VIEWER_CAP_SECONDS into
+// module-level constants (extension.controller.ts:100-103). Static imports are hoisted above
+// the process.env assignments at the top of this file, so load the controller with require()
+// here, after the env vars are set.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const controller = require("../extension.controller") as typeof import("../extension.controller");
+const { postHeartbeatHandler, flushHeartbeatBuffer, _resetHeartbeatStateForTesting } = controller;
 
 function makeRes(): Response {
   const res = { status: jest.fn(), json: jest.fn() } as unknown as Response;
@@ -183,7 +186,9 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
   });
 
   it("returns 200 ignored paused for a paused viewer", async () => {
-    const res = await postHeartbeatHandler(
+    // postHeartbeatHandler resolves to void; assert on the res object passed in.
+    const res = makeRes();
+    await postHeartbeatHandler(
       makeReq({
         extensionUser: { viewerId: "viewer-paused", collectionPaused: true },
         body: {
@@ -192,7 +197,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
           timestamp: new Date(Date.now() - 60_000).toISOString(),
         },
       }),
-      makeRes()
+      res
     );
     expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true, ignored: "paused" });
     // 不進 buffer：flush 後什麼都沒有

@@ -102,7 +102,6 @@ describe("StreamerSettingsService", () => {
     jest.clearAllMocks();
 
     service = new StreamerSettingsService();
-    mockRefreshAccessToken = (service as any).twitchClient.refreshAccessToken as jest.Mock;
 
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -451,7 +450,7 @@ describe("StreamerSettingsService", () => {
         {
           headers: {
             "Client-Id": "test-client-id",
-            Authorization: "Bearer dec:enc-search-access",
+            Authorization: "Bearer test-access-token",
           },
         }
       );

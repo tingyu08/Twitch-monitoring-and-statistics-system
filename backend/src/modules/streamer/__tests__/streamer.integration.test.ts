@@ -89,13 +89,23 @@ describe("Streamer Integration Tests", () => {
   describe("GET /api/streamer/:streamerId/summary route registration", () => {
     it("should NOT register /:streamerId/summary in production", () => {
       const originalEnv = process.env.NODE_ENV;
+      const originalFrontendUrl = process.env.FRONTEND_URL;
       process.env.NODE_ENV = "production";
+      // isolateModules reloads config/env, which requires FRONTEND_URL in production
+      // (env.ts frontendUrl: getRequiredEnv, round 2 L4).
+      process.env.FRONTEND_URL = "https://frontend.example.test";
 
       let prodRoutes: typeof streamerRoutes;
-      jest.isolateModules(() => {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        prodRoutes = require("../streamer.routes").streamerRoutes;
-      });
+      try {
+        jest.isolateModules(() => {
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          prodRoutes = require("../streamer.routes").streamerRoutes;
+        });
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+        if (originalFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+        else process.env.FRONTEND_URL = originalFrontendUrl;
+      }
 
       const registeredPaths = (prodRoutes! as any).stack
         .filter((layer: any) => layer.route)
@@ -103,8 +113,6 @@ describe("Streamer Integration Tests", () => {
 
       // The "/:streamerId/summary" route should NOT be present
       expect(registeredPaths).not.toContain("/:streamerId/summary");
-
-      process.env.NODE_ENV = originalEnv;
     });
   });
 
@@ -435,6 +443,20 @@ describe("Streamer Integration Tests", () => {
   });
 
   describe("POST /api/streamer/me/sync-subscriptions", () => {
+    // streamer.routes.ts builds syncSubscriptionsLimiter (RATE_LIMITS.SYNC: 3 per 5 min, keyed by
+    // streamerId) once at module load, so every test here shares its counter for
+    // "test-streamer-123". Reset that key before each test (express-rate-limit exposes
+    // resetKey on the middleware) so each test starts from a fresh quota.
+    beforeEach(async () => {
+      const layer = (streamerRoutes as any).stack.find(
+        (l: any) => l.route?.path === "/me/sync-subscriptions"
+      );
+      const limiter = layer.route.stack
+        .map((s: any) => s.handle)
+        .find((h: any) => typeof h.resetKey === "function");
+      await limiter.resetKey("test-streamer-123");
+    });
+
     it("應該成功同步訂閱資料", async () => {
       (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockResolvedValue(undefined);
 

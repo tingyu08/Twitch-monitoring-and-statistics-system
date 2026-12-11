@@ -31,6 +31,9 @@ jest.mock("../../../utils/cache-manager", () => ({
 }));
 
 jest.mock("../../auth/jwt.utils", () => ({
+  // The controller also imports this constant (extension.controller.ts:20,826); use the real value.
+  EXTENSION_TOKEN_EXPIRES_IN_SECONDS: jest.requireActual("../../auth/jwt.utils")
+    .EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken: jest.fn(),
   verifyAccessToken: jest.fn(),
 }));

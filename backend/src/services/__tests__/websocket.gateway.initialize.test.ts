@@ -23,6 +23,8 @@ import { WebSocketGateway } from "../websocket.gateway";
 
 describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   const createIo = () => ({
+    // initialize() registers the socket auth middleware via io.use (e4efefb, H1).
+    use: jest.fn(),
     on: jest.fn(),
     to: jest.fn(),
     emit: jest.fn(),
@@ -54,6 +56,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     const fakeSocket = {
       id: "sock-1",
+      data: {},
       on: jest.fn(),
       join: jest.fn(),
       leave: jest.fn(),

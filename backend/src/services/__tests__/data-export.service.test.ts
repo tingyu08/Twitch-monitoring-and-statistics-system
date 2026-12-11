@@ -29,6 +29,15 @@ jest.mock("../../db/prisma", () => ({
 
 jest.mock("archiver", () => jest.fn());
 
+// babel-jest compiles `import * as fs from "fs"` into a per-file copy of fs's exports, so a
+// jest.spyOn(fs, "createWriteStream") in this file would not reach the service's copy.
+// Make createWriteStream a shared pass-through jest.fn instead (fs.promises is a shared
+// object, so spying on fs.promises.* keeps working).
+jest.mock("fs", () => {
+  const actualFs = jest.requireActual("fs");
+  return { ...actualFs, createWriteStream: jest.fn(actualFs.createWriteStream) };
+});
+
 jest.mock("../../utils/logger", () => ({
   logger: {
     info: jest.fn(),
@@ -94,6 +103,9 @@ describe("DataExportService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.restoreAllMocks();
+    // createExportJob always runs the stale-job reclaim (exportJob.updateMany, f37c0d4) and
+    // reads `.count`; default to "nothing reclaimed". Tests that care override with Once.
+    (prisma.exportJob.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
     service = new DataExportService();
   });
 
@@ -349,6 +361,8 @@ describe("DataExportService", () => {
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
       jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
+      jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
       // 第 3 輪審查 M9 缺口 (b)：完成更新失敗（非 P2025，例如 DB 斷線）時，
       // downloadPath 沒寫進 row，ZIP 會變孤兒；catch 必須先清檔再標 failed。
@@ -378,18 +392,18 @@ describe("DataExportService", () => {
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
       jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
+      jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
       (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("db down"));
       // 第一次呼叫是組 batch transaction array 時的 update（mock 回 resolve，
       // 否則 array 裡會出現一個沒人處理的 rejected promise）；第二次才是
       // catch 裡標 failed 的 update，讓它失敗，驗證原始錯誤仍被丟出。
-      let updateCalls = 0;
-      (prisma.exportJob.update as jest.Mock).mockImplementation(() => {
-        updateCalls++;
-        return updateCalls === 1
-          ? Promise.resolve(undefined)
-          : Promise.reject(new Error("also down"));
-      });
+      // Once-chain instead of a persistent mockImplementation: Jest 30's restoreAllMocks no
+      // longer resets plain jest.fn() implementations, so it leaked into the next test.
+      (prisma.exportJob.update as jest.Mock)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("also down"));
 
       await expect(service.processExportJob("job-1")).rejects.toThrow("db down");
 
@@ -412,6 +426,8 @@ describe("DataExportService", () => {
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
       jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
+      jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
       const p2025 = Object.assign(new Error("Record to update not found."), { code: "P2025" });
       // 第 3 輪審查 M9：完成更新與 audit log 在同一個 batch transaction 裡，
@@ -833,7 +849,7 @@ describe("DataExportService", () => {
 
     it("rejects createZipArchive on archive error event", async () => {
       const mockStream = createMockWritable();
-      jest.spyOn(fs, "createWriteStream").mockReturnValue(mockStream as any);
+      (fs.createWriteStream as unknown as jest.Mock).mockReturnValueOnce(mockStream);
 
       let errorHandler: ((error: Error) => void) | null = null;
       const archive = {
@@ -859,7 +875,7 @@ describe("DataExportService", () => {
       // 第 3 輪審查 M9：pipe 不會轉送錯誤，output（WriteStream）本來沒有
       // error 監聽器；磁碟滿（ENOSPC）時 Promise 會永遠不結束。
       const mockStream = createMockWritable();
-      jest.spyOn(fs, "createWriteStream").mockReturnValue(mockStream as any);
+      (fs.createWriteStream as unknown as jest.Mock).mockReturnValueOnce(mockStream);
 
       const archive = {
         on: jest.fn().mockReturnThis(),

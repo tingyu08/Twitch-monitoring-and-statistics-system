@@ -7,10 +7,7 @@
  */
 import express from "express";
 import request from "supertest";
-import type { NextFunction, Request, Response } from "express";
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { Router } = require("express");
+import type { Express, NextFunction, Request, Response } from "express";
 
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth: jest.fn(
@@ -28,17 +25,19 @@ jest.mock("../../auth/auth.middleware", () => ({
   ),
 }));
 
-jest.mock("./streamer-settings.routes", () => ({
+jest.mock("../streamer-settings.routes", () => ({
   __esModule: true,
-  default: Router(),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  default: require("express").Router(),
 }));
 
-jest.mock("./revenue.routes", () => ({
+jest.mock("../revenue.routes", () => ({
   __esModule: true,
-  default: Router(),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  default: require("express").Router(),
 }));
 
-jest.mock("./streamer.controller", () => ({
+jest.mock("../streamer.controller", () => ({
   getSummaryHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getStreamerSummaryByIdHandler: jest.fn((_req: Request, res: Response) =>
     res.status(200).json({})
@@ -53,7 +52,7 @@ jest.mock("./streamer.controller", () => ({
   ),
 }));
 
-jest.mock("./streamer-stats.controller", () => ({
+jest.mock("../streamer-stats.controller", () => ({
   getGameStatsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getVideosHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getClipsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
@@ -70,20 +69,33 @@ jest.mock("./streamer-stats.controller", () => ({
   ),
 }));
 
-jest.mock("../../middlewares/cache-control.middleware", () => ({
+jest.mock("../../../middlewares/cache-control.middleware", () => ({
   staticDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
   dynamicCache: (_req: Request, _res: Response, next: NextFunction) => next(),
   privateDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
   privateStaticCache: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
-import router from "../streamer.routes";
-import { RATE_LIMITS } from "../../config/revenue.config";
+import type { streamerRoutes as StreamerRoutes } from "../streamer.routes";
+import { RATE_LIMITS } from "../../../config/revenue.config";
 
 describe("streamer.routes /me/sync-subscriptions limiter (L5)", () => {
-  const app = express();
-  app.use(express.json());
-  app.use("/api/streamer", router);
+  let app: Express;
+
+  // syncSubscriptionsLimiter is created once at module load in streamer.routes.ts and
+  // (without Redis) uses express-rate-limit's in-memory store, so its counters would
+  // leak between tests. Reload the routes module in an isolated registry for each test
+  // so every test gets a fresh limiter and an empty store.
+  beforeEach(() => {
+    let streamerRoutes!: typeof StreamerRoutes;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      ({ streamerRoutes } = require("../streamer.routes"));
+    });
+    app = express();
+    app.use(express.json());
+    app.use("/api/streamer", streamerRoutes);
+  });
 
   it("allows RATE_LIMITS.SYNC.max requests per window and rejects the next with 429", async () => {
     expect(RATE_LIMITS.SYNC.max).toBe(3);

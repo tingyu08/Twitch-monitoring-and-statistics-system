@@ -41,6 +41,8 @@ jest.mock("../jwt.utils", () => ({
 }));
 
 jest.mock("../twitch-oauth.client", () => ({
+  // auth.service.ts:1,230,263 also uses this constant; use the real list.
+  TWITCH_LOGIN_SCOPES: jest.requireActual("../twitch-oauth.client").TWITCH_LOGIN_SCOPES,
   exchangeCodeForToken: jest.fn(),
   fetchTwitchUser: jest.fn(),
 }));

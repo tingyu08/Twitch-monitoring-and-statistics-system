@@ -44,7 +44,12 @@ jest.mock("../../../utils/crypto.utils", () => ({
 
 jest.mock("../auth.service");
 jest.mock("../jwt.utils");
-jest.mock("crypto");
+// Only randomBytes is stubbed; the rest stays real because the "actual jwt utils" refresh test
+// loads the real jsonwebtoken, which needs crypto.createSecretKey/createHmac.
+jest.mock("crypto", () => ({
+  ...jest.requireActual("crypto"),
+  randomBytes: jest.fn(),
+}));
 jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
   invalidateViewerAuthSnapshot: jest.fn(),

@@ -70,6 +70,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     }
     if (Array.isArray(value)) {
       for (const item of value) collectBareWords(item, out);
+      return out;
+    }
+    // tx.$queryRaw receives a Prisma.Sql instance (not an array); its bound
+    // parameters live in its own `values` property.
+    if (value && typeof value === "object") {
+      for (const item of Object.values(value)) collectBareWords(item, out);
     }
     return out;
   }
@@ -488,9 +494,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // 資格檢查 SQL 含 FOR SHARE（與刪除 tx 的 UPDATE viewers 互斥）。
     const txSql = JSON.stringify((txQueryRaw as jest.Mock).mock.calls);
     expect(txSql).toContain("FOR SHARE");
-    // 只有合格 viewer 的訊息被寫入
-    expect(txSql).toContain("viewer-ok");
-    expect(txSql).not.toContain("viewer-paused");
+    // 只有合格 viewer 的訊息被寫入。資格查詢本身必須把整批 viewer id（含
+    // viewer-paused）放進 IN 清單，所以只檢查 INSERT 那一個呼叫。
+    const insertCalls = (txQueryRaw as jest.Mock).mock.calls
+      .map((call) => JSON.stringify(call))
+      .filter((sql) => sql.includes("INSERT INTO viewer_channel_messages"));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0]).toContain("viewer-ok");
+    expect(insertCalls[0]).not.toContain("viewer-paused");
   });
 
   it("flushBatch does not write messages for viewers who opted out of collectChatMessages (H1)", async () => {
@@ -1058,7 +1069,20 @@ describe("ViewerMessageRepository flush batch emits", () => {
       emoteCount: 0,
       retryCount: 0,
     });
-    jest.spyOn(repo as any, "flushBatch").mockResolvedValue(false);
+    // Mirror the real failure contract of flushBatch (repository catch path): the failed batch
+    // goes back into retryBuffer with retryCount + 1 and false is returned. A bare
+    // mockResolvedValue(false) silently discards the batch that runFlushBuffers spliced out.
+    jest
+      .spyOn(repo as any, "flushBatch")
+      .mockImplementation(async (batch: unknown) => {
+        (repo as any).enqueueRetryMessages(
+          (batch as Array<{ retryCount: number }>).map((m) => ({
+            ...m,
+            retryCount: m.retryCount + 1,
+          }))
+        );
+        return false;
+      });
 
     const drainPromise = repo.drainForShutdown(300);
     await jest.advanceTimersByTimeAsync(500);

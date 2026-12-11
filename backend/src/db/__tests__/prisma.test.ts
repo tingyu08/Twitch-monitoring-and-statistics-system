@@ -37,21 +37,27 @@ type PrismaModule = typeof import("../prisma");
 function loadPrismaModule(databaseUrl: string): {
   mod: PrismaModule;
   infoLogs: string[];
+  error: jest.Mock;
 } {
   const previous = process.env.DATABASE_URL;
   process.env.DATABASE_URL = databaseUrl;
   try {
     let mod!: PrismaModule;
     let info!: jest.Mock;
+    let error!: jest.Mock;
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       mod = require("../prisma");
+      // The isolated registry has its own logger mock; read it here, not from the main registry.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      info = require("../../utils/logger").logger.info;
+      const { logger } = require("../../utils/logger");
+      info = logger.info;
+      error = logger.error;
     });
     return {
       mod,
       infoLogs: info.mock.calls.map((args: unknown[]) => args.map(String).join(" ")),
+      error,
     };
   } finally {
     if (previous === undefined) {
@@ -152,9 +158,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     mockPrismaClient.$queryRaw
       .mockResolvedValueOnce([{ ping: 1 }])
       .mockResolvedValueOnce([{ timezone: "America/New_York" }]);
-    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const error = require("../../utils/logger").logger.error as jest.Mock;
+    const { mod, error } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
 
     jest.useFakeTimers();
     const warmed = await mod.warmupConnection(1, 1000);
@@ -168,9 +172,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     mockPrismaClient.$queryRaw
       .mockResolvedValueOnce([{ ping: 1 }])
       .mockResolvedValueOnce([{ timezone: "UTC" }]);
-    const { mod } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const error = require("../../utils/logger").logger.error as jest.Mock;
+    const { mod, error } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
 
     jest.useFakeTimers();
     const warmed = await mod.warmupConnection(1, 1000);

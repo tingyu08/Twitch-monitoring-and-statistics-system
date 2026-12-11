@@ -107,7 +107,7 @@ describe("auth.routes", () => {
       resolveLogoutUser: resolveLogoutUserMock,
     }));
 
-    jest.doMock("../../services/twitch-token-revocation", () => ({
+    jest.doMock("../../../services/twitch-token-revocation", () => ({
       revokeTwitchTokensBestEffort: revokeMock,
     }));
 

@@ -6,6 +6,9 @@
 // ---- Mocks (must come first) ----
 
 jest.mock("../../../services/privacy-consent.service", () => ({
+  // viewer.schema.ts and viewer-privacy.controller.ts iterate the real field list at load time.
+  PRIVACY_COLLECT_FIELDS: jest.requireActual("../../../services/privacy-consent.service")
+    .PRIVACY_COLLECT_FIELDS,
   privacyConsentService: {
     getAllConsentStatus: jest.fn(),
     updateConsent: jest.fn(),

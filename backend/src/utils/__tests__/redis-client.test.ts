@@ -481,6 +481,12 @@ describe("redis-client – reconnect (M4)", () => {
   beforeEach(async () => {
     jest.resetModules();
     process.env.REDIS_URL = "redis://localhost:6379";
+    // jest.resetModules() does not drop mock factories: without re-registering, "ioredis"
+    // still resolves to the previous describe's factory (mockCBRedis), not MockRedis.
+    jest.mock("ioredis", () => ({ __esModule: true, default: MockRedis }));
+    jest.mock("../logger", () => ({
+      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    }));
     const onCallsBefore = mockRedisInstance.on.mock.calls.length;
     rc = await import("../redis-client");
     await rc.initRedis();

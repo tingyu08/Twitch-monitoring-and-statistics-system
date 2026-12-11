@@ -633,6 +633,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
           refreshCallback = cb;
         }
       ),
+      onRefreshFailure: jest.fn(),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
     const fakeChatClient = {
@@ -890,7 +891,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       streamer: { displayName: "Owner", channels: [{ channelName: "owner_channel" }] },
     });
 
-    await (service as any).initializeInternal();
+    // Since M5 (b37b92e) the null-refreshToken check lives in initialize(), which picks the
+    // token and passes it to initializeInternal(tokenRecord); go through initialize() so the
+    // mocked token is actually consumed instead of leaking into later tests.
+    await service.initialize();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "Twurple Chat",
@@ -912,6 +916,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
           refreshCallback = cb;
         }
       ),
+      onRefreshFailure: jest.fn(),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
     const fakeChatClient = {
@@ -1182,20 +1187,24 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         if (typeof cb === "function") cb();
         return 0 as unknown as NodeJS.Timeout;
       });
-    const initSpy = jest
-      .spyOn(service as any, "initializeInternal")
-      .mockRejectedValue(new Error("ETIMEDOUT"));
+    // Restore in finally: if an assertion fails, a leaked immediate-invoke setTimeout spy
+    // would break every later test in this file.
+    try {
+      const initSpy = jest
+        .spyOn(service as any, "initializeInternal")
+        .mockRejectedValue(new Error("ETIMEDOUT"));
 
-    await service.initialize(2, 1);
+      await service.initialize(2, 1);
 
-    expect(initSpy).toHaveBeenCalledTimes(2);
-    expect(logger.error).toHaveBeenCalledWith(
-      "Twurple Chat",
-      "連接 Twitch Chat 失敗（第 2 次嘗試）",
-      expect.any(Error)
-    );
-
-    timeoutSpy.mockRestore();
+      expect(initSpy).toHaveBeenCalledTimes(2);
+      expect(logger.error).toHaveBeenCalledWith(
+        "Twurple Chat",
+        "連接 Twitch Chat 失敗",
+        expect.any(Error)
+      );
+    } finally {
+      timeoutSpy.mockRestore();
+    }
     await service.disconnect();
   });
 
@@ -1207,7 +1216,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "Twurple Chat",
-      "連接 Twitch Chat 失敗（第 1 次嘗試）",
+      "連接 Twitch Chat 失敗",
       "UND_ERR timeout"
     );
     await service.disconnect();
@@ -1230,17 +1239,20 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     };
     const provider = {
       onRefresh: jest.fn(),
+      onRefreshFailure: jest.fn(),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
 
-    (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValueOnce({
+    // Since M5 (b37b92e) initializeInternal takes the picked token record as an argument
+    // instead of querying it; pass it directly (a findFirst once-value would leak).
+    const tokenRecord = {
       id: "token-3",
       accessToken: "a3",
       refreshToken: "r3",
       expiresAt: null,
       updatedAt: new Date(),
       streamer: { displayName: "Owner", channels: [] },
-    });
+    };
     (importTwurpleAuth as jest.Mock).mockResolvedValue({
       RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
     });
@@ -1248,7 +1260,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       ChatClient: jest.fn().mockImplementation(() => fakeChatClient),
     });
 
-    await (service as any).initializeInternal();
+    await (service as any).initializeInternal(tokenRecord);
 
     expect(provider.addUserForToken).toHaveBeenCalledWith(
       expect.objectContaining({ expiresIn: null }),

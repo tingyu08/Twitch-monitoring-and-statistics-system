@@ -11,7 +11,9 @@ jest.mock("../../db/prisma", () => ({
 
 jest.mock("../../modules/auth/twitch-oauth.client", () => ({
   TwitchOAuthClient: jest.fn().mockImplementation(() => ({
-    refreshAccessToken: mockRefreshAccessToken,
+    // Lazy wrapper: the client is constructed at module load, before
+    // `mockRefreshAccessToken` below is initialized.
+    refreshAccessToken: (...args: unknown[]) => mockRefreshAccessToken(...args),
   })),
 }));
 

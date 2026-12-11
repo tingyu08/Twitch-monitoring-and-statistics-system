@@ -45,10 +45,14 @@ let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void
 let deferNextGet: boolean;
 let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
 
+// Real chrome.storage.local serializes values on set and hands back fresh
+// copies on get, so callers never share an object with storage. The mock
+// must do the same: returning live references lets the code under test
+// mutate the store (and its own earlier reads) by accident.
 function storageSnapshot(keys: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of keys) {
-    if (store.has(key)) out[key] = store.get(key);
+    if (store.has(key)) out[key] = structuredClone(store.get(key));
   }
   return out;
 }
@@ -77,7 +81,9 @@ function installChromeMock(): void {
           return Promise.resolve(snapshot);
         }),
         set: vi.fn((items: Record<string, unknown>) => {
-          for (const [key, value] of Object.entries(items)) store.set(key, value);
+          for (const [key, value] of Object.entries(items)) {
+            store.set(key, structuredClone(value));
+          }
           return Promise.resolve();
         }),
         remove: vi.fn((keys: string | string[]) => {

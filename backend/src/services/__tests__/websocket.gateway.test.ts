@@ -248,6 +248,11 @@ describe("WebSocketGateway", () => {
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     const socket = {
       id: "sock-1",
+      // Since e4efefb (H1) the io.use auth middleware stores the verified viewerId in
+      // socket.data and handleConnection reads it (websocket.gateway.ts:139).
+      data: { viewerId: "v1" },
+      // H1 room-flood limit reads socket.rooms (websocket.gateway.ts:149-150).
+      rooms: new Set<string>(),
       on: jest.fn((event: string, cb: (...args: unknown[]) => void) => {
         handlers[event] = cb;
       }),
@@ -280,7 +285,7 @@ describe("WebSocketGateway", () => {
     expect(socket.leave).toHaveBeenCalledWith("channel:c1");
     expect(socket.leave).toHaveBeenCalledWith("channel:c2");
     expect(socket.join).toHaveBeenCalledWith("viewer:v1");
-    expect(socket.join).toHaveBeenCalledWith("viewer:v2");
+    expect(socket.join).not.toHaveBeenCalledWith("viewer:v2");
     expect(logger.debug).toHaveBeenCalledWith("WebSocket", "Client connected: sock-1");
     expect(logger.debug).toHaveBeenCalledWith(
       "WebSocket",

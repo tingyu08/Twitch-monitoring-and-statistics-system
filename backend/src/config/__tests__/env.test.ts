@@ -180,6 +180,8 @@ describe("env - development environment (NODE_ENV=development)", () => {
       TWITCH_CLIENT_SECRET: "csecret",
       APP_JWT_SECRET: "dev-jwt",
       VIEWER_TOKEN_ENCRYPTION_KEY: "dev-enc-key",
+      // env.ts also warns in non-production when the admin allowlist is empty.
+      ADMIN_TWITCH_USER_IDS: "12345",
     });
 
     expect(warnSpy).not.toHaveBeenCalled();

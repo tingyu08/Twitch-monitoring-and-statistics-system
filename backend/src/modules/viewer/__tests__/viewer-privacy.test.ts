@@ -4,6 +4,9 @@ import cookieParser from "cookie-parser";
 
 // Mock Services FIRST
 jest.mock("../../../services/privacy-consent.service", () => ({
+  // viewer.schema.ts and viewer-privacy.controller.ts iterate the real field list at load time.
+  PRIVACY_COLLECT_FIELDS: jest.requireActual("../../../services/privacy-consent.service")
+    .PRIVACY_COLLECT_FIELDS,
   privacyConsentService: {
     getAllConsentStatus: jest.fn(),
     updateConsent: jest.fn(),
@@ -95,6 +98,10 @@ import { accountDeletionService } from "../../../services/account-deletion.servi
 import { dataExportService } from "../../../services/data-export.service";
 import { ViewerController } from "../viewer.controller";
 
+// viewer.routes.ts runs `new ViewerController()` once at import time. Capture that instance now:
+// the beforeEach below calls jest.clearAllMocks(), which wipes ViewerController.mock.results.
+const viewerControllerInstance = (ViewerController as unknown as jest.Mock).mock.results[0].value;
+
 describe("Viewer Privacy Routes", () => {
   const mockViewer = {
     id: "viewer-1",
@@ -185,8 +192,7 @@ describe("Viewer Privacy Routes", () => {
   describe("POST /consent (H1)", () => {
     // ViewerController 在此檔案是 mock（第 64-70 行），POST /consent 在這裡
     // 只能驗證 schema：controller 有沒有被叫到、req.body 是不是解析後的欄位。
-    const getConsentMock = () =>
-      (ViewerController as unknown as jest.Mock).mock.results[0].value.consent as jest.Mock;
+    const getConsentMock = () => viewerControllerInstance.consent as jest.Mock;
 
     it("accepts { consented, consentVersion } and passes the parsed body through", async () => {
       const res = await request(app)

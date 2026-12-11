@@ -329,6 +329,8 @@ class TwurpleEventSubService {
             ...item,
             totalBits: 0,
             eventCount: 0,
+            failedBits: item.totalBits + item.failedBits,
+            failedEvents: item.eventCount + item.failedEvents,
             failedAttempts: attempts,
           });
         }
