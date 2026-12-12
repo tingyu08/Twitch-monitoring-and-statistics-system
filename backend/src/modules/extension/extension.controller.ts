@@ -643,7 +643,9 @@ async function flushEntries(
     `);
 
     return clamped;
-  });
+    // 第 6 輪審查 FK：明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
+    // 的 FOR UPDATE 鎖等到逾時、整批重排）
+  }, { maxWait: 5000, timeout: 15000 });
 
   return written;
 }

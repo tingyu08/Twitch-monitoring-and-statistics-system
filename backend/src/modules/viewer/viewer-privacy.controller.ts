@@ -66,7 +66,26 @@ const clearMessageData = async (
   channelId?: string
 ): Promise<{ messages: number; aggregations: number }> => {
   const scope = channelId ? { viewerId, channelId } : { viewerId };
-  return prisma.$transaction(
+
+  // 第 6 輪審查 FK：訊息量最大（90 天），先在 tx 外分批刪，避免 FOR UPDATE
+  // 鎖住 viewer 列期間卡住全站聊天/心跳 flush（它們 FOR SHARE 等這把鎖）。
+  // 預刪期間新 flush 的訊息由下方短 tx 的 deleteMany 收尾，序列化不變。
+  let preDeleted = 0;
+  for (;;) {
+    const deleted = await prisma.$executeRaw(Prisma.sql`
+      DELETE FROM viewer_channel_messages
+      WHERE id IN (
+        SELECT id FROM viewer_channel_messages
+        WHERE "viewerId" = ${viewerId}::text
+        ${channelId ? Prisma.sql`AND "channelId" = ${channelId}::text` : Prisma.empty}
+        LIMIT 5000
+      )
+    `);
+    preDeleted += deleted;
+    if (deleted < 5000) break;
+  }
+
+  const result = await prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw(Prisma.sql`
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
@@ -86,16 +105,25 @@ const clearMessageData = async (
           messagePercentile: 0,
         },
       });
-      // 第 6 輪審查 FI：不加 messageCount>0 過濾，scope 內所有 daily 列都
-      // 更新 updatedAt。只刪純聊天日、其餘日子沒留言時，過濾版不會動到
-      // 任何列，增量 job 挑不到這個配對，trackingDays/streak 等永久殘留。
+      // 第 6 輪審查 FK：只更新有訊息計數的 daily 列（FI 全列更新太重且
+      // updatedAt 有索引不能 HOT）；FI 的「純聊天日刪除後無列被更新」改由
+      // 下方每配對碰最新一列推動 updatedAt，增量 job 一樣挑得到。
       await tx.viewerChannelDailyStat.updateMany({
-        where: scope,
+        where: { ...scope, OR: [{ messageCount: { gt: 0 } }, { emoteCount: { gt: 0 } }] },
         data: { messageCount: 0, emoteCount: 0 },
       });
       await tx.viewerChannelDailyStat.deleteMany({
         where: { ...scope, watchSeconds: 0 },
       });
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE viewer_channel_daily_stats SET "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id IN (
+          SELECT DISTINCT ON ("channelId") id FROM viewer_channel_daily_stats
+          WHERE "viewerId" = ${viewerId}::text
+          ${channelId ? Prisma.sql`AND "channelId" = ${channelId}::text` : Prisma.empty}
+          ORDER BY "channelId", date DESC
+        )
+      `);
       await tx.viewerChannelLifetimeStats.deleteMany({
         where: { ...scope, totalWatchTimeMinutes: 0, totalSessions: 0 },
       });
@@ -106,8 +134,10 @@ const clearMessageData = async (
 
       return { messages: deletedMessages.count, aggregations: deletedAggs.count };
     },
-    { maxWait: 5000, timeout: 30000 }
+    { maxWait: 5000, timeout: 15000 }
   );
+
+  return { messages: preDeleted + result.messages, aggregations: result.aggregations };
 };
 
 export class ViewerPrivacyController {
