@@ -510,10 +510,14 @@ describe("AccountDeletionService", () => {
       expect(prisma.deletionRequest.updateMany).toHaveBeenCalledWith({
         where: {
           viewerId,
-          status: "pending",
           executionScheduledAt: { lte: new Date("2026-02-26T10:00:00.000Z") },
+          OR: [
+            { status: "pending" },
+            { status: "executing", executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") } },
+            { status: "executing", executionStartedAt: null },
+          ],
         },
-        data: { status: "executing" },
+        data: { status: "executing", executionStartedAt: new Date("2026-02-26T10:00:00.000Z") },
       });
       expect(tx.deletionRequest.updateMany).toHaveBeenCalledWith({
         where: { viewerId, status: "executing" },
@@ -803,8 +807,12 @@ describe("AccountDeletionService", () => {
       expect(result).toEqual(pending);
       expect(prisma.deletionRequest.findMany).toHaveBeenCalledWith({
         where: {
-          status: "pending",
           executionScheduledAt: { lte: new Date("2026-02-26T10:00:00.000Z") },
+          OR: [
+            { status: "pending" },
+            { status: "executing", executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") } },
+            { status: "executing", executionStartedAt: null },
+          ],
         },
       });
     });

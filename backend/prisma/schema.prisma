@@ -471,7 +471,8 @@ model DeletionRequest {
   viewerId             String   @unique
   requestedAt          DateTime @default(now())
   executionScheduledAt DateTime
-  status               String   @default("pending") // "pending", "cancelled", "executed"
+  status               String   @default("pending") // "pending", "executing", "cancelled", "executed"
+  executionStartedAt   DateTime? // 第 6 輪審查 GH：claim executing 時寫入，逾時殘留可重試
 
   viewer Viewer @relation(fields: [viewerId], references: [id], onDelete: Cascade)
 

@@ -76,6 +76,7 @@ export class AccountDeletionService {
             requestedAt: true,
             status: true,
             executionScheduledAt: true,
+            executionStartedAt: true,
           },
         },
       },
@@ -285,9 +286,19 @@ export class AccountDeletionService {
     // 訊息，比照 FK。原寫法在 15 秒 tx 內一次刪光全部訊息，重度使用者
     // 逾時整筆回滾、每天重試永遠刪不掉，且鎖 viewer 列卡住全站 flush。
     // claim 後撤銷路徑（只撤 pending）無法再搶；失敗時在 catch 還原 pending。
+    const staleExecutingBefore = new Date(Date.now() - 30 * 60 * 1000);
     const claimedRequest = await prisma.deletionRequest.updateMany({
-      where: { viewerId, status: "pending", executionScheduledAt: { lte: new Date() } },
-      data: { status: "executing" },
+      where: {
+        viewerId,
+        executionScheduledAt: { lte: new Date() },
+        OR: [
+          { status: "pending" },
+          // 第 6 輪審查 GH：程序中斷殘留的 executing 逾 30 分鐘可重新 claim
+          { status: "executing", executionStartedAt: { lt: staleExecutingBefore } },
+          { status: "executing", executionStartedAt: null },
+        ],
+      },
+      data: { status: "executing", executionStartedAt: new Date() },
     });
     if (claimedRequest.count === 0) {
       return { success: false, message: "刪除請求已撤銷或尚未到期" };
@@ -307,10 +318,12 @@ export class AccountDeletionService {
         if (deleted < 5000) break;
       }
     } catch (error) {
-      await prisma.deletionRequest.updateMany({
-        where: { viewerId, status: "executing" },
-        data: { status: "pending" },
-      });
+      await prisma.deletionRequest
+        .updateMany({
+          where: { viewerId, status: "executing" },
+          data: { status: "pending", executionStartedAt: null },
+        })
+        .catch((): undefined => undefined);
       throw error;
     }
 
@@ -522,7 +535,10 @@ export class AccountDeletionService {
     } catch (error) {
       // 第 6 輪審查 GD：tx 失敗還原 claim，隔天 cron 可重試
       await prisma.deletionRequest
-        .updateMany({ where: { viewerId, status: "executing" }, data: { status: "pending" } })
+        .updateMany({
+          where: { viewerId, status: "executing" },
+          data: { status: "pending", executionStartedAt: null },
+        })
         .catch((): undefined => undefined);
       if (error instanceof DeletionRequestNotPendingError) {
         return { success: false, message: error.message };
@@ -602,10 +618,13 @@ export class AccountDeletionService {
 
     return prisma.deletionRequest.findMany({
       where: {
-        status: "pending",
-        executionScheduledAt: {
-          lte: now,
-        },
+        executionScheduledAt: { lte: now },
+        OR: [
+          { status: "pending" },
+          // 第 6 輪審查 GH：中斷殘留的 executing 逾時後重新執行
+          { status: "executing", executionStartedAt: { lt: new Date(now.getTime() - 30 * 60 * 1000) } },
+          { status: "executing", executionStartedAt: null },
+        ],
       },
     });
   }
