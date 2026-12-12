@@ -26,6 +26,7 @@ let redisHalfOpenProbeInFlight = false;
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
 let pendingGenerationAdopt = false;
+let lastAdoptAttemptAt = 0;
 function bumpCacheGeneration(reason: string): void {
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
@@ -56,7 +57,15 @@ function markInvalidationFailure(): void {
 
 // 第 6 輪審查 GG：每次連上 Redis 都 INCR 共用世代並採用，
 // 程序重啟/部署/回滾後不會重用舊世代的 key 空間
-async function adoptRedisGeneration(client: Redis): Promise<void> {
+async function adoptRedisGeneration(client: Redis, force = false): Promise<void> {
+  // 第 6 輪審查 HB：adopt 重試節流。MISCONF/READONLY 下 GET 成功、INCR
+  // 失敗時，pending 旗標會讓每次讀取都 adopt→bump→pending 形成迴圈
+  const now = Date.now();
+  if (!force && now - lastAdoptAttemptAt < REDIS_CIRCUIT_BREAKER_MS) {
+    pendingGenerationAdopt = true;
+    return;
+  }
+  lastAdoptAttemptAt = now;
   try {
     let gen = await client.incr("bmad:cache-gen");
     // 第 6 輪審查 GL：熔斷期間本機 bump 但 INCR 失敗時，Redis 值可能低於
@@ -65,8 +74,11 @@ async function adoptRedisGeneration(client: Redis): Promise<void> {
       gen = await client.incrby("bmad:cache-gen", cacheGeneration - gen + 1);
     }
     cacheGeneration = gen;
+    pendingGenerationAdopt = false;
   } catch {
-    bumpCacheGeneration("adopt-failed");
+    // 本機世代已因失效失敗 bump 過（髒世代），adopt 失敗不再 bump，
+    // 只保留 pending 等節流後重試
+    pendingGenerationAdopt = true;
   }
 }
 
@@ -141,7 +153,7 @@ export async function initRedis(): Promise<boolean> {
           logger.info("Redis", "Redis 已連線");
         }
         redisReady = true;
-        void adoptRedisGeneration(client);
+        void adoptRedisGeneration(client, true);
       });
 
       client.on("close", () => {
