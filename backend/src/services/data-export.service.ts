@@ -357,6 +357,7 @@ export class DataExportService {
       await this.generateJsonFiles(exportDir, {
         viewer,
       });
+      await this.generateAuditLogJson(exportDir, viewerId);
       await this.generateLifetimeStatsJson(exportDir, viewerId);
 
       await this.generateDailyStatsFiles(exportDir, viewerId);
@@ -431,6 +432,20 @@ export class DataExportService {
         JSON.stringify(privacySettings, null, 2)
       );
     }
+  }
+
+  // 第 6 輪審查 FZ：匯出納入隱私審計記錄（含 IP/User-Agent），
+  // 政策宣稱完整副本，存取權涵蓋此類資料
+  private async generateAuditLogJson(exportDir: string, viewerId: string): Promise<void> {
+    const logs = await prisma.privacyAuditLog.findMany({
+      where: { viewerId },
+      orderBy: { timestamp: "asc" },
+      select: { action: true, details: true, ipAddress: true, userAgent: true, timestamp: true },
+    });
+    await fs.promises.writeFile(
+      path.join(exportDir, "json", "privacy-audit-log.json"),
+      JSON.stringify(logs, null, 2)
+    );
   }
 
   private async generateLifetimeStatsJson(exportDir: string, viewerId: string): Promise<void> {
@@ -691,6 +706,7 @@ export class DataExportService {
 - message-stats.json - 留言與互動統計
 - lifetime-stats.json - 全時段統計聚合
 - privacy-settings.json - 您的隱私設定
+- privacy-audit-log.json - 隱私操作審計記錄（含 IP 與瀏覽器資訊）
 
 ### csv/ 目錄
 - watch-time-daily.csv - 每日觀看時數（可用 Excel 開啟）

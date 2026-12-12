@@ -55,6 +55,14 @@ export default function PrivacyPolicyPage() {
                   <h3 className="font-semibold text-purple-300 mb-2">成就進度</h3>
                   <p className="text-sm text-gray-400">平台專屬的成就徽章解鎖狀態與進度追蹤。</p>
                 </div>
+                {/* 第 6 輪審查 FZ：揭露審計記錄的 IP/User-Agent 收集 */}
+                <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
+                  <h3 className="font-semibold text-purple-300 mb-2">隱私操作審計記錄</h3>
+                  <p className="text-sm text-gray-400">
+                    當您變更隱私設定、匯出資料或申請刪除帳號時，我們會記錄操作類型、時間、IP
+                    位址與瀏覽器 User-Agent，用於稽核與帳號安全。這些記錄會包含在資料匯出中。
+                  </p>
+                </div>
                 {/* 第 6 輪審查 FE：揭露瀏覽器擴充功能的收集（先前政策未提及） */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">瀏覽器擴充功能</h3>

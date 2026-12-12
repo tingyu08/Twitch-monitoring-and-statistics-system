@@ -14,6 +14,7 @@ jest.mock("../../db/prisma", () => ({
     },
     privacyAuditLog: {
       create: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     viewerChannelLifetimeStats: {
       findMany: jest.fn(),
@@ -977,6 +978,9 @@ describe("DataExportService", () => {
       });
 
       const jsonSpy = jest.spyOn(service as any, "generateJsonFiles").mockResolvedValue(undefined);
+      const auditSpy = jest
+        .spyOn(service as any, "generateAuditLogJson")
+        .mockResolvedValue(undefined);
       const lifetimeSpy = jest
         .spyOn(service as any, "generateLifetimeStatsJson")
         .mockResolvedValue(undefined);
@@ -993,6 +997,7 @@ describe("DataExportService", () => {
 
       expect(mkdirSpy).toHaveBeenCalledTimes(3);
       expect(jsonSpy).toHaveBeenCalledTimes(1);
+      expect(auditSpy).toHaveBeenCalledTimes(1);
       expect(lifetimeSpy).toHaveBeenCalledTimes(1);
       expect(dailySpy).toHaveBeenCalledTimes(1);
       expect(messageSpy).toHaveBeenCalledTimes(1);
