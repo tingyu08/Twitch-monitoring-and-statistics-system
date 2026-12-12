@@ -157,7 +157,9 @@ main() {
         docker tag "$IMAGE:latest" "$IMAGE:previous"
     fi
     log "建置新映像（舊容器照常服務）"
-    if ! docker compose build "$SERVICE"; then
+    # 第 6 輪審查 FU：--pull 讓 base image（node:22）與 apt 層拿到安全修補，
+    # 否則 VPS 本機舊 digest 永遠沿用、CI 測的版本與正式環境不一致
+    if ! docker compose build --pull "$SERVICE"; then
         log "建置失敗，線上版本未變動"
         restore_src
         exit 1

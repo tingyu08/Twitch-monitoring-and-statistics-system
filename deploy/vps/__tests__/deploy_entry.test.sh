@@ -71,7 +71,7 @@ check "成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION")" = abc123
 check "成功部署更新 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = new ]'
 check "不執行 tar 內腳本" '[ ! -e "$HOME/PWNED" ]'
 check "不自我更新入口" 'cmp -s "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"'
-check "有 compose build/up" 'grep -q "^compose build" "$FAKE_LOG" && grep -q "^compose up" "$FAKE_LOG"'
+check "有 compose build/up" 'grep -q "^compose build --pull" "$FAKE_LOG" && grep -q "^compose up" "$FAKE_LOG"'
 
 # 2. 建置失敗：src 還原、不動線上
 setup buildfail
