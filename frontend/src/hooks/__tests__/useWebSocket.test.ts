@@ -164,4 +164,65 @@ describe("useWebSocket reconnection", () => {
     });
     expect(fakeSocket.connect).not.toHaveBeenCalled();
   });
+  // 第 6 輪審查 DH：DB 故障時伺服器 connect 後立刻踢線，退避不可在 connect 當下歸零
+  it("keeps backing off when the server kicks the socket right after connect", () => {
+    const onReconnecting = jest.fn();
+    renderHook(() => useWebSocket({ onReconnecting }));
+
+    const kickCycle = () => {
+      act(() => {
+        fakeSocket.connected = true;
+        fakeSocket.emitLocal("connect");
+      });
+      act(() => {
+        fakeSocket.connected = false;
+        fakeSocket.emitLocal("disconnect", "io server disconnect");
+      });
+    };
+
+    kickCycle();
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    kickCycle();
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+    kickCycle();
+
+    expect(onReconnecting.mock.calls.map(([, delay]) => delay)).toEqual([1000, 2000, 4000]);
+  });
+
+  it("resets backoff only after the connection stays up for the stable window", () => {
+    const { hook, onReconnecting } = connectThenDisconnect("transport close");
+    act(() => {
+      jest.advanceTimersByTime(1000);
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(hook.result.current.nextReconnectDelay).toBe(2000);
+
+    act(() => {
+      jest.advanceTimersByTime(2000);
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+    });
+    // 剛連上：尚未重置
+    act(() => {
+      jest.advanceTimersByTime(14_000);
+    });
+    expect(hook.result.current.reconnectAttempt).toBe(2);
+
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(hook.result.current.reconnectAttempt).toBe(0);
+    expect(hook.result.current.nextReconnectDelay).toBe(1000);
+
+    onReconnecting.mockClear();
+    act(() => {
+      fakeSocket.connected = false;
+      fakeSocket.emitLocal("disconnect", "transport close");
+    });
+    expect(onReconnecting).toHaveBeenCalledWith(1, 1000);
+  });
 });

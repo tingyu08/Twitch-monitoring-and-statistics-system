@@ -98,6 +98,7 @@ export default function ViewerSettingsPage() {
     jobId?: string;
     downloadReady?: boolean;
   }>({ isExporting: false });
+  // 第 6 輪審查 DH：狀態訊息改走 settings.dataManagement.* 翻譯，en 語系不再顯示中文。
   const [message, setMessage] = useState<{
     type: "success" | "error";
     text: string;
@@ -181,11 +182,11 @@ export default function ViewerSettingsPage() {
         body: JSON.stringify({ [key]: newValue }),
       });
 
-      setMessage({ type: "success", text: "設定已儲存" });
+      setMessage({ type: "success", text: t("settings.dataManagement.settingsSaved") });
     } catch (error) {
       // 回滾
       setSettings(settings);
-      setMessage({ type: "error", text: "儲存設定失敗，請稍後再試" });
+      setMessage({ type: "error", text: t("settings.dataManagement.settingsSaveFailed") });
     } finally {
       setIsSaving(false);
       setTimeout(() => setMessage(null), 3000);
@@ -207,11 +208,11 @@ export default function ViewerSettingsPage() {
       if (!result || result.success !== true) {
         throw new Error("update privacy settings failed");
       }
-      setMessage({ type: "success", text: "設定已儲存" });
+      setMessage({ type: "success", text: t("settings.dataManagement.settingsSaved") });
     } catch (error) {
       // 回滾
       setPauseCollection(!newValue);
-      setMessage({ type: "error", text: "儲存設定失敗，請稍後再試" });
+      setMessage({ type: "error", text: t("settings.dataManagement.settingsSaveFailed") });
     } finally {
       setPauseSaving(false);
       setTimeout(() => setMessage(null), 3000);
@@ -228,35 +229,35 @@ export default function ViewerSettingsPage() {
 
       if (data.status === "completed") {
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
-        setMessage({ type: "success", text: "資料匯出完成！" });
+        setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
       } else {
         // 第 6 輪審查 BH：新建 job 是 processing，不能顯示完成；
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
-        setMessage({ type: "success", text: "資料匯出處理中，請稍候…" });
+        setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
         for (let attempt = 0; attempt < 30; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 2000));
           const statusData = await httpClient<any>(`/api/viewer/privacy/export/${data.jobId}`);
           const job = statusData.job ?? statusData;
           if (job.downloadReady || job.status === "completed") {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
-            setMessage({ type: "success", text: "資料匯出完成！" });
+            setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
             break;
           }
           if (job.status === "failed" || job.status === "expired") {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
-            setMessage({ type: "error", text: "匯出失敗，請稍後再試" });
+            setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
             break;
           }
           if (attempt === 29) {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
-            setMessage({ type: "error", text: "匯出仍在處理中，請稍後再試" });
+            setMessage({ type: "error", text: t("settings.dataManagement.exportStillProcessing") });
           }
         }
       }
     } catch (error) {
       setExportStatus({ isExporting: false });
-      setMessage({ type: "error", text: "匯出失敗，請稍後再試" });
+      setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
     }
     setTimeout(() => setMessage(null), 3000);
   };
@@ -283,10 +284,10 @@ export default function ViewerSettingsPage() {
       setShowDeleteModal(false);
       setMessage({
         type: "success",
-        text: "刪除請求已建立，您有 7 天可以撤銷",
+        text: t("settings.dataManagement.deleteRequested"),
       });
     } catch (error) {
-      setMessage({ type: "error", text: "刪除請求失敗，請稍後再試" });
+      setMessage({ type: "error", text: t("settings.dataManagement.deleteRequestFailed") });
     }
     setTimeout(() => setMessage(null), 5000);
   };
@@ -299,9 +300,9 @@ export default function ViewerSettingsPage() {
       });
 
       setDeletionStatus({ hasPendingDeletion: false });
-      setMessage({ type: "success", text: "刪除請求已撤銷" });
+      setMessage({ type: "success", text: t("settings.dataManagement.deletionCancelled") });
     } catch (error) {
-      setMessage({ type: "error", text: "撤銷失敗，請稍後再試" });
+      setMessage({ type: "error", text: t("settings.dataManagement.cancelDeletionFailed") });
     }
     setTimeout(() => setMessage(null), 3000);
   };

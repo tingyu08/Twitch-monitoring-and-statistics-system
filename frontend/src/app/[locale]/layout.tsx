@@ -3,6 +3,7 @@ import { getMessages } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { locales, type Locale } from "@/i18n";
 
+import { ExtensionStaleNotice } from "@/features/auth/ExtensionStaleNotice";
 import { SocketProvider } from "@/features/socket/SocketProvider";
 
 interface LocaleLayoutProps {
@@ -31,6 +32,8 @@ export default async function LocaleLayout({
   return (
     <NextIntlClientProvider messages={messages}>
       <SocketProvider>{children}</SocketProvider>
+      {/* 第 6 輪審查 DH：extension 失效時提示重新整理 */}
+      <ExtensionStaleNotice />
     </NextIntlClientProvider>
   );
 }

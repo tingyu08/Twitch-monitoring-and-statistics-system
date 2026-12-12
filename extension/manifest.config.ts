@@ -25,13 +25,15 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
       default_popup: "index.html",
     },
     // 第 6 輪審查 DA：scripting 供 onInstalled 重新注入已開分頁的 content script
-    // 注入/查分頁需要該頁的 host 權限：Chrome 把 content_scripts.matches 視為
-    // 已授權的 scriptable hosts（*.twitch.tv 另在 host_permissions），不另加 host。
+    // 注入/查分頁需要該頁的 host 權限（第 6 輪審查 DH：dashboard 已明列於 host_permissions）。
     permissions: ["storage", "alarms", "scripting"],
     // 後端 origin 必須在 host_permissions，MV3 service worker 才能繞過 CORS
     // 打後端（後端 CORS allowlist 沒有 chrome-extension:// origin）。
     // Chrome match pattern 一定要有 path（https://host/*），且不帶 port。
-    host_permissions: ["*://*.twitch.tv/*", `${backendOrigin}/*`],
+    // 第 6 輪審查 DH：dashboard origins 也明列（與 content_scripts.matches 同一份），
+    // 不依賴 matches 隱含授權，確保 onInstalled 能 tabs.query / executeScript 重新注入
+    // 已開的 dashboard 分頁；否則舊分頁的登出/同步 token 會無聲遺失。
+    host_permissions: ["*://*.twitch.tv/*", ...dashboardMatches, `${backendOrigin}/*`],
     background: {
       service_worker: "src/background/index.ts",
       type: "module",

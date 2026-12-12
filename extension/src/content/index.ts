@@ -27,41 +27,84 @@ const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 // BMAD_SYNC_TOKEN，background 只驗 JWT 格式，會被拿來劫持追蹤資料。
 // handler 進一步要求 event.source === window 且
 // event.origin === window.location.origin（只收同源訊息），不接受跨來源。
-if (ALLOWED_ORIGINS.includes(window.location.origin)) {
-  window.addEventListener("message", (event) => {
-    // P0 Security: Validate origin strictly
-    if (event.source !== window) return;
-    if (event.origin !== window.location.origin) return;
+// 第 6 輪審查 DH：extension 更新/重載後，這個分頁裡的舊 content script 會變成
+// orphan（chrome.runtime 失效，sendMessage 同步 throw 或 callback 帶 lastError）。
+// 以前 token 同步 / 登出會無聲遺失（登出後 background 仍持有 token、繼續上傳觀看）。
+// 現在失敗時通知網頁 BMAD_EXTENSION_STALE，由前端提示使用者重新整理。
+function notifyExtensionStale(): void {
+  window.postMessage({ type: "BMAD_EXTENSION_STALE" }, window.location.origin);
+}
 
-    const data = event.data;
-    if (data?.type === "BMAD_SYNC_TOKEN" && data.token) {
-      console.log("[Bmad] Received token from web app");
+function handleDashboardMessage(event: MessageEvent): void {
+  // P0 Security: Validate origin strictly
+  if (event.source !== window) return;
+  if (event.origin !== window.location.origin) return;
 
-      // 轉發給 Background
+  const data = event.data;
+
+  // 第 6 輪審查 DH：background onInstalled 重新注入的新 content script 載入時會
+  // 送 READY；舊 orphan 收到且自己的 runtime 已失效，代表已有新實例接手，
+  // 移除自己的 listener，避免之後每次同步/登出都誤報 STALE。
+  if (data?.type === "BMAD_EXTENSION_READY") {
+    if (!chrome.runtime?.id) {
+      window.removeEventListener("message", handleDashboardMessage);
+    }
+    return;
+  }
+
+  if (data?.type === "BMAD_SYNC_TOKEN" && data.token) {
+    console.log("[Bmad] Received token from web app");
+
+    // 轉發給 Background
+    try {
       chrome.runtime.sendMessage(
         {
           type: "SYNC_TOKEN",
           token: data.token,
         },
         () => {
+          // 第 6 輪審查 DH：送達失敗（無接收端）不能回報成功
+          if (chrome.runtime?.lastError) {
+            notifyExtensionStale();
+            return;
+          }
           // P0 Security: Use specific origin instead of "*"
           window.postMessage({ type: "BMAD_SYNC_SUCCESS" }, event.origin);
         }
       );
+    } catch (error) {
+      console.warn("[Bmad] Failed to forward token; extension context invalidated", error);
+      notifyExtensionStale();
     }
+  }
 
-    // 第 2 輪審查 M2：dashboard 登出時通知 background 清掉 token 與待上傳
-    // session，避免登出後錄的觀看紀錄上傳給下一個登入者。放在同一個白名單
-    // listener 內：Twitch 頁面不註冊這個 listener，收不到也轉發不了 BMAD_LOGOUT。
-    if (data?.type === "BMAD_PING") {
-      window.postMessage({ type: "BMAD_EXTENSION_READY" }, window.location.origin);
+  // 第 2 輪審查 M2：dashboard 登出時通知 background 清掉 token 與待上傳
+  // session，避免登出後錄的觀看紀錄上傳給下一個登入者。放在同一個白名單
+  // listener 內：Twitch 頁面不註冊這個 listener，收不到也轉發不了 BMAD_LOGOUT。
+  if (data?.type === "BMAD_PING") {
+    // 第 6 輪審查 DH：orphan 不再回 READY（會讓自己移除 listener、也誤報已連線）
+    if (!chrome.runtime?.id) {
+      notifyExtensionStale();
+      return;
     }
+    window.postMessage({ type: "BMAD_EXTENSION_READY" }, window.location.origin);
+  }
 
-    if (data?.type === "BMAD_LOGOUT") {
-      console.log("[Bmad] Received logout from web app");
-      chrome.runtime.sendMessage({ type: "LOGOUT" });
+  if (data?.type === "BMAD_LOGOUT") {
+    console.log("[Bmad] Received logout from web app");
+    try {
+      // 不帶 callback 時 MV3 回傳 Promise：rejection（無接收端）同樣視為失效。
+      const pending: unknown = chrome.runtime.sendMessage({ type: "LOGOUT" });
+      if (pending instanceof Promise) pending.catch(() => notifyExtensionStale());
+    } catch (error) {
+      console.warn("[Bmad] Failed to forward logout; extension context invalidated", error);
+      notifyExtensionStale();
     }
-  });
+  }
+}
+
+if (ALLOWED_ORIGINS.includes(window.location.origin)) {
+  window.addEventListener("message", handleDashboardMessage);
 }
 
 // ============ Twitch 偵測 ============

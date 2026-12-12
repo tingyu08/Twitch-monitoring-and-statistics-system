@@ -95,3 +95,164 @@ describe("content script heartbeat (DA)", () => {
     expect(vi.getTimerCount()).toBe(1);
   });
 });
+
+// 第 6 輪審查 DH：dashboard 分頁的 token 同步 / 登出在 extension context 失效時
+// 不可無聲遺失，要通知網頁 BMAD_EXTENSION_STALE。
+describe("content script dashboard bridge (DH)", () => {
+  const DASHBOARD_ORIGIN = "https://twitch-monitoring-and-statistics-system.vercel.app";
+
+  let dashRuntime: {
+    id?: string;
+    lastError?: { message: string };
+    sendMessage: ReturnType<typeof vi.fn>;
+  };
+  let fakeWindow: {
+    location: { hostname: string; origin: string; pathname: string };
+    addEventListener: ReturnType<typeof vi.fn>;
+    removeEventListener: ReturnType<typeof vi.fn>;
+    postMessage: ReturnType<typeof vi.fn>;
+  };
+  let listener: ((event: unknown) => void) | undefined;
+
+  function installDashboardGlobals(): void {
+    dashRuntime = {
+      id: "ext-id",
+      sendMessage: vi.fn((_message: unknown, callback?: () => void) => {
+        if (callback) {
+          callback();
+          return undefined;
+        }
+        return Promise.resolve();
+      }),
+    };
+    listener = undefined;
+    fakeWindow = {
+      location: {
+        hostname: "twitch-monitoring-and-statistics-system.vercel.app",
+        origin: DASHBOARD_ORIGIN,
+        pathname: "/zh-TW/dashboard",
+      },
+      addEventListener: vi.fn((type: string, handler: (event: unknown) => void) => {
+        if (type === "message") listener = handler;
+      }),
+      removeEventListener: vi.fn(),
+      postMessage: vi.fn(),
+    };
+    vi.stubGlobal("chrome", { runtime: dashRuntime });
+    vi.stubGlobal("window", fakeWindow);
+    vi.stubGlobal("document", { querySelector: vi.fn(() => null) });
+  }
+
+  function dispatch(data: unknown): void {
+    if (!listener) throw new Error("dashboard listener not registered");
+    listener({ source: fakeWindow, origin: DASHBOARD_ORIGIN, data });
+  }
+
+  function postedTypes(): unknown[] {
+    return fakeWindow.postMessage.mock.calls.map(([message]) => (message as { type: string }).type);
+  }
+
+  beforeEach(() => {
+    installDashboardGlobals();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("forwards token and reports success while the context is valid", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+
+    dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" });
+
+    expect(dashRuntime.sendMessage).toHaveBeenCalledWith(
+      { type: "SYNC_TOKEN", token: "jwt" },
+      expect.any(Function)
+    );
+    expect(postedTypes()).toEqual(["BMAD_SYNC_SUCCESS"]);
+  });
+
+  it("posts STALE (not success) when SYNC_TOKEN throws context invalidated", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    dashRuntime.sendMessage.mockImplementation(() => {
+      throw new Error("Extension context invalidated.");
+    });
+
+    expect(() => dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" })).not.toThrow();
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  it("posts STALE when SYNC_TOKEN callback carries lastError", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    dashRuntime.sendMessage.mockImplementation((_message: unknown, callback?: () => void) => {
+      dashRuntime.lastError = { message: "Receiving end does not exist." };
+      callback?.();
+      dashRuntime.lastError = undefined;
+    });
+
+    dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" });
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  it("posts STALE when LOGOUT throws synchronously", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    dashRuntime.sendMessage.mockImplementation(() => {
+      throw new Error("Extension context invalidated.");
+    });
+
+    expect(() => dispatch({ type: "BMAD_LOGOUT" })).not.toThrow();
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  it("posts STALE when the LOGOUT promise rejects", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    dashRuntime.sendMessage.mockImplementation(() =>
+      Promise.reject(new Error("Receiving end does not exist."))
+    );
+
+    dispatch({ type: "BMAD_LOGOUT" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  it("does not post anything for a successful LOGOUT", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+
+    dispatch({ type: "BMAD_LOGOUT" });
+    await Promise.resolve();
+    expect(dashRuntime.sendMessage).toHaveBeenCalledWith({ type: "LOGOUT" });
+    expect(postedTypes()).toEqual([]);
+  });
+
+  it("an orphaned script answers PING with STALE instead of READY", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    delete dashRuntime.id;
+
+    dispatch({ type: "BMAD_PING" });
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  it("an orphan steps aside when a re-injected script announces READY", async () => {
+    await importContent();
+    const handler = listener;
+
+    dispatch({ type: "BMAD_EXTENSION_READY" });
+    expect(fakeWindow.removeEventListener).not.toHaveBeenCalled();
+
+    delete dashRuntime.id;
+    dispatch({ type: "BMAD_EXTENSION_READY" });
+    expect(fakeWindow.removeEventListener).toHaveBeenCalledWith("message", handler);
+  });
+});

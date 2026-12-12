@@ -28,6 +28,17 @@ async function fetchSocketToken(): Promise<string> {
 const INITIAL_DELAY_MS = 1000; // 1 second
 const MAX_DELAY_MS = 30000; // 30 seconds
 const BACKOFF_MULTIPLIER = 2;
+// 第 6 輪審查 DH：連上後要穩定這麼久才重置退避。DB 故障時伺服器會在 connect 後
+// 立刻踢掉連線，若一連上就重置，client 會每秒 connect→被踢→重連，持續打 DB。
+const STABLE_CONNECTION_MS = 15000;
+
+// 第 6 輪審查 DH：斷線 / 手動斷線 / 重建 socket / 卸載時取消「連線穩定」計時
+function clearTimer(ref: { current: NodeJS.Timeout | null }): void {
+  if (ref.current) {
+    clearTimeout(ref.current);
+    ref.current = null;
+  }
+}
 
 export interface WebSocketOptions {
   /** Enable/disable auto-connect on mount */
@@ -81,6 +92,8 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
 
   const socketRef = useRef<Socket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // 第 6 輪審查 DH：連線穩定計時器，到期才把退避歸零
+  const stableTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const reconnectAttemptRef = useRef(0);
   const currentDelayRef = useRef(INITIAL_DELAY_MS);
   const isManualDisconnectRef = useRef(false);
@@ -243,14 +256,27 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       const transport = socket.io.engine.transport.name;
       console.log("[WebSocket] Transport:", transport);
 
-      // Reset reconnection state on successful connect - inline to avoid dependency
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;
       }
-      reconnectAttemptRef.current = 0;
-      currentDelayRef.current = INITIAL_DELAY_MS;
       isManualDisconnectRef.current = false;
+
+      // 第 6 輪審查 DH：退避不在 connect 當下歸零，等連線穩定 STABLE_CONNECTION_MS
+      // 後才重置；期間斷線（例如 DB 故障被伺服器踢）會沿用並繼續加倍退避。
+      clearTimer(stableTimeoutRef);
+      stableTimeoutRef.current = setTimeout(() => {
+        stableTimeoutRef.current = null;
+        reconnectAttemptRef.current = 0;
+        currentDelayRef.current = INITIAL_DELAY_MS;
+        if (isMountedRef.current) {
+          setState((prev) => ({
+            ...prev,
+            reconnectAttempt: 0,
+            nextReconnectDelay: INITIAL_DELAY_MS,
+          }));
+        }
+      }, STABLE_CONNECTION_MS);
 
       if (isMountedRef.current) {
         setState((prev) => ({
@@ -258,8 +284,6 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
           socket,
           connected: true,
           connecting: false,
-          reconnectAttempt: 0,
-          nextReconnectDelay: INITIAL_DELAY_MS,
         }));
       }
 
@@ -274,6 +298,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     // Disconnection
     socket.on("disconnect", (reason) => {
       console.log("[WebSocket] Disconnected:", reason);
+      clearTimer(stableTimeoutRef);
 
       if (isMountedRef.current) {
         setState((prev) => ({
@@ -321,6 +346,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
    * Note: Using refs for all external values to avoid dependency issues
    */
   const connect = useCallback(() => {
+    clearTimer(stableTimeoutRef);
     // Clean up existing socket
     if (socketRef.current) {
       socketRef.current.removeAllListeners();
@@ -357,7 +383,8 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
   const disconnect = useCallback(() => {
     console.log("[WebSocket] Manual disconnect requested");
     isManualDisconnectRef.current = true;
-    
+    clearTimer(stableTimeoutRef);
+
     // Clear timeout and reset inline to avoid dependencies
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
@@ -415,6 +442,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
 
     return () => {
       isMountedRef.current = false;
+      clearTimer(stableTimeoutRef);
       // Clear timeout inline
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);

@@ -187,7 +187,7 @@ describe("ViewerSettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
     await waitFor(() => {
-      expect(screen.getByText("刪除請求已撤銷")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.deletionCancelled")).toBeInTheDocument();
     });
   });
 
@@ -242,7 +242,7 @@ describe("ViewerSettingsPage", () => {
     await waitFor(() => {
       expect(viewerApi.updatePrivacySettings).toHaveBeenCalledWith(true);
     });
-    expect(screen.getByText("設定已儲存")).toBeInTheDocument();
+    expect(screen.getByText("settings.dataManagement.settingsSaved")).toBeInTheDocument();
 
     // 第 6 輪審查 BW：同意開關要等 pref/status 載入成功才啟用。
     await waitFor(() => expect(toggles[1]).toBeEnabled());
@@ -261,7 +261,7 @@ describe("ViewerSettingsPage", () => {
     // collectChatMessages（toggles[4]）驗證失敗回滾。
     await user.click(toggles[4]);
     await waitFor(() => {
-      expect(screen.getByText("儲存設定失敗，請稍後再試")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.settingsSaveFailed")).toBeInTheDocument();
     });
   });
 
@@ -291,7 +291,7 @@ describe("ViewerSettingsPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
     });
-    expect(screen.getByText("資料匯出完成！")).toBeInTheDocument();
+    expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
     expect(mockOpen).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", "_blank");
@@ -313,7 +313,7 @@ describe("ViewerSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
 
     await waitFor(() => {
-      expect(screen.getByText("匯出失敗，請稍後再試")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.exportFailed")).toBeInTheDocument();
     });
   });
 
@@ -334,7 +334,7 @@ describe("ViewerSettingsPage", () => {
     await screen.findByText("⚠️ 帳號刪除請求進行中");
     await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
     await waitFor(() => {
-      expect(screen.getByText("刪除請求已撤銷")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.deletionCancelled")).toBeInTheDocument();
     });
 
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
@@ -353,7 +353,7 @@ describe("ViewerSettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
     await waitFor(() => {
-      expect(screen.getByText("刪除請求已建立，您有 7 天可以撤銷")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.deleteRequested")).toBeInTheDocument();
     });
   });
 
@@ -377,7 +377,7 @@ describe("ViewerSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
 
     await waitFor(() => {
-      expect(screen.getByText("刪除請求失敗，請稍後再試")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.deleteRequestFailed")).toBeInTheDocument();
     });
   });
 
@@ -610,7 +610,7 @@ describe("ViewerSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
 
     await waitFor(() => {
-      expect(screen.getByText("撤銷失敗，請稍後再試")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.cancelDeletionFailed")).toBeInTheDocument();
     });
   });
 
@@ -623,25 +623,58 @@ describe("ViewerSettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
     await waitFor(() => {
-      expect(screen.getByText("資料匯出完成！")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
     });
 
     jest.advanceTimersByTime(3000);
     await waitFor(() => {
-      expect(screen.queryByText("資料匯出完成！")).not.toBeInTheDocument();
+      expect(screen.queryByText("settings.dataManagement.exportCompleted")).not.toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" }));
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
     await waitFor(() => {
-      expect(screen.getByText("刪除請求已建立，您有 7 天可以撤銷")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.deleteRequested")).toBeInTheDocument();
     });
 
     jest.advanceTimersByTime(5000);
     await waitFor(() => {
-      expect(screen.queryByText("刪除請求已建立，您有 7 天可以撤銷")).not.toBeInTheDocument();
+      expect(screen.queryByText("settings.dataManagement.deleteRequested")).not.toBeInTheDocument();
     });
 
     jest.useRealTimers();
+  });
+});
+
+// 第 6 輪審查 DH：狀態訊息改走 t()，兩個語系都必須有對應 key（en 不再顯示中文）
+describe("settings.dataManagement status message keys", () => {
+  const fs = require("fs") as typeof import("fs");
+  const path = require("path") as typeof import("path");
+  const STATUS_KEYS = [
+    "settingsSaved",
+    "settingsSaveFailed",
+    "exportCompleted",
+    "exportProcessing",
+    "exportFailed",
+    "exportStillProcessing",
+    "deleteRequested",
+    "deleteRequestFailed",
+    "deletionCancelled",
+    "cancelDeletionFailed",
+  ] as const;
+
+  it.each(["zh-TW", "en"])("%s defines every status key", (locale) => {
+    const file = path.join(process.cwd(), "messages", `${locale}.json`);
+    const messages = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      settings: { dataManagement: Record<string, string> };
+    };
+    for (const key of STATUS_KEYS) {
+      expect(typeof messages.settings.dataManagement[key]).toBe("string");
+    }
+    if (locale === "en") {
+      for (const key of STATUS_KEYS) {
+        expect(messages.settings.dataManagement[key]).not.toMatch(/[一-鿿]/);
+      }
+    }
   });
 });

@@ -10,7 +10,9 @@
       "chatHeat": "is heating up!",
       "raidAlert": "{raider} is raiding {target} with viewers!",
       "raidWelcome": "Welcome everyone!",
-      "viewers": "viewers"
+      "viewers": "viewers",
+      "extensionStale": "The extension was updated. Please refresh this page to finish syncing.",
+      "extensionStaleRefresh": "Refresh"
     },
     "retry": "Retry",
     "save": "Save",
@@ -318,7 +320,17 @@
       "delete": "Delete My Account",
       "deleteDesc": "Request permanent deletion of your account and all data (includes 7-day cooling-off period)",
       "deleteButton": "Delete Account",
-      "deletionStatusLoadError": "Unable to load account deletion status. Account deletion is unavailable right now."
+      "deletionStatusLoadError": "Unable to load account deletion status. Account deletion is unavailable right now.",
+      "settingsSaved": "Settings saved",
+      "settingsSaveFailed": "Failed to save settings. Please try again later.",
+      "exportCompleted": "Data export completed!",
+      "exportProcessing": "Data export in progress, please wait...",
+      "exportFailed": "Export failed. Please try again later.",
+      "exportStillProcessing": "Export is still processing. Please try again later.",
+      "deleteRequested": "Deletion request created. You can cancel it within 7 days.",
+      "deleteRequestFailed": "Failed to request deletion. Please try again later.",
+      "deletionCancelled": "Deletion request cancelled",
+      "cancelDeletionFailed": "Failed to cancel deletion. Please try again later."
     },
     "deleteModal": {
       "title": "Confirm Account Deletion",
