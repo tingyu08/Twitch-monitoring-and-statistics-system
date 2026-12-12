@@ -138,8 +138,10 @@ export async function getSubscriptionTrend(
   if (range === "7d") days = 7;
   if (range === "90d") days = 90;
 
-  const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  cutoffDate.setHours(0, 0, 0, 0);
+  // 第 6 輪審查 GJ：N 天含今天共 N 個日曆日，與 time-series 口徑一致
+  const cutoffDate = new Date(now);
+  cutoffDate.setUTCHours(0, 0, 0, 0);
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (days - 1));
 
   // 2. 取得實況主的頻道 ID
   const channel = await prisma.channel.findFirst({

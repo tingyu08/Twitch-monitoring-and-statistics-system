@@ -328,8 +328,9 @@ export class RevenueController {
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
     const BATCH_SIZE = 50;
 
+    // 第 6 輪審查 GJ：N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
     const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
+    startDate.setDate(startDate.getDate() - (days - 1));
     startDate.setHours(0, 0, 0, 0);
     const startDateOnly = new Date(startDate.toISOString().split("T")[0]);
 
