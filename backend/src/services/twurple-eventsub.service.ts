@@ -143,8 +143,17 @@ class TwurpleEventSubService {
   // 第 5 輪審查 AT：保存 Twurple subscription 物件，unsubscribe 時用
   // stop() 清 Twurple 內部快取，否則頻道恢復監控時 start() 以為已恢復、
   // 不打 API，Twitch 端其實沒有訂閱。
-  private subscriptionObjects = new Map<string, Array<{ stop: () => void }>>();
+  // 第 6 輪審查 CW：記錄 topic，重建單一 topic 前可先 stop 並移除舊物件。
+  private subscriptionObjects = new Map<
+    string,
+    Array<{ topic: string; subscription: { stop: () => void } }>
+  >();
   private reconcileTimer: NodeJS.Timeout | null = null;
+  // 第 6 輪審查 CW：大量撤銷只排一次 reconcile（單一計時器合併），且
+  // reconcile 不重入；執行中又被要求則結束後再補跑一次。
+  private revokeReconcileTimer: NodeJS.Timeout | null = null;
+  private reconcilePromise: Promise<void> | null = null;
+  private reconcileRerunRequested = false;
   private cheerDailyAggReady = false;
   private cheerDailyAggInitPromise: Promise<void> | null = null;
   private cheerDailyAggBuffer = new Map<string, CheerDailyAggItem>();
@@ -487,8 +496,14 @@ class TwurpleEventSubService {
           topics.add(topic);
           this.pendingTopicResubscribe.set(broadcasterId, topics);
         }
-        const timer = setTimeout(() => void this.reconcileSubscriptions(), 60_000);
-        timer.unref?.();
+        // 第 6 輪審查 CW：已有排程就不再排，同一波撤銷合併成一次 reconcile。
+        if (!this.revokeReconcileTimer) {
+          this.revokeReconcileTimer = setTimeout(() => {
+            this.revokeReconcileTimer = null;
+            void this.reconcileSubscriptions();
+          }, 60_000);
+          this.revokeReconcileTimer.unref?.();
+        }
       } else {
         this.revokedChannels.add(broadcasterId);
         this.subscribedChannels.delete(broadcasterId);
@@ -513,8 +528,28 @@ class TwurpleEventSubService {
    * 移除已不監控頻道的訂閱（webhook 有 max_total_cost 上限，只增不減
    * 會用完額度）。
    */
-  public async reconcileSubscriptions(): Promise<void> {
-    if (!this.middleware || !this.isInitialized) return;
+  public reconcileSubscriptions(): Promise<void> {
+    if (!this.middleware || !this.isInitialized) return Promise.resolve();
+    // 第 6 輪審查 CW：防重入。執行中再被呼叫只標記補跑，避免並行查詢
+    // 與重複訂閱；補跑確保執行中才進來的撤銷不會等到下一個 30 分鐘週期。
+    if (this.reconcilePromise) {
+      this.reconcileRerunRequested = true;
+      return this.reconcilePromise;
+    }
+    this.reconcilePromise = (async () => {
+      try {
+        do {
+          this.reconcileRerunRequested = false;
+          await this.runReconcile();
+        } while (this.reconcileRerunRequested);
+      } finally {
+        this.reconcilePromise = null;
+      }
+    })();
+    return this.reconcilePromise;
+  }
+
+  private async runReconcile(): Promise<void> {
     try {
       const channels = await this.withDbRetry(() =>
         prisma.channel.findMany({
@@ -649,8 +684,12 @@ class TwurpleEventSubService {
 
       const middleware = this.middleware as Middleware;
 
+      // 第 6 輪審查 CW：重訂前先 stop 並移除同 topic 的舊物件，避免 Twurple
+      // 重複訂閱與 subscriptionObjects 只增不減。
+      this.stopSubscriptions(twitchChannelId, onlyTopics);
+
       // 訂閱 stream.online 事件
-      if (!onlyTopics || onlyTopics.has("stream.online")) this.rememberSubscription(twitchChannelId, await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
+      if (!onlyTopics || onlyTopics.has("stream.online")) this.rememberSubscription(twitchChannelId, "stream.online", await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
         logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${event.broadcasterDisplayName}`);
         await this.handleStreamOnline(event.broadcasterId, {
           displayName: event.broadcasterDisplayName,
@@ -659,13 +698,13 @@ class TwurpleEventSubService {
       }));
 
       // 訂閱 stream.offline 事件
-      if (!onlyTopics || onlyTopics.has("stream.offline")) this.rememberSubscription(twitchChannelId, await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
+      if (!onlyTopics || onlyTopics.has("stream.offline")) this.rememberSubscription(twitchChannelId, "stream.offline", await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
         logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${event.broadcasterDisplayName}`);
         await this.handleStreamOffline(event.broadcasterId);
       }));
 
       // 訂閱 channel.update 事件
-      if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2")) this.rememberSubscription(twitchChannelId, await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
+      if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2")) this.rememberSubscription(twitchChannelId, "channel.update", await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
         logger.info(
           "TwurpleEventSub",
           `📝 CHANNEL UPDATE: ${event.broadcasterDisplayName} - "${event.streamTitle}" [${event.categoryName}]`
@@ -680,7 +719,7 @@ class TwurpleEventSubService {
       // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
       try {
         if (!onlyTopics || onlyTopics.has("channel.cheer"))
-        this.rememberSubscription(twitchChannelId, await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
+        this.rememberSubscription(twitchChannelId, "channel.cheer", await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
           // 第 6 輪審查 CI：不在正式 log 記觀眾名稱與頻道（個人行為明細）。
           logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
           await this.handleChannelCheer(event);
@@ -1024,24 +1063,48 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
    */
   private rememberSubscription(
     twitchChannelId: string,
+    topic: string,
     subscription: { stop: () => void } | void
   ): void {
     if (!subscription || typeof subscription.stop !== "function") return;
     const list = this.subscriptionObjects.get(twitchChannelId) ?? [];
-    list.push(subscription);
+    list.push({ topic, subscription });
     this.subscriptionObjects.set(twitchChannelId, list);
   }
 
-  public async unsubscribeFromChannel(twitchChannelId: string): Promise<void> {
-    // 先 stop() Twurple 物件清內部快取，再用 API 清殘留訂閱。
-    for (const subscription of this.subscriptionObjects.get(twitchChannelId) ?? []) {
+  /**
+   * 第 6 輪審查 CW：stop 並移除頻道的 Twurple 訂閱物件；給 topics 時只處理
+   * 這些 topic（channel.update.v2 視同 channel.update），其餘保留。
+   */
+  private stopSubscriptions(twitchChannelId: string, topics?: Set<string>): void {
+    const list = this.subscriptionObjects.get(twitchChannelId);
+    if (!list) return;
+    const matches = (topic: string): boolean =>
+      !topics ||
+      topics.has(topic) ||
+      (topic === "channel.update" && topics.has("channel.update.v2"));
+    const kept: typeof list = [];
+    for (const entry of list) {
+      if (!matches(entry.topic)) {
+        kept.push(entry);
+        continue;
+      }
       try {
-        subscription.stop();
+        entry.subscription.stop();
       } catch {
         // 已停止的訂閱 stop 可能 throw，忽略
       }
     }
-    this.subscriptionObjects.delete(twitchChannelId);
+    if (kept.length > 0) {
+      this.subscriptionObjects.set(twitchChannelId, kept);
+    } else {
+      this.subscriptionObjects.delete(twitchChannelId);
+    }
+  }
+
+  public async unsubscribeFromChannel(twitchChannelId: string): Promise<void> {
+    // 先 stop() Twurple 物件清內部快取，再用 API 清殘留訂閱。
+    this.stopSubscriptions(twitchChannelId);
     if (!this.apiClient) {
       logger.error("TwurpleEventSub", "API client not initialized");
       return;

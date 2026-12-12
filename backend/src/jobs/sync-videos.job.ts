@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
+import { resolveHeapThresholdsMB } from "../utils/memory-monitor";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import {
   recordJobFailure,
@@ -20,7 +21,17 @@ const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 1500;
 const STREAMER_DELAY_MS = 300;
 const JOB_TIMEOUT_MS = 90 * 60 * 1000;
-const MAX_MEMORY_MB = MEMORY_THRESHOLDS.MAX_MB;
+/**
+ * 第 6 輪審查 CW：舊門檻固定 450MB（Zeabur 512MB 時代），heap 上限約 460MB 時
+ * 幾乎永遠不觸發。未明確設定 MEMORY_MAX_MB 時，改與 memoryMonitor 共用
+ * heap_size_limit 比例的 warning 門檻（預設 80%）。
+ */
+export function resolveSyncVideosMaxMemoryMB(): number {
+  return process.env.MEMORY_MAX_MB
+    ? MEMORY_THRESHOLDS.MAX_MB
+    : resolveHeapThresholdsMB().warningMB;
+}
+const MAX_MEMORY_MB = resolveSyncVideosMaxMemoryMB();
 const ENTITY_QUERY_BATCH_SIZE = 200;
 const CRON_JITTER_MAX_MS = Number.parseInt(process.env.SYNC_VIDEOS_CRON_JITTER_MAX_MS || "8000", 10);
 const JOB_CIRCUIT_BREAKER_NAME = "sync-videos";

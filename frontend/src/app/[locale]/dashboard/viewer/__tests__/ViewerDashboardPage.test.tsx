@@ -444,7 +444,7 @@ describe("ViewerDashboardPage", () => {
     expect(mockChannels.find((channel) => channel.id === "live-a")?.isLive).toBe(false);
   });
 
-  it("flushes matched realtime mutations into session cache and listen notifications", async () => {
+  it("flushes matched realtime mutations without writing session cache", async () => {
     mockChannels = buildChannels().slice(0, 2);
     mockSocketConnected = true;
     mockSetQueryData.mockImplementation((_key, updater) => {
@@ -471,7 +471,8 @@ describe("ViewerDashboardPage", () => {
     });
 
     expect(mockChannels.find((channel) => channel.id === "live-a")?.viewerCount).toBe(123);
-    expect(window.sessionStorage.setItem).toHaveBeenCalled();
+    // 第 6 輪審查 CW：追蹤清單不再寫入 sessionStorage
+    expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
   });
 });
 

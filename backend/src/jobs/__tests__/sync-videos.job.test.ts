@@ -43,6 +43,11 @@ jest.mock("../../utils/memory-thresholds", () => ({
   MEMORY_THRESHOLDS: { MAX_MB: 9999 }, // effectively unlimited – skips memory-pressure logic
 }));
 
+// 第 6 輪審查 CW：未設 MEMORY_MAX_MB 時門檻來自 heap_size_limit 比例
+jest.mock("../../utils/memory-monitor", () => ({
+  resolveHeapThresholdsMB: jest.fn(() => ({ warningMB: 9999, criticalMB: 9999 })),
+}));
+
 jest.mock("../../utils/job-circuit-breaker", () => ({
   shouldSkipForCircuitBreaker: jest.fn().mockReturnValue(false),
   recordJobSuccess: jest.fn(),
@@ -63,7 +68,8 @@ import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 
 // review-r4-AB: import 不再啟動 cron，呼叫工廠函式才註冊 handler
-import { startSyncVideosJob } from "../sync-videos.job";
+import { resolveSyncVideosMaxMemoryMB, startSyncVideosJob } from "../sync-videos.job";
+import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
 
 startSyncVideosJob();
 
@@ -358,5 +364,33 @@ describe("syncVideosJob", () => {
       "Jobs",
       expect.stringContaining("已達超時上限")
     );
+  });
+});
+
+// 第 6 輪審查 CW：記憶體門檻改與 memoryMonitor 共用 heap_size_limit 比例
+describe("resolveSyncVideosMaxMemoryMB", () => {
+  const originalEnv = process.env.MEMORY_MAX_MB;
+
+  afterEach(() => {
+    if (originalEnv === undefined) {
+      delete process.env.MEMORY_MAX_MB;
+    } else {
+      process.env.MEMORY_MAX_MB = originalEnv;
+    }
+  });
+
+  it("uses the heap_size_limit-based warning threshold when MEMORY_MAX_MB is unset", () => {
+    delete process.env.MEMORY_MAX_MB;
+    (resolveHeapThresholdsMB as jest.Mock).mockReturnValue({ warningMB: 368, criticalMB: 414 });
+
+    expect(resolveSyncVideosMaxMemoryMB()).toBe(368);
+  });
+
+  it("keeps the explicit MEMORY_MAX_MB override", () => {
+    process.env.MEMORY_MAX_MB = "300";
+    (resolveHeapThresholdsMB as jest.Mock).mockReturnValue({ warningMB: 368, criticalMB: 414 });
+
+    // MEMORY_THRESHOLDS is mocked to MAX_MB 9999 in this file
+    expect(resolveSyncVideosMaxMemoryMB()).toBe(9999);
   });
 });

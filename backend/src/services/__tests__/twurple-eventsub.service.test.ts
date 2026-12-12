@@ -7,6 +7,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
     streamer: { findFirst: jest.fn() },
+    channel: { findMany: jest.fn() },
     cheerEvent: { create: jest.fn() },
   },
 }));
@@ -287,5 +288,130 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       ...logMock.debug.mock.calls,
     ].flat();
     expect(allArgs.some((arg) => /SecretViewer|SomeStreamer/.test(String(arg)))).toBe(false);
+  });
+});
+
+// 第 6 輪審查 CW：撤銷合併成一次 reconcile、reconcile 不重入、重訂前 stop 舊物件
+describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
+  const db = prisma as unknown as { channel: { findMany: jest.Mock } };
+  type Stoppable = { stop: jest.Mock };
+  let revokeHandler: (subscription: unknown, status: string) => void;
+  let created: Array<{ topic: string; channelId: string; sub: Stoppable }>;
+
+  const makeSubscriber = (topic: string) =>
+    jest.fn(async (channelId: string) => {
+      const sub = { stop: jest.fn() };
+      created.push({ topic, channelId, sub });
+      return sub;
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    created = [];
+    service.middleware = {
+      onRevoke: jest.fn((handler) => {
+        revokeHandler = handler;
+      }),
+      onSubscriptionCreateFailure: jest.fn(),
+      onStreamOnline: makeSubscriber("stream.online"),
+      onStreamOffline: makeSubscriber("stream.offline"),
+      onChannelUpdate: makeSubscriber("channel.update"),
+      onChannelCheer: makeSubscriber("channel.cheer"),
+    };
+    service.isInitialized = true;
+    service.subscribedChannels.clear();
+    service.revokedChannels.clear();
+    service.pendingTopicResubscribe.clear();
+    service.subscriptionObjects.clear();
+    service.reconcilePromise = null;
+    service.reconcileRerunRequested = false;
+    service.revokeReconcileTimer = null;
+    service.registerSubscriptionListeners();
+  });
+
+  afterEach(() => {
+    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+    service.revokeReconcileTimer = null;
+    service.middleware = null;
+    service.isInitialized = false;
+    service.subscribedChannels.clear();
+    service.subscriptionObjects.clear();
+    service.pendingTopicResubscribe.clear();
+    jest.useRealTimers();
+  });
+
+  it("coalesces many retryable revokes into a single reconcile", async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `b${i}`);
+    db.channel.findMany.mockResolvedValue(
+      ids.map((id) => ({ twitchChannelId: id, channelName: id }))
+    );
+    for (const id of ids) {
+      service.subscribedChannels.add(id);
+      revokeHandler({ id: `stream.online.${id}` }, "notification_failures_exceeded");
+    }
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    await service.reconcilePromise;
+
+    expect(db.channel.findMany).toHaveBeenCalledTimes(1);
+    const online = created.filter((c) => c.topic === "stream.online");
+    expect(online).toHaveLength(50);
+    expect(new Set(online.map((c) => c.channelId)).size).toBe(50);
+    expect(created.every((c) => c.topic === "stream.online")).toBe(true);
+    expect(service.revokeReconcileTimer).toBeNull();
+  });
+
+  it("does not run reconcile concurrently and reruns once if requested mid-run", async () => {
+    let release!: () => void;
+    db.channel.findMany.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([]))),
+    );
+    db.channel.findMany.mockResolvedValue([]);
+
+    const first = service.reconcileSubscriptions();
+    const second = service.reconcileSubscriptions();
+    const third = service.reconcileSubscriptions();
+
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    await Promise.resolve();
+    expect(db.channel.findMany).toHaveBeenCalledTimes(1);
+
+    release();
+    await first;
+
+    // 執行中收到的多次要求合併為一次補跑
+    expect(db.channel.findMany).toHaveBeenCalledTimes(2);
+    expect(service.reconcilePromise).toBeNull();
+  });
+
+  it("stops and drops the old object of a revoked topic before resubscribing", async () => {
+    await service.subscribeToChannel("b1", "b1");
+    const oldOnline = created.find((c) => c.topic === "stream.online")!.sub;
+    const oldOffline = created.find((c) => c.topic === "stream.offline")!.sub;
+    expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
+
+    await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
+
+    expect(oldOnline.stop).toHaveBeenCalledTimes(1);
+    expect(oldOffline.stop).not.toHaveBeenCalled();
+    const entries = service.subscriptionObjects.get("b1") as Array<{
+      topic: string;
+      subscription: Stoppable;
+    }>;
+    expect(entries).toHaveLength(4);
+    expect(entries.filter((e) => e.topic === "stream.online")).toHaveLength(1);
+    expect(entries.some((e) => e.subscription === oldOnline)).toBe(false);
+  });
+
+  it("treats a channel.update.v2 revoke as the channel.update object", async () => {
+    await service.subscribeToChannel("b1", "b1");
+    const oldUpdate = created.find((c) => c.topic === "channel.update")!.sub;
+
+    await service.subscribeToChannel("b1", undefined, new Set(["channel.update.v2"]));
+
+    expect(oldUpdate.stop).toHaveBeenCalledTimes(1);
+    expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
   });
 });

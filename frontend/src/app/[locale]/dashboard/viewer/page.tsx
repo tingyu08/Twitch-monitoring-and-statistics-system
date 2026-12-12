@@ -47,8 +47,6 @@ export default function ViewerDashboardPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const lastNotifiedChannelsRef = useRef<string>("");
   const joinedChannelIdsRef = useRef<Set<string>>(new Set());
-  const cacheWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingCachePayloadRef = useRef<FollowedChannel[] | null>(null);
 
   const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
 
@@ -57,29 +55,8 @@ export default function ViewerDashboardPage() {
     return Array.isArray(channels) ? channels : [];
   }, [channels]);
 
-  const syncSessionCache = (channelsData: FollowedChannel[]) => {
-    pendingCachePayloadRef.current = channelsData;
-    if (cacheWriteTimerRef.current) return;
-
-    cacheWriteTimerRef.current = setTimeout(() => {
-      cacheWriteTimerRef.current = null;
-      const latest = pendingCachePayloadRef.current as FollowedChannel[];
-
-      try {
-        sessionStorage.setItem("viewer_followed_channels", JSON.stringify({ data: latest, timestamp: Date.now() }));
-      } catch {
-        // ignore cache write errors
-      }
-    }, 600);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (cacheWriteTimerRef.current) {
-        clearTimeout(cacheWriteTimerRef.current);
-      }
-    };
-  }, []);
+  // 第 6 輪審查 CW：移除 syncSessionCache。整份追蹤清單寫 sessionStorage 從未被讀取，
+  // 卻每 600ms stringify 上千筆造成卡頓；資料來源只留 React Query 快取。
 
   // 重定向未登入使用者
   useEffect(() => {
@@ -122,10 +99,6 @@ export default function ViewerDashboardPage() {
           next[targetIndex] = updated;
         }
 
-        /* istanbul ignore next */
-        if (next !== prev) {
-          syncSessionCache(next);
-        }
         return next;
       });
 
