@@ -315,6 +315,78 @@ describe("EventSub Routes", () => {
   });
 
   // ============================================================
+  // 第 6 輪審查 EQ：production 未啟用 EventSub / Twurple 時舊 callback 回 404
+  // ============================================================
+  describe("POST /eventsub/callback – production gate (EQ)", () => {
+    const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
+
+    function onlineNotification(req: any, _res: any, next: any) {
+      req.eventsubMessageType = "notification";
+      req.body = {
+        subscription: { type: "stream.online" },
+        event: { broadcaster_user_id: "123", broadcaster_user_login: "testuser" },
+      };
+      next();
+    }
+
+    beforeEach(() => {
+      process.env.NODE_ENV = "production";
+    });
+
+    afterEach(() => {
+      process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+      delete process.env.EVENTSUB_ENABLED;
+      (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: false });
+    });
+
+    it("returns 404 when EVENTSUB_ENABLED is not true", async () => {
+      (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: true });
+
+      const res = await request(app).post("/eventsub/callback").send({});
+      expect(res.status).toBe(404);
+      expect(verifyEventSubSignature).not.toHaveBeenCalled();
+      expect(eventSubService.handleStreamOnline).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when enabled but Twurple is not initialized", async () => {
+      process.env.EVENTSUB_ENABLED = "true";
+      (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: false });
+
+      const res = await request(app).post("/eventsub/callback").send({});
+      expect(res.status).toBe(404);
+      expect(verifyEventSubSignature).not.toHaveBeenCalled();
+      expect(eventSubService.handleStreamOnline).not.toHaveBeenCalled();
+    });
+
+    it("passes through to signature check when enabled and Twurple is active", async () => {
+      process.env.EVENTSUB_ENABLED = "true";
+      (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: true });
+      (verifyEventSubSignature as jest.Mock).mockImplementationOnce(
+        (req: any, _res: any, next: any) => {
+          req.eventsubMessageType = "notification";
+          req.body = { subscription: { type: "channel.update" }, event: {} };
+          next();
+        }
+      );
+
+      const res = await request(app).post("/eventsub/callback").send({});
+      expect(res.status).toBe(204);
+      expect(verifyEventSubSignature).toHaveBeenCalled();
+      expect(eventSubService.handleChannelUpdate).toHaveBeenCalled();
+    });
+
+    it("keeps legacy callback reachable outside production", async () => {
+      process.env.NODE_ENV = "development";
+      (twurpleEventSubService.getStatus as jest.Mock).mockReturnValue({ initialized: false });
+      (verifyEventSubSignature as jest.Mock).mockImplementationOnce(onlineNotification);
+
+      const res = await request(app).post("/eventsub/callback").send({});
+      expect(res.status).toBe(204);
+      expect(eventSubService.handleStreamOnline).toHaveBeenCalled();
+    });
+  });
+
+  // ============================================================
   // POST /eventsub/callback – unknown message type
   // ============================================================
   describe("POST /eventsub/callback – unknown message type", () => {

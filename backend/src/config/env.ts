@@ -139,6 +139,26 @@ if (isProduction) {
   }
 }
 
+// 第 6 輪審查 EQ：production 有設 EVENTSUB_SECRET 時，必須至少 32 字元且不是
+// 範本佔位值（.env.example / README 的 your_..._secret...），否則照抄範本
+// 上線就能自行簽出合法 HMAC，偽造 EventSub 事件。
+const EVENTSUB_SECRET_MIN_LENGTH = 32;
+const EVENTSUB_SECRET_PLACEHOLDER_PATTERN =
+  /your[_-]?(eventsub|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+
+// 空字串視同未設（middleware/server.ts 也視為未設定），避免 compose 留空變數就起不來。
+const eventsubSecret = process.env.EVENTSUB_SECRET;
+if (isProduction && eventsubSecret) {
+  if (eventsubSecret.length < EVENTSUB_SECRET_MIN_LENGTH) {
+    throw new Error(
+      `[backend/env] EVENTSUB_SECRET 長度不足（production 需至少 ${EVENTSUB_SECRET_MIN_LENGTH} 字元）。`
+    );
+  }
+  if (EVENTSUB_SECRET_PLACEHOLDER_PATTERN.test(eventsubSecret)) {
+    throw new Error("[backend/env] EVENTSUB_SECRET 仍是範本佔位值，production 請改用隨機密鑰。");
+  }
+}
+
 // 驗證加密金鑰格式（測試環境中跳過，因為環境變數在 setupTests.ts 中設置）
 if (!isTest) {
   if (!env.viewerTokenEncryptionKey) {

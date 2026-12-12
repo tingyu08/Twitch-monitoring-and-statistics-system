@@ -5,7 +5,7 @@
  * Story 3.3: 定時資料抓取與 EventSub 整合
  */
 
-import { Router, Request, Response, json } from "express";
+import { Router, Request, Response, NextFunction, json } from "express";
 import {
   verifyEventSubSignature,
   EventSubRequest,
@@ -38,10 +38,29 @@ router.use(
 );
 
 /**
+ * 第 6 輪審查 EQ：production 中 EventSub 未啟用（EVENTSUB_ENABLED!=="true"）
+ * 或 Twurple 尚未初始化時，舊版 /eventsub/callback 一律回 404，避免持有
+ * 範本/弱 secret 的人偽造 stream.online/offline 寫入 session。於請求時判斷，
+ * 因為 Twurple 是啟動後延遲初始化。dev/test 維持原行為方便本機測試。
+ */
+function requireLegacyCallbackEnabled(req: Request, res: Response, next: NextFunction): void {
+  if (process.env.NODE_ENV !== "production") {
+    next();
+    return;
+  }
+  const enabled = process.env.EVENTSUB_ENABLED === "true";
+  if (!enabled || !twurpleEventSubService.getStatus().initialized) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  next();
+}
+
+/**
  * POST /eventsub/callback
  * 接收所有 Twitch EventSub Webhook 事件
  */
-router.post("/callback", verifyEventSubSignature, async (req: EventSubRequest, res: Response) => {
+router.post("/callback", requireLegacyCallbackEnabled, verifyEventSubSignature, async (req: EventSubRequest, res: Response) => {
   const messageType = req.eventsubMessageType;
 
   try {

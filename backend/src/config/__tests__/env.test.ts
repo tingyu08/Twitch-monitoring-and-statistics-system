@@ -398,6 +398,54 @@ describe("env - production environment (NODE_ENV=production)", () => {
     expect(error?.message).not.toContain(ENV_TEST_EXAMPLE_ENC_KEY);
   });
 
+  // 第 6 輪審查 EQ：EVENTSUB_SECRET 有設時需 >=32 字元且非範本佔位值
+  const STRONG_EVENTSUB_SECRET = "a7f3c9e1b5d2048f6e9a1c3b7d5f2e08";
+
+  it("allows EVENTSUB_SECRET to be unset or empty in production (EQ)", () => {
+    expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: undefined })).not.toThrow();
+    expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: "" })).not.toThrow();
+  });
+
+  it("accepts a strong EVENTSUB_SECRET in production (EQ)", () => {
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: STRONG_EVENTSUB_SECRET })
+    ).not.toThrow();
+  });
+
+  it("throws when EVENTSUB_SECRET is shorter than 32 chars in production (EQ)", () => {
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: "a7f3c9e1b5d2048f" })
+    ).toThrow("EVENTSUB_SECRET 長度不足");
+  });
+
+  it.each([
+    "your_eventsub_secret_at_least_10_chars",
+    "your_random_secret_string_padding_to_32",
+    "change-me-change-me-change-me-change-me",
+    "placeholder-eventsub-secret-0000000000",
+  ])("throws when EVENTSUB_SECRET is a placeholder (%s) (EQ)", (secret) => {
+    expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: secret })).toThrow("佔位值");
+  });
+
+  it("rejects the EVENTSUB_SECRET template value from .env.example (EQ)", () => {
+    const templateSecret = (
+      fs
+        .readFileSync(path.resolve(__dirname, "..", "..", "..", ".env.example"), "utf8")
+        .match(/^EVENTSUB_SECRET=(.+)$/m) as RegExpMatchArray
+    )[1].trim();
+    expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: templateSecret })).toThrow(
+      "EVENTSUB_SECRET"
+    );
+  });
+
+  it("does not enforce EVENTSUB_SECRET strength outside production (EQ)", () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, NODE_ENV: "development", EVENTSUB_SECRET: "test_secret" })
+    ).not.toThrow();
+    jest.restoreAllMocks();
+  });
+
   it("does not enforce encryption key format outside production (EN)", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     expect(() =>
