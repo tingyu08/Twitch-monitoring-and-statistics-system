@@ -26,6 +26,7 @@ interface FakeSession {
   avgViewers: number;
   peakViewers: number;
   durationSeconds: number;
+  endedAt: Date | null;
   metrics: Array<{ timestamp: Date; viewerCount: number }>;
 }
 
@@ -39,6 +40,7 @@ const SESSIONS: FakeSession[] = [
     avgViewers: 10,
     peakViewers: 12,
     durationSeconds: 3600,
+    endedAt: new Date("2026-03-10T03:00:00.000Z"),
     metrics: [{ timestamp: new Date("2026-03-10T02:00:00.000Z"), viewerCount: 11 }],
   },
   {
@@ -50,6 +52,7 @@ const SESSIONS: FakeSession[] = [
     avgViewers: 50,
     peakViewers: 60,
     durationSeconds: 3600,
+    endedAt: new Date("2026-03-10T15:00:00.000Z"),
     metrics: [{ timestamp: new Date("2026-03-10T14:00:00.000Z"), viewerCount: 55 }],
   },
   {
@@ -61,6 +64,7 @@ const SESSIONS: FakeSession[] = [
     avgViewers: 999,
     peakViewers: 999,
     durationSeconds: 3600,
+    endedAt: new Date("2026-03-10T15:00:00.000Z"),
     metrics: [{ timestamp: new Date("2026-03-10T14:00:00.000Z"), viewerCount: 999 }],
   },
 ];
@@ -145,6 +149,27 @@ describe("BFF viewerTrends -> stream-hourly contract (第 6 輪審查 BO N1)", (
     expect(resFirst.json).toHaveBeenCalledWith([
       { timestamp: "2026-03-10T02:00:00.000Z", viewers: 11 },
     ]);
+  });
+
+  // 第 6 輪審查 HH：未結束（或重開中）場次不進長快取，資料更新立即反映
+  it("does not cache hourly data for a live (not yet ended) session", async () => {
+    const live = SESSIONS[0];
+    const originalEndedAt = live.endedAt;
+    live.endedAt = null;
+    try {
+      const res1 = await fetchHourly("ch-contract", { sessionId: "sess-morning" });
+      expect(res1.json).toHaveBeenCalledWith([
+        { timestamp: "2026-03-10T02:00:00.000Z", viewers: 11 },
+      ]);
+      live.metrics[0].viewerCount = 42;
+      const res2 = await fetchHourly("ch-contract", { sessionId: "sess-morning" });
+      expect(res2.json).toHaveBeenCalledWith([
+        { timestamp: "2026-03-10T02:00:00.000Z", viewers: 42 },
+      ]);
+    } finally {
+      live.endedAt = originalEndedAt;
+      live.metrics[0].viewerCount = 11;
+    }
   });
 
   it("rejects a sessionId that belongs to another channel with 404", async () => {

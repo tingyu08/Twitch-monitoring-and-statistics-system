@@ -459,20 +459,31 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     const tags = [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_STREAM_HOURLY];
 
     // 快取以 session 為單位；factory 回 null 代表找不到（第 6 輪審查 CH N2：null 不寫入快取）
-    const getSessionHourly = (targetSessionId: string) =>
-      cacheManager.getOrSetWithTags(
-        `channel:${channelId}:streamhourly:session:${targetSessionId}`,
-        async () => {
-          const session: HourlySession | null = await prisma.streamSession.findFirst({
-            where: { id: targetSessionId, channelId },
-            select: HOURLY_SESSION_SELECT,
-          });
-          return session ? buildHourlyFromSession(session) : null;
-        },
+    // 第 6 輪審查 HH：已結束場次可能被重開（斷線重連重用 session），
+    // 未結束不進長快取；已結束的快取鍵帶 endedAt 版本，重開後再結束
+    // 會換鍵，不會讀到截斷的舊曲線。先以 PK 查 endedAt（不帶 metrics）。
+    const getSessionHourly = async (targetSessionId: string) => {
+      const meta = await prisma.streamSession.findFirst({
+        where: { id: targetSessionId, channelId },
+        select: { endedAt: true },
+      });
+      if (!meta) return null;
+      const load = async () => {
+        const session: HourlySession | null = await prisma.streamSession.findFirst({
+          where: { id: targetSessionId, channelId },
+          select: HOURLY_SESSION_SELECT,
+        });
+        return session ? buildHourlyFromSession(session) : null;
+      };
+      if (!meta.endedAt) return load();
+      return cacheManager.getOrSetWithTags(
+        `channel:${channelId}:streamhourly:session:${targetSessionId}:ended:${meta.endedAt.getTime()}`,
+        load,
         ttl,
         tags,
         CACHE_NON_NULL_ONLY
       );
+    };
 
     if (sessionId) {
       if (!SESSION_ID_PATTERN.test(sessionId)) {
