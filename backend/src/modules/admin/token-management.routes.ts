@@ -169,6 +169,10 @@ router.patch("/:tokenId/status", validateRequest(schemas.updateTokenStatusSchema
       message: `Token ${tokenId} status updated to ${status}`,
     });
   } catch (error) {
+    // 第 6 輪審查 HL：tokenId 不存在是客戶端錯誤，回 404 不誤報 500
+    if ((error as { code?: string })?.code === "P2025") {
+      return res.status(404).json({ success: false, error: "Token not found" });
+    }
     logger.error("Token Admin", `Failed to update token status`, error);
     res.status(500).json({
       success: false,

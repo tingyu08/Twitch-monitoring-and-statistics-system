@@ -245,6 +245,17 @@ describe("token-management.routes", () => {
       expect(res.body.success).toBe(false);
     });
 
+    // 第 6 輪審查 HL：不存在的 tokenId（P2025）回 404 不是 500
+    it("returns 404 when token does not exist (P2025)", async () => {
+      const err = Object.assign(new Error("Record not found"), { code: "P2025" });
+      (tokenValidationService.markTokenStatus as jest.Mock).mockRejectedValueOnce(err);
+      const res = await request(app)
+        .patch(`/api/admin/tokens/${validId}/status`)
+        .send({ status: "revoked" });
+      expect(res.status).toBe(404);
+      expect(res.body.success).toBe(false);
+    });
+
     it("returns 400 when tokenId resolves to null", async () => {
       const { getSingleStringValue } = jest.requireMock("../../../utils/request-values") as {
         getSingleStringValue: jest.Mock;
