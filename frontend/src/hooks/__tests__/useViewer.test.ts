@@ -350,7 +350,9 @@ describe("viewer hooks", () => {
       const state = queryClient.getQueryState(["viewer", "channels"])!;
       const error = state.error as HttpClientError;
       expect(error.status).toBe(429);
-      expect(state.errorUpdatedAt + (error.retryAfterMs ?? 0)).toBeLessThanOrEqual(until);
+      // 第 6 輪審查 FJ：errorUpdatedAt 在退避期間 refetch 可能有毫秒級漂移，
+      // 斷言重點是截止時間不被延長一個 Retry-After，容許 1 秒誤差
+      expect(state.errorUpdatedAt + (error.retryAfterMs ?? 0)).toBeLessThanOrEqual(until + 1000);
       expect(result.current.data?.[0].id).toBe("kept");
 
       // 退避期滿後恢復打網路與 20 秒輪詢
