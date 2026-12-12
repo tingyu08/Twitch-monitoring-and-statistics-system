@@ -42,6 +42,8 @@ interface StreakSummaryRow {
   currentStreakDays: number | null;
 }
 
+type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
 interface AggregateStatsOptions {
   preventDecreases?: boolean;
 }
@@ -118,14 +120,27 @@ export class LifetimeStatsAggregatorService {
     options?: AggregateStatsOptions
   ): Promise<void> {
     try {
-      const stats = await this.calculateStats(viewerId, channelId);
       const preventDecreases = options?.preventDecreases ?? true;
 
-      if (preventDecreases) {
-        await this.upsertStatsPreventDecrease(viewerId, channelId, stats);
-      } else {
-        await this.upsertStatsFull(viewerId, channelId, stats);
-      }
+      // 第 6 輪審查 FP：calculateStats 搬進 tx、FOR SHARE 鎖之後執行。
+      // 鎖外先算會讀到清除訊息前的舊 aggs，清除 commit 後再把已清訊息數
+      // 寫回 lifetime（preventDecreases 永遠降不回來）。READ COMMITTED 下
+      // 鎖後語句讀到清除後狀態。
+      await prisma.$transaction(
+        async (tx) => {
+          const eligible = await lockViewerEligible(tx, viewerId);
+          if (!eligible) {
+            return;
+          }
+          const stats = await this.calculateStats(tx, viewerId, channelId);
+          if (preventDecreases) {
+            await this.upsertStatsPreventDecrease(tx, viewerId, channelId, stats);
+          } else {
+            await this.upsertStatsFull(tx, viewerId, channelId, stats);
+          }
+        },
+        { maxWait: 5000, timeout: 15000 }
+      );
 
       // 第 6 輪審查 CI：不在正式 log 記 viewer+channel 組合（個人行為明細）。
       logger.debug("LifetimeStats", "Aggregated lifetime stats");
@@ -144,69 +159,45 @@ export class LifetimeStatsAggregatorService {
     channelId: string,
     options?: AggregateStatsOptions
   ) {
-    const stats = await this.calculateStats(viewerId, channelId);
     const preventDecreases = options?.preventDecreases ?? true;
 
-    // 第 6 輪審查 BS：完全沒有活動資料時不寫 DB（以前首次訪問就 upsert 一筆
-    // 全 0 列，污染排名母體）；直接讀既有列，沒有就回 null 讓上層走空結構分支。
-    if (isEmptyLifetimeStats(stats)) {
-      return prisma.viewerChannelLifetimeStats.findUnique({
-        where: { viewerId_channelId: { viewerId, channelId } },
-        include: { channel: { select: { channelName: true } } },
-      });
-    }
-
-    if (preventDecreases) {
-      await this.upsertStatsPreventDecrease(viewerId, channelId, stats);
-      return prisma.viewerChannelLifetimeStats.findUnique({
-        where: {
-          viewerId_channelId: {
-            viewerId,
-            channelId,
-          },
-        },
-        include: {
-          channel: {
-            select: {
-              channelName: true,
-            },
-          },
-        },
-      });
-    }
-
-    await this.upsertStatsFull(viewerId, channelId, stats);
-    return prisma.viewerChannelLifetimeStats.findUnique({
-      where: {
-        viewerId_channelId: {
-          viewerId,
-          channelId,
-        },
-      },
-      include: {
-        channel: {
-          select: {
-            channelName: true,
-          },
-        },
-      },
-    });
-  }
-
-  private async upsertStatsPreventDecrease(
-    viewerId: string,
-    channelId: string,
-    stats: LifetimeStatsResult
-  ): Promise<void> {
-    // 第 6 輪審查 EV：tx 內 FOR SHARE 檢查 viewer 資格（M6 invariant），
-    // 刪帳已 commit 就跳過，避免重建 lifetime 統計永久殘留。
+    // 第 6 輪審查 FP：同 aggregateStats，鎖後才計算，避免清除競態寫回舊值
     await prisma.$transaction(
       async (tx) => {
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
           return;
         }
-        await tx.$executeRaw(Prisma.sql`
+        const stats = await this.calculateStats(tx, viewerId, channelId);
+
+        // 第 6 輪審查 BS：完全沒有活動資料時不寫 DB（以前首次訪問就 upsert
+        // 一筆全 0 列，污染排名母體）；沒有就回 null 讓上層走空結構分支。
+        if (isEmptyLifetimeStats(stats)) {
+          return;
+        }
+
+        if (preventDecreases) {
+          await this.upsertStatsPreventDecrease(tx, viewerId, channelId, stats);
+        } else {
+          await this.upsertStatsFull(tx, viewerId, channelId, stats);
+        }
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
+
+    return prisma.viewerChannelLifetimeStats.findUnique({
+      where: { viewerId_channelId: { viewerId, channelId } },
+      include: { channel: { select: { channelName: true } } },
+    });
+  }
+
+  private async upsertStatsPreventDecrease(
+    tx: TxClient,
+    viewerId: string,
+    channelId: string,
+    stats: LifetimeStatsResult
+  ): Promise<void> {
+    await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
         id,
         "viewerId",
@@ -317,9 +308,6 @@ export class LifetimeStatsAggregatorService {
         "mostActiveMonthCount" = excluded."mostActiveMonthCount",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
-      },
-      { maxWait: 5000, timeout: 15000 }
-    );
   }
 
 
@@ -329,19 +317,12 @@ export class LifetimeStatsAggregatorService {
    * 的 UTC 午夜覆蓋。mostActiveMonth 與 count 必須一起寫。
    */
   private async upsertStatsFull(
+    tx: TxClient,
     viewerId: string,
     channelId: string,
     stats: LifetimeStatsResult
   ): Promise<void> {
-    // 第 6 輪審查 EV：tx 內 FOR SHARE 檢查 viewer 資格（M6 invariant），
-    // 刪帳已 commit 就跳過，避免重建 lifetime 統計永久殘留。
-    await prisma.$transaction(
-      async (tx) => {
-        const eligible = await lockViewerEligible(tx, viewerId);
-        if (!eligible) {
-          return;
-        }
-        await tx.$executeRaw(Prisma.sql`
+    await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
         id, "viewerId", "channelId", "totalWatchTimeMinutes", "totalSessions",
         "avgSessionMinutes", "firstWatchedAt", "lastWatchedAt", "totalMessages",
@@ -392,16 +373,13 @@ export class LifetimeStatsAggregatorService {
         "mostActiveMonthCount" = excluded."mostActiveMonthCount",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
-      },
-      { maxWait: 5000, timeout: 15000 }
-    );
   }
 
   /**
    * 內部計算邏輯
    * P1 Fix: 使用資料庫聚合函數減少資料傳輸量
    */
-  private async calculateStats(viewerId: string, channelId: string): Promise<LifetimeStatsResult> {
+  private async calculateStats(client: TxClient, viewerId: string, channelId: string): Promise<LifetimeStatsResult> {
     const now = new Date();
     // 第 6 輪審查 BU：30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
@@ -415,7 +393,7 @@ export class LifetimeStatsAggregatorService {
         // trackingDays/activeDays/streak 仍由下方 active_dates 以「任何活動日」計算。
         // 注意：增量 job 用 preventDecreases（GREATEST），既有偏高的 totalSessions 與偏早的
         // firstWatchedAt 不會自動修正，部署後需手動跑一次 runLifetimeStatsUpdate(true)。
-        prisma.viewerChannelDailyStat.aggregate({
+        client.viewerChannelDailyStat.aggregate({
           where: { viewerId, channelId, watchSeconds: { gt: 0 } },
           _sum: { watchSeconds: true },
           _count: true,
@@ -423,7 +401,7 @@ export class LifetimeStatsAggregatorService {
           _max: { date: true },
         }),
         // 聚合訊息統計
-        prisma.viewerChannelMessageDailyAgg.aggregate({
+        client.viewerChannelMessageDailyAgg.aggregate({
           where: { viewerId, channelId },
           _sum: {
             totalMessages: true,
@@ -433,7 +411,7 @@ export class LifetimeStatsAggregatorService {
             totalBits: true,
           },
         }),
-        prisma.$queryRaw<ActivitySummaryRow[]>(Prisma.sql`
+        client.$queryRaw<ActivitySummaryRow[]>(Prisma.sql`
           WITH active_dates AS (
             SELECT date AS d
             FROM viewer_channel_daily_stats
@@ -463,7 +441,7 @@ export class LifetimeStatsAggregatorService {
             COALESCE((SELECT cnt FROM best_month), 0) AS "mostActiveMonthCount"
           FROM active_dates
         `),
-        prisma.$queryRaw<StreakSummaryRow[]>(Prisma.sql`
+        client.$queryRaw<StreakSummaryRow[]>(Prisma.sql`
           WITH active_dates AS (
             SELECT date AS d
             FROM viewer_channel_daily_stats
