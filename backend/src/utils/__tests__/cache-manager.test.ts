@@ -910,7 +910,7 @@ describe("CacheManager", () => {
 
       const count = await redisCache.invalidateTag("combo-tag");
       expect(count).toBeGreaterThanOrEqual(1);
-      expect(redisMock.redisTagDelete).toHaveBeenCalledWith("combo-tag");
+      expect(redisMock.redisTagDelete).toHaveBeenCalledWith("combo-tag", expect.arrayContaining(["local-key", "redis-key"]));
     });
 
     it("should use Redis delete on key deletion", () => {

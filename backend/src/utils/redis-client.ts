@@ -26,6 +26,9 @@ let redisHalfOpenProbeInFlight = false;
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
 let pendingGenerationAdopt = false;
+// 第 6 輪審查 HG：世代 adopt 成功前不開放 Redis 讀寫，避免啟動窗口
+// 落在固定 g0、讀到前一個 process 的舊值
+let generationAdopted = false;
 let lastAdoptAttemptAt = 0;
 function bumpCacheGeneration(reason: string): void {
   cacheGeneration += 1;
@@ -75,6 +78,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
     }
     cacheGeneration = gen;
     pendingGenerationAdopt = false;
+    generationAdopted = true;
   } catch {
     // 本機世代已因失效失敗 bump 過（髒世代），adopt 失敗不再 bump，
     // 只保留 pending 等節流後重試
@@ -179,6 +183,7 @@ export async function initRedis(): Promise<boolean> {
       redisClient = client;
       await client.connect();
       redisReady = true;
+      await adoptRedisGeneration(client, true);
       logger.info("Redis", "Redis connected");
     } catch (error) {
       // 不把 redisClient 設回 null：client 仍在背景按 retryStrategy 重連，
@@ -238,6 +243,13 @@ function markRedisFailure(): void {
 }
 
 function getHealthyRedisClient(): Redis | null {
+  if (!generationAdopted) {
+    // adopt 失敗（INCR 暫時性錯誤）時靠讀寫觸發節流重試，否則
+    // 沒有任何操作能成功、markRedisSuccess 永遠不會觸發重試
+    const client = getRedisClient();
+    if (client && redisReady) void adoptRedisGeneration(client);
+    return null;
+  }
   const now = Date.now();
 
   if (redisCircuitState === "open") {
@@ -496,12 +508,20 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
   }
 }
 
-export async function redisTagDelete(tag: string): Promise<void> {
+export async function redisTagDelete(tag: string, members?: string[]): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client) return;
 
   try {
-    await client.del(tagKey(tag), legacyTagKey(tag));
+    // 第 6 輪審查 HG：只移除讀到的成員，不 DEL 整個 ZSET，
+    // 否則等待 ZRANGE 期間新寫入的 key 會脫離 tag 索引、之後漏刪
+    if (members && members.length > 0) {
+      const fullKeys = members.map((key) => cacheKey(key));
+      await client.zrem(tagKey(tag), ...fullKeys);
+      await client.srem(legacyTagKey(tag), ...fullKeys);
+    } else if (!members) {
+      await client.del(tagKey(tag), legacyTagKey(tag));
+    }
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);

@@ -224,11 +224,11 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const [script, numKeys, zsetKey, legacyKey, ttlMs, legacyTtl, ...members] =
       client.eval.mock.calls[0];
     expect(numKeys).toBe(2);
-    expect(zsetKey).toBe("bmad:cache-tagz:g0:tag1");
+    expect(zsetKey).toBe("bmad:cache-tagz:g7:tag1");
     expect(legacyKey).toBe("bmad:cache-tag:tag1");
     expect(ttlMs).toBe(180_000);
     expect(legacyTtl).toBe(24 * 60 * 60);
-    expect(members).toEqual(["bmad:cache:g0:key1"]);
+    expect(members).toEqual(["bmad:cache:g7:key1"]);
     // 成員 score = 到期時間；寫入時修剪過期成員；TTL 只往後延，不會早於成員過期
     expect(script).toContain("ZADD");
     expect(script).toContain("ZREMRANGEBYSCORE");
@@ -248,7 +248,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
     const client = rc.getRedisClient() as any;
     const keys = await rc.redisTagGetKeys("tag1");
-    expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:g0:tag1", 0, -1);
+    expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", 0, -1);
     expect(client.smembers).toHaveBeenCalledWith("bmad:cache-tag:tag1");
     expect(keys.sort()).toEqual(["k1", "k2"]);
   });
@@ -256,7 +256,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   it("redisTagDelete deletes both zset and legacy set keys", async () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1")).resolves.toBeUndefined();
-    expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g0:tag1", "bmad:cache-tag:tag1");
+    expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", "bmad:cache-tag:tag1");
   });
 
   it("redisAcquireLock returns true on OK", async () => {
@@ -305,16 +305,16 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await Promise.resolve();
     expect(client.incr).toHaveBeenCalledWith("bmad:cache-gen");
     await rc.redisSetJson("k", { v: 1 }, 30);
-    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g7:k", expect.any(String), "EX", 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
 
     handlers.close();
     // close 後 redisReady=false，set 為 no-op；ready 回來世代再 INCR 採用
     client.incr.mockResolvedValueOnce(9);
+    client.incrby.mockResolvedValueOnce(10);
     handlers.ready();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
     await rc.redisSetJson("k", { v: 2 }, 30);
-    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g10:k", expect.any(String), "EX", 30);
 
     await rc.redisSetJsonRaw("state", { a: 1 }, 60);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:raw:state", expect.any(String), "EX", 60);
@@ -333,7 +333,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    expect(client.incrby).toHaveBeenCalledWith("bmad:cache-gen", 1);
+    expect(client.incrby).toHaveBeenCalledWith("bmad:cache-gen", 8);
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
   });
@@ -430,6 +430,8 @@ describe("redis-client – error handling paths", () => {
       smembers: jest.fn().mockRejectedValue(new Error("Redis smembers error")),
       zrange: jest.fn().mockRejectedValue(new Error("Redis zrange error")),
       eval: jest.fn().mockRejectedValue(new Error("Redis eval error")),
+      incr: jest.fn().mockResolvedValue(7),
+      incrby: jest.fn().mockResolvedValue(8),
     };
     const mockErrorRedis = jest.fn().mockImplementation(() => errorInstance);
 
@@ -525,6 +527,8 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
       connect: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockRejectedValue(new Error("fail")),
       set: jest.fn().mockResolvedValue("OK"),
+      incr: jest.fn().mockResolvedValue(7),
+      incrby: jest.fn().mockResolvedValue(8),
     };
     const mockCBRedis = jest.fn().mockImplementation(() => mockInstance);
 

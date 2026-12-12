@@ -624,9 +624,10 @@ export class CacheManager {
       this.delete(key);
     }
 
-    this.tagIndex.delete(tag);
+    // 第 6 輪審查 HG：不整組刪 tagIndex/ZSET，等待期間新寫入的 key
+    // 會脫離索引；快照內的 key 已由 delete→removeLocal 逐一移除
     if (this.redisEnabled) {
-      await redisTagDelete(tag);
+      await redisTagDelete(tag, keys);
     }
 
     return keys.length;
