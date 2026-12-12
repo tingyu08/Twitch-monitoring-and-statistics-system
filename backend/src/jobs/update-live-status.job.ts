@@ -45,6 +45,9 @@ const STREAM_ONLINE_DEBOUNCE_MS = Number(
 );
 // 第 6 輪審查 CZ：stream.offline 短防抖，作為「DB 沒寫成功仍推播」的第二道防護
 // （主防線是只對寫入成功的頻道推播）。job 每分鐘跑一次，窗口需大於一輪間隔。
+// 第 6 輪審查 DD：改成狀態轉換去重——stream.online 寫入成功時重置該頻道的
+// offline 時間戳，正常「開台→關台」不會因 3 分鐘窗口被吞掉；窗口只擋
+// 「沒有新的開台寫入卻重複關台」的情況。
 const STREAM_OFFLINE_DEBOUNCE_MS = Number(
   process.env.STREAM_OFFLINE_DEBOUNCE_MS || 3 * 60 * 1000 // 預設 3 分鐘
 );
@@ -757,6 +760,8 @@ export async function updateLiveStatusFn() {
                 continue;
               }
               if (!update.wasLive && update.isLive) {
+                // 第 6 輪審查 DD：開台已寫入 DB，下一次關台是新的狀態轉換，不受 offline 防抖限制
+                streamOfflineLastEmittedAt.delete(update.channelId);
                 if (shouldEmitStreamOnline(update.channelId, nowMs)) {
                   webSocketGateway.broadcastStreamStatus("stream.online", {
                     channelId: update.channelId,

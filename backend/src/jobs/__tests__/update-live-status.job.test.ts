@@ -593,4 +593,23 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     await runOnce([channelRow("off2", true)], []);
     expect(emittedFor("stream.offline", "off2")).toHaveLength(1);
   });
+
+  it("does not swallow a real offline after a successful online write (review-r6-DD)", async () => {
+    // 第 6 輪審查 DD：關台 → 開台（寫入成功）→ 再關台，即使在 offline 窗口內也要推第二次
+    await runOnce([channelRow("flip1", true)], []);
+    expect(emittedFor("stream.offline", "flip1")).toHaveLength(1);
+
+    // 離線頻道走慢速輪詢分組，輪到它才會被掃到；用持續性 mock 跑到寫入開台為止
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("flip1", false)]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([stream("flip1")]);
+    for (let i = 0; i < 12 && emittedFor("stream.online", "flip1").length === 0; i++) {
+      await updateLiveStatusFn();
+    }
+    expect(emittedFor("stream.online", "flip1")).toHaveLength(1);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([]);
+
+    await runOnce([channelRow("flip1", true)], []);
+    expect(emittedFor("stream.offline", "flip1")).toHaveLength(2);
+  });
 });

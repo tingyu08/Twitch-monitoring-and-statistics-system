@@ -103,7 +103,7 @@ describe("POST /api/auth/logout proxy", () => {
   // 第 6 輪審查 DA：登出時請瀏覽器清掉本站 HTTP 快取（只清 cache，不清 storage）
   it.each([
     ["backend success", { ok: true, status: 200 }],
-    ["backend failure", { ok: false, status: 500 }],
+    ["backend 401 (already revoked)", { ok: false, status: 401 }],
   ])("sends Clear-Site-Data cache on %s", async (_label, backendResponse) => {
     global.fetch = jest.fn().mockResolvedValue(backendResponse) as never;
 
@@ -112,6 +112,24 @@ describe("POST /api/auth/logout proxy", () => {
     };
 
     expect(response.headers["Clear-Site-Data"]).toBe('"cache"');
+    expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+  });
+
+  // 第 6 輪審查 DD：502（後端故障/逾時）不送 Clear-Site-Data，避免 logout_pending
+  // 重試期間每次載入頁面都清空整站快取
+  it.each([
+    ["backend 5xx", () => jest.fn().mockResolvedValue({ ok: false, status: 500 })],
+    ["network failure", () => jest.fn().mockRejectedValue(new Error("down"))],
+  ])("does not send Clear-Site-Data on %s", async (_label, makeFetch) => {
+    global.fetch = makeFetch() as never;
+
+    const response = (await POST(makeRequest())) as unknown as {
+      status: number;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(502);
+    expect(response.headers["Clear-Site-Data"]).toBeUndefined();
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 });

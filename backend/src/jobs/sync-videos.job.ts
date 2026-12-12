@@ -219,11 +219,8 @@ export function startSyncVideosJob(): ScheduledTask {
         if (i + BATCH_SIZE < streamerChunk.length) {
           logger.debug("Jobs", `批次完成，休息 ${BATCH_DELAY_MS}ms 讓系統喘息...`);
           await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
-
-          if (global.gc) {
-            global.gc();
-            logger.debug("Jobs", "已觸發 GC");
-          }
+          // 第 6 輪審查 DD：不再每批無條件 global.gc()（full GC 會卡住 event loop）；
+          // 下一批開頭的 shouldSkipBatch 只在 heap 超過門檻時才觸發 GC。
         }
       }
 
@@ -282,10 +279,7 @@ export function startSyncVideosJob(): ScheduledTask {
       if (batch.length === BATCH_SIZE) {
         logger.debug("Jobs", `[觀眾內容] 批次完成，休息 ${BATCH_DELAY_MS}ms...`);
         await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
-
-        if (global.gc) {
-          global.gc();
-        }
+        // 第 6 輪審查 DD：同上，GC 只交給 shouldSkipBatch 在超門檻時觸發。
       }
 
       if (batch.length < BATCH_SIZE) {

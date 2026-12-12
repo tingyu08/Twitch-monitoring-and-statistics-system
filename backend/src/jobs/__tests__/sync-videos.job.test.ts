@@ -367,6 +367,59 @@ describe("syncVideosJob", () => {
   });
 });
 
+// 第 6 輪審查 DD：批次之間不再無條件 full GC，只在 heap 超門檻時觸發
+describe("syncVideosJob GC only above memory threshold (review-r6-DD)", () => {
+  const originalGc = global.gc;
+  let gcMock: jest.Mock;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.useFakeTimers();
+    gcMock = jest.fn();
+    global.gc = gcMock as unknown as typeof global.gc;
+
+    (twurpleVideoService.syncVideos as jest.Mock).mockResolvedValue(undefined);
+    (twurpleVideoService.syncClips as jest.Mock).mockResolvedValue(undefined);
+    (twurpleVideoService.syncViewerVideos as jest.Mock).mockResolvedValue(undefined);
+    (twurpleVideoService.syncViewerClips as jest.Mock).mockResolvedValue(undefined);
+    (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
+    (retryDatabaseOperation as jest.Mock).mockImplementation((fn: () => unknown) => fn());
+    // 25 個實況主 → 2 批；21 個觀眾頻道 → 2 頁（第一頁滿 20）
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce(
+      Array.from({ length: 25 }, (_, i) => makeStreamer(`s${i}`))
+    );
+    (prisma.channel.findMany as jest.Mock)
+      .mockResolvedValueOnce(Array.from({ length: 20 }, (_, i) => makeChannel(`c${i}`)))
+      .mockResolvedValueOnce([makeChannel("c20")]);
+  });
+
+  afterEach(() => {
+    global.gc = originalGc;
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it("does not force GC between batches when heap is below the threshold", async () => {
+    await run();
+
+    expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(25);
+    expect(twurpleVideoService.syncViewerVideos).toHaveBeenCalledTimes(21);
+    expect(gcMock).not.toHaveBeenCalled();
+  });
+
+  it("still triggers GC when heap exceeds the threshold", async () => {
+    const realUsage = process.memoryUsage();
+    jest.spyOn(process, "memoryUsage").mockReturnValue({
+      ...realUsage,
+      heapUsed: 20000 * 1024 * 1024, // 超過測試門檻 9999MB
+    });
+
+    await run();
+
+    expect(gcMock).toHaveBeenCalled();
+  });
+});
+
 // 第 6 輪審查 CW：記憶體門檻改與 memoryMonitor 共用 heap_size_limit 比例
 describe("resolveSyncVideosMaxMemoryMB", () => {
   const originalEnv = process.env.MEMORY_MAX_MB;
