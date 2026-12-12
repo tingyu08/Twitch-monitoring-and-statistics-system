@@ -37,11 +37,22 @@ describe("manifest host_permissions (DH)", () => {
     expect(manifest.host_permissions).toEqual(
       expect.arrayContaining([
         "https://twitch-monitoring-and-statistics-sy.vercel.app/*",
-        "https://twitch-monitoring-and-statistics-system.vercel.app/*",
         "https://api.example.com/*",
       ])
     );
     expect(manifest.permissions).toContain("scripting");
+  });
+
+  // 第 6 輪審查 DT：不信任非 README 列出的第二個 vercel 網域
+  it("does not trust the unlisted ...-system.vercel.app domain", () => {
+    for (const isDev of [false, true]) {
+      const manifest = build(isDev);
+      const all = [
+        ...(manifest.host_permissions ?? []),
+        ...(manifest.content_scripts ?? []).flatMap((cs) => cs.matches ?? []),
+      ];
+      expect(all.some((p) => p.includes("statistics-system.vercel.app"))).toBe(false);
+    }
   });
 
   it("only trusts localhost in development builds", () => {

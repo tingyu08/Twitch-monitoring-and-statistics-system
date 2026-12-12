@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { revenueService } from "../modules/streamer/revenue.service";
 import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash";
 import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync-queue";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import {
@@ -107,7 +108,8 @@ export function startSyncSubscriptionsJob(): ScheduledTask {
         addedCount++;
       } else {
         rejectedCount++;
-        logger.warn("Jobs", `無法加入 ${streamer.displayName} 的同步任務 - 佇列已滿`);
+        // 第 6 輪審查 DT：displayName 屬一般登入使用者，warn log 改記 hashLogId。
+        logger.warn("Jobs", `無法加入同步任務 - 佇列已滿: streamer=${hashLogId(streamer.id)}`);
       }
     }
 

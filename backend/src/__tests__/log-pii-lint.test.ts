@@ -29,9 +29,14 @@ describe("log PII lint rule (DP)", () => {
     ["object shorthand", 'logger.warn("A", "x", { viewerId });'],
     ["member twitchUserId", 'logger.error("A", `x ${user.twitchUserId}`, err);'],
     ["category logger", "authLogger.info(`x ${userId}`);"],
+    // 第 6 輪審查 DT：顯示名稱也不得進 info/warn/error log
+    ["member displayName", 'logger.warn("A", `x ${streamer.displayName}`);'],
+    ["userName", 'logger.error("A", `x ${userName}`, err);'],
+    ["username shorthand", 'logger.info("A", "x", { username });'],
   ])("flags %s", (_name, call) => {
     const source = `declare const logger: any, authLogger: any, viewerId: string, userId: string,
-      user: { twitchUserId: string }, err: unknown;\n${call}\n`;
+      user: { twitchUserId: string }, err: unknown, streamer: { displayName: string },
+      userName: string, username: string;\n${call}\n`;
     const messages = lintSource(source);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0].message).toContain("DP");
@@ -40,9 +45,10 @@ describe("log PII lint rule (DP)", () => {
   it.each([
     ["hashed id", 'logger.error("A", `x ${hashLogId(viewerId)}`);'],
     ["debug level", 'logger.debug("A", `x ${viewerId}`);'],
+    ["debug displayName", 'logger.debug("A", `x ${streamer.displayName}`);'],
     ["event only", 'logger.info("A", "done");'],
   ])("allows %s", (_name, call) => {
-    const source = `declare const logger: any, viewerId: string;
+    const source = `declare const logger: any, viewerId: string, streamer: { displayName: string };
       declare function hashLogId(id: string): string;\n${call}\n`;
     expect(lintSource(source)).toHaveLength(0);
   });

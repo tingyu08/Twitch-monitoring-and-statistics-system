@@ -159,15 +159,17 @@ describe("MessageParser.parseGiftSubscription", () => {
     const parsed = MessageParser.parseGiftSubscription("user_1", "Alice", "Bob");
     expect(parsed.twitchUserId).toBe("user_1");
     expect(parsed.displayName).toBe("Alice");
-    expect(parsed.messageText).toBe("Gifted sub to Bob");
+    expect(parsed.messageText).toBe("Gifted sub");
     expect(parsed.messageType).toBe("GIFT_SUBSCRIPTION");
     expect(parsed.bits).toBe(0);
     expect(parsed.badges).toBeNull();
     expect(parsed.emotes).toBeNull();
   });
 
-  it("應正確格式化 messageText", () => {
+  // 第 6 輪審查 DT：受贈者名稱不得寫進贈送者的 messageText
+  it("messageText 不含受贈者名稱", () => {
     const parsed = MessageParser.parseGiftSubscription("user_1", "Alice", "Charlie");
-    expect(parsed.messageText).toBe("Gifted sub to Charlie");
+    expect(parsed.messageText).toBe("Gifted sub");
+    expect(parsed.messageText).not.toContain("Charlie");
   });
 });

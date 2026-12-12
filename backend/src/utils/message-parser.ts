@@ -111,16 +111,17 @@ export class MessageParser {
 
   /**
    * 解析贈送訂閱
+   * 第 6 輪審查 DT：受贈者名稱不寫進贈送者的 messageText（受贈者刪帳也清不到），改固定字串。
    */
   static parseGiftSubscription(
     userId: string,
     displayName: string,
-    recipientName: string
+    _recipientName: string
   ): ParsedMessage {
     return {
       twitchUserId: userId,
       displayName: displayName,
-      messageText: `Gifted sub to ${recipientName}`,
+      messageText: "Gifted sub",
       messageType: "GIFT_SUBSCRIPTION",
       timestamp: new Date(),
       badges: null,

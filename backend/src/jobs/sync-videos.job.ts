@@ -3,6 +3,7 @@ import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
 import { resolveHeapThresholdsMB } from "../utils/memory-monitor";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -211,7 +212,8 @@ export function startSyncVideosJob(): ScheduledTask {
             totalProcessed++;
             await new Promise((resolve) => setTimeout(resolve, STREAMER_DELAY_MS));
           } catch (error) {
-            logger.error("Jobs", `同步失敗 (${streamer.displayName}):`, error);
+            // 第 6 輪審查 DT：displayName 屬一般登入使用者，error log 改記 hashLogId。
+            logger.error("Jobs", `同步失敗 (streamer=${hashLogId(streamer.id)}):`, error);
             totalSkipped++;
           }
         }

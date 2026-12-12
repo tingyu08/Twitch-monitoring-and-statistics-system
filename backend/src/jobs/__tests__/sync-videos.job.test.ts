@@ -232,6 +232,10 @@ describe("syncVideosJob", () => {
     );
     // s2 should still be processed despite s1 failing
     expect(twurpleVideoService.syncVideos).toHaveBeenCalledWith("twitch-s2", "s2");
+    // 第 6 輪審查 DT：error log 不得帶 displayName 明文
+    const errorMessage = (logger.error as jest.Mock).mock.calls[0][1] as string;
+    expect(errorMessage).not.toContain("Streamer s1");
+    expect(errorMessage).toMatch(/streamer=[0-9a-f]{10}/);
   });
 
   // ── Viewer channel sync loop ───────────────────────────────────────────

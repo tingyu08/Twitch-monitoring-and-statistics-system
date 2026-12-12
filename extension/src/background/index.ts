@@ -35,8 +35,8 @@ const MAX_PENDING_RETRY_PER_TICK = 15;
 // localhost 只在開發模式信任（與 manifest 一致）。
 const DASHBOARD_ORIGINS = [
   ...(import.meta.env.MODE === "development" ? ["http://localhost:3000"] : []),
+  // 第 6 輪審查 DT：只信任 README 列出的正式網域，移除 ...-system.vercel.app。
   "https://twitch-monitoring-and-statistics-sy.vercel.app",
-  "https://twitch-monitoring-and-statistics-system.vercel.app",
 ];
 
 // ============ 類型定義 ============

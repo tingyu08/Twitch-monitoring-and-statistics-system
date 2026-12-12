@@ -278,7 +278,8 @@ describe("TwurpleChatService heat detection", () => {
       expect.objectContaining({
         viewerId: "gifter",
         messageType: "GIFT_SUBSCRIPTION",
-        messageText: "Gifted sub to target",
+        // 第 6 輪審查 DT：不含受贈者名稱
+        messageText: "Gifted sub",
       })
     );
     expect(heatSpy).toHaveBeenCalledWith("demo", "New Subscription!");
@@ -1311,7 +1312,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       expect.objectContaining({
         viewerId: "gift-msg-user",
         displayName: "gift-user",
-        messageText: "Gifted sub to undefined",
+        messageText: "Gifted sub",
       })
     );
     expect(viewerMessageRepository.saveMessage).toHaveBeenCalledWith(

@@ -99,7 +99,8 @@ describe("content script heartbeat (DA)", () => {
 // 第 6 輪審查 DH：dashboard 分頁的 token 同步 / 登出在 extension context 失效時
 // 不可無聲遺失，要通知網頁 BMAD_EXTENSION_STALE。
 describe("content script dashboard bridge (DH)", () => {
-  const DASHBOARD_ORIGIN = "https://twitch-monitoring-and-statistics-system.vercel.app";
+  // 第 6 輪審查 DT：改用 README 列出的正式網域
+  const DASHBOARD_ORIGIN = "https://twitch-monitoring-and-statistics-sy.vercel.app";
 
   let dashRuntime: {
     id?: string;
@@ -128,7 +129,7 @@ describe("content script dashboard bridge (DH)", () => {
     listener = undefined;
     fakeWindow = {
       location: {
-        hostname: "twitch-monitoring-and-statistics-system.vercel.app",
+        hostname: new URL(DASHBOARD_ORIGIN).hostname,
         origin: DASHBOARD_ORIGIN,
         pathname: "/zh-TW/dashboard",
       },
@@ -254,5 +255,17 @@ describe("content script dashboard bridge (DH)", () => {
     delete dashRuntime.id;
     dispatch({ type: "BMAD_EXTENSION_READY" });
     expect(fakeWindow.removeEventListener).toHaveBeenCalledWith("message", handler);
+  });
+
+  // 第 6 輪審查 DT：未列於 README 的 ...-system.vercel.app 不得掛 token bridge
+  it("does not register the bridge on the unlisted ...-system.vercel.app origin", async () => {
+    const unlisted = "https://twitch-monitoring-and-statistics-system.vercel.app";
+    fakeWindow.location.hostname = new URL(unlisted).hostname;
+    fakeWindow.location.origin = unlisted;
+
+    await importContent();
+
+    expect(listener).toBeUndefined();
+    expect(postedTypes()).toEqual([]);
   });
 });

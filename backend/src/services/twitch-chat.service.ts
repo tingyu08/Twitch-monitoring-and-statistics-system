@@ -8,6 +8,7 @@
  */
 
 import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
@@ -436,9 +437,10 @@ export class TwurpleChatService {
     await this.chatClient.connect();
     this.isConnected = true;
     this.notInitializedWarned = false; // 重設警告 flag
+    // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
     logger.info(
       "Twurple Chat",
-      `已連接至 Twitch Chat: ${tokenRecord.streamer?.displayName} (自動刷新)`
+      `已連接至 Twitch Chat: streamer=${hashLogId(tokenRecord.streamerId)} (自動刷新)`
     );
 
     // disconnect() 會清掉 cleanup interval；背景重試後重新初始化時要重開，
@@ -817,7 +819,9 @@ export class TwurpleChatService {
         viewerId: msg?.userInfo?.userId || user,
         username: user,
         displayName: subInfo.gifterDisplayName || user,
-        messageText: `Gifted sub to ${subInfo.displayName}`,
+        // 第 6 輪審查 DT：受贈者不是此筆記錄的主體，不把其 displayName 存進贈送者的
+        // messageText（受贈者刪帳也清不到）；改固定字串。
+        messageText: "Gifted sub",
         messageType: "GIFT_SUBSCRIPTION",
         timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,

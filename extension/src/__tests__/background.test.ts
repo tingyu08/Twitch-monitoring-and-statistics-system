@@ -11,7 +11,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const DASHBOARD_URL =
+// 第 6 輪審查 DT：改用 README 列出的正式網域
+const DASHBOARD_URL = "https://twitch-monitoring-and-statistics-sy.vercel.app/dashboard";
+const UNLISTED_DASHBOARD_URL =
   "https://twitch-monitoring-and-statistics-system.vercel.app/dashboard";
 const PENDING_SESSIONS_KEY = "bmadPendingSessions";
 const VIEWER_A = "viewer-a";
@@ -268,6 +270,19 @@ describe("background service worker (stage Q)", () => {
       expect(store.get("bmadViewerId")).toBe(VIEWER_B);
       // A's session was dropped by the account switch, not restored.
       expect(store.has("bmadCurrentSession")).toBe(false);
+    });
+
+    // 第 6 輪審查 DT：未列於 README 的 ...-system.vercel.app 不是可信 dashboard 來源
+    it("rejects SYNC_TOKEN from the unlisted ...-system.vercel.app origin", async () => {
+      await importBackground();
+      await flush();
+
+      const response = await sendMessage(
+        { type: "SYNC_TOKEN", token: makeJwt(VIEWER_A) },
+        UNLISTED_DASHBOARD_URL
+      );
+      expect(response).toEqual({ success: false, error: "Untrusted sender" });
+      expect(store.has("bmadToken")).toBe(false);
     });
 
     it("HEARTBEAT before init is stamped with the loaded viewerId", async () => {

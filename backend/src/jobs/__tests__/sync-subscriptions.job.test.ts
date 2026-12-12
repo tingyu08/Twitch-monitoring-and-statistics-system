@@ -46,6 +46,8 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 
 import cron from "node-cron";
 import { prisma } from "../../db/prisma";
+import { logger } from "../../utils/logger";
+import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 
 import { startSyncSubscriptionsJob } from "../sync-subscriptions.job";
@@ -68,5 +70,19 @@ describe("sync-subscriptions resilience", () => {
     await handler();
 
     expect(prisma.streamer.findMany).not.toHaveBeenCalled();
+  });
+
+  // 第 6 輪審查 DT：佇列已滿的 warn log 不得帶一般登入使用者的 displayName 明文
+  it("does not log displayName when the queue rejects a job", async () => {
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", displayName: "SecretDisplayName" },
+    ]);
+    (revenueSyncQueue.add as jest.Mock).mockResolvedValueOnce(null);
+
+    await handler();
+
+    const warnCalls = (logger.warn as jest.Mock).mock.calls.map((c) => String(c[1]));
+    expect(warnCalls.some((m) => m.includes("佇列已滿"))).toBe(true);
+    expect(warnCalls.join("\n")).not.toContain("SecretDisplayName");
   });
 });

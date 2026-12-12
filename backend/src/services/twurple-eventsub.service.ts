@@ -46,6 +46,7 @@ import { webSocketGateway } from "./websocket.gateway";
 import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
@@ -496,7 +497,12 @@ class TwurpleEventSubService {
       this.subscribedChannels.add(twitchChannelId);
       // logger.info("TwurpleEventSub", `✅ Subscribed to: ${displayName}`);
     } catch (error) {
-      logger.error("TwurpleEventSub", `Failed to subscribe to ${displayName}`, error);
+      // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
+      logger.error(
+        "TwurpleEventSub",
+        `Failed to subscribe to channel=${hashLogId(twitchChannelId)}`,
+        error
+      );
     }
   }
 
@@ -580,11 +586,15 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         startedAt: data.startedAt,
       });
 
-      logger.info("TwurpleEventSub", `Stream online: ${data.displayName} (WebSocket event sent)`);
+      // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
+      logger.info(
+        "TwurpleEventSub",
+        `Stream online: channel=${hashLogId(twitchChannelId)} (WebSocket event sent)`
+      );
     } catch (error) {
       logger.warn(
         "TwurpleEventSub",
-        `Failed to handle stream.online for ${data.displayName}`,
+        `Failed to handle stream.online for channel=${hashLogId(twitchChannelId)}`,
         error instanceof Error ? error.message : String(error)
       );
     }
