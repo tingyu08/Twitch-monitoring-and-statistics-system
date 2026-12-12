@@ -40,13 +40,63 @@ export function redactSecrets(value: string): string {
   return value.replace(SECRET_QUERY_PARAM_PATTERN, "$1=[REDACTED]");
 }
 
+// 第 6 輪審查 ED：Error 只留 name/message/stack 時，undici 的 "fetch failed"
+// 真正原因（cause 內的 ECONNREFUSED 等）會被丟掉。改為白名單保留字串 code、
+// 數字 status/statusCode，並遞迴正規化 cause 與 AggregateError.errors（皆經
+// redactSecrets）。刻意不展開 config/request/response 等欄位，避免帶出憑證。
+const MAX_ERROR_NESTING_DEPTH = 3;
+const MAX_AGGREGATE_ERRORS = 5;
+
+function normalizeError(err: Error, depth: number): Record<string, unknown> {
+  const fields = err as unknown as Record<string, unknown>;
+  const result: Record<string, unknown> = {
+    name: err.name,
+    message: redactSecrets(err.message),
+    stack: err.stack === undefined ? undefined : redactSecrets(err.stack),
+  };
+
+  if (typeof fields.code === "string") {
+    result.code = redactSecrets(fields.code);
+  }
+  for (const key of ["status", "statusCode"] as const) {
+    if (typeof fields[key] === "number") {
+      result[key] = fields[key];
+    }
+  }
+
+  if (depth >= MAX_ERROR_NESTING_DEPTH) {
+    return result;
+  }
+
+  const cause = fields.cause;
+  if (cause instanceof Error) {
+    result.cause = normalizeError(cause, depth + 1);
+  } else if (typeof cause === "string") {
+    result.cause = redactSecrets(cause);
+  }
+
+  if (Array.isArray(fields.errors)) {
+    const nested = fields.errors as unknown[];
+    result.errors = nested
+      .slice(0, MAX_AGGREGATE_ERRORS)
+      .map((item) =>
+        item instanceof Error
+          ? normalizeError(item, depth + 1)
+          : typeof item === "string"
+            ? redactSecrets(item)
+            : String(item)
+      );
+    if (nested.length > MAX_AGGREGATE_ERRORS) {
+      result.errorsTotal = nested.length;
+    }
+  }
+
+  return result;
+}
+
 function normalizeLogArg(arg: unknown): unknown {
   if (arg instanceof Error) {
-    return {
-      name: arg.name,
-      message: redactSecrets(arg.message),
-      stack: arg.stack === undefined ? undefined : redactSecrets(arg.stack),
-    };
+    return normalizeError(arg, 0);
   }
 
   if (typeof arg === "string") {

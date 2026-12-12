@@ -140,6 +140,112 @@ describe("Logger", () => {
     });
   });
 
+  // 第 6 輪審查 ED：保留 cause / code / AggregateError.errors 以利排查網路失敗
+  describe("error cause/code normalization (ED)", () => {
+    function makeConnRefused(port: number): Error {
+      const err = new Error(`connect ECONNREFUSED 127.0.0.1:${port}`) as Error & {
+        code: string;
+        errno: number;
+        config: unknown;
+      };
+      err.code = "ECONNREFUSED";
+      err.errno = -111;
+      err.config = { headers: { Authorization: "Bearer FAKE_TOKEN" } };
+      return err;
+    }
+
+    function logJson(...args: unknown[]): Record<string, unknown>[] {
+      const originalFormat = process.env.LOG_FORMAT;
+      process.env.LOG_FORMAT = "json";
+      try {
+        new Logger().error("Test", "net fail", ...args);
+      } finally {
+        if (originalFormat === undefined) delete process.env.LOG_FORMAT;
+        else process.env.LOG_FORMAT = originalFormat;
+      }
+      const [serialized] = (console.error as jest.Mock).mock.calls[0];
+      return JSON.parse(serialized).context;
+    }
+
+    it("keeps fetch failed cause with code and redacts secrets inside", () => {
+      const cause = makeConnRefused(443);
+      cause.message += " url=https://x/?access_token=FAKE_ACCESS";
+      const err = new TypeError("fetch failed") as TypeError & { cause: unknown };
+      err.cause = cause;
+
+      const [normalized] = logJson(err);
+
+      expect(normalized).toMatchObject({
+        name: "TypeError",
+        message: "fetch failed",
+        cause: { name: "Error", code: "ECONNREFUSED" },
+      });
+      const serialized = JSON.stringify(normalized);
+      expect(serialized).toContain("ECONNREFUSED 127.0.0.1:443");
+      expect(serialized).not.toContain("FAKE_ACCESS");
+      // 白名單外欄位（config / errno）不展開
+      expect(serialized).not.toContain("FAKE_TOKEN");
+      expect(serialized).not.toContain("errno");
+    });
+
+    it("expands AggregateError errors (capped) and keeps status/statusCode", () => {
+      const nested = Array.from({ length: 7 }, (_, i) => makeConnRefused(8000 + i));
+      const aggregate = new Error("") as Error & { code: string; errors: unknown[] };
+      aggregate.name = "AggregateError";
+      aggregate.code = "ECONNREFUSED";
+      aggregate.errors = nested;
+      const err = new TypeError("fetch failed") as TypeError & {
+        cause: unknown;
+        status: number;
+        statusCode: number;
+      };
+      err.cause = aggregate;
+      err.status = 502;
+      err.statusCode = 502;
+
+      const [normalized] = logJson(err) as Array<{
+        status: number;
+        statusCode: number;
+        cause: { name: string; code: string; errors: Array<{ code: string }>; errorsTotal: number };
+      }>;
+
+      expect(normalized.status).toBe(502);
+      expect(normalized.statusCode).toBe(502);
+      expect(normalized.cause.name).toBe("AggregateError");
+      expect(normalized.cause.code).toBe("ECONNREFUSED");
+      expect(normalized.cause.errors).toHaveLength(5);
+      expect(normalized.cause.errors[0].code).toBe("ECONNREFUSED");
+      expect(normalized.cause.errorsTotal).toBe(7);
+      expect(JSON.stringify(normalized)).not.toContain("FAKE_TOKEN");
+    });
+
+    it("stops recursing cause beyond depth 3 (handles cycles)", () => {
+      const a = new Error("a") as Error & { cause: unknown };
+      a.cause = a;
+
+      const [normalized] = logJson(a) as Array<Record<string, unknown>>;
+
+      let node: Record<string, unknown> | undefined = normalized;
+      let levels = 0;
+      while (node?.cause) {
+        node = node.cause as Record<string, unknown>;
+        levels += 1;
+      }
+      expect(levels).toBe(3);
+    });
+
+    it("text format also carries cause code", () => {
+      const err = new TypeError("fetch failed") as TypeError & { cause: unknown };
+      err.cause = makeConnRefused(443);
+
+      new Logger().error("Test", "net fail", err);
+
+      const serialized = JSON.stringify((console.error as jest.Mock).mock.calls[0]);
+      expect(serialized).toContain("ECONNREFUSED");
+      expect(serialized).not.toContain("FAKE_TOKEN");
+    });
+  });
+
   it("should emit structured json logs when LOG_FORMAT=json", () => {
     const originalFormat = process.env.LOG_FORMAT;
     process.env.LOG_FORMAT = "json";
