@@ -37,33 +37,46 @@ export default function VideosPage() {
         console.error("Failed to load streamer videos/clips", error);
       }
     };
+    // 第 6 輪審查 GW：快速翻頁時舊回應不得覆蓋新頁
+    let cancelled = false;
     if (activeTab === "videos") {
       setLoadingVideos(true);
       getStreamerVideos(videosPage)
         .then((res) => {
+          if (cancelled) return;
           setVideos(res.data);
           setVideosTotalPages(res.totalPages);
         })
         .catch((error: unknown) => {
+          if (cancelled) return;
           handleError(error);
           setVideos([]);
           setVideosTotalPages(1);
         })
-        .finally(() => setLoadingVideos(false));
+        .finally(() => {
+          if (!cancelled) setLoadingVideos(false);
+        });
     } else {
       setLoadingClips(true);
       getStreamerClips(clipsPage)
         .then((res) => {
+          if (cancelled) return;
           setClips(res.data);
           setClipsTotalPages(res.totalPages);
         })
         .catch((error: unknown) => {
+          if (cancelled) return;
           handleError(error);
           setClips([]);
           setClipsTotalPages(1);
         })
-        .finally(() => setLoadingClips(false));
+        .finally(() => {
+          if (!cancelled) setLoadingClips(false);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, videosPage, clipsPage]);
 
   const handleTabChange = (tab: "videos" | "clips") => {
