@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { lockViewerEligible } from "../../utils/viewer-eligibility";
 import { hashLogId } from "../../utils/log-hash";
 import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 
@@ -574,6 +575,7 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
 async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[]): Promise<void> {
   try {
     if (rows.length === 0) {
+      // 空 rows 只刪不寫，不需資格檢查（第 6 輪審查 EV）
       await prisma.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
         WHERE "viewerId" = ${viewerId}
@@ -643,9 +645,18 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
       }
     }
 
+    // 第 6 輪審查 EV：寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
+    // （M6 invariant）；刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
+    // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
+    await prisma.$transaction(
+      async (tx) => {
+        const eligible = await lockViewerEligible(tx, viewerId);
+        if (!eligible) {
+          return;
+        }
     for (let i = 0; i < deletes.length; i += SQLITE_IN_CHUNK_SIZE) {
       const deleteChunk = deletes.slice(i, i + SQLITE_IN_CHUNK_SIZE);
-      await prisma.$executeRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
         WHERE "viewerId" = ${viewerId}
           AND "channelId" IN (${Prisma.join(deleteChunk)})
@@ -674,7 +685,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         )`
       );
 
-      await prisma.$executeRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_summary (
           "viewerId",
           "channelId",
@@ -732,7 +743,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         )`
       );
 
-      await prisma.$executeRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
         WITH updates(
           "channelId",
           "channelName",
@@ -769,6 +780,9 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           AND "channelId" IN (SELECT "channelId" FROM updates)
       `);
     }
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
   } catch (error) {
     logger.warn("ViewerService", "寫入 viewer_channel_summary 失敗", error);
     // 第 6 輪審查 CT：不再吞錯，讓 follow-sync（CC）/ lifetime job（CK）的摘要刷新

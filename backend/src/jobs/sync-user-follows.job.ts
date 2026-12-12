@@ -18,6 +18,7 @@ import {
   type FollowedChannelsStatus,
 } from "../services/twitch-helix.service";
 import { hashLogId } from "../utils/log-hash";
+import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
@@ -1131,7 +1132,9 @@ export class SyncUserFollowsJob {
         // 第 6 輪審查 EO：一併重設直播快取，萬一停用期間被寫成殭屍 isLive=true，
         // 首查才不會被當成「下播」推播。
         await tx.channel.updateMany({
-          where: { id: { in: channelsToUpdate } },
+          // 第 6 輪審查 EV：只重設真的停用中的列，避免清掉剛被別的路徑
+          // 啟用、正在開台的頻道直播快取（先讀後寫競態）
+          where: { id: { in: channelsToUpdate }, isMonitored: false },
           data: {
             isMonitored: true,
             lastLiveCheckAt: null,
@@ -1167,6 +1170,7 @@ export class SyncUserFollowsJob {
     // 使用原生 SQL 批次 upsert，降低 DB 寫入成本
     // 記憶體優化：每 100 筆為一批，讓 GC 有機會回收
     const UPSERT_BATCH_SIZE = 100;
+    let ownerIneligible = false;
     for (let i = 0; i < followsToCreate.length; i += UPSERT_BATCH_SIZE) {
       const batch = followsToCreate.slice(i, i + UPSERT_BATCH_SIZE);
 
@@ -1177,16 +1181,36 @@ export class SyncUserFollowsJob {
           }::text, ${followData.followedAt}::timestamptz)`
         );
 
+        // 第 6 輪審查 EV：每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查資格
+        // （M6 invariant），刪帳已 commit 就整批跳過，避免替匿名化使用者
+        // 重建追蹤清單且永久殘留。retry 包整個 tx，不在 tx 內重試。
         const insertedCount = await retryDatabaseOperation(() =>
-          prisma.$executeRaw(
-            Prisma.sql`
-              INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
-              VALUES ${Prisma.join(rows)}
-              ON CONFLICT("userId", "channelId") DO NOTHING
-            `
+          prisma.$transaction(
+            async (tx) => {
+              const eligible = await lockFollowOwnerEligible(tx, user.id, user.userType);
+              if (!eligible) {
+                return null;
+              }
+              return tx.$executeRaw(
+                Prisma.sql`
+                  INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
+                  VALUES ${Prisma.join(rows)}
+                  ON CONFLICT("userId", "channelId") DO NOTHING
+                `
+              );
+            },
+            { maxWait: 5000, timeout: 15000 }
           )
         );
 
+        if (insertedCount === null) {
+          ownerIneligible = true;
+          logger.debug(
+            "Jobs",
+            `使用者已刪除或匿名化，跳過追蹤寫入：user=${hashLogId(user.twitchUserId)}`
+          );
+          break;
+        }
         result.followsCreated += Number(insertedCount);
       } catch (error) {
         logger.warn(
@@ -1212,6 +1236,10 @@ export class SyncUserFollowsJob {
         `追蹤清單不完整（${followStatus}），跳過刪除步驟：user=${hashLogId(user.twitchUserId)}`
       );
       scheduleSummaryRefresh(user.id);
+      return result;
+    }
+    // 第 6 輪審查 EV：擁有者已刪除/匿名化，後續刪除與摘要刷新都不必做
+    if (ownerIneligible) {
       return result;
     }
     const followIdsToDelete = Array.from(existingFollowMap.values()).map(
@@ -1430,19 +1458,33 @@ export async function triggerFollowSyncForUser(
       );
 
       try {
+        // 第 6 輪審查 EV：同 cron 路徑，tx 內 FOR SHARE 檢查 viewer 資格
         const insertedCount = await retryDatabaseOperation(
           () =>
-            prisma.$executeRaw(
-              Prisma.sql`
-                INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
-                VALUES ${Prisma.join(rows)}
-                ON CONFLICT("userId", "channelId") DO NOTHING
-              `
+            prisma.$transaction(
+              async (tx) => {
+                const eligible = await lockFollowOwnerEligible(tx, viewerId, "viewer");
+                if (!eligible) {
+                  return null;
+                }
+                return tx.$executeRaw(
+                  Prisma.sql`
+                    INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
+                    VALUES ${Prisma.join(rows)}
+                    ON CONFLICT("userId", "channelId") DO NOTHING
+                  `
+                );
+              },
+              { maxWait: 5000, timeout: 15000 }
             ),
           DB_RETRY_OPTIONS
         );
 
-        created += Number(insertedCount);
+        if (insertedCount === null) {
+          logger.debug("Jobs", `使用者已刪除或匿名化，跳過追蹤寫入：viewer=${hashLogId(viewerId)}`);
+        } else {
+          created += Number(insertedCount);
+        }
       } catch (error) {
         logger.warn(
           "Jobs",
@@ -1657,7 +1699,8 @@ export async function triggerFollowSyncForUser(
                 // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt（同上）
                 // 第 6 輪審查 EO：一併重設直播快取（同上）
                 await tx.channel.updateMany({
-                  where: { id: { in: Array.from(channelIdsToEnable) } },
+                  // 第 6 輪審查 EV：同上，只重設真的停用中的列
+                  where: { id: { in: Array.from(channelIdsToEnable) }, isMonitored: false },
                   data: {
                     isMonitored: true,
                     lastLiveCheckAt: null,

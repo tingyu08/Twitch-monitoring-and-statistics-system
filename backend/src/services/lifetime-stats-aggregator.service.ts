@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
+import { lockViewerEligible } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 
 interface LifetimeStatsResult {
@@ -197,7 +198,15 @@ export class LifetimeStatsAggregatorService {
     channelId: string,
     stats: LifetimeStatsResult
   ): Promise<void> {
-    await prisma.$executeRaw(Prisma.sql`
+    // 第 6 輪審查 EV：tx 內 FOR SHARE 檢查 viewer 資格（M6 invariant），
+    // 刪帳已 commit 就跳過，避免重建 lifetime 統計永久殘留。
+    await prisma.$transaction(
+      async (tx) => {
+        const eligible = await lockViewerEligible(tx, viewerId);
+        if (!eligible) {
+          return;
+        }
+        await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
         id,
         "viewerId",
@@ -308,6 +317,9 @@ export class LifetimeStatsAggregatorService {
         "mostActiveMonthCount" = excluded."mostActiveMonthCount",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
   }
 
 
@@ -321,7 +333,15 @@ export class LifetimeStatsAggregatorService {
     channelId: string,
     stats: LifetimeStatsResult
   ): Promise<void> {
-    await prisma.$executeRaw(Prisma.sql`
+    // 第 6 輪審查 EV：tx 內 FOR SHARE 檢查 viewer 資格（M6 invariant），
+    // 刪帳已 commit 就跳過，避免重建 lifetime 統計永久殘留。
+    await prisma.$transaction(
+      async (tx) => {
+        const eligible = await lockViewerEligible(tx, viewerId);
+        if (!eligible) {
+          return;
+        }
+        await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
         id, "viewerId", "channelId", "totalWatchTimeMinutes", "totalSessions",
         "avgSessionMinutes", "firstWatchedAt", "lastWatchedAt", "totalMessages",
@@ -372,6 +392,9 @@ export class LifetimeStatsAggregatorService {
         "mostActiveMonthCount" = excluded."mostActiveMonthCount",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
   }
 
   /**

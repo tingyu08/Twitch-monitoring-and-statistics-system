@@ -10,6 +10,12 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
+    // 第 6 輪審查 EV：寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as { prisma: unknown };
+      return fn(mockPrisma);
+    }),
+
     viewerChannelLifetimeStats: {
       findUnique: jest.fn(),
       count: jest.fn(),
@@ -24,6 +30,10 @@ jest.mock("../../db/prisma", () => ({
       aggregate: jest.fn(),
     },
   },
+}));
+
+jest.mock("../../utils/viewer-eligibility", () => ({
+  lockViewerEligible: jest.fn().mockResolvedValue(true),
 }));
 
 jest.mock("../../utils/logger", () => ({

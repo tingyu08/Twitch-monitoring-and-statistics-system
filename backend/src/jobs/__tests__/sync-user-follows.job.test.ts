@@ -22,7 +22,9 @@ jest.mock("../../db/prisma", () => ({
     streamer: { findMany: jest.fn() },
     $executeRaw: jest.fn(),
     $transaction: jest.fn(async (cb: (tx: any) => Promise<unknown>) => cb({
-      $executeRaw: jest.fn(),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      // 第 6 輪審查 EV：資格檢查 FOR SHARE 預設合格
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
       streamer: { findMany: jest.fn().mockResolvedValue([]) },
       channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     })),
@@ -131,7 +133,8 @@ describe("SyncUserFollowsJob resilience", () => {
 
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(3);
     expect(prisma.streamer.findMany).toHaveBeenCalledTimes(3);
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(5);
+    // 第 6 輪審查 EV：flush 改每批一個 tx（內含資格檢查 + INSERT）
+    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
   });
 
   it("skips deletion on login sync when the follow list is incomplete", async () => {
@@ -252,7 +255,8 @@ describe("SyncUserFollowsJob resilience", () => {
       }
     );
     const tx = {
-      $executeRaw: jest.fn(),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "viewer-1" }]),
       streamer: { findMany: jest.fn().mockResolvedValue([]) },
       channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     };
@@ -263,7 +267,8 @@ describe("SyncUserFollowsJob resilience", () => {
     await triggerFollowSyncForUser("viewer-1", "access-token");
 
     expect(tx.channel.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["ch-1"] } },
+      // 第 6 輪審查 EV：只重設真的停用中的列
+      where: { id: { in: ["ch-1"] }, isMonitored: false },
       data: {
         isMonitored: true,
         lastLiveCheckAt: null,
@@ -272,5 +277,45 @@ describe("SyncUserFollowsJob resilience", () => {
         currentStreamStartedAt: null,
       },
     });
+  });
+
+  // 第 6 輪審查 EV：viewer 已刪帳/匿名化時，登入觸發同步不可寫入 user_follows
+  it("skips follow writes when the viewer is anonymized (review-r6-EV)", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { id: "ch-1", twitchChannelId: "b1", isMonitored: true, streamerId: "s1" },
+    ]);
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", twitchUserId: "b1", avatarUrl: "" },
+    ]);
+    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
+      async function* () {
+        yield {
+          broadcasterId: "b1",
+          broadcasterLogin: "login1",
+          broadcasterName: "Login 1",
+          followedAt: new Date("2026-03-11T00:00:00.000Z"),
+        };
+        return "complete";
+      }
+    );
+    // 資格檢查查不到合格 viewer（已匿名化）
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      streamer: { findMany: jest.fn().mockResolvedValue([]) },
+      channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
+    );
+
+    await triggerFollowSyncForUser("viewer-1", "access-token");
+
+    const insertCalls = tx.$executeRaw.mock.calls.filter(([sql]: [{ strings: string[] }]) =>
+      sql.strings.join("?").includes("INSERT INTO user_follows")
+    );
+    expect(insertCalls).toHaveLength(0);
+    const lockSql = tx.$queryRaw.mock.calls[0][0] as { strings: string[] };
+    expect(lockSql.strings.join("?")).toContain("FOR SHARE");
   });
 });

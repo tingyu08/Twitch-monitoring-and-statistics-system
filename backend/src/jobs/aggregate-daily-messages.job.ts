@@ -151,6 +151,24 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     WHERE date = ${dayStartStr}::timestamp
   `);
 
+  // 第 6 輪審查 EV：INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（M6
+  // invariant），只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
+  // 聚合列會替匿名化 viewer 重建且舊天數不再重算、永久殘留。
+  const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT id FROM viewers
+    WHERE id IN (
+      SELECT DISTINCT "viewerId" FROM viewer_channel_messages
+      WHERE timestamp >= ${dayStartStr}::timestamp AND timestamp < ${dayEndStr}::timestamp
+    )
+      AND "isAnonymized" = false
+    ORDER BY id
+    FOR SHARE
+  `);
+  if (eligibleRows.length === 0) {
+    return 0;
+  }
+  const eligibleViewerIds = eligibleRows.map((row) => row.id);
+
   const insertedRows = await tx.$executeRaw(Prisma.sql`
     INSERT INTO viewer_channel_message_daily_aggs (
       id,
@@ -181,6 +199,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       CURRENT_TIMESTAMP AS "updatedAt"
     FROM viewer_channel_messages
     WHERE timestamp >= ${dayStartStr}::timestamp AND timestamp < ${dayEndStr}::timestamp
+      AND "viewerId" = ANY(${eligibleViewerIds}::text[])
     GROUP BY "viewerId", "channelId"
   `);
 

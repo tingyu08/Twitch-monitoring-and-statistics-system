@@ -16,8 +16,16 @@ jest.mock("../../services/unified-twitch.service", () => ({
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    // 第 6 輪審查 EU：createStreamSession 改 interactive transaction
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as {
+        prisma: unknown;
+      };
+      return fn(mockPrisma);
+    }),
     channel: {
       findMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       count: jest.fn().mockResolvedValue(0),
     },
     streamSession: {

@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { hashLogId } from "../utils/log-hash";
+import { ANONYMIZED_USER_ID_PREFIX } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 import { revokeTwitchTokensBestEffort } from "./twitch-token-revocation";
 import { refreshViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapshot.service";
@@ -280,7 +281,7 @@ export class AccountDeletionService {
     // 後才向 Twitch 撤銷；撤銷刪除請求若勝出，tx rollback，token 完全不動。
 
     // 使用 transaction 確保資料一致性
-    const anonymizedUserId = `DELETED_USER_${randomUUID().slice(0, 8)}`;
+    const anonymizedUserId = `${ANONYMIZED_USER_ID_PREFIX}${randomUUID().slice(0, 8)}`;
 
     // 第 2 輪審查 M6 invariant：viewer 列的 UPDATE 必須維持這個 tx 的第一條
     // 語句。寫入端（訊息 flush、heartbeat flush、watch-time upsert）都在自己

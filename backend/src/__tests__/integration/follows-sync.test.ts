@@ -6,7 +6,8 @@ import { logger } from "../../utils/logger";
 // Mock dependencies
 const mockPrismaTransaction = {
   $executeRaw: jest.fn().mockResolvedValue(1),
-  $queryRaw: jest.fn().mockResolvedValue([]),
+  // 第 6 輪審查 EV：資格檢查 FOR SHARE 預設合格
+  $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
   streamer: {
     upsert: jest.fn(),
     findMany: jest.fn().mockResolvedValue([
@@ -158,8 +159,12 @@ describe("Story 3.6: Sync User Follows Job", () => {
         id: `ch_${args.data.twitchChannelId}`,
       }));
 
-      // Mock: UserFollow creation (upsert for each follow)
-      (prisma.$executeRaw as jest.Mock).mockResolvedValueOnce(2);
+      // Mock: UserFollow creation（第 6 輪審查 EV 後在 tx 內執行；
+      // 前兩次 $executeRaw 是 streamer/channel batch upsert，第三次是 follow INSERT）
+      (mockPrismaTransaction.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(2);
 
       const result = await job.execute();
 
@@ -221,7 +226,8 @@ describe("Story 3.6: Sync User Follows Job", () => {
 
       expect(result.channelsCreated).toBe(0);
       expect(result.followsCreated).toBe(1);
-      expect(mockPrismaTransaction.$executeRaw).not.toHaveBeenCalled();
+      // 第 6 輪審查 EV：follow INSERT 在 tx 內，恰一次（不重建既有頻道）
+      expect(mockPrismaTransaction.$executeRaw).toHaveBeenCalledTimes(1);
     });
 
     it("should remove unfollowed channel relationships", async () => {
@@ -361,7 +367,8 @@ describe("Story 3.6: Sync User Follows Job", () => {
       const result = await job.execute();
 
       expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ["inactive-ch1"] } },
+        // 第 6 輪審查 EV：只重設真的停用中的列
+        where: { id: { in: ["inactive-ch1"] }, isMonitored: false },
         // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓直播狀態 job 本輪必查
         // 第 6 輪審查 EO：重新啟用一併重設直播快取
         data: {
