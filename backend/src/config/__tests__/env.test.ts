@@ -6,10 +6,23 @@
  * desired state. We also mock dotenv so it does not read disk files.
  */
 
+import fs from "fs";
+import path from "path";
+
 jest.mock("dotenv", () => ({ config: jest.fn() }));
 
 // Keep a snapshot of the original env so we can restore it after each test.
 const ORIGINAL_ENV = { ...process.env };
+
+// 第 6 輪審查 EN：production 需 32-byte base64 且非 repo 公開金鑰。
+const STRONG_ENC_KEY = Buffer.from("Zq8#nR2!vL6@tW0$xC4%bM9^hJ3&kP7*").toString("base64");
+// 已知公開金鑰從來源讀取，不在測試內重抄：setupTests.ts 設定值與 .env.test.example 範例值。
+const SETUP_TESTS_ENC_KEY = ORIGINAL_ENV.VIEWER_TOKEN_ENCRYPTION_KEY as string;
+const ENV_TEST_EXAMPLE_ENC_KEY = (
+  fs
+    .readFileSync(path.resolve(__dirname, "..", "..", "..", ".env.test.example"), "utf8")
+    .match(/^VIEWER_TOKEN_ENCRYPTION_KEY=(.+)$/m) as RegExpMatchArray
+)[1].trim();
 
 afterEach(() => {
   // Restore original environment completely.
@@ -201,6 +214,11 @@ describe("env - development environment (NODE_ENV=development)", () => {
       });
     }).toThrow("VIEWER_TOKEN_ENCRYPTION_KEY");
 
+    // 第 6 輪審查 EN：缺金鑰錯誤訊息改提示 openssl，不附具體金鑰
+    expect(() => {
+      loadEnvModule({ NODE_ENV: "development", VIEWER_TOKEN_ENCRYPTION_KEY: undefined });
+    }).toThrow("openssl rand -base64 32");
+
     jest.restoreAllMocks();
   });
 
@@ -252,7 +270,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
         TWITCH_CLIENT_ID: "cid",
         TWITCH_CLIENT_SECRET: "csecret",
         APP_JWT_SECRET: STRONG_JWT_SECRET,
-        VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+        VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
         FRONTEND_URL: undefined,
       });
     }).toThrow("FRONTEND_URL");
@@ -264,7 +282,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
       TWITCH_CLIENT_ID: "cid",
       TWITCH_CLIENT_SECRET: "csecret",
       APP_JWT_SECRET: STRONG_JWT_SECRET,
-      VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+      VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
       FRONTEND_URL: "https://dashboard.example.com",
     });
 
@@ -279,7 +297,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
       TWITCH_CLIENT_ID: "cid",
       TWITCH_CLIENT_SECRET: "csecret",
       APP_JWT_SECRET: STRONG_JWT_SECRET,
-      VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+      VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
       FRONTEND_URL: "https://dashboard.example.com/",
     });
 
@@ -293,7 +311,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
         TWITCH_CLIENT_ID: "cid",
         TWITCH_CLIENT_SECRET: "csecret",
         APP_JWT_SECRET: STRONG_JWT_SECRET,
-        VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+        VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
         FRONTEND_URL: "dashboard.example.com",
       });
     }).toThrow();
@@ -304,7 +322,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     NODE_ENV: "production",
     TWITCH_CLIENT_ID: "cid",
     TWITCH_CLIENT_SECRET: "csecret",
-    VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+    VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
     FRONTEND_URL: "https://dashboard.example.com",
   };
 
@@ -331,6 +349,59 @@ describe("env - production environment (NODE_ENV=production)", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     expect(() =>
       loadEnvModule({ ...prodBase, NODE_ENV: "development", APP_JWT_SECRET: "dev-jwt" })
+    ).not.toThrow();
+    jest.restoreAllMocks();
+  });
+
+  // 第 6 輪審查 EN：VIEWER_TOKEN_ENCRYPTION_KEY 長度與已知金鑰檢查
+  const prodWithJwt = { ...prodBase, APP_JWT_SECRET: STRONG_JWT_SECRET };
+
+  it("accepts a random 32-byte base64 encryption key in production (EN)", () => {
+    const { env } = loadEnvModule(prodWithJwt);
+    expect(env.viewerTokenEncryptionKey).toBe(STRONG_ENC_KEY);
+  });
+
+  it.each([
+    ["non-base64 short", "enc-key"],
+    ["16 bytes", Buffer.alloc(16, 1).toString("base64")],
+    ["33 bytes", Buffer.alloc(33, 1).toString("base64")],
+  ])("throws when encryption key is not 32 bytes (%s) (EN)", (_label, key) => {
+    let error: Error | undefined;
+    try {
+      loadEnvModule({ ...prodWithJwt, VIEWER_TOKEN_ENCRYPTION_KEY: key });
+    } catch (e) {
+      error = e as Error;
+    }
+    expect(error?.message).toContain("32 bytes");
+    expect(error?.message).toContain("openssl rand -base64 32");
+  });
+
+  it("known public keys are valid 32-byte keys (sanity check for EN tests)", () => {
+    expect(Buffer.from(SETUP_TESTS_ENC_KEY, "base64")).toHaveLength(32);
+    expect(Buffer.from(ENV_TEST_EXAMPLE_ENC_KEY, "base64")).toHaveLength(32);
+  });
+
+  it.each([
+    ["setupTests.ts", SETUP_TESTS_ENC_KEY],
+    [".env.test.example", ENV_TEST_EXAMPLE_ENC_KEY],
+  ])("rejects the known public encryption key from %s (EN)", (_source, key) => {
+    let error: Error | undefined;
+    try {
+      loadEnvModule({ ...prodWithJwt, VIEWER_TOKEN_ENCRYPTION_KEY: key });
+    } catch (e) {
+      error = e as Error;
+    }
+    expect(error?.message).toContain("公開的範例/測試金鑰");
+    expect(error?.message).toContain("openssl rand -base64 32");
+    // 錯誤訊息不得夾帶任何具體金鑰
+    expect(error?.message).not.toContain(SETUP_TESTS_ENC_KEY);
+    expect(error?.message).not.toContain(ENV_TEST_EXAMPLE_ENC_KEY);
+  });
+
+  it("does not enforce encryption key format outside production (EN)", () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, NODE_ENV: "development", VIEWER_TOKEN_ENCRYPTION_KEY: "x" })
     ).not.toThrow();
     jest.restoreAllMocks();
   });

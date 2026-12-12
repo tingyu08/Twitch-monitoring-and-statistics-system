@@ -97,6 +97,9 @@ describe("Streamer Integration Tests", () => {
       // 第 6 輪審查 EH：production 要求 APP_JWT_SECRET >= 32 字元且非佔位值
       const originalJwtSecret = process.env.APP_JWT_SECRET;
       process.env.APP_JWT_SECRET = "k3Jv9qR2xT8mW4nZ7bL1cF6hP0sD5gY2";
+      // 第 6 輪審查 EN：production 拒絕 setupTests 的公開測試金鑰，改用隨機 32 bytes
+      const originalEncKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+      process.env.VIEWER_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 0x5a).toString("base64");
 
       let prodRoutes: typeof streamerRoutes;
       try {
@@ -110,6 +113,8 @@ describe("Streamer Integration Tests", () => {
         else process.env.FRONTEND_URL = originalFrontendUrl;
         if (originalJwtSecret === undefined) delete process.env.APP_JWT_SECRET;
         else process.env.APP_JWT_SECRET = originalJwtSecret;
+        if (originalEncKey === undefined) delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+        else process.env.VIEWER_TOKEN_ENCRYPTION_KEY = originalEncKey;
       }
 
       const registeredPaths = (prodRoutes! as any).stack

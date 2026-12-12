@@ -115,11 +115,36 @@ if (isProduction) {
   }
 }
 
+// 第 6 輪審查 EN：production 的 VIEWER_TOKEN_ENCRYPTION_KEY 啟動時即檢查
+// base64 解碼後為 32 bytes，並拒絕 repo 內公開的已知金鑰
+// （.env.test.example 範例、setupTests.ts 測試用），避免照抄範例上線。
+const ENCRYPTION_KEY_BYTES = 32;
+const KNOWN_PUBLIC_ENCRYPTION_KEYS = new Set([
+  "dmlld2VyLXRva2VuLWVuY3J5cHRpb24ta2V5LTMyISE=",
+  "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyEhISE=",
+]);
+const ENCRYPTION_KEY_HINT = "請用 `openssl rand -base64 32` 產生新金鑰";
+
+if (isProduction) {
+  const encKey = env.viewerTokenEncryptionKey.trim();
+  if (Buffer.from(encKey, "base64").length !== ENCRYPTION_KEY_BYTES) {
+    throw new Error(
+      `[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY 必須是 base64 編碼的 ${ENCRYPTION_KEY_BYTES} bytes 金鑰，${ENCRYPTION_KEY_HINT}。`
+    );
+  }
+  if (KNOWN_PUBLIC_ENCRYPTION_KEYS.has(encKey)) {
+    throw new Error(
+      `[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY 是 repo 內公開的範例/測試金鑰，${ENCRYPTION_KEY_HINT}。`
+    );
+  }
+}
+
 // 驗證加密金鑰格式（測試環境中跳過，因為環境變數在 setupTests.ts 中設置）
 if (!isTest) {
   if (!env.viewerTokenEncryptionKey) {
+    // 第 6 輪審查 EN：錯誤訊息不再附具體金鑰，改提示產生方式。
     throw new Error(
-      "[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY 未設定，請提供 32-byte base64 key（ex: dmlld2VyLXRva2VuLWVuY3J5cHRpb24ta2V5LTMyISE=）。"
+      `[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY 未設定，請提供 32-byte base64 key（${ENCRYPTION_KEY_HINT}）。`
     );
   }
 
