@@ -362,7 +362,11 @@ export class CacheManager {
   }
 
   delete(key: string): void {
-    this.keyEpochs.set(key, this.getKeyEpoch(key) + 1);
+    // 第 6 輪審查 GQ：只有 lookup sentinel 路徑需要 epoch，
+    // 全 key 記錄會讓 Map 隨失效過的不同 key 數單調成長
+    if (key.startsWith("lookup:viewer:")) {
+      this.keyEpochs.set(key, this.getKeyEpoch(key) + 1);
+    }
     this.invalidateFillsForKey(key);
     this.removeLocal(key);
 
