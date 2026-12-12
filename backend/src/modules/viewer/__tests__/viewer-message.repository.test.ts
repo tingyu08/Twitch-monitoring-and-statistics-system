@@ -635,8 +635,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(queued.viewerId).toBe("viewer-1");
     expect(queued.channelId).toBeNull();
     expect(queued.channelName).toBe("demo");
-    expect(queued.badges).toBe(JSON.stringify({ subscriber: "1" }));
-    expect(queued.emotesUsed).toBe(JSON.stringify(["Kappa"]));
+    // 第 6 輪審查 FM：原文/徽章/表情不落地，emoteCount 仍計數
+    expect(queued.messageText).toBe("");
+    expect(queued.badges).toBeNull();
+    expect(queued.emotesUsed).toBeNull();
     expect(queued.bitsAmount).toBe(100);
     expect(queued.emoteCount).toBe(1);
   });
@@ -1321,7 +1323,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
       await expect(drainPromise).resolves.toEqual({ dropped: 0 });
       expect(flushBatch).toHaveBeenCalledWith([
-        expect.objectContaining({ messageText: "late", viewerId: "v-inflight" }),
+        expect.objectContaining({ messageText: "", viewerId: "v-inflight" }),
       ]);
       expect((repo as any).messageBuffer).toHaveLength(0);
     });

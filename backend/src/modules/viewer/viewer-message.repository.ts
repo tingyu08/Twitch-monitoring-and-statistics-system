@@ -688,11 +688,14 @@ export class ViewerMessageRepository {
         displayName: message.displayName,
         channelId,
         channelName,
-        messageText: message.messageText,
+        // 第 6 輪審查 FM：不落地聊天原文/徽章/表情（無任何功能讀取，
+        // 隱私政策只揭露訊息數量，PRD 設計為僅存彙總）。fingerprint
+        // 仍用原文在記憶體計算去重，不受影響。
+        messageText: "",
         messageType: message.messageType,
         timestamp: message.timestamp,
-        badges: message.badges ? JSON.stringify(message.badges) : null,
-        emotesUsed: message.emotes ? JSON.stringify(message.emotes) : null,
+        badges: null,
+        emotesUsed: null,
         bitsAmount: message.bits > 0 ? message.bits : null,
         emoteCount: message.emotes ? message.emotes.length : 0,
         retryCount: 0,
