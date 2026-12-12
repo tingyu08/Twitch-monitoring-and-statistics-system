@@ -49,6 +49,74 @@ export function useExtensionSync(userId: string | null) {
     };
   }, []);
 
+  // 第 6 輪審查 FD：READY 重複觸發的防護。頁面載入時 content script 會送
+  // 兩次 READY（document_end + 回應 PING），auth-token 端點限額嚴
+  // （每 IP 15 分鐘 30 次），同步必須 in-flight 去重 + 最小間隔。
+  const syncInFlightRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
+  const lastSyncUserIdRef = useRef<string | null>(null);
+  const isInstalledRef = useRef(false);
+
+  // P0 Security: Fetch dedicated JWT token and sync to extension
+  const syncToExtension = useCallback(async () => {
+    if (syncInFlightRef.current) return;
+    // 換帳號不受最小間隔限制，否則新帳號 token 會被擋下
+    const sameUser = lastSyncUserIdRef.current === userIdRef.current;
+    if (sameUser && Date.now() - lastSyncAtRef.current < 10_000) return;
+    syncInFlightRef.current = true;
+    lastSyncAtRef.current = Date.now();
+    lastSyncUserIdRef.current = userIdRef.current;
+    try {
+      await syncToExtensionInner();
+    } finally {
+      syncInFlightRef.current = false;
+    }
+
+    async function syncToExtensionInner(): Promise<void> {
+      const userIdAtFetchStart = userIdRef.current;
+      const authEpochAtFetchStart = captureAuthEpoch();
+
+      // 第 6 輪審查 AV：logout() 已同步標記登出時，即使 React 尚未 commit、
+      // userIdRef 仍是舊值，也不能再開始抓 token。
+      if (authEpochAtFetchStart === null) {
+        console.log("[Bmad] Logged out before token fetch, skipping extension sync");
+        return;
+      }
+
+      try {
+        // Fetch dedicated extension JWT from backend
+        const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
+          method: "POST",
+        });
+
+        // 第 2 輪審查 M2 + 第 6 輪 AV：fetch 期間登出或換人了，不再把舊 token
+        // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
+        if (
+          !mountedRef.current ||
+          !isAuthEpochCurrent(authEpochAtFetchStart) ||
+          userIdRef.current !== userIdAtFetchStart
+        ) {
+          console.log("[Bmad] User changed during token fetch, skipping extension sync");
+          return;
+        }
+
+        if (response.token) {
+          // P0 Security: Use specific origin instead of "*"
+          window.postMessage(
+            {
+              type: "BMAD_SYNC_TOKEN",
+              token: response.token, // Now sending JWT instead of raw viewerId
+            },
+            window.location.origin
+          );
+          console.log("[Bmad] Sent extension JWT to Extension");
+        }
+      } catch (error) {
+        console.error("[Bmad] Failed to fetch extension token:", error);
+      }
+    }
+  }, []);
+
   // 監聽 Extension 回應
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -60,7 +128,17 @@ export function useExtensionSync(userId: string | null) {
 
       if (event.data?.type === "BMAD_EXTENSION_READY") {
         console.log("[Bmad] Extension detected");
+        // 第 6 輪審查 FD：解除安裝後重新安裝時 chrome.storage 是空的，
+        // 新 content script 會再送 READY，但 isInstalled 本來就是 true、
+        // 同步 effect 依賴沒變不會重跑，extension 會一直停在未登入。
+        // 已安裝狀態下再收到 READY 且已登入，就重新同步一次（防護在
+        // syncToExtension 內：in-flight 去重 + 10 秒最小間隔）。
+        const wasInstalled = isInstalledRef.current;
+        isInstalledRef.current = true;
         setStatus((prev) => ({ ...prev, isInstalled: true }));
+        if (wasInstalled && userIdRef.current) {
+          void syncToExtension();
+        }
       }
 
       if (event.data?.type === "BMAD_SYNC_SUCCESS") {
@@ -75,52 +153,7 @@ export function useExtensionSync(userId: string | null) {
     // content script 會再回一次 READY。
     window.postMessage({ type: "BMAD_PING" }, window.location.origin);
     return () => window.removeEventListener("message", handleMessage);
-  }, []);
-
-  // P0 Security: Fetch dedicated JWT token and sync to extension
-  const syncToExtension = useCallback(async () => {
-    const userIdAtFetchStart = userIdRef.current;
-    const authEpochAtFetchStart = captureAuthEpoch();
-
-    // 第 6 輪審查 AV：logout() 已同步標記登出時，即使 React 尚未 commit、
-    // userIdRef 仍是舊值，也不能再開始抓 token。
-    if (authEpochAtFetchStart === null) {
-      console.log("[Bmad] Logged out before token fetch, skipping extension sync");
-      return;
-    }
-
-    try {
-      // Fetch dedicated extension JWT from backend
-      const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
-        method: "POST",
-      });
-
-      // 第 2 輪審查 M2 + 第 6 輪 AV：fetch 期間登出或換人了，不再把舊 token
-      // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
-      if (
-        !mountedRef.current ||
-        !isAuthEpochCurrent(authEpochAtFetchStart) ||
-        userIdRef.current !== userIdAtFetchStart
-      ) {
-        console.log("[Bmad] User changed during token fetch, skipping extension sync");
-        return;
-      }
-
-      if (response.token) {
-        // P0 Security: Use specific origin instead of "*"
-        window.postMessage(
-          {
-            type: "BMAD_SYNC_TOKEN",
-            token: response.token, // Now sending JWT instead of raw viewerId
-          },
-          window.location.origin
-        );
-        console.log("[Bmad] Sent extension JWT to Extension");
-      }
-    } catch (error) {
-      console.error("[Bmad] Failed to fetch extension token:", error);
-    }
-  }, []);
+  }, [syncToExtension]);
 
   // 當用戶登入且 Extension 已安裝時，同步 JWT token
   useEffect(() => {

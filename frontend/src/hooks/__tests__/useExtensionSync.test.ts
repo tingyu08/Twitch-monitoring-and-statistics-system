@@ -262,4 +262,59 @@ describe("useExtensionSync", () => {
     );
     postMessageSpy.mockRestore();
   });
+
+  // 第 6 輪審查 FD：重裝 extension 後再收到 READY 要重新同步；
+  // 間隔內的重複 READY 不重抓 token（auth-token 限額嚴）
+  it("re-syncs on a later READY (reinstall) but throttles rapid repeats (FD)", async () => {
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    const dispatchReady = () =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: window,
+            origin: window.location.origin,
+            data: { type: "BMAD_EXTENSION_READY" },
+          })
+        );
+      });
+
+    renderHook(() => useExtensionSync("viewer-123"));
+    dispatchReady();
+    await waitFor(() => expect(mockedHttpClient).toHaveBeenCalledTimes(1));
+
+    // 間隔內連送兩次 READY：不重抓
+    dispatchReady();
+    dispatchReady();
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+
+    // 超過最小間隔後再 READY（模擬重裝）：重新同步
+    const realNow = Date.now;
+    const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => realNow() + 11_000);
+    try {
+      dispatchReady();
+      await waitFor(() => expect(mockedHttpClient).toHaveBeenCalledTimes(2));
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("does not fetch on repeat READY when logged out (FD)", async () => {
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    renderHook(() => useExtensionSync(null));
+
+    for (let i = 0; i < 2; i++) {
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: window,
+            origin: window.location.origin,
+            data: { type: "BMAD_EXTENSION_READY" },
+          })
+        );
+      });
+    }
+    await act(async () => {});
+    expect(mockedHttpClient).not.toHaveBeenCalled();
+  });
 });
