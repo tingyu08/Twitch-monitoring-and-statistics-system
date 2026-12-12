@@ -73,4 +73,46 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("最近 6 天無 VOD 資料")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
+
+  // 第 6 輪審查 CL：切分頁時舊請求還在飛，新分頁仍要自己抓，舊結果不能蓋掉新分頁
+  it("fetches the new tab while the previous request is still in flight", async () => {
+    let resolveVideos!: (value: { data: (typeof video)[] }) => void;
+    mockGetVideos.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveVideos = resolve;
+      })
+    );
+    mockGetClips.mockResolvedValueOnce({
+      data: [
+        {
+          twitchClipId: "c1",
+          url: "https://clips.twitch.tv/c1",
+          title: "My Clip",
+          thumbnailUrl: null,
+          duration: 12,
+          createdAt: "2026-03-10T00:00:00.000Z",
+          viewCount: 5,
+        },
+      ],
+    });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+    expect(mockGetVideos).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    expect(await screen.findByText("My Clip")).toBeInTheDocument();
+    expect(mockGetClips).toHaveBeenCalledTimes(1);
+
+    // The stale VOD response lands late; it must not disturb the clips tab.
+    resolveVideos({ data: [video] });
+    await Promise.resolve();
+    expect(screen.getByText("My Clip")).toBeInTheDocument();
+    expect(screen.queryByText("尚無 Clips 資料")).not.toBeInTheDocument();
+
+    // Switching back refetches VODs (the stale response was discarded, not cached).
+    mockGetVideos.mockResolvedValueOnce({ data: [video] });
+    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+    expect(await screen.findByText("My VOD")).toBeInTheDocument();
+    expect(mockGetVideos).toHaveBeenCalledTimes(2);
+  });
 });

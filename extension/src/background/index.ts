@@ -451,7 +451,16 @@ async function handleHeartbeat(channel: string, timestamp: string) {
           currentSession.heartbeatCount * 30 * 1000)
       : 0;
 
-  if (!currentSession || currentSession.channel !== channel || heartbeatGapMs > 90 * 1000) {
+  // 第 6 輪審查 CL：章與目前 viewerId 不符（登入前以 null 章開的 session、
+  // 登出後再登入同一人）也要開新 session。否則同頻道持續觀看會一直累加在
+  // 舊章上、送出時永遠被當成無法歸屬丟棄。舊段仍照常走提交流程（null 章
+  // 會被 submitOnce 丟棄，登入前片段不歸屬）。
+  if (
+    !currentSession ||
+    currentSession.channel !== channel ||
+    currentSession.viewerId !== bmadViewerId ||
+    heartbeatGapMs > 90 * 1000
+  ) {
     // 第 3 輪審查 Q：先裝新 session 再送舊的拷貝。以前是把 live 的
     // currentSession 傳進最長約 7 秒的退避，期間另一分頁的舊頻道 heartbeat
     // 會繼續累加同一個物件、新 session 也要等送完才開始。

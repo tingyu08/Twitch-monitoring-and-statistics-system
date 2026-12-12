@@ -560,4 +560,95 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
+  // 第 6 輪審查 CL：null 章 / 舊章的 session 在登入後同頻道持續觀看時要重新開段。
+  describe("CL: re-stamp session after login on the same channel", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    async function heartbeat(channel: string): Promise<void> {
+      await sendMessage({ type: "HEARTBEAT", channel, timestamp: new Date().toISOString() });
+      await flush();
+    }
+
+    function submittedBodies(): Array<{ auth: string; body: { duration: number } }> {
+      const calls = vi.mocked(fetch).mock.calls as unknown as Array<[string, RequestInit]>;
+      return calls
+        .filter(([url]) => url.endsWith("/api/extension/heartbeat"))
+        .map(([, init]) => ({
+          auth: (init.headers as Record<string, string>).Authorization,
+          body: JSON.parse(init.body as string) as { duration: number },
+        }));
+    }
+
+    it("(a) watching before login, then logging in: post-login time is attributed", async () => {
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await heartbeat("live1");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await heartbeat("live1");
+      expect((store.get("bmadCurrentSession") as { viewerId: unknown }).viewerId).toBeNull();
+
+      const tokenA = makeJwt(VIEWER_A);
+      await expect(sendMessage({ type: "SYNC_TOKEN", token: tokenA })).resolves.toEqual({
+        success: true,
+      });
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await heartbeat("live1");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await heartbeat("live1");
+
+      const current = store.get("bmadCurrentSession") as {
+        viewerId: unknown;
+        heartbeatCount: number;
+      };
+      expect(current.viewerId).toBe(VIEWER_A);
+      expect(current.heartbeatCount).toBe(2);
+      // Pre-login fragment was dropped, not attributed.
+      expect(submittedBodies()).toHaveLength(0);
+
+      await fireAlarm();
+      await flush();
+      const submitted = submittedBodies();
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
+      expect(submitted[0].body.duration).toBe(60);
+      expect(getPending()).toHaveLength(0);
+    });
+
+    it("(b) logout then login as the same viewer: post-login time is attributed", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await heartbeat("live1");
+      await expect(sendMessage({ type: "LOGOUT" })).resolves.toEqual({ success: true });
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await heartbeat("live1");
+      expect((store.get("bmadCurrentSession") as { viewerId: unknown }).viewerId).toBeNull();
+
+      const tokenA = makeJwt(VIEWER_A);
+      await expect(sendMessage({ type: "SYNC_TOKEN", token: tokenA })).resolves.toEqual({
+        success: true,
+      });
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await heartbeat("live1");
+
+      expect((store.get("bmadCurrentSession") as { viewerId: unknown }).viewerId).toBe(VIEWER_A);
+      expect(submittedBodies()).toHaveLength(0);
+
+      await fireAlarm();
+      await flush();
+      const submitted = submittedBodies();
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
+      expect(submitted[0].body.duration).toBe(30);
+    });
+  });
 });

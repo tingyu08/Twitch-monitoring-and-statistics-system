@@ -23,11 +23,16 @@ export function ChannelVideosSection({ channelId }: Props) {
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
-  // 追蹤已載入的資料，避免重複請求（包括 Strict Mode）
+  // 追蹤已載入的資料，避免重複請求
   const loadedDataRef = useRef<{ channelId: string; tab: "vods" | "clips" } | null>(null);
-  const isFetchingRef = useRef(false);
 
   useEffect(() => {
+    // 第 6 輪審查 CL：改用每個 effect 自己的 cancelled 旗標（比照 StreamHourlyDialog）。
+    // 以前是全域 isFetchingRef：切分頁 / 換頻道時舊請求還在飛，新 effect 直接
+    // return，舊請求結束後也不會補抓，新分頁停在空的「無資料」且沒有重試。
+    // 現在新 effect 一律自己抓，舊請求的結果與 loading/錯誤狀態全部丟棄。
+    let cancelled = false;
+
     async function fetchData() {
       const key = `${channelId}:${activeTab}`;
 
@@ -39,35 +44,34 @@ export function ChannelVideosSection({ channelId }: Props) {
         return;
       }
 
-      // 防止 Strict Mode 雙重請求
-      if (isFetchingRef.current) {
-        return;
-      }
-
-      isFetchingRef.current = true;
       setLoading(true);
       setErrorKey(null);
 
       try {
         if (activeTab === "vods") {
           const res = await viewerApi.getChannelVideos(channelId, 1, 6);
+          if (cancelled) return;
           setVideos(res.data);
         } else {
           const res = await viewerApi.getChannelClips(channelId, 1, 6);
+          if (cancelled) return;
           setClips(res.data);
         }
         // 記錄已載入的資料
         loadedDataRef.current = { channelId, tab: activeTab };
       } catch (error) {
+        if (cancelled) return;
         // 第 6 輪審查 CF：失敗不寫 loadedDataRef，顯示錯誤與重試，而不是「無資料」
         console.error("Failed to fetch videos/clips", error);
         setErrorKey(key);
       } finally {
-        setLoading(false);
-        isFetchingRef.current = false;
+        if (!cancelled) setLoading(false);
       }
     }
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, [channelId, activeTab, retryToken]);
 
   const hasError = errorKey === `${channelId}:${activeTab}`;
