@@ -50,11 +50,15 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
     }
 
     // 3. 呼叫 Twitch API 獲取訂閱數
-    let accessToken = token.accessToken;
+    // 第 6 輪審查 DW O2：解密失敗不再退回「原值當明文」——那會把密文當 Bearer 送去
+    // Twitch，只換來 401 且看不出真正原因（金鑰錯/缺）。改拋明確的設定錯誤。
+    let accessToken: string;
     try {
       accessToken = decryptToken(token.accessToken);
     } catch {
-      // backward compatibility: historical plain text token records
+      throw new Error(
+        "Twitch token decryption failed; check VIEWER_TOKEN_ENCRYPTION_KEY configuration"
+      );
     }
     const { total: currentSubsTotal } = await twitchClient.getBroadcasterSubscriptions(
       channel.twitchChannelId,

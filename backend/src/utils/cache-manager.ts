@@ -7,6 +7,7 @@
  * - TTL 支援
  */
 
+import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
 import {
   isRedisReady,
@@ -152,7 +153,7 @@ export class CacheManager {
     if (size > this.maxMemoryBytes * 0.25) {
       logger.warn(
         "Cache",
-        `Item too large to cache: ${key} (${(size / 1024 / 1024).toFixed(2)}MB)`
+        `Item too large to cache: ${redactCacheKeyForLog(key)} (${(size / 1024 / 1024).toFixed(2)}MB)`
       );
       return;
     }
@@ -192,13 +193,17 @@ export class CacheManager {
 
     if (this.redisEnabled && !options.localOnly) {
       void redisSetJson(key, value, ttlSeconds).catch((err) =>
-        logger.warn("Cache", `Redis setJson failed for key ${key}`, err)
+        logger.warn("Cache", `Redis setJson failed for key ${redactCacheKeyForLog(key)}`, err)
       );
       if (tags.length > 0) {
         for (const tag of tags) {
           // 第 6 輪審查 BL：帶上 TTL，Redis tag 索引據此清掉過期成員並設定自身 TTL
           void redisTagAddKeys(tag, [key], ttlSeconds).catch((err) =>
-            logger.warn("Cache", `Redis tagAddKeys failed for tag ${tag}`, err)
+            logger.warn(
+              "Cache",
+              `Redis tagAddKeys failed for tag ${redactCacheKeyForLog(tag)}`,
+              err
+            )
           );
         }
       }
@@ -354,7 +359,7 @@ export class CacheManager {
 
     if (this.redisEnabled) {
       void redisDeleteKey(key).catch((err) =>
-        logger.warn("Cache", `Redis deleteKey failed for key ${key}`, err)
+        logger.warn("Cache", `Redis deleteKey failed for key ${redactCacheKeyForLog(key)}`, err)
       );
     }
   }
@@ -424,7 +429,11 @@ export class CacheManager {
 
     if (this.redisEnabled) {
       void redisDeleteByPrefix(pattern).catch((err) =>
-        logger.warn("Cache", `Redis deleteByPrefix failed for pattern ${pattern}`, err)
+        logger.warn(
+          "Cache",
+          `Redis deleteByPrefix failed for pattern ${redactCacheKeyForLog(pattern)}`,
+          err
+        )
       );
     }
 
@@ -455,7 +464,11 @@ export class CacheManager {
 
     if (this.redisEnabled) {
       void redisDeleteBySuffix(suffix).catch((err) =>
-        logger.warn("Cache", `Redis deleteBySuffix failed for suffix ${suffix}`, err)
+        logger.warn(
+          "Cache",
+          `Redis deleteBySuffix failed for suffix ${redactCacheKeyForLog(suffix)}`,
+          err
+        )
       );
     }
 
@@ -469,7 +482,11 @@ export class CacheManager {
   deleteRevenueCache(streamerId: string): void {
     const deleted = this.deletePattern(`revenue:${streamerId}:`);
     void this.invalidateTag(`streamer:${streamerId}`).catch((err) =>
-      logger.warn("Cache", `invalidateTag failed for streamer:${streamerId}`, err)
+      logger.warn(
+        "Cache",
+        `invalidateTag failed for ${redactCacheKeyForLog(`streamer:${streamerId}`)}`,
+        err
+      )
     );
     if (deleted > 0) {
       logger.debug("Cache", `Deleted ${deleted} revenue cache entries for streamer ${streamerId}`);
@@ -554,7 +571,7 @@ export class CacheManager {
               resolvePromise(this.commitFill(key, token, value, ttlSeconds, tags, options));
               return;
             } catch (error) {
-              logger.warn("Cache", `Factory failed for key: ${key}`);
+              logger.warn("Cache", `Factory failed for key: ${redactCacheKeyForLog(key)}`);
               throw error;
             } finally {
               await redisReleaseLock(key, lockToken);

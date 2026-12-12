@@ -1,0 +1,33 @@
+import { renderToStaticMarkup } from "react-dom/server";
+
+import GlobalError from "../global-error";
+
+// 第 6 輪審查 DW O4：production 顯示 digest 方便回報，但不顯示 error.message
+describe("GlobalError", () => {
+  const env = process.env as Record<string, string | undefined>;
+  const originalNodeEnv = env.NODE_ENV;
+
+  afterEach(() => {
+    env.NODE_ENV = originalNodeEnv;
+  });
+
+  function renderWith(nodeEnv: string): string {
+    env.NODE_ENV = nodeEnv;
+    const error = Object.assign(new Error("db password leaked in message"), {
+      digest: "digest-123",
+    });
+    return renderToStaticMarkup(<GlobalError error={error} reset={jest.fn()} />);
+  }
+
+  it("shows the digest but hides the message in production", () => {
+    const html = renderWith("production");
+    expect(html).toContain("Error ID: digest-123");
+    expect(html).not.toContain("db password leaked in message");
+  });
+
+  it("shows the message in development", () => {
+    const html = renderWith("development");
+    expect(html).toContain("db password leaked in message");
+    expect(html).toContain("Error ID: digest-123");
+  });
+});

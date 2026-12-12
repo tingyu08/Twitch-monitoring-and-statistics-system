@@ -405,6 +405,28 @@ describe("redis-client – error handling paths", () => {
     expect(result).toBeNull();
   });
 
+  // 第 6 輪審查 DW G1：失敗 WARN 不得寫出 cache key / tag 裡的 viewerId、channelId
+  it("does not log raw viewer/channel ids from keys or tags on failure", async () => {
+    const { logger } = jest.requireMock("../logger");
+    const warn = logger.warn as jest.Mock;
+    warn.mockClear();
+    const key = "viewer:v-secret-1:channel:c-secret-2:stats:7d";
+    await rc.redisGetJson(key);
+    await rc.redisSetJson(key, {}, 60);
+    await rc.redisDeleteKey(key);
+    await rc.redisTagAddKeys("viewer:v-secret-1", [key], 60);
+    await rc.redisTagGetKeys("viewer:v-secret-1");
+    await rc.redisTagDelete("viewer:v-secret-1");
+    await rc.redisAcquireLock(key, "t", 100);
+    await rc.redisReleaseLock(key, "t");
+    await rc.redisDeleteByPrefix("viewer:v-secret-1:");
+    expect(warn).toHaveBeenCalled();
+    const logged = JSON.stringify(warn.mock.calls.map((call) => call[1]));
+    expect(logged).not.toContain("v-secret-1");
+    expect(logged).not.toContain("c-secret-2");
+    expect(logged).toContain("viewer:#");
+  });
+
   it("redisSetJson handles error gracefully", async () => {
     await expect(rc.redisSetJson("key", {}, 60)).resolves.toBeUndefined();
   });
@@ -559,6 +581,19 @@ describe("redis-client – reconnect (M4)", () => {
     getHandler("ready")?.();
     expect(rc.isRedisReady()).toBe(true);
     expect(rc.getRedisClient()).toBe(mockRedisInstance);
+  });
+
+  // 第 6 輪審查 DW O3：client error 以節流 warn 記錄，production 看得到斷線原因又不洗版
+  it("logs client errors as throttled warn", async () => {
+    const { logger } = jest.requireMock("../logger");
+    const warn = logger.warn as jest.Mock;
+    warn.mockClear();
+    const handler = getHandler("error");
+    handler?.(new Error("connect ECONNREFUSED"));
+    handler?.(new Error("connect ECONNREFUSED"));
+    handler?.(new Error("connect ECONNREFUSED"));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("Redis", "Redis client error", expect.any(Error));
   });
 
   it("end flips redisReady false", () => {

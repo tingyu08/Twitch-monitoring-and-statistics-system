@@ -19,6 +19,38 @@ import {
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 
+// 第 6 輪審查 DW O1：callback 的 error / error_description 是未驗證的 query，
+// 原樣寫 log 可注入 CR/LF 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query。
+// error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
+const OAUTH_CALLBACK_ERROR_CODES = new Set([
+  "access_denied",
+  "invalid_request",
+  "invalid_scope",
+  "redirect_mismatch",
+  "server_error",
+  "temporarily_unavailable",
+  "unauthorized_client",
+  "unsupported_response_type",
+]);
+const OAUTH_ERROR_DESCRIPTION_MAX_LENGTH = 200;
+// C0/C1 控制字元與 Unicode 行分隔符，log 中會被當成換行
+const OAUTH_LOG_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+function normalizeOAuthCallbackError(value: unknown): string {
+  return typeof value === "string" && OAUTH_CALLBACK_ERROR_CODES.has(value)
+    ? value
+    : "unknown_error";
+}
+
+function sanitizeOAuthErrorDescription(value: unknown): string {
+  if (typeof value !== "string") {
+    return "";
+  }
+  return value
+    .replace(OAUTH_LOG_CONTROL_CHARS, " ")
+    .slice(0, OAUTH_ERROR_DESCRIPTION_MAX_LENGTH);
+}
+
 function normalizeUri(value: string): string {
   try {
     return new URL(value).toString();
@@ -36,7 +68,9 @@ function isAllowedRedirectUri(redirectUri?: string): boolean {
     .filter((uri) => uri.length > 0);
 
   const allowed = new Set(
-    [env.twitchRedirectUri, env.twitchViewerRedirectUri, ...configured].map((uri) => normalizeUri(uri))
+    [env.twitchRedirectUri, env.twitchViewerRedirectUri, ...configured].map((uri) =>
+      normalizeUri(uri)
+    )
   );
 
   return allowed.has(normalizeUri(redirectUri));
@@ -125,14 +159,18 @@ export class AuthController {
       // 確保將 query 參數視為字串處理
       const code = req.query.code as string;
       const state = req.query.state as string;
-      const error = req.query.error as string;
-      const error_description = req.query.error_description as string;
+      const error = req.query.error;
 
       // 0. 處理 Twitch 回傳的錯誤 (例如使用者拒絕)
       if (error) {
-        authLogger.warn(`Twitch Auth Error: ${error} - ${error_description}`);
+        // 第 6 輪審查 DW O1：error 走白名單、description 去控制字元並截短，redirect 編碼
+        const reason = normalizeOAuthCallbackError(error);
+        const description = sanitizeOAuthErrorDescription(req.query.error_description);
+        authLogger.warn(`Twitch Auth Error: ${reason} - ${description}`);
         // 第 6 輪審查 DI：redirect 用正規化 origin，FRONTEND_URL 帶尾斜線時不產生雙斜線。
-        return res.redirect(`${env.frontendOrigin}/auth/error?reason=${error}`);
+        return res.redirect(
+          `${env.frontendOrigin}/auth/error?reason=${encodeURIComponent(reason)}`
+        );
       }
 
       // 1. 驗證 State (CSRF 防護)
@@ -288,13 +326,7 @@ export class AuthController {
 
       // Strip registered claims from the decoded token: jsonwebtoken refuses to sign a payload
       // that already has `exp` when `expiresIn` is also passed.
-      const {
-        tokenType: _tokenType,
-        iat: _iat,
-        exp: _exp,
-        nbf: _nbf,
-        ...rest
-      } = payload;
+      const { tokenType: _tokenType, iat: _iat, exp: _exp, nbf: _nbf, ...rest } = payload;
       const newAccess = signAccessToken(rest);
       const newRefresh = signRefreshToken(rest);
       setAuthCookies(res, newAccess, newRefresh);

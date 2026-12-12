@@ -269,6 +269,27 @@ describe("AuthController", () => {
       );
     });
 
+    // 第 6 輪審查 DW O1：未驗證 query 不得偽造 log 行或夾帶 redirect 參數
+    it("whitelists error code, strips control chars from description and encodes redirect", async () => {
+      (authLogger.warn as jest.Mock).mockClear();
+      mockReq.query = {
+        error: "x&next=https://evil.example\nFAKE",
+        error_description: `denied\r\n[INFO] forged line${"a".repeat(500)}`,
+      };
+      await controller.twitchCallback(mockReq as Request, mockRes as Response);
+
+      expect(redirectMock).toHaveBeenCalledWith(
+        `${env.frontendOrigin}/auth/error?reason=unknown_error`
+      );
+      const logged = (authLogger.warn as jest.Mock).mock.calls[0][0] as string;
+      expect(logged).not.toMatch(/[\r\n]/);
+      expect(logged).not.toContain("evil.example");
+      expect(
+        logged.startsWith("Twitch Auth Error: unknown_error - denied [INFO] forged line")
+      ).toBe(true);
+      expect(logged.length).toBeLessThan(260);
+    });
+
     it("should redirect to error page on non-Error exception", async () => {
       mockReq.query = { state: "state1", code: "code1" };
       mockReq.cookies = { twitch_auth_state: "state1" };

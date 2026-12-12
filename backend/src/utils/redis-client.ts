@@ -1,5 +1,9 @@
 import Redis, { type RedisOptions } from "ioredis";
+import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
+import { createThrottledWarn } from "./throttled-warn";
+
+// 第 6 輪審查 DW G1：WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
 
 const CACHE_PREFIX = "bmad:cache:";
 // 舊版 tag 索引（SET、無 TTL）。第 6 輪審查 BL 改用 TAG_ZSET_PREFIX；舊 key 只讀/刪，
@@ -77,8 +81,11 @@ export async function initRedis(): Promise<boolean> {
 
       // 第 3 輪審查 M4：連線狀態只在狀態轉換時寫 log。以前 error handler
       // 每次重試都 warn 一次，Redis 掛掉期間每約 2 秒洗一條 log。
+      // 第 6 輪審查 DW O3：只記 debug 時 production 看不到斷線原因；改成節流 warn
+      // （每 60 秒最多一筆並附抑制次數），兼顧可觀測性與不洗版。
+      const warnClientError = createThrottledWarn("Redis", "Redis client error");
       client.on("error", (error: unknown) => {
-        logger.debug("Redis", "Redis client error", error);
+        warnClientError(error);
       });
 
       client.on("ready", () => {
@@ -215,7 +222,7 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis get failed for key=${key}`, error);
+    logger.warn("Redis", `Redis get failed for key=${redactCacheKeyForLog(key)}`, error);
     return null;
   }
 }
@@ -230,7 +237,7 @@ export async function redisSetJson(key: string, value: unknown, ttlSeconds: numb
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis set failed for key=${key}`, error);
+    logger.warn("Redis", `Redis set failed for key=${redactCacheKeyForLog(key)}`, error);
   }
 }
 
@@ -244,7 +251,7 @@ export async function redisDeleteKey(key: string): Promise<void> {
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis del failed for key=${key}`, error);
+    logger.warn("Redis", `Redis del failed for key=${redactCacheKeyForLog(key)}`, error);
   }
 }
 
@@ -284,7 +291,11 @@ async function scanDelete(pattern: string): Promise<number> {
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis scan delete failed pattern=${pattern}`, error);
+    logger.warn(
+      "Redis",
+      `Redis scan delete failed pattern=${redactCacheKeyForLog(pattern)}`,
+      error
+    );
   }
 
   return deleted;
@@ -359,7 +370,7 @@ export async function redisTagAddKeys(
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis tag add failed for tag=${tag}`, error);
+    logger.warn("Redis", `Redis tag add failed for tag=${redactCacheKeyForLog(tag)}`, error);
   }
 }
 
@@ -381,7 +392,7 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis tag members failed for tag=${tag}`, error);
+    logger.warn("Redis", `Redis tag members failed for tag=${redactCacheKeyForLog(tag)}`, error);
     return [];
   }
 }
@@ -396,7 +407,7 @@ export async function redisTagDelete(tag: string): Promise<void> {
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis tag delete failed for tag=${tag}`, error);
+    logger.warn("Redis", `Redis tag delete failed for tag=${redactCacheKeyForLog(tag)}`, error);
   }
 }
 
@@ -419,7 +430,7 @@ export async function redisAcquireLock(
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis lock acquire failed key=${key}`, error);
+    logger.warn("Redis", `Redis lock acquire failed key=${redactCacheKeyForLog(key)}`, error);
     return false;
   }
 }
@@ -436,7 +447,7 @@ export async function redisReleaseLock(key: string, token: string): Promise<void
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis lock release failed key=${key}`, error);
+    logger.warn("Redis", `Redis lock release failed key=${redactCacheKeyForLog(key)}`, error);
   }
 }
 

@@ -5,6 +5,12 @@ import type { SubscriptionTrendResponse } from "../subscription-sync.service";
 // Auto-mock the client
 jest.mock("../../auth/twitch-oauth.client");
 
+// 第 6 輪審查 DW O2：服務不再容忍解密失敗，測試以 identity 解密模擬已加密 token
+const mockDecryptToken = jest.fn((value: string) => value);
+jest.mock("../../../utils/crypto.utils", () => ({
+  decryptToken: (value: string) => mockDecryptToken(value),
+}));
+
 jest.mock("../../../db/prisma", () => ({
   prisma: {
     $queryRaw: jest.fn(),
@@ -143,6 +149,25 @@ describe("SubscriptionSyncService", () => {
       await expect(syncSubscriptionSnapshot("s1")).rejects.toThrow(
         "No Twitch token found for streamer ID: s1"
       );
+    });
+
+    // 第 6 輪審查 DW O2：解密失敗不得拿密文當 Bearer 打 Twitch
+    it("throws a configuration error and never calls Twitch when decryption fails", async () => {
+      mockDecryptToken.mockImplementationOnce(() => {
+        throw new Error("Token decryption failed");
+      });
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({
+        id: "c1",
+        twitchChannelId: "t1",
+      });
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
+        accessToken: "ciphertext",
+      });
+
+      await expect(syncSubscriptionSnapshot("s1")).rejects.toThrow(
+        /decryption failed.*VIEWER_TOKEN_ENCRYPTION_KEY/
+      );
+      expect(mockGetBroadcasterSubscriptions).not.toHaveBeenCalled();
     });
 
     it("only picks active streamer tokens, newest first (L5)", async () => {

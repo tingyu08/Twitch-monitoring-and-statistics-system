@@ -813,6 +813,31 @@ describe("CacheManager", () => {
       redisCache.clear();
     });
 
+    // 第 6 輪審查 DW G1：Redis 失敗 WARN 不得寫出 key/tag/pattern 裡的 viewerId、channelId
+    it("does not log raw viewer/channel ids when Redis writes fail", async () => {
+      const { logger } = jest.requireMock("../logger");
+      const warn = logger.warn as jest.Mock;
+      warn.mockClear();
+      redisMock.redisSetJson.mockRejectedValueOnce(new Error("set down"));
+      redisMock.redisTagAddKeys.mockRejectedValueOnce(new Error("tag down"));
+      redisMock.redisDeleteKey.mockRejectedValueOnce(new Error("del down"));
+      redisMock.redisDeleteByPrefix.mockRejectedValueOnce(new Error("prefix down"));
+      redisMock.redisDeleteBySuffix.mockRejectedValueOnce(new Error("suffix down"));
+      const key = "viewer:v-secret-1:channel:c-secret-2:stats:7d";
+
+      redisCache.setWithTags(key, { a: 1 }, 60, ["viewer:v-secret-1"]);
+      redisCache.delete(key);
+      redisCache.deletePattern("viewer:v-secret-1:");
+      redisCache.deleteSuffix(":c-secret-2:stats:7d");
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(warn).toHaveBeenCalledTimes(5);
+      const logged = JSON.stringify(warn.mock.calls.map((call: unknown[]) => call[1]));
+      expect(logged).not.toContain("v-secret-1");
+      expect(logged).not.toContain("c-secret-2");
+      expect(logged).toContain("viewer:#");
+    });
+
     it("should return Redis cached value on hit", async () => {
       redisMock.redisGetJson.mockResolvedValue({ cached: "from-redis" });
 

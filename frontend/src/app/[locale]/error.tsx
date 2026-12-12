@@ -50,12 +50,13 @@ export default function Error({ error, reset }: ErrorProps) {
             <p className="text-sm font-mono text-red-700 dark:text-red-300 break-all">
               {error.message}
             </p>
-            {error.digest && (
-              <p className="text-xs theme-text-muted mt-2">
-                Error ID: {error.digest}
-              </p>
-            )}
           </div>
+        )}
+
+        {/* 第 6 輪審查 DW O4：digest 不含敏感資訊、可對應 server log，production 也要顯示
+            讓使用者回報；message 仍只在 development 顯示。 */}
+        {error.digest && (
+          <p className="text-xs theme-text-muted mb-6 break-all">Error ID: {error.digest}</p>
         )}
 
         {/* Action Buttons */}
