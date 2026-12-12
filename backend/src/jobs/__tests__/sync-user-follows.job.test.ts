@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
 import { SyncUserFollowsJob, triggerFollowSyncForUser } from "../sync-user-follows.job";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
 
 jest.mock("node-cron", () => ({
   __esModule: true,
@@ -35,6 +36,9 @@ jest.mock("../../services/twitch-helix.service", () => ({
     }),
     getUsersByIds: jest.fn().mockResolvedValue([]),
   },
+}));
+jest.mock("../../services/twurple-eventsub.service", () => ({
+  twurpleEventSubService: { reconcileSubscriptions: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock("../../utils/crypto.utils", () => ({ decryptToken: jest.fn((v: string) => v) }));
 jest.mock("../../utils/cache-manager", () => ({ cacheManager: { delete: jest.fn() } }));
@@ -188,6 +192,8 @@ describe("SyncUserFollowsJob resilience", () => {
     });
     // 沒有真的停用任何頻道 → 不關 session
     expect(tx.$executeRaw).not.toHaveBeenCalled();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(twurpleEventSubService.reconcileSubscriptions).not.toHaveBeenCalled();
   });
 
   it("orphan cleanup resets live state and closes open sessions (review-r6-DX)", async () => {
@@ -218,5 +224,53 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(text).toContain('"endedAt" IS NULL');
     expect(text).toContain('"isMonitored" = false');
     expect(sql.values).toEqual(["ch-live"]);
+    // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消殘留訂閱（fire-and-forget，輪詢等待）
+    const reconcile = twurpleEventSubService.reconcileSubscriptions as jest.Mock;
+    for (let i = 0; i < 100 && reconcile.mock.calls.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(twurpleEventSubService.reconcileSubscriptions).toHaveBeenCalledTimes(1);
+  });
+
+  // 第 6 輪審查 EO：重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播
+  it("re-enabling a disabled channel resets its live cache (review-r6-EO)", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { id: "ch-1", twitchChannelId: "b1", isMonitored: false, streamerId: "s1" },
+    ]);
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", twitchUserId: "b1", avatarUrl: "" },
+    ]);
+    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
+      async function* () {
+        yield {
+          broadcasterId: "b1",
+          broadcasterLogin: "login1",
+          broadcasterName: "Login 1",
+          followedAt: new Date("2026-03-11T00:00:00.000Z"),
+        };
+        return "complete";
+      }
+    );
+    const tx = {
+      $executeRaw: jest.fn(),
+      streamer: { findMany: jest.fn().mockResolvedValue([]) },
+      channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+    };
+    (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
+    );
+
+    await triggerFollowSyncForUser("viewer-1", "access-token");
+
+    expect(tx.channel.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["ch-1"] } },
+      data: {
+        isMonitored: true,
+        lastLiveCheckAt: null,
+        isLive: false,
+        currentViewerCount: 0,
+        currentStreamStartedAt: null,
+      },
+    });
   });
 });

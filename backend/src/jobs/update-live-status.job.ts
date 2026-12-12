@@ -481,6 +481,8 @@ export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.
         WHERE updates."twitchChannelId" = channels."twitchChannelId"
       )
     WHERE "twitchChannelId" IN (SELECT "twitchChannelId" FROM updates)
+      -- 第 6 輪審查 EO：Helix 查詢期間 cleanup 可能已停用頻道，不可再寫回 isLive=true
+      AND "isMonitored" = true
       AND EXISTS (
         SELECT 1
         FROM updates
@@ -801,6 +803,11 @@ export async function updateLiveStatusFn() {
                   );
                 }
               } else if (update.wasLive && !update.isLive) {
+                // 第 6 輪審查 EO：首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
+                // 不是真的下播事件；只寫 DB，不推下播 toast。
+                if (update.firstCheck) {
+                  continue;
+                }
                 if (shouldEmitStreamOffline(update.channelId, nowMs)) {
                   webSocketGateway.broadcastStreamStatus("stream.offline", {
                     channelId: update.channelId,

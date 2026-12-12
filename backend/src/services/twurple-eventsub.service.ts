@@ -27,6 +27,7 @@ interface ChannelResult {
   channelName: string;
   twitchChannelId: string;
   isLive: boolean;
+  isMonitored: boolean;
   currentViewerCount: number | null;
   currentStreamStartedAt: Date | null;
   currentGameName: string | null;
@@ -534,12 +535,23 @@ class TwurpleEventSubService {
         return;
       }
 
+      // 第 6 輪審查 EO：cleanup 停用後訂閱仍可能殘留到下次 reconcile，停用頻道的
+      // online 事件不可寫回 isLive=true 或建立 session（殭屍直播，且不再被輪詢校正）。
+      if (!channel.isMonitored) {
+        logger.debug(
+          "TwurpleEventSub",
+          `stream.online ignored for unmonitored channel=${hashLogId(twitchChannelId)}`
+        );
+        return;
+      }
+
       if (!EVENTSUB_WRITES_SESSION) {
         // 第 6 輪審查 EJ：條件寫入，只在 isLive 仍為 false 時才算本次狀態轉換；
         // count=0 代表 Helix 輪詢已先寫入開台（且已推播），不再推播、不動防抖記錄。
+        // 第 6 輪審查 EO：一併要求 isMonitored=true，擋住讀取後才被停用的競態。
         const result = await retryDatabaseOperation(() =>
           prisma.channel.updateMany({
-            where: { id: channel.id, isLive: false },
+            where: { id: channel.id, isLive: false, isMonitored: true },
             data: { isLive: true, currentStreamStartedAt: data.startedAt },
           })
         );

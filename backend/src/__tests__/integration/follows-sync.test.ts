@@ -363,7 +363,14 @@ describe("Story 3.6: Sync User Follows Job", () => {
       expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ["inactive-ch1"] } },
         // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓直播狀態 job 本輪必查
-        data: { isMonitored: true, lastLiveCheckAt: null },
+        // 第 6 輪審查 EO：重新啟用一併重設直播快取
+        data: {
+          isMonitored: true,
+          lastLiveCheckAt: null,
+          isLive: false,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+        },
       });
       expect(result.followsCreated).toBe(1);
     });

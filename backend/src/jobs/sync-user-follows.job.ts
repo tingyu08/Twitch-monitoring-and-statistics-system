@@ -30,6 +30,7 @@ import {
 import { importPLimit } from "../utils/esm-import";
 import { isRedisEnabled, redisGetJson, redisSetJson } from "../utils/redis-client";
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
+import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 
 // 類型定義
 type TransactionClient = Prisma.TransactionClient;
@@ -1088,6 +1089,10 @@ export class SyncUserFollowsJob {
                 "channelUrl" = excluded."channelUrl",
                 "streamerId" = excluded."streamerId",
                 "isMonitored" = true,
+                -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
+                "isLive" = CASE WHEN channels."isMonitored" THEN channels."isLive" ELSE false END,
+                "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
+                  THEN channels."currentStreamStartedAt" ELSE NULL END,
                 "updatedAt" = excluded."updatedAt"
             `
           );
@@ -1117,9 +1122,17 @@ export class SyncUserFollowsJob {
       if (channelsToUpdate.length > 0) {
         // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓 update-live-status
         // 下一輪就查（首次發現只寫 DB，不推開台 toast）。
+        // 第 6 輪審查 EO：一併重設直播快取，萬一停用期間被寫成殭屍 isLive=true，
+        // 首查才不會被當成「下播」推播。
         await tx.channel.updateMany({
           where: { id: { in: channelsToUpdate } },
-          data: { isMonitored: true, lastLiveCheckAt: null },
+          data: {
+            isMonitored: true,
+            lastLiveCheckAt: null,
+            isLive: false,
+            currentViewerCount: 0,
+            currentStreamStartedAt: null,
+          },
         });
       }
       })
@@ -1286,6 +1299,17 @@ export class SyncUserFollowsJob {
     );
 
     logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
+
+    if (updated.count > 0) {
+      // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消已停用頻道的訂閱，
+      // 不等 30 分鐘週期（期間的 online 事件也會被 isMonitored 條件擋下）。
+      // fire-and-forget；未初始化時 reconcile 直接返回，失敗只記錄，不影響同步結果。
+      void twurpleEventSubService
+        .reconcileSubscriptions()
+        .catch((error: unknown) => {
+          logger.warn("Jobs", "停用頻道後 EventSub 對帳失敗", error);
+        });
+    }
 
     return updated.count;
   }
@@ -1592,6 +1616,11 @@ export async function triggerFollowSyncForUser(
                       ON CONFLICT("twitchChannelId") DO UPDATE SET
                         "channelName" = excluded."channelName",
                         "isMonitored" = true,
+                        -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（同上）
+                        "isLive" = CASE WHEN channels."isMonitored"
+                          THEN channels."isLive" ELSE false END,
+                        "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
+                          THEN channels."currentStreamStartedAt" ELSE NULL END,
                         "streamerId" = excluded."streamerId",
                         "updatedAt" = excluded."updatedAt"
                     `
@@ -1615,9 +1644,16 @@ export async function triggerFollowSyncForUser(
 
               if (channelIdsToEnable.size > 0) {
                 // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt（同上）
+                // 第 6 輪審查 EO：一併重設直播快取（同上）
                 await tx.channel.updateMany({
                   where: { id: { in: Array.from(channelIdsToEnable) } },
-                  data: { isMonitored: true, lastLiveCheckAt: null },
+                  data: {
+                    isMonitored: true,
+                    lastLiveCheckAt: null,
+                    isLive: false,
+                    currentViewerCount: 0,
+                    currentStreamStartedAt: null,
+                  },
                 });
               }
             }),

@@ -345,6 +345,15 @@ describe("buildChangedChannelUpdateQuery", () => {
     expect(queryText).toContain('"currentTitle" IS DISTINCT FROM updates."titleValue"::text');
     expect(queryText).toContain('"currentGameName" IS DISTINCT FROM updates."gameNameValue"::text');
   });
+
+  it("only updates monitored channels (review-r6-EO)", () => {
+    // 第 6 輪審查 EO：Helix 查詢期間被停用的頻道不可被寫回 isLive=true
+    const values = [
+      ["t1", true, 100, "Title", "Game", new Date("2026-03-11T00:00:00.000Z"), new Date()],
+    ] as any[];
+    const queryText = (buildChangedChannelUpdateQuery(values) as any)[0].join(" ");
+    expect(queryText).toContain('AND "isMonitored" = true');
+  });
 });
 
 describe("affectsFollowedChannelsList (review-r6-BL)", () => {
@@ -623,6 +632,16 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
       where: { id: { in: ids } },
       data: { lastLiveCheckAt: expect.any(Date) },
     });
+  });
+
+  it("does not toast stream.offline on the first check after re-enabling (review-r6-EO)", async () => {
+    // 第 6 輪審查 EO：停用期間殘留 isLive=true 的頻道重新啟用（lastLiveCheckAt=null）後，
+    // 首查發現離線只寫 DB 校正，不推下播 toast。
+    const rows = [{ ...channelRow("reen1", true), lastLiveCheckAt: null }];
+    await runOnce(rows, []);
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(emittedFor("stream.offline", "reen1")).toHaveLength(0);
   });
 
   it("still pushes stream.online for an already-checked channel going live (review-r6-EC)", async () => {

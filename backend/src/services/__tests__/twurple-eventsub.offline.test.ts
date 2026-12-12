@@ -86,7 +86,7 @@ const db = prisma as unknown as {
 describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo" });
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
     db.streamSession.findFirst.mockResolvedValue({
       id: "s1",
       channelId: "c1",
@@ -132,7 +132,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
   beforeEach(() => {
     jest.clearAllMocks();
     resetStreamTransitionTracker();
-    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo" });
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
     db.streamSession.update.mockImplementation((args: unknown) => args);
     db.channel.update.mockImplementation((args: unknown) => args);
     db.$transaction.mockResolvedValue([]);
@@ -173,6 +173,20 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(streamOnlineLastEmittedAt.has("c1")).toBe(true);
     expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+  });
+
+  // 第 6 輪審查 EO：session 模式下停用頻道的 online 事件不可建 session 或寫 isLive
+  it("does not create a session for an unmonitored channel (review-r6-EO)", async () => {
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
+    db.streamSession.findFirst.mockResolvedValue(null);
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
+
+    expect(db.streamSession.findFirst).not.toHaveBeenCalled();
+    expect(db.streamSession.create).not.toHaveBeenCalled();
+    expect(db.channel.update).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(webSocketGateway.broadcastStreamStatus).not.toHaveBeenCalled();
   });
 
   // 第 6 輪審查 EJ：Helix 先偵測到、EventSub 晚到時不可重複推播或污染寬限期記錄
