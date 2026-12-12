@@ -85,6 +85,15 @@ interface SummaryChannelSnapshot {
 const SQLITE_IN_CHUNK_SIZE = 100;
 const SQLITE_SUMMARY_WRITE_CHUNK_SIZE = 50;
 const pendingSummarySyncs = new Map<string, Promise<void>>();
+// 第 6 輪審查 DZ：活躍觀眾的頻道列表快取幾乎每次輪詢都被清，每次未命中都觸發背景 sync。
+// 改為每位觀眾 5 分鐘最多 sync 一次（本機 Map 時間戳；多實例下各自節流即可，sync 為冪等）。
+const SUMMARY_SYNC_THROTTLE_MS = 5 * 60 * 1000;
+const SUMMARY_SYNC_THROTTLE_PRUNE_SIZE = 10_000;
+const lastSummarySyncAt = new Map<string, number>();
+
+export function resetSummarySyncThrottleForTests(): void {
+  lastSummarySyncAt.clear();
+}
 
 interface PersistableSummaryRow {
   channelId: string;
@@ -934,6 +943,10 @@ export async function refreshViewerChannelSummaryForViewer(viewerId: string): Pr
 /**
  * 從 lifetime_stats 同步 messageCount 和 totalWatchMin 到 summary 表
  * 確保即使 LEFT JOIN 失效，summary 表也有合理的最新值
+ *
+ * 第 6 輪審查 DZ：拿掉 SET/WHERE 內兩次 viewer_channel_daily_stats 全歷史 SUM。
+ * vcs."totalWatchMin" 唯一讀取端 fetchSummaryRows 已 GREATEST(lifetime, daily SUM, vcs)
+ * 合併，sync 再算 daily SUM 只是重複成本；重建路徑（buildFollowedChannelsFromSource）仍含 daily。
  */
 export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<void> {
   try {
@@ -955,14 +968,6 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
              WHERE l."viewerId" = viewer_channel_summary."viewerId"
                AND l."channelId" = viewer_channel_summary."channelId"),
             0
-          ),
-          -- 第 6 輪審查 CS：SET 與 WHERE 統一使用 FLOOR(...)::int，避免每次刷新都重寫
-          COALESCE(
-            (SELECT FLOOR(SUM(d."watchSeconds")::float8 / 60)::int
-             FROM viewer_channel_daily_stats d
-             WHERE d."viewerId" = viewer_channel_summary."viewerId"
-               AND d."channelId" = viewer_channel_summary."channelId"),
-            0
           )
         ),
         "updatedAt" = CURRENT_TIMESTAMP
@@ -983,13 +988,6 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
                WHERE l."viewerId" = viewer_channel_summary."viewerId"
                  AND l."channelId" = viewer_channel_summary."channelId"),
               0
-            ),
-            COALESCE(
-              (SELECT FLOOR(SUM(d."watchSeconds")::float8 / 60)::int
-               FROM viewer_channel_daily_stats d
-               WHERE d."viewerId" = viewer_channel_summary."viewerId"
-                 AND d."channelId" = viewer_channel_summary."channelId"),
-              0
             )
           )
         )
@@ -1004,6 +1002,19 @@ function scheduleSummaryStatsSync(viewerId: string): Promise<void> {
   if (existing) {
     return existing;
   }
+
+  // 第 6 輪審查 DZ：每位觀眾節流，時間戳於啟動時記錄（失敗也算，避免錯誤時每次輪詢重試）
+  const now = Date.now();
+  const lastAt = lastSummarySyncAt.get(viewerId);
+  if (lastAt !== undefined && now - lastAt < SUMMARY_SYNC_THROTTLE_MS) {
+    return Promise.resolve();
+  }
+  if (lastSummarySyncAt.size >= SUMMARY_SYNC_THROTTLE_PRUNE_SIZE) {
+    for (const [id, at] of lastSummarySyncAt) {
+      if (now - at >= SUMMARY_SYNC_THROTTLE_MS) lastSummarySyncAt.delete(id);
+    }
+  }
+  lastSummarySyncAt.set(viewerId, now);
 
   const syncPromise = syncSummaryStatsFromLifetime(viewerId).finally(() => {
     pendingSummarySyncs.delete(viewerId);

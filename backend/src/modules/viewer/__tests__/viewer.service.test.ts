@@ -4,6 +4,7 @@ import {
   recordConsent,
   refreshViewerChannelSummaryForChannels,
   refreshViewerChannelSummaryForViewer,
+  resetSummarySyncThrottleForTests,
   syncSummaryStatsFromLifetime,
   warmViewerChannelsCache,
 } from "../viewer.service";
@@ -103,6 +104,7 @@ const flushAsync = async () => {
 describe("viewer.service", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetSummarySyncThrottleForTests();
     cache.getOrSetWithTags = jest.fn(
       async (_key: string, factory: () => Promise<unknown>) => factory()
     );
@@ -1469,15 +1471,83 @@ describe("viewer.service", () => {
       expect(queryText).toContain('OR "totalWatchMin" IS DISTINCT FROM GREATEST(');
     });
 
-    it("syncSummaryStatsFromLifetime uses the same floored int expression in SET and WHERE (第 6 輪審查 CS)", async () => {
+    it("syncSummaryStatsFromLifetime no longer sums daily_stats history (第 6 輪審查 DZ)", async () => {
       prisma.$executeRaw.mockResolvedValueOnce(1);
 
       await syncSummaryStatsFromLifetime("viewer-1");
 
       const queryText: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
-      const floorExpr = 'FLOOR(SUM(d."watchSeconds")::float8 / 60)::int';
-      expect(queryText.split(floorExpr)).toHaveLength(3);
-      expect(queryText).not.toMatch(/SUM\(d\."watchSeconds"\)(::float8)? \/ 60(?!\)::int)/);
+      expect(queryText).not.toContain("viewer_channel_daily_stats");
+      expect(queryText).not.toContain("SUM(");
+      expect(queryText).toContain('"totalWatchMin" = GREATEST(');
+      expect(queryText).toContain('l."totalWatchTimeMinutes"');
+    });
+
+    it("fetchSummaryRows still merges daily_stats via GREATEST (第 6 輪審查 DZ)", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]);
+      prisma.$queryRaw.mockResolvedValueOnce([]);
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+      prisma.$executeRaw.mockResolvedValue(0);
+
+      await getFollowedChannels("viewer-dz-merge");
+
+      const summarySql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
+      expect(summarySql).toContain("FROM viewer_channel_daily_stats");
+      expect(summarySql).toMatch(/GREATEST\([\s\S]*"dailyWatchMin"[\s\S]*vcs\."totalWatchMin"/);
+    });
+
+    it("throttles background summary sync per viewer (第 6 輪審查 DZ)", async () => {
+      const nowSpy = jest.spyOn(Date, "now");
+      try {
+        const summaryRow = {
+          viewerId: "viewer-dz-throttle",
+          channelId: "dz-ch",
+          twitchChannelId: "tw-dz",
+          channelName: "dz-ch",
+          displayName: "dz-ch",
+          avatarUrl: "avatar",
+          category: "Game",
+          isLive: false,
+          viewerCount: 0,
+          streamStartedAt: null,
+          lastWatched: null,
+          totalWatchMin: 1,
+          messageCount: 0,
+          isExternal: false,
+          followedAt: null,
+          updatedAt: new Date(),
+        };
+        prisma.$queryRaw.mockResolvedValue([summaryRow]);
+        prisma.$executeRaw.mockResolvedValue(0);
+        const syncCalls = () =>
+          prisma.$executeRaw.mock.calls.filter((c) =>
+            (c[0].strings.join(" ") as string).includes("viewer_channel_lifetime_stats")
+          ).length;
+
+        nowSpy.mockReturnValue(1_000_000);
+        await getFollowedChannels("viewer-dz-throttle");
+        await flushAsync();
+        expect(syncCalls()).toBe(1);
+
+        // 5 分鐘內再次快取未命中：不再 sync
+        nowSpy.mockReturnValue(1_000_000 + 4 * 60 * 1000);
+        await getFollowedChannels("viewer-dz-throttle");
+        await flushAsync();
+        expect(syncCalls()).toBe(1);
+
+        // 其他觀眾不受影響
+        await getFollowedChannels("viewer-dz-other");
+        await flushAsync();
+        expect(syncCalls()).toBe(2);
+
+        // 超過節流窗：再次 sync
+        nowSpy.mockReturnValue(1_000_000 + 5 * 60 * 1000);
+        await getFollowedChannels("viewer-dz-throttle");
+        await flushAsync();
+        expect(syncCalls()).toBe(3);
+      } finally {
+        nowSpy.mockRestore();
+      }
     });
 
     it("refreshViewerChannelSummaryForViewer floors daily minutes and writes totalWatchMin as integer (第 6 輪審查 CS)", async () => {
