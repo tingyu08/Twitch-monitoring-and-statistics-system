@@ -15,6 +15,7 @@ import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { withTimeout } from "../utils/timeout.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
@@ -318,7 +319,13 @@ class TwurpleHelixService {
 
     for (let i = 0; i < userIds.length; i += 100) {
       const chunk = userIds.slice(i, i + 100);
-      const streams = await api.streams.getStreamsByUserIds(chunk);
+      // 第 6 輪審查 FT：Twurple 無請求逾時，Helix 不回應會卡住
+      // update-live-status 整輪（undici 預設約 300 秒）；逾時當整批失敗
+      const streams = await withTimeout(
+        api.streams.getStreamsByUserIds(chunk),
+        15000,
+        "Helix getStreamsByUserIds timed out"
+      );
       allStreams.push(...streams.map(toTwitchStream));
     }
 

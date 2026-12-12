@@ -343,7 +343,7 @@ describe("StreamerSettingsService", () => {
       expect(result).toBe(true);
       expect(fetchMock).toHaveBeenCalledWith(
         "https://api.twitch.tv/helix/channels?broadcaster_id=broadcaster-1",
-        {
+        expect.objectContaining({
           method: "PATCH",
           headers: {
             "Client-Id": "test-client-id",
@@ -356,7 +356,8 @@ describe("StreamerSettingsService", () => {
             tags: ["rpg"],
             broadcaster_language: "en",
           }),
-        }
+          signal: expect.any(AbortSignal), // 第 6 輪審查 FT
+        })
       );
     });
 

@@ -96,6 +96,8 @@ export class StreamerSettingsService {
           ...(options.body ? { "Content-Type": "application/json" } : {}),
         },
         ...(options.body ? { body: options.body } : {}),
+        // 第 6 輪審查 FT：fetch 逾時，避免 handler 掛住約 300 秒
+        signal: AbortSignal.timeout(10000),
       });
 
     let response = await sendRequest(accessToken);
