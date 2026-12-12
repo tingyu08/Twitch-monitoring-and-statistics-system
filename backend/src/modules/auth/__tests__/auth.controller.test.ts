@@ -404,37 +404,84 @@ describe("AuthController", () => {
       expect(jsonMock).toHaveBeenCalledWith({ message: "Token exchange failed" });
     });
 
-    // 第 6 輪審查 CN：Twitch 回 400/401（code 無效/過期/已用）不是伺服器錯誤。
-    it.each([400, 401])(
-      "should return 400 INVALID_GRANT and log warn when Twitch responds %i",
-      async (twitchStatus) => {
-        mockReq.body = { code: "used_code" };
-        mockReq.cookies = {};
+    // 第 6 輪審查 CN：Twitch 回 code 無效/過期/已用不是伺服器錯誤。
+    // 第 6 輪審查 CO：僅限 token 端點 400 + "Invalid authorization code"。
+    it("should return 400 INVALID_GRANT and log warn when token endpoint rejects code", async () => {
+      mockReq.body = { code: "used_code" };
+      mockReq.cookies = {};
 
-        const invalidGrantError = {
-          message: `Request failed with status code ${twitchStatus}`,
-          code: "ERR_BAD_REQUEST",
-          isAxiosError: true,
-          response: { status: twitchStatus, data: { message: "Invalid authorization code" } },
-        };
-        (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue(
-          invalidGrantError
-        );
-        (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue({
+        message: "Request failed with status code 400",
+        code: "ERR_BAD_REQUEST",
+        isAxiosError: true,
+        config: { url: "https://id.twitch.tv/oauth2/token" },
+        response: { status: 400, data: { status: 400, message: "Invalid authorization code" } },
+      });
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
 
-        await controller.exchange(mockReq as Request, mockRes as Response);
+      await controller.exchange(mockReq as Request, mockRes as Response);
 
-        expect(statusMock).toHaveBeenCalledWith(400);
-        expect(jsonMock).toHaveBeenCalledWith(
-          expect.objectContaining({ code: "INVALID_GRANT" })
-        );
-        expect(authLogger.warn).toHaveBeenCalledWith(
-          "Twitch Exchange Invalid Grant",
-          expect.objectContaining({ statusCode: twitchStatus })
-        );
-        expect(authLogger.error).not.toHaveBeenCalled();
-      }
-    );
+      expect(statusMock).toHaveBeenCalledWith(400);
+      expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ code: "INVALID_GRANT" }));
+      expect(authLogger.warn).toHaveBeenCalledWith(
+        "Twitch Exchange Invalid Grant",
+        expect.objectContaining({ statusCode: 400 })
+      );
+      expect(authLogger.error).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 CO：設定錯誤類 400/401 不能被歸成 code 過期，需 error log + 500。
+    it.each([
+      {
+        name: "token endpoint 400 redirect_uri mismatch",
+        status: 400,
+        url: "https://id.twitch.tv/oauth2/token",
+        data: { status: 400, message: "Parameter redirect_uri does not match registered URI" },
+      },
+      {
+        name: "token endpoint 400 invalid client",
+        status: 400,
+        url: "https://id.twitch.tv/oauth2/token",
+        data: { status: 400, message: "invalid client" },
+      },
+      {
+        name: "userinfo 401",
+        status: 401,
+        url: "https://api.twitch.tv/helix/users",
+        data: { error: "Unauthorized", status: 401, message: "Invalid OAuth token" },
+      },
+      {
+        name: "userinfo 400 with invalid authorization code message",
+        status: 400,
+        url: "https://api.twitch.tv/helix/users",
+        data: { status: 400, message: "Invalid authorization code" },
+      },
+    ])("should return 500 and log error for $name", async ({ status, url, data }) => {
+      mockReq.body = { code: "auth_code" };
+      mockReq.cookies = {};
+
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue({
+        message: `Request failed with status code ${status}`,
+        code: "ERR_BAD_REQUEST",
+        isAxiosError: true,
+        config: { url },
+        response: { status, data },
+      });
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+
+      await controller.exchange(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(500);
+      expect(jsonMock).not.toHaveBeenCalledWith(expect.objectContaining({ code: "INVALID_GRANT" }));
+      expect(authLogger.error).toHaveBeenCalledWith(
+        "Twitch Exchange Error",
+        expect.objectContaining({ statusCode: status })
+      );
+      expect(authLogger.warn).not.toHaveBeenCalledWith(
+        "Twitch Exchange Invalid Grant",
+        expect.anything()
+      );
+    });
 
     it("should still return 500 when Twitch responds 5xx", async () => {
       mockReq.body = { code: "auth_code" };

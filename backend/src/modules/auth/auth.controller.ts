@@ -220,10 +220,25 @@ export class AuthController {
         twitchResponse,
       };
 
-      // 第 6 輪審查 CN：Twitch 回 400/401 代表 code 無效（過期、已使用、重複送出），
+      // 第 6 輪審查 CN：Twitch 回 code 無效（過期、已使用、重複送出），
       // 是使用者端可重試的情況，不是伺服器錯誤：回 400 INVALID_GRANT 讓前端提示重新
       // 登入，log 降為 warn。
-      if (statusCode === 400 || statusCode === 401) {
+      // 第 6 輪審查 CO：只有 token 端點回 400 且 message 為 "Invalid authorization code"
+      // 才是 code 無效；redirect_uri 不一致、client_id 無效、userinfo 401 等設定錯誤
+      // 維持 error log + 500，避免被誤導成 code 過期而讓維運看不到。
+      const requestUrl = axios.isAxiosError(error) ? error.config?.url : undefined;
+      const twitchMessage =
+        twitchResponse && typeof twitchResponse === "object"
+          ? (twitchResponse as { message?: unknown }).message
+          : undefined;
+      const isInvalidGrant =
+        statusCode === 400 &&
+        typeof requestUrl === "string" &&
+        requestUrl.includes("/oauth2/token") &&
+        typeof twitchMessage === "string" &&
+        /invalid authorization code/i.test(twitchMessage);
+
+      if (isInvalidGrant) {
         authLogger.warn("Twitch Exchange Invalid Grant", logContext);
         return res.status(400).json({
           message: "Authorization code is invalid or expired",
