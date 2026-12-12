@@ -3,6 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { StreamSummaryCards } from '../components/StreamSummaryCards';
 import * as streamerApi from '@/lib/api/streamer';
 
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
 // Mock streamer API
 jest.mock('@/lib/api/streamer');
 
@@ -138,7 +142,7 @@ describe('StreamSummaryCards', () => {
 
     await waitFor(() => {
       // 檢查是否有 "估算" 文字
-      expect(screen.getAllByText(/估算/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/estimated/).length).toBeGreaterThan(0);
     });
   });
 

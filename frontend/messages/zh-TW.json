@@ -1,6 +1,19 @@
 {
   "common": {
     "loading": "載入中...",
+    "close": "關閉",
+    "estimated": "估算",
+    "estimatedValue": "此數值為估算值",
+    "openMenu": "開啟選單",
+    "switchLanguage": "切換語言",
+    "themeLight": "淺色",
+    "themeDark": "深色",
+    "themeSystem": "系統",
+    "switchToLight": "切換至淺色模式",
+    "switchToDark": "切換至深色模式",
+    "switchToTheme": "切換至{label}模式",
+    "loadingChart": "載入圖表中...",
+    "loadDataFailed": "無法載入數據",
     "error": "發生錯誤",
     "notifications": {
       "streamOnline": "開台啦！",

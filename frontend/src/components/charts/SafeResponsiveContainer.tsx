@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, ReactElement, cloneElement } from "react";
+import { useTranslations } from "next-intl";
 
 type ChartDimensionProps = {
   width?: number | string;
@@ -27,6 +28,7 @@ export function SafeResponsiveContainer({
   height = "100%",
   className,
 }: SafeChartContainerProps) {
+  const t = useTranslations("common");
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState<{
     width: number;
@@ -82,7 +84,7 @@ export function SafeResponsiveContainer({
     if (!dimensions) {
       return (
         <div className="flex items-center justify-center h-full text-slate-500 text-sm animate-pulse">
-          載入圖表中...
+          {t("loadingChart")}
         </div>
       );
     }

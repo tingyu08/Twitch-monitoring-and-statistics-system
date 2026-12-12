@@ -421,6 +421,8 @@ export default function ViewerSettingsPage() {
         {/* Message Alert */}
         {message && (
           <div
+            role={message.type === "success" ? "status" : "alert"}
+            aria-live={message.type === "success" ? "polite" : "assertive"}
             className={`p-4 rounded-xl backdrop-blur-sm border ${
               message.type === "success"
                 ? "bg-green-500/20 text-green-300 border-green-500/30"

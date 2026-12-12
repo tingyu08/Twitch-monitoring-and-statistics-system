@@ -8,6 +8,9 @@ import { redirectToLogin } from "./navigation";
 function AuthErrorContent() {
   const searchParams = useSearchParams();
   const reason = searchParams.get("reason") || "unknown";
+  // 第 6 輪審查 GC：此頁在 [locale] 之外無 i18n provider，依 NEXT_LOCALE cookie 選語言
+  const isEn =
+    typeof document !== "undefined" && /(?:^|;\s*)NEXT_LOCALE=en(?:;|$)/.test(document.cookie);
 
   const errorMessages: Record<string, { title: string; description: string }> = {
     internal_error: {
@@ -32,7 +35,15 @@ function AuthErrorContent() {
     },
   };
 
-  const error = errorMessages[reason] || errorMessages.unknown;
+  const errorMessagesEn: Record<string, { title: string; description: string }> = {
+    internal_error: { title: "Internal error", description: "An internal error occurred during authentication. Please try again later." },
+    authorization_failed: { title: "Authorization failed", description: "Twitch authorization could not be completed. Please make sure you granted the required permissions." },
+    callback_exception: { title: "Callback failed", description: "An error occurred while processing the Twitch callback. Please sign in again." },
+    token_exchange_failed: { title: "Token exchange failed", description: "Could not obtain an access token. Please try signing in again." },
+    unknown: { title: "Unknown error", description: "An unknown authentication error occurred. Please try again." },
+  };
+  const messages = isEn ? errorMessagesEn : errorMessages;
+  const error = messages[reason] || messages.unknown;
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center gap-6 px-4">
@@ -44,13 +55,13 @@ function AuthErrorContent() {
             href="/"
             className="px-6 py-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white transition-colors"
           >
-            返回首頁
+            {isEn ? "Back to home" : "返回首頁"}
           </Link>
           <button
             onClick={redirectToLogin}
             className="px-6 py-3 rounded-lg border border-purple-600 text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
           >
-            重新登入
+            {isEn ? "Sign in again" : "重新登入"}
           </button>
         </div>
       </div>

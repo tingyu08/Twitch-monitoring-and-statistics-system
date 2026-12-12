@@ -1,6 +1,19 @@
 {
   "common": {
     "loading": "Loading...",
+    "close": "Close",
+    "estimated": "Est.",
+    "estimatedValue": "This value is an estimate",
+    "openMenu": "Open menu",
+    "switchLanguage": "Switch language",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System",
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode",
+    "switchToTheme": "Switch to {label} mode",
+    "loadingChart": "Loading chart...",
+    "loadDataFailed": "Failed to load data",
     "error": "An error occurred",
     "notifications": {
       "streamOnline": "is live now!",

@@ -2,6 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeToggle, ThemeToggleSimple } from "../ThemeToggle";
 
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: { label?: string }) =>
+    values?.label ? `${key}:${values.label}` : key,
+}));
+
 const mockUseTheme = jest.fn();
 
 jest.mock("../ThemeProvider", () => ({
@@ -24,13 +29,13 @@ describe("ThemeToggle", () => {
 
     render(<ThemeToggle showLabel size="lg" />);
 
-    expect(screen.getByRole("button", { name: "切換至淺色模式" }).className).toContain("bg-white");
-    expect(screen.getByText("淺色")).toBeInTheDocument();
-    expect(screen.getByText("深色")).toBeInTheDocument();
-    expect(screen.getByText("系統")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "switchToTheme:themeLight" }).className).toContain("bg-white");
+    expect(screen.getByText("themeLight")).toBeInTheDocument();
+    expect(screen.getByText("themeDark")).toBeInTheDocument();
+    expect(screen.getByText("themeSystem")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "切換至深色模式" }));
-    await user.click(screen.getByRole("button", { name: "切換至系統模式" }));
+    await user.click(screen.getByRole("button", { name: "switchToTheme:themeDark" }));
+    await user.click(screen.getByRole("button", { name: "switchToTheme:themeSystem" }));
 
     expect(setTheme).toHaveBeenNthCalledWith(1, "dark");
     expect(setTheme).toHaveBeenNthCalledWith(2, "system");
@@ -46,7 +51,7 @@ describe("ThemeToggle", () => {
 
     render(<ThemeToggleSimple size="sm" />);
 
-    await user.click(screen.getByRole("button", { name: "切換至淺色模式" }));
+    await user.click(screen.getByRole("button", { name: "switchToLight" }));
 
     expect(setTheme).toHaveBeenCalledWith("light");
   });
@@ -61,7 +66,7 @@ describe("ThemeToggle", () => {
 
     render(<ThemeToggleSimple />);
 
-    await user.click(screen.getByRole("button", { name: "切換至深色模式" }));
+    await user.click(screen.getByRole("button", { name: "switchToDark" }));
 
     expect(setTheme).toHaveBeenCalledWith("dark");
   });
@@ -76,6 +81,6 @@ describe("ThemeToggle", () => {
 
     render(<ThemeToggle />);
 
-    expect(screen.getByRole("button", { name: "切換至系統模式" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "switchToTheme:themeLight" })).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@
 
 import { useTheme } from "./ThemeProvider";
 import { Sun, Moon, Monitor } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 interface ThemeToggleProps {
   showLabel?: boolean;
@@ -12,6 +13,7 @@ export function ThemeToggle({
   showLabel = false,
   size = "md",
 }: ThemeToggleProps) {
+  const t = useTranslations("common");
   const { theme, setTheme, resolvedTheme } = useTheme();
 
   const sizeClasses = {
@@ -27,9 +29,9 @@ export function ThemeToggle({
   };
 
   const themes = [
-    { value: "light" as const, icon: Sun, label: "淺色" },
-    { value: "dark" as const, icon: Moon, label: "深色" },
-    { value: "system" as const, icon: Monitor, label: "系統" },
+    { value: "light" as const, icon: Sun, label: t("themeLight") },
+    { value: "dark" as const, icon: Moon, label: t("themeDark") },
+    { value: "system" as const, icon: Monitor, label: t("themeSystem") },
   ];
 
   return (
@@ -48,7 +50,7 @@ export function ThemeToggle({
             }
           `}
           title={label}
-          aria-label={`切換至${label}模式`}
+          aria-label={t("switchToTheme", { label })}
         >
           <Icon size={iconSizes[size]} />
           {showLabel && <span className="ml-1 text-sm">{label}</span>}
@@ -64,6 +66,7 @@ export function ThemeToggleSimple({
 }: {
   size?: "sm" | "md" | "lg";
 }) {
+  const t = useTranslations("common");
   const { resolvedTheme, setTheme } = useTheme();
 
   const iconSizes = {
@@ -80,7 +83,7 @@ export function ThemeToggleSimple({
     <button
       onClick={toggleTheme}
       className="p-2 rounded-lg bg-gray-100 dark:bg-dark-card border border-gray-200 dark:border-dark-border text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-dark-hover transition-colors"
-      aria-label={`切換至${resolvedTheme === "dark" ? "淺色" : "深色"}模式`}
+      aria-label={resolvedTheme === "dark" ? t("switchToLight") : t("switchToDark")}
     >
       {resolvedTheme === "dark" ? (
         <Sun size={iconSizes[size]} />

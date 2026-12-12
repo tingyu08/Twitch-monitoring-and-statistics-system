@@ -84,7 +84,7 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="md:hidden p-2 rounded-lg bg-purple-100/50 dark:bg-dark-hover text-purple-900 dark:text-purple-300 hover:bg-purple-200 dark:hover:text-white transition-colors"
-            aria-label="開啟選單"
+            aria-label={t("common.openMenu")}
           >
             {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>

@@ -2,6 +2,10 @@ import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import { SafeResponsiveContainer } from "../SafeResponsiveContainer";
 
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
 type ResizeObserverCallback = ConstructorParameters<typeof ResizeObserver>[0];
 
 const mockDisconnect = jest.fn();
@@ -45,7 +49,7 @@ describe("SafeResponsiveContainer", () => {
       </SafeResponsiveContainer>
     );
 
-    expect(screen.getByText("載入圖表中...")).toBeInTheDocument();
+    expect(screen.getByText("loadingChart")).toBeInTheDocument();
   });
 
   it("clones the child with floored dimensions and skips duplicate updates", () => {
@@ -82,7 +86,7 @@ describe("SafeResponsiveContainer", () => {
       "SafeResponsiveContainer: Invalid children provided",
       null
     );
-    expect(screen.queryByText("載入圖表中...")).not.toBeInTheDocument();
+    expect(screen.queryByText("loadingChart")).not.toBeInTheDocument();
 
     warnSpy.mockRestore();
   });
@@ -102,7 +106,7 @@ describe("SafeResponsiveContainer", () => {
       );
     });
 
-    expect(screen.getByText("載入圖表中...")).toBeInTheDocument();
+    expect(screen.getByText("loadingChart")).toBeInTheDocument();
     expect(chartRender).not.toHaveBeenCalled();
   });
 

@@ -87,7 +87,7 @@ describe("DashboardHeader", () => {
 
     expect(screen.getByText("STREAMER DASHBOARD")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "開啟選單" }));
+    await user.click(screen.getByRole("button", { name: "common.openMenu" }));
 
     expect(screen.getByText("nav.switchRole")).toBeInTheDocument();
     expect(screen.getByText("nav.appearance")).toBeInTheDocument();
@@ -103,11 +103,11 @@ describe("DashboardHeader", () => {
     mockLogout.mockResolvedValue(undefined);
     render(<DashboardHeader variant="viewer" />);
 
-    await user.click(screen.getByRole("button", { name: "開啟選單" }));
+    await user.click(screen.getByRole("button", { name: "common.openMenu" }));
     await user.click(screen.getByText("nav.settings"));
     expect(mockPush).toHaveBeenCalledWith("/en/dashboard/viewer/settings");
 
-    await user.click(screen.getByRole("button", { name: "開啟選單" }));
+    await user.click(screen.getByRole("button", { name: "common.openMenu" }));
 
     await user.click(screen.getAllByText("common.logout")[0]);
 
@@ -119,7 +119,7 @@ describe("DashboardHeader", () => {
     const user = userEvent.setup();
     render(<DashboardHeader variant="viewer" />);
 
-    await user.click(screen.getByRole("button", { name: "開啟選單" }));
+    await user.click(screen.getByRole("button", { name: "common.openMenu" }));
     await user.hover(screen.getByRole("button", { name: "nav.streamerDashboard" }));
     await user.click(screen.getByRole("button", { name: "nav.streamerDashboard" }));
 

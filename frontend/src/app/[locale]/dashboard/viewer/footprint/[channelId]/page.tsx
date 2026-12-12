@@ -62,7 +62,7 @@ export default function ViewerFootprintPage() {
         setLayout(layoutData);
       } catch (err) {
         console.error(err);
-        setError("無法載入數據");
+        setError(t("common.loadDataFailed"));
       } finally {
         setLoading(false);
       }

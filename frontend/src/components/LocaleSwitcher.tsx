@@ -2,6 +2,7 @@ import { useRouter, usePathname, useParams } from "next/navigation";
 import { locales, type Locale } from "@/i18n";
 import { useTransition } from "react";
 import { Globe } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 const localeNames: Record<Locale, string> = {
   "zh-TW": "繁體中文",
@@ -9,6 +10,7 @@ const localeNames: Record<Locale, string> = {
 };
 
 export default function LocaleSwitcher() {
+  const t = useTranslations("common");
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams();
@@ -50,7 +52,7 @@ export default function LocaleSwitcher() {
         onChange={(e) => handleChange(e.target.value as Locale)}
         className="appearance-none bg-white/10 dark:bg-white/5 border border-purple-200 dark:border-white/10 rounded-lg py-1.5 pl-8 pr-8 text-sm theme-text-primary focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
         disabled={isPending}
-        aria-label="切換語言"
+        aria-label={t("switchLanguage")}
       >
         {locales.map((loc) => (
           <option

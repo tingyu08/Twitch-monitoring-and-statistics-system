@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslations } from "next-intl";
 
 interface StatCardProps {
   title: string;
@@ -15,6 +16,7 @@ export function StatCard({
   subtitle,
   isEstimated,
 }: StatCardProps) {
+  const t = useTranslations("common");
   const titleId = useId();
   const valueId = useId();
 
@@ -33,9 +35,9 @@ export function StatCard({
           <span
             className="px-2 py-1 text-xs bg-yellow-900/30 text-yellow-400 rounded border border-yellow-700"
             role="status"
-            aria-label="此數值為估算值"
+            aria-label={t("estimatedValue")}
           >
-            估算
+            {t("estimated")}
           </span>
         )}
       </div>

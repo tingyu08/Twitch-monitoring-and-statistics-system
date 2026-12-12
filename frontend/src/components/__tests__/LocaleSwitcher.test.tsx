@@ -2,6 +2,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LocaleSwitcher from "../LocaleSwitcher";
 
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
 const mockPush = jest.fn();
 let mockPathname = "/zh-TW/dashboard/viewer";
 let mockParams: { locale?: string } = { locale: "zh-TW" };
@@ -22,7 +26,7 @@ describe("LocaleSwitcher", () => {
   it("renders locale options and uses the current locale from params", () => {
     render(<LocaleSwitcher />);
 
-    expect(screen.getByRole("combobox", { name: "切換語言" })).toHaveValue("zh-TW");
+    expect(screen.getByRole("combobox", { name: "switchLanguage" })).toHaveValue("zh-TW");
     expect(screen.getByRole("option", { name: "繁體中文" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "English" })).toBeInTheDocument();
   });
@@ -31,7 +35,7 @@ describe("LocaleSwitcher", () => {
     const user = userEvent.setup();
     render(<LocaleSwitcher />);
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "切換語言" }), "en");
+    await user.selectOptions(screen.getByRole("combobox", { name: "switchLanguage" }), "en");
 
     expect(mockPush).toHaveBeenCalledWith("/en/dashboard/viewer");
   });
@@ -43,9 +47,9 @@ describe("LocaleSwitcher", () => {
 
     render(<LocaleSwitcher />);
 
-    expect(screen.getByRole("combobox", { name: "切換語言" })).toHaveValue("zh-TW");
+    expect(screen.getByRole("combobox", { name: "switchLanguage" })).toHaveValue("zh-TW");
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "切換語言" }), "en");
+    await user.selectOptions(screen.getByRole("combobox", { name: "switchLanguage" }), "en");
 
     expect(mockPush).toHaveBeenCalledWith("/en/dashboard/viewer");
   });
