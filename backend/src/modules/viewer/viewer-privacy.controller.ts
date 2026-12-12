@@ -273,6 +273,8 @@ export class ViewerPrivacyController {
 
       // 第 6 輪審查 BL：未同意者的 lookup sentinel 為 10 分鐘，同意後立刻失效
       viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
+      // 第 6 輪審查 HA：auth snapshot 的 consentedAt 也要失效
+      invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
 
       // 記錄審計日誌
       await prisma.privacyAuditLog.create({
