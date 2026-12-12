@@ -20,9 +20,19 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-// 直通，不重試：寫入失敗要立即拋出。
+// 第 6 輪審查 FV：mock 帶真重試語意（可重試錯誤重跑 operation），
+// 否則 cheer create 改回包重試也測不出來（FS regression 防護）
 jest.mock("../../utils/db-retry", () => ({
-  retryDatabaseOperation: (operation: () => Promise<unknown>) => operation(),
+  retryDatabaseOperation: async (operation: () => Promise<unknown>) => {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof Error && /timeout|econnreset/i.test(error.message)) {
+        return operation();
+      }
+      throw error;
+    }
+  },
 }));
 
 jest.mock("../../utils/dynamic-import", () => ({
@@ -115,6 +125,18 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
       expect(prisma.$executeRaw as jest.Mock).not.toHaveBeenCalled();
       expect(service.incrementCheerDailyAgg).toBeUndefined();
+      // 第 6 輪審查 FV/FS：create 失敗不重試（無冪等鍵，重試會重複計 bits）
+      db.cheerEvent.create.mockClear();
+      db.cheerEvent.create.mockRejectedValue(new Error("timeout"));
+      await service.handleChannelCheer({
+        broadcasterId: "b-1",
+        broadcasterDisplayName: "SomeStreamer",
+        userId: "u-1",
+        userDisplayName: "SecretViewer",
+        bits: 100,
+        isAnonymous: false,
+      });
+      expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
       expect(service.flushCheerDailyAggBuffer).toBeUndefined();
     } finally {
       jest.useRealTimers();

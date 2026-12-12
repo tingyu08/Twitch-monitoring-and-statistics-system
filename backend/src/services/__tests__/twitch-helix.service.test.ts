@@ -360,6 +360,20 @@ describe("TwurpleHelixService", () => {
       expect(logger.error).toHaveBeenCalled();
     });
 
+    // 第 6 輪審查 FV/FT：Helix 不回應時 Strict 版 15 秒逾時 reject
+    it("getStreamsByUserIdsStrict rejects with timeout when Helix never responds", async () => {
+      jest.useFakeTimers();
+      try {
+        mockStreamsApi.getStreamsByUserIds.mockReturnValue(new Promise(() => undefined));
+        const pending = twurpleHelixService.getStreamsByUserIdsStrict(["1"]);
+        const assertion = expect(pending).rejects.toThrow(/timed out/i);
+        await jest.advanceTimersByTimeAsync(15000);
+        await assertion;
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("getStreamsByUserIdsStrict throws on exception instead of returning empty", async () => {
       mockStreamsApi.getStreamsByUserIds.mockRejectedValue(new Error("boom"));
 
