@@ -24,6 +24,8 @@ export function GameStatsChart({
   const [internalData, setInternalData] = useState<GameStats[]>([]);
   const [internalLoading, setInternalLoading] = useState(true);
   const [error, setError] = useState(false);
+  // 第 6 輪審查 II：重試只重跑這個 fetch，不整頁 reload
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     // 如果有傳外部數據，就不需要自己抓
@@ -31,10 +33,12 @@ export function GameStatsChart({
 
     let mounted = true;
     setInternalLoading(true);
+    setError(false);
     getStreamerGameStats(range)
       .then((res) => {
         if (mounted) {
           setInternalData(res);
+          setError(false);
           setInternalLoading(false);
         }
       })
@@ -47,15 +51,16 @@ export function GameStatsChart({
     return () => {
       mounted = false;
     };
-  }, [range, externalData]);
+  }, [range, externalData, retryKey]);
 
   const isLoading = externalData ? externalLoading : internalLoading;
   const displayData = externalData || internalData;
 
   if (isLoading) return <ChartLoading />;
-  // Simple retry by callback
-  if (error)
-    return <ChartError error={t("noGameStats")} onRetry={() => window.location.reload()} />;
+  if (error && !externalData)
+    return (
+      <ChartError error={t("noGameStats")} onRetry={() => setRetryKey((k) => k + 1)} />
+    );
   if (displayData.length === 0) return <ChartEmpty description={t("noGameStatsDesc")} />;
 
   // Take top 5
