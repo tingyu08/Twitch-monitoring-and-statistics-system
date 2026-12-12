@@ -7,6 +7,9 @@
  * 與帳號刪除共用：原本在 account-deletion.service.ts 的同名函式移過來。
  *
  * 注意：DB 裡的 token 列由呼叫端自行刪除，這裡只讓 Twitch 端的 token 失效。
+ * 第 6 輪審查 GE：呼叫端同時傳 access 與 refresh token 逐一撤銷。
+ * access token 約 4 小時過期，過期 token 撤銷回 400 且 refresh token
+ * （confidential client 不過期）仍有效；撤銷 refresh token 才能真正斷開。
  * 函式本身不會 reject（每筆 token 各包 try/catch，clientId 缺失時直接 return）。
  */
 import { logger } from "../utils/logger";
