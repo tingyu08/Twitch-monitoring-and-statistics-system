@@ -39,6 +39,7 @@
     "authErrors": {
       "authorizationFailed": "You cancelled the Twitch authorization, or an error occurred during authorization.",
       "callbackException": "An error occurred while processing login. Please try again later.",
+      "invalidGrant": "Your login link has expired or was already used. Please sign in again.",
       "unknown": "An unknown error occurred during login."
     }
   },

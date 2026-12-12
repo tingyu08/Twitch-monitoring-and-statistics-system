@@ -1462,10 +1462,14 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     const service = new TwurpleChatService();
     const initSpy = jest
       .spyOn(service as any, "initializeInternal")
-      .mockResolvedValue(undefined);
+      .mockImplementation(async () => {
+        (service as any).isConnected = true;
+      });
 
     await service.initialize();
 
+    // 第 6 輪審查 CN：連線成功即非不可用
+    expect(service.isUnavailable()).toBe(false);
     expect(prisma.twitchToken.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -1503,9 +1507,13 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
     const service = new TwurpleChatService();
     const initSpy = jest.spyOn(service as any, "initializeInternal");
+    // 第 6 輪審查 CN：初始化前（啟動中）不算不可用，避免剛啟動誤報 degraded
+    expect(service.isUnavailable()).toBe(false);
 
     await service.initialize();
 
+    // 第 6 輪審查 CN：停用後回報不可用，/api/health 據此標 degraded
+    expect(service.isUnavailable()).toBe(true);
     expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
     expect(initSpy).not.toHaveBeenCalled();
     expect((service as any).retryTimer).toBeNull();

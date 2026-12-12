@@ -121,6 +121,14 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.callbackException")).toBeInTheDocument();
       });
 
+      // 第 6 輪審查 CN：code 無效/過期時提示重新登入
+      mockGet.mockReturnValue("invalid_grant");
+      rerender(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrors.invalidGrant")).toBeInTheDocument();
+      });
+
       mockGet.mockReturnValue("something_else");
       rerender(<LandingPage />);
 

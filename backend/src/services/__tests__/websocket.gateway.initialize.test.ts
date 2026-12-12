@@ -23,7 +23,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import { Server } from "socket.io";
 import * as redisClient from "../../utils/redis-client";
 import { logger } from "../../utils/logger";
-import { WebSocketGateway } from "../websocket.gateway";
+import { attachRedisStateLogging, WebSocketGateway } from "../websocket.gateway";
 
 describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   const createIo = () => ({
@@ -150,11 +150,16 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       on: jest.fn(),
       connect: jest.fn().mockRejectedValue(new Error("connect failed")),
       quit: jest.fn().mockResolvedValue(undefined),
+      disconnect: jest.fn(),
     };
     const subClient = {
       on: jest.fn(),
       connect: jest.fn().mockResolvedValue(undefined),
       quit: jest.fn().mockResolvedValue(undefined),
+      // 第 6 輪審查 CN：disconnect 丟錯也不能讓 setup 炸掉
+      disconnect: jest.fn(() => {
+        throw new Error("already closed");
+      }),
     };
     const baseClient = {
       duplicate: jest
@@ -174,6 +179,9 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       "啟用 Redis adapter 失敗，改用單機模式",
       expect.any(Error)
     );
+     // 第 6 輪審查 CN：失敗時關掉 duplicate client，避免背景無限重連洩漏連線
+    expect(pubClient.disconnect).toHaveBeenCalledTimes(1);
+    expect(subClient.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it("setupRedisAdapter returns early when io is missing", async () => {
@@ -242,5 +250,49 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     expect(logger.warn).toHaveBeenCalledWith("WebSocket", "Redis 發送端錯誤", pubErr);
     expect(logger.warn).toHaveBeenCalledWith("WebSocket", "Redis 訂閱端錯誤", subErr);
+  });
+
+  // 第 6 輪審查 CN：斷線期間 close/error 只在狀態轉換時 log，error 節流。
+  it("attachRedisStateLogging logs only state transitions and throttles errors", () => {
+    const handlers: Record<string, (arg?: unknown) => void> = {};
+    const client = {
+      on: jest.fn((event: string, cb: (arg?: unknown) => void) => {
+        handlers[event] = cb;
+      }),
+    };
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+
+    attachRedisStateLogging(client as any, "發送端", 60_000);
+
+    // 模擬斷線期間重試 3 輪（每輪 close + error）
+    for (let i = 0; i < 3; i += 1) {
+      nowSpy.mockReturnValue(1_000_000 + i * 2_000);
+      handlers.close();
+      handlers.error(new Error("ECONNREFUSED"));
+    }
+    const warnCalls = (logger.warn as jest.Mock).mock.calls;
+    expect(warnCalls.filter((c) => c[1] === "Redis 發送端連線中斷，等待自動重連")).toHaveLength(1);
+    expect(warnCalls.filter((c) => c[1] === "Redis 發送端錯誤")).toHaveLength(1);
+
+    // 超過節流間隔才再 log 一次 error
+    nowSpy.mockReturnValue(1_000_000 + 61_000);
+    handlers.error(new Error("ECONNREFUSED"));
+    expect(
+      (logger.warn as jest.Mock).mock.calls.filter((c) => c[1] === "Redis 發送端錯誤")
+    ).toHaveLength(2);
+
+    // 恢復時 info 一次；未斷線時的 ready 不 log
+    handlers.ready();
+    handlers.ready();
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.info).toHaveBeenCalledWith("WebSocket", "Redis 發送端已重新連線");
+
+    // 再次斷線要重新 warn
+    handlers.close();
+    expect(
+      (logger.warn as jest.Mock).mock.calls.filter(
+        (c) => c[1] === "Redis 發送端連線中斷，等待自動重連"
+      )
+    ).toHaveLength(2);
   });
 });

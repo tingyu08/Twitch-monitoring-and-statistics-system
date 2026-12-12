@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { twurpleVideoService } from "../../services/twitch-video.service";
 import { cacheManager } from "../../utils/cache-manager";
+import { logger } from "../../utils/logger";
 
 export interface StreamerSummary {
   totalStreamHours: number;
@@ -68,6 +69,25 @@ function toDateKey(value: string | Date): string {
 }
 
 const HEATMAP_AGGREGATE_MAX_AGE_MS = 10 * 60 * 1000;
+
+// 第 6 輪審查 CN：heatmap 的降級路徑（讀/寫聚合表、SQL 改走 fallback）以前空 catch
+// 吞錯，聚合表壞掉或 SQL 出錯完全看不到。改為記 warn，同一種失敗每分鐘最多一行，
+// 避免每次請求都洗版。
+const HEATMAP_WARN_INTERVAL_MS = 60_000;
+const heatmapWarnLastLoggedAt = new Map<string, number>();
+
+function warnHeatmapThrottled(kind: string, message: string, error: unknown): void {
+  const now = Date.now();
+  const last = heatmapWarnLastLoggedAt.get(kind) ?? 0;
+  if (now - last < HEATMAP_WARN_INTERVAL_MS) return;
+  heatmapWarnLastLoggedAt.set(kind, now);
+  logger.warn("StreamerHeatmap", message, error);
+}
+
+/** 僅供測試重設節流狀態。 */
+export function resetHeatmapWarnThrottleForTests(): void {
+  heatmapWarnLastLoggedAt.clear();
+}
 
 function resolveRangeDays(range: string): number {
   if (range === "7d") return 7;
@@ -311,7 +331,8 @@ async function loadHeatmapAggregate(
     }));
 
     return buildHeatmapResponseFromCells(range, data);
-  } catch {
+  } catch (error) {
+    warnHeatmapThrottled("loadAggregate", "讀取 heatmap 聚合表失敗，改為即時計算", error);
     return null;
   }
 }
@@ -340,8 +361,9 @@ async function persistHeatmapAggregate(
         "totalHours" = excluded."totalHours",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
-  } catch {
+  } catch (error) {
     // 聚合表不存在或寫入失敗時，不影響主流程
+    warnHeatmapThrottled("persistAggregate", "寫入 heatmap 聚合表失敗", error);
   }
 }
 
@@ -621,7 +643,8 @@ export async function getStreamerHeatmap(
   let response: HeatmapResponse;
   try {
     response = await buildHeatmapFromSessionsSql(channel.id, cutoffDate, range);
-  } catch {
+  } catch (error) {
+    warnHeatmapThrottled("sql", "heatmap SQL 聚合失敗，改用 fallback 計算", error);
     response = await buildHeatmapFromSessionsFallback(channel.id, cutoffDate, range);
   }
   await persistHeatmapAggregate(channel.id, range, response.data);

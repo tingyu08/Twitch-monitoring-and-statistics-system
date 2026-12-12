@@ -22,6 +22,16 @@ let lastDbCheckSuccess = false;
 const DB_CHECK_CACHE_MS = 30 * 1000; // 30 秒快取
 
 /**
+ * 第 6 輪審查 CN：degraded 每次即時計算。除了啟動失敗的元件，production 下
+ * 聊天監聽停用（未設 bot）、連線失敗或斷線也算 degraded。開發環境常不設 bot，
+ * 不納入聊天狀態以免誤報。
+ */
+function computeDegraded(): boolean {
+  if (isStartupDegraded()) return true;
+  return process.env.NODE_ENV === "production" && twurpleChatService.isUnavailable();
+}
+
+/**
  * 超輕量級 Ping 端點（給 UptimeRobot 使用）
  * GET /api/health/ping
  *
@@ -55,7 +65,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     if (now - lastDbCheckTime < DB_CHECK_CACHE_MS && lastDbCheckSuccess) {
       return res.json({
         status: "healthy",
-        degraded: isStartupDegraded(),
+        degraded: computeDegraded(),
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
         cached: true,
@@ -76,7 +86,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
 
     res.json({
       status: "healthy",
-      degraded: isStartupDegraded(),
+      degraded: computeDegraded(),
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
       cached: false,
@@ -89,7 +99,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     logger.error("Health", "基本健康檢查失敗", error);
     res.status(503).json({
       status: "unhealthy",
-      degraded: isStartupDegraded(),
+      degraded: computeDegraded(),
       timestamp: new Date().toISOString(),
       error: "Database connection failed",
     });

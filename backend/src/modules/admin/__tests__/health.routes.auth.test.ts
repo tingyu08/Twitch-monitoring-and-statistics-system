@@ -22,6 +22,7 @@ jest.mock("../../../services/chat-listener-manager", () => ({
 jest.mock("../../../services/twitch-chat.service", () => ({
   twurpleChatService: {
     getStatus: jest.fn().mockReturnValue({ connected: true, channelCount: 3 }),
+    isUnavailable: jest.fn().mockReturnValue(false),
   },
 }));
 

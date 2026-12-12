@@ -68,7 +68,9 @@ function LandingPageContent() {
               ? t("home.authErrors.authorizationFailed")
               : authError === "callback_exception"
                 ? t("home.authErrors.callbackException")
-                : t("home.authErrors.unknown")}
+                : authError === "invalid_grant" // 第 6 輪審查 CN
+                  ? t("home.authErrors.invalidGrant")
+                  : t("home.authErrors.unknown")}
           </p>
         </div>
       )}

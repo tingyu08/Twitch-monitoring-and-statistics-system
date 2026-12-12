@@ -60,6 +60,19 @@ export async function GET(request: NextRequest) {
     });
 
     if (!exchangeResponse.ok) {
+      // 第 6 輪審查 CN：後端以 400 INVALID_GRANT 表示 code 無效/過期/已使用，
+      // 導回首頁提示重新登入，不當成伺服器錯誤。
+      if (exchangeResponse.status === 400) {
+        const body = (await exchangeResponse.json().catch(() => null)) as {
+          code?: unknown;
+        } | null;
+        if (body?.code === "INVALID_GRANT") {
+          console.warn("[Auth Callback] Authorization code invalid or expired");
+          return withNoStore(
+            NextResponse.redirect(new URL("/?authError=invalid_grant", request.url))
+          );
+        }
+      }
       console.error("[Auth Callback] Token exchange failed", exchangeResponse.status);
       return withNoStore(NextResponse.redirect(new URL("/?authError=exchange_failed", request.url)));
     }

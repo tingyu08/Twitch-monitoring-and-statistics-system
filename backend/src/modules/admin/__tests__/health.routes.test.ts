@@ -15,6 +15,7 @@ jest.mock("../../../services/chat-listener-manager", () => ({
 jest.mock("../../../services/twitch-chat.service", () => ({
   twurpleChatService: {
     getStatus: jest.fn().mockReturnValue({ connected: true, channelCount: 3 }),
+    isUnavailable: jest.fn().mockReturnValue(false),
   },
 }));
 
@@ -129,6 +130,45 @@ describe("health.routes", () => {
       markStartupSuccess("eventsub");
       const res = await request(app).get("/api/health/");
       expect(res.body.degraded).toBe(false);
+    });
+
+    // 第 6 輪審查 CN：production 下聊天監聽停用（如未設 TWITCH_CHAT_BOT_STREAMER_ID）
+    // 或斷線要即時反映 degraded；開發環境未設 bot 不誤報。
+    describe("chat listener availability (CN)", () => {
+      const originalNodeEnv = process.env.NODE_ENV;
+      const getChatMock = () =>
+        (
+          jest.requireMock("../../../services/twitch-chat.service") as {
+            twurpleChatService: { isUnavailable: jest.Mock };
+          }
+        ).twurpleChatService.isUnavailable;
+
+      afterEach(() => {
+        process.env.NODE_ENV = originalNodeEnv;
+        getChatMock().mockReturnValue(false);
+      });
+
+      it("reports degraded=true in production when chat bot is not configured", async () => {
+        process.env.NODE_ENV = "production";
+        getChatMock().mockReturnValue(true);
+        const res = await request(app).get("/api/health/");
+        expect(res.status).toBe(200);
+        expect(res.body.degraded).toBe(true);
+      });
+
+      it("does not report degraded in development when chat bot is not configured", async () => {
+        process.env.NODE_ENV = "development";
+        getChatMock().mockReturnValue(true);
+        const res = await request(app).get("/api/health/");
+        expect(res.body.degraded).toBe(false);
+      });
+
+      it("reports degraded=false in production once chat is connected", async () => {
+        process.env.NODE_ENV = "production";
+        getChatMock().mockReturnValue(false);
+        const res = await request(app).get("/api/health/");
+        expect(res.body.degraded).toBe(false);
+      });
     });
 
     it("returns 503 unhealthy when db check fails (cache expired)", async () => {

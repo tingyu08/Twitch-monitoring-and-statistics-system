@@ -57,6 +57,17 @@ CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署�
 CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的兩支 shell 測試，但只驗 repo 內的
 版本，不會驗證 VPS 上已安裝的那份。
 
+## 部署前檢查清單（第 6 輪審查 CN）
+
+VPS 上的 `~/twitch/.env`（不在 repo 裡）部署前確認：
+
+- **`TWITCH_CHAT_BOT_STREAMER_ID` 必設**：聊天 bot 使用的實況主 ID（`Streamer.id`，
+  該實況主需已登入過、資料庫有有效 token）。未設定時聊天室監聽停用（第 6 輪審查 CI，
+  不會借用任何使用者的 token），production 下 `/api/health` 會回 `degraded: true`。
+  `degraded` 不影響部署健康檢查（仍回 200），所以漏設不會擋下部署，部署後請確認
+  `/api/health` 的 `degraded` 為 `false`。
+- production 不要設 `TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN`（production 下本來就會忽略）。
+
 ## 手動重新部署
 
 ```sh

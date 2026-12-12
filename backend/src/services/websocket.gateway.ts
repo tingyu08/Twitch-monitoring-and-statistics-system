@@ -27,6 +27,39 @@ function parseChannelId(payload: unknown): string | null {
   return isValidChannelId(channelId) ? channelId : null;
 }
 
+// 第 6 輪審查 CN：Redis adapter client 的 error log 節流間隔。
+const REDIS_ERROR_LOG_INTERVAL_MS = 60_000;
+
+/**
+ * 第 6 輪審查 CN：只在連線狀態轉換（up→down、down→up）時 log；斷線期間
+ * 每次重試的 close/error 不再逐筆 WARN，error 每個 client 最多每分鐘一行。
+ */
+export function attachRedisStateLogging(
+  client: Pick<Redis, "on">,
+  label: string,
+  intervalMs = REDIS_ERROR_LOG_INTERVAL_MS
+): void {
+  let down = false;
+  let lastErrorLogAt = 0;
+  client.on("error", (err: unknown) => {
+    const now = Date.now();
+    if (now - lastErrorLogAt < intervalMs) return;
+    lastErrorLogAt = now;
+    logger.warn("WebSocket", `Redis ${label}錯誤`, err);
+  });
+  client.on("close", () => {
+    if (down) return;
+    down = true;
+    logger.warn("WebSocket", `Redis ${label}連線中斷，等待自動重連`);
+  });
+  client.on("ready", () => {
+    if (!down) return;
+    down = false;
+    lastErrorLogAt = 0;
+    logger.info("WebSocket", `Redis ${label}已重新連線`);
+  });
+}
+
 interface ViewerChannelStats {
   channelId: string;
   messageCount: number;
@@ -125,21 +158,19 @@ export class WebSocketGateway {
     const baseClient = getRedisClient();
     if (!baseClient) return;
 
+    let pubClient: Redis | null = null;
+    let subClient: Redis | null = null;
     try {
-      const pubClient = baseClient.duplicate({ lazyConnect: true });
-      const subClient = baseClient.duplicate({ lazyConnect: true });
+      pubClient = baseClient.duplicate({ lazyConnect: true });
+      subClient = baseClient.duplicate({ lazyConnect: true });
 
-      // 持久 error handler，避免 unhandled error 崩潰進程
-      pubClient.on("error", (err) => logger.warn("WebSocket", "Redis 發送端錯誤", err));
-      subClient.on("error", (err) => logger.warn("WebSocket", "Redis 訂閱端錯誤", err));
-
-      // 第 3 輪審查 M4：重連狀態可見性。duplicate 繼承 base client 的
-      // retryStrategy 會自己重連（subscriber 的 autoResubscribe 預設 true，
-      // 重連後自動重新訂閱、廣播自行恢復），這裡只補狀態 log。
-      pubClient.on("close", () => logger.warn("WebSocket", "Redis 發送端連線中斷，等待自動重連"));
-      pubClient.on("ready", () => logger.info("WebSocket", "Redis 發送端已重新連線"));
-      subClient.on("close", () => logger.warn("WebSocket", "Redis 訂閱端連線中斷，等待自動重連"));
-      subClient.on("ready", () => logger.info("WebSocket", "Redis 訂閱端已重新連線"));
+      // 持久 error handler（避免 unhandled error 崩潰進程）與第 3 輪審查 M4 的重連狀態 log。
+      // duplicate 繼承 base client 的 retryStrategy 會自己重連（subscriber 的
+      // autoResubscribe 預設 true，重連後自動重新訂閱、廣播自行恢復）。
+      // 第 6 輪審查 CN：斷線期間每次重試都會觸發 close/error，舊寫法每 2 秒 4 行 WARN
+      // 洗版。改為只在狀態轉換時 log，error 另行節流。
+      attachRedisStateLogging(pubClient, "發送端");
+      attachRedisStateLogging(subClient, "訂閱端");
 
       await Promise.all([pubClient.connect(), subClient.connect()]);
 
@@ -149,6 +180,14 @@ export class WebSocketGateway {
       logger.info("WebSocket", "Redis adapter 已啟用，可進行跨實例廣播");
     } catch (error) {
       logger.warn("WebSocket", "啟用 Redis adapter 失敗，改用單機模式", error);
+      // 第 6 輪審查 CN：失敗時關掉 duplicate client，否則它們會在背景無限重連並持續洩漏連線。
+      for (const client of [pubClient, subClient]) {
+        try {
+          client?.disconnect();
+        } catch (disconnectError) {
+          logger.debug("WebSocket", "關閉 Redis duplicate client 失敗", disconnectError);
+        }
+      }
     }
   }
 

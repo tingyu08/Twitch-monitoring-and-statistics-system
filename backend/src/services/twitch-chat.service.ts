@@ -62,6 +62,8 @@ export class TwurpleChatService {
   private isConnected = false;
   private notInitializedWarned = false; // 避免重複警告
   private reconnectInFlight = false;
+  // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
+  private initAttempted = false;
 
   // 熱度追蹤：channelName -> timestamps[]
   private messageTimestamps: Map<string, number[]> = new Map();
@@ -197,6 +199,7 @@ export class TwurpleChatService {
     // 第 5 輪審查 AS：先設旗標再 await 檢查，否則兩個 initialize 同時
     // 進來都會通過防重入、交錯 quit 對方的 client。
     this.initializing = true;
+    this.initAttempted = true;
     try {
     // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
     // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
@@ -936,6 +939,15 @@ export class TwurpleChatService {
       channels: Array.from(this.channels),
       channelCount: this.channels.size,
     };
+  }
+
+  /**
+   * 第 6 輪審查 CN：聊天監聽是否處於不可用狀態（已初始化過、目前不在初始化中、
+   * 卻沒有連線）。涵蓋未設 TWITCH_CHAT_BOT_STREAMER_ID、找不到 token、缺 client
+   * 憑證、連線失敗與執行中斷線。尚未初始化（啟動中）不算，避免剛啟動就誤報。
+   */
+  public isUnavailable(): boolean {
+    return this.initAttempted && !this.initializing && !this.isConnected;
   }
 
   /**

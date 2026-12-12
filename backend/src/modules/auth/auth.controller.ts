@@ -211,14 +211,27 @@ export class AuthController {
         axios.isAxiosError(error) &&
         (error.code === "ECONNABORTED" || errorMessage.toLowerCase().includes("timeout"));
 
-      authLogger.error("Twitch Exchange Error", {
+      const logContext = {
         errorMessage,
         statusCode,
         errorCode,
         requestRedirectUri: redirectUri || env.twitchRedirectUri,
         codeLength: code?.length,
         twitchResponse,
-      });
+      };
+
+      // 第 6 輪審查 CN：Twitch 回 400/401 代表 code 無效（過期、已使用、重複送出），
+      // 是使用者端可重試的情況，不是伺服器錯誤：回 400 INVALID_GRANT 讓前端提示重新
+      // 登入，log 降為 warn。
+      if (statusCode === 400 || statusCode === 401) {
+        authLogger.warn("Twitch Exchange Invalid Grant", logContext);
+        return res.status(400).json({
+          message: "Authorization code is invalid or expired",
+          code: "INVALID_GRANT",
+        });
+      }
+
+      authLogger.error("Twitch Exchange Error", logContext);
 
       if (isTimeout) {
         return res.status(504).json({ message: "Token exchange timeout, please retry" });

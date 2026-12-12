@@ -404,6 +404,56 @@ describe("AuthController", () => {
       expect(jsonMock).toHaveBeenCalledWith({ message: "Token exchange failed" });
     });
 
+    // 第 6 輪審查 CN：Twitch 回 400/401（code 無效/過期/已用）不是伺服器錯誤。
+    it.each([400, 401])(
+      "should return 400 INVALID_GRANT and log warn when Twitch responds %i",
+      async (twitchStatus) => {
+        mockReq.body = { code: "used_code" };
+        mockReq.cookies = {};
+
+        const invalidGrantError = {
+          message: `Request failed with status code ${twitchStatus}`,
+          code: "ERR_BAD_REQUEST",
+          isAxiosError: true,
+          response: { status: twitchStatus, data: { message: "Invalid authorization code" } },
+        };
+        (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue(
+          invalidGrantError
+        );
+        (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+
+        await controller.exchange(mockReq as Request, mockRes as Response);
+
+        expect(statusMock).toHaveBeenCalledWith(400);
+        expect(jsonMock).toHaveBeenCalledWith(
+          expect.objectContaining({ code: "INVALID_GRANT" })
+        );
+        expect(authLogger.warn).toHaveBeenCalledWith(
+          "Twitch Exchange Invalid Grant",
+          expect.objectContaining({ statusCode: twitchStatus })
+        );
+        expect(authLogger.error).not.toHaveBeenCalled();
+      }
+    );
+
+    it("should still return 500 when Twitch responds 5xx", async () => {
+      mockReq.body = { code: "auth_code" };
+      mockReq.cookies = {};
+
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue({
+        message: "Request failed with status code 503",
+        code: "ERR_BAD_RESPONSE",
+        isAxiosError: true,
+        response: { status: 503, data: {} },
+      });
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+
+      await controller.exchange(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(500);
+      expect(authLogger.error).toHaveBeenCalledWith("Twitch Exchange Error", expect.anything());
+    });
+
     it("should return 504 on timeout axios error", async () => {
       mockReq.body = { code: "auth_code" };
       mockReq.cookies = {};

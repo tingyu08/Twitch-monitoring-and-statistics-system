@@ -8,10 +8,12 @@ import {
   getChannelGameStatsAndViewerTrends,
   getStreamerVideos,
   getStreamerClips,
+  resetHeatmapWarnThrottleForTests,
 } from "../streamer.service";
 import { prisma } from "../../../db/prisma";
 import { cacheManager } from "../../../utils/cache-manager";
 import { twurpleVideoService } from "../../../services/twitch-video.service";
+import { logger } from "../../../utils/logger";
 
 // Mock @prisma/client so Prisma.sql tagged template literal works without a real DB
 jest.mock("@prisma/client", () => {
@@ -562,6 +564,34 @@ describe("StreamerService", () => {
       const res = await getStreamerHeatmap("s1_agg_error", "30d");
 
       expect(res.data).toHaveLength(7 * 24);
+    });
+
+    // 第 6 輪審查 CN：降級路徑不再空 catch 吞錯，記 warn 且節流。
+    it("should log throttled warnings when aggregate read/write and SQL build fail", async () => {
+      resetHeatmapWarnThrottleForTests();
+      const warnSpy = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.$executeRaw as jest.Mock).mockRejectedValue(new Error("persist failed"));
+
+      for (let i = 0; i < 2; i += 1) {
+        (prisma.$queryRaw as jest.Mock)
+          .mockRejectedValueOnce(new Error("aggregate query failed"))
+          .mockRejectedValueOnce(new Error("SQL failed"));
+        const res = await getStreamerHeatmap(`s1_warn_${i}`, "30d");
+        expect(res.data).toHaveLength(7 * 24);
+      }
+
+      const messages = warnSpy.mock.calls
+        .filter((call) => call[0] === "StreamerHeatmap")
+        .map((call) => call[1]);
+      // 每種失敗各一行，第二次請求在節流期間內不再重複
+      expect(messages).toEqual([
+        "讀取 heatmap 聚合表失敗，改為即時計算",
+        "heatmap SQL 聚合失敗，改用 fallback 計算",
+        "寫入 heatmap 聚合表失敗",
+      ]);
+      warnSpy.mockRestore();
     });
 
     it("should use 7d range correctly", async () => {
