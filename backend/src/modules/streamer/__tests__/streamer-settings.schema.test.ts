@@ -77,6 +77,28 @@ describe("streamer-settings.schema", () => {
       expect(parse(["#hashtag"]).success).toBe(false);
       expect(parse(["emoji\u{1F600}"]).success).toBe(false);
     });
+
+    // 第 6 輪審查 EF：印地/泰文含組合記號（\p{M}）要能通過；NFC 正規化後比 code point 數。
+    it.each(schemas)("%s accepts combining marks and NFC-normalizes", (_name, parse) => {
+      const hindi = "हिंदी";
+      const thai = "นักเล่น";
+      const result = parse([hindi, thai, "Café"]);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.tags).toEqual([hindi, thai, "Café"]);
+      }
+    });
+
+    it.each(schemas)("%s limits tags to 25 characters after NFC", (_name, parse) => {
+      // 25 個分解形 e+U+0301（UTF-16 長度 50）NFC 後為 25 字，應通過。
+      expect(parse(["é".repeat(25)]).success).toBe(true);
+      // 擴充平面字每字 UTF-16 長度 2，以 code point 計 25 字應通過、26 字擋下。
+      expect(parse(["\u{20000}".repeat(25)]).success).toBe(true);
+      expect(parse(["\u{20000}".repeat(26)]).success).toBe(false);
+      expect(parse(["a".repeat(26)]).success).toBe(false);
+      expect(parse(["   "]).success).toBe(false);
+      expect(parse(["́"]).success).toBe(true);
+    });
   });
 
   // 第 6 輪審查 CG N2：Twitch 合法語言碼（含小寫地區碼、asl、other）要能通過。

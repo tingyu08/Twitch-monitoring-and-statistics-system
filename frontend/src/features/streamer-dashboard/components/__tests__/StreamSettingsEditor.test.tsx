@@ -525,6 +525,25 @@ describe("StreamSettingsEditor", () => {
     fireEvent.keyDown(tagInput, { key: "Enter", code: "Enter", charCode: 13, preventDefault: jest.fn() });
     expect(screen.getAllByText("alpha")).toHaveLength(1);
 
+    // 第 6 輪審查 EF：含組合記號的印地文 tag 可加入，分解形輸入以 NFC 儲存；
+    // 長度以 NFC 後 code point 計，超過 25 或含符號則擋下。
+    const addTag = (value: string) => {
+      fireEvent.change(tagInput, { target: { value } });
+      fireEvent.keyDown(tagInput, { key: "Enter", code: "Enter", charCode: 13 });
+    };
+    addTag("हिंदी");
+    expect(screen.getByText("हिंदी")).toBeInTheDocument();
+    addTag("Café");
+    expect(screen.getByText("Café")).toBeInTheDocument();
+    addTag("\u{20000}".repeat(25));
+    expect(screen.getByText("\u{20000}".repeat(25))).toBeInTheDocument();
+    expect(mockToastError).not.toHaveBeenCalledWith("tagsInvalid");
+    addTag("a".repeat(26));
+    expect(mockToastError).toHaveBeenCalledWith("tagsInvalid");
+    mockToastError.mockClear();
+    addTag("tag-with-dash");
+    expect(mockToastError).toHaveBeenCalledWith("tagsInvalid");
+
     await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
     await user.type(screen.getByPlaceholderText("gameCategoryPlaceholder"), "zz");
     await waitFor(() => {

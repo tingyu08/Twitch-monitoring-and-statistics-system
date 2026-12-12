@@ -178,12 +178,15 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       }
       // 第 6 輪審查 BK：Twitch tag 只能英數字（後端 schema 同步驗證），
       // 前端先擋，避免儲存時只看到通用錯誤。
-      if (!/^[\p{L}\p{N}]{1,25}$/u.test(tagInput.trim())) {
+      // 第 6 輪審查 EF：接受組合記號（\p{M}，印地/泰文），NFC 後以 code point 數比上限，
+      // 與後端 schema 一致。
+      const newTag = tagInput.trim().normalize("NFC");
+      if (Array.from(newTag).length > 25 || !/^[\p{L}\p{M}\p{N}]+$/u.test(newTag)) {
         toast.error(t("tagsInvalid"));
         return;
       }
-      if (!tags.includes(tagInput.trim())) {
-        setTags([...tags, tagInput.trim()]);
+      if (!tags.includes(newTag)) {
+        setTags([...tags, newTag]);
       }
       setTagInput("");
     }

@@ -6,12 +6,19 @@ const languageCodeRegex = /^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$/;
 
 // 第 6 輪審查 BK N5：Twitch tag 只允許字母與數字（含 CJK 等 Unicode 字母），
 // 不可含空白或符號；先在 schema 擋下，不要等 Twitch 回 400。
+// 第 6 輪審查 EF：印地文/泰文等字母需搭配組合記號（\p{M}），否則整包 tags 存不了；
+// 先 NFC 正規化再以 code point 數比 25 字上限（UTF-16 長度會把擴充平面字算成 2）。
 const tagSchema = z
   .string()
   .trim()
-  .min(1)
-  .max(25)
-  .regex(/^[\p{L}\p{N}]+$/u, "Tags may only contain letters and numbers");
+  .transform((value) => value.normalize("NFC"))
+  .pipe(
+    z
+      .string()
+      .min(1)
+      .refine((value) => Array.from(value).length <= 25, "Tags must be at most 25 characters")
+      .regex(/^[\p{L}\p{M}\p{N}]+$/u, "Tags may only contain letters and numbers")
+  );
 const tagsSchema = z.array(tagSchema).max(10);
 
 export const updateSettingsSchema = {

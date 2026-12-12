@@ -7,24 +7,45 @@
 -- 回寫 avgViewers，沒有 metrics 時保留原值。channels 不動 "updatedAt"
 -- （資料清理而非使用者操作，同 20261212000000_clear_streamer_email）。
 -- 兩段都只更新符合條件的列，重跑無副作用。
-UPDATE "stream_sessions"
-SET "endedAt" = GREATEST(NOW(), "startedAt"),
+-- 第 6 輪審查 EF：endedAt 不可用 NOW()——這些頻道可能停用已久，NOW() 會把時長
+-- 灌成數天/數週，污染 viewer-trends 與 channel_daily_stats。改取最後一筆 metric，
+-- 沒有 metric 時退回頻道 lastLiveCheckAt，再不行就等於 startedAt（時長 0）；
+-- durationSeconds 用同一個 endedAt 計算。lastLiveCheckAt 會在下一段被清成 NULL，
+-- 所以必須在這一段 JOIN channels 先讀出來。
+UPDATE "stream_sessions" s
+SET "endedAt" = e."endedAt",
   "durationSeconds" = GREATEST(
-    0, FLOOR(EXTRACT(EPOCH FROM (NOW() - "startedAt")))
+    0, FLOOR(EXTRACT(EPOCH FROM (e."endedAt" - s."startedAt")))
   )::integer,
   "avgViewers" = COALESCE(
     (
       SELECT ROUND(AVG(m."viewerCount"))::integer
       FROM "stream_metrics" m
-      WHERE m."streamSessionId" = "stream_sessions"."id"
+      WHERE m."streamSessionId" = s."id"
     ),
-    "avgViewers"
+    s."avgViewers"
   ),
   "updatedAt" = NOW()
-WHERE "endedAt" IS NULL
-  AND "channelId" IN (
-    SELECT "id" FROM "channels" WHERE "isMonitored" = false
-  );
+FROM (
+  SELECT ss."id",
+    GREATEST(
+      ss."startedAt",
+      COALESCE(
+        (
+          SELECT MAX(m."timestamp")
+          FROM "stream_metrics" m
+          WHERE m."streamSessionId" = ss."id"
+        ),
+        c."lastLiveCheckAt",
+        ss."startedAt"
+      )
+    ) AS "endedAt"
+  FROM "stream_sessions" ss
+  JOIN "channels" c ON c."id" = ss."channelId"
+  WHERE ss."endedAt" IS NULL
+    AND c."isMonitored" = false
+) e
+WHERE s."id" = e."id";
 
 UPDATE "channels"
 SET "isLive" = false,
