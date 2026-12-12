@@ -397,6 +397,8 @@ describe("AccountDeletionService", () => {
         // 第 6 輪審查 EH：實況主側模板與訂閱快照在 tx 內刪除
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
+        video: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
+        clip: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
 
         viewerChannelMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 12 }) },
         viewerChannelMessageDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
@@ -566,6 +568,8 @@ describe("AccountDeletionService", () => {
           exportFilesDeleted: 1,
           settingTemplates: 2,
           subscriptionSnapshots: 7,
+          videos: 3,
+          clips: 4,
           streamerAnonymized: true,
         },
       });
@@ -619,6 +623,8 @@ describe("AccountDeletionService", () => {
           exportFilesDeleted: 0,
           settingTemplates: 0,
           subscriptionSnapshots: 0,
+          videos: 0,
+          clips: 0,
           streamerAnonymized: false,
         },
       });

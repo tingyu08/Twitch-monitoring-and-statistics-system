@@ -57,6 +57,8 @@ export interface AnonymizationResult {
     exportJobs: number;
     exportFilesDeleted: number;
     streamerAnonymized: boolean;
+    videos?: number;
+    clips?: number;
   };
 }
 
@@ -368,6 +370,8 @@ export class AccountDeletionService {
       let streamerAnonymized = false;
       let deletedSettingTemplates = 0;
       let deletedSubscriptionSnapshots = 0;
+      let deletedVideos = 0;
+      let deletedClips = 0;
       if (streamer) {
         await tx.streamer.update({
           where: { id: streamer.id },
@@ -388,6 +392,10 @@ export class AccountDeletionService {
         deletedSubscriptionSnapshots = (
           await tx.subscriptionSnapshot.deleteMany({ where: { streamerId: streamer.id } })
         ).count;
+        // 第 6 輪審查 GU：videos/clips 的 url/twitchVideoId 可反查匿名身分，
+        // 且刪帳後 sync job 不再選到該 streamer、90 天清理永遠不跑，必須刪
+        deletedVideos = (await tx.video.deleteMany({ where: { streamerId: streamer.id } })).count;
+        deletedClips = (await tx.clip.deleteMany({ where: { streamerId: streamer.id } })).count;
 
         // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
         // channel upsert 會把它接回新的 Streamer 列。
@@ -526,6 +534,8 @@ export class AccountDeletionService {
         exportJobs: deletedExportRows.length,
         settingTemplates: deletedSettingTemplates,
         subscriptionSnapshots: deletedSubscriptionSnapshots,
+        videos: deletedVideos,
+        clips: deletedClips,
         streamerAnonymized,
       };
       },
