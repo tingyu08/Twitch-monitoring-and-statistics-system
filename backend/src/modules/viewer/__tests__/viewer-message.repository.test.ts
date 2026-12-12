@@ -1577,7 +1577,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect((repo as any).messageBuffer).toHaveLength(0);
   });
 
-  it("updates lifetime lastWatchedAt with the latest timestamp in batch", async () => {
+  // 第 6 輪審查 DU：聊天 flush 不再寫 lifetime first/lastWatchedAt（CJ：只計 watchSeconds>0 日）
+  it("does not write lifetime first/lastWatchedAt from chat timestamps", async () => {
     const repo = new ViewerMessageRepository();
     const ts1 = new Date("2026-02-26T10:00:00.000Z");
     const ts2 = new Date("2026-02-26T10:05:00.000Z");
@@ -1609,7 +1610,19 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ]);
 
-    expect(txExecuteRaw).toHaveBeenCalled();
+    const lifetimeCall = txExecuteRaw.mock.calls
+      .map(([query]) => query as { sql: string; values: unknown[] })
+      .find((query) => query.sql.includes("INSERT INTO viewer_channel_lifetime_stats"));
+    expect(lifetimeCall).toBeDefined();
+    const sql = lifetimeCall!.sql;
+    // insert 兩欄寫 NULL
+    expect(sql).toMatch(/0,\s*0,\s*0,\s*NULL,\s*NULL,\s*src\."totalMessages"/);
+    // conflict 不更新這兩欄
+    const updateClause = sql.slice(sql.indexOf("DO UPDATE SET"));
+    expect(updateClause).not.toContain("WatchedAt");
+    // 聊天時間不再當參數送進 lifetime upsert
+    expect(lifetimeCall!.values).not.toContainEqual(ts1);
+    expect(lifetimeCall!.values).not.toContainEqual(ts2);
   });
 
   it("detects socket hang up as retryable error (line 92)", () => {

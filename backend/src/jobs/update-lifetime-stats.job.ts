@@ -119,8 +119,11 @@ async function collectTargetsFromMessageAgg(
  * 第 4 輪審查 AA + 第 5 輪審查 AJ：增量更新只挑 26 小時內有變動的配對，
  * 但 currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
  * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
- * - streak 將斷：currentStreakDays > 0 且 lastWatchedAt 早於昨天 UTC 午夜
- *   （或為 null）。重算後 streak 歸零就自然離開集合。
+ * - streak 將斷：currentStreakDays > 0 且最後活動日（daily_stats ∪ message_daily_aggs
+ *   的最大 date）早於昨天 UTC 午夜（或沒有活動）。重算後 streak 歸零就自然離開集合。
+ *   第 6 輪審查 DU：以前用 lastWatchedAt 判斷，但 CJ 之後 lastWatchedAt 只計觀看日，
+ *   streak 卻是「任何活動日」，純聊天的連續天數會被每天誤判 stale；改用與 aggregator
+ *   streak 相同的 active_dates 定義。
  * - activeDays 不一致：直接用與 aggregator 相同定義重算最近 90 天的
  *   cnt30/cnt90，只挑與 lifetime 現值不一致的配對。重算後值相等就離開
  *   集合，不會像加寬邊界窗口那樣同一配對連續 34 天重算；沒處理到的
@@ -134,26 +137,6 @@ async function collectStaleTargets(
   const now = new Date();
   const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const yesterdayUtcMidnight = new Date(todayUtcMidnight - 24 * 60 * 60 * 1000);
-
-  let cursorId: string | undefined;
-  while (!shouldStop()) {
-    const rows = await prisma.viewerChannelLifetimeStats.findMany({
-      where: {
-        currentStreakDays: { gt: 0 },
-        OR: [{ lastWatchedAt: null }, { lastWatchedAt: { lt: yesterdayUtcMidnight } }],
-      },
-      select: { id: true, viewerId: true, channelId: true },
-      orderBy: { id: "asc" },
-      take: TARGET_QUERY_BATCH_SIZE,
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-    });
-    if (rows.length === 0) break;
-    for (const row of rows) {
-      appendPairTarget(targets, row.viewerId, row.channelId);
-    }
-    cursorId = rows[rows.length - 1]?.id;
-    if (rows.length < TARGET_QUERY_BATCH_SIZE) break;
-  }
 
   if (!shouldStop()) {
     // 第 6 輪審查 BU：以前 -30/-90 天配 >= 是 31/91 天；改用與 aggregator 相同的
@@ -176,7 +159,8 @@ async function collectStaleTargets(
           "viewerId",
           "channelId",
           COUNT(*) FILTER (WHERE d >= ${thirtyDaysAgo}::date) AS cnt30,
-          COUNT(*) AS cnt90
+          COUNT(*) AS cnt90,
+          MAX(d) AS last_d
         FROM active_dates
         GROUP BY "viewerId", "channelId"
       )
@@ -186,6 +170,11 @@ async function collectStaleTargets(
         ON c."viewerId" = ls."viewerId" AND c."channelId" = ls."channelId"
       WHERE COALESCE(c.cnt30, 0) <> ls."activeDaysLast30"
          OR COALESCE(c.cnt90, 0) <> ls."activeDaysLast90"
+         -- 第 6 輪審查 DU：streak 將斷 = 最後活動日早於昨天（90 天內無活動時 c 為 NULL）
+         OR (
+           ls."currentStreakDays" > 0
+           AND (c.last_d IS NULL OR c.last_d::date < ${yesterdayUtcMidnight}::date)
+         )
       ORDER BY ls."updatedAt" ASC, ls."viewerId" ASC, ls."channelId" ASC
     `);
     for (const row of mismatched) {

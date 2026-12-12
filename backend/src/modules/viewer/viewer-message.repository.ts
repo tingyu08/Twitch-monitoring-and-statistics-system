@@ -1088,7 +1088,6 @@ export class ViewerMessageRepository {
               totalSubscriptions: number;
               totalCheers: number;
               totalBits: number;
-              lastWatchedAt: Date;
             }
           >();
 
@@ -1147,7 +1146,6 @@ export class ViewerMessageRepository {
               totalSubscriptions: 0,
               totalCheers: 0,
               totalBits: 0,
-              lastWatchedAt: msg.timestamp,
             };
 
             lifetime.totalMessages += 1;
@@ -1155,9 +1153,6 @@ export class ViewerMessageRepository {
             if (msg.messageType === "SUBSCRIPTION") lifetime.totalSubscriptions += 1;
             if (msg.messageType === "CHEER") lifetime.totalCheers += 1;
             if (msg.bitsAmount) lifetime.totalBits += msg.bitsAmount;
-            if (msg.timestamp > lifetime.lastWatchedAt) {
-              lifetime.lastWatchedAt = msg.timestamp;
-            }
             lifetimeIncrements.set(lifetimeKey, lifetime);
           }
 
@@ -1292,14 +1287,17 @@ export class ViewerMessageRepository {
           const lifetimeRows = Array.from(lifetimeIncrements.values()).sort(
             (a, b) => a.viewerId.localeCompare(b.viewerId) || a.channelId.localeCompare(b.channelId)
           );
+          // 第 6 輪審查 DU：lifetime 的 first/lastWatchedAt 依 CJ 定義只計 watchSeconds > 0
+          // 的觀看日，由 aggregator 寫入。以前這裡用聊天時間寫這兩欄（insert 兩欄都填、
+          // conflict 時推進 lastWatchedAt），純聊天的配對會有聊天時間的值，與完整重算結果
+          // 不一致。現在 insert 寫 NULL、conflict 不更新這兩欄。既有被聊天時間污染的值
+          // 不會自己修正，部署後需跑一次 runLifetimeStatsUpdate(true)（見 README）。
           /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
           if (lifetimeRows.length > 0) {
             const lifetimeValues = lifetimeRows.map((lifetime) =>
               Prisma.sql`(${lifetime.viewerId}::text, ${lifetime.channelId}::text, ${lifetime.totalMessages}::integer, ${
                 lifetime.totalChatMessages
-              }::integer, ${lifetime.totalSubscriptions}::integer, ${lifetime.totalCheers}::integer, ${lifetime.totalBits}::integer, ${
-                lifetime.lastWatchedAt
-              }::timestamptz)`
+              }::integer, ${lifetime.totalSubscriptions}::integer, ${lifetime.totalCheers}::integer, ${lifetime.totalBits}::integer)`
             );
 
             await tx.$executeRaw(Prisma.sql`
@@ -1310,8 +1308,7 @@ export class ViewerMessageRepository {
                 "totalChatMessages",
                 "totalSubscriptions",
                 "totalCheers",
-                "totalBits",
-                "lastWatchedAt"
+                "totalBits"
               ) AS (
                 VALUES ${Prisma.join(lifetimeValues)}
               )
@@ -1346,8 +1343,8 @@ export class ViewerMessageRepository {
                 0,
                 0,
                 0,
-                src."lastWatchedAt",
-                src."lastWatchedAt",
+                NULL,
+                NULL,
                 src."totalMessages",
                 src."totalChatMessages",
                 src."totalSubscriptions",
@@ -1370,11 +1367,6 @@ export class ViewerMessageRepository {
                 "totalSubscriptions" = viewer_channel_lifetime_stats."totalSubscriptions" + excluded."totalSubscriptions",
                 "totalCheers" = viewer_channel_lifetime_stats."totalCheers" + excluded."totalCheers",
                 "totalBits" = viewer_channel_lifetime_stats."totalBits" + excluded."totalBits",
-                "lastWatchedAt" = CASE
-                  WHEN viewer_channel_lifetime_stats."lastWatchedAt" IS NULL THEN excluded."lastWatchedAt"
-                  WHEN excluded."lastWatchedAt" > viewer_channel_lifetime_stats."lastWatchedAt" THEN excluded."lastWatchedAt"
-                  ELSE viewer_channel_lifetime_stats."lastWatchedAt"
-                END,
                 "updatedAt" = CURRENT_TIMESTAMP
             `);
           }

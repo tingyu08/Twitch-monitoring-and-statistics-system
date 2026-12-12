@@ -360,6 +360,8 @@ NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 > `firstWatchedAt`、`lastWatchedAt` 改為只算 `watchSeconds > 0` 的觀看日（純聊天日不計），
 > 與頻道頁摘要一致。每日增量 job 不會把舊的偏高值往下修，部署後需手動跑一次
 > `runLifetimeStatsUpdate(true)`（完整重算）。
+> 第 6 輪審查 DU：聊天訊息 flush 也不再以聊天時間寫 `firstWatchedAt`/`lastWatchedAt`
+> （新列寫 NULL、既有列不更新），既有被聊天時間污染的值同樣要靠部署後跑一次完整重算修正。
 
 > **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
 > `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`

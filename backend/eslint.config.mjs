@@ -55,6 +55,19 @@ export default [
             "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
             "displayName/userName/username，請移除、改用 logger.debug，或以 hashLogId() 包裝。",
         },
+        {
+          // 第 6 輪審查 DU：字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
+          // 注意 batch[index] 這種「變數名不在名單內」的索引存取 lint 無法判斷，靠 review。
+          selector:
+            "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
+            "MemberExpression[computed=true] > Literal.property" +
+            "[value=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
+            "|displayName|userName|username)$/]" +
+            ":not(CallExpression[callee.name='hashLogId'] *)",
+          message:
+            "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
+            "displayName/userName/username，請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+        },
       ],
     },
   },

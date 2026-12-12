@@ -239,17 +239,12 @@ describe("update-lifetime-stats.job", () => {
     });
 
     it("also processes stale pairs whose streak/activeDays decay over time (review-r4-AA)", async () => {
-      ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([
-        { id: "lt-1", viewerId: "v-stale", channelId: "ch-stale" },
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+        { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
 
       await run(false);
 
-      expect((prisma as any).viewerChannelLifetimeStats.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ currentStreakDays: { gt: 0 } }),
-        })
-      );
       expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
         "v-stale",
         "ch-stale",
@@ -260,6 +255,26 @@ describe("update-lifetime-stats.job", () => {
       expect((prisma as any).$queryRaw).toHaveBeenCalledTimes(1);
       expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
       expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 DU：streak 將斷改看最後活動日（daily_stats ∪ message_daily_aggs），
+    // 不看 lastWatchedAt（CJ 後只計觀看日，純聊天 streak 會被誤判）
+    it("detects breaking streaks by last activity date, not lastWatchedAt", async () => {
+      await run(false);
+
+      expect((prisma as any).viewerChannelLifetimeStats.findMany).not.toHaveBeenCalled();
+      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+        sql: string;
+        values: unknown[];
+      };
+      expect(sql.sql).toContain("MAX(d) AS last_d");
+      expect(sql.sql).toMatch(/"currentStreakDays" > 0\s+AND \(c\.last_d IS NULL OR c\.last_d::date </);
+      expect(sql.sql).not.toContain("lastWatchedAt");
+      const now = new Date();
+      const yesterdayUtc =
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 24 * 60 * 60 * 1000;
+      const dates = sql.values.filter((v): v is Date => v instanceof Date).map((d) => d.getTime());
+      expect(dates).toContain(yesterdayUtc);
     });
 
     // 第 6 輪審查 BU：視窗含今天剛好 30/90 天（今天 UTC 午夜 -29/-89 天），不是 31/91

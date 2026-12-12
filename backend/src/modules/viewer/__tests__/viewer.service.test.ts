@@ -1730,11 +1730,17 @@ describe("viewer.service", () => {
 
       await warmViewerChannelsCache(2);
 
+      // 第 6 輪審查 DU：log 帶 hashLogId，不帶 viewerId 明文
+      const { hashLogId } = jest.requireActual("../../../utils/log-hash");
       expect(log.warn).toHaveBeenCalledWith(
         "ViewerService",
-        expect.stringContaining("預熱觀眾快取失敗：viewer="),
+        `預熱觀眾快取失敗：viewer=${hashLogId("v2")}`,
         expect.any(Error)
       );
+      const warmupMessages = (log.warn as jest.Mock).mock.calls
+        .map((call: unknown[]) => String(call[1]))
+        .filter((msg: string) => msg.includes("預熱觀眾快取失敗"));
+      expect(warmupMessages.some((msg: string) => msg.includes("v2"))).toBe(false);
     });
 
     it("warmViewerChannelsCache uses default limit", async () => {

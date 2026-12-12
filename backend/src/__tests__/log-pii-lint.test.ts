@@ -33,10 +33,14 @@ describe("log PII lint rule (DP)", () => {
     ["member displayName", 'logger.warn("A", `x ${streamer.displayName}`);'],
     ["userName", 'logger.error("A", `x ${userName}`, err);'],
     ["username shorthand", 'logger.info("A", "x", { username });'],
+    // 第 6 輪審查 DU：索引存取
+    ["indexed viewerIds[i]", 'logger.warn("A", `x ${viewerIds[i]}`, err);'],
+    ["string-indexed row['viewerId']", 'logger.warn("A", `x ${row["viewerId"]}`, err);'],
   ])("flags %s", (_name, call) => {
     const source = `declare const logger: any, authLogger: any, viewerId: string, userId: string,
       user: { twitchUserId: string }, err: unknown, streamer: { displayName: string },
-      userName: string, username: string;\n${call}\n`;
+      userName: string, username: string, viewerIds: string[], i: number,
+      row: Record<string, string>;\n${call}\n`;
     const messages = lintSource(source);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0].message).toContain("DP");
@@ -47,8 +51,12 @@ describe("log PII lint rule (DP)", () => {
     ["debug level", 'logger.debug("A", `x ${viewerId}`);'],
     ["debug displayName", 'logger.debug("A", `x ${streamer.displayName}`);'],
     ["event only", 'logger.info("A", "done");'],
+    // 第 6 輪審查 DU：啟動快取預熱的寫法
+    ["hashed indexed batch[index]", 'logger.warn("A", `x ${hashLogId(batch[index])}`);'],
+    ["hashed string-indexed", 'logger.warn("A", `x ${hashLogId(row["viewerId"])}`);'],
   ])("allows %s", (_name, call) => {
-    const source = `declare const logger: any, viewerId: string, streamer: { displayName: string };
+    const source = `declare const logger: any, viewerId: string, streamer: { displayName: string },
+      batch: string[], index: number, row: Record<string, string>;
       declare function hashLogId(id: string): string;\n${call}\n`;
     expect(lintSource(source)).toHaveLength(0);
   });

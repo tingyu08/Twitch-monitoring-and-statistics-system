@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { hashLogId } from "../../utils/log-hash";
 import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 
 async function getOrSetWithOptionalTags<T>(
@@ -1086,7 +1087,12 @@ export async function warmViewerChannelsCache(limit = 100): Promise<void> {
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        logger.warn("ViewerService", `預熱觀眾快取失敗：viewer=${batch[index]}`, result.reason);
+        // 第 6 輪審查 DU：batch[index] 是 viewerId 明文，變數名不在 DP lint 名單內所以沒被擋
+        logger.warn(
+          "ViewerService",
+          `預熱觀眾快取失敗：viewer=${hashLogId(batch[index])}`,
+          result.reason
+        );
       }
     });
   }
