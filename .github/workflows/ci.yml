@@ -108,6 +108,32 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx next build
 
+  # 第 6 輪審查 IF：Playwright e2e 之前從未在 CI 跑，spec 會無聲漂移。
+  # 先跑不依賴後端的 security-headers 與 privacy（API 全 mock）。
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci --workspace frontend --include-workspace-root
+      - name: Install Playwright chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: E2E (security headers + privacy)
+        working-directory: frontend
+        env:
+          BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx playwright test --project=chromium e2e/security-headers.spec.ts e2e/privacy.spec.ts
+
   extension:
     runs-on: ubuntu-latest
     timeout-minutes: 20
