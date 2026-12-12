@@ -908,7 +908,8 @@ export async function getStreamerVideos(streamerId: string, limit = 20, page = 1
     Promise.all([
     prisma.video.findMany({
       where: { streamerId },
-      orderBy: { createdAt: "desc" },
+      // 第 6 輪審查 HU：唯一次排序鍵，避免 offset 分頁同值重複/漏項
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       select: {
         id: true,
         twitchVideoId: true,
@@ -950,7 +951,8 @@ export async function getStreamerClips(streamerId: string, limit = 20, page = 1)
     Promise.all([
     prisma.clip.findMany({
       where: { streamerId },
-      orderBy: { viewCount: "desc" }, // Clips usually ordered by views or date. Let's default to views/popularity for clips.
+      // 第 6 輪審查 HU：唯一次排序鍵（同觀看數剪輯很多）
+      orderBy: [{ viewCount: "desc" }, { id: "asc" }],
       select: {
         id: true,
         twitchClipId: true,
