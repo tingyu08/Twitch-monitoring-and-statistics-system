@@ -318,6 +318,8 @@ export class AccountDeletionService {
       // 1b. 匿名化 Streamer 表（同一個人；twitchUserId 唯一，改成匿名 ID 後
       //     重新登入會建立新的列，不會撞 key）。
       let streamerAnonymized = false;
+      let deletedSettingTemplates = 0;
+      let deletedSubscriptionSnapshots = 0;
       if (streamer) {
         await tx.streamer.update({
           where: { id: streamer.id },
@@ -329,6 +331,15 @@ export class AccountDeletionService {
           },
         });
         streamerAnonymized = true;
+
+        // 第 6 輪審查 EH：實況主側的個人資料（設定模板、訂閱快照）streamer 列只匿名化
+        // 不刪除，不會觸發 onDelete: Cascade，必須在 tx 內明確刪除，否則刪帳後永久留存。
+        deletedSettingTemplates = (
+          await tx.streamerSettingTemplate.deleteMany({ where: { streamerId: streamer.id } })
+        ).count;
+        deletedSubscriptionSnapshots = (
+          await tx.subscriptionSnapshot.deleteMany({ where: { streamerId: streamer.id } })
+        ).count;
 
         // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
         // channel upsert 會把它接回新的 Streamer 列。
@@ -468,6 +479,8 @@ export class AccountDeletionService {
         follows: deletedFollows.count,
         heartbeatDedups: deletedHeartbeatDedups.count,
         exportJobs: deletedExportRows.length,
+        settingTemplates: deletedSettingTemplates,
+        subscriptionSnapshots: deletedSubscriptionSnapshots,
         streamerAnonymized,
       };
       },

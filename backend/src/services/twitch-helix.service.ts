@@ -266,7 +266,8 @@ class TwurpleHelixService {
         title: channel.title,
       };
     } catch (error) {
-      logger.error("Twurple Helix", `獲取頻道資訊失敗: ${broadcasterId}`, error);
+      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      logger.error("Twurple Helix", `獲取頻道資訊失敗: ${hashLogId(broadcasterId)}`, error);
       return null;
     }
   }
@@ -358,7 +359,8 @@ class TwurpleHelixService {
       const result = await api.channels.getChannelFollowerCount(broadcasterId);
       return result;
     } catch (error) {
-      logger.error("Twurple Helix", `獲取追蹤者數量失敗: ${broadcasterId}`, error);
+      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      logger.error("Twurple Helix", `獲取追蹤者數量失敗: ${hashLogId(broadcasterId)}`, error);
       return 0;
     }
   }

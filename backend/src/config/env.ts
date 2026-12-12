@@ -98,6 +98,23 @@ if (!isProduction && !isTest) {
   }
 }
 
+// 第 6 輪審查 EH：production 的 APP_JWT_SECRET 必須夠長且不是範本佔位值，
+// 否則直接照抄 .env.example 也能啟動，JWT 可被偽造。不符就啟動時 throw。
+const JWT_SECRET_MIN_LENGTH = 32;
+const JWT_SECRET_PLACEHOLDER_PATTERN =
+  /your[_-]?jwt[_-]?secret|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+
+if (isProduction) {
+  if (env.jwtSecret.length < JWT_SECRET_MIN_LENGTH) {
+    throw new Error(
+      `[backend/env] APP_JWT_SECRET 長度不足（production 需至少 ${JWT_SECRET_MIN_LENGTH} 字元）。`
+    );
+  }
+  if (JWT_SECRET_PLACEHOLDER_PATTERN.test(env.jwtSecret)) {
+    throw new Error("[backend/env] APP_JWT_SECRET 仍是範本佔位值，production 請改用隨機密鑰。");
+  }
+}
+
 // 驗證加密金鑰格式（測試環境中跳過，因為環境變數在 setupTests.ts 中設置）
 if (!isTest) {
   if (!env.viewerTokenEncryptionKey) {

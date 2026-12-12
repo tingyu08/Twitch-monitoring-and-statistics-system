@@ -94,6 +94,9 @@ describe("Streamer Integration Tests", () => {
       // isolateModules reloads config/env, which requires FRONTEND_URL in production
       // (env.ts frontendUrl: getRequiredEnv, round 2 L4).
       process.env.FRONTEND_URL = "https://frontend.example.test";
+      // 第 6 輪審查 EH：production 要求 APP_JWT_SECRET >= 32 字元且非佔位值
+      const originalJwtSecret = process.env.APP_JWT_SECRET;
+      process.env.APP_JWT_SECRET = "k3Jv9qR2xT8mW4nZ7bL1cF6hP0sD5gY2";
 
       let prodRoutes: typeof streamerRoutes;
       try {
@@ -105,6 +108,8 @@ describe("Streamer Integration Tests", () => {
         process.env.NODE_ENV = originalEnv;
         if (originalFrontendUrl === undefined) delete process.env.FRONTEND_URL;
         else process.env.FRONTEND_URL = originalFrontendUrl;
+        if (originalJwtSecret === undefined) delete process.env.APP_JWT_SECRET;
+        else process.env.APP_JWT_SECRET = originalJwtSecret;
       }
 
       const registeredPaths = (prodRoutes! as any).stack

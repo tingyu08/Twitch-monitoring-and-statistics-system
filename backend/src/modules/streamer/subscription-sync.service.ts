@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma";
 import { TwitchOAuthClient } from "../auth/twitch-oauth.client";
 import { streamerLogger } from "../../utils/logger";
+import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { decryptToken } from "../../utils/crypto.utils";
 import { pickActiveStreamerToken } from "../../services/twitch-token-picker";
 
@@ -110,7 +111,7 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
       },
     });
 
-    streamerLogger.info(`Subscription snapshot synced for streamer ${streamerId}`, {
+    streamerLogger.info(`Subscription snapshot synced for streamer ${hashLogId(streamerId)}`, {
       subsTotal: currentSubsTotal,
       subsDelta,
       date: today.toISOString().split("T")[0],

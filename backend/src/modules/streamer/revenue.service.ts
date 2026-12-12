@@ -3,6 +3,7 @@ import { importTwurpleApi, importTwurpleAuth } from "../../utils/dynamic-import"
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
+import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { CacheTags } from "../../constants";
 import {
   REVENUE_SHARE,
@@ -304,7 +305,7 @@ export class RevenueService {
       });
     } catch (error) {
       if (error instanceof Error && error.message === "SYNC_OVERALL_TIMEOUT") {
-        logger.error("RevenueService", `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${streamerId}`);
+        logger.error("RevenueService", `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${hashLogId(streamerId)}`);
         throw new Error(`Subscription sync timed out after ${this.SYNC_TIMEOUT_MS}ms`);
       }
       throw error;
@@ -423,7 +424,7 @@ export class RevenueService {
           newTokenData: import("../../types/twitch.types").TwurpleRefreshCallbackData
         ) => {
           try {
-            logger.info("RevenueService", `Token refreshed for streamer ${broadcasterId}`);
+            logger.info("RevenueService", `Token refreshed for streamer ${hashLogId(broadcasterId)}`);
             await prisma.twitchToken.update({
               where: { id: tokenData.id },
               data: {
@@ -535,7 +536,7 @@ export class RevenueService {
       if (apiError.statusCode === 401 || apiError.statusCode === 403) {
         logger.error(
           "RevenueService",
-          `Permission error for ${broadcasterId}: ${apiError.message}`
+          `Permission error for ${hashLogId(broadcasterId)}: ${apiError.message}`
         );
         // 清除快取的 client，下次重建
         this.twurpleClients.delete(broadcasterId);
@@ -616,7 +617,7 @@ export class RevenueService {
           if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
             logger.error(
               "RevenueService",
-              `getSubscriptionStats query timeout for streamer ${streamerId}`
+              `getSubscriptionStats query timeout for streamer ${hashLogId(streamerId)}`
             );
           }
           throw error;
@@ -690,7 +691,7 @@ export class RevenueService {
         } catch (error) {
           // 第 6 輪審查 BU：逾時不再吞成 []，往上丟給 504
           if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
-            logger.error("RevenueService", `getBitsStats query timeout for streamer ${streamerId}`);
+            logger.error("RevenueService", `getBitsStats query timeout for streamer ${hashLogId(streamerId)}`);
           }
           throw error;
         }
@@ -725,7 +726,7 @@ export class RevenueService {
       if ((error as Error).message !== REVENUE_QUERY_TIMEOUT) {
         throw error;
       }
-      logger.error("RevenueService", `getRevenueOverview query timeout for streamer ${streamerId}`);
+      logger.error("RevenueService", `getRevenueOverview query timeout for streamer ${hashLogId(streamerId)}`);
       const stale = cacheManager.get<RevenueOverview>(staleKey);
       if (stale) {
         return { ...stale, stale: true };

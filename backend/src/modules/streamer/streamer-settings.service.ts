@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
+import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
 import {
   refreshAndPersistToken,
@@ -60,7 +61,7 @@ export class StreamerSettingsService {
     // 第 6 輪審查 CP N2：實況主存在但沒有 active token（已被標 invalid 或從未授權）
     // 代表需要重新登入 Twitch，不再回 null 讓 controller 誤報 404/500。
     if (streamer.twitchTokens.length === 0) {
-      logger.warn("StreamerSettings", `No active token found for streamer ${streamerId}`);
+      logger.warn("StreamerSettings", `No active token found for streamer ${hashLogId(streamerId)}`);
       throw new TwitchReauthRequiredError();
     }
 
@@ -102,7 +103,7 @@ export class StreamerSettingsService {
     if (response.status === 401 && tokenRecord.refreshToken) {
       logger.info(
         "StreamerSettings",
-        `Token expired for streamer ${streamerId}, attempting refresh...`
+        `Token expired for streamer ${hashLogId(streamerId)}, attempting refresh...`
       );
       // 第 3 輪審查 H2：try 只包刷新。原本 try 同時包刷新與刷新後的重送，
       // 刷新成功、重送時網路錯誤也會被誤判成 token 失效。
@@ -156,7 +157,7 @@ export class StreamerSettingsService {
   async getChannelInfo(streamerId: string): Promise<ChannelInfo | null> {
     const streamerData = await this.getStreamerWithActiveToken(streamerId);
     if (!streamerData) {
-      logger.warn("StreamerSettings", `Streamer ${streamerId} not found`);
+      logger.warn("StreamerSettings", `Streamer ${hashLogId(streamerId)} not found`);
       return null;
     }
 

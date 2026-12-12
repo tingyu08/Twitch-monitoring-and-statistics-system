@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
@@ -387,24 +388,24 @@ export class TwurpleVideoService {
       if (deleteResult.count > 0) {
         logger.debug(
           "TwitchVideo",
-          `Cleaned up ${deleteResult.count} videos older than 90 days for streamer ${streamerId}`
+          `Cleaned up ${deleteResult.count} videos older than 90 days for streamer ${hashLogId(streamerId)}`
         );
       }
 
       if (syncedCount === 0) {
         logger.warn(
           "TwitchVideo",
-          `Sync completed with zero videos (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Sync completed with zero videos (streamerId=${hashLogId(streamerId)}, fetchedPages=${fetchedPages})`
         );
       } else {
         logger.info(
           "TwitchVideo",
-          `Synced ${syncedCount} videos (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Synced ${syncedCount} videos (streamerId=${hashLogId(streamerId)}, fetchedPages=${fetchedPages})`
         );
       }
     } catch (error) {
-      // 第 6 輪審查 DP：不記 Twitch userId，以內部 streamerId 關聯即可
-      logger.error("TwitchVideo", `Failed to sync videos (streamerId=${streamerId})`, error);
+      // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
+      logger.error("TwitchVideo", `Failed to sync videos (streamerId=${hashLogId(streamerId)})`, error);
     }
   }
 
@@ -603,17 +604,17 @@ export class TwurpleVideoService {
       if (syncedCount === 0) {
         logger.warn(
           "TwitchVideo",
-          `Sync completed with zero clips (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Sync completed with zero clips (streamerId=${hashLogId(streamerId)}, fetchedPages=${fetchedPages})`
         );
       } else {
         logger.info(
           "TwitchVideo",
-          `Synced ${syncedCount} clips (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Synced ${syncedCount} clips (streamerId=${hashLogId(streamerId)}, fetchedPages=${fetchedPages})`
         );
       }
     } catch (error) {
-      // 第 6 輪審查 DP：不記 Twitch userId，以內部 streamerId 關聯即可
-      logger.error("TwitchVideo", `Failed to sync clips (streamerId=${streamerId})`, error);
+      // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
+      logger.error("TwitchVideo", `Failed to sync clips (streamerId=${hashLogId(streamerId)})`, error);
     }
   }
 

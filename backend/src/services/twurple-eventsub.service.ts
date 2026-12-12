@@ -245,7 +245,8 @@ class TwurpleEventSubService {
 
     middleware.onRevoke?.((subscription, status) => {
       const broadcasterId = broadcasterIdOf(subscription);
-      logger.warn("TwurpleEventSub", `訂閱被撤銷：${broadcasterId ?? "unknown"} (${status})`);
+      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      logger.warn("TwurpleEventSub", `訂閱被撤銷：${hashLogId(broadcasterId)} (${status})`);
       if (!broadcasterId) return;
       const retryable =
         status === "notification_failures_exceeded" ||
@@ -274,9 +275,10 @@ class TwurpleEventSubService {
 
     middleware.onSubscriptionCreateFailure?.((subscription, error) => {
       const broadcasterId = broadcasterIdOf(subscription);
+      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
       logger.error(
         "TwurpleEventSub",
-        `訂閱建立失敗：${broadcasterId ?? "unknown"}`,
+        `訂閱建立失敗：${hashLogId(broadcasterId)}`,
         error
       );
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗

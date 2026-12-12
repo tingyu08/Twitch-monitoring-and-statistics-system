@@ -384,6 +384,9 @@ describe("AccountDeletionService", () => {
         viewer: { update: jest.fn().mockResolvedValue({}) },
         streamer: { update: jest.fn().mockResolvedValue({}) },
         channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        // 第 6 輪審查 EH：實況主側模板與訂閱快照在 tx 內刪除
+        streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+        subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
 
         viewerChannelMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 12 }) },
         viewerChannelMessageDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
@@ -441,6 +444,13 @@ describe("AccountDeletionService", () => {
       expect(tx.channel.updateMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
         data: { streamerId: null },
+      });
+      // 第 6 輪審查 EH：streamer 列只匿名化不刪，不會 cascade，必須明確刪除
+      expect(tx.streamerSettingTemplate.deleteMany).toHaveBeenCalledWith({
+        where: { streamerId: "streamer-1" },
+      });
+      expect(tx.subscriptionSnapshot.deleteMany).toHaveBeenCalledWith({
+        where: { streamerId: "streamer-1" },
       });
       // Token 在 tx 內 DELETE … RETURNING，commit 後才向 Twitch 撤銷
       expect(tx.$queryRaw).toHaveBeenCalledWith(
@@ -531,6 +541,8 @@ describe("AccountDeletionService", () => {
           heartbeatDedups: 9,
           exportJobs: 1,
           exportFilesDeleted: 1,
+          settingTemplates: 2,
+          subscriptionSnapshots: 7,
           streamerAnonymized: true,
         },
       });
@@ -582,6 +594,8 @@ describe("AccountDeletionService", () => {
           heartbeatDedups: 0,
           exportJobs: 0,
           exportFilesDeleted: 0,
+          settingTemplates: 0,
+          subscriptionSnapshots: 0,
           streamerAnonymized: false,
         },
       });

@@ -147,7 +147,8 @@ describe("StreamerSettingsService", () => {
       });
       expect(logger.warn).toHaveBeenCalledWith(
         "StreamerSettings",
-        "No active token found for streamer streamer-1"
+        // 第 6 輪審查 EH：streamerId 以 hashLogId 記錄，不得出現明文
+        expect.not.stringContaining("streamer-1")
       );
       expect(fetchMock).not.toHaveBeenCalled();
     });

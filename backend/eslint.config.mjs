@@ -42,6 +42,8 @@ export default [
       // 第 6 輪審查 DP：info/warn/error log 不得帶使用者識別碼明文（GDPR：刪帳清不到 log）。
       // 只記事件、降為 debug，或用 utils/log-hash 的 hashLogId() 包起來。
       // 第 6 輪審查 DT：一併禁止 displayName/userName/username（一般登入使用者的顯示名稱）。
+      // 第 6 輪審查 EH：補 broadcasterId/streamerId（實況主也是使用者，原名單可用別名繞過）；
+      // redactCacheKeyForLog() 內部已 HMAC，與 hashLogId() 同樣豁免。
       "no-restricted-syntax": [
         "error",
         {
@@ -49,11 +51,12 @@ export default [
             "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
             ":matches(Identifier, PrivateIdentifier)" +
             "[name=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username)$/]" +
-            ":not(CallExpression[callee.name='hashLogId'] *)",
+            "|displayName|userName|username|broadcasterId|streamerId)$/]" +
+            ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
           message:
             "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
-            "displayName/userName/username，請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+            "displayName/userName/username/broadcasterId/streamerId，" +
+            "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
         },
         {
           // 第 6 輪審查 DU：字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
@@ -62,11 +65,12 @@ export default [
             "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
             "MemberExpression[computed=true] > Literal.property" +
             "[value=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username)$/]" +
-            ":not(CallExpression[callee.name='hashLogId'] *)",
+            "|displayName|userName|username|broadcasterId|streamerId)$/]" +
+            ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
           message:
             "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
-            "displayName/userName/username，請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+            "displayName/userName/username/broadcasterId/streamerId，" +
+            "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
         },
       ],
     },

@@ -243,13 +243,15 @@ describe("env - development environment (NODE_ENV=development)", () => {
 // Tests: production environment (NODE_ENV=production)
 // ─────────────────────────────────────────────────────────────────────────────
 describe("env - production environment (NODE_ENV=production)", () => {
+  // 第 6 輪審查 EH：production 需 >=32 字元且非佔位值
+  const STRONG_JWT_SECRET = "k3Jv9qR2xT8mW4nZ7bL1cF6hP0sD5gY2";
   it("throws when FRONTEND_URL is missing in production (L4)", () => {
     expect(() => {
       loadEnvModule({
         NODE_ENV: "production",
         TWITCH_CLIENT_ID: "cid",
         TWITCH_CLIENT_SECRET: "csecret",
-        APP_JWT_SECRET: "jwt-secret",
+        APP_JWT_SECRET: STRONG_JWT_SECRET,
         VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
         FRONTEND_URL: undefined,
       });
@@ -261,7 +263,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
       NODE_ENV: "production",
       TWITCH_CLIENT_ID: "cid",
       TWITCH_CLIENT_SECRET: "csecret",
-      APP_JWT_SECRET: "jwt-secret",
+      APP_JWT_SECRET: STRONG_JWT_SECRET,
       VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
       FRONTEND_URL: "https://dashboard.example.com",
     });
@@ -276,7 +278,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
       NODE_ENV: "production",
       TWITCH_CLIENT_ID: "cid",
       TWITCH_CLIENT_SECRET: "csecret",
-      APP_JWT_SECRET: "jwt-secret",
+      APP_JWT_SECRET: STRONG_JWT_SECRET,
       VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
       FRONTEND_URL: "https://dashboard.example.com/",
     });
@@ -290,10 +292,46 @@ describe("env - production environment (NODE_ENV=production)", () => {
         NODE_ENV: "production",
         TWITCH_CLIENT_ID: "cid",
         TWITCH_CLIENT_SECRET: "csecret",
-        APP_JWT_SECRET: "jwt-secret",
+        APP_JWT_SECRET: STRONG_JWT_SECRET,
         VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
         FRONTEND_URL: "dashboard.example.com",
       });
     }).toThrow();
+  });
+
+  // 第 6 輪審查 EH：APP_JWT_SECRET 強度檢查
+  const prodBase = {
+    NODE_ENV: "production",
+    TWITCH_CLIENT_ID: "cid",
+    TWITCH_CLIENT_SECRET: "csecret",
+    VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+    FRONTEND_URL: "https://dashboard.example.com",
+  };
+
+  it("throws at startup when APP_JWT_SECRET is shorter than 32 chars (EH)", () => {
+    expect(() => loadEnvModule({ ...prodBase, APP_JWT_SECRET: "short-secret" })).toThrow(
+      "APP_JWT_SECRET 長度不足"
+    );
+  });
+
+  it.each([
+    "your_jwt_secret_your_jwt_secret_xx",
+    "dev-secret-change-in-production-0001",
+    "test-secret-key-do-not-use-in-production",
+  ])("throws at startup when APP_JWT_SECRET is a placeholder (%s) (EH)", (secret) => {
+    expect(() => loadEnvModule({ ...prodBase, APP_JWT_SECRET: secret })).toThrow("佔位值");
+  });
+
+  it("accepts a strong APP_JWT_SECRET in production (EH)", () => {
+    const { env } = loadEnvModule({ ...prodBase, APP_JWT_SECRET: STRONG_JWT_SECRET });
+    expect(env.jwtSecret).toBe(STRONG_JWT_SECRET);
+  });
+
+  it("does not enforce APP_JWT_SECRET strength outside production (EH)", () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      loadEnvModule({ ...prodBase, NODE_ENV: "development", APP_JWT_SECRET: "dev-jwt" })
+    ).not.toThrow();
+    jest.restoreAllMocks();
   });
 });
