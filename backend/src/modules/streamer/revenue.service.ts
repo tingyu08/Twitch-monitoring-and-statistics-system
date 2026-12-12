@@ -592,8 +592,10 @@ export class RevenueService {
     return cacheManager.getOrSetWithTags(
       CacheKeys.revenueSubscriptions(streamerId, effectiveDays),
       async () => {
+        // 第 6 輪審查 FO：N 天視窗含今天共 N 個日曆日（往回 N-1 天），
+        // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
         const startDate = new Date();
-        startDate.setDate(startDate.getDate() - effectiveDays);
+        startDate.setDate(startDate.getDate() - (effectiveDays - 1));
         startDate.setHours(0, 0, 0, 0);
 
         try {
@@ -619,7 +621,7 @@ export class RevenueService {
               WHERE "streamerId" = ${streamerId}
                 AND "snapshotDate" >= ${startDate.toISOString()}
               ORDER BY "snapshotDate" ASC
-              LIMIT ${effectiveDays + 1}
+              LIMIT ${effectiveDays}
             `
           );
 
@@ -665,8 +667,10 @@ export class RevenueService {
     return cacheManager.getOrSetWithTags(
       CacheKeys.revenueBits(streamerId, effectiveDays),
       async () => {
+        // 第 6 輪審查 FO：N 天視窗含今天共 N 個日曆日（往回 N-1 天），
+        // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
         const startDate = new Date();
-        startDate.setDate(startDate.getDate() - effectiveDays);
+        startDate.setDate(startDate.getDate() - (effectiveDays - 1));
         startDate.setHours(0, 0, 0, 0);
         const startDateKey = this.toDateKey(startDate);
 
@@ -694,7 +698,7 @@ export class RevenueService {
               WHERE "streamerId" = ${streamerId}
                 AND date >= ${startDateKey}
               ORDER BY date ASC
-              LIMIT ${effectiveDays + 1}
+              LIMIT ${effectiveDays}
             `
           );
 
