@@ -103,6 +103,11 @@ export class StreamerSettingsController {
       const template = await streamerSettingsService.createTemplate(streamerId, req.body);
       return res.status(201).json(template);
     } catch (error) {
+      // 第 6 輪審查 DL N1：模板數量達上限回 400 + 穩定 code（TEMPLATE_LIMIT_REACHED）。
+      if (error instanceof BadRequestError) {
+        logger.warn("StreamerSettings", "Create template rejected:", error.message);
+        return res.status(400).json({ error: error.message, code: error.code });
+      }
       logger.error("StreamerSettings", "Create template error:", error);
       return res.status(500).json({ error: "Failed to create template" });
     }

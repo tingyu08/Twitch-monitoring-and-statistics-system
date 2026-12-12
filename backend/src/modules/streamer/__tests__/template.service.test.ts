@@ -2,6 +2,7 @@ jest.mock("../../../db/prisma", () => ({
   prisma: {
     streamerSettingTemplate: {
       create: jest.fn(),
+      count: jest.fn(),
       findMany: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
@@ -11,7 +12,8 @@ jest.mock("../../../db/prisma", () => ({
 }));
 
 import { prisma } from "../../../db/prisma";
-import { TemplateService } from "../template.service";
+import { BadRequestError } from "../../../utils/errors";
+import { MAX_TEMPLATES_PER_STREAMER, TemplateService } from "../template.service";
 
 describe("TemplateService", () => {
   const now = new Date("2025-01-01T00:00:00.000Z");
@@ -20,6 +22,7 @@ describe("TemplateService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new TemplateService();
+    (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(0);
   });
 
   it("create serializes tags and maps response", async () => {
@@ -101,6 +104,7 @@ describe("TemplateService", () => {
     expect(prisma.streamerSettingTemplate.findMany).toHaveBeenCalledWith({
       where: { streamerId: "streamer-1" },
       orderBy: { createdAt: "desc" },
+      take: MAX_TEMPLATES_PER_STREAMER,
     });
     expect(result).toEqual([
       {
@@ -294,5 +298,43 @@ describe("TemplateService", () => {
       data: expect.objectContaining({ language: "other" }),
     });
     expect(updated?.language).toBe("other");
+  });
+
+  // 第 6 輪審查 DL N1：每位實況主模板數量上限。
+  it("rejects create with TEMPLATE_LIMIT_REACHED once the limit is reached", async () => {
+    (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(
+      MAX_TEMPLATES_PER_STREAMER
+    );
+
+    const promise = service.create("streamer-1", { templateName: "Over" });
+
+    await expect(promise).rejects.toBeInstanceOf(BadRequestError);
+    await expect(promise).rejects.toMatchObject({ code: "TEMPLATE_LIMIT_REACHED" });
+    expect(prisma.streamerSettingTemplate.count).toHaveBeenCalledWith({
+      where: { streamerId: "streamer-1" },
+    });
+    expect(prisma.streamerSettingTemplate.create).not.toHaveBeenCalled();
+  });
+
+  it("allows create when one slot below the limit", async () => {
+    (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(
+      MAX_TEMPLATES_PER_STREAMER - 1
+    );
+    (prisma.streamerSettingTemplate.create as jest.Mock).mockResolvedValue({
+      id: "tpl-last",
+      templateName: "Last",
+      title: null,
+      gameId: null,
+      gameName: null,
+      tags: null,
+      language: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.create("streamer-1", { templateName: "Last" });
+
+    expect(result.id).toBe("tpl-last");
+    expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledTimes(1);
   });
 });

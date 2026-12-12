@@ -680,6 +680,34 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
+  // 第 6 輪審查 DL N1：模板達上限顯示專屬訊息，名稱輸入限制 80 字。
+  it("shows template limit message and caps template name length", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    await screen.findByDisplayValue("Current title");
+
+    (global.fetch as jest.Mock).mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: false,
+        status: 400,
+        json: async () => ({ error: "Template limit reached", code: "TEMPLATE_LIMIT_REACHED" }),
+      })
+    );
+    await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
+    const nameInput = screen.getByPlaceholderText("templateNamePlaceholder");
+    expect(nameInput).toHaveAttribute("maxLength", "80");
+    await user.type(nameInput, "Over Limit");
+    await user.click(screen.getAllByRole("button", { name: "save" })[1]);
+
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith("templateLimitReached");
+    });
+    expect(mockToastError).not.toHaveBeenCalledWith("templateCreateError");
+    // 對話框保留，使用者可改去刪除既有模板。
+    expect(screen.getByPlaceholderText("templateNamePlaceholder")).toBeInTheDocument();
+  });
+
   it("shows template create and delete errors", async () => {
     const user = userEvent.setup();
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);

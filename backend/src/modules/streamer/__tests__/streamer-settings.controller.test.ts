@@ -308,6 +308,24 @@ describe("StreamerSettingsController", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Failed to create template" });
     });
+
+    // 第 6 輪審查 DL N1：模板達上限回 400 + 穩定 code。
+    it("returns 400 with TEMPLATE_LIMIT_REACHED when limit is reached", async () => {
+      (streamerSettingsService.createTemplate as jest.Mock).mockRejectedValue(
+        new BadRequestError("Template limit reached (max 50)", "TEMPLATE_LIMIT_REACHED")
+      );
+      const req = makeReq({ body: { templateName: "Template A" } });
+      const res = makeRes();
+
+      await streamerSettingsController.createTemplate(req, res);
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Template limit reached (max 50)",
+        code: "TEMPLATE_LIMIT_REACHED",
+      });
+    });
   });
 
   describe("updateTemplate", () => {

@@ -400,6 +400,7 @@
       "templateNamePlaceholder": "模板名稱",
       "templateCreateSuccess": "模板建立成功！",
       "templateCreateError": "建立模板失敗",
+      "templateLimitReached": "模板數量已達上限（最多 50 個），請先刪除既有模板。",
       "templateDeleteSuccess": "模板已刪除",
       "templateDeleteError": "刪除模板失敗",
       "templateLoaded": "模板已載入",

@@ -237,7 +237,21 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         }),
       });
 
-      if (!res.ok) throw new Error("Failed to create template");
+      if (!res.ok) {
+        // 第 6 輪審查 DL N1：後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
+        if (res.status === 400) {
+          const body: unknown = await res.json().catch(() => null);
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            (body as { code?: unknown }).code === "TEMPLATE_LIMIT_REACHED"
+          ) {
+            toast.error(t("templateLimitReached"));
+            return;
+          }
+        }
+        throw new Error("Failed to create template");
+      }
 
       toast.success(t("templateCreateSuccess"));
       setShowSaveTemplateDialog(false);
@@ -571,6 +585,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               value={newTemplateName}
               onChange={(e) => setNewTemplateName(e.target.value)}
               placeholder={t("templateNamePlaceholder")}
+              // 第 6 輪審查 DL N1：與後端 schema templateName max(80) 對齊。
+              maxLength={80}
               className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg
                        text-white placeholder-gray-500 mb-4 focus:ring-1 focus:ring-purple-500"
               autoFocus

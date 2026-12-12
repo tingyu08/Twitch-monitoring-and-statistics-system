@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma";
+import { BadRequestError } from "../../utils/errors";
 
 export interface CreateTemplateDto {
   templateName: string;
@@ -32,11 +33,26 @@ export interface TemplateResponse {
   updatedAt: Date;
 }
 
+// 第 6 輪審查 DL N1：每位實況主模板數量上限；列表同步以此為 take 上限，避免無界查詢。
+export const MAX_TEMPLATES_PER_STREAMER = 50;
+export const TEMPLATE_LIMIT_REACHED_CODE = "TEMPLATE_LIMIT_REACHED";
+
 export class TemplateService {
   /**
    * 建立新模板
    */
   async create(streamerId: string, data: CreateTemplateDto): Promise<TemplateResponse> {
+    // 第 6 輪審查 DL N1：先 count，已達上限即拒絕（controller 回 400 + 穩定 code）。
+    const existingCount = await prisma.streamerSettingTemplate.count({
+      where: { streamerId },
+    });
+    if (existingCount >= MAX_TEMPLATES_PER_STREAMER) {
+      throw new BadRequestError(
+        `Template limit reached (max ${MAX_TEMPLATES_PER_STREAMER})`,
+        TEMPLATE_LIMIT_REACHED_CODE
+      );
+    }
+
     const template = await prisma.streamerSettingTemplate.create({
       data: {
         streamerId,
@@ -59,6 +75,8 @@ export class TemplateService {
     const templates = await prisma.streamerSettingTemplate.findMany({
       where: { streamerId },
       orderBy: { createdAt: "desc" },
+      // 第 6 輪審查 DL N1：列表不分頁，以建立上限為 take 上限。
+      take: MAX_TEMPLATES_PER_STREAMER,
     });
 
     return templates.map(this.toResponse);

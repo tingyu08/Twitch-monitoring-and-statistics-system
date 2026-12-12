@@ -409,6 +409,7 @@
       "templateNamePlaceholder": "Template Name",
       "templateCreateSuccess": "Template created!",
       "templateCreateError": "Failed to create template",
+      "templateLimitReached": "Template limit reached (max 50). Delete an existing template first.",
       "templateDeleteSuccess": "Template deleted",
       "templateDeleteError": "Failed to delete template",
       "templateLoaded": "Template loaded",
