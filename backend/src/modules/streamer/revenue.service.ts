@@ -5,6 +5,7 @@ import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { CacheTags } from "../../constants";
+import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import {
   REVENUE_SHARE,
   BITS_TO_USD_RATE,
@@ -344,30 +345,48 @@ export class RevenueService {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    await prisma.subscriptionSnapshot.upsert({
-      where: {
-        streamerId_snapshotDate: {
-          streamerId,
-          snapshotDate: today,
-        },
+    // 第 6 輪審查 FB：抓訂閱資料最長約 60 秒（且整體逾時後內部流程仍在
+    // 背景跑），期間刪帳 commit 會先刪掉快照，晚到的 upsert 會把訂閱
+    // 資料寫回匿名 streamer 列永久殘留。tx 內先鎖 streamer 資格，
+    // 不合格靜默跳過。fetch 維持在 tx 外。
+    await prisma.$transaction(
+      async (tx) => {
+        const eligible = await lockFollowOwnerEligible(tx, streamerId, "streamer");
+        if (!eligible) {
+          logger.info(
+            "RevenueService",
+            `syncSubscriptionSnapshot skipped: streamer no longer eligible (${hashLogId(streamerId)})`
+          );
+          return;
+        }
+
+        await tx.subscriptionSnapshot.upsert({
+          where: {
+            streamerId_snapshotDate: {
+              streamerId,
+              snapshotDate: today,
+            },
+          },
+          create: {
+            streamerId,
+            snapshotDate: today,
+            tier1Count: subscriptions.tier1,
+            tier2Count: subscriptions.tier2,
+            tier3Count: subscriptions.tier3,
+            totalSubscribers: subscriptions.total,
+            estimatedRevenue,
+          },
+          update: {
+            tier1Count: subscriptions.tier1,
+            tier2Count: subscriptions.tier2,
+            tier3Count: subscriptions.tier3,
+            totalSubscribers: subscriptions.total,
+            estimatedRevenue,
+          },
+        });
       },
-      create: {
-        streamerId,
-        snapshotDate: today,
-        tier1Count: subscriptions.tier1,
-        tier2Count: subscriptions.tier2,
-        tier3Count: subscriptions.tier3,
-        totalSubscribers: subscriptions.total,
-        estimatedRevenue,
-      },
-      update: {
-        tier1Count: subscriptions.tier1,
-        tier2Count: subscriptions.tier2,
-        tier3Count: subscriptions.tier3,
-        totalSubscribers: subscriptions.total,
-        estimatedRevenue,
-      },
-    });
+      { maxWait: 5000, timeout: 15000 }
+    );
   }
 
   /**

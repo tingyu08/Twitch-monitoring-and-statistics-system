@@ -1,5 +1,7 @@
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
+jest.mock("../../../db/prisma", () => {
+  const mockPrisma = {
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
     streamerSettingTemplate: {
       create: jest.fn(),
       count: jest.fn(),
@@ -8,12 +10,30 @@ jest.mock("../../../db/prisma", () => ({
       update: jest.fn(),
       delete: jest.fn(),
     },
-  },
+  };
+  mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>
+    fn(mockPrisma)
+  );
+  return { prisma: mockPrisma };
+});
+
+// 第 6 輪審查 FB：資格檢查直接 mock 回傳值
+jest.mock("../../../utils/viewer-eligibility", () => ({
+  lockFollowOwnerEligible: jest.fn(),
 }));
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
 import { BadRequestError } from "../../../utils/errors";
+import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { MAX_TEMPLATES_PER_STREAMER, TemplateService } from "../template.service";
+
+function p2025(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError("Record not found", {
+    code: "P2025",
+    clientVersion: "test",
+  });
+}
 
 describe("TemplateService", () => {
   const now = new Date("2025-01-01T00:00:00.000Z");
@@ -23,6 +43,8 @@ describe("TemplateService", () => {
     jest.clearAllMocks();
     service = new TemplateService();
     (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(0);
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+    ((prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw).mockResolvedValue(1);
   });
 
   it("create serializes tags and maps response", async () => {
@@ -157,13 +179,17 @@ describe("TemplateService", () => {
     });
   });
 
+  // 第 6 輪審查 FB：不存在/已被並行刪除回 null，不丟 P2025
   it("update returns null when template is missing", async () => {
-    (prisma.streamerSettingTemplate.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.streamerSettingTemplate.update as jest.Mock).mockRejectedValue(p2025());
 
     const result = await service.update("tpl-missing", "streamer-1", { templateName: "Updated" });
 
     expect(result).toBeNull();
-    expect(prisma.streamerSettingTemplate.update).not.toHaveBeenCalled();
+    expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
+      where: { id: "tpl-missing", streamerId: "streamer-1" },
+      data: expect.objectContaining({ templateName: "Updated" }),
+    });
   });
 
   it("update serializes tags when provided", async () => {
@@ -191,7 +217,7 @@ describe("TemplateService", () => {
     });
 
     expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
-      where: { id: "tpl-1" },
+      where: { id: "tpl-1", streamerId: "streamer-1" },
       data: {
         templateName: "Updated",
         title: "New",
@@ -222,7 +248,7 @@ describe("TemplateService", () => {
     await service.update("tpl-1", "streamer-1", { templateName: "Updated" });
 
     expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
-      where: { id: "tpl-1" },
+      where: { id: "tpl-1", streamerId: "streamer-1" },
       data: {
         templateName: "Updated",
         title: undefined,
@@ -233,13 +259,16 @@ describe("TemplateService", () => {
     });
   });
 
+  // 第 6 輪審查 FB：並行刪除第二個請求回 false，不丟 P2025
   it("delete returns false when template does not exist", async () => {
-    (prisma.streamerSettingTemplate.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.streamerSettingTemplate.delete as jest.Mock).mockRejectedValue(p2025());
 
     const result = await service.delete("tpl-missing", "streamer-1");
 
     expect(result).toBe(false);
-    expect(prisma.streamerSettingTemplate.delete).not.toHaveBeenCalled();
+    expect(prisma.streamerSettingTemplate.delete).toHaveBeenCalledWith({
+      where: { id: "tpl-missing", streamerId: "streamer-1" },
+    });
   });
 
   it("delete returns true when template is deleted", async () => {
@@ -252,7 +281,7 @@ describe("TemplateService", () => {
     const result = await service.delete("tpl-1", "streamer-1");
 
     expect(prisma.streamerSettingTemplate.delete).toHaveBeenCalledWith({
-      where: { id: "tpl-1" },
+      where: { id: "tpl-1", streamerId: "streamer-1" },
     });
     expect(result).toBe(true);
   });
@@ -294,7 +323,7 @@ describe("TemplateService", () => {
     });
     const updated = await service.update("tpl-lang", "streamer-1", { language: "other" });
     expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
-      where: { id: "tpl-lang" },
+      where: { id: "tpl-lang", streamerId: "streamer-1" },
       data: expect.objectContaining({ language: "other" }),
     });
     expect(updated?.language).toBe("other");
@@ -336,5 +365,41 @@ describe("TemplateService", () => {
 
     expect(result.id).toBe("tpl-last");
     expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledTimes(1);
+  });
+
+  // 第 6 輪審查 FB：create 在 advisory lock 後才 count（並行上限串行化；
+  // 真實並行行為 Jest 測不到，只能驗證 lock 呼叫順序）
+  it("takes advisory lock before counting on create", async () => {
+    (prisma.streamerSettingTemplate.create as jest.Mock).mockResolvedValue({
+      id: "tpl-lock",
+      templateName: "Lock",
+      title: null,
+      gameId: null,
+      gameName: null,
+      tags: null,
+      language: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await service.create("streamer-1", { templateName: "Lock" });
+
+    const executeRaw = (prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw;
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const sqlText = (executeRaw.mock.calls[0][0] as string[]).join("?");
+    expect(sqlText).toContain("pg_advisory_xact_lock");
+    expect(executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      (prisma.streamerSettingTemplate.count as jest.Mock).mock.invocationCallOrder[0]
+    );
+  });
+
+  // 第 6 輪審查 FB：刪帳後 create 被資格檢查擋下，不寫入匿名列
+  it("rejects create when streamer no longer eligible", async () => {
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
+
+    await expect(service.create("streamer-1", { templateName: "Ghost" })).rejects.toMatchObject({
+      code: "STREAMER_NOT_ELIGIBLE",
+    });
+    expect(prisma.streamerSettingTemplate.create).not.toHaveBeenCalled();
   });
 });

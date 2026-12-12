@@ -1,5 +1,7 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { BadRequestError } from "../../utils/errors";
+import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 
 export interface CreateTemplateDto {
   templateName: string;
@@ -42,28 +44,47 @@ export class TemplateService {
    * 建立新模板
    */
   async create(streamerId: string, data: CreateTemplateDto): Promise<TemplateResponse> {
-    // 第 6 輪審查 DL N1：先 count，已達上限即拒絕（controller 回 400 + 穩定 code）。
-    const existingCount = await prisma.streamerSettingTemplate.count({
-      where: { streamerId },
-    });
-    if (existingCount >= MAX_TEMPLATES_PER_STREAMER) {
-      throw new BadRequestError(
-        `Template limit reached (max ${MAX_TEMPLATES_PER_STREAMER})`,
-        TEMPLATE_LIMIT_REACHED_CODE
-      );
-    }
+    // 第 6 輪審查 FB：count + create 必須串行化，否則並行 create 都讀到
+    // count=49 突破上限，超出的模板在 findAll take:50 之外看不到也刪不到。
+    // advisory lock 比照 data-export 先例；同 tx 內再鎖 streamer 資格，
+    // 刪帳 commit 後寫入的模板（含直播標題等個資）不會殘留在匿名列上。
+    const template = await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`tpl:${streamerId}`}))`;
 
-    const template = await prisma.streamerSettingTemplate.create({
-      data: {
-        streamerId,
-        templateName: data.templateName,
-        title: data.title,
-        gameId: data.gameId,
-        gameName: data.gameName,
-        tags: data.tags ? JSON.stringify(data.tags) : null,
-        language: data.language,
+        const eligible = await lockFollowOwnerEligible(tx, streamerId, "streamer");
+        if (!eligible) {
+          throw new BadRequestError(
+            "Streamer account is no longer active",
+            "STREAMER_NOT_ELIGIBLE"
+          );
+        }
+
+        // 第 6 輪審查 DL N1：先 count，已達上限即拒絕（controller 回 400 + 穩定 code）。
+        const existingCount = await tx.streamerSettingTemplate.count({
+          where: { streamerId },
+        });
+        if (existingCount >= MAX_TEMPLATES_PER_STREAMER) {
+          throw new BadRequestError(
+            `Template limit reached (max ${MAX_TEMPLATES_PER_STREAMER})`,
+            TEMPLATE_LIMIT_REACHED_CODE
+          );
+        }
+
+        return tx.streamerSettingTemplate.create({
+          data: {
+            streamerId,
+            templateName: data.templateName,
+            title: data.title,
+            gameId: data.gameId,
+            gameName: data.gameName,
+            tags: data.tags ? JSON.stringify(data.tags) : null,
+            language: data.language,
+          },
+        });
       },
-    });
+      { maxWait: 5000, timeout: 15000 }
+    );
 
     return this.toResponse(template);
   }
@@ -101,47 +122,54 @@ export class TemplateService {
     streamerId: string,
     data: UpdateTemplateDto
   ): Promise<TemplateResponse | null> {
-    // 先確認模板存在且屬於該實況主
-    const existing = await prisma.streamerSettingTemplate.findFirst({
-      where: { id, streamerId },
-    });
+    // 第 6 輪審查 FB：where 同時帶 id + streamerId 一條語句完成歸屬檢查
+    // 與更新，不先 findFirst（先查再寫有競態）；不存在/不屬於本人/已被
+    // 並行刪除都回 null（上層轉 404），不再丟 P2025 變 500。
+    try {
+      const template = await prisma.streamerSettingTemplate.update({
+        where: { id, streamerId },
+        data: {
+          templateName: data.templateName,
+          title: data.title,
+          gameId: data.gameId,
+          gameName: data.gameName,
+          tags: data.tags ? JSON.stringify(data.tags) : undefined,
+          language: data.language,
+        },
+      });
 
-    if (!existing) {
-      return null;
+      return this.toResponse(template);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2025"
+      ) {
+        return null;
+      }
+      throw error;
     }
-
-    const template = await prisma.streamerSettingTemplate.update({
-      where: { id },
-      data: {
-        templateName: data.templateName,
-        title: data.title,
-        gameId: data.gameId,
-        gameName: data.gameName,
-        tags: data.tags ? JSON.stringify(data.tags) : undefined,
-        language: data.language,
-      },
-    });
-
-    return this.toResponse(template);
   }
 
   /**
    * 刪除模板
    */
   async delete(id: string, streamerId: string): Promise<boolean> {
-    const existing = await prisma.streamerSettingTemplate.findFirst({
-      where: { id, streamerId },
-    });
-
-    if (!existing) {
-      return false;
+    // 第 6 輪審查 FB：同 update，一條語句帶歸屬條件；並行刪除同一個
+    // 模板時第二個請求回 false（404）而非 P2025 變 500。
+    try {
+      await prisma.streamerSettingTemplate.delete({
+        where: { id, streamerId },
+      });
+      return true;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2025"
+      ) {
+        return false;
+      }
+      throw error;
     }
-
-    await prisma.streamerSettingTemplate.delete({
-      where: { id },
-    });
-
-    return true;
   }
 
   private toResponse(template: {

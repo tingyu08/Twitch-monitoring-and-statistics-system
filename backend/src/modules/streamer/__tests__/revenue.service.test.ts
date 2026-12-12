@@ -1,7 +1,8 @@
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
+jest.mock("../../../db/prisma", () => {
+  const mockPrisma = {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
     streamer: {
       findUnique: jest.fn(),
     },
@@ -15,7 +16,16 @@ jest.mock("../../../db/prisma", () => ({
     twitchToken: {
       update: jest.fn(),
     },
-  },
+  };
+  mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>
+    fn(mockPrisma)
+  );
+  return { prisma: mockPrisma };
+});
+
+// 第 6 輪審查 FB：資格檢查直接 mock 回傳值
+jest.mock("../../../utils/viewer-eligibility", () => ({
+  lockFollowOwnerEligible: jest.fn(),
 }));
 
 jest.mock("../../../utils/dynamic-import", () => ({
@@ -62,6 +72,7 @@ import { logger } from "../../../utils/logger";
 import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../../../utils/dynamic-import";
 import { RevenueService } from "../revenue.service";
+import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 
 describe("RevenueService", () => {
   let service: RevenueService;
@@ -72,6 +83,7 @@ describe("RevenueService", () => {
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
       async (_key: string, resolver: () => Promise<unknown>) => resolver()
     );
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -431,6 +443,26 @@ describe("RevenueService", () => {
     await (service as any)._syncSubscriptionSnapshotInner("streamer-1");
 
     expect(prisma.subscriptionSnapshot.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  // 第 6 輪審查 FB：抓資料期間刪帳，晚到快照不寫回匿名列、靜默跳過
+  it("_syncSubscriptionSnapshotInner skips upsert when streamer no longer eligible", async () => {
+    (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
+      twitchUserId: "broadcaster-1",
+      twitchTokens: [{ id: "t1", accessToken: "a", refreshToken: "r" }],
+    });
+    jest.spyOn(service as any, "fetchSubscriptionsWithTwurple").mockResolvedValue({
+      total: 5,
+      tier1: 4,
+      tier2: 1,
+      tier3: 0,
+    });
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
+
+    await expect(
+      (service as any)._syncSubscriptionSnapshotInner("streamer-1")
+    ).resolves.toBeUndefined();
+    expect(prisma.subscriptionSnapshot.upsert).not.toHaveBeenCalled();
   });
 
   it("fetchSubscriptionsWithTwurple throws when client env is missing", async () => {
