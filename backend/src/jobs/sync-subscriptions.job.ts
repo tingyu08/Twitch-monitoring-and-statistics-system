@@ -121,13 +121,18 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
       }
     }
 
-    const status = await revenueSyncQueue.getStatus();
-    logger.info(
-      "Jobs",
-      `Sync Subscriptions Job: 已加入 ${addedCount} 個任務到佇列, ${rejectedCount} 個被拒絕。` +
-        `佇列狀態: ${status.queued} 排隊中, ${status.processing} 處理中, ` +
-        `overflow 已持久化 ${status.overflowPersisted} / 回補 ${status.overflowRecovered}`
-    );
+    // 第 6 輪審查 GT：getStatus 失敗（Redis 全斷）不能跳過下方補跑排程
+    try {
+      const status = await revenueSyncQueue.getStatus();
+      logger.info(
+        "Jobs",
+        `Sync Subscriptions Job: 已加入 ${addedCount} 個任務到佇列, ${rejectedCount} 個被拒絕。` +
+          `佇列狀態: ${status.queued} 排隊中, ${status.processing} 處理中, ` +
+          `overflow 已持久化 ${status.overflowPersisted} / 回補 ${status.overflowRecovered}`
+      );
+    } catch (error) {
+      logger.warn("Jobs", "取得佇列狀態失敗（不影響補跑排程）", error);
+    }
     if (errorCount > 0) {
       recordJobFailure(
         JOB_CIRCUIT_BREAKER_NAME,
