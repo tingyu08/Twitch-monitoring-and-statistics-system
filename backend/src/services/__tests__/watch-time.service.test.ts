@@ -29,6 +29,9 @@ const upsertSpy = jest.fn();
 
 function setupTxMock(eligible = true) {
   const txMock = {
+    // 第 6 輪審查 GB：讀取搬進 tx，tx client 委派同一組 mock
+    streamSession: prisma.streamSession,
+    viewerChannelMessage: prisma.viewerChannelMessage,
     $queryRaw: jest.fn().mockResolvedValue(eligible ? [{ id: "viewer-1" }] : []),
     $executeRaw: jest.fn(async (sql: { strings: string[]; values: unknown[] }) => {
       if (JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")) {

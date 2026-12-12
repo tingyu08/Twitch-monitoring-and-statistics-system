@@ -199,10 +199,29 @@ export async function updateViewerWatchTime(
     const dayEnd = new Date(dayStart);
     dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
+    // 第 6 輪審查 GB：讀取與計算搬進 tx、資格 FOR SHARE 之後（比照 FP）。
+    // 鎖外先讀會讀到清除訊息前的舊訊息，清除 commit 後把舊 messageCount
+    // 與推算秒數寫回 daily 列。
+    let totalWatchSeconds = 0;
+    await prisma.$transaction(async (tx) => {
+      const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM viewers
+        WHERE id = ${viewerId}::text
+          AND "collectionPaused" = false
+          AND "isAnonymized" = false
+          AND "consentedAt" IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM viewer_privacy_consents c
+            WHERE c."viewerId" = viewers.id AND c."collectDailyWatchTime" = false
+          )
+        FOR SHARE
+      `);
+      if (eligible.length === 0) return;
+
     // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
     // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
     // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
-    const streamSessions = await prisma.streamSession.findMany({
+    const streamSessions = await tx.streamSession.findMany({
       where: {
         channelId,
         startedAt: {
@@ -227,7 +246,7 @@ export async function updateViewerWatchTime(
     let totalMessages = 0;
 
     // B4 優化：單次查詢取代分頁 + OR keyset 條件，降低 DB round-trip
-    const messages = await prisma.viewerChannelMessage.findMany({
+    const messages = await tx.viewerChannelMessage.findMany({
       where: {
         viewerId,
         channelId,
@@ -254,12 +273,12 @@ export async function updateViewerWatchTime(
     }
 
     if (totalMessages === 0) {
-      return true;
+      return;
     }
 
     accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
 
-    const totalWatchSeconds = accumulator.totalSeconds;
+    totalWatchSeconds = accumulator.totalSeconds;
 
     // 更新資料庫
     // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
@@ -270,22 +289,6 @@ export async function updateViewerWatchTime(
     // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
     // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
     const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-    await prisma.$transaction(async (tx) => {
-      // 第 3 輪審查 H1：collectDailyWatchTime = false 的 viewer 不寫入
-      //（訊息估算的觀看時間也是觀看時間）。沒有同意記錄 = 全部同意。
-      const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT id FROM viewers
-        WHERE id = ${viewerId}::text
-          AND "collectionPaused" = false
-          AND "isAnonymized" = false
-          AND "consentedAt" IS NOT NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM viewer_privacy_consents c
-            WHERE c."viewerId" = viewers.id AND c."collectDailyWatchTime" = false
-          )
-        FOR SHARE
-      `);
-      if (eligible.length === 0) return;
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_daily_stats
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
@@ -296,7 +299,7 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
-    });
+    }, { maxWait: 5000, timeout: 15000 });
 
     if (WATCH_TIME_DEBUG_LOGS) {
       logger.debug(
