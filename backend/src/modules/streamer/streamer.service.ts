@@ -935,6 +935,48 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
 
 // ========== Story 6.4 Helpers ==========
 
+// 第 6 輪審查 EM：首頁空清單時請求內同步呼叫 Twitch。原本節流 key 要等 sync 完才寫，
+// 同一實況主的並行首頁請求（多分頁、重整、前後台同時開）會各自打一輪 Twitch 分頁 API。
+// 改為：sync 開始前就寫節流 key（失敗也不會每個請求重打），且依 kind+streamerId 合併
+// in-flight sync——並行請求共用同一個 promise，結束後各自重查 DB。
+const CONTENT_SYNC_THROTTLE_SECONDS = 120;
+const inFlightContentSyncs = new Map<string, Promise<boolean>>();
+
+/** 回傳 true 表示有實際跑過（或等到）一次 sync，呼叫端應重查 DB。 */
+async function syncContentOnFirstEmptyPage(
+  kind: "videos" | "clips",
+  streamerId: string,
+  sync: (twitchUserId: string, streamerId: string) => Promise<unknown>
+): Promise<boolean> {
+  const inFlightKey = `${kind}:${streamerId}`;
+  const existing = inFlightContentSyncs.get(inFlightKey);
+  if (existing) {
+    return existing;
+  }
+
+  const syncThrottleKey = `streamer:${streamerId}:${kind}:sync-attempted`;
+  if (cacheManager.get<boolean>(syncThrottleKey)) {
+    return false;
+  }
+  cacheManager.set(syncThrottleKey, true, CONTENT_SYNC_THROTTLE_SECONDS);
+
+  const promise = (async (): Promise<boolean> => {
+    const streamer = await prisma.streamer.findUnique({
+      where: { id: streamerId },
+      select: { twitchUserId: true },
+    });
+    if (!streamer?.twitchUserId) {
+      return false;
+    }
+    await sync(streamer.twitchUserId, streamerId);
+    return true;
+  })().finally(() => {
+    inFlightContentSyncs.delete(inFlightKey);
+  });
+  inFlightContentSyncs.set(inFlightKey, promise);
+  return promise;
+}
+
 export async function getStreamerVideos(streamerId: string, limit = 20, page = 1) {
   const skip = (page - 1) * limit;
   const fetchVideos = () =>
@@ -964,24 +1006,13 @@ export async function getStreamerVideos(streamerId: string, limit = 20, page = 1
 
   let [data, total] = await fetchVideos();
 
+  // 第 6 輪審查 EM：合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
   if (page === 1 && total === 0) {
-    const syncThrottleKey = `streamer:${streamerId}:videos:sync-attempted`;
-    const hasRecentSyncAttempt = cacheManager.get<boolean>(syncThrottleKey);
-
-    if (!hasRecentSyncAttempt) {
-      const streamer = await prisma.streamer.findUnique({
-        where: { id: streamerId },
-        select: { twitchUserId: true },
-      });
-
-      if (streamer?.twitchUserId) {
-        await twurpleVideoService.syncVideos(streamer.twitchUserId, streamerId);
-        [data, total] = await fetchVideos();
-      }
-
-      if (total === 0) {
-        cacheManager.set(syncThrottleKey, true, 120);
-      }
+    const synced = await syncContentOnFirstEmptyPage("videos", streamerId, (twitchUserId, id) =>
+      twurpleVideoService.syncVideos(twitchUserId, id)
+    );
+    if (synced) {
+      [data, total] = await fetchVideos();
     }
   }
 
@@ -1015,24 +1046,13 @@ export async function getStreamerClips(streamerId: string, limit = 20, page = 1)
 
   let [data, total] = await fetchClips();
 
+  // 第 6 輪審查 EM：合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
   if (page === 1 && total === 0) {
-    const syncThrottleKey = `streamer:${streamerId}:clips:sync-attempted`;
-    const hasRecentSyncAttempt = cacheManager.get<boolean>(syncThrottleKey);
-
-    if (!hasRecentSyncAttempt) {
-      const streamer = await prisma.streamer.findUnique({
-        where: { id: streamerId },
-        select: { twitchUserId: true },
-      });
-
-      if (streamer?.twitchUserId) {
-        await twurpleVideoService.syncClips(streamer.twitchUserId, streamerId);
-        [data, total] = await fetchClips();
-      }
-
-      if (total === 0) {
-        cacheManager.set(syncThrottleKey, true, 120);
-      }
+    const synced = await syncContentOnFirstEmptyPage("clips", streamerId, (twitchUserId, id) =>
+      twurpleVideoService.syncClips(twitchUserId, id)
+    );
+    if (synced) {
+      [data, total] = await fetchClips();
     }
   }
 

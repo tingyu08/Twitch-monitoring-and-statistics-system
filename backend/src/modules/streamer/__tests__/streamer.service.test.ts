@@ -1204,6 +1204,44 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(1);
     });
 
+    // 第 6 輪審查 EM：並行首頁請求共用同一次 sync，且 sync 開始前就寫節流 key
+    it("coalesces concurrent first-page syncs per streamer and throttles before sync (EM)", async () => {
+      (prisma.video.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.video.count as jest.Mock).mockResolvedValue(0);
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
+      let resolveSync!: () => void;
+      (twurpleVideoService.syncVideos as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>((resolve) => (resolveSync = resolve))
+      );
+
+      const first = getStreamerVideos("s1");
+      const second = getStreamerVideos("s1");
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
+      expect(cacheManager.get("streamer:s1:videos:sync-attempted")).toBe(true);
+
+      resolveSync();
+      await Promise.all([first, second]);
+      // 兩個請求都等到 sync 完、各自重查一次
+      expect(prisma.video.findMany).toHaveBeenCalledTimes(4);
+
+      // in-flight 結束後，節流 key 仍擋住下一輪
+      await getStreamerVideos("s1");
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the throttle key when the sync rejects so retries do not hammer Twitch (EM)", async () => {
+      (prisma.video.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.video.count as jest.Mock).mockResolvedValue(0);
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
+      (twurpleVideoService.syncVideos as jest.Mock).mockRejectedValueOnce(new Error("helix down"));
+
+      await expect(getStreamerVideos("s1")).rejects.toThrow("helix down");
+      await expect(getStreamerVideos("s1")).resolves.toMatchObject({ total: 0 });
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
+    });
+
     it("should default to limit=20 page=1", async () => {
       (prisma.video.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.video.count as jest.Mock).mockResolvedValue(0);
@@ -1274,6 +1312,22 @@ describe("StreamerService", () => {
       const res = await getStreamerClips("s1");
       expect(res.data).toHaveLength(0);
       expect(twurpleVideoService.syncClips).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 EM：clips 也合併 in-flight，且不與同實況主的 videos sync 共用
+    it("coalesces concurrent clip syncs separately from video syncs (EM)", async () => {
+      (prisma.clip.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.clip.count as jest.Mock).mockResolvedValue(0);
+      (prisma.video.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.video.count as jest.Mock).mockResolvedValue(0);
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
+      (twurpleVideoService.syncClips as jest.Mock).mockResolvedValue(undefined);
+      (twurpleVideoService.syncVideos as jest.Mock).mockResolvedValue(undefined);
+
+      await Promise.all([getStreamerClips("s1"), getStreamerClips("s1"), getStreamerVideos("s1")]);
+
+      expect(twurpleVideoService.syncClips).toHaveBeenCalledTimes(1);
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
     });
 
     it("should trigger one-time clip sync and refetch when first page is empty", async () => {

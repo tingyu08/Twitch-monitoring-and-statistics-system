@@ -55,6 +55,7 @@ import {
   isRetryableErrorForTesting,
   retryOnTursoErrorForTesting,
   ViewerMessageRepository,
+  WATCH_TIME_PENDING_MAX,
 } from "../viewer-message.repository";
 
 describe("ViewerMessageRepository flush batch emits", () => {
@@ -1170,6 +1171,45 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     await jest.advanceTimersByTimeAsync(120_000);
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+  });
+
+  // 第 6 輪審查 EM：pending 佇列有上限，滿了丟最舊並節流 WARN；既有配對覆寫不佔名額
+  it("caps pending watch-time targets and drops the oldest with a throttled warn (EM)", () => {
+    const repo = new ViewerMessageRepository();
+    const date = new Date("2026-02-26T00:00:00.000Z");
+    const pending = (repo as any).pendingWatchTimeTargets as Map<string, unknown>;
+    const warn = logger.warn as jest.Mock;
+    warn.mockClear();
+
+    (repo as any).enqueueWatchTimeTargets(
+      Array.from({ length: WATCH_TIME_PENDING_MAX }, (_, i) => ({
+        viewerId: `v${i}`,
+        channelId: "c",
+        date,
+      }))
+    );
+    expect(pending.size).toBe(WATCH_TIME_PENDING_MAX);
+
+    // 已在佇列的配對：不丟任何東西
+    (repo as any).enqueueWatchTimeTargets([{ viewerId: "v0", channelId: "c", date }]);
+    expect(pending.size).toBe(WATCH_TIME_PENDING_MAX);
+    expect(warn).not.toHaveBeenCalled();
+
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "new1", channelId: "c", date },
+      { viewerId: "new2", channelId: "c", date },
+    ]);
+    expect(pending.size).toBe(WATCH_TIME_PENDING_MAX);
+    expect(pending.has(`v0:c:${date.getTime()}`)).toBe(false);
+    expect(pending.has(`v1:c:${date.getTime()}`)).toBe(false);
+    expect(pending.has(`new2:c:${date.getTime()}`)).toBe(true);
+    // 兩次丟棄只 WARN 一次（節流）
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][1])).toContain(String(WATCH_TIME_PENDING_MAX));
+
+    clearTimeout((repo as any).watchTimeFlushTimer);
+    (repo as any).watchTimeFlushTimer = null;
+    pending.clear();
   });
 
   it("drainForShutdown flushes targets still waiting on the 60s timer without loss (BT)", async () => {

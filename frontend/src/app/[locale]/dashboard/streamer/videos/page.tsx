@@ -30,12 +30,24 @@ export default function VideosPage() {
   const [loadingClips, setLoadingClips] = useState(false);
 
   useEffect(() => {
+    // 第 6 輪審查 EM：請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection；
+    // 退回空清單顯示既有的空狀態，log 只在 dev 輸出。
+    const handleError = (error: unknown) => {
+      if (process.env.NODE_ENV === "development") {
+        console.error("Failed to load streamer videos/clips", error);
+      }
+    };
     if (activeTab === "videos") {
       setLoadingVideos(true);
       getStreamerVideos(videosPage)
         .then((res) => {
           setVideos(res.data);
           setVideosTotalPages(res.totalPages);
+        })
+        .catch((error: unknown) => {
+          handleError(error);
+          setVideos([]);
+          setVideosTotalPages(1);
         })
         .finally(() => setLoadingVideos(false));
     } else {
@@ -44,6 +56,11 @@ export default function VideosPage() {
         .then((res) => {
           setClips(res.data);
           setClipsTotalPages(res.totalPages);
+        })
+        .catch((error: unknown) => {
+          handleError(error);
+          setClips([]);
+          setClipsTotalPages(1);
         })
         .finally(() => setLoadingClips(false));
     }

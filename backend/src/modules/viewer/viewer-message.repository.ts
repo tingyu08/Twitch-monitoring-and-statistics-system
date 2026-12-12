@@ -56,6 +56,18 @@ const WATCH_TIME_RECALC_DEBOUNCE_MS = 60_000;
 // 第 6 輪審查 BU：每個 target 是 2 次讀 + 1 個小 transaction；4 條並行在預設連線池內，
 // 不會把聊天批次寫入的連線吃光，又能讓關機排水快約 4 倍。
 const WATCH_TIME_RECALC_CONCURRENCY = 4;
+// 第 6 輪審查 EM：同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
+// flush 結束才排下一輪），但 pending 佇列本身（不同 viewer×channel×日）沒有上限；
+// 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了丟最舊的 target——
+// 訊息已落地，被丟的配對下一則訊息就會重新入列重算，只是時數晚一點更新。
+const DEFAULT_WATCH_TIME_PENDING_MAX = 5000;
+export const WATCH_TIME_PENDING_MAX = (() => {
+  const parsed = Number.parseInt(
+    process.env.WATCH_TIME_PENDING_MAX || String(DEFAULT_WATCH_TIME_PENDING_MAX),
+    10
+  );
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_WATCH_TIME_PENDING_MAX;
+})();
 const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
   10
@@ -217,6 +229,9 @@ export class ViewerMessageRepository {
   private lastUnauthorizedViewerLogAt = 0;
   private watchTimeFlushTimer: NodeJS.Timeout | null = null;
   private pendingWatchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
+  // 第 6 輪審查 EM：pending 佇列滿時丟最舊的節流 WARN 計數。
+  private watchTimePendingDropCount = 0;
+  private lastWatchTimePendingWarnAt = 0;
   private recentMessageFingerprints = new Map<string, number>();
 
   private buildMessageFingerprint(message: Pick<
@@ -275,6 +290,17 @@ export class ViewerMessageRepository {
   private enqueueWatchTimeTargets(targets: Iterable<WatchTimeRecalculationTarget>): void {
     for (const target of targets) {
       const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
+      // 第 6 輪審查 EM：已在佇列的配對只覆寫不增量；新配對滿了就丟最舊（Map 插入序）。
+      if (
+        !this.pendingWatchTimeTargets.has(key) &&
+        this.pendingWatchTimeTargets.size >= WATCH_TIME_PENDING_MAX
+      ) {
+        const oldest = this.pendingWatchTimeTargets.keys().next().value;
+        if (oldest !== undefined) {
+          this.pendingWatchTimeTargets.delete(oldest);
+          this.logWatchTimePendingOverflow();
+        }
+      }
       this.pendingWatchTimeTargets.set(key, target);
     }
 
@@ -383,6 +409,21 @@ export class ViewerMessageRepository {
       );
       this.lastOverflowWarnAt = now;
       this.overflowDropCount = 0;
+    }
+  }
+
+  // 第 6 輪審查 EM：與訊息緩衝區溢出同樣節流（BUFFER_OVERFLOW_WARN_INTERVAL_MS）。
+  private logWatchTimePendingOverflow(): void {
+    this.watchTimePendingDropCount += 1;
+    const now = Date.now();
+
+    if (now - this.lastWatchTimePendingWarnAt >= BUFFER_OVERFLOW_WARN_INTERVAL_MS) {
+      logger.warn(
+        "ViewerMessage",
+        `Watch-time 重算佇列已達上限 ${WATCH_TIME_PENDING_MAX}：最近 ${BUFFER_OVERFLOW_WARN_INTERVAL_MS / 1000} 秒內丟棄了 ${this.watchTimePendingDropCount} 筆最舊 target`
+      );
+      this.lastWatchTimePendingWarnAt = now;
+      this.watchTimePendingDropCount = 0;
     }
   }
 
