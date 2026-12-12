@@ -280,7 +280,7 @@ Twitch-Analytics/
 
 ### 前置需求
 
-- Node.js 20.x 或更高版本
+- Node.js 20.19+ 或 22.12+（建議 22，與 CI 一致）
 - npm 9.x 或更高版本
 - [Twitch 開發者帳號](https://dev.twitch.tv/console/apps)（用於 OAuth）
 - PostgreSQL（本機或 VM 上自行安裝；CI 使用 17 版）

@@ -28,7 +28,7 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: "22" # 實際版本以 .github/workflows/ci.yml 為準
 
       - name: Install dependencies
         run: npm install
