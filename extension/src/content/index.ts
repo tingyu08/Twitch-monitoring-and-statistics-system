@@ -94,10 +94,29 @@ function isVideoPlaying(): boolean {
 
 // ============ Heartbeat 發送 ============
 let lastChannel: string | null = null;
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * 第 6 輪審查 DA：extension 更新/重載後，舊 content script 的 runtime 失效
+ * （chrome.runtime.id 變 undefined，sendMessage 同步 throw "Extension context
+ * invalidated"）。偵測到就停掉自己的計時器，交給 background onInstalled 重新
+ * 注入的新 content script 接手，不再每 30 秒丟未捕捉錯誤。
+ */
+function stopHeartbeat(): void {
+  if (heartbeatTimer !== null) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
 
 function sendHeartbeat() {
   // 只在 Twitch 網域執行
   if (!window.location.hostname.includes("twitch.tv")) return;
+
+  if (!chrome.runtime?.id) {
+    stopHeartbeat();
+    return;
+  }
 
   const channel = getTwitchChannel();
   const isPlaying = isVideoPlaying();
@@ -105,11 +124,21 @@ function sendHeartbeat() {
   if (channel && isPlaying) {
     console.log(`[Bmad] Heartbeat: watching ${channel}`);
 
-    chrome.runtime.sendMessage({
-      type: "HEARTBEAT",
-      channel: channel,
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      // 不帶 callback 時 MV3 回傳 Promise：background 不在 / 無接收端會以
+      // rejection 回來，一併吞掉避免 unhandled rejection。
+      const pending: unknown = chrome.runtime.sendMessage({
+        type: "HEARTBEAT",
+        channel: channel,
+        timestamp: new Date().toISOString(),
+      });
+      if (pending instanceof Promise) pending.catch(() => {});
+    } catch (error) {
+      // 第 6 輪審查 DA：runtime 在檢查後才失效的競態，同步 throw。
+      console.warn("[Bmad] Extension context invalidated; stopping heartbeat", error);
+      stopHeartbeat();
+      return;
+    }
 
     lastChannel = channel;
   } else if (lastChannel) {
@@ -122,7 +151,7 @@ function sendHeartbeat() {
 // 啟動 Heartbeat 定時器 (只在 Twitch)
 if (window.location.hostname.includes("twitch.tv")) {
   console.log("[Bmad] Content Script loaded on Twitch");
-  setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+  heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
   // 初始執行一次
   setTimeout(sendHeartbeat, 3000);
 }

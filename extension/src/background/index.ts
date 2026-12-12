@@ -796,3 +796,39 @@ initialize().then(() => {
 chrome.runtime.onStartup.addListener(() => {
   initialize();
 });
+
+/**
+ * 第 6 輪審查 DA：Chrome 安裝/更新/重載 extension 時不會自動把 content script
+ * 注入「已開啟」的分頁，舊的 content script 失去 runtime 後無聲停止送 heartbeat。
+ * 依 manifest content_scripts 的 matches 找出既有分頁並用 scripting API 重新注入
+ * （js 路徑取 build 後 manifest 內的實際檔名，不寫死）。只處理 install/update：
+ * chrome_update（瀏覽器更新）重啟後分頁會正常注入，再注入會重複執行。
+ * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
+ */
+export async function reinjectContentScripts(): Promise<void> {
+  const entries = chrome.runtime.getManifest().content_scripts ?? [];
+  for (const entry of entries) {
+    const files = entry.js ?? [];
+    if (files.length === 0 || !entry.matches?.length) continue;
+    let tabs: chrome.tabs.Tab[];
+    try {
+      tabs = await chrome.tabs.query({ url: entry.matches });
+    } catch (error) {
+      console.warn("[Bmad BG] Failed to query tabs for re-injection", error);
+      continue;
+    }
+    for (const tab of tabs) {
+      if (tab.id === undefined || tab.discarded) continue;
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
+      } catch (error) {
+        console.warn(`[Bmad BG] Failed to re-inject content script into tab ${tab.id}`, error);
+      }
+    }
+  }
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason !== "install" && details.reason !== "update") return;
+  void reinjectContentScripts();
+});

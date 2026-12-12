@@ -69,12 +69,7 @@ jest.mock("../streamer-stats.controller", () => ({
   ),
 }));
 
-jest.mock("../../../middlewares/cache-control.middleware", () => ({
-  staticDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-  dynamicCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-  privateDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-  privateStaticCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-}));
+// 第 6 輪審查 DA：cache-control middleware 不 mock，下方直接驗證 /me/* 的實際 header。
 
 import type { streamerRoutes as StreamerRoutes } from "../streamer.routes";
 import { RATE_LIMITS } from "../../../config/revenue.config";
@@ -127,4 +122,31 @@ describe("streamer.routes /me/sync-subscriptions limiter (L5)", () => {
       .set("x-test-streamer-id", "streamer-2");
     expect(other.status).toBe(200);
   });
+});
+
+// 第 6 輪審查 DA：實況主私人統計不可進瀏覽器快取（同一台電腦換帳號會讀到上一位的回應）
+describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
+  let app: Express;
+
+  beforeEach(() => {
+    let streamerRoutes!: typeof StreamerRoutes;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      ({ streamerRoutes } = require("../streamer.routes"));
+    });
+    app = express();
+    app.use("/api/streamer", streamerRoutes);
+  });
+
+  it.each(["/me/summary", "/me/time-series", "/me/heatmap"])(
+    "%s responds with no-store and no private max-age",
+    async (path) => {
+      const res = await request(app).get(`/api/streamer${path}?range=30d`);
+      expect(res.status).toBe(200);
+      const cacheControl = res.headers["cache-control"];
+      expect(cacheControl).toContain("no-store");
+      expect(cacheControl).not.toMatch(/max-age=[1-9]/);
+      expect(cacheControl).not.toContain("stale-while-revalidate");
+    }
+  );
 });

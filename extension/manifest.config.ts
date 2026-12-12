@@ -24,7 +24,10 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
     action: {
       default_popup: "index.html",
     },
-    permissions: ["storage", "alarms"],
+    // 第 6 輪審查 DA：scripting 供 onInstalled 重新注入已開分頁的 content script
+    // 注入/查分頁需要該頁的 host 權限：Chrome 把 content_scripts.matches 視為
+    // 已授權的 scriptable hosts（*.twitch.tv 另在 host_permissions），不另加 host。
+    permissions: ["storage", "alarms", "scripting"],
     // 後端 origin 必須在 host_permissions，MV3 service worker 才能繞過 CORS
     // 打後端（後端 CORS allowlist 沒有 chrome-extension:// origin）。
     // Chrome match pattern 一定要有 path（https://host/*），且不帶 port。

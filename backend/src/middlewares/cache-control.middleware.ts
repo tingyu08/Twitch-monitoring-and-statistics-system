@@ -27,8 +27,9 @@ export function dynamicCache(_req: Request, res: Response, next: NextFunction) {
 
 /**
  * P1 Fix: 為認證使用者的私有資料設置短時間快取（30 秒）
- * 適用於：/me/summary, /me/heatmap, /me/time-series 等私有端點
  * 使用 private 確保 CDN 不會快取，只有瀏覽器快取
+ * 注意（第 6 輪審查 DA）：瀏覽器快取以 URL 為 key、不看 cookie，同一台電腦換帳號
+ * 會讀到上一位的回應；/me/* 這類依登入者而異的端點請用 noCache。
  */
 export function privateDataCache(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
@@ -37,7 +38,7 @@ export function privateDataCache(_req: Request, res: Response, next: NextFunctio
 
 /**
  * P1 Fix: 為認證使用者的私有資料設置較長時間快取（2 分鐘）
- * 適用於：計算密集型的私有端點（如 heatmap）
+ * 注意（第 6 輪審查 DA）：同 privateDataCache，不可用在依登入者而異的 /me/* 端點。
  * 使用 private 確保 CDN 不會快取，只有瀏覽器快取
  */
 export function privateStaticCache(_req: Request, res: Response, next: NextFunction) {

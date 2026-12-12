@@ -85,8 +85,7 @@ jest.mock("../streamer-stats.controller", () => {
 jest.mock("../../../middlewares/cache-control.middleware", () => ({
   staticDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
   dynamicCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-  privateDataCache: (_req: Request, _res: Response, next: NextFunction) => next(),
-  privateStaticCache: (_req: Request, _res: Response, next: NextFunction) => next(),
+  noCache: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 import { streamerRoutes } from "../streamer.routes";

@@ -37,12 +37,15 @@ interface PendingItem {
 type MessageListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0];
 type AlarmListener = Parameters<typeof chrome.alarms.onAlarm.addListener>[0];
 type StartupListener = Parameters<typeof chrome.runtime.onStartup.addListener>[0];
+type InstalledListener = Parameters<typeof chrome.runtime.onInstalled.addListener>[0];
 type FetchResponse = { ok: boolean; status: number };
 
 let store: Map<string, unknown>;
 let messageListener: MessageListener | null;
 let alarmListener: AlarmListener | null;
 let startupListener: StartupListener | null;
+let installedListener: InstalledListener | null;
+let openTabs: Array<{ id?: number; url: string; discarded?: boolean }>;
 let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
@@ -65,6 +68,8 @@ function installChromeMock(): void {
   messageListener = null;
   alarmListener = null;
   startupListener = null;
+  installedListener = null;
+  openTabs = [];
   alarms = new Map();
   deferredGets = [];
   deferNextGet = false;
@@ -106,6 +111,29 @@ function installChromeMock(): void {
           startupListener = fn;
         }),
       },
+      onInstalled: {
+        addListener: vi.fn((fn: InstalledListener) => {
+          installedListener = fn;
+        }),
+      },
+      getManifest: vi.fn(() => ({
+        content_scripts: [
+          {
+            matches: ["*://*.twitch.tv/*", "https://dash.example/*"],
+            js: ["assets/content.js"],
+          },
+        ],
+      })),
+    },
+    tabs: {
+      query: vi.fn(() => Promise.resolve(openTabs)),
+    },
+    scripting: {
+      executeScript: vi.fn((injection: { target: { tabId: number } }) =>
+        injection.target.tabId === 13
+          ? Promise.reject(new Error("Cannot access contents of the page"))
+          : Promise.resolve([])
+      ),
     },
     alarms: {
       get: vi.fn((name: string) => Promise.resolve(alarms.get(name))),
@@ -649,6 +677,61 @@ describe("background service worker (stage Q)", () => {
       expect(submitted).toHaveLength(1);
       expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
       expect(submitted[0].body.duration).toBe(30);
+    });
+  });
+
+  // 第 6 輪審查 DA：更新/重載後重新注入已開分頁，否則舊分頁無聲停止記錄
+  describe("DA: onInstalled re-injects content scripts into open tabs", () => {
+    async function fireInstalled(reason: string): Promise<void> {
+      if (!installedListener) throw new Error("no onInstalled listener registered");
+      installedListener({ reason } as chrome.runtime.InstalledDetails);
+      await flush();
+    }
+
+    it("injects manifest content script files into every matching tab on update", async () => {
+      openTabs = [
+        { id: 11, url: "https://www.twitch.tv/foo" },
+        { id: 12, url: "https://dash.example/dashboard" },
+        { url: "https://www.twitch.tv/no-id" },
+        { id: 14, url: "https://www.twitch.tv/bar", discarded: true },
+      ];
+      await importBackground();
+      await fireInstalled("update");
+
+      expect(chrome.tabs.query).toHaveBeenCalledWith({
+        url: ["*://*.twitch.tv/*", "https://dash.example/*"],
+      });
+      const calls = vi.mocked(chrome.scripting.executeScript).mock.calls;
+      expect(calls.map(([injection]) => injection)).toEqual([
+        { target: { tabId: 11 }, files: ["assets/content.js"] },
+        { target: { tabId: 12 }, files: ["assets/content.js"] },
+      ]);
+    });
+
+    it("one failing tab does not stop injection into the others", async () => {
+      openTabs = [
+        { id: 13, url: "https://www.twitch.tv/blocked" },
+        { id: 15, url: "https://www.twitch.tv/ok" },
+      ];
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await importBackground();
+      await fireInstalled("install");
+
+      const tabIds = vi
+        .mocked(chrome.scripting.executeScript)
+        .mock.calls.map(([injection]) => (injection.target as { tabId: number }).tabId);
+      expect(tabIds).toEqual([13, 15]);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it("does not re-inject on browser (chrome_update) updates", async () => {
+      openTabs = [{ id: 11, url: "https://www.twitch.tv/foo" }];
+      await importBackground();
+      await fireInstalled("chrome_update");
+
+      expect(chrome.tabs.query).not.toHaveBeenCalled();
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     });
   });
 });

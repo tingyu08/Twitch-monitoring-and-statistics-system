@@ -85,8 +85,9 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 BZ：帶 cookie 的上游請求不可進 Next Data Cache；瀏覽器端仍 private 快取
-  it("fetches upstream with no-store and keeps private Cache-Control", async () => {
+  // 第 6 輪審查 BZ：帶 cookie 的上游請求不可進 Next Data Cache
+  // 第 6 輪審查 DA：成功回應也不可進瀏覽器快取（同機換帳號會看到上一位資料）
+  it("fetches upstream with no-store and responds with no-store", async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -104,8 +105,6 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
       expect(init).toMatchObject({ cache: "no-store", headers: { cookie: SECRET_COOKIE } });
       expect(init).not.toHaveProperty("next");
     }
-    expect(response.headers["Cache-Control"]).toBe(
-      "private, max-age=30, stale-while-revalidate=30"
-    );
+    expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 });

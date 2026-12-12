@@ -5,6 +5,15 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
+// 第 6 輪審查 DA：縱深防禦。私人統計端點已改 no-store，但部署前已被瀏覽器以
+// private max-age 存下的回應（或未來誤設快取的端點）仍可能讓同機下一位使用者讀到；
+// 登出時請瀏覽器清掉本站 HTTP 快取。只用 "cache"：不清 cookies/storage（cookie
+// 由下方明確過期；localStorage 有非敏感的 UI 偏好）。相容性：Chromium 61+、
+// Firefox 63+ 支援，Safari 17+ 部分支援；不支援的瀏覽器直接忽略此 header，
+// 且只在安全來源（HTTPS / localhost）生效，不影響登出本身。502 時 auth_token 也會
+// 清掉（本機已登出），所以兩種結果都送。
+const CLEAR_SITE_DATA = '"cache"';
+
 export async function POST(request: NextRequest) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -55,7 +64,10 @@ export async function POST(request: NextRequest) {
       : { message: "Backend logout failed; will retry" },
     {
       status: backendRevoked ? 200 : 502,
-      headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
+      headers: {
+        "Cache-Control": NO_STORE_CACHE_CONTROL,
+        "Clear-Site-Data": CLEAR_SITE_DATA,
+      },
     }
   );
 

@@ -27,8 +27,7 @@ import revenueRoutes from "./revenue.routes";
 import {
   staticDataCache,
   dynamicCache,
-  privateDataCache,
-  privateStaticCache,
+  noCache,
 } from "../../middlewares/cache-control.middleware";
 
 const router = Router();
@@ -63,29 +62,26 @@ router.use("/", streamerSettingsRoutes);
 router.use("/revenue", revenueRoutes);
 
 // GET /api/streamer/me/summary?range=30d - 查詢自己的統計
-// P1 Fix: 加入 30 秒私有快取，減少重複查詢
 router.get(
   "/me/summary",
   requireAuth(),
-  privateDataCache,
+  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取（同機換帳號會看到上一位資料）
   getSummaryHandler
 );
 
 // GET /api/streamer/me/time-series?range=30d&granularity=day - 查詢時間序列資料
-// P1 Fix: 加入 30 秒私有快取
 router.get(
   "/me/time-series",
   requireAuth(),
-  privateDataCache,
+  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取
   getTimeSeriesHandler
 );
 
 // GET /api/streamer/me/heatmap?range=30d - 查詢 Heatmap 資料
-// P1 Fix: 加入 2 分鐘私有快取（heatmap 計算較為密集，資料變化較慢）
 router.get(
   "/me/heatmap",
   requireAuth(),
-  privateStaticCache,
+  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取（伺服端仍有 cacheManager 快取）
   getHeatmapHandler
 );
 

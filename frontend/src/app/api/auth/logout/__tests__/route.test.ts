@@ -99,4 +99,19 @@ describe("POST /api/auth/logout proxy", () => {
     expect(response.status).toBe(502);
     expect(response.cookies.set).toHaveBeenCalledTimes(1);
   });
+
+  // 第 6 輪審查 DA：登出時請瀏覽器清掉本站 HTTP 快取（只清 cache，不清 storage）
+  it.each([
+    ["backend success", { ok: true, status: 200 }],
+    ["backend failure", { ok: false, status: 500 }],
+  ])("sends Clear-Site-Data cache on %s", async (_label, backendResponse) => {
+    global.fetch = jest.fn().mockResolvedValue(backendResponse) as never;
+
+    const response = (await POST(makeRequest())) as unknown as {
+      headers: Record<string, string>;
+    };
+
+    expect(response.headers["Clear-Site-Data"]).toBe('"cache"');
+    expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+  });
 });
