@@ -87,7 +87,8 @@ class App {
     // 第 2 輪審查 L4：origin 從 env.frontendUrl 讀（production 缺 FRONTEND_URL
     // 時 env.ts 已在啟動時 throw）；new URL(...).origin 正規化，避免尾斜線
     // 比對不到；localhost 只在非 production 出現。
-    const frontendOrigin = new URL(env.frontendUrl).origin;
+    // 第 6 輪審查 DI：正規化移到 env.frontendOrigin，與 gateway/proxy/redirect 共用。
+    const frontendOrigin = env.frontendOrigin;
     const corsOrigins =
       process.env.NODE_ENV === "production"
         ? [frontendOrigin]

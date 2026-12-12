@@ -21,6 +21,7 @@ jest.mock("../../utils/logger", () => ({
 
 import { createAdapter } from "@socket.io/redis-adapter";
 import { Server } from "socket.io";
+import { env } from "../../config/env";
 import * as redisClient from "../../utils/redis-client";
 import { logger } from "../../utils/logger";
 import { attachRedisStateLogging, WebSocketGateway } from "../websocket.gateway";
@@ -81,6 +82,28 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       "WebSocket",
       "Socket.IO Gateway 已初始化，支援 room 廣播"
     );
+  });
+
+  // 第 6 輪審查 DI：CORS origin 來自 env 正規化後的 frontendOrigin。
+  it("initialize uses normalized env.frontendOrigin for socket.io CORS", () => {
+    const io = createIo();
+    (Server as unknown as jest.Mock).mockReturnValue(io);
+    const original = env.frontendOrigin;
+    env.frontendOrigin = "https://dashboard.example.com";
+    try {
+      const gateway = new WebSocketGateway();
+      jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
+      gateway.initialize({} as any);
+
+      expect(Server).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          cors: expect.objectContaining({ origin: "https://dashboard.example.com" }),
+        })
+      );
+    } finally {
+      env.frontendOrigin = original;
+    }
   });
 
   it("setupRedisAdapter enables redis adapter when redis is available", async () => {

@@ -267,5 +267,33 @@ describe("env - production environment (NODE_ENV=production)", () => {
     });
 
     expect(env.frontendUrl).toBe("https://dashboard.example.com");
+    expect(env.frontendOrigin).toBe("https://dashboard.example.com");
+  });
+
+  // 第 6 輪審查 DI：尾斜線/路徑正規化成 origin，供 CORS 與 redirect 共用。
+  it("normalizes FRONTEND_URL with trailing slash into frontendOrigin (DI)", () => {
+    const { env } = loadEnvModule({
+      NODE_ENV: "production",
+      TWITCH_CLIENT_ID: "cid",
+      TWITCH_CLIENT_SECRET: "csecret",
+      APP_JWT_SECRET: "jwt-secret",
+      VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+      FRONTEND_URL: "https://dashboard.example.com/",
+    });
+
+    expect(env.frontendOrigin).toBe("https://dashboard.example.com");
+  });
+
+  it("throws at startup when FRONTEND_URL is not a valid URL (DI)", () => {
+    expect(() => {
+      loadEnvModule({
+        NODE_ENV: "production",
+        TWITCH_CLIENT_ID: "cid",
+        TWITCH_CLIENT_SECRET: "csecret",
+        APP_JWT_SECRET: "jwt-secret",
+        VIEWER_TOKEN_ENCRYPTION_KEY: "enc-key",
+        FRONTEND_URL: "dashboard.example.com",
+      });
+    }).toThrow();
   });
 });

@@ -45,6 +45,12 @@ function parseCommaSeparatedList(value: string | undefined): string[] {
     .filter((item) => item.length > 0);
 }
 
+// 第 6 輪審查 DI：FRONTEND_URL 統一正規化成 origin（去尾斜線/路徑），
+// CORS（app.ts、WS gateway、avatar proxy）與 OAuth redirect 共用，避免尾斜線
+// 時 polling CORS 比對不到、redirect 變成雙斜線。格式錯誤直接在啟動時 throw。
+const frontendUrl = getRequiredEnv("FRONTEND_URL", "http://localhost:3000");
+const frontendOrigin = new URL(frontendUrl).origin;
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
@@ -63,7 +69,8 @@ export const env = {
   // throw，不再退回 localhost。它同時被 app.ts CORS、auth.controller.ts
   // OAuth redirect 與 proxy.routes.ts 的 Access-Control-Allow-Origin 使用，
   // 一處修正蓋掉三處。
-  frontendUrl: getRequiredEnv("FRONTEND_URL", "http://localhost:3000"),
+  frontendUrl,
+  frontendOrigin,
   viewerTokenEncryptionKey: getRequiredEnv("VIEWER_TOKEN_ENCRYPTION_KEY"),
   // 允許使用 admin 路由的 Twitch user ID 白名單（ADMIN_TWITCH_USER_IDS，逗號分隔）。
   // 以 getter 在每次讀取時解析，讓 requireAdmin 於請求時取得最新設定。

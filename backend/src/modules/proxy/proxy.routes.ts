@@ -77,7 +77,8 @@ router.get("/avatar", async (req, res) => {
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "public, max-age=86400"); // 快取 1 天
     // 使用 frontendUrl 限制 CORS，而非開放給所有來源
-    res.setHeader("Access-Control-Allow-Origin", env.frontendUrl);
+    // 第 6 輪審查 DI：改用正規化 origin，FRONTEND_URL 帶尾斜線時瀏覽器才比對得到。
+    res.setHeader("Access-Control-Allow-Origin", env.frontendOrigin);
 
     return res.send(Buffer.from(response.data));
   } catch (error) {

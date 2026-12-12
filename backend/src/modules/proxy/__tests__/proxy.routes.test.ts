@@ -1,5 +1,6 @@
 import request from "supertest";
 import express from "express";
+import { env } from "../../../config/env";
 import { proxyRoutes } from "../proxy.routes";
 
 // Mock axios
@@ -30,6 +31,27 @@ describe("Proxy Routes", () => {
       const response = await request(app).get("/api/proxy/avatar?url=a&url=b");
       expect(response.status).toBe(400);
       expect(response.body.error).toBe("Missing or invalid 'url' parameter");
+    });
+
+    // 第 6 輪審查 DI：Access-Control-Allow-Origin 用正規化 origin（無尾斜線）。
+    it("should set Access-Control-Allow-Origin from env.frontendOrigin", async () => {
+      const original = env.frontendOrigin;
+      env.frontendOrigin = "https://dashboard.example.com";
+      try {
+        mockedAxios.get.mockResolvedValueOnce({
+          data: Buffer.from("img"),
+          headers: { "content-type": "image/png" },
+        });
+        const url = encodeURIComponent("https://static-cdn.jtvnw.net/avatar-1.png");
+        const response = await request(app).get(`/api/proxy/avatar?url=${url}`);
+
+        expect(response.status).toBe(200);
+        expect(response.headers["access-control-allow-origin"]).toBe(
+          "https://dashboard.example.com"
+        );
+      } finally {
+        env.frontendOrigin = original;
+      }
     });
 
     it("should return 403 for non-whitelisted domains", async () => {

@@ -131,7 +131,8 @@ export class AuthController {
       // 0. 處理 Twitch 回傳的錯誤 (例如使用者拒絕)
       if (error) {
         authLogger.warn(`Twitch Auth Error: ${error} - ${error_description}`);
-        return res.redirect(`${env.frontendUrl}/auth/error?reason=${error}`);
+        // 第 6 輪審查 DI：redirect 用正規化 origin，FRONTEND_URL 帶尾斜線時不產生雙斜線。
+        return res.redirect(`${env.frontendOrigin}/auth/error?reason=${error}`);
       }
 
       // 1. 驗證 State (CSRF 防護)
@@ -157,7 +158,7 @@ export class AuthController {
       const totalTime = Date.now() - startTime;
       authLogger.info("Auth", `OAuth callback completed in ${totalTime}ms`);
 
-      res.redirect(`${env.frontendUrl}/dashboard/viewer`);
+      res.redirect(`${env.frontendOrigin}/dashboard/viewer`);
     } catch (error) {
       const totalTime = Date.now() - startTime;
       // P0 Security Fix: 避免日誌洩漏敏感資訊（如 tokens、密碼）
@@ -171,7 +172,7 @@ export class AuthController {
         duration: totalTime,
       });
 
-      res.redirect(`${env.frontendUrl}/auth/error?reason=internal_error`);
+      res.redirect(`${env.frontendOrigin}/auth/error?reason=internal_error`);
     }
   };
 

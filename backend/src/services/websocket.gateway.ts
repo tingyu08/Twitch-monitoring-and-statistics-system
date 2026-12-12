@@ -2,6 +2,7 @@ import { Server as HttpServer } from "http";
 import { Server, Socket } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type Redis from "ioredis";
+import { env } from "../config/env";
 import { logger } from "../utils/logger";
 import { getRedisClient } from "../utils/redis-client";
 import { isValidChannelId } from "../utils/channel-id";
@@ -83,7 +84,9 @@ export class WebSocketGateway {
     process.env.CHANNEL_UPDATE_DEBOUNCE_MS || 800
   );
   private readonly MAX_PENDING_UPDATES = Number(process.env.MAX_PENDING_CHANNEL_UPDATES || 5000);
-  private readonly CORS_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
+  // 第 6 輪審查 DI：改用 env 正規化 origin；原本直接讀 FRONTEND_URL，帶尾斜線時
+  // socket.io polling 的 CORS 比對失敗。
+  private readonly CORS_ORIGIN = env.frontendOrigin;
 
   // 第 2 輪審查 H1：連線前先驗證 socket token。前端 socket 直接連後端、
   // HttpOnly cookie 到不了 handshake，所以用 POST /api/auth/socket-token

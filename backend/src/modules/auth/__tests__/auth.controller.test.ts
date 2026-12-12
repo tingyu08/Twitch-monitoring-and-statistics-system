@@ -226,6 +226,24 @@ describe("AuthController", () => {
       expect(redirectMock).toHaveBeenCalledWith(expect.stringContaining("/dashboard/viewer"));
     });
 
+    // 第 6 輪審查 DI：redirect 以正規化 origin 為前綴，不產生雙斜線。
+    it("should redirect using env.frontendOrigin without double slash", async () => {
+      mockReq.query = { state: "state1", code: "valid_code" };
+      mockReq.cookies = { twitch_auth_state: "state1" };
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockResolvedValue({
+        accessToken: "at",
+        refreshToken: "rt",
+      });
+      const original = env.frontendOrigin;
+      env.frontendOrigin = "https://dashboard.example.com";
+      try {
+        await controller.twitchCallback(mockReq as Request, mockRes as Response);
+        expect(redirectMock).toHaveBeenCalledWith("https://dashboard.example.com/dashboard/viewer");
+      } finally {
+        env.frontendOrigin = original;
+      }
+    });
+
     it("should redirect to error page on service failure", async () => {
       mockReq.query = { state: "state1", code: "code1" };
       mockReq.cookies = { twitch_auth_state: "state1" };
