@@ -2,7 +2,7 @@ import { prisma } from "../../db/prisma";
 import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
-import { BadRequestError } from "../../utils/errors";
+import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
 import {
   refreshAndPersistToken,
   isRefreshTokenInvalidError,
@@ -53,8 +53,14 @@ export class StreamerSettingsService {
       },
     });
 
-    if (!streamer || streamer.twitchTokens.length === 0) {
+    if (!streamer) {
       return null;
+    }
+    // 第 6 輪審查 CP N2：實況主存在但沒有 active token（已被標 invalid 或從未授權）
+    // 代表需要重新登入 Twitch，不再回 null 讓 controller 誤報 404/500。
+    if (streamer.twitchTokens.length === 0) {
+      logger.warn("StreamerSettings", `No active token found for streamer ${streamerId}`);
+      throw new TwitchReauthRequiredError();
     }
 
     return {
@@ -111,12 +117,21 @@ export class StreamerSettingsService {
             where: { id: tokenRecord.id },
             data: { status: "invalid", failureCount: 3 },
           });
-        } else {
-          logger.error("StreamerSettings", "Token refresh failed (transient):", refreshError);
+          // 第 6 輪審查 CP N2：refresh token 已死 → 需重新授權（403 + code）。
+          throw new TwitchReauthRequiredError(
+            "Token expired and refresh failed. Please re-authenticate."
+          );
         }
+        logger.error("StreamerSettings", "Token refresh failed (transient):", refreshError);
         throw new Error("Token expired and refresh failed. Please re-authenticate.");
       }
       response = await sendRequest(accessToken);
+    }
+
+    // 第 6 輪審查 CP N2：沒有 refresh token 可換、或換完 Twitch 仍回 401
+    // （例如缺 channel:manage:broadcast scope），都只能靠重新登入解決。
+    if (response.status === 401) {
+      throw new TwitchReauthRequiredError();
     }
 
     return response;
@@ -140,7 +155,7 @@ export class StreamerSettingsService {
   async getChannelInfo(streamerId: string): Promise<ChannelInfo | null> {
     const streamerData = await this.getStreamerWithActiveToken(streamerId);
     if (!streamerData) {
-      logger.warn("StreamerSettings", `No active token found for streamer ${streamerId}`);
+      logger.warn("StreamerSettings", `Streamer ${streamerId} not found`);
       return null;
     }
 

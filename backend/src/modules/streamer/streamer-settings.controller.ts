@@ -2,8 +2,17 @@ import type { Response } from "express";
 import { streamerSettingsService } from "./streamer-settings.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import { BadRequestError } from "../../utils/errors";
+import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
+
+// 第 6 輪審查 CP N2：Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
+// 與 app session 401 及一般 403 區分，前端據此提示重新登入。
+function respondTwitchReauthRequired(res: Response) {
+  return res.status(403).json({
+    error: "Twitch authorization expired. Please re-authenticate.",
+    code: "TWITCH_REAUTH_REQUIRED",
+  });
+}
 
 export class StreamerSettingsController {
   // 獲取設定
@@ -19,6 +28,10 @@ export class StreamerSettingsController {
       }
       return res.json(settings);
     } catch (error) {
+      if (error instanceof TwitchReauthRequiredError) {
+        logger.warn("StreamerSettings", "Get settings requires Twitch re-auth:", error.message);
+        return respondTwitchReauthRequired(res);
+      }
       logger.error("StreamerSettings", "Get settings error:", error);
       return res.status(500).json({ error: "Internal server error" });
     }
@@ -37,6 +50,10 @@ export class StreamerSettingsController {
       await streamerSettingsService.updateChannelInfo(streamerId, req.body);
       return res.json({ success: true });
     } catch (error) {
+      if (error instanceof TwitchReauthRequiredError) {
+        logger.warn("StreamerSettings", "Update settings requires Twitch re-auth:", error.message);
+        return respondTwitchReauthRequired(res);
+      }
       if (error instanceof BadRequestError) {
         logger.warn("StreamerSettings", "Twitch rejected settings update:", error.message);
         return res.status(400).json({

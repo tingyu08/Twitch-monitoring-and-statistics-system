@@ -58,7 +58,7 @@ import { decryptToken } from "../../../utils/crypto.utils";
 import { refreshAndPersistToken } from "../../../services/token-refresh";
 import { twurpleAuthService } from "../../../services/twurple-auth.service";
 import { logger } from "../../../utils/logger";
-import { BadRequestError } from "../../../utils/errors";
+import { BadRequestError, TwitchReauthRequiredError } from "../../../utils/errors";
 import { StreamerSettingsService } from "../streamer-settings.service";
 import { templateService } from "../template.service";
 
@@ -131,21 +131,45 @@ describe("StreamerSettingsService", () => {
   });
 
   describe("getChannelInfo", () => {
-    it("returns null and warns when streamer token lookup misses", async () => {
+    // 第 6 輪審查 CP N2：沒有 active token 要丟 TwitchReauthRequiredError（403），不是 null（404）。
+    it("throws TwitchReauthRequiredError when streamer has no active token", async () => {
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
         id: "streamer-1",
         twitchUserId: "broadcaster-1",
         twitchTokens: [],
       });
 
-      const result = await service.getChannelInfo("streamer-1");
-
-      expect(result).toBeNull();
+      const promise = service.getChannelInfo("streamer-1");
+      await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
+      await expect(promise).rejects.toMatchObject({
+        statusCode: 403,
+        code: "TWITCH_REAUTH_REQUIRED",
+      });
       expect(logger.warn).toHaveBeenCalledWith(
         "StreamerSettings",
         "No active token found for streamer streamer-1"
       );
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("returns null when the streamer itself is missing", async () => {
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.getChannelInfo("streamer-1")).resolves.toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("throws TwitchReauthRequiredError on 401 when there is no refresh token", async () => {
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
+        ...streamerWithToken,
+        twitchTokens: [{ id: "token-1", accessToken: "enc-access", refreshToken: null }],
+      });
+      fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
+
+      await expect(service.getChannelInfo("streamer-1")).rejects.toBeInstanceOf(
+        TwitchReauthRequiredError
+      );
+      expect(mockRefreshAndPersistToken).not.toHaveBeenCalled();
     });
 
     it("throws when Twitch API returns non-ok response", async () => {
@@ -266,9 +290,12 @@ describe("StreamerSettingsService", () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
       mockRefreshAndPersistToken.mockRejectedValue(new Error("Failed to refresh access token"));
 
-      await expect(service.getChannelInfo("streamer-1")).rejects.toThrow(
+      const promise = service.getChannelInfo("streamer-1");
+      await expect(promise).rejects.toThrow(
         "Token expired and refresh failed. Please re-authenticate."
       );
+      // 第 6 輪審查 CP N2：暫時性刷新失敗不是授權失效，維持一般錯誤（500）。
+      await expect(promise).rejects.not.toBeInstanceOf(TwitchReauthRequiredError);
 
       expect(prisma.twitchToken.update).not.toHaveBeenCalled();
     });
@@ -279,9 +306,12 @@ describe("StreamerSettingsService", () => {
         new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
       );
 
-      await expect(service.getChannelInfo("streamer-1")).rejects.toThrow(
+      const promise = service.getChannelInfo("streamer-1");
+      await expect(promise).rejects.toThrow(
         "Token expired and refresh failed. Please re-authenticate."
       );
+      // 第 6 輪審查 CP N2：refresh token 已死 → 需要重新授權。
+      await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
 
       expect(prisma.twitchToken.update).toHaveBeenCalledWith({
         where: { id: "token-1" },
@@ -377,6 +407,28 @@ describe("StreamerSettingsService", () => {
         "updateChannelInfo error:",
         "invalid request payload"
       );
+    });
+
+    // 第 6 輪審查 CP N2：刷新成功後 Twitch 仍回 401（如缺 scope）→ 需要重新授權。
+    it("throws TwitchReauthRequiredError when Twitch still returns 401 after refresh", async () => {
+      fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
+
+      await expect(
+        service.updateChannelInfo("streamer-1", { tags: ["rpg"] })
+      ).rejects.toBeInstanceOf(TwitchReauthRequiredError);
+      expect(mockRefreshAndPersistToken).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("throws TwitchReauthRequiredError when updating without an active token", async () => {
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
+        ...streamerWithToken,
+        twitchTokens: [],
+      });
+
+      await expect(
+        service.updateChannelInfo("streamer-1", { tags: ["rpg"] })
+      ).rejects.toBeInstanceOf(TwitchReauthRequiredError);
     });
 
     it.each([403, 429, 500])("keeps Twitch %i as a generic (non-400) error", async (status) => {

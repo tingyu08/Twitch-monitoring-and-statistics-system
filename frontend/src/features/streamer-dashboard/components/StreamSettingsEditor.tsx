@@ -44,6 +44,21 @@ interface Template {
   language: string;
 }
 
+// 第 6 輪審查 CP N2：後端 Twitch 授權失效回 403 + code TWITCH_REAUTH_REQUIRED。
+async function isTwitchReauthRequired(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  try {
+    const body: unknown = await res.json();
+    return (
+      typeof body === "object" &&
+      body !== null &&
+      (body as { code?: unknown }).code === "TWITCH_REAUTH_REQUIRED"
+    );
+  } catch {
+    return false;
+  }
+}
+
 interface StreamSettingsEditorProps {
   isOpen: boolean;
   onClose: () => void;
@@ -90,12 +105,13 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
           credentials: "include",
         });
         if (!res.ok) {
-          try {
-            const errJson = await res.json();
-            throw new Error(errJson.error || `Error ${res.status}: ${res.statusText}`);
-          } catch {
-            throw new Error(`Error ${res.status}: ${res.statusText}`);
+          // 第 6 輪審查 CP N2：Twitch 授權失效（403 + TWITCH_REAUTH_REQUIRED）
+          // 顯示重新登入提示，而不是泛用載入錯誤。
+          if (await isTwitchReauthRequired(res)) {
+            setError(t("reauthRequired"));
+            return;
           }
+          throw new Error(`Error ${res.status}: ${res.statusText}`);
         }
         const data = await res.json();
         setSettings(data);
@@ -212,7 +228,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           templateName: newTemplateName,
-          title,
+          // 第 6 輪審查 CP N1：後端 schema 會 trim；空白標題已在 UI 擋下。
+          title: title.trim(),
           gameId: selectedGame?.id,
           // 第 6 輪審查 BK N4：一併存 gameName，載入模板時才能顯示分類名稱。
           gameName: selectedGame?.name,
@@ -273,8 +290,17 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     toast.success(t("templateLoaded"));
   };
 
+  // 第 6 輪審查 CP N1：後端 title 為 trim 後 min(1)，空白標題會讓整包 400。
+  // 只有「有變更且非空」才送 title；使用者把標題清空時停用儲存並提示原因。
+  // 建模板時 title 必填，空白一律停用。
+  const trimmedTitle = title.trim();
+  const isTitleBlank = trimmedTitle.length === 0;
+  const isTitleChanged = trimmedTitle !== (settings?.title ?? "").trim();
+  const isSaveBlockedByTitle = isTitleBlank && isTitleChanged;
+
   // Save settings
   const handleSave = async () => {
+    if (isSaveBlockedByTitle) return;
     setSaving(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
@@ -283,7 +309,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title,
+          // 第 6 輪審查 CP N1：未變更或空白時不送（undefined 會被 JSON 省略）。
+          title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
           // 第 6 輪審查 CG N3：原本有分類、現在清空時送 ""，後端轉給 Twitch
           // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
           gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
@@ -291,7 +318,14 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         }),
       });
 
-      if (!res.ok) throw new Error("Failed to save");
+      if (!res.ok) {
+        // 第 6 輪審查 CP N2：Twitch 授權失效時提示重新登入。
+        if (await isTwitchReauthRequired(res)) {
+          toast.error(t("reauthRequired"));
+          return;
+        }
+        throw new Error("Failed to save");
+      }
 
       toast.success(t("saveSuccess"));
       onClose();
@@ -382,6 +416,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 <p className="mt-1 text-xs text-gray-500">
                   {title.length}/140 {t("streamTitleHint")}
                 </p>
+                {/* 第 6 輪審查 CP N1：空白標題無法儲存/建模板，說明原因 */}
+                {isTitleBlank && (
+                  <p role="alert" className="mt-1 text-xs text-red-400">
+                    {t("titleRequired")}
+                  </p>
+                )}
               </div>
 
               {/* Game Category */}
@@ -481,7 +521,10 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         <div className="flex items-center justify-between p-6 border-t border-gray-700 bg-gray-800/50">
           <button
             onClick={() => setShowSaveTemplateDialog(true)}
-            className="text-sm text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1.5"
+            disabled={loading || isTitleBlank}
+            title={isTitleBlank ? t("titleRequired") : undefined}
+            className="text-sm text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1.5
+                       disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
             {t("saveAsTemplate")}
@@ -496,7 +539,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || isSaveBlockedByTitle}
+              title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
               className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
                        text-white rounded-lg font-medium transition-colors disabled:opacity-50
                        disabled:cursor-not-allowed"
@@ -540,7 +584,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               </button>
               <button
                 onClick={handleCreateTemplate}
-                disabled={!newTemplateName.trim() || templateActionLoading}
+                disabled={!newTemplateName.trim() || isTitleBlank || templateActionLoading}
                 className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 disabled:opacity-50"
               >
                 {tCommon("save")}

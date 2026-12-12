@@ -23,7 +23,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { logger } from "../../../utils/logger";
-import { BadRequestError } from "../../../utils/errors";
+import { BadRequestError, TwitchReauthRequiredError } from "../../../utils/errors";
 import { streamerSettingsController } from "../streamer-settings.controller";
 import { streamerSettingsService } from "../streamer-settings.service";
 
@@ -88,6 +88,24 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith(settings);
     });
 
+    // 第 6 輪審查 CP N2：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
+    it("returns 403 TWITCH_REAUTH_REQUIRED when Twitch token is invalid", async () => {
+      (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(
+        new TwitchReauthRequiredError()
+      );
+      const req = makeReq();
+      const res = makeRes();
+
+      await streamerSettingsController.getSettings(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Twitch authorization expired. Please re-authenticate.",
+        code: "TWITCH_REAUTH_REQUIRED",
+      });
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
     it("returns 500 and logs when getSettings throws", async () => {
       const error = new Error("db down");
       (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(error);
@@ -141,6 +159,24 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith({
         error: "Twitch rejected the settings update. Please check title, category and tags.",
         code: "TWITCH_CHANNEL_UPDATE_REJECTED",
+      });
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 CP N2
+    it("returns 403 TWITCH_REAUTH_REQUIRED when Twitch token is invalid", async () => {
+      (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
+        new TwitchReauthRequiredError()
+      );
+      const req = makeReq({ body: { tags: ["valid"] } });
+      const res = makeRes();
+
+      await streamerSettingsController.updateSettings(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Twitch authorization expired. Please re-authenticate.",
+        code: "TWITCH_REAUTH_REQUIRED",
       });
       expect(logger.error).not.toHaveBeenCalled();
     });

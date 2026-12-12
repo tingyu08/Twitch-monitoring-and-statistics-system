@@ -58,6 +58,19 @@ export class ForbiddenError extends AppError {
 }
 
 /**
+ * 403 - 實況主的 Twitch 授權失效（無有效 token、refresh token 已死、
+ * Twitch 仍回 401），需要重新登入 Twitch。
+ * 第 6 輪審查 CP N2：settings 端點以此錯誤回 403 + TWITCH_REAUTH_REQUIRED，
+ * 與 app session 的 401 區分。
+ */
+export class TwitchReauthRequiredError extends ForbiddenError {
+  constructor(message = "Twitch authorization expired. Please re-authenticate.") {
+    super(message, "TWITCH_REAUTH_REQUIRED");
+    this.name = "TwitchReauthRequiredError";
+  }
+}
+
+/**
  * 404 Not Found - 資源不存在
  */
 export class NotFoundError extends AppError {

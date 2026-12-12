@@ -733,8 +733,8 @@ describe("StreamSettingsEditor", () => {
       ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
+    // 第 6 輪審查 CP N1：標題未變更就不送 title。
     expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({
-      title: "Current title",
       gameId: "",
       tags: ["alpha"],
     });
@@ -765,6 +765,148 @@ describe("StreamSettingsEditor", () => {
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
     expect(JSON.parse(String(settingsPost?.[1]?.body))).not.toHaveProperty("gameId");
+  });
+});
+
+describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
+  const mockOnClose = jest.fn();
+
+  function mockApi(options: {
+    settingsTitle?: string;
+    settingsResponse?: unknown;
+    saveResponse?: unknown;
+  }) {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/streamer/settings") && !init?.method) {
+        return (
+          options.settingsResponse ??
+          createJsonResponse({
+            title: options.settingsTitle ?? "Current title",
+            gameId: "game-1",
+            gameName: "Old Game",
+            tags: ["alpha"],
+            language: "zh-tw",
+          })
+        );
+      }
+      if (url.endsWith("/api/streamer/templates") && !init?.method) {
+        return createJsonResponse([]);
+      }
+      if (url.endsWith("/api/streamer/settings") && init?.method === "POST") {
+        return options.saveResponse ?? createJsonResponse({ success: true });
+      }
+      return createJsonResponse({});
+    }) as jest.Mock;
+  }
+
+  function findSettingsPost() {
+    return (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+    );
+  }
+
+  const reauthResponse = {
+    ok: false,
+    status: 403,
+    statusText: "Forbidden",
+    json: async () => ({
+      error: "Twitch authorization expired. Please re-authenticate.",
+      code: "TWITCH_REAUTH_REQUIRED",
+    }),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetSessionRefreshForTesting();
+  });
+
+  // 第 6 輪審查 CP N1
+  it("disables save and save-as-template with a reason when the title is cleared", async () => {
+    const user = userEvent.setup();
+    mockApi({});
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.clear(screen.getByPlaceholderText("streamTitlePlaceholder"));
+    await user.type(screen.getByPlaceholderText("streamTitlePlaceholder"), "   ");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("titleRequired");
+    expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "saveAsTemplate" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+    expect(findSettingsPost()).toBeUndefined();
+  });
+
+  it("sends a trimmed title only when it changed", async () => {
+    const user = userEvent.setup();
+    mockApi({});
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.clear(screen.getByPlaceholderText("streamTitlePlaceholder"));
+    await user.type(screen.getByPlaceholderText("streamTitlePlaceholder"), "  New title  ");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
+    expect(JSON.parse(String(findSettingsPost()?.[1]?.body))).toMatchObject({
+      title: "New title",
+    });
+  });
+
+  it("still saves tags when the channel title was already empty", async () => {
+    const user = userEvent.setup();
+    mockApi({ settingsTitle: "" });
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    expect(await screen.findByText("alpha")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("tagsPlaceholder"), "beta{enter}");
+    expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+    // 建模板 title 必填，仍停用
+    expect(screen.getByRole("button", { name: "saveAsTemplate" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
+    const body = JSON.parse(String(findSettingsPost()?.[1]?.body));
+    expect(body).not.toHaveProperty("title");
+    expect(body.tags).toEqual(["alpha", "beta"]);
+  });
+
+  // 第 6 輪審查 CP N2
+  it("shows a re-login hint when loading settings needs Twitch re-auth", async () => {
+    mockApi({ settingsResponse: reauthResponse });
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    expect(await screen.findByText("reauthRequired")).toBeInTheDocument();
+    expect(screen.queryByText(/loadError/)).not.toBeInTheDocument();
+  });
+
+  it("shows a re-login toast when saving needs Twitch re-auth", async () => {
+    const user = userEvent.setup();
+    mockApi({ saveResponse: reauthResponse });
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("reauthRequired"));
+    expect(mockToastError).not.toHaveBeenCalledWith("saveError");
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the generic save error for other 403 responses", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      saveResponse: { ok: false, status: 403, json: async () => ({ error: "Forbidden" }) },
+    });
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("saveError"));
   });
 });
 

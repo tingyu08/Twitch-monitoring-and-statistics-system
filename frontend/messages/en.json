@@ -380,6 +380,8 @@
       "tagsPlaceholder": "Type tag and press Enter",
       "tagsHint": "Max 10 tags",
       "tagsInvalid": "Tags can only contain letters and numbers (max 25 characters)",
+      "titleRequired": "Stream title cannot be empty",
+      "reauthRequired": "Your Twitch authorization has expired. Please log out and log in again.",
       "language": "Language",
       "applyTemplate": "Apply Template",
       "saveAsTemplate": "Save as Template",
