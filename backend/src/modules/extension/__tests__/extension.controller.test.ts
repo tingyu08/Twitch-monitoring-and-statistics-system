@@ -50,7 +50,9 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
+// 第 6 輪審查 DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
+  ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
 }));
 

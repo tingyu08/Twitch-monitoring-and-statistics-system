@@ -15,6 +15,7 @@ import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { logger } from "../utils/logger";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
+import { isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 類型定義 ==========
 
@@ -430,6 +431,39 @@ class TwurpleHelixService {
           }
         }
       );
+
+      // 第 6 輪審查 DJ N1：之前沒有註冊刷新失敗回調，觀眾撤銷授權後 token 要等
+      // 隔天驗證排程才標 invalid，期間每輪 follow-sync 都用同一個死掉的
+      // ApiClient 打 API 噴 ERROR。auth 類錯誤（400/401）立即標 invalid
+      // （follow-sync 只挑 active token）並清掉快取的 ApiClient；其他錯誤
+      // （網路/5xx）只清快取，下一輪重建 provider 再試。
+      authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
+        this.userApiClients.delete(cacheKey);
+        if (!isAuthError(error)) {
+          logger.warn(
+            "Twurple Helix",
+            `Token 刷新失敗（非 auth 錯誤，下輪重試）TokenID: ${tokenInfo.tokenId}`,
+            error
+          );
+          return;
+        }
+        try {
+          await prisma.twitchToken.update({
+            where: { id: tokenInfo.tokenId },
+            data: { status: "invalid" },
+          });
+          logger.warn(
+            "Twurple Helix",
+            `Token 刷新 auth 失敗，已標記為 invalid（TokenID: ${tokenInfo.tokenId}）`
+          );
+        } catch (dbError) {
+          logger.error(
+            "Twurple Helix",
+            `標記 token ${tokenInfo.tokenId} 為 invalid 失敗`,
+            dbError
+          );
+        }
+      });
 
       await authProvider.addUserForToken(
         {

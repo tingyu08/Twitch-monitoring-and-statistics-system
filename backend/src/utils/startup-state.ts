@@ -1,13 +1,14 @@
 /**
  * 背景服務初始化狀態（第 6 輪審查 BQ）。
  *
- * server.ts 在 listen 之後延遲初始化 Token 管理、Twitch、EventSub 等背景
+ * server.ts 在 listen 之後延遲初始化 Twitch、EventSub 等背景
  * 服務；以前失敗只寫 log，/api/health 仍回 healthy，監控看不到。這裡以
  * 模組層狀態記錄各元件初始化結果，health 端點只公開 degraded 布林值，
  * 不洩漏元件名稱或錯誤細節（細節在 log 裡）。
  */
 
-export type StartupComponent = "backgroundInit" | "tokenManagement" | "twitch" | "eventsub";
+// 第 6 輪審查 DJ N1："tokenManagement" 已移除（該啟動步驟是死碼）。
+export type StartupComponent = "backgroundInit" | "twitch" | "eventsub";
 
 const failedComponents = new Set<StartupComponent>();
 

@@ -1,7 +1,7 @@
 import { RedisStore, type RedisReply } from "rate-limit-redis";
 import type { IncrementResponse, Options, Store } from "express-rate-limit";
 import { getRedisClient } from "./redis-client";
-import { logger } from "./logger";
+import { createThrottledWarn, type ThrottledWarn } from "./throttled-warn";
 
 /**
  * 第 5 輪審查 AN：limiter 在模組 import 時建立，此時 Redis 尚未 init
@@ -14,11 +14,17 @@ class LazyRateLimitStore implements Store {
   private redisStore: RedisStore | null = null;
   private options: Options | null = null;
   private readonly memory = new Map<string, { totalHits: number; resetTime: Date }>();
+  // 第 6 輪審查 DJ N2：Redis 故障期間每個請求都會失敗，WARN 節流成每分鐘一筆。
+  private readonly warnRedisFailure: ThrottledWarn;
 
   // prefix 必須是 public：express-rate-limit 的 Store 介面宣告 prefix?: string，
   // 執行期 double-count 檢查靠它分辨不同 limiter（改 private 會 typecheck 失敗，
   // 改名會讓檢查誤報 ERR_ERL_DOUBLE_COUNT）。
   constructor(readonly prefix: string) {
+    this.warnRedisFailure = createThrottledWarn(
+      "RateLimit",
+      `Redis store 失敗，退回記憶體計數 (${prefix})`
+    );
     // 第 5 輪審查 AS：記憶體計數定期清過期項目，否則每個 IP/viewer
     // key 永久留在 Map 裡無限增長。
     const cleanup = setInterval(() => {
@@ -68,7 +74,7 @@ class LazyRateLimitStore implements Store {
       try {
         return await redisStore.increment(key);
       } catch (error) {
-        logger.warn("RateLimit", `Redis store 失敗，退回記憶體計數 (${this.prefix})`, error);
+        this.warnRedisFailure(error);
       }
     }
     return this.memoryIncrement(key);

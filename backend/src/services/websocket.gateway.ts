@@ -4,6 +4,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import type Redis from "ioredis";
 import { env } from "../config/env";
 import { logger } from "../utils/logger";
+import { createThrottledWarn } from "../utils/throttled-warn";
 import { getRedisClient } from "../utils/redis-client";
 import { isValidChannelId } from "../utils/channel-id";
 import { verifySocketToken } from "../modules/auth/jwt.utils";
@@ -87,6 +88,16 @@ export class WebSocketGateway {
   // 第 6 輪審查 DI：改用 env 正規化 origin；原本直接讀 FRONTEND_URL，帶尾斜線時
   // socket.io polling 的 CORS 比對失敗。
   private readonly CORS_ORIGIN = env.frontendOrigin;
+  // 第 6 輪審查 DJ N2：DB/快取故障時每條連線都會走到這兩個 catch，
+  // 同類 WARN 節流成每分鐘一筆並帶抑制計數。
+  private readonly warnHandshakeAuthFailed = createThrottledWarn(
+    "WebSocket",
+    "Socket handshake auth failed"
+  );
+  private readonly warnRevalidationFailed = createThrottledWarn(
+    "WebSocket",
+    "Socket token revalidation failed, disconnecting"
+  );
 
   // 第 2 輪審查 H1：連線前先驗證 socket token。前端 socket 直接連後端、
   // HttpOnly cookie 到不了 handshake，所以用 POST /api/auth/socket-token
@@ -115,7 +126,7 @@ export class WebSocketGateway {
         next();
       } catch (err) {
         // 第 6 輪審查 BX：DB/快取錯誤原文不回給客戶端，先記 log 再回固定訊息
-        logger.warn("WebSocket", "Socket handshake auth failed", err);
+        this.warnHandshakeAuthFailed(err);
         next(new Error("socket auth failed"));
       }
     });
@@ -215,7 +226,7 @@ export class WebSocketGateway {
           }
         })
         .catch((err) => {
-          logger.warn("WebSocket", "Socket token revalidation failed, disconnecting", err);
+          this.warnRevalidationFailed(err);
           socket.disconnect(true);
         });
     }

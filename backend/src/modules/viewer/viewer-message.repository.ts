@@ -6,6 +6,7 @@ import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { updateViewerWatchTime } from "../../services/watch-time.service";
 import { cacheManager, CacheTTL } from "../../utils/cache-manager";
+import { errorCodeOf } from "../../utils/db-errors";
 
 // 可以接受 ParsedMessage 或 RawChatMessage
 type MessageInput = ParsedMessage | RawChatMessage;
@@ -308,6 +309,7 @@ export class ViewerMessageRepository {
     const promise = (async (): Promise<number> => {
       let failed = 0;
       let nextIndex = 0;
+      const thrownErrorCodes: string[] = [];
       // 第 6 輪審查 BU：
       // - updateViewerWatchTime 會吞錯，改看回傳值才是真實的 failed 計數。
       // - 限並行排水（WATCH_TIME_RECALC_CONCURRENCY），減少關機期限內丟掉的 target；
@@ -323,11 +325,9 @@ export class ViewerMessageRepository {
               allowOverwrite: true,
             });
           } catch (error) {
-            logger.error(
-              "ViewerMessage",
-              `Watch-time 重算失敗 viewer=${target.viewerId} channel=${target.channelId}`,
-              error
-            );
+            // 第 6 輪審查 DJ G1：不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
+            // 只收集 errorCode，整輪結束後記一筆筆數 + errorCode 分佈。
+            thrownErrorCodes.push(errorCodeOf(error) ?? "unknown");
           }
           if (ok) {
             try {
@@ -344,6 +344,19 @@ export class ViewerMessageRepository {
       try {
         const workerCount = Math.min(WATCH_TIME_RECALC_CONCURRENCY, targets.length);
         await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        if (thrownErrorCodes.length > 0) {
+          const codeCounts = new Map<string, number>();
+          for (const code of thrownErrorCodes) {
+            codeCounts.set(code, (codeCounts.get(code) ?? 0) + 1);
+          }
+          logger.error(
+            "ViewerMessage",
+            `Watch-time 重算失敗 ${thrownErrorCodes.length}/${targets.length} 筆（errorCode：${Array.from(
+              codeCounts,
+              ([code, count]) => `${code}×${count}`
+            ).join(", ")}）`
+          );
+        }
         return failed;
       } finally {
         this.watchTimeInFlightCount = 0;

@@ -77,6 +77,7 @@ describe("TwurpleHelixService", () => {
 
     mockRefreshingAuthProviderCtor = jest.fn().mockImplementation(() => ({
       onRefresh: jest.fn(),
+      onRefreshFailure: jest.fn(),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     }));
 
@@ -563,6 +564,70 @@ describe("TwurpleHelixService", () => {
       expect(refreshDbErrorCall).toBeDefined();
       expect(refreshDbErrorCall?.[0]).toBe("Twurple Helix");
       expect(refreshDbErrorCall?.[2]).toBeTruthy();
+    });
+
+    // 第 6 輪審查 DJ N1：刷新失敗回調
+    describe("onRefreshFailure (DJ N1)", () => {
+      const tokenInfo = {
+        accessToken: "access-token",
+        refreshToken: "refresh-token-dj",
+        expiresAt: null,
+        tokenId: "token-dj",
+      };
+
+      async function getFailureCallback(): Promise<(userId: string, error: Error) => Promise<void>> {
+        await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
+        const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+          onRefreshFailure: jest.Mock;
+        };
+        expect(authProvider.onRefreshFailure).toHaveBeenCalledTimes(1);
+        return authProvider.onRefreshFailure.mock.calls[0][0];
+      }
+
+      it("marks the token invalid and drops the cached ApiClient on auth errors", async () => {
+        const onFailure = await getFailureCallback();
+        expect((twurpleHelixService as any).userApiClients.size).toBe(1);
+
+        const authError = Object.assign(new Error("Bad Request"), { statusCode: 400 });
+        await onFailure("user-dj", authError);
+
+        expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+          where: { id: "token-dj" },
+          data: { status: "invalid" },
+        });
+        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+
+        // 下一輪重建 provider，而不是沿用死掉的 ApiClient
+        await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
+        expect(mockRefreshingAuthProviderCtor).toHaveBeenCalledTimes(2);
+      });
+
+      it("only drops the cache (no invalid mark) on non-auth errors", async () => {
+        const onFailure = await getFailureCallback();
+        await onFailure("user-dj", Object.assign(new Error("Service Unavailable"), { statusCode: 503 }));
+
+        expect(prisma.twitchToken.update).not.toHaveBeenCalled();
+        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+        expect(logger.warn).toHaveBeenCalledWith(
+          "Twurple Helix",
+          expect.stringContaining("非 auth 錯誤"),
+          expect.any(Error)
+        );
+      });
+
+      it("logs when marking the token invalid fails", async () => {
+        const onFailure = await getFailureCallback();
+        (prisma.twitchToken.update as jest.Mock).mockRejectedValue(new Error("db down"));
+
+        await expect(
+          onFailure("user-dj", Object.assign(new Error("x"), { name: "InvalidTokenError" }))
+        ).resolves.toBeUndefined();
+        expect(logger.error).toHaveBeenCalledWith(
+          "Twurple Helix",
+          expect.stringContaining("token-dj"),
+          expect.any(Error)
+        );
+      });
     });
 
     it("uses legacy userAccessToken branch and caches by token prefix", async () => {

@@ -7,7 +7,7 @@
 
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { cacheManager } from "../../utils/cache-manager";
@@ -693,9 +693,29 @@ async function attemptFlushWithBisect(
  * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
  * 失敗就會被丟掉）。第 6 輪審查 BM 起 lastWatchedAt 改為實際觀看結束時間，
  * backstop 改看 receivedAt。
- * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey。
+ * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
+ * 截短 hash（第 6 輪審查 DJ G1）。
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
  */
+/**
+ * 第 6 輪審查 DJ G1：dedupKey = viewerId:channelId:timestamp:duration，是個人
+ * 觀看明細，不能原文寫進 ERROR log。只留 sha256 前 12 碼，可用於比對同一筆
+ * 是否重複出現，但無法還原觀眾/頻道。
+ */
+function hashDedupKeyForLog(dedupKey: string): string {
+  return createHash("sha256").update(dedupKey).digest("hex").slice(0, 12);
+}
+
+/** 第 6 輪審查 DJ G1：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
+function summarizeErrorCodes(codes: Array<string | undefined>): string {
+  const counts = new Map<string, number>();
+  for (const code of codes) {
+    const key = code ?? "unknown";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return Array.from(counts, ([code, count]) => `${code}×${count}`).join(", ");
+}
+
 function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
   const nowMs = Date.now();
   let droppedCount = 0;
@@ -705,7 +725,7 @@ function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
     if (heartbeatBuffer.has(key)) continue;
     if (nowMs - pending.receivedAt.getTime() > HEARTBEAT_RETRY_WINDOW_MS) {
       droppedCount += 1;
-      if (droppedSamples.length < 5) droppedSamples.push(pending.dedupKey);
+      if (droppedSamples.length < 5) droppedSamples.push(hashDedupKeyForLog(pending.dedupKey));
       continue;
     }
     heartbeatBuffer.set(key, pending);
@@ -713,7 +733,7 @@ function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
   if (droppedCount > 0) {
     logger.error(
       "EXTENSION",
-      `Heartbeat flush 丟棄 ${droppedCount} 筆超過 24 小時的待重試資料：${droppedSamples.join(", ")}${droppedCount > droppedSamples.length ? " 等" : ""}`
+      `Heartbeat flush 丟棄 ${droppedCount} 筆超過 24 小時的待重試資料（樣本 hash：${droppedSamples.join(", ")}${droppedCount > droppedSamples.length ? " 等" : ""}）`
     );
   }
   // 重排後可能暫時超出 buffer 上限（最多多一批），只告警，不裁剪。
@@ -763,13 +783,13 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
       if (result.dropped.length > 0) {
         logger.error(
           "EXTENSION",
-          `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料：${result.dropped
-            .map(
-              ({ pending, errorCode }) =>
-                `${pending.dedupKey}${errorCode ? ` (${errorCode})` : ""}`
-            )
+          // 第 6 輪審查 DJ G1：只記筆數 + errorCode 分佈 + 截短 hash，不寫 dedupKey 原文。
+          `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料（errorCode：${summarizeErrorCodes(
+            result.dropped.map(({ errorCode }) => errorCode)
+          )}；樣本 hash：${result.dropped
             .slice(0, 5)
-            .join(", ")}${result.dropped.length > 5 ? ` 等共 ${result.dropped.length} 筆` : ""}`
+            .map(({ pending }) => hashDedupKeyForLog(pending.dedupKey))
+            .join(", ")}${result.dropped.length > 5 ? " 等" : ""}）`
         );
       }
       if (written.length > 0) {

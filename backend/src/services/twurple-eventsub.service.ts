@@ -134,6 +134,8 @@ class TwurpleEventSubService {
   private revokeReconcileTimer: NodeJS.Timeout | null = null;
   private reconcilePromise: Promise<void> | null = null;
   private reconcileRerunRequested = false;
+  // 第 6 輪審查 DJ N3：取消訂閱時非 404 的 deleteSubscription 失敗累計數（getStatus 公開）。
+  private unsubscribeDeleteFailures = 0;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
@@ -885,8 +887,20 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
           try {
             await apiClient.eventSub.deleteSubscription(sub.id);
             logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${twitchChannelId}`);
-          } catch {
-            // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）
+          } catch (deleteError) {
+            // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）。
+            // 第 6 輪審查 DJ N3：其他 status（401/429/5xx）代表訂閱可能還留在
+            // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數。
+            const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
+            if (status !== 404) {
+              this.unsubscribeDeleteFailures += 1;
+              logger.warn(
+                "TwurpleEventSub",
+                `Delete subscription failed: type=${sub.type} status=${
+                  typeof status === "number" ? status : "unknown"
+                } channel=${twitchChannelId} (total failures: ${this.unsubscribeDeleteFailures})`
+              );
+            }
           }
         }
       }
@@ -962,10 +976,12 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
   public getStatus(): {
     initialized: boolean;
     subscribedChannels: number;
+    unsubscribeDeleteFailures: number;
   } {
     return {
       initialized: this.isInitialized,
       subscribedChannels: this.subscribedChannels.size,
+      unsubscribeDeleteFailures: this.unsubscribeDeleteFailures,
     };
   }
 }

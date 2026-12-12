@@ -239,12 +239,13 @@ describe("health.routes", () => {
     });
 
     it("lists failed startup components for admins (BQ)", async () => {
-      markStartupFailure("tokenManagement");
+      // 第 6 輪審查 DJ N1："tokenManagement" 元件已移除，改用 eventsub
+      markStartupFailure("eventsub");
       const res = await request(app).get("/api/health/detailed");
       expect(res.status).toBe(200);
       expect(res.body.components.startup).toEqual({
         status: "degraded",
-        failedComponents: ["tokenManagement"],
+        failedComponents: ["eventsub"],
       });
     });
 

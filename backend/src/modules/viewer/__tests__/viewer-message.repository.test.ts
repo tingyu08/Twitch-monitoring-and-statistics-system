@@ -1206,6 +1206,36 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
   });
 
+  // 第 6 輪審查 DJ G1：重算拋錯時只記一筆「筆數 + errorCode」，不寫 viewer/channel 原文
+  it("logs thrown watch-time recalcs as count + errorCode without viewer/channel ids (DJ G1)", async () => {
+    const repo = new ViewerMessageRepository();
+    (logger.error as jest.Mock).mockClear();
+    const p2024 = Object.assign(new Error("Timed out (viewer-secret)"), { code: "P2024" });
+    (updateViewerWatchTime as jest.Mock)
+      .mockRejectedValueOnce(p2024)
+      .mockRejectedValueOnce(p2024)
+      .mockRejectedValueOnce(new Error("boom"));
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "viewer-secret-1", channelId: "chan-secret", date: new Date("2026-02-26") },
+      { viewerId: "viewer-secret-2", channelId: "chan-secret", date: new Date("2026-02-26") },
+      { viewerId: "viewer-secret-3", channelId: "chan-secret", date: new Date("2026-02-26") },
+      { viewerId: "viewer-ok", channelId: "chan-secret", date: new Date("2026-02-26") },
+    ]);
+
+    const result = await repo.drainForShutdown(5000);
+
+    expect(result).toEqual({ dropped: 3 });
+    const calls = (logger.error as jest.Mock).mock.calls.filter(([cat]) => cat === "ViewerMessage");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual([
+      "ViewerMessage",
+      "Watch-time 重算失敗 3/4 筆（errorCode：P2024×2, unknown×1）",
+    ]);
+    expect(JSON.stringify(calls)).not.toMatch(/viewer-secret|chan-secret/);
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
+  });
+
   // 第 6 輪審查 BV：buffer 空但 saveMessage 還在等 lookup 時，drain 不能先結束
   describe("drainForShutdown with in-flight saveMessage (BV)", () => {
     const chatMessage = {

@@ -219,19 +219,9 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
         startJobsWithMemoryGuard();
       }
 
-      // 2. 初始化 Token 管理系統（必須在 Twitch 服務之前）
-      scheduleStartupTimeout(async () => {
-        try {
-          const { initializeTokenManagement } = await import("./services/token-management.init");
-          await initializeTokenManagement();
-          logger.info("Server", "Token 管理系統初始化完成");
-          markStartupSuccess("tokenManagement");
-        } catch (error) {
-          logger.error("Server", "Token 管理系統初始化失敗", error);
-          // 第 6 輪審查 BQ：初始化失敗反映在 /api/health 的 degraded。
-          markStartupFailure("tokenManagement");
-        }
-      }, 1000);
+      // 2. （第 6 輪審查 DJ N1：原「初始化 Token 管理系統」步驟已移除——它註冊的
+      //    刷新失敗回調是死碼，卻會把 tokenManagement 標成啟動成功。刷新失敗改由
+      //    chat / Helix 各自的 provider 處理。）
 
       // 3. 延遲初始化 Twitch 服務
       // 生產環境：延遲 5 秒（讓健康檢查快速通過）

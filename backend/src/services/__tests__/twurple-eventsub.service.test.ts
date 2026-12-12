@@ -238,3 +238,70 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
   });
 });
+
+// 第 6 輪審查 DJ N3：取消訂閱時 404 忽略，其他 status 記 WARN（type/status）並計數
+describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", () => {
+  const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
+  const httpError = (statusCode: number) =>
+    Object.assign(new Error(`HTTP ${statusCode}`), { statusCode });
+
+  let deleteSubscription: jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service.unsubscribeDeleteFailures = 0;
+    service.subscribedChannels.clear();
+    service.subscriptionObjects.clear();
+    deleteSubscription = jest.fn();
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsForUserPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockResolvedValue([
+            { id: "s1", type: "stream.online", condition: { broadcaster_user_id: "b1" } },
+            { id: "s2", type: "stream.offline", condition: { broadcaster_user_id: "b1" } },
+            { id: "s3", type: "channel.cheer", condition: { broadcaster_user_id: "b1" } },
+          ]),
+        })),
+        deleteSubscription,
+      },
+    };
+  });
+
+  afterEach(() => {
+    service.apiClient = null;
+    service.subscribedChannels.clear();
+    service.unsubscribeDeleteFailures = 0;
+  });
+
+  it("ignores 404 but warns with type/status and counts other failures", async () => {
+    service.subscribedChannels.add("b1");
+    deleteSubscription
+      .mockRejectedValueOnce(httpError(404))
+      .mockRejectedValueOnce(httpError(503))
+      .mockRejectedValueOnce(new Error("socket hang up"));
+
+    await service.unsubscribeFromChannel("b1");
+
+    expect(deleteSubscription).toHaveBeenCalledTimes(3);
+    const deleteWarns = logMock.warn.mock.calls.filter(([, msg]) =>
+      String(msg).startsWith("Delete subscription failed")
+    );
+    expect(deleteWarns).toHaveLength(2);
+    expect(deleteWarns[0][1]).toContain("type=stream.offline status=503");
+    expect(deleteWarns[1][1]).toContain("type=channel.cheer status=unknown");
+    expect(logMock.warn.mock.calls.some(([, msg]) => String(msg).includes("status=404"))).toBe(
+      false
+    );
+    expect(service.getStatus().unsubscribeDeleteFailures).toBe(2);
+    expect(service.subscribedChannels.has("b1")).toBe(false);
+  });
+
+  it("does not warn or count when every delete succeeds or 404s", async () => {
+    deleteSubscription.mockResolvedValueOnce(undefined).mockRejectedValue(httpError(404));
+
+    await service.unsubscribeFromChannel("b1");
+
+    expect(logMock.warn).not.toHaveBeenCalled();
+    expect(service.getStatus().unsubscribeDeleteFailures).toBe(0);
+  });
+});

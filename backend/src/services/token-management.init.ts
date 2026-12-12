@@ -1,91 +1,16 @@
 /**
- * Token Management Initializer
+ * Token Management Status
  *
- * 初始化 Token 管理相關的回調和排程
- * - 設定 Token 失敗時的自動標記機制
- * - 註冊 Token 驗證排程任務
+ * 第 6 輪審查 DJ N1：原本這裡的 initializeTokenManagement 會向
+ * twurpleAuthService 註冊刷新失敗回調，但那個回調只掛在
+ * createUserAuthProvider 建出的 provider 上，而正式程式碼沒有任何地方用它
+ * （chat 與 Helix follow-sync 各自建 RefreshingAuthProvider 並自行註冊
+ * onRefreshFailure），等於死碼；server 啟動時還據此把 "tokenManagement"
+ * 標成啟動成功，是假健康狀態。兩者都已移除，只保留 admin 統計用的查詢。
  */
 
-import { prisma } from "../db/prisma";
 import { twurpleAuthService } from "./twurple-auth.service";
-import {
-  tokenValidationService,
-  TokenStatus,
-  type TokenStatusType,
-} from "./token-validation.service";
-import { logger } from "../utils/logger";
-
-/**
- * 初始化 Token 管理系統
- */
-export async function initializeTokenManagement(): Promise<void> {
-  logger.info("Token Management", "正在初始化 Token 管理系統");
-
-  // 設定 Token 刷新失敗回調
-  twurpleAuthService.setOnTokenFailure(async (userId, error, reason) => {
-    logger.warn("Token Management", `Token failure detected for user ${userId}: ${reason}`, {
-      error: error.message,
-    });
-
-    // 根據失敗原因決定狀態
-    let status: TokenStatusType;
-    switch (reason) {
-      case "revoked":
-        status = TokenStatus.REVOKED;
-        break;
-      case "invalid_token":
-        status = TokenStatus.INVALID;
-        break;
-      case "refresh_failed":
-      default:
-        status = TokenStatus.EXPIRED;
-        break;
-    }
-
-    // 標記 Token 狀態
-    try {
-      // 先嘗試查找 Viewer Token
-      const viewerToken = await prisma.twitchToken.findFirst({
-        where: {
-          ownerType: "viewer",
-          viewer: { twitchUserId: userId },
-        },
-      });
-
-      if (viewerToken) {
-        await tokenValidationService.markTokenStatus(
-          viewerToken.id,
-          status,
-          `Refresh failure: ${reason}`
-        );
-        return;
-      }
-
-      // 再嘗試查找 Streamer Token
-      const streamerToken = await prisma.twitchToken.findFirst({
-        where: {
-          ownerType: "streamer",
-          streamer: { twitchUserId: userId },
-        },
-      });
-
-      if (streamerToken) {
-        await tokenValidationService.markTokenStatus(
-          streamerToken.id,
-          status,
-          `Refresh failure: ${reason}`
-        );
-        return;
-      }
-
-      logger.warn("Token Management", `No token found for Twitch user ${userId}`);
-    } catch (dbError) {
-      logger.error("Token Management", `Failed to update token status for user ${userId}`, dbError);
-    }
-  });
-
-  logger.info("Token Management", "Token 管理系統初始化完成");
-}
+import { tokenValidationService } from "./token-validation.service";
 
 /**
  * 獲取 Token 管理系統狀態

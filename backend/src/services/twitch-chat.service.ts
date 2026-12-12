@@ -21,6 +21,7 @@ import type {
   TwitchRaidInfo,
 } from "../types/twurple-chat.types";
 import { importTwurpleAuth, importTwurpleChat } from "../utils/dynamic-import";
+import { isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 服務實作 ==========
 
@@ -42,19 +43,6 @@ const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
 // 第 3 輪審查 M5：背景重試間隔。初始化失敗（無可用 token、auth 失敗、
 // 最後一次重試也失敗）後 5 分鐘再試一次，讓主播重新登入後不用重啟就能恢復。
 const CHAT_RETRY_DELAY_MS = 5 * 60 * 1000;
-
-/**
- * 第 3 輪審查 M5：判斷是不是 auth 類錯誤（token 已死）。
- * Twurple 會拋 `InvalidTokenError` / `InvalidTokenTypeError`，以及帶
- * `statusCode` 的 `HttpStatusCodeError`（400/401）；字串比對只當備案。
- */
-function isAuthError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const err = error as { name?: string; statusCode?: number; message?: string };
-  if (err.name === "InvalidTokenError" || err.name === "InvalidTokenTypeError") return true;
-  if (err.statusCode === 400 || err.statusCode === 401) return true;
-  return /invalid(\s|_)?token|unauthorized|\b401\b/i.test(err.message ?? "");
-}
 
 export class TwurpleChatService {
   private chatClient: ChatClientInterface | null = null;

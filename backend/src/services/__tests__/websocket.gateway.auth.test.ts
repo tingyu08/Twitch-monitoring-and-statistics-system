@@ -103,6 +103,37 @@ describe("WebSocketGateway handshake auth (BX)", () => {
     );
   });
 
+  // 第 6 輪審查 DJ N2：DB 故障期間每條連線都失敗，WARN 每分鐘只記一筆並帶抑制計數。
+  it("throttles repeated handshake failure warnings with a suppressed count", async () => {
+    jest.useFakeTimers();
+    try {
+      const middleware = setupAuthMiddleware();
+      (verifySocketToken as jest.Mock).mockReturnValue({ viewerId: "v1", tokenVersion: 1 });
+      (getViewerAuthSnapshotById as jest.Mock).mockRejectedValue(new Error("db down"));
+      const socket = () => ({ handshake: { auth: { token: "tok" } }, data: {} });
+
+      for (let i = 0; i < 5; i++) {
+        const next = jest.fn();
+        await middleware(socket(), next);
+        expect((next.mock.calls[0][0] as Error).message).toBe("socket auth failed");
+      }
+      const warnCalls = () =>
+        (logger.warn as jest.Mock).mock.calls.filter(
+          ([, msg]) => typeof msg === "string" && msg.startsWith("Socket handshake auth failed")
+        );
+      expect(warnCalls()).toHaveLength(1);
+
+      jest.advanceTimersByTime(60_000);
+      await middleware(socket(), jest.fn());
+      expect(warnCalls()).toHaveLength(2);
+      expect(warnCalls()[1][1]).toBe(
+        "Socket handshake auth failed (suppressed 4 similar warnings)"
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("passes through on a valid token", async () => {
     const middleware = setupAuthMiddleware();
     (verifySocketToken as jest.Mock).mockReturnValue({ viewerId: "v1", tokenVersion: 2 });

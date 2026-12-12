@@ -45,7 +45,11 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-jest.mock("crypto", () => ({ randomUUID: jest.fn(() => "test-uuid") }));
+// 第 6 輪審查 DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+jest.mock("crypto", () => ({
+  ...jest.requireActual("crypto"),
+  randomUUID: jest.fn(() => "test-uuid"),
+}));
 
 import type { Response } from "express";
 import type { ExtensionAuthRequest } from "../extension.middleware";
@@ -668,6 +672,15 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
       "EXTENSION",
       expect.stringContaining("毒丸資料")
     );
+    // 第 6 輪審查 DJ G1：只記筆數 + errorCode + 截短 hash，不能出現 viewer/channel 原文。
+    const poisonLog = (mockLogger.error as jest.Mock).mock.calls.find(
+      ([, msg]) => typeof msg === "string" && msg.includes("毒丸資料")
+    )?.[1] as string;
+    expect(poisonLog).toContain("丟棄 1 筆");
+    expect(poisonLog).toContain("P2003×1");
+    expect(poisonLog).toMatch(/樣本 hash：[0-9a-f]{12}）/);
+    expect(poisonLog).not.toContain("viewer-poison");
+    expect(poisonLog).not.toContain("poisonchannel");
     // The poison row was dropped, so the buffer is empty afterwards.
     expect(await flushHeartbeatBuffer()).toEqual([]);
   });
@@ -795,6 +808,13 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
       "EXTENSION",
       expect.stringContaining("超過 24 小時")
     );
+    // 第 6 輪審查 DJ G1：樣本改截短 hash，不寫 dedupKey 原文（viewer/channel）。
+    const dropLog = (mockLogger.error as jest.Mock).mock.calls.find(
+      ([, msg]) => typeof msg === "string" && msg.includes("超過 24 小時")
+    )?.[1] as string;
+    expect(dropLog).toMatch(/樣本 hash：[0-9a-f]{12}）/);
+    expect(dropLog).not.toContain("viewer-old");
+    expect(dropLog).not.toContain("oldchannel");
     // buffer 已空：再 flush 不會再發新的 $transaction。
     const callsAfterDrop = (prisma.$transaction as jest.Mock).mock.calls.length;
     await flushHeartbeatBuffer();
