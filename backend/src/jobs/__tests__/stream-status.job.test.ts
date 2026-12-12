@@ -13,7 +13,14 @@ jest.mock("node-cron", () => ({
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
-    channel: { findMany: jest.fn() },
+    // 第 6 輪審查 EU：createStreamSession 改 interactive transaction
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as {
+        prisma: unknown;
+      };
+      return fn(mockPrisma);
+    }),
+    channel: { findMany: jest.fn(), updateMany: jest.fn() },
     streamSession: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
@@ -71,6 +78,7 @@ describe("StreamStatusJob resilience", () => {
     jest.clearAllMocks();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.streamSession.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);

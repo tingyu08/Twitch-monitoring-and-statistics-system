@@ -620,12 +620,27 @@ export class StreamStatusJob {
     }
   ): Promise<void> {
     let isGenuinelyNew = false;
+    let abortedUnmonitored = false;
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
+      // 第 6 輪審查 EU：建立/重開 session 前先在交易內條件寫入 channel 列
+      // （isMonitored=true 才通過），擋住「讀取後被 cleanup 停用」的競態，
+      // 否則會在停用頻道上留下永遠關不掉的 open session。順序比照
+      // EventSub online：先寫 channel 列拿列鎖，再動 session。
+      await prisma.$transaction(async (tx) => {
+        const locked = await tx.channel.updateMany({
+          where: { id: channel.id, isMonitored: true },
+          data: { updatedAt: new Date() },
+        });
+        if (locked.count === 0) {
+          abortedUnmonitored = true;
+          return;
+        }
+
       // 第 6 輪審查 BD：twitchStreamId 有兩種來源——Helix 真實 id 與
       // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
       // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
       // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
-      const existing = await prisma.streamSession.findFirst({
+      const existing = await tx.streamSession.findFirst({
         where: {
           OR: [
             { twitchStreamId: stream.id },
@@ -648,7 +663,7 @@ export class StreamStatusJob {
 
       const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id（BR）
       const session = reusableExisting
-        ? await prisma.streamSession.update({
+        ? await tx.streamSession.update({
             where: { id: reusableExisting.id },
             data: {
               // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
@@ -661,7 +676,7 @@ export class StreamStatusJob {
               durationSeconds: null,
             },
           })
-        : await prisma.streamSession.create({
+        : await tx.streamSession.create({
             data: {
               channelId: channel.id,
               twitchStreamId: stream.id,
@@ -673,16 +688,19 @@ export class StreamStatusJob {
             },
           });
 
-      await prisma.streamMetric.create({
-        data: {
-          streamSessionId: session.id,
-          viewerCount: stream.viewerCount,
-          timestamp: new Date(),
-        },
+        await tx.streamMetric.create({
+          data: {
+            streamSessionId: session.id,
+            viewerCount: stream.viewerCount,
+            timestamp: new Date(),
+          },
+        });
       });
     });
 
-    if (isGenuinelyNew) {
+    if (abortedUnmonitored) {
+      logger.debug("JOB", `頻道已停用，略過 session 建立：${channel.channelName}`);
+    } else if (isGenuinelyNew) {
       logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
     } else {
       logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);

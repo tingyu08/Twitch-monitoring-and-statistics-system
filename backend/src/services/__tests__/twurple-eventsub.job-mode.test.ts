@@ -177,4 +177,19 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
     expect(broadcasts("stream.offline")).toHaveLength(0);
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
+
+  // 第 6 輪審查 EU：停用頻道 offline 照常校正 isLive，但不推播、不記寬限時間
+  it("corrects isLive silently for an unmonitored channel offline (review-r6-EU)", async () => {
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
+    db.channel.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.handleStreamOffline("t1");
+
+    expect(db.channel.updateMany).toHaveBeenCalledWith({
+      where: { id: "c1", isLive: true },
+      data: { isLive: false, currentViewerCount: 0, currentStreamStartedAt: null },
+    });
+    expect(broadcasts("stream.offline")).toHaveLength(0);
+    expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+  });
 });

@@ -5,7 +5,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
     $transaction: jest.fn(),
-    channel: { findUnique: jest.fn(), update: jest.fn() },
+    channel: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     streamSession: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
     streamMetric: { aggregate: jest.fn() },
   },
@@ -78,7 +78,7 @@ const service = twurpleEventSubService as unknown as {
 };
 const db = prisma as unknown as {
   $transaction: jest.Mock;
-  channel: { findUnique: jest.Mock; update: jest.Mock };
+  channel: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
   streamSession: { findFirst: jest.Mock; update: jest.Mock; create: jest.Mock };
   streamMetric: { aggregate: jest.Mock };
 };
@@ -95,7 +95,13 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
     });
     db.streamSession.update.mockImplementation((args: unknown) => args);
     db.channel.update.mockImplementation((args: unknown) => args);
-    db.$transaction.mockResolvedValue([]);
+    // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
+    db.$transaction.mockImplementation((arg: unknown) =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => Promise<unknown>)(db)
+        : Promise.resolve([])
+    );
+    db.channel.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("writes the true metrics average when ending the session", async () => {
@@ -135,7 +141,13 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
     db.streamSession.update.mockImplementation((args: unknown) => args);
     db.channel.update.mockImplementation((args: unknown) => args);
-    db.$transaction.mockResolvedValue([]);
+    // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
+    db.$transaction.mockImplementation((arg: unknown) =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => Promise<unknown>)(db)
+        : Promise.resolve([])
+    );
+    db.channel.updateMany.mockResolvedValue({ count: 1 });
     db.streamMetric.aggregate.mockResolvedValue({ _avg: { viewerCount: null } });
   });
 
@@ -245,5 +257,41 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(db.$transaction).toHaveBeenCalledTimes(1); // session 仍照常結束
     expect(broadcasts("stream.offline")).toHaveLength(0);
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+  });
+
+  // 第 6 輪審查 EU：online 處理中頻道被 cleanup 停用（條件寫入 count=0）時
+  // 不可建 session、不可推播，避免停用頻道留下殭屍 isLive 與 open session
+  it("does not create a session when the channel is disabled mid-online (review-r6-EU)", async () => {
+    db.streamSession.findFirst.mockResolvedValue(null);
+    db.channel.updateMany.mockResolvedValue({ count: 0 });
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
+
+    expect(db.channel.updateMany).toHaveBeenCalledWith({
+      where: { id: "c1", isMonitored: true },
+      data: { isLive: true, currentStreamStartedAt: expect.any(Date) },
+    });
+    expect(db.streamSession.create).not.toHaveBeenCalled();
+    expect(broadcasts("stream.online")).toHaveLength(0);
+    expect(streamOnlineLastEmittedAt.has("c1")).toBe(false);
+  });
+
+  // 第 6 輪審查 EU：停用頻道的 offline 照常關 session，但不推播、不記防抖與
+  // EventSub 下播時間（寬限窗口會壓掉重新啟用後的首查開台發現）
+  it("ends the session silently for an unmonitored channel offline (review-r6-EU)", async () => {
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(broadcasts("stream.offline")).toHaveLength(0);
+    expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+    expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
   });
 });

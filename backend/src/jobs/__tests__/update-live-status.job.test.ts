@@ -628,8 +628,9 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     await runOnce(rows, []);
 
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
+    // 第 6 輪審查 EU：where 含 isMonitored，停用頻道不可被寫回檢查時間
     expect(prisma.channel.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, isMonitored: true },
       data: { lastLiveCheckAt: expect.any(Date) },
     });
   });

@@ -579,10 +579,21 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
             return;
           }
 
-          // 使用重試機制創建新的 StreamSession 並更新頻道狀態（使用 transaction）
-          await retryDatabaseOperation(() =>
-            prisma.$transaction([
-              prisma.streamSession.create({
+          // 第 6 輪審查 EU：interactive transaction 先條件寫入 channel 列
+          // （isMonitored=true 才寫 isLive），拿列鎖並擋住「讀到啟用、接著
+          // 被 cleanup 停用」的競態；count=0 代表已被停用，不建 session。
+          // 順序不可對調：先寫 channel 列，cleanup 的關 session 語句才看得到
+          // 本交易建立的 session（反之 cleanup 先 commit 時本寫入 count=0）。
+          created = await retryDatabaseOperation(() =>
+            prisma.$transaction(async (tx) => {
+              const result = await tx.channel.updateMany({
+                where: { id: channel.id, isMonitored: true },
+                data: { isLive: true, currentStreamStartedAt: data.startedAt },
+              });
+              if (result.count === 0) {
+                return false;
+              }
+              await tx.streamSession.create({
                 data: {
                   channelId: channel.id,
                   twitchStreamId: `eventsub_${twitchChannelId}_${data.startedAt.getTime()}`,
@@ -590,14 +601,10 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
                   title: "",
                   category: "",
                 },
-              }),
-              prisma.channel.update({
-                where: { id: channel.id },
-                data: { isLive: true, currentStreamStartedAt: data.startedAt },
-              }),
-            ])
+              });
+              return true;
+            })
           );
-          created = true;
         });
 
         if (!created) {
@@ -723,6 +730,17 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
 
       if (!updated) {
         logger.debug("TwurpleEventSub", `No open session found for ${channel.channelName}`);
+        return;
+      }
+
+      // 第 6 輪審查 EU：停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
+      // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會
+      // 壓掉頻道重新啟用後 EC 的首查開台發現。
+      if (!channel.isMonitored) {
+        logger.debug(
+          "TwurpleEventSub",
+          `stream.offline applied silently for unmonitored channel=${hashLogId(twitchChannelId)}`
+        );
         return;
       }
 

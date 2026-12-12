@@ -236,6 +236,8 @@ async function updateChannelsCheckTimeOnly(
       prisma.channel.updateMany({
         where: {
           id: { in: checkUpdateCandidates.map((c) => c.id) },
+          // 第 6 輪審查 EU：cleanup 剛停用並清空的頻道不可被寫回檢查時間
+          isMonitored: true,
         },
         data: {
           lastLiveCheckAt: now,
@@ -402,6 +404,8 @@ async function updateChannelsWithChanges(
           prisma.channel.updateMany({
             where: {
               id: { in: unchangedChannelsNeedingUpdate.map((c) => c.id) },
+              // 第 6 輪審查 EU：同上，停用頻道不可被寫回檢查時間
+              isMonitored: true,
             },
             data: {
               lastLiveCheckAt: now,
