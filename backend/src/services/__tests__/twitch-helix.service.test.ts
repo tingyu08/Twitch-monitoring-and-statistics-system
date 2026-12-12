@@ -604,15 +604,27 @@ describe("TwurpleHelixService", () => {
 
       it("only drops the cache (no invalid mark) on non-auth errors", async () => {
         const onFailure = await getFailureCallback();
-        await onFailure("user-dj", Object.assign(new Error("Service Unavailable"), { statusCode: 503 }));
+        // 第 6 輪審查 DK：Twurple 錯誤 message 帶 token 端點 URL（假值）
+        const twurpleError = Object.assign(
+          new Error(
+            "Encountered HTTP status code 503: Service Unavailable\n\nURL: " +
+              "https://id.twitch.tv/oauth2/token?client_secret=FAKE_DK_SECRET" +
+              "&refresh_token=FAKE_DK_REFRESH"
+          ),
+          { name: "HttpStatusCodeError", statusCode: 503 }
+        );
+        await onFailure("user-dj", twurpleError);
 
         expect(prisma.twitchToken.update).not.toHaveBeenCalled();
         expect((twurpleHelixService as any).userApiClients.size).toBe(0);
         expect(logger.warn).toHaveBeenCalledWith(
           "Twurple Helix",
           expect.stringContaining("非 auth 錯誤"),
-          expect.any(Error)
+          { name: "HttpStatusCodeError", statusCode: 503 }
         );
+        const logged = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+        expect(logged).not.toContain("FAKE_DK_SECRET");
+        expect(logged).not.toContain("FAKE_DK_REFRESH");
       });
 
       it("logs when marking the token invalid fails", async () => {

@@ -10,6 +10,7 @@
 import type { AppTokenAuthProvider, RefreshingAuthProvider, AccessToken } from "@twurple/auth";
 import { logger } from "../utils/logger";
 import { importTwurpleAuth } from "../utils/dynamic-import";
+import { describeTwitchError } from "../utils/twitch-auth-error";
 
 // ========== 類型定義 ==========
 
@@ -129,7 +130,12 @@ class TwurpleAuthService {
 
     // 更新 Token 失敗回調（刷新失敗）
     authProvider.onRefreshFailure(async (userId: string, error: Error) => {
-      logger.error("Twurple Auth", `Token refresh failed for user: ${userId}`, error);
+      // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+      logger.error(
+        "Twurple Auth",
+        `Token refresh failed for user: ${userId}`,
+        describeTwitchError(error)
+      );
 
       // 判斷失敗原因
       const errorMessage = error.message.toLowerCase();

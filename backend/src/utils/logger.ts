@@ -31,13 +31,26 @@ function parseLogFormat(value?: string): LogFormat {
   return normalized === "json" ? "json" : "text";
 }
 
+// 第 6 輪審查 DK：Twurple 的 HttpStatusCodeError message/stack 會帶完整請求 URL，
+// token 端點的 query string 內含 client_secret / refresh_token 明文。所有 Error
+// message/stack 與字串參數統一遮罩後才輸出。`\b` 避免誤遮 statusCode= 這類欄位。
+const SECRET_QUERY_PARAM_PATTERN = /\b(client_secret|refresh_token|access_token|code)=[^&\s]+/gi;
+
+export function redactSecrets(value: string): string {
+  return value.replace(SECRET_QUERY_PARAM_PATTERN, "$1=[REDACTED]");
+}
+
 function normalizeLogArg(arg: unknown): unknown {
   if (arg instanceof Error) {
     return {
       name: arg.name,
-      message: arg.message,
-      stack: arg.stack,
+      message: redactSecrets(arg.message),
+      stack: arg.stack === undefined ? undefined : redactSecrets(arg.stack),
     };
+  }
+
+  if (typeof arg === "string") {
+    return redactSecrets(arg);
   }
 
   if (typeof arg === "bigint") {
@@ -97,10 +110,12 @@ export class Logger {
     return LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[minLevel];
   }
 
-  private log(level: LogLevel, category: string, message: string, ...args: unknown[]): void {
+  private log(level: LogLevel, category: string, rawMessage: string, ...args: unknown[]): void {
     if (!this.shouldLog(level, category)) {
       return;
     }
+    // 第 6 輪審查 DK：呼叫端可能把 error.message 拼進訊息字串，一併遮罩。
+    const message = redactSecrets(rawMessage);
 
     if (this.logFormat === "json") {
       const payload = {

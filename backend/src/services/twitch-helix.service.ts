@@ -15,7 +15,7 @@ import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { logger } from "../utils/logger";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
-import { isAuthError } from "../utils/twitch-auth-error";
+import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 類型定義 ==========
 
@@ -443,7 +443,8 @@ class TwurpleHelixService {
           logger.warn(
             "Twurple Helix",
             `Token 刷新失敗（非 auth 錯誤，下輪重試）TokenID: ${tokenInfo.tokenId}`,
-            error
+            // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+            describeTwitchError(error)
           );
           return;
         }
@@ -546,7 +547,12 @@ class TwurpleHelixService {
       logger.info("Twurple Helix", `已獲取 ${count} 個追蹤頻道 (User ID: ${userId})`);
       return "complete";
     } catch (error) {
-      logger.error("Twurple Helix", `獲取用戶追蹤列表失敗: ${userId}`, error);
+      // 第 6 輪審查 DK：使用者 provider 刷新失敗會從這裡冒出，只記 name/statusCode
+      logger.error(
+        "Twurple Helix",
+        `獲取用戶追蹤列表失敗: ${userId}`,
+        describeTwitchError(error)
+      );
       return "error";
     }
   }

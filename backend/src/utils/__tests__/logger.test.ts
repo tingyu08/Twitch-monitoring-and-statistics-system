@@ -1,4 +1,4 @@
-import { Logger, logger, authLogger, streamerLogger, dbLogger } from "../logger";
+import { Logger, logger, authLogger, streamerLogger, dbLogger, redactSecrets } from "../logger";
 
 describe("Logger", () => {
   beforeEach(() => {
@@ -97,6 +97,47 @@ describe("Logger", () => {
     expect(console.debug).toHaveBeenCalled();
     process.env.LOG_LEVEL = originalLevel;
     process.env.LOG_LEVEL_OVERRIDES = originalOverrides;
+  });
+
+  // 第 6 輪審查 DK：Twurple 錯誤 message/stack 內含 token 端點 query string
+  describe("secret redaction (DK)", () => {
+    const fakeUrl =
+      "https://id.twitch.tv/oauth2/token?grant_type=refresh_token&client_id=fake-id" +
+      "&client_secret=FAKE_CLIENT_SECRET&refresh_token=FAKE_REFRESH_TOKEN";
+
+    function makeTwurpleLikeError(): Error {
+      const err = new Error(
+        `Encountered HTTP status code 400: Bad Request\n\nURL: ${fakeUrl}\nMethod: POST`
+      );
+      err.name = "HttpStatusCodeError";
+      err.stack = `${err.name}: ${err.message}\n    at fake (fake.js:1:1)`;
+      return err;
+    }
+
+    it.each(["text", "json"])("masks secrets in Error message/stack (%s)", (format) => {
+      const originalFormat = process.env.LOG_FORMAT;
+      process.env.LOG_FORMAT = format;
+      const testLogger = new Logger();
+
+      testLogger.error("Test", `prefix ${fakeUrl}`, makeTwurpleLikeError(), `str ${fakeUrl}`);
+
+      const serialized = JSON.stringify((console.error as jest.Mock).mock.calls);
+      expect(serialized).not.toContain("FAKE_CLIENT_SECRET");
+      expect(serialized).not.toContain("FAKE_REFRESH_TOKEN");
+      expect(serialized).toContain("client_secret=[REDACTED]");
+      expect(serialized).toContain("refresh_token=[REDACTED]");
+      // 非機密欄位保留，方便排查
+      expect(serialized).toContain("client_id=fake-id");
+      expect(serialized).toContain("HttpStatusCodeError");
+      if (originalFormat === undefined) delete process.env.LOG_FORMAT;
+      else process.env.LOG_FORMAT = originalFormat;
+    });
+
+    it("redactSecrets masks access_token/code but not statusCode", () => {
+      expect(redactSecrets("a?access_token=FAKE_A&code=FAKE_C statusCode=401")).toBe(
+        "a?access_token=[REDACTED]&code=[REDACTED] statusCode=401"
+      );
+    });
   });
 
   it("should emit structured json logs when LOG_FORMAT=json", () => {

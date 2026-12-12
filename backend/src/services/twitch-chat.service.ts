@@ -21,7 +21,7 @@ import type {
   TwitchRaidInfo,
 } from "../types/twurple-chat.types";
 import { importTwurpleAuth, importTwurpleChat } from "../utils/dynamic-import";
-import { isAuthError } from "../utils/twitch-auth-error";
+import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 服務實作 ==========
 
@@ -389,7 +389,8 @@ export class TwurpleChatService {
     authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
       // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
       if (this.currentTokenId !== tokenRecord.id) return;
-      logger.error("Twurple Chat", "Token 刷新失敗", error);
+      // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+      logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
       // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
       if (isAuthError(error)) {
         await this.markTokenInvalid(tokenRecord.id);

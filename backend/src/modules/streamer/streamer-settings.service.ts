@@ -8,6 +8,7 @@ import {
   isRefreshTokenInvalidError,
 } from "../../services/token-refresh";
 import { twurpleAuthService } from "../../services/twurple-auth.service";
+import { describeTwitchError } from "../../utils/twitch-auth-error";
 import {
   type CreateTemplateDto,
   type UpdateTemplateDto,
@@ -303,7 +304,9 @@ export class StreamerSettingsService {
         boxArtUrl: game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "",
       }));
     } catch (error) {
-      logger.warn("StreamerSettings", "Game search failed", error);
+      // 第 6 輪審查 DK：getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
+      // （client_secret 明文），只記 name/statusCode。
+      logger.warn("StreamerSettings", "Game search failed", describeTwitchError(error));
       return [];
     }
   }
