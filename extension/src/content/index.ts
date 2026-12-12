@@ -174,8 +174,13 @@ function sendHeartbeat() {
 
   const channel = getTwitchChannel();
   const isPlaying = isVideoPlaying();
+  // 第 6 輪審查 FC：epic-10 規格「只追蹤前台標籤」（isPageVisible），
+  // 原實作沒判斷，背景分頁與同視窗多分頁同時播放都會被計入，開 N 個
+  // 分頁時數約放大 N 倍。heartbeat 停送即停計，不需收尾訊息；切到背景
+  // 到下一次 tick 之間最多多算一則（30 秒）。靜音照規格仍計入。
+  const isVisible = document.visibilityState === "visible";
 
-  if (channel && isPlaying) {
+  if (channel && isPlaying && isVisible) {
     console.log(`[Bmad] Heartbeat: watching ${channel}`);
 
     try {

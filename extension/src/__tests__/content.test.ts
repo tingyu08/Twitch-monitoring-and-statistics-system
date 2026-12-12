@@ -40,6 +40,8 @@ function installGlobals(): void {
   });
   vi.stubGlobal("document", {
     querySelector: vi.fn(() => ({ paused: false, ended: false, readyState: 4 })),
+    // 第 6 輪審查 FC：預設前台，背景案例在測試內改這個屬性
+    visibilityState: "visible",
   });
 }
 
@@ -91,6 +93,30 @@ describe("content script heartbeat (DA)", () => {
       type: "HEARTBEAT",
       channel: "foo",
     });
+  });
+
+  // 第 6 輪審查 FC：背景分頁不送 heartbeat（只追蹤前台標籤）
+  it("does not send heartbeats while the tab is hidden", async () => {
+    (document as { visibilityState: string }).visibilityState = "hidden";
+    await importContent();
+    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 2);
+
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("pauses heartbeats when hidden and resumes when visible again", async () => {
+    await importContent();
+    vi.advanceTimersByTime(3000);
+    expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
+
+    (document as { visibilityState: string }).visibilityState = "hidden";
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 2);
+    expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
+
+    (document as { visibilityState: string }).visibilityState = "visible";
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    expect(runtime.sendMessage).toHaveBeenCalledTimes(2);
   });
 
   it("stops the interval once chrome.runtime.id is gone (extension reloaded)", async () => {
