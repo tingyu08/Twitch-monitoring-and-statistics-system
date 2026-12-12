@@ -85,6 +85,9 @@ export class CacheManager {
   // 第 6 輪審查 AW：fill 期間若有 explicit set/delete/invalidate，舊 factory
   // 結果不得再寫回快取；pending 也要同步移除，失效後的新呼叫者不能合併到舊 fill。
   private inflightFills: Map<string, Set<FillToken>>;
+  // 第 6 輪審查 GP：delete 世代。getOrSet 外的「讀 DB 後 set」路徑
+  // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
+  private keyEpochs: Map<string, number>;
   /** 動態判斷 Redis 是否已連線 */
   private get redisEnabled(): boolean {
     return isRedisReady();
@@ -105,6 +108,7 @@ export class CacheManager {
     this.keyToExpiryBucket = new Map();
     this.pendingPromises = new Map();
     this.inflightFills = new Map();
+    this.keyEpochs = new Map();
 
     this.tagIndex = new Map();
     this.prefixIndex = new Map();
@@ -353,7 +357,12 @@ export class CacheManager {
   /**
    * 刪除快取項目
    */
+  getKeyEpoch(key: string): number {
+    return this.keyEpochs.get(key) ?? 0;
+  }
+
   delete(key: string): void {
+    this.keyEpochs.set(key, this.getKeyEpoch(key) + 1);
     this.invalidateFillsForKey(key);
     this.removeLocal(key);
 

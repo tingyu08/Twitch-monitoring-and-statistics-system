@@ -473,6 +473,10 @@ export class ViewerMessageRepository {
       return { kind: "found", viewerId: cached };
     }
 
+    // 第 6 輪審查 GP：查 DB 前記下 delete 世代，寫入前比對。
+    // 同意/恢復收集的失效若在查詢期間發生，舊結果不寫 sentinel，
+    // 否則訊息被靜默丟棄最多 10 分鐘
+    const epoch = cacheManager.getKeyEpoch(cacheKey);
     // 包一層 { row } 區分「查詢失敗」（helper 回 null）與「查無此人」（{ row: null }）
     const result = await retryOnTursoErrorForTesting(
       async () => ({
@@ -496,18 +500,20 @@ export class ViewerMessageRepository {
     }
 
     const row = result.row;
+    const epochChanged = cacheManager.getKeyEpoch(cacheKey) !== epoch;
     if (
       !row ||
       !row.consentedAt ||
       row.privacyConsent?.collectChatMessages === false
     ) {
+      if (epochChanged) return { kind: "unknown" };
       cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, VIEWER_NULL_LOOKUP_TTL_SECONDS, {
         localOnly: true,
       });
       return { kind: "skip" };
     }
 
-    cacheManager.set(cacheKey, row.id, CacheTTL.LONG);
+    if (!epochChanged) cacheManager.set(cacheKey, row.id, CacheTTL.LONG);
     return { kind: "found", viewerId: row.id };
   }
 

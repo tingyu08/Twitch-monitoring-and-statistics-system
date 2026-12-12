@@ -28,6 +28,7 @@ jest.mock("../../../utils/cache-manager", () => ({
     get: jest.fn().mockReturnValue(null),
     set: jest.fn(),
     delete: jest.fn(),
+    getKeyEpoch: jest.fn().mockReturnValue(0),
     invalidateTag: jest.fn().mockResolvedValue(0),
   },
 }));
