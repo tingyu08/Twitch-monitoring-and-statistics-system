@@ -24,28 +24,31 @@ export function markBootstrapSeeded(keys: string[]): void {
 
 // 第 6 輪審查 HZ：SWR 預設錯誤重試不限次數、不看狀態碼。
 // 永久性 4xx 不重試；429 依 Retry-After 延後；其他最多 3 次。
+type ChartErrorRetryOpts = { retryCount: number; dedupe?: boolean };
 type ChartErrorRetry = (
   error: unknown,
   key: string,
   config: unknown,
-  revalidate: (opts: { retryCount: number }) => void,
-  opts: { retryCount: number }
+  revalidate: (opts: ChartErrorRetryOpts) => void,
+  opts: ChartErrorRetryOpts
 ) => void;
 
-const chartOnErrorRetry: ChartErrorRetry = (error, _key, _config, revalidate, { retryCount }) => {
+// SWR 呼叫時 retryCount 從 1 起算（ID）
+const chartOnErrorRetry: ChartErrorRetry = (error, _key, _config, revalidate, opts) => {
+  const { retryCount } = opts;
   const { status, retryAfterMs } = (error ?? {}) as {
     status?: unknown;
     retryAfterMs?: unknown;
   };
   if (status === 400 || status === 401 || status === 403 || status === 404) return;
-  if (retryCount >= 3) return;
+  if (retryCount > 3) return;
   const delay =
     status === 429
       ? typeof retryAfterMs === 'number' && retryAfterMs > 0
         ? retryAfterMs
         : 60_000
-      : Math.min(5_000 * 2 ** retryCount, 30_000);
-  setTimeout(() => revalidate({ retryCount }), delay);
+      : Math.min(5_000 * 2 ** (retryCount - 1), 30_000);
+  setTimeout(() => revalidate({ ...opts }), delay);
 };
 
 function shouldRevalidateIfStale(key: string | null): boolean {

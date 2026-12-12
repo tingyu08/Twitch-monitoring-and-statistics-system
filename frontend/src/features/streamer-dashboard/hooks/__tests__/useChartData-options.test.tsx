@@ -47,3 +47,52 @@ describe('bootstrap seeded keys skip mount revalidation (HX)', () => {
     expect(mockUseSWR.mock.calls.at(-1)[2].revalidateIfStale).toBe(true);
   });
 });
+
+describe('chartOnErrorRetry (HZ/ID)', () => {
+  const getOnErrorRetry = () => {
+    renderHook(() => useHeatmapData('30d'));
+    return mockUseSWR.mock.calls.at(-1)[2].onErrorRetry as (
+      error: unknown, key: string, config: unknown,
+      revalidate: jest.Mock, opts: { retryCount: number; dedupe?: boolean }
+    ) => void;
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it.each([400, 401, 403, 404])('does not retry %s', (status) => {
+    const revalidate = jest.fn();
+    getOnErrorRetry()({ status }, 'k', {}, revalidate, { retryCount: 1, dedupe: true });
+    jest.runAllTimers();
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('429 waits retryAfterMs and preserves dedupe', () => {
+    const revalidate = jest.fn();
+    getOnErrorRetry()({ status: 429, retryAfterMs: 45_000 }, 'k', {}, revalidate, { retryCount: 1, dedupe: true });
+    jest.advanceTimersByTime(44_999);
+    expect(revalidate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(revalidate).toHaveBeenCalledWith({ retryCount: 1, dedupe: true });
+  });
+
+  it('429 without retryAfterMs waits 60s', () => {
+    const revalidate = jest.fn();
+    getOnErrorRetry()({ status: 429 }, 'k', {}, revalidate, { retryCount: 1 });
+    jest.advanceTimersByTime(59_999);
+    expect(revalidate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(revalidate).toHaveBeenCalled();
+  });
+
+  it('retries 5xx up to retryCount 3 then stops', () => {
+    const onErrorRetry = getOnErrorRetry();
+    const revalidate = jest.fn();
+    onErrorRetry({ status: 500 }, 'k', {}, revalidate, { retryCount: 3, dedupe: true });
+    jest.runAllTimers();
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    onErrorRetry({ status: 500 }, 'k', {}, revalidate, { retryCount: 4, dedupe: true });
+    jest.runAllTimers();
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+});
