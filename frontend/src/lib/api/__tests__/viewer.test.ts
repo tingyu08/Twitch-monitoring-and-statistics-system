@@ -211,87 +211,6 @@ describe("viewer api", () => {
       expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels");
     });
 
-    it("searches channels by channelName and displayName (case-insensitive)", async () => {
-      mockHttpClient.mockResolvedValue([
-        { channelName: "alpha_one", displayName: "Alpha One" },
-        { channelName: "beta", displayName: "BETA Prime" },
-      ]);
-
-      const byChannelName = await viewerApi.searchChannels("ALPHA");
-      const byDisplayName = await viewerApi.searchChannels("prime");
-
-      expect(byChannelName).toHaveLength(1);
-      expect(byChannelName[0].channelName).toBe("alpha_one");
-      expect(byDisplayName).toHaveLength(1);
-      expect(byDisplayName[0].displayName).toBe("BETA Prime");
-    });
-
-    it("builds message stats URL without optional dates", async () => {
-      mockHttpClient.mockResolvedValueOnce({
-        channelId: "c1",
-        timeRange: { startDate: "", endDate: "" },
-        summary: {
-          totalMessages: 0,
-          avgMessagesPerStream: 0,
-          mostActiveDate: null,
-          mostActiveDateCount: 0,
-          lastMessageAt: null,
-        },
-        interactionBreakdown: {
-          chatMessages: 0,
-          subscriptions: 0,
-          cheers: 0,
-          giftSubs: 0,
-          raids: 0,
-          totalBits: 0,
-        },
-        dailyBreakdown: [],
-      });
-
-      await viewerApi.getMessageStats("v1", "c1");
-
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/v1/channels/c1/message-stats");
-    });
-
-    it("builds message stats URL with optional dates", async () => {
-      mockHttpClient.mockResolvedValueOnce(null);
-
-      await viewerApi.getMessageStats("v1", "c1", "2025-01-01", "2025-01-31");
-
-      expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/viewer/v1/channels/c1/message-stats?startDate=2025-01-01&endDate=2025-01-31"
-      );
-    });
-
-    it("builds message stats URL with only startDate", async () => {
-      mockHttpClient.mockResolvedValueOnce(null);
-
-      await viewerApi.getMessageStats("v1", "c1", "2025-01-01");
-
-      expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/viewer/v1/channels/c1/message-stats?startDate=2025-01-01"
-      );
-    });
-
-    it("builds message stats URL with only endDate", async () => {
-      mockHttpClient.mockResolvedValueOnce(null);
-
-      await viewerApi.getMessageStats("v1", "c1", undefined, "2025-01-31");
-
-      expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/viewer/v1/channels/c1/message-stats?endDate=2025-01-31"
-      );
-    });
-
-    it("returns null for message stats when request fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("message stats failed"));
-
-      const result = await viewerApi.getMessageStats("v1", "c1");
-
-      expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith("Failed to fetch message stats", expect.any(Error));
-    });
-
     it("computes channel stats summary and uses fallback channel info", async () => {
       mockHttpClient.mockResolvedValueOnce({
         dailyStats: [
@@ -688,56 +607,6 @@ describe("viewer api", () => {
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch data summary", expect.any(Error));
     });
 
-    it("clears all messages", async () => {
-      const payload = {
-        success: true,
-        message: "cleared",
-        deletedCount: { messages: 10, aggregations: 20 },
-      };
-      mockHttpClient.mockResolvedValueOnce(payload);
-
-      const result = await viewerApi.clearAllMessages();
-
-      expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/messages", {
-        method: "DELETE",
-      });
-    });
-
-    it("returns null when clear all messages fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("clear all failed"));
-
-      const result = await viewerApi.clearAllMessages();
-
-      expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith("Failed to clear messages", expect.any(Error));
-    });
-
-    it("clears channel messages", async () => {
-      const payload = {
-        success: true,
-        message: "cleared",
-        deletedCount: { messages: 5, aggregations: 6 },
-      };
-      mockHttpClient.mockResolvedValueOnce(payload);
-
-      const result = await viewerApi.clearChannelMessages("ch-11");
-
-      expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/messages/ch-11", {
-        method: "DELETE",
-      });
-    });
-
-    it("returns null when clear channel messages fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("clear channel failed"));
-
-      const result = await viewerApi.clearChannelMessages("ch-11");
-
-      expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith("Failed to clear channel messages", expect.any(Error));
-    });
-
     it("sets listen channels", async () => {
       const channels = [{ channelName: "alpha", isLive: true }];
       const payload = { success: true, message: "ok", listening: ["alpha"] };
@@ -796,53 +665,6 @@ describe("viewer api", () => {
 
       await expect(viewerApi.getChannelClips("ch-c")).rejects.toThrow("clips failed");
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch clips", expect.any(Error));
-    });
-
-    it("gets channel game stats", async () => {
-      const payload = [{ gameName: "Game", watchHours: 1, percentage: 100 }];
-      mockHttpClient.mockResolvedValueOnce(payload);
-
-      const result = await viewerApi.getChannelGameStats("ch-g", "7d");
-
-      expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-g/game-stats?range=7d");
-    });
-
-    it("returns null when fetching channel game stats fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("games failed"));
-
-      const result = await viewerApi.getChannelGameStats("ch-g");
-
-      expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith("Failed to fetch game stats", expect.any(Error));
-    });
-
-    it("gets channel viewer trends", async () => {
-      const payload = [
-        {
-          date: "2025-01-01",
-          title: "Stream",
-          avgViewers: 10,
-          peakViewers: 20,
-          durationHours: 2,
-          category: "Games",
-        },
-      ];
-      mockHttpClient.mockResolvedValueOnce(payload);
-
-      const result = await viewerApi.getChannelViewerTrends("ch-t", "14d");
-
-      expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-t/viewer-trends?range=14d");
-    });
-
-    it("returns null when fetching viewer trends fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("trends failed"));
-
-      const result = await viewerApi.getChannelViewerTrends("ch-t");
-
-      expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith("Failed to fetch viewer trends", expect.any(Error));
     });
 
     it("gets stream hourly stats", async () => {

@@ -310,17 +310,6 @@ export const viewerApi = {
     return getFollowedChannels();
   },
 
-  async searchChannels(query: string): Promise<FollowedChannel[]> {
-    // Search from followed channels (real data)
-    const channels = await getFollowedChannels();
-    const lowerQuery = query.toLowerCase();
-    return channels.filter(
-      (ch) =>
-        ch.channelName.toLowerCase().includes(lowerQuery) ||
-        ch.displayName.toLowerCase().includes(lowerQuery)
-    );
-  },
-
   /**
    * 取得特定頻道的統計資料
    */
@@ -345,28 +334,6 @@ export const viewerApi = {
   /**
    * 取得頻道的留言互動統計
    */
-  async getMessageStats(
-    viewerId: string,
-    channelId: string,
-    startDate?: string,
-    endDate?: string
-  ): Promise<ViewerMessageStatsResponse | null> {
-    try {
-      const params = new URLSearchParams();
-      if (startDate) params.append("startDate", startDate);
-      if (endDate) params.append("endDate", endDate);
-
-      const queryString = params.toString() ? `?${params.toString()}` : "";
-
-      return await httpClient<ViewerMessageStatsResponse>(
-        `/api/viewer/${viewerId}/channels/${channelId}/message-stats${queryString}`
-      );
-    } catch (err) {
-      console.warn("Failed to fetch message stats", err);
-      return null;
-    }
-  },
-
   // ============ Privacy Control APIs ============
 
   async getPrivacySettings(): Promise<{
@@ -428,44 +395,6 @@ export const viewerApi = {
     }
   },
 
-  async clearAllMessages(): Promise<{
-    success: boolean;
-    message: string;
-    deletedCount: { messages: number; aggregations: number };
-  } | null> {
-    try {
-      return await httpClient<{
-        success: boolean;
-        message: string;
-        deletedCount: { messages: number; aggregations: number };
-      }>("/api/viewer/privacy/messages", {
-        method: "DELETE",
-      });
-    } catch (err) {
-      console.warn("Failed to clear messages", err);
-      return null;
-    }
-  },
-
-  async clearChannelMessages(channelId: string): Promise<{
-    success: boolean;
-    message: string;
-    deletedCount: { messages: number; aggregations: number };
-  } | null> {
-    try {
-      return await httpClient<{
-        success: boolean;
-        message: string;
-        deletedCount: { messages: number; aggregations: number };
-      }>(`/api/viewer/privacy/messages/${channelId}`, {
-        method: "DELETE",
-      });
-    } catch (err) {
-      console.warn("Failed to clear channel messages", err);
-      return null;
-    }
-  },
-
   async setListenChannels(channels: Array<{ channelName: string; isLive: boolean }>): Promise<{
     success: boolean;
     message: string;
@@ -520,32 +449,9 @@ export const viewerApi = {
   /**
    * 取得頻道的遊戲統計 (公開)
    */
-  async getChannelGameStats(channelId: string, range = "30d"): Promise<GameStats[] | null> {
-    try {
-      return await httpClient<GameStats[]>(`/api/streamer/${channelId}/game-stats?range=${range}`);
-    } catch (err) {
-      console.warn("Failed to fetch game stats", err);
-      return null;
-    }
-  },
-
   /**
    * 取得頻道的觀眾人數趨勢 (公開)
    */
-  async getChannelViewerTrends(
-    channelId: string,
-    range = "30d"
-  ): Promise<ViewerTrendPoint[] | null> {
-    try {
-      return await httpClient<ViewerTrendPoint[]>(
-        `/api/streamer/${channelId}/viewer-trends?range=${range}`
-      );
-    } catch (err) {
-      console.warn("Failed to fetch viewer trends", err);
-      return null;
-    }
-  },
-
   /**
    * 取得特定直播的小時觀眾分佈 (公開)
    */
