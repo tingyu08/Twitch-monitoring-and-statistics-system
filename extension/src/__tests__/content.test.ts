@@ -46,6 +46,15 @@ describe("content script heartbeat (DA)", () => {
     vi.resetModules();
   });
 
+  // 第 6 輪審查 EP：background 依這個標記略過已有存活實例的分頁
+  it("sets the alive marker that background uses to skip re-injection", async () => {
+    const scope = globalThis as unknown as Record<string, unknown>;
+    delete scope.__bmadContentScriptAlive;
+    await importContent();
+    expect(scope.__bmadContentScriptAlive).toBe(true);
+    delete scope.__bmadContentScriptAlive;
+  });
+
   it("sends heartbeats while the extension context is valid", async () => {
     await importContent();
     vi.advanceTimersByTime(3000);

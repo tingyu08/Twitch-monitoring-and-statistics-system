@@ -368,9 +368,10 @@ export default function ViewerSettingsPage() {
     setTimeout(() => setMessage(null), 3000);
   };
 
+  // 第 6 輪審查 EP：日期格式跟隨目前語系，不再寫死 zh-TW。
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return "-";
-    return new Date(dateStr).toLocaleDateString("zh-TW", {
+    return new Date(dateStr).toLocaleDateString(locale, {
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -430,21 +431,25 @@ export default function ViewerSettingsPage() {
           </div>
         )}
 
-        {/* 刪除待處理提示 */}
+        {/* 刪除待處理提示（第 6 輪審查 EP：改走 settings.pendingDeletion.* 翻譯） */}
         {deletionStatus?.hasPendingDeletion && (
           <div className="p-4 bg-yellow-900/50 border border-yellow-500 rounded-lg">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-semibold text-yellow-200">⚠️ 帳號刪除請求進行中</h3>
+                <h3 className="font-semibold text-yellow-200">
+                  ⚠️ {t("settings.pendingDeletion.title")}
+                </h3>
                 <p className="text-yellow-200/80 text-sm mt-1">
-                  您的帳號將在 {deletionStatus.remainingDays} 天後被刪除。
+                  {t("settings.pendingDeletion.message", {
+                    days: deletionStatus.remainingDays ?? "-",
+                  })}
                 </p>
               </div>
               <button
                 onClick={handleCancelDeletion}
                 className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 rounded-lg text-white transition-colors"
               >
-                撤銷刪除
+                {t("settings.pendingDeletion.cancelButton")}
               </button>
             </div>
           </div>
@@ -473,10 +478,12 @@ export default function ViewerSettingsPage() {
               <p className="theme-text-secondary text-sm sm:text-base truncate">
                 Twitch ID: {viewerUser?.twitchUserId}
               </p>
+              {/* 第 6 輪審查 EP：同意日期文字與格式跟隨語系 */}
               {viewerUser?.consentedAt && (
                 <p className="text-xs sm:text-sm theme-text-muted mt-1">
-                  同意隱私條款於：
-                  {new Date(viewerUser.consentedAt).toLocaleDateString("zh-TW")}
+                  {t("settings.consentedAt", {
+                    date: new Date(viewerUser.consentedAt).toLocaleDateString(locale),
+                  })}
                 </p>
               )}
             </div>
@@ -730,17 +737,17 @@ export default function ViewerSettingsPage() {
         </div>
       </div>
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete Confirmation Modal（第 6 輪審查 EP：改走 settings.deleteModal.* 翻譯） */}
       {showDeleteModal && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="bg-gray-800 rounded-lg p-6 max-w-md w-full space-y-4 border border-white/10">
-            <h3 className="text-xl font-bold text-red-400">⚠️ 確認刪除帳號</h3>
+            <h3 className="text-xl font-bold text-red-400">⚠️ {t("settings.deleteModal.title")}</h3>
             <div className="space-y-2 text-gray-300">
-              <p>您確定要刪除您的帳號嗎？</p>
+              <p>{t("settings.deleteModal.warning")}</p>
               <ul className="list-disc list-inside text-sm space-y-1">
-                <li>您的所有個人資料將被刪除</li>
-                <li>7 天內可以撤銷此操作</li>
-                <li>7 天後資料將永久匿名化且無法恢復</li>
+                <li>{t("settings.deleteModal.point1")}</li>
+                <li>{t("settings.deleteModal.point2")}</li>
+                <li>{t("settings.deleteModal.point3")}</li>
               </ul>
             </div>
             <div className="flex gap-3 pt-4">

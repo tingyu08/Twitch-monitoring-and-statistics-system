@@ -128,6 +128,45 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getByText("settings.dataSummary.title")).toBeInTheDocument();
   });
 
+  // 第 6 輪審查 EP：刪除提示 / 撤銷按鈕 / 確認視窗 / 同意日期不再寫死中文與 zh-TW
+  it("renders deletion UI and dates via t() and the active locale (EP)", async () => {
+    const user = userEvent.setup();
+    const dateSpy = jest.spyOn(Date.prototype, "toLocaleDateString");
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method) {
+        return Promise.resolve({ settings: {} });
+      }
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve({ hasPendingDeletion: true, remainingDays: 6 });
+      }
+      if (url === "/api/viewer/privacy/cancel-deletion" && options?.method === "POST") {
+        return Promise.resolve({ success: true });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+    await screen.findByText("⚠️ settings.pendingDeletion.title");
+    expect(screen.getByText("settings.pendingDeletion.message")).toBeInTheDocument();
+    expect(screen.getByText("settings.consentedAt")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" })
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    );
+    expect(screen.getByText("settings.deleteModal.warning")).toBeInTheDocument();
+    expect(screen.getByText("settings.deleteModal.point1")).toBeInTheDocument();
+    expect(screen.getByText("settings.deleteModal.point2")).toBeInTheDocument();
+    expect(screen.getByText("settings.deleteModal.point3")).toBeInTheDocument();
+
+    expect(document.body.textContent).not.toMatch(/[一-鿿]/);
+    expect(dateSpy).toHaveBeenCalled();
+    for (const [locale] of dateSpy.mock.calls) expect(locale).toBe("en");
+    dateSpy.mockRestore();
+  });
+
   it("renders non-viewer fallback, placeholder summary values, and disabled delete state", async () => {
     (useAuthSession as jest.Mock).mockReturnValue({
       user: {
@@ -149,7 +188,7 @@ describe("ViewerSettingsPage", () => {
 
     render(<ViewerSettingsPage />);
 
-    await screen.findByText("⚠️ 帳號刪除請求進行中");
+    await screen.findByText("⚠️ settings.pendingDeletion.title");
     expect(screen.queryByAltText("Streamer User")).not.toBeInTheDocument();
     expect(screen.getByText("Twitch ID:")).toBeInTheDocument();
     expect(screen.getAllByText("-").length).toBeGreaterThan(0);
@@ -176,7 +215,7 @@ describe("ViewerSettingsPage", () => {
     });
 
     render(<ViewerSettingsPage />);
-    await screen.findByText("撤銷刪除");
+    await screen.findByText("settings.pendingDeletion.cancelButton");
 
     await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
     expect(screen.getByRole("button", { name: "settings.dataManagement.exporting" })).toBeDisabled();
@@ -185,7 +224,7 @@ describe("ViewerSettingsPage", () => {
       expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
+    await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.deletionCancelled")).toBeInTheDocument();
     });
@@ -331,8 +370,8 @@ describe("ViewerSettingsPage", () => {
     });
 
     render(<ViewerSettingsPage />);
-    await screen.findByText("⚠️ 帳號刪除請求進行中");
-    await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
+    await screen.findByText("⚠️ settings.pendingDeletion.title");
+    await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.deletionCancelled")).toBeInTheDocument();
     });
@@ -349,7 +388,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findAllByText("settings.dataManagement.delete");
     await user.click(screen.getAllByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })[0]);
-    expect(screen.getByText("⚠️ 確認刪除帳號")).toBeInTheDocument();
+    expect(screen.getByText("⚠️ settings.deleteModal.title")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
     await waitFor(() => {
@@ -549,9 +588,9 @@ describe("ViewerSettingsPage", () => {
     await waitFor(() => expect(deleteButton).toBeEnabled());
 
     await user.click(deleteButton);
-    expect(screen.getByText("⚠️ 確認刪除帳號")).toBeInTheDocument();
+    expect(screen.getByText("⚠️ settings.deleteModal.title")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(screen.queryByText("⚠️ 確認刪除帳號")).not.toBeInTheDocument();
+    expect(screen.queryByText("⚠️ settings.deleteModal.title")).not.toBeInTheDocument();
   });
 
   it("logs when privacy data loading throws before Promise.all resolves", async () => {
@@ -606,8 +645,8 @@ describe("ViewerSettingsPage", () => {
     });
 
     render(<ViewerSettingsPage />);
-    await screen.findByText("撤銷刪除");
-    await user.click(screen.getByRole("button", { name: "撤銷刪除" }));
+    await screen.findByText("settings.pendingDeletion.cancelButton");
+    await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));
 
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.cancelDeletionFailed")).toBeInTheDocument();
@@ -830,6 +869,31 @@ describe("settings.dataManagement status message keys", () => {
     "deletionCancelled",
     "cancelDeletionFailed",
   ] as const;
+
+  // 第 6 輪審查 EP：刪除提示 / 確認視窗 / 同意日期用到的 key 兩語系都要有，且保留插值參數
+  it.each(["zh-TW", "en"])("%s defines deletion and consent keys (EP)", (locale) => {
+    const file = path.join(process.cwd(), "messages", `${locale}.json`);
+    const { settings } = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      settings: {
+        consentedAt: string;
+        pendingDeletion: Record<string, string>;
+        deleteModal: Record<string, string>;
+      };
+    };
+    expect(settings.consentedAt).toContain("{date}");
+    expect(settings.pendingDeletion.message).toContain("{days}");
+    const texts = [
+      settings.consentedAt,
+      settings.pendingDeletion.title,
+      settings.pendingDeletion.message,
+      settings.pendingDeletion.cancelButton,
+      ...["title", "warning", "point1", "point2", "point3"].map((k) => settings.deleteModal[k]),
+    ];
+    for (const text of texts) expect(typeof text).toBe("string");
+    if (locale === "en") {
+      for (const text of texts) expect(text).not.toMatch(/[一-鿿]/);
+    }
+  });
 
   it.each(["zh-TW", "en"])("%s defines every status key", (locale) => {
     const file = path.join(process.cwd(), "messages", `${locale}.json`);

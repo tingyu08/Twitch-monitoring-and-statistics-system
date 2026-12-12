@@ -20,6 +20,10 @@ const ALLOWED_ORIGINS = [
 
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 
+// 第 6 輪審查 EP：存活標記（名稱須與 background CONTENT_ALIVE_MARKER 一致）。
+// background 載入時據此略過已有本實例的分頁，只補注入停用再啟用後失效的分頁。
+(globalThis as unknown as Record<string, unknown>).__bmadContentScriptAlive = true;
+
 // ============ Token Sync ============
 // 第 1 輪審查次要項目：這個 content script 同時注入 dashboard 與 *.twitch.tv。
 // 只在頁面本身就是白名單來源（dashboard）時才註冊 token listener；在

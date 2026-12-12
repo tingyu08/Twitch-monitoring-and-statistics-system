@@ -805,7 +805,24 @@ chrome.runtime.onStartup.addListener(() => {
  * chrome_update（瀏覽器更新）重啟後分頁會正常注入，再注入會重複執行。
  * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
  */
-export async function reinjectContentScripts(): Promise<void> {
+/**
+ * 第 6 輪審查 EP：分頁內存活標記（content script 載入時設為 true）。在 content
+ * script 的 isolated world 內「檢查並設定」：已有本 extension 實例就回 false 不注入；
+ * 否則先佔位再注入，同一分頁並行的兩次重新注入只會有一次真的注入。extension
+ * 重載/停用再啟用後是新的 isolated world，舊 orphan 的標記看不到，不會誤擋。
+ */
+export const CONTENT_ALIVE_MARKER = "__bmadContentScriptAlive";
+
+function claimContentScriptSlot(marker: string): boolean {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  if (scope[marker] === true) return false;
+  scope[marker] = true;
+  return true;
+}
+
+export async function reinjectContentScripts(
+  options: { skipLoadingTabs?: boolean } = {}
+): Promise<void> {
   const entries = chrome.runtime.getManifest().content_scripts ?? [];
   for (const entry of entries) {
     const files = entry.js ?? [];
@@ -819,7 +836,15 @@ export async function reinjectContentScripts(): Promise<void> {
     }
     for (const tab of tabs) {
       if (tab.id === undefined || tab.discarded) continue;
+      // 第 6 輪審查 EP：載入中的分頁交給 manifest 自動注入，避免瀏覽器啟動時重複注入。
+      if (options.skipLoadingTabs && tab.status === "loading") continue;
       try {
+        const [probe] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: claimContentScriptSlot,
+          args: [CONTENT_ALIVE_MARKER],
+        });
+        if (probe?.result !== true) continue;
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
       } catch (error) {
         console.warn(`[Bmad BG] Failed to re-inject content script into tab ${tab.id}`, error);
@@ -832,3 +857,8 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install" && details.reason !== "update") return;
   void reinjectContentScripts();
 });
+
+// 第 6 輪審查 EP：停用後再啟用 extension 不會觸發 onInstalled，已開 Twitch 分頁的
+// 舊 content script 失效後無聲停止計時。service worker 每次載入（含再啟用、瀏覽器
+// 啟動、閒置後喚醒）都補注入「尚無存活實例」的分頁；有標記的分頁會被略過。
+void reinjectContentScripts({ skipLoadingTabs: true });

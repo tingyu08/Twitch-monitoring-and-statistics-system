@@ -47,7 +47,10 @@ let messageListener: MessageListener | null;
 let alarmListener: AlarmListener | null;
 let startupListener: StartupListener | null;
 let installedListener: InstalledListener | null;
-let openTabs: Array<{ id?: number; url: string; discarded?: boolean }>;
+let openTabs: Array<{ id?: number; url: string; discarded?: boolean; status?: string }>;
+// 第 6 輪審查 EP：模擬每個分頁的 content script isolated world（存活標記）
+const MARKER = "__bmadContentScriptAlive";
+let tabScopes: Map<number, Record<string, unknown>>;
 let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
@@ -72,6 +75,7 @@ function installChromeMock(): void {
   startupListener = null;
   installedListener = null;
   openTabs = [];
+  tabScopes = new Map();
   alarms = new Map();
   deferredGets = [];
   deferNextGet = false;
@@ -131,10 +135,31 @@ function installChromeMock(): void {
       query: vi.fn(() => Promise.resolve(openTabs)),
     },
     scripting: {
-      executeScript: vi.fn((injection: { target: { tabId: number } }) =>
-        injection.target.tabId === 13
-          ? Promise.reject(new Error("Cannot access contents of the page"))
-          : Promise.resolve([])
+      // 第 6 輪審查 EP：func 注入（存活標記 check-and-set）在每個分頁各自的 scope 執行
+      executeScript: vi.fn(
+        (injection: {
+          target: { tabId: number };
+          func?: (...args: unknown[]) => unknown;
+          args?: unknown[];
+        }) => {
+          const tabId = injection.target.tabId;
+          if (tabId === 13) return Promise.reject(new Error("Cannot access contents of the page"));
+          if (!injection.func) return Promise.resolve([]);
+          let scope = tabScopes.get(tabId);
+          if (!scope) {
+            scope = {};
+            tabScopes.set(tabId, scope);
+          }
+          const saved = (globalThis as Record<string, unknown>)[MARKER];
+          (globalThis as Record<string, unknown>)[MARKER] = scope[MARKER];
+          try {
+            const result = injection.func(...(injection.args ?? []));
+            scope[MARKER] = (globalThis as Record<string, unknown>)[MARKER];
+            return Promise.resolve([{ frameId: 0, result }]);
+          } finally {
+            (globalThis as Record<string, unknown>)[MARKER] = saved;
+          }
+        }
       ),
     },
     alarms: {
@@ -200,6 +225,14 @@ function resolveDeferredGets(): void {
 }
 
 /** Yield to the microtask queue only (safe under fake timers). */
+// 第 6 輪審查 EP：只看實際注入 content script 檔案的呼叫（排除存活標記探測）
+function fileInjections(): Array<{ target: { tabId: number }; files?: string[] }> {
+  return vi
+    .mocked(chrome.scripting.executeScript)
+    .mock.calls.map(([injection]) => injection as { target: { tabId: number }; files?: string[] })
+    .filter((injection) => injection.files !== undefined);
+}
+
 async function flush(): Promise<void> {
   for (let i = 0; i < 50; i++) {
     await Promise.resolve();
@@ -716,8 +749,8 @@ describe("background service worker (stage Q)", () => {
       expect(chrome.tabs.query).toHaveBeenCalledWith({
         url: ["*://*.twitch.tv/*", "https://dash.example/*"],
       });
-      const calls = vi.mocked(chrome.scripting.executeScript).mock.calls;
-      expect(calls.map(([injection]) => injection)).toEqual([
+      // 第 6 輪審查 EP：模組載入與 onInstalled 兩次掃描，每個分頁仍只注入一次
+      expect(fileInjections()).toEqual([
         { target: { tabId: 11 }, files: ["assets/content.js"] },
         { target: { tabId: 12 }, files: ["assets/content.js"] },
       ]);
@@ -732,20 +765,65 @@ describe("background service worker (stage Q)", () => {
       await importBackground();
       await fireInstalled("install");
 
-      const tabIds = vi
-        .mocked(chrome.scripting.executeScript)
-        .mock.calls.map(([injection]) => (injection.target as { tabId: number }).tabId);
-      expect(tabIds).toEqual([13, 15]);
+      expect(fileInjections().map((injection) => injection.target.tabId)).toEqual([15]);
       expect(warnSpy).toHaveBeenCalled();
       warnSpy.mockRestore();
     });
 
-    it("does not re-inject on browser (chrome_update) updates", async () => {
+    it("does not run an extra pass on browser (chrome_update) updates", async () => {
       openTabs = [{ id: 11, url: "https://www.twitch.tv/foo" }];
       await importBackground();
+      await flush();
+      vi.mocked(chrome.tabs.query).mockClear();
+      vi.mocked(chrome.scripting.executeScript).mockClear();
       await fireInstalled("chrome_update");
 
       expect(chrome.tabs.query).not.toHaveBeenCalled();
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    });
+  });
+
+  // 第 6 輪審查 EP：停用再啟用不觸發 onInstalled，模組載入時補注入失效分頁
+  describe("EP: module load re-injects tabs without a live content script", () => {
+    it("injects tabs lacking the alive marker on load (re-enable)", async () => {
+      openTabs = [
+        { id: 11, url: "https://www.twitch.tv/foo", status: "complete" },
+        { id: 12, url: "https://dash.example/dashboard", status: "complete" },
+      ];
+      await importBackground();
+      await flush();
+
+      expect(installedListener).not.toBeNull();
+      expect(fileInjections().map((injection) => injection.target.tabId)).toEqual([11, 12]);
+    });
+
+    it("skips tabs that already have a live content script", async () => {
+      openTabs = [
+        { id: 11, url: "https://www.twitch.tv/foo", status: "complete" },
+        { id: 12, url: "https://www.twitch.tv/bar", status: "complete" },
+      ];
+      tabScopes.set(11, { [MARKER]: true });
+      await importBackground();
+      await flush();
+
+      expect(fileInjections().map((injection) => injection.target.tabId)).toEqual([12]);
+    });
+
+    it("does not inject again when the service worker restarts", async () => {
+      openTabs = [{ id: 11, url: "https://www.twitch.tv/foo", status: "complete" }];
+      await importBackground();
+      await flush();
+      await importBackground();
+      await flush();
+
+      expect(fileInjections()).toHaveLength(1);
+    });
+
+    it("leaves still-loading tabs to the manifest injection", async () => {
+      openTabs = [{ id: 11, url: "https://www.twitch.tv/foo", status: "loading" }];
+      await importBackground();
+      await flush();
+
       expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     });
   });
