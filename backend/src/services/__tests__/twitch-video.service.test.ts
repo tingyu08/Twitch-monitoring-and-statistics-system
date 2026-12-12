@@ -250,6 +250,31 @@ describe("TwurpleVideoService", () => {
       expect(updateClause).toMatch(/"publishedAt" = excluded\."publishedAt"/);
     });
 
+    // 第 6 輪審查 IA（HV regression）：剪輯完整抓取才差異刪除
+    it("diff-deletes clips not in fetched list on complete fetch (HV)", async () => {
+      mockCallApi.mockResolvedValueOnce({
+        data: [makeRawClip({ id: "clip-1" }), makeRawClip({ id: "clip-2" })],
+        pagination: {},
+      });
+
+      await service.syncClips("user-1", "streamer-1");
+
+      expect(prisma.clip.deleteMany).toHaveBeenCalledWith({
+        where: {
+          streamerId: "streamer-1",
+          twitchClipId: { notIn: ["clip-1", "clip-2"] },
+        },
+      });
+    });
+
+    it("does not diff-delete clips when first page is empty (HV)", async () => {
+      mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
+
+      await service.syncClips("user-1", "streamer-1");
+
+      expect(prisma.clip.deleteMany).not.toHaveBeenCalled();
+    });
+
     it("does not call $executeRaw when API returns empty data", async () => {
       mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
 
@@ -317,6 +342,48 @@ describe("TwurpleVideoService", () => {
 
       expect(mockCallApi).toHaveBeenCalledTimes(2);
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    // 第 6 輪審查 IA（HV regression）：完整抓取才差異刪除
+    it("diff-deletes videos not in fetched list on complete fetch (HV)", async () => {
+      mockCallApi
+        .mockResolvedValueOnce({ data: [makeRawVideo({ id: "vid-1" })], pagination: { cursor: "c2" } })
+        .mockResolvedValueOnce({ data: [makeRawVideo({ id: "vid-2" })], pagination: {} });
+
+      await service.syncVideos("user-1", "streamer-1");
+
+      expect(prisma.video.deleteMany).toHaveBeenCalledWith({
+        where: {
+          streamerId: "streamer-1",
+          type: "archive",
+          twitchVideoId: { notIn: ["vid-1", "vid-2"] },
+        },
+      });
+    });
+
+    it("does not diff-delete when fetch is truncated at MAX_PAGES (HV)", async () => {
+      mockCallApi.mockResolvedValue({
+        data: [makeRawVideo({ id: "vid-x" })],
+        pagination: { cursor: "more" },
+      });
+
+      await service.syncVideos("user-1", "streamer-1");
+
+      const diffCalls = (prisma.video.deleteMany as jest.Mock).mock.calls.filter(
+        (c) => c[0]?.where?.twitchVideoId
+      );
+      expect(diffCalls).toHaveLength(0);
+    });
+
+    it("does not diff-delete when first page is empty (HV)", async () => {
+      mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
+
+      await service.syncVideos("user-1", "streamer-1");
+
+      const diffCalls = (prisma.video.deleteMany as jest.Mock).mock.calls.filter(
+        (c) => c[0]?.where?.twitchVideoId
+      );
+      expect(diffCalls).toHaveLength(0);
     });
 
     it("calls video.deleteMany to clean up videos older than 90 days", async () => {
@@ -512,6 +579,31 @@ describe("TwurpleVideoService", () => {
 
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 IA（HV regression）：剪輯完整抓取才差異刪除
+    it("diff-deletes clips not in fetched list on complete fetch (HV)", async () => {
+      mockCallApi.mockResolvedValueOnce({
+        data: [makeRawClip({ id: "clip-1" }), makeRawClip({ id: "clip-2" })],
+        pagination: {},
+      });
+
+      await service.syncClips("user-1", "streamer-1");
+
+      expect(prisma.clip.deleteMany).toHaveBeenCalledWith({
+        where: {
+          streamerId: "streamer-1",
+          twitchClipId: { notIn: ["clip-1", "clip-2"] },
+        },
+      });
+    });
+
+    it("does not diff-delete clips when first page is empty (HV)", async () => {
+      mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
+
+      await service.syncClips("user-1", "streamer-1");
+
+      expect(prisma.clip.deleteMany).not.toHaveBeenCalled();
     });
 
     it("does not call $executeRaw when API returns empty data", async () => {
