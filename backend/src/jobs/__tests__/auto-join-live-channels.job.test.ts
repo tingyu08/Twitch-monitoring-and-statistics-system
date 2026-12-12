@@ -94,3 +94,48 @@ describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 });
+
+describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.useFakeTimers();
+    (chatListenerManager.stopListening as jest.Mock).mockResolvedValue(undefined);
+    (chatListenerManager.getChannels as jest.Mock).mockReturnValue([]);
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({ channels: [] });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("does not wait 600ms when requestListen returns false (capacity full)", async () => {
+    // 第 6 輪審查 EG：名額已滿沒送 JOIN，不應每頻道空等 600ms
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { channelName: "full1", isLive: true },
+      { channelName: "full2", isLive: true },
+    ]);
+    (chatListenerManager.requestListen as jest.Mock).mockResolvedValue(false);
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+
+    await new AutoJoinLiveChannelsJob().execute();
+
+    expect(chatListenerManager.requestListen).toHaveBeenCalledTimes(2);
+    expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 600);
+    setTimeoutSpy.mockRestore();
+  });
+
+  it("still waits 600ms after a successful new JOIN", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { channelName: "newone", isLive: true },
+    ]);
+    (chatListenerManager.requestListen as jest.Mock).mockResolvedValue(true);
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+
+    const run = new AutoJoinLiveChannelsJob().execute();
+    await jest.advanceTimersByTimeAsync(600);
+    await run;
+
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 600);
+    setTimeoutSpy.mockRestore();
+  });
+});

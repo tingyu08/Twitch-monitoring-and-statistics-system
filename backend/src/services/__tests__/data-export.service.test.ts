@@ -935,12 +935,13 @@ describe("DataExportService", () => {
       await (service as any).generateMessageAggFiles(exportDir, "viewer-1");
 
       expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
-      // 第 6 輪審查 EB：改用 (date, channelId) keyset 分頁，不再依賴會被 replace 換掉的 id
+      // 第 6 輪審查 EB：改用 keyset 分頁，不再依賴會被 replace 換掉的 id
+      // 第 6 輪審查 EG：排序/游標為 (channelId, date)，對齊唯一索引 (viewerId, channelId, date)
       const findMany = prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
       expect(findMany.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           where: { viewerId: "viewer-1" },
-          orderBy: [{ date: "asc" }, { channelId: "asc" }],
+          orderBy: [{ channelId: "asc" }, { date: "asc" }],
         })
       );
       expect(findMany.mock.calls[0][0]).not.toHaveProperty("cursor");
@@ -950,8 +951,8 @@ describe("DataExportService", () => {
       expect(secondArgs.where).toEqual({
         viewerId: "viewer-1",
         OR: [
-          { date: { gt: new Date("2026-02-23T00:00:00.000Z") } },
-          { date: new Date("2026-02-23T00:00:00.000Z"), channelId: { gt: "ch-1" } },
+          { channelId: { gt: "ch-1" } },
+          { channelId: "ch-1", date: { gt: new Date("2026-02-23T00:00:00.000Z") } },
         ],
       });
       const csv = await fs.promises.readFile(path.join(exportDir, "csv", "messages-daily.csv"), "utf8");

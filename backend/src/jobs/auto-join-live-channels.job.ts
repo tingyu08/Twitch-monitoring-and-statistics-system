@@ -90,11 +90,13 @@ export class AutoJoinLiveChannelsJob {
           // 重新 join 的自我修復），但只有真的要送 JOIN 時才等 600ms；
           // 已加入的頻道每輪都等，500 個直播頻道一輪就超過排程間隔。
           const alreadyJoined = joinedChannels.has(channel.channelName.toLowerCase());
-          await chatListenerManager.requestListen(channel.channelName, {
+          const ok = await chatListenerManager.requestListen(channel.channelName, {
             isLive: true,
             priority: 10,
           });
-          if (!alreadyJoined) {
+          // 第 6 輪審查 EG：requestListen 回 false（例如名額已滿沒送 JOIN）時不等待，
+          // 否則超額頻道多時每個都空等 600ms，整輪會超過排程間隔。
+          if (ok && !alreadyJoined) {
             // 避免觸發 Twitch IRC 速率限制
             // Twurple _joinRateLimiter: bucketSize=20, timeFrame=11000ms
             await new Promise((resolve) => setTimeout(resolve, 600));

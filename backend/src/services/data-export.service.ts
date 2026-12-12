@@ -610,8 +610,10 @@ export class DataExportService {
     let isFirst = true;
     // 第 6 輪審查 EB：聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
     // 用 id cursor 時游標列被刪會讓 Prisma 回空/錯位，且新 id 排序不定會漏列或重複。
-    // 改依穩定唯一鍵 (date, channelId)（viewerId 已固定）做 keyset 分頁。
-    let lastKey: { date: Date; channelId: string } | undefined;
+    // 改依穩定唯一鍵做 keyset 分頁。
+    // 第 6 輪審查 EG：排序/游標改為 (channelId, date)，對齊唯一索引
+    // (viewerId, channelId, date)；原 (date, channelId) 用不到索引，每頁都要全掃排序。
+    let lastKey: { channelId: string; date: Date } | undefined;
 
     while (true) {
       const batch = await prisma.viewerChannelMessageDailyAgg.findMany({
@@ -619,13 +621,13 @@ export class DataExportService {
           ? {
               viewerId,
               OR: [
-                { date: { gt: lastKey.date } },
-                { date: lastKey.date, channelId: { gt: lastKey.channelId } },
+                { channelId: { gt: lastKey.channelId } },
+                { channelId: lastKey.channelId, date: { gt: lastKey.date } },
               ],
             }
           : { viewerId },
         include: { channel: { select: { channelName: true } } },
-        orderBy: [{ date: "asc" }, { channelId: "asc" }],
+        orderBy: [{ channelId: "asc" }, { date: "asc" }],
         take: 200,
       });
 
@@ -661,7 +663,7 @@ export class DataExportService {
       }
 
       const last = batch[batch.length - 1];
-      lastKey = { date: last.date, channelId: last.channelId };
+      lastKey = { channelId: last.channelId, date: last.date };
     }
 
     await this.writeLine(jsonStream, "\n]");
