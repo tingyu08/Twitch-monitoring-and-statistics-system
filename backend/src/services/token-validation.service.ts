@@ -341,6 +341,8 @@ class TokenValidationService {
       const batch = await prisma.twitchToken.findMany({
         where: {
           status: TokenStatus.ACTIVE,
+          // 第 6 輪審查 GY：keyset 分頁，游標列被刪（重新登入）不會回空提早結束
+          ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
         select: {
           id: true,
@@ -350,12 +352,6 @@ class TokenValidationService {
         },
         orderBy: { id: "asc" },
         take: this.TOKEN_SCAN_BATCH_SIZE,
-        ...(cursorId
-          ? {
-              cursor: { id: cursorId },
-              skip: 1,
-            }
-          : {}),
       });
 
       if (batch.length === 0) {

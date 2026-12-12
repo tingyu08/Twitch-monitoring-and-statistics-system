@@ -749,16 +749,11 @@ export class SyncUserFollowsJob {
           // 第 5 輪審查 AQ：失效 token 不要每小時拿去打 Twitch
           status: "active",
           scopes: { contains: "user:read:follows" },
+          ...(streamerCursorId ? { id: { gt: streamerCursorId } } : {}),
         },
         include: { streamer: true, viewer: true },
         orderBy: { id: "asc" },
         take: TOKEN_QUERY_BATCH_SIZE,
-        ...(streamerCursorId
-          ? {
-              cursor: { id: streamerCursorId },
-              skip: 1,
-            }
-          : {}),
         })
       );
 
@@ -801,16 +796,11 @@ export class SyncUserFollowsJob {
           viewerId: { not: null },
           status: "active",
           scopes: { contains: "user:read:follows" },
+          ...(viewerCursorId ? { id: { gt: viewerCursorId } } : {}),
         },
         include: { viewer: true },
         orderBy: { id: "asc" },
         take: TOKEN_QUERY_BATCH_SIZE,
-        ...(viewerCursorId
-          ? {
-              cursor: { id: viewerCursorId },
-              skip: 1,
-            }
-          : {}),
         })
       );
 
