@@ -40,7 +40,6 @@
 | 用途        | 說明                           |
 | ----------- | ------------------------------ |
 | DecAPI 呼叫 | 呼叫 decapi.me 服務            |
-| API 代理    | `proxy.routes.ts` 功能         |
 | 第三方整合  | Discord、Streamlabs 等未來需求 |
 
 ---

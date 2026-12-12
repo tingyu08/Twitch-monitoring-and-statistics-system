@@ -38,8 +38,6 @@ tags:
     description: 觀眾相關 API
   - name: Streamer
     description: 實況主相關 API
-  - name: Proxy
-    description: 代理服務 API
 
 paths:
   # ==================== Auth APIs ====================
@@ -225,40 +223,6 @@ paths:
           description: 缺少 channelId 或參數格式錯誤
         "403":
           description: 無權限
-
-  # ==================== Proxy APIs ====================
-  /api/proxy/avatar:
-    get:
-      tags:
-        - Proxy
-      summary: 頭像代理
-      description: |
-        代理 Twitch CDN 頭像圖片請求，避免前端 CORB 問題。
-        僅支援白名單網域：
-        - static-cdn.jtvnw.net
-        - ui-avatars.com
-        - assets.twitch.tv
-      parameters:
-        - name: url
-          in: query
-          required: true
-          schema:
-            type: string
-          description: URL 編碼後的原始頭像 URL
-      responses:
-        "200":
-          description: 成功返回圖片
-          content:
-            image/*:
-              schema:
-                type: string
-                format: binary
-        "302":
-          description: 錯誤時重導向至預設頭像
-        "400":
-          description: 缺少 URL 參數
-        "403":
-          description: 網域不在白名單
 
 components:
   securitySchemes:

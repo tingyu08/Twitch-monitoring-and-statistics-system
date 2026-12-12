@@ -46,7 +46,7 @@ function parseCommaSeparatedList(value: string | undefined): string[] {
 }
 
 // 第 6 輪審查 DI：FRONTEND_URL 統一正規化成 origin（去尾斜線/路徑），
-// CORS（app.ts、WS gateway、avatar proxy）與 OAuth redirect 共用，避免尾斜線
+// CORS（app.ts、WS gateway）與 OAuth redirect 共用，避免尾斜線
 // 時 polling CORS 比對不到、redirect 變成雙斜線。格式錯誤直接在啟動時 throw。
 const frontendUrl = getRequiredEnv("FRONTEND_URL", "http://localhost:3000");
 const frontendOrigin = new URL(frontendUrl).origin;
@@ -67,8 +67,7 @@ export const env = {
   // 第 2 輪審查 L4：production 時 FRONTEND_URL 必填。getRequiredEnv 的
   // production 檢查在 defaultValue fallback 之前，所以 production 缺失仍會
   // throw，不再退回 localhost。它同時被 app.ts CORS、auth.controller.ts
-  // OAuth redirect 與 proxy.routes.ts 的 Access-Control-Allow-Origin 使用，
-  // 一處修正蓋掉三處。
+  // OAuth redirect 使用，一處修正蓋掉兩處。
   frontendUrl,
   frontendOrigin,
   viewerTokenEncryptionKey: getRequiredEnv("VIEWER_TOKEN_ENCRYPTION_KEY"),
