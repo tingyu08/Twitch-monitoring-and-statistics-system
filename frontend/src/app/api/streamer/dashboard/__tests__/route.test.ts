@@ -136,4 +136,24 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
       message: "The operation was aborted due to timeout",
     });
   });
+
+  // 第 6 輪審查 EY：非法 range/granularity/subsRange（含參數注入字串）
+  // 回 400 且不打上游，不再映射成 500
+  it.each([
+    "range=365d",
+    "range=30d%26granularity%3Dweek",
+    "granularity=month",
+    "subsRange=1d",
+  ])("returns 400 without calling upstream for ?%s", async (query) => {
+    global.fetch = jest.fn() as never;
+    const request = {
+      url: `https://frontend.example/api/streamer/dashboard?${query}`,
+      headers: { get: (name: string) => (name === "cookie" ? SECRET_COOKIE : null) },
+    } as unknown as Request;
+
+    const response = (await GET(request)) as unknown as { status: number };
+
+    expect(response.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
 });

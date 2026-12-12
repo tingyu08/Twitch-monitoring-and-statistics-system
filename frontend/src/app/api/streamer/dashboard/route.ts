@@ -31,6 +31,24 @@ export async function GET(request: Request) {
     const granularity = searchParams.get("granularity") || "day";
     const subsRange = searchParams.get("subsRange") || range;
 
+    // 第 6 輪審查 EY：參數原樣插進上游 URL，searchParams.get 會先解碼，
+    // ?range=30d%26granularity%3Dweek 可注入額外上游參數；非法值也會被
+    // 上游 400 後在此映射成 500。比照後端白名單先擋下回 400，不打上游。
+    const validRanges = ["7d", "30d", "90d"];
+    if (
+      !validRanges.includes(range) ||
+      !validRanges.includes(subsRange) ||
+      !["day", "week"].includes(granularity)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid range or granularity parameter" },
+        {
+          status: 400,
+          headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
+        }
+      );
+    }
+
     const cookie = request.headers.get("cookie") || "";
     const headers = { cookie };
 
