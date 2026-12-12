@@ -214,7 +214,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
   let timedOut = false;
 
   try {
-    let targets = new Set<string>();
+    const targets = new Set<string>();
     const affectedChannels = new Set<string>();
     const affectedViewers = new Set<string>();
 
@@ -284,8 +284,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       if (targets.size === 0 || shouldStop()) {
         return;
       }
-      const toProcess = targets;
-      targets = new Set<string>();
+      // 第 6 輪審查 DO：collector 持有的是同一個 targets 參照，換新 Set 會讓
+      // collector 之後繼續寫進已被取走的舊 Set，第一次 flush 之後的配對全被丟掉；
+      // 改為複製後清空同一個 Set。
+      const toProcess = new Set(targets);
+      targets.clear();
       await processTargets(toProcess, totalHint);
     };
 

@@ -349,6 +349,35 @@ describe("update-lifetime-stats.job", () => {
       expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(4);
     });
 
+    // 第 6 輪審查 DO：超過 TARGET_FLUSH_SIZE（5000）後，collector 仍寫同一個 Set，
+    // flush 之後收集到的配對不可被丟掉
+    it("processes every pair when targets exceed the flush size", async () => {
+      const dailyPages = [
+        makeRows(TARGET_QUERY_BATCH_SIZE, "d1"),
+        makeRows(TARGET_QUERY_BATCH_SIZE, "d2"),
+        makeRows(TARGET_QUERY_BATCH_SIZE, "d3"),
+        makeRows(500, "d4"),
+      ];
+      const aggRows = makeRows(1500, "a1");
+      const dailyMock = prisma.viewerChannelDailyStat.findMany as jest.Mock;
+      for (const page of dailyPages) dailyMock.mockResolvedValueOnce(page);
+      dailyMock.mockResolvedValue([]);
+      (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock)
+        .mockResolvedValueOnce(aggRows)
+        .mockResolvedValue([]);
+
+      await run(true);
+
+      const expected = new Set(
+        [...dailyPages.flat(), ...aggRows].map((r) => `${r.viewerId}|${r.channelId}`)
+      );
+      const calls = (lifetimeStatsAggregator.aggregateStats as jest.Mock).mock.calls;
+      const seen = new Set(calls.map(([v, c]: [string, string]) => `${v}|${c}`));
+      expect(expected.size).toBe(8000);
+      expect(calls).toHaveLength(expected.size);
+      expect(seen).toEqual(expected);
+    });
+
     it("logs error with fullUpdate=true when an error occurs", async () => {
       const boom = new Error("full update crash");
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockRejectedValueOnce(boom);
