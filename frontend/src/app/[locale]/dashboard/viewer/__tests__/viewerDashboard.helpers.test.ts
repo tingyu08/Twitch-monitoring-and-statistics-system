@@ -329,14 +329,31 @@ describe("viewerDashboard.helpers", () => {
       makeChannel({ id: `ch-${i}`, isLive: i % 20 === 0 })
     );
 
-    it("returns current page channels plus live channels, deduped", () => {
+    it("returns current page channels, then live channels, then fills the rest, deduped", () => {
       const page = all.slice(0, 24);
       const ids = selectSocketRoomChannelIds(page, all.slice(0, 200));
       // 當頁 24 + 第 24~199 筆中的開台頻道（ch-40, 60, ..., 180 共 8 筆）
-      expect(ids).toHaveLength(32);
+      // 第 6 輪審查 CV：再以其餘追蹤頻道依序補滿至 50（ch-24, ch-25, ...）
+      expect(ids).toHaveLength(50);
+      expect(new Set(ids).size).toBe(50);
       expect(ids.slice(0, 24)).toEqual(page.map((ch) => ch.id));
-      expect(ids).toContain("ch-180");
-      expect(ids).not.toContain("ch-25");
+      const liveIds = [40, 60, 80, 100, 120, 140, 160, 180].map((n) => `ch-${n}`);
+      expect(ids.slice(24, 32)).toEqual(liveIds);
+      expect(ids).toContain("ch-25");
+      expect(ids).not.toContain("ch-199");
+    });
+
+    // 第 6 輪審查 CV：追蹤 ≤ 50 時須全覆蓋，其他頁頻道開台才會跳 toast。
+    it("covers all followed channels when following no more than the room limit", () => {
+      const followed = Array.from({ length: 30 }, (_, i) =>
+        makeChannel({ id: `f-${i}`, isLive: i === 27 })
+      );
+      const page = followed.slice(0, 24);
+      const ids = selectSocketRoomChannelIds(page, followed);
+      expect(ids).toHaveLength(30);
+      expect(new Set(ids)).toEqual(new Set(followed.map((ch) => ch.id)));
+      expect(ids.slice(0, 24)).toEqual(page.map((ch) => ch.id));
+      expect(ids[24]).toBe("f-27");
     });
 
     it("caps the total at the server room limit with page channels first", () => {

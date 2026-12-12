@@ -89,6 +89,8 @@ export const MAX_SOCKET_CHANNEL_ROOMS = 50;
  * 第 6 輪審查 CQ：決定 dashboard 要加入哪些 socket channel 房間。
  * 只取當頁頻道 + 目前開台頻道（當頁優先），合計不超過 max；
  * 不再對全部追蹤頻道（可達 2000）逐一 join。
+ * 第 6 輪審查 CV：若仍未滿 max，再依序以其餘追蹤頻道補滿，
+ * 讓追蹤 ≤ 50 的使用者維持 CQ 前的全覆蓋（其他頁頻道開台仍會收到 stream.online）。
  */
 export function selectSocketRoomChannelIds(
   pageChannels: FollowedChannel[],
@@ -103,6 +105,11 @@ export function selectSocketRoomChannelIds(
   for (const ch of allChannels) {
     if (ids.size >= max) break;
     if (ch.isLive) ids.add(ch.id);
+  }
+  // 第 6 輪審查 CV：當頁 + 開台後仍有餘額，依序補入其餘追蹤頻道。
+  for (const ch of allChannels) {
+    if (ids.size >= max) break;
+    ids.add(ch.id);
   }
   return [...ids];
 }

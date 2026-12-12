@@ -273,6 +273,7 @@ export default function ViewerDashboardPage() {
 
   // 第 6 輪審查 CQ：只訂閱當頁 + 目前開台頻道（合計 <= 50）。用排序後的 key
   // 讓清單內容不變時（例如只有觀眾數更新）不重跑 diff。
+  // 第 6 輪審查 CV：餘額由其餘追蹤頻道補滿至 50（見 selectSocketRoomChannelIds）。
   const socketRoomKey = useMemo(
     () => selectSocketRoomChannelIds(currentPageChannels, channelList).sort().join(","),
     [currentPageChannels, channelList]
