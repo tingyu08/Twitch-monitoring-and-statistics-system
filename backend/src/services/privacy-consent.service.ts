@@ -8,19 +8,6 @@
 import { prisma } from "../db/prisma";
 import type { ViewerPrivacyConsent } from "@prisma/client";
 
-// 隱私設定類別
-export type PrivacyCategory =
-  | "dailyWatchTime"
-  | "watchTimeDistribution"
-  | "monthlyAggregates"
-  | "chatMessages"
-  | "interactions"
-  | "interactionFrequency"
-  | "badgeProgress"
-  | "footprintData"
-  | "rankings"
-  | "radarAnalysis";
-
 // 第 3 輪審查 H1：10 個 collect* 欄位的唯一來源。Zod schema
 //（viewer.schema.ts）與 controller 的 validFields 都用它，不要再寫第三份。
 export const PRIVACY_COLLECT_FIELDS = [
@@ -40,20 +27,6 @@ export type PrivacyCollectField = (typeof PRIVACY_COLLECT_FIELDS)[number];
 
 // 隱私設定更新 DTO
 export type PrivacySettingsUpdate = Partial<Record<PrivacyCollectField, boolean>>;
-
-// 類別與欄位對照表
-const categoryFieldMap: Record<PrivacyCategory, keyof PrivacySettingsUpdate> = {
-  dailyWatchTime: "collectDailyWatchTime",
-  watchTimeDistribution: "collectWatchTimeDistribution",
-  monthlyAggregates: "collectMonthlyAggregates",
-  chatMessages: "collectChatMessages",
-  interactions: "collectInteractions",
-  interactionFrequency: "collectInteractionFrequency",
-  badgeProgress: "collectBadgeProgress",
-  footprintData: "collectFootprintData",
-  rankings: "collectRankings",
-  radarAnalysis: "collectRadarAnalysis",
-};
 
 export class PrivacyConsentService {
   /**
@@ -106,44 +79,6 @@ export class PrivacyConsentService {
         data: settings,
       });
     }
-  }
-
-  /**
-   * 檢查特定類別是否同意收集
-   */
-  async checkConsent(viewerId: string, category: PrivacyCategory): Promise<boolean> {
-    const consent = await this.getConsent(viewerId);
-
-    // 若無設定，預設為同意（Opt-Out 模式）
-    if (!consent) {
-      return true;
-    }
-
-    const fieldName = categoryFieldMap[category];
-    return consent[fieldName] as boolean;
-  }
-
-  /**
-   * 批量檢查多個類別的同意狀態
-   */
-  async checkConsentBatch(
-    viewerId: string,
-    categories: PrivacyCategory[]
-  ): Promise<Record<PrivacyCategory, boolean>> {
-    const consent = await this.getConsent(viewerId);
-
-    const result: Record<PrivacyCategory, boolean> = {} as Record<PrivacyCategory, boolean>;
-
-    for (const category of categories) {
-      if (!consent) {
-        result[category] = true; // 預設同意
-      } else {
-        const fieldName = categoryFieldMap[category];
-        result[category] = consent[fieldName] as boolean;
-      }
-    }
-
-    return result;
   }
 
   /**

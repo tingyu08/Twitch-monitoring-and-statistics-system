@@ -16,6 +16,7 @@ jest.mock("../twitch-helix.service", () => ({
     getFollowerCount: jest.fn(),
     getChannelSnapshotsByIds: jest.fn().mockResolvedValue([]),
     getStreamsByUserIds: jest.fn().mockResolvedValue([]),
+    getStreamsByUserIdsStrict: jest.fn().mockResolvedValue([]),
     getStatus: jest.fn().mockReturnValue({ status: "healthy" }),
   },
 }));
@@ -541,24 +542,10 @@ describe("UnifiedTwitchService", () => {
       await expect(service.stopListeningToChannel("abc")).resolves.toBe(false);
     });
 
-    it("maps live status and falls back to all false on errors", async () => {
-      (twurpleHelixService.getStreamsByUserIds as jest.Mock)
-        .mockResolvedValueOnce([{ userId: "1" }])
-        .mockRejectedValueOnce(new Error("stream failure"));
-
-      const ok = await service.checkLiveStatus(["1", "2"]);
-      const fallback = await service.checkLiveStatus(["1", "2"]);
-
-      expect(ok.get("1")).toBe(true);
-      expect(ok.get("2")).toBe(false);
-      expect(fallback.get("1")).toBe(false);
-      expect(fallback.get("2")).toBe(false);
-    });
-
     it("passes through stream batch provider and services status", async () => {
-      (twurpleHelixService.getStreamsByUserIds as jest.Mock).mockResolvedValue([{ userId: "10" }]);
+      (twurpleHelixService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([{ userId: "10" }]);
 
-      const streams = await service.getStreamsByUserIds(["10"]);
+      const streams = await service.getStreamsByUserIdsStrict(["10"]);
       const status = service.getServicesStatus();
 
       expect(streams).toEqual([{ userId: "10" }]);

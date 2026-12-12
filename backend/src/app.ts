@@ -7,7 +7,6 @@ import rateLimit from "express-rate-limit";
 import { oauthRoutes, apiRoutes } from "./modules/auth/auth.routes";
 import { streamerRoutes } from "./modules/streamer/streamer.routes";
 import { viewerApiRoutes } from "./modules/viewer/viewer.routes";
-import { proxyRoutes } from "./modules/proxy/proxy.routes";
 import { normalizeRoutePath, performanceMonitor } from "./utils/performance-monitor";
 import { performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
@@ -139,7 +138,6 @@ class App {
     this.express.use("/api/auth", apiRoutes);
     this.express.use("/api/viewer", viewerApiRoutes);
     this.express.use("/api/streamer", streamerRoutes);
-    this.express.use("/api/proxy", proxyRoutes);
 
     // 受保護的效能監控路由，僅限 ADMIN_TWITCH_USER_IDS 白名單內的使用者
     this.express.use(
@@ -171,12 +169,8 @@ class App {
       );
     }
 
-    // 第 1 輪審查 #7：extension 實際打的是 /api/extension/heartbeat，舊掛載點
-    // /api/sync 讓它永遠 404。改掛 /api/extension 為正式路徑；/api/sync 只留
-    // 給還開著舊版前端 bundle 的分頁（舊版打 /api/sync/auth-token），下一個
-    // 前端部署週期後可移除。部署順序：先上後端（兩個掛載點並存），再上前端。
+    // 第 6 輪審查 FW：移除 /api/sync 舊掛載點（前端已全走 /api/extension）
     this.express.use("/api/extension", extensionRoutes);
-    this.express.use("/api/sync", extensionRoutes);
 
     // EventSub webhook 路由（Twitch 事件通知回呼）
     this.express.use("/eventsub", eventSubRoutes);

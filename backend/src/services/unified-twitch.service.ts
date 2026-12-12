@@ -401,35 +401,6 @@ export class UnifiedTwitchService {
   // ========== 直播狀態 ==========
 
   /**
-   * 檢查多個頻道的直播狀態
-   */
-  async checkLiveStatus(channelIds: string[]): Promise<Map<string, boolean>> {
-    const result = new Map<string, boolean>();
-
-    try {
-      const streams = await twurpleHelixService.getStreamsByUserIds(channelIds);
-      const liveIds = new Set(streams.map((s) => s.userId));
-
-      channelIds.forEach((id) => {
-        result.set(id, liveIds.has(id));
-      });
-    } catch (error) {
-      logger.error("Twitch Service", "檢查直播狀態失敗", error);
-      // 全部標記為未知（false）
-      channelIds.forEach((id) => result.set(id, false));
-    }
-
-    return result;
-  }
-
-  /**
-   * 批量獲取直播狀態詳細資訊
-   */
-  async getStreamsByUserIds(userIds: string[]) {
-    return twurpleHelixService.getStreamsByUserIds(userIds);
-  }
-
-  /**
    * 批量獲取直播狀態詳細資訊（嚴格版）：失敗時 throw。
    * 會據此寫入狀態或結束 session 的呼叫端必須用這個版本，詳見
    * twurpleHelixService.getStreamsByUserIdsStrict 的註解。

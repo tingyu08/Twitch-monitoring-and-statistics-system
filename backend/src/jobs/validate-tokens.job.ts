@@ -146,9 +146,3 @@ export async function validateSingleToken(tokenId: string): Promise<{
   };
 }
 
-// 導出 Job 配置供排程器使用
-export const validateTokensJobConfig = {
-  name: JOB_NAME,
-  intervalHours: DEFAULT_INTERVAL_HOURS,
-  handler: validateTokensJob,
-};

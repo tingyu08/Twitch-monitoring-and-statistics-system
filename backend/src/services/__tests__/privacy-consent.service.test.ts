@@ -98,66 +98,6 @@ describe("PrivacyConsentService", () => {
     });
   });
 
-  it("checkConsent returns true by default when consent is missing", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(null);
-
-    await expect(service.checkConsent(viewerId, "chatMessages")).resolves.toBe(true);
-  });
-
-  it("checkConsent returns mapped field value when consent exists", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
-
-    await expect(service.checkConsent(viewerId, "chatMessages")).resolves.toBe(false);
-    await expect(service.checkConsent(viewerId, "dailyWatchTime")).resolves.toBe(true);
-  });
-
-  it("checkConsentBatch returns defaults when consent is missing", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(null);
-
-    const result = await service.checkConsentBatch(viewerId, ["chatMessages", "rankings"]);
-
-    expect(result).toEqual({
-      chatMessages: true,
-      rankings: true,
-    });
-  });
-
-  it("checkConsentBatch maps consent fields per category", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
-
-    const result = await service.checkConsentBatch(viewerId, [
-      "chatMessages",
-      "rankings",
-      "radarAnalysis",
-    ]);
-
-    expect(result).toEqual({
-      chatMessages: false,
-      rankings: true,
-      radarAnalysis: false,
-    });
-  });
-
-  it("getAllConsentStatus returns all-enabled defaults when missing", async () => {
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(null);
-
-    const result = await service.getAllConsentStatus(viewerId);
-
-    expect(result).toEqual({
-      consentVersion: "v1.0",
-      collectDailyWatchTime: true,
-      collectWatchTimeDistribution: true,
-      collectMonthlyAggregates: true,
-      collectChatMessages: true,
-      collectInteractions: true,
-      collectInteractionFrequency: true,
-      collectBadgeProgress: true,
-      collectFootprintData: true,
-      collectRankings: true,
-      collectRadarAnalysis: true,
-    });
-  });
-
   it("getAllConsentStatus returns persisted consent values", async () => {
     (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
 

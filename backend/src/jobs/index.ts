@@ -88,7 +88,8 @@ export function startAllJobs(): void {
   // 優化: 即時直播狀態更新任務（核心功能）
   registerTask(startUpdateLiveStatusJob());
 
-  // Token 驗證任務 - 每天凌晨 4 點執行（低流量時段）
+  // Token 驗證任務 - 每天凌晨 4 點（台北時間）執行（低流量時段）
+  // 第 6 輪審查 FW：程序 TZ=UTC，須明示 timezone，否則實際是中午 12 點
   const tokenValidationTask = cron.schedule("0 4 * * *", async () => {
     logger.info("Jobs", "開始執行 Token 驗證任務...");
     try {
@@ -97,7 +98,7 @@ export function startAllJobs(): void {
     } catch (error) {
       logger.error("Jobs", "Token 驗證失敗", error);
     }
-  });
+  }, { timezone: "Asia/Taipei" });
   registerTask(tokenValidationTask);
 
   // === 階段 2: 延遲 5 分鐘後啟動次要任務 ===
