@@ -1252,12 +1252,22 @@ export class SyncUserFollowsJob {
           },
         });
         if (result.count > 0) {
+          // 第 6 輪審查 EB：比照 BM（stream-session-avg），關閉時以 stream_metrics
+          // 真平均覆寫 EMA 近似值；沒有 metrics 時保留原 avgViewers。
           await tx.$executeRaw(Prisma.sql`
             UPDATE stream_sessions
             SET "endedAt" = GREATEST(NOW(), "startedAt"),
               "durationSeconds" = GREATEST(
                 0, FLOOR(EXTRACT(EPOCH FROM (NOW() - "startedAt")))
               )::integer,
+              "avgViewers" = COALESCE(
+                (
+                  SELECT ROUND(AVG(m."viewerCount"))::integer
+                  FROM stream_metrics m
+                  WHERE m."streamSessionId" = stream_sessions.id
+                ),
+                "avgViewers"
+              ),
               "updatedAt" = NOW()
             WHERE "endedAt" IS NULL
               AND "channelId" IN (

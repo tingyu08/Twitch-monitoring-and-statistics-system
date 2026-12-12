@@ -918,6 +918,7 @@ describe("DataExportService", () => {
         .mockResolvedValueOnce([
           {
             id: "msg-1",
+            channelId: "ch-1",
             date: new Date("2026-02-23T00:00:00.000Z"),
             channel: null,
             totalMessages: 6,
@@ -934,13 +935,25 @@ describe("DataExportService", () => {
       await (service as any).generateMessageAggFiles(exportDir, "viewer-1");
 
       expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
-      expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenNthCalledWith(
-        2,
+      // 第 6 輪審查 EB：改用 (date, channelId) keyset 分頁，不再依賴會被 replace 換掉的 id
+      const findMany = prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
+      expect(findMany.mock.calls[0][0]).toEqual(
         expect.objectContaining({
-          cursor: { id: "msg-1" },
-          skip: 1,
+          where: { viewerId: "viewer-1" },
+          orderBy: [{ date: "asc" }, { channelId: "asc" }],
         })
       );
+      expect(findMany.mock.calls[0][0]).not.toHaveProperty("cursor");
+      const secondArgs = findMany.mock.calls[1][0];
+      expect(secondArgs).not.toHaveProperty("cursor");
+      expect(secondArgs).not.toHaveProperty("skip");
+      expect(secondArgs.where).toEqual({
+        viewerId: "viewer-1",
+        OR: [
+          { date: { gt: new Date("2026-02-23T00:00:00.000Z") } },
+          { date: new Date("2026-02-23T00:00:00.000Z"), channelId: { gt: "ch-1" } },
+        ],
+      });
       const csv = await fs.promises.readFile(path.join(exportDir, "csv", "messages-daily.csv"), "utf8");
       const json = await fs.promises.readFile(path.join(exportDir, "json", "message-stats.json"), "utf8");
       expect(csv).toContain(",6,5,0,1,0,0,0\n");

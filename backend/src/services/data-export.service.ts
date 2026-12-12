@@ -608,15 +608,25 @@ export class DataExportService {
     await this.writeLine(csvStream, "\ufeff日期,頻道,總留言數,聊天訊息,訂閱,Cheer,禮物訂閱,Raid,Bits數\n");
 
     let isFirst = true;
-    let cursorId: string | undefined;
+    // 第 6 輪審查 EB：聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
+    // 用 id cursor 時游標列被刪會讓 Prisma 回空/錯位，且新 id 排序不定會漏列或重複。
+    // 改依穩定唯一鍵 (date, channelId)（viewerId 已固定）做 keyset 分頁。
+    let lastKey: { date: Date; channelId: string } | undefined;
 
     while (true) {
       const batch = await prisma.viewerChannelMessageDailyAgg.findMany({
-        where: { viewerId },
+        where: lastKey
+          ? {
+              viewerId,
+              OR: [
+                { date: { gt: lastKey.date } },
+                { date: lastKey.date, channelId: { gt: lastKey.channelId } },
+              ],
+            }
+          : { viewerId },
         include: { channel: { select: { channelName: true } } },
-        orderBy: { id: "asc" },
+        orderBy: [{ date: "asc" }, { channelId: "asc" }],
         take: 200,
-        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       });
 
       if (batch.length === 0) break;
@@ -650,7 +660,8 @@ export class DataExportService {
         );
       }
 
-      cursorId = batch[batch.length - 1].id;
+      const last = batch[batch.length - 1];
+      lastKey = { date: last.date, channelId: last.channelId };
     }
 
     await this.writeLine(jsonStream, "\n]");

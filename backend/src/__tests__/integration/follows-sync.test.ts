@@ -300,6 +300,20 @@ describe("Story 3.6: Sync User Follows Job", () => {
           currentStreamStartedAt: null,
         },
       });
+      // 第 6 輪審查 EB：關閉 session 時以 stream_metrics 真平均回寫 avgViewers
+      expect(mockPrismaTransaction.$executeRaw).toHaveBeenCalled();
+      const rawArg = mockPrismaTransaction.$executeRaw.mock.calls[0][0] as
+        | { strings?: string[]; sql?: string }
+        | string[];
+      const sqlText = Array.isArray(rawArg)
+        ? rawArg.join("?")
+        : (rawArg.strings?.join("?") ?? rawArg.sql ?? "");
+      const normalized = sqlText.replace(/\s+/g, " ");
+      expect(normalized).toContain(
+        '"avgViewers" = COALESCE( ( SELECT ROUND(AVG(m."viewerCount"))::integer'
+      );
+      expect(normalized).toContain('WHERE m."streamSessionId" = stream_sessions.id');
+      expect(normalized).toContain('"avgViewers" ), "updatedAt" = NOW()');
     });
 
     it("should re-enable monitoring for inactive channel when followed again", async () => {
