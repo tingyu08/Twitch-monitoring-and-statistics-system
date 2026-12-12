@@ -61,6 +61,28 @@ const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 
 let retryScheduled = false;
 
+/** 測試用：重置補跑排程狀態 */
+export function __resetSyncSubscriptionsRetryForTesting(): void {
+  retryScheduled = false;
+}
+
+// 第 6 輪審查 HY：補跑排程共用。入列失敗、讀 DB 失敗、熔斷器跳過
+// 都要補跑，否則當天訂閱快照遺失（快照日期是今天，隔天補不回來）。
+// 跨過 UTC 日界線就放棄，避免寫到隔天。
+function scheduleCatchUp(): void {
+  if (retryScheduled) return;
+  retryScheduled = true;
+  const scheduledUtcDate = new Date().toISOString().slice(0, 10);
+  setTimeout(() => {
+    retryScheduled = false;
+    if (new Date().toISOString().slice(0, 10) !== scheduledUtcDate) {
+      logger.warn("Jobs", "Sync Subscriptions 補跑已跨 UTC 日界線，放棄");
+      return;
+    }
+    void runSyncSubscriptionsOnce();
+  }, 30 * 60 * 1000).unref?.();
+}
+
 async function runSyncSubscriptionsOnce(): Promise<void> {
   if (CRON_JITTER_MAX_MS > 0) {
     const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
@@ -71,6 +93,7 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
 
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Jobs", "Sync Subscriptions Job 暫停中（circuit breaker），跳過本輪");
+    scheduleCatchUp();
     return;
   }
 
@@ -141,20 +164,15 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
           code: "ENQUEUE_FAILED",
         })
       );
-      // 第 6 輪審查 GO：30 分鐘後補跑一輪（當天快照還補得回來）
-      if (!retryScheduled) {
-        retryScheduled = true;
-        setTimeout(() => {
-          retryScheduled = false;
-          void runSyncSubscriptionsOnce();
-        }, 30 * 60 * 1000).unref?.();
-      }
+      // 第 6 輪審查 GO/HY：30 分鐘後補跑一輪（當天快照還補得回來）
+      scheduleCatchUp();
     } else {
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
     }
   } catch (error) {
     logger.error("Jobs", "Sync Subscriptions Job 執行失敗", error);
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
+    scheduleCatchUp();
   }
 }
 

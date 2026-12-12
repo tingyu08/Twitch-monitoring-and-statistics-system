@@ -50,7 +50,7 @@ import { logger } from "../../utils/logger";
 import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
 import { shouldSkipForCircuitBreaker, recordJobFailure, recordJobSuccess } from "../../utils/job-circuit-breaker";
 
-import { startSyncSubscriptionsJob } from "../sync-subscriptions.job";
+import { startSyncSubscriptionsJob, __resetSyncSubscriptionsRetryForTesting } from "../sync-subscriptions.job";
 
 startSyncSubscriptionsJob();
 
@@ -60,6 +60,7 @@ describe("sync-subscriptions resilience", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    __resetSyncSubscriptionsRetryForTesting();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
   });
