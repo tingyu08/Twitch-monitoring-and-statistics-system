@@ -103,6 +103,17 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
     // 已撤銷；tx 失敗回 500 且不先清 cookie，refresh cookie 還能重試。
     // token 刪除不依 role 分支，viewerId/streamerId 任一命中都刪。
     await prisma.$transaction(async (tx) => {
+      // 第 6 輪審查 GA：鎖順序比照刪帳/登入 tx（viewer 列先、token 後），
+      // 原順序相反，登出與刪帳/登入交錯會死鎖（刪帳被中止延後一天）
+      if (viewerId) {
+        const updatedViewer = await tx.viewer.update({
+          where: { id: viewerId },
+          data: { tokenVersion: { increment: 1 } },
+          select: { twitchUserId: true },
+        });
+        updatedTwitchUserId = updatedViewer.twitchUserId;
+      }
+
       if (viewerId && streamerId) {
         const rows = await tx.$queryRaw<Array<{ accessToken: string }>>(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamerId} RETURNING "accessToken"`
@@ -118,15 +129,6 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerId} RETURNING "accessToken"`
         );
         encryptedTokens = rows.map((row) => row.accessToken);
-      }
-
-      if (viewerId) {
-        const updatedViewer = await tx.viewer.update({
-          where: { id: viewerId },
-          data: { tokenVersion: { increment: 1 } },
-          select: { twitchUserId: true },
-        });
-        updatedTwitchUserId = updatedViewer.twitchUserId;
       }
     });
   } catch (error) {
