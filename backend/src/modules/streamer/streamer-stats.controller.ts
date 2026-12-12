@@ -475,7 +475,17 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
         });
         return session ? buildHourlyFromSession(session) : null;
       };
-      if (!meta.endedAt) return load();
+      // 第 6 輪審查 HM：進行中場次走短 TTL 快取（30 秒），避免公開端點
+      // 每次請求都查全部 metrics；短 TTL 不會留下截斷的長期舊曲線
+      if (!meta.endedAt) {
+        return cacheManager.getOrSetWithTags(
+          `channel:${channelId}:streamhourly:session:${targetSessionId}:live`,
+          load,
+          getAdaptiveTTL(CacheTTL.SHORT, cacheManager),
+          tags,
+          CACHE_NON_NULL_ONLY
+        );
+      }
       return cacheManager.getOrSetWithTags(
         `channel:${channelId}:streamhourly:session:${targetSessionId}:ended:${meta.endedAt.getTime()}`,
         load,
