@@ -72,13 +72,44 @@ describe("ViewerLifetimeStatsController", () => {
     });
 
     it("returns 400 when channelId is missing", async () => {
-      const req = makeReq({ params: {}, user: { viewerId: "viewer-1" } as AuthRequest["user"] });
+      const req = makeReq({
+        params: { viewerId: "viewer-1" },
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+      });
       const res = makeRes();
 
       await controller.getLifetimeStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({ error: "channelId is required" });
+      expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 DY：路徑 :viewerId 與登入者不符回 403，與 message-stats 一致
+    it("returns 403 when path viewerId does not match authenticated viewer", async () => {
+      const req = makeReq({
+        params: { viewerId: "viewer-2", channelId: "channel-1" },
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+      });
+      const res = makeRes();
+
+      await controller.getLifetimeStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+      expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
+    });
+
+    it("returns 403 when path viewerId is missing", async () => {
+      const req = makeReq({
+        params: { channelId: "channel-1" },
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+      });
+      const res = makeRes();
+
+      await controller.getLifetimeStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
       expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
@@ -130,7 +161,7 @@ describe("ViewerLifetimeStatsController", () => {
       );
 
       const req = makeReq({
-        params: { channelId: "channel-1" },
+        params: { viewerId: "viewer-1", channelId: "channel-1" },
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
       });
       const res = makeRes();
@@ -145,7 +176,7 @@ describe("ViewerLifetimeStatsController", () => {
       mockedViewerLifetimeStatsService.getStats.mockResolvedValue(null);
 
       const req = makeReq({
-        params: { channelId: "channel-1" },
+        params: { viewerId: "viewer-1", channelId: "channel-1" },
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
       });
       const res = makeRes();
@@ -200,7 +231,7 @@ describe("ViewerLifetimeStatsController", () => {
       mockedViewerLifetimeStatsService.getStats.mockRejectedValue(new Error("boom"));
 
       const req = makeReq({
-        params: { channelId: "channel-1" },
+        params: { viewerId: "viewer-1", channelId: "channel-1" },
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
       });
       const res = makeRes();
@@ -223,7 +254,7 @@ describe("ViewerLifetimeStatsController", () => {
       );
 
       const req = makeReq({
-        params: { channelId: "missing" },
+        params: { viewerId: "viewer-1", channelId: "missing" },
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
       });
       const res = makeRes();

@@ -15,6 +15,13 @@ export class ViewerLifetimeStatsController {
         return res.status(401).json({ error: "Unauthorized" });
       }
 
+      // 第 6 輪審查 DY：與 message-stats 一致，路徑 :viewerId 必須等於登入者 viewerId，
+      // 不符回 403（不再靜默忽略路徑參數）
+      const pathViewerId = getSingleStringValue(req.params.viewerId);
+      if (pathViewerId !== viewerId) {
+        return res.status(403).json({ error: "Forbidden" });
+      }
+
       if (!channelId) {
         return res.status(400).json({ error: "channelId is required" });
       }

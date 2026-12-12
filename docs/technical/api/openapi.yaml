@@ -4,8 +4,15 @@ info:
   description: |
     Twitch 實況監控與統計平台 API 文檔
 
+    > **注意（第 6 輪審查 DY）**：本文件僅涵蓋部分端點，**不可作為完整 API 合約依據**。
+    > 未涵蓋的現行端點包括（不限於）：`/api/viewer/*` 其餘路由（message-stats、
+    > lifetime-stats、channel-detail、dashboard-layout、privacy 等）、`/api/streamer/*`
+    > （me/summary、me/time-series、revenue 等）、`/api/extension/*`、`/api/sync/*`、
+    > `/api/health`、`/eventsub`。實際行為以 `backend/src/modules/*/*.routes.ts` 為準。
+    > 已移除先前記載但不存在的 `/api/streamer/sessions` 與 `/api/streamer/stats/daily`。
+
     ## 認證方式
-    所有需要認證的 API 端點都使用 JWT Token，通過 httpOnly Cookie 傳遞。
+    所有需要認證的 API 端點都使用 JWT Token，通過 httpOnly Cookie `auth_token` 傳遞。
 
     ## 錯誤回應格式
     ```json
@@ -253,70 +260,13 @@ paths:
         "403":
           description: 網域不在白名單
 
-  # ==================== Streamer APIs ====================
-  /api/streamer/sessions:
-    get:
-      tags:
-        - Streamer
-      summary: 取得直播場次列表
-      description: 返回實況主的歷史直播場次
-      security:
-        - cookieAuth: []
-      parameters:
-        - name: days
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 30
-          description: 查詢天數
-      responses:
-        "200":
-          description: 成功取得場次列表
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/StreamSession"
-        "403":
-          description: 無權限
-
-  /api/streamer/stats/daily:
-    get:
-      tags:
-        - Streamer
-      summary: 取得每日統計
-      description: 返回實況主的每日統計資料
-      security:
-        - cookieAuth: []
-      parameters:
-        - name: days
-          in: query
-          required: false
-          schema:
-            type: integer
-            default: 30
-          description: 查詢天數
-      responses:
-        "200":
-          description: 成功取得統計資料
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ChannelDailyStat"
-        "403":
-          description: 無權限
-
 components:
   securitySchemes:
     cookieAuth:
       type: apiKey
       in: cookie
-      name: token
-      description: JWT Token stored in httpOnly cookie
+      name: auth_token
+      description: JWT access token stored in httpOnly cookie (auth_token)
 
   schemas:
     Error:
@@ -453,62 +403,3 @@ components:
       required:
         - dailyStats
         - timeRange
-
-    StreamSession:
-      type: object
-      properties:
-        id:
-          type: string
-        channelId:
-          type: string
-        twitchStreamId:
-          type: string
-        startedAt:
-          type: string
-          format: date-time
-        endedAt:
-          type: string
-          format: date-time
-          nullable: true
-        durationSeconds:
-          type: integer
-          nullable: true
-        title:
-          type: string
-          nullable: true
-        category:
-          type: string
-          nullable: true
-        avgViewers:
-          type: integer
-          nullable: true
-        peakViewers:
-          type: integer
-          nullable: true
-
-    ChannelDailyStat:
-      type: object
-      properties:
-        id:
-          type: string
-        channelId:
-          type: string
-        date:
-          type: string
-          format: date-time
-        streamSeconds:
-          type: integer
-        streamCount:
-          type: integer
-        avgViewers:
-          type: integer
-          nullable: true
-        peakViewers:
-          type: integer
-          nullable: true
-        subsTotal:
-          type: integer
-          nullable: true
-        subsDelta:
-          type: integer
-          nullable: true

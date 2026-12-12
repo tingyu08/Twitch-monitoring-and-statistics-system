@@ -55,6 +55,15 @@ describe("ViewerLifetimeStatsController", () => {
       expect(res.body.lifetimeStats.watchTime.totalMinutes).toBe(0);
     });
 
+    // 第 6 輪審查 DY：路徑 viewerId 與登入者不符回 403
+    it("should return 403 when path viewerId differs from authenticated viewer", async () => {
+      const res = await request(app).get("/api/viewer/other-viewer/channels/c1/lifetime-stats");
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "Forbidden" });
+      expect(viewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
+    });
+
     it("should handle service errors", async () => {
       (viewerLifetimeStatsService.getStats as jest.Mock).mockRejectedValue(new Error("DB Error"));
 
