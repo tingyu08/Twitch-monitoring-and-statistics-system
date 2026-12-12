@@ -263,6 +263,7 @@ describe("TwurpleVideoService", () => {
         where: {
           streamerId: "streamer-1",
           twitchClipId: { notIn: ["clip-1", "clip-2"] },
+          scrapedAt: { lt: expect.any(Date) },
         },
       });
     });
@@ -594,6 +595,7 @@ describe("TwurpleVideoService", () => {
         where: {
           streamerId: "streamer-1",
           twitchClipId: { notIn: ["clip-1", "clip-2"] },
+          scrapedAt: { lt: expect.any(Date) },
         },
       });
     });

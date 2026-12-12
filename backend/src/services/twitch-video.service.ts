@@ -167,7 +167,8 @@ export class TwurpleVideoService {
       ON CONFLICT("twitchClipId") DO UPDATE SET
         title = excluded.title,
         "viewCount" = excluded."viewCount",
-        "thumbnailUrl" = excluded."thumbnailUrl"
+        "thumbnailUrl" = excluded."thumbnailUrl",
+        "scrapedAt" = NOW()
     `);
         })
       )
@@ -643,14 +644,18 @@ export class TwurpleVideoService {
         page++;
       }
 
-      // HV：差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
-      if (completedFetch && syncedCount > 0) {
+      // HV/IH：差異刪除。syncedCount=0 不刪；fetchedIds 達約 1000
+      // 視為可能被 API 結果上限截斷不刪；只刪 scrapedAt 超過 7 天
+      // 未再出現的列，避免分頁期間排名變動跳過的剪輯被誤刪。
+      if (completedFetch && syncedCount > 0 && fetchedIds.length < 1000) {
+        const graceCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_CLIPS_UPSERT, () =>
           retryDatabaseOperation(() =>
             prisma.clip.deleteMany({
               where: {
                 streamerId,
                 twitchClipId: { notIn: fetchedIds },
+                scrapedAt: { lt: graceCutoff },
               },
             })
           )
