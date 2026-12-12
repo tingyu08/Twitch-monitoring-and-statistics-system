@@ -687,6 +687,24 @@ describe("RevenueController", () => {
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 
+    // 第 6 輪審查 HT：HN 同日多列 bits 應累加而非覆寫
+    it("accumulates bits rows sharing the same date (HT/HN)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { date: "2025-01-01", totalBits: BigInt(250), eventCount: BigInt(2) },
+        { date: new Date("2025-01-01T00:00:00.000Z"), totalBits: BigInt(50), eventCount: BigInt(1) },
+      ]);
+      (prisma as any).subscriptionSnapshot = {
+        findMany: jest.fn().mockResolvedValue([]),
+      };
+
+      const res = makeRes();
+      await (revenueController as any).streamCsvExport(res, "streamer1", 30);
+
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining("2025-01-01,0,0,0,0,0.00,300,3.00")
+      );
+    });
+
     it("handles Date bits rows and subscription rows without bits", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         {

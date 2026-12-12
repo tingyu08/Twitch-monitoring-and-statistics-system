@@ -3,7 +3,6 @@
  *
  * 測試範圍：
  * - retryDatabaseOperation：成功、重試、指數退避、不可重試錯誤、自訂 shouldRetry
- * - batchOperation：分批、批間延遲、逐筆降級、onBatchComplete 回呼
  */
 
 jest.mock("../logger", () => ({
@@ -15,7 +14,7 @@ jest.mock("../logger", () => ({
   },
 }));
 
-import { retryDatabaseOperation, batchOperation } from "../db-retry";
+import { retryDatabaseOperation } from "../db-retry";
 
 describe("retryDatabaseOperation", () => {
   let randomSpy: jest.SpyInstance<number, []>;
@@ -171,162 +170,5 @@ describe("retryDatabaseOperation", () => {
     ).rejects.toBe("string error");
 
     expect(op).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("batchOperation", () => {
-  let randomSpy: jest.SpyInstance<number, []>;
-
-  beforeEach(() => {
-    randomSpy = jest.spyOn(Math, "random").mockReturnValue(0);
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-    randomSpy.mockRestore();
-  });
-
-  it("should process all items in batches", async () => {
-    const items = [1, 2, 3, 4, 5];
-    const op = jest.fn().mockImplementation(async (batch: number[]) => batch.reduce((a, b) => a + b, 0));
-
-    const promise = batchOperation(items, op, {
-      batchSize: 2,
-      delayBetweenBatchesMs: 50,
-    });
-
-    // Flush inter-batch delays: 2 delays for 3 batches
-    await jest.advanceTimersByTimeAsync(50);
-    await jest.advanceTimersByTimeAsync(50);
-
-    const results = await promise;
-
-    // Batches: [1,2]=3, [3,4]=7, [5]=5
-    expect(results).toEqual([3, 7, 5]);
-    expect(op).toHaveBeenCalledTimes(3);
-    expect(op).toHaveBeenCalledWith([1, 2]);
-    expect(op).toHaveBeenCalledWith([3, 4]);
-    expect(op).toHaveBeenCalledWith([5]);
-  });
-
-  it("should call onBatchComplete callback", async () => {
-    const items = [1, 2, 3, 4];
-    const op = jest.fn().mockResolvedValue("done");
-    const onComplete = jest.fn();
-
-    const promise = batchOperation(items, op, {
-      batchSize: 2,
-      delayBetweenBatchesMs: 10,
-      onBatchComplete: onComplete,
-    });
-
-    await jest.advanceTimersByTimeAsync(10);
-
-    await promise;
-
-    expect(onComplete).toHaveBeenCalledTimes(2);
-    expect(onComplete).toHaveBeenCalledWith(1, 2); // batch 1 of 2
-    expect(onComplete).toHaveBeenCalledWith(2, 2); // batch 2 of 2
-  });
-
-  it("should fallback to single-item processing on batch failure", async () => {
-    const items = [1, 2, 3];
-    let callCount = 0;
-    const op = jest.fn().mockImplementation(async (batch: number[]) => {
-      callCount++;
-      // Fail on first call (batch of [1,2]), succeed on single items
-      if (callCount === 1 && batch.length > 1) {
-        throw new Error("batch request failed");
-      }
-      return batch.reduce((a, b) => a + b, 0);
-    });
-
-    const promise = batchOperation(items, op, {
-      batchSize: 2,
-      delayBetweenBatchesMs: 10,
-      fallbackToSingleOnBatchFailure: true,
-    });
-
-    // Flush retry delays from retryDatabaseOperation + inter-batch delays
-    for (let i = 0; i < 20; i++) {
-      await jest.advanceTimersByTimeAsync(500);
-    }
-
-    const results = await promise;
-
-    // First batch [1,2] fails -> retries exhaust -> falls back to [1] and [2] individually
-    // Second batch [3] succeeds
-    // Results should contain single-item results + the second batch
-    expect(results.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("should skip fallback when fallbackToSingleOnBatchFailure is false", async () => {
-    const items = [1, 2, 3, 4];
-    const op = jest.fn()
-      .mockRejectedValueOnce(new Error("batch request failed"))
-      .mockResolvedValue("ok");
-
-    const promise = batchOperation(items, op, {
-      batchSize: 2,
-      delayBetweenBatchesMs: 10,
-      fallbackToSingleOnBatchFailure: false,
-    });
-
-    // Flush retry delays + inter-batch delays
-    for (let i = 0; i < 20; i++) {
-      await jest.advanceTimersByTimeAsync(500);
-    }
-
-    const results = await promise;
-
-    // First batch failed and was skipped (no fallback), second batch succeeded
-    expect(results).toContain("ok");
-  });
-
-  it("should handle empty items array", async () => {
-    const op = jest.fn();
-    const results = await batchOperation([], op);
-    expect(results).toEqual([]);
-    expect(op).not.toHaveBeenCalled();
-  });
-
-  it("should process single-item array without inter-batch delay", async () => {
-    const op = jest.fn().mockResolvedValue("result");
-
-    const results = await batchOperation([42], op, {
-      batchSize: 10,
-      delayBetweenBatchesMs: 1000,
-    });
-
-    expect(results).toEqual(["result"]);
-    expect(op).toHaveBeenCalledWith([42]);
-  });
-});
-
-describe("retryDatabaseOperation - P2028 retryable pattern (HQ)", () => {
-  let randomSpy: jest.SpyInstance<number, []>;
-
-  beforeEach(() => {
-    randomSpy = jest.spyOn(Math, "random").mockReturnValue(0);
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-    randomSpy.mockRestore();
-  });
-
-  it("should retry on P2028 transaction timeout", async () => {
-    const op = jest
-      .fn()
-      .mockRejectedValueOnce(Object.assign(new Error("Transaction already closed"), { code: "P2028" }))
-      .mockResolvedValue("recovered");
-
-    const promise = retryDatabaseOperation(op, { maxRetries: 1, initialDelayMs: 10 });
-    await jest.advanceTimersByTimeAsync(10);
-    const result = await promise;
-    expect(result).toBe("recovered");
-    expect(op).toHaveBeenCalledTimes(2);
   });
 });

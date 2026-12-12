@@ -1,4 +1,5 @@
 import {
+  fetchWithRefresh,
   httpClient,
   parseRetryAfterMs,
   resolveApiBaseUrl,
@@ -19,6 +20,21 @@ describe("parseRetryAfterMs", () => {
     expect(parseRetryAfterMs("-5", now)).toBeUndefined();
   });
 });
+
+// 測試環境可能沒有 Response 全域（HP 合成 503 用）
+if (typeof globalThis.Response === "undefined") {
+  globalThis.Response = class {
+    status: number;
+    ok: boolean;
+    headers = new Headers({ "content-type": "application/json" });
+    constructor(private body: string, init?: { status?: number }) {
+      this.status = init?.status ?? 200;
+      this.ok = this.status >= 200 && this.status < 300;
+    }
+    async json() { return JSON.parse(this.body); }
+    async text() { return this.body; }
+  } as unknown as typeof Response;
+}
 
 global.fetch = jest.fn();
 const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>;
@@ -260,6 +276,32 @@ describe("httpClient", () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
 
     await expect(httpClient("/secure")).rejects.toMatchObject({ status: 503 });
+  });
+
+  // 第 6 輪審查 HT：fetchWithRefresh 的 HP 分支回歸測試
+  it("fetchWithRefresh returns synthetic 503 when refresh fails with 502 (HT)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
+
+    const res = await fetchWithRefresh("/secure");
+    expect(res.status).toBe(503);
+    expect(mockFetch).toHaveBeenCalledTimes(2); // 不重打原請求
+  });
+
+  it("fetchWithRefresh returns 503 when refresh fetch rejects (HT)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+
+    const res = await fetchWithRefresh("/secure");
+    expect(res.status).toBe(503);
+  });
+
+  it("fetchWithRefresh returns original 401 when refresh is 403 (HT)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "forbidden" }, 403));
+
+    const res = await fetchWithRefresh("/secure");
+    expect(res.status).toBe(401);
   });
 
   it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
