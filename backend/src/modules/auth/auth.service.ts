@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import { signAccessToken, signRefreshToken, type JWTPayload } from "./jwt.utils";
 import { prisma } from "../../db/prisma";
@@ -59,22 +61,34 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
     try {
       await retryDatabaseOperation(
         () =>
-          prisma.channel.upsert({
-            where: { twitchChannelId: payload.twitchChannelId },
-            update: {
-              channelName: payload.channelName,
-              channelUrl: payload.channelUrl,
-              // 第 1 輪審查 #8：帳號刪除時頻道會改為外部頻道（streamerId 設 null），
-              // 重新登入時要把它接回新的 Streamer 列，否則新 Streamer 沒有頻道。
-              streamerId: payload.streamerId,
-            },
-            create: {
-              streamerId: payload.streamerId,
-              twitchChannelId: payload.twitchChannelId,
-              channelName: payload.channelName,
-              channelUrl: payload.channelUrl,
-            },
-          }),
+          // 第 6 輪審查 ET：登入必須把頻道標回 platform 並重新啟用監控。
+          // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
+          // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
+          // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
+          // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
+          // 第 1 輪審查 #8：帳號刪除時頻道改為外部頻道（streamerId 設 null），
+          // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
+          prisma.$executeRaw(
+            Prisma.sql`
+              INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
+              VALUES (${randomUUID()}::text, ${payload.twitchChannelId}::text, ${payload.channelName}::text, ${payload.channelUrl}::text, ${payload.streamerId}::text, ${"platform"}::text, ${true}::boolean, ${new Date()}::timestamptz)
+              ON CONFLICT("twitchChannelId") DO UPDATE SET
+                "channelName" = excluded."channelName",
+                "channelUrl" = excluded."channelUrl",
+                "streamerId" = excluded."streamerId",
+                source = 'platform',
+                "isMonitored" = true,
+                "isLive" = CASE WHEN channels."isMonitored"
+                  THEN channels."isLive" ELSE false END,
+                "currentViewerCount" = CASE WHEN channels."isMonitored"
+                  THEN channels."currentViewerCount" ELSE 0 END,
+                "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
+                  THEN channels."currentStreamStartedAt" ELSE NULL END,
+                "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
+                  THEN channels."lastLiveCheckAt" ELSE NULL END,
+                "updatedAt" = excluded."updatedAt"
+            `
+          ),
         {
           maxRetries: 1,
           initialDelayMs: 300,

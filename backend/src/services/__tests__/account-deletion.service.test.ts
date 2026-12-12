@@ -441,9 +441,10 @@ describe("AccountDeletionService", () => {
           }),
         })
       );
+      // 第 6 輪審查 ET：source 一併改 external，否則 cleanup 永遠不會停用
       expect(tx.channel.updateMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
-        data: { streamerId: null },
+        data: { streamerId: null, source: "external" },
       });
       // 第 6 輪審查 EH：streamer 列只匿名化不刪，不會 cascade，必須明確刪除
       expect(tx.streamerSettingTemplate.deleteMany).toHaveBeenCalledWith({

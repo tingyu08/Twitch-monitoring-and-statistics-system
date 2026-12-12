@@ -343,9 +343,12 @@ export class AccountDeletionService {
 
         // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
         // channel upsert 會把它接回新的 Streamer 列。
+        // 第 6 輪審查 ET：source 必須一併改 external，否則 cleanup 只處理
+        // external，刪帳後頻道仍被永久監控。isMonitored 不動：有追蹤者時
+        // 比照一般外部頻道繼續監控，無追蹤者由 cleanup 停用並關 session。
         await tx.channel.updateMany({
           where: { streamerId: streamer.id },
-          data: { streamerId: null },
+          data: { streamerId: null, source: "external" },
         });
       }
 

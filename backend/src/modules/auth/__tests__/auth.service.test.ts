@@ -79,6 +79,7 @@ jest.mock("../../../db/prisma", () => {
     channel: {
       upsert: jest.fn(),
     },
+    $executeRaw: jest.fn(),
     twitchToken: {
       deleteMany: jest.fn(),
       create: jest.fn(),
@@ -147,7 +148,7 @@ describe("auth.service", () => {
     (prisma.viewer.update as jest.Mock).mockResolvedValue(viewerRecord);
     (prisma.twitchToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.twitchToken.create as jest.Mock).mockResolvedValue({ id: "token-1" });
-    (prisma.channel.upsert as jest.Mock).mockResolvedValue({ id: "channel-1" });
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     (retryDatabaseOperation as jest.Mock).mockImplementation(async (fn: () => Promise<unknown>) =>
       fn()
     );
@@ -336,15 +337,31 @@ describe("auth.service", () => {
     });
 
     it("retries channel upsert and then succeeds", async () => {
-      (prisma.channel.upsert as jest.Mock)
+      (prisma.$executeRaw as jest.Mock)
         .mockRejectedValueOnce(new Error("database is locked"))
         .mockRejectedValueOnce(new Error("busy"))
-        .mockResolvedValueOnce({ id: "channel-1" });
+        .mockResolvedValueOnce(1);
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.channel.upsert).toHaveBeenCalledTimes(3);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
+      // 第 6 輪審查 ET：登入 upsert 必須把頻道標回 platform 並重新啟用，
+      // 停用轉啟用時四個直播快取欄位以 CASE 重設（引用舊列 isMonitored）。
+      const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[2][0] as {
+        strings: string[];
+      };
+      const sqlText = sqlArg.strings.join("?");
+      expect(sqlText).toContain("source = 'platform'");
+      expect(sqlText).toContain('"isMonitored" = true');
+      for (const field of [
+        '"isLive"',
+        '"currentViewerCount"',
+        '"currentStreamStartedAt"',
+        '"lastLiveCheckAt"',
+      ]) {
+        expect(sqlText).toContain(`${field} = CASE WHEN channels."isMonitored"`);
+      }
       expect(logger.warn).toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith("Auth", "Channel upserted (attempt 3/5)");
       // 第 6 輪審查 CU：登入流程的 log 不得帶使用者顯示名稱
@@ -357,12 +374,12 @@ describe("auth.service", () => {
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {
-      (prisma.channel.upsert as jest.Mock).mockRejectedValue(new Error("timeout"));
+      (prisma.$executeRaw as jest.Mock).mockRejectedValue(new Error("timeout"));
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.channel.upsert).toHaveBeenCalledTimes(5);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(5);
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 5 attempts",

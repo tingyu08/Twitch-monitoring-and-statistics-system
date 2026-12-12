@@ -1090,9 +1090,15 @@ export class SyncUserFollowsJob {
                 "streamerId" = excluded."streamerId",
                 "isMonitored" = true,
                 -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
+                -- 第 6 輪審查 ET：lastLiveCheckAt / currentViewerCount 一併重設，
+                -- 停用頻道的這兩欄不保證已被清空（舊資料、輪詢/EventSub 無條件寫回）。
                 "isLive" = CASE WHEN channels."isMonitored" THEN channels."isLive" ELSE false END,
+                "currentViewerCount" = CASE WHEN channels."isMonitored"
+                  THEN channels."currentViewerCount" ELSE 0 END,
                 "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
                   THEN channels."currentStreamStartedAt" ELSE NULL END,
+                "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
+                  THEN channels."lastLiveCheckAt" ELSE NULL END,
                 "updatedAt" = excluded."updatedAt"
             `
           );
@@ -1617,10 +1623,15 @@ export async function triggerFollowSyncForUser(
                         "channelName" = excluded."channelName",
                         "isMonitored" = true,
                         -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（同上）
+                        -- 第 6 輪審查 ET：lastLiveCheckAt / currentViewerCount 一併重設（同上）
                         "isLive" = CASE WHEN channels."isMonitored"
                           THEN channels."isLive" ELSE false END,
+                        "currentViewerCount" = CASE WHEN channels."isMonitored"
+                          THEN channels."currentViewerCount" ELSE 0 END,
                         "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
                           THEN channels."currentStreamStartedAt" ELSE NULL END,
+                        "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
+                          THEN channels."lastLiveCheckAt" ELSE NULL END,
                         "streamerId" = excluded."streamerId",
                         "updatedAt" = excluded."updatedAt"
                     `
