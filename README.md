@@ -220,7 +220,7 @@
 | ---------------- | -------- | -------- | ----------- |
 | 後端單元測試     | 7+       | 64+      | **100%** ✅ |
 | 前端單元測試     | 16+      | 109+     | **100%** ✅ |
-| E2E (Playwright) | 10       | 59       | **100%** ✅ |
+| E2E (Playwright) | 10       | 59       | 本機執行，CI 未跑 |
 | 效能測試         | 1        | 3        | **100%** ✅ |
 | **總計**         | **34+**  | **235+** | **100%** 🎉 |
 
@@ -445,8 +445,8 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 
 | 方法 | 端點                        | 說明                |
 | ---- | --------------------------- | ------------------- |
-| GET  | `/api/auth/twitch`          | 初始化 Twitch OAuth |
-| GET  | `/api/auth/twitch/callback` | OAuth 回調          |
+| GET  | `/auth/twitch/login`          | 初始化 Twitch OAuth |
+| GET  | `/auth/twitch/callback` | OAuth 回調          |
 | GET  | `/api/auth/me`              | 取得當前使用者      |
 | POST | `/api/auth/logout`          | 登出                |
 
@@ -454,10 +454,10 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 
 | 方法 | 端點                        | 說明         |
 | ---- | --------------------------- | ------------ |
-| GET  | `/api/streamer/summary`     | 統計總覽     |
-| GET  | `/api/streamer/time-series` | 時間序列資料 |
-| GET  | `/api/streamer/heatmap`     | 熱力圖資料   |
-| GET  | `/api/streamer/subs-trend`  | 訂閱趨勢     |
+| GET  | `/api/streamer/me/summary`     | 統計總覽     |
+| GET  | `/api/streamer/me/time-series` | 時間序列資料 |
+| GET  | `/api/streamer/me/heatmap`     | 熱力圖資料   |
+| GET  | `/api/streamer/me/subscription-trend`  | 訂閱趨勢     |
 
 ### 觀眾
 
@@ -465,16 +465,15 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 | ---- | --------------------------------------- | ---------------- |
 | GET  | `/api/viewer/channels`                  | 觀看過的頻道列表 |
 | GET  | `/api/viewer/stats/:channelId`          | 頻道觀看統計     |
-| GET  | `/api/viewer/footprint/:channelId`      | 足跡總覽         |
-| GET  | `/api/viewer/message-stats`             | 聊天統計         |
-| GET  | `/api/viewer/lifetime-stats/:channelId` | 全時段統計       |
+| GET  | `/api/viewer/:viewerId/channels/:channelId/message-stats`             | 聊天統計         |
+| GET  | `/api/viewer/:viewerId/channels/:channelId/lifetime-stats` | 全時段統計       |
 
 ### 隱私控制
 
 | 方法  | 端點                                  | 說明         |
 | ----- | ------------------------------------- | ------------ |
 | GET   | `/api/viewer/privacy/settings`        | 取得隱私設定 |
-| PATCH | `/api/viewer/privacy/settings`        | 更新隱私設定 |
+| PUT   | `/api/viewer/privacy/settings`        | 更新隱私設定 |
 | POST  | `/api/viewer/privacy/export`          | 請求資料匯出 |
 | GET   | `/api/viewer/privacy/export/:jobId`   | 檢查匯出狀態 |
 | POST  | `/api/viewer/privacy/delete-account`  | 請求刪除帳號 |
@@ -542,10 +541,10 @@ chore: 建置/工具相關
 
 | 類型         | 路徑                  | 說明              |
 | ------------ | --------------------- | ----------------- |
-| User Stories | `/docs/stories/`      | 12 份詳細需求文件 |
+| User Stories | `/docs/planning/stories/`      | 12 份詳細需求文件 |
 | 進度追蹤     | `PROJECT-STATUS.md`   | 專案狀態報告      |
-| 架構文件     | `/docs/architecture/` | 系統架構說明      |
-| QA 報告      | `/docs/qa/`           | 測試與除錯紀錄    |
+| 架構文件     | `/docs/technical/architecture/` | 系統架構說明      |
+| 技術文件     | `/docs/technical/`    | 技術與除錯紀錄    |
 
 ---
 

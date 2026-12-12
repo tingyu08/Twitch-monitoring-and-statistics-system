@@ -63,7 +63,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
         });
       });
       // Mock Stats
-      await page.route("**/api/streamer/stats/**", (route) =>
+      await page.route("**/api/streamer/me/**", (route) =>
         route.fulfill({ status: 200, body: JSON.stringify({}) })
       );
 
@@ -122,7 +122,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.route("**/api/auth/me", (route) =>
         route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
       );
-      await page.route("**/api/streamer/stats/**", (route) =>
+      await page.route("**/api/streamer/me/**", (route) =>
         route.fulfill({ status: 200, body: "{}" })
       );
       await page.goto("/dashboard/streamer");
@@ -146,7 +146,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.route("**/api/auth/me", (route) =>
         route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
       );
-      await page.route("**/api/streamer/stats/**", (route) =>
+      await page.route("**/api/streamer/me/**", (route) =>
         route.fulfill({ status: 200, body: "{}" })
       );
       await page.goto("/");
@@ -189,7 +189,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.route("**/api/auth/me", (route) =>
         route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
       );
-      await page.route("**/api/streamer/stats/**", (route) =>
+      await page.route("**/api/streamer/me/**", (route) =>
         route.fulfill({ status: 200, body: "{}" })
       );
       await page.goto("/dashboard/streamer");

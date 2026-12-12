@@ -262,7 +262,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
 
   test("should handle API errors gracefully", async ({ page }) => {
     // Override one route to return error
-    await page.route("**/api/streamer/summary**", async (route) => {
+    await page.route("**/api/streamer/me/summary**", async (route) => {
       await route.fulfill({
         status: 500,
         contentType: "application/json",

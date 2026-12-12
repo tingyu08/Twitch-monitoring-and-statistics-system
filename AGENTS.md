@@ -6,7 +6,7 @@ Purpose
 
 Repository Layout (Monorepo)
 - backend: Express + TypeScript + Prisma + Jest
-- frontend: Next.js 14 + React + TypeScript + Jest + Playwright
+- frontend: Next.js 16 + React 19 + TypeScript + Jest + Playwright
 - extension: Vite + React 19 + TypeScript
 - Root uses npm workspaces for running scripts in each package.
 
@@ -133,7 +133,7 @@ Security and Error Handling
 - Use `HttpOnly` cookies for auth; avoid client-side token storage.
 
 Docs and Stories
-- Product docs live in `docs/architecture`, `docs/stories`, and `docs/qa`.
+- Product docs live in `docs/technical/architecture`, `docs/planning/stories`, and `docs/technical`.
 - Follow existing story templates and update related docs when behavior changes.
 
 Cursor / Copilot Rules

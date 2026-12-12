@@ -19,25 +19,6 @@ test.describe("Viewer Privacy Settings", () => {
       });
     });
 
-    // Mock initial settings
-    await page.route("**/api/viewer/privacy/consent", async (route) => {
-      if (route.request().method() === "GET") {
-        await route.fulfill({
-          json: {
-            success: true,
-            settings: {
-              collectDailyWatchTime: true,
-            },
-            hasConsent: true,
-          },
-        });
-      } else if (route.request().method() === "PATCH") {
-        await route.fulfill({
-          json: { success: true, message: "Settings updated" },
-        });
-      }
-    });
-
     // Mock summary
     await page.route("**/api/viewer/privacy/data-summary", async (route) => {
       await route.fulfill({

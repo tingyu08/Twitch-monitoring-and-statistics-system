@@ -17,8 +17,7 @@ const PERFORMANCE_THRESHOLDS = {
 };
 
 const databaseUrl = process.env.DATABASE_URL || "";
-const isTurso = databaseUrl.startsWith("libsql://");
-const shouldRunPerfTests = process.env.RUN_PERF_TESTS === "true" && !isTurso;
+const shouldRunPerfTests = process.env.RUN_PERF_TESTS === "true";
 
 interface PerformanceResult {
   testName: string;
@@ -65,7 +64,7 @@ async function measurePerformance(
 
 if (!shouldRunPerfTests) {
   describe("Message Stats Performance Tests", () => {
-    it("is disabled unless RUN_PERF_TESTS=true and non-Turso database is used", () => {
+    it("is disabled unless RUN_PERF_TESTS=true", () => {
       expect(shouldRunPerfTests).toBe(false);
     });
   });

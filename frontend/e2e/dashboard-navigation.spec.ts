@@ -35,7 +35,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
     });
 
     // Mock streamer API endpoints to prevent 404s
-    await page.route("**/api/streamer/summary**", async (route) => {
+    await page.route("**/api/streamer/me/summary**", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -48,7 +48,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       });
     });
 
-    await page.route("**/api/streamer/time-series**", async (route) => {
+    await page.route("**/api/streamer/me/time-series**", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -56,7 +56,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       });
     });
 
-    await page.route("**/api/streamer/heatmap**", async (route) => {
+    await page.route("**/api/streamer/me/heatmap**", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -64,7 +64,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       });
     });
 
-    await page.route("**/api/streamer/subscription-trend**", async (route) => {
+    await page.route("**/api/streamer/me/subscription-trend**", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
