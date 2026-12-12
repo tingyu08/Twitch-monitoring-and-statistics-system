@@ -239,6 +239,12 @@ export class StreamStatusJob {
     // - 跳過健康檢查可減少不必要的等待時間
     // 如果 DB 真的無法連線，後續查詢會失敗並被捕獲
 
+    // 第 6 輪審查 CK：採樣判斷以本輪觸發時間算一次，傳給每個頻道。原本在
+    // updateStreamSession 內各自取分鐘數，頻道多時排後面的處理時已跨過
+    // 採樣分鐘，永遠採不到 metric。
+    const sampleThisRun =
+      METRIC_SAMPLE_MINUTES <= 1 || new Date().getMinutes() % METRIC_SAMPLE_MINUTES === 0;
+
     // 2. 獲取所有需要監控的頻道
     const channels = await this.getActiveChannels();
     result.checked = channels.length;
@@ -355,7 +361,7 @@ export class StreamStatusJob {
           result.online++;
         } else if (isLive && stream && activeSession) {
           // 持續開播：更新 session 資訊 (直接使用 activeSession 物件，不需再查詢)
-          await this.updateStreamSession(activeSession, stream);
+          await this.updateStreamSession(activeSession, stream, sampleThisRun);
           result.online++;
         } else if (!isLive && activeSession) {
           // 已下播：結束 session (直接使用 activeSession 物件)
@@ -698,13 +704,13 @@ export class StreamStatusJob {
       title: string;
       gameName: string;
       viewerCount: number;
-    }
+    },
+    shouldSampleMetric: boolean
   ): Promise<void> {
     // 計算數值（避免每次都 count stream_metrics）
     const newPeak = Math.max(activeSession.peakViewers || 0, stream.viewerCount);
     const now = new Date();
-    const shouldSampleMetric =
-      METRIC_SAMPLE_MINUTES <= 1 || now.getMinutes() % METRIC_SAMPLE_MINUTES === 0;
+    // 第 6 輪審查 CK：shouldSampleMetric 由 doExecute 依本輪觸發時間統一決定
 
     // 以 EMA 近似更新平均值，避免高成本 count 查詢
     const currentAvg = activeSession.avgViewers;

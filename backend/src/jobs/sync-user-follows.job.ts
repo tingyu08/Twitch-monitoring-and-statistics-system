@@ -400,6 +400,14 @@ function scheduleSummaryRefresh(viewerId: string): void {
   scheduleSummaryFlushTimer();
 }
 
+/**
+ * 第 6 輪審查 CK：讓其他 job（lifetime stats）把摘要刷新失敗的 viewer 交給
+ * 這裡的 pending 佇列重試（沿用 debounce、嘗試上限與關機持久化）。
+ */
+export function queueViewerSummaryRefresh(viewerId: string): void {
+  scheduleSummaryRefresh(viewerId);
+}
+
 async function flushLiveStatusRefresh(): Promise<void> {
   await ensureMaintenanceStateLoaded();
 

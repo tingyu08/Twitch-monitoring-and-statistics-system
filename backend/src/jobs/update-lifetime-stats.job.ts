@@ -9,6 +9,7 @@ import {
   lifetimeStatsAggregator,
 } from "../services/lifetime-stats-aggregator.service";
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
+import { queueViewerSummaryRefresh } from "./sync-user-follows.job";
 
 // 批次處理大小
 const BATCH_SIZE = 50;
@@ -335,11 +336,19 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       }
 
       const batch = channelArray.slice(i, i + BATCH_SIZE);
-      await Promise.all(
+      // 第 6 輪審查 CK：allSettled——單一頻道排名失敗不可跳過後續排名與摘要刷新
+      const rankingResults = await Promise.allSettled(
         batch.map((channelId) =>
           limit(() => lifetimeStatsAggregator.updatePercentileRankings(channelId))
         )
       );
+      const rankingFailed = rankingResults.filter((r) => r.status === "rejected").length;
+      if (rankingFailed > 0) {
+        logger.warn(
+          "CronJob",
+          `Ranking 本批 ${rankingFailed}/${batch.length} 個頻道更新失敗，繼續處理其餘頻道`
+        );
+      }
 
       // P0 Fix: 批次間延遲
       if (i + BATCH_SIZE < channelArray.length) {
@@ -359,7 +368,23 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       }
 
       const batch = viewerArray.slice(i, i + BATCH_SIZE);
-      await Promise.all(batch.map((viewerId) => limit(() => refreshViewerChannelSummaryForViewer(viewerId))));
+      // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試
+      const summaryResults = await Promise.allSettled(
+        batch.map((viewerId) => limit(() => refreshViewerChannelSummaryForViewer(viewerId)))
+      );
+      let summaryFailed = 0;
+      summaryResults.forEach((r, idx) => {
+        if (r.status === "rejected") {
+          summaryFailed += 1;
+          queueViewerSummaryRefresh(batch[idx]);
+        }
+      });
+      if (summaryFailed > 0) {
+        logger.warn(
+          "CronJob",
+          `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
+        );
+      }
 
       if (i + BATCH_SIZE < viewerArray.length) {
         await new Promise((resolve) => setTimeout(resolve, 200));

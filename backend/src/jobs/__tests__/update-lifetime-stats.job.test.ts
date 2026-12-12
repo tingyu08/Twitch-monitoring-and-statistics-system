@@ -2,6 +2,8 @@ import cron from "node-cron";
 import { prisma } from "../../db/prisma";
 import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregator.service";
 import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
+import { logger } from "../../utils/logger";
+import { queueViewerSummaryRefresh } from "../sync-user-follows.job";
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -41,6 +43,10 @@ jest.mock("../../services/lifetime-stats-aggregator.service", () => ({
 
 jest.mock("../../modules/viewer/viewer.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock("../sync-user-follows.job", () => ({
+  queueViewerSummaryRefresh: jest.fn(),
 }));
 
 jest.mock("node-cron", () => ({
@@ -510,6 +516,54 @@ describe("update-lifetime-stats.job", () => {
       expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledTimes(2);
       expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("vA");
       expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("vB");
+    });
+  });
+
+  // 第 6 輪審查 CK：排名/摘要刷新改 allSettled，失敗摘要交給 pending 佇列重試
+  describe("ranking and summary refresh failures (review-r6-CK)", () => {
+    const rows = [
+      { id: "1", viewerId: "vA", channelId: "ch1" },
+      { id: "2", viewerId: "vB", channelId: "ch2" },
+    ];
+
+    it("continues to summary refresh when one channel ranking fails", async () => {
+      (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockImplementation(
+        async (channelId: string) => {
+          if (channelId === "ch1") throw new Error("ranking boom");
+        }
+      );
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.updatePercentileRankings).toHaveBeenCalledWith("ch2");
+      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("vA");
+      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("vB");
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("Ranking 本批 1/2")
+      );
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("queues only failed viewers for summary retry and keeps going", async () => {
+      (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
+      (refreshViewerChannelSummaryForViewer as jest.Mock).mockImplementation(
+        async (viewerId: string) => {
+          if (viewerId === "vA") throw new Error("summary boom");
+        }
+      );
+
+      await run(false);
+
+      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("vB");
+      expect(queueViewerSummaryRefresh).toHaveBeenCalledTimes(1);
+      expect(queueViewerSummaryRefresh).toHaveBeenCalledWith("vA");
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("摘要刷新本批 1/2")
+      );
+      expect(logger.error).not.toHaveBeenCalled();
     });
   });
 });

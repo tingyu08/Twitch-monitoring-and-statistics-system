@@ -50,6 +50,7 @@ import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewe
 import {
   __followSyncMaintenanceTestables as t,
   flushPendingFollowSyncMaintenance,
+  queueViewerSummaryRefresh,
 } from "../sync-user-follows.job";
 
 const refreshMock = refreshViewerChannelSummaryForViewer as jest.Mock;
@@ -138,5 +139,15 @@ describe("follow-sync summary refresh maintenance", () => {
     await flushing;
     expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
     expect(lastPersistedPendingIds()).toEqual([]);
+  });
+
+  // 第 6 輪審查 CK：lifetime job 摘要刷新失敗的 viewer 經此排入 pending 重試
+  it("queueViewerSummaryRefresh adds the viewer to pending, persists it and arms the timer", async () => {
+    queueViewerSummaryRefresh("v-lifetime");
+    await settle();
+
+    expect(t.pendingSummaryRefreshViewerIds.has("v-lifetime")).toBe(true);
+    expect(lastPersistedPendingIds()).toContain("v-lifetime");
+    expect(t.hasSummaryRefreshTimer()).toBe(true);
   });
 });

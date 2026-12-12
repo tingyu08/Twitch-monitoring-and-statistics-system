@@ -564,4 +564,78 @@ describe("StreamStatusJob resilience", () => {
       );
     });
   });
+
+  // 第 6 輪審查 CK：採樣分鐘以本輪觸發時間判斷，處理途中跨分鐘不影響
+  describe("metric sampling uses the run trigger time (CK)", () => {
+    const startedAt = new Date("2026-03-11T09:00:00.000Z");
+    const makeChannel = (n: number) => ({
+      id: `c${n}`,
+      twitchChannelId: `t${n}`,
+      channelName: `demo${n}`,
+      isLive: true,
+      lastLiveCheckAt: null,
+      currentViewerCount: 10,
+      currentTitle: "T",
+      currentGameName: "G",
+      currentStreamStartedAt: startedAt,
+    });
+    const makeSession = (n: number) => ({
+      id: `s${n}`,
+      channelId: `c${n}`,
+      twitchStreamId: `${n}00`,
+      startedAt,
+      avgViewers: 10,
+      peakViewers: 10,
+      title: "T",
+      category: "G",
+    });
+    const makeStream = (n: number) => ({
+      id: `${n}00`,
+      userId: `t${n}`,
+      userName: `demo${n}`,
+      title: "T",
+      gameName: "G",
+      viewerCount: 10,
+      startedAt,
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("samples every live channel even if processing crosses into the next minute", async () => {
+      // 觸發於 10:10:20（10 的倍數，應採樣），處理中時間已跨到 10:11
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:20.000Z") });
+      const ids = [1, 2, 3];
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue(ids.map(makeChannel));
+      (prisma.streamSession.findMany as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date("2026-03-11T10:11:30.000Z"));
+        return ids.map(makeSession);
+      });
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue(
+        ids.map(makeStream)
+      );
+
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamMetric.create).toHaveBeenCalledTimes(3);
+    });
+
+    it("does not sample when the run was triggered off the sampling minute", async () => {
+      // 觸發於 10:09:55，處理中時間跨到 10:10：本輪不是採樣輪
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:09:55.000Z") });
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel(1)]);
+      (prisma.streamSession.findMany as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date("2026-03-11T10:10:05.000Z"));
+        return [makeSession(1)];
+      });
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        makeStream(1),
+      ]);
+
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamMetric.create).not.toHaveBeenCalled();
+    });
+  });
 });

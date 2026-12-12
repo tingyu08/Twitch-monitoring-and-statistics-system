@@ -167,6 +167,12 @@ function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [], dailyDeltaRow
 
 beforeEach(() => {
   jest.useFakeTimers();
+  // 第 6 輪審查 CK：fixture 以 Date.now() 往回推 60/120 秒造心跳，若剛好在 UTC 午夜後
+  // 幾分鐘內執行，區段會跨 UTC 日界被分到前一天，daily cap 斷言隨之 flaky。
+  // 固定系統時間到「今天 UTC 正午」，讓所有相對時間 fixture 遠離日界。
+  const utcNoonToday = new Date();
+  utcNoonToday.setUTCHours(12, 0, 0, 0);
+  jest.setSystemTime(utcNoonToday);
   jest.resetAllMocks();
   _resetHeartbeatStateForTesting();
   (prisma.channel.findFirst as jest.Mock).mockImplementation((args: {

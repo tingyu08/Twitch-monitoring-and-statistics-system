@@ -53,6 +53,10 @@ jest.mock("node-cron", () => {
   };
 });
 
+jest.mock("../../services/chat-listener-manager", () => ({
+  chatListenerManager: { stopListening: jest.fn().mockResolvedValue(undefined) },
+}));
+
 // Mock Prisma.sql / Prisma.join so updateDailyStats does not throw
 jest.mock("@prisma/client", () => ({
   Prisma: {
@@ -66,6 +70,7 @@ import { prisma } from "../../db/prisma";
 import { unifiedTwitchService } from "../../services/unified-twitch.service";
 import cron from "node-cron";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { chatListenerManager } from "../../services/chat-listener-manager";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -270,6 +275,55 @@ describe("ChannelStatsSyncJob", () => {
       await job.execute();
 
       expect(prisma.channel.update).not.toHaveBeenCalled();
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 CK：改名後釋放舊名稱的聊天監聽名額
+    it("stops listening on the old channel name after rename", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
+      ]);
+      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
+        new Map([["twitch-1", { login: "new-name", isLive: true }]])
+      );
+      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+
+      const result = await job.execute();
+
+      expect(chatListenerManager.stopListening).toHaveBeenCalledTimes(1);
+      expect(chatListenerManager.stopListening).toHaveBeenCalledWith("old-name");
+      expect(result.synced).toBe(1);
+    });
+
+    it("does not stop the old listener when the rename write fails", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
+      ]);
+      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
+        new Map([["twitch-1", { login: "new-name", isLive: true }]])
+      );
+      (prisma.channel.update as jest.Mock).mockRejectedValue(new Error("DB write error"));
+
+      const result = await job.execute();
+
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(result.failed).toBe(1);
+    });
+
+    it("keeps the rename successful when releasing the old listener fails", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
+      ]);
+      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
+        new Map([["twitch-1", { login: "new-name", isLive: true }]])
+      );
+      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+      (chatListenerManager.stopListening as jest.Mock).mockRejectedValueOnce(new Error("leave"));
+
+      const result = await job.execute();
+
+      expect(result.synced).toBe(1);
+      expect(result.failed).toBe(0);
     });
   });
 

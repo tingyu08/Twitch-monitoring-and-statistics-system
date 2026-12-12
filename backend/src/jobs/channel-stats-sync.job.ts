@@ -10,6 +10,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
+import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
 import { runWithWriteGuard } from "./job-write-guard";
 import { WriteGuardKeys } from "../constants";
@@ -243,6 +244,14 @@ export class ChannelStatsSyncJob {
           data: { channelName: channelInfo.login },
         })
       );
+      // 第 6 輪審查 CK：監聽表以名稱為鍵，舊名稱不再出現在監控名單中，
+      // 不會被 auto-join 對帳停掉；直播中的項目也不會被驅逐，會永遠占名額。
+      // 改名後主動釋放舊名稱，新名稱由下一輪 auto-join 加入。失敗不影響改名。
+      try {
+        await chatListenerManager.stopListening(channel.channelName);
+      } catch (error) {
+        logger.warn("ChannelStatsSync", `釋放舊名稱聊天監聽失敗：${channel.channelName}`, error);
+      }
     }
 
     // Session title/category 寫入已收斂至 stream-status/EventSub 權威路徑。
