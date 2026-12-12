@@ -29,7 +29,7 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 import { importPLimit } from "../utils/esm-import";
-import { isRedisEnabled, redisGetJson, redisSetJson } from "../utils/redis-client";
+import { isRedisEnabled, redisGetJsonRaw, redisSetJsonRaw } from "../utils/redis-client";
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 
@@ -234,7 +234,7 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
       } | null = null;
 
       if (isRedisEnabled()) {
-        parsed = await redisGetJson<{
+        parsed = await redisGetJsonRaw<{
           pendingSummaryViewerIds?: string[];
           liveStatusRefreshPending?: boolean;
         }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
@@ -291,7 +291,7 @@ async function persistMaintenanceState(): Promise<void> {
     };
 
     if (isRedisEnabled()) {
-      await redisSetJson(
+      await redisSetJsonRaw(
         FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
         statePayload,
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS

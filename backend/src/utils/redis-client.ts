@@ -28,6 +28,28 @@ let cacheGeneration = 0;
 function bumpCacheGeneration(reason: string): void {
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
+  // 第 6 輪審查 GG：世代同步寫回 Redis，重啟後 INCR 取得更大值，
+  // 不會回到 g0 讀到舊值（fire-and-forget，失敗由下次 ready 的 INCR 保證遞增）
+  const client = getRedisClient();
+  if (client) {
+    void Promise.resolve()
+      .then(() => client.incr("bmad:cache-gen"))
+      .then((gen) => {
+        if (gen > cacheGeneration) cacheGeneration = gen;
+      })
+      .catch((): undefined => undefined);
+  }
+}
+
+// 第 6 輪審查 GG：每次連上 Redis 都 INCR 共用世代並採用，
+// 程序重啟/部署/回滾後不會重用舊世代的 key 空間
+async function adoptRedisGeneration(client: Redis): Promise<void> {
+  try {
+    const gen = await client.incr("bmad:cache-gen");
+    if (gen > cacheGeneration) cacheGeneration = gen;
+  } catch {
+    bumpCacheGeneration("adopt-failed");
+  }
 }
 
 const REDIS_FAILURE_THRESHOLD = Number(process.env.REDIS_FAILURE_THRESHOLD || 5);
@@ -101,6 +123,7 @@ export async function initRedis(): Promise<boolean> {
           logger.info("Redis", "Redis 已連線");
         }
         redisReady = true;
+        void adoptRedisGeneration(client);
       });
 
       client.on("close", () => {
@@ -253,6 +276,34 @@ export async function redisSetJson(key: string, value: unknown, ttlSeconds: numb
   }
 }
 
+// 第 6 輪審查 GG：持久化狀態（非快取）用不帶世代的 raw key，
+// 跨重啟/世代提升仍讀得回來
+export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
+  const client = getHealthyRedisClient();
+  if (!client) return null;
+  try {
+    const data = await client.get(`${CACHE_PREFIX}raw:${key}`);
+    markRedisSuccess();
+    return data ? (JSON.parse(data) as T) : null;
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markRedisFailure();
+    return null;
+  }
+}
+
+export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+  const client = getHealthyRedisClient();
+  if (!client) return;
+  try {
+    await client.set(`${CACHE_PREFIX}raw:${key}`, JSON.stringify(value), "EX", Math.max(1, ttlSeconds));
+    markRedisSuccess();
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markRedisFailure();
+  }
+}
+
 export async function redisDeleteKey(key: string): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client) return;
@@ -266,7 +317,6 @@ export async function redisDeleteKey(key: string): Promise<void> {
     logger.warn("Redis", `Redis del failed for key=${redactCacheKeyForLog(key)}`, error);
   }
 }
-
 export async function redisDeleteKeys(keys: string[]): Promise<number> {
   const client = getHealthyRedisClient();
   if (!client || keys.length === 0) return 0;
