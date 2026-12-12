@@ -254,6 +254,14 @@ describe("httpClient", () => {
     expect(mockFetch.mock.calls[2][0]).toBe("/secure");
   });
 
+  // 第 6 輪審查 HP：refresh 暫時失敗（502）丟 503，不誤判登出
+  it("throws 503 when refresh fails transiently, not 401 (HP)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({ status: 503 });
+  });
+
   it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
     mockFetch.mockImplementation(async (input) => {
       if (String(input).includes("/api/auth/refresh")) {

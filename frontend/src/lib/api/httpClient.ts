@@ -122,7 +122,7 @@ export function resolveErrorMessage(data: unknown, status: number): string {
  * 注意：後端 refresh 每次重簽 7 天 refresh token（滑動式 session），
  * 活躍使用者不會被強制登出；絕對上限是產品決策，目前不設。
  */
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<SessionRefreshResult> | null = null;
 let lastRefreshSuccessAt = 0;
 
 function isRefreshEligible(url: string): boolean {
@@ -142,13 +142,17 @@ function isRefreshEligible(url: string): boolean {
   return true;
 }
 
-export function ensureSession(): Promise<boolean> {
+// 第 6 輪審查 HP：refresh 結果分三態。暫時性失敗（5xx/429/網路）
+// 不可當登出，否則 refresh token 有效的使用者會被踢回首頁
+export type SessionRefreshResult = "ok" | "unauthorized" | "transient";
+
+export function ensureSession(): Promise<SessionRefreshResult> {
   if (typeof window === "undefined") {
-    return Promise.resolve(false);
+    return Promise.resolve("unauthorized");
   }
   // 剛 refresh 成功過（10 秒內）的併發 401 不必再打一次
   if (Date.now() - lastRefreshSuccessAt < 10_000) {
-    return Promise.resolve(true);
+    return Promise.resolve("ok");
   }
   if (!refreshPromise) {
     refreshPromise = (async () => {
@@ -160,10 +164,13 @@ export function ensureSession(): Promise<boolean> {
         });
         if (response.ok) {
           lastRefreshSuccessAt = Date.now();
+          return "ok" as const;
         }
-        return response.ok;
+        return response.status === 401 || response.status === 403
+          ? ("unauthorized" as const)
+          : ("transient" as const);
       } catch {
-        return false;
+        return "transient" as const;
       } finally {
         // 清掉共用 promise，下一次過期（約 1 小時後）能再 refresh；
         // 併發 401 在同一個 tick 內共用同一次 refresh。
@@ -193,8 +200,15 @@ export async function fetchWithRefresh(
     return response;
   }
   const refreshed = await ensureSession();
-  if (!refreshed) {
+  if (refreshed === "unauthorized") {
     return response;
+  }
+  if (refreshed === "transient") {
+    // HP：refresh 暫時失敗回 503，不讓呼叫端誤判登出
+    return new Response(JSON.stringify({ error: "Session refresh temporarily unavailable" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" },
+    });
   }
   return fetch(input, init);
 }
@@ -258,8 +272,11 @@ export async function httpClient<T = any>(
     let response = await attempt();
     if (response.status === 401 && !skipAuth && isRefreshEligible(url)) {
       const refreshed = await ensureSession();
-      if (refreshed) {
+      if (refreshed === "ok") {
         response = await attempt();
+      } else if (refreshed === "transient") {
+        // HP：refresh 暫時失敗丟 503，上層退避重試而非判定登出
+        throw new HttpClientError("Session refresh temporarily unavailable", 503);
       }
     }
 
