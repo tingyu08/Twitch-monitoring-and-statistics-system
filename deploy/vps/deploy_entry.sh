@@ -91,11 +91,16 @@ restore_src() {
 }
 
 rollback() {
-    log "新版健康檢查失敗，回滾到上一版"
-    # 第 6 輪審查 CM：先收進變數再經 log() 輸出，stdout 斷線也不影響回滾
+    log "新版健康檢查失敗，回滾到上一版，詳見 VPS ~/twitch-deploy.log"
+    # 第 6 輪審查 DE：stdout 會進公開 repo 的 CI log，只輸出不含識別資訊的摘要
+    # （exit code / RestartCount，只留數字）；正式容器 log 可能帶 viewerId 等，只寫 VPS log 檔。
+    summary=$(docker inspect -f '{{.State.ExitCode}} {{.RestartCount}}' "$SERVICE" 2>/dev/null \
+        | head -n 1 | tr -cd '0-9 -' | cut -c1-32) || true
+    log "容器摘要（ExitCode RestartCount）：${summary:-unknown}"
+    # 第 6 輪審查 CM：先收進變數再寫檔，stdout 斷線也不影響回滾
     container_logs=$(docker logs --tail 40 "$SERVICE" 2>&1) || true
-    log "容器最後 40 行 log：
-$container_logs"
+    printf '%s\n' "[deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)] 容器最後 40 行 log：" \
+        "$container_logs" >>"$LOG_FILE" 2>/dev/null || true
     restore_src
     if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
         docker tag "$IMAGE:previous" "$IMAGE:latest"

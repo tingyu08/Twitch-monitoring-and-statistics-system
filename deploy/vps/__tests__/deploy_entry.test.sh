@@ -25,7 +25,12 @@ case "$1 $2" in
     [ -n "${FAKE_BUILD_SLEEP:-}" ] && sleep "$FAKE_BUILD_SLEEP"
     [ "${FAKE_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "exec "*) [ "${FAKE_HEALTH:-ok}" = ok ] && exit 0; exit 1 ;;
-  "inspect "*)
+  # 第 6 輪審查 DE：模擬正式容器 log 含識別資訊，驗證不會出現在 CI（stdout）
+  "logs "*) echo "viewerId=viewer-secret-42 login=secret_login"; exit 0 ;;
+  "inspect -f")
+    case "$3" in
+      *ExitCode*) echo "137 3"; exit 0 ;;
+    esac
     n=$(cat "$FAKE_LOG.n" 2>/dev/null || echo 0)
     [ "${FAKE_RESTART:-0}" = 1 ] && n=$((n + 1)) && echo "$n" >"$FAKE_LOG.n"
     echo "2026-01-01T00:00:00Z $n"; exit 0 ;;
@@ -85,6 +90,11 @@ check "不健康 exit 非 0" '[ "$rc" != 0 ]'
 check "不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "不健康回滾映像" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
 check "不健康不寫 REVISION" '[ ! -e "$HOME/twitch/REVISION" ]'
+# 第 6 輪審查 DE：容器 log 只進 VPS log 檔，stdout（CI log）只有摘要
+check "不健康 stdout 不含容器 log" '! grep -q "viewer-secret-42\|secret_login" "$WORK/out"'
+check "不健康 stdout 有摘要" 'grep -q "ExitCode RestartCount）：137 3" "$WORK/out"'
+check "不健康 stdout 指向 VPS log" 'grep -q "詳見 VPS ~/twitch-deploy.log" "$WORK/out"'
+check "不健康 VPS log 檔有容器 log" 'grep -q "viewer-secret-42" "$HOME/twitch-deploy.log"'
 
 # 4. BJ 觀察期間容器重啟：回滾
 setup restart
