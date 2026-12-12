@@ -815,8 +815,13 @@ describe("validateAllActiveTokens", () => {
     expect(result.total).toBe(200);
     expect(result.valid).toBe(200);
     expect(result.invalid).toBe(0);
-    // Second findMany was called with cursor
+    // 第 6 輪審查 HJ（GY regression）：keyset 分頁，第二批以 where.id.gt
+    // 接續上一批最後一筆，不得退回 cursor/skip
     expect(mockedFindMany).toHaveBeenCalledTimes(2);
+    const secondCall = mockedFindMany.mock.calls[1][0];
+    expect(secondCall.where.id).toEqual({ gt: "t199" });
+    expect(secondCall.cursor).toBeUndefined();
+    expect(secondCall.skip).toBeUndefined();
   });
 });
 

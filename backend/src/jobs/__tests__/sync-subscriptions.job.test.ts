@@ -86,6 +86,25 @@ describe("sync-subscriptions resilience", () => {
     expect(warnCalls.join("\n")).not.toContain("SecretDisplayName");
   });
 
+  // 第 6 輪審查 HJ（GT regression）：getStatus 失敗不能跳過補跑排程
+  it("still schedules retry when getStatus throws", async () => {
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+    try {
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+        { id: "s1", displayName: "Name" },
+      ]);
+      (revenueSyncQueue.add as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+      (revenueSyncQueue.getStatus as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+      await handler();
+
+      expect(recordJobFailure).toHaveBeenCalled();
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 30 * 60 * 1000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
   // 第 6 輪審查 GS/GO：入列連線錯誤記 failure 不記 success
   it("records failure when enqueue throws", async () => {
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
@@ -98,4 +117,5 @@ describe("sync-subscriptions resilience", () => {
     expect(recordJobFailure).toHaveBeenCalled();
     expect(recordJobSuccess).not.toHaveBeenCalled();
   });
+
 });

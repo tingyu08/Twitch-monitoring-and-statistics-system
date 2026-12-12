@@ -146,6 +146,8 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
       eval: jest.fn().mockResolvedValue(1),
       incr: jest.fn().mockResolvedValue(7),
       incrby: jest.fn().mockResolvedValue(8),
+      zrem: jest.fn().mockResolvedValue(1),
+      srem: jest.fn().mockResolvedValue(1),
     };
 
     const mockFreshMockRedis = jest.fn().mockImplementation(() => freshMockInstance);
@@ -257,6 +259,31 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1")).resolves.toBeUndefined();
     expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", "bmad:cache-tag:tag1");
+  });
+
+  // 第 6 輪審查 HJ：HG 的 members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
+  it("redisTagDelete with members removes only those members (HG)", async () => {
+    const client = rc.getRedisClient() as any;
+    await expect(rc.redisTagDelete("tag1", ["k1", "k2"])).resolves.toBeUndefined();
+    expect(client.zrem).toHaveBeenCalledWith(
+      "bmad:cache-tagz:g7:tag1",
+      "bmad:cache:g7:k1",
+      "bmad:cache:g7:k2"
+    );
+    expect(client.srem).toHaveBeenCalledWith(
+      "bmad:cache-tag:tag1",
+      "bmad:cache:g7:k1",
+      "bmad:cache:g7:k2"
+    );
+    expect(client.del).not.toHaveBeenCalled();
+  });
+
+  it("redisTagDelete with empty members is a no-op (HG)", async () => {
+    const client = rc.getRedisClient() as any;
+    await expect(rc.redisTagDelete("tag1", [])).resolves.toBeUndefined();
+    expect(client.zrem).not.toHaveBeenCalled();
+    expect(client.srem).not.toHaveBeenCalled();
+    expect(client.del).not.toHaveBeenCalled();
   });
 
   it("redisAcquireLock returns true on OK", async () => {
@@ -693,5 +720,42 @@ describe("redis-client – initially-down Redis heals via reconnect (M4)", () =>
 
     expect(rc.isRedisReady()).toBe(true);
     expect(rc.getRedisClient()).toBe(failingInstance);
+  });
+});
+
+// 第 6 輪審查 HJ（GZ/HB/HG regression）：世代 adopt 失敗時不開放
+// Redis 讀寫（不落在 g0），adopt 成功後才恢復
+describe("redis-client – generation adopt gate", () => {
+  it("blocks reads until adopt succeeds, then recovers", async () => {
+    jest.resetModules();
+    process.env.REDIS_URL = "redis://localhost:6379";
+    process.env.REDIS_CIRCUIT_BREAKER_MS = "0"; // adopt 重試節流歸零
+    const mockGateInstance = {
+      on: jest.fn().mockReturnThis(),
+      connect: jest.fn().mockResolvedValue(undefined),
+      get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
+      incr: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("READONLY"))
+        .mockResolvedValue(7),
+      incrby: jest.fn().mockResolvedValue(8),
+    };
+    jest.mock("ioredis", () => ({
+      __esModule: true,
+      default: jest.fn().mockImplementation(() => mockGateInstance),
+    }));
+    jest.mock("../logger", () => ({
+      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    }));
+    const rc = await import("../redis-client");
+    await rc.initRedis();
+    // adopt 失敗：讀取不打 Redis、回 null
+    await expect(rc.redisGetJson("k")).resolves.toBeNull();
+    expect(mockGateInstance.get).not.toHaveBeenCalled();
+    // 上一次讀取觸發節流重試 adopt（第二次 INCR 成功）後恢復
+    await new Promise((r) => setImmediate(r));
+    await expect(rc.redisGetJson("k")).resolves.toEqual({ data: "test" });
+    delete process.env.REDIS_URL;
+    delete process.env.REDIS_CIRCUIT_BREAKER_MS;
   });
 });

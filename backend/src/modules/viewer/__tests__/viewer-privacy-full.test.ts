@@ -165,7 +165,7 @@ import { privacyConsentService } from "../../../services/privacy-consent.service
 import { accountDeletionService } from "../../../services/account-deletion.service";
 import { dataExportService } from "../../../services/data-export.service";
 import { dataExportQueue } from "../../../utils/data-export-queue";
-import { getViewerAuthSnapshotByTwitchUserId } from "../viewer-auth-snapshot.service";
+import { getViewerAuthSnapshotByTwitchUserId, invalidateViewerAuthSnapshot } from "../viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../viewer-message.repository";
 import { logger } from "../../../utils/logger";
 import { cacheManager } from "../../../utils/cache-manager";
@@ -409,6 +409,8 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "test-twitch-id"
       );
+      // 第 6 輪審查 HJ（HA regression）：同意後也要失效 auth snapshot
+      expect(invalidateViewerAuthSnapshot).toHaveBeenCalledWith(expect.anything(), "test-twitch-id");
     });
 
     it("returns 401 when viewer not found", async () => {

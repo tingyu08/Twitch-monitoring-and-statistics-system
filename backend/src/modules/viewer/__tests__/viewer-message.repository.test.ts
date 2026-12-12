@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 jest.mock("../../../db/prisma", () => ({
   prisma: {
     viewer: {
@@ -1422,6 +1423,35 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect((repo as any).watchTimeInFlightCount).toBe(0);
     (updateViewerWatchTime as jest.Mock).mockReset();
     (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
+  });
+
+  // 第 6 輪審查 HJ（HD regression）：指紋是 HMAC，不是裸 sha256，
+  // 且與 APP_JWT_SECRET 綁定（換 secret 指紋就不同）
+  it("message fingerprint is HMAC bound to APP_JWT_SECRET (HD)", () => {
+    const repo = new ViewerMessageRepository();
+    const message = {
+      viewerId: "v1",
+      channelId: "c1",
+      messageType: "chat",
+      messageText: "hello",
+      timestamp: new Date("2026-01-01T00:00:00.000Z"),
+      bitsAmount: 0,
+    };
+    const material = "v1|c1|chat|hello|2026-01-01T00:00:00.000Z|0";
+    const bare = createHash("sha256").update(material).digest("hex");
+    const original = process.env.APP_JWT_SECRET;
+    try {
+      process.env.APP_JWT_SECRET = "secret-a";
+      const fpA = (repo as any).buildMessageFingerprint(message);
+      process.env.APP_JWT_SECRET = "secret-b";
+      const fpB = (repo as any).buildMessageFingerprint(message);
+      expect(fpA).not.toBe(bare);
+      expect(fpA).not.toBe(fpB);
+      expect(fpA).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      if (original === undefined) delete process.env.APP_JWT_SECRET;
+      else process.env.APP_JWT_SECRET = original;
+    }
   });
 
   it("fingerprint dedup map is capped and evicts oldest (BA)", () => {
