@@ -48,7 +48,7 @@ import cron from "node-cron";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
-import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { shouldSkipForCircuitBreaker, recordJobFailure, recordJobSuccess } from "../../utils/job-circuit-breaker";
 
 import { startSyncSubscriptionsJob } from "../sync-subscriptions.job";
 
@@ -84,5 +84,18 @@ describe("sync-subscriptions resilience", () => {
     const warnCalls = (logger.warn as jest.Mock).mock.calls.map((c) => String(c[1]));
     expect(warnCalls.some((m) => m.includes("佇列已滿"))).toBe(true);
     expect(warnCalls.join("\n")).not.toContain("SecretDisplayName");
+  });
+
+  // 第 6 輪審查 GS/GO：入列連線錯誤記 failure 不記 success
+  it("records failure when enqueue throws", async () => {
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+      { id: "s1", displayName: "Name" },
+    ]);
+    (revenueSyncQueue.add as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+    await handler();
+
+    expect(recordJobFailure).toHaveBeenCalled();
+    expect(recordJobSuccess).not.toHaveBeenCalled();
   });
 });

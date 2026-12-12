@@ -470,6 +470,24 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
   });
 
+  // 第 6 輪審查 GS/GP：查詢期間失效（epoch 改變）不寫 sentinel
+  it("does not write sentinel when lookup cache invalidated during DB query", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    (cacheManager.getKeyEpoch as jest.Mock).mockReturnValueOnce(0).mockReturnValueOnce(1);
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "v1", consentedAt: null });
+
+    const lookup = await (repo as any).getCachedViewerId("tu-epoch");
+
+    expect(lookup).toEqual({ kind: "unknown" });
+    expect(cacheManager.set).not.toHaveBeenCalledWith(
+      "lookup:viewer:tu-epoch",
+      "__NULL__",
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
   it("flushBatch drops messages from existing but unconsented viewers", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
