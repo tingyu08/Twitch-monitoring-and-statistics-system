@@ -5,6 +5,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     twitchToken: {
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
   },
 }));
@@ -20,6 +21,11 @@ jest.mock("../../modules/auth/twitch-oauth.client", () => ({
 jest.mock("../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((t: string) => `dec:${t}`),
   encryptToken: jest.fn((t: string) => `enc:${t}`),
+}));
+
+const mockRevokePlain = jest.fn().mockResolvedValue(undefined);
+jest.mock("../twitch-token-revocation", () => ({
+  revokePlainTokensBestEffort: (...args: unknown[]) => mockRevokePlain(...args),
 }));
 
 jest.mock("../../utils/logger", () => ({
@@ -47,14 +53,14 @@ describe("refreshAndPersistToken (H2)", () => {
       refresh_token: "new-refresh",
       expires_in: 14400,
     });
-    (prisma.twitchToken.update as jest.Mock).mockResolvedValue({});
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
   });
 
   it("persists the new pair, resets failureCount and writes expiresAt", async () => {
     const result = await refreshAndPersistToken("token-1", "enc-refresh");
 
     expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-refresh");
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
       where: { id: "token-1" },
       data: {
         accessToken: "enc:new-access",
@@ -66,11 +72,18 @@ describe("refreshAndPersistToken (H2)", () => {
       },
     });
     // expiresAt is now + expires_in (4h), not the stale value from before.
-    const written = (prisma.twitchToken.update as jest.Mock).mock.calls[0][0].data
+    const written = (prisma.twitchToken.updateMany as jest.Mock).mock.calls[0][0].data
       .expiresAt as Date;
     expect(written.getTime()).toBeGreaterThan(Date.now() + 3 * 3600 * 1000);
     expect(written.getTime()).toBeLessThanOrEqual(Date.now() + 4 * 3600 * 1000 + 5000);
     expect(result).toEqual({ accessToken: "new-access", expiresIn: 14400 });
+  });
+
+  // 第 6 輪審查 GK：列已被登出/刪帳刪除時撤銷新 token 並拋錯
+  it("revokes new tokens and throws when the row was deleted during refresh", async () => {
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(/revoked/);
+    expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh");
   });
 
   it("does not touch the DB when the refresh call fails", async () => {
@@ -79,7 +92,7 @@ describe("refreshAndPersistToken (H2)", () => {
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(
       "Failed to refresh access token"
     );
-    expect(prisma.twitchToken.update).not.toHaveBeenCalled();
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
   });
 });
 

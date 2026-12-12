@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma";
+import { revokePlainTokensBestEffort } from "../../services/twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../../utils/dynamic-import";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
@@ -444,7 +445,7 @@ export class RevenueService {
         ) => {
           try {
             logger.info("RevenueService", `Token refreshed for streamer ${hashLogId(broadcasterId)}`);
-            await prisma.twitchToken.update({
+            const updated = await prisma.twitchToken.updateMany({
               where: { id: tokenData.id },
               data: {
                 accessToken: encryptToken(newTokenData.accessToken),
@@ -457,6 +458,11 @@ export class RevenueService {
                 lastValidatedAt: new Date(),
               },
             });
+            if (updated.count === 0) {
+              // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
+              await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+              return;
+            }
             logger.info("RevenueService", "Token successfully saved to database");
           } catch (error) {
             // Token 刷新成功但儲存失敗 - 記錄錯誤但不中斷流程

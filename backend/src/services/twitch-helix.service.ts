@@ -16,6 +16,7 @@ import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
+import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
@@ -420,7 +421,7 @@ class TwurpleHelixService {
           logger.info("Twurple Helix", `Token 已自動刷新 (TokenID: ${tokenInfo.tokenId})`);
 
           try {
-            await prisma.twitchToken.update({
+            const updated = await prisma.twitchToken.updateMany({
               where: { id: tokenInfo.tokenId },
               data: {
                 accessToken: encryptToken(newTokenData.accessToken),
@@ -435,6 +436,11 @@ class TwurpleHelixService {
                 lastValidatedAt: new Date(),
               },
             });
+            if (updated.count === 0) {
+              // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token 並清快取 client
+              this.userApiClients.delete(cacheKey);
+              await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+            }
           } catch (dbError) {
             logger.error("Twurple Helix", `Token 刷新後更新資料庫失敗`, dbError);
           }

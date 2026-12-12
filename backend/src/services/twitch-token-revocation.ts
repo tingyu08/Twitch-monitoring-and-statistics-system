@@ -13,7 +13,7 @@
  * 函式本身不會 reject（每筆 token 各包 try/catch，clientId 缺失時直接 return）。
  */
 import { logger } from "../utils/logger";
-import { decryptToken } from "../utils/crypto.utils";
+import { decryptToken, encryptToken } from "../utils/crypto.utils";
 
 export async function revokeTwitchTokensBestEffort(
   encryptedAccessTokens: string[]
@@ -45,4 +45,15 @@ export async function revokeTwitchTokensBestEffort(
       logger.warn("TwitchTokenRevocation", "Twitch token 撤銷失敗，繼續執行", error);
     }
   }
+}
+
+// 第 6 輪審查 GK：刷新寫回時列已被登出/刪帳刪除，新 token 無人撤銷。
+// 寫回失敗（P2025/count=0）的呼叫端用明文新 token 立即撤銷。
+export async function revokePlainTokensBestEffort(
+  accessToken: string,
+  refreshToken?: string | null
+): Promise<void> {
+  const tokens = [encryptToken(accessToken)];
+  if (refreshToken) tokens.push(encryptToken(refreshToken));
+  await revokeTwitchTokensBestEffort(tokens);
 }

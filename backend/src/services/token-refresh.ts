@@ -17,6 +17,7 @@ import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../modules/auth/twitch-oauth.client";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
+import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -40,7 +41,7 @@ export async function refreshAndPersistToken(
   const refreshToken = decryptToken(encryptedRefreshToken);
   const newTokenData = await twitchClient.refreshAccessToken(refreshToken);
 
-  await prisma.twitchToken.update({
+  const updated = await prisma.twitchToken.updateMany({
     where: { id: tokenId },
     data: {
       accessToken: encryptToken(newTokenData.access_token),
@@ -51,6 +52,11 @@ export async function refreshAndPersistToken(
       updatedAt: new Date(),
     },
   });
+  // 第 6 輪審查 GK：列已被登出/刪帳刪除，新 token 立即撤銷且不回傳使用
+  if (updated.count === 0) {
+    await revokePlainTokensBestEffort(newTokenData.access_token, newTokenData.refresh_token);
+    throw new Error("Token row deleted during refresh; new token revoked");
+  }
 
   logger.info("Token Refresh", `Token ${tokenId} refreshed successfully`);
   return { accessToken: newTokenData.access_token, expiresIn: newTokenData.expires_in };

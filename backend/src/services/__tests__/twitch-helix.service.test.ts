@@ -45,6 +45,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     twitchToken: {
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   },
 }));
@@ -96,7 +97,7 @@ describe("TwurpleHelixService", () => {
       return;
     });
 
-    (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (encryptToken as jest.Mock).mockImplementation((value: string) => `enc:${value}`);
   });
 
@@ -535,7 +536,7 @@ describe("TwurpleHelixService", () => {
       });
 
       expect(encryptToken).toHaveBeenCalledWith("fresh-access-token");
-      expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+      expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
         where: { id: "token-refresh-persist" },
         data: {
           accessToken: "enc:fresh-access-token",
@@ -566,7 +567,7 @@ describe("TwurpleHelixService", () => {
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
       ) => Promise<void>;
 
-      (prisma.twitchToken.update as jest.Mock).mockRejectedValue(new Error("db-failed"));
+      (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("db-failed"));
 
       await onRefreshCallback("ignored-user", {
         accessToken: "new-access-no-refresh",

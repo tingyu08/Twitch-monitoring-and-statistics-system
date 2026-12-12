@@ -14,6 +14,7 @@ import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
+import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
 import type {
   ChatClientInterface,
   TwitchChatMessage,
@@ -367,7 +368,7 @@ export class TwurpleChatService {
         logger.info("Twurple Chat", "Token 已刷新");
 
         // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
-        await prisma.twitchToken.updateMany({
+        const updated = await prisma.twitchToken.updateMany({
           where: { id: tokenRecord.id },
           data: {
             accessToken: encryptToken(newTokenData.accessToken),
@@ -383,6 +384,10 @@ export class TwurpleChatService {
             failureCount: 0,
           },
         });
+        if (updated.count === 0) {
+          // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
+          await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+        }
       }
     );
 
