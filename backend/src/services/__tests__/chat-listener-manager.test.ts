@@ -259,7 +259,7 @@ describe("ChatListenerManager", () => {
     (manager as any).channels.get("offline-old").lastActivity = old;
 
     (manager as any).performHealthCheck();
-    await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(twurpleChatService.leaveChannel).toHaveBeenCalledWith("offline-old");
     expect(logger.info).toHaveBeenCalledWith("ListenerManager", "已自動停止非活躍頻道：offline-old");
@@ -282,16 +282,57 @@ describe("ChatListenerManager", () => {
     const old = new Date(Date.now() - 31 * 60 * 1000);
     (manager as any).channels.get("offline-old").lastActivity = old;
 
-    jest.spyOn(manager, "stopListening").mockRejectedValueOnce(new Error("stop failed"));
+    (twurpleChatService.leaveChannel as jest.Mock).mockRejectedValueOnce(new Error("stop failed"));
 
     (manager as any).performHealthCheck();
-    await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(logger.error).toHaveBeenCalledWith(
       "ListenerManager",
       "停止頻道失敗：offline-old",
       expect.any(Error)
     );
+  });
+
+  // 第 6 輪審查 IB（HW regression）：join 飛行中 stop 排隊，join 完成後必須離開
+  it("stop queued during pending join still leaves channel (HW/IB)", async () => {
+    let resolveJoin: (v: boolean) => void = () => undefined;
+    (twurpleChatService.joinChannel as jest.Mock).mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveJoin = resolve; })
+    );
+
+    const listenPromise = manager.requestListen("race-chan", { isLive: true });
+    const stopPromise = manager.stopListening("race-chan");
+    await Promise.resolve();
+    await Promise.resolve();
+    resolveJoin(true);
+    await listenPromise;
+    await stopPromise;
+
+    expect(twurpleChatService.leaveChannel).toHaveBeenCalledWith("race-chan");
+    expect((manager as any).channels.has("race-chan")).toBe(false);
+  });
+
+  // 第 6 輪審查 IB：條件式停止被新的 isLive 擋下
+  it("health check does not stop channel that went live while queued (IB)", async () => {
+    await manager.requestListen("back-live", { isLive: false });
+    const old = new Date(Date.now() - 31 * 60 * 1000);
+    const info = (manager as any).channels.get("back-live");
+    info.lastActivity = old;
+
+    // 模擬排隊期間開台：健康檢查判定後、序列執行前 isLive 變 true
+    const original = (manager as any).stopIfStillInactive.bind(manager);
+    (manager as any).stopIfStillInactive = (name: string) => {
+      info.isLive = true;
+      info.lastActivity = new Date();
+      return original(name);
+    };
+
+    (manager as any).performHealthCheck();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    expect(twurpleChatService.leaveChannel).not.toHaveBeenCalledWith("back-live");
+    expect((manager as any).channels.has("back-live")).toBe(true);
   });
 
   it("startHealthCheck returns early when interval already exists", () => {

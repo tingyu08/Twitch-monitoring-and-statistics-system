@@ -206,6 +206,22 @@ export class ChatListenerManager {
     );
   }
 
+  /**
+   * 第 6 輪審查 IB：健康檢查/淘汰的條件式停止。在序列化序列內重新
+   * 確認仍離線且長時間無活動才停，避免排隊期間頻道已開台仍被移除。
+   */
+  private async stopIfStillInactive(channelName: string): Promise<boolean> {
+    return this.serializeChannelOp(channelName, async () => {
+      const normalizedName = channelName.toLowerCase().replace(/^#/, "");
+      const info = this.channels.get(normalizedName);
+      if (!info) return false;
+      const inactiveTime = Date.now() - info.lastActivity.getTime();
+      if (info.isLive || inactiveTime <= INACTIVE_TIMEOUT_MS) return false;
+      await this.stopListeningInner(normalizedName);
+      return true;
+    });
+  }
+
   private async stopListeningInner(channelName: string): Promise<void> {
     const normalizedName = channelName.toLowerCase().replace(/^#/, "");
 
@@ -256,8 +272,14 @@ export class ChatListenerManager {
     });
 
     if (candidateChannel) {
-      await this.stopListening(candidateChannel);
-      return true;
+      // IB：序列內重新確認仍離線才淘汰（可能剛開台）
+      const stopped = await this.serializeChannelOp(candidateChannel, async () => {
+        const info = this.channels.get(candidateChannel as string);
+        if (!info || info.isLive) return false;
+        await this.stopListeningInner(candidateChannel as string);
+        return true;
+      });
+      return stopped;
     }
 
     return false;
@@ -304,10 +326,15 @@ export class ChatListenerManager {
 
       // 移除無活動頻道
       for (const name of channelsToRemove) {
-        void this.stopListening(name).catch((error) =>
-          logger.error("ListenerManager", `停止頻道失敗：${name}`, error)
-        );
-        logger.info("ListenerManager", `已自動停止非活躍頻道：${name}`);
+        void this.stopIfStillInactive(name)
+          .then((stopped) => {
+            if (stopped) {
+              logger.info("ListenerManager", `已自動停止非活躍頻道：${name}`);
+            }
+          })
+          .catch((error) =>
+            logger.error("ListenerManager", `停止頻道失敗：${name}`, error)
+          );
       }
 
       if (channelsToRemove.length > 0) {
