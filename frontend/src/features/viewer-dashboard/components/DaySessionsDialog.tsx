@@ -41,9 +41,17 @@ export function DaySessionsDialog({
     >
       <div
         ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("charts.daySessionsTitle")}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onOpenChange(false);
+        }}
         className="relative w-full max-w-lg bg-white dark:bg-[#1a1b26] rounded-2xl shadow-2xl p-6 border border-gray-200 dark:border-gray-800 animate-in zoom-in-95 duration-200"
       >
         <button
+          autoFocus
+          aria-label={t("common.close")}
           onClick={() => onOpenChange(false)}
           className="absolute right-4 top-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
         >

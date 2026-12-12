@@ -19,7 +19,10 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
       tabIndex={0}
       onClick={() => onOpen(channel.id)}
       onKeyDown={(e) => {
+        // 第 6 輪審查 FQ：內部連結的 Enter 不冒泡觸發卡片導頁；Space 防捲動
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
           onOpen(channel.id);
         }
       }}

@@ -171,7 +171,15 @@ export function InteractionDetailModal({
       />
 
       {/* Modal */}
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-card border shadow-2xl p-6 mx-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeInfo.name}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+        }}
+        className="relative z-10 w-full max-w-md rounded-2xl bg-card border shadow-2xl p-6 mx-4"
+      >
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -189,6 +197,7 @@ export function InteractionDetailModal({
             </div>
           </div>
           <button
+            autoFocus
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-muted transition-colors"
             aria-label={t("stats.interactionModal.close")}
@@ -225,6 +234,7 @@ export function InteractionDetailModal({
         {/* Footer */}
         <div className="mt-6 pt-4 border-t">
           <button
+            autoFocus
             onClick={onClose}
             className="w-full py-3 px-4 rounded-xl bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
           >

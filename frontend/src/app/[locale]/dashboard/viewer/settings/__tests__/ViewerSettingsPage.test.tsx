@@ -271,7 +271,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.privacy.title");
 
-    const toggles = screen.getAllByRole("button").filter((button) => button.className.includes("rounded-full"));
+    const toggles = screen.getAllByRole("switch");
     // toggles[0] 是新增的 pauseCollection 開關（第 3 輪審查 H1），走
     // viewerApi.updatePrivacySettings；其餘依序是各 collect* 開關。
     // 第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用。
@@ -308,9 +308,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.privacy.title");
 
-    const toggles = screen
-      .getAllByRole("button")
-      .filter((button) => button.className.includes("rounded-full"));
+    const toggles = screen.getAllByRole("switch");
     // pause + collectDailyWatchTime + collectChatMessages 可用，其餘 8 個 disabled
     //（第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用）
     expect(toggles).toHaveLength(11);
@@ -444,7 +442,7 @@ describe("ViewerSettingsPage", () => {
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     ).toBeDisabled();
     // privacy settings 正常載入時暫停開關不受影響
-    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
     expect(screen.queryByText("settings.privacy.pauseLoadError")).not.toBeInTheDocument();
     errorSpy.mockRestore();
   });
@@ -457,7 +455,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
 
     expect(await screen.findByText("settings.privacy.pauseLoadError")).toBeInTheDocument();
-    const pauseSwitch = screen.getByRole("button", { name: "settings.privacy.pauseCollection" });
+    const pauseSwitch = screen.getByRole("switch", { name: "settings.privacy.pauseCollection" });
     expect(pauseSwitch).toBeDisabled();
     await user.click(pauseSwitch);
     expect(viewerApi.updatePrivacySettings).not.toHaveBeenCalled();
@@ -481,7 +479,7 @@ describe("ViewerSettingsPage", () => {
     expect(
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
     expect(
       screen.queryByText("settings.dataManagement.deletionStatusLoadError")
     ).not.toBeInTheDocument();
@@ -505,9 +503,8 @@ describe("ViewerSettingsPage", () => {
 
     const alert = await screen.findByText("settings.privacy.consentLoadError");
     expect(alert).toHaveAttribute("role", "alert");
-    const chatSwitch = screen.getByRole("button", { name: "settings.privacy.collectChatMessages" });
-    const dailySwitch = screen.getByRole("button", {
-      name: "settings.privacy.collectDailyWatchTime",
+    const chatSwitch = screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" });
+    const dailySwitch = screen.getByRole("switch", { name: "settings.privacy.collectDailyWatchTime",
     });
     expect(chatSwitch).toBeDisabled();
     expect(dailySwitch).toBeDisabled();
@@ -518,7 +515,7 @@ describe("ViewerSettingsPage", () => {
       expect.objectContaining({ method: "PATCH" })
     );
     // 其他區塊不受影響
-    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "settings.privacy.pauseCollection" })).toBeEnabled();
   });
 
   it("treats a pref/status payload without settings as a load failure", async () => {
@@ -536,7 +533,7 @@ describe("ViewerSettingsPage", () => {
 
     expect(await screen.findByText("settings.privacy.consentLoadError")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+      screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" })
     ).toBeDisabled();
   });
 
@@ -555,10 +552,10 @@ describe("ViewerSettingsPage", () => {
     await screen.findByText("settings.privacy.title");
 
     expect(
-      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+      screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" })
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "settings.privacy.collectDailyWatchTime" })
+      screen.getByRole("switch", { name: "settings.privacy.collectDailyWatchTime" })
     ).toBeDisabled();
     expect(screen.queryByText(/settings\.privacy\.\w+Impact/)).not.toBeInTheDocument();
     expect(screen.queryByText("settings.privacy.consentLoadError")).not.toBeInTheDocument();
@@ -567,8 +564,7 @@ describe("ViewerSettingsPage", () => {
   it("shows impact warnings only for disabled consents once pref/status loads", async () => {
     render(<ViewerSettingsPage />);
 
-    const chatSwitch = await screen.findByRole("button", {
-      name: "settings.privacy.collectChatMessages",
+    const chatSwitch = await screen.findByRole("switch", { name: "settings.privacy.collectChatMessages",
     });
     await waitFor(() => expect(chatSwitch).toBeEnabled());
     // 預設 mock：collectChatMessages=false → 顯示 Impact；collectDailyWatchTime=true → 不顯示
@@ -621,11 +617,11 @@ describe("ViewerSettingsPage", () => {
     expect(
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
     // 第 6 輪審查 BW：同意開關也視為未載入
     expect(screen.getByText("settings.privacy.consentLoadError")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "settings.privacy.collectChatMessages" })
+      screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" })
     ).toBeDisabled();
 
     errorSpy.mockRestore();

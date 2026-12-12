@@ -513,6 +513,8 @@ export default function ViewerSettingsPage() {
             <button
               onClick={handlePauseToggle}
               disabled={pauseSaving || !pauseLoaded}
+              role="switch"
+              aria-checked={pauseCollection}
               aria-label={t("settings.privacy.pauseCollection")}
               className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
                 pauseCollection ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
@@ -581,6 +583,8 @@ export default function ViewerSettingsPage() {
                       <button
                         onClick={() => handleToggle(setting.key)}
                         disabled={isSaving || !setting.enforced || !consentLoaded}
+                        role="switch"
+                        aria-checked={!!settings[setting.key]}
                         aria-label={t(`settings.privacy.${setting.key}`)}
                         className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 self-end sm:self-center ${
                           settings[setting.key] ? "bg-purple-600" : "bg-gray-400 dark:bg-gray-600"
@@ -740,7 +744,15 @@ export default function ViewerSettingsPage() {
       {/* Delete Confirmation Modal（第 6 輪審查 EP：改走 settings.deleteModal.* 翻譯） */}
       {showDeleteModal && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-800 rounded-lg p-6 max-w-md w-full space-y-4 border border-white/10">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t("settings.deleteModal.title")}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setShowDeleteModal(false);
+            }}
+            className="bg-gray-800 rounded-lg p-6 max-w-md w-full space-y-4 border border-white/10"
+          >
             <h3 className="text-xl font-bold text-red-400">⚠️ {t("settings.deleteModal.title")}</h3>
             <div className="space-y-2 text-gray-300">
               <p>{t("settings.deleteModal.warning")}</p>
@@ -752,6 +764,7 @@ export default function ViewerSettingsPage() {
             </div>
             <div className="flex gap-3 pt-4">
               <button
+                autoFocus
                 onClick={() => setShowDeleteModal(false)}
                 className="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 rounded-lg transition-colors text-white"
               >
