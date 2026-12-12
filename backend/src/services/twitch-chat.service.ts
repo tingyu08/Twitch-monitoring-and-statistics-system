@@ -579,8 +579,13 @@ export class TwurpleChatService {
       const trackedChannels = Array.from(this.channels);
 
       for (const channelName of trackedChannels) {
+        // 第 6 輪審查 IG：迴圈進行中被 leave 的頻道不可加回去
+        if (!this.channels.has(channelName)) continue;
         try {
           await this.chatClient.join(channelName);
+          if (!this.channels.has(channelName)) {
+            await this.chatClient.part(channelName).catch((): void => undefined);
+          }
         } catch (error) {
           logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
         }
@@ -653,9 +658,10 @@ export class TwurpleChatService {
 
     try {
       if (this.channels.has(channelName)) {
-        await this.chatClient.part(channelName);
+        // 第 6 輪審查 IG：先刪再 part，part 失敗也不放回，
+        // 避免重連迴圈把已離開的頻道 join 回來
         this.channels.delete(channelName);
-        // logger.info("Twurple Chat", `Left channel: ${channelName}`);
+        await this.chatClient.part(channelName);
       }
     } catch (error) {
         logger.error("Twurple Chat", `離開頻道失敗：${channelName}`, error);
