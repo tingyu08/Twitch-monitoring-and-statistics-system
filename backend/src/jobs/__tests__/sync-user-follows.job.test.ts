@@ -47,8 +47,8 @@ jest.mock("../../utils/cache-manager", () => ({ cacheManager: { delete: jest.fn(
 jest.mock("../../utils/db-retry", () => ({ retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()) }));
 jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
-  redisGetJson: jest.fn(),
-  redisSetJson: jest.fn(),
+  redisGetJsonRaw: jest.fn(),
+  redisSetJsonRaw: jest.fn(),
 }));
 jest.mock("../../modules/viewer/viewer.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),

@@ -144,6 +144,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
       smembers: jest.fn().mockResolvedValue(["bmad:cache:k1"]),
       zrange: jest.fn().mockResolvedValue(["bmad:cache:k1", "bmad:cache:k2"]),
       eval: jest.fn().mockResolvedValue(1),
+      incr: jest.fn().mockResolvedValue(7),
     };
 
     const mockFreshMockRedis = jest.fn().mockImplementation(() => freshMockInstance);
@@ -290,6 +291,34 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.del.mockResolvedValue(1);
     const count = await rc.redisDeleteByPrefix("pref");
     expect(count).toBe(1);
+  });
+
+  // 第 6 輪審查 GI/GF/GG：ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
+  it("adopts generation on ready, bumps on close, raw keys bypass generation", async () => {
+    const client = rc.getRedisClient() as any;
+    const handlers = Object.fromEntries(
+      client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
+    );
+    handlers.ready();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.incr).toHaveBeenCalledWith("bmad:cache-gen");
+    await rc.redisSetJson("k", { v: 1 }, 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g7:k", expect.any(String), "EX", 30);
+
+    handlers.close();
+    // close 後 redisReady=false，set 為 no-op；ready 回來世代再 INCR 採用
+    client.incr.mockResolvedValueOnce(9);
+    handlers.ready();
+    await Promise.resolve();
+    await Promise.resolve();
+    await rc.redisSetJson("k", { v: 2 }, 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
+
+    await rc.redisSetJsonRaw("state", { a: 1 }, 60);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:raw:state", expect.any(String), "EX", 60);
+    await rc.redisGetJsonRaw("state");
+    expect(client.get).toHaveBeenLastCalledWith("bmad:cache:raw:state");
   });
 
   it("redisDeleteBySuffix with matching keys", async () => {

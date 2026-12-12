@@ -464,8 +464,8 @@ describe("auth.routes", () => {
     } as any;
 
     prismaMock.$queryRaw.mockResolvedValueOnce([
-      { accessToken: "enc-1" },
-      { accessToken: "enc-2" },
+      { accessToken: "enc-1", refreshToken: "enc-r1" },
+      { accessToken: "enc-2", refreshToken: null },
     ]);
 
     await routesModule.logoutHandler(req, res);
@@ -474,7 +474,7 @@ describe("auth.routes", () => {
       expect.objectContaining({ values: ["viewer-4"] })
     );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
-    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-2"]);
+    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-r1", "enc-2"]); // 第 6 輪審查 GI/GE
   });
 
   it("logoutHandler still returns 200 when the Twitch revoke fails (M1)", async () => {

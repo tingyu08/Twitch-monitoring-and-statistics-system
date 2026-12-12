@@ -47,8 +47,8 @@ jest.mock("../../utils/db-retry", () => ({
 }));
 jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
-  redisGetJson: jest.fn(),
-  redisSetJson: jest.fn(),
+  redisGetJsonRaw: jest.fn(),
+  redisSetJsonRaw: jest.fn(),
 }));
 jest.mock("../../utils/esm-import", () => ({
   importPLimit: jest.fn(async () => ({
