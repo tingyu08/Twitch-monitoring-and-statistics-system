@@ -11,6 +11,7 @@ const mockApiClient = {
 jest.mock("../../db/prisma", () => ({
   prisma: {
     video: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    clip: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     viewerChannelVideo: {
       findMany: jest.fn().mockResolvedValue([]),
       deleteMany: jest.fn().mockResolvedValue({}),

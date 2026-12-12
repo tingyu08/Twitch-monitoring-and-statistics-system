@@ -311,6 +311,10 @@ export class TwurpleVideoService {
       let page = 0;
       let syncedCount = 0;
       let fetchedPages = 0;
+      // 第 6 輪審查 HV：完整抓取（未被 MAX_PAGES 截斷）時做差異刪除，
+      // 清掉已在 Twitch 刪除的 VOD
+      const fetchedIds: string[] = [];
+      let completedFetch = false;
 
       const normalizeThumbnail = (url?: string | null) => {
         if (!url) return null;
@@ -349,8 +353,10 @@ export class TwurpleVideoService {
         }>;
 
         if (data.length === 0) {
+          completedFetch = true;
           break;
         }
+        fetchedIds.push(...data.map((v) => v.id));
 
         await this.batchUpsertVideos(
           streamerId,
@@ -373,9 +379,31 @@ export class TwurpleVideoService {
 
         cursor = response?.pagination?.cursor;
         if (!cursor) {
+          completedFetch = true;
           break;
         }
         page++;
+      }
+
+      // HV：差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
+      if (completedFetch && syncedCount > 0) {
+        const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_CLEANUP, () =>
+          retryDatabaseOperation(() =>
+            prisma.video.deleteMany({
+              where: {
+                streamerId,
+                type: "archive",
+                twitchVideoId: { notIn: fetchedIds },
+              },
+            })
+          )
+        );
+        if (diffDelete.count > 0) {
+          logger.debug(
+            "TwitchVideo",
+            `Removed ${diffDelete.count} videos deleted on Twitch for streamer ${hashLogId(streamerId)}`
+          );
+        }
       }
 
       // 清理超過 90 天的影片（實況主用表格）
@@ -541,6 +569,9 @@ export class TwurpleVideoService {
       let page = 0;
       let syncedCount = 0;
       let fetchedPages = 0;
+      // 第 6 輪審查 HV：完整抓取時差異刪除已在 Twitch 刪除的剪輯
+      const fetchedIds: string[] = [];
+      let completedFetch = false;
 
       const normalizeThumbnail = (url?: string | null) => {
         if (!url) return null;
@@ -579,8 +610,10 @@ export class TwurpleVideoService {
         }>;
 
         if (data.length === 0) {
+          completedFetch = true;
           break;
         }
+        fetchedIds.push(...data.map((c) => c.id));
 
         await this.batchUpsertClips(
           streamerId,
@@ -604,9 +637,30 @@ export class TwurpleVideoService {
 
         cursor = response?.pagination?.cursor;
         if (!cursor) {
+          completedFetch = true;
           break;
         }
         page++;
+      }
+
+      // HV：差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
+      if (completedFetch && syncedCount > 0) {
+        const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_CLIPS_UPSERT, () =>
+          retryDatabaseOperation(() =>
+            prisma.clip.deleteMany({
+              where: {
+                streamerId,
+                twitchClipId: { notIn: fetchedIds },
+              },
+            })
+          )
+        );
+        if (diffDelete.count > 0) {
+          logger.debug(
+            "TwitchVideo",
+            `Removed ${diffDelete.count} clips deleted on Twitch for streamer ${hashLogId(streamerId)}`
+          );
+        }
       }
 
       if (syncedCount === 0) {
