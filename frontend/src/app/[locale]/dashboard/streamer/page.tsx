@@ -128,7 +128,7 @@ export default function StreamerDashboard() {
     }
 
     if (!authUser) {
-      setError("無法獲取資料");
+      setError(t("dashboardFetchFailed"));
       setLoading(false);
       setTimeout(() => router.push("/"), 1500);
       return;
@@ -142,7 +142,7 @@ export default function StreamerDashboard() {
     }
 
     authLogger.warn("Dashboard role mismatch", { userId: "viewerId" in authUser ? authUser.viewerId : null });
-    setError("目前登入的角色不是實況主");
+    setError(t("dashboardNotStreamer"));
     setLoading(false);
     setTimeout(() => router.push("/"), 1500);
   }, [authLoading, authUser, router]);
@@ -216,9 +216,9 @@ export default function StreamerDashboard() {
   if (error) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-4">
-        <p className="text-red-400 mb-4 text-xl">無法載入資料</p>
+        <p className="text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
         <p className="text-purple-300 dark:text-purple-400/70 mb-4">{error}</p>
-        <p className="text-purple-300/50 text-sm">正在返回首頁...</p>
+        <p className="text-purple-300/50 text-sm">{t("dashboardReturningHome")}</p>
       </div>
     );
   }

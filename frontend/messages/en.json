@@ -380,6 +380,12 @@
     "systemId": "System ID",
     "channelLink": "Channel Link",
     "quickActions": "Quick Actions",
+    "quickActionEditDesc": "Edit title, category, tags",
+    "quickActionRevenueDesc": "Subscription and Bits stats",
+    "dashboardFetchFailed": "Failed to load data",
+    "dashboardNotStreamer": "The signed-in role is not a streamer",
+    "dashboardLoadFailed": "Unable to load data",
+    "dashboardReturningHome": "Returning to home...",
     "manageSettings": "Manage Stream Settings",
     "viewRevenue": "View Revenue Analysis",
     "settingsEditor": {

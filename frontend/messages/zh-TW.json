@@ -371,6 +371,12 @@
     "systemId": "系統 ID",
     "channelLink": "頻道連結",
     "quickActions": "快速功能",
+    "quickActionEditDesc": "編輯標題、分類、標籤",
+    "quickActionRevenueDesc": "訂閱與 Bits 統計",
+    "dashboardFetchFailed": "無法獲取資料",
+    "dashboardNotStreamer": "目前登入的角色不是實況主",
+    "dashboardLoadFailed": "無法載入資料",
+    "dashboardReturningHome": "正在返回首頁...",
     "manageSettings": "管理實況設定",
     "viewRevenue": "查看收益分析",
     "settingsEditor": {

@@ -49,7 +49,7 @@ describe("ChannelVideosSection", () => {
     render(<ChannelVideosSection channelId="ch1" />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("streamer.pages.videos.loadFailed");
-    expect(screen.queryByText("最近 6 天無 VOD 資料")).not.toBeInTheDocument();
+    expect(screen.queryByText("streamer.pages.videos.noVideos")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
 
@@ -66,11 +66,11 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clips" }));
-    expect(await screen.findByText("尚無 Clips 資料")).toBeInTheDocument();
+    expect(await screen.findByText("streamer.pages.videos.noClips")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "VODs" }));
-    expect(await screen.findByText("最近 6 天無 VOD 資料")).toBeInTheDocument();
+    expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
 
@@ -107,7 +107,7 @@ describe("ChannelVideosSection", () => {
     resolveVideos({ data: [video] });
     await Promise.resolve();
     expect(screen.getByText("My Clip")).toBeInTheDocument();
-    expect(screen.queryByText("尚無 Clips 資料")).not.toBeInTheDocument();
+    expect(screen.queryByText("streamer.pages.videos.noClips")).not.toBeInTheDocument();
 
     // Switching back refetches VODs (the stale response was discarded, not cached).
     mockGetVideos.mockResolvedValueOnce({ data: [video] });

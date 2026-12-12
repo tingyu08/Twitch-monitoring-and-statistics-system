@@ -38,7 +38,7 @@ export function QuickActionsPanel({
             <span className="block text-white font-medium">
               {t("manageSettings")}
             </span>
-            <span className="text-xs text-gray-400">編輯標題、分類、標籤</span>
+            <span className="text-xs text-gray-400">{t("quickActionEditDesc")}</span>
           </div>
         </button>
 
@@ -76,7 +76,7 @@ export function QuickActionsPanel({
             <span className="block text-white font-medium">
               {t("viewRevenue")}
             </span>
-            <span className="text-xs text-gray-400">訂閱與 Bits 統計</span>
+            <span className="text-xs text-gray-400">{t("quickActionRevenueDesc")}</span>
           </div>
         </Link>
       </div>

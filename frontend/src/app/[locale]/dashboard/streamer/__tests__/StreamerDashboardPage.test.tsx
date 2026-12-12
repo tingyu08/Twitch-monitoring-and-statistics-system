@@ -184,7 +184,7 @@ describe("StreamerDashboardPage", () => {
     act(() => {
       jest.runAllTimers();
     });
-    expect(screen.getByText("無法載入資料")).toBeInTheDocument();
+    expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
     expect(mockPush).toHaveBeenCalledWith("/");
 
     mockAuthUser = { role: "viewer", viewerId: "viewer-1", displayName: "Viewer" };
@@ -192,7 +192,7 @@ describe("StreamerDashboardPage", () => {
     act(() => {
       jest.runAllTimers();
     });
-    expect(screen.getByText("目前登入的角色不是實況主")).toBeInTheDocument();
+    expect(screen.getByText("dashboardNotStreamer")).toBeInTheDocument();
     expect(mockWarn).toHaveBeenCalled();
   });
 
