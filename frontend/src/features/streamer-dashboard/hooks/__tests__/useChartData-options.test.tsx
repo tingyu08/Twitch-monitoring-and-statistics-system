@@ -32,7 +32,18 @@ describe('useChartData SWR options (HR)', () => {
   ])('%s does not disable stale revalidation', (_name, hook) => {
     renderHook(hook as () => unknown);
     const options = mockUseSWR.mock.calls[0][2];
-    expect(options.revalidateIfStale).not.toBe(false);
+    expect(options.revalidateIfStale).toBe(true);
     expect(options.dedupingInterval).toBe(30000);
+  });
+});
+
+describe('bootstrap seeded keys skip mount revalidation (HX)', () => {
+  it('seeded key gets revalidateIfStale=false, unseeded stays true', () => {
+    const { markBootstrapSeeded } = jest.requireActual('../useChartData') as typeof import('../useChartData');
+    markBootstrapSeeded(['/api/streamer/heatmap/30d']);
+    renderHook(() => useHeatmapData('30d'));
+    expect(mockUseSWR.mock.calls.at(-1)[2].revalidateIfStale).toBe(false);
+    renderHook(() => useHeatmapData('7d'));
+    expect(mockUseSWR.mock.calls.at(-1)[2].revalidateIfStale).toBe(true);
   });
 });

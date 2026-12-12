@@ -10,14 +10,32 @@ import type { TimeSeriesDataPoint, HeatmapCell, HeatmapResponse, SubscriptionTre
 import { chartLogger } from '@/lib/logger';
 
 export type ChartRange = '7d' | '30d' | '90d';
+
+// 第 6 輪審查 HX：bootstrap 以 mutate(key, data, false) 預填不會寫入
+// SWR 的 FETCH 時間戳，dedupingInterval 擋不到掛載重驗證，預填等於
+// 失效。記錄預填時間，30 秒內的鍵跳過掛載重驗證；其他區間/粒度
+// 維持 HR 行為（掛載重驗證）。
+const bootstrapSeededAt = new Map<string, number>();
+
+export function markBootstrapSeeded(keys: string[]): void {
+  const now = Date.now();
+  for (const key of keys) bootstrapSeededAt.set(key, now);
+}
+
+function shouldRevalidateIfStale(key: string | null): boolean {
+  if (!key) return true;
+  const seededAt = bootstrapSeededAt.get(key);
+  return !(seededAt !== undefined && Date.now() - seededAt < 30_000);
+}
 export type ChartGranularity = 'day' | 'week';
 
 /**
  * 使用 SWR 獲取時間序列資料
  */
 export function useTimeSeriesData(range: ChartRange, granularity: ChartGranularity, enabled = true) {
+  const key = enabled ? `/api/streamer/time-series/${range}/${granularity}` : null;
   const { data, error, isLoading, mutate } = useSWR<TimeSeriesDataPoint[]>(
-    enabled ? `/api/streamer/time-series/${range}/${granularity}` : null,
+    key,
     async () => {
       chartLogger.debug('Fetching time series data', { range, granularity });
       const response = await getStreamerTimeSeries(range, granularity);
@@ -25,9 +43,9 @@ export function useTimeSeriesData(range: ChartRange, granularity: ChartGranulari
     },
     {
       revalidateOnFocus: false,
-      // 第 6 輪審查 HR：不設 revalidateIfStale:false。bootstrap 只填
-      // 30d 鍵，其他區間/粒度在 SPA 工作階段內永遠不重抓會停在舊數字；
-      // 掛載重驗證由 dedupingInterval 擋重複請求。
+      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
+      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
+      revalidateIfStale: shouldRevalidateIfStale(key),
       revalidateOnReconnect: true,
       dedupingInterval: 30000, // 30秒內不重複請求
     }
@@ -45,8 +63,9 @@ export function useTimeSeriesData(range: ChartRange, granularity: ChartGranulari
  * 使用 SWR 獲取熱力圖資料
  */
 export function useHeatmapData(range: ChartRange, enabled = true) {
+  const key = enabled ? `/api/streamer/heatmap/${range}` : null;
   const { data, error, isLoading, mutate } = useSWR<HeatmapResponse>(
-    enabled ? `/api/streamer/heatmap/${range}` : null,
+    key,
     async () => {
       chartLogger.debug('Fetching heatmap data', { range });
       const response = await getStreamerHeatmap(range);
@@ -54,9 +73,9 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
     },
     {
       revalidateOnFocus: false,
-      // 第 6 輪審查 HR：不設 revalidateIfStale:false。bootstrap 只填
-      // 30d 鍵，其他區間/粒度在 SPA 工作階段內永遠不重抓會停在舊數字；
-      // 掛載重驗證由 dedupingInterval 擋重複請求。
+      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
+      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
+      revalidateIfStale: shouldRevalidateIfStale(key),
       revalidateOnReconnect: true,
       dedupingInterval: 30000,
     }
@@ -76,8 +95,9 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
  * 使用 SWR 獲取訂閱趨勢資料
  */
 export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
+  const key = enabled ? `/api/streamer/subscription-trend/${range}` : null;
   const { data, error, isLoading, mutate } = useSWR<SubscriptionTrendResponse>(
-    enabled ? `/api/streamer/subscription-trend/${range}` : null,
+    key,
     async () => {
       chartLogger.debug('Fetching subscription trend data', { range });
       const response = await getStreamerSubscriptionTrend(range);
@@ -85,9 +105,9 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     },
     {
       revalidateOnFocus: false,
-      // 第 6 輪審查 HR：不設 revalidateIfStale:false。bootstrap 只填
-      // 30d 鍵，其他區間/粒度在 SPA 工作階段內永遠不重抓會停在舊數字；
-      // 掛載重驗證由 dedupingInterval 擋重複請求。
+      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
+      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
+      revalidateIfStale: shouldRevalidateIfStale(key),
       revalidateOnReconnect: true,
       dedupingInterval: 30000,
     }

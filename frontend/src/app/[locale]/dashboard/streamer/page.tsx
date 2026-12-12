@@ -21,6 +21,7 @@ import {
   useTimeSeriesData,
   useHeatmapData,
   useSubscriptionTrendData,
+  markBootstrapSeeded,
   type ChartRange,
   type ChartGranularity,
 } from "@/features/streamer-dashboard/hooks/useChartData";
@@ -186,6 +187,12 @@ export default function StreamerDashboard() {
         );
         mutate(`/api/streamer/heatmap/${bootstrapChartRange}`, data.heatmap, false);
         mutate(`/api/streamer/subscription-trend/${bootstrapSubsRange}`, data.subscriptionTrend, false);
+        // 第 6 輪審查 HX：標記預填鍵，hook 掛載時跳過重驗證
+        markBootstrapSeeded([
+          `/api/streamer/time-series/${bootstrapChartRange}/${bootstrapGranularity}`,
+          `/api/streamer/heatmap/${bootstrapChartRange}`,
+          `/api/streamer/subscription-trend/${bootstrapSubsRange}`,
+        ]);
         setBootstrapLoaded(true);
       } catch (err) {
         authLogger.warn("Dashboard bootstrap failed", err);
