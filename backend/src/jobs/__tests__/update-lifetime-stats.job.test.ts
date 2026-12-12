@@ -295,6 +295,38 @@ describe("update-lifetime-stats.job", () => {
       expect(dates.map((d) => d.getTime())).not.toContain(todayUtc - 90 * dayMs);
     });
 
+    // 第 6 輪審查 EZ：stale 查詢加 LIMIT 封頂載入量，命中上限要 warn
+    it("caps the stale query with LIMIT 20000 after ORDER BY", async () => {
+      await run(false);
+
+      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+        sql: string;
+        values: unknown[];
+      };
+      expect(sql.sql).toMatch(/ORDER BY ls\."updatedAt" ASC[\s\S]*LIMIT \?\s*$/);
+      expect(sql.values).toContain(20000);
+    });
+
+    it("warns when stale pairs hit the limit", async () => {
+      ((prisma as any).$queryRaw as jest.Mock).mockImplementationOnce(async () => {
+        // 推過 stale 的 60% 時間預算（12 分鐘），讓處理第一批就停，
+        // 避免真的跑 400 批；warn 在收集階段就應發出
+        jest.setSystemTime(Date.now() + 13 * 60 * 1000);
+        return Array.from({ length: 20000 }, (_, i) => ({
+          viewerId: `v-stale-${i}`,
+          channelId: `ch-stale-${i}`,
+        }));
+      });
+
+      await run(false);
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("stale 配對達上限 20000")
+      );
+      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+    });
+
     it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
       ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-mismatch", channelId: "ch-mismatch" },

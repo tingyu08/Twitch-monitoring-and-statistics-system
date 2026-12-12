@@ -18,6 +18,12 @@ const BATCH_SIZE = 50;
 const TARGET_QUERY_BATCH_SIZE = 2000;
 const TARGET_FLUSH_SIZE = 5000;
 
+// 第 6 輪審查 EZ：stale 查詢的載入上限。首次部署/停機/連續逾時後不一致
+// 配對可接近全表，無 LIMIT 會整份載入記憶體（heap 上限 460MB）且 stale
+// 處理只用 60% 時間預算、載入大多白做。已按 updatedAt ASC 排序，沒輪到
+// 的隔天優先，不會 starvation。常數即可：這是記憶體安全閥，不是運維調參。
+const STALE_TARGET_LIMIT = 20000;
+
 // P0 Fix: 限制並行度，避免同時發送過多 DB 查詢
 const CONCURRENCY_LIMIT = 5;
 const MAX_RUNTIME_MS = Number(process.env.LIFETIME_UPDATE_MAX_RUNTIME_MS || 20 * 60 * 1000);
@@ -176,7 +182,14 @@ async function collectStaleTargets(
            AND (c.last_d IS NULL OR c.last_d::date < ${yesterdayUtcMidnight}::date)
          )
       ORDER BY ls."updatedAt" ASC, ls."viewerId" ASC, ls."channelId" ASC
+      LIMIT ${STALE_TARGET_LIMIT}
     `);
+    if (mismatched.length >= STALE_TARGET_LIMIT) {
+      logger.warn(
+        "CronJob",
+        `Lifetime Stats stale 配對達上限 ${STALE_TARGET_LIMIT}，可能還有剩餘，隔天依 updatedAt 優先處理`
+      );
+    }
     for (const row of mismatched) {
       appendPairTarget(targets, row.viewerId, row.channelId);
     }
