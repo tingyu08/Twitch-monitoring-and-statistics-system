@@ -96,6 +96,17 @@ jobs:
       - name: Test
         working-directory: frontend
         run: npm test -- --reporters=default --reporters=github-actions
+      # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
+      # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
+      # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。
+      - name: Build
+        working-directory: frontend
+        env:
+          BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx next build
 
   extension:
     runs-on: ubuntu-latest
@@ -124,11 +135,26 @@ jobs:
           VITE_API_BASE_URL: https://ci.example.invalid
         run: npm run build
 
+  # 第 6 輪審查 CM：部署相關的 shell 測試（入口腳本、latest-main 守衛）。
+  # deploy_entry.sh 需人工安裝到 VPS，CI 無法驗證線上那份；這裡只驗 repo 內的版本。
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test deploy_entry.sh
+        run: sh deploy/vps/__tests__/deploy_entry.test.sh
+      - name: Test latest-main guard
+        run: sh deploy/vps/__tests__/ci_latest_guard.test.sh
+
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: [backend]
     runs-on: ubuntu-latest
-    timeout-minutes: 40 # VPS 端可能排在 StockwiseAI 的部署後面，再加建置時間
+    # 第 6 輪審查 CM：VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
+    # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
+    # 仍會跑完健康檢查／回滾並寫 VPS 上的 ~/twitch-deploy.log（需人工安裝新版入口）。
+    timeout-minutes: 60
     concurrency:
       group: deploy-twitch-vps
       cancel-in-progress: false

@@ -20,7 +20,10 @@ cat >"$WORK/fakebin/docker" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
-  "compose build") [ "${FAKE_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
+  "compose build")
+    # 第 6 輪審查 CM：讓 ssh 斷線測試確定在 build 結束前 stdout 已經沒有讀端
+    [ -n "${FAKE_BUILD_SLEEP:-}" ] && sleep "$FAKE_BUILD_SLEEP"
+    [ "${FAKE_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "exec "*) [ "${FAKE_HEALTH:-ok}" = ok ] && exit 0; exit 1 ;;
   "inspect "*)
     n=$(cat "$FAKE_LOG.n" 2>/dev/null || echo 0)
@@ -46,7 +49,7 @@ setup() {
     printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy_entry.sh"
     FAKE_LOG="$WORK/docker-$1.log"
     export HOME FAKE_LOG
-    unset FAKE_BUILD_FAIL FAKE_HEALTH FAKE_RESTART HS
+    unset FAKE_BUILD_FAIL FAKE_BUILD_SLEEP FAKE_HEALTH FAKE_RESTART HS
 }
 
 run_entry() {
@@ -97,6 +100,40 @@ run_entry
 check "symlink 拒收 exit 非 0" '[ "$rc" != 0 ]'
 check "symlink 不動 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "symlink 不呼叫 docker" '[ ! -e "$FAKE_LOG" ]'
+
+# 第 6 輪審查 CM：模擬 CI 的 ssh 中途斷線：stdout 的讀端立刻關閉，之後寫 stdout 會
+# SIGPIPE/EPIPE。入口仍要跑完健康檢查／回滾，並把過程寫進 VPS 上的 log 檔。
+run_entry_disconnected() {
+    rc=0
+    export FAKE_BUILD_SLEEP=1
+    # 管線右側立刻關閉 stdin（讀端），左側的 exit code 寫到檔案
+    rm -f "$WORK/rc"
+    {
+        inner=0
+        tar -C "$PAYLOAD" -cf - . | PATH="$WORK/fakebin:$PATH" DEPLOY_HEALTH_SECONDS="${HS:-5}" \
+            DEPLOY_OBSERVE_SECONDS=0 sh "$HOME/bin/twitch-deploy-entry" 2>&1 || inner=$?
+        echo "$inner" >"$WORK/rc"
+    } | sh -c 'exec 0<&-; sleep 0'
+    rc=$(cat "$WORK/rc" 2>/dev/null || echo missing)
+}
+
+# 6. 斷線後成功部署：照常完成並寫入 REVISION
+setup disc-success
+run_entry_disconnected
+check "斷線成功部署 exit 0" '[ "$rc" = 0 ]'
+check "斷線成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION" 2>/dev/null)" = abc123 ]'
+check "斷線成功部署寫 log 檔" 'grep -q "部署完成：abc123" "$HOME/twitch-deploy.log"'
+
+# 7. 斷線後健康檢查失敗：仍要回滾
+setup disc-unhealthy
+HS=0
+export FAKE_HEALTH=fail
+run_entry_disconnected
+check "斷線不健康 exit 非 0" '[ "$rc" != 0 ]'
+check "斷線不健康回滾映像" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
+check "斷線不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "斷線不健康回滾後再 compose up" '[ "$(grep -c "^compose up" "$FAKE_LOG")" = 2 ]'
+check "斷線不健康 log 檔記錄回滾" 'grep -q "回滾到上一版" "$HOME/twitch-deploy.log"'
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES 項失敗"

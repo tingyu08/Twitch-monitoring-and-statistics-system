@@ -31,7 +31,28 @@ HEALTH_SECONDS=${DEPLOY_HEALTH_SECONDS:-180}
 # 容器重啟或健康檢查失敗就回滾，而不是已寫 REVISION 才崩。
 OBSERVE_SECONDS=${DEPLOY_OBSERVE_SECONDS:-90}
 
-log() { echo "[deploy $(date -u +%H:%M:%S)] $*"; }
+# 第 6 輪審查 CM：CI 的 ssh 連線可能在部署中途斷掉（job timeout、runner 中斷）。此後寫
+# stdout 會收到 SIGPIPE，sh 預設直接結束 → 已換上新版卻跳過健康檢查／觀察期／回滾。
+# 忽略 SIGPIPE/SIGHUP 讓寫入只回傳錯誤；log() 吞掉寫入失敗並同時寫 VPS 上的 log 檔，
+# 斷線後仍可從 log 檔追蹤結果。換上新版之後的 docker 輸出也只寫 log 檔（見 run_logged）。
+trap '' PIPE HUP
+LOG_FILE=${DEPLOY_LOG_FILE:-$HOME/twitch-deploy.log}
+# 簡單輪替：超過約 1 MB 就留一份 .1，避免無限增長
+if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE")" -gt 1048576 ]; then
+    mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+fi
+
+log() {
+    line="[deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
+    printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null || true
+    printf '%s\n' "$line" 2>/dev/null || true
+}
+
+# 第 6 輪審查 CM：換上新版之後的指令，輸出只寫 log 檔，不經 ssh stdout；
+# 避免斷線時指令本身因 EPIPE/SIGPIPE 失敗而誤判（例如 compose up 誤觸回滾）。
+run_logged() {
+    "$@" >>"$LOG_FILE" 2>&1
+}
 
 healthy() {
     elapsed=0
@@ -71,11 +92,16 @@ restore_src() {
 
 rollback() {
     log "新版健康檢查失敗，回滾到上一版"
-    docker logs --tail 40 "$SERVICE" 2>&1 || true
+    # 第 6 輪審查 CM：先收進變數再經 log() 輸出，stdout 斷線也不影響回滾
+    container_logs=$(docker logs --tail 40 "$SERVICE" 2>&1) || true
+    log "容器最後 40 行 log：
+$container_logs"
     restore_src
     if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
         docker tag "$IMAGE:previous" "$IMAGE:latest"
-        docker compose up -d --no-build --no-deps "$SERVICE"
+        # 第 6 輪審查 CM：compose up 失敗也繼續走健康檢查與 exit 1，不讓 set -e 中途結束
+        run_logged docker compose up -d --no-build --no-deps "$SERVICE" \
+            || log "回滾的 compose up 失敗"
         if healthy; then
             log "已回滾，上一版運作正常"
         else
@@ -106,7 +132,7 @@ main() {
     # 和同機的 StockwiseAI 共用同一把部署鎖：2C2G 的機器同時建兩個映像容易記憶體不足，
     # 兩次 push 接連觸發時也會排隊，不會有兩個部署同時動同一份檔案
     exec 9>"$HOME/.stockwise-deploy.lock"
-    flock -w 1800 9 || { echo "等不到上一次部署結束，放棄"; exit 1; }
+    flock -w 1800 9 || { log "等不到上一次部署結束，放棄"; exit 1; }
 
     extract_release
 
@@ -133,12 +159,12 @@ main() {
     fi
 
     log "換上新版"
-    docker compose up -d --no-build --no-deps "$SERVICE" || rollback
+    run_logged docker compose up -d --no-build --no-deps "$SERVICE" || rollback
 
     healthy_and_stable || rollback
 
     echo "$revision" > "$APP/REVISION"
-    docker image prune -f >/dev/null
+    run_logged docker image prune -f || true
     log "部署完成：$revision"
 }
 

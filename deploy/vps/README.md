@@ -5,7 +5,7 @@
   `docker compose build/up`、健康檢查、觀察期，失敗回滾。所有部署邏輯只在這一份。
 - `deploy.sh`：手動重新部署的薄包裝，把 release 目錄打成 tar 餵給已安裝的入口，
   本身不含部署邏輯。
-- `__tests__/deploy_entry.test.sh`：用假 `docker` 跑入口腳本的 shell 測試
+- `__tests__/deploy_entry.test.sh`：用假 `docker` 跑入口腳本的 shell 測試（CI 的 `deploy-scripts` job 會跑）
   （`sh deploy/vps/__tests__/deploy_entry.test.sh`）。
 
 ## 安全模型（第 6 輪審查 CA）
@@ -43,6 +43,19 @@ sh -n ~/bin/twitch-deploy-entry
   `restrict,command="sh /home/ubuntu/bin/twitch-deploy-entry" ssh-ed25519 ...`。
 - `~/bin` 與 `~/bin/twitch-deploy-entry` 只有 `ubuntu` 可寫（`chmod 755`/`644`
   以下、擁有者 `ubuntu`）。
+
+## ssh 斷線與部署 log（第 6 輪審查 CM）
+
+CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署鎖 30 + 建置 + 健康 3
++ 觀察 1.5 + 健康 3 + 回滾健康 3 分鐘）。若 ssh 仍中途斷線（timeout、runner 中斷），
+入口腳本忽略 SIGPIPE/SIGHUP，會繼續跑完健康檢查、觀察期與回滾；CI 端看不到結果時，
+到 VPS 查 `~/twitch-deploy.log`（超過約 1 MB 時輪替成 `.1`）。換上新版之後的
+`docker compose up` 等輸出只寫這個 log 檔。
+
+**此行為需要人工把新版 `deploy_entry.sh` 安裝到 VPS 才會生效**（步驟同上）。
+
+CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的兩支 shell 測試，但只驗 repo 內的
+版本，不會驗證 VPS 上已安裝的那份。
 
 ## 手動重新部署
 
