@@ -142,8 +142,8 @@ describe("CacheManager", () => {
     });
 
     it("should promote recently accessed entries (LRU reorder)", () => {
-      // tiny cache that can hold ~2 items
-      const tinyCache = new CacheManager(0.0005);
+      // tiny cache（第 6 輪審查 DS N2：每筆含 ~300B 固定開銷，單筆上限 25%，需放大才能容納）
+      const tinyCache = new CacheManager(0.0015);
       tinyCache.set("a", "1".repeat(20));
       tinyCache.set("b", "2".repeat(20));
 
@@ -702,6 +702,62 @@ describe("CacheManager", () => {
       const statsAfter = cache.getStats();
       expect(statsAfter.memoryUsage).toBeGreaterThan(statsBefore.memoryUsage);
       expect(statsAfter.itemCount).toBe(1);
+    });
+  });
+
+  // ========== 第 6 輪審查 DS N2：容量計入 key 與固定開銷、lookup 不建索引 ==========
+
+  describe("entry overhead accounting (round 6 DS N2)", () => {
+    it("counts key length and fixed per-entry overhead, not only value size", () => {
+      const small = new CacheManager(10);
+      small.set("k", true);
+      const shortKeyUsage = small.getStats().memoryUsage;
+      // boolean value 估 16B；加上 key 與固定開銷後明顯大於 value 本身
+      expect(shortKeyUsage).toBeGreaterThanOrEqual(16 + 2 + 300);
+
+      const longKey = "lookup:viewer:" + "x".repeat(100);
+      small.set(longKey, true);
+      expect(small.getStats().memoryUsage - shortKeyUsage).toBe(16 + longKey.length * 2 + 300);
+      small.clear();
+    });
+
+    it("bounds many tiny sentinel entries by the memory cap", () => {
+      const tiny = new CacheManager(0.01); // ~10KB
+      for (let i = 0; i < 1000; i++) {
+        tiny.set(`lookup:viewer:${i}`, "__NULL__");
+      }
+      const stats = tiny.getStats();
+      expect(stats.memoryUsage).toBeLessThanOrEqual(tiny.getMaxMemoryBytes());
+      // 每筆至少 ~300B overhead，10KB 上限最多容納數十筆，而非 1000 筆
+      expect(stats.itemCount).toBeLessThan(50);
+      tiny.clear();
+    });
+
+    it("does not build prefix/lastSegment indexes for lookup keys but still deletes them", () => {
+      const c = new CacheManager(10);
+      const internals = c as unknown as {
+        prefixIndex: Map<string, Set<string>>;
+        lastSegmentIndex: Map<string, Set<string>>;
+      };
+
+      c.set("lookup:channel:foo", "__NULL__");
+      c.set("viewer:1:foo", "v");
+      expect(internals.prefixIndex.has("lookup:")).toBe(false);
+      expect(internals.lastSegmentIndex.get(":foo")).toEqual(new Set(["viewer:1:foo"]));
+
+      // 走索引的 deleteSuffix 也要刪到未建索引的 lookup key
+      expect(c.deleteSuffix(":foo")).toBe(2);
+      expect(c.get("lookup:channel:foo")).toBeNull();
+
+      c.set("lookup:viewer:a", "x");
+      c.set("lookup:viewer:b", "y");
+      expect(c.deletePattern("lookup:viewer:")).toBe(2);
+
+      c.set("lookup:viewer:c", "z");
+      c.delete("lookup:viewer:c");
+      expect(c.getStats().itemCount).toBe(0);
+      expect(c.getStats().memoryUsage).toBe(0);
+      c.clear();
     });
   });
 

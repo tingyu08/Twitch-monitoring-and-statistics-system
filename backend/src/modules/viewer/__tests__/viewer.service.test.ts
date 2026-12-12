@@ -590,7 +590,8 @@ describe("viewer.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     });
 
-    it("uses summary rows and keeps local live rows when Twitch returns empty", async () => {
+    // 第 6 輪審查 DS N1：請求路徑不再打 Helix 校正，直播狀態直接採用 channels 表 COALESCE 結果
+    it("uses summary rows live status without calling Helix", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
           viewerId: "viewer-1",
@@ -611,7 +612,6 @@ describe("viewer.service", () => {
           updatedAt: new Date("2026-02-01T01:00:00.000Z"),
         },
       ]);
-      twitch.getStreamsByUserIds.mockResolvedValue([]);
       prisma.$executeRaw.mockResolvedValue(1);
 
       const result = await getFollowedChannels("viewer-1");
@@ -622,55 +622,14 @@ describe("viewer.service", () => {
         id: "c-live",
         isLive: true,
         viewerCount: 99,
+        category: "Gaming",
       });
-      expect(log.warn).toHaveBeenCalledWith(
-        "ViewerService",
-        "Twitch 回傳空的直播清單，但本地仍有直播中頻道，略過直播狀態校正"
-      );
+      expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
+      // 僅背景 summary stats sync 一次寫入，無直播快照改寫
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     });
 
-    it("returns summary rows when Twitch live reconciliation throws", async () => {
-      prisma.$queryRaw.mockResolvedValue([
-        {
-          viewerId: "viewer-reconcile-err",
-          channelId: "c-live",
-          twitchChannelId: "tw-live",
-          channelName: "live",
-          displayName: "Live",
-          avatarUrl: "a",
-          category: "Gaming",
-          isLive: 1,
-          viewerCount: 99,
-          streamStartedAt: new Date("2026-02-01T01:00:00.000Z"),
-          lastWatched: new Date("2026-02-01T00:00:00.000Z"),
-          totalWatchMin: 50,
-          messageCount: 10,
-          isExternal: 0,
-          followedAt: new Date("2025-01-01T00:00:00.000Z"),
-          updatedAt: new Date("2026-02-01T01:00:00.000Z"),
-        },
-      ]);
-      twitch.getStreamsByUserIds.mockRejectedValueOnce(new Error("twitch down"));
-      prisma.$executeRaw.mockResolvedValue(1);
-
-      const result = await getFollowedChannels("viewer-reconcile-err");
-      await flushAsync();
-
-      expect(result[0]).toMatchObject({
-        id: "c-live",
-        isLive: true,
-        viewerCount: 99,
-      });
-      expect(log.warn).toHaveBeenCalledWith(
-        "ViewerService",
-        "校正追蹤頻道直播狀態失敗",
-        expect.any(Error)
-      );
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    });
-
-    it("reconciles changed live status and refreshes summary rows", async () => {
+    it("does not rewrite summary live snapshots on the request path", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
           viewerId: "viewer-1",
@@ -691,6 +650,7 @@ describe("viewer.service", () => {
           updatedAt: new Date("2026-02-02T01:00:00.000Z"),
         },
       ]);
+      // 即使 Helix 會回傳開台，也不應在請求路徑被呼叫或改寫 summary
       twitch.getStreamsByUserIds.mockResolvedValue([
         {
           userId: "tw1",
@@ -706,11 +666,12 @@ describe("viewer.service", () => {
 
       expect(result[0]).toMatchObject({
         id: "c1",
-        isLive: true,
-        viewerCount: 123,
-        category: "Valorant",
+        isLive: false,
+        viewerCount: 0,
+        category: "Old",
       });
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     });
 
     it("falls back to source query and persists summary when summary rows are empty", async () => {
@@ -1024,7 +985,7 @@ describe("viewer.service", () => {
       expect(result[0].category).toBe("Just Chatting");
     });
 
-    it("reconciles mixed Twitch IDs without writing unchanged snapshots", async () => {
+    it("maps mixed Twitch IDs from summary rows without Helix or snapshot writes", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
           viewerId: "viewer-mixed-live",
@@ -1033,7 +994,7 @@ describe("viewer.service", () => {
           channelName: "live",
           displayName: "Live",
           avatarUrl: "a",
-          category: "Old",
+          category: "",
           isLive: 1,
           viewerCount: 100,
           streamStartedAt: new Date("2026-02-01T01:00:00.000Z"),
@@ -1063,20 +1024,17 @@ describe("viewer.service", () => {
           updatedAt: new Date("2026-02-01T01:00:00.000Z"),
         },
       ]);
-      twitch.getStreamsByUserIds.mockResolvedValue([
-        {
-          userId: "tw-live",
-          viewerCount: 100,
-          startedAt: new Date("2026-02-01T01:00:00.000Z"),
-          gameName: "",
-        },
-      ]);
       prisma.$executeRaw.mockResolvedValue(1);
 
       const result = await getFollowedChannels("viewer-mixed-live");
       await flushAsync();
 
+      expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
       expect(result).toHaveLength(2);
+      expect(result.find((channel) => channel.id === "c-live")).toMatchObject({
+        isLive: true,
+        viewerCount: 100,
+      });
       expect(result.find((channel) => channel.id === "c-live")?.category).toBe("Just Chatting");
       expect(result.find((channel) => channel.id === "c-local")?.isLive).toBe(false);
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);

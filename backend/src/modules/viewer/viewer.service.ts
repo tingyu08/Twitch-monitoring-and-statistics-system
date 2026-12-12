@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
-import { twurpleHelixService } from "../../services/twitch-helix.service";
 import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 
 async function getOrSetWithOptionalTags<T>(
@@ -402,8 +401,11 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
         const summaryRows = await fetchSummaryRows(viewerId);
 
         if (summaryRows.length > 0) {
-          const reconciledRows = await reconcileLiveStatus(summaryRows);
-          const mapped = mapSummaryRowsToFollowedChannels(reconciledRows);
+          // 第 6 輪審查 DS N1：請求路徑不再同步打 Helix 校正直播狀態並改寫全體觀眾 summary 列
+          // （會觸發大範圍寫入與快取近乎每分鐘被清）。直播狀態以 channels 表為準：
+          // update-live-status job 每分鐘維護，fetchSummaryRows 已 COALESCE(c.*, vcs.*)，
+          // 新鮮度上限為 job 週期 + 本快取 TTL，與先前（快取命中時同樣不校正）一致。
+          const mapped = mapSummaryRowsToFollowedChannels(summaryRows);
           const sorted = sortFollowedChannels(mapped);
 
           // 背景同步 summary 表的 messageCount/totalWatchMin，避免 LEFT JOIN 失效時顯示舊值
@@ -556,84 +558,6 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   } catch (error) {
     logger.debug("ViewerService", "viewer_channel_summary 尚未就緒，改用來源查詢回退", error);
     return [];
-  }
-}
-
-async function reconcileLiveStatus(rows: ViewerChannelSummaryRow[]): Promise<ViewerChannelSummaryRow[]> {
-  const twitchIds = Array.from(
-    new Set(rows.map((row) => row.twitchChannelId).filter((id): id is string => Boolean(id)))
-  );
-
-  if (twitchIds.length === 0) {
-    return rows;
-  }
-
-  try {
-    const streams = await twurpleHelixService.getStreamsByUserIds(twitchIds);
-    const existingLiveCount = rows.reduce((count, row) => count + (Boolean(row.isLive) ? 1 : 0), 0);
-
-    // 若 Twitch 回傳空清單但目前有既有直播中資料，視為暫時不一致，避免整批誤判為關台
-    if (streams.length === 0 && existingLiveCount > 0) {
-        logger.warn(
-          "ViewerService",
-          "Twitch 回傳空的直播清單，但本地仍有直播中頻道，略過直播狀態校正"
-        );
-      return rows;
-    }
-
-    const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
-
-    const changedRows: Array<{
-      channelId: string;
-      isLive: boolean;
-      viewerCount: number;
-      streamStartedAt: Date | null;
-      category: string;
-    }> = [];
-
-    const reconciled = rows.map((row) => {
-      const stream = row.twitchChannelId ? streamMap.get(row.twitchChannelId) : undefined;
-      const nextIsLive = Boolean(stream);
-      const nextViewerCount = stream?.viewerCount ?? 0;
-      const nextStartedAt = stream?.startedAt ?? null;
-      const nextCategory = stream?.gameName || "Just Chatting";
-
-      const currentIsLive = Boolean(row.isLive);
-      const currentViewerCount = row.viewerCount ?? 0;
-      const currentStartedAt = normalizeComparableDate(row.streamStartedAt);
-      const nextStartedTs = normalizeComparableDate(nextStartedAt);
-
-      if (
-        currentIsLive !== nextIsLive ||
-        currentViewerCount !== nextViewerCount ||
-        currentStartedAt !== nextStartedTs
-      ) {
-        changedRows.push({
-          channelId: row.channelId,
-          isLive: nextIsLive,
-          viewerCount: nextViewerCount,
-          streamStartedAt: nextStartedAt,
-          category: nextCategory,
-        });
-      }
-
-      return {
-        ...row,
-        isLive: nextIsLive,
-        viewerCount: nextIsLive ? nextViewerCount : 0,
-        streamStartedAt: nextStartedAt,
-        category: nextCategory,
-      };
-    });
-
-    if (changedRows.length > 0) {
-      await refreshViewerChannelSummaryForChannels(changedRows);
-    }
-
-    return reconciled;
-  } catch (error) {
-    logger.warn("ViewerService", "校正追蹤頻道直播狀態失敗", error);
-    return rows;
   }
 }
 
