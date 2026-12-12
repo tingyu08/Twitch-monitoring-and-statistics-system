@@ -30,6 +30,12 @@ export class ViewerLifetimeStatsService {
         throw new LifetimeStatsChannelNotFoundError(channelId);
       }
       stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
+    } else if (stat.trackingDays === 0 || stat.mostActiveMonth === null) {
+      // 第 6 輪審查 CY：heartbeat / 訊息 flush 的增量 INSERT 只寫總量，trackingDays、
+      // streak、activeDays、mostActiveMonth 等留 0/NULL，要等每日 job 才補齊（最多約 26 小時）。
+      // 列存在但未完整彙總時就地彙總一次；有任何活動日的彙總結果 trackingDays >= 1 且
+      // mostActiveMonth 非 NULL，之後讀取直接命中，不會每次重算。
+      stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
     }
 
     if (!stat) {

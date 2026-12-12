@@ -127,6 +127,51 @@ describe("ViewerLifetimeStatsService", () => {
     expect(prisma.channel.findUnique).not.toHaveBeenCalled();
   });
 
+  // 第 6 輪審查 CY：增量 INSERT 產生的半初始化列（trackingDays=0 / mostActiveMonth NULL）
+  // 要就地彙總後回傳，不能把 0 值直接給足跡頁
+  it.each([
+    ["trackingDays is 0", { trackingDays: 0 }],
+    ["mostActiveMonth is null", { mostActiveMonth: null }],
+  ])("re-aggregates a half-initialized row when %s", async (_label, partial) => {
+    const halfInitialized = {
+      ...baseStat,
+      trackingDays: 0,
+      longestStreakDays: 0,
+      currentStreakDays: 0,
+      activeDaysLast30: 0,
+      activeDaysLast90: 0,
+      mostActiveMonth: "2025-01",
+      mostActiveMonthCount: 0,
+      ...partial,
+    };
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(halfInitialized);
+    (lifetimeStatsAggregator.aggregateStatsWithChannel as jest.Mock).mockResolvedValue(baseStat);
+    (badgeService.checkBadges as jest.Mock).mockReturnValue([]);
+
+    const result = await service.getStats("v1", "c1");
+
+    expect(lifetimeStatsAggregator.aggregateStatsWithChannel).toHaveBeenCalledWith("v1", "c1");
+    expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+    expect(badgeService.checkBadges).toHaveBeenCalledWith(baseStat);
+    expect(result).toEqual(
+      expect.objectContaining({
+        lifetimeStats: expect.objectContaining({
+          loyalty: { trackingDays: 20, longestStreakDays: 7, currentStreakDays: 2 },
+          activity: expect.objectContaining({ mostActiveMonth: "2025-01" }),
+        }),
+      })
+    );
+  });
+
+  it("does not re-aggregate a fully aggregated row", async () => {
+    (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(baseStat);
+    (badgeService.checkBadges as jest.Mock).mockReturnValue([]);
+
+    await service.getStats("v1", "c1");
+
+    expect(lifetimeStatsAggregator.aggregateStatsWithChannel).not.toHaveBeenCalled();
+  });
+
   it("caps and rounds radar scores at expected thresholds", () => {
     const radar = (service as any).calculateRadarScores({
       ...baseStat,
