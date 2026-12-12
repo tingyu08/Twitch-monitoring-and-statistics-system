@@ -23,8 +23,11 @@ export async function GET(request: NextRequest) {
   const clientId = process.env.TWITCH_CLIENT_ID || process.env.NEXT_PUBLIC_TWITCH_CLIENT_ID;
 
   if (!clientId) {
+    // 第 6 輪審查 DB：原本無聲導回且參數名用錯（首頁只讀 authError），使用者看不到任何提示。
+    // 改成留 server log 並導回 authError=server_config，與 callback 缺設定時一致。
+    console.error("[Auth Login] TWITCH_CLIENT_ID is not configured");
     const missingClientIdResponse = NextResponse.redirect(
-      new URL("/?error=missing_client_id", request.url)
+      new URL("/?authError=server_config", request.url)
     );
     missingClientIdResponse.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
     return missingClientIdResponse;

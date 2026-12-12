@@ -107,4 +107,33 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     }
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
+
+  // 第 6 輪審查 DB：上游 fetch 要帶逾時 signal，逾時回 504 並留 log
+  it("passes a timeout signal upstream and maps timeouts to 504", async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+    const fetchMock = jest.fn((_url: string, _init: { signal?: AbortSignal }) =>
+      Promise.reject(
+        Object.assign(new Error("The operation was aborted due to timeout"), {
+          name: "TimeoutError",
+        })
+      )
+    );
+    global.fetch = fetchMock as never;
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      body: { error: string };
+    };
+
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init.signal).toBeDefined();
+    }
+    expect(response.status).toBe(504);
+    expect(response.body).toEqual({ error: "Upstream timeout" });
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: "timeout",
+      message: "The operation was aborted due to timeout",
+    });
+  });
 });

@@ -70,7 +70,9 @@ function LandingPageContent() {
                 ? t("home.authErrors.callbackException")
                 : authError === "invalid_grant" // 第 6 輪審查 CN
                   ? t("home.authErrors.invalidGrant")
-                  : t("home.authErrors.unknown")}
+                  : authError === "server_config" // 第 6 輪審查 DB
+                    ? t("home.authErrors.serverConfig")
+                    : t("home.authErrors.unknown")}
           </p>
         </div>
       )}

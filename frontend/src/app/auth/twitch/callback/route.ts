@@ -3,6 +3,9 @@ import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
+// 第 6 輪審查 DB：交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
+const EXCHANGE_TIMEOUT_MS = 10_000;
+
 function withNoStore(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
   return response;
@@ -57,6 +60,7 @@ export async function GET(request: NextRequest) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ code, redirectUri }),
+      signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS),
     });
 
     if (!exchangeResponse.ok) {
@@ -106,6 +110,13 @@ export async function GET(request: NextRequest) {
     response.cookies.delete("twitch_auth_state");
     return withNoStore(response);
   } catch (err) {
+    // 第 6 輪審查 DB：交換逾時視為交換失敗，導回首頁顯示對應提示
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      console.error("[Auth Callback] Token exchange timed out");
+      return withNoStore(
+        NextResponse.redirect(new URL("/?authError=exchange_failed", request.url))
+      );
+    }
     console.error("[Auth Callback] Error building redirect URL:", err);
     return withNoStore(NextResponse.redirect(new URL("/?authError=server_error", request.url)));
   }

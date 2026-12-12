@@ -129,6 +129,14 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.invalidGrant")).toBeInTheDocument();
       });
 
+      // 第 6 輪審查 DB：缺 Twitch client ID 等伺服器設定錯誤要有對應提示
+      mockGet.mockReturnValue("server_config");
+      rerender(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrors.serverConfig")).toBeInTheDocument();
+      });
+
       mockGet.mockReturnValue("something_else");
       rerender(<LandingPage />);
 

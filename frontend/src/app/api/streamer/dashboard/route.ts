@@ -3,7 +3,14 @@ import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
+// 第 6 輪審查 DB：上游 fetch 沒有逾時，後端卡住時整頁圖表一直轉圈；逾時回 504
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
 type UpstreamError = Error & { status?: number; retryAfter?: string | null };
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
 
 export async function GET(request: Request) {
   const backendOrigin = resolveBackendOrigin();
@@ -32,6 +39,7 @@ export async function GET(request: Request) {
         headers,
         // 第 6 輪審查 BZ：請求帶使用者 cookie，不可寫入 Next Data Cache（跨使用者共用）。
         cache: "no-store",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -93,8 +101,10 @@ export async function GET(request: Request) {
   } catch (error) {
     const upstream = error as UpstreamError | null;
     const upstreamStatus = upstream?.status;
-    const passthroughStatus =
-      upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
+    const timedOut = isTimeoutError(error);
+    const passthroughStatus = timedOut
+      ? 504
+      : upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
         ? upstreamStatus
         : 500;
     const headers: Record<string, string> = {
@@ -105,7 +115,7 @@ export async function GET(request: Request) {
     }
     // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
     console.error("[Streamer Dashboard] Upstream request failed", {
-      status: upstreamStatus ?? null,
+      status: upstreamStatus ?? (timedOut ? "timeout" : null),
       message: error instanceof Error ? error.message : String(error),
     });
     return NextResponse.json(
@@ -117,7 +127,9 @@ export async function GET(request: Request) {
               ? "Too many requests"
               : passthroughStatus === 403
                 ? "Forbidden"
-                : "Dashboard bootstrap failed",
+                : passthroughStatus === 504
+                  ? "Upstream timeout"
+                  : "Dashboard bootstrap failed",
       },
       {
         status: passthroughStatus,

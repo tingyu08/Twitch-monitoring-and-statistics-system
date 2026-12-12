@@ -28,17 +28,15 @@ function extractQueryHandler(prisma: Record<string, unknown>) {
   const extendMock = prisma.$extends as jest.Mock;
   const extension = extendMock.mock.calls[0][0] as {
     query: {
-      $allModels: {
-        $allOperations: (opts: {
-          model: string | undefined;
-          operation: string;
-          args: unknown;
-          query: (args: unknown) => Promise<unknown>;
-        }) => Promise<unknown>;
-      };
+      $allOperations: (opts: {
+        model: string | undefined;
+        operation: string;
+        args: unknown;
+        query: (args: unknown) => Promise<unknown>;
+      }) => Promise<unknown>;
     };
   };
-  return extension.query.$allModels.$allOperations.bind(extension.query.$allModels);
+  return extension.query.$allOperations.bind(extension.query);
 }
 
 // 使用 Date.now spy 執行查詢 handler，回傳對應時長
@@ -204,6 +202,31 @@ describe("query extension handler – core behaviour", () => {
     expect(allSlowLogs.map((c) => c[1])).toContainEqual(expect.stringContaining("Raw."));
   });
 
+  // 第 6 輪審查 DB：失敗的查詢也要計時並進慢查詢 log，且原錯誤照常往外丟
+  it("should record duration and slow log for failed queries, then rethrow", async () => {
+    let call = 0;
+    const dateSpy = jest.spyOn(Date, "now").mockImplementation(() => (call++ === 0 ? 0 : 250));
+    const failure = new Error("statement timeout");
+    try {
+      await expect(
+        handler({
+          model: "Stream",
+          operation: "aggregate",
+          args: {},
+          query: jest.fn().mockRejectedValue(failure),
+        })
+      ).rejects.toBe(failure);
+    } finally {
+      dateSpy.mockRestore();
+    }
+    expect(localRecordDuration).toHaveBeenCalledWith(250);
+    expect(localWarn).toHaveBeenCalledWith(
+      "SlowQuery",
+      expect.stringContaining("Stream.aggregate took 250ms"),
+      expect.objectContaining({ model: "Stream", action: "aggregate", duration: 250 })
+    );
+  });
+
   it("should return the query result", async () => {
     const fakeQuery = jest.fn().mockResolvedValue("my-result");
     let call = 0;
@@ -367,5 +390,50 @@ describe("SLOW_QUERY_TOP_N aggregation mode", () => {
       (c) => c[0] === "SlowQuery" && String(c[1]).includes("Top")
     );
     expect(topNLogs.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// 第 6 輪審查 DB：用真的 PrismaClient 驗證 raw 查詢（model 為 $none）也會經過 extension。
+// 舊版掛在 $allModels 底下，Prisma 執行期明確排除 $none，raw SQL 完全不進指標與慢查詢 log。
+// 連線目標是不存在的埠，查詢會失敗，順便驗證失敗查詢也會計時。
+describe("query extension – real Prisma client covers raw queries", () => {
+  let localRecordDuration: jest.Mock;
+  let client: {
+    $queryRawUnsafe: (sql: string) => Promise<unknown>;
+    $executeRawUnsafe: (sql: string) => Promise<unknown>;
+  };
+  let base: { $disconnect: () => Promise<void> };
+
+  beforeAll(() => {
+    jest.resetModules();
+    localRecordDuration = jest.fn();
+    jest.doMock("../../utils/logger", () => ({
+      logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn() },
+    }));
+    jest.doMock("../query-metrics", () => ({ recordQueryDuration: localRecordDuration }));
+    (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
+
+    jest.isolateModules(() => {
+      /* eslint-disable @typescript-eslint/no-require-imports */
+      const { PrismaClient } = require("@prisma/client");
+      const { PrismaPg } = require("@prisma/adapter-pg");
+      const { setupSlowQueryLogger } = require("../slow-query-logger");
+      /* eslint-enable @typescript-eslint/no-require-imports */
+      base = new PrismaClient({
+        adapter: new PrismaPg({ connectionString: "postgresql://u:p@127.0.0.1:1/none" }),
+      });
+      client = setupSlowQueryLogger(base, 1000);
+    });
+  });
+
+  afterAll(async () => {
+    await base.$disconnect().catch(() => undefined);
+    (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
+  });
+
+  it("records duration for $queryRawUnsafe and $executeRawUnsafe even when they fail", async () => {
+    await expect(client.$queryRawUnsafe("SELECT 1")).rejects.toBeDefined();
+    await expect(client.$executeRawUnsafe("SELECT 1")).rejects.toBeDefined();
+    expect(localRecordDuration).toHaveBeenCalledTimes(2);
   });
 });

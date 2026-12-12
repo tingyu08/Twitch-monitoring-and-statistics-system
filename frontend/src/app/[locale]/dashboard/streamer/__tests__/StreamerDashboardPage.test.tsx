@@ -357,6 +357,33 @@ describe("StreamerDashboardPage", () => {
     expect(screen.queryByText("allHidden")).not.toBeInTheDocument();
   });
 
+  // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 SWR 自行重抓）
+  it("aborts a hanging bootstrap after the timeout and falls back to per-chart fetching", async () => {
+    let bootstrapSignal: AbortSignal | undefined;
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      (_url: string, init: { signal?: AbortSignal }) =>
+        new Promise((_, reject) => {
+          bootstrapSignal = init.signal;
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        })
+    );
+
+    render(<StreamerDashboard />);
+    await waitFor(() => expect(bootstrapSignal).toBeDefined());
+    expect(mockMutate).not.toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+
+    await act(async () => {
+      jest.advanceTimersByTime(15_000);
+    });
+
+    await waitFor(() => {
+      expect(mockMutate).toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+    });
+    expect(mockMutate).toHaveBeenCalledWith("/api/streamer/heatmap/30d");
+    expect(mockMutate).toHaveBeenCalledWith("/api/streamer/subscription-trend/30d");
+    expect(mockWarn).toHaveBeenCalledWith("Dashboard bootstrap failed", expect.anything());
+  });
+
   it("stops bootstrap state updates after unmount", async () => {
     let resolveBootstrap: ((value: unknown) => void) | undefined;
     (global.fetch as jest.Mock).mockImplementationOnce(

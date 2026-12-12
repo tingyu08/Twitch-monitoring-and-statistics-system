@@ -162,6 +162,12 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       return;
     }
 
+    // 第 6 輪審查 DB：disconnect 與 connect_error 可能接連觸發，先清掉既有排程避免重複計時
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+
     const delay = currentDelayRef.current;
     const attempt = reconnectAttemptRef.current + 1;
 
@@ -279,17 +285,11 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
 
       onDisconnectRef.current?.(reason);
 
-      // Only schedule reconnect if not manually disconnected
-      if (!isManualDisconnectRef.current) {
-        // Server disconnect requires manual reconnect
-        if (reason === "io server disconnect") {
-          // Use scheduleReconnect via ref to avoid dependency
-          scheduleReconnectRef.current?.();
-        } else if (reason === "transport close" || reason === "transport error") {
-          // Transport issues - reconnect with backoff
-          scheduleReconnectRef.current?.();
-        }
-        // "io client disconnect" = manual disconnect, don't reconnect
+      // 第 6 輪審查 DB：內建 reconnection 已關閉，原本只對 server disconnect / transport
+      // close / transport error 排程重連，"ping timeout"、"parse error" 等其他原因會讓即時
+      // 推播無聲永久中斷。改成除了 "io client disconnect"（自己呼叫 disconnect）外一律重連。
+      if (!isManualDisconnectRef.current && reason !== "io client disconnect") {
+        scheduleReconnectRef.current?.();
       }
     });
 
@@ -378,6 +378,30 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       nextReconnectDelay: INITIAL_DELAY_MS,
     }));
   }, []); // No dependencies - all values come from refs
+
+  // 第 6 輪審查 DB：分頁回到前景或網路恢復時，若 socket 未連線（例如退避到 30 秒或
+  // 已達 maxRetries 放棄），重置退避並立即重連，不要讓使用者等下一輪計時。
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const reconnectNowIfDisconnected = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const socket = socketRef.current;
+      if (!socket || socket.connected) return;
+      if (isManualDisconnectRef.current || authFailedRef.current) return;
+
+      console.log("[WebSocket] Page visible / back online, reconnecting now");
+      resetReconnect();
+      socket.connect();
+    };
+
+    document.addEventListener("visibilitychange", reconnectNowIfDisconnected);
+    window.addEventListener("online", reconnectNowIfDisconnected);
+    return () => {
+      document.removeEventListener("visibilitychange", reconnectNowIfDisconnected);
+      window.removeEventListener("online", reconnectNowIfDisconnected);
+    };
+  }, [resetReconnect]);
 
   // Auto-connect on mount if enabled - only run once
   useEffect(() => {

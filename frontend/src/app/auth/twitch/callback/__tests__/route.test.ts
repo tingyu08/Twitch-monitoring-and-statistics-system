@@ -68,4 +68,20 @@ describe("GET /auth/twitch/callback exchange errors", () => {
 
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
   });
+
+  // 第 6 輪審查 DB：交換 token 加 10 秒逾時，逾時導回 exchange_failed
+  it("redirects with exchange_failed when the token exchange times out", async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValue(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
+    global.fetch = fetchMock as never;
+
+    const response = (await GET(makeRequest())) as unknown as { location: string };
+
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBeDefined();
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+    expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange timed out");
+  });
 });

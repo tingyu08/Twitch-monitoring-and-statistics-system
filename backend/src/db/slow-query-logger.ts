@@ -236,16 +236,20 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
 
   const extended = prismaWithExtension.$extends({
     name: "slow-query-logger",
+    // 第 6 輪審查 DB：改用頂層 $allOperations。$allModels 不涵蓋 model 為 $none 的
+    // raw 查詢（$queryRaw / $executeRaw 等），導致慢查詢 log 與 DB 指標看不到 raw SQL。
     query: {
-      $allModels: {
-        async $allOperations({ model, operation, args, query }: {
-          model?: string;
-          operation: string;
-          args: unknown;
-          query: (args: unknown) => Promise<unknown>;
-        }) {
-          const before = Date.now();
-          const result = await query(args);
+      async $allOperations({ model, operation, args, query }: {
+        model?: string;
+        operation: string;
+        args: unknown;
+        query: (args: unknown) => Promise<unknown>;
+      }) {
+        const before = Date.now();
+        // 第 6 輪審查 DB：計時放 finally，失敗（含逾時）的查詢同樣計入指標與慢查詢 log
+        try {
+          return await query(args);
+        } finally {
           const duration = Date.now() - before;
 
           recordQueryDuration(duration);
@@ -257,9 +261,7 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
               logSlowQueryWithThrottle(model, operation, duration);
             }
           }
-
-          return result;
-        },
+        }
       },
     },
   });

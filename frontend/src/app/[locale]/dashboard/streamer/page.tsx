@@ -61,6 +61,9 @@ const GameStatsChart = dynamic(
   { ssr: false }
 );
 
+// 第 6 輪審查 DB：首次載入 bootstrap 的逾時上限
+const BOOTSTRAP_TIMEOUT_MS = 15_000;
+
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
   const [user, setUser] = useState<StreamerInfo | null>(null);
@@ -155,7 +158,12 @@ export default function StreamerDashboard() {
     const fetchBootstrap = async () => {
       setBootstrapLoaded(false);
       try {
-        const response = await fetchWithRefresh(`/api/streamer/dashboard`, { credentials: "include" });
+        // 第 6 輪審查 DB：首次載入加逾時（route handler 上游 10 秒 + 緩衝），
+        // 逾時走下方 catch 的降級路徑，由各圖表 SWR 自行重抓，不卡住整頁。
+        const response = await fetchWithRefresh(`/api/streamer/dashboard`, {
+          credentials: "include",
+          signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
+        });
 
         if (!response.ok) {
           throw new Error(`Dashboard bootstrap failed: ${response.status}`);

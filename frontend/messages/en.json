@@ -40,6 +40,7 @@
       "authorizationFailed": "You cancelled the Twitch authorization, or an error occurred during authorization.",
       "callbackException": "An error occurred while processing login. Please try again later.",
       "invalidGrant": "Your login link has expired or was already used. Please sign in again.",
+      "serverConfig": "Login is temporarily unavailable due to a server configuration issue. Please contact the site administrator.",
       "unknown": "An unknown error occurred during login."
     }
   },
