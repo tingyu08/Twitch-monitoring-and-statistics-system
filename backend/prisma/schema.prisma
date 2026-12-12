@@ -13,6 +13,8 @@ model Streamer {
   twitchUserId String        @unique
   displayName  String
   avatarUrl    String?
+  // 第 6 輪審查 CR：已停用，不再寫入；既有值由 migration
+  // 20261212000000_clear_streamer_email 清成 NULL。欄位保留避免破壞性變更。
   email        String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt

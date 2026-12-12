@@ -7,9 +7,9 @@
 import { TWITCH_LOGIN_SCOPES } from "../twitch-scopes";
 
 describe("TWITCH_LOGIN_SCOPES", () => {
-  it("requests exactly the 7 scopes the backend uses, in the same order", () => {
+  // 第 6 輪審查 CR：user:read:email 已移除，剩 6 個。
+  it("requests exactly the 6 scopes the backend uses, in the same order", () => {
     expect([...TWITCH_LOGIN_SCOPES]).toEqual([
-      "user:read:email",
       "channel:read:subscriptions",
       "channel:manage:broadcast",
       "bits:read",
@@ -27,6 +27,7 @@ describe("TWITCH_LOGIN_SCOPES", () => {
       "user:read:blocked_users",
       "user:manage:blocked_users",
       "whispers:read",
+      "user:read:email",
     ];
     for (const scope of unused) {
       expect(TWITCH_LOGIN_SCOPES).not.toContain(scope);

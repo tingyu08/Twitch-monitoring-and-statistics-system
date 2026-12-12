@@ -9,7 +9,7 @@ import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 import { retryDatabaseOperation } from "../../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../../jobs/sync-user-follows.job";
-import { exchangeCodeForToken, fetchTwitchUser } from "../twitch-oauth.client";
+import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "../twitch-oauth.client";
 import { signAccessToken, signRefreshToken } from "../jwt.utils";
 import { encryptToken } from "../../../utils/crypto.utils";
 
@@ -112,7 +112,6 @@ describe("auth.service", () => {
     login: "channel_login",
     display_name: "Channel Display",
     profile_image_url: "https://cdn.example.com/avatar.png",
-    email: "streamer@example.com",
   };
 
   const streamerRecord = {
@@ -277,20 +276,23 @@ describe("auth.service", () => {
       );
     });
 
-    it("stores null email when Twitch profile email is missing", async () => {
+    // 第 6 輪審查 CR：不再請求 user:read:email，也不寫入 Streamer.email；
+    // 即使 Twitch 回應仍帶 email（例如舊 token 還有該 scope）也不落地。
+    it("never writes email to Streamer even if Twitch returns one", async () => {
       (fetchTwitchUser as jest.Mock).mockResolvedValueOnce({
         ...twitchUser,
-        email: undefined,
+        email: "streamer@example.com",
       });
 
       await handleStreamerTwitchCallback("oauth-code");
 
-      expect(prisma.streamer.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          update: expect.objectContaining({ email: null }),
-          create: expect.objectContaining({ email: null }),
-        })
-      );
+      const upsertArg = (prisma.streamer.upsert as jest.Mock).mock.calls[0][0];
+      expect(upsertArg.update).not.toHaveProperty("email");
+      expect(upsertArg.create).not.toHaveProperty("email");
+    });
+
+    it("does not request user:read:email", () => {
+      expect(TWITCH_LOGIN_SCOPES).not.toContain("user:read:email");
     });
 
     it("builds channel URL from fallback display_name then twitch-id", async () => {

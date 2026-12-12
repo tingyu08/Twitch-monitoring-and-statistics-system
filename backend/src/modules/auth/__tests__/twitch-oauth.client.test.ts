@@ -22,7 +22,9 @@ describe("TwitchOAuthClient", () => {
       expect(url).toContain("client_id=");
       expect(url).toContain("redirect_uri=");
       expect(url).toContain("state=state123");
-      expect(url).toContain("scope=user%3Aread%3Aemail");
+      // 第 6 輪審查 CR：預設 scope 不再含 user:read:email
+      expect(url).toContain("scope=channel%3Aread%3Asubscriptions");
+      expect(url).not.toContain("user%3Aread%3Aemail");
     });
 
     it("should support custom scopes and redirect URI", () => {
@@ -92,13 +94,29 @@ describe("TwitchOAuthClient", () => {
   });
 
   describe("getUserInfo", () => {
+    // 第 6 輪審查 CR：token 沒有 user:read:email 時 /helix/users 不回 email，
+    // 但 id/login/display_name/profile_image_url 照常回傳，登入流程只需這些。
     it("should fetch user info from twitch", async () => {
       mockedAxios.get.mockResolvedValueOnce({
-        data: { data: [{ id: "123", login: "test", display_name: "Test" }] },
+        data: {
+          data: [
+            {
+              id: "123",
+              login: "test",
+              display_name: "Test",
+              profile_image_url: "https://cdn.example.com/a.png",
+            },
+          ],
+        },
       });
 
       const user = await client.getUserInfo("token");
-      expect(user.id).toBe("123");
+      expect(user).toEqual({
+        id: "123",
+        login: "test",
+        display_name: "Test",
+        profile_image_url: "https://cdn.example.com/a.png",
+      });
       expect(mockedAxios.get).toHaveBeenCalledWith(
         expect.stringContaining("/users"),
         expect.any(Object)

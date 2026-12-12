@@ -180,19 +180,19 @@ export async function handleStreamerTwitchCallback(
 
   // 3. 併發執行資料庫操作以減少網路延遲（Turso 遠端連線優化）
   // Step 1: 先建立/更新 Streamer 和 Viewer（可以併發執行）
+  // 第 6 輪審查 CR：不再寫入 Streamer.email（不請求 user:read:email，email 從未使用）；
+  // 既有資料由 migration 20261212000000_clear_streamer_email 清成 null。
   const [streamerRecord, viewerRecord] = await Promise.all([
     prisma.streamer.upsert({
       where: { twitchUserId: user.id },
       update: {
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        email: user.email || null,
       },
       create: {
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        email: user.email || null,
       },
     }),
     prisma.viewer.upsert({

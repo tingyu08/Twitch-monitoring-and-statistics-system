@@ -58,13 +58,13 @@ export interface TwitchUser {
   id: string;
   display_name: string;
   login?: string;
-  email?: string;
+  // 第 6 輪審查 CR：不再請求 user:read:email，Twitch 不會回 email 欄位。
   profile_image_url?: string;
 }
 
 // 第 1 輪審查次要項目：登入時請求的 scope 清單（單一來源，auth.controller
 // 與 auth.service 共用，避免手寫清單漂移）。
-// 只列實際有用的 scope：user:read:email（登入）、channel:read:subscriptions
+// 只列實際有用的 scope：channel:read:subscriptions
 //（收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
 // channel.cheer 訂閱需要授權方有 bits:read）、chat:read（聊天監聽）、
 // chat:edit、user:read:follows（追蹤同步的過濾條件）。
@@ -74,9 +74,12 @@ export interface TwitchUser {
 // 已移除未使用的 scope：analytics:read:games、analytics:read:extensions、
 // user:read:subscriptions、user:read:blocked_users、
 // user:manage:blocked_users、whispers:read。
+// 第 6 輪審查 CR：移除 user:read:email。email 存進 Streamer.email 後從未使用；
+// GET /helix/users 不需任何 scope 就會回 id/login/display_name/
+// profile_image_url，只有 email 欄位需要這個 scope。前端
+// frontend/src/lib/auth/twitch-scopes.ts 要同步。
 export const TWITCH_LOGIN_SCOPES = [
   // 實況主權限
-  "user:read:email",
   "channel:read:subscriptions",
   // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤

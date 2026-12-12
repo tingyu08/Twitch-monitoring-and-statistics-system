@@ -7,17 +7,19 @@
  * 這裡是前端的同一份清單——兩個套件無法共用程式碼，改動時兩邊要一起改；
  * 測試檔會釘住這份清單，後端 exchange 時也會對超出清單的 scope 記 warn。
  *
- * 只列實際有用的 scope：user:read:email（登入）、channel:read:subscriptions
+ * 只列實際有用的 scope：channel:read:subscriptions
  * （收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
  * channel.cheer 訂閱前提）、chat:read（聊天監聽）、chat:edit（非 readOnly
  * ChatClient 連線時要求同時有 chat:read 與 chat:edit）、user:read:follows
  * （追蹤同步）。已移除未使用的 scope：analytics:read:games、
  * analytics:read:extensions、user:read:subscriptions、
  * user:read:blocked_users、user:manage:blocked_users、whispers:read。
+ *
+ * 第 6 輪審查 CR：移除 user:read:email（email 從未使用；/helix/users 不需
+ * 該 scope 也會回 id/login/display_name/profile_image_url），與後端同步。
  */
 export const TWITCH_LOGIN_SCOPES: readonly string[] = [
   // 實況主權限
-  "user:read:email",
   "channel:read:subscriptions",
   // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤
