@@ -1,5 +1,6 @@
-﻿import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import React from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { HttpClientError } from '@/lib/api/httpClient';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider, resolveViewerId, shouldInitializeAuth, useAuthSession } from '../AuthContext';
 
@@ -121,6 +122,61 @@ describe('AuthContext / AuthProvider', () => {
 
     expect(screen.getByTestId('user').textContent).toBe('');
     expect(screen.getByTestId('error').textContent).toContain('network error');
+  });
+
+  // 第 6 輪審查 HI：5xx 退避重試後成功；401 與 Logging out 不重試
+  it('getMe 5xx 時退避重試，成功後設定 user', async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe
+        .mockRejectedValueOnce(new HttpClientError('server error', 503))
+        .mockResolvedValueOnce({
+          viewerId: 'v1',
+          twitchUserId: 't1',
+          displayName: 'Retry User',
+          role: 'viewer',
+        });
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('user').textContent).toBe('Retry User');
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('getMe 401 時不重試', async () => {
+    mockGetMe.mockRejectedValueOnce(new HttpClientError('unauthorized', 401));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('getMe Logging out 時不重試', async () => {
+    mockGetMe.mockRejectedValueOnce(new Error('Logging out'));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('loading').textContent).toBe('false');
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('error').textContent).toContain('Logging out');
   });
 
   it('getMe 在 logout 前開始、logout 後回來時不讓舊 user 復活', async () => {

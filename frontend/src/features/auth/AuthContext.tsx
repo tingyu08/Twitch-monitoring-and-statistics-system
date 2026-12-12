@@ -71,8 +71,15 @@ export function AuthProvider({
           userData = await getMe();
           break;
         } catch (err) {
-          const status = err instanceof HttpClientError ? err.status : null;
-          if (status === 401 || status === 403 || attempt >= 3) throw err;
+          // 第 6 輪審查 HI：只重試真正的暫時性錯誤。401/403 是登出；
+          // "Logging out"、"Invalid response" 等確定性錯誤重試只會
+          // 放大 logout POST 並讓畫面多轉數秒
+          const transient =
+            err instanceof HttpClientError
+              ? err.status >= 500 || err.status === 429
+              : err instanceof TypeError ||
+                (err instanceof Error && err.message.startsWith("Request timed out"));
+          if (!transient || attempt >= 3) throw err;
           await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
         }
       }
