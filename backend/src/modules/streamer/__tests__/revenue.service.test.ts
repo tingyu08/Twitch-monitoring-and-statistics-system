@@ -288,6 +288,63 @@ describe("RevenueService", () => {
     expect(refreshSpy).toHaveBeenCalledTimes(2);
   });
 
+  // 第 6 輪審查 DF：cheer_daily_agg 只由重算寫入，聚合表最新一天早於 3 天前時
+  // 要從那天起重算，否則「超過 3 天沒人看收益頁」期間的 cheer 永遠不會進聚合表。
+  describe("ensureBitsDailyAggFresh gap fill (DF)", () => {
+    const toKey = (d: Date) => d.toISOString().split("T")[0];
+    const recentKey = () => {
+      const d = new Date();
+      d.setDate(d.getDate() - 3);
+      d.setHours(0, 0, 0, 0);
+      return toKey(d);
+    };
+
+    beforeEach(() => {
+      (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
+        async (_key: string, resolver: () => Promise<unknown>) => resolver()
+      );
+      jest.spyOn(service as any, "hasBitsDailyAggData").mockResolvedValue(true);
+    });
+
+    it("refreshes from the latest agg date when it is older than the recent window", async () => {
+      jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue("2025-03-01");
+      const refreshSpy = jest
+        .spyOn(service as any, "refreshBitsDailyAgg")
+        .mockResolvedValue(undefined);
+
+      await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
+
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-03-01");
+    });
+
+    it("never refreshes earlier than the requested start date", async () => {
+      jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue("2024-06-01");
+      const refreshSpy = jest
+        .spyOn(service as any, "refreshBitsDailyAgg")
+        .mockResolvedValue(undefined);
+
+      await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
+
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-01-01");
+    });
+
+    it("keeps the 3-day window when the agg table is up to date", async () => {
+      jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(toKey(new Date()));
+      const refreshSpy = jest
+        .spyOn(service as any, "refreshBitsDailyAgg")
+        .mockResolvedValue(undefined);
+
+      await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
+
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", recentKey());
+    });
+
+    it("getLatestBitsDailyAggDateKey returns null when no rows", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);
+      await expect((service as any).getLatestBitsDailyAggDateKey("streamer-1")).resolves.toBeNull();
+    });
+  });
+
   it("hasBitsDailyAggData returns false when count is zero", async () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ count: BigInt(0) }]);
     const ok = await (service as any).hasBitsDailyAggData("streamer-1", "2025-01-01");

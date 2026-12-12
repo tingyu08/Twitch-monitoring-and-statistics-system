@@ -60,6 +60,10 @@ export class TwurpleVideoService {
       )
     );
 
+    // 第 6 輪審查 DF：直播中 VOD（archive）首次同步時 duration 只到當下，舊的
+    // ON CONFLICT 不更新 duration，關台後長度永遠停在同步那刻。比照
+    // viewer_channel_videos 一併更新 duration / url / publishedAt（後兩者
+    // highlight/upload 發布後可能變動），保持兩張 VOD 表一致。
     await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_UPSERT, () =>
       retryDatabaseOperation(() =>
         prisma.$executeRaw(Prisma.sql`
@@ -83,7 +87,10 @@ export class TwurpleVideoService {
         title = excluded.title,
         description = excluded.description,
         "thumbnailUrl" = excluded."thumbnailUrl",
-        "viewCount" = excluded."viewCount"
+        "viewCount" = excluded."viewCount",
+        duration = excluded.duration,
+        url = excluded.url,
+        "publishedAt" = excluded."publishedAt"
     `)
       )
     );

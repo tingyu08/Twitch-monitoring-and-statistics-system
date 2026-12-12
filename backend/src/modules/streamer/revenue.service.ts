@@ -219,6 +219,19 @@ export class RevenueService {
     return Number(rows[0]?.count || 0) > 0;
   }
 
+  // 第 6 輪審查 DF：cheer_daily_agg 改為只由這裡從 cheer_events 重算（單一寫入者），
+  // EventSub 不再增量累加。取聚合表最新一天，讓重算從那天補起，涵蓋「超過 3 天
+  // 沒人看收益頁」的空窗；走 (streamerId, date) 主鍵，成本是一次索引查詢。
+  private async getLatestBitsDailyAggDateKey(streamerId: string): Promise<string | null> {
+    const rows = await prisma.$queryRaw<Array<{ latest: string | null }>>`
+      SELECT MAX(date) as latest
+      FROM cheer_daily_agg
+      WHERE "streamerId" = ${streamerId}
+    `;
+
+    return rows[0]?.latest ?? null;
+  }
+
   private async ensureBitsDailyAggFresh(streamerId: string, startDateKey: string): Promise<void> {
     const bootstrapKey = `revenue:${streamerId}:bits_daily_agg_bootstrap:${startDateKey}`;
 
@@ -246,7 +259,15 @@ export class RevenueService {
       refreshKey,
       async () => {
         await this.withBitsDailyAggRefreshLock(`recent:${streamerId}:${recentStartKey}`, async () => {
-          await this.refreshBitsDailyAgg(streamerId, recentStartKey);
+          // 第 6 輪審查 DF：聚合表最新一天早於 3 天前時，從那天起重算，補上空窗。
+          // 重算是覆寫（不是累加），範圍放寬只多掃描 cheer_events，不會重複計數。
+          // 放在快取 resolver 內：命中快取時不多打這次查詢。
+          const latestAggKey = await this.getLatestBitsDailyAggDateKey(streamerId);
+          const refreshFromKey =
+            latestAggKey && latestAggKey < recentStartKey
+              ? this.maxDateKey(startDateKey, latestAggKey)
+              : recentStartKey;
+          await this.refreshBitsDailyAgg(streamerId, refreshFromKey);
         });
         return true;
       },

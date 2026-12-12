@@ -228,6 +228,19 @@ describe("TwurpleVideoService", () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
+    // 第 6 輪審查 DF：直播中同步的 VOD 之後再同步時要更新 duration（與 url/publishedAt）
+    it("upsert updates duration, url and publishedAt on conflict", async () => {
+      mockCallApi.mockResolvedValueOnce({ data: [makeRawVideo()], pagination: {} });
+
+      await service.syncVideos("user-1", "streamer-1");
+
+      const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+      const updateClause = sqlArg.strings.join("?").split("DO UPDATE SET")[1];
+      expect(updateClause).toMatch(/duration = excluded\.duration/);
+      expect(updateClause).toMatch(/url = excluded\.url/);
+      expect(updateClause).toMatch(/"publishedAt" = excluded\."publishedAt"/);
+    });
+
     it("does not call $executeRaw when API returns empty data", async () => {
       mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
 
