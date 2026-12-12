@@ -21,6 +21,14 @@ let redisCircuitOpenedCount = 0;
 let redisLastFailureReason: string | null = null;
 let redisCircuitState: "closed" | "open" | "half-open" = "closed";
 let redisHalfOpenProbeInFlight = false;
+// 第 6 輪審查 GF：快取世代。斷線或熔斷開啟期間的失效操作會被丟棄，
+// Redis 恢復後舊值又被讀回。世代進 key 前綴： bump 後舊世代的值與
+// tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
+let cacheGeneration = 0;
+function bumpCacheGeneration(reason: string): void {
+  cacheGeneration += 1;
+  logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
+}
 
 const REDIS_FAILURE_THRESHOLD = Number(process.env.REDIS_FAILURE_THRESHOLD || 5);
 const REDIS_CIRCUIT_BREAKER_MS = Number(process.env.REDIS_CIRCUIT_BREAKER_MS || 30000);
@@ -98,6 +106,7 @@ export async function initRedis(): Promise<boolean> {
       client.on("close", () => {
         if (redisReady) {
           logger.warn("Redis", "Redis 連線已中斷，將自動重連");
+          bumpCacheGeneration("disconnect");
         }
         redisReady = false;
       });
@@ -105,6 +114,7 @@ export async function initRedis(): Promise<boolean> {
       client.on("end", () => {
         if (redisReady) {
           logger.warn("Redis", "Redis 連線已結束");
+          bumpCacheGeneration("disconnect");
         }
         redisReady = false;
       });
@@ -147,6 +157,7 @@ function markRedisFailure(): void {
     redisCircuitState = "open";
     redisHalfOpenProbeInFlight = false;
     redisFailureCount = 0;
+    bumpCacheGeneration("circuit-open");
     logger.warn("Redis", `Half-open probe failed, reopen circuit for ${REDIS_CIRCUIT_BREAKER_MS}ms`);
     return;
   }
@@ -157,6 +168,7 @@ function markRedisFailure(): void {
     redisCircuitOpenedCount += 1;
     redisCircuitState = "open";
     redisHalfOpenProbeInFlight = false;
+    bumpCacheGeneration("circuit-open");
     logger.warn(
       "Redis",
       `Circuit breaker opened for ${REDIS_CIRCUIT_BREAKER_MS}ms after ${redisFailureCount} failures`
@@ -208,7 +220,7 @@ export function getRedisCircuitBreakerStats() {
 }
 
 function cacheKey(key: string): string {
-  return `${CACHE_PREFIX}${key}`;
+  return `${CACHE_PREFIX}g${cacheGeneration}:${key}`;
 }
 
 export async function redisGetJson<T>(key: string): Promise<T | null> {
@@ -302,15 +314,15 @@ async function scanDelete(pattern: string): Promise<number> {
 }
 
 export async function redisDeleteByPrefix(prefix: string): Promise<number> {
-  return scanDelete(`${CACHE_PREFIX}${prefix}*`);
+  return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`);
 }
 
 export async function redisDeleteBySuffix(suffix: string): Promise<number> {
-  return scanDelete(`${CACHE_PREFIX}*${suffix}`);
+  return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:*${suffix}`);
 }
 
 function tagKey(tag: string): string {
-  return `${TAG_ZSET_PREFIX}${tag}`;
+  return `${TAG_ZSET_PREFIX}g${cacheGeneration}:${tag}`;
 }
 
 function legacyTagKey(tag: string): string {
@@ -387,7 +399,7 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
     ]);
     markRedisSuccess();
     return Array.from(new Set([...values, ...legacyValues])).map((value) =>
-      value.replace(CACHE_PREFIX, "")
+      value.replace(new RegExp(`^${CACHE_PREFIX}(g\\d+:)?`), "")
     );
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);

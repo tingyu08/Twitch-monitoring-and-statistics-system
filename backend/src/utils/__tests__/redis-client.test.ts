@@ -222,11 +222,11 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const [script, numKeys, zsetKey, legacyKey, ttlMs, legacyTtl, ...members] =
       client.eval.mock.calls[0];
     expect(numKeys).toBe(2);
-    expect(zsetKey).toBe("bmad:cache-tagz:tag1");
+    expect(zsetKey).toBe("bmad:cache-tagz:g0:tag1");
     expect(legacyKey).toBe("bmad:cache-tag:tag1");
     expect(ttlMs).toBe(180_000);
     expect(legacyTtl).toBe(24 * 60 * 60);
-    expect(members).toEqual(["bmad:cache:key1"]);
+    expect(members).toEqual(["bmad:cache:g0:key1"]);
     // 成員 score = 到期時間；寫入時修剪過期成員；TTL 只往後延，不會早於成員過期
     expect(script).toContain("ZADD");
     expect(script).toContain("ZREMRANGEBYSCORE");
@@ -246,7 +246,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
     const client = rc.getRedisClient() as any;
     const keys = await rc.redisTagGetKeys("tag1");
-    expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:tag1", 0, -1);
+    expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:g0:tag1", 0, -1);
     expect(client.smembers).toHaveBeenCalledWith("bmad:cache-tag:tag1");
     expect(keys.sort()).toEqual(["k1", "k2"]);
   });
@@ -254,7 +254,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   it("redisTagDelete deletes both zset and legacy set keys", async () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1")).resolves.toBeUndefined();
-    expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:tag1", "bmad:cache-tag:tag1");
+    expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g0:tag1", "bmad:cache-tag:tag1");
   });
 
   it("redisAcquireLock returns true on OK", async () => {
