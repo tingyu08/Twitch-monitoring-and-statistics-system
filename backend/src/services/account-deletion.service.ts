@@ -17,6 +17,7 @@ import { refreshViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapsho
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { webSocketGateway } from "./websocket.gateway";
 import { dataExportService } from "./data-export.service";
+import { cacheManager } from "../utils/cache-manager";
 import * as fs from "fs";
 
 // 冷靜期天數
@@ -503,6 +504,17 @@ export class AccountDeletionService {
     viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
     refreshViewerAuthSnapshot(viewerId, [viewer.twitchUserId, anonymizedUserId]);
     webSocketGateway.disconnectViewerSockets(viewerId);
+    // 第 6 輪審查 FG：刪帳後清 viewer/streamer tag 的個人統計快取，
+    // 不讓個資副本在 Redis/本機多活一個 TTL。失敗只 warn，不影響刪帳結果；
+    // 放在 revoke（外部網路）之前，不被其延遲拖住。
+    try {
+      await cacheManager.invalidateTag(`viewer:${viewerId}`);
+      if (result.streamerAnonymized && streamer) {
+        await cacheManager.invalidateTag(`streamer:${streamer.id}`);
+      }
+    } catch (error) {
+      logger.warn("AccountDeletion", "刪帳後失效個人統計快取失敗", error);
+    }
     await revokeTwitchTokensBestEffort(deletedAccessTokens);
 
     // commit 成功後才 unlink 匯出 ZIP（失敗只 log，不影響刪除結果；

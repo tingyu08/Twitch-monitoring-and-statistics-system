@@ -128,7 +128,10 @@ async function getChannelIdByStreamerId(streamerId: string): Promise<string | nu
       });
       return channel?.id ?? null;
     },
-    600 // 10 分鐘 — channel ID 幾乎不會變
+    600, // 10 分鐘 — channel ID 幾乎不會變
+    // 第 6 輪審查 FG：null 本來就等同 miss（get 回 null 視為未命中），
+    // 明確不寫入省掉無用寫入，也避免日後 get 語意改變時真的快取到 null
+    { shouldCache: (value) => value !== null }
   );
 }
 

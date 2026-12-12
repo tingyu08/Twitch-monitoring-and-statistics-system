@@ -66,8 +66,14 @@ jest.mock("../data-export.service", () => ({
 jest.mock("../../utils/logger", () => ({
   logger: {
     info: jest.fn(),
+    warn: jest.fn(),
     error: jest.fn(),
   },
+}));
+
+// 第 6 輪審查 FG：刪帳後清 viewer/streamer tag 快取
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(1) },
 }));
 
 import * as fs from "fs";
@@ -78,6 +84,7 @@ import { refreshViewerAuthSnapshot } from "../../modules/viewer/viewer-auth-snap
 import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
 import { AccountDeletionService } from "../account-deletion.service";
 import { dataExportService } from "../data-export.service";
+import { cacheManager } from "../../utils/cache-manager";
 
 describe("AccountDeletionService", () => {
   const viewerId = "viewer-1";
@@ -517,6 +524,9 @@ describe("AccountDeletionService", () => {
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "twitch-123"
       );
+      // 第 6 輪審查 FG：個人統計快取一併失效（viewer + streamer tag）
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${viewerId}`);
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:streamer-1");
       // 第 6 輪 AW：匿名化後同步刪除 by-id、numeric、舊/匿名 twitch key
       expect(refreshViewerAuthSnapshot).toHaveBeenCalledWith(viewerId, [
         "twitch-123",

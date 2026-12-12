@@ -20,6 +20,7 @@ import { getSingleStringValue } from "../../utils/request-values";
 import { getViewerAuthSnapshotByTwitchUserId } from "./viewer-auth-snapshot.service";
 import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "./viewer-message.repository";
+import { cacheManager } from "../../utils/cache-manager";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -32,6 +33,16 @@ const getViewerFromRequest = async (req: Request) => {
   }
 
   return getViewerAuthSnapshotByTwitchUserId(twitchUserId);
+};
+
+// 第 6 輪審查 FG：清除訊息後清 viewer tag 快取，否則 msgstats/BFF 等
+// 衍生統計在 TTL 內仍回傳已刪除資料。資料已刪，清快取失敗只 warn 不回 500。
+const invalidateViewerCache = async (viewerId: string): Promise<void> => {
+  try {
+    await cacheManager.invalidateTag(`viewer:${viewerId}`);
+  } catch (error) {
+    logger.warn("ViewerPrivacy", "清除訊息後失效 viewer 快取失敗", error);
+  }
 };
 
 export class ViewerPrivacyController {
@@ -559,6 +570,8 @@ export class ViewerPrivacyController {
         where: { viewerId: viewer.id },
       });
 
+      await invalidateViewerCache(viewer.id);
+
       // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer 識別資訊
       logger.info(
         "ViewerPrivacy",
@@ -611,6 +624,8 @@ export class ViewerPrivacyController {
           channelId,
         },
       });
+
+      await invalidateViewerCache(viewer.id);
 
       // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer/channel 識別資訊
       logger.info(

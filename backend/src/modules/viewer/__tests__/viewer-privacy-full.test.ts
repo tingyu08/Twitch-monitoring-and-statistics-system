@@ -77,6 +77,11 @@ jest.mock("../viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
+// 第 6 輪審查 FG：清除訊息後清 viewer tag 快取
+jest.mock("../../../utils/cache-manager", () => ({
+  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(1) },
+}));
+
 jest.mock("fs", () => ({
   existsSync: jest.fn(),
 }));
@@ -146,6 +151,7 @@ import { dataExportQueue } from "../../../utils/data-export-queue";
 import { getViewerAuthSnapshotByTwitchUserId } from "../viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../viewer-message.repository";
 import { logger } from "../../../utils/logger";
+import { cacheManager } from "../../../utils/cache-manager";
 import * as fs from "fs";
 
 // ---- Fixtures ----
@@ -825,6 +831,25 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(42);
       expect(res.body.deletedCount.aggregations).toBe(10);
+      // 第 6 輪審查 FG
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
+    });
+
+    // 第 6 輪審查 FG：清快取失敗不影響刪除結果
+    it("still returns 200 when cache invalidation fails", async () => {
+      (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (mockPrisma.viewerChannelMessageDailyAgg.deleteMany as jest.Mock).mockResolvedValue({
+        count: 1,
+      });
+      (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+      const res = await request(app).delete("/api/viewer/privacy/messages");
+      expect(res.status).toBe(200);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "ViewerPrivacy",
+        "清除訊息後失效 viewer 快取失敗",
+        expect.any(Error)
+      );
     });
 
     // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer 識別資訊
@@ -906,6 +931,8 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).delete("/api/viewer/privacy/messages/channel-123");
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(5);
+      // 第 6 輪審查 FG
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
     });
 
     // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
