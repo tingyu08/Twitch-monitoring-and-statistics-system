@@ -259,7 +259,9 @@ export class ViewerMessageRepository {
       .createHmac("sha256", process.env.APP_JWT_SECRET || "dev-only-dedup-key")
       .update("message-dedup-v1")
       .digest();
-    return crypto.createHmac("sha256", key).update(material).digest("hex");
+    // 第 6 輪審查 HO：h1: 版本前綴，讓 HD 改寫 migration 能區分
+    // 新 HMAC key 與舊裸 sha256，部署與 migration 先後順序都不出錯
+    return `h1:${crypto.createHmac("sha256", key).update(material).digest("hex")}`;
   }
 
   private cleanupRecentFingerprints(now: number): void {

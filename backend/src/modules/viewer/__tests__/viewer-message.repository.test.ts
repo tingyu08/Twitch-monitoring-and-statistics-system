@@ -1447,7 +1447,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       const fpB = (repo as any).buildMessageFingerprint(message);
       expect(fpA).not.toBe(bare);
       expect(fpA).not.toBe(fpB);
-      expect(fpA).toMatch(/^[0-9a-f]{64}$/);
+      expect(fpA).toMatch(/^h1:[0-9a-f]{64}$/);
     } finally {
       if (original === undefined) delete process.env.APP_JWT_SECRET;
       else process.env.APP_JWT_SECRET = original;
