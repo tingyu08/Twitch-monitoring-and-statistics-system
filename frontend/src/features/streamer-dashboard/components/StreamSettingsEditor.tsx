@@ -165,9 +165,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   // Debounce game search
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (gameQuery) {
-        searchGames(gameQuery);
-      }
+      // 第 6 輪審查 GN：空字串也要呼叫，遞增序號並清空清單，
+      // 否則舊回應會把清單帶回來
+      searchGames(gameQuery);
     }, 300);
     return () => clearTimeout(timer);
   }, [gameQuery, searchGames]);
