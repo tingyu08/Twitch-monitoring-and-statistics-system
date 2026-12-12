@@ -6,6 +6,7 @@
  */
 
 import { Request, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import {
   privacyConsentService,
@@ -43,6 +44,67 @@ const invalidateViewerCache = async (viewerId: string): Promise<void> => {
   } catch (error) {
     logger.warn("ViewerPrivacy", "清除訊息後失效 viewer 快取失敗", error);
   }
+};
+
+/**
+ * 第 6 輪審查 FH：清除訊息必須連衍生統計一起清，否則 lifetime
+ * totalMessages（upsert 預設不下降）、daily_stats messageCount、
+ * summary messageCount 永久停在舊值，頻道詳情與追蹤列表仍顯示已刪訊息數。
+ * 全部在同一 tx 集合式完成（每表一條以 viewerId 為索引的語句）：
+ * - 開頭 FOR UPDATE 鎖 viewer 列，與訊息 flush / replaceDay 的 FOR SHARE
+ *   互斥序列化，避免清除中途新訊息 commit 後被歸零或 aggs 被重建復活；
+ *   刪帳 UPDATE viewers 也一併序列化。只 UPDATE/DELETE 既有列，不需資格鎖。
+ * - lifetime 五個訊息欄位 + messagePercentile 歸零（0 是 PERCENT_RANK
+ *   最小值的精確結果）；daily messageCount/emoteCount 歸零並更新
+ *   updatedAt，增量 job 隔天重算 trackingDays/streak/activeDays（直接覆寫
+ *   可下降）；純聊天日（watchSeconds=0）與純聊天配對列直接刪除。
+ * - source='chat' 的 watchSeconds 是聊天推估觀看時間，是否屬訊息衍生
+ *   待產品決定，本次不動。
+ */
+const clearMessageData = async (
+  viewerId: string,
+  channelId?: string
+): Promise<{ messages: number; aggregations: number }> => {
+  const scope = channelId ? { viewerId, channelId } : { viewerId };
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
+      `);
+
+      const deletedMessages = await tx.viewerChannelMessage.deleteMany({ where: scope });
+      const deletedAggs = await tx.viewerChannelMessageDailyAgg.deleteMany({ where: scope });
+
+      await tx.viewerChannelLifetimeStats.updateMany({
+        where: scope,
+        data: {
+          totalMessages: 0,
+          totalChatMessages: 0,
+          totalSubscriptions: 0,
+          totalCheers: 0,
+          totalBits: 0,
+          messagePercentile: 0,
+        },
+      });
+      await tx.viewerChannelDailyStat.updateMany({
+        where: { ...scope, OR: [{ messageCount: { gt: 0 } }, { emoteCount: { gt: 0 } }] },
+        data: { messageCount: 0, emoteCount: 0 },
+      });
+      await tx.viewerChannelDailyStat.deleteMany({
+        where: { ...scope, watchSeconds: 0 },
+      });
+      await tx.viewerChannelLifetimeStats.deleteMany({
+        where: { ...scope, totalWatchTimeMinutes: 0, totalSessions: 0 },
+      });
+      await tx.viewerChannelSummary.updateMany({
+        where: scope,
+        data: { messageCount: 0 },
+      });
+
+      return { messages: deletedMessages.count, aggregations: deletedAggs.count };
+    },
+    { maxWait: 5000, timeout: 30000 }
+  );
 };
 
 export class ViewerPrivacyController {
@@ -562,28 +624,23 @@ export class ViewerPrivacyController {
         return;
       }
 
-      const deletedMessages = await prisma.viewerChannelMessage.deleteMany({
-        where: { viewerId: viewer.id },
-      });
-
-      const deletedAggs = await prisma.viewerChannelMessageDailyAgg.deleteMany({
-        where: { viewerId: viewer.id },
-      });
+      // 第 6 輪審查 FH：含衍生統計歸零，同一 tx 完成
+      const deleted = await clearMessageData(viewer.id);
 
       await invalidateViewerCache(viewer.id);
 
       // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer 識別資訊
       logger.info(
         "ViewerPrivacy",
-        `已清除觀眾全部訊息資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
+        `已清除觀眾全部訊息資料: ${deleted.messages} 則訊息, ${deleted.aggregations} 筆聚合記錄`
       );
 
       res.json({
         success: true,
         message: "已清除所有訊息資料",
         deletedCount: {
-          messages: deletedMessages.count,
-          aggregations: deletedAggs.count,
+          messages: deleted.messages,
+          aggregations: deleted.aggregations,
         },
       });
     } catch (error) {
@@ -611,34 +668,23 @@ export class ViewerPrivacyController {
         return;
       }
 
-      const deletedMessages = await prisma.viewerChannelMessage.deleteMany({
-        where: {
-          viewerId: viewer.id,
-          channelId,
-        },
-      });
-
-      const deletedAggs = await prisma.viewerChannelMessageDailyAgg.deleteMany({
-        where: {
-          viewerId: viewer.id,
-          channelId,
-        },
-      });
+      // 第 6 輪審查 FH：含衍生統計歸零，同一 tx 完成
+      const deleted = await clearMessageData(viewer.id, channelId);
 
       await invalidateViewerCache(viewer.id);
 
       // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer/channel 識別資訊
       logger.info(
         "ViewerPrivacy",
-        `已清除觀眾單一頻道訊息資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
+        `已清除觀眾單一頻道訊息資料: ${deleted.messages} 則訊息, ${deleted.aggregations} 筆聚合記錄`
       );
 
       res.json({
         success: true,
         message: `已清除頻道 ${channelId} 的訊息資料`,
         deletedCount: {
-          messages: deletedMessages.count,
-          aggregations: deletedAggs.count,
+          messages: deleted.messages,
+          aggregations: deleted.aggregations,
         },
       });
     } catch (error) {

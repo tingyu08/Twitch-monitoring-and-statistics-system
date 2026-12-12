@@ -39,8 +39,8 @@ jest.mock("../../../utils/data-export-queue", () => ({
   },
 }));
 
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
+jest.mock("../../../db/prisma", () => {
+  const prisma: any = {
     viewer: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -61,8 +61,23 @@ jest.mock("../../../db/prisma", () => ({
       deleteMany: jest.fn(),
       count: jest.fn(),
     },
-  },
-}));
+    // 第 6 輪審查 FH：清除訊息同 tx 連衍生統計一起清
+    viewerChannelLifetimeStats: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    viewerChannelDailyStat: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    viewerChannelSummary: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "viewer-1" }]),
+  };
+  prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
+  return { prisma };
+});
 
 jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -833,6 +848,26 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body.deletedCount.aggregations).toBe(10);
       // 第 6 輪審查 FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
+      // 第 6 輪審查 FH：衍生統計同 tx 歸零、純聊天列刪除
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
+      expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+        data: {
+          totalMessages: 0,
+          totalChatMessages: 0,
+          totalSubscriptions: 0,
+          totalCheers: 0,
+          totalBits: 0,
+          messagePercentile: 0,
+        },
+      });
+      expect(mockPrisma.viewerChannelDailyStat.deleteMany).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id, watchSeconds: 0 },
+      });
+      expect(mockPrisma.viewerChannelSummary.updateMany).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+        data: { messageCount: 0 },
+      });
     });
 
     // 第 6 輪審查 FG：清快取失敗不影響刪除結果
@@ -933,6 +968,10 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body.deletedCount.messages).toBe(5);
       // 第 6 輪審查 FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
+      // 第 6 輪審查 FH：單頻道清除只動該頻道配對
+      expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { viewerId: MOCK_VIEWER.id, channelId: "channel-123" } })
+      );
     });
 
     // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
