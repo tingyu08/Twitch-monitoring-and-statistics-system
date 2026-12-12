@@ -394,16 +394,17 @@ export class TwurpleVideoService {
       if (syncedCount === 0) {
         logger.warn(
           "TwitchVideo",
-          `Sync completed with zero videos for user ${userId} (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Sync completed with zero videos (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
         );
       } else {
         logger.info(
           "TwitchVideo",
-          `Synced ${syncedCount} videos for user ${userId} (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Synced ${syncedCount} videos (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
         );
       }
     } catch (error) {
-      logger.error("TwitchVideo", `Failed to sync videos for user ${userId}`, error);
+      // 第 6 輪審查 DP：不記 Twitch userId，以內部 streamerId 關聯即可
+      logger.error("TwitchVideo", `Failed to sync videos (streamerId=${streamerId})`, error);
     }
   }
 
@@ -602,16 +603,17 @@ export class TwurpleVideoService {
       if (syncedCount === 0) {
         logger.warn(
           "TwitchVideo",
-          `Sync completed with zero clips for user ${userId} (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Sync completed with zero clips (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
         );
       } else {
         logger.info(
           "TwitchVideo",
-          `Synced ${syncedCount} clips for user ${userId} (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
+          `Synced ${syncedCount} clips (streamerId=${streamerId}, fetchedPages=${fetchedPages})`
         );
       }
     } catch (error) {
-      logger.error("TwitchVideo", `Failed to sync clips for user ${userId}`, error);
+      // 第 6 輪審查 DP：不記 Twitch userId，以內部 streamerId 關聯即可
+      logger.error("TwitchVideo", `Failed to sync clips (streamerId=${streamerId})`, error);
     }
   }
 

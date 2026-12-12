@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 
 interface LifetimeStatsResult {
@@ -128,7 +129,11 @@ export class LifetimeStatsAggregatorService {
       // 第 6 輪審查 CI：不在正式 log 記 viewer+channel 組合（個人行為明細）。
       logger.debug("LifetimeStats", "Aggregated lifetime stats");
     } catch (error) {
-      logger.error("LifetimeStats", `Error aggregating stats for viewer ${viewerId}: ${error}`);
+      // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash，不記 viewerId 明文
+      logger.error(
+        "LifetimeStats",
+        `Error aggregating stats for viewer=${hashLogId(viewerId)}: ${error}`
+      );
       throw error;
     }
   }

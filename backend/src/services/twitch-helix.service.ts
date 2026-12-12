@@ -13,6 +13,7 @@ import type { ApiClient, HelixStream } from "@twurple/api";
 import { prisma } from "../db/prisma";
 import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
@@ -297,7 +298,8 @@ class TwurpleHelixService {
         isMature: stream.isMature,
       };
     } catch (error) {
-      logger.error("Twurple Helix", `獲取直播狀態失敗: ${userId}`, error);
+      // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash
+      logger.error("Twurple Helix", `獲取直播狀態失敗: user=${hashLogId(userId)}`, error);
       return null;
     }
   }
@@ -405,10 +407,8 @@ class TwurpleHelixService {
           _userId: string,
           newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
         ) => {
-          logger.info(
-            "Twurple Helix",
-            `Token 已自動刷新 (User: ${userId}, TokenID: ${tokenInfo.tokenId})`
-          );
+          // 第 6 輪審查 DP：info log 不帶 userId，只留 TokenID
+          logger.info("Twurple Helix", `Token 已自動刷新 (TokenID: ${tokenInfo.tokenId})`);
 
           try {
             await prisma.twitchToken.update({
@@ -539,18 +539,24 @@ class TwurpleHelixService {
 
         count += 1;
         if (count >= MAX_FOLLOWS) {
-          logger.warn("Twurple Helix", `用戶 ${userId} 追蹤數量超過 ${MAX_FOLLOWS}，已截斷`);
+          // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
+          logger.warn(
+            "Twurple Helix",
+            `用戶追蹤數量超過 ${MAX_FOLLOWS}，已截斷 (user=${hashLogId(userId)})`
+          );
           return "truncated";
         }
       }
 
-      logger.info("Twurple Helix", `已獲取 ${count} 個追蹤頻道 (User ID: ${userId})`);
+      // 第 6 輪審查 DP：成功事件不帶 userId
+      logger.info("Twurple Helix", `已獲取 ${count} 個追蹤頻道`);
       return "complete";
     } catch (error) {
       // 第 6 輪審查 DK：使用者 provider 刷新失敗會從這裡冒出，只記 name/statusCode
+      // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
       logger.error(
         "Twurple Helix",
-        `獲取用戶追蹤列表失敗: ${userId}`,
+        `獲取用戶追蹤列表失敗: user=${hashLogId(userId)}`,
         describeTwitchError(error)
       );
       return "error";

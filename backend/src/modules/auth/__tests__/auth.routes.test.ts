@@ -228,10 +228,9 @@ describe("auth.routes", () => {
         consentVersion: 3,
       })
     );
-    expect(loggerMock.info).toHaveBeenCalledWith(
-      "AuthAPI",
-      "Preheated channels cache for viewer viewer-1"
-    );
+    // 第 6 輪審查 DP：info log 不帶 viewerId
+    expect(loggerMock.info).toHaveBeenCalledWith("AuthAPI", "Preheated channels cache");
+    expect(JSON.stringify(loggerMock.info.mock.calls)).not.toContain("viewer-1");
   });
 
   it("getMeHandler works for streamer role with viewerId and string consentedAt from Redis cache (review-r4-X)", async () => {

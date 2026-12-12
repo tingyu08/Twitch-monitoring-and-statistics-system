@@ -72,6 +72,7 @@ jest.mock("../../utils/logger", () => ({
 
 import * as fs from "fs";
 import { prisma } from "../../db/prisma";
+import { hashLogId } from "../../utils/log-hash";
 import { logger } from "../../utils/logger";
 import { refreshViewerAuthSnapshot } from "../../modules/viewer/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
@@ -801,7 +802,8 @@ describe("AccountDeletionService", () => {
       );
       expect(logger.error).toHaveBeenCalledWith(
         "AccountDeletion",
-        "匿名化失敗 (viewerId: viewer-2): already anonymized"
+        // 第 6 輪審查 DP：viewerId 以短 hash 記錄
+        `匿名化失敗 (viewer=${hashLogId("viewer-2")}): already anonymized`
       );
     });
   });

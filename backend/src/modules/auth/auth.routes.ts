@@ -63,7 +63,8 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
       // 使用 Promise 但不等待，讓它在背景執行，不阻塞回應
       getFollowedChannels(req.user.viewerId)
         .then(() => {
-          logger.info("AuthAPI", `Preheated channels cache for viewer ${req.user.viewerId}`);
+          // 第 6 輪審查 DP：info log 不帶 viewerId，只記事件
+          logger.info("AuthAPI", "Preheated channels cache");
         })
         .catch((err) => {
           logger.warn("AuthAPI", "Failed to preheat channels cache:", err);

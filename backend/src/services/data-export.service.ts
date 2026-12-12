@@ -11,6 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { once } from "events";
 import archiver from "archiver";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 
 // 匯出檔案存放目錄
@@ -148,9 +149,10 @@ export class DataExportService {
       },
     });
     if (reclaimed.count > 0) {
+      // 第 6 輪審查 DP：關聯改用 hashLogId 短 hash，不記 viewerId 明文
       logger.warn(
         "DataExport",
-        `已回收 ${reclaimed.count} 個逾時的匯出任務 (viewerId: ${viewerId})`
+        `已回收 ${reclaimed.count} 個逾時的匯出任務 (viewer=${hashLogId(viewerId)})`
       );
     }
 

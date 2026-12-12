@@ -223,8 +223,8 @@ export async function handleStreamerTwitchCallback(
   }
 
   // 第 6 輪審查 CU：登入 log 不帶使用者名稱（觀眾也走這裡），只留內部 id
-  logger.info("Auth", `Processing unified login for viewer ${viewerRecord.id}`);
-  logger.info("Auth", `Viewer record upserted: ${viewerRecord.id}`);
+  // 第 6 輪審查 DP：info log 連內部 viewer id 也不帶（每次登入一筆＝行為時間軸），只記事件
+  logger.info("Auth", "Processing unified login: viewer record upserted");
 
   // 第 4 輪審查 Y：訊息入口對未註冊者寫 null sentinel（第 6 輪審查 BL 起 10 分鐘）並直接丟棄訊息；
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。

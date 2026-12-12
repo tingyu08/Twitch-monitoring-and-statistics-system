@@ -17,6 +17,7 @@ import {
   type FollowedChannel,
   type FollowedChannelsStatus,
 } from "../services/twitch-helix.service";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
@@ -364,20 +365,21 @@ async function runSummaryRefreshFlush(): Promise<void> {
           } catch (error) {
             // 第 6 輪審查 CC：失敗不再直接丟掉，放回 pending 等下一輪重試，
             // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
+            // 第 6 輪審查 DP：viewerId 以 hashLogId 短 hash 記錄，不留明文。
             const attempts = (summaryRefreshFailureCounts.get(viewerId) ?? 0) + 1;
             if (attempts < SUMMARY_REFRESH_MAX_ATTEMPTS) {
               summaryRefreshFailureCounts.set(viewerId, attempts);
               pendingSummaryRefreshViewerIds.add(viewerId);
               logger.warn(
                 "Jobs",
-                `刷新 viewer summary 失敗（第 ${attempts}/${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，稍後重試）: ${viewerId}`,
+                `刷新 viewer summary 失敗（第 ${attempts}/${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，稍後重試）: viewer=${hashLogId(viewerId)}`,
                 error
               );
             } else {
               summaryRefreshFailureCounts.delete(viewerId);
               logger.warn(
                 "Jobs",
-                `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: ${viewerId}`,
+                `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: viewer=${hashLogId(viewerId)}`,
                 error
               );
             }
@@ -635,7 +637,12 @@ export class SyncUserFollowsJob {
                   followsRemoved: userResult.followsRemoved,
                 };
               } catch (error) {
-                logger.error("Jobs", `同步使用者 ${user.twitchUserId} 追蹤名單失敗`, error);
+                // 第 6 輪審查 DP：twitchUserId 以 hashLogId 短 hash 記錄
+                logger.error(
+                  "Jobs",
+                  `同步使用者追蹤名單失敗 (user=${hashLogId(user.twitchUserId)})`,
+                  error
+                );
                 return {
                   success: false,
                   followStatus: "error" as FollowedChannelsStatus,
@@ -1178,9 +1185,10 @@ export class SyncUserFollowsJob {
     // 很可能只是沒抓到，刪掉會讓使用者失去追蹤、甚至停用該頻道的監控。
     // 不完整時只跳過刪除（已抓到的追蹤照常 upsert），留待下次同步再處理。
     if (followStatus !== "complete") {
+      // 第 6 輪審查 DP：twitchUserId 以 hashLogId 短 hash 記錄
       logger.warn(
         "Jobs",
-        `追蹤清單不完整（${followStatus}），跳過刪除步驟：使用者 ${user.twitchUserId}`
+        `追蹤清單不完整（${followStatus}），跳過刪除步驟：user=${hashLogId(user.twitchUserId)}`
       );
       scheduleSummaryRefresh(user.id);
       return result;
@@ -1287,7 +1295,8 @@ export async function triggerFollowSyncForUser(
   accessToken: string
 ): Promise<void> {
   try {
-    logger.info("Jobs", `🔄 登入後同步使用者追蹤名單: ${viewerId}`);
+    // 第 6 輪審查 DP：info log 不帶 viewerId，只記事件
+    logger.info("Jobs", "🔄 登入後同步使用者追蹤名單");
 
     // 獲取 Viewer 的 Twitch User ID
     const viewer = await retryDatabaseOperation(
@@ -1300,7 +1309,8 @@ export async function triggerFollowSyncForUser(
     );
 
     if (!viewer) {
-      logger.warn("Jobs", `找不到 Viewer: ${viewerId}`);
+      // 第 6 輪審查 DP：viewerId 以 hashLogId 短 hash 記錄
+      logger.warn("Jobs", `找不到 Viewer: viewer=${hashLogId(viewerId)}`);
       return;
     }
 
@@ -1633,9 +1643,10 @@ export async function triggerFollowSyncForUser(
     // 批次刪除不再追蹤的記錄（修復 N+1 問題）
     // 只有清單完整時才能刪除；不完整時跳過（已抓到的追蹤照常保留），留待下次同步。
     if (followStatus !== "complete") {
+      // 第 6 輪審查 DP：twitchUserId 以 hashLogId 短 hash 記錄
       logger.warn(
         "Jobs",
-        `追蹤清單不完整（${followStatus}），跳過刪除步驟：使用者 ${viewer.twitchUserId}`
+        `追蹤清單不完整（${followStatus}），跳過刪除步驟：user=${hashLogId(viewer.twitchUserId)}`
       );
       logger.info("Jobs", `✅ 追蹤同步完成（清單不完整，未刪除）: 新增 ${created}, 移除 0`);
       scheduleSummaryRefresh(viewerId);

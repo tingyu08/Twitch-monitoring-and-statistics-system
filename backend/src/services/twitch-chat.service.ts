@@ -362,7 +362,8 @@ export class TwurpleChatService {
         userId: string,
         newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
       ) => {
-        logger.info("Twurple Chat", `Token 已刷新：${userId}`);
+        // 第 6 輪審查 DP：info log 不帶 userId，只記事件
+        logger.info("Twurple Chat", "Token 已刷新");
 
         // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
         await prisma.twitchToken.updateMany({

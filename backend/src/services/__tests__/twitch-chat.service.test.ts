@@ -677,7 +677,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       expiresIn: 3600,
     });
 
-    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "Token 已刷新：u1");
+    // 第 6 輪審查 DP：info log 不帶 userId
+    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "Token 已刷新");
+    expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("u1");
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledTimes(1);
     expect(encryptToken).toHaveBeenCalledWith("new-access");
     expect(encryptToken).toHaveBeenCalledWith("new-refresh");

@@ -8,6 +8,7 @@
  */
 
 import type { AppTokenAuthProvider, RefreshingAuthProvider, AccessToken } from "@twurple/auth";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { importTwurpleAuth } from "../utils/dynamic-import";
 import { describeTwitchError } from "../utils/twitch-auth-error";
@@ -118,7 +119,8 @@ class TwurpleAuthService {
     if (onRefresh) {
       // 更新 Token 回調（刷新成功）
       authProvider.onRefresh(async (userId: string, newTokenData: AccessToken) => {
-        logger.info("Twurple Auth", `Token refreshed for user: ${userId}`);
+        // 第 6 輪審查 DP：info log 不帶 userId，只記事件
+        logger.info("Twurple Auth", "Token refreshed");
         await onRefresh(userId, {
           accessToken: newTokenData.accessToken,
           refreshToken: newTokenData.refreshToken,
@@ -131,9 +133,10 @@ class TwurpleAuthService {
     // 更新 Token 失敗回調（刷新失敗）
     authProvider.onRefreshFailure(async (userId: string, error: Error) => {
       // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+      // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash，不記 userId 明文
       logger.error(
         "Twurple Auth",
-        `Token refresh failed for user: ${userId}`,
+        `Token refresh failed for user=${hashLogId(userId)}`,
         describeTwitchError(error)
       );
 

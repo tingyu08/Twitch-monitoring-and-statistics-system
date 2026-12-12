@@ -18,6 +18,7 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
+import { hashLogId } from "../../utils/log-hash";
 import { logger } from "../../utils/logger";
 import { decApiService } from "../decapi.service";
 
@@ -85,7 +86,8 @@ describe("DecApiService", () => {
       expect(result).toEqual({ isFollowing: false, error: "查詢失敗" });
       expect(logger.error).toHaveBeenCalledWith(
         "DecAPI",
-        "Failed to get followage: channelC/userC",
+        // 第 6 輪審查 DP：觀眾 login 以短 hash 記錄
+        `Failed to get followage: channelC/user=${hashLogId("userC")}`,
         expect.any(Error)
       );
     });
@@ -127,7 +129,8 @@ describe("DecApiService", () => {
       expect(result).toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         "DecAPI",
-        "Failed to get account age: userZ",
+        // 第 6 輪審查 DP：觀眾 login 以短 hash 記錄
+        `Failed to get account age: user=${hashLogId("userZ")}`,
         expect.any(Error)
       );
     });

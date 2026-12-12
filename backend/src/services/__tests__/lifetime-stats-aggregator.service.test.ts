@@ -3,6 +3,7 @@ import {
   LifetimeStatsAggregatorService,
 } from "../lifetime-stats-aggregator.service";
 import { prisma } from "../../db/prisma";
+import { hashLogId } from "../../utils/log-hash";
 import { logger } from "../../utils/logger";
 
 jest.mock("../../db/prisma", () => ({
@@ -556,10 +557,12 @@ describe("LifetimeStatsAggregatorService", () => {
     (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockRejectedValueOnce(new Error("agg failed"));
 
     await expect(service.aggregateStats(viewerId, channelId)).rejects.toThrow("agg failed");
+    // 第 6 輪審查 DP：error log 以短 hash 關聯，不含 viewerId 明文
     expect(logger.error).toHaveBeenCalledWith(
       "LifetimeStats",
-      expect.stringContaining(`Error aggregating stats for viewer ${viewerId}`)
+      expect.stringContaining(`Error aggregating stats for viewer=${hashLogId(viewerId)}`)
     );
+    expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain(viewerId);
   });
 
   it("normalizes numeric trackingStartedAt in activity summary", async () => {

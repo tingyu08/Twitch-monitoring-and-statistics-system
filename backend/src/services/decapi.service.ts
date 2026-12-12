@@ -9,6 +9,7 @@
  */
 
 import axios, { AxiosInstance } from "axios";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 
 // ========== 類型定義 ==========
@@ -133,7 +134,12 @@ class DecApiService {
       this.setCache(cacheKey, result, 1800); // 30 分鐘快取
       return result;
     } catch (error) {
-      logger.error("DecAPI", `Failed to get followage: ${channel}/${user}`, error);
+      // 第 6 輪審查 DP：觀眾 login + 頻道等於追蹤關係，觀眾以 hashLogId 短 hash 記錄
+      logger.error(
+        "DecAPI",
+        `Failed to get followage: ${channel}/user=${hashLogId(user)}`,
+        error
+      );
       return { isFollowing: false, error: "查詢失敗" };
     }
   }
@@ -165,7 +171,8 @@ class DecApiService {
       this.setCache(cacheKey, result, 21600); // 6 小時快取
       return result;
     } catch (error) {
-      logger.error("DecAPI", `Failed to get account age: ${user}`, error);
+      // 第 6 輪審查 DP：觀眾 login 以 hashLogId 短 hash 記錄
+      logger.error("DecAPI", `Failed to get account age: user=${hashLogId(user)}`, error);
       return null;
     }
   }

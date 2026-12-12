@@ -9,6 +9,7 @@ import { prisma } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
+import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { revokeTwitchTokensBestEffort } from "./twitch-token-revocation";
 import { refreshViewerAuthSnapshot } from "../modules/viewer/viewer-auth-snapshot.service";
@@ -509,9 +510,10 @@ export class AccountDeletionService {
       logger.error("AccountDeletion", "刪除匯出暫存目錄失敗", error);
     }
 
+    // 第 6 輪審查 DP：info log 不帶 viewerId（已刪帳號的 id 不該留在 log），只記事件
     logger.info(
       "AccountDeletion",
-      `帳號 ${viewerId} 已匿名化: 刪除 ${result.messages} 則訊息, ${result.dashboardLayouts} 個佈局, ` +
+      `帳號已匿名化: 刪除 ${result.messages} 則訊息, ${result.dashboardLayouts} 個佈局, ` +
         `${result.tokens} 個 token, ${result.dailyStats} 筆每日統計, ${result.follows} 筆追蹤, ` +
         `${result.exportJobs} 個匯出工作（${exportFilesDeleted} 個檔案）`
     );
@@ -580,9 +582,10 @@ export class AccountDeletionService {
           success++;
         } else {
           failed++;
+          // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash，不記 viewerId 明文
           logger.error(
             "AccountDeletion",
-            `匿名化失敗 (viewerId: ${item.value.viewerId}): ${item.value.result.message}`
+            `匿名化失敗 (viewer=${hashLogId(item.value.viewerId)}): ${item.value.result.message}`
           );
         }
       }

@@ -39,6 +39,21 @@ export default [
         },
       ],
       "@typescript-eslint/no-non-null-assertion": "warn",
+      // 第 6 輪審查 DP：info/warn/error log 不得帶使用者識別碼明文（GDPR：刪帳清不到 log）。
+      // 只記事件、降為 debug，或用 utils/log-hash 的 hashLogId() 包起來。
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
+            ":matches(Identifier, PrivateIdentifier)" +
+            "[name=/^(viewerId|userId|twitchUserId|viewerIds|userIds)$/]" +
+            ":not(CallExpression[callee.name='hashLogId'] *)",
+          message:
+            "第 6 輪審查 DP：info/warn/error log 不得帶 viewerId/userId/twitchUserId，" +
+            "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+        },
+      ],
     },
   },
   {
