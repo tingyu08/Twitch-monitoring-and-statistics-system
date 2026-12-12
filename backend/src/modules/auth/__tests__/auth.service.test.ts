@@ -346,10 +346,14 @@ describe("auth.service", () => {
 
       expect(prisma.channel.upsert).toHaveBeenCalledTimes(3);
       expect(logger.warn).toHaveBeenCalled();
-      expect(logger.info).toHaveBeenCalledWith(
-        "Auth",
-        "Channel upserted for Channel Display (attempt 3/5)"
-      );
+      expect(logger.info).toHaveBeenCalledWith("Auth", "Channel upserted (attempt 3/5)");
+      // 第 6 輪審查 CU：登入流程的 log 不得帶使用者顯示名稱
+      const allLogArgs = [
+        ...(logger.info as jest.Mock).mock.calls,
+        ...(logger.warn as jest.Mock).mock.calls,
+        ...(logger.error as jest.Mock).mock.calls,
+      ].flat();
+      expect(allLogArgs.some((arg) => String(arg).includes("Channel Display"))).toBe(false);
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {

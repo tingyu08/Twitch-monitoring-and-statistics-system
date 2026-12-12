@@ -6,6 +6,8 @@ import { cacheManager } from "../../utils/cache-manager";
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
+    streamer: { findFirst: jest.fn() },
+    cheerEvent: { create: jest.fn() },
   },
 }));
 
@@ -244,5 +246,46 @@ describe("TwurpleEventSubService flushCheerDailyAggBuffer (#15)", () => {
     await expect(service.flushCheerDailyAggBuffer()).resolves.toBeUndefined();
 
     expect(service.cheerDailyAggBuffer.size).toBe(0);
+  });
+});
+
+// 第 6 輪審查 CU：cheer 成功記錄不得以 info 帶出觀眾名稱與頻道
+describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
+  const db = prisma as unknown as {
+    streamer: { findFirst: jest.Mock };
+    cheerEvent: { create: jest.Mock };
+  };
+  const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    db.streamer.findFirst.mockResolvedValue({ id: "streamer-1" });
+    db.cheerEvent.create.mockResolvedValue({ id: "cheer-1" });
+    jest.spyOn(service, "incrementCheerDailyAgg").mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    (service.incrementCheerDailyAgg as jest.Mock).mockRestore();
+  });
+
+  it("logs only bits at debug, without viewer or channel names", async () => {
+    await service.handleChannelCheer({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "SomeStreamer",
+      userId: "u-1",
+      userDisplayName: "SecretViewer",
+      bits: 300,
+      isAnonymous: false,
+    });
+
+    expect(db.cheerEvent.create).toHaveBeenCalled();
+    expect(logMock.debug).toHaveBeenCalledWith("TwurpleEventSub", "Saved cheer event: 300 bits");
+    const allArgs = [
+      ...logMock.info.mock.calls,
+      ...logMock.warn.mock.calls,
+      ...logMock.error.mock.calls,
+      ...logMock.debug.mock.calls,
+    ].flat();
+    expect(allArgs.some((arg) => /SecretViewer|SomeStreamer/.test(String(arg)))).toBe(false);
   });
 });

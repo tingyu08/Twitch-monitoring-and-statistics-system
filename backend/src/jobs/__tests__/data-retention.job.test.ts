@@ -162,6 +162,44 @@ describe("DataRetentionJob", () => {
       // 訊息截止用 new Date()（真實時間），不受 Date.now spy 影響
       expectDateNear(messageQuery.values[0], new Date().getTime() - 90 * DAY_MS);
     });
+
+    it("第 6 輪審查 CU：帳號刪除步驟失敗時仍執行訊息清除與降採樣，並以 error 總結", async () => {
+      (accountDeletionService.executeExpiredDeletions as jest.Mock).mockRejectedValueOnce(
+        new Error("deletion down")
+      );
+      mockExecuteRaw([0]);
+      const job = new DataRetentionJob();
+      const deleteSpy = jest.spyOn(
+        job as unknown as { batchDeleteViewerMessages: (before: Date) => Promise<number> },
+        "batchDeleteViewerMessages"
+      );
+
+      await job.execute();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "DataRetention",
+        expect.stringContaining("帳號刪除"),
+        expect.objectContaining({ message: "deletion down" })
+      );
+      expect(dataExportService.cleanupExpiredExports).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(callsTouching("viewer_channel_messages")).toHaveLength(1);
+      expect(callsTouching("stream_metrics")).toHaveLength(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        "DataRetention",
+        "Job 執行完成，但 1 個步驟失敗: 帳號刪除"
+      );
+      expect(logger.info).not.toHaveBeenCalledWith("DataRetention", "Job 執行完成");
+    });
+
+    it("第 6 輪審查 CU：全部步驟成功時以 info 總結，不記 error", async () => {
+      mockExecuteRaw([0]);
+
+      await new DataRetentionJob().execute();
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith("DataRetention", "Job 執行完成");
+    });
   });
 
   describe("stream_metrics 降採樣", () => {

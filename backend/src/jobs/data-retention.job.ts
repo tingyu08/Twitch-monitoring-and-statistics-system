@@ -207,41 +207,62 @@ export class DataRetentionJob {
     this.isRunning = true;
     logger.info("DataRetention", "開始執行資料保留任務...");
 
+    // 第 6 輪審查 CU：4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
+    // 不再跳過 90 天訊息清除與降採樣；最後依失敗步驟總結，有失敗記 error。
+    const failedSteps: string[] = [];
+    const runStep = async (name: string, step: () => Promise<void>): Promise<void> => {
+      try {
+        await step();
+      } catch (error) {
+        failedSteps.push(name);
+        logger.error("DataRetention", `步驟「${name}」失敗:`, error);
+      }
+    };
+
     try {
       // 1. 執行到期的帳號刪除請求
-      logger.info("DataRetention", "檢查到期的刪除請求...");
-      const deletionResult = await accountDeletionService.executeExpiredDeletions();
-      logger.info(
-        "DataRetention",
-        `處理了 ${deletionResult.processed} 個刪除請求 (成功: ${deletionResult.success}, 失敗: ${deletionResult.failed})`
-      );
+      await runStep("帳號刪除", async () => {
+        logger.info("DataRetention", "檢查到期的刪除請求...");
+        const deletionResult = await accountDeletionService.executeExpiredDeletions();
+        logger.info(
+          "DataRetention",
+          `處理了 ${deletionResult.processed} 個刪除請求 (成功: ${deletionResult.success}, 失敗: ${deletionResult.failed})`
+        );
+      });
 
       // 2. 清理過期的匯出檔案
-      logger.info("DataRetention", "清理過期的匯出檔案...");
-      const cleanedExports = await dataExportService.cleanupExpiredExports();
-      logger.info("DataRetention", `清理了 ${cleanedExports} 個過期匯出檔案`);
+      await runStep("匯出檔案清理", async () => {
+        logger.info("DataRetention", "清理過期的匯出檔案...");
+        const cleanedExports = await dataExportService.cleanupExpiredExports();
+        logger.info("DataRetention", `清理了 ${cleanedExports} 個過期匯出檔案`);
+      });
 
       // 3. 清理過期聊天室訊息（保留 90 天，使用分批刪除避免鎖表）
-      const ninetyDaysAgo = new Date();
-      ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-      const deletedViewerMessageCount = await this.batchDeleteViewerMessages(ninetyDaysAgo);
-
-      logger.info(
-        "DataRetention",
-        `清理了 ${deletedViewerMessageCount} 則過期訊息`
-      );
+      await runStep("過期訊息清除", async () => {
+        const ninetyDaysAgo = new Date();
+        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+        const deletedViewerMessageCount = await this.batchDeleteViewerMessages(ninetyDaysAgo);
+        logger.info("DataRetention", `清理了 ${deletedViewerMessageCount} 則過期訊息`);
+      });
 
       // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
-      const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);
-      const mergedMetricHours = await this.batchDownsampleStreamMetrics(metricCutoff);
-      logger.info(
-        "DataRetention",
-        `stream_metrics 降採樣：合併了 ${mergedMetricHours} 個小時區段（${STREAM_METRIC_RAW_RETENTION_DAYS} 天前）`
-      );
+      await runStep("stream_metrics 降採樣", async () => {
+        const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);
+        const mergedMetricHours = await this.batchDownsampleStreamMetrics(metricCutoff);
+        logger.info(
+          "DataRetention",
+          `stream_metrics 降採樣：合併了 ${mergedMetricHours} 個小時區段（${STREAM_METRIC_RAW_RETENTION_DAYS} 天前）`
+        );
+      });
 
-      logger.info("DataRetention", "Job 執行完成");
-    } catch (error) {
-      logger.error("DataRetention", "Job 執行失敗:", error);
+      if (failedSteps.length > 0) {
+        logger.error(
+          "DataRetention",
+          `Job 執行完成，但 ${failedSteps.length} 個步驟失敗: ${failedSteps.join(", ")}`
+        );
+      } else {
+        logger.info("DataRetention", "Job 執行完成");
+      }
     } finally {
       this.isRunning = false;
     }

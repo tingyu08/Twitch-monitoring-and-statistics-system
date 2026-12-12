@@ -340,7 +340,8 @@ export class UnifiedTwitchService {
         followDuration: followage.duration,
       };
     } catch (error) {
-      logger.error("Twitch Service", `獲取追蹤資訊失敗: ${userLogin} -> ${channelLogin}`, error);
+      // 第 6 輪審查 CU：不記錄觀眾 login（個資），只留頻道
+      logger.error("Twitch Service", `獲取追蹤資訊失敗: channel=${channelLogin}`, error);
       return { isFollowing: false };
     }
   }

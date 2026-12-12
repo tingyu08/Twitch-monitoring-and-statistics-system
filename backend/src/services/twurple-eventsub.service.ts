@@ -1012,12 +1012,8 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
 
       await this.incrementCheerDailyAgg(streamer.id, cheeredAt.toISOString(), event.bits);
 
-      logger.info(
-        "TwurpleEventSub",
-        `Saved cheer event: ${event.bits} bits from ${
-          event.isAnonymous ? "Anonymous" : event.userDisplayName
-        } to ${event.broadcasterDisplayName}`
-      );
+      // 第 6 輪審查 CU：不記錄觀眾名稱與頻道（個資），降為 debug 只留 bits
+      logger.debug("TwurpleEventSub", `Saved cheer event: ${event.bits} bits`);
     } catch (error) {
       logger.error("TwurpleEventSub", "Error handling channel.cheer", error);
     }

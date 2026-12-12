@@ -459,6 +459,9 @@ describe("UnifiedTwitchService", () => {
 
       expect(ok).toEqual({ isFollowing: true, followedAt: "2024-01-01", followDuration: "1y" });
       expect(fallback).toEqual({ isFollowing: false });
+      // 第 6 輪審查 CU：失敗 log 不帶觀眾 login
+      const errorArgs = (logger.error as jest.Mock).mock.calls.flat();
+      expect(errorArgs.some((arg) => String(arg).includes("viewer"))).toBe(false);
     });
 
     it("returns null when channel is not available", async () => {

@@ -25,7 +25,6 @@ type ChannelUpsertPayload = {
   twitchChannelId: string;
   channelName: string;
   channelUrl: string;
-  displayNameForLog: string;
 };
 
 type ViewerServiceModule = {
@@ -86,7 +85,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
 
       logger.info(
         "Auth",
-        `Channel upserted for ${payload.displayNameForLog} (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`
+        `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`
       );
       return;
     } catch (error) {
@@ -223,7 +222,8 @@ export async function handleStreamerTwitchCallback(
     viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
   }
 
-  logger.info("Auth", `Processing unified login for: ${user.display_name} (${user.id})`);
+  // 第 6 輪審查 CU：登入 log 不帶使用者名稱（觀眾也走這裡），只留內部 id
+  logger.info("Auth", `Processing unified login for viewer ${viewerRecord.id}`);
   logger.info("Auth", `Viewer record upserted: ${viewerRecord.id}`);
 
   // 第 4 輪審查 Y：訊息入口對未註冊者寫 null sentinel（第 6 輪審查 BL 起 10 分鐘）並直接丟棄訊息；
@@ -310,7 +310,7 @@ export async function handleStreamerTwitchCallback(
   const refreshToken = signRefreshToken(jwtPayload);
 
   const totalTime = Date.now() - startTime;
-  logger.info("Auth", `OAuth callback completed in ${totalTime}ms for ${user.display_name}`);
+  logger.info("Auth", `OAuth callback completed in ${totalTime}ms`);
 
   // ✅ 非阻塞執行 Channel upsert（避免被 update-live-status Job 的寫入鎖阻塞）
   // 這是修復晚上登入 100% 失敗問題的關鍵改動
@@ -320,7 +320,6 @@ export async function handleStreamerTwitchCallback(
       twitchChannelId: user.id,
       channelName: channelLogin,
       channelUrl,
-      displayNameForLog: user.display_name,
     });
   });
 
