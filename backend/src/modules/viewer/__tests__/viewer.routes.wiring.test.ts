@@ -10,7 +10,8 @@ describe("viewer.routes wiring", () => {
       const put = jest.fn();
       const patch = jest.fn();
       const del = jest.fn();
-      const routerMock = { post, get, put, patch, delete: del };
+      const param = jest.fn();
+      const routerMock = { post, get, put, patch, delete: del, param };
 
       const authMiddleware = jest.fn();
       const requireAuth = jest.fn(() => authMiddleware);
@@ -142,6 +143,8 @@ describe("viewer.routes wiring", () => {
       const { viewerApiRoutes } = require("../viewer.routes");
 
       expect(viewerApiRoutes).toBe(routerMock);
+      // 第 6 輪審查 DR N1：:channelId 統一格式驗證
+      expect(param).toHaveBeenCalledWith("channelId", expect.any(Function));
       expect(requireAuth).toHaveBeenCalledTimes(24);
       expect(requireAuth).toHaveBeenNthCalledWith(1, ["viewer"]);
 

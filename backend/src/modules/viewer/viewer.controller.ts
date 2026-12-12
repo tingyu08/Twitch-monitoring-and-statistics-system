@@ -94,6 +94,10 @@ export class ViewerController {
 
     try {
       const stats = await getChannelStats(req.user.viewerId, channelId, days, startDate, endDate);
+      // 第 6 輪審查 DR N1：頻道不存在回 404（service 已不快取），不再回 200 假零資料。
+      if (stats.channel === null) {
+        return res.status(404).json({ error: "Channel not found" });
+      }
 
       // 效能監控：僅記錄慢查詢 (> 200ms)
       const duration = Date.now() - requestStart;
@@ -245,8 +249,19 @@ export class ViewerController {
         [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_BFF],
         // 第 6 輪審查 BL：任一子查詢失敗時照樣回部分結果給前端（回應形狀不變），
         // 但不寫快取，否則暫時性錯誤會被快取 TTL 長度。
-        { shouldCache: () => !hasPartialFailure }
+        // 第 6 輪審查 DR N1：channelStats 成功但頻道不存在時也不寫快取（下方回 404）。
+        {
+          shouldCache: (value) =>
+            !hasPartialFailure &&
+            (value as { channelStats?: { channel?: unknown } | null } | null)?.channelStats
+              ?.channel !== null,
+        }
       );
+
+      // 第 6 輪審查 DR N1：依結果判斷（合併到同一 fill 的等待者也適用），頻道不存在回 404。
+      if (result.channelStats?.channel === null) {
+        return res.status(404).json({ error: "Channel not found" });
+      }
 
       const duration = Date.now() - requestStart;
       if (duration > BFF_SLOW_QUERY_THRESHOLD_MS) {

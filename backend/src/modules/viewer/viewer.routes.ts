@@ -14,6 +14,7 @@ import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
 import { prisma } from "../../db/prisma";
 import { noCache } from "../../middlewares/cache-control.middleware";
+import { isValidChannelId } from "../../utils/channel-id";
 
 const controller = new ViewerController();
 const messageStatsController = new ViewerMessageStatsController();
@@ -22,6 +23,18 @@ import { viewerLifetimeStatsController } from "./viewer-lifetime-stats.controlle
 import { dashboardLayoutController } from "./dashboard-layout.controller";
 
 const viewerApiRoutes = Router();
+
+// 第 6 輪審查 DR N1：凡帶 :channelId 的路由（stats / channel-detail / message-stats /
+// lifetime-stats / dashboard-layout / privacy/messages）先驗證格式，任意值不再
+// 回 200 假零資料並寫入快取 key / tag。pattern 同 WebSocket 房間與公開 streamer 端點；
+// DB uuid 符合此 pattern，既有 uuid Zod schema（privacy/messages）照常在後面再驗。
+viewerApiRoutes.param("channelId", (_req, res, next, value: unknown) => {
+  if (!isValidChannelId(value)) {
+    res.status(400).json({ error: "Invalid channelId" });
+    return;
+  }
+  next();
+});
 viewerApiRoutes.post(
   "/consent",
   requireAuth(["viewer"]),

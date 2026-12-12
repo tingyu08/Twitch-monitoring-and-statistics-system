@@ -318,6 +318,26 @@ describe("ViewerController", () => {
       });
     });
 
+    // 第 6 輪審查 DR N1：頻道不存在回 404，不回 200 假零資料
+    it("returns 404 when the channel does not exist", async () => {
+      mockedGetChannelStats.mockResolvedValue({
+        dailyStats: [],
+        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        channel: null,
+      } as unknown as Awaited<ReturnType<typeof getChannelStats>>);
+
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "missing" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+    });
+
     it("returns stats for date-range query", async () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
@@ -617,6 +637,38 @@ describe("ViewerController", () => {
         new Date("2026-01-01T00:00:00.000Z"),
         new Date("2026-01-11T00:00:00.000Z")
       );
+    });
+
+    // 第 6 輪審查 DR N1：channelStats 顯示頻道不存在時回 404 且不寫快取
+    it("returns 404 and does not cache when the channel does not exist", async () => {
+      mockedGetChannelStats.mockResolvedValue({
+        dailyStats: [],
+        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        channel: null,
+      } as unknown as Awaited<ReturnType<typeof getChannelStats>>);
+      mockedGetViewerMessageStats.mockResolvedValue(
+        {} as Awaited<ReturnType<typeof getViewerMessageStats>>
+      );
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
+        gameStats: [],
+        viewerTrends: [],
+      });
+
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "missing" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelDetailAll(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache({ channelStats: { channel: null } })).toBe(false);
+      expect(options.shouldCache({ channelStats: { channel: { id: "c" } } })).toBe(true);
     });
 
     it("returns partial payload and logs warnings when some sources fail", async () => {

@@ -404,6 +404,34 @@ describe("viewer.service", () => {
       );
     });
 
+    // 第 6 輪審查 DR N1：頻道不存在時不寫快取與 tag（controller 回 404）。
+    it("does not cache results for a non-existent channel (review-r6-DR)", async () => {
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats("viewer-x", "missing", 7);
+
+      expect(result.channel).toBeNull();
+      const options = (cache.getOrSetWithTags as jest.Mock).mock.calls[0][4] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache(result)).toBe(false);
+      expect(options.shouldCache({ ...result, channel: { id: "c1" } })).toBe(true);
+    });
+
+    it("passes the no-cache option to the getOrSet fallback too (review-r6-DR)", async () => {
+      cache.getOrSetWithTags = undefined;
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats("viewer-x", "missing", 7);
+
+      const options = cache.getOrSet.mock.calls[0][3] as {
+        shouldCache: (value: unknown) => boolean;
+      };
+      expect(options.shouldCache(result)).toBe(false);
+    });
+
     it("keeps the days-based cache key for the default rolling window (#14)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);

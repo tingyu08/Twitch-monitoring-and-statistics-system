@@ -2,12 +2,13 @@ import request from "supertest";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { viewerApiRoutes } from "../viewer.routes";
-import { getFollowedChannels } from "../viewer.service";
+import { getChannelStats, getFollowedChannels } from "../viewer.service";
 import type { UserRole } from "../../auth/jwt.utils";
 
 // Mock service
 jest.mock("../viewer.service", () => ({
   getFollowedChannels: jest.fn(),
+  getChannelStats: jest.fn(),
   seedChannelStats: jest.fn(),
 }));
 
@@ -88,6 +89,65 @@ describe("Viewer Routes", () => {
       expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
       expect(Number(limited.headers["retry-after"])).toBeLessThanOrEqual(60);
       expect(getFollowedChannels).toHaveBeenCalledTimes(20);
+    });
+  });
+
+  // 第 6 輪審查 DR N1：:channelId 格式不合格一律 400，不進 controller / service / 快取。
+  describe(":channelId param validation", () => {
+    const badId = encodeURIComponent("bad id!");
+    const longId = "a".repeat(65);
+    const cases: Array<["get" | "delete", (id: string) => string]> = [
+      ["get", (id) => `/api/viewer/stats/${id}`],
+      ["get", (id) => `/api/viewer/channel-detail/${id}`],
+      ["get", (id) => `/api/viewer/viewer_test_1/channels/${id}/message-stats`],
+      ["get", (id) => `/api/viewer/viewer_test_1/channels/${id}/lifetime-stats`],
+      ["get", (id) => `/api/viewer/dashboard-layout/${id}`],
+      ["delete", (id) => `/api/viewer/dashboard-layout/${id}`],
+      ["delete", (id) => `/api/viewer/privacy/messages/${id}`],
+    ];
+
+    it.each(cases)("%s %p rejects malformed channelId with 400", async (method, path) => {
+      for (const id of [badId, longId]) {
+        const res = await request(app)[method](path(id));
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({ error: "Invalid channelId" });
+      }
+      expect(getChannelStats).not.toHaveBeenCalled();
+    });
+
+    it("lets valid ids through and returns 404 when the channel does not exist", async () => {
+      (getChannelStats as jest.Mock).mockResolvedValue({ dailyStats: [], channel: null });
+
+      const res = await request(app).get("/api/viewer/stats/123456789");
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: "Channel not found" });
+      expect(getChannelStats).toHaveBeenCalledWith(
+        "viewer_test_1",
+        "123456789",
+        30,
+        undefined,
+        undefined
+      );
+    });
+
+    it("returns 200 for a valid uuid channelId that exists", async () => {
+      const payload = { dailyStats: [], channel: { id: "c" } };
+      (getChannelStats as jest.Mock).mockResolvedValue(payload);
+
+      const res = await request(app).get(
+        "/api/viewer/stats/7f3c2a10-1b2c-4d5e-8f90-123456789abc"
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(payload);
+    });
+
+    it("keeps the existing uuid schema on privacy/messages for pattern-valid non-uuid ids", async () => {
+      const res = await request(app).delete("/api/viewer/privacy/messages/123456789");
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).not.toBe("Invalid channelId");
     });
   });
 });

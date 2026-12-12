@@ -8,24 +8,27 @@ async function getOrSetWithOptionalTags<T>(
   key: string,
   factory: () => Promise<T>,
   ttl: number,
-  tags: string[]
+  tags: string[],
+  options: CacheSetOptions = {}
 ): Promise<T> {
   const tagged = (cacheManager as unknown as {
     getOrSetWithTags?: (
       cacheKey: string,
       cacheFactory: () => Promise<T>,
       cacheTtl?: number,
-      cacheTags?: string[]
+      cacheTags?: string[],
+      cacheOptions?: CacheSetOptions
     ) => Promise<T>;
   }).getOrSetWithTags;
 
   if (typeof tagged === "function") {
-    return tagged.call(cacheManager, key, factory, ttl, tags);
+    return tagged.call(cacheManager, key, factory, ttl, tags, options);
   }
 
-  return cacheManager.getOrSet(key, factory, ttl);
+  return cacheManager.getOrSet(key, factory, ttl, options);
 }
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
+import type { CacheSetOptions } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 
 // P2 Note: GroupByStatResult 保留供未來 groupBy 查詢使用
@@ -373,7 +376,12 @@ export async function getChannelStats(
       };
     },
     ttl,
-    [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_STATS]
+    [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_STATS],
+    // 第 6 輪審查 DR N1：頻道不存在（channel === null）時不寫快取與 tag，
+    // 由 controller 回 404；否則任意 channelId 都會留下一筆假零資料快取。
+    {
+      shouldCache: (value) => (value as ViewerChannelStatsResponse | null)?.channel !== null,
+    }
   );
 }
 
