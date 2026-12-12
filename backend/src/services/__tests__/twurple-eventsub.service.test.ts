@@ -48,6 +48,14 @@ jest.mock("../../config/session-write-authority", () => ({
 
 jest.mock("../../constants", () => ({
   WriteGuardKeys: {},
+  CacheTags: { VIEWER_CHANNELS: "viewer:channels" },
+}));
+
+// 第 6 輪審查 FF：service 現在會清追蹤列表快取，mock 掉避免載入真 cacheManager
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: {
+    invalidateTag: jest.fn().mockResolvedValue(1),
+  },
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

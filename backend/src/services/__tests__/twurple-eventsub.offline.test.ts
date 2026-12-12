@@ -47,7 +47,7 @@ jest.mock("../../config/session-write-authority", () => ({
 
 jest.mock("../../constants", () => ({
   WriteGuardKeys: { STREAM_SESSION_END: "end", STREAM_SESSION_CREATE: "create" },
-  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg" },
+  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg", VIEWER_CHANNELS: "viewer:channels" },
 }));
 
 jest.mock("../../utils/cache-manager", () => ({
@@ -58,6 +58,7 @@ jest.mock("../../utils/cache-manager", () => ({
 
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
+import { cacheManager } from "../../utils/cache-manager";
 import { webSocketGateway } from "../websocket.gateway";
 import {
   getLastEventSubStreamOfflineAt,
@@ -293,5 +294,73 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(broadcasts("stream.offline")).toHaveLength(0);
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
     expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
+  });
+
+  // 第 6 輪審查 FF：DB 真的改變狀態就清追蹤列表快取，含防抖/停用靜默路徑
+  it("invalidates viewer channels cache on online and offline writes (FF)", async () => {
+    db.streamSession.findFirst.mockResolvedValue(null);
+    db.streamSession.create.mockImplementation((args: unknown) => args);
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
+
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    // 清快取在推播之前
+    expect(
+      (cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]
+    ).toBeLessThan(
+      (webSocketGateway.broadcastStreamStatus as jest.Mock).mock.invocationCallOrder[0]
+    );
+
+    (cacheManager.invalidateTag as jest.Mock).mockClear();
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+  });
+
+  it("still invalidates when offline is debounced or unmonitored, but not when nothing changed (FF)", async () => {
+    // 防抖擋下推播，DB 已改變仍要清
+    expect(shouldEmitStreamOffline("c1")).toBe(true);
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+    await service.handleStreamOffline("t1");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+
+    // 停用頻道靜默寫入仍要清
+    (cacheManager.invalidateTag as jest.Mock).mockClear();
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
+    await service.handleStreamOffline("t1");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+
+    // 沒有 open session、DB 沒變：不清
+    (cacheManager.invalidateTag as jest.Mock).mockClear();
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
+    db.streamSession.findFirst.mockResolvedValue(null);
+    await service.handleStreamOffline("t1");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("still broadcasts when cache invalidation fails (FF)", async () => {
+    (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(broadcasts("stream.offline")).toHaveLength(1);
   });
 });

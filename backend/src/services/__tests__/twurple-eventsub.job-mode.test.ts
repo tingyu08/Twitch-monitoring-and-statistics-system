@@ -47,7 +47,7 @@ jest.mock("../../config/session-write-authority", () => ({
 
 jest.mock("../../constants", () => ({
   WriteGuardKeys: { STREAM_SESSION_END: "end", STREAM_SESSION_CREATE: "create" },
-  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg" },
+  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg", VIEWER_CHANNELS: "viewer:channels" },
 }));
 
 jest.mock("../../utils/cache-manager", () => ({

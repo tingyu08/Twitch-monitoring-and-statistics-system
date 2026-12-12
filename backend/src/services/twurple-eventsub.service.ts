@@ -58,7 +58,21 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
-import { WriteGuardKeys } from "../constants";
+import { CacheTags, WriteGuardKeys } from "../constants";
+import { cacheManager } from "../utils/cache-manager";
+
+/**
+ * 第 6 輪審查 FF：EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
+ * 一致、不會補清追蹤頻道列表快取，前端輪詢拿到舊快取會讓狀態來回跳
+ * 最多約 3 分鐘。真的改變 DB 狀態後、推播前清 tag；失敗只 warn 不擋推播。
+ */
+async function invalidateViewerChannelsCache(): Promise<void> {
+  try {
+    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+  } catch (error) {
+    logger.warn("TwurpleEventSub", "Failed to invalidate viewer channels cache", error);
+  }
+}
 
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const EVENTSUB_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "job";
@@ -613,6 +627,9 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         }
       }
 
+      // 第 6 輪審查 FF：DB 已轉開台，推播前清追蹤列表快取
+      await invalidateViewerChannelsCache();
+
       // 第 6 輪審查 EI/EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
       // Helix 已先推過 stream.online 時不重複 toast。
       markStreamOnlineTransition(channel.id);
@@ -732,6 +749,10 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         logger.debug("TwurpleEventSub", `No open session found for ${channel.channelName}`);
         return;
       }
+
+      // 第 6 輪審查 FF：DB 已轉下播就清追蹤列表快取，必須在停用頻道
+      // 靜默 return 與防抖 return 之前，否則這兩條路徑不清、狀態來回跳
+      await invalidateViewerChannelsCache();
 
       // 第 6 輪審查 EU：停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
       // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會

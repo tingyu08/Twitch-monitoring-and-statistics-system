@@ -770,6 +770,25 @@ export async function updateLiveStatusFn() {
             succeededTwitchIds = result.succeededTwitchIds;
           }
 
+          // 第 6 輪審查 FF：本批有開台/下播轉換時，推播前先清追蹤列表
+          // 快取。原本整輪結束才清一次，第一批推播與清除之間隔好幾秒，
+          // 前端收到推播重拉列表會拿到舊快取、狀態來回跳。整輪尾的清除
+          // 保留給純標題/遊戲變動。
+          const batchHasLiveTransition = changedUpdates.some(
+            (update) =>
+              succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive
+          );
+          if (batchHasLiveTransition) {
+            try {
+              await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+              // 本批（含標題/遊戲）變動已被這次清除涵蓋；後續批次有新
+              // 變動會再設 dirty。清除失敗則保留 dirty，整輪尾再試一次。
+              followedChannelsListDirty = false;
+            } catch (error) {
+              logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
+            }
+          }
+
           if (changedUpdates.length > 0) {
             const nowMs = Date.now();
             for (const update of changedUpdates) {

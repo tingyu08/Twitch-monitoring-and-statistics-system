@@ -473,6 +473,21 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     expect(cacheManager.invalidateTag).toHaveBeenCalledTimes(1);
   });
 
+  // 第 6 輪審查 FF：開關台轉換要在推播前清快取，不是整輪結束才清
+  it("invalidates before broadcasting a live transition (FF)", async () => {
+    resetStreamTransitionTracker();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("ff1")]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
+
+    await updateLiveStatusFn();
+
+    const broadcast = webSocketGateway.broadcastStreamStatus as jest.Mock;
+    expect(broadcast).toHaveBeenCalled();
+    expect(
+      (cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]
+    ).toBeLessThan(broadcast.mock.invocationCallOrder[0]);
+  });
+
   it("does not fail the job when invalidation throws", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
     mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
@@ -521,14 +536,26 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     );
   }
 
-  async function runOnce(rows: unknown[], streams: unknown[]) {
+  // 第 6 輪審查 FF：streams 改依請求 id 回傳，不用 Once 佇列——慢速輪詢
+  // 沒掃到時 Once 值會殘留、與下一輪錯位，測試結果取決於先前執行次數。
+  let pendingStreams: { userId: string }[] = [];
+  async function runOnce(rows: unknown[], streams: { userId: string }[]) {
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(rows);
-    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce(streams);
+    pendingStreams = streams;
     await updateLiveStatusFn();
   }
 
   beforeEach(async () => {
     (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    // 第 6 輪審查 FF：先前 describe 可能留下未消費的 groupBy Once 佇列，
+    // 會改變 adaptiveSlowPollGroups 讓慢速輪詢掃不到；先 reset 再設值
+    (prisma.channel.groupBy as jest.Mock).mockReset();
+    (prisma.channel.findMany as jest.Mock).mockReset();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
+      pendingStreams.filter((s) => ids.includes(s.userId))
+    );
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
       { isLive: true, _count: { id: 1 } },
     ]);
@@ -607,8 +634,6 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     // 第 6 輪審查 EC：lastLiveCheckAt IS NULL 的頻道不受慢速輪詢分組限制，本輪必查；
     // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
     const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
-    // warmup 頻道沒落在本輪分組時，它排的 mockResolvedValueOnce 不會被消耗，先清掉
-    mockGetStreamsByUserIdsStrict.mockReset();
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
     await runOnce(rows, ids.map((id) => stream(id)));
 
@@ -622,8 +647,6 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
   it("writes check time for never-checked offline channels regardless of poll group (review-r6-EC)", async () => {
     const ids = ["fo0", "fo1", "fo2", "fo3", "fo4", "fo5", "fo6"];
-    // warmup 頻道沒落在本輪分組時，它排的 mockResolvedValueOnce 不會被消耗，先清掉
-    mockGetStreamsByUserIdsStrict.mockReset();
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
     await runOnce(rows, []);
 
@@ -772,6 +795,15 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   beforeEach(async () => {
     (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    // 第 6 輪審查 FF：先前 describe 可能留下未消費的 groupBy Once 佇列，
+    // 會改變 adaptiveSlowPollGroups 讓慢速輪詢掃不到；先 reset 再設值
+    (prisma.channel.groupBy as jest.Mock).mockReset();
+    (prisma.channel.findMany as jest.Mock).mockReset();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
+      pendingStreams.filter((s) => ids.includes(s.userId))
+    );
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
       { isLive: true, _count: { id: 1 } },
     ]);
