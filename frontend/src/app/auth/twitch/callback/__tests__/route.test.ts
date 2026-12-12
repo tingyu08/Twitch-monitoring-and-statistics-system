@@ -114,3 +114,58 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     });
   });
 });
+
+// 第 6 輪審查 EA：Twitch 回傳的 error / error_description 未驗證，不得偽造 log 行或夾帶 redirect 參數
+describe("GET /auth/twitch/callback Twitch error query", () => {
+  function makeErrorRequest(params: Record<string, string>) {
+    const url = new URL("https://app.example/auth/twitch/callback");
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
+    return {
+      url: url.toString(),
+      nextUrl: url,
+      cookies: { get: () => undefined },
+    } as never;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("whitelists error code, strips control chars from description and encodes redirect", async () => {
+    global.fetch = jest.fn() as never;
+    const response = (await GET(
+      makeErrorRequest({
+        error: "x&next=https://evil.example\r\nFAKE",
+        error_description: `denied\r\n[INFO] forged&line${"a".repeat(500)}`,
+      })
+    )) as unknown as { location: string };
+
+    expect(response.location).toBe("https://app.example/?authError=unknown_error");
+    expect(global.fetch).not.toHaveBeenCalled();
+    const logged = (console.error as jest.Mock).mock.calls[0][0] as string;
+    expect(logged).not.toMatch(/[\r\n]/);
+    expect(logged).not.toContain("evil.example");
+    expect(
+      logged.startsWith("[Auth Callback] Twitch Error: unknown_error - denied [INFO] forged&line")
+    ).toBe(true);
+    expect(logged.length).toBeLessThan(260);
+  });
+
+  it("keeps whitelisted OAuth error codes such as access_denied", async () => {
+    const response = (await GET(
+      makeErrorRequest({ error: "access_denied", error_description: "The user denied" })
+    )) as unknown as { location: string };
+
+    expect(response.location).toBe("https://app.example/?authError=access_denied");
+    expect(console.error).toHaveBeenCalledWith(
+      "[Auth Callback] Twitch Error: access_denied - The user denied"
+    );
+  });
+});

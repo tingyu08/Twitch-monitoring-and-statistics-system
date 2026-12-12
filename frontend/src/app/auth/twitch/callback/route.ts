@@ -14,6 +14,34 @@ function resolveExchangeTimeoutMs(): number {
   return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXCHANGE_TIMEOUT_MS;
 }
 
+// 第 6 輪審查 EA：error / error_description 是未驗證的 query，原樣寫 log 可注入 CR/LF
+// 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query（與後端 DW O1 同一做法）。
+// error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
+const OAUTH_CALLBACK_ERROR_CODES = new Set([
+  "access_denied",
+  "invalid_request",
+  "invalid_scope",
+  "redirect_mismatch",
+  "server_error",
+  "temporarily_unavailable",
+  "unauthorized_client",
+  "unsupported_response_type",
+]);
+const OAUTH_ERROR_DESCRIPTION_MAX_LENGTH = 200;
+// C0/C1 控制字元與 Unicode 行分隔符，log 中會被當成換行
+const OAUTH_LOG_CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+function normalizeOAuthCallbackError(value: string): string {
+  return OAUTH_CALLBACK_ERROR_CODES.has(value) ? value : "unknown_error";
+}
+
+function sanitizeOAuthErrorDescription(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  return value.replace(OAUTH_LOG_CONTROL_CHARS, " ").slice(0, OAUTH_ERROR_DESCRIPTION_MAX_LENGTH);
+}
+
 function withNoStore(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
   return response;
@@ -32,8 +60,13 @@ export async function GET(request: NextRequest) {
 
   // 1. 處理 Twitch 回傳的錯誤
   if (error) {
-    console.error(`[Auth Callback] Twitch Error: ${error} - ${errorDescription}`);
-    return withNoStore(NextResponse.redirect(new URL(`/?authError=${error}`, request.url)));
+    // 第 6 輪審查 EA：error 走白名單、description 去控制字元並截短，redirect 用 searchParams 編碼
+    const reason = normalizeOAuthCallbackError(error);
+    const description = sanitizeOAuthErrorDescription(errorDescription);
+    console.error(`[Auth Callback] Twitch Error: ${reason} - ${description}`);
+    const errorRedirect = new URL("/", request.url);
+    errorRedirect.searchParams.set("authError", reason);
+    return withNoStore(NextResponse.redirect(errorRedirect));
   }
 
   // 2. 如果沒有 code，視為異常請求
