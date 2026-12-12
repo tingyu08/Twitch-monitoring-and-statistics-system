@@ -832,6 +832,9 @@ export async function getChannelViewerTrends(
         where: {
           channelId: channelId,
           startedAt: { gte: cutoffDate },
+          // 第 6 輪審查 FN：排除直播中場次（durationSeconds 為 null，
+          // 權重 0 會讓當天平均觀眾假歸零；與 CB/CS 口徑一致）
+          endedAt: { not: null },
         },
         select: {
           id: true,
@@ -869,6 +872,7 @@ export async function getChannelGameStatsAndViewerTrends(
           where: {
             channelId,
             startedAt: { gte: cutoffDate },
+            endedAt: { not: null }, // 第 6 輪審查 FN
           },
           select: {
             id: true,
@@ -914,6 +918,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
           where: {
             channelId,
             startedAt: { gte: startDate, lt: endDateExclusive },
+            endedAt: { not: null }, // 第 6 輪審查 FN
           },
           select: {
             id: true,
