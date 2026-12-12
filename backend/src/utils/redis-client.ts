@@ -25,6 +25,7 @@ let redisHalfOpenProbeInFlight = false;
 // Redis 恢復後舊值又被讀回。世代進 key 前綴： bump 後舊世代的值與
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
+let pendingGenerationAdopt = false;
 function bumpCacheGeneration(reason: string): void {
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
@@ -37,8 +38,20 @@ function bumpCacheGeneration(reason: string): void {
       .then((gen) => {
         if (gen > cacheGeneration) cacheGeneration = gen;
       })
-      .catch((): undefined => undefined);
+      .catch((): undefined => {
+        pendingGenerationAdopt = true;
+        return undefined;
+      });
+  } else {
+    pendingGenerationAdopt = true;
   }
+}
+
+// 第 6 輪審查 GZ：非斷線類失效錯誤（MISCONF/READONLY）讀取仍成功、
+// 熔斷永遠開不了，失效會靜默遺失。失效命令失敗直接 bump 世代
+function markInvalidationFailure(): void {
+  markRedisFailure();
+  bumpCacheGeneration("invalidation-failed");
 }
 
 // 第 6 輪審查 GG：每次連上 Redis 都 INCR 共用世代並採用，
@@ -178,7 +191,8 @@ function markRedisSuccess(): void {
   redisCircuitState = "closed";
   redisHalfOpenProbeInFlight = false;
   // 第 6 輪審查 GL：熔斷恢復（無斷線、不觸發 ready）也要同步世代
-  if (recovered) {
+  if (recovered || pendingGenerationAdopt) {
+    pendingGenerationAdopt = false;
     const client = getRedisClient();
     if (client) void adoptRedisGeneration(client);
   }
@@ -324,7 +338,7 @@ export async function redisDeleteKey(key: string): Promise<void> {
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn("Redis", `Redis del failed for key=${redactCacheKeyForLog(key)}`, error);
   }
 }
@@ -339,7 +353,7 @@ export async function redisDeleteKeys(keys: string[]): Promise<number> {
     return deleted;
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn("Redis", `Redis del batch failed for ${keys.length} keys`, error);
     return 0;
   }
@@ -363,7 +377,7 @@ async function scanDelete(pattern: string): Promise<number> {
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn(
       "Redis",
       `Redis scan delete failed pattern=${redactCacheKeyForLog(pattern)}`,
@@ -464,7 +478,7 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
     );
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn("Redis", `Redis tag members failed for tag=${redactCacheKeyForLog(tag)}`, error);
     return [];
   }
@@ -479,7 +493,7 @@ export async function redisTagDelete(tag: string): Promise<void> {
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn("Redis", `Redis tag delete failed for tag=${redactCacheKeyForLog(tag)}`, error);
   }
 }
