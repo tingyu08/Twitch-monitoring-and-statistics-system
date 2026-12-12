@@ -17,12 +17,15 @@ import { getSingleStringValue, getStringWithDefault } from "../../utils/request-
 // 1..100，負數 / 0 / NaN 都回到安全值，避免把負 offset 或 take 傳進 service。
 const DEFAULT_PAGE_LIMIT = 20;
 const MAX_PAGE_LIMIT = 100;
+// 第 6 輪審查 EL N1：page 也要有上限，否則 page=1e20 之類的超大值讓
+// skip = (page - 1) * limit 超出 Prisma/DB 整數範圍而回 500；超限夾到上限（回空頁）。
+const MAX_PAGE = 10000;
 
 function parsePagination(rawPage: unknown, rawLimit: unknown): { page: number; limit: number } {
   const page = parseInt(getStringWithDefault(rawPage, "1"), 10);
   const limit = parseInt(getStringWithDefault(rawLimit, String(DEFAULT_PAGE_LIMIT)), 10);
   return {
-    page: Number.isFinite(page) && page >= 1 ? page : 1,
+    page: Number.isFinite(page) && page >= 1 ? Math.min(page, MAX_PAGE) : 1,
     limit: Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_PAGE_LIMIT) : DEFAULT_PAGE_LIMIT,
   };
 }

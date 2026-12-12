@@ -316,6 +316,21 @@ describe("streamer-stats.controller", () => {
       await getVideosHandler(req, res);
       expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", expLimit, expPage);
     });
+
+    // 第 6 輪審查 EL N1：超大 page 不能讓 skip 溢位回 500，要夾到上限 10000。
+    it.each([
+      ["100000000000000000000", "100", 100, 10000],
+      ["10001", "20", 20, 10000],
+      ["10000", "20", 20, 10000],
+    ])("caps page=%s limit=%s to limit=%i page=%i", async (page, limit, expLimit, expPage) => {
+      // 前面 "returns 500" 測試的 mockRejectedValue 不會被 clearAllMocks 清掉，這裡重設。
+      (getStreamerVideos as jest.Mock).mockResolvedValueOnce({ data: [], total: 0 });
+      const req = mockAuthReq({ query: { page, limit } });
+      const res = mockRes();
+      await getVideosHandler(req, res);
+      expect(res.status).not.toHaveBeenCalledWith(500);
+      expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", expLimit, expPage);
+    });
   });
 
   // ====================================================
@@ -367,6 +382,15 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getClipsHandler(req, res);
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 100, 1);
+    });
+
+    it("caps huge page at 10000 (第 6 輪審查 EL N1)", async () => {
+      (getStreamerClips as jest.Mock).mockResolvedValueOnce({ data: [], total: 0 });
+      const req = mockAuthReq({ query: { page: "99999999999999999999", limit: "50" } });
+      const res = mockRes();
+      await getClipsHandler(req, res);
+      expect(res.status).not.toHaveBeenCalledWith(500);
+      expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 50, 10000);
     });
   });
 
