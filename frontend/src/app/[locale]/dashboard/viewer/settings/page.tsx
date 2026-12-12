@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
@@ -45,6 +45,12 @@ const privacyCategories = [
     ],
   },
 ];
+
+// 第 6 輪審查 DQ：匯出狀態輪詢參數
+const EXPORT_POLL_INTERVAL_MS = 2000;
+const EXPORT_POLL_MAX_ATTEMPTS = 30;
+const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
+const EXPORT_POLL_MAX_DELAY_MS = 60_000;
 
 interface DataSummary {
   totalMessages: number;
@@ -103,6 +109,15 @@ export default function ViewerSettingsPage() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  // 第 6 輪審查 DQ：元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -235,10 +250,53 @@ export default function ViewerSettingsPage() {
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
         setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
-        for (let attempt = 0; attempt < 30; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          const statusData = await httpClient<any>(`/api/viewer/privacy/export/${data.jobId}`);
-          const job = statusData.job ?? statusData;
+        // 第 6 輪審查 DQ：以前單次輪詢失敗（429/網路/逾時/5xx）就整個落到外層 catch，
+        // 顯示匯出失敗並清掉 jobId，但後端 job 其實還在跑。改成單次輪詢 try/catch：
+        // 失敗略過該輪（429 依 retryAfterMs 延後下一輪），連續失敗達上限才顯示失敗，
+        // 且保留 jobId；元件卸載後中止迴圈、不再 setState。
+        let consecutiveFailures = 0;
+        let nextDelayMs = EXPORT_POLL_INTERVAL_MS;
+        for (let attempt = 0; attempt < EXPORT_POLL_MAX_ATTEMPTS; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, nextDelayMs));
+          if (unmountedRef.current) return;
+          nextDelayMs = EXPORT_POLL_INTERVAL_MS;
+          let statusData: any;
+          try {
+            statusData = await httpClient<any>(`/api/viewer/privacy/export/${data.jobId}`);
+          } catch (pollError) {
+            if (unmountedRef.current) return;
+            const { status, retryAfterMs } = (pollError ?? {}) as {
+              status?: unknown;
+              retryAfterMs?: unknown;
+            };
+            if (status === 429) {
+              // 後端明確要求等待：依 Retry-After 延後，不計入連續失敗
+              if (typeof retryAfterMs === "number" && retryAfterMs > 0) {
+                nextDelayMs = Math.min(
+                  Math.max(retryAfterMs, EXPORT_POLL_INTERVAL_MS),
+                  EXPORT_POLL_MAX_DELAY_MS
+                );
+              }
+            } else {
+              consecutiveFailures += 1;
+              if (consecutiveFailures >= EXPORT_POLL_MAX_CONSECUTIVE_FAILURES) {
+                setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
+                setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
+                break;
+              }
+            }
+            if (attempt === EXPORT_POLL_MAX_ATTEMPTS - 1) {
+              setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
+              setMessage({
+                type: "error",
+                text: t("settings.dataManagement.exportStillProcessing"),
+              });
+            }
+            continue;
+          }
+          if (unmountedRef.current) return;
+          consecutiveFailures = 0;
+          const job = statusData?.job ?? statusData ?? {};
           if (job.downloadReady || job.status === "completed") {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
             setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
@@ -249,16 +307,19 @@ export default function ViewerSettingsPage() {
             setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
             break;
           }
-          if (attempt === 29) {
+          if (attempt === EXPORT_POLL_MAX_ATTEMPTS - 1) {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: false });
             setMessage({ type: "error", text: t("settings.dataManagement.exportStillProcessing") });
           }
         }
       }
     } catch (error) {
+      // 建立 job（POST）失敗：尚無 jobId 可保留
+      if (unmountedRef.current) return;
       setExportStatus({ isExporting: false });
       setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
     }
+    if (unmountedRef.current) return;
     setTimeout(() => setMessage(null), 3000);
   };
 

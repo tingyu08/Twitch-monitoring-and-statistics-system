@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ViewerSettingsPage from "../page";
 import { httpClient } from "@/lib/api/httpClient";
@@ -643,6 +643,174 @@ describe("ViewerSettingsPage", () => {
     });
 
     jest.useRealTimers();
+  });
+});
+
+// 第 6 輪審查 DQ：匯出輪詢單次失敗不再視為匯出失敗
+describe("ViewerSettingsPage export polling resilience", () => {
+  const JOB_STATUS_URL = "/api/viewer/privacy/export/job-dq";
+
+  // httpClient 是 automock，HttpClientError 實例不會帶 status，改用帶欄位的 Error
+  const httpError = (status: number, retryAfterMs?: number) =>
+    Object.assign(new Error(`status ${status}`), { status, retryAfterMs });
+
+  const advance = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+
+  const statusCalls = () =>
+    (httpClient as jest.Mock).mock.calls.filter(([url]) => url === JOB_STATUS_URL).length;
+
+  const setup = (pollImpl: () => Promise<unknown>) => {
+    (useRouter as jest.Mock).mockReturnValue({ push: jest.fn(), replace: jest.fn() });
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: { viewerId: "viewer-1", twitchUserId: "t1", displayName: "V", role: "viewer" },
+      loading: false,
+      logout: jest.fn(),
+    });
+    (viewerApi.getPrivacySettings as jest.Mock).mockResolvedValue({ pauseCollection: false });
+    (viewerApi.getDataSummary as jest.Mock).mockResolvedValue(null);
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method) {
+        return Promise.resolve({ settings: {} });
+      }
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve({ hasPendingDeletion: false });
+      }
+      if (url === "/api/viewer/privacy/export" && options?.method === "POST") {
+        return Promise.resolve({ jobId: "job-dq", status: "processing" });
+      }
+      if (url === JOB_STATUS_URL) return pollImpl();
+      return Promise.resolve({});
+    });
+  };
+
+  const startExport = async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    const view = render(<ViewerSettingsPage />);
+    await advance(0);
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
+    await advance(0);
+    expect(screen.getByText("settings.dataManagement.exportProcessing")).toBeInTheDocument();
+    return { user, view };
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    window.open = mockOpen;
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("skips transient poll errors and keeps the jobId for download", async () => {
+    const responses: Array<() => Promise<unknown>> = [
+      () => Promise.reject(new Error("Request timed out")),
+      () => Promise.reject(httpError(503)),
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      () => Promise.resolve({ job: { status: "processing" } }),
+      () => Promise.resolve({ job: { status: "completed", downloadReady: true } }),
+    ];
+    setup(() => (responses.shift() ?? (() => Promise.resolve({})))());
+    const { user } = await startExport();
+
+    for (let i = 0; i < 5; i++) {
+      await advance(2000);
+    }
+
+    expect(screen.queryByText("settings.dataManagement.exportFailed")).not.toBeInTheDocument();
+    const download = await screen.findByRole("button", {
+      name: "📥 settings.dataManagement.download",
+    });
+    await user.click(download);
+    expect(mockOpen).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", "_blank");
+  });
+
+  it("shows failure only after consecutive poll failures reach the limit", async () => {
+    setup(() => Promise.reject(httpError(500)));
+    await startExport();
+
+    for (let i = 0; i < 4; i++) {
+      await advance(2000);
+    }
+    expect(screen.queryByText("settings.dataManagement.exportFailed")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "settings.dataManagement.exporting" })
+    ).toBeDisabled();
+
+    await advance(2000);
+    expect(screen.getByText("settings.dataManagement.exportFailed")).toBeInTheDocument();
+    expect(statusCalls()).toBe(5);
+
+    // 迴圈已停止
+    await advance(20000);
+    expect(statusCalls()).toBe(5);
+  });
+
+  it("resets the failure count after a successful poll", async () => {
+    const responses: Array<() => Promise<unknown>> = [
+      ...Array.from({ length: 4 }, () => () => Promise.reject(httpError(502))),
+      () => Promise.resolve({ job: { status: "processing" } }),
+      ...Array.from({ length: 4 }, () => () => Promise.reject(httpError(502))),
+      () => Promise.resolve({ job: { status: "completed" } }),
+    ];
+    setup(() => (responses.shift() ?? (() => Promise.resolve({})))());
+    await startExport();
+
+    for (let i = 0; i < 10; i++) {
+      await advance(2000);
+    }
+    expect(screen.queryByText("settings.dataManagement.exportFailed")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+    ).toBeInTheDocument();
+  });
+
+  it("delays the next poll by retryAfterMs on 429 without counting it as failure", async () => {
+    const responses: Array<() => Promise<unknown>> = [
+      () => Promise.reject(httpError(429, 10000)),
+      () => Promise.resolve({ job: { status: "completed" } }),
+    ];
+    setup(() => (responses.shift() ?? (() => Promise.resolve({})))());
+    await startExport();
+
+    await advance(2000);
+    expect(statusCalls()).toBe(1);
+
+    await advance(9000);
+    expect(statusCalls()).toBe(1);
+
+    await advance(1000);
+    expect(statusCalls()).toBe(2);
+    expect(
+      screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+    ).toBeInTheDocument();
+  });
+
+  it("still reports job failed status immediately", async () => {
+    setup(() => Promise.resolve({ job: { status: "failed" } }));
+    await startExport();
+
+    await advance(2000);
+    expect(screen.getByText("settings.dataManagement.exportFailed")).toBeInTheDocument();
+    expect(statusCalls()).toBe(1);
+  });
+
+  it("stops polling after unmount", async () => {
+    setup(() => Promise.resolve({ job: { status: "processing" } }));
+    const { view } = await startExport();
+
+    await advance(2000);
+    expect(statusCalls()).toBe(1);
+
+    view.unmount();
+    await advance(20000);
+    expect(statusCalls()).toBe(1);
   });
 });
 
