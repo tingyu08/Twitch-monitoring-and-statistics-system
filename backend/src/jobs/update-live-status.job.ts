@@ -9,6 +9,12 @@ import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "./job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import {
+  clearEventSubStreamOffline,
+  getLastEventSubStreamOfflineAt,
+  streamOfflineLastEmittedAt,
+  streamOnlineLastEmittedAt,
+} from "../utils/stream-transition-tracker";
+import {
   recordJobFailure,
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
@@ -51,10 +57,15 @@ const STREAM_ONLINE_DEBOUNCE_MS = Number(
 const STREAM_OFFLINE_DEBOUNCE_MS = Number(
   process.env.STREAM_OFFLINE_DEBOUNCE_MS || 3 * 60 * 1000 // 預設 3 分鐘
 );
+// 第 6 輪審查 EI：Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：
+// - 剛開台（currentStreamStartedAt 距今未滿此窗口）時 Helix 說下播 → 視為 Helix 尚未收錄，先不下播；
+// - EventSub 剛下播（窗口內）時 Helix 仍回傳同一場（startedAt 不晚於下播時間）→ 視為過時資料，不開台。
+// stream.online/offline 防抖記錄改放 utils/stream-transition-tracker，與 EventSub 推播共用。
+const STREAM_TRANSITION_GRACE_MS = Number(
+  process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000 // 預設 3 分鐘
+);
 let slowPollIndex = 0;
 const channelUpdateLastEmittedAt = new Map<string, number>();
-const streamOnlineLastEmittedAt = new Map<string, number>();
-const streamOfflineLastEmittedAt = new Map<string, number>();
 // 重啟後第一輪掃描跳過 stream.online 通知，避免 server 重啟對所有已在播頻道發送 toast
 let isFirstRun = true;
 
@@ -155,6 +166,31 @@ function shouldEmitStreamOffline(channelId: string, nowMs: number): boolean {
 
   streamOfflineLastEmittedAt.set(channelId, nowMs);
   return true;
+}
+
+/**
+ * 第 6 輪審查 EI：Helix 結果與 EventSub/剛寫入的狀態衝突、且仍在寬限期內時回傳 true，
+ * 呼叫端應跳過本輪狀態轉換。
+ */
+export function isHelixTransitionWithinGrace(
+  channel: Pick<MonitoredChannelRow, "id" | "isLive" | "currentStreamStartedAt">,
+  stream: { startedAt?: Date | null } | undefined,
+  nowMs: number
+): boolean {
+  if (channel.isLive && !stream) {
+    const startedAtMs = channel.currentStreamStartedAt?.getTime();
+    return startedAtMs !== undefined && nowMs - startedAtMs < STREAM_TRANSITION_GRACE_MS;
+  }
+  if (!channel.isLive && stream) {
+    const offlineAt = getLastEventSubStreamOfflineAt(channel.id);
+    if (offlineAt === undefined || nowMs - offlineAt >= STREAM_TRANSITION_GRACE_MS) {
+      return false;
+    }
+    // Helix 的場次在 EventSub 下播之後才開始 → 真的重新開台，不擋
+    const streamStartedMs = stream.startedAt?.getTime();
+    return streamStartedMs === undefined || streamStartedMs <= offlineAt;
+  }
+  return false;
 }
 
 function shouldEmitChannelUpdate(channelId: string, force: boolean, nowMs: number): boolean {
@@ -664,6 +700,15 @@ export async function updateLiveStatusFn() {
             const stream = streamMap.get(channel.twitchChannelId);
             const isLive = !!stream;
             const wasLive = channel.isLive;
+            // 第 6 輪審查 EI：Helix 延遲寬限，跳過本輪的狀態轉換（不寫 DB、不推播），下一輪再判斷
+            if (isHelixTransitionWithinGrace(channel, stream, Date.now())) {
+              if (wasLive) {
+                liveCount++;
+              } else {
+                offlineCount++;
+              }
+              continue;
+            }
             if (!followedChannelsListDirty && affectsFollowedChannelsList(channel, stream)) {
               followedChannelsListDirty = true;
             }
@@ -771,6 +816,8 @@ export async function updateLiveStatusFn() {
               if (!update.wasLive && update.isLive) {
                 // 第 6 輪審查 DD：開台已寫入 DB，下一次關台是新的狀態轉換，不受 offline 防抖限制
                 streamOfflineLastEmittedAt.delete(update.channelId);
+                // 第 6 輪審查 EI：開台已寫入，之前的 EventSub 下播記錄不再適用
+                clearEventSubStreamOffline(update.channelId);
                 // 第 6 輪審查 EC：首次發現（lastLiveCheckAt IS NULL）不是開台事件，
                 // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
                 if (update.firstCheck) {

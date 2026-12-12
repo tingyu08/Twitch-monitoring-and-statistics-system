@@ -47,6 +47,10 @@ import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-av
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
+import {
+  recordEventSubStreamOffline,
+  recordEventSubStreamOnline,
+} from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
@@ -579,6 +583,9 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         }
       }
 
+      // 第 6 輪審查 EI：與 update-live-status 共用開台防抖記錄，避免 Helix 延遲後重複 toast
+      recordEventSubStreamOnline(channel.id);
+
       // 推送 WebSocket 事件
       webSocketGateway.broadcastStreamStatus("stream.online", {
         channelId: channel.id,
@@ -682,6 +689,9 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         logger.debug("TwurpleEventSub", `No open session found for ${channel.channelName}`);
         return;
       }
+
+      // 第 6 輪審查 EI：記錄下播時間，窗口內 update-live-status 忽略 Helix 過時的開台結果
+      recordEventSubStreamOffline(channel.id);
 
       // 推送 WebSocket 事件
       webSocketGateway.broadcastStreamStatus("stream.offline", {

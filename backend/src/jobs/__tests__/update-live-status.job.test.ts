@@ -117,6 +117,7 @@ import cron from "node-cron";
 import {
   affectsFollowedChannelsList,
   buildChangedChannelUpdateQuery,
+  isHelixTransitionWithinGrace,
   startUpdateLiveStatusJob,
   updateLiveStatusFn,
 } from "../update-live-status.job";
@@ -128,6 +129,11 @@ import { runWithWriteGuard } from "../job-write-guard";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { memoryMonitor } from "../../utils/memory-monitor";
 import { webSocketGateway } from "../../services/websocket.gateway";
+import {
+  recordEventSubStreamOffline,
+  recordEventSubStreamOnline,
+  resetStreamTransitionTracker,
+} from "../../utils/stream-transition-tracker";
 
 // ── Setup ───────────────────────────────────────────────────────────────────
 
@@ -653,5 +659,153 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
     await runOnce([channelRow("flip1", true)], []);
     expect(emittedFor("stream.offline", "flip1")).toHaveLength(2);
+  });
+});
+
+describe("isHelixTransitionWithinGrace (review-r6-EI)", () => {
+  const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
+  const MIN = 60 * 1000;
+
+  beforeEach(() => resetStreamTransitionTracker());
+
+  it("holds a Helix offline when the stream started less than 3 minutes ago", () => {
+    const channel = { id: "g1", isLive: true, currentStreamStartedAt: new Date(nowMs - MIN) };
+    expect(isHelixTransitionWithinGrace(channel, undefined, nowMs)).toBe(true);
+  });
+
+  it("allows a Helix offline once the stream is older than the grace window", () => {
+    const channel = { id: "g1", isLive: true, currentStreamStartedAt: new Date(nowMs - 5 * MIN) };
+    expect(isHelixTransitionWithinGrace(channel, undefined, nowMs)).toBe(false);
+    expect(
+      isHelixTransitionWithinGrace({ ...channel, currentStreamStartedAt: null }, undefined, nowMs)
+    ).toBe(false);
+  });
+
+  it("ignores a stale Helix online within the window after an EventSub offline", () => {
+    const channel = { id: "g2", isLive: false, currentStreamStartedAt: null };
+    const oldStart = new Date(nowMs - 2 * 60 * MIN);
+    recordEventSubStreamOffline("g2", nowMs - MIN);
+    expect(isHelixTransitionWithinGrace(channel, { startedAt: oldStart }, nowMs)).toBe(true);
+    // 超過窗口就信任 Helix
+    expect(isHelixTransitionWithinGrace(channel, { startedAt: oldStart }, nowMs + 5 * MIN)).toBe(
+      false
+    );
+  });
+
+  it("lets a real restart after the EventSub offline through", () => {
+    const channel = { id: "g3", isLive: false, currentStreamStartedAt: null };
+    recordEventSubStreamOffline("g3", nowMs - 2 * MIN);
+    const newStart = new Date(nowMs - MIN);
+    expect(isHelixTransitionWithinGrace(channel, { startedAt: newStart }, nowMs)).toBe(false);
+  });
+
+  it("does not hold a Helix online without an EventSub offline record", () => {
+    const channel = { id: "g4", isLive: false, currentStreamStartedAt: null };
+    expect(isHelixTransitionWithinGrace(channel, { startedAt: new Date(nowMs) }, nowMs)).toBe(
+      false
+    );
+  });
+});
+
+describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
+  const broadcast = () => webSocketGateway.broadcastStreamStatus as jest.Mock;
+  const oldStart = new Date(Date.now() - 2 * 60 * 60 * 1000);
+
+  function row(id: string, isLive: boolean, startedAt: Date | null) {
+    return {
+      id,
+      twitchChannelId: `tw-${id}`,
+      channelName: `name-${id}`,
+      isLive,
+      lastLiveCheckAt: new Date(),
+      currentViewerCount: isLive ? 100 : 0,
+      currentTitle: isLive ? "Title" : null,
+      currentGameName: isLive ? "Game" : null,
+      currentStreamStartedAt: startedAt,
+    };
+  }
+
+  function emittedFor(event: string, channelId: string) {
+    return broadcast().mock.calls.filter(
+      (c) => c[0] === event && (c[1] as { channelId?: string }).channelId === channelId
+    );
+  }
+
+  /** 離線頻道走慢速輪詢分組，跑滿最大分組數確保至少被掃到一次 */
+  async function runFullSlowRound(rows: unknown[], streams: unknown[]) {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue(rows);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue(streams);
+    for (let i = 0; i < 12; i++) {
+      await updateLiveStatusFn();
+    }
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([]);
+  }
+
+  beforeEach(async () => {
+    (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+      { isLive: true, _count: { id: 1 } },
+    ]);
+    // 過掉「重啟後第一輪」
+    await runFullSlowRound([], []);
+    resetStreamTransitionTracker();
+    broadcast().mockClear();
+    (prisma.$executeRaw as jest.Mock).mockClear();
+  });
+
+  it("does not flip a just-started (EventSub) stream offline while Helix lags", async () => {
+    const justStarted = new Date(Date.now() - 30 * 1000);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([row("ei1", true, justStarted)]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
+    await updateLiveStatusFn();
+
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(emittedFor("stream.offline", "ei1")).toHaveLength(0);
+  });
+
+  it("ignores a stale Helix online right after an EventSub offline", async () => {
+    recordEventSubStreamOffline("ei2");
+    await runFullSlowRound(
+      [row("ei2", false, null)],
+      [{ userId: "tw-ei2", viewerCount: 10, title: "T", gameName: "G", startedAt: oldStart }]
+    );
+
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(emittedFor("stream.online", "ei2")).toHaveLength(0);
+    expect(emittedFor("channel.update", "ei2")).toHaveLength(0);
+  });
+
+  it("still applies a real restart that began after the EventSub offline", async () => {
+    recordEventSubStreamOffline("ei3", Date.now() - 60 * 1000);
+    const newStart = new Date(Date.now() - 10 * 1000);
+    await runFullSlowRound(
+      [row("ei3", false, null)],
+      [{ userId: "tw-ei3", viewerCount: 10, title: "T", gameName: "G", startedAt: newStart }]
+    );
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(emittedFor("stream.online", "ei3")).toHaveLength(1);
+  });
+
+  it("shares the online debounce with EventSub so Helix does not toast again", async () => {
+    recordEventSubStreamOnline("ei4");
+    await runFullSlowRound(
+      [row("ei4", false, null)],
+      [{ userId: "tw-ei4", viewerCount: 10, title: "T", gameName: "G", startedAt: oldStart }]
+    );
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(emittedFor("stream.online", "ei4")).toHaveLength(0);
+  });
+
+  it("shares the offline debounce with EventSub so Helix does not push offline twice", async () => {
+    recordEventSubStreamOffline("ei5");
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([row("ei5", true, oldStart)]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
+    await updateLiveStatusFn();
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(emittedFor("stream.offline", "ei5")).toHaveLength(0);
   });
 });

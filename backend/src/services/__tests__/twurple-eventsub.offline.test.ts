@@ -6,7 +6,7 @@ jest.mock("../../db/prisma", () => ({
     $executeRaw: jest.fn(),
     $transaction: jest.fn(),
     channel: { findUnique: jest.fn(), update: jest.fn() },
-    streamSession: { findFirst: jest.fn(), update: jest.fn() },
+    streamSession: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
     streamMetric: { aggregate: jest.fn() },
   },
 }));
@@ -46,7 +46,7 @@ jest.mock("../../config/session-write-authority", () => ({
 }));
 
 jest.mock("../../constants", () => ({
-  WriteGuardKeys: { STREAM_SESSION_END: "end" },
+  WriteGuardKeys: { STREAM_SESSION_END: "end", STREAM_SESSION_CREATE: "create" },
   CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg" },
 }));
 
@@ -58,14 +58,25 @@ jest.mock("../../utils/cache-manager", () => ({
 
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
+import {
+  getLastEventSubStreamOfflineAt,
+  recordEventSubStreamOffline,
+  resetStreamTransitionTracker,
+  streamOfflineLastEmittedAt,
+  streamOnlineLastEmittedAt,
+} from "../../utils/stream-transition-tracker";
 
 const service = twurpleEventSubService as unknown as {
   handleStreamOffline: (twitchChannelId: string) => Promise<void>;
+  handleStreamOnline: (
+    twitchChannelId: string,
+    data: { displayName: string; startedAt: Date }
+  ) => Promise<void>;
 };
 const db = prisma as unknown as {
   $transaction: jest.Mock;
   channel: { findUnique: jest.Mock; update: jest.Mock };
-  streamSession: { findFirst: jest.Mock; update: jest.Mock };
+  streamSession: { findFirst: jest.Mock; update: jest.Mock; create: jest.Mock };
   streamMetric: { aggregate: jest.Mock };
 };
 
@@ -111,5 +122,53 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
     expect(db.streamSession.update).toHaveBeenCalledTimes(1);
     expect(db.streamSession.update.mock.calls[0][0].data).not.toHaveProperty("avgViewers");
     expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TwurpleEventSubService handleStreamOffline shared transition record (review-r6-EI)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetStreamTransitionTracker();
+    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo" });
+    db.streamSession.update.mockImplementation((args: unknown) => args);
+    db.channel.update.mockImplementation((args: unknown) => args);
+    db.$transaction.mockResolvedValue([]);
+    db.streamMetric.aggregate.mockResolvedValue({ _avg: { viewerCount: null } });
+  });
+
+  it("records the EventSub offline time and offline debounce after a successful write", async () => {
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(getLastEventSubStreamOfflineAt("c1")).toEqual(expect.any(Number));
+    expect(streamOfflineLastEmittedAt.has("c1")).toBe(true);
+  });
+
+  it("does not record when there was no open session to end", async () => {
+    db.streamSession.findFirst.mockResolvedValue(null);
+
+    await service.handleStreamOffline("t1");
+
+    expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+    expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
+  });
+
+  it("records the online debounce and clears the offline record after creating a session", async () => {
+    recordEventSubStreamOffline("c1");
+    db.streamSession.findFirst.mockResolvedValue(null);
+    db.streamSession.create.mockImplementation((args: unknown) => args);
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(streamOnlineLastEmittedAt.has("c1")).toBe(true);
+    expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
+    expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
 });
