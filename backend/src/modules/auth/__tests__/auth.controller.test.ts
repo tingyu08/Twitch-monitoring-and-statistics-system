@@ -469,6 +469,29 @@ describe("AuthController", () => {
       expect(authLogger.error).not.toHaveBeenCalled();
     });
 
+    // 第 6 輪審查 FA：登入與刪帳競態回 409 ACCOUNT_STATE_CHANGED，log warn
+    it("should return 409 when account state changed during login", async () => {
+      mockReq.body = { code: "auth_code" };
+      mockReq.cookies = {};
+
+      const stateError = new AuthService.LoginAccountStateError();
+      (stateError as { code?: string }).code = "ACCOUNT_STATE_CHANGED";
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue(stateError);
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(false);
+
+      await controller.exchange(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(409);
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({ code: "ACCOUNT_STATE_CHANGED" })
+      );
+      expect(authLogger.warn).toHaveBeenCalledWith(
+        "Twitch Exchange Account State Changed",
+        expect.anything()
+      );
+      expect(authLogger.error).not.toHaveBeenCalled();
+    });
+
     // 第 6 輪審查 CO：設定錯誤類 400/401 不能被歸成 code 過期，需 error log + 500。
     it.each([
       {

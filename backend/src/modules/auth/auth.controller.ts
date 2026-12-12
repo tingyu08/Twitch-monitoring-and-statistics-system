@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
 import axios from "axios";
-import { handleStreamerTwitchCallback } from "./auth.service";
+import { handleStreamerTwitchCallback, LoginAccountStateError } from "./auth.service";
 import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import {
   SOCKET_TOKEN_EXPIRES_IN_SECONDS,
@@ -282,6 +282,16 @@ export class AuthController {
         return res.status(400).json({
           message: "Authorization code is invalid or expired",
           code: "INVALID_GRANT",
+        });
+      }
+
+      // 第 6 輪審查 FA：登入與刪帳競態，帳號狀態在登入途中改變。
+      // 不是伺服器錯誤，回 409 讓前端提示重新登入（重新授權會建新列）。
+      if (error instanceof LoginAccountStateError) {
+        authLogger.warn("Twitch Exchange Account State Changed", logContext);
+        return res.status(409).json({
+          message: "Account state changed during login, please sign in again",
+          code: error.code,
         });
       }
 

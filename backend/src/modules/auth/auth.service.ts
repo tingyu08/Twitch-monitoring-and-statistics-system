@@ -9,6 +9,20 @@ import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../jobs/sync-user-follows.job";
 import { cacheManager } from "../../utils/cache-manager";
+import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
+
+/**
+ * 第 6 輪審查 FA：登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
+ * token 寫入前已被匿名化。登入必須失敗（controller 回 409），使用者重新
+ * 走授權流程時 upsert 會建新列。訊息不可含 "timeout"（controller 會誤判 504）。
+ */
+export class LoginAccountStateError extends Error {
+  readonly code = "ACCOUNT_STATE_CHANGED";
+  constructor() {
+    super("Account state changed during login, please sign in again");
+    this.name = "LoginAccountStateError";
+  }
+}
 
 // Streamer 介面（與 Prisma model 對應）
 export interface Streamer {
@@ -59,16 +73,26 @@ function sleep(ms: number): Promise<void> {
 async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Promise<void> {
   for (let attempt = 1; attempt <= CHANNEL_UPSERT_MAX_ATTEMPTS; attempt++) {
     try {
-      await retryDatabaseOperation(
+      const upserted = await retryDatabaseOperation(
         () =>
-          // 第 6 輪審查 ET：登入必須把頻道標回 platform 並重新啟用監控。
-          // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
-          // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
-          // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
-          // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
-          // 第 1 輪審查 #8：帳號刪除時頻道改為外部頻道（streamerId 設 null），
-          // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
-          prisma.$executeRaw(
+          // 第 6 輪審查 FA：補償重試最長約 30 秒，期間帳號可能已被刪除
+          // （甚至刪帳後重新登入建了新列），舊補償晚到會把頻道接回匿名
+          // streamer 列並永久監控。tx 內先 FOR SHARE 鎖 streamer 資格，
+          // 不合格直接跳過不重試（重試也只會再撞匿名列）。
+          prisma.$transaction(
+            async (tx) => {
+              const eligible = await lockFollowOwnerEligible(tx, payload.streamerId, "streamer");
+              if (!eligible) {
+                return false;
+              }
+              // 第 6 輪審查 ET：登入必須把頻道標回 platform 並重新啟用監控。
+              // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
+              // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
+              // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
+              // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
+              // 第 1 輪審查 #8：帳號刪除時頻道改為外部頻道（streamerId 設 null），
+              // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
+              await tx.$executeRaw(
             Prisma.sql`
               INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
               VALUES (${randomUUID()}::text, ${payload.twitchChannelId}::text, ${payload.channelName}::text, ${payload.channelUrl}::text, ${payload.streamerId}::text, ${"platform"}::text, ${true}::boolean, ${new Date()}::timestamptz)
@@ -87,7 +111,11 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
                 "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
                   THEN channels."lastLiveCheckAt" ELSE NULL END,
                 "updatedAt" = excluded."updatedAt"
-            `
+              `
+              );
+              return true;
+            },
+            { maxWait: 5000, timeout: 15000 }
           ),
         {
           maxRetries: 1,
@@ -97,6 +125,10 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         }
       );
 
+      if (!upserted) {
+        logger.info("Auth", "Channel upsert skipped: streamer no longer eligible");
+        return;
+      }
       logger.info(
         "Auth",
         `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`
@@ -226,15 +258,8 @@ export async function handleStreamerTwitchCallback(
     }),
   ]);
 
-  if (!viewerRecord.consentedAt) {
-    const consentedAt = new Date();
-    await prisma.viewer.update({
-      where: { id: viewerRecord.id },
-      data: { consentedAt, consentVersion: viewerRecord.consentVersion ?? 1 },
-    });
-    viewerRecord.consentedAt = consentedAt;
-    viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
-  }
+  // 第 6 輪審查 FA：consentedAt 補寫搬進下方 token tx 的資格鎖之後，
+  // 避免刪帳 commit 後把 consentedAt 寫回匿名列（刪帳刻意清成 null）。
 
   // 第 6 輪審查 CU：登入 log 不帶使用者名稱（觀眾也走這裡），只留內部 id
   // 第 6 輪審查 DP：info log 連內部 viewer id 也不帶（每次登入一筆＝行為時間軸），只記事件
@@ -268,34 +293,58 @@ export async function handleStreamerTwitchCallback(
     }
   }
 
-  // 優化：使用 deleteMany + create 替代 findFirst + update/create
-  // deleteMany 不會失敗即使沒有符合的記錄
-  await prisma.$transaction([
-    // 刪除該 streamer 的所有舊 token
-    prisma.twitchToken.deleteMany({
-      where: {
-        streamerId: streamerRecord.id,
-        ownerType: "streamer",
-      },
-    }),
-    // 建立新 token
-    prisma.twitchToken.create({
-      data: {
-        ownerType: "streamer",
-        streamerId: streamerRecord.id,
-        viewerId: viewerRecord.id,
-        accessToken: encryptedAccess,
-        refreshToken: encryptedRefresh,
-        expiresAt,
-        status: "active",
-        failureCount: 0,
-        // 第 1 輪審查次要項目：存 token 回應實際授權的 scope，不要手寫清單
-        //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個
-        // 未使用的 scope）。回應沒帶 scope 時才 fallback 到請求的清單。
-        scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
-      },
-    }),
-  ]);
+  // 第 6 輪審查 FA：token 寫入改互動式 tx，先 FOR SHARE 鎖 viewer 再鎖
+  // streamer（順序比照刪帳 tx，避免死鎖）。刪帳先走時資格檢查等它 commit
+  // 後讀到匿名化而失敗登入，不再把未撤銷的 active token 留在匿名列上被
+  // 持續刷新；本 tx 先走時刪帳等它 commit 後再刪掉這筆 token 並撤銷。
+  // consentedAt 補寫也在同一把鎖下完成。
+  await prisma.$transaction(
+    async (tx) => {
+      const viewerEligible = await lockViewerEligible(tx, viewerRecord.id);
+      const streamerEligible = viewerEligible
+        ? await lockFollowOwnerEligible(tx, streamerRecord.id, "streamer")
+        : false;
+      if (!viewerEligible || !streamerEligible) {
+        throw new LoginAccountStateError();
+      }
+
+      if (!viewerRecord.consentedAt) {
+        const consentedAt = new Date();
+        await tx.viewer.update({
+          where: { id: viewerRecord.id },
+          data: { consentedAt, consentVersion: viewerRecord.consentVersion ?? 1 },
+        });
+        viewerRecord.consentedAt = consentedAt;
+        viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
+      }
+
+      // 刪除該 streamer 的所有舊 token（deleteMany 無符合記錄也不失敗）
+      await tx.twitchToken.deleteMany({
+        where: {
+          streamerId: streamerRecord.id,
+          ownerType: "streamer",
+        },
+      });
+      // 建立新 token
+      await tx.twitchToken.create({
+        data: {
+          ownerType: "streamer",
+          streamerId: streamerRecord.id,
+          viewerId: viewerRecord.id,
+          accessToken: encryptedAccess,
+          refreshToken: encryptedRefresh,
+          expiresAt,
+          status: "active",
+          failureCount: 0,
+          // 第 1 輪審查次要項目：存 token 回應實際授權的 scope，不要手寫清單
+          //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個
+          // 未使用的 scope）。回應沒帶 scope 時才 fallback 到請求的清單。
+          scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
+        },
+      });
+    },
+    { maxWait: 5000, timeout: 15000 }
+  );
 
   const result = { streamerRecord, viewerRecord };
 

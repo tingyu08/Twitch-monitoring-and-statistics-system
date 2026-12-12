@@ -12,6 +12,8 @@ import { triggerFollowSyncForUser } from "../../../jobs/sync-user-follows.job";
 import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "../twitch-oauth.client";
 import { signAccessToken, signRefreshToken } from "../jwt.utils";
 import { encryptToken } from "../../../utils/crypto.utils";
+import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
+import { LoginAccountStateError } from "../auth.service";
 
 jest.mock("../../../config/env", () => ({
   env: {
@@ -37,6 +39,12 @@ jest.mock("../../../utils/db-retry", () => ({
 
 jest.mock("../../../utils/crypto.utils", () => ({
   encryptToken: jest.fn((token: string) => `enc:${token}`),
+}));
+
+// 第 6 輪審查 FA：資格檢查直接 mock 回傳值，不 mock $queryRaw
+jest.mock("../../../utils/viewer-eligibility", () => ({
+  lockViewerEligible: jest.fn(),
+  lockFollowOwnerEligible: jest.fn(),
 }));
 
 jest.mock("../jwt.utils", () => ({
@@ -149,6 +157,8 @@ describe("auth.service", () => {
     (prisma.twitchToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.twitchToken.create as jest.Mock).mockResolvedValue({ id: "token-1" });
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+    (lockViewerEligible as jest.Mock).mockResolvedValue(true);
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
     (retryDatabaseOperation as jest.Mock).mockImplementation(async (fn: () => Promise<unknown>) =>
       fn()
     );
@@ -210,7 +220,20 @@ describe("auth.service", () => {
 
       expect(encryptToken).toHaveBeenCalledWith("access-token");
       expect(encryptToken).toHaveBeenCalledWith("refresh-token");
-      expect(prisma.$transaction).toHaveBeenCalledWith([expect.any(Promise), expect.any(Promise)]);
+      // 第 6 輪審查 FA：互動式 tx + 資格鎖（viewer 先、streamer 後）
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        maxWait: 5000,
+        timeout: 15000,
+      });
+      expect(lockViewerEligible).toHaveBeenCalledWith(expect.anything(), "viewer-1");
+      expect(lockFollowOwnerEligible).toHaveBeenCalledWith(
+        expect.anything(),
+        "streamer-1",
+        "streamer"
+      );
+      expect((lockViewerEligible as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (lockFollowOwnerEligible as jest.Mock).mock.invocationCallOrder[0]
+      );
       expect(prisma.twitchToken.deleteMany).toHaveBeenCalledWith({
         where: {
           streamerId: "streamer-1",
@@ -384,6 +407,45 @@ describe("auth.service", () => {
         "Auth",
         "Channel upsert permanently failed after 5 attempts",
         expect.any(Error)
+      );
+    });
+
+    // 第 6 輪審查 FA：登入與刪帳競態——資格不合格時不寫 token、登入失敗
+    it("fails login without writing token when viewer was anonymized mid-login", async () => {
+      (lockViewerEligible as jest.Mock).mockResolvedValue(false);
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toBeInstanceOf(
+        LoginAccountStateError
+      );
+      expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+      expect(prisma.twitchToken.deleteMany).not.toHaveBeenCalled();
+      expect(signAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("fails login without writing token when streamer was anonymized mid-login", async () => {
+      (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toMatchObject({
+        code: "ACCOUNT_STATE_CHANGED",
+      });
+      expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 FA：channel 補償晚到且 streamer 已匿名化時跳過、不重試
+    it("skips channel upsert compensation when streamer no longer eligible", async () => {
+      await handleStreamerTwitchCallback("oauth-code");
+      // 登入本身合格；補償執行前帳號被刪除
+      (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
+      await jest.runAllTimersAsync();
+
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(
+        "Auth",
+        "Channel upsert skipped: streamer no longer eligible"
+      );
+      expect(logger.warn).not.toHaveBeenCalledWith(
+        "Auth",
+        expect.stringContaining("retrying")
       );
     });
 
