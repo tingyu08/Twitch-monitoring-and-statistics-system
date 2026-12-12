@@ -13,6 +13,7 @@ import type { ExtensionAuthRequest } from "./extension.middleware";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import * as schemas from "./extension.schema";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
+import { getApiRateLimitKey } from "../auth/auth-rate-limit";
 
 const router = Router();
 
@@ -26,19 +27,25 @@ const router = Router();
 const EXTENSION_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 // 未驗證流量總開關：擋住沒帶 token 的灌流量，額度給寬。
+// 第 6 輪審查 GX：auth-token 有自己的 session 限流，排除於 IP 總開關外
+//（共用 egress IP 下 1000/15min 仍可能被全站流量撞滿）
 const extensionIpLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 1000,
+  skip: (req) => req.path === "/auth-token",
   message: { error: "Too many requests, please try again later." },
   standardHeaders: true,
   legacyHeaders: false,
   store: createRateLimitStore("rl:ext:ip:"),
 });
 
-// POST /api/extension/auth-token：簽發 JWT，額度從嚴（每 IP 30 次 / 15 分鐘）。
+// POST /api/extension/auth-token：簽發 JWT，額度從嚴（每 session 30 次 / 15 分鐘）。
+// 第 6 輪審查 GX：經 Vercel rewrite 進來共用 egress IP，IP key 會讓全站
+// 共用 30 次額度；改 session key（比照 AI-1），匿名退回 IP。
 const extensionTokenLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 30,
+  keyGenerator: getApiRateLimitKey,
   message: { error: "Too many requests, please try again later." },
   standardHeaders: true,
   legacyHeaders: false,
