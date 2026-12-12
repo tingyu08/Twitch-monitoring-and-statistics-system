@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import {
@@ -132,9 +132,13 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   }, [isOpen, t]);
 
   // Search games
+  const searchSeqRef = useRef(0);
   const searchGames = useCallback(async (query: string) => {
+    // 第 6 輪審查 GM：序號防舊回應蓋掉新結果（刪字後清單又跑出來）
+    const seq = ++searchSeqRef.current;
     if (query.length < 2) {
       setGameResults([]);
+      setSearchingGames(false);
       return;
     }
 
@@ -149,12 +153,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       );
       if (res.ok) {
         const data = await res.json();
-        setGameResults(data);
+        if (seq === searchSeqRef.current) setGameResults(data);
       }
     } catch {
       // Ignore search errors
     } finally {
-      setSearchingGames(false);
+      if (seq === searchSeqRef.current) setSearchingGames(false);
     }
   }, []);
 
