@@ -11,6 +11,7 @@ import {
   isViewer as checkIsViewer,
 } from "@/lib/api/auth";
 import { authLogger } from "@/lib/logger";
+import { HttpClientError } from "@/lib/api/httpClient";
 import { useExtensionSync } from "@/hooks/useExtensionSync";
 
 interface AuthContextType {
@@ -62,7 +63,19 @@ export function AuthProvider({
       setLoading(true);
       setError(null);
 
-      const userData = await getMe();
+      // 第 6 輪審查 HF：暫時性失敗（5xx/網路/逾時）退避重試，
+      // 不把有效 cookie 的使用者當未登入踢回首頁；401/403 才判定登出
+      let userData: UserInfo;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          userData = await getMe();
+          break;
+        } catch (err) {
+          const status = err instanceof HttpClientError ? err.status : null;
+          if (status === 401 || status === 403 || attempt >= 3) throw err;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
 
       // 第 6 輪審查 AV：getMe 在 logout 前開始、logout 後才回來時，舊 user
       // 不能復活。若 fetch 是在 logout 後開始，getMe 成功會解除登出狀態，
