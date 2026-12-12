@@ -134,8 +134,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       channelId: string;
       channelName: string;
       startedAt: string;
+      notify?: boolean;
     }) => {
       console.log("Stream Online:", data);
+      // 第 6 輪審查 EK：後端防抖擋下的開台只同步狀態（notify:false），不跳 toast
+      if (data.notify === false) return;
       toast.success(`${data.channelName} ${t("streamOnline")}`, {
         description: t("clickToWatch"),
         action: {

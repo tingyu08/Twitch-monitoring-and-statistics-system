@@ -113,4 +113,31 @@ describe("SocketProvider", () => {
     expect(options).not.toHaveProperty("description");
     expect(JSON.stringify(options)).not.toContain("secret text");
   });
+
+  // 第 6 輪審查 EK：後端防抖擋下的開台以 notify:false 推送，只同步狀態不跳 toast。
+  it("skips the stream.online toast when notify is false", () => {
+    const { toast } = jest.requireMock("sonner") as { toast: { success: jest.Mock } };
+    toast.success.mockClear();
+
+    render(
+      <SocketProvider>
+        <Consumer />
+      </SocketProvider>
+    );
+
+    const onlineCalls = mockSocket.on.mock.calls.filter(([event]) => event === "stream.online");
+    const handler = onlineCalls[onlineCalls.length - 1]?.[1] as (data: unknown) => void;
+    expect(handler).toBeDefined();
+
+    act(() => {
+      handler({ channelId: "c1", channelName: "demo", startedAt: "", notify: false });
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+
+    act(() => {
+      handler({ channelId: "c1", channelName: "demo", startedAt: "", notify: true });
+      handler({ channelId: "c1", channelName: "demo", startedAt: "" });
+    });
+    expect(toast.success).toHaveBeenCalledTimes(2);
+  });
 });

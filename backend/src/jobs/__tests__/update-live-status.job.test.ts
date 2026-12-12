@@ -731,6 +731,14 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     );
   }
 
+  // 第 6 輪審查 EK：防抖擋下的 stream.online 仍會推送（notify:false 只同步狀態），
+  // toast 次數以 notify !== false 計算。
+  function notifiedFor(event: string, channelId: string) {
+    return emittedFor(event, channelId).filter(
+      (c) => (c[1] as { notify?: boolean }).notify !== false
+    );
+  }
+
   /** 離線頻道走慢速輪詢分組，跑滿最大分組數確保至少被掃到一次 */
   async function runFullSlowRound(rows: unknown[], streams: unknown[]) {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue(rows);
@@ -785,7 +793,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     );
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
-    expect(emittedFor("stream.online", "ei3")).toHaveLength(1);
+    expect(notifiedFor("stream.online", "ei3")).toHaveLength(1);
   });
 
   it("shares the online debounce with EventSub so Helix does not toast again", async () => {
@@ -796,7 +804,11 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     );
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
-    expect(emittedFor("stream.online", "ei4")).toHaveLength(0);
+    expect(notifiedFor("stream.online", "ei4")).toHaveLength(0);
+    // 第 6 輪審查 EK：防抖只擋 toast，開台狀態仍以 notify:false 推給前端
+    const stateOnly = emittedFor("stream.online", "ei4");
+    expect(stateOnly.length).toBeGreaterThan(0);
+    expect(stateOnly[0][1]).toEqual(expect.objectContaining({ notify: false }));
   });
 
   it("shares the offline debounce with EventSub so Helix does not push offline twice", async () => {

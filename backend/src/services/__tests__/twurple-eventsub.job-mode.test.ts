@@ -103,6 +103,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
     });
     expect(db.channel.update).not.toHaveBeenCalled();
     expect(broadcasts("stream.online")).toHaveLength(1);
+    expect(broadcasts("stream.online")[0][1]).toEqual(expect.objectContaining({ notify: true }));
   });
 
   it("skips a late EventSub online after Helix already applied it", async () => {
@@ -123,7 +124,11 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
 
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
 
-    expect(broadcasts("stream.online")).toHaveLength(0);
+    // 第 6 輪審查 EK：防抖只擋 toast；DB 已轉開台，仍以 notify:false 推狀態給前端
+    expect(broadcasts("stream.online")).toHaveLength(1);
+    expect(broadcasts("stream.online")[0][1]).toEqual(
+      expect.objectContaining({ channelId: "c1", twitchChannelId: "t1", notify: false })
+    );
   });
 
   it("writes offline conditionally, pushes and records the grace timestamp", async () => {

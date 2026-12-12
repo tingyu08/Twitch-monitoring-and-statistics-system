@@ -779,21 +779,25 @@ export async function updateLiveStatusFn() {
                 if (update.firstCheck) {
                   continue;
                 }
-                if (shouldEmitStreamOnline(update.channelId, nowMs)) {
-                  webSocketGateway.broadcastStreamStatus("stream.online", {
-                    channelId: update.channelId,
-                    channelName: update.channelName,
-                    twitchChannelId: update.twitchId,
-                    title: update.title,
-                    gameName: update.gameName,
-                    viewerCount: update.viewerCount,
-                    startedAt: update.startedAt,
-                  });
+                // 第 6 輪審查 EK：防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
+                // 但帶 notify:false，前端照常套用開台狀態、不跳通知（與 EventSub 一致）。
+                const notify = shouldEmitStreamOnline(update.channelId, nowMs);
+                webSocketGateway.broadcastStreamStatus("stream.online", {
+                  channelId: update.channelId,
+                  channelName: update.channelName,
+                  twitchChannelId: update.twitchId,
+                  title: update.title,
+                  gameName: update.gameName,
+                  viewerCount: update.viewerCount,
+                  startedAt: update.startedAt,
+                  notify,
+                });
+                if (notify) {
                   onlineChanges++;
                 } else {
                   logger.debug(
                     "Jobs",
-                    `stream.online 防抖跳過: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
+                    `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
                   );
                 }
               } else if (update.wasLive && !update.isLive) {

@@ -597,12 +597,14 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
       // 第 6 輪審查 EI/EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
       // Helix 已先推過 stream.online 時不重複 toast。
       markStreamOnlineTransition(channel.id);
-      if (!shouldEmitStreamOnline(channel.id)) {
+      // 第 6 輪審查 EK：防抖只擋 toast，不擋狀態。DB 已轉為開台，仍推 stream.online
+      // 但帶 notify:false，前端照常套用開台狀態、不跳通知；否則要等 Helix 輪詢才看到開台。
+      const notify = shouldEmitStreamOnline(channel.id);
+      if (!notify) {
         logger.debug(
           "TwurpleEventSub",
-          `stream.online debounced for channel=${hashLogId(twitchChannelId)}`
+          `stream.online debounced (state only) for channel=${hashLogId(twitchChannelId)}`
         );
-        return;
       }
 
       // 推送 WebSocket 事件
@@ -612,6 +614,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         twitchChannelId,
         displayName: data.displayName,
         startedAt: data.startedAt,
+        notify,
       });
 
       // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。

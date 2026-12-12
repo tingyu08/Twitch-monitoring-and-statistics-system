@@ -189,7 +189,32 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
 
     expect(db.$transaction).toHaveBeenCalledTimes(1);
-    expect(broadcasts("stream.online")).toHaveLength(0);
+    // 第 6 輪審查 EK：不跳 toast（notify:false），但開台狀態仍推給前端
+    expect(broadcasts("stream.online")).toHaveLength(1);
+    expect(broadcasts("stream.online")[0][1]).toEqual(
+      expect.objectContaining({ channelId: "c1", notify: false })
+    );
+  });
+
+  // 第 6 輪審查 EK：開台被防抖擋下時前端仍須收到狀態事件，否則最久要等 Helix 輪詢才顯示開台
+  it("still sends a state-only stream.online when the debounce blocks it (review-r6-EK)", async () => {
+    expect(shouldEmitStreamOnline("c1")).toBe(true); // 窗口內已通知過（假 offline/online 抖動）
+    db.streamSession.findFirst.mockResolvedValue(null);
+    db.streamSession.create.mockImplementation((args: unknown) => args);
+    const startedAt = new Date();
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt });
+
+    const calls = broadcasts("stream.online");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toEqual({
+      channelId: "c1",
+      channelName: "demo",
+      twitchChannelId: "t1",
+      displayName: "Demo",
+      startedAt,
+      notify: false,
+    });
   });
 
   it("does not push or record a late EventSub offline after Helix (review-r6-EJ)", async () => {
