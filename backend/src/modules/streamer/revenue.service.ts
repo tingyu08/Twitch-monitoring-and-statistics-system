@@ -208,17 +208,6 @@ export class RevenueService {
     });
   }
 
-  private async hasBitsDailyAggData(streamerId: string, startDateKey: string): Promise<boolean> {
-    const rows = await prisma.$queryRaw<Array<{ count: bigint | number }>>`
-      SELECT COUNT(1) as count
-      FROM cheer_daily_agg
-      WHERE "streamerId" = ${streamerId}
-        AND date >= ${startDateKey}
-    `;
-
-    return Number(rows[0]?.count || 0) > 0;
-  }
-
   // 第 6 輪審查 DF：cheer_daily_agg 改為只由這裡從 cheer_events 重算（單一寫入者），
   // EventSub 不再增量累加。取聚合表最新一天，讓重算從那天補起，涵蓋「超過 3 天
   // 沒人看收益頁」的空窗；走 (streamerId, date) 主鍵，成本是一次索引查詢。
@@ -239,10 +228,10 @@ export class RevenueService {
       bootstrapKey,
       async () => {
         await this.withBitsDailyAggRefreshLock(`bootstrap:${streamerId}:${startDateKey}`, async () => {
-          const hasData = await this.hasBitsDailyAggData(streamerId, startDateKey);
-          if (!hasData) {
-            await this.refreshBitsDailyAgg(streamerId, startDateKey);
-          }
+          // 第 6 輪審查 DG：不再以「範圍內有沒有任何一筆」判斷要不要 bootstrap。
+          // 先看 7 天再看 90 天時，7 天的資料會讓 90 天誤判已有資料而永久少算。
+          // 重算是覆寫冪等，且每個範圍受 24h 快取限制最多一次，直接重算即可。
+          await this.refreshBitsDailyAgg(streamerId, startDateKey);
         });
         return true;
       },

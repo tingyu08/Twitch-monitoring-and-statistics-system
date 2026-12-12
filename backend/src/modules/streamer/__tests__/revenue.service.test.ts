@@ -273,19 +273,46 @@ describe("RevenueService", () => {
     );
   });
 
-  it("ensureBitsDailyAggFresh bootstraps when no agg data exists", async () => {
+  it("ensureBitsDailyAggFresh bootstraps from the requested start date", async () => {
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
       async (_key: string, resolver: () => Promise<unknown>) => resolver()
     );
-    jest
-      .spyOn(service as any, "hasBitsDailyAggData")
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(null);
     const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
 
     await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
     expect(refreshSpy).toHaveBeenCalledTimes(2);
+    expect(refreshSpy).toHaveBeenNthCalledWith(1, "streamer-1", "2025-01-01");
+  });
+
+  // 第 6 輪審查 DG：先查短範圍再查長範圍時，長範圍的 bootstrap 不能因為短範圍
+  // 已寫入的資料就跳過，必須從長範圍起點重算，否則較早的日子永久少算。
+  it("ensureBitsDailyAggFresh rebuilds a longer range after a shorter one (DG)", async () => {
+    const cached = new Set<string>();
+    (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
+      async (key: string, resolver: () => Promise<unknown>) => {
+        if (cached.has(key)) return true;
+        cached.add(key);
+        return resolver();
+      }
+    );
+    const toKey = (d: Date) => d.toISOString().split("T")[0];
+    const daysAgoKey = (n: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      d.setHours(0, 0, 0, 0);
+      return toKey(d);
+    };
+    // 7 天範圍重算後聚合表已有最新資料
+    jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(daysAgoKey(0));
+    const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
+
+    await (service as any).ensureBitsDailyAggFresh("streamer-1", daysAgoKey(7));
+    refreshSpy.mockClear();
+    await (service as any).ensureBitsDailyAggFresh("streamer-1", daysAgoKey(90));
+
+    expect(refreshSpy).toHaveBeenCalledWith("streamer-1", daysAgoKey(90));
   });
 
   // 第 6 輪審查 DF：cheer_daily_agg 只由重算寫入，聚合表最新一天早於 3 天前時
@@ -303,7 +330,6 @@ describe("RevenueService", () => {
       (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
         async (_key: string, resolver: () => Promise<unknown>) => resolver()
       );
-      jest.spyOn(service as any, "hasBitsDailyAggData").mockResolvedValue(true);
     });
 
     it("refreshes from the latest agg date when it is older than the recent window", async () => {
@@ -343,12 +369,6 @@ describe("RevenueService", () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);
       await expect((service as any).getLatestBitsDailyAggDateKey("streamer-1")).resolves.toBeNull();
     });
-  });
-
-  it("hasBitsDailyAggData returns false when count is zero", async () => {
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ count: BigInt(0) }]);
-    const ok = await (service as any).hasBitsDailyAggData("streamer-1", "2025-01-01");
-    expect(ok).toBe(false);
   });
 
   it("syncSubscriptionSnapshot maps overall timeout error", async () => {
@@ -927,11 +947,12 @@ describe("RevenueService", () => {
     (service as any).bitsDailyAggRefreshLocks.delete("lk");
   });
 
-  it("ensureBitsDailyAggFresh skips bootstrap refresh when data exists", async () => {
+  it("ensureBitsDailyAggFresh skips bootstrap refresh when bootstrap cache hits", async () => {
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
-      async (_key: string, resolver: () => Promise<unknown>) => resolver()
+      async (key: string, resolver: () => Promise<unknown>) =>
+        key.includes("bits_daily_agg_bootstrap") ? true : resolver()
     );
-    jest.spyOn(service as any, "hasBitsDailyAggData").mockResolvedValue(true);
+    jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(null);
     const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
 
     await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
