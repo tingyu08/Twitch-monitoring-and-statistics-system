@@ -701,7 +701,8 @@ export class TwurpleChatService {
    * 檢測聊天室熱度
    * P1 Optimization: Now uses room-based broadcasting with channelId
    */
-  private async checkChatHeat(channelName: string, text: string): Promise<void> {
+  // 第 6 輪審查 CX：訊息內容不再進入熱度推播（僅計數），保留參數以維持呼叫端簽章
+  private async checkChatHeat(channelName: string, _text: string): Promise<void> {
     const now = Date.now();
 
     // 獲取該頻道的訊息時間戳
@@ -761,11 +762,11 @@ export class TwurpleChatService {
           `🔥 頻道 ${channelName} 聊天熱度正在升高！（5 秒內 ${windowCount} 則訊息）`
         );
 
+        // 第 6 輪審查 CX：不再附帶第三方聊天者訊息片段（避免繞過同意/暫停廣播給整個房間）
         webSocketGateway.broadcastChatHeat({
           channelId,
           channelName,
           heatLevel: windowCount,
-          message: text.substring(0, 20), // 附帶最後一則訊息作為範例
         });
 
         this.lastHeatAlert.set(channelName, now);

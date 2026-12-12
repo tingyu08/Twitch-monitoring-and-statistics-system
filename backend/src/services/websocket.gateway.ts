@@ -403,12 +403,18 @@ export class WebSocketGateway {
     channelId: string;
     channelName: string;
     heatLevel: number;
-    message: string;
   }) {
     if (!this.io) return;
 
+    // 第 6 輪審查 CX：明確白名單欄位，避免呼叫端夾帶聊天內容等多餘欄位被廣播
+    const payload = {
+      channelId: data.channelId,
+      channelName: data.channelName,
+      heatLevel: data.heatLevel,
+    };
+
     // Room-based broadcast - only clients subscribed to this channel will receive
-    this.io.to(`channel:${data.channelId}`).emit("chat.heat", data);
+    this.io.to(`channel:${data.channelId}`).emit("chat.heat", payload);
   }
 
   /**

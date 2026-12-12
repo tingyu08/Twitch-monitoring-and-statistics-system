@@ -154,10 +154,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     // P1 Optimization: channel.update removed - now handled by React Query refetchInterval
 
     // 監聯聊天室熱度
-    const handleChatHeat = (data: { channelName: string; heatLevel: number; message: string }) => {
+    // 第 6 輪審查 CX：payload 不再含聊天訊息，toast 不顯示 description
+    const handleChatHeat = (data: { channelName: string; heatLevel: number }) => {
       console.log("Chat Heat:", data);
       toast.warning(`${data.channelName} ${t("chatHeat")} 🔥 (${data.heatLevel}+ / 5s)`, {
-        description: data.message,
         duration: 5000,
         className: "border-orange-500 bg-orange-50 dark:bg-orange-900/20",
       });

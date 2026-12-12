@@ -85,4 +85,32 @@ describe("SocketProvider", () => {
     expect(joinEmits()).toHaveLength(50);
     expect(mockEmit).not.toHaveBeenCalledWith("join-channel", "ch-0");
   });
+
+  // 第 6 輪審查 CX：熱度 toast 不得顯示任何聊天訊息內容（即使舊版 payload 夾帶 message）。
+  it("shows chat heat toast without any chat message description", () => {
+    const { toast } = jest.requireMock("sonner") as { toast: { warning: jest.Mock } };
+    toast.warning.mockClear();
+
+    render(
+      <SocketProvider>
+        <Consumer />
+      </SocketProvider>
+    );
+
+    const heatCalls = mockSocket.on.mock.calls.filter(([event]) => event === "chat.heat");
+    const handler = heatCalls[heatCalls.length - 1]?.[1] as (data: unknown) => void;
+    expect(handler).toBeDefined();
+
+    act(() => {
+      handler({ channelId: "c1", channelName: "demo", heatLevel: 60, message: "secret text" });
+    });
+
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const [title, options] = toast.warning.mock.calls[0];
+    expect(title).toContain("demo");
+    expect(title).toContain("60+");
+    expect(title).not.toContain("secret text");
+    expect(options).not.toHaveProperty("description");
+    expect(JSON.stringify(options)).not.toContain("secret text");
+  });
 });

@@ -115,12 +115,13 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     (gateway as any).io = { to };
 
+    // 第 6 輪審查 CX：即使呼叫端夾帶 message 也不得被廣播
     gateway.broadcastChatHeat({
       channelId: "ch-1",
       channelName: "demo",
       heatLevel: 88,
       message: "wow",
-    });
+    } as Parameters<typeof gateway.broadcastChatHeat>[0]);
     gateway.broadcastRaid({
       channelId: "ch-1",
       channelName: "demo",
@@ -132,7 +133,7 @@ describe("WebSocketGateway", () => {
       {
         room: "channel:ch-1",
         event: "chat.heat",
-        data: { channelId: "ch-1", channelName: "demo", heatLevel: 88, message: "wow" },
+        data: { channelId: "ch-1", channelName: "demo", heatLevel: 88 },
       },
       {
         room: "channel:ch-1",
@@ -407,7 +408,7 @@ describe("WebSocketGateway", () => {
     expect(() => gateway.emitToViewer("viewer-x", "custom", { ok: true })).not.toThrow();
     expect(() => gateway.broadcastStreamStatus("stream.offline", { channelId: "ch-x" })).not.toThrow();
     expect(() =>
-      gateway.broadcastChatHeat({ channelId: "ch-x", channelName: "demo", heatLevel: 1, message: "m" })
+      gateway.broadcastChatHeat({ channelId: "ch-x", channelName: "demo", heatLevel: 1 })
     ).not.toThrow();
     expect(() =>
       gateway.broadcastRaid({ channelId: "ch-x", channelName: "demo", raider: "r", viewers: 1 })

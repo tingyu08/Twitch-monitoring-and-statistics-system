@@ -84,13 +84,12 @@ describe("TwurpleChatService heat detection", () => {
     }
 
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledTimes(1);
-    expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channelId: "channel-1",
-        channelName: "demo",
-        heatLevel: 50,
-      })
-    );
+    // 第 6 輪審查 CX：payload 僅含 channelId/channelName/heatLevel，不夾帶聊天內容
+    expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledWith({
+      channelId: "channel-1",
+      channelName: "demo",
+      heatLevel: 50,
+    });
 
     nowMs += 1000;
     await (service as any).checkChatHeat("demo", "still hot");
