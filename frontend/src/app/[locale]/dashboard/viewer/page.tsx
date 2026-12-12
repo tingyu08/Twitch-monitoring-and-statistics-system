@@ -20,6 +20,7 @@ import {
   buildListenChannelsPayload,
   filterAndSortChannels,
   getCurrentPageChannels,
+  selectSocketRoomChannelIds,
 } from "./viewerDashboard.helpers";
 
 // 每頁顯示的頻道數量
@@ -265,7 +266,17 @@ export default function ViewerDashboardPage() {
 
   // 計算分頁
   const totalPages = Math.ceil(filteredChannels.length / CHANNELS_PER_PAGE);
-  const currentPageChannels = getCurrentPageChannels(filteredChannels, currentPage, CHANNELS_PER_PAGE);
+  const currentPageChannels = useMemo(
+    () => getCurrentPageChannels(filteredChannels, currentPage, CHANNELS_PER_PAGE),
+    [filteredChannels, currentPage]
+  );
+
+  // 第 6 輪審查 CQ：只訂閱當頁 + 目前開台頻道（合計 <= 50）。用排序後的 key
+  // 讓清單內容不變時（例如只有觀眾數更新）不重跑 diff。
+  const socketRoomKey = useMemo(
+    () => selectSocketRoomChannelIds(currentPageChannels, channelList).sort().join(","),
+    [currentPageChannels, channelList]
+  );
 
   // 通知後端監聽追蹤清單中的所有開台頻道（避免翻頁後停止計數）
   const notifyListenChannels = useCallback(async (channelsToListen: FollowedChannel[]) => {
@@ -302,15 +313,11 @@ export default function ViewerDashboardPage() {
   }, [channelList, notifyListenChannels]);
 
   // Subscribe/unsubscribe by diff to avoid full reconnect storms on every channels update.
+  // 第 6 輪審查 CQ：目標集合改為當頁 + 開台頻道；先 leave 再 join，
+  // 換頁時騰出名額，避免短暫超過伺服器 50 房間上限而被拒。
   useEffect(() => {
-    const nextChannelIds = new Set(channelList.map((ch) => ch.id));
+    const nextChannelIds = new Set(socketRoomKey ? socketRoomKey.split(",") : []);
     const prevChannelIds = joinedChannelIdsRef.current;
-
-    nextChannelIds.forEach((channelId) => {
-      if (!prevChannelIds.has(channelId)) {
-        joinChannel(channelId);
-      }
-    });
 
     prevChannelIds.forEach((channelId) => {
       if (!nextChannelIds.has(channelId)) {
@@ -318,8 +325,14 @@ export default function ViewerDashboardPage() {
       }
     });
 
+    nextChannelIds.forEach((channelId) => {
+      if (!prevChannelIds.has(channelId)) {
+        joinChannel(channelId);
+      }
+    });
+
     joinedChannelIdsRef.current = nextChannelIds;
-  }, [channelList, joinChannel, leaveChannel]);
+  }, [socketRoomKey, joinChannel, leaveChannel]);
 
   useEffect(() => {
     return () => {

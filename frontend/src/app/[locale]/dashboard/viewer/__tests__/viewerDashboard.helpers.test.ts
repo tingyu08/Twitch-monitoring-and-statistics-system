@@ -10,6 +10,8 @@ import {
   filterAndSortChannels,
   formatStreamDuration,
   getCurrentPageChannels,
+  MAX_SOCKET_CHANNEL_ROOMS,
+  selectSocketRoomChannelIds,
 } from "../viewerDashboard.helpers";
 
 function makeChannel(overrides: Partial<FollowedChannel> = {}): FollowedChannel {
@@ -318,6 +320,33 @@ describe("viewerDashboard.helpers", () => {
   describe("applyStatsDelta", () => {
     it("adds message delta", () => {
       expect(applyStatsDelta(makeChannel({ messageCount: 2 }), 3).messageCount).toBe(5);
+    });
+  });
+
+  // 第 6 輪審查 CQ：只訂閱當頁 + 開台頻道，合計不超過伺服器 50 房間上限。
+  describe("selectSocketRoomChannelIds", () => {
+    const all = Array.from({ length: 2000 }, (_, i) =>
+      makeChannel({ id: `ch-${i}`, isLive: i % 20 === 0 })
+    );
+
+    it("returns current page channels plus live channels, deduped", () => {
+      const page = all.slice(0, 24);
+      const ids = selectSocketRoomChannelIds(page, all.slice(0, 200));
+      // 當頁 24 + 第 24~199 筆中的開台頻道（ch-40, 60, ..., 180 共 8 筆）
+      expect(ids).toHaveLength(32);
+      expect(ids.slice(0, 24)).toEqual(page.map((ch) => ch.id));
+      expect(ids).toContain("ch-180");
+      expect(ids).not.toContain("ch-25");
+    });
+
+    it("caps the total at the server room limit with page channels first", () => {
+      const page = all.slice(1000, 1024);
+      const ids = selectSocketRoomChannelIds(page, all);
+      expect(MAX_SOCKET_CHANNEL_ROOMS).toBe(50);
+      expect(ids).toHaveLength(50);
+      expect(new Set(ids).size).toBe(50);
+      expect(ids.slice(0, 24)).toEqual(page.map((ch) => ch.id));
+      expect(selectSocketRoomChannelIds(all.slice(0, 10), all, 5)).toHaveLength(5);
     });
   });
 });

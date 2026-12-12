@@ -524,6 +524,51 @@ describe("WebSocketGateway", () => {
     expect(socket.leave).toHaveBeenCalledWith(`channel:${uuid}`);
   });
 
+  // 第 6 輪審查 CQ：超過房間上限的 join 每條 socket 只 WARN 一次，斷線時 debug 帶出總數。
+  it("warns only once per socket when join-channel exceeds the room limit", () => {
+    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    const rooms = new Set<string>();
+    const socket = {
+      id: "sock-cq",
+      data: {},
+      rooms,
+      on: jest.fn((event: string, cb: (...args: unknown[]) => void) => {
+        handlers[event] = cb;
+      }),
+      join: jest.fn((room: string) => rooms.add(room)),
+      leave: jest.fn((room: string) => rooms.delete(room)),
+      emit: jest.fn(),
+      disconnect: jest.fn(),
+    };
+    const gateway = new WebSocketGateway();
+    (gateway as any).handleConnection(socket);
+    (logger.warn as jest.Mock).mockClear();
+    (logger.debug as jest.Mock).mockClear();
+
+    for (let i = 0; i < 200; i += 1) {
+      handlers["join-channel"](`c${i}`);
+    }
+
+    expect(socket.join).toHaveBeenCalledTimes(50);
+    const limitWarns = (logger.warn as jest.Mock).mock.calls.filter(([, msg]) =>
+      String(msg).includes("channel room limit")
+    );
+    expect(limitWarns).toHaveLength(1);
+
+    // 已在房間內的頻道重送 join 不算被拒
+    handlers["join-channel"]("c0");
+    // leave 騰出名額後可再加入
+    handlers["leave-channel"]("c0");
+    handlers["join-channel"]("c-new");
+    expect(socket.join).toHaveBeenLastCalledWith("channel:c-new");
+
+    handlers.disconnect("transport close");
+    expect(logger.debug).toHaveBeenCalledWith(
+      "WebSocket",
+      "Client sock-cq had 150 join-channel rejected by room limit"
+    );
+  });
+
   it("caps incoming socket packet size at 16KB", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require("http") as typeof import("http");

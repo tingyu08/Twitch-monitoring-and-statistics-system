@@ -197,6 +197,50 @@ describe("ViewerDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: /viewer.prevPage/ }));
   });
 
+  // 第 6 輪審查 CQ：只 join 當頁 + 開台頻道（<= 50），換頁時先 leave 再 join。
+  it("joins only current-page and live channel rooms and diffs on page change", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockChannels = buildChannels(); // 163 筆，2 筆開台
+    const order: string[] = [];
+    mockJoinChannel.mockImplementation((id: string) => order.push(`join:${id}`));
+    mockLeaveChannel.mockImplementation((id: string) => order.push(`leave:${id}`));
+
+    const { rerender } = render(<ViewerDashboardPage />);
+
+    expect(mockJoinChannel).toHaveBeenCalledTimes(24);
+    expect(mockJoinChannel).toHaveBeenCalledWith("live-a");
+    // 不在當頁的離線頻道不 join（舊行為會對全部 163 個頻道 join）
+    expect(mockJoinChannel).not.toHaveBeenCalledWith("pager-0");
+    expect(mockLeaveChannel).not.toHaveBeenCalled();
+
+    // 內容不變的 rerender 不重送
+    rerender(<ViewerDashboardPage />);
+    expect(mockJoinChannel).toHaveBeenCalledTimes(24);
+
+    order.length = 0;
+    await user.click(screen.getByRole("button", { name: "2" }));
+
+    const leaves = order.filter((e) => e.startsWith("leave:"));
+    const joins = order.filter((e) => e.startsWith("join:"));
+    // 開台頻道留著；當頁 22 個離線頻道離開，第 2 頁 24 個加入
+    expect(leaves).toHaveLength(22);
+    expect(leaves).not.toContain("leave:live-a");
+    expect(leaves).not.toContain("leave:live-b");
+    expect(joins).toHaveLength(24);
+    // 先 leave 再 join：前 22 筆都是 leave
+    expect(order.slice(0, 22).every((e) => e.startsWith("leave:"))).toBe(true);
+
+    // 不在當頁的頻道開台後要加入房間
+    const farChannel = mockChannels.find((ch) => ch.id === "pager-0");
+    expect(joins).not.toContain("join:pager-0");
+    mockChannels = mockChannels.map((ch) => (ch === farChannel ? { ...ch, isLive: true } : ch));
+    rerender(<ViewerDashboardPage />);
+    expect(mockJoinChannel).toHaveBeenCalledWith("pager-0");
+
+    mockJoinChannel.mockReset();
+    mockLeaveChannel.mockReset();
+  });
+
   it("renders empty states for followed list and non-viewer fallback welcome", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     mockAuthUser = { role: "streamer", displayName: "Streamer Person", twitchUserId: "st-1" };

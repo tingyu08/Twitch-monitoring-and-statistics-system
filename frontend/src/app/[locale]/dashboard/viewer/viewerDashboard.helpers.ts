@@ -82,6 +82,31 @@ export function getCurrentPageChannels(channels: FollowedChannel[], currentPage:
   return channels.slice(startIndex, endIndex);
 }
 
+// 第 6 輪審查 CQ：與後端 websocket.gateway MAX_CHANNEL_ROOMS_PER_SOCKET 一致。
+export const MAX_SOCKET_CHANNEL_ROOMS = 50;
+
+/**
+ * 第 6 輪審查 CQ：決定 dashboard 要加入哪些 socket channel 房間。
+ * 只取當頁頻道 + 目前開台頻道（當頁優先），合計不超過 max；
+ * 不再對全部追蹤頻道（可達 2000）逐一 join。
+ */
+export function selectSocketRoomChannelIds(
+  pageChannels: FollowedChannel[],
+  allChannels: FollowedChannel[],
+  max: number = MAX_SOCKET_CHANNEL_ROOMS
+): string[] {
+  const ids = new Set<string>();
+  for (const ch of pageChannels) {
+    if (ids.size >= max) break;
+    ids.add(ch.id);
+  }
+  for (const ch of allChannels) {
+    if (ids.size >= max) break;
+    if (ch.isLive) ids.add(ch.id);
+  }
+  return [...ids];
+}
+
 export function buildListenChannelsPayload(channels: FollowedChannel[]) {
   return channels
     .filter((ch) => ch.isLive)

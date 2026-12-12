@@ -8,6 +8,9 @@ import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { useWebSocket } from "@/hooks/useWebSocket";
 
+// 第 6 輪審查 CQ：與後端 websocket.gateway MAX_CHANNEL_ROOMS_PER_SOCKET 一致。
+const MAX_CHANNEL_ROOMS = 50;
+
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuthSession();
   const t = useTranslations("common.notifications");
@@ -58,6 +61,16 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
       // Track joined channels locally
       if (!joinedChannelsRef.current.has(channelId)) {
+        // 第 6 輪審查 CQ：與伺服器每 socket 50 房間上限一致，超過不送也不追蹤，
+        // 避免重連時把超額頻道全部重送、在伺服器端逐筆被拒。
+        if (joinedChannelsRef.current.size >= MAX_CHANNEL_ROOMS) {
+          if (process.env.NODE_ENV !== "production") {
+            console.warn(
+              `[SocketProvider] Channel room limit (${MAX_CHANNEL_ROOMS}) reached, skip: ${channelId}`
+            );
+          }
+          return;
+        }
         joinedChannelsRef.current.add(channelId);
         console.log(`[SocketProvider] Tracking channel join: ${channelId}`);
 

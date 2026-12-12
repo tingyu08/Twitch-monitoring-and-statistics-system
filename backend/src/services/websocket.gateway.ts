@@ -217,6 +217,10 @@ export class WebSocketGateway {
         });
     }
 
+    // 第 6 輪審查 CQ：超過房間上限的 join 每條 socket 只 WARN 一次，其餘計數，
+    // 斷線時若有被拒才以 debug 帶出總數；避免部署重連風暴時逐筆 WARN 洗版。
+    let roomLimitRejected = 0;
+
     // P1 Memory: Join channel-specific rooms for targeted broadcasting
     socket.on("join-channel", (payload: unknown) => {
       const channelId = parseChannelId(payload);
@@ -231,10 +235,13 @@ export class WebSocketGateway {
         !socket.rooms.has(`channel:${channelId}`) &&
         channelRooms.length >= MAX_CHANNEL_ROOMS_PER_SOCKET
       ) {
-        logger.warn(
-          "WebSocket",
-          `Client ${socket.id} reached channel room limit (${MAX_CHANNEL_ROOMS_PER_SOCKET}), ignoring join-channel: ${channelId}`
-        );
+        roomLimitRejected += 1;
+        if (roomLimitRejected === 1) {
+          logger.warn(
+            "WebSocket",
+            `Client ${socket.id} reached channel room limit (${MAX_CHANNEL_ROOMS_PER_SOCKET}), ignoring join-channel: ${channelId} (further rejections on this socket are not logged)`
+          );
+        }
         return;
       }
       socket.join(`channel:${channelId}`);
@@ -259,6 +266,12 @@ export class WebSocketGateway {
 
     socket.on("disconnect", (reason) => {
       logger.debug("WebSocket", `Client disconnected: ${socket.id}, reason: ${reason}`);
+      if (roomLimitRejected > 0) {
+        logger.debug(
+          "WebSocket",
+          `Client ${socket.id} had ${roomLimitRejected} join-channel rejected by room limit`
+        );
+      }
     });
 
     // Send acknowledgment on connect
