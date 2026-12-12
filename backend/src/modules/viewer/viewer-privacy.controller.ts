@@ -559,9 +559,10 @@ export class ViewerPrivacyController {
         where: { viewerId: viewer.id },
       });
 
+      // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer 識別資訊
       logger.info(
         "ViewerPrivacy",
-        `已清除觀眾 ${viewer.id} 的資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
+        `已清除觀眾全部訊息資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
       );
 
       res.json({
@@ -611,9 +612,10 @@ export class ViewerPrivacyController {
         },
       });
 
+      // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer/channel 識別資訊
       logger.info(
         "ViewerPrivacy",
-        `已清除觀眾 ${viewer.id} 在頻道 ${channelId} 的資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
+        `已清除觀眾單一頻道訊息資料: ${deletedMessages.count} 則訊息, ${deletedAggs.count} 筆聚合記錄`
       );
 
       res.json({

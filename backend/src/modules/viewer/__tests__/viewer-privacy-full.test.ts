@@ -145,6 +145,7 @@ import { dataExportService } from "../../../services/data-export.service";
 import { dataExportQueue } from "../../../utils/data-export-queue";
 import { getViewerAuthSnapshotByTwitchUserId } from "../viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../viewer-message.repository";
+import { logger } from "../../../utils/logger";
 import * as fs from "fs";
 
 // ---- Fixtures ----
@@ -826,6 +827,23 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body.deletedCount.aggregations).toBe(10);
     });
 
+    // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer 識別資訊
+    it("logs only counts without viewer identifiers", async () => {
+      (logger.info as jest.Mock).mockClear();
+      (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 42 });
+      (mockPrisma.viewerChannelMessageDailyAgg.deleteMany as jest.Mock).mockResolvedValue({
+        count: 10,
+      });
+
+      const res = await request(app).delete("/api/viewer/privacy/messages");
+      expect(res.status).toBe(200);
+
+      const logged = JSON.stringify((logger.info as jest.Mock).mock.calls);
+      expect(logged).toContain("42");
+      expect(logged).not.toContain(MOCK_VIEWER.id);
+      expect(logged).not.toContain(MOCK_VIEWER.twitchUserId);
+    });
+
     it("returns 401 when viewer not found", async () => {
       mockViewerNotFound();
       const res = await request(app).delete("/api/viewer/privacy/messages");
@@ -888,6 +906,24 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).delete("/api/viewer/privacy/messages/channel-123");
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(5);
+    });
+
+    // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
+    it("logs only counts without viewer or channel identifiers", async () => {
+      (logger.info as jest.Mock).mockClear();
+      (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 5 });
+      (mockPrisma.viewerChannelMessageDailyAgg.deleteMany as jest.Mock).mockResolvedValue({
+        count: 2,
+      });
+
+      const res = await request(app).delete("/api/viewer/privacy/messages/channel-xyz");
+      expect(res.status).toBe(200);
+
+      const logged = JSON.stringify((logger.info as jest.Mock).mock.calls);
+      expect(logged).toContain("5");
+      expect(logged).not.toContain(MOCK_VIEWER.id);
+      expect(logged).not.toContain(MOCK_VIEWER.twitchUserId);
+      expect(logged).not.toContain("channel-xyz");
     });
 
     it("returns 401 when viewer not found", async () => {
