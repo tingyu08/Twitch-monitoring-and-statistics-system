@@ -898,8 +898,11 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         Date.UTC(cheeredAt.getUTCFullYear(), cheeredAt.getUTCMonth(), cheeredAt.getUTCDate())
       );
 
-      await this.withDbRetry(() =>
-        prisma.cheerEvent.create({
+      // 第 6 輪審查 FS：cheer create 不套 DB 重試。無冪等鍵（Twurple
+      // callback 不提供事件 id），INSERT 已 commit 但回應遺失時重試會
+      // 重複計入 bits 且永久灌水；單次失敗只漏一筆，收益重算以
+      // cheer_events 為準不會放大錯誤。
+      await prisma.cheerEvent.create({
           data: {
             streamerId: streamer.id,
             twitchUserId: event.isAnonymous ? null : event.userId,
@@ -910,8 +913,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
             cheeredAt,
             cheeredDate,
           },
-        })
-      );
+        });
 
       // 第 6 輪審查 DF：不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
       // 「從 cheer_events 重算覆寫」是兩個寫入者：重算已含這筆、buffer flush
