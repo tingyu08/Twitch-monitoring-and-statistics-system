@@ -8,13 +8,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const HEARTBEAT_INTERVAL_MS = 30 * 1000;
 
-let runtime: { id?: string; sendMessage: ReturnType<typeof vi.fn> };
+type PingListener = (
+  message: unknown,
+  sender: unknown,
+  sendResponse: (response: unknown) => void
+) => unknown;
+
+let runtime: {
+  id?: string;
+  sendMessage: ReturnType<typeof vi.fn>;
+  onMessage: { addListener: ReturnType<typeof vi.fn> };
+};
+let pingListener: PingListener | null;
 
 function installGlobals(): void {
   runtime = {
     id: "ext-id",
     sendMessage: vi.fn(() => Promise.resolve()),
+    onMessage: {
+      addListener: vi.fn((fn: PingListener) => {
+        pingListener = fn;
+      }),
+    },
   };
+  pingListener = null;
   vi.stubGlobal("chrome", { runtime });
   vi.stubGlobal("window", {
     location: { hostname: "www.twitch.tv", origin: "https://www.twitch.tv", pathname: "/foo" },
@@ -46,13 +63,22 @@ describe("content script heartbeat (DA)", () => {
     vi.resetModules();
   });
 
-  // 第 6 輪審查 EP：background 依這個標記略過已有存活實例的分頁
-  it("sets the alive marker that background uses to skip re-injection", async () => {
-    const scope = globalThis as unknown as Record<string, unknown>;
-    delete scope.__bmadContentScriptAlive;
+  // 第 6 輪審查 ES：background 以 ping 探測存活，content script 需回應
+  it("answers the background liveness ping", async () => {
     await importContent();
-    expect(scope.__bmadContentScriptAlive).toBe(true);
-    delete scope.__bmadContentScriptAlive;
+    if (!pingListener) throw new Error("no ping listener registered");
+    const sendResponse = vi.fn();
+    pingListener({ type: "BMAD_CONTENT_PING" }, {}, sendResponse);
+    expect(sendResponse).toHaveBeenCalledWith({ alive: true });
+  });
+
+  it("ignores unrelated runtime messages", async () => {
+    await importContent();
+    if (!pingListener) throw new Error("no ping listener registered");
+    const sendResponse = vi.fn();
+    pingListener({ type: "OTHER" }, {}, sendResponse);
+    pingListener(null, {}, sendResponse);
+    expect(sendResponse).not.toHaveBeenCalled();
   });
 
   it("sends heartbeats while the extension context is valid", async () => {
@@ -115,6 +141,7 @@ describe("content script dashboard bridge (DH)", () => {
     id?: string;
     lastError?: { message: string };
     sendMessage: ReturnType<typeof vi.fn>;
+    onMessage: { addListener: ReturnType<typeof vi.fn> };
   };
   let fakeWindow: {
     location: { hostname: string; origin: string; pathname: string };
@@ -127,6 +154,7 @@ describe("content script dashboard bridge (DH)", () => {
   function installDashboardGlobals(): void {
     dashRuntime = {
       id: "ext-id",
+      onMessage: { addListener: vi.fn() }, // 第 6 輪審查 ES：存活 ping listener
       sendMessage: vi.fn((_message: unknown, callback?: () => void) => {
         if (callback) {
           callback();

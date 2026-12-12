@@ -36,11 +36,16 @@ describe("log PII lint rule (DP)", () => {
     // 第 6 輪審查 DU：索引存取
     ["indexed viewerIds[i]", 'logger.warn("A", `x ${viewerIds[i]}`, err);'],
     ["string-indexed row['viewerId']", 'logger.warn("A", `x ${row["viewerId"]}`, err);'],
+    // 第 6 輪審查 ES：*DisplayName 字尾（Twurple event 欄位）
+    ["member broadcasterDisplayName", 'logger.info("A", `x ${event.broadcasterDisplayName}`);'],
+    ["userDisplayName shorthand", 'logger.warn("A", "x", { userDisplayName });'],
+    ["string-indexed DisplayName", 'logger.info("A", `x ${row["broadcasterDisplayName"]}`);'],
   ])("flags %s", (_name, call) => {
     const source = `declare const logger: any, authLogger: any, viewerId: string, userId: string,
       user: { twitchUserId: string }, err: unknown, streamer: { displayName: string },
       userName: string, username: string, viewerIds: string[], i: number,
-      row: Record<string, string>;\n${call}\n`;
+      row: Record<string, string>, event: { broadcasterDisplayName: string },
+      userDisplayName: string;\n${call}\n`;
     const messages = lintSource(source);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0].message).toContain("DP");
@@ -54,9 +59,13 @@ describe("log PII lint rule (DP)", () => {
     // 第 6 輪審查 DU：啟動快取預熱的寫法
     ["hashed indexed batch[index]", 'logger.warn("A", `x ${hashLogId(batch[index])}`);'],
     ["hashed string-indexed", 'logger.warn("A", `x ${hashLogId(row["viewerId"])}`);'],
+    // 第 6 輪審查 ES
+    ["hashed broadcasterId", 'logger.info("A", `x ${hashLogId(event.broadcasterId)}`);'],
+    ["debug broadcasterDisplayName", 'logger.debug("A", `x ${event.broadcasterDisplayName}`);'],
   ])("allows %s", (_name, call) => {
     const source = `declare const logger: any, viewerId: string, streamer: { displayName: string },
-      batch: string[], index: number, row: Record<string, string>;
+      batch: string[], index: number, row: Record<string, string>,
+      event: { broadcasterId: string; broadcasterDisplayName: string };
       declare function hashLogId(id: string): string;\n${call}\n`;
     expect(lintSource(source)).toHaveLength(0);
   });

@@ -44,6 +44,7 @@ export default [
       // 第 6 輪審查 DT：一併禁止 displayName/userName/username（一般登入使用者的顯示名稱）。
       // 第 6 輪審查 EH：補 broadcasterId/streamerId（實況主也是使用者，原名單可用別名繞過）；
       // redactCacheKeyForLog() 內部已 HMAC，與 hashLogId() 同樣豁免。
+      // 第 6 輪審查 ES：另比對 *DisplayName 字尾（broadcasterDisplayName 等 Twurple 欄位）。
       "no-restricted-syntax": [
         "error",
         {
@@ -51,7 +52,7 @@ export default [
             "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
             ":matches(Identifier, PrivateIdentifier)" +
             "[name=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username|broadcasterId|streamerId)$/]" +
+            "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
             ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
           message:
             "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
@@ -65,7 +66,7 @@ export default [
             "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
             "MemberExpression[computed=true] > Literal.property" +
             "[value=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username|broadcasterId|streamerId)$/]" +
+            "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
             ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
           message:
             "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +

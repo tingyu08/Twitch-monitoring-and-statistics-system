@@ -20,9 +20,16 @@ const ALLOWED_ORIGINS = [
 
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 
-// 第 6 輪審查 EP：存活標記（名稱須與 background CONTENT_ALIVE_MARKER 一致）。
-// background 載入時據此略過已有本實例的分頁，只補注入停用再啟用後失效的分頁。
-(globalThis as unknown as Record<string, unknown>).__bmadContentScriptAlive = true;
+// 第 6 輪審查 ES：回應 background 的存活 ping（名稱須與 background
+// CONTENT_PING_MESSAGE 一致），取代 EP 的 globalThis 標記。extension 更新/停用再
+// 啟用後，舊 orphan 收不到新 runtime 的訊息，background 據此判定需要重新注入。
+const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
+
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if ((message as { type?: unknown } | null)?.type !== CONTENT_PING_MESSAGE) return false;
+  sendResponse({ alive: true });
+  return false;
+});
 
 // ============ Token Sync ============
 // 第 1 輪審查次要項目：這個 content script 同時注入 dashboard 與 *.twitch.tv。

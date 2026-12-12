@@ -806,18 +806,32 @@ chrome.runtime.onStartup.addListener(() => {
  * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
  */
 /**
- * 第 6 輪審查 EP：分頁內存活標記（content script 載入時設為 true）。在 content
- * script 的 isolated world 內「檢查並設定」：已有本 extension 實例就回 false 不注入；
- * 否則先佔位再注入，同一分頁並行的兩次重新注入只會有一次真的注入。extension
- * 重載/停用再啟用後是新的 isolated world，舊 orphan 的標記看不到，不會誤擋。
+ * 第 6 輪審查 ES：以 chrome.tabs.sendMessage ping 探測分頁內是否有「本 runtime」的
+ * 存活 content script，取代 EP 的 globalThis 標記。舊 orphan（extension 更新/停用
+ * 再啟用前注入的）收不到新 runtime 的訊息，ping 必然失敗，所以不會誤擋重新注入；
+ * 不再依賴 isolated world 是否隨 extension 重新配發。名稱須與 content script 一致。
  */
-export const CONTENT_ALIVE_MARKER = "__bmadContentScriptAlive";
+export const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
 
-function claimContentScriptSlot(marker: string): boolean {
-  const scope = globalThis as unknown as Record<string, unknown>;
-  if (scope[marker] === true) return false;
-  scope[marker] = true;
-  return true;
+/**
+ * 第 6 輪審查 ES：本 service worker 已成功注入的分頁。注入前先佔位（同步檢查並加入，
+ * 擋住 module 載入與 onInstalled 兩次掃描並行時的重複注入），注入失敗就清掉，
+ * 下次掃描仍可重試。service worker 重啟後清空，屆時改由 ping 判斷。
+ */
+const injectedTabs = new Set<number>();
+
+async function hasLiveContentScript(tabId: number): Promise<boolean> {
+  try {
+    const response: unknown = await chrome.tabs.sendMessage(
+      tabId,
+      { type: CONTENT_PING_MESSAGE },
+      { frameId: 0 }
+    );
+    return (response as { alive?: unknown } | undefined)?.alive === true;
+  } catch {
+    // 無接收端（沒有 content script 或只剩 orphan）
+    return false;
+  }
 }
 
 export async function reinjectContentScripts(
@@ -838,16 +852,17 @@ export async function reinjectContentScripts(
       if (tab.id === undefined || tab.discarded) continue;
       // 第 6 輪審查 EP：載入中的分頁交給 manifest 自動注入，避免瀏覽器啟動時重複注入。
       if (options.skipLoadingTabs && tab.status === "loading") continue;
+      const tabId = tab.id;
+      // 第 6 輪審查 ES：ping 有回應代表本 runtime 的實例存活，略過；沒回應才注入。
+      if (injectedTabs.has(tabId)) continue;
+      if (await hasLiveContentScript(tabId)) continue;
+      if (injectedTabs.has(tabId)) continue; // ping 期間另一輪已佔位
+      injectedTabs.add(tabId);
       try {
-        const [probe] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: claimContentScriptSlot,
-          args: [CONTENT_ALIVE_MARKER],
-        });
-        if (probe?.result !== true) continue;
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
+        await chrome.scripting.executeScript({ target: { tabId }, files });
       } catch (error) {
-        console.warn(`[Bmad BG] Failed to re-inject content script into tab ${tab.id}`, error);
+        injectedTabs.delete(tabId);
+        console.warn(`[Bmad BG] Failed to re-inject content script into tab ${tabId}`, error);
       }
     }
   }
@@ -860,5 +875,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 
 // 第 6 輪審查 EP：停用後再啟用 extension 不會觸發 onInstalled，已開 Twitch 分頁的
 // 舊 content script 失效後無聲停止計時。service worker 每次載入（含再啟用、瀏覽器
-// 啟動、閒置後喚醒）都補注入「尚無存活實例」的分頁；有標記的分頁會被略過。
+// 啟動、閒置後喚醒）都補注入「尚無存活實例」的分頁；ping 有回應的分頁會被略過
+// （第 6 輪審查 ES）。
 void reinjectContentScripts({ skipLoadingTabs: true });

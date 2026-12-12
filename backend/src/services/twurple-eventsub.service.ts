@@ -461,7 +461,8 @@ class TwurpleEventSubService {
 
       // 訂閱 stream.online 事件
       if (!onlyTopics || onlyTopics.has("stream.online")) this.rememberSubscription(twitchChannelId, "stream.online", await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
-        logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${event.broadcasterDisplayName}`);
+        // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+        logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
         await this.handleStreamOnline(event.broadcasterId, {
           displayName: event.broadcasterDisplayName,
           startedAt: event.startDate,
@@ -470,16 +471,15 @@ class TwurpleEventSubService {
 
       // 訂閱 stream.offline 事件
       if (!onlyTopics || onlyTopics.has("stream.offline")) this.rememberSubscription(twitchChannelId, "stream.offline", await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
-        logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${event.broadcasterDisplayName}`);
+        // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+        logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
         await this.handleStreamOffline(event.broadcasterId);
       }));
 
       // 訂閱 channel.update 事件
       if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2")) this.rememberSubscription(twitchChannelId, "channel.update", await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
-        logger.info(
-          "TwurpleEventSub",
-          `📝 CHANNEL UPDATE: ${event.broadcasterDisplayName} - "${event.streamTitle}" [${event.categoryName}]`
-        );
+        // 第 6 輪審查 ES：顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
+        logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
         await this.handleChannelUpdate(event.broadcasterId, {
           title: event.streamTitle,
           category: event.categoryName,
