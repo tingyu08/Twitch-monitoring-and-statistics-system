@@ -24,7 +24,11 @@ jest.mock("../../db/prisma", () => ({
       update: jest.fn().mockResolvedValue({}),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
-    $transaction: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "streamer-1" }]),
+    $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      const { prisma } = jest.requireMock("../../db/prisma") as { prisma: unknown };
+      return cb(prisma);
+    }),
   },
 }));
 
@@ -182,6 +186,10 @@ function makeSdkClip(overrides: Partial<{
 // Build a fully-functional tx mock that operates on its own internal state
 function makeTxMock(initialVideos: unknown[] = [], initialClips: unknown[] = []) {
   const tx = {
+    // 第 6 輪審查 GV：資格鎖 + upsert 走 tx
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "streamer-1" }]),
+    $executeRaw: (...args: unknown[]) =>
+      (prisma.$executeRaw as jest.Mock)(...args),
     viewerChannelVideo: {
       findMany: jest.fn().mockResolvedValue(initialVideos),
       deleteMany: jest.fn().mockResolvedValue({}),

@@ -8,6 +8,7 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
 import { WriteGuardKeys } from "../constants";
+import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 
 export class TwurpleVideoService {
   // ApiClient 透過動態導入，使用 unknown 類型
@@ -67,7 +68,10 @@ export class TwurpleVideoService {
     // highlight/upload 發布後可能變動），保持兩張 VOD 表一致。
     await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_UPSERT, () =>
       retryDatabaseOperation(() =>
-        prisma.$executeRaw(Prisma.sql`
+        prisma.$transaction(async (tx) => {
+          // 第 6 輪審查 GV：資格鎖防刪帳後寫回 videos（GU 競態）
+          if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
+          await tx.$executeRaw(Prisma.sql`
       INSERT INTO videos (
         id,
         "twitchVideoId",
@@ -92,7 +96,8 @@ export class TwurpleVideoService {
         duration = excluded.duration,
         url = excluded.url,
         "publishedAt" = excluded."publishedAt"
-    `)
+    `);
+        })
       )
     );
   }
@@ -139,7 +144,9 @@ export class TwurpleVideoService {
 
     await runWithWriteGuard(WriteGuardKeys.SYNC_CLIPS_UPSERT, () =>
       retryDatabaseOperation(() =>
-        prisma.$executeRaw(Prisma.sql`
+        prisma.$transaction(async (tx) => {
+          if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
+          await tx.$executeRaw(Prisma.sql`
       INSERT INTO clips (
         id,
         "twitchClipId",
@@ -161,7 +168,8 @@ export class TwurpleVideoService {
         title = excluded.title,
         "viewCount" = excluded."viewCount",
         "thumbnailUrl" = excluded."thumbnailUrl"
-    `)
+    `);
+        })
       )
     );
   }
