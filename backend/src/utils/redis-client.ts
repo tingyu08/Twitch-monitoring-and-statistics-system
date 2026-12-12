@@ -45,8 +45,13 @@ function bumpCacheGeneration(reason: string): void {
 // 程序重啟/部署/回滾後不會重用舊世代的 key 空間
 async function adoptRedisGeneration(client: Redis): Promise<void> {
   try {
-    const gen = await client.incr("bmad:cache-gen");
-    if (gen > cacheGeneration) cacheGeneration = gen;
+    let gen = await client.incr("bmad:cache-gen");
+    // 第 6 輪審查 GL：熔斷期間本機 bump 但 INCR 失敗時，Redis 值可能低於
+    // 本機世代；補推到嚴格大於本機，避免重啟後重用已作廢世代
+    if (gen <= cacheGeneration) {
+      gen = await client.incrby("bmad:cache-gen", cacheGeneration - gen + 1);
+    }
+    cacheGeneration = gen;
   } catch {
     bumpCacheGeneration("adopt-failed");
   }
@@ -167,10 +172,16 @@ function isRedisCircuitOpen(): boolean {
 }
 
 function markRedisSuccess(): void {
+  const recovered = redisCircuitState !== "closed";
   redisFailureCount = 0;
   redisDisabledUntil = 0;
   redisCircuitState = "closed";
   redisHalfOpenProbeInFlight = false;
+  // 第 6 輪審查 GL：熔斷恢復（無斷線、不觸發 ready）也要同步世代
+  if (recovered) {
+    const client = getRedisClient();
+    if (client) void adoptRedisGeneration(client);
+  }
 }
 
 function markRedisFailure(): void {
