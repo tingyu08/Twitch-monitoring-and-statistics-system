@@ -119,4 +119,43 @@ describe("sync-subscriptions resilience", () => {
     expect(recordJobSuccess).not.toHaveBeenCalled();
   });
 
+  // 第 6 輪審查 IC（HY regression）：熔斷跳過也要排補跑
+  it("schedules catch-up when circuit breaker skips run (HY)", async () => {
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+    try {
+      (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(true);
+      await handler();
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 30 * 60 * 1000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  // 第 6 輪審查 IC（HY regression）：讀 DB 失敗也要排補跑
+  it("schedules catch-up when findMany fails (HY)", async () => {
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+    try {
+      (prisma.streamer.findMany as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+      await handler();
+      expect(recordJobFailure).toHaveBeenCalled();
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 30 * 60 * 1000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  // 第 6 輪審查 IC：補跑不重複排程
+  it("does not schedule duplicate catch-up (HY)", async () => {
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
+    try {
+      (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(true);
+      await handler();
+      await handler();
+      const catchUpCalls = setTimeoutSpy.mock.calls.filter((c) => c[1] === 30 * 60 * 1000);
+      expect(catchUpCalls).toHaveLength(1);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
 });
