@@ -141,6 +141,36 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(lastPersistedPendingIds()).toEqual([]);
   });
 
+  // 第 6 輪審查 CT：上一輪 flush 未結束時，第二次觸發不重疊執行；新 pending 留待下一輪
+  it("does not run overlapping flushes and re-arms the timer for viewers added meanwhile", async () => {
+    let release: () => void = () => undefined;
+    refreshMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    t.pendingSummaryRefreshViewerIds.add("v-first");
+
+    const first = t.flushPendingSummaryRefreshes();
+    await settle();
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+
+    t.pendingSummaryRefreshViewerIds.add("v-second");
+    await t.flushPendingSummaryRefreshes();
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(t.pendingSummaryRefreshViewerIds.has("v-second")).toBe(true);
+
+    release();
+    await first;
+    expect(t.pendingSummaryRefreshViewerIds.has("v-second")).toBe(true);
+    expect(t.hasSummaryRefreshTimer()).toBe(true);
+
+    await t.flushPendingSummaryRefreshes();
+    expect(refreshMock).toHaveBeenLastCalledWith("v-second");
+    expect(t.pendingSummaryRefreshViewerIds.size).toBe(0);
+  });
+
   // 第 6 輪審查 CK：lifetime job 摘要刷新失敗的 viewer 經此排入 pending 重試
   it("queueViewerSummaryRefresh adds the viewer to pending, persists it and arms the timer", async () => {
     queueViewerSummaryRefresh("v-lifetime");

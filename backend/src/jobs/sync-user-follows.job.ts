@@ -312,14 +312,37 @@ async function persistMaintenanceState(): Promise<void> {
   }
 }
 
+// 第 6 輪審查 CT：flush in-flight 旗標，避免 timer 在上一輪尚未跑完時觸發第二輪重疊執行
+let isSummaryRefreshFlushing = false;
+
 async function flushPendingSummaryRefreshes(): Promise<void> {
   await ensureMaintenanceStateLoaded();
+
+  // 第 6 輪審查 CT：已有一輪在跑就直接返回；新加入的 pending 由進行中那輪結束時重排 timer。
+  if (isSummaryRefreshFlushing) {
+    return;
+  }
 
   if (pendingSummaryRefreshViewerIds.size === 0) {
     await persistMaintenanceState();
     return;
   }
 
+  isSummaryRefreshFlushing = true;
+  try {
+    await runSummaryRefreshFlush();
+  } finally {
+    isSummaryRefreshFlushing = false;
+  }
+
+  // 第 6 輪審查 CC：有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
+  // debounce 間隔同時當作重試退避。
+  if (pendingSummaryRefreshViewerIds.size > 0) {
+    scheduleSummaryFlushTimer();
+  }
+}
+
+async function runSummaryRefreshFlush(): Promise<void> {
   const viewerIds = Array.from(pendingSummaryRefreshViewerIds);
   pendingSummaryRefreshViewerIds.clear();
   for (const viewerId of viewerIds) {
@@ -367,12 +390,6 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   }
 
   await persistMaintenanceState();
-
-  // 第 6 輪審查 CC：有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
-  // debounce 間隔同時當作重試退避。
-  if (pendingSummaryRefreshViewerIds.size > 0) {
-    scheduleSummaryFlushTimer();
-  }
 }
 
 function scheduleSummaryFlushTimer(): void {

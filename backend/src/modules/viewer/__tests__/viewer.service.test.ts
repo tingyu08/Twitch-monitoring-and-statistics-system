@@ -1642,6 +1642,65 @@ describe("viewer.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalled();
     });
 
+    // 第 6 輪審查 CT：寫入失敗要往外丟，讓 job 端能排回 pending 重試
+    it("refreshViewerChannelSummaryForViewer rejects when the summary write fails", async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        {
+          id: "c-write-fail",
+          channelName: "name",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          currentGameName: null,
+          source: "internal",
+          displayName: "disp",
+          avatarUrl: "avatar",
+          totalWatchTimeMinutes: 1,
+          totalMessages: 0,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+      prisma.$executeRaw.mockRejectedValueOnce(new Error("insert failed"));
+
+      await expect(refreshViewerChannelSummaryForViewer("viewer-write-fail")).rejects.toThrow(
+        "insert failed"
+      );
+      expect(cache.invalidateTag).not.toHaveBeenCalledWith("viewer:viewer-write-fail");
+    });
+
+    // 第 6 輪審查 CT：新增列改 upsert，並發刷新搶先插入同一主鍵時不再整批失敗
+    it("refreshViewerChannelSummaryForViewer inserts with ON CONFLICT upsert", async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        {
+          id: "c-upsert",
+          channelName: "name",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          currentGameName: null,
+          source: "internal",
+          displayName: "disp",
+          avatarUrl: "avatar",
+          totalWatchTimeMinutes: 1,
+          totalMessages: 0,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+      prisma.$executeRaw.mockResolvedValue(1);
+
+      await refreshViewerChannelSummaryForViewer("viewer-upsert");
+
+      const insertSql: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
+      expect(insertSql).toContain('ON CONFLICT ("viewerId", "channelId") DO UPDATE SET');
+    });
+
     it("refreshViewerChannelSummaryForViewer deletes summary rows when source is empty", async () => {
       prisma.$queryRaw.mockResolvedValue([]);
       prisma.$executeRaw.mockResolvedValue(1);

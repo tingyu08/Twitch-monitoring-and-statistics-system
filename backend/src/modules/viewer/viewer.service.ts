@@ -410,7 +410,9 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
         }
 
         const computed = await buildFollowedChannelsFromSource(viewerId);
-        await persistSummaryRows(viewerId, computed);
+        // 第 6 輪審查 CT：persistSummaryRows 改為往外丟錯，降級路徑在此吞掉，
+        // 寫入失敗仍回傳即時計算結果（錯誤已在 persistSummaryRows 記 warn）。
+        await persistSummaryRows(viewerId, computed).catch((): void => undefined);
 
         const sorted = sortFollowedChannels(computed);
         const totalTime = Date.now() - startTime;
@@ -749,6 +751,22 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           "updatedAt"
         )
         VALUES ${Prisma.join(values)}
+        -- 第 6 輪審查 CT：並發刷新（CC/CK/getFollowedChannels）可能在 findMany 之後
+        -- 搶先插入同一 (viewerId, channelId)，改 upsert 避免撞主鍵整批失敗。
+        ON CONFLICT ("viewerId", "channelId") DO UPDATE SET
+          "channelName" = EXCLUDED."channelName",
+          "displayName" = EXCLUDED."displayName",
+          "avatarUrl" = EXCLUDED."avatarUrl",
+          category = EXCLUDED.category,
+          "isLive" = EXCLUDED."isLive",
+          "viewerCount" = EXCLUDED."viewerCount",
+          "streamStartedAt" = EXCLUDED."streamStartedAt",
+          "lastWatched" = EXCLUDED."lastWatched",
+          "totalWatchMin" = EXCLUDED."totalWatchMin",
+          "messageCount" = EXCLUDED."messageCount",
+          "isExternal" = EXCLUDED."isExternal",
+          "followedAt" = EXCLUDED."followedAt",
+          "updatedAt" = EXCLUDED."updatedAt"
       `);
     }
 
@@ -811,6 +829,9 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
     }
   } catch (error) {
     logger.warn("ViewerService", "寫入 viewer_channel_summary 失敗", error);
+    // 第 6 輪審查 CT：不再吞錯，讓 follow-sync（CC）/ lifetime job（CK）的摘要刷新
+    // 能偵測寫入失敗並排回 pending 重試；getFollowedChannels 降級路徑由呼叫端 catch。
+    throw error;
   }
 }
 
