@@ -180,14 +180,3 @@ export function ChartDataLimitedBanner({
   );
 }
 
-export function ChartEstimatedBadge() {
-  const t = useTranslations("streamer.charts.states");
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-900/40 border border-blue-500/60 rounded text-xs text-blue-200">
-      <span role="img" aria-label="estimate">
-        ⚠️
-      </span>
-      <span>{t("estimate")}</span>
-    </span>
-  );
-}

@@ -6,7 +6,6 @@ export {
   ChartError,
   ChartEmpty,
   ChartDataLimitedBanner,
-  ChartEstimatedBadge
 } from './ChartStates';
 export { GameStatsChart } from './GameStatsChart';
 export { SubscriptionStats } from './SubscriptionStats';

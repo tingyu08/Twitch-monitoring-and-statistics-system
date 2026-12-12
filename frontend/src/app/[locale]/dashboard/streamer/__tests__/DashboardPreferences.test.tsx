@@ -60,7 +60,6 @@ jest.mock('@/features/streamer-dashboard/charts/ChartStates', () => ({
   ChartError: () => <div>error</div>,
   ChartEmpty: () => <div>empty</div>,
   ChartDataLimitedBanner: () => <div>limited</div>,
-  ChartEstimatedBadge: () => <div>estimated</div>,
 }));
 
 const mockUseUiPreferences = jest.fn();

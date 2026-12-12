@@ -123,14 +123,6 @@ export async function getStreamerSubscriptionTrend(
 }
 
 /**
- * 手動同步訂閱數據
- * @returns 同步成功訊息
- */
-export async function syncSubscriptions(): Promise<{ message: string }> {
-  return httpClient<{ message: string }>(`/api/streamer/me/sync-subscriptions`, { method: "POST" });
-}
-
-/**
  * 遊戲/分類統計資料
  */
 export interface GameStats {

@@ -32,14 +32,6 @@ export const EVENTSUB_TYPES = {
 export type EventSubType = (typeof EVENTSUB_TYPES)[keyof typeof EVENTSUB_TYPES];
 
 // EventSub 訂閱狀態
-export const SUBSCRIPTION_STATUS = {
-  ENABLED: "enabled",
-  PENDING: "webhook_callback_verification_pending",
-  FAILED: "webhook_callback_verification_failed",
-  REVOKED: "authorization_revoked",
-  USER_REMOVED: "user_removed",
-} as const;
-
 // EventSub 通知 Payload 類型
 export interface EventSubNotification<T = unknown> {
   subscription: {

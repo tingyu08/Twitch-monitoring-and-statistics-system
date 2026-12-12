@@ -250,9 +250,3 @@ export const streamerLogger = {
   error: (message: string, ...args: unknown[]) => logger.error("STREAMER", message, ...args),
 };
 
-export const dbLogger = {
-  debug: (message: string, ...args: unknown[]) => logger.debug("DATABASE", message, ...args),
-  info: (message: string, ...args: unknown[]) => logger.info("DATABASE", message, ...args),
-  warn: (message: string, ...args: unknown[]) => logger.warn("DATABASE", message, ...args),
-  error: (message: string, ...args: unknown[]) => logger.error("DATABASE", message, ...args),
-};

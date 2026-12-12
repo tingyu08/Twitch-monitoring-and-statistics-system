@@ -17,7 +17,6 @@ import {
   mergeFollowedChannels,
   useChannelDetail,
   useChannels,
-  useChannelStats,
 } from "../useViewer";
 
 jest.mock("@/lib/api/viewer", () => ({
@@ -491,68 +490,4 @@ describe("viewer hooks", () => {
     expect(result.current.error?.message).toBe("detail failed");
   });
 
-  it("useChannelStats does not run query when channelId is empty", () => {
-    const queryClient = createQueryClient();
-
-    const { result } = renderHook(() => useChannelStats(""), {
-      wrapper: createWrapper(queryClient),
-    });
-
-    expect(result.current.fetchStatus).toBe("idle");
-    expect(mockedViewerApi.getChannelStats).not.toHaveBeenCalled();
-  });
-
-  it("useChannelStats fetches stats with provided days", async () => {
-    const queryClient = createQueryClient();
-    const payload = {
-      channel: {
-        id: "channel-1",
-        name: "demo_channel",
-        displayName: "Demo Channel",
-        avatarUrl: "",
-        isLive: true,
-        totalWatchHours: 10,
-        totalMessages: 30,
-        lastWatched: "2026-02-24T10:00:00.000Z",
-      },
-      dailyStats: [],
-      summary: {
-        totalWatchHours: 10,
-        totalMessages: 30,
-        totalEmotes: 0,
-        sessionCount: 3,
-        averageWatchMinutesPerDay: 60,
-        firstWatchDate: "2026-02-22",
-        lastWatchDate: "2026-02-24",
-      },
-    } satisfies ViewerChannelStats;
-
-    mockedViewerApi.getChannelStats.mockResolvedValue(payload);
-
-    const { result } = renderHook(() => useChannelStats("channel-1", 14), {
-      wrapper: createWrapper(queryClient),
-    });
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(mockedViewerApi.getChannelStats).toHaveBeenCalledWith("channel-1", 14);
-    expect(result.current.data).toEqual(payload);
-  });
-
-  it("useChannelStats exposes query error state", async () => {
-    const queryClient = createQueryClient(false);
-    mockedViewerApi.getChannelStats.mockRejectedValue(new Error("stats failed"));
-
-    const { result } = renderHook(() => useChannelStats("channel-1"), {
-      wrapper: createWrapper(queryClient),
-    });
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-
-    expect(result.current.error?.message).toBe("stats failed");
-  });
 });

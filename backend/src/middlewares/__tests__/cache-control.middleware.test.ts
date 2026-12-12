@@ -1,7 +1,6 @@
 import {
   staticDataCache,
   dynamicCache,
-  privateDataCache,
   noCache,
 } from "../cache-control.middleware";
 
@@ -32,15 +31,6 @@ describe("Cache-Control Middleware", () => {
       const { req, res, next, headers } = makeReqResNext();
       dynamicCache(req, res, next);
       expect(headers["Cache-Control"]).toBe("public, max-age=10, must-revalidate");
-      expect(next).toHaveBeenCalled();
-    });
-  });
-
-  describe("privateDataCache", () => {
-    it("should set private max-age=30 and call next", () => {
-      const { req, res, next, headers } = makeReqResNext();
-      privateDataCache(req, res, next);
-      expect(headers["Cache-Control"]).toBe("private, max-age=30, stale-while-revalidate=60");
       expect(next).toHaveBeenCalled();
     });
   });

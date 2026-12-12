@@ -3,7 +3,6 @@ import {
   getStreamerTimeSeries,
   getStreamerHeatmap,
   getStreamerSubscriptionTrend,
-  syncSubscriptions,
   getStreamerGameStats,
   getStreamerVideos,
   getStreamerClips,
@@ -207,28 +206,6 @@ describe("streamer.ts", () => {
       mockHttpClient.mockRejectedValueOnce(error);
 
       await expect(getStreamerSubscriptionTrend()).rejects.toThrow("Subscription trend error");
-    });
-  });
-
-  describe("syncSubscriptions", () => {
-    it("should send post request and return sync message", async () => {
-      const mockResponse = { message: "Sync completed" };
-
-      mockHttpClient.mockResolvedValueOnce(mockResponse);
-
-      const result = await syncSubscriptions();
-
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/sync-subscriptions", {
-        method: "POST",
-      });
-      expect(result).toEqual(mockResponse);
-    });
-
-    it("should propagate errors from httpClient", async () => {
-      const error = new Error("Sync failed");
-      mockHttpClient.mockRejectedValueOnce(error);
-
-      await expect(syncSubscriptions()).rejects.toThrow("Sync failed");
     });
   });
 

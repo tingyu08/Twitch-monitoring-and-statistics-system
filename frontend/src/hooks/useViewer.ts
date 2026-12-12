@@ -149,15 +149,3 @@ export function useChannelDetail(
   });
 }
 
-/**
- * 取得單一頻道統計（用於需要單獨載入的場景）
- */
-export function useChannelStats(channelId: string, days = 30) {
-  return useQuery<ViewerChannelStats | null, Error>({
-    queryKey: ["viewer", "channel-stats", channelId, days],
-    queryFn: () => viewerApi.getChannelStats(channelId, days),
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
-    enabled: !!channelId,
-  });
-}

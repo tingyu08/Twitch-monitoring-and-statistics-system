@@ -38,16 +38,6 @@ export class BadRequestError extends AppError {
 }
 
 /**
- * 401 Unauthorized - 未授權
- */
-export class UnauthorizedError extends AppError {
-  constructor(message = "Unauthorized", code = "UNAUTHORIZED") {
-    super(message, 401, code);
-    this.name = "UnauthorizedError";
-  }
-}
-
-/**
  * 403 Forbidden - 禁止存取
  */
 export class ForbiddenError extends AppError {

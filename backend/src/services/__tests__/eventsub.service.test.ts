@@ -1,4 +1,4 @@
-import { EventSubService, eventSubService, EVENTSUB_TYPES, SUBSCRIPTION_STATUS } from "../eventsub.service";
+import { EventSubService, eventSubService, EVENTSUB_TYPES } from "../eventsub.service";
 import { prisma } from "../../db/prisma";
 
 jest.mock("../../db/prisma", () => ({
@@ -42,16 +42,6 @@ describe("EventSubService", () => {
       expect(EVENTSUB_TYPES.CHANNEL_FOLLOW).toBe("channel.follow");
       expect(EVENTSUB_TYPES.CHANNEL_SUBSCRIBE).toBe("channel.subscribe");
       expect(EVENTSUB_TYPES.CHANNEL_CHEER).toBe("channel.cheer");
-    });
-  });
-
-  describe("SUBSCRIPTION_STATUS constants", () => {
-    it("should have expected status values", () => {
-      expect(SUBSCRIPTION_STATUS.ENABLED).toBe("enabled");
-      expect(SUBSCRIPTION_STATUS.PENDING).toBe("webhook_callback_verification_pending");
-      expect(SUBSCRIPTION_STATUS.FAILED).toBe("webhook_callback_verification_failed");
-      expect(SUBSCRIPTION_STATUS.REVOKED).toBe("authorization_revoked");
-      expect(SUBSCRIPTION_STATUS.USER_REMOVED).toBe("user_removed");
     });
   });
 

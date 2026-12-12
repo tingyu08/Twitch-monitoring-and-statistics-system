@@ -1,6 +1,6 @@
 ﻿import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ChartLoading, ChartError, ChartEmpty, ChartDataLimitedBanner, ChartEstimatedBadge } from '../ChartStates';
+import { ChartLoading, ChartError, ChartEmpty, ChartDataLimitedBanner } from '../ChartStates';
 
 describe('ChartStates', () => {
   describe('ChartLoading', () => {
@@ -171,15 +171,4 @@ describe('ChartStates', () => {
     });
   });
 
-  describe('ChartEstimatedBadge', () => {
-    it('應該顯示 estimate 文字', () => {
-      render(<ChartEstimatedBadge />);
-      expect(screen.getByText('estimate')).toBeInTheDocument();
-    });
-
-    it('應該顯示警告 icon 且有 aria-label', () => {
-      render(<ChartEstimatedBadge />);
-      expect(screen.getByRole('img', { name: 'estimate' })).toBeInTheDocument();
-    });
-  });
 });

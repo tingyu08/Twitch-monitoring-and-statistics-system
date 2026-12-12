@@ -2,7 +2,7 @@ import React from "react";
 import { render } from "@testing-library/react";
 import type { Socket } from "socket.io-client";
 
-import { SocketContext, socketRooms, useSocket } from "../socket";
+import { SocketContext, useSocket } from "../socket";
 
 type UseSocketValue = ReturnType<typeof useSocket>;
 
@@ -69,51 +69,4 @@ describe("socket.ts", () => {
     });
   });
 
-  describe("socketRooms", () => {
-    it("joinChannel emits and logs when socket is connected", () => {
-      const socket = createMockSocket(true);
-
-      socketRooms.joinChannel(socket, "channel-1");
-
-      expect(socket.emit).toHaveBeenCalledWith("join-channel", "channel-1");
-      expect(consoleLogSpy).toHaveBeenCalledWith("[Socket] Joined channel room: channel-1");
-    });
-
-    it("leaveChannel emits and logs when socket is connected", () => {
-      const socket = createMockSocket(true);
-
-      socketRooms.leaveChannel(socket, "channel-1");
-
-      expect(socket.emit).toHaveBeenCalledWith("leave-channel", "channel-1");
-      expect(consoleLogSpy).toHaveBeenCalledWith("[Socket] Left channel room: channel-1");
-    });
-
-    it("joinViewer emits and logs when socket is connected", () => {
-      const socket = createMockSocket(true);
-
-      socketRooms.joinViewer(socket, "viewer-1");
-
-      expect(socket.emit).toHaveBeenCalledWith("join-viewer", "viewer-1");
-      expect(consoleLogSpy).toHaveBeenCalledWith("[Socket] Joined viewer room: viewer-1");
-    });
-
-    it("does not emit or log when socket is disconnected", () => {
-      const socket = createMockSocket(false);
-
-      socketRooms.joinChannel(socket, "channel-1");
-      socketRooms.leaveChannel(socket, "channel-1");
-      socketRooms.joinViewer(socket, "viewer-1");
-
-      expect(socket.emit).not.toHaveBeenCalled();
-      expect(consoleLogSpy).not.toHaveBeenCalled();
-    });
-
-    it("is error-safe when socket is null", () => {
-      expect(() => socketRooms.joinChannel(null, "channel-1")).not.toThrow();
-      expect(() => socketRooms.leaveChannel(null, "channel-1")).not.toThrow();
-      expect(() => socketRooms.joinViewer(null, "viewer-1")).not.toThrow();
-
-      expect(consoleLogSpy).not.toHaveBeenCalled();
-    });
-  });
 });

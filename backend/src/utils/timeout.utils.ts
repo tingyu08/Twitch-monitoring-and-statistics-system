@@ -94,26 +94,6 @@ export class TimeoutError extends Error {
   }
 }
 
-/**
- * 判斷錯誤是否為超時錯誤
- *
- * @param {unknown} error - 要檢查的錯誤物件
- * @returns {boolean} 如果是 TimeoutError 則回傳 true
- *
- * @example
- * ```typescript
- * try {
- *   await withTimeout(operation(), 5000);
- * } catch (error) {
- *   if (isTimeoutError(error)) {
- *     // 處理超時情況
- *   }
- * }
- * ```
- */
-export function isTimeoutError(error: unknown): error is TimeoutError {
-  return error instanceof TimeoutError || (error instanceof Error && "isTimeout" in error);
-}
 
 /**
  * API 請求的預設超時時間（毫秒）

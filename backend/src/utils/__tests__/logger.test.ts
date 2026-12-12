@@ -1,4 +1,4 @@
-import { Logger, logger, authLogger, streamerLogger, dbLogger, redactSecrets } from "../logger";
+import { Logger, logger, authLogger, streamerLogger, redactSecrets } from "../logger";
 
 describe("Logger", () => {
   beforeEach(() => {
@@ -311,22 +311,6 @@ describe("Logger - named loggers", () => {
     expect((console.error as jest.Mock).mock.calls[0][0]).toContain("STREAMER");
   });
 
-  it("dbLogger should log with DATABASE category", () => {
-    dbLogger.error("DB error");
-    expect(console.error).toHaveBeenCalled();
-    const call = (console.error as jest.Mock).mock.calls[0];
-    expect(call[0]).toContain("DATABASE");
-  });
-
-  it("dbLogger debug/info/warn should use DATABASE category", () => {
-    dbLogger.debug("DB debug");
-    dbLogger.info("DB info");
-    dbLogger.warn("DB warn");
-
-    expect((console.debug as jest.Mock).mock.calls[0][0]).toContain("DATABASE");
-    expect((console.info as jest.Mock).mock.calls[0][0]).toContain("DATABASE");
-    expect((console.warn as jest.Mock).mock.calls[0][0]).toContain("DATABASE");
-  });
 });
 
 describe("Logger - muted categories", () => {

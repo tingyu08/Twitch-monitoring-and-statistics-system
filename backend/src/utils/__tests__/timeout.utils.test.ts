@@ -4,11 +4,10 @@
  * 測試範圍：
  * - withTimeout：成功完成、超時拋出 TimeoutError、計時器清理
  * - TimeoutError：屬性驗證
- * - isTimeoutError：類型守衛
  * - API_TIMEOUT_MS：常數值確認
  */
 
-import { withTimeout, TimeoutError, isTimeoutError, API_TIMEOUT_MS } from "../timeout.utils";
+import { withTimeout, TimeoutError, API_TIMEOUT_MS } from "../timeout.utils";
 
 describe("TimeoutError", () => {
   it("應正確設定屬性", () => {
@@ -23,29 +22,6 @@ describe("TimeoutError", () => {
     const err = new TimeoutError("timeout", 1000);
     expect(err).toBeInstanceOf(Error);
     expect(err).toBeInstanceOf(TimeoutError);
-  });
-});
-
-describe("isTimeoutError", () => {
-  it("TimeoutError 實例應回傳 true", () => {
-    const err = new TimeoutError("timeout", 1000);
-    expect(isTimeoutError(err)).toBe(true);
-  });
-
-  it("帶有 isTimeout 屬性的一般 Error 應回傳 true", () => {
-    const err = Object.assign(new Error("timeout"), { isTimeout: true });
-    expect(isTimeoutError(err)).toBe(true);
-  });
-
-  it("一般 Error 應回傳 false", () => {
-    expect(isTimeoutError(new Error("normal error"))).toBe(false);
-  });
-
-  it("非 Error 值應回傳 false", () => {
-    expect(isTimeoutError("string")).toBe(false);
-    expect(isTimeoutError(null)).toBe(false);
-    expect(isTimeoutError(undefined)).toBe(false);
-    expect(isTimeoutError(42)).toBe(false);
   });
 });
 
@@ -94,7 +70,7 @@ describe("withTimeout", () => {
     try {
       await resultPromise;
     } catch (error) {
-      expect(isTimeoutError(error)).toBe(true);
+      expect(error).toBeInstanceOf(TimeoutError);
       if (error instanceof TimeoutError) {
         expect(error.timeoutMs).toBe(5000);
       }
