@@ -57,6 +57,25 @@ export class AutoJoinLiveChannelsJob {
         },
       });
 
+      // 第 6 輪審查 EC：停止監控（cleanupUnfollowedChannels）後頻道不會再出現在
+      // 上面的查詢，listener 內 isLive 又停在 true，健康檢查與驅逐都不會釋放，
+      // 名額會慢慢被佔滿。對帳：已在監聽但不屬於受監控頻道者一律停止。
+      // viewer 手動 listen 只允許「有追蹤且 DB isLive=true」的頻道，而停用監控時
+      // 會一併把 isLive 重設為 false，因此不會誤停合法的手動監聽。
+      // 放在空清單提早 return 之前，最後一個頻道被停用時也能釋放。
+      const monitoredNames = new Set(
+        monitoredChannels.map((channel) => channel.channelName.toLowerCase())
+      );
+      for (const info of chatListenerManager.getChannels()) {
+        if (!monitoredNames.has(info.channelName.toLowerCase())) {
+          try {
+            await chatListenerManager.stopListening(info.channelName);
+          } catch (error) {
+            logger.warn("Jobs", `停止未受監控頻道的監聽失敗：${info.channelName}`, error);
+          }
+        }
+      }
+
       if (monitoredChannels.length === 0) {
         logger.debug("Jobs", "沒有受監控的頻道");
         return;

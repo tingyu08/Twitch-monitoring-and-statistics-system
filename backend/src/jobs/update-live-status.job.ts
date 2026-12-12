@@ -612,9 +612,12 @@ export async function updateLiveStatusFn() {
 
       cursorId = fetchedBatch[fetchedBatch.length - 1]?.id;
 
+      // 第 6 輪審查 EC：從未檢查過（lastLiveCheckAt IS NULL，新追蹤或重新啟用）的頻道
+      // 本輪必查；以前要等輪到所屬慢速輪詢群組，5-12 分鐘才會顯示直播中。
       const channels = fetchedBatch.filter(
         (channel) =>
           channel.isLive ||
+          !channel.lastLiveCheckAt ||
           getPollGroup(channel.twitchChannelId, adaptiveSlowPollGroups) === slowPollIndex
       );
 
@@ -637,6 +640,7 @@ export async function updateLiveStatusFn() {
           twitchId: string;
           wasLive: boolean;
           isLive: boolean;
+          firstCheck: boolean;
           viewerCount: number;
           title: string;
           gameName: string;
@@ -713,6 +717,7 @@ export async function updateLiveStatusFn() {
                 twitchId: channel.twitchChannelId,
                 wasLive,
                 isLive,
+                firstCheck: !channel.lastLiveCheckAt,
                 viewerCount: isLive ? stream.viewerCount : 0,
                 title: isLive ? stream.title : "",
                 gameName: isLive ? stream.gameName : "",
@@ -722,18 +727,22 @@ export async function updateLiveStatusFn() {
             }
           }
 
+          // 第 6 輪審查 EC：首查頻道一律寫入檢查時間（不受輪詢群組與預算限制），
+          // 否則離線的首查頻道會停在 NULL、每輪都被強制查詢。
+          const firstCheckChannels = batch.filter((c) => !c.lastLiveCheckAt);
           const channelsNeedingCheckUpdate = batch.filter(
             (c) =>
-              !c.lastLiveCheckAt ||
+              c.lastLiveCheckAt &&
               now.getTime() - c.lastLiveCheckAt.getTime() > LAST_CHECK_UPDATE_INTERVAL_MS
           );
-          const checkUpdateCandidates = selectChannelsForCheckUpdate(
+          const selectedCheckUpdates = selectChannelsForCheckUpdate(
             channelsNeedingCheckUpdate,
             adaptiveSlowPollGroups,
             slowPollIndex,
             Math.max(0, checkUpdateBudget)
           );
-          checkUpdateBudget = Math.max(0, checkUpdateBudget - checkUpdateCandidates.length);
+          checkUpdateBudget = Math.max(0, checkUpdateBudget - selectedCheckUpdates.length);
+          const checkUpdateCandidates = [...firstCheckChannels, ...selectedCheckUpdates];
 
           // 第 6 輪審查 CZ：只有 DB 寫入成功的頻道才推播 stream.online/offline。
           let succeededTwitchIds = new Set<string>();
@@ -762,6 +771,11 @@ export async function updateLiveStatusFn() {
               if (!update.wasLive && update.isLive) {
                 // 第 6 輪審查 DD：開台已寫入 DB，下一次關台是新的狀態轉換，不受 offline 防抖限制
                 streamOfflineLastEmittedAt.delete(update.channelId);
+                // 第 6 輪審查 EC：首次發現（lastLiveCheckAt IS NULL）不是開台事件，
+                // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
+                if (update.firstCheck) {
+                  continue;
+                }
                 if (shouldEmitStreamOnline(update.channelId, nowMs)) {
                   webSocketGateway.broadcastStreamStatus("stream.online", {
                     channelId: update.channelId,

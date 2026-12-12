@@ -298,6 +298,7 @@ describe("Story 3.6: Sync User Follows Job", () => {
           isLive: false,
           currentViewerCount: 0,
           currentStreamStartedAt: null,
+          lastLiveCheckAt: null,
         },
       });
       // 第 6 輪審查 EB：關閉 session 時以 stream_metrics 真平均回寫 avgViewers
@@ -361,7 +362,8 @@ describe("Story 3.6: Sync User Follows Job", () => {
 
       expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ["inactive-ch1"] } },
-        data: { isMonitored: true },
+        // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓直播狀態 job 本輪必查
+        data: { isMonitored: true, lastLiveCheckAt: null },
       });
       expect(result.followsCreated).toBe(1);
     });

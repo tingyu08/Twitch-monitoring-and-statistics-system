@@ -183,6 +183,7 @@ describe("SyncUserFollowsJob resilience", () => {
         isLive: false,
         currentViewerCount: 0,
         currentStreamStartedAt: null,
+        lastLiveCheckAt: null,
       },
     });
     // 沒有真的停用任何頻道 → 不關 session
@@ -208,6 +209,7 @@ describe("SyncUserFollowsJob resilience", () => {
       isLive: false,
       currentViewerCount: 0,
       currentStreamStartedAt: null,
+      lastLiveCheckAt: null,
     });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     const sql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };

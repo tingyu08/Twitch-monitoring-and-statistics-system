@@ -1115,9 +1115,11 @@ export class SyncUserFollowsJob {
       }
 
       if (channelsToUpdate.length > 0) {
+        // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓 update-live-status
+        // 下一輪就查（首次發現只寫 DB，不推開台 toast）。
         await tx.channel.updateMany({
           where: { id: { in: channelsToUpdate } },
-          data: { isMonitored: true },
+          data: { isMonitored: true, lastLiveCheckAt: null },
         });
       }
       })
@@ -1249,6 +1251,8 @@ export class SyncUserFollowsJob {
             isLive: false,
             currentViewerCount: 0,
             currentStreamStartedAt: null,
+            // 第 6 輪審查 EC：停用時一併清空，日後重新啟用（含 upsert 衝突路徑）時視為首查
+            lastLiveCheckAt: null,
           },
         });
         if (result.count > 0) {
@@ -1610,9 +1614,10 @@ export async function triggerFollowSyncForUser(
               }
 
               if (channelIdsToEnable.size > 0) {
+                // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt（同上）
                 await tx.channel.updateMany({
                   where: { id: { in: Array.from(channelIdsToEnable) } },
-                  data: { isMonitored: true },
+                  data: { isMonitored: true, lastLiveCheckAt: null },
                 });
               }
             }),

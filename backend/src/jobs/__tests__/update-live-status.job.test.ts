@@ -588,6 +588,48 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     );
   });
 
+  it("checks never-checked channels this round and does not toast on first discovery (review-r6-EC)", async () => {
+    // 第 6 輪審查 EC：lastLiveCheckAt IS NULL 的頻道不受慢速輪詢分組限制，本輪必查；
+    // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
+    const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
+    // warmup 頻道沒落在本輪分組時，它排的 mockResolvedValueOnce 不會被消耗，先清掉
+    mockGetStreamsByUserIdsStrict.mockReset();
+    const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
+    await runOnce(rows, ids.map((id) => stream(id)));
+
+    expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    for (const id of ids) {
+      expect(emittedFor("channel.update", id)).toHaveLength(1);
+      expect(emittedFor("stream.online", id)).toHaveLength(0);
+    }
+  });
+
+  it("writes check time for never-checked offline channels regardless of poll group (review-r6-EC)", async () => {
+    const ids = ["fo0", "fo1", "fo2", "fo3", "fo4", "fo5", "fo6"];
+    // warmup 頻道沒落在本輪分組時，它排的 mockResolvedValueOnce 不會被消耗，先清掉
+    mockGetStreamsByUserIdsStrict.mockReset();
+    const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
+    await runOnce(rows, []);
+
+    expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
+    expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ids } },
+      data: { lastLiveCheckAt: expect.any(Date) },
+    });
+  });
+
+  it("still pushes stream.online for an already-checked channel going live (review-r6-EC)", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("seen1", false)]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([stream("seen1")]);
+    for (let i = 0; i < 12 && emittedFor("stream.online", "seen1").length === 0; i++) {
+      await updateLiveStatusFn();
+    }
+    expect(emittedFor("stream.online", "seen1")).toHaveLength(1);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([]);
+  });
+
   it("debounces repeated stream.offline for the same channel", async () => {
     await runOnce([channelRow("off2", true)], []);
     await runOnce([channelRow("off2", true)], []);
