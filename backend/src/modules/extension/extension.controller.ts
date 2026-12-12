@@ -28,6 +28,7 @@ interface HeartbeatBody {
   channelName: string;
   timestamp: string;
   duration: number; // seconds
+  sentAt?: string; // 第 6 輪審查 EW：送出當下的客戶端時間（時鐘校正）
 }
 
 interface PendingHeartbeat {
@@ -104,6 +105,11 @@ let heartbeatFlushFailureCount = 0;
 // - BUFFER_MAX_SIZE：buffer 上限；滿時回 503 背壓（extension 對 5xx 會重試進
 //   pending），絕不靜默丟棄已回 200 的資料。
 const HEARTBEAT_FUTURE_SLACK_MS = 60 * 1000;
+// 第 6 輪審查 EW：時鐘誤差校正門檻。|skew| 低於門檻不校正（skew 含網路
+// 延遲，無條件校正會讓相鄰區段毫秒級錯位、時鐘正常者零行為變化才對）；
+// 超過 24h 視同沒送（雙系統 RTC 解讀差 8 小時在可校正範圍內）。
+const HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS = 10 * 1000;
+const HEARTBEAT_SKEW_MAX_MS = 24 * 60 * 60 * 1000;
 const HEARTBEAT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = Number(
   process.env.HEARTBEAT_DAILY_VIEWER_CAP_SECONDS || 90000
@@ -990,7 +996,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
       return;
     }
 
-    // P1 Fix: Generate dedicated extension JWT with tokenVersion (1 hour expiry)
+    // P1 Fix: Generate dedicated extension JWT with tokenVersion (7 天效期，第 6 輪審查 EW 更正註解）
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 
     // 第 6 輪審查 CI：不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
@@ -1055,7 +1061,7 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     }
 
     const body = req.body as HeartbeatBody;
-    const { channelName, duration, timestamp } = body;
+    const { channelName, duration, timestamp, sentAt } = body;
 
     if (!channelName || !duration || !timestamp) {
       res.status(400).json({ error: "Missing channelName, timestamp or duration" });
@@ -1080,7 +1086,27 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
     // 換頻道立即提交可超前約 28 秒、雙分頁心跳加倍可超前 60 秒，所以未來的
     // 部分用裁剪而非拒絕；只有起點就超前太多時才認定偽造或時鐘壞掉而拒絕。
     const nowMs = Date.now();
-    const startMs = heartbeatTimestamp.getTime();
+    const rawStartMs = heartbeatTimestamp.getTime();
+    // 第 6 輪審查 EW：以 sentAt 估算客戶端時鐘誤差並校正區段起點。
+    // dedupKey 仍用原始 timestamp（重試 sentAt 不同但 key 相同）。
+    let startMs = rawStartMs;
+    if (sentAt) {
+      const sentAtMs = new Date(sentAt).getTime();
+      if (!Number.isNaN(sentAtMs)) {
+        const skewMs = nowMs - sentAtMs;
+        if (
+          Math.abs(skewMs) > HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS &&
+          Math.abs(skewMs) <= HEARTBEAT_SKEW_MAX_MS
+        ) {
+          startMs = rawStartMs + skewMs;
+          // 只記 skew 量級，不帶 viewer/channel（CI 去識別原則）
+          logger.debug(
+            "EXTENSION",
+            `Heartbeat 時鐘校正：skew=${Math.round(skewMs / 1000)}s`
+          );
+        }
+      }
+    }
     if (startMs > nowMs + HEARTBEAT_FUTURE_SLACK_MS) {
       res.status(400).json({ error: "Timestamp is too far in the future" });
       return;
@@ -1174,7 +1200,8 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
         dedupKey,
         viewerId,
         channelId,
-        heartbeatTimestamp,
+        // 第 6 輪審查 EW：buffer 區段起點用校正後時間（dedupKey 用原始值）
+        heartbeatTimestamp: new Date(startMs),
         date,
         watchSeconds: countableDuration,
         lastWatchedAt: watchedUntil,

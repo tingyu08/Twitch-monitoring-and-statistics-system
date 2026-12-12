@@ -18,5 +18,9 @@ export const heartbeatSchema = {
     // btree 索引列大小上限時 PG 回 54000，整批 flush 卡住。
     timestamp: z.string().max(40).datetime({ offset: true }),
     duration: z.number().int().positive().max(3600),
+    // 第 6 輪審查 EW：送出當下的客戶端時間，後端校正時鐘誤差用。
+    // optional 維持舊版 extension 相容；validateRequest 會剝掉未知欄位，
+    // 不加進 schema handler 就讀不到。
+    sentAt: z.string().max(40).datetime({ offset: true }).optional(),
   }),
 };

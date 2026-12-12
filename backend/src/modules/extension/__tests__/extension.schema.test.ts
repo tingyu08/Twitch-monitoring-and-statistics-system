@@ -46,4 +46,12 @@ describe("heartbeatSchema", () => {
       expect(parse({ ...valid, channelName: name }).success).toBe(false);
     }
   });
+
+  // 第 6 輪審查 EW：sentAt optional，合法 ISO 通過、超長/非 ISO 被拒
+  it("accepts optional sentAt and rejects malformed sentAt (review-r6-EW)", () => {
+    expect(parse({ ...valid }).success).toBe(true);
+    expect(parse({ ...valid, sentAt: new Date().toISOString() }).success).toBe(true);
+    expect(parse({ ...valid, sentAt: "March 1, 2026" }).success).toBe(false);
+    expect(parse({ ...valid, sentAt: `2026-03-01T00:00:00.${"0".repeat(20)}Z` }).success).toBe(false);
+  });
 });

@@ -633,13 +633,20 @@ describe("background service worker (stage Q)", () => {
       await flush();
     }
 
-    function submittedBodies(): Array<{ auth: string; body: { duration: number } }> {
+    function submittedBodies(): Array<{
+      auth: string;
+      body: { duration: number; sentAt?: string; timestamp?: string };
+    }> {
       const calls = vi.mocked(fetch).mock.calls as unknown as Array<[string, RequestInit]>;
       return calls
         .filter(([url]) => url.endsWith("/api/extension/heartbeat"))
         .map(([, init]) => ({
           auth: (init.headers as Record<string, string>).Authorization,
-          body: JSON.parse(init.body as string) as { duration: number },
+          body: JSON.parse(init.body as string) as {
+            duration: number;
+            sentAt?: string;
+            timestamp?: string;
+          },
         }));
     }
 
@@ -678,6 +685,9 @@ describe("background service worker (stage Q)", () => {
       expect(submitted).toHaveLength(1);
       expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
       expect(submitted[0].body.duration).toBe(60);
+      // 第 6 輪審查 EW：body 帶 sentAt（送出當下時間，後端校正時鐘誤差）
+      expect(submitted[0].body.sentAt).toBeDefined();
+      expect(Number.isNaN(new Date(submitted[0].body.sentAt as string).getTime())).toBe(false);
       expect(getPending()).toHaveLength(0);
     });
 

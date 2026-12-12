@@ -83,13 +83,14 @@ async function sendHeartbeat(
   viewerId: string,
   channelName: string,
   duration: number,
-  timestamp: string
+  timestamp: string,
+  sentAt?: string
 ): Promise<Response> {
   const res = makeRes();
   await postHeartbeatHandler(
     makeReq({
       extensionUser: { viewerId },
-      body: { channelName, duration, timestamp },
+      body: { channelName, duration, timestamp, ...(sentAt ? { sentAt } : {}) },
     }),
     res
   );
@@ -292,6 +293,73 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
 
     const resRetry = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
     expect((resRetry.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+  });
+});
+
+describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => {
+  const H8 = 8 * 60 * 60 * 1000;
+
+  it("accepts a segment from a clock 8h fast and writes server-time start", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const rawTs = new Date(base - 60_000 + H8).toISOString();
+    const sentAt = new Date(base + H8).toISOString();
+    const res = await sendHeartbeat("viewer-fast", "fastchannel", 60, rawTs, sentAt);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+
+    makeTxMock({ dedupKeys: [`viewer-fast:ch-fastchannel:${rawTs}:60`] });
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0].watchSeconds).toBe(60);
+    expect(Math.abs(written[0].heartbeatTimestamp.getTime() - (base - 60_000))).toBeLessThan(2000);
+  });
+
+  it("corrects a clock 8h slow so the UTC date is right", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const rawTs = new Date(base - 60_000 - H8).toISOString();
+    const sentAt = new Date(base - H8).toISOString();
+    const res = await sendHeartbeat("viewer-slow", "slowchannel", 60, rawTs, sentAt);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+
+    makeTxMock({ dedupKeys: [`viewer-slow:ch-slowchannel:${rawTs}:60`] });
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    const expectedDate = new Date(base - 60_000);
+    expectedDate.setUTCHours(0, 0, 0, 0);
+    expect(written[0].date.getTime()).toBe(expectedDate.getTime());
+  });
+
+  it("does not correct skew beyond 24h", async () => {
+    const base = Date.now();
+    const rawTs = new Date(base - 60_000 + 25 * 60 * 60 * 1000).toISOString();
+    const sentAt = new Date(base + 25 * 60 * 60 * 1000).toISOString();
+    const res = await sendHeartbeat("viewer-huge", "hugechannel", 60, rawTs, sentAt);
+    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
+  });
+
+  it("leaves timestamps untouched below the correction threshold", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const rawTs = new Date(base - 60_000).toISOString();
+    const sentAt = new Date(base + 5_000).toISOString(); // skew -5s，低於 10s 門檻
+    const res = await sendHeartbeat("viewer-small", "smallchannel", 60, rawTs, sentAt);
+    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+
+    makeTxMock({ dedupKeys: [`viewer-small:ch-smallchannel:${rawTs}:60`] });
+    const written = await flushHeartbeatBuffer();
+    expect(written[0].heartbeatTimestamp.getTime()).toBe(base - 60_000);
+  });
+
+  it("dedups a resend with a different sentAt (key uses raw timestamp)", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const rawTs = new Date(base - 60_000 + H8).toISOString();
+    await sendHeartbeat("viewer-dedup", "dedupchannel", 60, rawTs, new Date(base + H8).toISOString());
+    const res2 = await sendHeartbeat(
+      "viewer-dedup",
+      "dedupchannel",
+      60,
+      rawTs,
+      new Date(base + 30_000 + H8).toISOString()
+    );
+    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 });
 

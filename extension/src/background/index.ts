@@ -560,6 +560,9 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
         channelName: session.channel,
         timestamp: session.startTime,
         duration: durationSeconds,
+        // 第 6 輪審查 EW：送出當下的電腦時間，後端據此校正時鐘誤差；
+        // 每次嘗試重新取（pending 重試也一樣，skew 與 session 年齡無關）。
+        sentAt: new Date().toISOString(),
       }),
     });
 
