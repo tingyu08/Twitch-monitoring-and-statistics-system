@@ -342,13 +342,13 @@ export class RevenueController {
       Array<{ date: string | Date; totalBits: bigint; eventCount: bigint }>
     >`
       SELECT
-        "cheeredDate" as date,
+        to_char("cheeredDate", 'YYYY-MM-DD') as date,
         SUM(bits) as "totalBits",
         COUNT(*) as "eventCount"
       FROM cheer_events
       WHERE "streamerId" = ${streamerId}
         AND "cheeredDate" >= ${startDateOnly.toISOString()}
-      GROUP BY "cheeredDate"
+      GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')
       ORDER BY date ASC
     `;
 
@@ -357,9 +357,11 @@ export class RevenueController {
         row.date instanceof Date
           ? row.date.toISOString().split("T")[0]
           : String(row.date).split("T")[0];
+      // 第 6 輪審查 HN：同日多列累加，不覆寫
+      const existing = bitsMap.get(dateKey);
       bitsMap.set(dateKey, {
-        totalBits: Number(row.totalBits),
-        eventCount: Number(row.eventCount),
+        totalBits: (existing?.totalBits ?? 0) + Number(row.totalBits),
+        eventCount: (existing?.eventCount ?? 0) + Number(row.eventCount),
       });
     }
 
