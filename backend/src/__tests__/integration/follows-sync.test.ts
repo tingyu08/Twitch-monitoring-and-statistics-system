@@ -280,19 +280,25 @@ describe("Story 3.6: Sync User Follows Job", () => {
         },
       ]);
 
-      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      // 第 6 輪審查 DX：停用與重設直播狀態改在 transaction 內執行
+      mockPrismaTransaction.channel.updateMany.mockResolvedValueOnce({ count: 1 });
 
       const result = await job.execute();
 
       expect(result.channelsDeactivated).toBe(1);
-      expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+      expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
         where: {
           id: { in: ["orphan-ch1"] },
           source: "external",
           isMonitored: true,
           userFollows: { none: {} },
         },
-        data: { isMonitored: false },
+        data: {
+          isMonitored: false,
+          isLive: false,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+        },
       });
     });
 

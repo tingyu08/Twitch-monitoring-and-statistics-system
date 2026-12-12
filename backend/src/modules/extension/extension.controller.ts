@@ -626,6 +626,11 @@ async function flushEntries(
             THEN excluded."lastWatchedAt"
           ELSE viewer_channel_lifetime_stats."lastWatchedAt"
         END,
+        -- 第 6 輪審查 DX：DU 後聊天 flush 先建列時 firstWatchedAt 為 NULL，
+        -- 之後首次觀看 heartbeat 要補上，不必等每日 job。
+        "firstWatchedAt" = COALESCE(
+          viewer_channel_lifetime_stats."firstWatchedAt", excluded."firstWatchedAt"
+        ),
         "totalWatchTimeMinutes" =
           viewer_channel_lifetime_stats."totalWatchTimeMinutes" + excluded."totalWatchTimeMinutes",
         "updatedAt" = CURRENT_TIMESTAMP

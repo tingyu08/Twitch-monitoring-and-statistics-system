@@ -317,6 +317,18 @@ describe("extension.controller flush – low cache limits", () => {
     // and the pair appears once (aggregated before ON CONFLICT upsert).
     expect(lifetimeCall).toContain(",2]");
     expect(lifetimeCall!.split("viewer-ak").length - 1).toBe(1);
+    // 第 6 輪審查 DX：聊天先建列（firstWatchedAt NULL）後，heartbeat 衝突更新要補上
+    const lifetimeSql = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((call) => {
+        const first = call[0] as string[] | { strings: string[] };
+        return (Array.isArray(first) ? first : first.strings).join("?");
+      })
+      .find((sql) => sql.includes("viewer_channel_lifetime_stats"))!
+      .replace(/\s+/g, " ");
+    expect(lifetimeSql).toContain(
+      '"firstWatchedAt" = COALESCE( viewer_channel_lifetime_stats."firstWatchedAt", ' +
+        'excluded."firstWatchedAt" )'
+    );
   });
 
   it("covers empty-buffer early return (line 154)", async () => {

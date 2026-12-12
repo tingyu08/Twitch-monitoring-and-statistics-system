@@ -160,19 +160,61 @@ describe("SyncUserFollowsJob resilience", () => {
   it("orphan cleanup rechecks follows in updateMany where clause", async () => {
     const job = new SyncUserFollowsJob();
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-orphan" }]);
-    (prisma.channel.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
+    const tx = {
+      channel: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      $executeRaw: jest.fn(),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
+    );
 
     const result = await (job as any).cleanupUnfollowedChannels();
 
     expect(result).toBe(0);
-    expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+    expect(tx.channel.updateMany).toHaveBeenCalledWith({
       where: {
         id: { in: ["ch-orphan"] },
         source: "external",
         isMonitored: true,
         userFollows: { none: {} },
       },
-      data: { isMonitored: false },
+      data: {
+        isMonitored: false,
+        isLive: false,
+        currentViewerCount: 0,
+        currentStreamStartedAt: null,
+      },
     });
+    // 沒有真的停用任何頻道 → 不關 session
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("orphan cleanup resets live state and closes open sessions (review-r6-DX)", async () => {
+    const job = new SyncUserFollowsJob();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-live" }]);
+    const tx = {
+      channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
+    );
+
+    const result = await (job as any).cleanupUnfollowedChannels();
+
+    expect(result).toBe(1);
+    expect(tx.channel.updateMany.mock.calls[0][0].data).toEqual({
+      isMonitored: false,
+      isLive: false,
+      currentViewerCount: 0,
+      currentStreamStartedAt: null,
+    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const sql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+    const text = sql.strings.join("?");
+    expect(text).toContain("UPDATE stream_sessions");
+    expect(text).toContain('"endedAt" IS NULL');
+    expect(text).toContain('"isMonitored" = false');
+    expect(sql.values).toEqual(["ch-live"]);
   });
 });

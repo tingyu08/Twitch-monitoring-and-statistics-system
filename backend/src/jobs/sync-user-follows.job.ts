@@ -1232,15 +1232,42 @@ export class SyncUserFollowsJob {
 
     // 使用 updateMany 批次更新（修復 N+1 問題）
     const orphanedIds = orphanedChannels.map((c: { id: string }) => c.id);
+    // 第 6 輪審查 DX：DS 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
+    // stream-status job 掃到，isLive 會永遠停在 true。停用時一併重設直播快取欄位，
+    // 並在同一 transaction 關閉仍開著的 session（只關本次真的被停用的頻道）。
     const updated = await this.withDbRetry(() =>
-      prisma.channel.updateMany({
-        where: {
-          id: { in: orphanedIds },
-          source: "external",
-          isMonitored: true,
-          userFollows: { none: {} },
-        },
-        data: { isMonitored: false },
+      prisma.$transaction(async (tx: TransactionClient) => {
+        const result = await tx.channel.updateMany({
+          where: {
+            id: { in: orphanedIds },
+            source: "external",
+            isMonitored: true,
+            userFollows: { none: {} },
+          },
+          data: {
+            isMonitored: false,
+            isLive: false,
+            currentViewerCount: 0,
+            currentStreamStartedAt: null,
+          },
+        });
+        if (result.count > 0) {
+          await tx.$executeRaw(Prisma.sql`
+            UPDATE stream_sessions
+            SET "endedAt" = GREATEST(NOW(), "startedAt"),
+              "durationSeconds" = GREATEST(
+                0, FLOOR(EXTRACT(EPOCH FROM (NOW() - "startedAt")))
+              )::integer,
+              "updatedAt" = NOW()
+            WHERE "endedAt" IS NULL
+              AND "channelId" IN (
+                SELECT id FROM channels
+                WHERE id IN (${Prisma.join(orphanedIds)})
+                  AND "isMonitored" = false
+              )
+          `);
+        }
+        return result;
       })
     );
 
