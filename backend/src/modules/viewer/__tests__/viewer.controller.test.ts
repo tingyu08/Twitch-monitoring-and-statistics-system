@@ -268,6 +268,44 @@ describe("ViewerController", () => {
       expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
     });
 
+    // 第 6 輪審查 EX：超出範圍年份與只傳一邊都要回 400，不再變 500 或靜默退回 days
+    it.each([
+      [{ startDate: "-100000-01-01", endDate: "-100000-01-02" }],
+      [{ startDate: "0000-01-01", endDate: "0000-01-02" }],
+      [{ startDate: "9999-12-30", endDate: "9999-12-31" }],
+      [{ startDate: "2026-01-01T00:00:00Z", endDate: "2026-01-02" }],
+    ])("returns 400 for out-of-range or non-date range %o", async (query) => {
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query,
+      });
+      const res = makeRes();
+
+      await controller.getChannelStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+      expect(mockedGetChannelStats).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when only one of startDate/endDate is given", async () => {
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query: { startDate: "2026-01-01" },
+      });
+      const res = makeRes();
+
+      await controller.getChannelStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "startDate and endDate are both required",
+      });
+      expect(mockedGetChannelStats).not.toHaveBeenCalled();
+    });
+
     it("returns 400 when startDate is after endDate", async () => {
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -538,6 +576,25 @@ describe("ViewerController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({ error: "days must be between 1 and 365" });
+      expect(mockedCacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 EX：超出範圍年份回 400 且不進快取，不再以 200 + null 掩蓋
+    it.each([
+      [{ startDate: "0000-01-01", endDate: "0000-01-02" }],
+      [{ startDate: "9999-12-30", endDate: "9999-12-31" }],
+    ])("returns 400 for out-of-range custom range %o", async (query) => {
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query,
+      });
+      const res = makeRes();
+
+      await controller.getChannelDetailAll(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
       expect(mockedCacheManager.getOrSetWithTags).not.toHaveBeenCalled();
     });
 

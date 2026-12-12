@@ -12,6 +12,7 @@ import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manage
 import type { CacheSetOptions } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
+import { isValidIsoDate, isSupportedStatsYear } from "../../utils/iso-date";
 
 // 第 6 輪審查 BK N2：分頁參數一律正規化成正整數；page 下限 1、limit 夾在
 // 1..100，負數 / 0 / NaN 都回到安全值，避免把負 offset 或 take 傳進 service。
@@ -42,14 +43,6 @@ function isViewerTrendRange(value: string): value is ViewerTrendRange {
 // 第 6 輪審查 CH N2：getOrSetWithTags 會把 factory 回的 null 照樣寫進 L1/Redis
 // （讀回時才當未命中），公開端點的「找不到」結果要完全不寫入。
 const CACHE_NON_NULL_ONLY: CacheSetOptions = { shouldCache: (value) => value !== null };
-
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
 
 /**
  * 取得遊戲/分類統計
@@ -504,6 +497,12 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     } else if (isValidIsoTimestamp(dateValue)) {
       rangeStart = new Date(dateValue);
     } else {
+      res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
+      return;
+    }
+    // 第 6 輪審查 EX：格式合法但年份超出支援範圍（0000、9999）送進
+    // PostgreSQL 會報錯變 500，比照 viewer 統計端點擋下。
+    if (!isSupportedStatsYear(rangeStart)) {
       res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
       return;
     }

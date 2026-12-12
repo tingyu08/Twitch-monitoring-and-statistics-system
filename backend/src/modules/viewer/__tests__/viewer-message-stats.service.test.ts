@@ -198,6 +198,18 @@ describe("getViewerMessageStats", () => {
       ).resolves.not.toThrow();
     });
 
+    // 第 6 輪審查 EX：超出範圍年份 fallback，不拋 RangeError
+    it("傳入超出範圍年份時應 fallback 不拋出例外", async () => {
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
+
+      await expect(
+        getViewerMessageStats("viewer1", "channel1", undefined, "-271821-04-20")
+      ).resolves.not.toThrow();
+      await expect(
+        getViewerMessageStats("viewer1", "channel1", "-100000-01-01", "9999-12-31")
+      ).resolves.not.toThrow();
+    });
+
     it("應在回傳結果中包含正確的 timeRange", async () => {
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
 

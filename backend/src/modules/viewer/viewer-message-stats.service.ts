@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
+import { isSupportedStatsYear } from "../../utils/iso-date";
 
 const MAX_RANGE_DAYS = MAX_STATS_RANGE_DAYS;
 const MAX_DAILY_BREAKDOWN_ROWS = 400;
@@ -42,15 +43,24 @@ export async function getViewerMessageStats(
   endDateStr?: string
 ): Promise<ViewerMessageStatsResult> {
   const now = new Date();
+  // 第 6 輪審查 EX：內部呼叫端（channel-detail）傳完整 ISO datetime，
+  // 不能在 service 層只收純日期；但年份超出支援範圍的值要 fallback，
+  // 否則減 30 天可變 Invalid Date、toISOString() 拋 RangeError 變 500。
   const parsedEndDate = endDateStr ? new Date(endDateStr) : now;
-  const endDate = Number.isNaN(parsedEndDate.getTime()) ? now : parsedEndDate;
+  const endDate =
+    Number.isNaN(parsedEndDate.getTime()) || !isSupportedStatsYear(parsedEndDate)
+      ? now
+      : parsedEndDate;
 
   const parsedStartDate = startDateStr
     ? new Date(startDateStr)
     : new Date(endDate.getTime() - 30 * 24 * 60 * 60 * 1000);
 
   const fallbackStartDate = new Date(endDate.getTime() - 30 * 24 * 60 * 60 * 1000);
-  let startDate = Number.isNaN(parsedStartDate.getTime()) ? fallbackStartDate : parsedStartDate;
+  let startDate =
+    Number.isNaN(parsedStartDate.getTime()) || !isSupportedStatsYear(parsedStartDate)
+      ? fallbackStartDate
+      : parsedStartDate;
 
   if (startDate > endDate) {
     startDate = fallbackStartDate;

@@ -7,6 +7,7 @@ import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 import { getChannelGameStatsAndViewerTrendsForRange } from "../streamer/streamer.service";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
+import { parseStatsDate } from "../../utils/iso-date";
 
 // Turso 雲端基準延遲約 800-1500ms，BFF 慢查詢門檻調高以減少誤報
 const BFF_SLOW_QUERY_THRESHOLD_MS = Number(process.env.BFF_SLOW_QUERY_THRESHOLD_MS || 2000);
@@ -60,14 +61,20 @@ export class ViewerController {
     const startDateQuery = getSingleStringValue(req.query.startDate);
     const endDateQuery = getSingleStringValue(req.query.endDate);
 
-    if (startDateQuery && endDateQuery) {
-      startDate = new Date(startDateQuery);
-      endDate = new Date(endDateQuery);
-
-      // 驗證日期
-      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+    if (startDateQuery || endDateQuery) {
+      // 第 6 輪審查 EX：只傳一邊比照 channel-detail 回 400，不再靜默退回
+      // days；格式與年份範圍一律用 parseStatsDate 驗證，負年份/超大年份
+      // 等 JS 可解析但 PostgreSQL 不接受的值不再變 500。
+      if (!startDateQuery || !endDateQuery) {
+        return res.status(400).json({ error: "startDate and endDate are both required" });
+      }
+      const parsedStart = parseStatsDate(startDateQuery);
+      const parsedEnd = parseStatsDate(endDateQuery);
+      if (!parsedStart || !parsedEnd) {
         return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
       }
+      startDate = parsedStart;
+      endDate = parsedEnd;
       if (startDate > endDate) {
         return res.status(400).json({ error: "startDate must be before endDate" });
       }
@@ -154,11 +161,15 @@ export class ViewerController {
       if (!startDateQuery || !endDateQuery) {
         return res.status(400).json({ error: "startDate and endDate are both required" });
       }
-      customStart = new Date(`${startDateQuery}T00:00:00.000Z`);
-      customEnd = new Date(`${endDateQuery}T00:00:00.000Z`);
-      if (isNaN(customStart.getTime()) || isNaN(customEnd.getTime())) {
+      // 第 6 輪審查 EX：格式 + 年份範圍驗證（0000/9999 年送進 PostgreSQL
+      // 會報錯，先前 BFF 會以 200 + 子結果全 null 掩蓋參數錯誤）。
+      const parsedStart = parseStatsDate(startDateQuery);
+      const parsedEnd = parseStatsDate(endDateQuery);
+      if (!parsedStart || !parsedEnd) {
         return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
       }
+      customStart = parsedStart;
+      customEnd = parsedEnd;
       if (customStart > customEnd) {
         return res.status(400).json({ error: "startDate must be before endDate" });
       }
@@ -171,9 +182,13 @@ export class ViewerController {
 
     const viewerId = req.user.viewerId;
 
+    // 第 6 輪審查 EX：快取鍵用正規化日期，不用原始 query 字串，
+    // 免得日後放寬格式時出現 key 碎片化。
     const cacheKey =
       customStart && customEnd
-        ? `channel-detail-all:${viewerId}:${channelId}:custom:${startDateQuery}:${endDateQuery}`
+        ? `channel-detail-all:${viewerId}:${channelId}:custom:${customStart
+            .toISOString()
+            .slice(0, 10)}:${customEnd.toISOString().slice(0, 10)}`
         : `channel-detail-all:${viewerId}:${channelId}:${days}d`;
     const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
     // 只有本請求的 factory 真的執行時才會被設定；commitFill 用的也是本請求的 options。

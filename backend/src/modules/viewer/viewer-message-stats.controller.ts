@@ -3,6 +3,7 @@ import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
 import { getSingleStringValue } from "../../utils/request-values";
+import { parseStatsDate } from "../../utils/iso-date";
 
 export class ViewerMessageStatsController {
   public getMessageStats = async (req: AuthRequest, res: Response) => {
@@ -21,6 +22,16 @@ export class ViewerMessageStatsController {
       // 不論 role，一律只能讀取自己的 viewerId（登入者的 role 皆為 "streamer"）
       if (!req.user?.viewerId || req.user.viewerId !== viewerId) {
         return res.status(403).json({ error: "Forbidden" });
+      }
+
+      // 第 6 輪審查 EX：有傳的日期先驗格式 + 年份範圍，非法回 400，
+      // 不再讓超出範圍的年份進 service 後變 500。只傳一邊維持允許
+      // （service 語意：缺 end 用現在、缺 start 用 end 往前 30 天）。
+      if (
+        (startDateStr && !parseStatsDate(startDateStr)) ||
+        (endDateStr && !parseStatsDate(endDateStr))
+      ) {
+        return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
       }
 
       const result = await getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr);

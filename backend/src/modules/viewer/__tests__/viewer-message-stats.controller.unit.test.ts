@@ -105,6 +105,45 @@ describe("ViewerMessageStatsController unit", () => {
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
+  // 第 6 輪審查 EX：超出範圍年份回 400 且不呼叫 service；只傳一邊合法值照常通過
+  it.each([
+    [{ endDate: "-271821-04-20" }],
+    [{ endDate: "-100000-01-01" }],
+    [{ startDate: "0000-01-01" }],
+    [{ startDate: "2026-01-01", endDate: "9999-12-31" }],
+  ])("returns 400 for out-of-range date query %o", async (query) => {
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+      query: query as AuthRequest["query"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+    expect(getViewerMessageStats).not.toHaveBeenCalled();
+  });
+
+  it("allows a single valid date bound", async () => {
+    (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+      query: { startDate: "2026-01-01" } as AuthRequest["query"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(getViewerMessageStats).toHaveBeenCalledWith(
+      "viewer1",
+      "channel1",
+      "2026-01-01",
+      undefined
+    );
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+  });
+
   it("allows a streamer-role user to read their own viewerId", async () => {
     (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
     const req = makeReq({
