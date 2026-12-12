@@ -58,10 +58,13 @@ jest.mock("../../utils/cache-manager", () => ({
 
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
+import { webSocketGateway } from "../websocket.gateway";
 import {
   getLastEventSubStreamOfflineAt,
   recordEventSubStreamOffline,
   resetStreamTransitionTracker,
+  shouldEmitStreamOffline,
+  shouldEmitStreamOnline,
   streamOfflineLastEmittedAt,
   streamOnlineLastEmittedAt,
 } from "../../utils/stream-transition-tracker";
@@ -169,6 +172,39 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(streamOnlineLastEmittedAt.has("c1")).toBe(true);
     expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
+    expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
+  });
+
+  // 第 6 輪審查 EJ：Helix 先偵測到、EventSub 晚到時不可重複推播或污染寬限期記錄
+  const broadcasts = (type: string) =>
+    (webSocketGateway.broadcastStreamStatus as jest.Mock).mock.calls.filter(
+      ([t]: [string]) => t === type
+    );
+
+  it("does not toast again when Helix already pushed stream.online (review-r6-EJ)", async () => {
+    expect(shouldEmitStreamOnline("c1")).toBe(true); // Helix 先推播
+    db.streamSession.findFirst.mockResolvedValue(null);
+    db.streamSession.create.mockImplementation((args: unknown) => args);
+
+    await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(broadcasts("stream.online")).toHaveLength(0);
+  });
+
+  it("does not push or record a late EventSub offline after Helix (review-r6-EJ)", async () => {
+    expect(shouldEmitStreamOffline("c1")).toBe(true); // Helix 先推播
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1); // session 仍照常結束
+    expect(broadcasts("stream.offline")).toHaveLength(0);
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
 });

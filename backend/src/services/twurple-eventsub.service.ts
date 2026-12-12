@@ -48,8 +48,10 @@ import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import {
-  recordEventSubStreamOffline,
-  recordEventSubStreamOnline,
+  markEventSubStreamOffline,
+  markStreamOnlineTransition,
+  shouldEmitStreamOffline,
+  shouldEmitStreamOnline,
 } from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
@@ -533,12 +535,21 @@ class TwurpleEventSubService {
       }
 
       if (!EVENTSUB_WRITES_SESSION) {
-        await retryDatabaseOperation(() =>
-          prisma.channel.update({
-            where: { id: channel.id },
+        // 第 6 輪審查 EJ：條件寫入，只在 isLive 仍為 false 時才算本次狀態轉換；
+        // count=0 代表 Helix 輪詢已先寫入開台（且已推播），不再推播、不動防抖記錄。
+        const result = await retryDatabaseOperation(() =>
+          prisma.channel.updateMany({
+            where: { id: channel.id, isLive: false },
             data: { isLive: true, currentStreamStartedAt: data.startedAt },
           })
         );
+        if (result.count === 0) {
+          logger.debug(
+            "TwurpleEventSub",
+            `stream.online already applied for channel=${hashLogId(twitchChannelId)}`
+          );
+          return;
+        }
       } else {
         let created = false;
 await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
@@ -583,8 +594,16 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         }
       }
 
-      // 第 6 輪審查 EI：與 update-live-status 共用開台防抖記錄，避免 Helix 延遲後重複 toast
-      recordEventSubStreamOnline(channel.id);
+      // 第 6 輪審查 EI/EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
+      // Helix 已先推過 stream.online 時不重複 toast。
+      markStreamOnlineTransition(channel.id);
+      if (!shouldEmitStreamOnline(channel.id)) {
+        logger.debug(
+          "TwurpleEventSub",
+          `stream.online debounced for channel=${hashLogId(twitchChannelId)}`
+        );
+        return;
+      }
 
       // 推送 WebSocket 事件
       webSocketGateway.broadcastStreamStatus("stream.online", {
@@ -629,9 +648,11 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
       let durationSeconds = 0;
       let updated = false;
       if (!EVENTSUB_WRITES_SESSION) {
-        await retryDatabaseOperation(() =>
-          prisma.channel.update({
-            where: { id: channel.id },
+        // 第 6 輪審查 EJ：條件寫入，只在 isLive 仍為 true 時才算本次下播；
+        // count=0 代表 Helix 已先寫入下播，晚到的 EventSub 不推播也不記寬限期記錄。
+        const result = await retryDatabaseOperation(() =>
+          prisma.channel.updateMany({
+            where: { id: channel.id, isLive: true },
             data: {
               isLive: false,
               currentViewerCount: 0,
@@ -639,7 +660,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
             },
           })
         );
-        updated = true;
+        updated = result.count > 0;
       } else {
 await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         // 使用重試機制找到進行中的 session
@@ -690,8 +711,14 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         return;
       }
 
+      // 第 6 輪審查 EJ：推播前過共用防抖；Helix 窗口內已推過下播 → 這是晚到事件，
+      // 不重複推播，也不記 EventSub 下播時間（避免擋掉寬限窗口內真正的重新開台）。
+      if (!shouldEmitStreamOffline(channel.id)) {
+        logger.debug("TwurpleEventSub", `stream.offline debounced for ${channel.channelName}`);
+        return;
+      }
       // 第 6 輪審查 EI：記錄下播時間，窗口內 update-live-status 忽略 Helix 過時的開台結果
-      recordEventSubStreamOffline(channel.id);
+      markEventSubStreamOffline(channel.id);
 
       // 推送 WebSocket 事件
       webSocketGateway.broadcastStreamStatus("stream.offline", {

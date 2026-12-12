@@ -9,9 +9,12 @@ import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "./job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import {
-  clearEventSubStreamOffline,
+  STREAM_OFFLINE_DEBOUNCE_MS,
+  STREAM_ONLINE_DEBOUNCE_MS,
   getLastEventSubStreamOfflineAt,
-  streamOfflineLastEmittedAt,
+  markStreamOnlineTransition,
+  shouldEmitStreamOffline,
+  shouldEmitStreamOnline as shouldEmitSharedStreamOnline,
   streamOnlineLastEmittedAt,
 } from "../utils/stream-transition-tracker";
 import {
@@ -45,18 +48,8 @@ const CHANNEL_QUERY_BATCH_SIZE = 500;
 const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(
   process.env.CHANNEL_UPDATE_MIN_INTERVAL_MS || 15000
 );
-// stream.online 防抖：同一頻道在此窗口內不重複發送通知，避免 EventSub 假 offline/online 造成重複 toast
-const STREAM_ONLINE_DEBOUNCE_MS = Number(
-  process.env.STREAM_ONLINE_DEBOUNCE_MS || 10 * 60 * 1000 // 預設 10 分鐘
-);
-// 第 6 輪審查 CZ：stream.offline 短防抖，作為「DB 沒寫成功仍推播」的第二道防護
-// （主防線是只對寫入成功的頻道推播）。job 每分鐘跑一次，窗口需大於一輪間隔。
-// 第 6 輪審查 DD：改成狀態轉換去重——stream.online 寫入成功時重置該頻道的
-// offline 時間戳，正常「開台→關台」不會因 3 分鐘窗口被吞掉；窗口只擋
-// 「沒有新的開台寫入卻重複關台」的情況。
-const STREAM_OFFLINE_DEBOUNCE_MS = Number(
-  process.env.STREAM_OFFLINE_DEBOUNCE_MS || 3 * 60 * 1000 // 預設 3 分鐘
-);
+// 第 6 輪審查 EJ：STREAM_ONLINE/OFFLINE_DEBOUNCE_MS 與 shouldEmit* 已搬到
+// utils/stream-transition-tracker，EventSub 推播前也走同一套防抖。
 // 第 6 輪審查 EI：Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：
 // - 剛開台（currentStreamStartedAt 距今未滿此窗口）時 Helix 說下播 → 視為 Helix 尚未收錄，先不下播；
 // - EventSub 剛下播（窗口內）時 Helix 仍回傳同一場（startedAt 不晚於下播時間）→ 視為過時資料，不開台。
@@ -128,44 +121,8 @@ function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
     streamOnlineLastEmittedAt.set(channelId, nowMs);
     return false;
   }
-
-  // 清理過期記錄，避免 Map 無限成長
-  if (streamOnlineLastEmittedAt.size > 10000) {
-    const staleBefore = nowMs - STREAM_ONLINE_DEBOUNCE_MS * 2;
-    for (const [id, emittedAt] of streamOnlineLastEmittedAt) {
-      if (emittedAt < staleBefore) {
-        streamOnlineLastEmittedAt.delete(id);
-      }
-    }
-  }
-
-  const lastEmittedAt = streamOnlineLastEmittedAt.get(channelId) ?? 0;
-  if (nowMs - lastEmittedAt < STREAM_ONLINE_DEBOUNCE_MS) {
-    return false;
-  }
-
-  streamOnlineLastEmittedAt.set(channelId, nowMs);
-  return true;
-}
-
-/** 第 6 輪審查 CZ：stream.offline 短防抖（同頻道窗口內只推一次）。 */
-function shouldEmitStreamOffline(channelId: string, nowMs: number): boolean {
-  if (streamOfflineLastEmittedAt.size > 10000) {
-    const staleBefore = nowMs - STREAM_OFFLINE_DEBOUNCE_MS * 2;
-    for (const [id, emittedAt] of streamOfflineLastEmittedAt) {
-      if (emittedAt < staleBefore) {
-        streamOfflineLastEmittedAt.delete(id);
-      }
-    }
-  }
-
-  const lastEmittedAt = streamOfflineLastEmittedAt.get(channelId) ?? 0;
-  if (nowMs - lastEmittedAt < STREAM_OFFLINE_DEBOUNCE_MS) {
-    return false;
-  }
-
-  streamOfflineLastEmittedAt.set(channelId, nowMs);
-  return true;
+  // 第 6 輪審查 EJ：防抖本體與 EventSub 共用
+  return shouldEmitSharedStreamOnline(channelId, nowMs);
 }
 
 /**
@@ -814,10 +771,9 @@ export async function updateLiveStatusFn() {
                 continue;
               }
               if (!update.wasLive && update.isLive) {
-                // 第 6 輪審查 DD：開台已寫入 DB，下一次關台是新的狀態轉換，不受 offline 防抖限制
-                streamOfflineLastEmittedAt.delete(update.channelId);
-                // 第 6 輪審查 EI：開台已寫入，之前的 EventSub 下播記錄不再適用
-                clearEventSubStreamOffline(update.channelId);
+                // 第 6 輪審查 DD/EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
+                // 重置 offline 防抖與 EventSub 下播記錄（與 EventSub 共用 helper）
+                markStreamOnlineTransition(update.channelId);
                 // 第 6 輪審查 EC：首次發現（lastLiveCheckAt IS NULL）不是開台事件，
                 // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
                 if (update.firstCheck) {
