@@ -281,6 +281,39 @@ export class AccountDeletionService {
     // 第 6 輪審查 AX：Twitch token 也改在 tx 內 DELETE … RETURNING，commit
     // 後才向 Twitch 撤銷；撤銷刪除請求若勝出，tx rollback，token 完全不動。
 
+    // 第 6 輪審查 GD：先 claim 請求（pending→executing）再 tx 外分批預刪
+    // 訊息，比照 FK。原寫法在 15 秒 tx 內一次刪光全部訊息，重度使用者
+    // 逾時整筆回滾、每天重試永遠刪不掉，且鎖 viewer 列卡住全站 flush。
+    // claim 後撤銷路徑（只撤 pending）無法再搶；失敗時在 catch 還原 pending。
+    const claimedRequest = await prisma.deletionRequest.updateMany({
+      where: { viewerId, status: "pending", executionScheduledAt: { lte: new Date() } },
+      data: { status: "executing" },
+    });
+    if (claimedRequest.count === 0) {
+      return { success: false, message: "刪除請求已撤銷或尚未到期" };
+    }
+    let preDeletedMessages = 0;
+    try {
+      for (;;) {
+        const deleted = await prisma.$executeRaw(Prisma.sql`
+          DELETE FROM viewer_channel_messages
+          WHERE id IN (
+            SELECT id FROM viewer_channel_messages
+            WHERE "viewerId" = ${viewerId}::text
+            LIMIT 5000
+          )
+        `);
+        preDeletedMessages += deleted;
+        if (deleted < 5000) break;
+      }
+    } catch (error) {
+      await prisma.deletionRequest.updateMany({
+        where: { viewerId, status: "executing" },
+        data: { status: "pending" },
+      });
+      throw error;
+    }
+
     // 使用 transaction 確保資料一致性
     const anonymizedUserId = `${ANONYMIZED_USER_ID_PREFIX}${randomUUID().slice(0, 8)}`;
 
@@ -359,13 +392,13 @@ export class AccountDeletionService {
       //    刪一定會連 streamer 的 token 一併撤銷——這是必然發生且預期的
       //    （使用者已要求刪除帳號），不是邊緣情況。
       const deletedTokenRows = streamer
-        ? await tx.$queryRaw<Array<{ accessToken: string }>>(
-            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamer.id} RETURNING "accessToken"`
+        ? await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamer.id} RETURNING "accessToken", "refreshToken"`
           )
-        : await tx.$queryRaw<Array<{ accessToken: string }>>(
-            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken"`
+        : await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
           );
-      deletedAccessTokens = deletedTokenRows.map((row) => row.accessToken);
+      deletedAccessTokens = deletedTokenRows.flatMap((row) => [row.accessToken, ...(row.refreshToken ? [row.refreshToken] : [])]);
       const deletedTokens = { count: deletedTokenRows.length };
 
       // 3. 刪除敏感詳細記錄 - 聊天訊息
@@ -448,7 +481,7 @@ export class AccountDeletionService {
           action: "account_deleted",
           details: JSON.stringify({
             anonymizedUserId,
-            deletedMessages: deletedMessages.count,
+            deletedMessages: preDeletedMessages + deletedMessages.count,
             deletedLayouts: deletedLayouts.count,
             deletedTokens: deletedTokens.count,
             executedAt: new Date().toISOString(),
@@ -456,16 +489,10 @@ export class AccountDeletionService {
         },
       });
 
-      // 7. 最後一條語句才 claim 刪除請求：仍是 pending 且已到期才執行。
-      // cancel 若先 commit，這裡 count=0 並 throw，整個 tx rollback，
-      // 資料與 token 都不動；executionScheduledAt 條件避免取消後重新申請
-      // 的新一列被舊 cron 批次提早執行。
+      // 7. 請求已在 tx 外 claim 為 executing（GD），這裡標記 executed；
+      // count=0 代表狀態被外部改動，throw 回滾。
       const claimed = await tx.deletionRequest.updateMany({
-        where: {
-          viewerId,
-          status: "pending",
-          executionScheduledAt: { lte: new Date() },
-        },
+        where: { viewerId, status: "executing" },
         data: { status: "executed" },
       });
       if (claimed.count === 0) {
@@ -473,7 +500,7 @@ export class AccountDeletionService {
       }
 
       return {
-        messages: deletedMessages.count,
+        messages: preDeletedMessages + deletedMessages.count,
         dashboardLayouts: deletedLayouts.count,
         privacyConsent: !!deletedConsent,
         tokens: deletedTokens.count,
@@ -493,6 +520,10 @@ export class AccountDeletionService {
       // 不依賴 Prisma 預設（timeout 5s / maxWait 2s），大量訊息刪除不致被預設值中斷。
       { maxWait: 5000, timeout: 15000 });
     } catch (error) {
+      // 第 6 輪審查 GD：tx 失敗還原 claim，隔天 cron 可重試
+      await prisma.deletionRequest
+        .updateMany({ where: { viewerId, status: "executing" }, data: { status: "pending" } })
+        .catch((): undefined => undefined);
       if (error instanceof DeletionRequestNotPendingError) {
         return { success: false, message: error.message };
       }

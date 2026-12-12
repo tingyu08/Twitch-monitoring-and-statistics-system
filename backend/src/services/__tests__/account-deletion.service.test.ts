@@ -42,6 +42,7 @@ jest.mock("../../db/prisma", () => ({
       delete: jest.fn(),
     },
     $transaction: jest.fn(),
+    $executeRaw: jest.fn().mockResolvedValue(0),
   },
 }));
 
@@ -97,6 +98,8 @@ describe("AccountDeletionService", () => {
     process.env.TWITCH_CLIENT_ID = "test-client-id";
     global.fetch = jest.fn().mockResolvedValue({ ok: true }) as unknown as typeof fetch;
     jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as unknown as void);
+    // 第 6 輪審查 GD：claim pending→executing 預設成功
+    (prisma.deletionRequest.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     service = new AccountDeletionService();
   });
 
@@ -503,12 +506,17 @@ describe("AccountDeletionService", () => {
       );
       expect(tx.viewerDashboardLayout.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       expect(tx.viewerPrivacyConsent.delete).toHaveBeenCalledWith({ where: { viewerId } });
-      expect(tx.deletionRequest.updateMany).toHaveBeenCalledWith({
+      // 第 6 輪審查 GD：tx 外先 claim executing，tx 內標記 executed
+      expect(prisma.deletionRequest.updateMany).toHaveBeenCalledWith({
         where: {
           viewerId,
           status: "pending",
           executionScheduledAt: { lte: new Date("2026-02-26T10:00:00.000Z") },
         },
+        data: { status: "executing" },
+      });
+      expect(tx.deletionRequest.updateMany).toHaveBeenCalledWith({
+        where: { viewerId, status: "executing" },
         data: { status: "executed" },
       });
       expect(tx.privacyAuditLog.create).toHaveBeenCalledWith(
