@@ -1483,6 +1483,50 @@ describe("viewer.service", () => {
       expect(queryText).toContain('OR "totalWatchMin" IS DISTINCT FROM GREATEST(');
     });
 
+    it("syncSummaryStatsFromLifetime uses the same floored int expression in SET and WHERE (第 6 輪審查 CS)", async () => {
+      prisma.$executeRaw.mockResolvedValueOnce(1);
+
+      await syncSummaryStatsFromLifetime("viewer-1");
+
+      const queryText: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      const floorExpr = 'FLOOR(SUM(d."watchSeconds")::float8 / 60)::int';
+      expect(queryText.split(floorExpr)).toHaveLength(3);
+      expect(queryText).not.toMatch(/SUM\(d\."watchSeconds"\)(::float8)? \/ 60(?!\)::int)/);
+    });
+
+    it("refreshViewerChannelSummaryForViewer floors daily minutes and writes totalWatchMin as integer (第 6 輪審查 CS)", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          id: "floor-ch",
+          channelName: "floor-ch",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          currentGameName: "Game",
+          source: "internal",
+          displayName: "floor-ch",
+          avatarUrl: "avatar",
+          totalWatchTimeMinutes: 1,
+          totalMessages: 0,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+      prisma.$executeRaw.mockResolvedValue(1);
+
+      await refreshViewerChannelSummaryForViewer("viewer-floor");
+
+      const sourceSql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
+      expect(sourceSql).toContain('FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"');
+
+      const insertSql: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
+      expect(insertSql).not.toContain("::float8");
+      expect(insertSql).toMatch(/::timestamptz,\s+::integer,\s+::integer,/);
+    });
+
     it("deduplicates concurrent background summary syncs per viewer", async () => {
       let resolveWrite!: (value: number) => void;
       prisma.viewerChannelSummary.findMany.mockResolvedValue([

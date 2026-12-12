@@ -704,6 +704,8 @@ async function getGameStatsByChannelId(
     FROM stream_sessions
     WHERE "channelId" = ${channelId} AND "startedAt" >= ${cutoffDate}
       AND (${endDateExclusive ?? null}::timestamp IS NULL OR "startedAt" < ${endDateExclusive ?? null})
+      -- 第 6 輪審查 CS：排除直播中場次（時數為 0），與 CB 已結束場次口徑一致
+      AND "endedAt" IS NOT NULL
     GROUP BY COALESCE(category, 'Uncategorized')
     ORDER BY "totalSeconds" DESC
   `);

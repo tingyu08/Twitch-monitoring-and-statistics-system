@@ -509,7 +509,8 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   try {
     return await prisma.$queryRaw<ViewerChannelSummaryRow[]>(Prisma.sql`
       WITH daily_watch AS (
-        SELECT "viewerId", "channelId", (SUM("watchSeconds")::float8 / 60) AS "dailyWatchMin"
+        -- 第 6 輪審查 CS：與 Int 欄位一致改 FLOOR 取整分鐘，避免 float 四捨五入偏高 1 分鐘
+        SELECT "viewerId", "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"
         FROM viewer_channel_daily_stats
         WHERE "viewerId" = ${viewerId}
         GROUP BY "viewerId", "channelId"
@@ -527,10 +528,10 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         COALESCE(c."currentStreamStartedAt", vcs."streamStartedAt") AS "streamStartedAt",
         vcs."lastWatched",
         GREATEST(
-          COALESCE(l."totalWatchTimeMinutes"::float8, 0),
-          COALESCE(dw."dailyWatchMin"::float8, 0),
-          COALESCE(vcs."totalWatchMin"::float8, 0)
-        )::float8 AS "totalWatchMin",
+          COALESCE(l."totalWatchTimeMinutes", 0),
+          COALESCE(dw."dailyWatchMin", 0),
+          COALESCE(vcs."totalWatchMin", 0)
+        )::int AS "totalWatchMin",
         COALESCE(l."totalMessages", vcs."messageCount") AS "messageCount",
         vcs."isExternal",
         vcs."followedAt",
@@ -721,7 +722,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           ${row.viewerCount}::integer,
           ${row.streamStartedAt}::timestamptz,
           ${row.lastWatched}::timestamptz,
-          ${row.totalWatchMin}::float8,
+          ${row.totalWatchMin}::integer,
           ${row.messageCount}::integer,
           ${row.isExternal}::boolean,
           ${row.followedAt}::timestamptz,
@@ -764,7 +765,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           ${row.viewerCount}::integer,
           ${row.streamStartedAt}::timestamptz,
           ${row.lastWatched}::timestamptz,
-          ${row.totalWatchMin}::float8,
+          ${row.totalWatchMin}::integer,
           ${row.messageCount}::integer,
           ${row.isExternal}::boolean,
           ${row.followedAt}::timestamptz
@@ -895,7 +896,8 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
       WHERE "viewerId" = ${viewerId}
     ),
     daily_watch AS (
-      SELECT "channelId", SUM("watchSeconds")::float8 / 60 AS "dailyWatchMin"
+      -- 第 6 輪審查 CS：FLOOR 取整分鐘，寫入 Int 欄位時不再被四捨五入
+      SELECT "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"
       FROM viewer_channel_daily_stats
       WHERE "viewerId" = ${viewerId}
       GROUP BY "channelId"
@@ -1000,8 +1002,9 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
                AND l."channelId" = viewer_channel_summary."channelId"),
             0
           ),
+          -- 第 6 輪審查 CS：SET 與 WHERE 統一使用 FLOOR(...)::int，避免每次刷新都重寫
           COALESCE(
-            (SELECT SUM(d."watchSeconds")::float8 / 60
+            (SELECT FLOOR(SUM(d."watchSeconds")::float8 / 60)::int
              FROM viewer_channel_daily_stats d
              WHERE d."viewerId" = viewer_channel_summary."viewerId"
                AND d."channelId" = viewer_channel_summary."channelId"),
@@ -1028,7 +1031,7 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
               0
             ),
             COALESCE(
-              (SELECT SUM(d."watchSeconds") / 60
+              (SELECT FLOOR(SUM(d."watchSeconds")::float8 / 60)::int
                FROM viewer_channel_daily_stats d
                WHERE d."viewerId" = viewer_channel_summary."viewerId"
                  AND d."channelId" = viewer_channel_summary."channelId"),

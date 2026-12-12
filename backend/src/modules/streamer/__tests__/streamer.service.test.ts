@@ -954,6 +954,15 @@ describe("StreamerService", () => {
 
       expect(res).toEqual([]);
     });
+
+    it("excludes live (unended) sessions from game stats (第 6 輪審查 CS)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+
+      await getChannelGameStats("ch_ended_only", "30d");
+
+      const query = (prisma.$queryRaw as jest.Mock).mock.calls[0][0] as { strings: string[] };
+      expect(query.strings.join(" ")).toContain('AND "endedAt" IS NOT NULL');
+    });
   });
 
   // ============================================================
