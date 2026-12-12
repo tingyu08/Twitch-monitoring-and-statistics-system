@@ -864,6 +864,11 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(mockPrisma.viewerChannelDailyStat.deleteMany).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id, watchSeconds: 0 },
       });
+      // 第 6 輪審查 FI：daily 列全更新 updatedAt 觸發隔天重算（無 messageCount 過濾）
+      expect(mockPrisma.viewerChannelDailyStat.updateMany).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+        data: { messageCount: 0, emoteCount: 0 },
+      });
       expect(mockPrisma.viewerChannelSummary.updateMany).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
         data: { messageCount: 0 },

@@ -86,8 +86,11 @@ const clearMessageData = async (
           messagePercentile: 0,
         },
       });
+      // 第 6 輪審查 FI：不加 messageCount>0 過濾，scope 內所有 daily 列都
+      // 更新 updatedAt。只刪純聊天日、其餘日子沒留言時，過濾版不會動到
+      // 任何列，增量 job 挑不到這個配對，trackingDays/streak 等永久殘留。
       await tx.viewerChannelDailyStat.updateMany({
-        where: { ...scope, OR: [{ messageCount: { gt: 0 } }, { emoteCount: { gt: 0 } }] },
+        where: scope,
         data: { messageCount: 0, emoteCount: 0 },
       });
       await tx.viewerChannelDailyStat.deleteMany({
