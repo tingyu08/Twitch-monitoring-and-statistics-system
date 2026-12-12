@@ -252,7 +252,14 @@ export class ViewerMessageRepository {
       message.bitsAmount ?? 0,
     ].join("|");
 
-    return crypto.createHash("sha256").update(material).digest("hex");
+    // 第 6 輪審查 HD：HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
+    // 可用字典還原短訊息（FM 原文不落地的殘留路徑）。key 由
+    // APP_JWT_SECRET 衍生（不存 DB、跨重啟穩定、免新增 VPS 設定）
+    const key = crypto
+      .createHmac("sha256", process.env.APP_JWT_SECRET || "dev-only-dedup-key")
+      .update("message-dedup-v1")
+      .digest();
+    return crypto.createHmac("sha256", key).update(material).digest("hex");
   }
 
   private cleanupRecentFingerprints(now: number): void {
