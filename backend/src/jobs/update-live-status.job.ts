@@ -197,6 +197,7 @@ async function fetchMonitoredChannelBatch(cursorId?: string): Promise<MonitoredC
       where: {
         twitchChannelId: { not: "" },
         isMonitored: true,
+        ...(cursorId ? { id: { gt: cursorId } } : {}),
       },
       select: {
         id: true,
@@ -211,12 +212,6 @@ async function fetchMonitoredChannelBatch(cursorId?: string): Promise<MonitoredC
       },
       orderBy: { id: "asc" },
       take: CHANNEL_QUERY_BATCH_SIZE,
-      ...(cursorId
-        ? {
-            cursor: { id: cursorId },
-            skip: 1,
-          }
-        : {}),
     })
   ) as Promise<MonitoredChannelRow[]>;
 }

@@ -47,7 +47,8 @@ async function collectTargetsFromDailyStats(
     if (shouldStop()) break;
 
     const rows = await prisma.viewerChannelDailyStat.findMany({
-      where,
+      // 第 6 輪審查 HC：keyset 分頁，游標列被刪不提早結束
+      where: { ...where, ...(cursorId ? { id: { gt: cursorId } } : {}) },
       select: {
         id: true,
         viewerId: true,
@@ -55,12 +56,6 @@ async function collectTargetsFromDailyStats(
       },
       orderBy: { id: "asc" },
       take: TARGET_QUERY_BATCH_SIZE,
-      ...(cursorId
-        ? {
-            cursor: { id: cursorId },
-            skip: 1,
-          }
-        : {}),
     });
 
     if (rows.length === 0) break;
@@ -90,7 +85,7 @@ async function collectTargetsFromMessageAgg(
     if (shouldStop()) break;
 
     const rows = await prisma.viewerChannelMessageDailyAgg.findMany({
-      where,
+      where: { ...where, ...(cursorId ? { id: { gt: cursorId } } : {}) },
       select: {
         id: true,
         viewerId: true,
@@ -98,12 +93,6 @@ async function collectTargetsFromMessageAgg(
       },
       orderBy: { id: "asc" },
       take: TARGET_QUERY_BATCH_SIZE,
-      ...(cursorId
-        ? {
-            cursor: { id: cursorId },
-            skip: 1,
-          }
-        : {}),
     });
 
     if (rows.length === 0) break;

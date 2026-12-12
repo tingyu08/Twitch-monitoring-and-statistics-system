@@ -60,6 +60,7 @@ async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[
           ownerType: "streamer",
         },
       },
+      ...(cursorId ? { id: { gt: cursorId } } : {}),
     },
     select: {
       id: true,
@@ -68,12 +69,6 @@ async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[
     },
     orderBy: { id: "asc" },
     take: ENTITY_QUERY_BATCH_SIZE,
-    ...(cursorId
-      ? {
-          cursor: { id: cursorId },
-          skip: 1,
-        }
-      : {}),
     })
   );
 }
@@ -84,6 +79,7 @@ async function loadFollowedChannelBatch(cursorId?: string): Promise<FollowedChan
     where: {
       twitchChannelId: { not: "" },
       userFollows: { some: {} },
+      ...(cursorId ? { id: { gt: cursorId } } : {}),
     },
     select: {
       id: true,
@@ -92,12 +88,6 @@ async function loadFollowedChannelBatch(cursorId?: string): Promise<FollowedChan
     },
     orderBy: { id: "asc" },
     take: BATCH_SIZE,
-    ...(cursorId
-      ? {
-          cursor: { id: cursorId },
-          skip: 1,
-        }
-      : {}),
     })
   );
 }

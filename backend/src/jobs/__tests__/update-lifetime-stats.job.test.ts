@@ -352,7 +352,7 @@ describe("update-lifetime-stats.job", () => {
       // The first findMany call on dailyStat should not have a where clause with updatedAt
       const calls = (prisma.viewerChannelDailyStat.findMany as jest.Mock).mock.calls;
       expect(calls.length).toBeGreaterThanOrEqual(1);
-      expect(calls[0][0].where).toBeUndefined();
+      expect(calls[0][0].where).toEqual({});
     });
 
     it("queries viewerChannelMessageDailyAgg without an updatedAt time filter", async () => {
@@ -360,7 +360,7 @@ describe("update-lifetime-stats.job", () => {
 
       const calls = (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mock.calls;
       expect(calls.length).toBeGreaterThanOrEqual(1);
-      expect(calls[0][0].where).toBeUndefined();
+      expect(calls[0][0].where).toEqual({});
     });
 
     it("passes preventDecreases=false for full update", async () => {
@@ -476,8 +476,8 @@ describe("update-lifetime-stats.job", () => {
 
       const calls = (prisma.viewerChannelDailyStat.findMany as jest.Mock).mock.calls;
       // Second call should include cursor pointing to last row of page1
-      expect(calls[1][0].cursor).toEqual({ id: page1[page1.length - 1].id });
-      expect(calls[1][0].skip).toBe(1);
+      expect(calls[1][0].where.id).toEqual({ gt: page1[page1.length - 1].id });
+      
     });
 
     it("fetches multiple pages from viewerChannelMessageDailyAgg until short page", async () => {

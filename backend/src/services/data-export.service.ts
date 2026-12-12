@@ -459,11 +459,10 @@ export class DataExportService {
 
     while (true) {
       const batch = await prisma.viewerChannelLifetimeStats.findMany({
-        where: { viewerId },
+        where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
         include: { channel: { select: { channelName: true } } },
         orderBy: { id: "asc" },
         take: 200,
-        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       });
 
       if (batch.length === 0) {
@@ -569,11 +568,10 @@ export class DataExportService {
 
     while (true) {
       const batch = await prisma.viewerChannelDailyStat.findMany({
-        where: { viewerId },
+        where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
         include: { channel: { select: { channelName: true } } },
         orderBy: { id: "asc" },
         take: 200,
-        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       });
 
       if (batch.length === 0) break;

@@ -298,7 +298,7 @@ describe("syncVideosJob", () => {
     // Second call should use cursor from last item of page1
     expect(prisma.streamer.findMany).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ cursor: { id: "s199" }, skip: 1 })
+      expect.objectContaining({ where: expect.objectContaining({ id: { gt: "s199" } }) })
     );
   });
 
@@ -315,7 +315,7 @@ describe("syncVideosJob", () => {
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
     expect(prisma.channel.findMany).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ cursor: { id: "c19" }, skip: 1 })
+      expect.objectContaining({ where: expect.objectContaining({ id: { gt: "c19" } }) })
     );
   });
 

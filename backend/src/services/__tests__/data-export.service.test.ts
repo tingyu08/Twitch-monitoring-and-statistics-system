@@ -852,10 +852,7 @@ describe("DataExportService", () => {
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenCalledTimes(2);
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenNthCalledWith(
         2,
-        expect.objectContaining({
-          cursor: { id: "life-200" },
-          skip: 1,
-        })
+        expect.objectContaining({ where: expect.objectContaining({ id: { gt: "life-200" } }) })
       );
       const json = await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8");
       expect(json).toContain('"channelName": "ch-1"');
@@ -896,10 +893,7 @@ describe("DataExportService", () => {
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenNthCalledWith(
         2,
-        expect.objectContaining({
-          cursor: { id: "daily-1" },
-          skip: 1,
-        })
+        expect.objectContaining({ where: expect.objectContaining({ id: { gt: "daily-1" } }) })
       );
       const csv = await fs.promises.readFile(path.join(exportDir, "csv", "watch-time-daily.csv"), "utf8");
       const json = await fs.promises.readFile(path.join(exportDir, "json", "watch-time-stats.json"), "utf8");
