@@ -126,6 +126,8 @@ import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { runWithWriteGuard } from "../job-write-guard";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { memoryMonitor } from "../../utils/memory-monitor";
+import { webSocketGateway } from "../../services/websocket.gateway";
 
 // ── Setup ───────────────────────────────────────────────────────────────────
 
@@ -473,5 +475,122 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
       expect.stringContaining("直播狀態更新任務執行失敗"),
       expect.anything()
     );
+  });
+});
+
+describe("updateLiveStatusFn stream status push only after DB write (review-r6-CZ)", () => {
+  const startedAt = new Date("2026-12-01T10:00:00.000Z");
+  const broadcast = () => webSocketGateway.broadcastStreamStatus as jest.Mock;
+
+  function channelRow(id: string, isLive: boolean) {
+    return {
+      id,
+      twitchChannelId: `tw-${id}`,
+      channelName: `name-${id}`,
+      isLive,
+      lastLiveCheckAt: new Date(),
+      currentViewerCount: isLive ? 100 : 0,
+      currentTitle: isLive ? "Title" : null,
+      currentGameName: isLive ? "Game" : null,
+      currentStreamStartedAt: isLive ? startedAt : null,
+    };
+  }
+
+  function stream(id: string) {
+    return { userId: `tw-${id}`, viewerCount: 100, title: "Title", gameName: "Game", startedAt };
+  }
+
+  function emittedFor(event: string, channelId: string) {
+    return broadcast().mock.calls.filter(
+      (c) => c[0] === event && (c[1] as { channelId?: string }).channelId === channelId
+    );
+  }
+
+  async function runOnce(rows: unknown[], streams: unknown[]) {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(rows);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce(streams);
+    await updateLiveStatusFn();
+  }
+
+  beforeEach(async () => {
+    (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+      { isLive: true, _count: { id: 1 } },
+    ]);
+    // 確保已過「重啟後第一輪」（第一輪不推 stream.online）
+    await runOnce([channelRow("warmup", false)], []);
+    broadcast().mockClear();
+  });
+
+  it("does not push stream.offline when the DB write fails, and pushes once it succeeds", async () => {
+    (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("write failed"));
+    await runOnce([channelRow("off1", true)], []);
+    expect(emittedFor("stream.offline", "off1")).toHaveLength(0);
+
+    await runOnce([channelRow("off1", true)], []);
+    expect(emittedFor("stream.offline", "off1")).toHaveLength(1);
+  });
+
+  it("does not push stream.online when the DB write fails", async () => {
+    // 離線頻道走慢速輪詢分組（預設 5 組輪流），跑滿一圈確保有被掃到
+    const SLOW_POLL_ROUND = 5;
+    (prisma.$executeRaw as jest.Mock).mockRejectedValue(new Error("write failed"));
+    for (let i = 0; i < SLOW_POLL_ROUND; i++) {
+      await runOnce([channelRow("on1", false)], [stream("on1")]);
+    }
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(emittedFor("stream.online", "on1")).toHaveLength(0);
+
+    // 失敗不會佔用防抖額度，寫入成功後仍會推播
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+    for (let i = 0; i < SLOW_POLL_ROUND; i++) {
+      await runOnce([channelRow("on1", false)], [stream("on1")]);
+    }
+    expect(emittedFor("stream.online", "on1")).toHaveLength(1);
+  });
+
+  it("does not push when the update is skipped due to memory limit", async () => {
+    (memoryMonitor.isOverLimit as jest.Mock).mockReturnValue(true);
+    await runOnce([channelRow("mem1", true)], []);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(emittedFor("stream.offline", "mem1")).toHaveLength(0);
+  });
+
+  it("still pushes when the unchanged-channel check-time updateMany fails", async () => {
+    // 第 6 輪審查 CZ：狀態批次寫成功後，未變化頻道檢查時間 updateMany 丟錯不可吞掉推播
+    (prisma.channel.updateMany as jest.Mock).mockRejectedValue(new Error("check-time failed"));
+    const staleCheck = new Date(Date.now() - 60 * 60 * 1000);
+    // 檢查時間候選受慢速輪詢分組限制，跑滿一圈確保 updateMany 至少被觸發一次
+    const SLOW_POLL_ROUND = 5;
+    for (let i = 0; i < SLOW_POLL_ROUND; i++) {
+      const offId = `ckoff${i}`;
+      await runOnce(
+        [
+          channelRow(offId, true),
+          // 固定 id：分組由 id 決定，換 id 會與輪詢索引同步位移而永遠對不上
+          { ...channelRow("ckstay", true), lastLiveCheckAt: staleCheck },
+        ],
+        [stream("ckstay")]
+      );
+      expect(emittedFor("stream.offline", offId)).toHaveLength(1);
+    }
+
+    expect(prisma.channel.updateMany).toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Jobs",
+      expect.stringContaining("未變化頻道的檢查時間失敗"),
+      "check-time failed"
+    );
+    expect(logger.error).not.toHaveBeenCalledWith(
+      "Jobs",
+      expect.stringContaining("直播狀態更新任務執行失敗"),
+      expect.anything()
+    );
+  });
+
+  it("debounces repeated stream.offline for the same channel", async () => {
+    await runOnce([channelRow("off2", true)], []);
+    await runOnce([channelRow("off2", true)], []);
+    expect(emittedFor("stream.offline", "off2")).toHaveLength(1);
   });
 });

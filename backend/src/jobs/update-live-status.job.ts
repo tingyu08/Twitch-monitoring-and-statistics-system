@@ -43,9 +43,15 @@ const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(
 const STREAM_ONLINE_DEBOUNCE_MS = Number(
   process.env.STREAM_ONLINE_DEBOUNCE_MS || 10 * 60 * 1000 // 預設 10 分鐘
 );
+// 第 6 輪審查 CZ：stream.offline 短防抖，作為「DB 沒寫成功仍推播」的第二道防護
+// （主防線是只對寫入成功的頻道推播）。job 每分鐘跑一次，窗口需大於一輪間隔。
+const STREAM_OFFLINE_DEBOUNCE_MS = Number(
+  process.env.STREAM_OFFLINE_DEBOUNCE_MS || 3 * 60 * 1000 // 預設 3 分鐘
+);
 let slowPollIndex = 0;
 const channelUpdateLastEmittedAt = new Map<string, number>();
 const streamOnlineLastEmittedAt = new Map<string, number>();
+const streamOfflineLastEmittedAt = new Map<string, number>();
 // 重啟後第一輪掃描跳過 stream.online 通知，避免 server 重啟對所有已在播頻道發送 toast
 let isFirstRun = true;
 
@@ -125,6 +131,26 @@ function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
   }
 
   streamOnlineLastEmittedAt.set(channelId, nowMs);
+  return true;
+}
+
+/** 第 6 輪審查 CZ：stream.offline 短防抖（同頻道窗口內只推一次）。 */
+function shouldEmitStreamOffline(channelId: string, nowMs: number): boolean {
+  if (streamOfflineLastEmittedAt.size > 10000) {
+    const staleBefore = nowMs - STREAM_OFFLINE_DEBOUNCE_MS * 2;
+    for (const [id, emittedAt] of streamOfflineLastEmittedAt) {
+      if (emittedAt < staleBefore) {
+        streamOfflineLastEmittedAt.delete(id);
+      }
+    }
+  }
+
+  const lastEmittedAt = streamOfflineLastEmittedAt.get(channelId) ?? 0;
+  if (nowMs - lastEmittedAt < STREAM_OFFLINE_DEBOUNCE_MS) {
+    return false;
+  }
+
+  streamOfflineLastEmittedAt.set(channelId, nowMs);
   return true;
 }
 
@@ -252,9 +278,13 @@ async function updateChannelsWithChanges(
   checkUpdateCandidates: Array<{ id: string; twitchChannelId: string }>,
   changedTwitchIds: Set<string>,
   now: Date
-): Promise<{ successCount: number; failCount: number }> {
+): Promise<{ successCount: number; failCount: number; succeededTwitchIds: Set<string> }> {
   let successCount = 0;
   let failCount = 0;
+  // 第 6 輪審查 CZ：回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
+  // 批次失敗或記憶體超限跳過的頻道 DB 仍是舊狀態，下一輪會再偵測到同一個變化；
+  // 若此輪照樣推播，DB 持續寫不進去時就會每分鐘重複 toast。
+  const succeededTwitchIds = new Set<string>();
 
   const mergedUpdatesByTwitchId = new Map<
     string,
@@ -343,6 +373,9 @@ async function updateChannelsWithChanges(
       );
 
       successCount += batch.length;
+      for (const update of batch) {
+        succeededTwitchIds.add(update.twitchId);
+      }
     } catch (error) {
       failCount += batch.length;
       logger.error(
@@ -364,26 +397,37 @@ async function updateChannelsWithChanges(
   );
 
   if (unchangedChannelsNeedingUpdate.length > 0) {
-    await runWithWriteGuard(WriteGuardKeys.LIVE_STATUS_UNCHANGED_CHECK, () =>
-      retryDatabaseOperation(() =>
-        prisma.channel.updateMany({
-          where: {
-            id: { in: unchangedChannelsNeedingUpdate.map((c) => c.id) },
-          },
-          data: {
-            lastLiveCheckAt: now,
-          },
-        })
-      )
-    );
+    // 第 6 輪審查 CZ：檢查時間只是輔助欄位，寫失敗不可往上拋。
+    // 狀態批次已寫入成功，若這裡丟錯會讓呼叫端整輪跳過推播，
+    // 而下一輪 DB 已是新狀態、不會再偵測到變化，開/關台通知就永久漏掉。
+    try {
+      await runWithWriteGuard(WriteGuardKeys.LIVE_STATUS_UNCHANGED_CHECK, () =>
+        retryDatabaseOperation(() =>
+          prisma.channel.updateMany({
+            where: {
+              id: { in: unchangedChannelsNeedingUpdate.map((c) => c.id) },
+            },
+            data: {
+              lastLiveCheckAt: now,
+            },
+          })
+        )
+      );
 
-    logger.debug(
-      "Jobs",
-      `✅ 已更新 ${unchangedChannelsNeedingUpdate.length} 個未變化頻道的檢查時間`
-    );
+      logger.debug(
+        "Jobs",
+        `✅ 已更新 ${unchangedChannelsNeedingUpdate.length} 個未變化頻道的檢查時間`
+      );
+    } catch (error) {
+      logger.warn(
+        "Jobs",
+        `更新 ${unchangedChannelsNeedingUpdate.length} 個未變化頻道的檢查時間失敗:`,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
   }
 
-  return { successCount, failCount };
+  return { successCount, failCount, succeededTwitchIds };
 }
 
 export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.sql>[]) {
@@ -688,6 +732,8 @@ export async function updateLiveStatusFn() {
           );
           checkUpdateBudget = Math.max(0, checkUpdateBudget - checkUpdateCandidates.length);
 
+          // 第 6 輪審查 CZ：只有 DB 寫入成功的頻道才推播 stream.online/offline。
+          let succeededTwitchIds = new Set<string>();
           if (changedUpdates.length === 0 && liveUpdates.length === 0) {
             await updateChannelsCheckTimeOnly(checkUpdateCandidates, now, batch.length);
           } else {
@@ -701,11 +747,15 @@ export async function updateLiveStatusFn() {
             updateSuccessCount += result.successCount;
             updateFailCount += result.failCount;
             totalChangedUpdates += changedUpdates.length;
+            succeededTwitchIds = result.succeededTwitchIds;
           }
 
           if (changedUpdates.length > 0) {
             const nowMs = Date.now();
             for (const update of changedUpdates) {
+              if (!succeededTwitchIds.has(update.twitchId)) {
+                continue;
+              }
               if (!update.wasLive && update.isLive) {
                 if (shouldEmitStreamOnline(update.channelId, nowMs)) {
                   webSocketGateway.broadcastStreamStatus("stream.online", {
@@ -725,12 +775,19 @@ export async function updateLiveStatusFn() {
                   );
                 }
               } else if (update.wasLive && !update.isLive) {
-                webSocketGateway.broadcastStreamStatus("stream.offline", {
-                  channelId: update.channelId,
-                  channelName: update.channelName,
-                  twitchChannelId: update.twitchId,
-                });
-                offlineChanges++;
+                if (shouldEmitStreamOffline(update.channelId, nowMs)) {
+                  webSocketGateway.broadcastStreamStatus("stream.offline", {
+                    channelId: update.channelId,
+                    channelName: update.channelName,
+                    twitchChannelId: update.twitchId,
+                  });
+                  offlineChanges++;
+                } else {
+                  logger.debug(
+                    "Jobs",
+                    `stream.offline 防抖跳過: ${update.channelName} (距上次通知未滿 ${STREAM_OFFLINE_DEBOUNCE_MS / 1000}s)`
+                  );
+                }
               }
             }
           }
