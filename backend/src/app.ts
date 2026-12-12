@@ -8,7 +8,7 @@ import { oauthRoutes, apiRoutes } from "./modules/auth/auth.routes";
 import { streamerRoutes } from "./modules/streamer/streamer.routes";
 import { viewerApiRoutes } from "./modules/viewer/viewer.routes";
 import { proxyRoutes } from "./modules/proxy/proxy.routes";
-import { performanceMonitor } from "./utils/performance-monitor";
+import { normalizeRoutePath, performanceMonitor } from "./utils/performance-monitor";
 import { performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
@@ -217,7 +217,10 @@ class App {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
 
-      logger.error("APP", `Unhandled error on ${req.method} ${req.path}`, error);
+      // 第 6 輪審查 ER：production log 不記原始 path（含 viewerId/channelId 與
+      // query），改記正規化路徑（uuid / 數字 / ObjectId 段 → :id）。
+      const logPath = normalizeRoutePath(req.originalUrl || req.path);
+      logger.error("APP", `Unhandled error on ${req.method} ${logPath}`, error);
 
       // Ensure we don't leak details in production
       if (process.env.NODE_ENV === "development") {

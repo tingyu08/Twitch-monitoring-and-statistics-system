@@ -7,6 +7,9 @@ jest.mock("../modules/admin/health.routes", () => {
   const { Router: MockRouter } = jest.requireActual<typeof import("express")>("express");
   const router = MockRouter();
   router.get("/boom", (_req, _res, next) => next(new Error("secret internal detail")));
+  router.get("/viewers/:viewerId/channels/:channelId/boom", (_req, _res, next) =>
+    next(new Error("id path boom"))
+  );
   router.get("/teapot", (_req, _res, next) =>
     next(Object.assign(new Error("leaky 4xx detail"), { status: 418, expose: true }))
   );
@@ -82,6 +85,27 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
       expect.stringContaining("GET"),
       expect.objectContaining({ message: "secret internal detail" })
     );
+  });
+
+  // 第 6 輪審查 ER：unhandled error log 不得含原始 viewerId/channelId 或 query
+  it("logs a normalized path without raw ids for unhandled errors", async () => {
+    process.env.NODE_ENV = "production";
+    const viewerId = "3f2b8c1e-9a4d-4e7f-8b21-6c5d0e9f1a2b";
+    const channelId = "a1b2c3d4-e5f6-4a7b-9c8d-0e1f2a3b4c5d";
+    const response = await request(app).get(
+      `/api/health/viewers/${viewerId}/channels/${channelId}/boom?token=leak`
+    );
+
+    expect(response.status).toBe(500);
+    expect(errorSpy).toHaveBeenCalledWith(
+      "APP",
+      "Unhandled error on GET /api/health/viewers/:id/channels/:id/boom",
+      expect.objectContaining({ message: "id path boom" })
+    );
+    const logged = JSON.stringify(errorSpy.mock.calls);
+    expect(logged).not.toContain(viewerId);
+    expect(logged).not.toContain(channelId);
+    expect(logged).not.toContain("token=leak");
   });
 
   it("keeps message and stack for 5xx in development", async () => {

@@ -296,7 +296,8 @@ class PerformanceMonitor {
 // 導出單例
 export const performanceMonitor = new PerformanceMonitor();
 
-function normalizeRoutePath(path: string): string {
+// 第 6 輪審查 ER：export 給 app.ts 全域錯誤處理器，log 只記正規化後的路徑。
+export function normalizeRoutePath(path: string): string {
   const pathWithoutQuery = path.split("?")[0];
 
   return pathWithoutQuery
