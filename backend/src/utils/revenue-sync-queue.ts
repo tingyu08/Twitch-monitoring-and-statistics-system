@@ -165,8 +165,10 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
       await this.queue.add(stableJobId, data, options);
       return stableJobId;
     } catch (error) {
+      // 第 6 輪審查 GO：連線錯誤往外丟，與 backlog 拒絕（null）區分，
+      // 否則每日快照整批遺失卻被記成佇列已滿、job 還記成功
       logger.error("RevenueQueue", "Failed to enqueue job", error);
-      return null;
+      throw error;
     }
   }
 

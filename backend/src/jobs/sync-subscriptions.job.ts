@@ -59,8 +59,9 @@ const CRON_JITTER_MAX_MS = Number.parseInt(
 );
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 
-export function startSyncSubscriptionsJob(): ScheduledTask {
-  return cron.schedule(SYNC_SUBSCRIPTIONS_CRON, async () => {
+let retryScheduled = false;
+
+async function runSyncSubscriptionsOnce(): Promise<void> {
   if (CRON_JITTER_MAX_MS > 0) {
     const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
     if (jitterMs > 0) {
@@ -96,20 +97,27 @@ export function startSyncSubscriptionsJob(): ScheduledTask {
 
     let addedCount = 0;
     let rejectedCount = 0;
+    let errorCount = 0;
 
     // 將所有實況主加入佇列
     for (const streamer of streamers) {
-      const jobId = await revenueSyncQueue.add({
-        streamerId: streamer.id,
-        streamerName: streamer.displayName,
-      });
+      try {
+        const jobId = await revenueSyncQueue.add({
+          streamerId: streamer.id,
+          streamerName: streamer.displayName,
+        });
 
-      if (jobId) {
-        addedCount++;
-      } else {
-        rejectedCount++;
-        // 第 6 輪審查 DT：displayName 屬一般登入使用者，warn log 改記 hashLogId。
-        logger.warn("Jobs", `無法加入同步任務 - 佇列已滿: streamer=${hashLogId(streamer.id)}`);
+        if (jobId) {
+          addedCount++;
+        } else {
+          rejectedCount++;
+          // 第 6 輪審查 DT：displayName 屬一般登入使用者，warn log 改記 hashLogId。
+          logger.warn("Jobs", `無法加入同步任務 - 佇列已滿: streamer=${hashLogId(streamer.id)}`);
+        }
+      } catch (error) {
+        // 第 6 輪審查 GO：Redis 連線錯誤與佇列已滿區分，整批失敗要記 failure
+        errorCount++;
+        logger.error("Jobs", `加入同步任務失敗: streamer=${hashLogId(streamer.id)}`, error);
       }
     }
 
@@ -120,10 +128,28 @@ export function startSyncSubscriptionsJob(): ScheduledTask {
         `佇列狀態: ${status.queued} 排隊中, ${status.processing} 處理中, ` +
         `overflow 已持久化 ${status.overflowPersisted} / 回補 ${status.overflowRecovered}`
     );
-    recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
+    if (errorCount > 0) {
+      recordJobFailure(
+        JOB_CIRCUIT_BREAKER_NAME,
+        new Error(`enqueue failed for ${errorCount} streamers`)
+      );
+      // 第 6 輪審查 GO：30 分鐘後補跑一輪（當天快照還補得回來）
+      if (!retryScheduled) {
+        retryScheduled = true;
+        setTimeout(() => {
+          retryScheduled = false;
+          void runSyncSubscriptionsOnce();
+        }, 30 * 60 * 1000).unref?.();
+      }
+    } else {
+      recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
+    }
   } catch (error) {
     logger.error("Jobs", "Sync Subscriptions Job 執行失敗", error);
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
   }
-});
+}
+
+export function startSyncSubscriptionsJob(): ScheduledTask {
+  return cron.schedule(SYNC_SUBSCRIPTIONS_CRON, runSyncSubscriptionsOnce);
 }

@@ -305,7 +305,7 @@ describe("revenue-sync-queue", () => {
       delete process.env.REVENUE_QUEUE_MAX_WAITING;
     });
 
-    it("returns null when enqueue throws", async () => {
+    it("throws when enqueue fails (GO: distinguish from backlog rejection)", async () => {
       const { logger } = jest.requireMock("../logger") as {
         logger: { error: jest.Mock };
       };
@@ -314,7 +314,7 @@ describe("revenue-sync-queue", () => {
 
       await expect(
         revenueSyncQueue.add({ streamerId: "s3", streamerName: "Name" })
-      ).resolves.toBeNull();
+      ).rejects.toThrow("counts fail");
       expect(logger.error).toHaveBeenCalled();
     });
 
