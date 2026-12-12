@@ -72,7 +72,9 @@ function LandingPageContent() {
                   ? t("home.authErrors.invalidGrant")
                   : authError === "server_config" // 第 6 輪審查 DB
                     ? t("home.authErrors.serverConfig")
-                    : t("home.authErrors.unknown")}
+                    : authError === "exchange_failed" // 第 6 輪審查 DC：交換失敗/逾時
+                      ? t("home.authErrors.exchangeFailed")
+                      : t("home.authErrors.unknown")}
           </p>
         </div>
       )}

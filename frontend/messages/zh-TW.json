@@ -40,6 +40,7 @@
       "authorizationFailed": "您取消了 Twitch 授權，或授權過程中發生錯誤。",
       "callbackException": "處理登入時發生錯誤，請稍後再試。",
       "invalidGrant": "登入授權已過期或已被使用，請重新登入。",
+      "exchangeFailed": "登入逾時或失敗，請重新登入。",
       "serverConfig": "伺服器設定有誤，暫時無法登入，請聯絡網站管理員。",
       "unknown": "登入過程中發生未知錯誤。"
     }

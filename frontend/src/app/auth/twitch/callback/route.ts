@@ -4,7 +4,15 @@ import { resolveBackendOrigin } from "@/lib/server/backend-url";
 const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
 // 第 6 輪審查 DB：交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
-const EXCHANGE_TIMEOUT_MS = 10_000;
+// 第 6 輪審查 DC：原本 10 秒短於後端正常的慢路徑（Twitch token 端點 20 秒 x 最多 3 次
+// 重試約 61 秒，加 userinfo 與 DB 寫入），慢登入會被提早 abort 而後端照跑完。
+// 預設改 75 秒，可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整（無效值退回預設）。
+const DEFAULT_EXCHANGE_TIMEOUT_MS = 75_000;
+
+function resolveExchangeTimeoutMs(): number {
+  const configured = Number(process.env.AUTH_EXCHANGE_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXCHANGE_TIMEOUT_MS;
+}
 
 function withNoStore(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
@@ -60,7 +68,7 @@ export async function GET(request: NextRequest) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ code, redirectUri }),
-      signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(resolveExchangeTimeoutMs()),
     });
 
     if (!exchangeResponse.ok) {

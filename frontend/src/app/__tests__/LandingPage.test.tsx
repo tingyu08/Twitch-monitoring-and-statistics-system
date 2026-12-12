@@ -137,6 +137,14 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.serverConfig")).toBeInTheDocument();
       });
 
+      // 第 6 輪審查 DC：token 交換失敗/逾時要提示重新登入，不落入未知錯誤
+      mockGet.mockReturnValue("exchange_failed");
+      rerender(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrors.exchangeFailed")).toBeInTheDocument();
+      });
+
       mockGet.mockReturnValue("something_else");
       rerender(<LandingPage />);
 
