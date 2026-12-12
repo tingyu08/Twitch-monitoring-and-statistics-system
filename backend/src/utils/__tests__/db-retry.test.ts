@@ -40,7 +40,7 @@ describe("retryDatabaseOperation", () => {
   it("should retry on retryable error and succeed", async () => {
     const op = jest
       .fn()
-      .mockRejectedValueOnce(new Error("502 bad gateway"))
+      .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: "P1001" }))
       .mockResolvedValue("recovered");
 
     const promise = retryDatabaseOperation(op, {
@@ -58,7 +58,7 @@ describe("retryDatabaseOperation", () => {
 
   it("should throw after exhausting all retries", async () => {
     jest.useRealTimers();
-    const error = new Error("503 service unavailable");
+    const error = Object.assign(new Error("Server has closed the connection."), { code: "P1017" });
     const op = jest.fn().mockRejectedValue(error);
 
     await expect(
@@ -67,7 +67,7 @@ describe("retryDatabaseOperation", () => {
         initialDelayMs: 10,
         maxDelayMs: 20,
       })
-    ).rejects.toThrow("503 service unavailable");
+    ).rejects.toThrow("Server has closed the connection.");
 
     expect(op).toHaveBeenCalledTimes(3); // initial + 2 retries
     jest.useFakeTimers();
@@ -87,9 +87,9 @@ describe("retryDatabaseOperation", () => {
   it("should apply exponential backoff with cap", async () => {
     const op = jest
       .fn()
-      .mockRejectedValueOnce(new Error("timeout"))
-      .mockRejectedValueOnce(new Error("timeout"))
-      .mockRejectedValueOnce(new Error("timeout"))
+      .mockRejectedValueOnce(Object.assign(new Error("Operation has timed out"), { code: "P1008" }))
+      .mockRejectedValueOnce(Object.assign(new Error("Operation has timed out"), { code: "P1008" }))
+      .mockRejectedValueOnce(Object.assign(new Error("Operation has timed out"), { code: "P1008" }))
       .mockResolvedValue("done");
 
     const promise = retryDatabaseOperation(op, {
@@ -112,20 +112,15 @@ describe("retryDatabaseOperation", () => {
   });
 
   it("should retry known retryable error patterns", async () => {
+    // 第 6 輪審查 HQ：以 error.code 分類（adapter-pg 改寫的 P1xxx）
     const retryableMessages = [
-      "502 error",
-      "503 error",
-      "400 bad request",
-      "bad gateway",
-      "service unavailable",
-      "timeout reached",
       "ECONNRESET",
       "ETIMEDOUT",
       "ENOTFOUND",
-      "network error",
       "fetch failed",
-      "server_error occurred",
-      "batch request failed",
+      "socket hang up",
+      "Can't reach database server at localhost:5432",
+      "Server has closed the connection.",
     ];
 
     for (const msg of retryableMessages) {
@@ -309,7 +304,7 @@ describe("batchOperation", () => {
   });
 });
 
-describe("retryDatabaseOperation - 404 retryable pattern", () => {
+describe("retryDatabaseOperation - P2028 retryable pattern (HQ)", () => {
   let randomSpy: jest.SpyInstance<number, []>;
 
   beforeEach(() => {
@@ -322,10 +317,10 @@ describe("retryDatabaseOperation - 404 retryable pattern", () => {
     randomSpy.mockRestore();
   });
 
-  it("should retry on 404 error (Turso connection issue)", async () => {
+  it("should retry on P2028 transaction timeout", async () => {
     const op = jest
       .fn()
-      .mockRejectedValueOnce(new Error("404 not found"))
+      .mockRejectedValueOnce(Object.assign(new Error("Transaction already closed"), { code: "P2028" }))
       .mockResolvedValue("recovered");
 
     const promise = retryDatabaseOperation(op, { maxRetries: 1, initialDelayMs: 10 });

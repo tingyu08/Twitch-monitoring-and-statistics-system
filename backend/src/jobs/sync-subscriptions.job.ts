@@ -136,7 +136,10 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
     if (errorCount > 0) {
       recordJobFailure(
         JOB_CIRCUIT_BREAKER_NAME,
-        new Error(`enqueue failed for ${errorCount} streamers`)
+        // 第 6 輪審查 HQ：帶 code 讓熔斷器計入（入列失敗屬連線類）
+        Object.assign(new Error(`enqueue failed for ${errorCount} streamers`), {
+          code: "ENQUEUE_FAILED",
+        })
       );
       // 第 6 輪審查 GO：30 分鐘後補跑一輪（當天快照還補得回來）
       if (!retryScheduled) {

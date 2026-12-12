@@ -103,3 +103,43 @@ export function errorCodeOf(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" ? code : undefined;
 }
+
+/** 可重試的暫時性錯誤代碼（連線類 + transaction 衝突/逾時）。 */
+const TRANSIENT_ERROR_CODES = new Set([
+  ...INFRASTRUCTURE_ERROR_CODES,
+  "P2028", // transaction 逾時/已關閉
+  "P2034", // 寫入衝突/死鎖（Prisma 映射）
+  "40001", // serialization_failure
+  "40P01", // deadlock_detected
+  "57P03", // cannot_connect_now（DB 啟動/關機中）
+  "53300", // too_many_connections
+  "ENQUEUE_FAILED", // job 入列失敗（Redis 連線類，sync-subscriptions 用）
+]);
+
+/**
+ * 是否為可重試的暫時性 DB 錯誤（第 6 輪審查 HQ）。
+ * 以 error.code / SQLSTATE 判斷為主；訊息比對只保留無 code 的
+ * socket 類錯誤，不再用 "400"/"404" 等數字子字串（會誤判 P2002
+ * 這類確定性錯誤、且漏掉 adapter-pg 改寫的 P1001/P1017/P1008）。
+ */
+export function isTransientDbError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && TRANSIENT_ERROR_CODES.has(code)) return true;
+  const sqlState = sqlStateCode(error);
+  if (sqlState !== null && TRANSIENT_ERROR_CODES.has(sqlState)) return true;
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    return (
+      msg.includes("econnreset") ||
+      msg.includes("etimedout") ||
+      msg.includes("enotfound") ||
+      msg.includes("eai_again") ||
+      msg.includes("socket hang up") ||
+      msg.includes("fetch failed") ||
+      msg.includes("connection terminated") ||
+      msg.includes("server has closed the connection") ||
+      msg.includes("can't reach database server")
+    );
+  }
+  return false;
+}

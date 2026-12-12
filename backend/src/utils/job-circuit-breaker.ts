@@ -1,4 +1,5 @@
 import { logger } from "./logger";
+import { isTransientDbError } from "./db-errors";
 
 type JobCircuitState = {
   consecutiveFailures: number;
@@ -35,20 +36,9 @@ function getState(jobName: string): JobCircuitState {
 }
 
 export function isTransientDbConnectivityError(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  const msg = error.message.toLowerCase();
-  return (
-    msg.includes("eai_again") ||
-    msg.includes("etimedout") ||
-    msg.includes("econnreset") ||
-    msg.includes("enotfound") ||
-    msg.includes("fetch failed") ||
-    msg.includes("network") ||
-    msg.includes("pipeline failed")
-  );
+  // 第 6 輪審查 HQ：與 db-retry 共用 code 型分類，涵蓋 adapter-pg
+  // 改寫的 P1001/P1017/P1008
+  return isTransientDbError(error);
 }
 
 export function shouldSkipForCircuitBreaker(jobName: string): boolean {

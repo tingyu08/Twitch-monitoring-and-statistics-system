@@ -44,12 +44,20 @@ describe("isTransientDbConnectivityError", () => {
     expect(isTransientDbConnectivityError(new Error("fetch failed"))).toBe(true);
   });
 
-  it("recognizes network", () => {
-    expect(isTransientDbConnectivityError(new Error("network timeout"))).toBe(true);
+  // 第 6 輪審查 HQ：adapter-pg 改寫的 Prisma 連線錯誤碼
+  it("recognizes P1001/P1017/P1008 by code", () => {
+    for (const code of ["P1001", "P1017", "P1008", "P2024"]) {
+      const err = Object.assign(new Error("db error"), { code });
+      expect(isTransientDbConnectivityError(err)).toBe(true);
+    }
   });
 
-  it("recognizes pipeline failed", () => {
-    expect(isTransientDbConnectivityError(new Error("pipeline failed error"))).toBe(true);
+  it("does not recognize data errors or numeric substrings", () => {
+    const err = Object.assign(new Error("Unique constraint failed at file.js:404:1"), {
+      code: "P2002",
+    });
+    expect(isTransientDbConnectivityError(err)).toBe(false);
+    expect(isTransientDbConnectivityError(new Error("404 not found"))).toBe(false);
   });
 });
 

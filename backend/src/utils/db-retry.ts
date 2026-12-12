@@ -1,9 +1,10 @@
 /**
  * 資料庫操作重試輔助函數
- * 專門處理 Turso 遠端資料庫的暫時性錯誤（502, 503, 超時等）
+ * 處理 PostgreSQL 暫時性錯誤（連線中斷、死鎖、transaction 逾時等）
  */
 
 import { logger } from "./logger";
+import { isTransientDbError } from "./db-errors";
 
 interface RetryOptions {
   maxRetries?: number;
@@ -20,33 +21,8 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   maxDelayMs: 5000,
   backoffMultiplier: 2,
   jitterMs: 300,
-  shouldRetry: (error: unknown) => {
-    // 檢查是否為可重試的錯誤
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      return (
-        message.includes("502") ||
-        message.includes("503") ||
-        message.includes("400") ||           // Turso 暫時性錯誤
-        message.includes("404") ||           // Turso 連線問題也可能返回 404
-        message.includes("bad gateway") ||
-        message.includes("service unavailable") ||
-        message.includes("timeout") ||
-        message.includes("econnreset") ||
-        message.includes("etimedout") ||
-        message.includes("enotfound") ||
-        message.includes("eai_again") ||
-        message.includes("network") ||
-        message.includes("fetch failed") ||  // 網路層級錯誤
-        message.includes("server_error") ||  // Turso SERVER_ERROR
-        message.includes("batch request") || // 批次請求錯誤
-        message.includes("socket hang up") || // TCP 連線被服務端強制關閉
-        message.includes("transaction not found") || // P2028: Turso transaction 逾時或連線中斷
-        message.includes("p2028")               // Prisma P2028 error code
-      );
-    }
-    return false;
-  },
+  // 第 6 輪審查 HQ：以 error.code 分類，不再用 Turso 時代的訊息子字串
+  shouldRetry: isTransientDbError,
 };
 
 /**
