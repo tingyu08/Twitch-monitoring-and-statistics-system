@@ -132,4 +132,27 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     // stale 回應不寫回主快取，下一次會重查
     expect(cacheManager.get(cacheKey)).toBeNull();
   });
+
+  // 第 6 輪審查 DM：日聚合重算卡住時也要在 20 秒逾時，不能讓請求無限掛著
+  describe("bits daily agg refresh hang (第 6 輪審查 DM)", () => {
+    beforeEach(() => {
+      (
+        service as unknown as { ensureBitsDailyAggFresh: jest.Mock }
+      ).ensureBitsDailyAggFresh.mockRestore();
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);
+      (prisma.$executeRaw as jest.Mock).mockImplementation(() => never());
+    });
+
+    it("getBitsStats throws QUERY_TIMEOUT when the refresh hangs", async () => {
+      await expectTimeout(service.getBitsStats("s1", 30));
+
+      expect(cacheManager.get(CacheKeys.revenueBits("s1", 30))).toBeNull();
+    });
+
+    it("getRevenueOverview throws QUERY_TIMEOUT when the refresh hangs", async () => {
+      await expectTimeout(service.getRevenueOverview("s1"));
+
+      expect(cacheManager.get(CacheKeys.revenueOverview("s1"))).toBeNull();
+    });
+  });
 });

@@ -186,20 +186,25 @@ export class RevenueService {
   }
 
   private async refreshBitsDailyAgg(streamerId: string, startDateKey: string): Promise<void> {
+    // 第 6 輪審查 DM：WHERE 用 DATE("cheeredDate") 會讓 (streamerId, cheeredDate) 索引
+    // 只能用到 streamerId，每次重算都掃該實況主全部歷史 cheer。cheeredDate 寫入時即為
+    // UTC 午夜，直接拿欄位跟 startDateKey::timestamp 比較就能走索引範圍掃描；
+    // date 欄位是字串，輸出用 to_char 維持 YYYY-MM-DD 格式。
+    // GROUP BY 用同一個 to_char 運算式：萬一有非午夜的舊資料也只會併成同一天，
+    // 不會讓 ON CONFLICT 在同一句裡更新同一列兩次而整句失敗。
     await this.runBitsDailyAggWithRetry("refreshBitsDailyAgg", async () => {
       await prisma.$executeRaw`
         INSERT INTO cheer_daily_agg ("streamerId", date, "totalBits", "eventCount", "updatedAt")
         SELECT
           "streamerId",
-          DATE("cheeredDate") as date,
+          to_char("cheeredDate", 'YYYY-MM-DD') as date,
           COALESCE(SUM(bits), 0) as "totalBits",
           COUNT(*) as "eventCount",
           CURRENT_TIMESTAMP as "updatedAt"
         FROM cheer_events
         WHERE "streamerId" = ${streamerId}
-          AND "cheeredDate" IS NOT NULL
-          AND DATE("cheeredDate") >= ${startDateKey}
-        GROUP BY "streamerId", DATE("cheeredDate")
+          AND "cheeredDate" >= ${startDateKey}::timestamp
+        GROUP BY "streamerId", to_char("cheeredDate", 'YYYY-MM-DD')
         ON CONFLICT("streamerId", date) DO UPDATE SET
           "totalBits" = excluded."totalBits",
           "eventCount" = excluded."eventCount",
@@ -647,7 +652,11 @@ export class RevenueService {
 
         try {
           // 先刷新日聚合表，再從聚合表讀取，避免每次掃描 cheer_events
-          await this.ensureBitsDailyAggFresh(streamerId, startDateKey);
+          // 第 6 輪審查 DM：重算也要在逾時保護內，否則卡住時請求會一直掛著、到不了 504。
+          // 逾時包在鎖外面：鎖會等真正的 DB 查詢結束才放，後續請求不會疊加重算。
+          await this.withQueryTimeout(() =>
+            this.ensureBitsDailyAggFresh(streamerId, startDateKey)
+          );
 
           const results = await this.withQueryTimeout(() =>
             prisma.$queryRaw<
@@ -739,7 +748,10 @@ export class RevenueService {
         startOfMonth.setHours(0, 0, 0, 0);
         const startOfMonthKey = this.toDateKey(startOfMonth);
 
-        await this.ensureBitsDailyAggFresh(streamerId, startOfMonthKey);
+        // 第 6 輪審查 DM：重算納入逾時保護（同 getBitsStats）
+        await this.withQueryTimeout(() =>
+          this.ensureBitsDailyAggFresh(streamerId, startOfMonthKey)
+        );
 
         // 使用 Promise.all 平行查詢，避免 SQLite 事務鎖定
         const [latestSnapshot, bitsRows] = await this.withQueryTimeout(() =>

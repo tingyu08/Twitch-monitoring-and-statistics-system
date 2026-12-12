@@ -273,6 +273,21 @@ describe("RevenueService", () => {
     );
   });
 
+  // 第 6 輪審查 DM：重算要能走 (streamerId, cheeredDate) 索引，不可對欄位套 DATE()
+  it("refreshBitsDailyAgg filters on the raw cheeredDate column so the index is usable", async () => {
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+
+    await (service as any).refreshBitsDailyAgg("streamer-1", "2025-01-01");
+
+    const [strings, ...values] = (prisma.$executeRaw as jest.Mock).mock.calls[0];
+    const sql = (strings as string[]).join("?");
+    expect(sql).not.toMatch(/DATE\("cheeredDate"\)/);
+    expect(sql).toMatch(/"cheeredDate" >= \?::timestamp/);
+    expect(sql).toMatch(/to_char\("cheeredDate", 'YYYY-MM-DD'\) as date/);
+    expect(sql).toMatch(/GROUP BY "streamerId", to_char\("cheeredDate", 'YYYY-MM-DD'\)/);
+    expect(values).toEqual(["streamer-1", "2025-01-01"]);
+  });
+
   it("ensureBitsDailyAggFresh bootstraps from the requested start date", async () => {
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
       async (_key: string, resolver: () => Promise<unknown>) => resolver()
