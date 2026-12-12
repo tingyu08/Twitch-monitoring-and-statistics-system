@@ -4,8 +4,6 @@ import {
   getStreamerHeatmap,
   getStreamerGameStats,
   getChannelGameStats,
-  getChannelViewerTrends,
-  getChannelGameStatsAndViewerTrends,
   getStreamerVideos,
   getStreamerClips,
   resetHeatmapWarnThrottleForTests,
@@ -968,148 +966,10 @@ describe("StreamerService", () => {
   // ============================================================
   // getChannelViewerTrends
   // ============================================================
-  describe("getChannelViewerTrends", () => {
-    beforeEach(() => {
-      cacheManager.clear();
-    });
-
-    it("should return empty array when no sessions", async () => {
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-      const res = await getChannelViewerTrends("ch1", "30d");
-      expect(res).toEqual([]);
-    });
-
-    it("should return viewer trend points with correct shape", async () => {
-      const sessionDate = new Date("2025-01-15T20:00:00Z");
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        {
-          startedAt: sessionDate,
-          title: "My Stream",
-          avgViewers: 150,
-          peakViewers: 300,
-          durationSeconds: 7200,
-          category: "Valorant",
-        },
-      ]);
-
-      const res = await getChannelViewerTrends("ch1_trends", "30d");
-      expect(res).toHaveLength(1);
-      expect(res[0].title).toBe("My Stream");
-      expect(res[0].avgViewers).toBe(150);
-      expect(res[0].peakViewers).toBe(300);
-      expect(res[0].durationHours).toBeCloseTo(2);
-      expect(res[0].category).toBe("Valorant");
-    });
-
-    it("should handle null title and category with defaults", async () => {
-      const sessionDate = new Date("2025-01-15T20:00:00Z");
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        {
-          startedAt: sessionDate,
-          title: null,
-          avgViewers: null,
-          peakViewers: null,
-          durationSeconds: null,
-          category: null,
-        },
-      ]);
-
-      const res = await getChannelViewerTrends("ch1_null", "7d");
-      expect(res[0].title).toBe("Untitled");
-      expect(res[0].avgViewers).toBe(0);
-      expect(res[0].peakViewers).toBe(0);
-      expect(res[0].durationHours).toBe(0);
-      expect(res[0].category).toBe("Uncategorized");
-    });
-
-    it("should handle 7d range", async () => {
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-      const res = await getChannelViewerTrends("ch1", "7d");
-      expect(res).toEqual([]);
-    });
-
-    it("should handle 90d range", async () => {
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-      const res = await getChannelViewerTrends("ch1", "90d");
-      expect(res).toEqual([]);
-    });
-
-    it("should default range to 30d when omitted", async () => {
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-
-      const res = await getChannelViewerTrends("ch_default_trends_range");
-
-      expect(res).toEqual([]);
-    });
-  });
 
   // ============================================================
   // getChannelGameStatsAndViewerTrends
   // ============================================================
-  describe("getChannelGameStatsAndViewerTrends", () => {
-    beforeEach(() => {
-      cacheManager.clear();
-    });
-
-    it("should return both gameStats and viewerTrends", async () => {
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-
-      const res = await getChannelGameStatsAndViewerTrends("ch1", "30d");
-      expect(res).toHaveProperty("gameStats");
-      expect(res).toHaveProperty("viewerTrends");
-      expect(Array.isArray(res.gameStats)).toBe(true);
-      expect(Array.isArray(res.viewerTrends)).toBe(true);
-    });
-
-    it("should aggregate game stats and session data together", async () => {
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        {
-          gameName: "Chess",
-          totalSeconds: 3600,
-          weightedViewersSum: 1800,
-          peakViewers: 50,
-          streamCount: 1,
-        },
-      ]);
-      const sessionDate = new Date("2025-01-15T20:00:00Z");
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-        {
-          startedAt: sessionDate,
-          title: "Chess Session",
-          avgViewers: 50,
-          peakViewers: 50,
-          durationSeconds: 3600,
-          category: "Chess",
-        },
-      ]);
-
-      const res = await getChannelGameStatsAndViewerTrends("ch1_both", "7d");
-      expect(res.gameStats).toHaveLength(1);
-      expect(res.viewerTrends).toHaveLength(1);
-      expect(res.gameStats[0].gameName).toBe("Chess");
-    });
-
-    it("should serve from cache on second call", async () => {
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-
-      await getChannelGameStatsAndViewerTrends("ch_combined_cache", "30d");
-      await getChannelGameStatsAndViewerTrends("ch_combined_cache", "30d");
-
-      // streamSession.findMany should only be called once
-      expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
-    });
-
-    it("should default range to 30d when omitted", async () => {
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-
-      const res = await getChannelGameStatsAndViewerTrends("ch_default_combined_range");
-
-      expect(res).toEqual({ gameStats: [], viewerTrends: [] });
-    });
-  });
 
   // ============================================================
   // getStreamerVideos

@@ -118,10 +118,6 @@ export function getLastEventSubStreamOfflineAt(channelId: string): number | unde
   return eventSubStreamOfflineAt.get(channelId);
 }
 
-/** 輪詢 job 寫入開台成功後清掉 EventSub 下播記錄（已是新的狀態轉換）。 */
-export function clearEventSubStreamOffline(channelId: string): void {
-  eventSubStreamOfflineAt.delete(channelId);
-}
 
 /** 測試用：清空所有記錄 */
 export function resetStreamTransitionTracker(): void {

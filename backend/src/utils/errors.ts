@@ -173,15 +173,6 @@ export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }
 
-/**
- * 檢查錯誤是否為可預期的操作性錯誤
- */
-export function isOperationalError(error: unknown): boolean {
-  if (error instanceof AppError) {
-    return error.isOperational;
-  }
-  return false;
-}
 
 // ========== 錯誤回應格式化 ==========
 
@@ -195,41 +186,3 @@ export interface ErrorResponse {
   };
 }
 
-/**
- * 將錯誤轉換為標準的 API 回應格式
- */
-export function formatErrorResponse(error: unknown): { status: number; body: ErrorResponse } {
-  if (error instanceof AppError) {
-    const body: ErrorResponse = {
-      success: false,
-      error: {
-        code: error.code,
-        message: error.message,
-      },
-    };
-
-    // 加入額外資訊
-    if (error instanceof ValidationError && error.errors) {
-      body.error.errors = error.errors;
-    }
-    if (error instanceof RateLimitError && error.retryAfter) {
-      body.error.retryAfter = error.retryAfter;
-    }
-
-    return { status: error.statusCode, body };
-  }
-
-  // 未知錯誤
-  return {
-    status: 500,
-    body: {
-      success: false,
-      error: {
-        code: "INTERNAL_ERROR",
-        message: process.env.NODE_ENV === "production" 
-          ? "An unexpected error occurred" 
-          : (error instanceof Error ? error.message : "Unknown error"),
-      },
-    },
-  };
-}

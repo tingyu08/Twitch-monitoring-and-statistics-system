@@ -290,15 +290,5 @@ export async function healthCheck(): Promise<{ healthy: boolean; latencyMs: numb
   }
 }
 
-/**
- * 取得連線治理狀態
- */
-export function getConnectionGovernanceStatus() {
-  return {
-    isWarmed: isConnectionWarmed,
-    consecutiveFailures,
-    keepAliveStarted,
-  };
-}
 
 export default prisma;

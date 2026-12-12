@@ -133,7 +133,6 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     expect(warmed).toBe(false);
     expect(mod.isConnectionReady()).toBe(false);
     // 預熱失敗也不該擋 keep-alive，否則永遠沒人再試。
-    expect(mod.getConnectionGovernanceStatus().keepAliveStarted).toBe(true);
 
     // DB 恢復：下一次 keep-alive ping（預設 5 分鐘）成功。
     mockPrismaClient.$queryRaw.mockResolvedValue([{ ping: 1 }]);
@@ -149,7 +148,6 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     const warmed = await mod.warmupConnection(1, 1000);
     expect(warmed).toBe(true);
     expect(mod.isConnectionReady()).toBe(true);
-    expect(mod.getConnectionGovernanceStatus().keepAliveStarted).toBe(true);
   });
 
   it("warmupConnection logs error when session TimeZone is not UTC", async () => {

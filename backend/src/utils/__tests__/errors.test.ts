@@ -21,8 +21,6 @@ import {
   ExternalServiceError,
   DatabaseError,
   isAppError,
-  isOperationalError,
-  formatErrorResponse,
 } from "../errors";
 
 describe("AppError", () => {
@@ -214,90 +212,5 @@ describe("isAppError", () => {
     expect(isAppError(null)).toBe(false);
     expect(isAppError(undefined)).toBe(false);
     expect(isAppError(42)).toBe(false);
-  });
-});
-
-describe("isOperationalError", () => {
-  it("操作性 AppError 應回傳 true", () => {
-    expect(isOperationalError(new NotFoundError())).toBe(true);
-    expect(isOperationalError(new BadRequestError())).toBe(true);
-    expect(isOperationalError(new AppError("test", 500, "CODE", true))).toBe(true);
-  });
-
-  it("非操作性 AppError 應回傳 false", () => {
-    expect(isOperationalError(new DatabaseError())).toBe(false);
-    expect(isOperationalError(new AppError("test", 500, "CODE", false))).toBe(false);
-  });
-
-  it("非 AppError 應回傳 false", () => {
-    expect(isOperationalError(new Error("test"))).toBe(false);
-    expect(isOperationalError("string")).toBe(false);
-    expect(isOperationalError(null)).toBe(false);
-  });
-});
-
-describe("formatErrorResponse", () => {
-  it("應格式化 AppError 為標準回應", () => {
-    const err = new NotFoundError("User not found");
-    const result = formatErrorResponse(err);
-    expect(result.status).toBe(404);
-    expect(result.body.success).toBe(false);
-    expect(result.body.error.code).toBe("NOT_FOUND");
-    expect(result.body.error.message).toBe("User not found");
-  });
-
-  it("應在 ValidationError 中包含 errors 詳情", () => {
-    const errors = { email: ["Invalid email"] };
-    const err = new ValidationError("Validation failed", errors);
-    const result = formatErrorResponse(err);
-    expect(result.status).toBe(422);
-    expect(result.body.error.errors).toEqual(errors);
-  });
-
-  it("沒有 errors 的 ValidationError 不應包含 errors 欄位", () => {
-    const err = new ValidationError("Validation failed");
-    const result = formatErrorResponse(err);
-    expect(result.body.error.errors).toBeUndefined();
-  });
-
-  it("應在 RateLimitError 中包含 retryAfter", () => {
-    const err = new RateLimitError("Too many requests", 30);
-    const result = formatErrorResponse(err);
-    expect(result.status).toBe(429);
-    expect(result.body.error.retryAfter).toBe(30);
-  });
-
-  it("沒有 retryAfter 的 RateLimitError 不應包含 retryAfter 欄位", () => {
-    const err = new RateLimitError("Too many requests");
-    const result = formatErrorResponse(err);
-    expect(result.body.error.retryAfter).toBeUndefined();
-  });
-
-  it("應在非生產環境中格式化未知 Error", () => {
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "test";
-    const result = formatErrorResponse(new Error("Unexpected failure"));
-    expect(result.status).toBe(500);
-    expect(result.body.error.code).toBe("INTERNAL_ERROR");
-    expect(result.body.error.message).toBe("Unexpected failure");
-    process.env.NODE_ENV = originalEnv;
-  });
-
-  it("應在生產環境中隱藏未知錯誤訊息", () => {
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
-    const result = formatErrorResponse(new Error("Internal secret"));
-    expect(result.status).toBe(500);
-    expect(result.body.error.message).toBe("An unexpected error occurred");
-    process.env.NODE_ENV = originalEnv;
-  });
-
-  it("應處理非 Error 類型的未知錯誤", () => {
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "test";
-    const result = formatErrorResponse("just a string");
-    expect(result.status).toBe(500);
-    expect(result.body.error.message).toBe("Unknown error");
-    process.env.NODE_ENV = originalEnv;
   });
 });

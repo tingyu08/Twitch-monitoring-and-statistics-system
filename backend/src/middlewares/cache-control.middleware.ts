@@ -36,15 +36,6 @@ export function privateDataCache(_req: Request, res: Response, next: NextFunctio
   next();
 }
 
-/**
- * P1 Fix: 為認證使用者的私有資料設置較長時間快取（2 分鐘）
- * 注意（第 6 輪審查 DA）：同 privateDataCache，不可用在依登入者而異的 /me/* 端點。
- * 使用 private 確保 CDN 不會快取，只有瀏覽器快取
- */
-export function privateStaticCache(_req: Request, res: Response, next: NextFunction) {
-  res.setHeader("Cache-Control", "private, max-age=120, stale-while-revalidate=240");
-  next();
-}
 
 /**
  * 禁用快取

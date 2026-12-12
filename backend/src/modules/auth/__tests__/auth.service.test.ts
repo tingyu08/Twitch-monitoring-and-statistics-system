@@ -1,7 +1,5 @@
 import {
   handleStreamerTwitchCallback,
-  getStreamerById,
-  getStreamerByTwitchId,
   warmupFollowedChannelsCache,
   reinitializeChatServiceAfterLogin,
 } from "../auth.service";
@@ -567,100 +565,6 @@ describe("auth.service", () => {
         "Chat service reinit failed after login",
         expect.objectContaining({ message: "chat async load failed" })
       );
-    });
-  });
-
-  describe("getStreamerById", () => {
-    it("returns null when streamer does not exist", async () => {
-      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(null);
-
-      await expect(getStreamerById("missing-id")).resolves.toBeNull();
-      expect(prisma.streamer.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: "missing-id" } })
-      );
-    });
-
-    it("returns DB channel URL when present", async () => {
-      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
-        id: "streamer-1",
-        twitchUserId: "tu-1",
-        displayName: "Display",
-        avatarUrl: "https://cdn.example.com/avatar.png",
-        channels: [{ channelUrl: "https://www.twitch.tv/db-url", channelName: "ignored" }],
-      });
-
-      const result = await getStreamerById("streamer-1");
-      expect(result?.channelUrl).toBe("https://www.twitch.tv/db-url");
-    });
-
-    it("falls back to channelName and empty avatar/url values", async () => {
-      (prisma.streamer.findUnique as jest.Mock)
-        .mockResolvedValueOnce({
-          id: "streamer-1",
-          twitchUserId: "tu-1",
-          displayName: "Display",
-          avatarUrl: null,
-          channels: [{ channelUrl: null, channelName: "fallback-name" }],
-        })
-        .mockResolvedValueOnce({
-          id: "streamer-1",
-          twitchUserId: "tu-1",
-          displayName: "Display",
-          avatarUrl: null,
-          channels: [],
-        });
-
-      const fromChannelName = await getStreamerById("streamer-1");
-      const noChannel = await getStreamerById("streamer-1");
-
-      expect(fromChannelName?.avatarUrl).toBe("");
-      expect(fromChannelName?.channelUrl).toBe("https://www.twitch.tv/fallback-name");
-      expect(noChannel?.channelUrl).toBe("https://www.twitch.tv/");
-    });
-  });
-
-  describe("getStreamerByTwitchId", () => {
-    it("returns null when streamer does not exist", async () => {
-      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(null);
-
-      await expect(getStreamerByTwitchId("missing-twitch-id")).resolves.toBeNull();
-      expect(prisma.streamer.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { twitchUserId: "missing-twitch-id" } })
-      );
-    });
-
-    it("returns DB channel URL and falls back to channelName or empty URL", async () => {
-      (prisma.streamer.findUnique as jest.Mock)
-        .mockResolvedValueOnce({
-          id: "streamer-1",
-          twitchUserId: "tu-1",
-          displayName: "Display",
-          avatarUrl: "https://cdn.example.com/avatar.png",
-          channels: [{ channelUrl: "https://www.twitch.tv/db-url", channelName: "ignored" }],
-        })
-        .mockResolvedValueOnce({
-          id: "streamer-1",
-          twitchUserId: "tu-1",
-          displayName: "Display",
-          avatarUrl: null,
-          channels: [{ channelName: "fallback-name" }],
-        })
-        .mockResolvedValueOnce({
-          id: "streamer-1",
-          twitchUserId: "tu-1",
-          displayName: "Display",
-          avatarUrl: null,
-          channels: [],
-        });
-
-      const withDbUrl = await getStreamerByTwitchId("tu-1");
-      const withFallback = await getStreamerByTwitchId("tu-1");
-      const withEmptyChannel = await getStreamerByTwitchId("tu-1");
-
-      expect(withDbUrl?.channelUrl).toBe("https://www.twitch.tv/db-url");
-      expect(withFallback?.channelUrl).toBe("https://www.twitch.tv/fallback-name");
-      expect(withFallback?.avatarUrl).toBe("");
-      expect(withEmptyChannel?.channelUrl).toBe("https://www.twitch.tv/");
     });
   });
 });
