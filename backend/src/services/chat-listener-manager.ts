@@ -43,6 +43,21 @@ const ENABLE_DISTRIBUTED_MODE = process.env.ENABLE_DISTRIBUTED_MODE === "true";
 
 export class ChatListenerManager {
   private channels: Map<string, ChannelInfo> = new Map();
+  // 第 6 輪審查 HW：同一頻道的 requestListen/stopListening 序列化，
+  // 避免 rejoin 飛行中被 stop 刪 map、join 完成後 bot 永久留在頻道
+  private channelOps: Map<string, Promise<unknown>> = new Map();
+
+  private serializeChannelOp<T>(channelName: string, op: () => Promise<T>): Promise<T> {
+    const key = channelName.toLowerCase().replace(/^#/, "");
+    const prev = this.channelOps.get(key) ?? Promise.resolve();
+    const run = prev.then(op, op);
+    const tracked: Promise<void> = run.then((): void => undefined, (): void => undefined);
+    this.channelOps.set(key, tracked);
+    void tracked.finally(() => {
+      if (this.channelOps.get(key) === tracked) this.channelOps.delete(key);
+    });
+    return run;
+  }
   private healthCheckInterval: NodeJS.Timeout | null = null;
   private lastHealthCheck: Date | null = null;
   private isHealthy = true;
@@ -97,6 +112,18 @@ export class ChatListenerManager {
    * 請求監聽頻道
    */
   public async requestListen(
+    channelName: string,
+    options?: {
+      priority?: number;
+      isLive?: boolean;
+    }
+  ): Promise<boolean> {
+    return this.serializeChannelOp(channelName, () =>
+      this.requestListenInner(channelName, options)
+    );
+  }
+
+  private async requestListenInner(
     channelName: string,
     options?: {
       priority?: number;
@@ -174,6 +201,12 @@ export class ChatListenerManager {
    * 停止監聽頻道
    */
   public async stopListening(channelName: string): Promise<void> {
+    return this.serializeChannelOp(channelName, () =>
+      this.stopListeningInner(channelName)
+    );
+  }
+
+  private async stopListeningInner(channelName: string): Promise<void> {
     const normalizedName = channelName.toLowerCase().replace(/^#/, "");
 
     if (this.channels.has(normalizedName)) {
