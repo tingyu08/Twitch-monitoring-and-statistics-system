@@ -115,6 +115,7 @@ describe("viewer.service", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetSummarySyncThrottleForTests();
+    (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
     cache.getOrSetWithTags = jest.fn(
       async (_key: string, factory: () => Promise<unknown>) => factory()
     );
@@ -1451,6 +1452,9 @@ describe("viewer.service", () => {
         },
       ]);
 
+      (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([
+        { channelId: "same-invalid-date", totalMessages: 2 },
+      ]);
       const result = await getFollowedChannels("viewer-invalid-date");
 
       expect(result).toHaveLength(1);

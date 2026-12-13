@@ -602,7 +602,25 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
       });
     }
 
-    const existingRows = await prisma.viewerChannelSummary.findMany({
+    await prisma.$transaction(
+      async (tx) => {
+        const eligible = await lockViewerEligible(tx, viewerId);
+        if (!eligible) {
+          return;
+        }
+        // 第 6 輪審查 KE：鎖後重讀 lifetime messageCount，避免清除訊息
+        // 後把鎖前算出的舊值寫回 summary
+        const lifetimeRows = await tx.viewerChannelLifetimeStats.findMany({
+          where: { viewerId },
+          select: { channelId: true, totalMessages: true },
+        });
+        const lifetimeByChannel = new Map(
+          lifetimeRows.map((r) => [r.channelId, r.totalMessages])
+        );
+        for (const row of nextRows.values()) {
+          row.messageCount = lifetimeByChannel.get(row.channelId) ?? 0;
+        }
+    const existingRows = await tx.viewerChannelSummary.findMany({
       where: { viewerId },
       select: {
         channelId: true,
@@ -648,12 +666,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
     // 第 6 輪審查 EV：寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
     // （M6 invariant）；刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
     // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
-    await prisma.$transaction(
-      async (tx) => {
-        const eligible = await lockViewerEligible(tx, viewerId);
-        if (!eligible) {
-          return;
-        }
+
     for (let i = 0; i < deletes.length; i += SQLITE_IN_CHUNK_SIZE) {
       const deleteChunk = deletes.slice(i, i + SQLITE_IN_CHUNK_SIZE);
       await tx.$executeRaw(Prisma.sql`
