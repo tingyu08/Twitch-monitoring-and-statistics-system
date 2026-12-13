@@ -3,6 +3,7 @@ import * as esmImportUtils from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
 import { prisma } from "../../db/prisma";
 import { encryptToken } from "../../utils/crypto.utils";
+import { revokePlainTokensBestEffort } from "../twitch-token-revocation";
 
 const mockUsersApi = {
   getUserByName: jest.fn(),
@@ -48,6 +49,10 @@ jest.mock("../../db/prisma", () => ({
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   },
+}));
+
+jest.mock("../twitch-token-revocation", () => ({
+  revokePlainTokensBestEffort: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../utils/crypto.utils", () => ({
@@ -511,6 +516,33 @@ describe("TwurpleHelixService", () => {
         "Twurple Helix",
         expect.stringContaining("Token 已自動刷新")
       );
+    });
+
+    // 第 6 輪審查 IO（GK regression）：列已刪除（count 0）撤銷新 token
+    it("revokes refreshed token when token row was deleted (GK)", async () => {
+      const tokenInfo = {
+        accessToken: "access-token",
+        refreshToken: "refresh-token",
+        expiresAt: new Date(Date.now() + 120_000),
+        tokenId: "token-deleted",
+      };
+      await twurpleHelixService.getFollowedChannels("user-deleted", undefined, tokenInfo);
+      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+        onRefresh: jest.Mock;
+      };
+      const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
+        userId: string,
+        tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
+      ) => Promise<void>;
+      (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await onRefreshCallback("ignored-user", {
+        accessToken: "new-access",
+        refreshToken: "new-refresh",
+        expiresIn: 120,
+      });
+
+      expect(revokePlainTokensBestEffort).toHaveBeenCalledWith("new-access", "new-refresh");
     });
 
     it("persists refreshed token data when refresh callback succeeds", async () => {

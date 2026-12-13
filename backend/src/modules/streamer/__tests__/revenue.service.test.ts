@@ -58,6 +58,10 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
+jest.mock("../../../services/twitch-token-revocation", () => ({
+  revokePlainTokensBestEffort: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("../../../utils/logger", () => ({
   logger: {
     info: jest.fn(),
@@ -74,6 +78,7 @@ import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../../../utils/dynamic-import";
 import { RevenueService } from "../revenue.service";
 import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
+import { revokePlainTokensBestEffort } from "../../../services/twitch-token-revocation";
 
 describe("RevenueService", () => {
   let service: RevenueService;
@@ -679,6 +684,43 @@ describe("RevenueService", () => {
     expect(decryptToken).toHaveBeenCalledWith("enc-access");
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledTimes(1);
     expect(encryptToken).toHaveBeenCalledWith("new-a");
+
+    process.env.TWITCH_CLIENT_ID = prevId;
+    process.env.TWITCH_CLIENT_SECRET = prevSecret;
+  });
+
+  // 第 6 輪審查 IO（GK regression）：列已刪除（count 0）撤銷新 token
+  it("revokes refreshed token when token row was deleted (GK)", async () => {
+    const prevId = process.env.TWITCH_CLIENT_ID;
+    const prevSecret = process.env.TWITCH_CLIENT_SECRET;
+    process.env.TWITCH_CLIENT_ID = "cid";
+    process.env.TWITCH_CLIENT_SECRET = "secret";
+
+    let refreshCb: ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>) | undefined;
+    class FakeAuth {
+      onRefresh = jest.fn((cb: any) => {
+        refreshCb = cb;
+      });
+      addUserForToken = jest.fn().mockResolvedValue(undefined);
+    }
+    class FakeApi {
+      subscriptions = {
+        getSubscriptions: jest.fn().mockResolvedValue({ data: [{ tier: "1000" }] }),
+        getSubscriptionsPaginated: jest.fn(),
+      };
+    }
+    (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await (service as any).fetchSubscriptionsWithTwurple("b-deleted", {
+      id: "token-deleted",
+      accessToken: "enc-access",
+      refreshToken: "enc-refresh",
+    });
+    await refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
+
+    expect(revokePlainTokensBestEffort).toHaveBeenCalledWith("new-a", "new-r");
 
     process.env.TWITCH_CLIENT_ID = prevId;
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
