@@ -14,3 +14,10 @@ export const updateTokenStatusSchema = {
     reason: z.string().max(500).optional(),
   }),
 };
+
+// POST /api/admin/tokens/:tokenId/validate - 驗證單個 Token（IR）
+export const validateTokenSchema = {
+  params: z.object({
+    tokenId: z.string().uuid(),
+  }),
+};

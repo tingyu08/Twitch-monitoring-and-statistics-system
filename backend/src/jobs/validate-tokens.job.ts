@@ -137,12 +137,14 @@ export async function validateSingleToken(tokenId: string): Promise<{
   isValid: boolean;
   status: string;
   message: string;
+  notFound?: boolean;
 }> {
   const result = await tokenValidationService.validateAndUpdateToken(tokenId);
   return {
     isValid: result.isValid,
     status: result.status,
     message: result.message,
+    notFound: result.notFound,
   };
 }
 

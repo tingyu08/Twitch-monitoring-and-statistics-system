@@ -111,7 +111,7 @@ router.post("/recover-invalid", async (_req: Request, res: Response) => {
  * POST /api/admin/tokens/:tokenId/validate
  * 驗證單個 Token
  */
-router.post("/:tokenId/validate", async (req: Request, res: Response) => {
+router.post("/:tokenId/validate", validateRequest(schemas.validateTokenSchema), async (req: Request, res: Response) => {
   try {
     const tokenId = getSingleStringValue(req.params.tokenId);
 
@@ -120,6 +120,11 @@ router.post("/:tokenId/validate", async (req: Request, res: Response) => {
     }
 
     const result = await validateSingleToken(tokenId);
+
+    // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
+    if (result.notFound) {
+      return res.status(404).json({ success: false, error: "Token not found" });
+    }
 
     res.json({
       success: true,

@@ -39,6 +39,8 @@ interface ValidationResult {
    * 只有 401 才是真正的驗證失敗。
    */
   transient: boolean;
+  /** 第 6 輪審查 IR：token 列不存在，admin 路由據此回 404 */
+  notFound?: boolean;
 }
 
 interface TwitchValidateResponse {
@@ -212,6 +214,7 @@ class TokenValidationService {
         message: "Token not found in database",
         shouldRetry: false,
         transient: false,
+        notFound: true,
       };
     }
 
