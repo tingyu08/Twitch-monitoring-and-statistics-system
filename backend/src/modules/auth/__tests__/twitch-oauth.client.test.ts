@@ -53,18 +53,26 @@ describe("TwitchOAuthClient", () => {
       await expect(client.getAccessToken("c")).rejects.toThrow();
     });
 
-    it("should retry on timeout and then succeed", async () => {
+    // 第 6 輪審查 JL：授權碼只能用一次，逾時不重試（可能已被 Twitch 處理）
+    it("should not retry authorization code exchange on timeout", async () => {
+      mockedAxios.post.mockRejectedValueOnce({
+        isAxiosError: true,
+        code: "ECONNABORTED",
+        message: "timeout of 10000ms exceeded",
+      });
+
+      await expect(client.getAccessToken("code-retry")).rejects.toBeDefined();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("should retry authorization code exchange on pre-send DNS error", async () => {
       mockedAxios.post
-        .mockRejectedValueOnce({
-          isAxiosError: true,
-          code: "ECONNABORTED",
-          message: "timeout of 10000ms exceeded",
-        })
+        .mockRejectedValueOnce({ isAxiosError: true, code: "ENOTFOUND", message: "dns" })
         .mockResolvedValueOnce({
           data: { access_token: "at2", refresh_token: "rt2", expires_in: 3600 },
         });
 
-      const res = await client.getAccessToken("code-retry");
+      const res = await client.getAccessToken("code-dns");
       expect(res.access_token).toBe("at2");
       expect(mockedAxios.post).toHaveBeenCalledTimes(2);
     });
@@ -79,16 +87,14 @@ describe("TwitchOAuthClient", () => {
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
 
-    it("should retry on 429 response and then succeed", async () => {
-      mockedAxios.post
-        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
-        .mockResolvedValueOnce({
-          data: { access_token: "at429", refresh_token: "rt429", expires_in: 3600 },
-        });
+    it("should not retry authorization code exchange on 429", async () => {
+      mockedAxios.post.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 429 },
+      });
 
-      const res = await client.getAccessToken("retry429");
-      expect(res.access_token).toBe("at429");
-      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      await expect(client.getAccessToken("retry429")).rejects.toBeDefined();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
 
   });
