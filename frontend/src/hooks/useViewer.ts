@@ -141,6 +141,12 @@ export function useChannelDetail(
     queryFn: () => viewerApi.getChannelDetailAll(channelId, days, customRange),
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）
     gcTime: 10 * 60 * 1000, // 10 分鐘後清除快取
+    // 第 6 輪審查 JN：全域 refetchOnMount:false 讓 staleTime 失效，
+    // 重新進入詳細頁不重抓。覆寫為 true（過 staleTime 才抓）並
+    // 停留頁面時每 60 秒更新
+    refetchOnMount: true,
+    refetchInterval: 60 * 1000,
+    refetchIntervalInBackground: false,
     enabled: !!channelId, // 只有在有 channelId 時才執行查詢
     // 第 6 輪審查 BL：切換時間範圍時保留上一個範圍的資料（isPlaceholderData=true），
     // 頁面不再整頁 spinner 重掛。只在同一頻道內保留，換頻道不能顯示別台的資料。
