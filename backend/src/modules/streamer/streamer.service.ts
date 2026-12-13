@@ -785,7 +785,8 @@ export async function getChannelGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
   const cacheKey = `channel:${channelId}:gameStats:${range}`;
-  return cacheManager.getOrSet(
+  // 第 6 輪審查 JI：掛 channel: tag，JC 開台/下播失效能一起清到
+  return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
       const now = new Date();
@@ -796,7 +797,8 @@ export async function getChannelGameStats(
 
       return getGameStatsByChannelId(channelId, cutoffDate);
     },
-    300
+    300,
+    [`channel:${channelId}`]
   );
 }
 
@@ -826,7 +828,8 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
   const cacheKey = `channel:${channelId}:gameStatsAndTrends:range:${startDate
     .toISOString()
     .slice(0, 10)}:${endDateExclusive.toISOString().slice(0, 10)}`;
-  return cacheManager.getOrSet(
+  // 第 6 輪審查 JI：掛 channel: tag，JC 開台/下播失效能一起清到
+  return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
       const [gameStats, sessions] = await Promise.all([
@@ -854,7 +857,8 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
         viewerTrends: buildViewerTrendsFromSessions(sessions),
       };
     },
-    300
+    300,
+    [`channel:${channelId}`]
   );
 }
 

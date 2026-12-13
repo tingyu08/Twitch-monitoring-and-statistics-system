@@ -20,6 +20,30 @@ const healthRoutes = Router();
 let lastDbCheckTime = 0;
 let lastDbCheckSuccess = false;
 const DB_CHECK_CACHE_MS = 30 * 1000; // 30 秒快取
+// 第 6 輪審查 JJ：失敗也短暫快取 + single-flight，DB 故障時公開
+// /api/health 不會每請求新開查詢塞爆連線池佇列
+const DB_CHECK_FAILURE_CACHE_MS = 5 * 1000;
+let dbCheckInFlight: Promise<void> | null = null;
+
+function runDbCheck(): Promise<void> {
+  if (!dbCheckInFlight) {
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("DB check timeout")), 5000)
+    );
+    dbCheckInFlight = Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      timeoutPromise,
+    ]).then(
+      (): void => undefined,
+      (error: unknown) => {
+        throw error;
+      }
+    ).finally(() => {
+      dbCheckInFlight = null;
+    });
+  }
+  return dbCheckInFlight;
+}
 
 /**
  * 第 6 輪審查 CN：degraded 每次即時計算。除了啟動失敗的元件，production 下
@@ -61,6 +85,17 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
     const now = Date.now();
 
+    // JJ：失敗結果快取 5 秒，期間直接回 503 不打 DB
+    if (!lastDbCheckSuccess && now - lastDbCheckTime < DB_CHECK_FAILURE_CACHE_MS) {
+      return res.status(503).json({
+        status: "unhealthy",
+        degraded: computeDegraded(),
+        timestamp: new Date().toISOString(),
+        error: "Database connection failed",
+        cached: true,
+      });
+    }
+
     // 如果快取還有效，使用快取結果
     if (now - lastDbCheckTime < DB_CHECK_CACHE_MS && lastDbCheckSuccess) {
       return res.json({
@@ -72,13 +107,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
       });
     }
 
-    // 檢查資料庫連線（設定超時）
-    const dbCheckPromise = prisma.$queryRaw`SELECT 1`;
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("DB check timeout")), 5000)
-    );
-
-    await Promise.race([dbCheckPromise, timeoutPromise]);
+    await runDbCheck();
 
     // 更新快取
     lastDbCheckTime = now;
@@ -93,6 +122,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     });
   } catch (error) {
     lastDbCheckSuccess = false;
+    lastDbCheckTime = Date.now();
 
     // 第 2 輪審查 L1：不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
     // DB 主機和埠；真正的錯誤只寫 log。deploy.sh 只看 r.ok，不受影響。
