@@ -596,6 +596,64 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
+  // 第 6 輪審查 JP（JK regression）：A 逾時、B 共用 entry 成功，不送 PART
+  it("shared pending join: timed-out caller does not PART after later caller succeeds (JK)", async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TwurpleChatService();
+      let resolveJoin: () => void = () => undefined;
+      const join = jest.fn(
+        () => new Promise<void>((resolve) => { resolveJoin = resolve; })
+      );
+      const part = jest.fn();
+      (service as any).chatClient = { join, part, quit: jest.fn() };
+
+      const aPromise = service.joinChannel("shared");
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(aPromise).resolves.toBe(false);
+
+      const bPromise = service.joinChannel("shared");
+      resolveJoin();
+      await jest.advanceTimersByTimeAsync(0);
+      await expect(bPromise).resolves.toBe(true);
+      // setImmediate 的 PART 判斷
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(join).toHaveBeenCalledTimes(1);
+      expect(part).not.toHaveBeenCalled();
+      expect(service.getStatus().channels).toContain("shared");
+      await service.disconnect();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // 第 6 輪審查 JP（JA regression）：單一呼叫者逾時、晚到成功、未追蹤要 PART
+  it("late join success after timeout parts untracked channel (JA)", async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TwurpleChatService();
+      let resolveJoin: () => void = () => undefined;
+      const join = jest.fn(
+        () => new Promise<void>((resolve) => { resolveJoin = resolve; })
+      );
+      const part = jest.fn();
+      (service as any).chatClient = { join, part, quit: jest.fn() };
+
+      const aPromise = service.joinChannel("late");
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(aPromise).resolves.toBe(false);
+
+      resolveJoin();
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(part).toHaveBeenCalledWith("late");
+      await service.disconnect();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("extract helpers return null on malformed payloads", async () => {
     const service = new TwurpleChatService();
 
@@ -1682,6 +1740,41 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         obtainmentTimestamp: Date.now(),
       })
     ).resolves.toBeUndefined();
+    await service.disconnect();
+  });
+
+  // 第 6 輪審查 JP（JM regression）：onRefresh DB 失敗不外拋、只記 log
+  it("onRefresh DB failure is caught and logged, not unhandled (JM)", async () => {
+    const service = new TwurpleChatService();
+    let onRefresh: ((userId: string, data: unknown) => Promise<void>) | undefined;
+    const provider = {
+      onRefresh: jest.fn((cb: (userId: string, data: unknown) => Promise<void>) => {
+        onRefresh = cb;
+      }),
+      onRefreshFailure: jest.fn(),
+      addUserForToken: jest.fn().mockResolvedValue(undefined),
+    };
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
+    });
+    (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("permission denied"), { code: "P2002" })
+    );
+
+    await service.initialize();
+    await expect(
+      onRefresh!("user-1", {
+        accessToken: "na",
+        refreshToken: "nr",
+        expiresIn: 3600,
+        obtainmentTimestamp: Date.now(),
+      })
+    ).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalledWith(
+      "Twurple Chat",
+      "刷新後 Token 寫入 DB 失敗",
+      expect.any(Error)
+    );
     await service.disconnect();
   });
 
