@@ -107,7 +107,8 @@ export default function ViewerChannelStatsPage() {
   // 第 6 輪審查 CD：目前範圍成功載入（非 placeholder、無錯誤）就記下來
   useEffect(() => {
     if (stats && !isPlaceholderData && !queryError) {
-      setRangeError(null);
+      // KF：不可在此清 rangeError，退回成功範圍的 render 會立刻清掉
+      // 剛顯示的載入失敗訊息；只在使用者換範圍時清（handleRangeChange）
       setLastGoodRange((prev) =>
         prev && prev.timeRange === timeRange && prev.customRange === customRange
           ? prev
