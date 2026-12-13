@@ -478,7 +478,9 @@ export async function redisTagAddKeys(
   keys: string[],
   ttlSeconds: number
 ): Promise<void> {
-  const client = getHealthyRedisClient();
+  // 第 6 輪審查 JX：tag 寫入被略過/失敗時 value 已在 Redis 但不在
+  // tag 索引，失效刪不到。比照失效命令：跳過或失敗都 bump 世代。
+  const client = getClientForInvalidation();
   if (!client || keys.length === 0) return;
 
   // 與 redisSetJson 相同的下限，tag 成員到期時間 >= 對應 cache key 的到期時間
@@ -497,7 +499,7 @@ export async function redisTagAddKeys(
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
+    markInvalidationFailure();
     logger.warn("Redis", `Redis tag add failed for tag=${redactCacheKeyForLog(tag)}`, error);
   }
 }

@@ -824,7 +824,7 @@ export class RevenueService {
         };
 
         // 第 6 輪審查 BU：staleKey 只寫成功查到的真值
-        cacheManager.set(staleKey, payload, CacheTTL.MEDIUM);
+        cacheManager.setWithTags(staleKey, payload, CacheTTL.MEDIUM, [`streamer:${streamerId}`]); // JY：刪帳 tag 失效清得到
         return payload;
       },
       CacheTTL.SHORT,

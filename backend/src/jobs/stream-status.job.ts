@@ -16,6 +16,7 @@ import { chatListenerManager } from "../services/chat-listener-manager";
 import { computeFinalAvgViewers, finalAvgViewersData } from "../services/stream-session-avg";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { WriteGuardKeys } from "../constants";
+import { cacheManager } from "../utils/cache-manager";
 import {
   recordJobFailure,
   recordJobSuccess,
@@ -354,7 +355,7 @@ export class StreamStatusJob {
           // 第 6 輪審查 BN：兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
           // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
           // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
-          await this.endStreamSession(activeSession, stream.startedAt);
+          await this.endStreamSession(activeSession, stream.startedAt, channel);
           result.endedSessions++;
           await this.createStreamSession(channel, stream);
           result.newSessions++;
@@ -366,7 +367,7 @@ export class StreamStatusJob {
         } else if (!isLive && activeSession) {
           // 已下播：結束 session (直接使用 activeSession 物件)
           if (STREAM_STATUS_WRITES_SESSION) {
-            await this.endStreamSession(activeSession);
+            await this.endStreamSession(activeSession, undefined, channel);
           }
           // 釋放 listener slot
           await chatListenerManager.stopListening(channel.channelName);
@@ -427,6 +428,7 @@ export class StreamStatusJob {
       where: { isMonitored: true },
       select: {
         id: true,
+        streamerId: true,
         twitchChannelId: true,
         channelName: true,
         isLive: true,
@@ -610,7 +612,7 @@ export class StreamStatusJob {
    * 建立新的 StreamSession（優化版：減少 DB 查詢）
    */
   private async createStreamSession(
-    channel: { id: string; channelName: string },
+    channel: { id: string; channelName: string; streamerId?: string | null },
     stream: {
       id: string;
       title: string;
@@ -700,10 +702,13 @@ export class StreamStatusJob {
 
     if (abortedUnmonitored) {
       logger.debug("JOB", `頻道已停用，略過 session 建立：${channel.channelName}`);
-    } else if (isGenuinelyNew) {
-      logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
     } else {
-      logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);
+      await this.invalidateSessionCaches(channel.id, channel.streamerId);
+      if (isGenuinelyNew) {
+        logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
+      } else {
+        logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);
+      }
     }
   }
 
@@ -774,9 +779,25 @@ export class StreamStatusJob {
   /**
    * 結束 StreamSession（優化版：直接更新）
    */
+  /** 第 6 輪審查 JW：session 建立/結束後清 channel/streamer 快取 */
+  private async invalidateSessionCaches(
+    channelId: string,
+    streamerId?: string | null
+  ): Promise<void> {
+    try {
+      await cacheManager.invalidateTag(`channel:${channelId}`);
+      if (streamerId) {
+        await cacheManager.invalidateTag(`streamer:${streamerId}`);
+      }
+    } catch (error) {
+      logger.warn("JOB", "失效 session 相關快取失敗", error);
+    }
+  }
+
   private async endStreamSession(
     activeSession: { id: string; startedAt: Date },
-    endedAtOverride?: Date
+    endedAtOverride?: Date,
+    channel?: { id: string; streamerId?: string | null }
   ): Promise<void> {
     // 第 6 輪審查 BN：重開台切分時以新場次 startedAt 結束舊 session；
     // 不得早於舊 session 的 startedAt（避免負時長）。
@@ -804,6 +825,9 @@ export class StreamStatusJob {
       "JOB",
       `下播: Session ${activeSession.id} (${Math.floor(durationSeconds / 60)} 分鐘)`
     );
+    if (channel) {
+      await this.invalidateSessionCaches(channel.id, channel.streamerId);
+    }
   }
 }
 
