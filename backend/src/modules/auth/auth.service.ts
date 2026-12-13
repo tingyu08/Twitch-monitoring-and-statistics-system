@@ -269,7 +269,8 @@ export async function handleStreamerTwitchCallback(
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。
   // 直接刪 key（格式見 viewer-message.repository 的 CacheKeys.viewerLookup），
   // 不 import repository 以免循環依賴。
-  cacheManager.delete(`lookup:viewer:${user.id}`);
+  // 第 6 輪審查 KH：lookup 失效移到 tx commit 後（見下方），
+  // consentedAt 補寫前刪會讓並行訊息把 null sentinel 寫回存活 10 分鐘
 
   // 4. Token 處理：簡化流程，先刪除舊 token 再建立新的（減少查詢）
 
@@ -345,6 +346,8 @@ export async function handleStreamerTwitchCallback(
     },
     { maxWait: 5000, timeout: 15000 }
   );
+
+  cacheManager.delete(`lookup:viewer:${user.id}`);
 
   const result = { streamerRecord, viewerRecord };
 

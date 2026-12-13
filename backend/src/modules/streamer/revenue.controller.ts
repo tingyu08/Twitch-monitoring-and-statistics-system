@@ -184,8 +184,19 @@ export class RevenueController {
         timeoutId = setTimeout(() => reject(new Error("SYNC_TIMEOUT")), SYNC_TIMEOUT_MS);
       });
 
+      const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
       try {
-        await Promise.race([revenueService.syncSubscriptionSnapshot(streamerId), timeoutPromise]);
+        await Promise.race([syncPromise, timeoutPromise]);
+      } catch (error) {
+        // 第 6 輪審查 KI：逾時回 504 後背景同步完成時再清一次快取，
+        // 避免期間回填的舊值留到 TTL 到期
+        if ((error as Error).message === "SYNC_TIMEOUT") {
+          void syncPromise.then(
+            () => cacheManager.deleteRevenueCache(streamerId),
+            (): void => undefined
+          );
+        }
+        throw error;
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
       }
