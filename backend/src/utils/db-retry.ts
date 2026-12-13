@@ -13,6 +13,8 @@ interface RetryOptions {
   backoffMultiplier?: number;
   jitterMs?: number;
   shouldRetry?: (error: unknown) => boolean;
+  // 第 6 輪審查 IL：熱路徑呼叫端自己節流 log 時關閉內建 warn
+  silent?: boolean;
 }
 
 const DEFAULT_OPTIONS: Required<RetryOptions> = {
@@ -23,6 +25,7 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   jitterMs: 300,
   // 第 6 輪審查 HQ：以 error.code 分類，不再用 Turso 時代的訊息子字串
   shouldRetry: isTransientDbError,
+  silent: false,
 };
 
 /**
@@ -44,7 +47,7 @@ export async function retryDatabaseOperation<T>(
 
       // 如果不應該重試，或已達到最大重試次數，直接拋出錯誤
       if (!opts.shouldRetry(error) || attempt === opts.maxRetries) {
-        logger.warn(
+        if (!opts.silent) logger.warn(
           "DB Retry",
           `資料庫操作重試失敗 (attempt ${attempt + 1}/${opts.maxRetries + 1})，放棄重試: ${
             error instanceof Error ? error.message.substring(0, 120) : String(error)

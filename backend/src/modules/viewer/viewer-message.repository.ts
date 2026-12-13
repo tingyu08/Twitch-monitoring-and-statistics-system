@@ -426,7 +426,9 @@ export class ViewerMessageRepository {
             privacyConsent: { select: { collectChatMessages: true } },
           },
         }),
-      })).catch((error: unknown): null => {
+      }), // IL：熱路徑只重試 1 次短退避，flush 時會再解析；log 由節流 warn 負責
+      { maxRetries: 1, initialDelayMs: 100, maxDelayMs: 200, jitterMs: 50, silent: true }
+      ).catch((error: unknown): null => {
         // IJ：節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
         warnViewerLookupFailure(error);
         return null;
