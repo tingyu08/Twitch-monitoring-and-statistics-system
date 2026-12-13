@@ -46,6 +46,9 @@ export class ChatListenerManager {
   // 第 6 輪審查 HW：同一頻道的 requestListen/stopListening 序列化，
   // 避免 rejoin 飛行中被 stop 刪 map、join 完成後 bot 永久留在頻道
   private channelOps: Map<string, Promise<unknown>> = new Map();
+  // 第 6 輪審查 JT：join 前同步預留名額，不同頻道並行 requestListen
+  // 不可越過每實例上限
+  private reservedSlots = 0;
 
   private serializeChannelOp<T>(channelName: string, op: () => Promise<T>): Promise<T> {
     const key = channelName.toLowerCase().replace(/^#/, "");
@@ -157,8 +160,8 @@ export class ChatListenerManager {
       return true;
     }
 
-    // 檢查是否超過最大限制
-    if (this.channels.size >= MAX_CHANNELS_PER_INSTANCE) {
+    // 檢查是否超過最大限制（JT：含預留名額）
+    if (this.channels.size + this.reservedSlots >= MAX_CHANNELS_PER_INSTANCE) {
       // 嘗試移除優先級最低的離線頻道
       const removed = await this.evictLowestPriorityChannel();
       if (!removed) {
@@ -170,7 +173,8 @@ export class ChatListenerManager {
       }
     }
 
-    // 加入頻道
+    // 加入頻道（JT：await 前同步預留，finally 釋放）
+    this.reservedSlots += 1;
     try {
       const joined = await twurpleChatService.joinChannel(normalizedName);
       if (!joined) {
@@ -194,6 +198,8 @@ export class ChatListenerManager {
     } catch (error) {
       logger.error("ListenerManager", `加入頻道失敗：${normalizedName}`, error);
       return false;
+    } finally {
+      this.reservedSlots -= 1;
     }
   }
 
