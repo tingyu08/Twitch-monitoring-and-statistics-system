@@ -58,7 +58,7 @@ export class TwurpleChatService {
   private connectionGeneration = 0;
   // 第 6 輪審查 JD：同頻道 in-flight join 共用同一 promise，
   // 避免逾時晚到 PART 把後來 join 追蹤中的頻道踢掉
-  private pendingJoins: Map<string, { promise: Promise<void>; generation: number }> = new Map();
+  private pendingJoins: Map<string, { promise: Promise<void>; generation: number; waiters: number; claimed: boolean }> = new Map();
   // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
@@ -623,7 +623,7 @@ export class TwurpleChatService {
     let entry = this.pendingJoins.get(channelName);
     if (!entry || entry.generation !== this.connectionGeneration) {
       const promise = this.chatClient.join(channelName);
-      entry = { promise, generation: this.connectionGeneration };
+      entry = { promise, generation: this.connectionGeneration, waiters: 0, claimed: false };
       this.pendingJoins.set(channelName, entry);
       const clear = (): void => {
         if (this.pendingJoins.get(channelName) === entry) {
@@ -633,22 +633,36 @@ export class TwurpleChatService {
       void promise.then(clear, clear);
     }
     const joinPromise = entry.promise;
+    // 第 6 輪審查 JK：共用 entry 的呼叫者計數，PART 只在無人等待時送
+    entry.waiters += 1;
     try {
       await withTimeout(joinPromise, 15_000, `join ${channelName} timed out`);
+      entry.claimed = true;
+      entry.waiters -= 1;
     } catch (error) {
+      entry.waiters -= 1;
       // JA/JD/JF：逾時後排隊中的 JOIN 重連後仍會送出成功；晚到成功
       // 且頻道未被追蹤、也沒有更新的 join entry 時才 PART（clear 先
       // 執行刪 entry，所以 entry 不存在也算沒有更新的 join）
       void joinPromise.then(
         () => {
-          const current = this.pendingJoins.get(channelName);
-          if (!this.channels.has(channelName) && (!current || current === entry)) {
-            try {
-              this.chatClient?.part(channelName);
-            } catch {
-              // PART 已同步送出，忽略
+          // JK：延到下一個 macrotask 再判斷，讓共用 entry 的成功呼叫者
+          // 先完成 channels.add / claimed，避免 PART 誤踢
+          setImmediate(() => {
+            const current = this.pendingJoins.get(channelName);
+            if (
+              !this.channels.has(channelName) &&
+              !entry.claimed &&
+              entry.waiters === 0 &&
+              (!current || current === entry)
+            ) {
+              try {
+                this.chatClient?.part(channelName);
+              } catch {
+                // PART 已同步送出，忽略
+              }
             }
-          }
+          });
         },
         (): void => undefined
       );
