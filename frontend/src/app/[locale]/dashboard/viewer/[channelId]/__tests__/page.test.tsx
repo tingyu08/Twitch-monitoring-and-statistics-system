@@ -102,11 +102,12 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const utils = render(
     <QueryClientProvider client={queryClient}>
       <ViewerChannelStatsPage />
     </QueryClientProvider>
   );
+  return { ...utils, queryClient };
 }
 
 describe("ViewerChannelStatsPage range errors", () => {
@@ -142,6 +143,20 @@ describe("ViewerChannelStatsPage range errors", () => {
     await user.click(screen.getByRole("radio", { name: "days90" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(mockGetChannelDetailAll).toHaveBeenLastCalledWith("ch1", 90, null);
+  });
+
+  // 第 6 輪審查 KB（JU regression）：背景重抓失敗保留畫面
+  it("keeps stats when background refetch fails (JU)", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
+    const { queryClient } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+
+    mockGetChannelDetailAll.mockRejectedValue(new Error("boom"));
+    await queryClient.refetchQueries();
+
+    expect(screen.getByText("12")).toBeInTheDocument();
+    expect(screen.queryByText("channel.backToDashboard")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "days30" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("shows the full-page error when the first load fails", async () => {

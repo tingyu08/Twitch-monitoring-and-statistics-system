@@ -3,6 +3,7 @@ import { prisma } from "../../db/prisma";
 import { unifiedTwitchService } from "../../services/unified-twitch.service";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { cacheManager } from "../../utils/cache-manager";
 
 jest.mock("node-cron", () => ({
   __esModule: true,
@@ -62,6 +63,9 @@ jest.mock("../../constants", () => ({
     STREAM_SESSION_UPDATE: "b",
     STREAM_SESSION_END: "c",
   },
+}));
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -317,6 +321,8 @@ describe("StreamStatusJob resilience", () => {
     const result = await job.execute();
 
     expect(result.endedSessions).toBe(1);
+    // 第 6 輪審查 KB（JW regression）：session 結束清 channel tag
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:c1");
     expect(prisma.streamMetric.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { streamSessionId: "s1" } })
     );

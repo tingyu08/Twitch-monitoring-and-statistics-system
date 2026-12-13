@@ -170,6 +170,34 @@ describe("ChatListenerManager", () => {
     expect(twurpleChatService.joinChannel).toHaveBeenCalledWith("new-channel");
   });
 
+  // 第 6 輪審查 KB（JT regression）：只剩 1 名額時並行兩頻道只有一個 join
+  it("concurrent requestListen respects reserved slots (JT)", async () => {
+    for (let i = 0; i < 79; i += 1) {
+      (manager as any).channels.set(`c${i}`, {
+        channelName: `c${i}`,
+        isLive: true,
+        lastActivity: new Date(),
+        priority: 1,
+        viewerCount: 0,
+      });
+    }
+    let resolveJoin: (v: boolean) => void = () => undefined;
+    (twurpleChatService.joinChannel as jest.Mock).mockImplementation(
+      () => new Promise<boolean>((resolve) => { resolveJoin = resolve; })
+    );
+
+    const first = manager.requestListen("first-new", { isLive: true });
+    const second = manager.requestListen("second-new", { isLive: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(twurpleChatService.joinChannel).toHaveBeenCalledTimes(1);
+    resolveJoin(true);
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(false);
+    expect((manager as any).reservedSlots).toBe(0);
+  });
+
   it("requestListen handles joinChannel failure", async () => {
     (twurpleChatService.joinChannel as jest.Mock).mockResolvedValueOnce(false);
 
