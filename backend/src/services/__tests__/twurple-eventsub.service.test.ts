@@ -149,6 +149,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   const db = prisma as unknown as { channel: { findMany: jest.Mock } };
   type Stoppable = { stop: jest.Mock };
   let revokeHandler: (subscription: unknown, status: string) => void;
+  let createFailureHandler: (subscription: unknown, error: Error) => void;
   let created: Array<{ topic: string; channelId: string; sub: Stoppable }>;
 
   const makeSubscriber = (topic: string) =>
@@ -166,7 +167,9 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       onRevoke: jest.fn((handler) => {
         revokeHandler = handler;
       }),
-      onSubscriptionCreateFailure: jest.fn(),
+      onSubscriptionCreateFailure: jest.fn((handler) => {
+        createFailureHandler = handler;
+      }),
       onStreamOnline: makeSubscriber("stream.online"),
       onStreamOffline: makeSubscriber("stream.offline"),
       onChannelUpdate: makeSubscriber("channel.update"),
@@ -192,6 +195,34 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     service.subscriptionObjects.clear();
     service.pendingTopicResubscribe.clear();
     jest.useRealTimers();
+  });
+
+  // 第 6 輪審查 KA（JV regression）：暫時性建立失敗排補訂，409/403 不排
+  it("create failure 5xx resubscribes topic, 409/403 do not (JV)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1" },
+    ]);
+    service.subscribedChannels.add("b1");
+
+    createFailureHandler(
+      { id: "channel.cheer.b1" },
+      Object.assign(new Error("boom"), { statusCode: 503 })
+    );
+    await jest.advanceTimersByTimeAsync(60_000);
+    await service.reconcilePromise;
+    expect(created.filter((c) => c.topic === "channel.cheer")).toHaveLength(1);
+
+    created = [];
+    createFailureHandler(
+      { id: "channel.cheer.b1" },
+      Object.assign(new Error("exists"), { statusCode: 409 })
+    );
+    createFailureHandler(
+      { id: "stream.online.b1" },
+      Object.assign(new Error("forbidden"), { statusCode: 403 })
+    );
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(created).toHaveLength(0);
   });
 
   it("coalesces many retryable revokes into a single reconcile", async () => {

@@ -595,6 +595,14 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     expect(mockInstance.incr).toHaveBeenCalled();
   });
 
+  // 第 6 輪審查 KA（JX regression）：tag 寫入失敗 bump 世代
+  it("tag add failure bumps cache generation (JX)", async () => {
+    mockInstance.eval = jest.fn().mockRejectedValue(new Error("eval down"));
+    mockInstance.incr.mockClear();
+    await rc.redisTagAddKeys("viewer:x", ["k1"], 60);
+    expect(mockInstance.incr).toHaveBeenCalledWith("bmad:cache-gen");
+  });
+
   it("circuit enters half-open after breaker window", async () => {
     jest.useFakeTimers();
 
