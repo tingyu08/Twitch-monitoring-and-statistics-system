@@ -107,6 +107,7 @@ export default function ViewerChannelStatsPage() {
   // 第 6 輪審查 CD：目前範圍成功載入（非 placeholder、無錯誤）就記下來
   useEffect(() => {
     if (stats && !isPlaceholderData && !queryError) {
+      setRangeError(null);
       setLastGoodRange((prev) =>
         prev && prev.timeRange === timeRange && prev.customRange === customRange
           ? prev
@@ -115,9 +116,11 @@ export default function ViewerChannelStatsPage() {
     }
   }, [stats, isPlaceholderData, queryError, timeRange, customRange]);
 
-  // 第 6 輪審查 CD：載入失敗且有可退回的範圍 → 退回並顯示行內錯誤
+  // 第 6 輪審查 CD/JU：載入失敗且有可退回的範圍 → 退回並顯示行內錯誤。
+  // 背景重抓失敗但已有資料（非 placeholder）不退回、不整頁錯誤。
   useEffect(() => {
     if (!queryError || !lastGoodRange) return;
+    if (result && !isPlaceholderData) return;
     setRangeError(t("timeRange.loadFailed"));
     setTimeRange(lastGoodRange.timeRange);
     setCustomRange(lastGoodRange.customRange);
@@ -165,7 +168,8 @@ export default function ViewerChannelStatsPage() {
     );
   }
 
-  if (error || !stats) {
+  // JU：有資料時背景重抓失敗不整頁錯誤，保留統計畫面等下一輪輪詢
+  if (!stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary">
         <p className="text-red-500 dark:text-red-400 mb-6 text-xl">
