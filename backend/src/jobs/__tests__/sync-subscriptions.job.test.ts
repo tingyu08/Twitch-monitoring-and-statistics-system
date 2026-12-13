@@ -34,7 +34,6 @@ jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-jest.mock("../job-error-tracker", () => ({ captureJobError: jest.fn() }));
 jest.mock("../../utils/db-retry", () => ({
   retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()),
 }));

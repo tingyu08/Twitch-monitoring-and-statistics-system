@@ -585,6 +585,27 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     expect(stats.openedCount).toBeGreaterThan(0);
   });
 
+  // 第 6 輪審查 JG（JB/JE regression）：half-open probe 飛行中失效被跳過要 bump 世代
+  it("invalidation skipped during half-open probe bumps generation (JB)", async () => {
+    await rc.redisGetJson("k1");
+    await rc.redisGetJson("k2"); // circuit opens
+    expect(rc.getRedisCircuitBreakerStats().state).toBe("open");
+
+    // open 狀態失效不重複 bump
+    mockInstance.incr.mockClear();
+    await rc.redisDeleteKey("k1");
+    expect(mockInstance.incr).not.toHaveBeenCalled();
+
+    // 過熔斷窗，probe 飛行中（get 永不結束）
+    await new Promise((r) => setTimeout(r, 150));
+    mockInstance.get.mockImplementationOnce(() => new Promise(() => undefined));
+    void rc.redisGetJson("probe");
+    await Promise.resolve();
+
+    await rc.redisDeleteKey("k1");
+    expect(mockInstance.incr).toHaveBeenCalled();
+  });
+
   it("circuit enters half-open after breaker window", async () => {
     jest.useFakeTimers();
 

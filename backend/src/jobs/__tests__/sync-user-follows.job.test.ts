@@ -9,7 +9,6 @@ jest.mock("node-cron", () => ({
   default: { schedule: jest.fn(() => ({ stop: jest.fn() })) },
 }));
 
-jest.mock("../job-error-tracker", () => ({ captureJobError: jest.fn() }));
 jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

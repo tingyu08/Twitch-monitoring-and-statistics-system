@@ -18,7 +18,6 @@ jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-jest.mock("../job-error-tracker", () => ({ captureJobError: jest.fn() }));
 jest.mock("../../utils/job-circuit-breaker", () => ({
   shouldSkipForCircuitBreaker: jest.fn().mockReturnValue(false),
   recordJobSuccess: jest.fn(),

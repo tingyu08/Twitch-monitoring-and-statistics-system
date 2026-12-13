@@ -47,7 +47,6 @@ jest.mock("../../utils/memory-monitor", () => ({
   },
 }));
 
-jest.mock("../job-error-tracker", () => ({ captureJobError: jest.fn() }));
 jest.mock("../job-write-guard", () => ({
   runWithWriteGuard: jest.fn(async (_k: string, op: () => Promise<unknown>) => op()),
 }));
