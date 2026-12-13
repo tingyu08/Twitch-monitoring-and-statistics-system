@@ -74,23 +74,25 @@ describe("GameStatsChart", () => {
     });
   });
 
-  it("API 呼叫失敗時顯示錯誤狀態", async () => {
-    mockedStreamerApi.getStreamerGameStats.mockRejectedValue(
-      new Error("API Error")
-    );
+  // 第 6 輪審查 IP（II regression）：重試重新呼叫 API，成功後錯誤消失
+  it("API 失敗顯示錯誤，重試成功後渲染圖表", async () => {
+    mockedStreamerApi.getStreamerGameStats
+      .mockRejectedValueOnce(new Error("API Error"))
+      .mockResolvedValueOnce(mockGameStats);
 
     render(<GameStatsChart />);
 
     await waitFor(() => {
-      // ChartError renders an error title
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
     });
 
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "retry" }));
-    } catch {
-      // jsdom reload/navigation side effects are not implemented
-    }
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
+    });
+    expect(mockedStreamerApi.getStreamerGameStats).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("errorTitle")).not.toBeInTheDocument();
   });
 
   it("does not update state after unmount on success or failure", async () => {
