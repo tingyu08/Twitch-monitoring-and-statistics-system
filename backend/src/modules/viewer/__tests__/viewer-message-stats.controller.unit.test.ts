@@ -5,6 +5,10 @@ jest.mock("../viewer-message-stats.service", () => ({
   getViewerMessageStats: jest.fn(),
 }));
 
+jest.mock("../../../db/prisma", () => ({
+  prisma: { channel: { findUnique: jest.fn().mockResolvedValue({ id: "channel1" }) } },
+}));
+
 jest.mock("../../../utils/logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));

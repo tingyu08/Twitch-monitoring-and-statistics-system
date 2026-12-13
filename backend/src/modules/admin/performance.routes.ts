@@ -162,7 +162,7 @@ router.get("/queues", async (_req: Request, res: Response) => {
  */
 router.get("/queues/failed", async (req: Request, res: Response) => {
   try {
-    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)); // JR：小數 limit 讓 BullMQ ZRANGE 500
     const [revenue, exportJobs] = await Promise.all([
       revenueSyncQueue.getDiagnostics(limit),
       dataExportQueue.getDiagnostics(limit),

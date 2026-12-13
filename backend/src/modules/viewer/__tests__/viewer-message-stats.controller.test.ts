@@ -1,5 +1,8 @@
 // Mock 需在 import 前聲明
 jest.mock("../viewer-message-stats.service");
+jest.mock("../../../db/prisma", () => ({
+  prisma: { channel: { findUnique: jest.fn().mockResolvedValue({ id: "channel1" }) } },
+}));
 
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth: () => (req: any, _res: any, next: any) => {

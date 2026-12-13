@@ -4,6 +4,8 @@ import { logger } from "../../utils/logger";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
 import { getSingleStringValue } from "../../utils/request-values";
 import { parseStatsDate } from "../../utils/iso-date";
+import { MAX_STATS_RANGE_DAYS } from "../../constants";
+import { prisma } from "../../db/prisma";
 
 export class ViewerMessageStatsController {
   public getMessageStats = async (req: AuthRequest, res: Response) => {
@@ -27,11 +29,29 @@ export class ViewerMessageStatsController {
       // 第 6 輪審查 EX：有傳的日期先驗格式 + 年份範圍，非法回 400，
       // 不再讓超出範圍的年份進 service 後變 500。只傳一邊維持允許
       // （service 語意：缺 end 用現在、缺 start 用 end 往前 30 天）。
-      if (
-        (startDateStr && !parseStatsDate(startDateStr)) ||
-        (endDateStr && !parseStatsDate(endDateStr))
-      ) {
+      const parsedStart = startDateStr ? parseStatsDate(startDateStr) : null;
+      const parsedEnd = endDateStr ? parseStatsDate(endDateStr) : null;
+      if ((startDateStr && !parsedStart) || (endDateStr && !parsedEnd)) {
         return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
+      }
+
+      // 第 6 輪審查 JS：兩邊都有傳時比照 stats 端點驗範圍，不靜默改範圍
+      if (parsedStart && parsedEnd) {
+        if (parsedStart > parsedEnd) {
+          return res.status(400).json({ error: "startDate must be before endDate" });
+        }
+        if ((parsedEnd.getTime() - parsedStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
+          return res.status(400).json({ error: "Date range must not exceed 365 days" });
+        }
+      }
+
+      // JS：頻道不存在回 404，不回 200 假零資料並寫快取
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { id: true },
+      });
+      if (!channel) {
+        return res.status(404).json({ error: "Channel not found" });
       }
 
       const result = await getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr);
