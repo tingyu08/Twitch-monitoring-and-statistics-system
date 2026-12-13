@@ -211,7 +211,7 @@ describe("RevenueService", () => {
       },
       totalEstimatedRevenue: 28,
     });
-    expect(cacheManager.set).toHaveBeenCalled();
+    expect((cacheManager as any).setWithTags).toHaveBeenCalled();
   });
 
   it("getRevenueOverview returns stale cache (marked) on timeout", async () => {
