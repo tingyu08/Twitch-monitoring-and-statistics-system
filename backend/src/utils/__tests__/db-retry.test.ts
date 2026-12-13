@@ -15,6 +15,7 @@ jest.mock("../logger", () => ({
 }));
 
 import { retryDatabaseOperation } from "../db-retry";
+import { logger } from "../logger";
 
 describe("retryDatabaseOperation", () => {
   let randomSpy: jest.SpyInstance<number, []>;
@@ -70,6 +71,25 @@ describe("retryDatabaseOperation", () => {
 
     expect(op).toHaveBeenCalledTimes(3); // initial + 2 retries
     jest.useFakeTimers();
+  });
+
+  // 第 6 輪審查 IN（IL）：silent 時不打內建 warn
+  it("silent option suppresses built-in warn on final failure", async () => {
+    const error = Object.assign(new Error("Can't reach database server"), { code: "P1001" });
+    const op = jest.fn().mockRejectedValue(error);
+    (logger.warn as jest.Mock).mockClear();
+
+    const promise = retryDatabaseOperation(op, {
+      maxRetries: 1,
+      initialDelayMs: 10,
+      silent: true,
+    });
+    const assertion = expect(promise).rejects.toThrow("Can't reach database server");
+    await jest.advanceTimersByTimeAsync(1000);
+    await assertion;
+
+    expect(op).toHaveBeenCalledTimes(2);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("should not retry non-retryable errors", async () => {

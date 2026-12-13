@@ -761,7 +761,25 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(lookup).toEqual({ kind: "found", viewerId: "viewer-retry" });
     expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  // 第 6 輪審查 IN（IL regression）：持續失敗只打 2 次（maxRetries=1），
+  // 且不出現 db-retry 內建 warn（silent）
+  it("persistent DB failure calls findUnique exactly twice, no DB Retry warn (IL)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    (prisma.viewer.findUnique as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("Can't reach database server"), { code: "P1001" })
+    );
+    (logger.warn as jest.Mock).mockClear();
+
+    const promise = (repo as any).getCachedViewerId("tu-down");
+    await jest.advanceTimersByTimeAsync(5000);
+    await expect(promise).resolves.toEqual({ kind: "unknown" });
+
     expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
+    const warnCategories = (logger.warn as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(warnCategories).not.toContain("DB Retry");
   });
 
   it("returns cached viewer and channel ids without hitting DB", async () => {
