@@ -614,11 +614,26 @@ export class TwurpleChatService {
   /** IS：join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
   private async joinWithTimeout(channelName: string): Promise<void> {
     if (!this.chatClient) throw new Error("chat client not initialized");
-    await withTimeout(
-      this.chatClient.join(channelName),
-      15_000,
-      `join ${channelName} timed out`
-    );
+    const joinPromise = this.chatClient.join(channelName);
+    try {
+      await withTimeout(joinPromise, 15_000, `join ${channelName} timed out`);
+    } catch (error) {
+      // 第 6 輪審查 JA：逾時後排隊中的 JOIN 重連後仍會送出並成功，
+      // 晚到成功且頻道未被追蹤就立刻 PART，避免 bot 殘留未追蹤頻道
+      void joinPromise.then(
+        () => {
+          if (!this.channels.has(channelName)) {
+            try {
+              this.chatClient?.part(channelName);
+            } catch {
+              // PART 已同步送出，忽略
+            }
+          }
+        },
+        (): void => undefined
+      );
+      throw error;
+    }
   }
 
   /**
