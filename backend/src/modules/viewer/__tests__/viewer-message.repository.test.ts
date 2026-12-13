@@ -54,8 +54,6 @@ import { cacheManager } from "../../../utils/cache-manager";
 import { logger } from "../../../utils/logger";
 import { updateViewerWatchTime } from "../../../services/watch-time.service";
 import {
-  isRetryableErrorForTesting,
-  retryOnTursoErrorForTesting,
   ViewerMessageRepository,
   WATCH_TIME_PENDING_MAX,
 } from "../viewer-message.repository";
@@ -1084,7 +1082,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
     jest.spyOn(repo as any, "flushBatch").mockReturnValue(flushBatchPromise);
 
-    void repo.flushBuffers();
+    void (repo as any).flushBuffers();
     const drainPromise = repo.drainForShutdown(5000);
     let drainDone = false;
     drainPromise.then(() => {

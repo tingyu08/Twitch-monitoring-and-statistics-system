@@ -100,8 +100,8 @@ const mockTwitchHelixModule = () => ({
   },
 });
 jest.mock("../../services/twitch-helix.service", () => mockTwitchHelixModule());
-if (typeof jest.unstable_mockModule === "function") {
-  jest.unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
+if (typeof (jest as any).unstable_mockModule === "function") {
+  (jest as any).unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
 }
 
 jest.mock("@prisma/client", () => ({
@@ -801,9 +801,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     (prisma.channel.findMany as jest.Mock).mockReset();
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     mockGetStreamsByUserIdsStrict.mockReset();
-    mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
-      pendingStreams.filter((s) => ids.includes(s.userId))
-    );
+    mockGetStreamsByUserIdsStrict.mockImplementation(async () => []);
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
       { isLive: true, _count: { id: 1 } },
     ]);

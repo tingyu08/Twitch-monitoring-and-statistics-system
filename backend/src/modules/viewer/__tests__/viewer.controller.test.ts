@@ -338,7 +338,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -380,7 +380,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -418,7 +418,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
-      });
+      } as any);
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -444,7 +444,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -602,7 +602,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [{ date: "2026-01-01", watchHours: 1, messageCount: 2, emoteCount: 3 }],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 10 },
@@ -657,7 +657,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-10", days: 9 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 0 },
@@ -771,7 +771,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockRejectedValue(new Error("messages-fail"));
       mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
@@ -807,7 +807,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-07", days: 7 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 1 },
@@ -833,7 +833,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-03-31", days: 90 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 1 },
@@ -861,7 +861,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 5 },
@@ -898,7 +898,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 5 },
@@ -980,7 +980,7 @@ describe("ViewerController", () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      });
+      } as any);
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 10 },

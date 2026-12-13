@@ -58,6 +58,10 @@ jobs:
       - name: Typecheck
         working-directory: backend
         run: npx tsc --noEmit -p tsconfig.json
+      # 第 6 輪審查 IM：測試檔也要型別檢查，否則刪 export 後的死 import 抓不到
+      - name: Typecheck tests
+        working-directory: backend
+        run: npx tsc -p tsconfig.test.json
       - name: Lint
         working-directory: backend
         run: npm run lint

@@ -44,7 +44,7 @@ function createDeps(overrides: Partial<ShutdownDeps> = {}): ShutdownDeps & {
     shutdownQueues: jest.fn().mockResolvedValue(undefined),
     disconnectPrisma: jest.fn().mockResolvedValue(undefined),
     ...overrides,
-  };
+  } as any;
 }
 
 describe("runGracefulShutdown (H4)", () => {

@@ -86,7 +86,6 @@ describe("StreamStatusJob resilience", () => {
     (prisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
     (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({ _avg: { viewerCount: null } });
-    (unifiedTwitchService.getStreamsByUserIds as jest.Mock).mockResolvedValue([]);
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
   });
 
