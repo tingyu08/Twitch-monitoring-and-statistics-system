@@ -7,6 +7,8 @@ import { webSocketGateway } from "../../services/websocket.gateway";
 import { updateViewerWatchTime } from "../../services/watch-time.service";
 import { cacheManager, CacheTTL } from "../../utils/cache-manager";
 import { errorCodeOf } from "../../utils/db-errors";
+import { retryDatabaseOperation } from "../../utils/db-retry";
+import { createThrottledWarn } from "../../utils/throttled-warn";
 
 // 可以接受 ParsedMessage 或 RawChatMessage
 type MessageInput = ParsedMessage | RawChatMessage;
@@ -103,87 +105,12 @@ function isRawChatMessage(msg: MessageInput): msg is RawChatMessage {
   return "viewerId" in msg && "bitsAmount" in msg;
 }
 
-/**
- * 判斷錯誤是否為可重試的 Turso 暫時性錯誤
- * - 400/404/502/503: Turso 連線問題（已知的暫時性錯誤）
- * - fetch failed: 網路層級錯誤
- * - ECONNRESET/ETIMEDOUT: 網路連線問題
- */
-export function isRetryableErrorForTesting(
-  errorMessage: string
-): { retryable: boolean; errorType: string } {
-  const lowerMessage = errorMessage.toLowerCase();
-
-  if (lowerMessage.includes("502") || lowerMessage.includes("bad gateway")) {
-    return { retryable: true, errorType: "502" };
-  }
-  if (lowerMessage.includes("503") || lowerMessage.includes("service unavailable")) {
-    return { retryable: true, errorType: "503" };
-  }
-  if (lowerMessage.includes("http status 400") || lowerMessage.includes("server_error")) {
-    return { retryable: true, errorType: "400" };
-  }
-  if (lowerMessage.includes("http status 404") || lowerMessage.includes("404")) {
-    return { retryable: true, errorType: "404" };
-  }
-  if (lowerMessage.includes("fetch failed") || lowerMessage.includes("network")) {
-    return { retryable: true, errorType: "network" };
-  }
-  if (lowerMessage.includes("econnreset") || lowerMessage.includes("etimedout")) {
-    return { retryable: true, errorType: "connection" };
-  }
-  if (lowerMessage.includes("socket hang up") || lowerMessage.includes("hang up")) {
-    return { retryable: true, errorType: "socket_hangup" };
-  }
-  if (lowerMessage.includes("batch request")) {
-    return { retryable: true, errorType: "batch" };
-  }
-
-  return { retryable: false, errorType: "unknown" };
-}
-
-/**
- * 重試包裝器：針對 Turso 暫時性錯誤進行重試
- * 優化日誌：重試過程用 debug，只在最終失敗時才輸出 error
- */
-export async function retryOnTursoErrorForTesting<T>(
-  operation: () => Promise<T>,
-  context: string,
-  maxRetries = 3
-): Promise<T | null> {
-  if (maxRetries < 1) {
-    return null;
-  }
-
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      const result = await operation();
-      // 如果是重試後成功，記錄一下
-        if (attempt > 1) {
-          logger.debug("ViewerMessage", `${context} 在第 ${attempt} 次重試後成功`);
-        }
-      return result;
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const { retryable, errorType } = isRetryableErrorForTesting(errorMessage);
-
-      if (retryable && attempt < maxRetries) {
-        const delay = Math.min(100 * Math.pow(2, attempt - 1), 1000); // 100ms, 200ms, 400ms
-        // 使用 debug 級別，減少日誌噪音（生產環境通常不顯示 debug）
-        logger.debug(
-          "ViewerMessage",
-          `${context} 失敗（${errorType}），將於 ${delay}ms 後進行第 ${attempt}/${maxRetries} 次重試`
-        );
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
-      }
-
-      // 最後一次嘗試失敗，或非可重試錯誤，記錄並返回 null
-      logger.error("ViewerMessage", `${context} 在重試 ${attempt} 次後仍失敗`, error);
-      return null;
-    }
-  }
-}
+// 第 6 輪審查 IJ：刪除 Turso 時代的訊息子字串分類器，改用 HQ 的
+// code 型 isTransientDbError（retryDatabaseOperation 內建）。
+const warnViewerLookupFailure = createThrottledWarn(
+  "ViewerMessage",
+  "getCachedViewerId 查詢失敗（DB 暫時不可用？），訊息將於 flush 時重新解析"
+);
 
 // P1 Memory: Cache key generators for viewer/channel lookup
 const CacheKeys = {
@@ -486,9 +413,8 @@ export class ViewerMessageRepository {
     // 同意/恢復收集的失效若在查詢期間發生，舊結果不寫 sentinel，
     // 否則訊息被靜默丟棄最多 10 分鐘
     const epoch = cacheManager.getKeyEpoch(cacheKey);
-    // 包一層 { row } 區分「查詢失敗」（helper 回 null）與「查無此人」（{ row: null }）
-    const result = await retryOnTursoErrorForTesting(
-      async () => ({
+    // 包一層 { row } 區分「查詢失敗」與「查無此人」（{ row: null }）
+    const result = await retryDatabaseOperation(async () => ({
         row: await prisma.viewer.findUnique({
           where: { twitchUserId, collectionPaused: false },
           select: {
@@ -500,9 +426,11 @@ export class ViewerMessageRepository {
             privacyConsent: { select: { collectChatMessages: true } },
           },
         }),
-      }),
-      `getCachedViewerId(${twitchUserId})`
-    );
+      })).catch((error: unknown): null => {
+        // IJ：節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
+        warnViewerLookupFailure(error);
+        return null;
+      });
 
     if (!result) {
       return { kind: "unknown" };
@@ -620,47 +548,6 @@ export class ViewerMessageRepository {
 
       return [{ ...message, channelId }];
     });
-  }
-
-  /**
-   * P1 Memory: Use cacheManager instead of raw Map (with LRU eviction)
-   * 使用快取獲取 Channel ID（減少 DB 查詢）
-   */
-  private async getCachedChannelId(channelName: string): Promise<string | null> {
-    const cacheKey = CacheKeys.channelLookup(channelName);
-
-    // Try to get from cache first
-    const cached = cacheManager.get<string>(cacheKey);
-    if (cached !== null) {
-      if (cached === CACHE_NULL_SENTINEL) {
-        return null;
-      }
-      return cached;
-    }
-
-    // Query database with retry on transient errors (400, 502, 503, network)
-    const normalizedName = channelName.toLowerCase();
-    const result = await retryOnTursoErrorForTesting(
-      () =>
-        prisma.channel.findFirst({
-          where: { channelName: normalizedName },
-          select: { id: true },
-        }),
-      `getCachedChannelId(${channelName})`
-    );
-
-    // Handle null from retry failure or channel not found
-    if (!result) {
-      cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
-      return null;
-    }
-
-    const channelId = (result as { id: string }).id;
-
-    // Store in cache (longer TTL for mostly static data)
-    cacheManager.set(cacheKey, channelId, CacheTTL.LONG);
-
-    return channelId;
   }
 
   /**

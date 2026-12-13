@@ -680,11 +680,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
       bits: 0,
     });
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "ViewerMessage",
-      "getCachedViewerId(tu-4) 在重試 1 次後仍失敗",
-      expect.any(Error)
-    );
+    // IJ：節流 warn（可能被前一測試的節流窗抑制），不記 twitchUserId 明文
+    const allLogArgs = [
+      ...(logger.warn as jest.Mock).mock.calls,
+      ...(logger.error as jest.Mock).mock.calls,
+    ].flat().map(String).join(" ");
+    expect(allLogArgs).not.toContain("tu-4");
   });
 
   it("flushBatch drops over-retried messages", async () => {
@@ -753,38 +754,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
     (prisma.viewer.findUnique as jest.Mock)
-      .mockRejectedValueOnce(new Error("502 bad gateway"))
+      .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: "P1001" }))
       .mockResolvedValueOnce({ id: "viewer-retry", consentedAt: new Date("2026-02-01T00:00:00.000Z") });
 
     const promise = (repo as any).getCachedViewerId("tu-retry");
-    await jest.advanceTimersByTimeAsync(120);
+    await jest.advanceTimersByTimeAsync(5000);
     const lookup = await promise;
 
     expect(lookup).toEqual({ kind: "found", viewerId: "viewer-retry" });
     expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
-    expect(logger.debug).toHaveBeenCalledWith(
-      "ViewerMessage",
-      expect.stringContaining("第 1/3 次重試")
-    );
-  });
-
-  it.each([
-    "503 service unavailable",
-    "http status 400 server_error",
-    "http status 404",
-    "fetch failed",
-    "ECONNRESET",
-    "batch request failed",
-  ])("retries for transient pattern: %s", async (errorMessage) => {
-    const repo = new ViewerMessageRepository();
-    (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock)
-      .mockRejectedValueOnce(new Error(errorMessage))
-      .mockResolvedValueOnce({ id: "viewer-pattern", consentedAt: new Date("2026-02-01T00:00:00.000Z") });
-
-    const promise = (repo as any).getCachedViewerId("tu-pattern");
-    await jest.advanceTimersByTimeAsync(120);
-    await expect(promise).resolves.toEqual({ kind: "found", viewerId: "viewer-pattern" });
+    expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
   });
 
   it("returns cached viewer and channel ids without hitting DB", async () => {
@@ -1716,24 +1695,6 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(lifetimeCall!.values).not.toContainEqual(ts2);
   });
 
-  it("detects socket hang up as retryable error (line 92)", () => {
-    expect(isRetryableErrorForTesting("socket hang up")).toEqual({
-      retryable: true,
-      errorType: "socket_hangup",
-    });
-    expect(isRetryableErrorForTesting("Hang up while sending request")).toEqual({
-      retryable: true,
-      errorType: "socket_hangup",
-    });
-  });
-
-  it("returns null when retryOnTursoError is called with maxRetries < 1 (line 111)", async () => {
-    const operation = jest.fn().mockResolvedValue("ok");
-
-    await expect(retryOnTursoErrorForTesting(operation, "ctx", 0)).resolves.toBeNull();
-    expect(operation).not.toHaveBeenCalled();
-  });
-
   it("cleans up expired fingerprints (line 184)", () => {
     const repo = new ViewerMessageRepository();
     (repo as any).recentMessageFingerprints.set("expired", 10);
@@ -1767,17 +1728,6 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBe("viewer-parsed");
-  });
-
-  it("logs non-Error retry failure context", async () => {
-    const operation = jest.fn().mockRejectedValue("plain failure");
-    await expect(retryOnTursoErrorForTesting(operation, "plain-ctx", 1)).resolves.toBeNull();
-
-    expect(logger.error).toHaveBeenCalledWith(
-      "ViewerMessage",
-      "plain-ctx 在重試 1 次後仍失敗",
-      "plain failure"
-    );
   });
 
   it("flushBatch tracks subscription, gift, raid, and cheer aggregates on the success path", async () => {
