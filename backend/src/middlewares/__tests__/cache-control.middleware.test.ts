@@ -8,9 +8,11 @@ const makeReqResNext = () => {
   const req: any = {};
   const headers: Record<string, string> = {};
   const res: any = {
+    statusCode: 200,
     setHeader: jest.fn((k: string, v: string) => {
       headers[k] = v;
     }),
+    json: jest.fn((body: unknown) => body),
   };
   const next = jest.fn();
   return { req, res, next, headers };
@@ -32,6 +34,28 @@ describe("Cache-Control Middleware", () => {
       dynamicCache(req, res, next);
       expect(headers["Cache-Control"]).toBe("public, max-age=10, must-revalidate");
       expect(next).toHaveBeenCalled();
+    });
+  });
+
+  // 第 6 輪審查 IK：錯誤回應改 no-store，不被瀏覽器/CDN 快取
+  describe("error response cache guard (IK)", () => {
+    it.each([
+      ["staticDataCache", staticDataCache],
+      ["dynamicCache", dynamicCache],
+    ])("%s sets no-store on 500", (_name, mw) => {
+      const { req, res, next, headers } = makeReqResNext();
+      mw(req, res, next);
+      res.statusCode = 500;
+      res.json({ error: "boom" });
+      expect(headers["Cache-Control"]).toBe("no-store");
+    });
+
+    it("keeps public header on 200", () => {
+      const { req, res, next, headers } = makeReqResNext();
+      staticDataCache(req, res, next);
+      res.statusCode = 200;
+      res.json({ ok: true });
+      expect(headers["Cache-Control"]).toBe("public, max-age=300, stale-while-revalidate=600");
     });
   });
 
