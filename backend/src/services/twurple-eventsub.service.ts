@@ -147,6 +147,8 @@ class TwurpleEventSubService {
   // 第 5 輪審查 AS：被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   private pendingTopicResubscribe = new Map<string, Set<string>>();
+  // 第 6 輪審查 JV：建立失敗補訂次數上限，避免無限迴圈
+  private createFailureRetries = new Map<string, number>();
   // 第 5 輪審查 AT：保存 Twurple subscription 物件，unsubscribe 時用
   // stop() 清 Twurple 內部快取，否則頻道恢復監控時 start() 以為已恢復、
   // 不打 API，Twitch 端其實沒有訂閱。
@@ -310,6 +312,34 @@ class TwurpleEventSubService {
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
       // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
       // 每輪重建迴圈。
+      // 第 6 輪審查 JV：暫時性失敗（5xx/429/網路）排補訂，否則該 topic
+      // 永遠不存在、cheer Bits 永久漏記。409 已存在與 403 缺 scope 不重試。
+      if (!broadcasterId) return;
+      const statusCode = (error as { statusCode?: number; status?: number })?.statusCode
+        ?? (error as { status?: number })?.status;
+      if (statusCode === 409 || statusCode === 403) return;
+      const topic = topicOf(subscription);
+      if (!topic) return;
+      const retryKey = `${broadcasterId}:${topic}`;
+      const attempts = (this.createFailureRetries.get(retryKey) ?? 0) + 1;
+      if (attempts > 5) {
+        logger.error(
+          "TwurpleEventSub",
+          `訂閱建立補訂已達上限，放棄：${hashLogId(broadcasterId)} ${topic}`
+        );
+        return;
+      }
+      this.createFailureRetries.set(retryKey, attempts);
+      const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
+      topics.add(topic);
+      this.pendingTopicResubscribe.set(broadcasterId, topics);
+      if (!this.revokeReconcileTimer) {
+        this.revokeReconcileTimer = setTimeout(() => {
+          this.revokeReconcileTimer = null;
+          void this.reconcileSubscriptions();
+        }, 60_000);
+        this.revokeReconcileTimer.unref?.();
+      }
     });
   }
 
