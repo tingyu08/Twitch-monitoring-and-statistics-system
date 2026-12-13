@@ -436,9 +436,6 @@ export async function redisDeleteByPrefix(prefix: string): Promise<number> {
   return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`);
 }
 
-export async function redisDeleteBySuffix(suffix: string): Promise<number> {
-  return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:*${suffix}`);
-}
 
 function tagKey(tag: string): string {
   return `${TAG_ZSET_PREFIX}g${cacheGeneration}:${tag}`;

@@ -93,10 +93,6 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
     expect(await rc.redisDeleteByPrefix("prefix")).toBe(0);
   });
 
-  it("redisDeleteBySuffix returns 0", async () => {
-    expect(await rc.redisDeleteBySuffix("suffix")).toBe(0);
-  });
-
   it("redisTagAddKeys is a no-op for empty keys", async () => {
     await expect(rc.redisTagAddKeys("tag", [], 60)).resolves.toBeUndefined();
   });
@@ -365,13 +361,6 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
   });
 
-  it("redisDeleteBySuffix with matching keys", async () => {
-    const client = rc.getRedisClient() as any;
-    client.scan.mockResolvedValueOnce(["0", ["bmad:cache:key:suffix"]]);
-    client.del.mockResolvedValue(1);
-    const count = await rc.redisDeleteBySuffix("suffix");
-    expect(count).toBe(1);
-  });
 });
 
 describe("redis-client – connection failure fallback", () => {

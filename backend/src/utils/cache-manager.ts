@@ -14,7 +14,6 @@ import {
   redisAcquireLock,
   redisDeleteByPrefix,
   redisDeleteKeys,
-  redisDeleteBySuffix,
   redisDeleteKey,
   redisGetJson,
   redisReleaseLock,
@@ -50,9 +49,8 @@ const TARGET_PRESSURE_RATIO = 0.75;
 // 第 6 輪審查 DS N2：每個 entry 除 value 外的固定開銷估計（Map entry、CacheEntry 物件、
 // expiry/tag 索引等），加上 key 字串本身 key.length*2，讓 50MB 上限也管得住大量小 entry。
 const ENTRY_OVERHEAD_BYTES = 300;
-// 第 6 輪審查 DS N2：大量、只以完整 key 刪除的 lookup sentinel 不建 prefix/lastSegment 索引
-// （lastSegment 幾乎每筆唯一，會一筆一個 Set）。改記在單一 unindexedKeys 集合，
-// deleteSuffix 走索引時一併檢查，維持正確性；deletePattern 對 "lookup:" 前綴本就會索引未命中而全掃。
+// 第 6 輪審查 DS N2/JQ：大量、只以完整 key 刪除的 lookup sentinel 不建
+// prefix 索引；deletePattern 對 "lookup:" 前綴本就會索引未命中而全掃。
 const UNINDEXED_KEY_PREFIX = "lookup:";
 const CACHE_CLEAR_REDIS_NAMESPACE =
   (process.env.CACHE_CLEAR_REDIS_NAMESPACE || "false").toLowerCase() === "true";
@@ -94,9 +92,6 @@ export class CacheManager {
   }
   private tagIndex: Map<string, Set<string>>;
   private prefixIndex: Map<string, Set<string>>;
-  private lastSegmentIndex: Map<string, Set<string>>;
-  /** 第 6 輪審查 DS N2：不建 prefix/lastSegment 索引的 key（lookup sentinel） */
-  private unindexedKeys: Set<string>;
   private readonly redisLockTtlMs = 15000;
   private readonly redisWaitRetries = 8;
   private readonly redisWaitIntervalMs = 120;
@@ -112,8 +107,6 @@ export class CacheManager {
 
     this.tagIndex = new Map();
     this.prefixIndex = new Map();
-    this.lastSegmentIndex = new Map();
-    this.unindexedKeys = new Set();
     this.stats = {
       hits: 0,
       misses: 0,
@@ -417,8 +410,6 @@ export class CacheManager {
     this.stats.memoryUsage = 0;
     this.tagIndex.clear();
     this.prefixIndex.clear();
-    this.lastSegmentIndex.clear();
-    this.unindexedKeys.clear();
     return keysSnapshot;
   }
 
@@ -445,41 +436,6 @@ export class CacheManager {
         logger.warn(
           "Cache",
           `Redis deleteByPrefix failed for pattern ${redactCacheKeyForLog(pattern)}`,
-          err
-        )
-      );
-    }
-
-    return count;
-  }
-
-  /**
-   * 依據後綴模式刪除多個快取項目
-   * @param suffix 後綴模式（例如 ":channels_list"）
-   * @returns 刪除的項目數量
-   */
-  deleteSuffix(suffix: string): number {
-    this.invalidateFillsMatching((key) => key.endsWith(suffix));
-    const useIndexedLookup = suffix.startsWith(":") && suffix.indexOf(":", 1) === -1;
-    const indexedKeys = useIndexedLookup ? this.lastSegmentIndex.get(suffix) : null;
-    // 第 6 輪審查 DS N2：走索引時補上未建索引的 lookup key，避免漏刪
-    const candidateKeys = indexedKeys
-      ? [...indexedKeys, ...this.unindexedKeys]
-      : Array.from(this.cache.keys());
-
-    let count = 0;
-    for (const key of candidateKeys) {
-      if (key.endsWith(suffix)) {
-        this.delete(key);
-        count++;
-      }
-    }
-
-    if (this.redisEnabled) {
-      void redisDeleteBySuffix(suffix).catch((err) =>
-        logger.warn(
-          "Cache",
-          `Redis deleteBySuffix failed for suffix ${redactCacheKeyForLog(suffix)}`,
           err
         )
       );
@@ -744,9 +700,8 @@ export class CacheManager {
   }
 
   private trackKeyIndexes(key: string): void {
-    // 第 6 輪審查 DS N2：lookup sentinel 不建 prefix/lastSegment 索引
+    // 第 6 輪審查 DS N2/JQ：lookup sentinel 不建 prefix 索引
     if (key.startsWith(UNINDEXED_KEY_PREFIX)) {
-      this.unindexedKeys.add(key);
       return;
     }
 
@@ -757,15 +712,10 @@ export class CacheManager {
       this.prefixIndex.set(prefix, bucket);
     }
 
-    const lastSegment = this.getLastSegment(key);
-    const segmentBucket = this.lastSegmentIndex.get(lastSegment) || new Set<string>();
-    segmentBucket.add(key);
-    this.lastSegmentIndex.set(lastSegment, segmentBucket);
   }
 
   private untrackKeyIndexes(key: string): void {
     if (key.startsWith(UNINDEXED_KEY_PREFIX)) {
-      this.unindexedKeys.delete(key);
       return;
     }
 
@@ -782,16 +732,6 @@ export class CacheManager {
       }
     }
 
-    const lastSegment = this.getLastSegment(key);
-    const segmentBucket = this.lastSegmentIndex.get(lastSegment);
-    if (!segmentBucket) {
-      return;
-    }
-
-    segmentBucket.delete(key);
-    if (segmentBucket.size === 0) {
-      this.lastSegmentIndex.delete(lastSegment);
-    }
   }
 
   private toExpiryBucket(expiresAt: number): number {
@@ -835,10 +775,6 @@ export class CacheManager {
     return prefixes;
   }
 
-  private getLastSegment(key: string): string {
-    const lastColonIndex = key.lastIndexOf(":");
-    return lastColonIndex >= 0 ? key.slice(lastColonIndex) : key;
-  }
 
   private estimateSizeInternal(value: unknown, depth: number, seen: WeakSet<object>): number {
     if (value === null || value === undefined) return 16;

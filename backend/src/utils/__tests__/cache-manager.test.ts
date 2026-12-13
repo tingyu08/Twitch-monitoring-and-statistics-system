@@ -6,7 +6,7 @@
  * - TTL 過期機制
  * - LRU 淘汰策略
  * - 記憶體上限保護（拒絕過大項目、自動淘汰）
- * - deletePattern / deleteSuffix
+ * - deletePattern
  * - tag 索引與 invalidateTag
  * - getOrSet 防擊穿 (Cache Stampede)
  * - getStats / resetStats
@@ -21,7 +21,6 @@ jest.mock("../redis-client", () => ({
   redisAcquireLock: jest.fn(),
   redisDeleteByPrefix: jest.fn(),
   redisDeleteKeys: jest.fn(),
-  redisDeleteBySuffix: jest.fn(),
   redisDeleteKey: jest.fn(),
   redisGetJson: jest.fn(),
   redisReleaseLock: jest.fn(),
@@ -187,7 +186,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== deletePattern / deleteSuffix ==========
+  // ========== deletePattern ==========
 
   describe("deletePattern", () => {
     it("should delete keys matching a prefix", () => {
@@ -207,20 +206,6 @@ describe("CacheManager", () => {
     it("should return 0 when no keys match", () => {
       cache.set("a:1", "v");
       expect(cache.deletePattern("nonexistent:")).toBe(0);
-    });
-  });
-
-  describe("deleteSuffix", () => {
-    it("should delete keys matching a suffix", () => {
-      cache.set("viewer:1:channels_list", "d1");
-      cache.set("viewer:2:channels_list", "d2");
-      cache.set("viewer:1:stats", "d3");
-
-      const deleted = cache.deleteSuffix(":channels_list");
-      expect(deleted).toBe(2);
-      expect(cache.get("viewer:1:channels_list")).toBeNull();
-      expect(cache.get("viewer:2:channels_list")).toBeNull();
-      expect(cache.get("viewer:1:stats")).not.toBeNull();
     });
   });
 
@@ -733,21 +718,18 @@ describe("CacheManager", () => {
       tiny.clear();
     });
 
-    it("does not build prefix/lastSegment indexes for lookup keys but still deletes them", () => {
+    it("does not build prefix index for lookup keys but still deletes them", () => {
       const c = new CacheManager(10);
       const internals = c as unknown as {
         prefixIndex: Map<string, Set<string>>;
-        lastSegmentIndex: Map<string, Set<string>>;
       };
 
       c.set("lookup:channel:foo", "__NULL__");
       c.set("viewer:1:foo", "v");
       expect(internals.prefixIndex.has("lookup:")).toBe(false);
-      expect(internals.lastSegmentIndex.get(":foo")).toEqual(new Set(["viewer:1:foo"]));
-
-      // 走索引的 deleteSuffix 也要刪到未建索引的 lookup key
-      expect(c.deleteSuffix(":foo")).toBe(2);
+      expect(c.deletePattern("lookup:channel:")).toBe(1);
       expect(c.get("lookup:channel:foo")).toBeNull();
+      c.delete("viewer:1:foo");
 
       c.set("lookup:viewer:a", "x");
       c.set("lookup:viewer:b", "y");
@@ -758,30 +740,6 @@ describe("CacheManager", () => {
       expect(c.getStats().itemCount).toBe(0);
       expect(c.getStats().memoryUsage).toBe(0);
       c.clear();
-    });
-  });
-
-  // ========== deleteSuffix with non-indexed suffix ==========
-
-  describe("deleteSuffix variations", () => {
-    it("should delete keys by suffix that is not a simple colon segment", () => {
-      cache.set("key:a:suffix_val", "v1");
-      cache.set("key:b:suffix_val", "v2");
-      cache.set("key:c:other", "v3");
-
-      const deleted = cache.deleteSuffix("suffix_val");
-      expect(deleted).toBe(2);
-      expect(cache.get("key:c:other")).toBe("v3");
-    });
-
-    it("should delete keys by simple colon suffix using index", () => {
-      cache.set("viewer:1:channels", "d1");
-      cache.set("viewer:2:channels", "d2");
-      cache.set("viewer:1:stats", "d3");
-
-      const deleted = cache.deleteSuffix(":channels");
-      expect(deleted).toBe(2);
-      expect(cache.get("viewer:1:stats")).toBe("d3");
     });
   });
 
@@ -804,7 +762,6 @@ describe("CacheManager", () => {
       redisMock.redisDeleteKey.mockResolvedValue(undefined);
       redisMock.redisDeleteKeys.mockResolvedValue(undefined);
       redisMock.redisDeleteByPrefix.mockResolvedValue(undefined);
-      redisMock.redisDeleteBySuffix.mockResolvedValue(undefined);
       redisCache = new CacheManager(1);
     });
 
@@ -822,16 +779,14 @@ describe("CacheManager", () => {
       redisMock.redisTagAddKeys.mockRejectedValueOnce(new Error("tag down"));
       redisMock.redisDeleteKey.mockRejectedValueOnce(new Error("del down"));
       redisMock.redisDeleteByPrefix.mockRejectedValueOnce(new Error("prefix down"));
-      redisMock.redisDeleteBySuffix.mockRejectedValueOnce(new Error("suffix down"));
       const key = "viewer:v-secret-1:channel:c-secret-2:stats:7d";
 
       redisCache.setWithTags(key, { a: 1 }, 60, ["viewer:v-secret-1"]);
       redisCache.delete(key);
       redisCache.deletePattern("viewer:v-secret-1:");
-      redisCache.deleteSuffix(":c-secret-2:stats:7d");
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(warn).toHaveBeenCalledTimes(5);
+      expect(warn).toHaveBeenCalledTimes(4);
       const logged = JSON.stringify(warn.mock.calls.map((call: unknown[]) => call[1]));
       expect(logged).not.toContain("v-secret-1");
       expect(logged).not.toContain("c-secret-2");
@@ -1187,7 +1142,6 @@ describe("CacheManager", () => {
     it.each([
       ["clear", () => cache.clear()],
       ["deletePattern", () => cache.deletePattern("auth:")],
-      ["deleteSuffix", () => cache.deleteSuffix(":token_version")],
     ])("%s during fill prevents stale write-back", async (_name, invalidate) => {
       const fill = deferred<string>();
       const promise = cache.getOrSet("auth:viewer:1:token_version", () => fill.promise, 60);
