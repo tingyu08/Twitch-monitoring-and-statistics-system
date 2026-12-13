@@ -21,6 +21,8 @@ let redisCircuitOpenedCount = 0;
 let redisLastFailureReason: string | null = null;
 let redisCircuitState: "closed" | "open" | "half-open" = "closed";
 let redisHalfOpenProbeInFlight = false;
+// 第 6 輪審查 KC：同一 probe 期間 invalidation-skipped 只 bump 一次
+let bumpedForCurrentProbe = false;
 // 第 6 輪審查 GF：快取世代。斷線或熔斷開啟期間的失效操作會被丟棄，
 // Redis 恢復後舊值又被讀回。世代進 key 前綴： bump 後舊世代的值與
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
@@ -66,8 +68,10 @@ function getClientForInvalidation(): Redis | null {
     !client &&
     redisReady &&
     redisCircuitState === "half-open" &&
-    redisHalfOpenProbeInFlight
+    redisHalfOpenProbeInFlight &&
+    !bumpedForCurrentProbe
   ) {
+    bumpedForCurrentProbe = true;
     bumpCacheGeneration("invalidation-skipped");
   }
   return client;
@@ -155,6 +159,9 @@ export async function initRedis(): Promise<boolean> {
     try {
       const client = new Redis(redisUrl, {
         maxRetriesPerRequest: 1,
+        // 第 6 輪審查 KC：Redis 半死（TCP 停住）時命令要有逾時，
+        // 否則快取讀取路徑永久卡住、熔斷也永遠不開
+        commandTimeout: 2000,
         enableReadyCheck: true,
         lazyConnect: true, // 不自動連線，等手動 connect()
         // 第 3 輪審查 M4：以前 retryStrategy 回 null，斷線後永遠不重連，
@@ -227,6 +234,7 @@ function markRedisSuccess(): void {
   redisDisabledUntil = 0;
   redisCircuitState = "closed";
   redisHalfOpenProbeInFlight = false;
+  bumpedForCurrentProbe = false;
   // 第 6 輪審查 GL：熔斷恢復（無斷線、不觸發 ready）也要同步世代
   if (recovered || pendingGenerationAdopt) {
     pendingGenerationAdopt = false;
@@ -241,6 +249,7 @@ function markRedisFailure(): void {
     redisCircuitOpenedCount += 1;
     redisCircuitState = "open";
     redisHalfOpenProbeInFlight = false;
+    bumpedForCurrentProbe = false;
     redisFailureCount = 0;
     bumpCacheGeneration("circuit-open");
     logger.warn("Redis", `Half-open probe failed, reopen circuit for ${REDIS_CIRCUIT_BREAKER_MS}ms`);
@@ -253,6 +262,7 @@ function markRedisFailure(): void {
     redisCircuitOpenedCount += 1;
     redisCircuitState = "open";
     redisHalfOpenProbeInFlight = false;
+    bumpedForCurrentProbe = false;
     bumpCacheGeneration("circuit-open");
     logger.warn(
       "Redis",
