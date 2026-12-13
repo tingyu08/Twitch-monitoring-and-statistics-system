@@ -776,6 +776,12 @@ export async function updateLiveStatusFn() {
           if (batchHasLiveTransition) {
             try {
               await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+              // 第 6 輪審查 JC：轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
+              for (const update of changedUpdates) {
+                if (succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive) {
+                  await cacheManager.invalidateTag(`channel:${update.channelId}`);
+                }
+              }
               // 本批（含標題/遊戲）變動已被這次清除涵蓋；後續批次有新
               // 變動會再設 dirty。清除失敗則保留 dirty，整輪尾再試一次。
               followedChannelsListDirty = false;

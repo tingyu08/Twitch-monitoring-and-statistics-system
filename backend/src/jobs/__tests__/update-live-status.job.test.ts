@@ -452,8 +452,10 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     await updateLiveStatusFn();
 
-    expect(cacheManager.invalidateTag).toHaveBeenCalledTimes(1);
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    // JC：viewer:channels 一次 + 轉換頻道的 channel: tag
+    const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(1);
+    expect(tags).toContain("channel:a");
   });
 
   it("invalidates only once per job even with several changed channels", async () => {
@@ -470,7 +472,8 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     await updateLiveStatusFn();
 
-    expect(cacheManager.invalidateTag).toHaveBeenCalledTimes(1);
+    const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(1);
   });
 
   // 第 6 輪審查 FF：開關台轉換要在推播前清快取，不是整輪結束才清

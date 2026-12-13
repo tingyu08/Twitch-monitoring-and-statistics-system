@@ -53,6 +53,19 @@ function bumpCacheGeneration(reason: string): void {
 
 // 第 6 輪審查 GZ：非斷線類失效錯誤（MISCONF/READONLY）讀取仍成功、
 // 熔斷永遠開不了，失效會靜默遺失。失效命令失敗直接 bump 世代
+/**
+ * 第 6 輪審查 JB：half-open 期間失效命令拿不到 client 被靜默丟棄，
+ * 舊值留在目前世代。拿不到 client 且 Redis 曾就緒時 bump 世代，
+ * 讓被跳過的失效以世代切換涵蓋。
+ */
+function getClientForInvalidation(): Redis | null {
+  const client = getHealthyRedisClient();
+  if (!client && redisReady) {
+    bumpCacheGeneration("invalidation-skipped");
+  }
+  return client;
+}
+
 function markInvalidationFailure(): void {
   markRedisFailure();
   bumpCacheGeneration("invalidation-failed");
@@ -354,7 +367,7 @@ export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: n
 }
 
 export async function redisDeleteKey(key: string): Promise<void> {
-  const client = getHealthyRedisClient();
+  const client = getClientForInvalidation();
   if (!client) return;
 
   try {
@@ -367,7 +380,7 @@ export async function redisDeleteKey(key: string): Promise<void> {
   }
 }
 export async function redisDeleteKeys(keys: string[]): Promise<number> {
-  const client = getHealthyRedisClient();
+  const client = getClientForInvalidation();
   if (!client || keys.length === 0) return 0;
 
   try {
@@ -384,7 +397,7 @@ export async function redisDeleteKeys(keys: string[]): Promise<number> {
 }
 
 async function scanDelete(pattern: string): Promise<number> {
-  const client = getHealthyRedisClient();
+  const client = getClientForInvalidation();
   if (!client) return 0;
 
   let cursor = "0";
@@ -486,7 +499,7 @@ export async function redisTagAddKeys(
 }
 
 export async function redisTagGetKeys(tag: string): Promise<string[]> {
-  const client = getHealthyRedisClient();
+  const client = getClientForInvalidation();
   if (!client) return [];
 
   try {
@@ -509,7 +522,7 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
 }
 
 export async function redisTagDelete(tag: string, members?: string[]): Promise<void> {
-  const client = getHealthyRedisClient();
+  const client = getClientForInvalidation();
   if (!client) return;
 
   try {

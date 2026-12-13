@@ -66,9 +66,14 @@ import { cacheManager } from "../utils/cache-manager";
  * 一致、不會補清追蹤頻道列表快取，前端輪詢拿到舊快取會讓狀態來回跳
  * 最多約 3 分鐘。真的改變 DB 狀態後、推播前清 tag；失敗只 warn 不擋推播。
  */
-async function invalidateViewerChannelsCache(): Promise<void> {
+async function invalidateViewerChannelsCache(channelId?: string): Promise<void> {
   try {
     await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+    // 第 6 輪審查 JC：頻道詳細頁 BFF 快取帶 channel: tag，開台/下播
+    // 也要清，否則 LIVE 徽章最長 stale 約 3.5 分鐘
+    if (channelId) {
+      await cacheManager.invalidateTag(`channel:${channelId}`);
+    }
   } catch (error) {
     logger.warn("TwurpleEventSub", "Failed to invalidate viewer channels cache", error);
   }
@@ -628,7 +633,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
       }
 
       // 第 6 輪審查 FF：DB 已轉開台，推播前清追蹤列表快取
-      await invalidateViewerChannelsCache();
+      await invalidateViewerChannelsCache(channel.id);
 
       // 第 6 輪審查 EI/EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
       // Helix 已先推過 stream.online 時不重複 toast。
@@ -752,7 +757,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
 
       // 第 6 輪審查 FF：DB 已轉下播就清追蹤列表快取，必須在停用頻道
       // 靜默 return 與防抖 return 之前，否則這兩條路徑不清、狀態來回跳
-      await invalidateViewerChannelsCache();
+      await invalidateViewerChannelsCache(channel.id);
 
       // 第 6 輪審查 EU：停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
       // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會
