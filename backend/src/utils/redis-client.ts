@@ -60,7 +60,14 @@ function bumpCacheGeneration(reason: string): void {
  */
 function getClientForInvalidation(): Redis | null {
   const client = getHealthyRedisClient();
-  if (!client && redisReady) {
+  // JE：只在 half-open probe 飛行中 bump。circuit open 時開啟當下已
+  // bump 過、寫入也拿不到 client，重複 bump 只會洗 log 與繞過熔斷送 INCR
+  if (
+    !client &&
+    redisReady &&
+    redisCircuitState === "half-open" &&
+    redisHalfOpenProbeInFlight
+  ) {
     bumpCacheGeneration("invalidation-skipped");
   }
   return client;

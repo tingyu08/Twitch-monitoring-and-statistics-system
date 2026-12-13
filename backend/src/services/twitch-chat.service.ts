@@ -56,6 +56,9 @@ export class TwurpleChatService {
   // 第 6 輪審查 IS：連線世代。斷線時 Twurple 清掉排隊中的 JOIN 且
   // promise 永不結束，rejoin 迴圈靠世代中止、join 靠逾時脫困。
   private connectionGeneration = 0;
+  // 第 6 輪審查 JD：同頻道 in-flight join 共用同一 promise，
+  // 避免逾時晚到 PART 把後來 join 追蹤中的頻道踢掉
+  private pendingJoins: Map<string, Promise<void>> = new Map();
   // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
@@ -614,15 +617,28 @@ export class TwurpleChatService {
   /** IS：join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
   private async joinWithTimeout(channelName: string): Promise<void> {
     if (!this.chatClient) throw new Error("chat client not initialized");
-    const joinPromise = this.chatClient.join(channelName);
+    let joinPromise = this.pendingJoins.get(channelName);
+    if (!joinPromise) {
+      joinPromise = this.chatClient.join(channelName);
+      this.pendingJoins.set(channelName, joinPromise);
+      const clear = (): void => {
+        if (this.pendingJoins.get(channelName) === joinPromise) {
+          this.pendingJoins.delete(channelName);
+        }
+      };
+      void joinPromise.then(clear, clear);
+    }
     try {
       await withTimeout(joinPromise, 15_000, `join ${channelName} timed out`);
     } catch (error) {
-      // 第 6 輪審查 JA：逾時後排隊中的 JOIN 重連後仍會送出並成功，
-      // 晚到成功且頻道未被追蹤就立刻 PART，避免 bot 殘留未追蹤頻道
+      // 第 6 輪審查 JA/JD：逾時後排隊中的 JOIN 重連後仍會送出成功；
+      // 晚到成功且頻道未被追蹤、也沒有更新的 join 在飛行中才 PART
       void joinPromise.then(
         () => {
-          if (!this.channels.has(channelName)) {
+          if (
+            !this.channels.has(channelName) &&
+            this.pendingJoins.get(channelName) === joinPromise
+          ) {
             try {
               this.chatClient?.part(channelName);
             } catch {
