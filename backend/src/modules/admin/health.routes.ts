@@ -25,6 +25,13 @@ const DB_CHECK_CACHE_MS = 30 * 1000; // 30 秒快取
 const DB_CHECK_FAILURE_CACHE_MS = 5 * 1000;
 let dbCheckInFlight: Promise<void> | null = null;
 
+/** 測試用：重置 DB 檢查快取狀態（第 6 輪審查 JO） */
+export function resetHealthCacheForTests(): void {
+  lastDbCheckTime = 0;
+  lastDbCheckSuccess = false;
+  dbCheckInFlight = null;
+}
+
 function runDbCheck(): Promise<void> {
   if (!dbCheckInFlight) {
     const timeoutPromise = new Promise<never>((_, reject) =>

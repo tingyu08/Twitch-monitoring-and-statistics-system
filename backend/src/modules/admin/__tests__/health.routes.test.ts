@@ -52,7 +52,7 @@ jest.mock("../../../services/distributed-coordinator", () => ({
 import request from "supertest";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
-import { healthRoutes } from "../health.routes";
+import { healthRoutes, resetHealthCacheForTests } from "../health.routes";
 import { prisma } from "../../../db/prisma";
 import { chatListenerManager } from "../../../services/chat-listener-manager";
 import {
@@ -79,6 +79,7 @@ describe("health.routes", () => {
     ]);
     process.env.ENABLE_DISTRIBUTED_MODE = originalDistributedMode;
     resetStartupStateForTests();
+    resetHealthCacheForTests();
   });
 
   afterAll(() => {
@@ -224,6 +225,38 @@ describe("health.routes", () => {
       );
     });
 
+    // 第 6 輪審查 JO（JJ regression）：失敗快取 5 秒內不打 DB
+    it("caches failure for 5s without hitting DB again (JJ)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));
+      const first = await request(app).get("/api/health/");
+      expect(first.status).toBe(503);
+      (prisma.$queryRaw as jest.Mock).mockClear();
+
+      const second = await request(app).get("/api/health/");
+      expect(second.status).toBe(503);
+      expect(second.body.cached).toBe(true);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 JO（JJ regression）：併發請求 single-flight
+    it("concurrent health checks share one DB query (JJ)", async () => {
+      let resolveQuery: (v: unknown) => void = () => undefined;
+      (prisma.$queryRaw as jest.Mock).mockImplementation(
+        () => new Promise((resolve) => { resolveQuery = resolve; })
+      );
+
+      const pending = Promise.all([
+        request(app).get("/api/health/"),
+        request(app).get("/api/health/"),
+        request(app).get("/api/health/"),
+      ]);
+      await new Promise((r) => setTimeout(r, 50));
+      resolveQuery([{ "1": 1 }]);
+      const results = await pending;
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      for (const res of results) expect(res.status).toBe(200);
+    });
   });
 
   // ====================================================
