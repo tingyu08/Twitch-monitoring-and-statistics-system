@@ -58,7 +58,7 @@ export class TwurpleChatService {
   private connectionGeneration = 0;
   // 第 6 輪審查 JD：同頻道 in-flight join 共用同一 promise，
   // 避免逾時晚到 PART 把後來 join 追蹤中的頻道踢掉
-  private pendingJoins: Map<string, Promise<void>> = new Map();
+  private pendingJoins: Map<string, { promise: Promise<void>; generation: number }> = new Map();
   // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
@@ -617,28 +617,32 @@ export class TwurpleChatService {
   /** IS：join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
   private async joinWithTimeout(channelName: string): Promise<void> {
     if (!this.chatClient) throw new Error("chat client not initialized");
-    let joinPromise = this.pendingJoins.get(channelName);
-    if (!joinPromise) {
-      joinPromise = this.chatClient.join(channelName);
-      this.pendingJoins.set(channelName, joinPromise);
+    // 第 6 輪審查 JF：entry 帶連線世代。斷線時 Twurple 清掉排隊 JOIN
+    // 且 promise 永不結束，舊世代 entry 不可重用，否則該頻道永遠
+    // 加入不了（只能重啟）。
+    let entry = this.pendingJoins.get(channelName);
+    if (!entry || entry.generation !== this.connectionGeneration) {
+      const promise = this.chatClient.join(channelName);
+      entry = { promise, generation: this.connectionGeneration };
+      this.pendingJoins.set(channelName, entry);
       const clear = (): void => {
-        if (this.pendingJoins.get(channelName) === joinPromise) {
+        if (this.pendingJoins.get(channelName) === entry) {
           this.pendingJoins.delete(channelName);
         }
       };
-      void joinPromise.then(clear, clear);
+      void promise.then(clear, clear);
     }
+    const joinPromise = entry.promise;
     try {
       await withTimeout(joinPromise, 15_000, `join ${channelName} timed out`);
     } catch (error) {
-      // 第 6 輪審查 JA/JD：逾時後排隊中的 JOIN 重連後仍會送出成功；
-      // 晚到成功且頻道未被追蹤、也沒有更新的 join 在飛行中才 PART
+      // JA/JD/JF：逾時後排隊中的 JOIN 重連後仍會送出成功；晚到成功
+      // 且頻道未被追蹤、也沒有更新的 join entry 時才 PART（clear 先
+      // 執行刪 entry，所以 entry 不存在也算沒有更新的 join）
       void joinPromise.then(
         () => {
-          if (
-            !this.channels.has(channelName) &&
-            this.pendingJoins.get(channelName) === joinPromise
-          ) {
+          const current = this.pendingJoins.get(channelName);
+          if (!this.channels.has(channelName) && (!current || current === entry)) {
             try {
               this.chatClient?.part(channelName);
             } catch {
