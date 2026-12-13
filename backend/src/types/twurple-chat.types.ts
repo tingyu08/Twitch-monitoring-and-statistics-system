@@ -82,7 +82,7 @@ export interface TwitchRaidInfo {
 export interface ChatClientInterface {
   connect(): Promise<void>;
   join(channel: string): Promise<void>;
-  part(channel: string): Promise<void>;
+  part(channel: string): void;
   quit(): Promise<void>;
   onMessage(
     callback: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void

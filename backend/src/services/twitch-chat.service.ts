@@ -9,6 +9,7 @@
 
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
+import { withTimeout } from "../utils/timeout.utils";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
@@ -52,6 +53,9 @@ export class TwurpleChatService {
   private isConnected = false;
   private notInitializedWarned = false; // 避免重複警告
   private reconnectInFlight = false;
+  // 第 6 輪審查 IS：連線世代。斷線時 Twurple 清掉排隊中的 JOIN 且
+  // promise 永不結束，rejoin 迴圈靠世代中止、join 靠逾時脫困。
+  private connectionGeneration = 0;
   // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
@@ -523,6 +527,8 @@ export class TwurpleChatService {
     client.onDisconnect((manually: boolean, reason: Error | undefined) => {
       if (!isCurrent()) return;
       this.isConnected = false;
+      this.connectionGeneration += 1;
+      this.reconnectInFlight = false;
       if (!manually) {
         logger.warn("Twurple Chat", `已斷線：${reason}`);
       }
@@ -574,25 +580,45 @@ export class TwurpleChatService {
     }
 
     this.reconnectInFlight = true;
+    const generation = this.connectionGeneration;
 
     try {
       const trackedChannels = Array.from(this.channels);
 
       for (const channelName of trackedChannels) {
+        // IS：斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
+        if (generation !== this.connectionGeneration) return;
         // 第 6 輪審查 IG：迴圈進行中被 leave 的頻道不可加回去
         if (!this.channels.has(channelName)) continue;
         try {
-          await this.chatClient.join(channelName);
+          await this.joinWithTimeout(channelName);
           if (!this.channels.has(channelName)) {
-            await this.chatClient.part(channelName).catch((): void => undefined);
+            // IT：Twurple part() 回傳 void，不可 .catch
+            try {
+              this.chatClient.part(channelName);
+            } catch {
+              // PART 已同步送出，忽略
+            }
           }
         } catch (error) {
           logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
         }
       }
     } finally {
-      this.reconnectInFlight = false;
+      if (generation === this.connectionGeneration) {
+        this.reconnectInFlight = false;
+      }
     }
+  }
+
+  /** IS：join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
+  private async joinWithTimeout(channelName: string): Promise<void> {
+    if (!this.chatClient) throw new Error("chat client not initialized");
+    await withTimeout(
+      this.chatClient.join(channelName),
+      15_000,
+      `join ${channelName} timed out`
+    );
   }
 
   /**
@@ -613,7 +639,7 @@ export class TwurpleChatService {
 
     try {
       if (!this.channels.has(channelName)) {
-        await this.chatClient.join(channelName);
+        await this.joinWithTimeout(channelName);
         this.channels.add(channelName);
         if (retryCount > 0) {
           logger.info(
@@ -661,7 +687,7 @@ export class TwurpleChatService {
         // 第 6 輪審查 IG：先刪再 part，part 失敗也不放回，
         // 避免重連迴圈把已離開的頻道 join 回來
         this.channels.delete(channelName);
-        await this.chatClient.part(channelName);
+        this.chatClient.part(channelName);
       }
     } catch (error) {
         logger.error("Twurple Chat", `離開頻道失敗：${channelName}`, error);

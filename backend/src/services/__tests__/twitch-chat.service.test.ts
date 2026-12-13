@@ -581,7 +581,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("leaveChannel logs error when part fails", async () => {
     const service = new TwurpleChatService();
-    const part = jest.fn().mockRejectedValue(new Error("part failed"));
+    const part = jest.fn(() => { throw new Error("part failed"); });
 
     (service as any).chatClient = { part, quit: jest.fn() };
     (service as any).channels.add("abc");
@@ -1047,7 +1047,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     (service as any).setupEventHandlers();
 
     onConnect?.();
-    await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(join).toHaveBeenCalledWith("abc");
     expect(join).toHaveBeenCalledWith("def");
