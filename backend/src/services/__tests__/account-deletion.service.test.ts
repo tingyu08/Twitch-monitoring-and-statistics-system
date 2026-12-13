@@ -393,7 +393,11 @@ describe("AccountDeletionService", () => {
       const tx = {
         viewer: { update: jest.fn().mockResolvedValue({}) },
         streamer: { update: jest.fn().mockResolvedValue({}) },
-        channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        channel: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findMany: jest.fn().mockResolvedValue([{ id: "c1" }]),
+        },
+        channelDailyStat: { updateMany: jest.fn().mockResolvedValue({ count: 5 }) },
         // 第 6 輪審查 EH：實況主側模板與訂閱快照在 tx 內刪除
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },

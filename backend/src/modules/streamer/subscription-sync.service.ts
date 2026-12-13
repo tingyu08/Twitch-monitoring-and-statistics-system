@@ -4,6 +4,7 @@ import { streamerLogger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { decryptToken } from "../../utils/crypto.utils";
 import { pickActiveStreamerToken } from "../../services/twitch-token-picker";
+import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -89,7 +90,10 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
       yesterdayStats?.subsTotal != null ? currentSubsTotal - yesterdayStats.subsTotal : null;
 
     // 6. Upsert 今天的 ChannelDailyStat
-    await prisma.channelDailyStat.upsert({
+    // 第 6 輪審查 KD：tx 內資格鎖，刪帳 commit 後晚到寫入不回寫個資
+    await prisma.$transaction(async (tx) => {
+      if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
+      await tx.channelDailyStat.upsert({
       where: {
         channelId_date: {
           channelId: channel.id,
@@ -101,14 +105,15 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
         subsDelta,
         updatedAt: new Date(),
       },
-      create: {
-        channelId: channel.id,
-        date: today,
-        streamSeconds: 0,
-        streamCount: 0,
-        subsTotal: currentSubsTotal,
-        subsDelta,
-      },
+        create: {
+          channelId: channel.id,
+          date: today,
+          streamSeconds: 0,
+          streamCount: 0,
+          subsTotal: currentSubsTotal,
+          subsDelta,
+        },
+      });
     });
 
     streamerLogger.info(`Subscription snapshot synced for streamer ${hashLogId(streamerId)}`, {

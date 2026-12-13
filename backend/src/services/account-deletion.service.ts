@@ -402,6 +402,18 @@ export class AccountDeletionService {
         // 第 6 輪審查 ET：source 必須一併改 external，否則 cleanup 只處理
         // external，刪帳後頻道仍被永久監控。isMonitored 不動：有追蹤者時
         // 比照一般外部頻道繼續監控，無追蹤者由 cleanup 停用並關 session。
+        // 第 6 輪審查 KD：channel_daily_stats 的訂閱數是收益個資，
+        // 改 external 前清掉，否則重新登入會顯示刪帳前趨勢
+        const streamerChannels = await tx.channel.findMany({
+          where: { streamerId: streamer.id },
+          select: { id: true },
+        });
+        if (streamerChannels.length > 0) {
+          await tx.channelDailyStat.updateMany({
+            where: { channelId: { in: streamerChannels.map((c) => c.id) } },
+            data: { subsTotal: null, subsDelta: null },
+          });
+        }
         await tx.channel.updateMany({
           where: { streamerId: streamer.id },
           data: { streamerId: null, source: "external" },
