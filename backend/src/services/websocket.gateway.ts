@@ -293,14 +293,6 @@ export class WebSocketGateway {
   }
 
   /**
-   * Channel stats update (room-based)
-   */
-  public broadcastChannelStats(channelId: string, stats: Partial<ViewerChannelStats>) {
-    if (!this.io) return;
-    this.io.to(`channel:${channelId}`).emit("stats-update", { channelId, ...stats });
-  }
-
-  /**
    * Send stats update to a specific viewer
    */
   public emitViewerStats(
@@ -320,15 +312,6 @@ export class WebSocketGateway {
   ) {
     if (!this.io || updates.length === 0) return;
     this.io.to(`viewer:${viewerId}`).emit("stats-update-batch", { updates });
-  }
-
-  /**
-   * P1 Memory: Send update to a specific viewer
-   */
-  public emitToViewer(viewerId: string, event: string, data: unknown) {
-    if (this.io) {
-      this.io.to(`viewer:${viewerId}`).emit(event, data);
-    }
   }
 
   /**

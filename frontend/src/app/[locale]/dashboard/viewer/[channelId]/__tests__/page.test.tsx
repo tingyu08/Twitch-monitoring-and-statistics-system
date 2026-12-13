@@ -137,6 +137,8 @@ describe("ViewerChannelStatsPage range errors", () => {
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: "days30" })).toHaveAttribute("aria-checked", "true")
     );
+    // KF：退回後行內錯誤訊息仍在，不被成功 effect 清掉
+    expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
     expect(screen.getByRole("radio", { name: "days90" })).not.toBeDisabled();
 
     // 換到其他可成功的範圍後錯誤訊息消失

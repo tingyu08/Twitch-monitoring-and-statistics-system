@@ -172,14 +172,11 @@ describe("WebSocketGateway", () => {
 
     (gateway as any).io = { to, emit };
 
-    gateway.broadcastChannelStats("ch-2", { messageCount: 3 });
-    gateway.emitToViewer("v-1", "custom.event", { ok: true });
+    gateway.emitViewerStats("v-1", { channelId: "ch-2", messageCountDelta: 3 });
     gateway.emit("global.event", { hello: "world" });
 
-    expect(to).toHaveBeenCalledWith("channel:ch-2");
     expect(to).toHaveBeenCalledWith("viewer:v-1");
-    expect(emit).toHaveBeenCalledWith("stats-update", { channelId: "ch-2", messageCount: 3 });
-    expect(emit).toHaveBeenCalledWith("custom.event", { ok: true });
+    expect(emit).toHaveBeenCalledWith("stats-update", { channelId: "ch-2", messageCountDelta: 3 });
     expect(emit).toHaveBeenCalledWith("global.event", { hello: "world" });
   });
 
@@ -401,11 +398,9 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     (gateway as any).io = null;
 
-    expect(() => gateway.broadcastChannelStats("ch-x", { messageCount: 1 })).not.toThrow();
     expect(() =>
       gateway.emitViewerStats("viewer-x", { channelId: "ch-x", messageCountDelta: 1 })
     ).not.toThrow();
-    expect(() => gateway.emitToViewer("viewer-x", "custom", { ok: true })).not.toThrow();
     expect(() => gateway.broadcastStreamStatus("stream.offline", { channelId: "ch-x" })).not.toThrow();
     expect(() =>
       gateway.broadcastChatHeat({ channelId: "ch-x", channelName: "demo", heatLevel: 1 })

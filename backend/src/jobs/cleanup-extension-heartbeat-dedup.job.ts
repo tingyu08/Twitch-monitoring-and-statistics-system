@@ -11,8 +11,9 @@ import { WriteGuardKeys } from "../constants";
 const CLEANUP_HEARTBEAT_DEDUP_CRON =
   process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
 const HEARTBEAT_DEDUP_RETENTION_DAYS = Number(process.env.HEARTBEAT_DEDUP_RETENTION_DAYS || 14);
-const HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE = Number(
-  process.env.HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE || 2000
+const HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE = Math.max(
+  1,
+  Number(process.env.HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE) || 2000
 );
 
 export class CleanupExtensionHeartbeatDedupJob {
@@ -78,7 +79,3 @@ export function startCleanupExtensionHeartbeatDedupJob(): ScheduledTask {
   });
 }
 
-// 向下相容的函數匯出
-export async function cleanupExtensionHeartbeatDedupFn(): Promise<void> {
-  return cleanupExtensionHeartbeatDedupJobInstance.run();
-}
