@@ -32,7 +32,20 @@ async function wait(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function withOAuthRetry<T>(operation: () => Promise<T>): Promise<T> {
+/**
+ * 第 6 輪審查 JL：授權碼只能用一次。交換只在請求確定沒送出時重試
+ * （DNS/連線拒絕）；逾時、ECONNRESET、5xx 可能已被 Twitch 處理，
+ * 重試只會拿到 Invalid authorization code 並誤判 INVALID_GRANT。
+ */
+function isPreSendOAuthError(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || error.response) return false;
+  return ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(error.code || "");
+}
+
+async function withOAuthRetry<T>(
+  operation: () => Promise<T>,
+  retryable: (error: unknown) => boolean = isRetryableOAuthError
+): Promise<T> {
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= OAUTH_MAX_ATTEMPTS; attempt += 1) {
@@ -41,7 +54,7 @@ async function withOAuthRetry<T>(operation: () => Promise<T>): Promise<T> {
     } catch (error) {
       lastError = error;
 
-      if (!isRetryableOAuthError(error) || attempt >= OAUTH_MAX_ATTEMPTS) {
+      if (!retryable(error) || attempt >= OAUTH_MAX_ATTEMPTS) {
         throw error;
       }
 
@@ -125,8 +138,9 @@ export class TwitchOAuthClient {
     // auth.service 只能手寫清單存 DB，容易漂移。
     scope?: string[];
   }> {
-    const response = await withOAuthRetry(() =>
-      axios.post(this.tokenUrl, null, {
+    const response = await withOAuthRetry(
+      () =>
+        axios.post(this.tokenUrl, null, {
         params: {
           client_id: this.clientId,
           client_secret: this.clientSecret,
@@ -134,8 +148,9 @@ export class TwitchOAuthClient {
           grant_type: "authorization_code",
           redirect_uri: options?.redirectUri ?? this.redirectUri,
         },
-        timeout: OAUTH_REQUEST_TIMEOUT_MS,
-      })
+          timeout: OAUTH_REQUEST_TIMEOUT_MS,
+        }),
+      isPreSendOAuthError
     );
     return response.data;
   }

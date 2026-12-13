@@ -10,6 +10,7 @@
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import { withTimeout } from "../utils/timeout.utils";
+import { retryDatabaseOperation } from "../utils/db-retry";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
@@ -371,11 +372,15 @@ export class TwurpleChatService {
         userId: string,
         newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
       ) => {
+        // 第 6 輪審查 JM：Twurple 不 await 回調，DB 失敗不可變
+        // unhandledRejection；寫入走 retryDatabaseOperation
+        try {
         // 第 6 輪審查 DP：info log 不帶 userId，只記事件
         logger.info("Twurple Chat", "Token 已刷新");
 
         // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
-        const updated = await prisma.twitchToken.updateMany({
+        const updated = await retryDatabaseOperation(() =>
+          prisma.twitchToken.updateMany({
           where: { id: tokenRecord.id },
           data: {
             accessToken: encryptToken(newTokenData.accessToken),
@@ -390,10 +395,14 @@ export class TwurpleChatService {
             status: TokenStatus.ACTIVE,
             failureCount: 0,
           },
-        });
+          })
+        );
         if (updated.count === 0) {
           // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
           await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+        }
+        } catch (error) {
+          logger.error("Twurple Chat", "刷新後 Token 寫入 DB 失敗", error);
         }
       }
     );
