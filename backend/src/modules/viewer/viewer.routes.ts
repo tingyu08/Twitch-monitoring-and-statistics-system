@@ -155,6 +155,7 @@ viewerApiRoutes.get(
   "/privacy/export/:jobId",
   noCache,
   requireAuth(["viewer"]),
+  validateRequest(schemas.getExportStatusSchema),
   privacyController.getExportStatus.bind(privacyController)
 );
 
@@ -203,6 +204,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
+  validateRequest(schemas.getDashboardLayoutSchema),
   dashboardLayoutController.getLayout
 );
 

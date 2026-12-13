@@ -89,10 +89,9 @@ export const clearChannelMessagesSchema = {
 };
 
 // POST /api/viewer/privacy/export - 請求資料匯出
+// 第 6 輪審查 IQ：controller 不讀 body，收下 format 卻無效果違反合約
 export const requestExportSchema = {
-  body: z.object({
-    format: z.enum(["json", "csv"]).optional(),
-  }),
+  body: z.strictObject({}),
 };
 
 // GET /api/viewer/privacy/export/:jobId - 取得匯出狀態
@@ -103,11 +102,9 @@ export const getExportStatusSchema = {
 };
 
 // POST /api/viewer/privacy/delete-account - 請求刪除帳戶
+// 第 6 輪審查 IQ：OAuth 無密碼可確認、reason 不記錄，body 必須為空
 export const deleteAccountSchema = {
-  body: z.object({
-    confirmPassword: z.string().min(1).optional(),
-    reason: z.string().max(500).optional(),
-  }),
+  body: z.strictObject({}),
 };
 
 // POST /api/viewer/dashboard-layout - 儲存儀表板佈局
