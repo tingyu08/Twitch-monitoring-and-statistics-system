@@ -248,7 +248,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       if (eventsubEnabled && eventsubSecret && eventsubCallbackUrl) {
         // 生產環境：進一步延遲（15 秒），開發環境：10 秒
         const eventsubDelay = process.env.NODE_ENV === "production" ? 15000 : 10000;
-        scheduleStartupTimeout(async () => {
+        const initEventSub = async (): Promise<void> => {
           try {
             await twurpleEventSubService.initialize(app, {
               secret: eventsubSecret,
@@ -258,10 +258,14 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
             logger.info("Server", "Twurple EventSub 初始化成功");
             markStartupSuccess("eventsub");
           } catch (error) {
-            logger.error("Server", "EventSub 初始化失敗", error);
+            logger.error("Server", "EventSub 初始化失敗，5 分鐘後背景重試", error);
             markStartupFailure("eventsub");
+            // 第 6 輪審查 KG：暫時性失敗不可讓 EventSub 整個 process 生命週期失效
+            const retryTimer = setTimeout(() => void initEventSub(), 5 * 60 * 1000);
+            retryTimer.unref?.();
           }
-        }, eventsubDelay);
+        };
+        scheduleStartupTimeout(() => void initEventSub(), eventsubDelay);
       } else {
         logger.info("Server", "EventSub 未啟用 (請設定 EVENTSUB_ENABLED=true 以啟用)");
       }

@@ -173,6 +173,8 @@ class TwurpleEventSubService {
   private reconcileRerunRequested = false;
   // 第 6 輪審查 DJ N3：取消訂閱時非 404 的 deleteSubscription 失敗累計數（getStatus 公開）。
   private unsubscribeDeleteFailures = 0;
+  // 第 6 輪審查 KG：middleware 已 apply 旗標，重試初始化不重複掛路由
+  private middlewareApplied = false;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
@@ -213,26 +215,49 @@ class TwurpleEventSubService {
 
       logger.info("TwurpleEventSub", `使用 Hostname 初始化中: ${hostName}`);
 
-      // 4. 創建 EventSub Middleware
-      const { EventSubMiddleware } = await importTwurpleEventSub();
-      this.middleware = new EventSubMiddleware({
+      // 4. 創建 EventSub Middleware（KG：重試時沿用已 apply 的 middleware）
+      if (!this.middleware) {
+        const { EventSubMiddleware } = await importTwurpleEventSub();
+        this.middleware = new EventSubMiddleware({
         apiClient,
         hostName,
         pathPrefix: config.pathPrefix || "/api/eventsub",
         secret: config.secret,
-        logger: {
-          minLevel: "error", // 第 5 輪 AO：critical 會吞掉訂閱建立失敗
-        },
-      });
+          logger: {
+            minLevel: "error", // 第 5 輪 AO：critical 會吞掉訂閱建立失敗
+          },
+        });
+      }
 
       // 5. 將 middleware 應用到 Express (必須在其他 body-parser 之前)
-      await (this.middleware as { apply: (app: Application) => Promise<void> }).apply(app);
-
-      this.isInitialized = true;
+      if (!this.middlewareApplied) {
+        await (this.middleware as { apply: (app: Application) => Promise<void> }).apply(app);
+        this.middlewareApplied = true;
+      }
       logger.info("TwurpleEventSub", "EventSub Middleware 已應用至 Express");
 
       // 6. 標記為就緒 (開始接收事件)
-      await (this.middleware as { markAsReady: () => Promise<void> }).markAsReady();
+      // 第 6 輪審查 KG：markAsReady 打網路，暫時失敗要退避重試；
+      // isInitialized 只在全部步驟成功後才設，失敗可重新 initialize
+      let markAsReadyError: unknown;
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        try {
+          await (this.middleware as { markAsReady: () => Promise<void> }).markAsReady();
+          markAsReadyError = undefined;
+          break;
+        } catch (error) {
+          markAsReadyError = error;
+          logger.warn(
+            "TwurpleEventSub",
+            `markAsReady 失敗（第 ${attempt}/5 次），退避後重試`,
+            error
+          );
+          if (attempt < 5) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+          }
+        }
+      }
+      if (markAsReadyError) throw markAsReadyError;
       logger.info("TwurpleEventSub", "EventSub 服務已就緒，開始監聽事件");
 
       // 7. 訂閱所有被監控的頻道
@@ -247,6 +272,7 @@ class TwurpleEventSubService {
         );
         this.reconcileTimer.unref?.();
       }
+      this.isInitialized = true;
     } catch (error) {
       logger.error("TwurpleEventSub", "服務初始化失敗", error);
       throw error;
