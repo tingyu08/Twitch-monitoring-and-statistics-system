@@ -22,7 +22,11 @@ jest.mock("../../../config/env", () => ({
 }));
 
 jest.mock("../../../utils/cache-manager", () => ({
-  cacheManager: { delete: jest.fn() },
+  cacheManager: {
+    delete: jest.fn(),
+    // 第 6 輪審查 LF：channel upsert 成功後失效 streamer tag
+    invalidateTag: jest.fn().mockResolvedValue(undefined),
+  },
 }));
 
 jest.mock("../../../services/twitch-token-revocation", () => ({

@@ -134,6 +134,11 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         "Auth",
         `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`
       );
+      // 第 6 輪審查 LF：頻道接回後失效 streamer 快取，登入當下可能已
+      // 快取的零值 summary/time-series/game-stats 不要留到 TTL 到期。
+      await cacheManager.invalidateTag(`streamer:${payload.streamerId}`).catch((err) => {
+        logger.warn("Auth", "Failed to invalidate streamer cache after channel upsert:", err);
+      });
       return;
     } catch (error) {
       if (attempt === CHANNEL_UPSERT_MAX_ATTEMPTS) {

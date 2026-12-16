@@ -383,6 +383,9 @@ export async function getStreamerSummary(
   range: string = "30d"
 ): Promise<StreamerSummary> {
   const cacheKey = `streamer:${streamerId}:summary:${range}`;
+  // 第 6 輪審查 LF：頻道尚未接回（登入背景 upsert 中）時的零值是佔位，
+  // 不可快取 5 分鐘，否則頻道接回後 dashboard 仍顯示全 0。
+  let channelMissing = false;
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -393,6 +396,7 @@ export async function getStreamerSummary(
       const channelId = await getChannelIdByStreamerId(streamerId);
 
       if (!channelId) {
+        channelMissing = true;
         return {
           range,
           totalStreamHours: 0,
@@ -431,7 +435,8 @@ export async function getStreamerSummary(
       };
     },
     300, // 5 分鐘
-    [`streamer:${streamerId}`]
+    [`streamer:${streamerId}`],
+    { shouldCache: () => !channelMissing }
   );
 }
 
@@ -448,6 +453,7 @@ export async function getStreamerTimeSeries(
   granularity: "day" | "week" = "day"
 ): Promise<TimeSeriesResponse> {
   const cacheKey = `streamer:${streamerId}:timeseries:${range}:${granularity}`;
+  let channelMissing = false; // 第 6 輪審查 LF：同 summary，佔位空值不快取
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -468,6 +474,7 @@ export async function getStreamerTimeSeries(
       const channelId = await getChannelIdByStreamerId(streamerId);
 
       if (!channelId) {
+        channelMissing = true;
         return {
           range,
           granularity,
@@ -510,7 +517,8 @@ export async function getStreamerTimeSeries(
       return buildWeeklyTimeSeries(rows, range, cutoffDate, now);
     },
     300, // 5 分鐘
-    [`streamer:${streamerId}`]
+    [`streamer:${streamerId}`],
+    { shouldCache: () => !channelMissing }
   );
 }
 
@@ -760,6 +768,7 @@ export async function getStreamerGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
   const cacheKey = `streamer:${streamerId}:gameStats:${range}`;
+  let channelMissing = false; // 第 6 輪審查 LF：同 summary，佔位空值不快取
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -770,12 +779,16 @@ export async function getStreamerGameStats(
       const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
       const channel = await prisma.channel.findFirst({ where: { streamerId } });
-      if (!channel) return [];
+      if (!channel) {
+        channelMissing = true;
+        return [];
+      }
 
       return getGameStatsByChannelId(channel.id, cutoffDate);
     },
     300,
-    [`streamer:${streamerId}`]
+    [`streamer:${streamerId}`],
+    { shouldCache: () => !channelMissing }
   );
 }
 
