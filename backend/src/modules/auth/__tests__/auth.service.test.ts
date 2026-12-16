@@ -12,6 +12,7 @@ import { signAccessToken, signRefreshToken } from "../jwt.utils";
 import { encryptToken } from "../../../utils/crypto.utils";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { cacheManager } from "../../../utils/cache-manager";
+import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
 import { LoginAccountStateError } from "../auth.service";
 
 jest.mock("../../../config/env", () => ({
@@ -22,6 +23,10 @@ jest.mock("../../../config/env", () => ({
 
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: { delete: jest.fn() },
+}));
+
+jest.mock("../../../services/twitch-token-revocation", () => ({
+  revokeTwitchTokensBestEffort: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -75,6 +80,7 @@ jest.mock("../../../services/twitch-chat.service", () => ({
 jest.mock("../../../db/prisma", () => {
   const mockPrisma = {
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
     streamer: {
       upsert: jest.fn(),
       findUnique: jest.fn(),
@@ -153,7 +159,10 @@ describe("auth.service", () => {
     (prisma.streamer.upsert as jest.Mock).mockResolvedValue(streamerRecord);
     (prisma.viewer.upsert as jest.Mock).mockResolvedValue(viewerRecord);
     (prisma.viewer.update as jest.Mock).mockResolvedValue(viewerRecord);
-    (prisma.twitchToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+    // 第 6 輪審查 LA：DELETE ... RETURNING 回舊 token 列
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { accessToken: "enc:old-access", refreshToken: "enc:old-refresh" },
+    ]);
     (prisma.twitchToken.create as jest.Mock).mockResolvedValue({ id: "token-1" });
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     (lockViewerEligible as jest.Mock).mockResolvedValue(true);
@@ -233,12 +242,11 @@ describe("auth.service", () => {
       expect((lockViewerEligible as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
         (lockFollowOwnerEligible as jest.Mock).mock.invocationCallOrder[0]
       );
-      expect(prisma.twitchToken.deleteMany).toHaveBeenCalledWith({
-        where: {
-          streamerId: "streamer-1",
-          ownerType: "streamer",
-        },
-      });
+      // 第 6 輪審查 LA：舊 token 送撤銷，清單不含新 token
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+        "enc:old-access",
+        "enc:old-refresh",
+      ]);
       // 第 6 輪審查 KH/KU：lookup 快取在 tx commit 後才刪（token 寫入之後）
       expect(cacheManager.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
       expect(
@@ -422,7 +430,7 @@ describe("auth.service", () => {
         LoginAccountStateError
       );
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
-      expect(prisma.twitchToken.deleteMany).not.toHaveBeenCalled();
+      expect(revokeTwitchTokensBestEffort).not.toHaveBeenCalled();
       expect(signAccessToken).not.toHaveBeenCalled();
       // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
       expect(cacheManager.delete).not.toHaveBeenCalled();

@@ -10,6 +10,7 @@ import { retryDatabaseOperation } from "../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../jobs/sync-user-follows.job";
 import { cacheManager } from "../../utils/cache-manager";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
+import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 
 /**
  * 第 6 輪審查 FA：登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
@@ -299,6 +300,9 @@ export async function handleStreamerTwitchCallback(
   // 後讀到匿名化而失敗登入，不再把未撤銷的 active token 留在匿名列上被
   // 持續刷新；本 tx 先走時刪帳等它 commit 後再刪掉這筆 token 並撤銷。
   // consentedAt 補寫也在同一把鎖下完成。
+  // 第 6 輪審查 LA：舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
+  // 向 Twitch 撤銷；只刪列不撤銷，舊 refresh token 對 Twitch 仍有效。
+  let replacedEncryptedTokens: string[] = [];
   await prisma.$transaction(
     async (tx) => {
       const viewerEligible = await lockViewerEligible(tx, viewerRecord.id);
@@ -319,13 +323,16 @@ export async function handleStreamerTwitchCallback(
         viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
       }
 
-      // 刪除該 streamer 的所有舊 token（deleteMany 無符合記錄也不失敗）
-      await tx.twitchToken.deleteMany({
-        where: {
-          streamerId: streamerRecord.id,
-          ownerType: "streamer",
-        },
-      });
+      // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷（LA）
+      const replacedRows = await tx.$queryRaw<
+        Array<{ accessToken: string; refreshToken: string | null }>
+      >(
+        Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerRecord.id} AND "ownerType" = 'streamer' RETURNING "accessToken", "refreshToken"`
+      );
+      replacedEncryptedTokens = replacedRows.flatMap((row) => [
+        row.accessToken,
+        ...(row.refreshToken ? [row.refreshToken] : []),
+      ]);
       // 建立新 token
       await tx.twitchToken.create({
         data: {
@@ -348,6 +355,14 @@ export async function handleStreamerTwitchCallback(
   );
 
   cacheManager.delete(`lookup:viewer:${user.id}`);
+
+  // 第 6 輪審查 LA：commit 後背景撤銷被取代的舊 token，不擋登入。
+  // RETURNING 只含舊列，不會誤撤剛建立的新 token。
+  if (replacedEncryptedTokens.length > 0) {
+    void revokeTwitchTokensBestEffort(replacedEncryptedTokens).catch((err) => {
+      logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
+    });
+  }
 
   const result = { streamerRecord, viewerRecord };
 
