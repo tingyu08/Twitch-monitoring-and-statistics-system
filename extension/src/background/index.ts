@@ -564,6 +564,10 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
         // 每次嘗試重新取（pending 重試也一樣，skew 與 session 年齡無關）。
         sentAt: new Date().toISOString(),
       }),
+      // 第 6 輪審查 LE：半開 TCP 連線會讓 fetch 永不 settle，重試與
+      // pending 流程都走不到、觀看時數遺失。逾時拋 TimeoutError 進
+      // catch 判 transient，走既有待送清單（後端 dedup，重送安全）。
+      signal: AbortSignal.timeout(15000),
     });
 
     if (response.ok) {

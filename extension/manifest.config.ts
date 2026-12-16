@@ -17,6 +17,9 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
   }
   return defineManifest({
     manifest_version: 3,
+    // 第 6 輪審查 LE：AbortSignal.timeout 需要 Chrome 103+，舊版呼叫會
+    // 拋 TypeError 被判 transient、心跳永遠送不出去。
+    minimum_chrome_version: "103",
     name: "Twitch Watch Tracker",
     version: "1.0.0",
     description: "精準追蹤 Twitch 觀看時數並同步至 Bmad 儀表板",

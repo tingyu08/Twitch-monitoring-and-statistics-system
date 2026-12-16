@@ -54,6 +54,8 @@ let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
 let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
+// 第 6 輪審查 LE：記錄 fetch init 以斷言逾時 signal
+let fetchInits: Array<RequestInit | undefined>;
 
 // Real chrome.storage.local serializes values on set and hands back fresh
 // copies on get, so callers never share an object with storage. The mock
@@ -79,6 +81,7 @@ function installChromeMock(): void {
   deferredGets = [];
   deferNextGet = false;
   fetchImpl = null;
+  fetchInits = [];
 
   const mock = {
     storage: {
@@ -168,8 +171,9 @@ function installChromeMock(): void {
   vi.stubGlobal("chrome", mock);
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
       if (!fetchImpl) throw new Error("fetch called without fetchImpl");
+      fetchInits.push(init);
       return fetchImpl(url);
     })
   );
@@ -365,6 +369,9 @@ describe("background service worker (stage Q)", () => {
       await fireAlarm();
       await flush();
       expect(getPending()).toHaveLength(0);
+      // 第 6 輪審查 LE：心跳 fetch 帶逾時 signal，半開連線不會永遠卡住
+      expect(fetchInits.length).toBeGreaterThan(0);
+      expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
     });
 
     it("a session saved while the retry loop is in flight survives the merge write-back", async () => {
