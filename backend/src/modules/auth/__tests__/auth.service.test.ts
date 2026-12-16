@@ -92,6 +92,7 @@ jest.mock("../../../db/prisma", () => {
     viewer: {
       upsert: jest.fn(),
       update: jest.fn(),
+      findUnique: jest.fn(),
     },
     channel: {
       upsert: jest.fn(),
@@ -99,6 +100,7 @@ jest.mock("../../../db/prisma", () => {
     twitchToken: {
       deleteMany: jest.fn(),
       create: jest.fn(),
+      findMany: jest.fn(),
     },
   };
 
@@ -166,6 +168,10 @@ describe("auth.service", () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { accessToken: "enc:old-access", refreshToken: "enc:old-refresh" },
     ]);
+    // 第 6 輪審查 LD：登入失敗撤銷前查現存 token 列，預設無現存列
+    (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ id: "streamer-1" });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ id: "viewer-1" });
+    (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.twitchToken.create as jest.Mock).mockResolvedValue({ id: "token-1" });
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     (lockViewerEligible as jest.Mock).mockResolvedValue(true);
@@ -463,6 +469,45 @@ describe("auth.service", () => {
       const lockOrder = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0];
       const deleteOrder = (prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0];
       expect(lockOrder).toBeLessThan(deleteOrder);
+    });
+
+    // 第 6 輪審查 LD：fetchTwitchUser 失敗時 streamer 未知，只撤 access
+    it("revokes only access token when fetchTwitchUser fails (LD)", async () => {
+      (fetchTwitchUser as jest.Mock).mockRejectedValueOnce(new Error("twitch down"));
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow("twitch down");
+      // 背景撤銷是 void， flush microtask
+      await Promise.resolve();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
+    });
+
+    // 第 6 輪審查 LD：現存列 refresh 與新 token 同值時不撤該值
+    it("does not revoke failed-login refresh matching existing row (LD)", async () => {
+      (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
+      (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+        { accessToken: "enc:old-access", refreshToken: "enc:refresh-token" },
+      ]);
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
+        "Account state changed"
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
+    });
+
+    // 第 6 輪審查 LD：catch 查詢失敗退回只撤 access，原錯誤照拋
+    it("falls back to access-only revoke when existing-token query fails (LD)", async () => {
+      (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
+      (prisma.twitchToken.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
+        "Account state changed"
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
     // 第 6 輪審查 LB：舊 token 解密失敗無法確認不同值，保守不撤銷

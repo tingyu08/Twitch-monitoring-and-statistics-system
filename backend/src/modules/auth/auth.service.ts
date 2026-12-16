@@ -193,6 +193,68 @@ export function reinitializeChatServiceAfterLogin(
   }
 }
 
+
+// 第 6 輪審查 LD：交換 token 成功後登入失敗（fetchTwitchUser、upsert、
+// token tx 任一步），新核發的 access/refresh 沒存 DB 也沒撤銷，在 Twitch
+// 端仍有效。tx commit 前失敗就背景撤銷；撤銷前查現存 token 列濾掉同值
+// （LB 情境：refresh 可能沿用同值，誤撤會弄壞仍在用的舊 token）。
+// streamer 未知（fetchTwitchUser 失敗）或查詢失敗時只撤 access
+// （每次交換核發新 access；refresh 同值風險無法排除故不撤）。
+interface LoginTokenState {
+  persisted: boolean;
+  twitchUserId: string | null;
+}
+
+async function revokeFailedLoginTokens(
+  tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>,
+  twitchUserId: string | null
+): Promise<void> {
+  const candidates = [tokenData.access_token, tokenData.refresh_token].filter(
+    (value): value is string => typeof value === "string" && value.length > 0
+  );
+  if (!twitchUserId) {
+    await revokeTwitchTokensBestEffort([encryptToken(tokenData.access_token)]);
+    return;
+  }
+  let existingValues: Set<string>;
+  try {
+    const [streamer, viewer] = await Promise.all([
+      prisma.streamer.findUnique({ where: { twitchUserId }, select: { id: true } }),
+      prisma.viewer.findUnique({ where: { twitchUserId }, select: { id: true } }),
+    ]);
+    const rows = await prisma.twitchToken.findMany({
+      where: {
+        OR: [
+          ...(streamer ? [{ streamerId: streamer.id }] : []),
+          ...(viewer ? [{ viewerId: viewer.id }] : []),
+        ],
+      },
+      select: { accessToken: true, refreshToken: true },
+    });
+    existingValues = new Set(
+      rows.flatMap((row) =>
+        [row.accessToken, row.refreshToken]
+          .filter((value): value is string => typeof value === "string")
+          .flatMap((encrypted) => {
+            try {
+              return [decryptToken(encrypted)];
+            } catch {
+              return [];
+            }
+          })
+      )
+    );
+  } catch (err) {
+    logger.warn("Auth", "Failed to load existing tokens before revoking failed-login tokens:", err);
+    await revokeTwitchTokensBestEffort([encryptToken(tokenData.access_token)]);
+    return;
+  }
+  const toRevoke = candidates.filter((value) => !existingValues.has(value));
+  if (toRevoke.length > 0) {
+    await revokeTwitchTokensBestEffort(toRevoke.map((value) => encryptToken(value)));
+  }
+}
+
 /**
  * 處理 Twitch OAuth callback
  * - 交換 code 為 access token
@@ -218,8 +280,32 @@ export async function handleStreamerTwitchCallback(
     redirectUri: redirectUri || env.twitchRedirectUri,
   });
 
+  const loginTokenState: LoginTokenState = { persisted: false, twitchUserId: null };
+  try {
+    return await completeStreamerLogin(tokenData, startTime, loginTokenState);
+  } catch (error) {
+    // 第 6 輪審查 LD：tx 未 commit 就失敗，背景撤銷新 token，不蓋原錯誤
+    if (!loginTokenState.persisted) {
+      void revokeFailedLoginTokens(tokenData, loginTokenState.twitchUserId).catch((err) => {
+        logger.warn("Auth", "Failed to revoke tokens after failed login:", err);
+      });
+    }
+    throw error;
+  }
+}
+
+async function completeStreamerLogin(
+  tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>,
+  startTime: number,
+  loginTokenState: LoginTokenState
+): Promise<{
+  streamer: Streamer;
+  accessToken: string;
+  refreshToken: string;
+}> {
   // 2. 取得 Twitch 使用者資訊
   const user = await fetchTwitchUser(tokenData.access_token);
+  loginTokenState.twitchUserId = user.id;
 
   const channelLogin = user.login ?? user.display_name ?? `twitch-${user.id}`;
   const channelUrl = `https://www.twitch.tv/${channelLogin}`;
@@ -357,6 +443,8 @@ export async function handleStreamerTwitchCallback(
     },
     { maxWait: 5000, timeout: 15000 }
   );
+
+  loginTokenState.persisted = true;
 
   cacheManager.delete(`lookup:viewer:${user.id}`);
 
