@@ -113,6 +113,19 @@ const warnViewerLookupFailure = createThrottledWarn(
   "getCachedViewerId 查詢失敗（DB 暫時不可用？），訊息將於 flush 時重新解析"
 );
 
+// 第 6 輪審查 KV：bot 殘留在 DB 無 Channel 列的熱門聊天室時，sentinel
+// 路徑每則訊息一行 WARN 會洗版。改節流（每分鐘一筆、附抑制數）；
+// channelName 透過 error 參數帶出。一個實例一類，吵的頻道會壓掉其他
+// 頻道的同類警告，屬可接受取捨。
+const warnUnknownChannelSave = createThrottledWarn(
+  "ViewerMessage",
+  "略過訊息：找不到對應的頻道（saveMessage sentinel）"
+);
+const warnUnknownChannelFlush = createThrottledWarn(
+  "ViewerMessage",
+  "略過訊息：找不到對應的頻道（flush 解析）"
+);
+
 // P1 Memory: Cache key generators for viewer/channel lookup
 const CacheKeys = {
   viewerLookup: (twitchUserId: string) => `lookup:viewer:${twitchUserId}`,
@@ -530,18 +543,21 @@ export class ViewerMessageRepository {
       existingChannels.map((channel) => [channel.channelName.toLowerCase(), channel.id])
     );
 
+    // 第 6 輪審查 KV：同批同頻道名只寫一次 sentinel、只 log 一次
+    const unknownNamesLogged = new Set<string>();
     return batch.flatMap((message) => {
       const normalizedChannelName = message.channelName?.toLowerCase();
       const channelId = message.channelId || (normalizedChannelName ? channelIdByName.get(normalizedChannelName) : null);
 
       if (!channelId) {
-        if (normalizedChannelName) {
-          cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
+        const logKey = normalizedChannelName || "unknown";
+        if (!unknownNamesLogged.has(logKey)) {
+          unknownNamesLogged.add(logKey);
+          if (normalizedChannelName) {
+            cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
+          }
+          warnUnknownChannelFlush(`channelName=${message.channelName || "unknown"}`);
         }
-        logger.warn(
-          "ViewerMessage",
-          `略過訊息：找不到對應的頻道，channelName=${message.channelName || "unknown"}`
-        );
         return [];
       }
 
@@ -568,6 +584,15 @@ export class ViewerMessageRepository {
     // 第 6 輪審查 BV：進行中計數涵蓋 lookup 到 enqueue，finally 遞減。
     this.saveInFlightCount += 1;
     try {
+      // 第 6 輪審查 KV：channel sentinel 檢查提前到 viewer lookup 之前，
+      // 一定會被丟掉的訊息不先打 viewer 查詢。只提前 sentinel 判斷；
+      // 正向 channelId 仍在 lookup 之後才讀，避免 await 期間頻道被刪
+      // 改寫 sentinel 後訊息帶舊 id 進 buffer 撞 FK。
+      if (cacheManager.get<string>(CacheKeys.channelLookup(channelName)) === CACHE_NULL_SENTINEL) {
+        warnUnknownChannelSave(`channelName=${channelName}`);
+        return;
+      }
+
       // 1. 使用快取查找 Viewer（避免重複 DB 查詢）
       const lookup = await this.getCachedViewerId(message.twitchUserId);
       if (lookup.kind === "skip") {
@@ -582,7 +607,7 @@ export class ViewerMessageRepository {
         cachedChannel === null ? null : cachedChannel === CACHE_NULL_SENTINEL ? CACHE_NULL_SENTINEL : cachedChannel;
 
       if (channelId === CACHE_NULL_SENTINEL) {
-        logger.warn("ViewerMessage", `略過訊息：找不到對應的頻道，channelName=${channelName}`);
+        warnUnknownChannelSave(`channelName=${channelName}`);
         return;
       }
 

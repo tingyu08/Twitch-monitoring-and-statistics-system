@@ -182,6 +182,40 @@ describe("TwurpleChatService heat detection", () => {
     await service.disconnect();
   });
 
+  // 第 6 輪審查 KV：查無頻道寫負快取，60 秒內不重打 DB
+  it("negative-caches missing channel lookup for 60s (KV)", async () => {
+    const service = new TwurpleChatService();
+    (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
+
+    expect(await (service as any).getChannelId("missing")).toBeNull();
+    expect(await (service as any).getChannelId("missing")).toBeNull();
+    expect(prisma.channel.findFirst).toHaveBeenCalledTimes(1);
+
+    nowMs += 61_000;
+    (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "found-1" });
+    expect(await (service as any).getChannelId("missing")).toBe("found-1");
+    expect(prisma.channel.findFirst).toHaveBeenCalledTimes(2);
+    await service.disconnect();
+  });
+
+  // 第 6 輪審查 KV：同頻道同時查詢合併成一次 DB 查詢
+  it("coalesces concurrent channel id lookups (KV)", async () => {
+    const service = new TwurpleChatService();
+    let resolveQuery: (value: { id: string }) => void = () => {};
+    (prisma.channel.findFirst as jest.Mock).mockImplementation(
+      () => new Promise((resolve) => { resolveQuery = resolve; })
+    );
+
+    const first = (service as any).getChannelId("demo");
+    const second = (service as any).getChannelId("demo");
+    resolveQuery({ id: "channel-9" });
+
+    expect(await first).toBe("channel-9");
+    expect(await second).toBe("channel-9");
+    expect(prisma.channel.findFirst).toHaveBeenCalledTimes(1);
+    await service.disconnect();
+  });
+
   it("cleanup removes orphaned lastHeatAlert entries", async () => {
     const service = new TwurpleChatService();
 

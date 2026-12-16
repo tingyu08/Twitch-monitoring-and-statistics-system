@@ -627,9 +627,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
       30
     );
     expect((repo as any).messageBuffer).toHaveLength(0);
+    // 第 6 輪審查 KV：sentinel WARN 改節流版，channelName 經 error 參數帶出
     expect(logger.warn).toHaveBeenCalledWith(
       "ViewerMessage",
-      "略過訊息：找不到對應的頻道，channelName=missing_channel"
+      "略過訊息：找不到對應的頻道（saveMessage sentinel）",
+      "channelName=missing_channel"
     );
   });
 

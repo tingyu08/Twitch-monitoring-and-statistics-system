@@ -73,6 +73,11 @@ export class TwurpleChatService {
   private cleanupInterval: NodeJS.Timeout | null = null;
   // P1 Optimization: channelName -> channelId cache for room-based broadcasting
   private channelIdCache: Map<string, string> = new Map();
+  // 第 6 輪審查 KV：查無頻道的負快取（channelName -> 到期 epoch ms）與
+  // in-flight 查詢合併。bot 殘留在 DB 已無 Channel 列的聊天室時，熱度
+  // 路徑每則訊息都打一次 findFirst；負快取 60 秒 + 合併同時查詢擋下。
+  private channelIdNegativeCache: Map<string, number> = new Map();
+  private channelIdInFlight: Map<string, Promise<string | null>> = new Map();
   // 第 3 輪審查 M5：初始化失敗後的背景重試 timer（disconnect 時清除）。
   private retryTimer: NodeJS.Timeout | null = null;
   // 第 3 輪審查 M5：防止 initialize() 重入（timer 觸發時若還在初始化就跳過）。
@@ -118,6 +123,7 @@ export class TwurpleChatService {
         this.heatWindowStartIndex.delete(channelName);
         this.lastHeatAlert.delete(channelName); // Also clean alert tracking
         this.channelIdCache.delete(channelName); // Also clean channelId cache
+        this.channelIdNegativeCache.delete(channelName);
         cleanedChannels++;
       }
     }
@@ -126,6 +132,13 @@ export class TwurpleChatService {
     for (const channelName of this.lastHeatAlert.keys()) {
       if (!this.messageTimestamps.has(channelName)) {
         this.lastHeatAlert.delete(channelName);
+      }
+    }
+
+    // 第 6 輪審查 KV：清掉到期的負快取，避免陌生頻道名累積
+    for (const [channelName, expiresAt] of this.channelIdNegativeCache.entries()) {
+      if (expiresAt <= now) {
+        this.channelIdNegativeCache.delete(channelName);
       }
     }
 
@@ -154,30 +167,59 @@ export class TwurpleChatService {
       return cached;
     }
 
-    // Query database
-    try {
-      const channel = await prisma.channel.findFirst({
-        where: { channelName: normalizedName },
-        select: { id: true },
-      });
-
-      if (channel) {
-        // P1 Fix: Evict oldest entries if cache is full (LRU eviction)
-        if (this.channelIdCache.size >= MAX_CHANNEL_ID_CACHE_SIZE) {
-          // Map.keys().next() returns the oldest entry (first inserted)
-          const oldestKey = this.channelIdCache.keys().next().value;
-          if (oldestKey) {
-            this.channelIdCache.delete(oldestKey);
-          }
-        }
-        this.channelIdCache.set(normalizedName, channel.id);
-        return channel.id;
-      }
-    } catch (error) {
-      logger.error("Twurple Chat", `查詢 channelId 失敗：${channelName}`, error);
+    // 第 6 輪審查 KV：負快取未到期直接回 null，不打 DB
+    const negativeExpiresAt = this.channelIdNegativeCache.get(normalizedName);
+    if (negativeExpiresAt !== undefined && negativeExpiresAt > Date.now()) {
+      return null;
     }
 
-    return null;
+    // 第 6 輪審查 KV：同頻道同時查詢合併成一次
+    const inFlight = this.channelIdInFlight.get(normalizedName);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const query = (async (): Promise<string | null> => {
+      try {
+        const channel = await prisma.channel.findFirst({
+          where: { channelName: normalizedName },
+          select: { id: true },
+        });
+
+        if (channel) {
+          this.channelIdNegativeCache.delete(normalizedName);
+          // P1 Fix: Evict oldest entries if cache is full (LRU eviction)
+          if (this.channelIdCache.size >= MAX_CHANNEL_ID_CACHE_SIZE) {
+            const oldestKey = this.channelIdCache.keys().next().value;
+            if (oldestKey) {
+              this.channelIdCache.delete(oldestKey);
+            }
+          }
+          this.channelIdCache.set(normalizedName, channel.id);
+          return channel.id;
+        }
+
+        // 查無頻道：寫 60 秒負快取（DB 錯誤不寫，見 catch）
+        if (this.channelIdNegativeCache.size >= MAX_CHANNEL_ID_CACHE_SIZE) {
+          const oldestKey = this.channelIdNegativeCache.keys().next().value;
+          if (oldestKey) {
+            this.channelIdNegativeCache.delete(oldestKey);
+          }
+        }
+        this.channelIdNegativeCache.set(normalizedName, Date.now() + 60_000);
+      } catch (error) {
+        logger.error("Twurple Chat", `查詢 channelId 失敗：${channelName}`, error);
+      }
+      return null;
+    })();
+
+    this.channelIdInFlight.set(normalizedName, query);
+    try {
+      return await query;
+    } finally {
+      // 第 6 輪審查 KV：in-flight 必須清除，失敗結果不能被後來者共用
+      this.channelIdInFlight.delete(normalizedName);
+    }
   }
 
   // ... (省略 initialize 等方法，保持不變)
@@ -836,6 +878,9 @@ export class TwurpleChatService {
 
       // 檢查是否在冷卻時間內
       if (now - lastAlert > HEAT_COOLDOWN_MS) {
+        // 第 6 輪審查 KV：冷卻在 await 前先設，同波訊息不會各自查詢/
+        // 重複推播；查無頻道或 DB 錯誤時冷卻仍生效，屬刻意節流。
+        this.lastHeatAlert.set(channelName, now);
         // Get channelId for room-based broadcasting
         const channelId = await this.getChannelId(channelName);
         if (!channelId) {
@@ -855,8 +900,6 @@ export class TwurpleChatService {
           channelName,
           heatLevel: windowCount,
         });
-
-        this.lastHeatAlert.set(channelName, now);
       }
     }
   }
@@ -1065,6 +1108,8 @@ export class TwurpleChatService {
       this.messageTimestamps.clear();
       this.lastHeatAlert.clear();
       this.channelIdCache.clear();
+      this.channelIdNegativeCache.clear();
+      this.channelIdInFlight.clear();
       logger.info("Twurple Chat", "手動斷線");
     }
   }
