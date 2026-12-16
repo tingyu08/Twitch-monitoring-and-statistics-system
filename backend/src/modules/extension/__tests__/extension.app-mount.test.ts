@@ -16,14 +16,15 @@ describe("extension app mounts (#7)", () => {
     expect(response.status).toBe(401);
   });
 
-  it("POST /api/sync/heartbeat (deprecated alias) without a token returns 401, not 404", async () => {
+  it("POST /api/sync/heartbeat (removed alias) returns 404", async () => {
+    // 第 6 輪審查 FW：/api/sync 舊掛載點已移除，前端全走 /api/extension
     const response = await request(app).post("/api/sync/heartbeat").send({
       channelName: "somechannel",
       timestamp: new Date().toISOString(),
       duration: 30,
     });
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(404);
   });
 
   it("POST /api/extension/auth-token without a cookie returns 401, not 404", async () => {
@@ -32,10 +33,10 @@ describe("extension app mounts (#7)", () => {
     expect(response.status).toBe(401);
   });
 
-  it("POST /api/sync/auth-token (deprecated alias) without a cookie returns 401, not 404", async () => {
+  it("POST /api/sync/auth-token (removed alias) returns 404", async () => {
     const response = await request(app).post("/api/sync/auth-token").send({});
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(404);
   });
 
   it("101 consecutive unauthenticated heartbeats are all 401, none 429", async () => {

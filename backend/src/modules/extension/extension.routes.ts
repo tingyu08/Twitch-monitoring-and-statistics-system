@@ -22,8 +22,7 @@ const router = Router();
 // pending 重送爆量很容易撞到；而且 429 在舊版 extension 會直接丟資料。
 // 所以 extension 路由跳過共用 apiLimiter（見 utils/rate-limit-store.ts 的
 // shouldSkipApiRateLimit），改用以下三層。store 共用 Redis（無 Redis 時退回
-// 內建 MemoryStore）；router 同一個實例掛在 /api/extension 與 /api/sync
-// 兩個掛載點，額度共用，舊前端打 alias 也不會繞過限流。
+// 內建 MemoryStore）。第 6 輪審查 FW 後只掛 /api/extension 一個掛載點。
 const EXTENSION_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 // 未驗證流量總開關：擋住沒帶 token 的灌流量，額度給寬。
@@ -68,8 +67,7 @@ const heartbeatViewerLimiter = rateLimit({
 
 router.use(extensionIpLimiter);
 
-// POST /api/extension/auth-token（舊掛載點 /api/sync/auth-token 為 alias，
-// 見 app.ts；只為還開著舊版前端 bundle 的分頁保留）
+// POST /api/extension/auth-token
 // Generate extension JWT token (requires auth cookie from normal login)
 router.post("/auth-token", extensionTokenLimiter, getExtensionTokenHandler);
 

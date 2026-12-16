@@ -27,9 +27,12 @@ jest.mock("../../db/prisma", () => ({
     }),
 
     viewerChannelSummary: { findMany: jest.fn() },
+    // 第 6 輪審查 KE：persistSummaryRows 鎖後重讀 lifetime totalMessages
+    viewerChannelLifetimeStats: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
 jest.mock("../../utils/viewer-eligibility", () => ({
+  ANONYMIZED_USER_ID_PREFIX: "DELETED_USER_",
   lockViewerEligible: jest.fn().mockResolvedValue(true),
   lockFollowOwnerEligible: jest.fn().mockResolvedValue(true),
 }));
