@@ -9,7 +9,7 @@ import { retryDatabaseOperation } from "../../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../../jobs/sync-user-follows.job";
 import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "../twitch-oauth.client";
 import { signAccessToken, signRefreshToken } from "../jwt.utils";
-import { encryptToken } from "../../../utils/crypto.utils";
+import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { cacheManager } from "../../../utils/cache-manager";
 import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
@@ -43,6 +43,9 @@ jest.mock("../../../utils/db-retry", () => ({
 
 jest.mock("../../../utils/crypto.utils", () => ({
   encryptToken: jest.fn((token: string) => `enc:${token}`),
+  decryptToken: jest.fn((encrypted: string) =>
+    encrypted.startsWith("enc:") ? encrypted.slice(4) : encrypted
+  ),
 }));
 
 // 第 6 輪審查 FA：資格檢查直接 mock 回傳值，不 mock $queryRaw
@@ -434,6 +437,31 @@ describe("auth.service", () => {
       expect(signAccessToken).not.toHaveBeenCalled();
       // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
       expect(cacheManager.delete).not.toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 LB：舊 refresh 與新 token 同值時不撤銷該值，只撤舊 access
+    it("does not revoke replaced token whose value equals the new token (LB)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { accessToken: "enc:old-access", refreshToken: "enc:refresh-token" },
+      ]);
+
+      await handleStreamerTwitchCallback("oauth-code");
+
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:old-access"]);
+    });
+
+    // 第 6 輪審查 LB：舊 token 解密失敗無法確認不同值，保守不撤銷
+    it("does not revoke replaced token that fails to decrypt (LB)", async () => {
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { accessToken: "enc:old-access", refreshToken: null },
+      ]);
+      (decryptToken as jest.Mock).mockImplementationOnce(() => {
+        throw new Error("decrypt failed");
+      });
+
+      await handleStreamerTwitchCallback("oauth-code");
+
+      expect(revokeTwitchTokensBestEffort).not.toHaveBeenCalled();
     });
 
     it("fails login without writing token when streamer was anonymized mid-login", async () => {

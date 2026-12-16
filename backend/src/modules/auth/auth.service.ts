@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
 import { signAccessToken, signRefreshToken, type JWTPayload } from "./jwt.utils";
 import { prisma } from "../../db/prisma";
-import { encryptToken } from "../../utils/crypto.utils";
+import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
@@ -356,12 +356,28 @@ export async function handleStreamerTwitchCallback(
 
   cacheManager.delete(`lookup:viewer:${user.id}`);
 
-  // 第 6 輪審查 LA：commit 後背景撤銷被取代的舊 token，不擋登入。
-  // RETURNING 只含舊列，不會誤撤剛建立的新 token。
+  // 第 6 輪審查 LA/LB：commit 後背景撤銷被取代的舊 token，不擋登入。
+  // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
+  // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
+  // 解密失敗無法確認不同值，保守不撤（與 LA 前行為相同）。
   if (replacedEncryptedTokens.length > 0) {
-    void revokeTwitchTokensBestEffort(replacedEncryptedTokens).catch((err) => {
-      logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
+    const newTokenValues = new Set(
+      [tokenData.access_token, tokenData.refresh_token].filter(
+        (value): value is string => typeof value === "string" && value.length > 0
+      )
+    );
+    const tokensToRevoke = replacedEncryptedTokens.filter((encrypted) => {
+      try {
+        return !newTokenValues.has(decryptToken(encrypted));
+      } catch {
+        return false;
+      }
     });
+    if (tokensToRevoke.length > 0) {
+      void revokeTwitchTokensBestEffort(tokensToRevoke).catch((err) => {
+        logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
+      });
+    }
   }
 
   const result = { streamerRecord, viewerRecord };
