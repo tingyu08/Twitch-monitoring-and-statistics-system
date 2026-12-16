@@ -14,6 +14,12 @@ import type {
   ViewerTrendPoint,
 } from "@/lib/api/viewer";
 
+/**
+ * 第 6 輪審查 KW：數值欄位一律以 server fresh 為準。舊版取 Math.max
+ * 會讓觀眾數整場只升不降、隱私清除歸零的 messageCount 被舊值蓋回。
+ * 只保留 fresh 缺漏時以舊快取補 currentTitle/currentGameName/
+ * currentStreamStartedAt（socket 即時欄位）。
+ */
 export function mergeFollowedChannels(
   fresh: FollowedChannel[],
   prev?: FollowedChannel[]
@@ -24,27 +30,14 @@ export function mergeFollowedChannels(
   return fresh.map((channel) => {
     const previous = prevMap.get(channel.id);
     if (!previous) return channel;
-
-    const prevViewer = previous.viewerCount ?? previous.currentViewerCount ?? 0;
-    const freshViewer = channel.viewerCount ?? channel.currentViewerCount ?? 0;
-    const mergedViewer =
-      channel.isLive && previous.isLive ? Math.max(freshViewer, prevViewer) : freshViewer;
-
-    const mergedMessageCount = Math.max(channel.messageCount ?? 0, previous.messageCount ?? 0);
-    const mergedWatchMinutes = Math.max(
-      channel.totalWatchMinutes ?? 0,
-      previous.totalWatchMinutes ?? 0
-    );
-
+    if (channel.currentTitle && channel.currentGameName && channel.currentStreamStartedAt) {
+      return channel;
+    }
     return {
       ...channel,
-      totalWatchMinutes: mergedWatchMinutes,
-      viewerCount: mergedViewer || channel.viewerCount,
-      currentViewerCount: mergedViewer || channel.currentViewerCount,
       currentTitle: channel.currentTitle || previous.currentTitle,
       currentGameName: channel.currentGameName || previous.currentGameName,
       currentStreamStartedAt: channel.currentStreamStartedAt || previous.currentStreamStartedAt,
-      messageCount: mergedMessageCount,
     };
   });
 }
@@ -80,7 +73,7 @@ export function useChannels() {
 
   return useQuery<FollowedChannel[], Error>({
     queryKey: CHANNELS_QUERY_KEY,
-    queryFn: () => {
+    queryFn: async () => {
       const state = queryClient.getQueryState(CHANNELS_QUERY_KEY);
       const until = state ? getRateLimitedUntil(state.error, state.errorUpdatedAt) : null;
       const remaining = until === null ? 0 : until - Date.now();
@@ -88,7 +81,13 @@ export function useChannels() {
         // 新錯誤的 errorUpdatedAt 是現在，帶剩餘毫秒數才能維持原截止時間不被延長
         throw new HttpClientError(state.error.message, 429, remaining);
       }
-      return viewerApi.getFollowedChannels();
+      const fresh = await viewerApi.getFollowedChannels();
+      // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間
+      // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
+      const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as
+        | FollowedChannel[]
+        | undefined;
+      return mergeFollowedChannels(fresh, prev);
     },
     staleTime: 15 * 1000, // 15 秒內視為新鮮
     gcTime: 5 * 60 * 1000, // 5 分鐘後清除快取
@@ -104,11 +103,6 @@ export function useChannels() {
       !(error instanceof HttpClientError && error.status === 429) && failureCount < 1,
     refetchIntervalInBackground: false, // 背景時不輪詢，節省資源
     refetchOnWindowFocus: false, // 避免與可見性手動刷新重複
-    select: (data) =>
-      mergeFollowedChannels(
-        data,
-        queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined
-      ),
   });
 }
 

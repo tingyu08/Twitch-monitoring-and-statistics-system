@@ -82,66 +82,21 @@ describe("mergeFollowedChannels", () => {
     expect(merged[0]).toEqual(fresh[0]);
   });
 
-  it("keeps monotonic totals when fresh payload is older", () => {
+  // 第 6 輪審查 KW：數值以 fresh 為準，不取 max（觀眾數可下降、
+  // 隱私清除歸零的 messageCount 不被舊值蓋回）
+  it("uses fresh numeric values even when previous is higher (KW)", () => {
     const previous = [
-      createChannel({
-        totalWatchMinutes: 120,
-        messageCount: 40,
-      }),
+      createChannel({ viewerCount: 220, totalWatchMinutes: 120, messageCount: 40 }),
     ];
-
     const fresh = [
-      createChannel({
-        totalWatchMinutes: 100,
-        messageCount: 35,
-      }),
+      createChannel({ viewerCount: 160, totalWatchMinutes: 100, messageCount: 0 }),
     ];
 
     const merged = mergeFollowedChannels(fresh, previous);
 
-    expect(merged[0].totalWatchMinutes).toBe(120);
-    expect(merged[0].messageCount).toBe(40);
-  });
-
-  it("uses fresh totals when fresh payload is newer", () => {
-    const previous = [
-      createChannel({
-        totalWatchMinutes: 100,
-        messageCount: 20,
-      }),
-    ];
-
-    const fresh = [
-      createChannel({
-        totalWatchMinutes: 130,
-        messageCount: 28,
-      }),
-    ];
-
-    const merged = mergeFollowedChannels(fresh, previous);
-
-    expect(merged[0].totalWatchMinutes).toBe(130);
-    expect(merged[0].messageCount).toBe(28);
-  });
-
-  it("uses max viewer count when both fresh and previous are live", () => {
-    const previous = [createChannel({ viewerCount: 220, currentViewerCount: 200, isLive: true })];
-    const fresh = [createChannel({ viewerCount: 180, currentViewerCount: 170, isLive: true })];
-
-    const merged = mergeFollowedChannels(fresh, previous);
-
-    expect(merged[0].viewerCount).toBe(220);
-    expect(merged[0].currentViewerCount).toBe(220);
-  });
-
-  it("uses fresh viewer count when either side is offline", () => {
-    const previous = [createChannel({ viewerCount: 220, isLive: true })];
-    const fresh = [createChannel({ viewerCount: 80, isLive: false })];
-
-    const merged = mergeFollowedChannels(fresh, previous);
-
-    expect(merged[0].viewerCount).toBe(80);
-    expect(merged[0].currentViewerCount).toBe(80);
+    expect(merged[0].viewerCount).toBe(160);
+    expect(merged[0].totalWatchMinutes).toBe(100);
+    expect(merged[0].messageCount).toBe(0);
   });
 
   it("falls back to previous title/game/start data when fresh fields are missing", () => {
@@ -167,70 +122,21 @@ describe("mergeFollowedChannels", () => {
     expect(merged[0].currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
   });
 
-  it("keeps zero-or-null viewer fields when merged viewer is zero", () => {
-    const previous = [createChannel({ viewerCount: 0, currentViewerCount: 0, isLive: true })];
-    const fresh = [
-      createChannel({
-        viewerCount: null,
-        currentViewerCount: undefined,
-        isLive: true,
-      }),
-    ];
-
-    const merged = mergeFollowedChannels(fresh, previous);
-
-    expect(merged[0].viewerCount).toBeNull();
-    expect(merged[0].currentViewerCount).toBeUndefined();
-  });
-
-  it("uses fallback fields when numeric values are missing", () => {
+  it("keeps fresh title/game/start data when present", () => {
     const previous = [
-      createChannel({
-        viewerCount: undefined,
-        currentViewerCount: 92,
-        totalWatchMinutes: undefined,
-        messageCount: undefined,
-        isLive: true,
-      }),
+      createChannel({ currentTitle: "Previous title", currentGameName: "Previous game" }),
     ];
     const fresh = [
       createChannel({
-        viewerCount: undefined,
-        currentViewerCount: 88,
-        totalWatchMinutes: undefined,
-        messageCount: undefined,
-        isLive: true,
+        currentTitle: "Fresh title",
+        currentGameName: "Fresh game",
+        currentStreamStartedAt: "2026-02-24T10:00:00.000Z",
       }),
     ];
 
     const merged = mergeFollowedChannels(fresh, previous);
 
-    expect(merged[0].viewerCount).toBe(92);
-    expect(merged[0].currentViewerCount).toBe(92);
-    expect(merged[0].totalWatchMinutes).toBe(0);
-    expect(merged[0].messageCount).toBe(0);
-  });
-
-  it("defaults previous viewer count to zero when all previous viewer fields are missing", () => {
-    const previous = [
-      createChannel({
-        viewerCount: undefined,
-        currentViewerCount: undefined,
-        isLive: true,
-      }),
-    ];
-    const fresh = [
-      createChannel({
-        viewerCount: undefined,
-        currentViewerCount: 11,
-        isLive: true,
-      }),
-    ];
-
-    const merged = mergeFollowedChannels(fresh, previous);
-
-    expect(merged[0].viewerCount).toBe(11);
-    expect(merged[0].currentViewerCount).toBe(11);
+    expect(merged[0]).toEqual(fresh[0]);
   });
 });
 
@@ -239,7 +145,7 @@ describe("viewer hooks", () => {
     jest.clearAllMocks();
   });
 
-  it("useChannels merges current response with existing cache", async () => {
+  it("useChannels uses fresh numeric values over existing cache (KW)", async () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(
       ["viewer", "channels"],
@@ -253,11 +159,10 @@ describe("viewer hooks", () => {
       wrapper: createWrapper(queryClient),
     });
 
+    // 快取先以舊值 success，fetch 完成後才換成 fresh 數值
     await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.data?.[0].viewerCount).toBe(160);
     });
-
-    expect(result.current.data?.[0].viewerCount).toBe(200);
     expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(1);
   });
 
