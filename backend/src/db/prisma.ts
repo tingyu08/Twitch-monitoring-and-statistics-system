@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { setupSlowQueryLogger } from "./slow-query-logger";
+import { resolvePoolConfig } from "./pool-config";
 import { logger } from "../utils/logger";
 
 // 使用單例模式確保只有一個 Prisma Client 實例
@@ -35,7 +36,8 @@ if (process.env.NODE_ENV === "development") {
   logger.debug("Prisma", `databaseUrl = ${safeUrl}`);
 }
 
-const adapter = new PrismaPg({ connectionString: databaseUrl });
+// 第 6 輪審查 KR：連線池必須有取得連線逾時，否則池滿時查詢無限排隊
+const adapter = new PrismaPg({ connectionString: databaseUrl, ...resolvePoolConfig() });
 
 // 第 3 輪審查 L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
 // `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`

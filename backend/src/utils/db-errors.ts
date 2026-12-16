@@ -89,13 +89,28 @@ const INFRASTRUCTURE_ERROR_CODES = new Set([
 ]);
 
 /**
+ * pg-pool 取得連線逾時（第 6 輪審查 KR）：錯誤沒有 code，訊息固定為
+ * "timeout exceeded when trying to connect"，adapter-pg 不會映射成
+ * P2024 而是原樣丟出（可能再被 Prisma 包一層，故用 includes 比對）。
+ * 這條訊息只可能是連線池問題、不可能是資料毒丸。
+ */
+function isPoolAcquireTimeout(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.toLowerCase().includes("timeout exceeded when trying to connect")
+  );
+}
+
+/**
  * 是否為確定的基礎設施／連線類錯誤。
  * 未知錯誤（沒有錯誤碼）回傳 false：仍拆到單筆，這樣碰到沒有錯誤碼的毒丸時，
- * 同批的其他筆仍能寫入。
+ * 同批的其他筆仍能寫入。例外是 pg-pool 取連線逾時（KR）：pool 滿時若不
+ * 提早中止，bisect 會拆到單筆、每筆再等一次池逾時，長時間卡住 flush。
  */
 export function isInfrastructureError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && INFRASTRUCTURE_ERROR_CODES.has(code);
+  if (typeof code === "string" && INFRASTRUCTURE_ERROR_CODES.has(code)) return true;
+  return isPoolAcquireTimeout(error);
 }
 
 /** 取出錯誤的 code 字串（沒有就回傳 undefined），供 log 標註丟棄原因。 */
@@ -127,6 +142,7 @@ export function isTransientDbError(error: unknown): boolean {
   if (typeof code === "string" && TRANSIENT_ERROR_CODES.has(code)) return true;
   const sqlState = sqlStateCode(error);
   if (sqlState !== null && TRANSIENT_ERROR_CODES.has(sqlState)) return true;
+  if (isPoolAcquireTimeout(error)) return true;
   if (error instanceof Error) {
     const msg = error.message.toLowerCase();
     return (
