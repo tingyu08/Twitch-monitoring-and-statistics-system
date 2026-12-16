@@ -46,9 +46,15 @@ test.describe("Viewer Privacy Settings", () => {
     });
 
     // Mock preference status endpoints used by settings + consent banner
+    // 第 6 輪審查 BW 後 GET 必須帶 settings 物件，否則同意開關視為載入失敗而停用
     await page.route("**/api/viewer/pref/status", async (route) => {
       if (route.request().method() === "GET") {
-        await route.fulfill({ json: { hasConsent: true } });
+        await route.fulfill({
+          json: {
+            hasConsent: true,
+            settings: { collectDailyWatchTime: true, collectChatMessages: true },
+          },
+        });
         return;
       }
 
@@ -83,9 +89,11 @@ test.describe("Viewer Privacy Settings", () => {
     // Wait for settings to load
     await expect(page.getByText("個人資料")).toBeVisible();
 
-    // Toggle the first switch in the Privacy Section
-    const switchButton = page.locator("button.rounded-full").first();
+    // 第一個開關是 pauseCollection（走 privacy/settings），同意開關要挑
+    // enforced 的 collectDailyWatchTime，才會 PATCH pref/status
+    const switchButton = page.getByRole("switch", { name: "每日觀看時數統計" });
     await expect(switchButton).toBeVisible();
+    await expect(switchButton).toBeEnabled();
 
     // Start waiting for request before clicking
     const requestPromise = page.waitForRequest(
@@ -100,9 +108,16 @@ test.describe("Viewer Privacy Settings", () => {
   });
 
   test("should handle export flow", async ({ page }) => {
+    // 第 6 輪審查 BH 後新建 job 是 processing，前端輪詢 GET export/:jobId
+    // 直到 completed 才顯示完成，mock 要一併提供狀態查詢
+    await page.route("**/api/viewer/privacy/export/job1", async (route) => {
+      await route.fulfill({
+        json: { job: { jobId: "job1", status: "completed", downloadReady: true } },
+      });
+    });
     await page.route("**/api/viewer/privacy/export", async (route) => {
       await route.fulfill({
-        json: { success: true, jobId: "job1", status: "pending" },
+        json: { success: true, jobId: "job1", status: "processing" },
       });
     });
 
