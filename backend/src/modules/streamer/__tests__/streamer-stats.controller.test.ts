@@ -727,6 +727,8 @@ describe("streamer-stats.controller", () => {
       const sessionRow = (id: string, startedAt: string) => ({
         id,
         startedAt: new Date(startedAt),
+        // 第 6 輪審查 HH/HM：已結束場次快取鍵帶 endedAt 版本（進行中才是 :live 短 TTL）
+        endedAt: new Date(new Date(startedAt).getTime() + 3600_000),
         durationSeconds: 3600,
         avgViewers: 100,
         peakViewers: 150,
@@ -747,7 +749,7 @@ describe("streamer-stats.controller", () => {
           expect.objectContaining({ where: { id: "s2", channelId: "ch1" } })
         );
         expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
-          "channel:ch1:streamhourly:session:s2",
+          `channel:ch1:streamhourly:session:s2:ended:${new Date("2026-01-01T19:00:00Z").getTime()}`,
           expect.any(Function),
           expect.any(Number),
           expect.any(Array),
@@ -811,6 +813,7 @@ describe("streamer-stats.controller", () => {
       const session = {
         id: "s9",
         startedAt: new Date("2026-01-01T18:00:00Z"),
+        endedAt: new Date("2026-01-01T19:00:00Z"),
         durationSeconds: 3600,
         avgViewers: 100,
         peakViewers: 150,
@@ -830,7 +833,7 @@ describe("streamer-stats.controller", () => {
           );
           expect(cacheManager.getOrSetWithTags).toHaveBeenCalledTimes(1);
           expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
-            "channel:ch1:streamhourly:session:s9",
+            `channel:ch1:streamhourly:session:s9:ended:${new Date("2026-01-01T19:00:00Z").getTime()}`,
             expect.any(Function),
             expect.any(Number),
             expect.any(Array),
@@ -876,7 +879,8 @@ describe("streamer-stats.controller", () => {
         const res = mockRes();
         await getPublicStreamHourlyHandler(req, res);
         expect(res.status).toHaveBeenCalledWith(404);
-        expect(getShouldCache()(null)).toBe(false);
+        // 第 6 輪審查 HH：先查 meta，場次不存在直接回 null，根本不進快取
+        expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
       });
     });
 

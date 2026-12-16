@@ -11,9 +11,20 @@ jest.mock("../../../utils/crypto.utils", () => ({
   decryptToken: (value: string) => mockDecryptToken(value),
 }));
 
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
+// 第 6 輪審查 KD：手動同步改 tx + 資格鎖，mock 補 $transaction（tx 即 prisma mock 本身）
+// 與資格檢查（預設合格），否則 $transaction is not a function。
+jest.mock("../../../utils/viewer-eligibility", () => ({
+  ANONYMIZED_USER_ID_PREFIX: "DELETED_USER_",
+  lockViewerEligible: jest.fn().mockResolvedValue(true),
+  lockFollowOwnerEligible: jest.fn().mockResolvedValue(true),
+}));
+
+jest.mock("../../../db/prisma", () => {
+  const prismaMock: Record<string, unknown> = {
     $queryRaw: jest.fn(),
+    $transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) =>
+      callback(prismaMock)
+    ),
     channel: {
       findFirst: jest.fn(),
     },
@@ -25,8 +36,9 @@ jest.mock("../../../db/prisma", () => ({
       findMany: jest.fn(),
       upsert: jest.fn(),
     },
-  },
-}));
+  };
+  return { prisma: prismaMock };
+});
 
 describe("SubscriptionSyncService", () => {
   let syncSubscriptionSnapshot: (streamerId: string) => Promise<void>;
