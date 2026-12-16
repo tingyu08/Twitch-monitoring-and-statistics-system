@@ -366,3 +366,60 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     expect(service.getStatus().unsubscribeDeleteFailures).toBe(0);
   });
 });
+
+// 第 6 輪審查 KG/KU：initialize 重試不重複 apply、失敗不設 isInitialized
+describe("TwurpleEventSubService initialize retry (KG)", () => {
+  it("markAsReady 連續失敗後可重新 initialize，apply 只呼叫一次", async () => {
+    const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
+      "../../utils/dynamic-import"
+    ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
+    const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
+      twurpleAuthService: Record<string, jest.Mock>;
+    };
+    twurpleAuthService.getAppAuthProvider = jest.fn().mockResolvedValue({});
+    importTwurpleApi.mockResolvedValue({ ApiClient: class {} });
+
+    const apply = jest.fn().mockResolvedValue(undefined);
+    const markAsReady = jest.fn().mockRejectedValue(new Error("network down"));
+    const middlewareCtor = jest.fn().mockImplementation(() => ({
+      apply,
+      markAsReady,
+      onRevoke: jest.fn(),
+      onSubscriptionCreateFailure: jest.fn(),
+    }));
+    importTwurpleEventSub.mockResolvedValue({ EventSubMiddleware: middlewareCtor });
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+
+    service.isInitialized = false;
+    service.middleware = null;
+    service.middlewareApplied = false;
+    if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+    service.reconcileTimer = null;
+
+    const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
+    jest.useFakeTimers();
+    try {
+      const first = service.initialize({}, config);
+      const firstAssertion = expect(first).rejects.toThrow("network down");
+      await jest.advanceTimersByTimeAsync(60_000);
+      await firstAssertion;
+      expect(markAsReady).toHaveBeenCalledTimes(5);
+      expect(service.getStatus().initialized).toBe(false);
+      expect(apply).toHaveBeenCalledTimes(1);
+
+      markAsReady.mockResolvedValue(undefined);
+      await service.initialize({}, config);
+      expect(service.getStatus().initialized).toBe(true);
+      // 重試沿用已 apply 的 middleware：不重建、不重複掛路由
+      expect(middlewareCtor).toHaveBeenCalledTimes(1);
+      expect(apply).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+      if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+      service.reconcileTimer = null;
+      service.isInitialized = false;
+      service.middleware = null;
+      service.middlewareApplied = false;
+    }
+  });
+});

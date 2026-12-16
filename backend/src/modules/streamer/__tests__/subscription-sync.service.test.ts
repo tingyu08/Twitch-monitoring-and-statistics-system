@@ -1,4 +1,5 @@
 import { prisma } from "../../../db/prisma";
+import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { TwitchOAuthClient } from "../../auth/twitch-oauth.client";
 import type { SubscriptionTrendResponse } from "../subscription-sync.service";
 
@@ -87,6 +88,24 @@ describe("SubscriptionSyncService", () => {
           create: expect.objectContaining({ subsTotal: 100 }),
         })
       );
+    });
+
+    // 第 6 輪審查 KD/KU：刪帳後資格不合格，手動同步不回寫訂閱數
+    it("skips upsert when streamer is no longer eligible (KD)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({
+        id: "c1",
+        twitchChannelId: "t1",
+      });
+      (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
+        accessToken: "at",
+      });
+      (prisma.channelDailyStat.findUnique as jest.Mock).mockResolvedValue(null);
+      mockGetBroadcasterSubscriptions.mockResolvedValue({ total: 100 });
+      (lockFollowOwnerEligible as jest.Mock).mockResolvedValueOnce(false);
+
+      await syncSubscriptionSnapshot("s1");
+
+      expect(prisma.channelDailyStat.upsert).not.toHaveBeenCalled();
     });
 
     it("should calculate subsDelta from yesterday stats", async () => {

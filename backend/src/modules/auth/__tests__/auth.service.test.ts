@@ -11,6 +11,7 @@ import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "../t
 import { signAccessToken, signRefreshToken } from "../jwt.utils";
 import { encryptToken } from "../../../utils/crypto.utils";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
+import { cacheManager } from "../../../utils/cache-manager";
 import { LoginAccountStateError } from "../auth.service";
 
 jest.mock("../../../config/env", () => ({
@@ -238,6 +239,11 @@ describe("auth.service", () => {
           ownerType: "streamer",
         },
       });
+      // 第 6 輪審查 KH/KU：lookup 快取在 tx commit 後才刪（token 寫入之後）
+      expect(cacheManager.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
+      expect(
+        (prisma.twitchToken.create as jest.Mock).mock.invocationCallOrder[0]
+      ).toBeLessThan((cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]);
       expect(prisma.twitchToken.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           ownerType: "streamer",
@@ -418,6 +424,8 @@ describe("auth.service", () => {
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
       expect(prisma.twitchToken.deleteMany).not.toHaveBeenCalled();
       expect(signAccessToken).not.toHaveBeenCalled();
+      // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
+      expect(cacheManager.delete).not.toHaveBeenCalled();
     });
 
     it("fails login without writing token when streamer was anonymized mid-login", async () => {

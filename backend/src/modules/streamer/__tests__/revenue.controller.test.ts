@@ -415,6 +415,57 @@ describe("RevenueController", () => {
       );
     });
 
+    // 第 6 輪審查 KI/KU：逾時回 504 後背景同步完成，要再清一次快取
+    it("clears cache again when background sync finishes after 504 (KI)", async () => {
+      jest.useFakeTimers();
+      let resolveSync: () => void = () => {};
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(
+        () => new Promise<void>((resolve) => { resolveSync = resolve; })
+      );
+
+      const req = makeReq();
+      const res = makeRes();
+      const pending = revenueController.syncSubscriptions(req, res);
+      jest.advanceTimersByTime(31_000);
+      await jest.runAllTimersAsync();
+      await pending;
+      expect(res.status).toHaveBeenCalledWith(504);
+      // 504 的 catch 已同步清一次
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledTimes(1);
+
+      resolveSync();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.useRealTimers();
+
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledTimes(2);
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledWith("streamer1");
+    });
+
+    it("does not clear cache again when background sync rejects after 504 (KI)", async () => {
+      jest.useFakeTimers();
+      let rejectSync: (error: Error) => void = () => {};
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(
+        () => new Promise<void>((_resolve, reject) => { rejectSync = reject; })
+      );
+
+      const req = makeReq();
+      const res = makeRes();
+      const pending = revenueController.syncSubscriptions(req, res);
+      jest.advanceTimersByTime(31_000);
+      await jest.runAllTimersAsync();
+      await pending;
+      expect(res.status).toHaveBeenCalledWith(504);
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledTimes(1);
+
+      rejectSync(new Error("background failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.useRealTimers();
+
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledTimes(1);
+    });
+
     // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
     it("returns 403 TWITCH_REAUTH_REQUIRED when token is invalid", async () => {
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
