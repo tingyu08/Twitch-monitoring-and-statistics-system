@@ -167,7 +167,11 @@ describe("LifetimeStatsAggregatorService", () => {
         where: { viewerId, channelId, watchSeconds: { gt: 0 } },
       })
     );
-    const values = (prisma.$executeRaw as jest.Mock).mock.calls[0][0].values as unknown[];
+    // 第 6 輪審查 KT：完整重算先拿 advisory lock，upsert 是第二個 $executeRaw
+    const lockSql = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(lockSql.strings.join(" ")).toContain("pg_advisory_xact_lock");
+    expect(lockSql.values).toContain(727001);
+    const values = (prisma.$executeRaw as jest.Mock).mock.calls[1][0].values as unknown[];
     // VALUES 順序：viewerId, channelId, totalWatchTimeMinutes, totalSessions,
     // avgSessionMinutes, firstWatchedAt, lastWatchedAt, 5 個訊息欄位, trackingStartedAt, trackingDays
     expect(values[2]).toBe(60);
@@ -310,10 +314,11 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    // 第 6 輪審查 KT：advisory lock + upsert 共兩次 $executeRaw
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.viewerChannelLifetimeStats.findUnique).not.toHaveBeenCalled();
     expect(prisma.viewerChannelLifetimeStats.upsert).not.toHaveBeenCalled();
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.strings.join(" ")).toContain('"mostActiveMonth" = excluded."mostActiveMonth"');
     expect(sqlArg.values).toContain(30);
     expect(sqlArg.values).toContain(10);
@@ -463,7 +468,8 @@ describe("LifetimeStatsAggregatorService", () => {
       preventDecreases: false,
     });
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    // 第 6 輪審查 KT：advisory lock + upsert
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: { channel: { select: { channelName: true } } },
@@ -612,7 +618,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(new Date("2025-11-20T00:00:00.000Z"));
   });
 
@@ -652,7 +658,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(new Date("2025-11-21T00:00:00.000Z"));
   });
 
@@ -692,7 +698,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(new Date("2025-11-22T00:00:00.000Z"));
   });
 
@@ -732,7 +738,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(mockDate);
   });
 
@@ -772,7 +778,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(mockDate);
   });
 });

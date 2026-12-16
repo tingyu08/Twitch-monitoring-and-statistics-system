@@ -169,8 +169,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(ok).toBe(true);
     // 第 2 輪審查 M6：INSERT 移進 tx，tx.$queryRaw 共 2 次（資格檢查 + INSERT）。
+    // 第 6 輪審查 KT：tx.$executeRaw 含 2 個 viewer 的 advisory lock + 3 個 upsert。
     expect(txQueryRaw).toHaveBeenCalledTimes(2);
-    expect(txExecuteRaw).toHaveBeenCalledTimes(3);
+    expect(txExecuteRaw).toHaveBeenCalledTimes(5);
 
     expect(webSocketGateway.emitViewerStatsBatch).toHaveBeenCalledWith(
       "v1",
@@ -1808,8 +1809,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
     ]);
 
     expect(ok).toBe(true);
-    // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime）。
-    expect(txExecuteRaw).toHaveBeenCalledTimes(3);
+    // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime），
+    // 加上第 6 輪審查 KT 的 1 個 viewer advisory lock。
+    expect(txExecuteRaw).toHaveBeenCalledTimes(4);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:vf1");
   });
 

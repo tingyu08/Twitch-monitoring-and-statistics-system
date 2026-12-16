@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { cacheManager } from "../../utils/cache-manager";
 import {
   isDataError,
@@ -117,9 +118,8 @@ const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = Number(
 const HEARTBEAT_BUFFER_MAX_SIZE = Number(process.env.HEARTBEAT_BUFFER_MAX_SIZE || 5000);
 // 連續失敗這麼多次後，二分拆批重試以隔離毒丸（見 attemptFlushWithBisect）。
 const HEARTBEAT_FLUSH_POISON_BISECT_AFTER = 5;
-// advisory lock 命名空間（兩參數版 pg_advisory_xact_lock 的第一個 key），避免與
-// 其他 advisory lock 撞到；Stage C 用的是單參數版 bigint key，空間不同。
-const HEARTBEAT_ADVISORY_LOCK_NAMESPACE = 727001;
+// advisory lock 見 utils/viewer-write-lock（KT 起與訊息 flush、lifetime
+// 完整重算共用同一把 per-viewer 鎖）。
 
 interface TimeInterval {
   startMs: number;
@@ -284,12 +284,8 @@ async function flushEntries(
   const viewerIds = Array.from(new Set(allPending.map((p) => p.viewerId))).sort();
 
   const written = await prisma.$transaction(async (tx) => {
-    // 1. advisory lock（依 viewerId 排序，防死鎖）
-    for (const viewerId of viewerIds) {
-      await tx.$executeRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(${HEARTBEAT_ADVISORY_LOCK_NAMESPACE}, hashtext(${viewerId}::text))`
-      );
-    }
+    // 1. advisory lock（共用函式內去重排序，防死鎖）
+    await lockViewerWrites(tx, viewerIds);
 
     // 1b. 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
     // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，

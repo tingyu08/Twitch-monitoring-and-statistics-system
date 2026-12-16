@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
 import { lockViewerEligible } from "../utils/viewer-eligibility";
+import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { logger } from "../utils/logger";
 
 interface LifetimeStatsResult {
@@ -128,6 +129,13 @@ export class LifetimeStatsAggregatorService {
       // 鎖後語句讀到清除後狀態。
       await prisma.$transaction(
         async (tx) => {
+          // 第 6 輪審查 KT：完整重算無條件覆寫，須與心跳/訊息 flush 的
+          // delta 遞增序列化（共用 per-viewer advisory lock），否則 flush
+          // 先 commit 的增量會被舊快照算出的值蓋掉。增量 GREATEST 模式
+          // 本來就安全，不拿鎖。鎖序 advisory → FOR SHARE 與 flush 一致。
+          if (!preventDecreases) {
+            await lockViewerWrites(tx, [viewerId]);
+          }
           const eligible = await lockViewerEligible(tx, viewerId);
           if (!eligible) {
             return;
@@ -164,6 +172,10 @@ export class LifetimeStatsAggregatorService {
     // 第 6 輪審查 FP：同 aggregateStats，鎖後才計算，避免清除競態寫回舊值
     await prisma.$transaction(
       async (tx) => {
+        // 第 6 輪審查 KT：完整重算與 flush delta 序列化（同 aggregateStats）
+        if (!preventDecreases) {
+          await lockViewerWrites(tx, [viewerId]);
+        }
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
           return;

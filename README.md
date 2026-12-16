@@ -359,7 +359,8 @@ NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
 > **lifetime 觀看欄位定義調整（第 6 輪審查 CJ）**：`totalSessions`、`avgSessionMinutes`、
 > `firstWatchedAt`、`lastWatchedAt` 改為只算 `watchSeconds > 0` 的觀看日（純聊天日不計），
 > 與頻道頁摘要一致。每日增量 job 不會把舊的偏高值往下修，部署後需手動跑一次
-> `runLifetimeStatsUpdate(true)`（完整重算）。
+> `runLifetimeStatsUpdate(true)`（完整重算）。完整重算會與心跳/訊息 flush
+> 序列化（第 6 輪審查 KT），請在離峰時段手動執行，避免 flush 排隊逾時重排。
 > 第 6 輪審查 DU：聊天訊息 flush 也不再以聊天時間寫 `firstWatchedAt`/`lastWatchedAt`
 > （新列寫 NULL、既有列不更新），既有被聊天時間污染的值同樣要靠部署後跑一次完整重算修正。
 

@@ -7,6 +7,7 @@ import { webSocketGateway } from "../../services/websocket.gateway";
 import { updateViewerWatchTime } from "../../services/watch-time.service";
 import { cacheManager, CacheTTL } from "../../utils/cache-manager";
 import { errorCodeOf } from "../../utils/db-errors";
+import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { createThrottledWarn } from "../../utils/throttled-warn";
 
@@ -913,6 +914,10 @@ export class ViewerMessageRepository {
       const result = await prisma.$transaction(
         async (tx) => {
           const batchViewerIds = Array.from(new Set(dedupedBatch.map((msg) => msg.viewerId)));
+          // 第 6 輪審查 KT：與心跳 flush、lifetime 完整重算共用 per-viewer
+          // advisory lock（函式內去重排序），完整重算的無條件覆寫不會吃掉
+          // 本批的 lifetime delta。鎖序 advisory → FOR SHARE 與心跳一致。
+          await lockViewerWrites(tx, batchViewerIds);
           // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 不寫入。
           // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不
           // 影響 FOR SHARE 與刪除 tx 的互斥（FOR SHARE 只鎖 FROM 的 viewers）。
