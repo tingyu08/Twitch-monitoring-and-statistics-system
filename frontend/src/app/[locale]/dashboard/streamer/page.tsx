@@ -146,7 +146,7 @@ export default function StreamerDashboard() {
     setError(t("dashboardNotStreamer"));
     setLoading(false);
     setTimeout(() => router.push("/"), 1500);
-  }, [authLoading, authUser, router]);
+  }, [authLoading, authUser, router, t]);
 
   useEffect(() => {
     if (!user) return;

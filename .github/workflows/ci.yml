@@ -103,6 +103,9 @@ jobs:
       # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
       # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
       # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。
+      # 第 6 輪審查 KN：next/font/google 在 build 期要連網抓字型，CI 曾因此
+      # 暫時性失敗（本機 Node 22 乾淨安裝完整 CI 順序可重現通過）；失敗自動重跑一次，
+      # 真的建置錯誤第二次仍會紅，不會被掩蓋。
       - name: Build
         working-directory: frontend
         env:
@@ -110,7 +113,7 @@ jobs:
           NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
-        run: npx next build
+        run: npx next build || npx next build
 
   # 第 6 輪審查 IF：Playwright e2e 之前從未在 CI 跑，spec 會無聲漂移。
   # 先跑不依賴後端的 security-headers 與 privacy（API 全 mock）。

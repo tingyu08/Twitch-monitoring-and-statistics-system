@@ -30,7 +30,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         socket.emit("join-channel", channelId);
       });
     },
-    [user?.viewerId]
+    []
   );
 
   const handleDisconnect = useCallback((reason: string) => {
