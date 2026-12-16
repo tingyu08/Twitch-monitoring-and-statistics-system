@@ -305,6 +305,10 @@ export async function handleStreamerTwitchCallback(
   let replacedEncryptedTokens: string[] = [];
   await prisma.$transaction(
     async (tx) => {
+      // 第 6 輪審查 LC：資格鎖是 FOR SHARE 不互斥，兩個登入 tx 並行會
+      // 各留一筆 active token、被取代者不撤銷。tx 一開始先取 per-streamer
+      // advisory lock 序列化登入，後到者的 DELETE 才看得到先到者的列。
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`login-token:${streamerRecord.id}`}))`;
       const viewerEligible = await lockViewerEligible(tx, viewerRecord.id);
       const streamerEligible = viewerEligible
         ? await lockFollowOwnerEligible(tx, streamerRecord.id, "streamer")

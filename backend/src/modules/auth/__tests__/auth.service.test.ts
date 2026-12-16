@@ -84,6 +84,7 @@ jest.mock("../../../db/prisma", () => {
   const mockPrisma = {
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     streamer: {
       upsert: jest.fn(),
       findUnique: jest.fn(),
@@ -95,7 +96,6 @@ jest.mock("../../../db/prisma", () => {
     channel: {
       upsert: jest.fn(),
     },
-    $executeRaw: jest.fn(),
     twitchToken: {
       deleteMany: jest.fn(),
       create: jest.fn(),
@@ -375,7 +375,9 @@ describe("auth.service", () => {
     });
 
     it("retries channel upsert and then succeeds", async () => {
+      // 第 6 輪審查 LC：第一次 $executeRaw 是登入 advisory lock
       (prisma.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
         .mockRejectedValueOnce(new Error("database is locked"))
         .mockRejectedValueOnce(new Error("busy"))
         .mockResolvedValueOnce(1);
@@ -383,7 +385,7 @@ describe("auth.service", () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4); // LC advisory lock + 3 次 channel upsert
       // 第 6 輪審查 ET：登入 upsert 必須把頻道標回 platform 並重新啟用，
       // 停用轉啟用時四個直播快取欄位以 CASE 重設（引用舊列 isMonitored）。
       const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[2][0] as {
@@ -412,12 +414,15 @@ describe("auth.service", () => {
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {
-      (prisma.$executeRaw as jest.Mock).mockRejectedValue(new Error("timeout"));
+      // 第 6 輪審查 LC：第一次是登入 advisory lock，之後 channel upsert 全失敗
+      (prisma.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
+        .mockRejectedValue(new Error("timeout"));
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(5);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // LC advisory lock + 5 次 channel upsert
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 5 attempts",
@@ -450,6 +455,16 @@ describe("auth.service", () => {
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:old-access"]);
     });
 
+    // 第 6 輪審查 LC：登入 tx 先取 per-streamer advisory lock 再刪舊 token
+    it("takes login advisory lock before deleting replaced tokens (LC)", async () => {
+      await handleStreamerTwitchCallback("oauth-code");
+
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      const lockOrder = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0];
+      const deleteOrder = (prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0];
+      expect(lockOrder).toBeLessThan(deleteOrder);
+    });
+
     // 第 6 輪審查 LB：舊 token 解密失敗無法確認不同值，保守不撤銷
     it("does not revoke replaced token that fails to decrypt (LB)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
@@ -480,7 +495,8 @@ describe("auth.service", () => {
       (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      // 第 6 輪審查 LC：只剩登入 advisory lock 那一次，channel 補償未執行
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       expect(logger.info).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert skipped: streamer no longer eligible"
