@@ -120,6 +120,12 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 第 6 輪審查 KQ：runner 上 playwright install --with-deps 連續失敗
+    # （apt 系統相依安裝），改用 Playwright 官方 image，瀏覽器與系統相依
+    # 都預裝；image 版本必須與 @playwright/test 版本一致，升級時一起改。
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      options: --ipc=host
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -129,22 +135,6 @@ jobs:
           cache: npm
       - name: Install frontend dependencies
         run: npm ci --workspace frontend --include-workspace-root
-      # 第 6 輪審查 KO：依 Playwright 官方 CI 做法快取瀏覽器，cache hit 只補
-      # 系統相依；安裝失敗（apt/下載暫時性問題）自動重跑一次。
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
-      - name: Install Playwright chromium
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
-      - name: Install Playwright system dependencies
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        working-directory: frontend
-        run: npx playwright install-deps chromium || npx playwright install-deps chromium
       - name: E2E (security headers + privacy)
         working-directory: frontend
         env:
