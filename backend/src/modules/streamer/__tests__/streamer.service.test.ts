@@ -1145,7 +1145,8 @@ describe("StreamerService", () => {
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
       (twurpleVideoService.syncVideos as jest.Mock).mockRejectedValueOnce(new Error("helix down"));
 
-      await expect(getStreamerVideos("s1")).rejects.toThrow("helix down");
+      // 第 6 輪審查 LR：sync 失敗回空清單不拋錯，節流 key 保留防連打
+      await expect(getStreamerVideos("s1")).resolves.toMatchObject({ total: 0 });
       await expect(getStreamerVideos("s1")).resolves.toMatchObject({ total: 0 });
       expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
     });

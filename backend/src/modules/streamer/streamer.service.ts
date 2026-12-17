@@ -912,7 +912,13 @@ async function syncContentOnFirstEmptyPage(
     if (!streamer?.twitchUserId) {
       return false;
     }
-    await sync(streamer.twitchUserId, streamerId);
+    try {
+      await sync(streamer.twitchUserId, streamerId);
+    } catch (error) {
+      // 第 6 輪審查 LR：sync 失敗維持頁面 200 空清單（節流 key 已寫，不會連打）
+      logger.warn("StreamerService", `Content sync failed (${kind})`, error);
+      return false;
+    }
     return true;
   })().finally(() => {
     inFlightContentSyncs.delete(inFlightKey);

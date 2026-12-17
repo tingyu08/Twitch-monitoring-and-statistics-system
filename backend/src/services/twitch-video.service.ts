@@ -443,6 +443,8 @@ export class TwurpleVideoService {
     } catch (error) {
       // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
       logger.error("TwitchVideo", `Failed to sync videos (streamerId=${hashLogId(streamerId)})`, error);
+      // 第 6 輪審查 LR：往外丟讓 job 統計失敗，不再假成功（頁面呼叫端自行 catch）
+      throw error;
     }
   }
 
@@ -682,6 +684,7 @@ export class TwurpleVideoService {
     } catch (error) {
       // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
       logger.error("TwitchVideo", `Failed to sync clips (streamerId=${hashLogId(streamerId)})`, error);
+      throw error;
     }
   }
 
