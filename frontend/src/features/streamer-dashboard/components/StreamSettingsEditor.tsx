@@ -157,11 +157,15 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         const data = await res.json();
         if (seq === searchSeqRef.current) setGameResults(data);
       } else if (seq === searchSeqRef.current) {
-        // 第 6 輪審查 LP：上游失敗顯示搜尋失敗，不偽裝成查無結果
+        // 第 6 輪審查 LP/LZ：上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
         setGameSearchFailed(true);
+        setGameResults([]);
       }
     } catch {
-      if (seq === searchSeqRef.current) setGameSearchFailed(true);
+      if (seq === searchSeqRef.current) {
+        setGameSearchFailed(true);
+        setGameResults([]);
+      }
     } finally {
       if (seq === searchSeqRef.current) setSearchingGames(false);
     }
@@ -465,6 +469,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                       if (selectedGame) setSelectedGame(null);
                     }}
                     placeholder={t("gameCategoryPlaceholder")}
+                    maxLength={100}
                     className="w-full pl-10 pr-4 py-3 bg-gray-800 border border-gray-600 rounded-lg
                                text-white placeholder-gray-500 focus:border-purple-500 focus:ring-1
                                focus:ring-purple-500 transition-colors"

@@ -60,3 +60,10 @@ export const updateTemplateSchema = {
       message: "At least one field is required",
     }),
 };
+
+// 第 6 輪審查 LZ：遊戲搜尋 q 長度上限，避免超長輸入被當上游故障 502
+export const searchGamesSchema = {
+  query: z.object({
+    q: z.string().max(100).optional(),
+  }),
+};

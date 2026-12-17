@@ -6,6 +6,7 @@ import {
   createTemplateSchema,
   updateSettingsSchema,
   updateTemplateSchema,
+  searchGamesSchema,
 } from "./streamer-settings.schema";
 
 const router = Router();
@@ -28,7 +29,9 @@ router.post(
 );
 
 // GET /api/streamer/games/search?q=xxx - 搜尋遊戲分類
-router.get("/games/search", requireAuth(), (req, res) => streamerSettingsController.searchGames(req, res));
+router.get("/games/search", requireAuth(), validateRequest(searchGamesSchema), (req, res) =>
+  streamerSettingsController.searchGames(req, res)
+);
 
 // ========== 設定模板 ==========
 
