@@ -955,6 +955,26 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("saveError"));
   });
+  // 第 6 輪審查 LY：遊戲搜尋上游失敗（502）顯示搜尋失敗，不偽裝查無結果
+  it("shows game search failure when search API returns 502 (LP/LY)", async () => {
+    const user = userEvent.setup();
+    const baseFetch = global.fetch as jest.Mock;
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/streamer/games/search")) {
+        return { ok: false, status: 502, json: async () => ({ error: "unavailable" }) };
+      }
+      return baseFetch(input, init);
+    }) as jest.Mock;
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    const gameInput = screen.getByPlaceholderText("gameCategoryPlaceholder");
+    await user.clear(gameInput);
+    await user.type(gameInput, "elden");
+
+    expect(await screen.findByText("gameSearchFailed")).toBeInTheDocument();
+  });
 });
 
 function createJsonResponse(payload: unknown) {
