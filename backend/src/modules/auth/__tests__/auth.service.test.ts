@@ -234,6 +234,14 @@ describe("auth.service", () => {
       expect(prisma.viewer.update).not.toHaveBeenCalled();
     });
 
+    // 第 6 輪審查 LI：channel upsert 成功後失效 streamer tag（LF）
+    it("invalidates streamer cache tag after channel upsert (LF)", async () => {
+      await handleStreamerTwitchCallback("oauth-code");
+      await jest.runAllTimersAsync();
+
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:streamer-1");
+    });
+
     it("uses provided redirect URI", async () => {
       await handleStreamerTwitchCallback("oauth-code", "https://custom.example.com/callback");
 
@@ -463,6 +471,8 @@ describe("auth.service", () => {
       expect(signAccessToken).not.toHaveBeenCalled();
       // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
       expect(cacheManager.delete).not.toHaveBeenCalled();
+      // 第 6 輪審查 LI：登入失敗不失效 streamer 快取
+      expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
     });
 
     // 第 6 輪審查 LB：舊 refresh 與新 token 同值時不撤銷該值，只撤舊 access

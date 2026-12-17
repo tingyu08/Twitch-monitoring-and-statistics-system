@@ -81,6 +81,21 @@ describe("StreamerService", () => {
       );
     });
 
+    // 第 6 輪審查 LI：LF 零值不快取——頻道接回後第二次呼叫須拿到真資料
+    it("does not cache zero summary when channel missing (LF)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      const first = await getStreamerSummary("s_lf_summary", "7d");
+      expect(first.totalStreamSessions).toBe(0);
+
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { totalSeconds: 3600, sessionCount: 1 },
+      ]);
+      const second = await getStreamerSummary("s_lf_summary", "7d");
+      expect(second.totalStreamSessions).toBe(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
     it("should calculate stats correctly for 30d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
@@ -186,6 +201,19 @@ describe("StreamerService", () => {
       const res = await getStreamerTimeSeries("s1", "30d");
       expect(res.data).toHaveLength(0);
       expect(res.granularity).toBe("day");
+    });
+
+    // 第 6 輪審查 LI：LF 空值不快取——頻道接回後第二次呼叫須查 DB
+    it("does not cache empty time series when channel missing (LF)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      const first = await getStreamerTimeSeries("s_lf_ts", "30d");
+      expect(first.data).toHaveLength(0);
+
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      const second = await getStreamerTimeSeries("s_lf_ts", "30d");
+      expect(second.data.length).toBeGreaterThan(0);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it("should aggregate data by day for 7d range", async () => {
@@ -754,6 +782,26 @@ describe("StreamerService", () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerGameStats("s1", "30d");
       expect(res).toEqual([]);
+    });
+
+    // 第 6 輪審查 LI：LF 空陣列不快取——頻道接回後第二次呼叫須拿到真資料
+    it("does not cache empty game stats when channel missing (LF)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      expect(await getStreamerGameStats("s_lf_game", "30d")).toEqual([]);
+
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        {
+          gameName: "Minecraft",
+          totalSeconds: 3600,
+          weightedViewersSum: 3600,
+          peakViewers: 10,
+          streamCount: 1,
+        },
+      ]);
+      const second = await getStreamerGameStats("s_lf_game", "30d");
+      expect(second).toHaveLength(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it("should return game stats with correct calculations for 30d", async () => {
