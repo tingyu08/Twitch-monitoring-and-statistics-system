@@ -30,6 +30,10 @@ jest.mock("../../utils/revenue-sync-queue", () => ({
   },
 }));
 
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { deleteRevenueCache: jest.fn() },
+}));
+
 jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -47,11 +51,17 @@ import cron from "node-cron";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
+import { revenueService } from "../../modules/streamer/revenue.service";
+import { cacheManager } from "../../utils/cache-manager";
 import { shouldSkipForCircuitBreaker, recordJobFailure, recordJobSuccess } from "../../utils/job-circuit-breaker";
 
 import { startSyncSubscriptionsJob, __resetSyncSubscriptionsRetryForTesting } from "../sync-subscriptions.job";
 
 startSyncSubscriptionsJob();
+// 第 6 輪審查 LU：processor 在 import 時註冊，beforeEach clearAllMocks 前先捕捉
+const queueProcessor = (revenueSyncQueue.process as jest.Mock).mock.calls[0]?.[0] as (data: {
+  streamerId: string;
+}) => Promise<void>;
 
 describe("sync-subscriptions resilience", () => {
   const scheduleMock = cron.schedule as jest.Mock;
@@ -157,4 +167,29 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
+
+  // 第 6 輪審查 LU：逾時後背景同步完成要補清收益快取
+  it("clears revenue cache after background sync completes post-timeout (LU)", async () => {
+    jest.useFakeTimers();
+    try {
+      const processor = queueProcessor;
+      let resolveSync!: () => void;
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>((resolve) => { resolveSync = resolve; })
+      );
+
+      const pending = processor({ streamerId: "s-timeout" });
+      const assertion = expect(pending).rejects.toThrow("Timeout after 60s");
+      await jest.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      expect(cacheManager.deleteRevenueCache).not.toHaveBeenCalled();
+
+      resolveSync();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledWith("s-timeout");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

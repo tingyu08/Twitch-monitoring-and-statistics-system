@@ -1,5 +1,6 @@
 import { EventSubService, eventSubService, EVENTSUB_TYPES } from "../eventsub.service";
 import { prisma } from "../../db/prisma";
+import { invalidateViewerChannelsCache } from "../twurple-eventsub.service";
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -16,6 +17,10 @@ jest.mock("../../db/prisma", () => ({
       aggregate: jest.fn(),
     },
   },
+}));
+
+jest.mock("../twurple-eventsub.service", () => ({
+  invalidateViewerChannelsCache: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../utils/logger", () => ({
@@ -90,6 +95,7 @@ describe("EventSubService", () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
         id: "c1",
         channelName: "User",
+        streamerId: "st1",
       });
       // Restore upsert as a function
       (prisma.streamSession as any).upsert = jest.fn().mockResolvedValue({});
@@ -110,6 +116,8 @@ describe("EventSubService", () => {
           startedAt: expect.any(Date),
         },
       });
+      // 第 6 輪審查 LT：寫 session 後失效快取
+      expect(invalidateViewerChannelsCache).toHaveBeenCalledWith("c1", "st1");
     });
 
     it("should skip if channel not found", async () => {
@@ -150,7 +158,11 @@ describe("EventSubService", () => {
         broadcaster_user_name: "User",
       };
 
-      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "c1", channelName: "User" });
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
+        id: "c1",
+        channelName: "User",
+        streamerId: "st1",
+      });
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
         id: "s1",
         startedAt: new Date(Date.now() - 3600000),
@@ -165,6 +177,7 @@ describe("EventSubService", () => {
           durationSeconds: expect.any(Number),
         },
       });
+      expect(invalidateViewerChannelsCache).toHaveBeenCalledWith("c1", "st1");
     });
 
     it("writes back the true metrics average as avgViewers on end (BM N3)", async () => {

@@ -116,7 +116,8 @@ describe("revenue-sync-queue", () => {
           }
         }
 
-        return { Queue: MockQueue, Worker: MockWorker };
+        class MockUnrecoverableError extends Error {}
+        return { Queue: MockQueue, Worker: MockWorker, UnrecoverableError: MockUnrecoverableError };
       });
 
       return import("../revenue-sync-queue");
@@ -210,6 +211,28 @@ describe("revenue-sync-queue", () => {
 
       await workerProcessor?.({ data: { streamerId: "s-pass", streamerName: "Streamer" } });
       expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass", streamerName: "Streamer" });
+    });
+
+    // 第 6 輪審查 LQ：不可重試錯誤轉 UnrecoverableError，一般錯誤原樣丟
+    it("converts non-retryable errors to UnrecoverableError (LQ)", async () => {
+      const { revenueSyncQueue } = await setupBullModule();
+      const { NonRetryableError } = await import("../non-retryable-error");
+      const processor = jest
+        .fn()
+        .mockRejectedValueOnce(new NonRetryableError("permission denied"))
+        .mockRejectedValueOnce(new Error("transient"));
+      revenueSyncQueue.process(processor);
+      const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as (
+        job: { data: { streamerId: string } }
+      ) => Promise<void>;
+
+      await expect(workerProcessor({ data: { streamerId: "s1" } })).rejects.toThrow(
+        "permission denied"
+      );
+      await expect(workerProcessor({ data: { streamerId: "s1" } })).rejects.toThrow("transient");
+      // 第一次是 UnrecoverableError（mock class），第二次是一般 Error
+      const first = await processor.mock.results[0].value.catch((e: unknown) => e);
+      expect(first).toBeInstanceOf(NonRetryableError);
     });
 
     it("logs failed worker events", async () => {

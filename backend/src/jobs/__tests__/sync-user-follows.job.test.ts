@@ -3,6 +3,8 @@ import { twurpleHelixService } from "../../services/twitch-helix.service";
 import { SyncUserFollowsJob, triggerFollowSyncForUser } from "../sync-user-follows.job";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
+import { cacheManager } from "../../utils/cache-manager";
+import { CacheTags } from "../../constants";
 
 jest.mock("node-cron", () => ({
   __esModule: true,
@@ -42,7 +44,9 @@ jest.mock("../../services/twurple-eventsub.service", () => ({
   twurpleEventSubService: { reconcileSubscriptions: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock("../../utils/crypto.utils", () => ({ decryptToken: jest.fn((v: string) => v) }));
-jest.mock("../../utils/cache-manager", () => ({ cacheManager: { delete: jest.fn() } }));
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { delete: jest.fn(), invalidateTag: jest.fn().mockResolvedValue(1) },
+}));
 jest.mock("../../utils/db-retry", () => ({ retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()) }));
 jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
@@ -200,7 +204,7 @@ describe("SyncUserFollowsJob resilience", () => {
 
   it("orphan cleanup resets live state and closes open sessions (review-r6-DX)", async () => {
     const job = new SyncUserFollowsJob();
-    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-live" }]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-live", streamerId: "s-live" }]);
     const tx = {
       channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $executeRaw: jest.fn().mockResolvedValue(1),
@@ -232,6 +236,10 @@ describe("SyncUserFollowsJob resilience", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(twurpleEventSubService.reconcileSubscriptions).toHaveBeenCalledTimes(1);
+    // 第 6 輪審查 LT：停用後失效追蹤列表與頻道/streamer 快取
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith(CacheTags.VIEWER_CHANNELS);
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:ch-live");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:s-live");
   });
 
   // 第 6 輪審查 EO：重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播
