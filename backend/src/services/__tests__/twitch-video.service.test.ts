@@ -412,10 +412,10 @@ describe("TwurpleVideoService", () => {
       );
     });
 
-    it("catches errors and calls logger.error", async () => {
+    it("logs and rethrows errors (LR)", async () => {
       mockCallApi.mockRejectedValueOnce(new Error("API failure"));
 
-      await service.syncVideos("user-1", "streamer-1");
+      await expect(service.syncVideos("user-1", "streamer-1")).rejects.toThrow("API failure");
 
       expect(logger.error).toHaveBeenCalledWith(
         "TwitchVideo",
@@ -659,10 +659,10 @@ describe("TwurpleVideoService", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
-    it("catches errors and calls logger.error", async () => {
+    it("logs and rethrows errors (LR)", async () => {
       mockCallApi.mockRejectedValueOnce(new Error("clips API failure"));
 
-      await service.syncClips("user-1", "streamer-1");
+      await expect(service.syncClips("user-1", "streamer-1")).rejects.toThrow("clips API failure");
 
       expect(logger.error).toHaveBeenCalledWith(
         "TwitchVideo",
