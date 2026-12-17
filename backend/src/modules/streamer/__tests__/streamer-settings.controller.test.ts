@@ -208,7 +208,7 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith(games);
     });
 
-    it("returns 500 and logs when search throws", async () => {
+    it("returns 502 and logs when search throws (LP)", async () => {
       const error = new Error("search error");
       (streamerSettingsService.searchGames as jest.Mock).mockRejectedValue(error);
       const req = makeReq({ query: { q: "elden" } });
@@ -217,8 +217,11 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.searchGames(req, res);
 
       expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Search games error:", error);
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(res.status).toHaveBeenCalledWith(502);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Game search unavailable",
+        code: "GAME_SEARCH_UNAVAILABLE",
+      });
     });
 
     it("uses empty string when q is missing", async () => {

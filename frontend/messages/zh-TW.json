@@ -400,6 +400,7 @@
       "streamTitleHint": "最多 140 字元",
       "gameCategory": "遊戲分類",
       "gameCategoryPlaceholder": "搜尋遊戲...",
+      "gameSearchFailed": "搜尋失敗，請重試",
       "tags": "標籤",
       "tagsPlaceholder": "輸入標籤後按 Enter",
       "tagsHint": "最多 10 個標籤",

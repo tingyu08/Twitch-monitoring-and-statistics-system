@@ -73,8 +73,11 @@ export class StreamerSettingsController {
       const games = await streamerSettingsService.searchGames(query);
       return res.json(games);
     } catch (error) {
+      // 第 6 輪審查 LP：上游失敗回 502，前端據此顯示搜尋失敗而非查無結果
       logger.error("StreamerSettings", "Search games error:", error);
-      return res.status(500).json({ error: "Internal server error" });
+      return res
+        .status(502)
+        .json({ error: "Game search unavailable", code: "GAME_SEARCH_UNAVAILABLE" });
     }
   }
 

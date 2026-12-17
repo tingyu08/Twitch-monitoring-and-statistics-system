@@ -265,18 +265,17 @@ export class StreamerSettingsService {
     try {
       provider = await twurpleAuthService.getAppAuthProvider();
     } catch (error) {
-      logger.warn(
-        "StreamerSettings",
-        "Missing Twitch credentials for game search, returning empty results",
-        error
-      );
-      return [];
+      // 第 6 輪審查 LP：上游/設定失敗不可偽裝成查無結果，丟錯讓前端顯示搜尋失敗
+      logger.warn("StreamerSettings", "Missing Twitch credentials for game search", error);
+      throw new Error("Game search unavailable");
     }
 
     const fetchCategories = (accessToken: string) =>
       fetch(
         `https://api.twitch.tv/helix/search/categories?query=${encodeURIComponent(query)}&first=10`,
         {
+          // 第 6 輪審查 LP：Helix 半開連線不可無限等待（同 FT）
+          signal: AbortSignal.timeout(10000),
           headers: {
             // Client-Id 必須和 token 來自同一個 client，否則回 401。
             "Client-Id": twurpleAuthService.getClientId(),
@@ -297,7 +296,7 @@ export class StreamerSettingsService {
 
       if (!response.ok) {
         logger.warn("StreamerSettings", `Game search failed with status ${response.status}`);
-        return [];
+        throw new Error(`Game search upstream error: ${response.status}`);
       }
 
       const data = await response.json();
@@ -310,7 +309,7 @@ export class StreamerSettingsService {
       // 第 6 輪審查 DK：getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
       // （client_secret 明文），只記 name/statusCode。
       logger.warn("StreamerSettings", "Game search failed", describeTwitchError(error));
-      return [];
+      throw new Error("Game search unavailable");
     }
   }
 

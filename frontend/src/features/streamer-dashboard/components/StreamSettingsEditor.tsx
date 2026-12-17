@@ -83,6 +83,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const [gameQuery, setGameQuery] = useState("");
   const [gameResults, setGameResults] = useState<Game[]>([]);
   const [searchingGames, setSearchingGames] = useState(false);
+  const [gameSearchFailed, setGameSearchFailed] = useState(false);
 
   // Templates state
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -143,6 +144,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     }
 
     setSearchingGames(true);
+    setGameSearchFailed(false);
     try {
       // 使用 getApiUrl 取得完整後端 URL
       const res = await fetchWithRefresh(
@@ -154,9 +156,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       if (res.ok) {
         const data = await res.json();
         if (seq === searchSeqRef.current) setGameResults(data);
+      } else if (seq === searchSeqRef.current) {
+        // 第 6 輪審查 LP：上游失敗顯示搜尋失敗，不偽裝成查無結果
+        setGameSearchFailed(true);
       }
     } catch {
-      // Ignore search errors
+      if (seq === searchSeqRef.current) setGameSearchFailed(true);
     } finally {
       if (seq === searchSeqRef.current) setSearchingGames(false);
     }
@@ -468,6 +473,10 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                     <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-purple-400 animate-spin" />
                   )}
                 </div>
+
+                {gameSearchFailed && !selectedGame && (
+                  <p className="mt-1 text-sm text-red-400">{t("gameSearchFailed")}</p>
+                )}
 
                 {/* Game search results */}
                 {gameResults.length > 0 && !selectedGame && (

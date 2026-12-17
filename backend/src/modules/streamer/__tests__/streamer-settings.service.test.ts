@@ -450,18 +450,16 @@ describe("StreamerSettingsService", () => {
       expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
     });
 
-    it("returns empty and warns when app provider credentials are missing (M6)", async () => {
+    it("throws and warns when app provider credentials are missing (M6/LP)", async () => {
       (twurpleAuthService.getAppAuthProvider as jest.Mock).mockRejectedValue(
         new Error("Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET")
       );
 
-      const result = await service.searchGames("elden ring");
-
-      expect(result).toEqual([]);
+      await expect(service.searchGames("elden ring")).rejects.toThrow("Game search unavailable");
       expect(fetchMock).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "StreamerSettings",
-        "Missing Twitch credentials for game search, returning empty results",
+        "Missing Twitch credentials for game search",
         expect.any(Error)
       );
     });
@@ -490,20 +488,19 @@ describe("StreamerSettingsService", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it("returns empty when Twitch search API is non-ok", async () => {
+    it("throws when Twitch search API is non-ok (LP)", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 503 }));
 
-      const result = await service.searchGames("elden ring");
-
-      expect(result).toEqual([]);
+      await expect(service.searchGames("elden ring")).rejects.toThrow(
+        "Game search unavailable"
+      );
+      expect(fetchMock.mock.calls.at(-1)?.[1].signal).toBeInstanceOf(AbortSignal);
     });
 
-    it("returns empty when fetch throws", async () => {
+    it("throws when fetch throws (LP)", async () => {
       fetchMock.mockRejectedValue(new Error("network down"));
 
-      const result = await service.searchGames("elden ring");
-
-      expect(result).toEqual([]);
+      await expect(service.searchGames("elden ring")).rejects.toThrow("Game search unavailable");
     });
 
     it("maps Twitch categories and rewrites box art size", async () => {
@@ -527,12 +524,13 @@ describe("StreamerSettingsService", () => {
 
       expect(fetchMock).toHaveBeenCalledWith(
         "https://api.twitch.tv/helix/search/categories?query=final%20fantasy%20xiv&first=10",
-        {
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
           headers: {
             "Client-Id": "test-client-id",
             Authorization: "Bearer test-access-token",
           },
-        }
+        })
       );
       expect(result).toEqual([
         {

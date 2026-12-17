@@ -409,6 +409,7 @@
       "streamTitleHint": "Max 140 characters",
       "gameCategory": "Game Category",
       "gameCategoryPlaceholder": "Search games...",
+      "gameSearchFailed": "Search failed, please retry",
       "tags": "Tags",
       "tagsPlaceholder": "Type tag and press Enter",
       "tagsHint": "Max 10 tags",
