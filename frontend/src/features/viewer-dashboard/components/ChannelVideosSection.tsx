@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { viewerApi } from "@/lib/api/viewer";
 import type { StreamerVideo, StreamerClip } from "@/lib/api/streamer";
 import Image from "next/image";
@@ -13,6 +13,7 @@ interface Props {
 export function ChannelVideosSection({ channelId }: Props) {
   const t = useTranslations("streamer.pages.videos");
   const tCommon = useTranslations("common");
+  const locale = useLocale();
 
   const [activeTab, setActiveTab] = useState<"vods" | "clips">("vods");
   const [videos, setVideos] = useState<StreamerVideo[]>([]);
@@ -172,7 +173,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                     {v.title}
                   </h3>
                   <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-                    <span>{new Date(v.createdAt).toLocaleDateString()}</span>
+                    <span>{new Date(v.createdAt).toLocaleDateString(locale)}</span>
                     <span className="flex items-center gap-1">
                       👁️ {v.viewCount.toLocaleString()}
                     </span>
@@ -220,7 +221,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                   {c.title}
                 </h3>
                 <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-                  <span>{new Date(c.createdAt).toLocaleDateString()}</span>
+                  <span>{new Date(c.createdAt).toLocaleDateString(locale)}</span>
                   <span className="flex items-center gap-1">
                     👁️ {c.viewCount.toLocaleString()}
                   </span>

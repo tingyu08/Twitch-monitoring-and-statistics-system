@@ -14,6 +14,7 @@ jest.mock("@/lib/api/viewer", () => ({
 
 jest.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+  useLocale: () => "en",
 }));
 
 jest.mock("next/image", () => ({

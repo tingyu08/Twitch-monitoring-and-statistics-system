@@ -1,5 +1,5 @@
 import React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { DashboardCardWrapper } from "../DashboardCardWrapper";
 
 interface Props {
@@ -14,13 +14,14 @@ export const TrackingDaysCard = React.forwardRef<
   Props & React.HTMLAttributes<HTMLDivElement>
 >(({ days, startDate, ...props }, ref) => {
   const t = useTranslations("footprint");
+  const locale = useLocale();
 
   let startedText = "-";
   if (startDate) {
     try {
       // 第 3 輪審查 L1：startDate 是每日統計的 UTC 午夜（firstWatchedAt 來自
       // dailyStatsAgg._min.date）；不指定時區時 UTC 以西的使用者會早一天。
-      startedText = new Date(startDate).toLocaleDateString(undefined, {
+      startedText = new Date(startDate).toLocaleDateString(locale, {
         timeZone: "UTC",
       });
     } catch (e) {}
