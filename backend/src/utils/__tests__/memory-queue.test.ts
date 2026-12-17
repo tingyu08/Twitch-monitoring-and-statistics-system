@@ -717,3 +717,29 @@ describe("MemoryQueue processJob edge cases", () => {
     expect(attempts).toBe(1);
   });
 });
+
+// 第 6 輪審查 LQ：不可重試錯誤不排重試，一般錯誤照常重試
+describe("MemoryQueue non-retryable errors (LQ)", () => {
+  it("does not retry NonRetryableError but retries plain errors", async () => {
+    const { NonRetryableError } = await import("../non-retryable-error");
+    const queue = new MemoryQueue<string>({
+      concurrency: 1,
+      maxQueueSize: 10,
+      maxRetries: 2,
+      retryDelayMs: 5,
+    });
+    const attempts = new Map<string, number>();
+    queue.process(async (value) => {
+      attempts.set(value, (attempts.get(value) ?? 0) + 1);
+      if (value === "fatal") throw new NonRetryableError("permission denied");
+      throw new Error("transient");
+    });
+
+    queue.add("fatal");
+    queue.add("flaky");
+    await sleep(150);
+
+    expect(attempts.get("fatal")).toBe(1);
+    expect(attempts.get("flaky")).toBe(3);
+  });
+});

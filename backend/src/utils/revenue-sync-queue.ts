@@ -1,9 +1,10 @@
-import { Queue, Worker, type JobsOptions } from "bullmq";
+import { Queue, UnrecoverableError, Worker, type JobsOptions } from "bullmq";
 import type { RedisOptions } from "ioredis";
 import { createThrottledBullMQErrorHandler } from "./bullmq-error-logger";
 import { logger } from "./logger";
 import { MemoryQueue, type RevenueSyncJobData } from "./memory-queue";
 import { getBullMQConnectionOptions } from "./redis-client";
+import { isNonRetryableError } from "./non-retryable-error";
 
 type QueueProcessor = (data: RevenueSyncJobData) => Promise<void>;
 
@@ -111,7 +112,19 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
 
     this.worker = new Worker<RevenueSyncJobData>(
       "revenue-sync",
-      async (job: { data: RevenueSyncJobData }) => processor(job.data),
+      async (job: { data: RevenueSyncJobData }) => {
+        try {
+          await processor(job.data);
+        } catch (error) {
+          // 第 6 輪審查 LQ：不可重試錯誤轉 UnrecoverableError，BullMQ 不再重試
+          if (isNonRetryableError(error)) {
+            throw new UnrecoverableError(
+              error instanceof Error ? error.message : "Non-retryable error"
+            );
+          }
+          throw error;
+        }
+      },
       {
         // 第 6 輪審查 BN：producer 連線（BI）為 maxRetriesPerRequest:1 / offline queue 關閉，
         // Worker 需阻塞式長輪詢，必須覆寫回 BullMQ 要求的設定（與 data-export-queue 一致）。

@@ -7,6 +7,7 @@ import { logger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
+import { NonRetryableError } from "../../utils/non-retryable-error";
 import {
   REVENUE_SHARE,
   BITS_TO_USD_RATE,
@@ -337,7 +338,7 @@ export class RevenueService {
     });
 
     if (!streamer || streamer.twitchTokens.length === 0) {
-      throw new Error("Streamer not found or no valid token");
+      throw new NonRetryableError("Streamer not found or no valid token");
     }
 
     const tokenData = streamer.twitchTokens[0];
@@ -547,7 +548,7 @@ export class RevenueService {
 
           if (result.total >= SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS) {
             logger.error("RevenueService", `訂閱者數量超過 ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS}`);
-            throw new Error(
+            throw new NonRetryableError(
               `SUBSCRIPTION_LIMIT_EXCEEDED: Channel has more than ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS} subscribers. Please contact support for enterprise solutions.`
             );
           }
@@ -578,7 +579,7 @@ export class RevenueService {
         // 第 5 輪審查 AR：401 多半是缺 scope 或 token 失效，不要誤報成
         // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
         // 是聊天 bot / follow sync 在用的）。
-        throw new Error(
+        throw new NonRetryableError(
           apiError.statusCode === 401
             ? "Token invalid or missing required scope - please re-login"
             : "Permission denied - requires Affiliate/Partner status"

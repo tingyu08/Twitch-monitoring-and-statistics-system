@@ -9,6 +9,7 @@
  */
 
 import { logger } from "./logger";
+import { isNonRetryableError } from "./non-retryable-error";
 import { appendFile, mkdir, open, rename, stat, unlink } from "fs/promises";
 import { appendFileSync, createReadStream, createWriteStream, mkdirSync } from "fs";
 import path from "path";
@@ -547,8 +548,10 @@ export class MemoryQueue<T = unknown> {
     } catch (error) {
       logger.error("MemoryQueue", `Job ${job.id} failed:`, error);
 
-      // 檢查是否可以重試
-      if (job.retries < this.maxRetries) {
+      // 檢查是否可以重試（第 6 輪審查 LQ：不可重試錯誤直接放棄）
+      if (isNonRetryableError(error)) {
+        logger.error("MemoryQueue", `Job ${job.id} failed with non-retryable error. Giving up.`);
+      } else if (job.retries < this.maxRetries) {
         job.retries++;
         logger.info(
           "MemoryQueue",
