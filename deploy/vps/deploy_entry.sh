@@ -141,9 +141,14 @@ main() {
 
     extract_release
 
-    # 只讀第一行、限制字元，避免把 tar 內任意內容寫進 log 與 REVISION
-    revision=$(head -n 1 "$RELEASE/REVISION" 2>/dev/null | tr -cd '0-9a-zA-Z._-' | cut -c1-64)
-    [ -n "$revision" ] || revision=unknown
+    # 第 6 輪審查 LV：REVISION 是完整性標記（git archive --add-file 排在最後），
+    # 缺失或非 40 碼 hex 代表 tar 可能被截斷，拒絕部署且不動 SRC。
+    # 驗證原始第一行，不先過濾字元；log 不寫原值。
+    revision=$(head -n 1 "$RELEASE/REVISION" 2>/dev/null || true)
+    if ! printf '%s' "$revision" | grep -Eq '^[0-9a-f]{40}$'; then
+        log "REVISION 格式不符，release 可能不完整，拒絕部署"
+        exit 1
+    fi
     log "開始部署 $revision"
 
     cd "$APP"

@@ -49,7 +49,7 @@ setup() {
     PAYLOAD="$WORK/payload-$1"
     mkdir -p "$PAYLOAD/deploy/vps" "$PAYLOAD/backend"
     echo new >"$PAYLOAD/VERSION"
-    echo "abc123" >"$PAYLOAD/REVISION"
+    echo "0123456789abcdef0123456789abcdef01234567" >"$PAYLOAD/REVISION"
     printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy.sh"
     printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy_entry.sh"
     FAKE_LOG="$WORK/docker-$1.log"
@@ -67,7 +67,7 @@ run_entry() {
 setup success
 run_entry
 check "成功部署 exit 0" '[ "$rc" = 0 ]'
-check "成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION")" = abc123 ]'
+check "成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION")" = 0123456789abcdef0123456789abcdef01234567 ]'
 check "成功部署更新 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = new ]'
 check "不執行 tar 內腳本" '[ ! -e "$HOME/PWNED" ]'
 check "不自我更新入口" 'cmp -s "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"'
@@ -131,8 +131,8 @@ run_entry_disconnected() {
 setup disc-success
 run_entry_disconnected
 check "斷線成功部署 exit 0" '[ "$rc" = 0 ]'
-check "斷線成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION" 2>/dev/null)" = abc123 ]'
-check "斷線成功部署寫 log 檔" 'grep -q "部署完成：abc123" "$HOME/twitch-deploy.log"'
+check "斷線成功部署寫入 REVISION" '[ "$(cat "$HOME/twitch/REVISION" 2>/dev/null)" = 0123456789abcdef0123456789abcdef01234567 ]'
+check "斷線成功部署寫 log 檔" 'grep -q "部署完成：0123456789abcdef0123456789abcdef01234567" "$HOME/twitch-deploy.log"'
 
 # 7. 斷線後健康檢查失敗：仍要回滾
 setup disc-unhealthy
@@ -144,6 +144,22 @@ check "斷線不健康回滾映像" 'grep -q "^tag twitch-backend:previous twitc
 check "斷線不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "斷線不健康回滾後再 compose up" '[ "$(grep -c "^compose up" "$FAKE_LOG")" = 2 ]'
 check "斷線不健康 log 檔記錄回滾" 'grep -q "回滾到上一版" "$HOME/twitch-deploy.log"'
+
+# 8. 第 6 輪審查 LV：缺 REVISION（tar 截斷）拒絕部署、src 不變
+setup no-revision
+rm "$PAYLOAD/REVISION"
+run_entry
+check "缺 REVISION exit 非 0" '[ "$rc" != 0 ]'
+check "缺 REVISION src 不變" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "缺 REVISION 無 src.prev" '[ ! -e "$HOME/twitch/src.prev" ]'
+check "缺 REVISION 不 build" '! grep -q "^compose build" "$FAKE_LOG" 2>/dev/null'
+
+# 9. REVISION 非 40 碼 hex 拒絕部署
+setup bad-revision
+echo "abc123" >"$PAYLOAD/REVISION"
+run_entry
+check "REVISION 格式不符 exit 非 0" '[ "$rc" != 0 ]'
+check "REVISION 格式不符 src 不變" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES 項失敗"
