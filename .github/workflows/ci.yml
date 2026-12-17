@@ -194,6 +194,11 @@ jobs:
     concurrency:
       group: deploy-twitch-vps
       cancel-in-progress: false
+      # 第 6 輪審查 LG：queue 預設 single 只留一個 pending，新排入的 deploy job 會取消
+      # 既有 pending。若最新提交 C 先排入、較舊的 B 後排入（backend CI 完成順序顛倒），
+      # C 會被取消、B 又被下方 latest 守衛跳過 → 最新提交永遠沒部署且 run 顯示綠燈。
+      # queue: max 允許最多 100 個 pending 依 FIFO 排隊，B 被守衛跳過、C 照常部署。
+      queue: max
     env:
       VPS_HOST: 43.153.138.225
       # 主機公鑰不是機密；寫死在這裡，主機被換掉時連線會直接失敗而不是誤連

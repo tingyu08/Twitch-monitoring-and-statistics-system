@@ -29,6 +29,8 @@ awk '
 
 check "已從 ci.yml 抽出守衛腳本" "grep -q 'ls-remote' '$WORK/guard.sh'"
 check "守衛腳本語法正確" "bash -n '$WORK/guard.sh'"
+# 第 6 輪審查 LG：queue: max 防止 pending 的最新提交被後排入的舊提交取消
+check "deploy concurrency 使用 queue: max" "grep -q '^      queue: max\$' '$CI_YML'"
 
 # 假遠端：bare repo 上有 old、new 兩個 main 提交
 git init -q --bare "$WORK/origin.git"
