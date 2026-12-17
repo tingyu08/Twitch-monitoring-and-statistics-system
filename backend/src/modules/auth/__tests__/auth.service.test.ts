@@ -156,6 +156,12 @@ describe("auth.service", () => {
 
   let nodeEnvSnapshot: string | undefined;
 
+  // 第 6 輪審查 LH：背景撤銷是 void 且 fake timers 下 setImmediate 不可用，
+  // 統一 flush 足夠 microtask，避免逐一數 await 造成假綠
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
   beforeEach(() => {
     nodeEnvSnapshot = process.env.NODE_ENV;
     process.env.NODE_ENV = "test";
@@ -448,7 +454,12 @@ describe("auth.service", () => {
         LoginAccountStateError
       );
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
-      expect(revokeTwitchTokensBestEffort).not.toHaveBeenCalled();
+      // 第 6 輪審查 LH：未寫入的新 token 必須背景撤銷（access+refresh 兩者）
+      await flushMicrotasks();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+        "enc:access-token",
+        "enc:refresh-token",
+      ]);
       expect(signAccessToken).not.toHaveBeenCalled();
       // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
       expect(cacheManager.delete).not.toHaveBeenCalled();
@@ -480,8 +491,7 @@ describe("auth.service", () => {
       (fetchTwitchUser as jest.Mock).mockRejectedValueOnce(new Error("twitch down"));
 
       await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow("twitch down");
-      // 背景撤銷是 void， flush microtask
-      await Promise.resolve();
+      await flushMicrotasks();
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
@@ -495,8 +505,7 @@ describe("auth.service", () => {
       await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
         "Account state changed"
       );
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
@@ -508,9 +517,7 @@ describe("auth.service", () => {
       await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
         "Account state changed"
       );
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
@@ -535,6 +542,29 @@ describe("auth.service", () => {
         code: "ACCOUNT_STATE_CHANGED",
       });
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+      // 第 6 輪審查 LH：同 viewer anonymized 路徑，未寫入的新 token 兩者都撤銷
+      await flushMicrotasks();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+        "enc:access-token",
+        "enc:refresh-token",
+      ]);
+    });
+
+    // 第 6 輪審查 LH：LD 主路徑——現存列與新 token 不同值時新 access+refresh 都撤銷
+    it("revokes both new tokens when existing row differs (LD main path)", async () => {
+      (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
+      (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+        { accessToken: "enc:old-access", refreshToken: "enc:old-refresh" },
+      ]);
+
+      await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
+        "Account state changed"
+      );
+      await flushMicrotasks();
+      expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+        "enc:access-token",
+        "enc:refresh-token",
+      ]);
     });
 
     // 第 6 輪審查 FA：channel 補償晚到且 streamer 已匿名化時跳過、不重試
