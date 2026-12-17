@@ -1,14 +1,25 @@
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 
-jest.mock("../../db/prisma", () => ({
-  prisma: {
+jest.mock("../../db/prisma", () => {
+  const mockPrisma = {
     $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
     streamer: { findFirst: jest.fn() },
     channel: { findMany: jest.fn() },
     cheerEvent: { create: jest.fn() },
-  },
+  };
+  mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>
+    fn(mockPrisma)
+  );
+  return { prisma: mockPrisma };
+});
+
+// 第 6 輪審查 LL：cheer 寫入前鎖 streamer 資格
+jest.mock("../../utils/viewer-eligibility", () => ({
+  lockFollowOwnerEligible: jest.fn(),
 }));
 
 jest.mock("../../utils/logger", () => ({
@@ -83,6 +94,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     jest.clearAllMocks();
     db.streamer.findFirst.mockResolvedValue({ id: "streamer-1" });
     db.cheerEvent.create.mockResolvedValue({ id: "cheer-1" });
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
   });
 
   it("logs only bits at debug, without viewer or channel names", async () => {
@@ -104,6 +116,22 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       ...logMock.debug.mock.calls,
     ].flat();
     expect(allArgs.some((arg) => /SecretViewer|SomeStreamer/.test(String(arg)))).toBe(false);
+  });
+
+  // 第 6 輪審查 LL：streamer 已刪帳匿名化時不寫入 cheer
+  it("does not save cheer when streamer anonymized (LL)", async () => {
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
+
+    await service.handleChannelCheer({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "SomeStreamer",
+      userId: "u-1",
+      userDisplayName: "SecretViewer",
+      bits: 100,
+      isAnonymous: false,
+    });
+
+    expect(db.cheerEvent.create).not.toHaveBeenCalled();
   });
 
   // 第 6 輪審查 DF：cheer_daily_agg 只由 revenue 從 cheer_events 重算（單一寫入者），

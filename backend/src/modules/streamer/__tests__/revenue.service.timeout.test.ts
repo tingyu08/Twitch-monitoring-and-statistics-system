@@ -6,14 +6,24 @@
  * 不把全 0 寫進 staleKey；只有之前成功查過（staleKey 有真值）才回 stale。
  */
 
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
+jest.mock("../../../db/prisma", () => {
+  const mockPrisma = {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
     subscriptionSnapshot: {
       findFirst: jest.fn(),
     },
-  },
+  };
+  mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>
+    fn(mockPrisma)
+  );
+  return { prisma: mockPrisma };
+});
+
+// 第 6 輪審查 LL：bits 重算前鎖 streamer 資格
+jest.mock("../../../utils/viewer-eligibility", () => ({
+  lockFollowOwnerEligible: jest.fn().mockResolvedValue(true),
 }));
 
 jest.mock("../../../utils/logger", () => ({

@@ -196,7 +196,14 @@ export class RevenueService {
     // GROUP BY 用同一個 to_char 運算式：萬一有非午夜的舊資料也只會併成同一天，
     // 不會讓 ON CONFLICT 在同一句裡更新同一列兩次而整句失敗。
     await this.runBitsDailyAggWithRetry("refreshBitsDailyAgg", async () => {
-      await prisma.$executeRaw`
+      // 第 6 輪審查 LL：重算在 tx 內先鎖 streamer 資格，與刪帳 tx 互斥，
+      // 否則刪帳刪掉 agg 後重算以舊 snapshot 把收益彙總寫回匿名 streamer
+      await prisma.$transaction(
+        async (tx) => {
+          if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) {
+            return;
+          }
+          await tx.$executeRaw`
         INSERT INTO cheer_daily_agg ("streamerId", date, "totalBits", "eventCount", "updatedAt")
         SELECT
           "streamerId",
@@ -212,7 +219,10 @@ export class RevenueService {
           "totalBits" = excluded."totalBits",
           "eventCount" = excluded."eventCount",
           "updatedAt" = CURRENT_TIMESTAMP
-      `;
+          `;
+        },
+        { maxWait: 5000, timeout: 15000 }
+      );
     });
   }
 

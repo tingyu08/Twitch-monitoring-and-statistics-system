@@ -61,6 +61,7 @@ import { runWithWriteGuard } from "../jobs/job-write-guard";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
+import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 
 /**
  * 第 6 輪審查 FF：EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
@@ -975,18 +976,34 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       // callback 不提供事件 id），INSERT 已 commit 但回應遺失時重試會
       // 重複計入 bits 且永久灌水；單次失敗只漏一筆，收益重算以
       // cheer_events 為準不會放大錯誤。
-      await prisma.cheerEvent.create({
-          data: {
-            streamerId: streamer.id,
-            twitchUserId: event.isAnonymous ? null : event.userId,
-            userName: event.isAnonymous ? null : event.userDisplayName,
-            bits: event.bits,
-            message: event.message,
-            isAnonymous: event.isAnonymous,
-            cheeredAt,
-            cheeredDate,
-          },
-        });
+      // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
+      // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
+      // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
+      const saved = await prisma.$transaction(
+        async (tx) => {
+          if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
+            return false;
+          }
+          await tx.cheerEvent.create({
+            data: {
+              streamerId: streamer.id,
+              twitchUserId: event.isAnonymous ? null : event.userId,
+              userName: event.isAnonymous ? null : event.userDisplayName,
+              bits: event.bits,
+              message: event.message,
+              isAnonymous: event.isAnonymous,
+              cheeredAt,
+              cheeredDate,
+            },
+          });
+          return true;
+        },
+        { maxWait: 5000, timeout: 15000 }
+      );
+      if (!saved) {
+        logger.debug("TwurpleEventSub", "Ignoring cheer event: streamer anonymized");
+        return;
+      }
 
       // 第 6 輪審查 DF：不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
       // 「從 cheer_events 重算覆寫」是兩個寫入者：重算已含這筆、buffer flush
