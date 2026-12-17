@@ -11,6 +11,7 @@ import { createManifest } from "../../manifest.config";
 interface ManifestShape {
   host_permissions?: string[];
   permissions?: string[];
+  minimum_chrome_version?: string;
   content_scripts?: { matches?: string[] }[];
 }
 
@@ -53,6 +54,12 @@ describe("manifest host_permissions (DH)", () => {
       ];
       expect(all.some((p) => p.includes("statistics-system.vercel.app"))).toBe(false);
     }
+  });
+
+  // 第 6 輪審查 LJ：AbortSignal.timeout 需 Chrome 103+（LE）
+  it("requires Chrome 103+ for AbortSignal.timeout", () => {
+    expect(build(false).minimum_chrome_version).toBe("103");
+    expect(build(true).minimum_chrome_version).toBe("103");
   });
 
   it("only trusts localhost in development builds", () => {

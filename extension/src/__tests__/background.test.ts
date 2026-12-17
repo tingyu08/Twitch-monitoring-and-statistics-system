@@ -374,6 +374,32 @@ describe("background service worker (stage Q)", () => {
       expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
     });
 
+    // 第 6 輪審查 LJ：fetch reject（LE 逾時 TimeoutError）走 transient，session 留 pending
+    it("fetch timeout rejection keeps session in pending (LE/LJ)", async () => {
+      seedViewerA();
+      store.set(PENDING_SESSIONS_KEY, [
+        {
+          id: "t1",
+          channel: "timeout-ch",
+          startTime: new Date().toISOString(),
+          heartbeatCount: 2,
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        },
+      ]);
+      fetchImpl = () =>
+        Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
+      await importBackground();
+      await fireAlarm();
+      await flush();
+
+      const pending = getPending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0].channel).toBe("timeout-ch");
+      expect(pending[0].pendingAttempts).toBe(1);
+      expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
+    });
+
     it("a session saved while the retry loop is in flight survives the merge write-back", async () => {
       seedViewerA();
       const startTime = new Date().toISOString();
