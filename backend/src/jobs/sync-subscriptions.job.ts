@@ -24,15 +24,26 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
   const { streamerId, streamerName } = data;
 
   // 使用 Promise.race 實現超時保護
-  await Promise.race([
-    revenueService.syncSubscriptionSnapshot(streamerId),
-    new Promise((_, reject) =>
-      setTimeout(
-        () => reject(new Error(`Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`)),
-        PER_STREAMER_TIMEOUT_MS
-      )
-    ),
-  ]);
+  const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
+  try {
+    await Promise.race([
+      syncPromise,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error(`Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`)),
+          PER_STREAMER_TIMEOUT_MS
+        )
+      ),
+    ]);
+  } catch (error) {
+    // 第 6 輪審查 LU：逾時不取消背景同步，完成寫入後補清快取（同 KI），
+    // 否則期間重新填入的舊 subs/overview 留到 TTL 到期
+    void syncPromise.then(
+      () => cacheManager.deleteRevenueCache(streamerId),
+      () => {}
+    );
+    throw error;
+  }
 
   // 第 5 輪審查 AR：cron sync 後先清舊快取再 prewarm，否則使用者看到
   // 的是 sync 前的舊數字直到 TTL 到期。
