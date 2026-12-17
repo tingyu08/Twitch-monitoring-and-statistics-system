@@ -8,6 +8,7 @@
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
+import { invalidateViewerChannelsCache } from "./twurple-eventsub.service";
 
 // EventSub 事件類型
 export const EVENTSUB_TYPES = {
@@ -165,6 +166,8 @@ export class EventSubService {
         });
       }
 
+      // 第 6 輪審查 LT：舊版 handler 寫 session 後也要失效快取（同 FF/JC/JZ）
+      await invalidateViewerChannelsCache(channel.id, channel.streamerId);
       logger.info("EventSub", `StreamSession 已建立: ${channel.channelName}`);
     } catch (error) {
       logger.error("EventSub", "處理開播事件失敗:", error);
@@ -217,6 +220,7 @@ export class EventSubService {
         },
       });
 
+      await invalidateViewerChannelsCache(channel.id, channel.streamerId);
       logger.info(
         "EventSub",
         `StreamSession 已結束: ${channel.channelName} (${Math.floor(durationSeconds / 60)} 分鐘)`

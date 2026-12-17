@@ -68,7 +68,7 @@ import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
  * 一致、不會補清追蹤頻道列表快取，前端輪詢拿到舊快取會讓狀態來回跳
  * 最多約 3 分鐘。真的改變 DB 狀態後、推播前清 tag；失敗只 warn 不擋推播。
  */
-async function invalidateViewerChannelsCache(
+export async function invalidateViewerChannelsCache(
   channelId?: string,
   streamerId?: string | null
 ): Promise<void> {

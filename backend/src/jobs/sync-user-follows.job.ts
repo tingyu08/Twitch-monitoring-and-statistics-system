@@ -22,6 +22,7 @@ import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
+import { CacheTags } from "../constants";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import {
   recordJobFailure,
@@ -1261,7 +1262,7 @@ export class SyncUserFollowsJob {
         isMonitored: true,
         userFollows: { none: {} },
       },
-      select: { id: true },
+      select: { id: true, streamerId: true },
       })
     );
 
@@ -1325,6 +1326,18 @@ export class SyncUserFollowsJob {
     logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
 
     if (updated.count > 0) {
+      // 第 6 輪審查 LT：停用改了 isLive 並關 session，失效追蹤列表與頻道快取
+      try {
+        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+        for (const orphaned of orphanedChannels) {
+          await cacheManager.invalidateTag(`channel:${orphaned.id}`);
+          if (orphaned.streamerId) {
+            await cacheManager.invalidateTag(`streamer:${orphaned.streamerId}`);
+          }
+        }
+      } catch (error) {
+        logger.warn("Jobs", "停用頻道後快取失效失敗", error);
+      }
       // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消已停用頻道的訂閱，
       // 不等 30 分鐘週期（期間的 online 事件也會被 isMonitored 條件擋下）。
       // fire-and-forget；未初始化時 reconcile 直接返回，失敗只記錄，不影響同步結果。
