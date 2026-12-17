@@ -59,6 +59,9 @@ export interface AnonymizationResult {
     streamerAnonymized: boolean;
     videos?: number;
     clips?: number;
+    cheerEvents?: number;
+    cheerDailyAggs?: number;
+    anonymizedCheers?: number;
   };
 }
 
@@ -372,6 +375,8 @@ export class AccountDeletionService {
       let deletedSubscriptionSnapshots = 0;
       let deletedVideos = 0;
       let deletedClips = 0;
+      let deletedCheerEvents = 0;
+      let deletedCheerDailyAggs = 0;
       if (streamer) {
         await tx.streamer.update({
           where: { id: streamer.id },
@@ -396,6 +401,14 @@ export class AccountDeletionService {
         // 且刪帳後 sync job 不再選到該 streamer、90 天清理永遠不跑，必須刪
         deletedVideos = (await tx.video.deleteMany({ where: { streamerId: streamer.id } })).count;
         deletedClips = (await tx.clip.deleteMany({ where: { streamerId: streamer.id } })).count;
+        // 第 6 輪審查 LK：cheer 明細含贊助者身分與留言、daily agg 是收益個資，
+        // streamer 列只匿名化不會 cascade，必須明確刪除（同 EH/GU）
+        deletedCheerEvents = (
+          await tx.cheerEvent.deleteMany({ where: { streamerId: streamer.id } })
+        ).count;
+        deletedCheerDailyAggs = (
+          await tx.cheerDailyAgg.deleteMany({ where: { streamerId: streamer.id } })
+        ).count;
 
         // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
         // channel upsert 會把它接回新的 Streamer 列。
@@ -419,6 +432,16 @@ export class AccountDeletionService {
           data: { streamerId: null, source: "external" },
         });
       }
+
+      // 第 6 輪審查 LK：觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
+      // bits 保留給實況主收益統計（daily agg 總額不變），身分與留言清除；
+      // isAnonymous=true 使 getTopSupporters 不再顯示此人
+      const anonymizedCheers = (
+        await tx.cheerEvent.updateMany({
+          where: { twitchUserId: viewer.twitchUserId },
+          data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
+        })
+      ).count;
 
       // 2. 刪除 Twitch token。注意：登入時只建立一筆 token 列，同時帶
       //    viewerId 與 streamerId（ownerType: "streamer"），所以按 viewerId
@@ -548,6 +571,9 @@ export class AccountDeletionService {
         subscriptionSnapshots: deletedSubscriptionSnapshots,
         videos: deletedVideos,
         clips: deletedClips,
+        cheerEvents: deletedCheerEvents,
+        cheerDailyAggs: deletedCheerDailyAggs,
+        anonymizedCheers,
         streamerAnonymized,
       };
       },

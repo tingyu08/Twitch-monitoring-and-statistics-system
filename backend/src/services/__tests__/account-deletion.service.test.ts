@@ -403,6 +403,11 @@ describe("AccountDeletionService", () => {
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
         video: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         clip: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
+        cheerEvent: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 8 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+        },
+        cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 6 }) },
 
         viewerChannelMessage: { deleteMany: jest.fn().mockResolvedValue({ count: 12 }) },
         viewerChannelMessageDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
@@ -465,6 +470,17 @@ describe("AccountDeletionService", () => {
       // 第 6 輪審查 EH：streamer 列只匿名化不刪，不會 cascade，必須明確刪除
       expect(tx.streamerSettingTemplate.deleteMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
+      });
+      // 第 6 輪審查 LK：自己頻道 cheer 全刪、別人頻道的以原 twitchUserId 匿名化
+      expect(tx.cheerEvent.deleteMany).toHaveBeenCalledWith({
+        where: { streamerId: "streamer-1" },
+      });
+      expect(tx.cheerDailyAgg.deleteMany).toHaveBeenCalledWith({
+        where: { streamerId: "streamer-1" },
+      });
+      expect(tx.cheerEvent.updateMany).toHaveBeenCalledWith({
+        where: { twitchUserId: "twitch-123" },
+        data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
       });
       expect(tx.subscriptionSnapshot.deleteMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
@@ -574,6 +590,9 @@ describe("AccountDeletionService", () => {
           subscriptionSnapshots: 7,
           videos: 3,
           clips: 4,
+          cheerEvents: 8,
+          cheerDailyAggs: 6,
+          anonymizedCheers: 2,
           streamerAnonymized: true,
         },
       });
@@ -596,6 +615,8 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockRejectedValue(new Error("missing consent")) },
@@ -629,6 +650,9 @@ describe("AccountDeletionService", () => {
           subscriptionSnapshots: 0,
           videos: 0,
           clips: 0,
+          cheerEvents: 0,
+          cheerDailyAggs: 0,
+          anonymizedCheers: 0,
           streamerAnonymized: false,
         },
       });
@@ -651,6 +675,8 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens") ? [{ accessToken: "enc-token" }] : []
         ),
@@ -713,6 +739,8 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
             ? []
@@ -772,6 +800,8 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
             ? []
