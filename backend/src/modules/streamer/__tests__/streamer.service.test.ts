@@ -737,6 +737,28 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(7 * 24);
     });
 
+    // 第 6 輪審查 LS：聚合未過 TTL 但有更新的已結束場次時視為過期
+    it("ignores aggregate when a session ended after it was computed (LS)", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      const recentDate = new Date(Date.now() - 5 * 60 * 1000);
+      const aggregateRows = Array.from({ length: 7 * 24 }, (_, i) => ({
+        dayOfWeek: Math.floor(i / 24),
+        hour: i % 24,
+        totalHours: 9,
+        updatedAt: recentDate,
+      }));
+      (prisma.$queryRaw as jest.Mock)
+        .mockResolvedValueOnce(aggregateRows)
+        .mockResolvedValueOnce([{ maxEndedAt: new Date(Date.now() - 60 * 1000) }])
+        .mockResolvedValueOnce([]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+
+      const res = await getStreamerHeatmap("s1_agg_ls", "30d");
+
+      expect(res.data).toHaveLength(7 * 24);
+      expect(res.maxValue).toBe(0);
+    });
+
     it("should fallback to SQL query when aggregate is stale (old updatedAt)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
 

@@ -329,6 +329,21 @@ async function loadHeatmapAggregate(
       return null;
     }
 
+    // 第 6 輪審查 LS：聚合表是持久化快取，場次結束後 summary 已失效但
+    // heatmap 只看年齡會舊到 10 分鐘。有比聚合更新的已結束場次就視為過期。
+    const endedRows = await prisma.$queryRaw<Array<{ maxEndedAt: Date | string | null }>>(
+      Prisma.sql`
+        SELECT MAX("endedAt") AS "maxEndedAt"
+        FROM stream_sessions
+        WHERE "channelId" = ${channelId} AND "endedAt" IS NOT NULL
+      `
+    );
+    const maxEndedAtRaw = endedRows?.[0]?.maxEndedAt;
+    const maxEndedAt = maxEndedAtRaw ? new Date(maxEndedAtRaw).getTime() : 0;
+    if (Number.isFinite(maxEndedAt) && maxEndedAt > latestUpdatedAt) {
+      return null;
+    }
+
     const data: HeatmapCell[] = rows.map((row) => ({
       dayOfWeek: row.dayOfWeek,
       hour: row.hour,
