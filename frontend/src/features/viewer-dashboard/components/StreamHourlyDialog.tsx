@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { viewerApi, type HourlyViewerStat } from "@/lib/api/viewer";
 import { X } from "lucide-react";
 
@@ -26,6 +26,7 @@ export function StreamHourlyDialog({
   title,
 }: Props) {
   const t = useTranslations();
+  const locale = useLocale();
   const [data, setData] = useState<HourlyViewerStat[]>([]);
   const [loading, setLoading] = useState(false);
   // 第 6 輪審查 CF：API 失敗改拋錯，這裡顯示錯誤與重試，而不是「無詳細分析資料」
@@ -94,7 +95,15 @@ export function StreamHourlyDialog({
 
         <div className="mb-6">
           <h2 className="text-xl font-bold theme-text-primary mb-1">
-            {date} {t("charts.hourlyAnalysis")}
+            {/* 第 6 輪審查 LN：date 是 UTC ISO 字串，標題以本地時間格式化，
+                不直接顯示原始字串（日期會差一天） */}
+            {date
+              ? new Date(date).toLocaleString(locale, {
+                  dateStyle: "medium",
+                  ...(date.includes("T") ? { timeStyle: "short" as const } : { timeZone: "UTC" }),
+                })
+              : ""}{" "}
+            {t("charts.hourlyAnalysis")}
           </h2>
           <p className="theme-text-secondary text-sm line-clamp-2 pr-8">{title}</p>
         </div>

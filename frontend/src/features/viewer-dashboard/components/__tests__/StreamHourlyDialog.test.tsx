@@ -13,6 +13,7 @@ jest.mock("@/lib/api/viewer", () => ({
 
 jest.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => "en",
 }));
 
 jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
