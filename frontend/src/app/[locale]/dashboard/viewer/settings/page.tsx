@@ -94,6 +94,8 @@ export default function ViewerSettingsPage() {
   const [consentLoaded, setConsentLoaded] = useState(false);
   const [consentLoadError, setConsentLoadError] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // 第 6 輪審查 LM：刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
+  const [deletionActionInFlight, setDeletionActionInFlight] = useState(false);
   const [deletionStatus, setDeletionStatus] = useState<{
     hasPendingDeletion: boolean;
     remainingDays?: number;
@@ -330,17 +332,28 @@ export default function ViewerSettingsPage() {
     }
   };
 
+  // 第 6 輪審查 LM：以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
+  // 連點或他分頁已操作時 400 不再讓橫幅與實際狀態相反）
+  const refreshDeletionStatus = async () => {
+    const deletionData = await httpClient<any>("/api/viewer/privacy/deletion-status").catch(
+      () => null
+    );
+    if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
+      setDeletionStatus(deletionData);
+      setDeletionStatusError(false);
+      return deletionData;
+    }
+    setDeletionStatusError(true);
+    return null;
+  };
+
   // 請求刪除帳號 (Replaces Revoke/Clear logic with story 2.5 logic)
   const handleDeleteAccount = async () => {
+    if (deletionActionInFlight) return;
+    setDeletionActionInFlight(true);
     try {
-      const data = await httpClient<any>("/api/viewer/privacy/delete-account", {
+      await httpClient<any>("/api/viewer/privacy/delete-account", {
         method: "POST",
-      });
-
-      setDeletionStatus({
-        hasPendingDeletion: true,
-        remainingDays: 7,
-        scheduledAt: data.scheduledAt,
       });
       setShowDeleteModal(false);
       setMessage({
@@ -349,21 +362,27 @@ export default function ViewerSettingsPage() {
       });
     } catch (error) {
       setMessage({ type: "error", text: t("settings.dataManagement.deleteRequestFailed") });
+    } finally {
+      await refreshDeletionStatus();
+      setDeletionActionInFlight(false);
     }
     setTimeout(() => setMessage(null), 5000);
   };
 
   // 撤銷刪除請求
   const handleCancelDeletion = async () => {
+    if (deletionActionInFlight) return;
+    setDeletionActionInFlight(true);
     try {
       await httpClient("/api/viewer/privacy/cancel-deletion", {
         method: "POST",
       });
-
-      setDeletionStatus({ hasPendingDeletion: false });
       setMessage({ type: "success", text: t("settings.dataManagement.deletionCancelled") });
     } catch (error) {
       setMessage({ type: "error", text: t("settings.dataManagement.cancelDeletionFailed") });
+    } finally {
+      await refreshDeletionStatus();
+      setDeletionActionInFlight(false);
     }
     setTimeout(() => setMessage(null), 3000);
   };
@@ -449,7 +468,8 @@ export default function ViewerSettingsPage() {
               </div>
               <button
                 onClick={handleCancelDeletion}
-                className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 rounded-lg text-white transition-colors"
+                disabled={deletionActionInFlight}
+                className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 disabled:opacity-50 rounded-lg text-white transition-colors"
               >
                 {t("settings.pendingDeletion.cancelButton")}
               </button>
@@ -774,7 +794,8 @@ export default function ViewerSettingsPage() {
               </button>
               <button
                 onClick={handleDeleteAccount}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg transition-colors text-white"
+                disabled={deletionActionInFlight}
+                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg transition-colors text-white"
               >
                 {t("settings.deleteModal.confirmButton")}
               </button>

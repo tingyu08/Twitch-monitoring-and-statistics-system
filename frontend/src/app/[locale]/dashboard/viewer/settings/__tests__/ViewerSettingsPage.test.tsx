@@ -132,14 +132,20 @@ describe("ViewerSettingsPage", () => {
   it("renders deletion UI and dates via t() and the active locale (EP)", async () => {
     const user = userEvent.setup();
     const dateSpy = jest.spyOn(Date.prototype, "toLocaleDateString");
+    let pendingDeletion = true;
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
       if (url === "/api/viewer/pref/status" && !options?.method) {
         return Promise.resolve({ settings: {} });
       }
       if (url === "/api/viewer/privacy/deletion-status") {
-        return Promise.resolve({ hasPendingDeletion: true, remainingDays: 6 });
+        return Promise.resolve(
+          pendingDeletion
+            ? { hasPendingDeletion: true, remainingDays: 6 }
+            : { hasPendingDeletion: false }
+        );
       }
       if (url === "/api/viewer/privacy/cancel-deletion" && options?.method === "POST") {
+        pendingDeletion = false;
         return Promise.resolve({ success: true });
       }
       return Promise.resolve({});
@@ -356,12 +362,19 @@ describe("ViewerSettingsPage", () => {
 
   it("handles pending deletion, cancel deletion, and delete confirmation", async () => {
     const user = userEvent.setup();
+    // 第 6 輪審查 LM：操作後重抓 deletion-status，mock 需反映狀態變化
+    let pendingDeletion = true;
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
       if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
       if (url === "/api/viewer/privacy/deletion-status") {
-        return Promise.resolve({ hasPendingDeletion: true, remainingDays: 6 });
+        return Promise.resolve(
+          pendingDeletion
+            ? { hasPendingDeletion: true, remainingDays: 6 }
+            : { hasPendingDeletion: false }
+        );
       }
       if (url === "/api/viewer/privacy/cancel-deletion" && options?.method === "POST") {
+        pendingDeletion = false;
         return Promise.resolve({ success: true });
       }
       return Promise.resolve({});
@@ -376,8 +389,15 @@ describe("ViewerSettingsPage", () => {
 
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
       if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
-      if (url === "/api/viewer/privacy/deletion-status") return Promise.resolve({ hasPendingDeletion: false });
+      if (url === "/api/viewer/privacy/deletion-status") {
+        return Promise.resolve(
+          pendingDeletion
+            ? { hasPendingDeletion: true, remainingDays: 7, scheduledAt: "2025-01-08T00:00:00.000Z" }
+            : { hasPendingDeletion: false }
+        );
+      }
       if (url === "/api/viewer/privacy/delete-account" && options?.method === "POST") {
+        pendingDeletion = true;
         return Promise.resolve({ scheduledAt: "2025-01-08T00:00:00.000Z" });
       }
       return Promise.resolve({});
