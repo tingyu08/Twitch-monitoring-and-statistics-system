@@ -664,12 +664,16 @@ export class TwurpleChatService {
         if (!this.channels.has(channelName)) continue;
         // MK：斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
         // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
-        if (
-          process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
-          !(await distributedCoordinator.tryAcquireChannel(channelName))
-        ) {
+        const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
+        const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
+        if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
           if (generation !== this.connectionGeneration) return; // MQ
           this.channels.delete(channelName);
+          continue;
+        }
+        // MU：取鎖期間被 stopListening 移除，本次新取得的鎖要放掉
+        if (distributed && !wasHeld && !this.channels.has(channelName)) {
+          await distributedCoordinator.releaseChannel(channelName);
           continue;
         }
         try {
@@ -693,6 +697,10 @@ export class TwurpleChatService {
               this.chatClient.part(channelName);
             } catch {
               // PART 已同步送出，忽略
+            }
+            // MU：join 期間被 stop，本次新取得的鎖一併放掉
+            if (distributed && !wasHeld) {
+              await distributedCoordinator.releaseChannel(channelName);
             }
           }
         } catch (error) {
