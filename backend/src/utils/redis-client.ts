@@ -504,8 +504,9 @@ export async function redisDeleteKeys(keys: string[]): Promise<number> {
   }
 }
 
-async function scanDelete(pattern: string): Promise<number> {
-  const client = getClientForInvalidation();
+async function scanDelete(pattern: string, existingClient?: Redis): Promise<number> {
+  // NH：沿用呼叫端已取得的 client，避免 half-open probe 被二次取用卡住
+  const client = existingClient ?? getClientForInvalidation();
   if (!client) return 0;
 
   let cursor = "0";
@@ -543,7 +544,7 @@ export async function redisDeleteByPrefix(prefix: string): Promise<number> {
       return 0;
     }
   }
-  return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`);
+  return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`, client ?? undefined);
 }
 
 
