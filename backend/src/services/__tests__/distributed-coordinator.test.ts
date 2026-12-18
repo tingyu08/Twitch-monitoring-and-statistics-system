@@ -403,6 +403,26 @@ describe("DistributedListenerCoordinator", () => {
       expect(lost).toEqual(["alpha"]);
     });
 
+    it("heartbeat reacquire DB error keeps channel, no onLockLost (MG)", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.isStarted = true;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquireGenerations.set("alpha", 1);
+      coordinator.lastCleanupAt = Date.now();
+      const lost: string[] = [];
+      coordinator.setOnLockLost((ch: string) => lost.push(ch));
+      mockedPrisma.channelListenerLock.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockRejectedValueOnce(new Error("db down"));
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
+
+      await coordinator.performHeartbeat();
+
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+      expect(lost).toEqual([]);
+    });
+
     it("tryAcquire refuses before start (MA)", async () => {
       const coordinator = new DistributedListenerCoordinator();
       await expect(coordinator.tryAcquireChannel("alpha")).resolves.toBe(false);

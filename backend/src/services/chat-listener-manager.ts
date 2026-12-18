@@ -390,6 +390,10 @@ export class ChatListenerManager {
     try {
       const chatStatus = twurpleChatService.getStatus();
       this.isHealthy = chatStatus.connected;
+      // MG：自己頻道鎖遺失被 leave 後，健康檢查定期補加入（冪等）
+      if (ENABLE_DISTRIBUTED_MODE) {
+        void twurpleChatService.ensureOwnChannelJoined().catch((): void => undefined);
+      }
 
       // 檢查並移除長時間無活動的離線頻道
       const channelsToRemove: string[] = [];

@@ -49,6 +49,8 @@ export class DistributedListenerCoordinator {
   private onLockLost: ((channelId: string) => void) | null = null;
   private heartbeatInFlight = false;
   private startPromise: Promise<void> | null = null;
+  private heartbeatPromise: Promise<void> | null = null;
+  private stopping = false;
   private isStarted = false;
   private lastCleanupAt = 0;
 
@@ -91,6 +93,7 @@ export class DistributedListenerCoordinator {
   }
 
   private async startInner(): Promise<void> {
+    this.stopping = false;
 
     logger.info("DistributedCoordinator", `Starting with instance ID: ${this.instanceId}`);
 
@@ -114,10 +117,14 @@ export class DistributedListenerCoordinator {
 
     logger.info("DistributedCoordinator", "Stopping...");
 
-    // 停止心跳
+    // MG：先標停止並等進行中心跳結束，避免 upsert/重搶落在放鎖之後
+    this.stopping = true;
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;
+    }
+    if (this.heartbeatPromise) {
+      await this.heartbeatPromise.catch((): void => undefined);
     }
 
     // 釋放所有頻道鎖
@@ -155,7 +162,7 @@ export class DistributedListenerCoordinator {
       }
 
       // 嘗試獲取鎖
-      const acquired = await this.acquireLock(channelId);
+      const acquired = (await this.acquireLock(channelId)) === "acquired";
       if (acquired) {
         this.acquiredChannels.add(channelId);
         this.acquireGenerations.set(channelId, ++this.generationCounter);
@@ -302,7 +309,8 @@ export class DistributedListenerCoordinator {
   /**
    * 獲取頻道鎖
    */
-  private async acquireLock(channelId: string): Promise<boolean> {
+  // MG：區分被持有與 DB 錯誤，心跳重搶遇 DB 錯誤不可誤判遺失
+  private async acquireLock(channelId: string): Promise<"acquired" | "held" | "error"> {
     const now = new Date();
     const timeout = new Date(now.getTime() - LOCK_TIMEOUT_MS);
 
@@ -317,7 +325,7 @@ export class DistributedListenerCoordinator {
             acquiredAt: now,
           },
         });
-        return true;
+        return "acquired";
       } catch {
         // lock 已存在，進入條件式接管流程
       }
@@ -335,13 +343,9 @@ export class DistributedListenerCoordinator {
         },
       });
 
-      if (takeover.count > 0) {
-        return true;
-      }
-
-      return false;
+      return takeover.count > 0 ? "acquired" : "held";
     } catch {
-      return false;
+      return "error";
     }
   }
 
@@ -382,12 +386,12 @@ export class DistributedListenerCoordinator {
    */
   private startHeartbeat(): void {
     if (this.heartbeatInterval) return;
-    this.heartbeatInterval = setInterval(async () => {
-      await this.performHeartbeat();
+    this.heartbeatInterval = setInterval(() => {
+      this.heartbeatPromise = this.performHeartbeat();
     }, HEARTBEAT_INTERVAL_MS);
 
     // 立即執行一次
-    this.performHeartbeat();
+    this.heartbeatPromise = this.performHeartbeat();
   }
 
   /**
@@ -438,8 +442,20 @@ export class DistributedListenerCoordinator {
             for (const [ch, gen] of snapshot) {
               if (ownedSet.has(ch)) continue;
               if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
-              // 先重搶一次（鎖被清掉但沒人接手時可搶回），失敗才判定遺失
-              if (await this.acquireLock(ch)) {
+              if (this.stopping) return;
+              // 先重搶一次（鎖被清掉但沒人接手時可搶回）
+              const reacquired = await this.acquireLock(ch);
+              if (reacquired === "error") continue; // MG：DB 錯誤保留，下一輪再判
+              if (reacquired === "acquired") {
+                // MG：重搶期間被 release/stop 就放掉剛建的鎖，不留孤兒
+                if (
+                  this.stopping ||
+                  !this.acquiredChannels.has(ch) ||
+                  (this.acquireGenerations.get(ch) ?? 0) !== gen
+                ) {
+                  await this.releaseLock(ch);
+                  continue;
+                }
                 this.acquireGenerations.set(ch, ++this.generationCounter);
                 continue;
               }
