@@ -223,14 +223,14 @@ describe("DistributedListenerCoordinator", () => {
       expect(coordinator.getAcquiredChannels()).toEqual([]);
     });
 
-    it("logs and keeps local channel when releaseLock throws", async () => {
+    it("logs and drops local channel when releaseLock throws (MS)", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
       coordinator.acquiredChannels.add("alpha");
       coordinator.releaseLock = jest.fn().mockRejectedValue(new Error("release failed"));
 
       await coordinator.releaseChannel("alpha");
 
-      expect(coordinator.getAcquiredChannels()).toContain("alpha");
+      expect(coordinator.getAcquiredChannels()).toEqual([]);
       expect(logger.error).toHaveBeenCalledWith(
         "DistributedCoordinator",
         "Failed to release channel: alpha",

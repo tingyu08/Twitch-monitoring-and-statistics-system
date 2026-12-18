@@ -184,10 +184,11 @@ export class DistributedListenerCoordinator {
    */
   public async releaseChannel(rawChannelId: string): Promise<void> {
     const channelId = this.normalize(rawChannelId);
+    // MS：先同步移出集合再刪 DB，避免空窗內 tryAcquire 誤判已持有
+    this.acquiredChannels.delete(channelId);
+    this.acquireGenerations.delete(channelId);
     try {
       await this.releaseLock(channelId);
-      this.acquiredChannels.delete(channelId);
-      this.acquireGenerations.delete(channelId);
       logger.info(
         "DistributedCoordinator",
         `Released channel: ${channelId} (total: ${this.acquiredChannels.size})`
