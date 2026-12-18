@@ -216,8 +216,8 @@ let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
-// NK：已從共用狀態採用過的 id，避免刷新後被舊 payload 反覆復活
-const adoptedRemoteSummaryViewerIds = new Set<string>();
+// NL：本實例上次寫出的 payload 快照，只採用遠端新增的 id
+let lastWrittenSummaryViewerIds = new Set<string>();
 
 async function ensureMaintenanceStateLoaded(): Promise<void> {
   if (maintenanceStateLoaded) {
@@ -256,6 +256,7 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
           pendingSummaryRefreshViewerIds.add(viewerId);
         }
       }
+      lastWrittenSummaryViewerIds = new Set(parsed.pendingSummaryViewerIds ?? []);
 
       if (parsed.liveStatusRefreshPending) {
         scheduleLiveStatusRefresh();
@@ -296,11 +297,10 @@ async function persistMaintenanceState(): Promise<void> {
       for (const viewerId of remote?.pendingSummaryViewerIds ?? []) {
         if (
           viewerId &&
-          !adoptedRemoteSummaryViewerIds.has(viewerId) &&
+          !lastWrittenSummaryViewerIds.has(viewerId) &&
           !pendingSummaryRefreshViewerIds.has(viewerId) &&
           !inFlightSummaryRefreshViewerIds.has(viewerId)
         ) {
-          adoptedRemoteSummaryViewerIds.add(viewerId);
           pendingSummaryRefreshViewerIds.add(viewerId);
         }
       }
@@ -322,6 +322,7 @@ async function persistMaintenanceState(): Promise<void> {
         statePayload,
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
+      lastWrittenSummaryViewerIds = new Set(statePayload.pendingSummaryViewerIds);
     }
 
     await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
