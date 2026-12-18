@@ -28,6 +28,8 @@ let bumpedForCurrentProbe = false;
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
 let pendingGenerationAdopt = false;
+// NC：本程序遺失過失效操作才算髒；乾淨啟動/重連只 GET 採用不 INCR，避免全叢集清快取
+let generationDirty = false;
 // 第 6 輪審查 HG：世代 adopt 成功前不開放 Redis 讀寫，避免啟動窗口
 // 落在固定 g0、讀到前一個 process 的舊值
 let generationAdopted = false;
@@ -55,6 +57,7 @@ function refreshGenerationThrottled(client: Redis): void {
     .catch((): undefined => undefined);
 }
 function bumpCacheGeneration(reason: string): void {
+  generationDirty = true;
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
   // 第 6 輪審查 GG：世代同步寫回 Redis，重啟後 INCR 取得更大值，
@@ -65,6 +68,7 @@ function bumpCacheGeneration(reason: string): void {
       .then(() => client.incr("bmad:cache-gen"))
       .then((gen) => {
         if (gen > cacheGeneration) cacheGeneration = gen;
+        generationDirty = false;
       })
       .catch((): undefined => {
         pendingGenerationAdopt = true;
@@ -116,6 +120,22 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
   }
   lastAdoptAttemptAt = now;
   try {
+    if (!generationDirty && !pendingGenerationAdopt) {
+      const raw = await client.get("bmad:cache-gen").catch(() => undefined);
+      const shared = raw ? Number(raw) : NaN;
+      if (Number.isFinite(shared) && shared >= cacheGeneration) {
+        cacheGeneration = shared;
+        generationAdopted = true;
+        lastGenerationRefreshAt = Date.now();
+        return;
+      }
+      if (raw === null && cacheGeneration === 0) {
+        // 尚無共用世代：初始化為 0 即可，不需 INCR
+        generationAdopted = true;
+        lastGenerationRefreshAt = Date.now();
+        return;
+      }
+    }
     let gen = await client.incr("bmad:cache-gen");
     // 第 6 輪審查 GL：熔斷期間本機 bump 但 INCR 失敗時，Redis 值可能低於
     // 本機世代；補推到嚴格大於本機，避免重啟後重用已作廢世代
@@ -124,6 +144,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
     }
     cacheGeneration = gen;
     pendingGenerationAdopt = false;
+    generationDirty = false;
     generationAdopted = true;
     lastGenerationRefreshAt = Date.now();
   } catch {

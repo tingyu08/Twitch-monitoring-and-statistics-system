@@ -132,7 +132,10 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const freshMockInstance = {
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
-      get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
+      get: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("READONLY"))
+        .mockResolvedValue(JSON.stringify({ data: "test" })),
       set: jest.fn().mockResolvedValue("OK"),
       del: jest.fn().mockResolvedValue(1),
       scan: jest.fn().mockResolvedValue(["0", []]),
@@ -323,21 +326,23 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const handlers = Object.fromEntries(
       client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
     );
+    client.incr.mockClear();
+    client.get.mockResolvedValueOnce("7");
     handlers.ready();
     await Promise.resolve();
     await Promise.resolve();
-    expect(client.incr).toHaveBeenCalledWith("bmad:cache-gen");
+    // NC：乾淨 ready 只 GET 採用，不 INCR（避免全叢集清快取）
+    expect(client.incr).not.toHaveBeenCalledWith("bmad:cache-gen");
     await rc.redisSetJson("k", { v: 1 }, 30);
-    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g7:k", expect.any(String), "EX", 30);
 
     handlers.close();
     // close 後 redisReady=false，set 為 no-op；ready 回來世代再 INCR 採用
     client.incr.mockResolvedValueOnce(9);
-    client.incrby.mockResolvedValueOnce(10);
     handlers.ready();
     await new Promise((r) => setImmediate(r));
     await rc.redisSetJson("k", { v: 2 }, 30);
-    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g10:k", expect.any(String), "EX", 30);
+    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
 
     await rc.redisSetJsonRaw("state", { a: 1 }, 60);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:raw:state", expect.any(String), "EX", 60);
@@ -351,12 +356,13 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const handlers = Object.fromEntries(
       client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
     );
+    handlers.close(); // NC：髒世代才走 INCR 路徑
     client.incr.mockResolvedValueOnce(0);
     handlers.ready();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    expect(client.incrby).toHaveBeenCalledWith("bmad:cache-gen", 8);
+    expect(client.incrby).toHaveBeenCalledWith("bmad:cache-gen", 9);
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
   });
@@ -751,7 +757,10 @@ describe("redis-client – generation adopt gate", () => {
     const mockGateInstance = {
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
-      get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
+      get: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("READONLY"))
+        .mockResolvedValue(JSON.stringify({ data: "test" })),
       incr: jest
         .fn()
         .mockRejectedValueOnce(new Error("READONLY"))
@@ -767,9 +776,9 @@ describe("redis-client – generation adopt gate", () => {
     }));
     const rc = await import("../redis-client");
     await rc.initRedis();
-    // adopt 失敗：讀取不打 Redis、回 null
+    // adopt 失敗：讀取不打 Redis、回 null（get 只被 adopt 用過一次）
     await expect(rc.redisGetJson("k")).resolves.toBeNull();
-    expect(mockGateInstance.get).not.toHaveBeenCalled();
+    expect(mockGateInstance.get).toHaveBeenCalledTimes(1);
     // 上一次讀取觸發節流重試 adopt（第二次 INCR 成功）後恢復
     await new Promise((r) => setImmediate(r));
     await expect(rc.redisGetJson("k")).resolves.toEqual({ data: "test" });
