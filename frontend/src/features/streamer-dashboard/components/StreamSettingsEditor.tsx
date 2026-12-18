@@ -97,9 +97,15 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   useEffect(() => {
     if (!isOpen) return;
 
+    let cancelled = false;
     const fetchSettings = async () => {
       setLoading(true);
       setError(null);
+      // MM：重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
+      setSettings(null);
+      setTitle("");
+      setSelectedGame(null);
+      setTags([]);
       try {
         // 使用 getApiUrl 取得完整後端 URL
         const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
@@ -109,12 +115,13 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
           // 第 6 輪審查 CP N2：Twitch 授權失效（403 + TWITCH_REAUTH_REQUIRED）
           // 顯示重新登入提示，而不是泛用載入錯誤。
           if (await isTwitchReauthRequired(res)) {
-            setError(t("reauthRequired"));
+            if (!cancelled) setError(t("reauthRequired"));
             return;
           }
           throw new Error(`Error ${res.status}: ${res.statusText}`);
         }
         const data = await res.json();
+        if (cancelled) return;
         setSettings(data);
         setTitle(data.title || "");
         setSelectedGame(
@@ -122,14 +129,18 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         );
         setTags(data.tags || []);
       } catch (err) {
+        if (cancelled) return;
         console.error("Failed to load settings:", err);
         setError(`${t("loadError")} (${(err as Error).message || "Unknown error"})`);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchSettings();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, t]);
 
   // Search games
@@ -330,7 +341,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
 
   // Save settings
   const handleSave = async () => {
-    if (isSaveBlockedByTitle) return;
+    if (isSaveBlockedByTitle || error || !settings) return;
     setSaving(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
@@ -574,7 +585,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading || isSaveBlockedByTitle}
+              disabled={saving || loading || isSaveBlockedByTitle || !!error || !settings}
               title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
               className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
                        text-white rounded-lg font-medium transition-colors disabled:opacity-50

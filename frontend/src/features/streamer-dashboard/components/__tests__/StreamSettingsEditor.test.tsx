@@ -955,6 +955,15 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("saveError"));
   });
+  // MM：設定載入失敗時儲存停用，不可送出空 tags 清空 Twitch 標籤
+  it("disables save when settings fail to load (MM)", async () => {
+    (global.fetch as jest.Mock).mockImplementationOnce(async () => ({
+      ok: false, status: 500, statusText: "Broken", json: async () => ({}),
+    }));
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    expect(await screen.findByText("loadError (Error 500: Broken)")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "save" })[0]).toBeDisabled();
+  });
   // 第 6 輪審查 LY：遊戲搜尋上游失敗（502）顯示搜尋失敗，不偽裝查無結果
   it("shows game search failure when search API returns 502 (LP/LY)", async () => {
     const user = userEvent.setup();
