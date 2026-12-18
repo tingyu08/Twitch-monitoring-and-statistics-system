@@ -178,6 +178,8 @@ export class ChatListenerManager {
         const joinedChannels = new Set(twurpleChatService.getStatus().channels);
         if (!joinedChannels.has(normalizedName)) {
           // MA：rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
+          const wasHeld =
+            ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
           if (
             ENABLE_DISTRIBUTED_MODE &&
             !(await distributedCoordinator.tryAcquireChannel(normalizedName))
@@ -188,6 +190,11 @@ export class ChatListenerManager {
           const rejoined = await twurpleChatService.joinChannel(normalizedName);
           if (!rejoined) {
             logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
+            // MR：剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手
+            if (ENABLE_DISTRIBUTED_MODE && !wasHeld) {
+              await distributedCoordinator.releaseChannel(normalizedName);
+              this.channels.delete(normalizedName);
+            }
             return false;
           }
         }

@@ -152,7 +152,9 @@ describe("DistributedListenerCoordinator", () => {
       const acquired = await coordinator.tryAcquireChannel("alpha");
 
       expect(acquired).toBe(true);
-      expect(mockedPrisma.$queryRaw).toHaveBeenCalled();
+      const sql = (mockedPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
+      expect(sql).toContain("ON CONFLICT");
+      expect(sql).toContain('"lastHeartbeat" <');
       expect(coordinator.getAcquiredChannels()).toContain("alpha");
     });
 
@@ -405,7 +407,7 @@ describe("DistributedListenerCoordinator", () => {
     it("tryAcquire refuses before start (MA)", async () => {
       const coordinator = new DistributedListenerCoordinator();
       await expect(coordinator.tryAcquireChannel("alpha")).resolves.toBe(false);
-      expect(mockedPrisma.channelListenerLock.create).not.toHaveBeenCalled();
+      expect(mockedPrisma.$queryRaw).not.toHaveBeenCalled();
     });
 
     it("cleanupExpiredLocks removes stale locks/instances and logs cleanup count", async () => {
