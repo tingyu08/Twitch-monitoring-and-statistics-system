@@ -362,14 +362,17 @@ export class CacheManager {
     return this.keyEpochs.get(key) ?? 0;
   }
 
-  delete(key: string): void {
-    // 第 6 輪審查 GQ：只有 lookup sentinel 路徑需要 epoch，
-    // 全 key 記錄會讓 Map 隨失效過的不同 key 數單調成長
+  // NI：只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
+  private deleteLocalOnly(key: string): void {
     if (key.startsWith("lookup:viewer:")) {
       this.keyEpochs.set(key, this.getKeyEpoch(key) + 1);
     }
     this.invalidateFillsForKey(key);
     this.removeLocal(key);
+  }
+
+  delete(key: string): void {
+    this.deleteLocalOnly(key);
 
     if (this.redisEnabled) {
       void redisDeleteKey(key).catch((err) =>
@@ -434,7 +437,7 @@ export class CacheManager {
     let count = 0;
     for (const key of candidateKeys) {
       if (key.startsWith(pattern)) {
-        this.delete(key);
+        this.deleteLocalOnly(key);
         count++;
       }
     }
@@ -589,7 +592,10 @@ export class CacheManager {
 
     const keys = Array.from(new Set([...localKeys, ...remoteKeys]));
     for (const key of keys) {
-      this.delete(key);
+      this.deleteLocalOnly(key);
+    }
+    if (this.redisEnabled && keys.length > 0) {
+      await redisDeleteKeys(keys);
     }
 
     // 第 6 輪審查 HG：不整組刪 tagIndex/ZSET，等待期間新寫入的 key
