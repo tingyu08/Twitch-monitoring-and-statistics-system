@@ -216,6 +216,8 @@ let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
+// NK：已從共用狀態採用過的 id，避免刷新後被舊 payload 反覆復活
+const adoptedRemoteSummaryViewerIds = new Set<string>();
 
 async function ensureMaintenanceStateLoaded(): Promise<void> {
   if (maintenanceStateLoaded) {
@@ -286,6 +288,26 @@ async function persistMaintenanceState(): Promise<void> {
 
   maintenanceStatePersisting = true;
   try {
+    // NK：寫入前合併其他實例寫入的待刷新 id（部署交接不遺失）
+    if (isRedisEnabled()) {
+      const remote = await redisGetJsonRaw<{
+        pendingSummaryViewerIds?: string[];
+      }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY).catch((): null => null);
+      for (const viewerId of remote?.pendingSummaryViewerIds ?? []) {
+        if (
+          viewerId &&
+          !adoptedRemoteSummaryViewerIds.has(viewerId) &&
+          !pendingSummaryRefreshViewerIds.has(viewerId) &&
+          !inFlightSummaryRefreshViewerIds.has(viewerId)
+        ) {
+          adoptedRemoteSummaryViewerIds.add(viewerId);
+          pendingSummaryRefreshViewerIds.add(viewerId);
+        }
+      }
+      if (pendingSummaryRefreshViewerIds.size > 0) {
+        scheduleSummaryFlushTimer();
+      }
+    }
     const statePayload = {
       pendingSummaryViewerIds: Array.from(
         new Set([...pendingSummaryRefreshViewerIds, ...inFlightSummaryRefreshViewerIds])
