@@ -492,7 +492,8 @@ export async function redisMergeFollowSyncState(
         if decoded.liveClearedAt then liveClearedAt = decoded.liveClearedAt end
       end
     end
-    local now = tonumber(ARGV[4])
+    local t = redis.call('TIME')
+    local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
     local completed = cjson.decode(ARGV[2])
     for _, entry in ipairs(completed) do
       local id = entry

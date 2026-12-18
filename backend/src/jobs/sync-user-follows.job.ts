@@ -316,8 +316,10 @@ async function persistMaintenanceState(): Promise<void> {
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
       if (merged) {
-        for (const { id } of completedSnapshot) {
-          completedSinceWriteSummaryViewerIds.delete(id);
+        for (const { id, completedAt } of completedSnapshot) {
+          if (completedSinceWriteSummaryViewerIds.get(id) === completedAt) {
+            completedSinceWriteSummaryViewerIds.delete(id);
+          }
         }
         for (const viewerId of Array.isArray(merged.pendingSummaryViewerIds)
           ? merged.pendingSummaryViewerIds
@@ -413,9 +415,10 @@ async function runSummaryRefreshFlush(): Promise<void> {
             completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
             adoptedSummaryViewerAddedAt.delete(viewerId);
             if (completedSummaryViewerAt.size > 10000) {
-              const cutoff = Date.now() - 60 * 60 * 1000;
-              for (const [id, at] of completedSummaryViewerAt) {
-                if (at < cutoff) completedSummaryViewerAt.delete(id);
+              // NR：依插入順序從頭淘汰，避免每筆全掃
+              for (const id of completedSummaryViewerAt.keys()) {
+                if (completedSummaryViewerAt.size <= 10000) break;
+                completedSummaryViewerAt.delete(id);
               }
             }
           } catch (error) {
