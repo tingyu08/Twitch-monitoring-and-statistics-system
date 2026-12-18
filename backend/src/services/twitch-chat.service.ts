@@ -695,6 +695,12 @@ export class TwurpleChatService {
           }
         } catch (error) {
           logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
+          // MP：加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
+          // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
+          this.channels.delete(channelName);
+          if (process.env.ENABLE_DISTRIBUTED_MODE === "true") {
+            await distributedCoordinator.releaseChannel(channelName);
+          }
         }
       }
     } finally {
