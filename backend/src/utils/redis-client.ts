@@ -461,11 +461,23 @@ export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: n
   }
 }
 
+// NF：失效前先同步共用世代（不受 10 秒節流），避免落後實例刪不到新世代 key
+async function syncGenerationBeforeInvalidation(client: Redis): Promise<void> {
+  const raw = await client.get("bmad:cache-gen");
+  const gen = raw ? Number(raw) : NaN;
+  if (Number.isFinite(gen) && gen > cacheGeneration) {
+    cacheGeneration = gen;
+    lastGenerationRefreshAt = Date.now();
+    onGenerationAdopted?.();
+  }
+}
+
 export async function redisDeleteKey(key: string): Promise<void> {
   const client = getClientForInvalidation();
   if (!client) return;
 
   try {
+    await syncGenerationBeforeInvalidation(client);
     await client.del(cacheKey(key));
     markRedisSuccess();
   } catch (error) {
@@ -479,6 +491,7 @@ export async function redisDeleteKeys(keys: string[]): Promise<number> {
   if (!client || keys.length === 0) return 0;
 
   try {
+    await syncGenerationBeforeInvalidation(client);
     const cacheKeys = keys.map((key) => cacheKey(key));
     const deleted = await client.del(...cacheKeys);
     markRedisSuccess();
@@ -521,6 +534,15 @@ async function scanDelete(pattern: string): Promise<number> {
 }
 
 export async function redisDeleteByPrefix(prefix: string): Promise<number> {
+  const client = getClientForInvalidation();
+  if (client) {
+    try {
+      await syncGenerationBeforeInvalidation(client);
+    } catch {
+      markInvalidationFailure();
+      return 0;
+    }
+  }
   return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`);
 }
 
@@ -597,6 +619,7 @@ export async function redisTagGetKeys(tag: string): Promise<string[]> {
   if (!client) return [];
 
   try {
+    await syncGenerationBeforeInvalidation(client);
     // 已過期成員可能還沒被下次寫入清掉，一併回傳無妨（刪不存在的 key 是 no-op）。
     // 舊版 SET 也讀，滾動部署期間舊實例寫入的 key 仍能被失效。
     const [values, legacyValues] = await Promise.all([
@@ -620,6 +643,7 @@ export async function redisTagDelete(tag: string, members?: string[]): Promise<v
   if (!client) return;
 
   try {
+    await syncGenerationBeforeInvalidation(client);
     // 第 6 輪審查 HG：只移除讀到的成員，不 DEL 整個 ZSET，
     // 否則等待 ZRANGE 期間新寫入的 key 會脫離 tag 索引、之後漏刪
     if (members && members.length > 0) {
