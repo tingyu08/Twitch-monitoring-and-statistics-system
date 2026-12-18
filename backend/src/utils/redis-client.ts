@@ -567,19 +567,19 @@ export async function redisAcquireLock(
   key: string,
   token: string,
   ttlMs: number
-): Promise<boolean> {
+): Promise<"acquired" | "held" | "unavailable"> {
   const client = getHealthyRedisClient();
-  if (!client) return false;
+  if (!client) return "unavailable"; // MN：與被持有區分，呼叫端不等待
 
   try {
     const result = await client.set(lockKey(key), token, "PX", Math.max(1, ttlMs), "NX");
     markRedisSuccess();
-    return result === "OK";
+    return result === "OK" ? "acquired" : "held";
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
     logger.warn("Redis", `Redis lock acquire failed key=${redactCacheKeyForLog(key)}`, error);
-    return false;
+    return "unavailable";
   }
 }
 

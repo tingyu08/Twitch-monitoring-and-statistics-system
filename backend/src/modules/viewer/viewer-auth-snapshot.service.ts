@@ -3,7 +3,7 @@ import { cacheManager } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
 
 const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = Number(
-  process.env.VIEWER_AUTH_SNAPSHOT_TTL_SECONDS || 600
+  process.env.VIEWER_AUTH_SNAPSHOT_TTL_SECONDS || 60 // MN：多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
 );
 
 export interface ViewerAuthSnapshot {
