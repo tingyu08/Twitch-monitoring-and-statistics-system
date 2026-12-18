@@ -219,10 +219,9 @@ let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
 // NL：本實例上次寫出的 payload 快照，只採用遠端新增的 id
-let lastWrittenSummaryViewerIds = new Set<string>();
 // NM：本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
 const completedSummaryViewerAt = new Map<string, number>();
-const completedSinceWriteSummaryViewerIds = new Set<string>();
+const completedSinceWriteSummaryViewerIds = new Map<string, number>();
 
 async function ensureMaintenanceStateLoaded(): Promise<void> {
   if (maintenanceStateLoaded) {
@@ -261,7 +260,6 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
           pendingSummaryRefreshViewerIds.add(viewerId);
         }
       }
-      lastWrittenSummaryViewerIds = new Set(Array.isArray(parsed.pendingSummaryViewerIds) ? parsed.pendingSummaryViewerIds : []);
 
       if (parsed.liveStatusRefreshPending) {
         scheduleLiveStatusRefresh();
@@ -305,7 +303,7 @@ async function persistMaintenanceState(): Promise<void> {
 
     if (isRedisEnabled()) {
       // NN：Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
-      const completedSnapshot = Array.from(completedSinceWriteSummaryViewerIds);
+      const completedSnapshot = Array.from(completedSinceWriteSummaryViewerIds, ([id, completedAt]) => ({ id, completedAt }));
       const merged = await redisMergeFollowSyncState(
         FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
         statePayload.pendingSummaryViewerIds.map((id) => ({
@@ -318,10 +316,9 @@ async function persistMaintenanceState(): Promise<void> {
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
       if (merged) {
-        for (const id of completedSnapshot) {
+        for (const { id } of completedSnapshot) {
           completedSinceWriteSummaryViewerIds.delete(id);
         }
-        lastWrittenSummaryViewerIds = new Set(merged.pendingSummaryViewerIds);
         for (const viewerId of Array.isArray(merged.pendingSummaryViewerIds)
           ? merged.pendingSummaryViewerIds
           : []) {
@@ -343,6 +340,9 @@ async function persistMaintenanceState(): Promise<void> {
       }
     }
 
+    if (!isRedisEnabled()) {
+      completedSinceWriteSummaryViewerIds.clear();
+    }
     await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
     await writeFile(
       FOLLOW_SYNC_MAINTENANCE_STATE_PATH,
@@ -410,7 +410,8 @@ async function runSummaryRefreshFlush(): Promise<void> {
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
             summaryRefreshFailureCounts.delete(viewerId);
             completedSummaryViewerAt.set(viewerId, Date.now());
-            completedSinceWriteSummaryViewerIds.add(viewerId);
+            completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
+            adoptedSummaryViewerAddedAt.delete(viewerId);
             if (completedSummaryViewerAt.size > 10000) {
               const cutoff = Date.now() - 60 * 60 * 1000;
               for (const [id, at] of completedSummaryViewerAt) {
@@ -433,7 +434,8 @@ async function runSummaryRefreshFlush(): Promise<void> {
             } else {
               summaryRefreshFailureCounts.delete(viewerId);
               completedSummaryViewerAt.set(viewerId, Date.now());
-              completedSinceWriteSummaryViewerIds.add(viewerId);
+              completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
+            adoptedSummaryViewerAddedAt.delete(viewerId);
               logger.warn(
                 "Jobs",
                 `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: viewer=${hashLogId(viewerId)}`,
@@ -468,6 +470,7 @@ function scheduleSummaryRefresh(viewerId: string): void {
   void ensureMaintenanceStateLoaded().catch((err) =>
     logger.warn("Jobs", "ensureMaintenanceStateLoaded failed in scheduleSummaryRefresh", err)
   );
+  adoptedSummaryViewerAddedAt.delete(viewerId);
   pendingSummaryRefreshViewerIds.add(viewerId);
   void persistMaintenanceState().catch((err) =>
     logger.warn("Jobs", "persistMaintenanceState failed in scheduleSummaryRefresh", err)

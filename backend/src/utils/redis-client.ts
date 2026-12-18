@@ -465,7 +465,7 @@ export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: n
 export async function redisMergeFollowSyncState(
   key: string,
   pendingIds: Array<string | { id: string; addedAt?: number }>,
-  completedIds: string[],
+  completedIds: Array<string | { id: string; completedAt?: number }>,
   liveStatusRefreshPending: boolean,
   liveClearedAt: number,
   ttlSeconds: number
@@ -494,7 +494,14 @@ export async function redisMergeFollowSyncState(
     end
     local now = tonumber(ARGV[4])
     local completed = cjson.decode(ARGV[2])
-    for _, id in ipairs(completed) do ids[id] = nil; addedAt[id] = nil end
+    for _, entry in ipairs(completed) do
+      local id = entry
+      local completedAt = nil
+      if type(entry) == 'table' then id = entry.id; completedAt = entry.completedAt end
+      if not completedAt or not addedAt[id] or addedAt[id] <= completedAt then
+        ids[id] = nil; addedAt[id] = nil
+      end
+    end
     local pending = cjson.decode(ARGV[1])
     for _, entry in ipairs(pending) do
       local id = entry
