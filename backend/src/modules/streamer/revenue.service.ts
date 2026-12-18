@@ -834,12 +834,18 @@ export class RevenueService {
           totalEstimatedRevenue: subRevenue + bitsRevenue,
         };
 
-        // 第 6 輪審查 BU：staleKey 只寫成功查到的真值
-        cacheManager.setWithTags(staleKey, payload, CacheTTL.MEDIUM, [`streamer:${streamerId}`]); // JY：刪帳 tag 失效清得到
         return payload;
       },
       CacheTTL.SHORT,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW],
+      {
+        // MT：staleKey 在 commitFill 通過 fill token 檢查後才寫，
+        // 失效競態下不會把舊值寫回（BU/JY 語意保留）
+        shouldCache: (value) => {
+          cacheManager.setWithTags(staleKey, value, CacheTTL.MEDIUM, [`streamer:${streamerId}`]);
+          return true;
+        },
+      }
     );
   }
 

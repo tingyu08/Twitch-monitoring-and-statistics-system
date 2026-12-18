@@ -88,7 +88,17 @@ describe("RevenueService", () => {
     jest.clearAllMocks();
     service = new RevenueService();
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
-      async (_key: string, resolver: () => Promise<unknown>) => resolver()
+      async (
+        _key: string,
+        resolver: () => Promise<unknown>,
+        _ttl?: number,
+        _tags?: string[],
+        options?: { shouldCache?: (value: unknown) => boolean }
+      ) => {
+        const value = await resolver();
+        options?.shouldCache?.(value);
+        return value;
+      }
     );
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
   });
