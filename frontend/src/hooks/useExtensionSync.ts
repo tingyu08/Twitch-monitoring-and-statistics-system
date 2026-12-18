@@ -60,6 +60,15 @@ export function useExtensionSync(userId: string | null) {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryAttemptRef = useRef(0);
 
+  // MY：換帳號/登出時重置重試計數並清 timer
+  useEffect(() => {
+    retryAttemptRef.current = 0;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, [userId]);
+
   // P0 Security: Fetch dedicated JWT token and sync to extension
   const syncToExtension = useCallback(async () => {
     if (syncInFlightRef.current) return;
@@ -155,6 +164,7 @@ export function useExtensionSync(userId: string | null) {
         isInstalledRef.current = true;
         setStatus((prev) => ({ ...prev, isInstalled: true }));
         if (wasInstalled && userIdRef.current) {
+          retryAttemptRef.current = 0; // MY：新一輪同步重置重試
           void syncToExtension();
         }
       }
