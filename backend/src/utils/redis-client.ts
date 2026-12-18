@@ -32,6 +32,28 @@ let pendingGenerationAdopt = false;
 // 落在固定 g0、讀到前一個 process 的舊值
 let generationAdopted = false;
 let lastAdoptAttemptAt = 0;
+// NB：多實例世代同步。其他實例 bump 後本機定期 GET 共用世代採用較大值
+let lastGenerationRefreshAt = 0;
+let onGenerationAdopted: (() => void) | null = null;
+export function setOnCacheGenerationAdopted(handler: (() => void) | null): void {
+  onGenerationAdopted = handler;
+}
+function refreshGenerationThrottled(client: Redis): void {
+  const now = Date.now();
+  if (now - lastGenerationRefreshAt < 10_000) return;
+  lastGenerationRefreshAt = now;
+  void client
+    .get("bmad:cache-gen")
+    .then((raw) => {
+      const gen = raw ? Number(raw) : NaN;
+      if (Number.isFinite(gen) && gen > cacheGeneration) {
+        cacheGeneration = gen;
+        logger.warn("Redis", "Adopted newer cache generation from another instance");
+        onGenerationAdopted?.();
+      }
+    })
+    .catch((): undefined => undefined);
+}
 function bumpCacheGeneration(reason: string): void {
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
@@ -103,6 +125,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
     cacheGeneration = gen;
     pendingGenerationAdopt = false;
     generationAdopted = true;
+    lastGenerationRefreshAt = Date.now();
   } catch {
     // 本機世代已因失效失敗 bump 過（髒世代），adopt 失敗不再 bump，
     // 只保留 pending 等節流後重試
@@ -303,6 +326,7 @@ function getHealthyRedisClient(): Redis | null {
     redisHalfOpenProbeInFlight = false;
     return null;
   }
+  if (redisCircuitState === "closed") refreshGenerationThrottled(client);
   return client;
 }
 

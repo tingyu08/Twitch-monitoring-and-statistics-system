@@ -21,6 +21,7 @@ import {
   redisTagAddKeys,
   redisTagDelete,
   redisTagGetKeys,
+  setOnCacheGenerationAdopted,
 } from "./redis-client";
 
 interface CacheEntry<T> {
@@ -71,6 +72,12 @@ interface FillToken {
   tags: string[];
 }
 
+// NB：世代被其他實例推進時清掉所有本機 L1，避免讀回舊值
+const liveCacheManagers = new Set<CacheManager>();
+setOnCacheGenerationAdopted(() => {
+  for (const manager of liveCacheManagers) manager.clearLocal();
+});
+
 export class CacheManager {
   private cache: Map<string, CacheEntry<unknown>>;
   private expiryBuckets: Map<number, Set<string>>;
@@ -98,6 +105,7 @@ export class CacheManager {
   private readonly cleanupScanLimit = CLEANUP_SCAN_LIMIT;
 
   constructor(maxMemoryMB: number = 50) {
+    liveCacheManagers.add(this);
     this.cache = new Map();
     this.expiryBuckets = new Map();
     this.keyToExpiryBucket = new Map();

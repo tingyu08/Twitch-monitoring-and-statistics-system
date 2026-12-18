@@ -28,6 +28,7 @@ jest.mock("../redis-client", () => ({
   redisTagAddKeys: jest.fn(),
   redisTagDelete: jest.fn(),
   redisTagGetKeys: jest.fn(),
+  setOnCacheGenerationAdopted: jest.fn(),
 }));
 
 // Mock logger to suppress output during tests
