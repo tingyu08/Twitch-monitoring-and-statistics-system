@@ -15,6 +15,7 @@ jest.mock("../distributed-coordinator", () => ({
     tryAcquireChannel: jest.fn().mockResolvedValue(true),
     releaseChannel: jest.fn(),
     isHeld: jest.fn().mockReturnValue(false),
+    getAcquiredChannels: jest.fn().mockReturnValue([]),
     getInstanceId: jest.fn().mockReturnValue("inst-1"),
   },
 }));

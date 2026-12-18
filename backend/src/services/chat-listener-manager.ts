@@ -204,7 +204,12 @@ export class ChatListenerManager {
     }
 
     // 檢查是否超過最大限制（JT：含預留名額）
-    if (this.channels.size + this.reservedSlots >= MAX_CHANNELS_PER_INSTANCE) {
+    // ME：分散式模式協調器計數含自己頻道鎖（不在 channels 內），
+    // 上限判斷取兩者較大，否則 CLM 79 時協調器已滿、拒絕又不淘汰
+    const effectiveCount = ENABLE_DISTRIBUTED_MODE
+      ? Math.max(this.channels.size, distributedCoordinator.getAcquiredChannels().length)
+      : this.channels.size;
+    if (effectiveCount + this.reservedSlots >= MAX_CHANNELS_PER_INSTANCE) {
       // 嘗試移除優先級最低的離線頻道
       const removed = await this.evictLowestPriorityChannel();
       if (!removed) {
