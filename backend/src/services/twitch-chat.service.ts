@@ -673,6 +673,18 @@ export class TwurpleChatService {
         }
         try {
           await this.joinWithTimeout(channelName);
+          // ML：join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
+          // 重新取不到就離開，避免無鎖監聽
+          if (
+            process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
+            this.channels.has(channelName) &&
+            !distributedCoordinator.isHeld(channelName) &&
+            !(await distributedCoordinator.tryAcquireChannel(channelName))
+          ) {
+            this.channels.delete(channelName);
+            try { this.chatClient.part(channelName); } catch { /* ignore */ }
+            continue;
+          }
           if (!this.channels.has(channelName)) {
             // IT：Twurple part() 回傳 void，不可 .catch
             try {

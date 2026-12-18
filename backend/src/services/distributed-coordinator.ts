@@ -371,12 +371,14 @@ export class DistributedListenerCoordinator {
    */
   // MJ：聊天斷線時由 CLM 健康檢查呼叫，放掉全部鎖讓其他實例接手
   public async releaseAllChannels(): Promise<void> {
+    // ML：先同步快照並清集合，再只刪快照頻道，避免刪掉放鎖期間新取得的鎖
+    const snapshot = Array.from(this.acquiredChannels);
+    this.acquiredChannels.clear();
+    this.acquireGenerations.clear();
     try {
       await prisma.channelListenerLock.deleteMany({
-        where: { instanceId: this.instanceId },
+        where: { instanceId: this.instanceId, channelId: { in: snapshot } },
       });
-      this.acquiredChannels.clear();
-      this.acquireGenerations.clear();
     } catch (error) {
       logger.error("DistributedCoordinator", "Failed to release all channels", error);
     }

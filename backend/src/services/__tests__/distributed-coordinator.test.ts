@@ -106,7 +106,10 @@ describe("DistributedListenerCoordinator", () => {
 
       expect(coordinator.getAcquiredChannels()).toEqual([]);
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith({
-        where: { instanceId: coordinator.getInstanceId() },
+        where: {
+          instanceId: coordinator.getInstanceId(),
+          channelId: { in: ["alpha", "beta"] },
+        },
       });
       expect(mockedPrisma.listenerInstance.delete).toHaveBeenCalledWith({
         where: { instanceId: coordinator.getInstanceId() },
