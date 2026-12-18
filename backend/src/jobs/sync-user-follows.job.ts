@@ -189,11 +189,11 @@ const SUMMARY_REFRESH_CONCURRENCY = Number(process.env.SUMMARY_REFRESH_CONCURREN
 const LIVE_STATUS_REFRESH_DEBOUNCE_MS = Number(
   process.env.LIVE_STATUS_REFRESH_DEBOUNCE_MS || 20000
 );
-const FOLLOW_SYNC_MAINTENANCE_STATE_PATH = path.join(
-  process.cwd(),
-  "tmp",
-  "follow-sync-maintenance-state.json"
-);
+// NG：部署重建容器會丟棄容器內 tmp；正式環境以 FOLLOW_SYNC_STATE_PATH
+// 指向 volume 掛載路徑（見 deploy/vps/README.md），未設才用 cwd/tmp
+const FOLLOW_SYNC_MAINTENANCE_STATE_PATH =
+  process.env.FOLLOW_SYNC_STATE_PATH ||
+  path.join(process.cwd(), "tmp", "follow-sync-maintenance-state.json");
 const FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY = "jobs:follow-sync:maintenance-state";
 const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 
@@ -264,8 +264,11 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
       if (pendingSummaryRefreshViewerIds.size > 0) {
         scheduleSummaryFlushTimer();
       }
-    } catch {
-      // ignore if state file does not exist or invalid
+    } catch (error) {
+      // NG：檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+        logger.warn("SyncUserFollows", "Failed to load maintenance state", error);
+      }
     } finally {
       maintenanceStateLoaded = true;
     }

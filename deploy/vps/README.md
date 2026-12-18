@@ -91,3 +91,16 @@ sh deploy/vps/deploy.sh /path/dir   # 部署指定目錄
    新提交的 run 通過後會自動部署，A 的變更一併上線。
 3. 不要重跑 A 的 run 來強制部署，守衛會再次擋下；急需上線時先讓 main 回到可通過 CI
    的狀態，再在 main 上 `workflow_dispatch` 觸發。
+
+
+## 追蹤摘要待刷新狀態（NG）
+
+未啟用 Redis 時，待刷新狀態存於 `FOLLOW_SYNC_STATE_PATH` 指向的檔案。
+部署重建容器會丟棄容器內檔案，請在 compose 為該路徑掛具名 volume，例如：
+
+```yaml
+environment:
+  FOLLOW_SYNC_STATE_PATH: /data/follow-sync-maintenance-state.json
+volumes:
+  - follow-sync-state:/data
+```
