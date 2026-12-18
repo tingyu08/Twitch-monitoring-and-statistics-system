@@ -386,12 +386,14 @@ export class DistributedListenerCoordinator {
    */
   private startHeartbeat(): void {
     if (this.heartbeatInterval) return;
-    this.heartbeatInterval = setInterval(() => {
+    const tick = (): void => {
+      // MH：inFlight 時跳過且不覆蓋 heartbeatPromise，
+      // 否則 stop() 等到的是已完成的假 promise
+      if (this.heartbeatInFlight) return;
       this.heartbeatPromise = this.performHeartbeat();
-    }, HEARTBEAT_INTERVAL_MS);
-
-    // 立即執行一次
-    this.heartbeatPromise = this.performHeartbeat();
+    };
+    this.heartbeatInterval = setInterval(tick, HEARTBEAT_INTERVAL_MS);
+    tick();
   }
 
   /**
