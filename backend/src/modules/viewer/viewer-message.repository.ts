@@ -466,7 +466,7 @@ export class ViewerMessageRepository {
       return { kind: "skip" };
     }
 
-    if (!epochChanged) cacheManager.set(cacheKey, row.id, CacheTTL.LONG);
+    if (!epochChanged) cacheManager.set(cacheKey, row.id, CacheTTL.LONG, { localOnly: true }); // MI：lookup 只讀 L1，寫 Redis 無用
     return { kind: "found", viewerId: row.id };
   }
 
@@ -506,6 +506,7 @@ export class ViewerMessageRepository {
       existingViewers.map((viewer) => [viewer.twitchUserId, viewer.id])
     );
 
+    const cachedViewerIds = new Set<string>(); // MI：同批每 key 只寫一次
     const resolvedBatch = batch.flatMap((message) => {
       const viewerId = message.viewerId || (message.twitchUserId ? viewerIdByTwitchUserId.get(message.twitchUserId) : null);
 
@@ -514,8 +515,9 @@ export class ViewerMessageRepository {
         return [];
       }
 
-      if (message.twitchUserId) {
-        cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG);
+      if (message.twitchUserId && !message.viewerId && !cachedViewerIds.has(message.twitchUserId)) {
+        cachedViewerIds.add(message.twitchUserId);
+        cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG, { localOnly: true });
       }
 
       return [{ ...message, viewerId }];
@@ -545,6 +547,7 @@ export class ViewerMessageRepository {
 
     // 第 6 輪審查 KV：同批同頻道名只寫一次 sentinel、只 log 一次
     const unknownNamesLogged = new Set<string>();
+    const cachedChannelNames = new Set<string>(); // MI
     return batch.flatMap((message) => {
       const normalizedChannelName = message.channelName?.toLowerCase();
       const channelId = message.channelId || (normalizedChannelName ? channelIdByName.get(normalizedChannelName) : null);
@@ -554,15 +557,16 @@ export class ViewerMessageRepository {
         if (!unknownNamesLogged.has(logKey)) {
           unknownNamesLogged.add(logKey);
           if (normalizedChannelName) {
-            cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS);
+            cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS, { localOnly: true });
           }
           warnUnknownChannelFlush(`channelName=${message.channelName || "unknown"}`);
         }
         return [];
       }
 
-      if (normalizedChannelName) {
-        cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), channelId, CacheTTL.LONG);
+      if (normalizedChannelName && !message.channelId && !cachedChannelNames.has(normalizedChannelName)) {
+        cachedChannelNames.add(normalizedChannelName);
+        cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), channelId, CacheTTL.LONG, { localOnly: true });
       }
 
       return [{ ...message, channelId }];
