@@ -132,10 +132,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const freshMockInstance = {
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
-      get: jest
-        .fn()
-        .mockRejectedValueOnce(new Error("READONLY"))
-        .mockResolvedValue(JSON.stringify({ data: "test" })),
+      get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
       set: jest.fn().mockResolvedValue("OK"),
       del: jest.fn().mockResolvedValue(1),
       scan: jest.fn().mockResolvedValue(["0", []]),
@@ -757,10 +754,7 @@ describe("redis-client – generation adopt gate", () => {
     const mockGateInstance = {
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
-      get: jest
-        .fn()
-        .mockRejectedValueOnce(new Error("READONLY"))
-        .mockResolvedValue(JSON.stringify({ data: "test" })),
+      get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
       incr: jest
         .fn()
         .mockRejectedValueOnce(new Error("READONLY"))
@@ -778,7 +772,7 @@ describe("redis-client – generation adopt gate", () => {
     await rc.initRedis();
     // adopt 失敗：讀取不打 Redis、回 null（get 只被 adopt 用過一次）
     await expect(rc.redisGetJson("k")).resolves.toBeNull();
-    expect(mockGateInstance.get).toHaveBeenCalledTimes(1);
+    expect(mockGateInstance.get).not.toHaveBeenCalled();
     // 上一次讀取觸發節流重試 adopt（第二次 INCR 成功）後恢復
     await new Promise((r) => setImmediate(r));
     await expect(rc.redisGetJson("k")).resolves.toEqual({ data: "test" });

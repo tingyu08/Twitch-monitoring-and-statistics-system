@@ -30,6 +30,8 @@ let cacheGeneration = 0;
 let pendingGenerationAdopt = false;
 // NC：本程序遺失過失效操作才算髒；乾淨啟動/重連只 GET 採用不 INCR，避免全叢集清快取
 let generationDirty = false;
+// ND：每程序第一次 adopt 仍 INCR（崩潰前遺失的失效無法由新程序得知）；同程序重連才 GET
+let generationAdoptedOnce = false;
 // 第 6 輪審查 HG：世代 adopt 成功前不開放 Redis 讀寫，避免啟動窗口
 // 落在固定 g0、讀到前一個 process 的舊值
 let generationAdopted = false;
@@ -120,8 +122,8 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
   }
   lastAdoptAttemptAt = now;
   try {
-    if (!generationDirty && !pendingGenerationAdopt) {
-      const raw = await client.get("bmad:cache-gen").catch(() => undefined);
+    if (generationAdoptedOnce && !generationDirty && !pendingGenerationAdopt) {
+      const raw = await client.get("bmad:cache-gen").catch((): undefined => undefined);
       const shared = raw ? Number(raw) : NaN;
       if (Number.isFinite(shared) && shared >= cacheGeneration) {
         cacheGeneration = shared;
@@ -146,6 +148,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
     pendingGenerationAdopt = false;
     generationDirty = false;
     generationAdopted = true;
+    generationAdoptedOnce = true;
     lastGenerationRefreshAt = Date.now();
   } catch {
     // 本機世代已因失效失敗 bump 過（髒世代），adopt 失敗不再 bump，
