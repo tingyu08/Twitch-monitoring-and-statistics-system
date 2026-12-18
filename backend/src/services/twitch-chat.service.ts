@@ -662,6 +662,15 @@ export class TwurpleChatService {
         if (generation !== this.connectionGeneration) return;
         // 第 6 輪審查 IG：迴圈進行中被 leave 的頻道不可加回去
         if (!this.channels.has(channelName)) continue;
+        // MK：斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
+        // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
+        if (
+          process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
+          !(await distributedCoordinator.tryAcquireChannel(channelName))
+        ) {
+          this.channels.delete(channelName);
+          continue;
+        }
         try {
           await this.joinWithTimeout(channelName);
           if (!this.channels.has(channelName)) {
