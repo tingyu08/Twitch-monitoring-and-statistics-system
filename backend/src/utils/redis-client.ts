@@ -464,9 +464,10 @@ export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: n
 // NN：follow-sync 共用狀態原子合併（Lua）：union 待刷新 id、移除已完成 id
 export async function redisMergeFollowSyncState(
   key: string,
-  pendingIds: string[],
+  pendingIds: Array<string | { id: string; addedAt?: number }>,
   completedIds: string[],
   liveStatusRefreshPending: boolean,
+  liveClearedAt: number,
   ttlSeconds: number
 ): Promise<{ pendingSummaryViewerIds: string[]; pendingSummaryViewerAddedAt?: Record<string, number>; updatedAt: number } | null> {
   const client = getHealthyRedisClient();
@@ -475,7 +476,8 @@ export async function redisMergeFollowSyncState(
     local raw = redis.call('GET', KEYS[1])
     local ids = {}
     local addedAt = {}
-    local live = false
+    local liveSetAt = 0
+    local liveClearedAt = 0
     if raw then
       local ok, decoded = pcall(cjson.decode, raw)
       if ok and decoded then
@@ -485,18 +487,26 @@ export async function redisMergeFollowSyncState(
         if type(decoded.pendingSummaryViewerAddedAt) == 'table' then
           for id, ts in pairs(decoded.pendingSummaryViewerAddedAt) do addedAt[id] = ts end
         end
-        if decoded.liveStatusRefreshPending then live = true end
+        if decoded.liveStatusRefreshPending then liveSetAt = decoded.updatedAt or 0 end
+        if decoded.liveSetAt then liveSetAt = decoded.liveSetAt end
+        if decoded.liveClearedAt then liveClearedAt = decoded.liveClearedAt end
       end
     end
     local now = tonumber(ARGV[4])
     local completed = cjson.decode(ARGV[2])
     for _, id in ipairs(completed) do ids[id] = nil; addedAt[id] = nil end
     local pending = cjson.decode(ARGV[1])
-    for _, id in ipairs(pending) do
-      if not ids[id] then addedAt[id] = now end
+    for _, entry in ipairs(pending) do
+      local id = entry
+      local entryAddedAt = nil
+      if type(entry) == 'table' then id = entry.id; entryAddedAt = entry.addedAt end
+      if not ids[id] then addedAt[id] = entryAddedAt or now end
       ids[id] = true
     end
-    if ARGV[3] == '1' then live = true end
+    if ARGV[3] == '1' then liveSetAt = now end
+    local clearedArg = tonumber(ARGV[6]) or 0
+    if clearedArg > liveClearedAt then liveClearedAt = clearedArg end
+    local live = liveSetAt > liveClearedAt
     local list = {}
     for id in pairs(ids) do list[#list + 1] = id end
     -- NO：cjson 空 table 會編成 {}，手動組 JSON 保證空陣列為 []
@@ -505,6 +515,8 @@ export async function redisMergeFollowSyncState(
     local payload = '{"pendingSummaryViewerIds":' .. encodedList ..
       ',"pendingSummaryViewerAddedAt":' .. encodedAdded ..
       ',"liveStatusRefreshPending":' .. tostring(live) ..
+      ',"liveSetAt":' .. liveSetAt ..
+      ',"liveClearedAt":' .. liveClearedAt ..
       ',"updatedAt":' .. now .. '}'
     redis.call('SET', KEYS[1], payload, 'EX', tonumber(ARGV[5]))
     return payload
@@ -518,7 +530,8 @@ export async function redisMergeFollowSyncState(
       JSON.stringify(completedIds),
       liveStatusRefreshPending ? "1" : "0",
       String(Date.now()),
-      String(Math.max(1, ttlSeconds))
+      String(Math.max(1, ttlSeconds)),
+      String(liveClearedAt)
     );
     markRedisSuccess();
     return typeof result === "string" ? JSON.parse(result) : null;

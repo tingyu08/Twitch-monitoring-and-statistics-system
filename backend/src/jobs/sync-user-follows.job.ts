@@ -212,6 +212,8 @@ let summaryRefreshTimer: NodeJS.Timeout | null = null;
 let liveStatusRefreshTimer: NodeJS.Timeout | null = null;
 let isLiveStatusRefreshing = false;
 let liveStatusRefreshPendingFlag = false;
+let liveStatusClearedAt = 0;
+const adoptedSummaryViewerAddedAt = new Map<string, number>();
 let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
@@ -303,15 +305,22 @@ async function persistMaintenanceState(): Promise<void> {
 
     if (isRedisEnabled()) {
       // NN：Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
+      const completedSnapshot = Array.from(completedSinceWriteSummaryViewerIds);
       const merged = await redisMergeFollowSyncState(
         FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
-        statePayload.pendingSummaryViewerIds,
-        Array.from(completedSinceWriteSummaryViewerIds),
+        statePayload.pendingSummaryViewerIds.map((id) => ({
+          id,
+          addedAt: adoptedSummaryViewerAddedAt.get(id),
+        })),
+        completedSnapshot,
         statePayload.liveStatusRefreshPending,
+        liveStatusClearedAt,
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
       if (merged) {
-        completedSinceWriteSummaryViewerIds.clear();
+        for (const id of completedSnapshot) {
+          completedSinceWriteSummaryViewerIds.delete(id);
+        }
         lastWrittenSummaryViewerIds = new Set(merged.pendingSummaryViewerIds);
         for (const viewerId of Array.isArray(merged.pendingSummaryViewerIds)
           ? merged.pendingSummaryViewerIds
@@ -324,6 +333,8 @@ async function persistMaintenanceState(): Promise<void> {
             !inFlightSummaryRefreshViewerIds.has(viewerId)
           ) {
             pendingSummaryRefreshViewerIds.add(viewerId);
+            const addedAt = merged.pendingSummaryViewerAddedAt?.[viewerId];
+            if (addedAt) adoptedSummaryViewerAddedAt.set(viewerId, addedAt);
           }
         }
         if (pendingSummaryRefreshViewerIds.size > 0) {
@@ -421,6 +432,8 @@ async function runSummaryRefreshFlush(): Promise<void> {
               );
             } else {
               summaryRefreshFailureCounts.delete(viewerId);
+              completedSummaryViewerAt.set(viewerId, Date.now());
+              completedSinceWriteSummaryViewerIds.add(viewerId);
               logger.warn(
                 "Jobs",
                 `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: viewer=${hashLogId(viewerId)}`,
@@ -480,6 +493,7 @@ async function flushLiveStatusRefresh(): Promise<void> {
 
   isLiveStatusRefreshing = true;
   liveStatusRefreshPendingFlag = false;
+  liveStatusClearedAt = Date.now();
   try {
     const { updateLiveStatusFn } = await import("./update-live-status.job");
     await updateLiveStatusFn();
