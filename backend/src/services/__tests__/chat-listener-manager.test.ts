@@ -2,6 +2,7 @@ jest.mock("../twitch-chat.service", () => ({
   twurpleChatService: {
     joinChannel: jest.fn(),
     leaveChannel: jest.fn(),
+    ensureOwnChannelJoined: jest.fn().mockResolvedValue(undefined),
     getStatus: jest.fn(),
   },
 }));

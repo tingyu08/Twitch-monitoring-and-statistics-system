@@ -98,7 +98,10 @@ export class ChatListenerManager {
       await distributedCoordinator.start();
       if (epoch !== this.lifecycleEpoch) {
         await distributedCoordinator.stop();
+        return;
       }
+      // MD：補做啟動時因協調器未就緒被略過的自己頻道自動加入
+      await twurpleChatService.ensureOwnChannelJoined();
     } catch (error) {
       logger.error("ListenerManager", "分散式協調器啟動失敗，將重試", error);
       if (epoch !== this.lifecycleEpoch) return;

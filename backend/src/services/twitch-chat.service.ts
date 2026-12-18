@@ -53,6 +53,7 @@ export class TwurpleChatService {
   private chatClient: ChatClientInterface | null = null;
   private channels: Set<string> = new Set();
   private isConnected = false;
+  private ownChannelName: string | null = null; // MD：協調器重試成功後補加入用
   private notInitializedWarned = false; // 避免重複警告
   private reconnectInFlight = false;
   // 第 6 輪審查 IS：連線世代。斷線時 Twurple 清掉排隊中的 JOIN 且
@@ -517,16 +518,23 @@ export class TwurpleChatService {
     // 注意：必須使用英文 channelName (login)，而非中文 displayName
     const channelName = tokenRecord.streamer?.channels?.[0]?.channelName;
     if (channelName) {
-      // MA：分散式模式自動 join 也要先取鎖，避免多實例重複監聽自己頻道
-      const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
-      const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
-      if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
-        logger.info("Twurple Chat", "自己頻道由其他實例監聽，略過自動加入");
-      } else if (!(await this.joinChannel(channelName)) && distributed && !wasHeld) {
-        // MC：join 失敗要放鎖，否則心跳續約、沒人監聽也沒人搶得到；
-        // wasHeld 時鎖是 CLM 的，不能搶放
-        await distributedCoordinator.releaseChannel(channelName);
-      }
+      this.ownChannelName = channelName;
+      await this.ensureOwnChannelJoined();
+    }
+  }
+
+  // MD：協調器啟動重試成功後由 CLM 呼叫補做自動加入（啟動時 DB 故障
+  // 會讓取鎖被拒、自己頻道被略過，之後無路徑補回）
+  public async ensureOwnChannelJoined(): Promise<void> {
+    const channelName = this.ownChannelName;
+    if (!channelName || !this.isConnected) return;
+    if (this.channels.has(channelName.toLowerCase().replace(/^#/, ""))) return;
+    const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
+    const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
+    if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
+      logger.info("Twurple Chat", "自己頻道取鎖失敗（其他實例持有或協調器未就緒），略過自動加入");
+    } else if (!(await this.joinChannel(channelName)) && distributed && !wasHeld) {
+      await distributedCoordinator.releaseChannel(channelName);
     }
   }
 

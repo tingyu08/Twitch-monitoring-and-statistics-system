@@ -127,6 +127,7 @@ export class DistributedListenerCoordinator {
     await this.unregisterInstance();
 
     this.isStarted = false;
+    this.startPromise = null; // MD：stop 後可重新 start
   }
 
   /**
