@@ -668,11 +668,13 @@ export class TwurpleChatService {
           process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
           !(await distributedCoordinator.tryAcquireChannel(channelName))
         ) {
+          if (generation !== this.connectionGeneration) return; // MQ
           this.channels.delete(channelName);
           continue;
         }
         try {
           await this.joinWithTimeout(channelName);
+          if (generation !== this.connectionGeneration) return; // MQ：新世代接手
           // ML：join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
           // 重新取不到就離開，避免無鎖監聽
           if (
@@ -694,6 +696,8 @@ export class TwurpleChatService {
             }
           }
         } catch (error) {
+          // MQ：舊世代逾時不可刪新連線已加入的頻道/放鎖
+          if (generation !== this.connectionGeneration) return;
           logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
           // MP：加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
           // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
