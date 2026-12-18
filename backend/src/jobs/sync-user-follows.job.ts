@@ -218,6 +218,8 @@ let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
 // NL：本實例上次寫出的 payload 快照，只採用遠端新增的 id
 let lastWrittenSummaryViewerIds = new Set<string>();
+// NM：本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
+const completedSummaryViewerAt = new Map<string, number>();
 
 async function ensureMaintenanceStateLoaded(): Promise<void> {
   if (maintenanceStateLoaded) {
@@ -293,10 +295,12 @@ async function persistMaintenanceState(): Promise<void> {
     if (isRedisEnabled()) {
       const remote = await redisGetJsonRaw<{
         pendingSummaryViewerIds?: string[];
+        updatedAt?: number;
       }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY).catch((): null => null);
       for (const viewerId of remote?.pendingSummaryViewerIds ?? []) {
         if (
           viewerId &&
+          (completedSummaryViewerAt.get(viewerId) ?? 0) < (remote?.updatedAt ?? 0) &&
           !lastWrittenSummaryViewerIds.has(viewerId) &&
           !pendingSummaryRefreshViewerIds.has(viewerId) &&
           !inFlightSummaryRefreshViewerIds.has(viewerId)
@@ -314,6 +318,7 @@ async function persistMaintenanceState(): Promise<void> {
       ),
       liveStatusRefreshPending:
         liveStatusRefreshPendingFlag || Boolean(liveStatusRefreshTimer) || isLiveStatusRefreshing,
+      updatedAt: Date.now(),
     };
 
     if (isRedisEnabled()) {
@@ -391,6 +396,13 @@ async function runSummaryRefreshFlush(): Promise<void> {
             await refreshViewerChannelSummaryForViewer(viewerId);
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
             summaryRefreshFailureCounts.delete(viewerId);
+            completedSummaryViewerAt.set(viewerId, Date.now());
+            if (completedSummaryViewerAt.size > 10000) {
+              const cutoff = Date.now() - 60 * 60 * 1000;
+              for (const [id, at] of completedSummaryViewerAt) {
+                if (at < cutoff) completedSummaryViewerAt.delete(id);
+              }
+            }
           } catch (error) {
             // 第 6 輪審查 CC：失敗不再直接丟掉，放回 pending 等下一輪重試，
             // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
