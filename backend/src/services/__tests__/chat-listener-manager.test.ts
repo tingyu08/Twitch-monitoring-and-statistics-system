@@ -60,6 +60,37 @@ describe("ChatListenerManager", () => {
     expect((manager as any).healthCheckInterval).toBeNull();
   });
 
+  // MC：協調器啟動失敗不擋 CLM 啟動，退避後重試成功
+  it("retries coordinator start after failure without blocking start", async () => {
+    const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
+    try {
+      process.env.ENABLE_DISTRIBUTED_MODE = "true";
+      jest.resetModules();
+      let freshManager: InstanceType<typeof ChatListenerManager> | undefined;
+      let freshCoordinator: typeof distributedCoordinator | undefined;
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const freshModule = require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        freshCoordinator = require("../distributed-coordinator").distributedCoordinator;
+        freshManager = new freshModule.ChatListenerManager();
+      });
+      (freshCoordinator!.start as jest.Mock)
+        .mockRejectedValueOnce(new Error("db down"))
+        .mockResolvedValue(undefined);
+
+      await expect(freshManager!.start()).resolves.toBeUndefined();
+      expect((freshManager as any).healthCheckInterval).not.toBeNull();
+
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(freshCoordinator!.start).toHaveBeenCalledTimes(2);
+      freshManager!.stop();
+    } finally {
+      if (previousMode === undefined) delete process.env.ENABLE_DISTRIBUTED_MODE;
+      else process.env.ENABLE_DISTRIBUTED_MODE = previousMode;
+    }
+  });
+
   it("starts distributed coordinator when distributed mode is enabled", async () => {
     const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
     try {

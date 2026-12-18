@@ -518,13 +518,14 @@ export class TwurpleChatService {
     const channelName = tokenRecord.streamer?.channels?.[0]?.channelName;
     if (channelName) {
       // MA：分散式模式自動 join 也要先取鎖，避免多實例重複監聽自己頻道
-      if (
-        process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
-        !(await distributedCoordinator.tryAcquireChannel(channelName))
-      ) {
+      const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
+      const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
+      if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
         logger.info("Twurple Chat", "自己頻道由其他實例監聽，略過自動加入");
-      } else {
-        await this.joinChannel(channelName);
+      } else if (!(await this.joinChannel(channelName)) && distributed && !wasHeld) {
+        // MC：join 失敗要放鎖，否則心跳續約、沒人監聽也沒人搶得到；
+        // wasHeld 時鎖是 CLM 的，不能搶放
+        await distributedCoordinator.releaseChannel(channelName);
       }
     }
   }

@@ -48,6 +48,7 @@ export class DistributedListenerCoordinator {
   private generationCounter = 0;
   private onLockLost: ((channelId: string) => void) | null = null;
   private heartbeatInFlight = false;
+  private startPromise: Promise<void> | null = null;
   private isStarted = false;
   private lastCleanupAt = 0;
 
@@ -80,6 +81,16 @@ export class DistributedListenerCoordinator {
    */
   public async start(): Promise<void> {
     if (this.isStarted) return;
+    // MC：並發 start 共用同一 promise，避免雙心跳 interval 洩漏
+    if (this.startPromise) return this.startPromise;
+    this.startPromise = this.startInner().catch((error) => {
+      this.startPromise = null;
+      throw error;
+    });
+    return this.startPromise;
+  }
+
+  private async startInner(): Promise<void> {
 
     logger.info("DistributedCoordinator", `Starting with instance ID: ${this.instanceId}`);
 
@@ -369,6 +380,7 @@ export class DistributedListenerCoordinator {
    * 啟動心跳
    */
   private startHeartbeat(): void {
+    if (this.heartbeatInterval) return;
     this.heartbeatInterval = setInterval(async () => {
       await this.performHeartbeat();
     }, HEARTBEAT_INTERVAL_MS);

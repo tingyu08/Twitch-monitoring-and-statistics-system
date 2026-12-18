@@ -62,6 +62,9 @@ export class ChatListenerManager {
     return run;
   }
   private healthCheckInterval: NodeJS.Timeout | null = null;
+  // MC：協調器啟動重試 timer 與生命週期 epoch（stop 後重試不得復活）
+  private coordinatorRetryTimer: NodeJS.Timeout | null = null;
+  private lifecycleEpoch = 0;
   private lastHealthCheck: Date | null = null;
   private isHealthy = true;
 
@@ -78,7 +81,9 @@ export class ChatListenerManager {
       distributedCoordinator.setOnLockLost((ch) => {
         void this.stopIfLockLost(ch);
       });
-      await distributedCoordinator.start();
+      // MC：協調器啟動失敗（DB 短暫故障）不擋聊天初始化，退避重試；
+      // 重試期間 tryAcquire 回 false，不會重複監聽
+      await this.startCoordinatorWithRetry(this.lifecycleEpoch, 30_000);
     }
 
     // 啟動健康檢查
@@ -88,8 +93,30 @@ export class ChatListenerManager {
   /**
    * 停止管理器
    */
+  private async startCoordinatorWithRetry(epoch: number, delayMs: number): Promise<void> {
+    try {
+      await distributedCoordinator.start();
+      if (epoch !== this.lifecycleEpoch) {
+        await distributedCoordinator.stop();
+      }
+    } catch (error) {
+      logger.error("ListenerManager", "分散式協調器啟動失敗，將重試", error);
+      if (epoch !== this.lifecycleEpoch) return;
+      this.coordinatorRetryTimer = setTimeout(() => {
+        this.coordinatorRetryTimer = null;
+        void this.startCoordinatorWithRetry(epoch, Math.min(delayMs * 2, 300_000));
+      }, delayMs);
+      this.coordinatorRetryTimer.unref?.();
+    }
+  }
+
   public stop(): void {
     logger.info("ListenerManager", "正在停止聊天室監聽管理器");
+    this.lifecycleEpoch += 1;
+    if (this.coordinatorRetryTimer) {
+      clearTimeout(this.coordinatorRetryTimer);
+      this.coordinatorRetryTimer = null;
+    }
 
     if (this.healthCheckInterval) {
       clearInterval(this.healthCheckInterval);
