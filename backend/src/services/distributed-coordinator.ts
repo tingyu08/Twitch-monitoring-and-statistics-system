@@ -369,7 +369,8 @@ export class DistributedListenerCoordinator {
   /**
    * 釋放所有頻道鎖
    */
-  private async releaseAllChannels(): Promise<void> {
+  // MJ：聊天斷線時由 CLM 健康檢查呼叫，放掉全部鎖讓其他實例接手
+  public async releaseAllChannels(): Promise<void> {
     try {
       await prisma.channelListenerLock.deleteMany({
         where: { instanceId: this.instanceId },

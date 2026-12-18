@@ -392,7 +392,14 @@ export class ChatListenerManager {
       this.isHealthy = chatStatus.connected;
       // MG：自己頻道鎖遺失被 leave 後，健康檢查定期補加入（冪等）
       if (ENABLE_DISTRIBUTED_MODE) {
-        void twurpleChatService.ensureOwnChannelJoined().catch((): void => undefined);
+        if (!chatStatus.connected && distributedCoordinator.getAcquiredChannels().length > 0) {
+          // MJ：token 失效等斷線時心跳仍續約會擋其他實例接手，健康檢查放鎖；
+          // channels map 保留，重連後 rejoin 重新取鎖（取不到就刪 map）
+          logger.warn("ListenerManager", "聊天未連線，釋放分散式頻道鎖供其他實例接手");
+          void distributedCoordinator.releaseAllChannels().catch((): void => undefined);
+        } else {
+          void twurpleChatService.ensureOwnChannelJoined().catch((): void => undefined);
+        }
       }
 
       // 檢查並移除長時間無活動的離線頻道
