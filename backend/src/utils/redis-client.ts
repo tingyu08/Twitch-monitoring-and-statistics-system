@@ -341,6 +341,31 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
   }
 }
 
+// MW：回填本機時帶回 Redis 剩餘 TTL，避免本機再給滿 TTL 變 2 倍舊
+export async function redisGetJsonWithTtl<T>(
+  key: string
+): Promise<{ value: T; ttlSeconds: number } | null> {
+  const client = getHealthyRedisClient();
+  if (!client) return null;
+  try {
+    const results = await client
+      .pipeline()
+      .get(cacheKey(key))
+      .pttl(cacheKey(key))
+      .exec();
+    markRedisSuccess();
+    const data = results?.[0]?.[1] as string | null | undefined;
+    const pttl = results?.[1]?.[1] as number | undefined;
+    if (!data || typeof pttl !== "number" || pttl <= 0) return null;
+    return { value: JSON.parse(data) as T, ttlSeconds: Math.max(1, Math.ceil(pttl / 1000)) };
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markRedisFailure();
+    logger.warn("Redis", `Redis get failed for key=${redactCacheKeyForLog(key)}`, error);
+    return null;
+  }
+}
+
 export async function redisSetJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client) return;

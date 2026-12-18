@@ -22,7 +22,7 @@ jest.mock("../redis-client", () => ({
   redisDeleteByPrefix: jest.fn(),
   redisDeleteKeys: jest.fn(),
   redisDeleteKey: jest.fn(),
-  redisGetJson: jest.fn(),
+  redisGetJsonWithTtl: jest.fn(),
   redisReleaseLock: jest.fn(),
   redisSetJson: jest.fn(),
   redisTagAddKeys: jest.fn(),
@@ -752,7 +752,7 @@ describe("CacheManager", () => {
     beforeEach(() => {
       // Enable Redis by overriding isRedisReady
       redisMock.isRedisReady.mockReturnValue(true);
-      redisMock.redisGetJson.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
       redisMock.redisSetJson.mockResolvedValue(undefined);
       redisMock.redisAcquireLock.mockResolvedValue("acquired");
       redisMock.redisReleaseLock.mockResolvedValue(undefined);
@@ -794,7 +794,7 @@ describe("CacheManager", () => {
     });
 
     it("should return Redis cached value on hit", async () => {
-      redisMock.redisGetJson.mockResolvedValue({ cached: "from-redis" });
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { cached: "from-redis" }, ttlSeconds: 30 });
 
       const factory = jest.fn().mockResolvedValue("fresh");
       const result = await redisCache.getOrSet("redis-hit", factory, 60);
@@ -804,7 +804,7 @@ describe("CacheManager", () => {
     });
 
     it("should acquire lock and call factory when Redis miss", async () => {
-      redisMock.redisGetJson.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
       redisMock.redisAcquireLock.mockResolvedValue("acquired");
 
       const factory = jest.fn().mockResolvedValue("lock-result");
@@ -816,7 +816,7 @@ describe("CacheManager", () => {
     });
 
     it("should release lock even when factory throws", async () => {
-      redisMock.redisGetJson.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
       redisMock.redisAcquireLock.mockResolvedValue("acquired");
 
       const factory = jest.fn().mockRejectedValue(new Error("factory failed"));
@@ -828,9 +828,9 @@ describe("CacheManager", () => {
     it("should wait and retry when lock is not acquired", async () => {
       jest.useFakeTimers();
       try {
-        redisMock.redisGetJson
+        redisMock.redisGetJsonWithTtl
           .mockResolvedValueOnce(null) // first call
-          .mockResolvedValueOnce({ waited: true }); // after wait
+          .mockResolvedValueOnce({ value: { waited: true }, ttlSeconds: 30 }); // after wait
         redisMock.redisAcquireLock.mockResolvedValue("held");
 
         const factory = jest.fn().mockResolvedValue("value");
@@ -920,7 +920,7 @@ describe("CacheManager", () => {
 
     beforeEach(() => {
       redisMock.isRedisReady.mockReturnValue(true);
-      redisMock.redisGetJson.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
       redisMock.redisSetJson.mockResolvedValue(undefined);
       redisMock.redisAcquireLock.mockResolvedValue("acquired");
       redisMock.redisReleaseLock.mockResolvedValue(undefined);
@@ -936,7 +936,7 @@ describe("CacheManager", () => {
     });
 
     it("should return Redis cached value on hit", async () => {
-      redisMock.redisGetJson.mockResolvedValue({ from: "redis" });
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { from: "redis" }, ttlSeconds: 30 });
       const factory = jest.fn();
       const result = await redisCache.getOrSetWithTags("tags-redis-hit", factory, 60, ["t1"]);
       expect(result).toEqual({ from: "redis" });
@@ -946,9 +946,9 @@ describe("CacheManager", () => {
     it("should wait for Redis when lock not acquired and value appears", async () => {
       jest.useFakeTimers();
       try {
-        redisMock.redisGetJson
+        redisMock.redisGetJsonWithTtl
           .mockResolvedValueOnce(null)
-          .mockResolvedValueOnce({ appeared: true });
+          .mockResolvedValueOnce({ value: { appeared: true }, ttlSeconds: 30 });
         redisMock.redisAcquireLock.mockResolvedValue("held");
 
         const factory = jest.fn();
@@ -964,7 +964,7 @@ describe("CacheManager", () => {
     });
 
     it("should throw and release lock when factory fails in getOrSetWithTags", async () => {
-      redisMock.redisGetJson.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
       redisMock.redisAcquireLock.mockResolvedValue("acquired");
 
       const factory = jest.fn().mockRejectedValue(new Error("oops"));
@@ -1195,7 +1195,7 @@ describe("CacheManager", () => {
       cache.setWithTags("auth:key2", "v2", 60, ["viewer:1"], { localOnly: true });
 
       expect(result).toBe("v1");
-      expect(redisMock.redisGetJson).not.toHaveBeenCalled();
+      expect(redisMock.redisGetJsonWithTtl).not.toHaveBeenCalled();
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
       expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();
@@ -1205,13 +1205,13 @@ describe("CacheManager", () => {
       const redisMock = jest.requireMock("../redis-client");
       redisMock.isRedisReady.mockReturnValue(true);
       const redisRead = deferred<string>();
-      redisMock.redisGetJson.mockReturnValueOnce(redisRead.promise);
+      redisMock.redisGetJsonWithTtl.mockReturnValueOnce(redisRead.promise);
       redisMock.redisDeleteKey.mockResolvedValue(undefined);
       redisMock.redisSetJson.mockClear();
 
       const promise = cache.getOrSet("redis:key", async () => "factory", 60);
       cache.delete("redis:key");
-      redisRead.resolve("stale-redis");
+      redisRead.resolve({ value: "stale-redis", ttlSeconds: 30 } as never);
 
       await expect(promise).resolves.toBe("stale-redis");
       expect(cache.get("redis:key")).toBeNull();

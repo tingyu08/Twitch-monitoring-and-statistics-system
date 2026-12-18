@@ -15,7 +15,7 @@ import {
   redisDeleteByPrefix,
   redisDeleteKeys,
   redisDeleteKey,
-  redisGetJson,
+  redisGetJsonWithTtl,
   redisReleaseLock,
   redisSetJson,
   redisTagAddKeys,
@@ -507,12 +507,15 @@ export class CacheManager {
     void (async () => {
       try {
         if (this.redisEnabled && !options.localOnly) {
-          const redisCached = await redisGetJson<T>(key);
+          const redisCached = await redisGetJsonWithTtl<T>(key);
           if (redisCached !== null) {
             this.stats.hits++;
-            // Redis hit 只回填 local，不再把可能過期的值以完整 TTL 寫回 Redis。
+            // MW：本機 TTL 不超過 Redis 剩餘 TTL
             resolvePromise(
-              this.commitFill(key, token, redisCached, ttlSeconds, tags, { localOnly: true })
+              this.commitFill(
+                key, token, redisCached.value,
+                Math.min(ttlSeconds, redisCached.ttlSeconds), tags, { localOnly: true }
+              )
             );
             return;
           }
@@ -523,13 +526,14 @@ export class CacheManager {
           if (lockState === "held") {
             for (let i = 0; i < this.redisWaitRetries; i++) {
               await new Promise((resolve) => setTimeout(resolve, this.redisWaitIntervalMs));
-              const waitedValue = await redisGetJson<T>(key);
-              if (waitedValue !== null) {
+              const waited = await redisGetJsonWithTtl<T>(key);
+              if (waited !== null) {
                 this.stats.hits++;
                 resolvePromise(
-                  this.commitFill(key, token, waitedValue, ttlSeconds, tags, {
-                    localOnly: true,
-                  })
+                  this.commitFill(
+                    key, token, waited.value,
+                    Math.min(ttlSeconds, waited.ttlSeconds), tags, { localOnly: true }
+                  )
                 );
                 return;
               }
