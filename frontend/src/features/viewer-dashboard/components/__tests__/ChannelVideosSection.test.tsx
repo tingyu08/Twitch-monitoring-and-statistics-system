@@ -116,4 +116,20 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
+  // MB：vods 已載入→切 clips 請求未回→切回 vods，骨架須消失且不重抓
+  it("clears loading when switching back to an already loaded tab mid-flight", async () => {
+    mockGetVideos.mockResolvedValueOnce({ data: [video] });
+    let resolveClips!: (value: { data: never[] }) => void;
+    mockGetClips.mockReturnValueOnce(new Promise((resolve) => { resolveClips = resolve; }));
+
+    render(<ChannelVideosSection channelId="ch1" />);
+    expect(await screen.findByText("My VOD")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+
+    expect(await screen.findByText("My VOD")).toBeInTheDocument();
+    expect(mockGetVideos).toHaveBeenCalledTimes(1);
+    resolveClips({ data: [] });
+  });
 });

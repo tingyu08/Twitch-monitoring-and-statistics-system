@@ -24,8 +24,9 @@ export function ChannelVideosSection({ channelId }: Props) {
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
-  // 追蹤已載入的資料，避免重複請求
-  const loadedDataRef = useRef<{ channelId: string; tab: "vods" | "clips" } | null>(null);
+  // MB：per-channel 已載入分頁 Set（videos/clips state 只有單頻道，
+  // 跨頻道記 Set 會顯示錯頻道資料）；channelId 變就換新 Set
+  const loadedDataRef = useRef<{ channelId: string; tabs: Set<"vods" | "clips"> } | null>(null);
 
   useEffect(() => {
     // 第 6 輪審查 CL：改用每個 effect 自己的 cancelled 旗標（比照 StreamHourlyDialog）。
@@ -37,11 +38,14 @@ export function ChannelVideosSection({ channelId }: Props) {
     async function fetchData() {
       const key = `${channelId}:${activeTab}`;
 
-      // 檢查是否已經載入過相同的資料
-      if (
-        loadedDataRef.current?.channelId === channelId &&
-        loadedDataRef.current?.tab === activeTab
-      ) {
+      if (loadedDataRef.current?.channelId !== channelId) {
+        loadedDataRef.current = { channelId, tabs: new Set() };
+      }
+      // MB：已載入直接顯示；須關掉別的 effect 開的 loading，
+      // 否則快速切分頁回來會永遠停在骨架（被 cancel 的 finally 不關）
+      if (loadedDataRef.current.tabs.has(activeTab)) {
+        setLoading(false);
+        setErrorKey(null);
         return;
       }
 
@@ -59,7 +63,7 @@ export function ChannelVideosSection({ channelId }: Props) {
           setClips(res.data);
         }
         // 記錄已載入的資料
-        loadedDataRef.current = { channelId, tab: activeTab };
+        loadedDataRef.current?.tabs.add(activeTab);
       } catch (error) {
         if (cancelled) return;
         // 第 6 輪審查 CF：失敗不寫 loadedDataRef，顯示錯誤與重試，而不是「無資料」
