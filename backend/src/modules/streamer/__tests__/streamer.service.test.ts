@@ -749,7 +749,7 @@ describe("StreamerService", () => {
       }));
       (prisma.$queryRaw as jest.Mock)
         .mockResolvedValueOnce(aggregateRows)
-        .mockResolvedValueOnce([{ maxEndedAt: new Date(Date.now() - 60 * 1000) }])
+        .mockResolvedValueOnce([{ maxUpdatedAt: new Date(Date.now() - 60 * 1000) }])
         .mockResolvedValueOnce([]);
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
 

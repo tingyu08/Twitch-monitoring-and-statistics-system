@@ -305,7 +305,8 @@ async function buildHeatmapFromSessionsFallback(
 
 async function loadHeatmapAggregate(
   channelId: string,
-  range: string
+  range: string,
+  cutoffDate: Date
 ): Promise<HeatmapResponse | null> {
   try {
     const rows = await prisma.$queryRaw<HeatmapAggregateRow[]>(Prisma.sql`
@@ -329,18 +330,23 @@ async function loadHeatmapAggregate(
       return null;
     }
 
-    // 第 6 輪審查 LS：聚合表是持久化快取，場次結束後 summary 已失效但
-    // heatmap 只看年齡會舊到 10 分鐘。有比聚合更新的已結束場次就視為過期。
-    const endedRows = await prisma.$queryRaw<Array<{ maxEndedAt: Date | string | null }>>(
+    // LS/MF：聚合表是持久化快取，只看年齡會舊到 10 分鐘。比已結束場次的
+    // MAX(updatedAt)（非 endedAt：往回填 endedAt 的值早於聚合、抓不到；
+    // updatedAt 是寫入時間）。live 場次每輪 poll 都刷新 updatedAt，必須
+    // 以 endedAt IS NOT NULL 排除。限制：重開場次離開 ended 集合、刪除
+    // 場次都抓不到，最多舊 10 分鐘；raw SQL 改 durationSeconds 須同步 updatedAt。
+    const endedRows = await prisma.$queryRaw<Array<{ maxUpdatedAt: Date | string | null }>>(
       Prisma.sql`
-        SELECT MAX("endedAt") AS "maxEndedAt"
+        SELECT MAX("updatedAt") AS "maxUpdatedAt"
         FROM stream_sessions
-        WHERE "channelId" = ${channelId} AND "endedAt" IS NOT NULL
+        WHERE "channelId" = ${channelId}
+          AND "startedAt" >= ${cutoffDate}
+          AND "endedAt" IS NOT NULL
       `
     );
-    const maxEndedAtRaw = endedRows?.[0]?.maxEndedAt;
-    const maxEndedAt = maxEndedAtRaw ? new Date(maxEndedAtRaw).getTime() : 0;
-    if (Number.isFinite(maxEndedAt) && maxEndedAt > latestUpdatedAt) {
+    const maxUpdatedRaw = endedRows?.[0]?.maxUpdatedAt;
+    const maxUpdated = maxUpdatedRaw ? new Date(maxUpdatedRaw).getTime() : 0;
+    if (Number.isFinite(maxUpdated) && maxUpdated > latestUpdatedAt) {
       return null;
     }
 
@@ -663,7 +669,7 @@ export async function getStreamerHeatmap(
   }
 
   // 先讀取預聚合結果（命中則直接回傳）
-  const aggregated = await loadHeatmapAggregate(channel.id, range);
+  const aggregated = await loadHeatmapAggregate(channel.id, range, cutoffDate);
   if (aggregated) {
     return aggregated;
   }
