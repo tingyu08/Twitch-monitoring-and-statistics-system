@@ -309,41 +309,26 @@ export class DistributedListenerCoordinator {
   /**
    * 獲取頻道鎖
    */
-  // MG：區分被持有與 DB 錯誤，心跳重搶遇 DB 錯誤不可誤判遺失
+  // MG/MO：單一條件式 upsert 取鎖（自己持有或過期才接管），
+  // 不撞主鍵、不產生 DB ERROR 日誌；區分被持有與 DB 錯誤
   private async acquireLock(channelId: string): Promise<"acquired" | "held" | "error"> {
     const now = new Date();
     const timeout = new Date(now.getTime() - LOCK_TIMEOUT_MS);
-
     try {
-      // 先嘗試直接建立鎖（原子）
-      try {
-        await prisma.channelListenerLock.create({
-          data: {
-            channelId,
-            instanceId: this.instanceId,
-            lastHeartbeat: now,
-            acquiredAt: now,
-          },
-        });
-        return "acquired";
-      } catch {
-        // lock 已存在，進入條件式接管流程
-      }
-
-      // 只在自己已持有或鎖過期時接管，使用 updateMany + 條件確保原子性
-      const takeover = await prisma.channelListenerLock.updateMany({
-        where: {
-          channelId,
-          OR: [{ instanceId: this.instanceId }, { lastHeartbeat: { lt: timeout } }],
-        },
-        data: {
-          instanceId: this.instanceId,
-          lastHeartbeat: now,
-          acquiredAt: now,
-        },
-      });
-
-      return takeover.count > 0 ? "acquired" : "held";
+      const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO channel_listener_locks
+          (id, "channelId", "instanceId", "lastHeartbeat", "acquiredAt", "createdAt", "updatedAt")
+        VALUES (${randomUUID()}, ${channelId}, ${this.instanceId}, ${now}, ${now}, ${now}, ${now})
+        ON CONFLICT ("channelId") DO UPDATE SET
+          "instanceId" = EXCLUDED."instanceId",
+          "lastHeartbeat" = EXCLUDED."lastHeartbeat",
+          "acquiredAt" = EXCLUDED."acquiredAt",
+          "updatedAt" = EXCLUDED."updatedAt"
+        WHERE channel_listener_locks."instanceId" = ${this.instanceId}
+           OR channel_listener_locks."lastHeartbeat" < ${timeout}
+        RETURNING id
+      `;
+      return rows.length > 0 ? "acquired" : "held";
     } catch {
       return "error";
     }

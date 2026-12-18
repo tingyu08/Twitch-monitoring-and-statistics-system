@@ -145,52 +145,32 @@ describe("DistributedListenerCoordinator", () => {
       expect(logger.warn).toHaveBeenCalled();
     });
 
-    it("acquires lock via create and tracks channel", async () => {
+    it("acquires lock via conditional upsert and tracks channel", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
       coordinator.isStarted = true;
 
       const acquired = await coordinator.tryAcquireChannel("alpha");
 
       expect(acquired).toBe(true);
-      expect(mockedPrisma.channelListenerLock.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            channelId: "alpha",
-            instanceId: coordinator.getInstanceId(),
-          }),
-        })
-      );
+      expect(mockedPrisma.$queryRaw).toHaveBeenCalled();
       expect(coordinator.getAcquiredChannels()).toContain("alpha");
     });
 
-    it("takes over stale lock when create fails and conditional update succeeds", async () => {
+    it("takes over stale lock via conditional upsert", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
       coordinator.isStarted = true;
-      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
-      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 1 });
+      mockedPrisma.$queryRaw.mockResolvedValueOnce([{ id: "lock-1" }]);
 
       const acquired = await coordinator.tryAcquireChannel("alpha");
 
       expect(acquired).toBe(true);
-      expect(mockedPrisma.channelListenerLock.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            channelId: "alpha",
-            OR: expect.any(Array),
-          }),
-          data: expect.objectContaining({
-            instanceId: coordinator.getInstanceId(),
-          }),
-        })
-      );
       expect(coordinator.getAcquiredChannels()).toContain("alpha");
     });
 
-    it("returns false when create fails and takeover update affects zero rows", async () => {
+    it("returns false when lock held by another instance", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
       coordinator.isStarted = true;
-      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
-      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.$queryRaw.mockResolvedValueOnce([]);
 
       const acquired = await coordinator.tryAcquireChannel("alpha");
 
@@ -201,8 +181,7 @@ describe("DistributedListenerCoordinator", () => {
     it("returns false when lock operations fail unexpectedly", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
       coordinator.isStarted = true;
-      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
-      mockedPrisma.channelListenerLock.updateMany.mockRejectedValueOnce(new Error("db timeout"));
+      mockedPrisma.$queryRaw.mockRejectedValueOnce(new Error("db timeout"));
 
       const acquired = await coordinator.tryAcquireChannel("alpha");
 
@@ -397,8 +376,7 @@ describe("DistributedListenerCoordinator", () => {
       coordinator.setOnLockLost((ch: string) => lost.push(ch));
       mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
       mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
-      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
-      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.$queryRaw.mockResolvedValueOnce([]);
 
       await coordinator.performHeartbeat();
 
@@ -414,11 +392,9 @@ describe("DistributedListenerCoordinator", () => {
       coordinator.lastCleanupAt = Date.now();
       const lost: string[] = [];
       coordinator.setOnLockLost((ch: string) => lost.push(ch));
-      mockedPrisma.channelListenerLock.updateMany
-        .mockResolvedValueOnce({ count: 0 })
-        .mockRejectedValueOnce(new Error("db down"));
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
       mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
-      mockedPrisma.channelListenerLock.create.mockRejectedValueOnce(new Error("unique"));
+      mockedPrisma.$queryRaw.mockRejectedValueOnce(new Error("db down"));
 
       await coordinator.performHeartbeat();
 
