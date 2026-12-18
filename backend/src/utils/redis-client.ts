@@ -468,31 +468,44 @@ export async function redisMergeFollowSyncState(
   completedIds: string[],
   liveStatusRefreshPending: boolean,
   ttlSeconds: number
-): Promise<{ pendingSummaryViewerIds: string[]; updatedAt: number } | null> {
+): Promise<{ pendingSummaryViewerIds: string[]; pendingSummaryViewerAddedAt?: Record<string, number>; updatedAt: number } | null> {
   const client = getHealthyRedisClient();
   if (!client) return null;
   const script = `
     local raw = redis.call('GET', KEYS[1])
     local ids = {}
+    local addedAt = {}
     local live = false
     if raw then
       local ok, decoded = pcall(cjson.decode, raw)
       if ok and decoded then
-        if decoded.pendingSummaryViewerIds then
+        if type(decoded.pendingSummaryViewerIds) == 'table' then
           for _, id in ipairs(decoded.pendingSummaryViewerIds) do ids[id] = true end
+        end
+        if type(decoded.pendingSummaryViewerAddedAt) == 'table' then
+          for id, ts in pairs(decoded.pendingSummaryViewerAddedAt) do addedAt[id] = ts end
         end
         if decoded.liveStatusRefreshPending then live = true end
       end
     end
+    local now = tonumber(ARGV[4])
     local completed = cjson.decode(ARGV[2])
-    for _, id in ipairs(completed) do ids[id] = nil end
+    for _, id in ipairs(completed) do ids[id] = nil; addedAt[id] = nil end
     local pending = cjson.decode(ARGV[1])
-    for _, id in ipairs(pending) do ids[id] = true end
+    for _, id in ipairs(pending) do
+      if not ids[id] then addedAt[id] = now end
+      ids[id] = true
+    end
     if ARGV[3] == '1' then live = true end
     local list = {}
     for id in pairs(ids) do list[#list + 1] = id end
-    local now = tonumber(ARGV[4])
-    local payload = cjson.encode({pendingSummaryViewerIds = list, liveStatusRefreshPending = live, updatedAt = now})
+    -- NO：cjson 空 table 會編成 {}，手動組 JSON 保證空陣列為 []
+    local encodedList = #list == 0 and '[]' or cjson.encode(list)
+    local encodedAdded = next(addedAt) == nil and '{}' or cjson.encode(addedAt)
+    local payload = '{"pendingSummaryViewerIds":' .. encodedList ..
+      ',"pendingSummaryViewerAddedAt":' .. encodedAdded ..
+      ',"liveStatusRefreshPending":' .. tostring(live) ..
+      ',"updatedAt":' .. now .. '}'
     redis.call('SET', KEYS[1], payload, 'EX', tonumber(ARGV[5]))
     return payload
   `;

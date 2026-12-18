@@ -254,12 +254,12 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
         };
       }
 
-      for (const viewerId of parsed.pendingSummaryViewerIds ?? []) {
+      for (const viewerId of Array.isArray(parsed.pendingSummaryViewerIds) ? parsed.pendingSummaryViewerIds : []) {
         if (viewerId) {
           pendingSummaryRefreshViewerIds.add(viewerId);
         }
       }
-      lastWrittenSummaryViewerIds = new Set(parsed.pendingSummaryViewerIds ?? []);
+      lastWrittenSummaryViewerIds = new Set(Array.isArray(parsed.pendingSummaryViewerIds) ? parsed.pendingSummaryViewerIds : []);
 
       if (parsed.liveStatusRefreshPending) {
         scheduleLiveStatusRefresh();
@@ -310,13 +310,16 @@ async function persistMaintenanceState(): Promise<void> {
         statePayload.liveStatusRefreshPending,
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
-      completedSinceWriteSummaryViewerIds.clear();
       if (merged) {
+        completedSinceWriteSummaryViewerIds.clear();
         lastWrittenSummaryViewerIds = new Set(merged.pendingSummaryViewerIds);
-        for (const viewerId of merged.pendingSummaryViewerIds) {
+        for (const viewerId of Array.isArray(merged.pendingSummaryViewerIds)
+          ? merged.pendingSummaryViewerIds
+          : []) {
           if (
             viewerId &&
-            (completedSummaryViewerAt.get(viewerId) ?? 0) < merged.updatedAt &&
+            (completedSummaryViewerAt.get(viewerId) ?? 0) <
+              (merged.pendingSummaryViewerAddedAt?.[viewerId] ?? merged.updatedAt) &&
             !pendingSummaryRefreshViewerIds.has(viewerId) &&
             !inFlightSummaryRefreshViewerIds.has(viewerId)
           ) {
