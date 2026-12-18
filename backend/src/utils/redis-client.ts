@@ -90,6 +90,8 @@ function bumpCacheGeneration(reason: string): void {
  */
 function getClientForInvalidation(): Redis | null {
   const client = getHealthyRedisClient();
+  // NE：熔斷/未就緒期間被丟掉的失效要標髒，恢復 adopt 時強制 INCR 涵蓋
+  if (!client && redisReady) generationDirty = true;
   // JE：只在 half-open probe 飛行中 bump。circuit open 時開啟當下已
   // bump 過、寫入也拿不到 client，重複 bump 只會洗 log 與繞過熔斷送 INCR
   if (
@@ -121,12 +123,14 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
     return;
   }
   lastAdoptAttemptAt = now;
+  const prevGeneration = cacheGeneration;
   try {
     if (generationAdoptedOnce && !generationDirty && !pendingGenerationAdopt) {
       const raw = await client.get("bmad:cache-gen").catch((): undefined => undefined);
       const shared = raw ? Number(raw) : NaN;
       if (Number.isFinite(shared) && shared >= cacheGeneration) {
         cacheGeneration = shared;
+        if (shared > prevGeneration) onGenerationAdopted?.();
         generationAdopted = true;
         lastGenerationRefreshAt = Date.now();
         return;
@@ -145,6 +149,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
       gen = await client.incrby("bmad:cache-gen", cacheGeneration - gen + 1);
     }
     cacheGeneration = gen;
+    if (gen > prevGeneration) onGenerationAdopted?.();
     pendingGenerationAdopt = false;
     generationDirty = false;
     generationAdopted = true;
