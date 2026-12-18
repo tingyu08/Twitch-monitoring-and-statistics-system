@@ -461,6 +461,61 @@ export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: n
   }
 }
 
+// NN：follow-sync 共用狀態原子合併（Lua）：union 待刷新 id、移除已完成 id
+export async function redisMergeFollowSyncState(
+  key: string,
+  pendingIds: string[],
+  completedIds: string[],
+  liveStatusRefreshPending: boolean,
+  ttlSeconds: number
+): Promise<{ pendingSummaryViewerIds: string[]; updatedAt: number } | null> {
+  const client = getHealthyRedisClient();
+  if (!client) return null;
+  const script = `
+    local raw = redis.call('GET', KEYS[1])
+    local ids = {}
+    local live = false
+    if raw then
+      local ok, decoded = pcall(cjson.decode, raw)
+      if ok and decoded then
+        if decoded.pendingSummaryViewerIds then
+          for _, id in ipairs(decoded.pendingSummaryViewerIds) do ids[id] = true end
+        end
+        if decoded.liveStatusRefreshPending then live = true end
+      end
+    end
+    local completed = cjson.decode(ARGV[2])
+    for _, id in ipairs(completed) do ids[id] = nil end
+    local pending = cjson.decode(ARGV[1])
+    for _, id in ipairs(pending) do ids[id] = true end
+    if ARGV[3] == '1' then live = true end
+    local list = {}
+    for id in pairs(ids) do list[#list + 1] = id end
+    local now = tonumber(ARGV[4])
+    local payload = cjson.encode({pendingSummaryViewerIds = list, liveStatusRefreshPending = live, updatedAt = now})
+    redis.call('SET', KEYS[1], payload, 'EX', tonumber(ARGV[5]))
+    return payload
+  `;
+  try {
+    const result = await client.eval(
+      script,
+      1,
+      `${CACHE_PREFIX}raw:${key}`,
+      JSON.stringify(pendingIds),
+      JSON.stringify(completedIds),
+      liveStatusRefreshPending ? "1" : "0",
+      String(Date.now()),
+      String(Math.max(1, ttlSeconds))
+    );
+    markRedisSuccess();
+    return typeof result === "string" ? JSON.parse(result) : null;
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markRedisFailure();
+    return null;
+  }
+}
+
 // NF：失效前先同步共用世代（不受 10 秒節流），避免落後實例刪不到新世代 key
 async function syncGenerationBeforeInvalidation(client: Redis): Promise<void> {
   const raw = await client.get("bmad:cache-gen");

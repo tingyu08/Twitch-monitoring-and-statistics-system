@@ -30,7 +30,7 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 import { importPLimit } from "../utils/esm-import";
-import { isRedisEnabled, redisGetJsonRaw, redisSetJsonRaw } from "../utils/redis-client";
+import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 
@@ -220,6 +220,7 @@ let maintenanceStatePersistQueued = false;
 let lastWrittenSummaryViewerIds = new Set<string>();
 // NM：本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
 const completedSummaryViewerAt = new Map<string, number>();
+const completedSinceWriteSummaryViewerIds = new Set<string>();
 
 async function ensureMaintenanceStateLoaded(): Promise<void> {
   if (maintenanceStateLoaded) {
@@ -291,27 +292,6 @@ async function persistMaintenanceState(): Promise<void> {
 
   maintenanceStatePersisting = true;
   try {
-    // NK：寫入前合併其他實例寫入的待刷新 id（部署交接不遺失）
-    if (isRedisEnabled()) {
-      const remote = await redisGetJsonRaw<{
-        pendingSummaryViewerIds?: string[];
-        updatedAt?: number;
-      }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY).catch((): null => null);
-      for (const viewerId of remote?.pendingSummaryViewerIds ?? []) {
-        if (
-          viewerId &&
-          (completedSummaryViewerAt.get(viewerId) ?? 0) < (remote?.updatedAt ?? 0) &&
-          !lastWrittenSummaryViewerIds.has(viewerId) &&
-          !pendingSummaryRefreshViewerIds.has(viewerId) &&
-          !inFlightSummaryRefreshViewerIds.has(viewerId)
-        ) {
-          pendingSummaryRefreshViewerIds.add(viewerId);
-        }
-      }
-      if (pendingSummaryRefreshViewerIds.size > 0) {
-        scheduleSummaryFlushTimer();
-      }
-    }
     const statePayload = {
       pendingSummaryViewerIds: Array.from(
         new Set([...pendingSummaryRefreshViewerIds, ...inFlightSummaryRefreshViewerIds])
@@ -322,12 +302,31 @@ async function persistMaintenanceState(): Promise<void> {
     };
 
     if (isRedisEnabled()) {
-      await redisSetJsonRaw(
+      // NN：Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
+      const merged = await redisMergeFollowSyncState(
         FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
-        statePayload,
+        statePayload.pendingSummaryViewerIds,
+        Array.from(completedSinceWriteSummaryViewerIds),
+        statePayload.liveStatusRefreshPending,
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
-      lastWrittenSummaryViewerIds = new Set(statePayload.pendingSummaryViewerIds);
+      completedSinceWriteSummaryViewerIds.clear();
+      if (merged) {
+        lastWrittenSummaryViewerIds = new Set(merged.pendingSummaryViewerIds);
+        for (const viewerId of merged.pendingSummaryViewerIds) {
+          if (
+            viewerId &&
+            (completedSummaryViewerAt.get(viewerId) ?? 0) < merged.updatedAt &&
+            !pendingSummaryRefreshViewerIds.has(viewerId) &&
+            !inFlightSummaryRefreshViewerIds.has(viewerId)
+          ) {
+            pendingSummaryRefreshViewerIds.add(viewerId);
+          }
+        }
+        if (pendingSummaryRefreshViewerIds.size > 0) {
+          scheduleSummaryFlushTimer();
+        }
+      }
     }
 
     await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
@@ -397,6 +396,7 @@ async function runSummaryRefreshFlush(): Promise<void> {
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
             summaryRefreshFailureCounts.delete(viewerId);
             completedSummaryViewerAt.set(viewerId, Date.now());
+            completedSinceWriteSummaryViewerIds.add(viewerId);
             if (completedSummaryViewerAt.size > 10000) {
               const cutoff = Date.now() - 60 * 60 * 1000;
               for (const [id, at] of completedSummaryViewerAt) {

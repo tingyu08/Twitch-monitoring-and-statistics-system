@@ -52,6 +52,7 @@ jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
   redisGetJsonRaw: jest.fn(),
   redisSetJsonRaw: jest.fn(),
+  redisMergeFollowSyncState: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("../../modules/viewer/viewer.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
