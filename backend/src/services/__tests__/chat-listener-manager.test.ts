@@ -9,6 +9,11 @@ jest.mock("../twitch-chat.service", () => ({
 jest.mock("../distributed-coordinator", () => ({
   distributedCoordinator: {
     start: jest.fn(),
+    stop: jest.fn(),
+    setOnLockLost: jest.fn(),
+    tryAcquireChannel: jest.fn().mockResolvedValue(true),
+    releaseChannel: jest.fn(),
+    isHeld: jest.fn().mockReturnValue(false),
     getInstanceId: jest.fn().mockReturnValue("inst-1"),
   },
 }));

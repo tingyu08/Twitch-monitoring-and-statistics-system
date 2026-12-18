@@ -373,31 +373,6 @@ export class UnifiedTwitchService {
     }
   }
 
-  // ========== 聊天監聽管理 ==========
-
-  /**
-   * 開始監聽頻道聊天
-   */
-  async startListeningToChannel(channelLogin: string): Promise<boolean> {
-    try {
-      return await twurpleChatService.joinChannel(channelLogin);
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * 停止監聽頻道聊天
-   */
-  async stopListeningToChannel(channelLogin: string): Promise<boolean> {
-    try {
-      await twurpleChatService.leaveChannel(channelLogin);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   // ========== 直播狀態 ==========
 
   /**

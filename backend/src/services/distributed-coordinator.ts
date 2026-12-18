@@ -43,6 +43,11 @@ export class DistributedListenerCoordinator {
   private instanceId: string;
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private acquiredChannels: Set<string> = new Set();
+  // MA：每頻道取得世代，遺失判定只處理快照後未被重新取得者
+  private acquireGenerations: Map<string, number> = new Map();
+  private generationCounter = 0;
+  private onLockLost: ((channelId: string) => void) | null = null;
+  private heartbeatInFlight = false;
   private isStarted = false;
   private lastCleanupAt = 0;
 
@@ -55,6 +60,19 @@ export class DistributedListenerCoordinator {
    */
   public getInstanceId(): string {
     return this.instanceId;
+  }
+
+  // MA：channelId 實際存頻道 login（小寫、去 #），與 CLM 正規化一致
+  private normalize(channelId: string): string {
+    return channelId.toLowerCase().replace(/^#/, "");
+  }
+
+  public isHeld(channelId: string): boolean {
+    return this.acquiredChannels.has(this.normalize(channelId));
+  }
+
+  public setOnLockLost(handler: ((channelId: string) => void) | null): void {
+    this.onLockLost = handler;
   }
 
   /**
@@ -103,8 +121,13 @@ export class DistributedListenerCoordinator {
   /**
    * 嘗試獲取頻道監聽權
    */
-  public async tryAcquireChannel(channelId: string): Promise<boolean> {
+  public async tryAcquireChannel(rawChannelId: string): Promise<boolean> {
+    const channelId = this.normalize(rawChannelId);
     try {
+      // MA：未 start 就沒有心跳續約，取鎖也會過期被接管，直接拒絕
+      if (!this.isStarted && !this.acquiredChannels.has(channelId)) {
+        return false;
+      }
       // 檢查是否已持有
       if (this.acquiredChannels.has(channelId)) {
         return true;
@@ -123,6 +146,7 @@ export class DistributedListenerCoordinator {
       const acquired = await this.acquireLock(channelId);
       if (acquired) {
         this.acquiredChannels.add(channelId);
+        this.acquireGenerations.set(channelId, ++this.generationCounter);
         logger.info(
           "DistributedCoordinator",
           `Acquired channel: ${channelId} (total: ${this.acquiredChannels.size})`
@@ -139,10 +163,12 @@ export class DistributedListenerCoordinator {
   /**
    * 釋放頻道監聽權
    */
-  public async releaseChannel(channelId: string): Promise<void> {
+  public async releaseChannel(rawChannelId: string): Promise<void> {
+    const channelId = this.normalize(rawChannelId);
     try {
       await this.releaseLock(channelId);
       this.acquiredChannels.delete(channelId);
+      this.acquireGenerations.delete(channelId);
       logger.info(
         "DistributedCoordinator",
         `Released channel: ${channelId} (total: ${this.acquiredChannels.size})`
@@ -333,6 +359,7 @@ export class DistributedListenerCoordinator {
         where: { instanceId: this.instanceId },
       });
       this.acquiredChannels.clear();
+      this.acquireGenerations.clear();
     } catch (error) {
       logger.error("DistributedCoordinator", "Failed to release all channels", error);
     }
@@ -354,36 +381,78 @@ export class DistributedListenerCoordinator {
    * 執行心跳
    */
   private async performHeartbeat(): Promise<void> {
+    if (this.heartbeatInFlight) return;
+    this.heartbeatInFlight = true;
     const now = new Date();
-
     try {
-      // 更新實例心跳
-      await prisma.listenerInstance.update({
-        where: { instanceId: this.instanceId },
-        data: {
-          lastHeartbeat: now,
-          channelCount: this.acquiredChannels.size,
-        },
-      });
-
-      // 更新所有持有鎖的心跳
-      if (this.acquiredChannels.size > 0) {
-        await prisma.channelListenerLock.updateMany({
-          where: {
+      // MA：實例紀錄可能被別的實例清理掉，用 upsert 自行重新註冊；
+      // 與鎖心跳拆獨立 try，任一段失敗不擋其他段（原 P2025 永久失效）
+      try {
+        await prisma.listenerInstance.upsert({
+          where: { instanceId: this.instanceId },
+          create: {
             instanceId: this.instanceId,
-            channelId: { in: Array.from(this.acquiredChannels) },
+            channelCount: this.acquiredChannels.size,
+            lastHeartbeat: now,
+            startedAt: now,
           },
-          data: { lastHeartbeat: now },
+          update: { lastHeartbeat: now, channelCount: this.acquiredChannels.size },
         });
+      } catch (error) {
+        logger.error("DistributedCoordinator", "Instance heartbeat failed", error);
       }
-
-      const nowMs = now.getTime();
-      if (nowMs - this.lastCleanupAt >= LOCK_TIMEOUT_MS) {
-        await this.cleanupExpiredLocks();
-        this.lastCleanupAt = nowMs;
+      try {
+        const snapshot = new Map(
+          Array.from(this.acquiredChannels).map((ch) => [
+            ch,
+            this.acquireGenerations.get(ch) ?? 0,
+          ])
+        );
+        if (snapshot.size > 0) {
+          const renewed = await prisma.channelListenerLock.updateMany({
+            where: {
+              instanceId: this.instanceId,
+              channelId: { in: Array.from(snapshot.keys()) },
+            },
+            data: { lastHeartbeat: now },
+          });
+          if (renewed.count < snapshot.size) {
+            const owned = await prisma.channelListenerLock.findMany({
+              where: { instanceId: this.instanceId },
+              select: { channelId: true },
+            });
+            const ownedSet = new Set(owned.map((r) => r.channelId));
+            for (const [ch, gen] of snapshot) {
+              if (ownedSet.has(ch)) continue;
+              if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
+              // 先重搶一次（鎖被清掉但沒人接手時可搶回），失敗才判定遺失
+              if (await this.acquireLock(ch)) {
+                this.acquireGenerations.set(ch, ++this.generationCounter);
+                continue;
+              }
+              if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
+              this.acquiredChannels.delete(ch);
+              this.acquireGenerations.delete(ch);
+              logger.warn("DistributedCoordinator", `Channel lock lost: ${ch}`);
+              // fire-and-forget，不 await，避免與序列化 op 互等
+              try { this.onLockLost?.(ch); } catch { /* ignore */ }
+            }
+          }
+        }
+      } catch (error) {
+        logger.error("DistributedCoordinator", "Lock heartbeat failed", error);
       }
-    } catch (error) {
-      logger.error("DistributedCoordinator", "Heartbeat failed", error);
+      try {
+        const nowMs = now.getTime();
+        if (nowMs - this.lastCleanupAt >= LOCK_TIMEOUT_MS) {
+          await this.cleanupExpiredLocks();
+          this.lastCleanupAt = nowMs;
+        }
+      } catch (error) {
+        logger.error("DistributedCoordinator", "Cleanup failed", error);
+      }
+    } finally {
+      this.heartbeatInFlight = false;
     }
   }
 

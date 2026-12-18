@@ -74,6 +74,10 @@ export class ChatListenerManager {
     // 如果啟用分佈式模式，啟動協調器
     if (ENABLE_DISTRIBUTED_MODE) {
       logger.info("ListenerManager", "分佈式模式已啟用");
+      // MA：start 會立刻心跳，callback 須先註冊；單一 setter 防重複
+      distributedCoordinator.setOnLockLost((ch) => {
+        void this.stopIfLockLost(ch);
+      });
       await distributedCoordinator.start();
     }
 
@@ -104,11 +108,12 @@ export class ChatListenerManager {
   public async shutdown(): Promise<void> {
     this.stop();
 
+    // MA：先斷線再放鎖，避免放鎖後、斷線前被別的實例接手重複監聽
+    await twurpleChatService.disconnect();
+
     if (ENABLE_DISTRIBUTED_MODE) {
       await distributedCoordinator.stop();
     }
-
-    await twurpleChatService.disconnect();
   }
 
   /**
@@ -142,6 +147,14 @@ export class ChatListenerManager {
       if (info) {
         const joinedChannels = new Set(twurpleChatService.getStatus().channels);
         if (!joinedChannels.has(normalizedName)) {
+          // MA：rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
+          if (
+            ENABLE_DISTRIBUTED_MODE &&
+            !(await distributedCoordinator.tryAcquireChannel(normalizedName))
+          ) {
+            this.channels.delete(normalizedName);
+            return false;
+          }
           const rejoined = await twurpleChatService.joinChannel(normalizedName);
           if (!rejoined) {
             logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
@@ -175,10 +188,20 @@ export class ChatListenerManager {
 
     // 加入頻道（JT：await 前同步預留，finally 釋放）
     this.reservedSlots += 1;
+    let lockAcquired = false;
     try {
+      // MA：分散式模式先取鎖再 join，取不到代表別的實例在監聽
+      if (ENABLE_DISTRIBUTED_MODE) {
+        lockAcquired = await distributedCoordinator.tryAcquireChannel(normalizedName);
+        if (!lockAcquired) {
+          logger.debug("ListenerManager", `頻道 ${normalizedName} 由其他實例監聽`);
+          return false;
+        }
+      }
       const joined = await twurpleChatService.joinChannel(normalizedName);
       if (!joined) {
         logger.warn("ListenerManager", `加入頻道未成功：${normalizedName}`);
+        if (lockAcquired) await distributedCoordinator.releaseChannel(normalizedName);
         return false;
       }
 
@@ -197,6 +220,7 @@ export class ChatListenerManager {
       return true;
     } catch (error) {
       logger.error("ListenerManager", `加入頻道失敗：${normalizedName}`, error);
+      if (lockAcquired) await distributedCoordinator.releaseChannel(normalizedName);
       return false;
     } finally {
       this.reservedSlots -= 1;
@@ -228,12 +252,26 @@ export class ChatListenerManager {
     });
   }
 
+  // MA：鎖遺失時在序列化序列內重新確認仍未持有才停
+  private async stopIfLockLost(channelName: string): Promise<void> {
+    return this.serializeChannelOp(channelName, async () => {
+      const normalizedName = channelName.toLowerCase().replace(/^#/, "");
+      if (distributedCoordinator.isHeld(normalizedName)) return;
+      await twurpleChatService.leaveChannel(normalizedName);
+      this.channels.delete(normalizedName);
+    });
+  }
+
   private async stopListeningInner(channelName: string): Promise<void> {
     const normalizedName = channelName.toLowerCase().replace(/^#/, "");
 
     if (this.channels.has(normalizedName)) {
       await twurpleChatService.leaveChannel(normalizedName);
       this.channels.delete(normalizedName);
+      // MA：先 leave 再 release；isHeld 擋掉未持有的白打 DB
+      if (ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName)) {
+        await distributedCoordinator.releaseChannel(normalizedName);
+      }
       // logger.info(
       //   "ListenerManager",
       //   `Removed channel: ${normalizedName} (total: ${this.channels.size})`

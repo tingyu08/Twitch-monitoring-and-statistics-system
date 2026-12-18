@@ -30,6 +30,7 @@ import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 // ========== 服務實作 ==========
 
 import { webSocketGateway } from "./websocket.gateway";
+import { distributedCoordinator } from "./distributed-coordinator";
 
 // ========== 熱度追蹤設定 ==========
 const HEAT_WINDOW_MS = 5000; // 5秒視窗
@@ -516,7 +517,15 @@ export class TwurpleChatService {
     // 注意：必須使用英文 channelName (login)，而非中文 displayName
     const channelName = tokenRecord.streamer?.channels?.[0]?.channelName;
     if (channelName) {
-      await this.joinChannel(channelName);
+      // MA：分散式模式自動 join 也要先取鎖，避免多實例重複監聽自己頻道
+      if (
+        process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
+        !(await distributedCoordinator.tryAcquireChannel(channelName))
+      ) {
+        logger.info("Twurple Chat", "自己頻道由其他實例監聽，略過自動加入");
+      } else {
+        await this.joinChannel(channelName);
+      }
     }
   }
 

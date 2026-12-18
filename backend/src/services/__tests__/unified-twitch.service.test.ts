@@ -526,22 +526,8 @@ describe("UnifiedTwitchService", () => {
   });
 
   describe("chat and live status", () => {
-    it("returns true for start/stop channel listening success", async () => {
-      (twurpleChatService.joinChannel as jest.Mock).mockResolvedValue(true);
-      (twurpleChatService.leaveChannel as jest.Mock).mockResolvedValue(undefined);
-
-      await expect(service.startListeningToChannel("abc")).resolves.toBe(true);
-      await expect(service.stopListeningToChannel("abc")).resolves.toBe(true);
-    });
-
-    it("returns false for start/stop channel listening failures", async () => {
-      (twurpleChatService.joinChannel as jest.Mock).mockRejectedValue(new Error("join failed"));
-      (twurpleChatService.leaveChannel as jest.Mock).mockRejectedValue(new Error("leave failed"));
-
-      await expect(service.startListeningToChannel("abc")).resolves.toBe(false);
-      await expect(service.stopListeningToChannel("abc")).resolves.toBe(false);
-    });
-
+    
+    
     it("passes through stream batch provider and services status", async () => {
       (twurpleHelixService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([{ userId: "10" }]);
 

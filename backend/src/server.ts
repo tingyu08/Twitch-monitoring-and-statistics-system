@@ -230,8 +230,9 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       scheduleStartupTimeout(async () => {
         try {
           logger.info("Server", "正在初始化 Twitch 服務...");
-          await unifiedTwitchService.initialize();
+          // MA：先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
           await chatListenerManager.start();
+          await unifiedTwitchService.initialize();
           logger.info("Server", "Twitch 服務初始化完成");
           markStartupSuccess("twitch");
         } catch (error) {
