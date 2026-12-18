@@ -434,7 +434,7 @@ export class LifetimeStatsAggregatorService {
             WHERE "viewerId" = ${viewerId} AND "channelId" = ${channelId}
           ),
           month_counts AS (
-            SELECT TO_CHAR(d AT TIME ZONE 'UTC', 'YYYY-MM') AS month, COUNT(*) AS cnt
+            SELECT TO_CHAR(d, 'YYYY-MM') AS month, COUNT(*) AS cnt -- NJ：d 為無時區日期，避免 session 時區偏移
             FROM active_dates
             GROUP BY month
           ),
@@ -499,7 +499,7 @@ export class LifetimeStatsAggregatorService {
             COALESCE((SELECT MAX(streak_len) FROM streaks), 0) AS "longestStreakDays",
             CASE
               WHEN (SELECT last_d FROM latest) IS NULL THEN 0
-              WHEN (CURRENT_DATE - (SELECT last_d FROM latest)::date) <= 1
+              WHEN ((NOW() AT TIME ZONE 'UTC')::date - (SELECT last_d FROM latest)::date) <= 1
                 THEN COALESCE(
                   (
                     SELECT streak_len
