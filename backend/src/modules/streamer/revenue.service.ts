@@ -326,6 +326,11 @@ export class RevenueService {
       });
     } catch (error) {
       if (error instanceof Error && error.message === "SYNC_OVERALL_TIMEOUT") {
+        // NA：inner 可能永不 settle（Twurple 請求無逾時），逾時就釋放
+        // in-flight 讓下次重抓；舊 inner 若晚到寫入仍會清快取（MZ）
+        if (this.syncInFlight.get(streamerId) === inner) {
+          this.syncInFlight.delete(streamerId);
+        }
         logger.error("RevenueService", `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${hashLogId(streamerId)}`);
         throw new Error(`Subscription sync timed out after ${this.SYNC_TIMEOUT_MS}ms`);
       }
