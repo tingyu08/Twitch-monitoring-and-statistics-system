@@ -299,19 +299,27 @@ export class RevenueService {
    * 同步訂閱快照到資料庫
    */
   private readonly SYNC_TIMEOUT_MS = 60000; // 60 seconds overall timeout
+  // MZ：同一 streamer 同步 in-flight 去重，逾時重試不重複抓取
+  private readonly syncInFlight = new Map<string, Promise<void>>();
 
   async syncSubscriptionSnapshot(streamerId: string): Promise<void> {
     let timeoutId: NodeJS.Timeout | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => reject(new Error("SYNC_OVERALL_TIMEOUT")), this.SYNC_TIMEOUT_MS);
-      timeoutId.unref?.();
+      timeoutId?.unref?.();
     });
 
+    let inner = this.syncInFlight.get(streamerId);
+    if (!inner) {
+      inner = this._syncSubscriptionSnapshotInner(streamerId).finally(() => {
+        if (this.syncInFlight.get(streamerId) === inner) {
+          this.syncInFlight.delete(streamerId);
+        }
+      });
+      this.syncInFlight.set(streamerId, inner);
+    }
     try {
-      await Promise.race([
-        this._syncSubscriptionSnapshotInner(streamerId),
-        timeoutPromise,
-      ]).finally(() => {
+      await Promise.race([inner, timeoutPromise]).finally(() => {
         if (timeoutId) {
           clearTimeout(timeoutId);
         }
@@ -361,6 +369,7 @@ export class RevenueService {
     // 背景跑），期間刪帳 commit 會先刪掉快照，晚到的 upsert 會把訂閱
     // 資料寫回匿名 streamer 列永久殘留。tx 內先鎖 streamer 資格，
     // 不合格靜默跳過。fetch 維持在 tx 外。
+    let wroteSnapshot = false;
     await prisma.$transaction(
       async (tx) => {
         const eligible = await lockFollowOwnerEligible(tx, streamerId, "streamer");
@@ -396,9 +405,14 @@ export class RevenueService {
             estimatedRevenue,
           },
         });
+        wroteSnapshot = true;
       },
       { maxWait: 5000, timeout: 15000 }
     );
+    // MZ：真正寫入後清快取，外層逾時也不漏（LU/KI 掛外層 promise 無效）
+    if (wroteSnapshot) {
+      cacheManager.deleteRevenueCache(streamerId);
+    }
   }
 
   /**
