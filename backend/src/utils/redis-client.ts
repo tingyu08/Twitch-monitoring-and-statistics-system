@@ -585,7 +585,7 @@ export async function redisTagDelete(tag: string, members?: string[]): Promise<v
 }
 
 function lockKey(key: string): string {
-  return `${CACHE_PREFIX}lock:${key}`;
+  return `${CACHE_PREFIX}lock:g${cacheGeneration}:${key}`; // MX：鎖範圍與值空間世代一致
 }
 
 export async function redisAcquireLock(
