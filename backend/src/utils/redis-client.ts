@@ -815,7 +815,10 @@ export async function redisSetJsonForFill(
   tags: string[],
   expectedVersions: number[]
 ): Promise<boolean> {
-  const client = getClientForInvalidation();
+  // 第 6 輪審查 OE：fill 寫回失敗不走 invalidation 語意。Lua 原子，
+  // 失敗整筆不寫、不留舊值；若比照失效失敗 bump 世代，寫入逾時/MISCONF
+  // 會讓全叢集切世代清 L1、新 key 全 miss、更多 fill 再失敗自我放大。
+  const client = getHealthyRedisClient();
   if (!client) return false;
   const ttl = Math.max(1, Math.ceil(ttlSeconds));
   const script = `
@@ -860,7 +863,7 @@ return 1
     return result === 1;
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markInvalidationFailure();
+    markRedisFailure();
     logger.warn("Redis", `Redis fill set failed for key=${redactCacheKeyForLog(key)}`, error);
     return false;
   }
