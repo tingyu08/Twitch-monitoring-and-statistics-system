@@ -243,6 +243,22 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.eval.mock.calls[1][4]).toBe(1000);
   });
 
+  // 第 6 輪審查 OH：pipeline 單指令失敗（results[i][0]）必須回 null，
+  // 不能當 version 0 放行
+  it("redisGetTagVersions returns null when a pipeline command fails (OH)", async () => {
+    const client = rc.getRedisClient() as any;
+    client.pipeline = jest.fn(() => ({
+      get: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([[new Error("command timeout"), undefined]]),
+    }));
+    await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
+    client.pipeline = jest.fn(() => ({
+      get: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([[null, "3"], [null, null]]),
+    }));
+    await expect(rc.redisGetTagVersions(["viewer:v1", "viewer:v2"])).resolves.toEqual([3, 0]);
+  });
+
   it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
     const client = rc.getRedisClient() as any;
     const keys = await rc.redisTagGetKeys("tag1");

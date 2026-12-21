@@ -768,6 +768,16 @@ export async function redisGetTagVersions(tags: string[]): Promise<number[] | nu
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));
     const results = await pipeline.exec();
+    // 第 6 輪審查 OH：ioredis pipeline 單指令失敗不 throw，錯誤在
+    // results[i][0]。不檢查會把失敗當 version 0 回傳（fail-open），
+    // 舊值可能通過比對寫回 L1。任一錯誤整筆回 null 並記失敗。
+    const firstError = results?.find((entry) => entry?.[0])?.[0];
+    if (firstError) {
+      redisLastFailureReason =
+        firstError instanceof Error ? firstError.message : String(firstError);
+      markRedisFailure();
+      return null;
+    }
     markRedisSuccess();
     return tags.map((_, i) => {
       const raw = results?.[i]?.[1] as string | null | undefined;
