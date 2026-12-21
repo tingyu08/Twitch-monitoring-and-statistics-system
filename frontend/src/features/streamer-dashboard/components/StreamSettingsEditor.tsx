@@ -314,6 +314,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   };
 
   const loadTemplate = (template: Template) => {
+    // 第 6 輪審查 OK：settings 載入中套用範本會被 fetchSettings 回來後
+    // 的頻道現值覆蓋，卻已跳「已套用」提示，儲存送出的是原設定。
+    if (loading) return;
     setTitle(template.title);
     // 第 6 輪審查 BK N4：只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
     // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
@@ -389,7 +392,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowManageTemplatesDialog(true)}
-                className="p-1.5 text-gray-400 hover:text-purple-400 hover:bg-purple-500/10 rounded-lg transition-colors"
+                disabled={loading}
+                className="p-1.5 text-gray-400 hover:text-purple-400 hover:bg-purple-500/10 rounded-lg transition-colors disabled:opacity-40 disabled:pointer-events-none"
                 title={t("manageTemplates")}
               >
                 <FolderOpen className="w-4 h-4" />
