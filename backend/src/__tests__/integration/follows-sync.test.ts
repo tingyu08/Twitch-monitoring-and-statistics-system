@@ -1,4 +1,7 @@
-import { SyncUserFollowsJob } from "../../jobs/sync-user-follows.job";
+import {
+  SyncUserFollowsJob,
+  flushPendingFollowSyncMaintenance,
+} from "../../jobs/sync-user-follows.job";
 import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
 import { logger } from "../../utils/logger";
@@ -90,8 +93,42 @@ jest.mock("../../utils/logger", () => ({
 // Type assertion for mocked prisma (prefixed with _ to avoid unused var warning)
 const _mockPrisma = prisma as any;
 
+
+// 第 6 輪審查 NV：execute 會 scheduleSummaryRefresh 排 debounce timer 並
+// 持久化待刷新狀態；比照 NS 補 mock 與 afterAll flush，避免寫真實
+// backend/tmp 狀態檔跨次污染、timer 環境拆掉後 import p-limit
+jest.mock("fs/promises", () => ({
+  readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+  writeFile: jest.fn().mockResolvedValue(undefined),
+  mkdir: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../utils/esm-import", () => ({
+  importPLimit: jest.fn(async () => ({
+    default: () => (fn: () => Promise<unknown>) => fn(),
+  })),
+}));
+jest.mock("../../utils/redis-client", () => ({
+  isRedisEnabled: jest.fn().mockReturnValue(false),
+  redisGetJsonRaw: jest.fn(),
+  redisSetJsonRaw: jest.fn(),
+  redisMergeFollowSyncState: jest.fn().mockResolvedValue(null),
+}));
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { delete: jest.fn(), invalidateTag: jest.fn().mockResolvedValue(1) },
+}));
+jest.mock("../../modules/viewer/viewer.service", () => ({
+  refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../services/twurple-eventsub.service", () => ({
+  twurpleEventSubService: { reconcileSubscriptions: jest.fn().mockResolvedValue(undefined) },
+}));
+
 describe("Story 3.6: Sync User Follows Job", () => {
   let job: SyncUserFollowsJob;
+
+  afterAll(async () => {
+    await flushPendingFollowSyncMaintenance();
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
