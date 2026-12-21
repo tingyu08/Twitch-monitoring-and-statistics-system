@@ -494,7 +494,11 @@ describe("StreamerSettingsService", () => {
       await expect(service.searchGames("elden ring")).rejects.toThrow(
         "Game search unavailable"
       );
-      expect(fetchMock.mock.calls.at(-1)?.[1].signal).toBeInstanceOf(AbortSignal);
+      // 第 6 輪審查 NU：tsconfig lib 為 ES2020 無 Array.prototype.at，
+      // CI Typecheck tests（tsconfig.test.json）會 TS2550 擋下部署
+      expect(
+        fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[1].signal
+      ).toBeInstanceOf(AbortSignal);
     });
 
     it("throws when fetch throws (LP)", async () => {
