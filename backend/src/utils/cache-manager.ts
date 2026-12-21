@@ -12,6 +12,9 @@ import { logger } from "./logger";
 import {
   isRedisReady,
   redisAcquireLock,
+  redisBumpTagVersion,
+  redisGetTagVersions,
+  redisSetJsonForFill,
   redisDeleteByPrefix,
   redisDeleteKeys,
   redisDeleteKey,
@@ -70,6 +73,10 @@ export interface CacheSetOptions {
 interface FillToken {
   invalidated: boolean;
   tags: string[];
+  // 第 6 輪審查 OB：fill 開始時各 tag 的 Redis version（null = 未讀/讀取
+  // 失敗，寫回時 fail-closed 不寫 Redis）。失效期間 version 被 INCR，
+  // 他實例的舊 fill 寫回會被 Lua 擋下。
+  tagVersions: number[] | null;
 }
 
 // NB：世代被其他實例推進時清掉所有本機 L1，避免讀回舊值
@@ -240,7 +247,7 @@ export class CacheManager {
   }
 
   private registerFill(key: string, tags: string[]): FillToken {
-    const token: FillToken = { invalidated: false, tags: [...tags] };
+    const token: FillToken = { invalidated: false, tags: [...tags], tagVersions: null };
     const bucket = this.inflightFills.get(key) || new Set<FillToken>();
     bucket.add(token);
     this.inflightFills.set(key, bucket);
@@ -281,14 +288,14 @@ export class CacheManager {
     }
   }
 
-  private commitFill<T>(
+  private async commitFill<T>(
     key: string,
     token: FillToken,
     value: T,
     ttlSeconds: number,
     tags: string[],
     options: CacheSetOptions = {}
-  ): T {
+  ): Promise<T> {
     if (token.invalidated) {
       const existing = this.cache.get(key) as CacheEntry<T> | undefined;
       if (existing && Date.now() <= existing.expiresAt) {
@@ -298,6 +305,45 @@ export class CacheManager {
     }
 
     if (options.shouldCache && !options.shouldCache(value)) {
+      return value;
+    }
+
+    // 第 6 輪審查 OB：帶 tag 的 fill 寫回 Redis 前原子比對 tag version。
+    // 期間任何實例 invalidateTag 都會 INCR version，舊值不寫 Redis、
+    // 不寫 L1（只回傳給本次呼叫者）；version 未知（讀取失敗）同樣
+    // fail-closed 只寫 L1。Redis 命中回填 L1（localOnly 且有 version）
+    // 則重讀 version 比對，失效空窗讀到的舊值不回填。
+    if (tags.length > 0 && this.redisEnabled && token.tagVersions) {
+      if (options.localOnly) {
+        const current = await redisGetTagVersions(tags);
+        if (
+          !current ||
+          current.some((version, i) => version !== token.tagVersions?.[i])
+        ) {
+          return value;
+        }
+      } else {
+        const written = await redisSetJsonForFill(
+          key,
+          value,
+          ttlSeconds,
+          tags,
+          token.tagVersions
+        );
+        if (!written) {
+          return value;
+        }
+        // Lua 往返期間本機失效可能已發生：Redis 值會被該次失效的
+        // tag 索引刪除涵蓋，L1 就不要再寫入舊值。
+        if (token.invalidated) {
+          return value;
+        }
+        this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
+        return value;
+      }
+    } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
+      // version 未知：不寫 Redis（避免蓋掉他實例失效），只寫 L1
+      this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
       return value;
     }
 
@@ -540,13 +586,17 @@ export class CacheManager {
 
     void (async () => {
       try {
+        // OB：fill 開始先讀 tag version，之後的失效都會讓寫回被擋
+        if (this.redisEnabled && !options.localOnly && tags.length > 0) {
+          token.tagVersions = await redisGetTagVersions(tags);
+        }
         if (this.redisEnabled && !options.localOnly) {
           const redisCached = await redisGetJsonWithTtl<T>(key);
           if (redisCached !== null) {
             this.stats.hits++;
             // MW：本機 TTL 不超過 Redis 剩餘 TTL
             resolvePromise(
-              this.commitFill(
+              await this.commitFill(
                 key, token, redisCached.value,
                 Math.min(ttlSeconds, redisCached.ttlSeconds), tags, { localOnly: true }
               )
@@ -564,7 +614,7 @@ export class CacheManager {
               if (waited !== null) {
                 this.stats.hits++;
                 resolvePromise(
-                  this.commitFill(
+                  await this.commitFill(
                     key, token, waited.value,
                     Math.min(ttlSeconds, waited.ttlSeconds), tags, { localOnly: true }
                   )
@@ -575,7 +625,7 @@ export class CacheManager {
           } else if (lockState === "acquired") {
             try {
               const value = await factory();
-              resolvePromise(this.commitFill(key, token, value, ttlSeconds, tags, options));
+              resolvePromise(await this.commitFill(key, token, value, ttlSeconds, tags, options));
               return;
             } catch (error) {
               logger.warn("Cache", `Factory failed for key: ${redactCacheKeyForLog(key)}`);
@@ -587,7 +637,7 @@ export class CacheManager {
         }
 
         const value = await factory();
-        resolvePromise(this.commitFill(key, token, value, ttlSeconds, tags, options));
+        resolvePromise(await this.commitFill(key, token, value, ttlSeconds, tags, options));
       } catch (error) {
         rejectPromise(error);
       } finally {
@@ -605,6 +655,13 @@ export class CacheManager {
     // key 尚未進 tagIndex 時也要先讓帶此 tag 的 in-flight fill 失效，
     // 不能等 redisTagGetKeys 回來才處理。
     this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
+
+    // 第 6 輪審查 OB：先 INCR tag version，讓他實例 in-flight fill 的
+    // 寫回被 Lua 擋下；刪完後再 INCR 一次，擋 INCR→DEL 空窗內讀到
+    // 舊值又回填 L1 的 fill（其 version 比對會看到第二次 INCR）。
+    if (this.redisEnabled) {
+      await redisBumpTagVersion(tag);
+    }
 
     const localKeys = Array.from(this.tagIndex.get(tag) || []);
     let remoteKeys: string[] = [];
@@ -632,6 +689,10 @@ export class CacheManager {
     // 刪帳後的統計）會在本機活到 TTL 到期。誤清新鮮值只是多一次 miss。
     for (const key of keys) {
       this.deleteLocalOnly(key);
+    }
+
+    if (this.redisEnabled) {
+      await redisBumpTagVersion(tag);
     }
 
     return keys.length;

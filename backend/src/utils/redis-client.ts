@@ -10,6 +10,11 @@ const CACHE_PREFIX = "bmad:cache:";
 // 並在同一 tag 下次寫入時補上 TTL，讓既有永久 SET 自然消失。
 const TAG_PREFIX = "bmad:cache-tag:";
 const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
+// 第 6 輪審查 OB：per-tag version。invalidateTag 前後各 INCR 一次，
+// fill 開始時讀 version、寫回時 Lua 原子比對，擋他實例 in-flight fill
+// 把失效前舊值寫回 Redis 擴散到所有實例（本機 fill token 只管本機）。
+const TAG_VER_PREFIX = "bmad:cache-tag-ver:";
+const TAG_VER_TTL_SECONDS = 7 * 24 * 60 * 60;
 // 舊 SET 補的 TTL：舊實例寫入的 key TTL 不會超過這個（保守取 24h），過了就沒有
 // 需要靠它失效的 key。
 const LEGACY_TAG_SET_TTL_SECONDS = 24 * 60 * 60;
@@ -748,6 +753,116 @@ export async function redisTagDelete(tag: string, members?: string[]): Promise<v
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markInvalidationFailure();
     logger.warn("Redis", `Redis tag delete failed for tag=${redactCacheKeyForLog(tag)}`, error);
+  }
+}
+
+function tagVersionKey(tag: string): string {
+  return `${TAG_VER_PREFIX}${tag}`;
+}
+
+/** OB：讀各 tag 目前 version（缺 key = 0）。失敗回 null（未知，呼叫端 fail-closed 不寫 Redis）。 */
+export async function redisGetTagVersions(tags: string[]): Promise<number[] | null> {
+  const client = getHealthyRedisClient();
+  if (!client || tags.length === 0) return null;
+  try {
+    const pipeline = client.pipeline();
+    for (const tag of tags) pipeline.get(tagVersionKey(tag));
+    const results = await pipeline.exec();
+    markRedisSuccess();
+    return tags.map((_, i) => {
+      const raw = results?.[i]?.[1] as string | null | undefined;
+      const parsed = raw ? Number(raw) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    });
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markRedisFailure();
+    return null;
+  }
+}
+
+/** OB：INCR tag version 並刷新 TTL（Lua 原子，避免 INCR 後掛掉留無 TTL key）。 */
+export async function redisBumpTagVersion(tag: string): Promise<void> {
+  const client = getClientForInvalidation();
+  if (!client) return;
+  try {
+    await client.eval(
+      "local v = redis.call('INCR', KEYS[1]) redis.call('EXPIRE', KEYS[1], ARGV[1]) return v",
+      1,
+      tagVersionKey(tag),
+      TAG_VER_TTL_SECONDS
+    );
+    markRedisSuccess();
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    // version 沒推進 = 失效可能被舊 fill 蓋回，比照失效失敗 bump 世代涵蓋
+    markInvalidationFailure();
+    logger.warn("Redis", `Redis tag version bump failed for tag=${redactCacheKeyForLog(tag)}`, error);
+  }
+}
+
+/**
+ * OB：fill 寫回 Redis 的原子條件寫入。任一 tag version 與 fill 開始時
+ * 不同（期間有人失效）就整筆不寫（回 false）；全等才 SET value 並
+ * ZADD 各 tag 索引（邏輯同 TAG_ADD_SCRIPT）。
+ * KEYS: [cacheKey, ...tagZKeys, ...legacyTagKeys, ...tagVersionKeys]
+ * ARGV: [ttlMs, legacyTtlSeconds, json, ttlSeconds, ...expectedVersions]
+ */
+export async function redisSetJsonForFill(
+  key: string,
+  value: unknown,
+  ttlSeconds: number,
+  tags: string[],
+  expectedVersions: number[]
+): Promise<boolean> {
+  const client = getClientForInvalidation();
+  if (!client) return false;
+  const ttl = Math.max(1, Math.ceil(ttlSeconds));
+  const script = `
+local n = tonumber(ARGV[5])
+for i = 1, n do
+  local cur = tonumber(redis.call('GET', KEYS[1 + 2 * n + i]) or '0')
+  if cur ~= tonumber(ARGV[5 + i]) then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[3], 'EX', tonumber(ARGV[4]))
+local ttlMs = tonumber(ARGV[1])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+for i = 1, n do
+  local tagKey = KEYS[1 + i]
+  redis.call('ZADD', tagKey, now + ttlMs, KEYS[1])
+  redis.call('ZREMRANGEBYSCORE', tagKey, '-inf', now)
+  if redis.call('PTTL', tagKey) < ttlMs then
+    redis.call('PEXPIRE', tagKey, ttlMs)
+  end
+  if redis.call('TTL', KEYS[1 + n + i]) == -1 then
+    redis.call('EXPIRE', KEYS[1 + n + i], tonumber(ARGV[2]))
+  end
+end
+return 1
+`;
+  try {
+    const result = await client.eval(
+      script,
+      1 + tags.length * 3,
+      cacheKey(key),
+      ...tags.map((tag) => tagKey(tag)),
+      ...tags.map((tag) => legacyTagKey(tag)),
+      ...tags.map((tag) => tagVersionKey(tag)),
+      ttl * 1000,
+      LEGACY_TAG_SET_TTL_SECONDS,
+      JSON.stringify(value),
+      ttl,
+      tags.length,
+      ...expectedVersions
+    );
+    markRedisSuccess();
+    return result === 1;
+  } catch (error) {
+    redisLastFailureReason = error instanceof Error ? error.message : String(error);
+    markInvalidationFailure();
+    logger.warn("Redis", `Redis fill set failed for key=${redactCacheKeyForLog(key)}`, error);
+    return false;
   }
 }
 

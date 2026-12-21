@@ -19,6 +19,9 @@
 jest.mock("../redis-client", () => ({
   isRedisReady: jest.fn().mockReturnValue(false),
   redisAcquireLock: jest.fn(),
+  redisBumpTagVersion: jest.fn().mockResolvedValue(undefined),
+  redisGetTagVersions: jest.fn().mockResolvedValue([0, 0]),
+  redisSetJsonForFill: jest.fn().mockResolvedValue(true),
   redisDeleteByPrefix: jest.fn(),
   redisDeleteKeys: jest.fn(),
   redisDeleteKey: jest.fn(),
@@ -760,6 +763,9 @@ describe("CacheManager", () => {
       redisMock.redisTagAddKeys.mockResolvedValue(undefined);
       redisMock.redisTagGetKeys.mockResolvedValue([]);
       redisMock.redisTagDelete.mockResolvedValue(undefined);
+      redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
+      redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
+      redisMock.redisSetJsonForFill.mockResolvedValue(true);
       redisMock.redisDeleteKey.mockResolvedValue(undefined);
       redisMock.redisDeleteKeys.mockResolvedValue(undefined);
       redisMock.redisDeleteByPrefix.mockResolvedValue(undefined);
@@ -886,15 +892,37 @@ describe("CacheManager", () => {
 
       expect(result).toBe("tagged-data");
       await Promise.resolve(); // let async redis calls settle
-      // 第 6 輪審查 BL：Redis tag 索引要知道成員 TTL，才能修剪與設定自身 TTL
-      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag1", ["tagged-key"], 60);
-      expect(redisMock.redisTagAddKeys).toHaveBeenCalledWith("tag2", ["tagged-key"], 60);
+      // 第 6 輪審查 OB：帶 tag 的 fill 改走 version 條件寫入（Lua 內含 tag 索引）
+      expect(redisMock.redisSetJsonForFill).toHaveBeenCalledWith(
+        "tagged-key",
+        "tagged-data",
+        60,
+        ["tag1", "tag2"],
+        [0, 0]
+      );
+    });
+
+    // 第 6 輪審查 OB：fill 期間他實例失效（version 變化）時 Lua 擋下寫回，
+    // 值只回傳呼叫者，不進 L1/Redis
+    it("does not cache fill result when tag version changed during fill (OB)", async () => {
+      redisMock.redisSetJsonForFill.mockResolvedValue(false);
+      const factory = jest.fn().mockResolvedValue("stale-data");
+      const result = await redisCache.getOrSetWithTags("ob-key", factory, 60, ["viewer:v1"]);
+      expect(result).toBe("stale-data");
+      expect(redisCache.get("ob-key")).toBeNull();
+      // invalidateTag 前後各 bump 一次 version
+      redisMock.redisBumpTagVersion.mockClear();
+      await redisCache.invalidateTag("viewer:v1");
+      expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
     });
 
     it("should invalidate tag combining local and Redis keys", async () => {
       redisCache.setWithTags("local-key", "v1", 300, ["combo-tag"]);
       redisMock.redisTagGetKeys.mockResolvedValue(["redis-key"]);
       redisMock.redisTagDelete.mockResolvedValue(undefined);
+      redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
+      redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
+      redisMock.redisSetJsonForFill.mockResolvedValue(true);
 
       const count = await redisCache.invalidateTag("combo-tag");
       expect(count).toBeGreaterThanOrEqual(1);
@@ -960,6 +988,9 @@ describe("CacheManager", () => {
       redisMock.redisTagAddKeys.mockResolvedValue(undefined);
       redisMock.redisTagGetKeys.mockResolvedValue([]);
       redisMock.redisTagDelete.mockResolvedValue(undefined);
+      redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
+      redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
+      redisMock.redisSetJsonForFill.mockResolvedValue(true);
       redisCache = new CacheManager(1);
     });
 

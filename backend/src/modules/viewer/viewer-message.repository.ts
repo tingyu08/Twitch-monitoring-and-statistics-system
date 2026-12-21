@@ -968,8 +968,9 @@ export class ViewerMessageRepository {
           // statement——READ COMMITTED 每條 statement 新 snapshot，等鎖後
           // 才看得到清除 tx 已 commit 的 marker；併進資格查詢的 CTE 會用
           // 等鎖前的 snapshot 而漏掉。timestamp <= clearedAt 且頻道相符
-          // （marker.channelId null = 全部）者丟棄，不進 INSERT/聚合，
-          // 也不標 fingerprint persisted。
+          // （marker.channelId null = 全部）者丟棄，不進 INSERT/聚合。
+          // fingerprint 仍會標 persisted（dedupedBatch 全標），重複副本
+          // 反正也會被 marker 擋，無害。
           const minTimestamp = new Date(
             Math.min(...dedupedBatch.map((msg) => new Date(msg.timestamp).getTime()))
           );
