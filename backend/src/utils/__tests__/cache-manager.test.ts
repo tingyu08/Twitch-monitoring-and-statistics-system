@@ -794,6 +794,38 @@ describe("CacheManager", () => {
       expect(logged).toContain("viewer:#");
     });
 
+    // 第 6 輪審查 NX：invalidateTag 的 Redis DEL 空窗內，新 fill 讀到舊值
+    // 回填 L1，失效完成後必須再清一次，否則已刪除資料活到 TTL 到期
+    it("re-clears L1 after invalidateTag so in-flight stale refill does not survive (NX)", async () => {
+      const key = "viewer:v1:stats";
+      redisCache.setWithTags(key, { old: true }, 180, ["viewer:v1"]);
+      redisMock.redisTagGetKeys.mockResolvedValue([key]);
+      let resolveDelete!: () => void;
+      redisMock.redisDeleteKeys.mockReturnValue(
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+      );
+      // 空窗內 Redis 仍回舊值
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
+
+      const invalidating = redisCache.invalidateTag("viewer:v1");
+      // 等 invalidateTag 走到 await redisDeleteKeys
+      await new Promise((resolve) => setImmediate(resolve));
+      const refilled = await redisCache.getOrSetWithTags(
+        key,
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1"]
+      );
+      expect(refilled).toEqual({ old: true });
+      expect(redisCache.get(key)).toEqual({ old: true });
+
+      resolveDelete();
+      await invalidating;
+      expect(redisCache.get(key)).toBeNull();
+    });
+
     it("should return Redis cached value on hit", async () => {
       redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { cached: "from-redis" }, ttlSeconds: 30 });
 

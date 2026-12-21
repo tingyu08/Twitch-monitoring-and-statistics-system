@@ -375,9 +375,14 @@ export class CacheManager {
     this.deleteLocalOnly(key);
 
     if (this.redisEnabled) {
-      void redisDeleteKey(key).catch((err) =>
-        logger.warn("Cache", `Redis deleteKey failed for key ${redactCacheKeyForLog(key)}`, err)
-      );
+      // 第 6 輪審查 NX：Redis DEL 前要先同步世代（一次往返），空窗內新 fill
+      // 可能讀到舊值回填 L1 且之後沒人清；DEL 完成後再清一次本機。
+      // 誤清空窗後的新鮮值只是多一次 miss，不影響正確性。
+      void redisDeleteKey(key)
+        .then(() => this.deleteLocalOnly(key))
+        .catch((err) =>
+          logger.warn("Cache", `Redis deleteKey failed for key ${redactCacheKeyForLog(key)}`, err)
+        );
     }
   }
 
@@ -389,15 +394,24 @@ export class CacheManager {
 
     if (this.redisEnabled) {
       if (keysSnapshot.length > 0) {
-        void redisDeleteKeys(keysSnapshot).catch((err) =>
-          logger.warn("Cache", `Redis clear (deleteKeys ${keysSnapshot.length}) failed`, err)
-        );
+        // NX：同 delete，DEL 完成後再清一次，擋空窗回填的舊值
+        void redisDeleteKeys(keysSnapshot)
+          .then(() => {
+            for (const key of keysSnapshot) {
+              this.deleteLocalOnly(key);
+            }
+          })
+          .catch((err) =>
+            logger.warn("Cache", `Redis clear (deleteKeys ${keysSnapshot.length}) failed`, err)
+          );
       }
 
       if (CACHE_CLEAR_REDIS_NAMESPACE) {
-        void redisDeleteByPrefix("").catch((err) =>
-          logger.warn("Cache", "Redis clear namespace (deleteByPrefix) failed", err)
-        );
+        void redisDeleteByPrefix("")
+          .then(() => this.clearLocal())
+          .catch((err) =>
+            logger.warn("Cache", "Redis clear namespace (deleteByPrefix) failed", err)
+          );
       }
     }
   }
@@ -443,13 +457,22 @@ export class CacheManager {
     }
 
     if (this.redisEnabled) {
-      void redisDeleteByPrefix(pattern).catch((err) =>
-        logger.warn(
-          "Cache",
-          `Redis deleteByPrefix failed for pattern ${redactCacheKeyForLog(pattern)}`,
-          err
-        )
-      );
+      // NX：同 delete，DEL 完成後再掃一次本機，擋空窗回填的舊值
+      void redisDeleteByPrefix(pattern)
+        .then(() => {
+          for (const key of Array.from(this.cache.keys())) {
+            if (key.startsWith(pattern)) {
+              this.deleteLocalOnly(key);
+            }
+          }
+        })
+        .catch((err) =>
+          logger.warn(
+            "Cache",
+            `Redis deleteByPrefix failed for pattern ${redactCacheKeyForLog(pattern)}`,
+            err
+          )
+        );
     }
 
     return count;
@@ -602,6 +625,13 @@ export class CacheManager {
     // 會脫離索引；快照內的 key 已由 delete→removeLocal 逐一移除
     if (this.redisEnabled) {
       await redisTagDelete(tag, keys);
+    }
+
+    // 第 6 輪審查 NX：DEL 前的世代同步空窗內，新 fill 可能讀到 Redis 舊值
+    // 回填 L1；失效完成後再清一次快照 key，否則已刪除資料（如清除訊息/
+    // 刪帳後的統計）會在本機活到 TTL 到期。誤清新鮮值只是多一次 miss。
+    for (const key of keys) {
+      this.deleteLocalOnly(key);
     }
 
     return keys.length;
