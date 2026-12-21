@@ -916,6 +916,37 @@ describe("CacheManager", () => {
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
     });
 
+    // 第 6 輪審查 OD：Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
+    it("does not backfill L1 from Redis when tag version changed (OD)", async () => {
+      redisMock.redisGetTagVersions
+        .mockResolvedValueOnce([0])
+        .mockResolvedValueOnce([1]);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
+      const result = await redisCache.getOrSetWithTags(
+        "od-hit",
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1"]
+      );
+      expect(result).toEqual({ old: true });
+      expect(redisCache.get("od-hit")).toBeNull();
+    });
+
+    // 第 6 輪審查 OD：version 讀取失敗（null）fail-closed 只寫 L1、不寫 Redis
+    it("writes L1 only when tag version read fails (OD)", async () => {
+      redisMock.redisGetTagVersions.mockResolvedValue(null);
+      redisMock.redisSetJsonForFill.mockClear();
+      const result = await redisCache.getOrSetWithTags(
+        "od-null",
+        async () => "v",
+        60,
+        ["viewer:v1"]
+      );
+      expect(result).toBe("v");
+      expect(redisCache.get("od-null")).toBe("v");
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
+    });
+
     it("should invalidate tag combining local and Redis keys", async () => {
       redisCache.setWithTags("local-key", "v1", 300, ["combo-tag"]);
       redisMock.redisTagGetKeys.mockResolvedValue(["redis-key"]);
@@ -962,6 +993,8 @@ describe("CacheManager", () => {
       expect(result).toBe("partial");
       expect(redisMock.redisSetJson).not.toHaveBeenCalledWith("bff-redis", "partial", 60);
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalledWith("t", ["bff-redis"], 60);
+      // 第 6 輪審查 OD：OB 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
 
@@ -1262,6 +1295,9 @@ describe("CacheManager", () => {
       expect(redisMock.redisGetJsonWithTtl).not.toHaveBeenCalled();
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
+      // 第 6 輪審查 OD：localOnly 也不得碰 OB 的 version 讀寫
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
+      expect(redisMock.redisGetTagVersions).not.toHaveBeenCalled();
       expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();
     });
 

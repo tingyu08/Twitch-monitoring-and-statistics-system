@@ -877,6 +877,13 @@ describe("ViewerPrivacyController – full coverage", () => {
         data: { messageCount: 0, emoteCount: 0 },
       });
       expect(mockPrisma.$executeRaw).toHaveBeenCalled();
+      // 第 6 輪審查 OD：清除必須寫 OA marker（全頻道 channelId=null），
+      // 否則緩衝舊訊息寫回的防護整半邊沒有測試
+      const markerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
+        .map((args: unknown[]) => JSON.stringify(args))
+        .find((sql: string) => sql.includes("INSERT INTO viewer_message_clear_markers"));
+      expect(markerInsert).toBeDefined();
+      expect(markerInsert).toContain("null");
       expect(mockPrisma.viewerChannelSummary.updateMany).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
         data: { messageCount: 0 },
@@ -985,6 +992,12 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { viewerId: MOCK_VIEWER.id, channelId: "channel-123" } })
       );
+      // 第 6 輪審查 OD：單頻道清除的 OA marker 必須帶該 channelId
+      const channelMarkerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
+        .map((args: unknown[]) => JSON.stringify(args))
+        .find((sql: string) => sql.includes("INSERT INTO viewer_message_clear_markers"));
+      expect(channelMarkerInsert).toBeDefined();
+      expect(channelMarkerInsert).toContain("channel-123");
     });
 
     // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
