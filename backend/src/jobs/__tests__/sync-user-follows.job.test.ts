@@ -74,6 +74,7 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 jest.mock("fs/promises", () => ({
   readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
   writeFile: jest.fn().mockResolvedValue(undefined),
+  rename: jest.fn().mockResolvedValue(undefined),
   mkdir: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../utils/esm-import", () => ({

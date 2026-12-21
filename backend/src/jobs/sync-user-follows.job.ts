@@ -8,7 +8,7 @@
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { randomUUID } from "crypto";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
@@ -346,11 +346,12 @@ async function persistMaintenanceState(): Promise<void> {
       completedSinceWriteSummaryViewerIds.clear();
     }
     await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
-    await writeFile(
-      FOLLOW_SYNC_MAINTENANCE_STATE_PATH,
-      JSON.stringify(statePayload, null, 2),
-      "utf8"
-    );
+    // 第 6 輪審查 NW：原子寫入（暫存檔 + rename）。直接 writeFile 時程序
+    // 在寫入中途被 kill（部署強制退出/OOM）會留下半截 JSON，下次啟動
+    // 解析失敗、整份待刷新狀態遺失（無 Redis 時檔案是唯一持久化來源）。
+    const tmpPath = `${FOLLOW_SYNC_MAINTENANCE_STATE_PATH}.tmp-${process.pid}`;
+    await writeFile(tmpPath, JSON.stringify(statePayload, null, 2), "utf8");
+    await rename(tmpPath, FOLLOW_SYNC_MAINTENANCE_STATE_PATH);
   } catch (error) {
     logger.warn("Jobs", "無法持久化 follow-sync 維護狀態", error);
   } finally {

@@ -6,6 +6,7 @@
 jest.mock("fs/promises", () => ({
   readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
   writeFile: jest.fn().mockResolvedValue(undefined),
+  rename: jest.fn().mockResolvedValue(undefined),
   mkdir: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("node-cron", () => ({
@@ -43,7 +44,7 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
   recordJobFailure: jest.fn(),
 }));
 
-import { writeFile } from "fs/promises";
+import { rename, writeFile } from "fs/promises";
 
 import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
 import {
@@ -54,6 +55,7 @@ import {
 
 const refreshMock = refreshViewerChannelSummaryForViewer as jest.Mock;
 const writeFileMock = writeFile as unknown as jest.Mock;
+const renameMock = rename as unknown as jest.Mock;
 
 function lastPersistedPendingIds(): string[] {
   const calls = writeFileMock.mock.calls;
@@ -77,6 +79,7 @@ describe("follow-sync summary refresh maintenance", () => {
     t.pendingSummaryRefreshViewerIds.clear();
     t.inFlightSummaryRefreshViewerIds.clear();
     writeFileMock.mockClear();
+    renameMock.mockClear();
   });
 
   afterAll(async () => {
@@ -98,6 +101,13 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
     expect(lastPersistedPendingIds()).toEqual(["v-fail"]);
     expect(t.hasSummaryRefreshTimer()).toBe(true);
+    // NW：原子寫入——先寫 .tmp-<pid> 暫存檔再 rename 到狀態檔
+    const lastWritePath = writeFileMock.mock.calls[writeFileMock.mock.calls.length - 1][0] as string;
+    expect(lastWritePath).toContain(".tmp-");
+    expect(renameMock).toHaveBeenCalledWith(
+      lastWritePath,
+      expect.not.stringContaining(".tmp-")
+    );
   });
 
   it("gives up after the max attempts so a permanently failing viewer is not retried forever", async () => {
