@@ -1,6 +1,10 @@
 import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
-import { SyncUserFollowsJob, triggerFollowSyncForUser } from "../sync-user-follows.job";
+import {
+  SyncUserFollowsJob,
+  flushPendingFollowSyncMaintenance,
+  triggerFollowSyncForUser,
+} from "../sync-user-follows.job";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
 import { cacheManager } from "../../utils/cache-manager";
@@ -63,7 +67,27 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
   recordJobFailure: jest.fn(),
 }));
 
+// 第 6 輪審查 NS：triggerFollowSyncForUser 會排 summary/live-status debounce
+// timer 並持久化待刷新狀態；未 mock fs/esm-import 又未 flush 時，timer 在測試
+// 環境拆掉後才觸發 import p-limit（teardown 警告），且狀態寫進真實
+// backend/tmp、下次跑測試再讀回來造成跨次污染。
+jest.mock("fs/promises", () => ({
+  readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+  writeFile: jest.fn().mockResolvedValue(undefined),
+  mkdir: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../utils/esm-import", () => ({
+  importPLimit: jest.fn(async () => ({
+    default: () => (fn: () => Promise<unknown>) => fn(),
+  })),
+}));
+
 describe("SyncUserFollowsJob resilience", () => {
+  afterAll(async () => {
+    // 清掉 trigger 排的 debounce timer，避免環境拆掉後才觸發
+    await flushPendingFollowSyncMaintenance();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
