@@ -9,6 +9,9 @@ const mockGetStreamerClips = jest.fn();
 
 jest.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
+  // 第 6 輪審查 NZ：LO 讓 VideosPage 用 useLocale，mock 未補導致
+  // frontend 全套測試 1 失敗、CI 會擋
+  useLocale: () => "zh-TW",
 }));
 
 jest.mock("next/image", () => ({
