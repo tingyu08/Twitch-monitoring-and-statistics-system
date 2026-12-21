@@ -91,6 +91,19 @@ const clearMessageData = async (
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
       `);
 
+      // 第 6 輪審查 OA：寫清除標記擋緩衝舊訊息寫回（見 schema 說明）。
+      // clearedAt 用 clock_timestamp()（FOR UPDATE 之後的實際時刻，now()
+      // 是 tx 開始時刻會漏掉等鎖期間的訊息）；順刪該 viewer 7 天前 marker。
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
+        VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId ?? null}::text, clock_timestamp(), clock_timestamp())
+      `);
+      await tx.$executeRaw(Prisma.sql`
+        DELETE FROM viewer_message_clear_markers
+        WHERE "viewerId" = ${viewerId}::text
+          AND "clearedAt" < clock_timestamp() - INTERVAL '7 days'
+      `);
+
       const deletedMessages = await tx.viewerChannelMessage.deleteMany({ where: scope });
       const deletedAggs = await tx.viewerChannelMessageDailyAgg.deleteMany({ where: scope });
 

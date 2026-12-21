@@ -58,10 +58,28 @@ model Viewer {
 
   // Story 2.5: Privacy Control Relations
   privacyConsent  ViewerPrivacyConsent?
+  messageClearMarkers ViewerMessageClearMarker[]
   deletionRequest DeletionRequest?
   exportJobs      ExportJob[]
 
   @@map("viewers")
+}
+
+// 第 6 輪審查 OA：清除訊息標記。清除只刪 DB 列，記憶體緩衝（5 秒 flush、
+// 重試緩衝、多實例各自緩衝）裡 timestamp 早於清除的訊息會在清除後寫回並
+// 重新累加聚合。清除 tx 內寫 marker，flush tx 內（FOR SHARE 之後另查）
+// 過濾 timestamp <= clearedAt 且頻道相符（channelId null = 全部頻道）的訊息。
+// 緩衝純記憶體、重啟即消失，marker 保留 7 天足夠，清除時順刪舊 marker。
+model ViewerMessageClearMarker {
+  id        String   @id @default(uuid())
+  viewerId  String
+  channelId String?
+  clearedAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+  viewer    Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@index([viewerId, clearedAt])
+  @@map("viewer_message_clear_markers")
 }
 
 model Channel {

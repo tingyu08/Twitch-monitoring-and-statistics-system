@@ -168,9 +168,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ok = await (repo as any).flushBatch(batch);
 
     expect(ok).toBe(true);
-    // 第 2 輪審查 M6：INSERT 移進 tx，tx.$queryRaw 共 2 次（資格檢查 + INSERT）。
+    // 第 2 輪審查 M6：INSERT 移進 tx；第 6 輪 OA 加清除標記查詢，
+    // tx.$queryRaw 共 3 次（資格檢查 + 清除標記 + INSERT）。
     // 第 6 輪審查 KT：tx.$executeRaw 含 2 個 viewer 的 advisory lock + 3 個 upsert。
-    expect(txQueryRaw).toHaveBeenCalledTimes(2);
+    expect(txQueryRaw).toHaveBeenCalledTimes(3);
     expect(txExecuteRaw).toHaveBeenCalledTimes(5);
 
     expect(webSocketGateway.emitViewerStatsBatch).toHaveBeenCalledWith(
@@ -1864,5 +1865,50 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalledWith("skip-viewer", expect.anything());
 
     valuesSpy.mockRestore();
+  });
+
+  // 第 6 輪審查 OA：清除標記擋緩衝舊訊息寫回；同頻道舊訊息丟棄、
+  // 他頻道與清除後新訊息照常寫入。
+  it("filters buffered messages at or before a channel clear marker", async () => {
+    const clearedAt = new Date("2026-02-26T10:00:00.000Z");
+    txQueryRaw.mockImplementation(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args);
+      if (sqlText.includes("viewer_message_clear_markers")) {
+        return [{ viewerId: "v1", channelId: "c1", clearedAt }];
+      }
+      if (sqlText.includes("FROM viewers")) {
+        return collectBareWords(args).map((id) => ({ id }));
+      }
+      if (sqlText.includes("INSERT INTO viewer_channel_messages")) {
+        return Array.from({ length: 10 }, (_, i) => ({ messageDedupKey: `k${i + 1}` }));
+      }
+      return [];
+    });
+    const repo = new ViewerMessageRepository();
+    const mk = (channelId: string, messageText: string, timestamp: Date) => ({
+      viewerId: "v1",
+      channelId,
+      messageText,
+      messageType: "CHAT",
+      timestamp,
+      badges: null,
+      emotesUsed: null,
+      bitsAmount: null,
+      emoteCount: 0,
+      retryCount: 0,
+    });
+    const ok = await (repo as any).flushBatch([
+      mk("c1", "old-cleared-msg", new Date(clearedAt.getTime() - 1000)),
+      mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 1000)),
+      mk("c2", "other-channel-msg", new Date(clearedAt.getTime() - 1000)),
+    ]);
+    expect(ok).toBe(true);
+    const insertCall = txQueryRaw.mock.calls.find((args: unknown[]) =>
+      JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")
+    );
+    const insertJson = JSON.stringify(insertCall);
+    expect(insertJson).not.toContain("old-cleared-msg");
+    expect(insertJson).toContain("new-after-clear-msg");
+    expect(insertJson).toContain("other-channel-msg");
   });
 });

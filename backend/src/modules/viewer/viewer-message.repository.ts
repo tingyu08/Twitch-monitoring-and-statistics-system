@@ -964,7 +964,33 @@ export class ViewerMessageRepository {
             FOR SHARE
           `);
           const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
-          const eligibleBatch = dedupedBatch.filter((msg) => eligibleViewerIds.has(msg.viewerId));
+          // 第 6 輪審查 OA：清除標記過濾。必須是 FOR SHARE 之後的獨立
+          // statement——READ COMMITTED 每條 statement 新 snapshot，等鎖後
+          // 才看得到清除 tx 已 commit 的 marker；併進資格查詢的 CTE 會用
+          // 等鎖前的 snapshot 而漏掉。timestamp <= clearedAt 且頻道相符
+          // （marker.channelId null = 全部）者丟棄，不進 INSERT/聚合，
+          // 也不標 fingerprint persisted。
+          const minTimestamp = new Date(
+            Math.min(...dedupedBatch.map((msg) => new Date(msg.timestamp).getTime()))
+          );
+          const clearMarkers = await tx.$queryRaw<
+            Array<{ viewerId: string; channelId: string | null; clearedAt: Date }>
+          >(Prisma.sql`
+            SELECT "viewerId", "channelId", "clearedAt"
+            FROM viewer_message_clear_markers
+            WHERE "viewerId" IN (${Prisma.join(batchViewerIds.map((id) => Prisma.sql`${id}::text`))})
+              AND "clearedAt" >= ${minTimestamp}::timestamptz
+          `);
+          const eligibleBatch = dedupedBatch.filter(
+            (msg) =>
+              eligibleViewerIds.has(msg.viewerId) &&
+              !clearMarkers.some(
+                (marker) =>
+                  marker.viewerId === msg.viewerId &&
+                  (marker.channelId === null || marker.channelId === msg.channelId) &&
+                  new Date(msg.timestamp).getTime() <= new Date(marker.clearedAt).getTime()
+              )
+          );
           if (eligibleBatch.length === 0) {
             return null;
           }
