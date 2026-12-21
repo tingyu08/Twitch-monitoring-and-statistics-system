@@ -412,6 +412,20 @@ describe("TwurpleVideoService", () => {
       );
     });
 
+    // 第 6 輪審查 NT：Helix 不回應時 15 秒逾時往外丟，不卡住整輪同步
+    it("times out when Helix never responds (NT)", async () => {
+      jest.useFakeTimers();
+      try {
+        mockCallApi.mockReturnValueOnce(new Promise(() => {}));
+        const promise = service.syncVideos("user-1", "streamer-1");
+        const assertion = expect(promise).rejects.toThrow("Helix videos timed out");
+        await jest.advanceTimersByTimeAsync(15000);
+        await assertion;
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("logs and rethrows errors (LR)", async () => {
       mockCallApi.mockRejectedValueOnce(new Error("API failure"));
 

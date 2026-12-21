@@ -9,6 +9,37 @@ import { importTwurpleApi } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
+import { withTimeout } from "../utils/timeout.utils";
+
+// 第 6 輪審查 NT：client 為 any，withTimeout 泛型推不出型別，
+// 明確標 Helix 回應形狀避免 unknown
+interface HelixPageResponse {
+  data?: unknown;
+  pagination?: { cursor?: string };
+}
+interface ViewerVideosResponse {
+  data: Array<{
+    id: string;
+    title: string;
+    url: string;
+    thumbnailUrl: string;
+    views: number;
+    duration: string;
+    publishDate: Date;
+  }>;
+}
+interface ViewerClipsResponse {
+  data: Array<{
+    id: string;
+    creatorDisplayName: string | null;
+    title: string;
+    url: string;
+    thumbnailUrl: string;
+    views: number;
+    duration: number;
+    creationDate: Date;
+  }>;
+}
 
 export class TwurpleVideoService {
   // ApiClient 透過動態導入，使用 unknown 類型
@@ -328,16 +359,23 @@ export class TwurpleVideoService {
 
       while (page < MAX_PAGES) {
         fetchedPages++;
-        const response = await client.callApi({
-          type: "helix",
-          url: "videos",
-          query: {
-            user_id: userId,
-            type: "archive",
-            first: String(PAGE_SIZE),
-            ...(cursor ? { after: cursor } : {}),
-          },
-        });
+        // 第 6 輪審查 NT：比照 FT，Twurple 無請求逾時，Helix 不回應會卡住
+        // sync-videos 整輪循序迴圈（undici 預設約 300 秒），job 旗標打不斷
+        // await；逾時走既有 catch 往外丟，差異刪除因未 completedFetch 不執行
+        const response = await withTimeout<HelixPageResponse>(
+          client.callApi({
+            type: "helix",
+            url: "videos",
+            query: {
+              user_id: userId,
+              type: "archive",
+              first: String(PAGE_SIZE),
+              ...(cursor ? { after: cursor } : {}),
+            },
+          }),
+          15000,
+          "Helix videos timed out"
+        );
 
         const data = (response?.data || []) as Array<{
           id: string;
@@ -460,10 +498,15 @@ export class TwurpleVideoService {
       const client = await this.getClient();
 
       // 獲取最新 6 筆 Archive (過往實況)
-      const videos = await client.videos.getVideosByUser(twitchUserId, {
-        limit: 6,
-        type: "archive",
-      });
+      // 第 6 輪審查 NT：同上，viewer videos Helix 呼叫包逾時（逾時走既有 catch）
+      const videos = await withTimeout<ViewerVideosResponse>(
+        client.videos.getVideosByUser(twitchUserId, {
+          limit: 6,
+          type: "archive",
+        }),
+        15000,
+        "Helix getVideosByUser timed out"
+      );
 
       const incomingVideos = videos.data.map(
         (video: {
@@ -587,15 +630,20 @@ export class TwurpleVideoService {
 
       while (page < MAX_PAGES) {
         fetchedPages++;
-        const response = await client.callApi({
-          type: "helix",
-          url: "clips",
-          query: {
-            broadcaster_id: userId,
-            first: String(PAGE_SIZE),
-            ...(cursor ? { after: cursor } : {}),
-          },
-        });
+        // 第 6 輪審查 NT：同 videos，clips 分頁 Helix 呼叫包逾時
+        const response = await withTimeout<HelixPageResponse>(
+          client.callApi({
+            type: "helix",
+            url: "clips",
+            query: {
+              broadcaster_id: userId,
+              first: String(PAGE_SIZE),
+              ...(cursor ? { after: cursor } : {}),
+            },
+          }),
+          15000,
+          "Helix clips timed out"
+        );
 
         const data = (response?.data || []) as Array<{
           id: string;
@@ -705,9 +753,14 @@ export class TwurpleVideoService {
       const client = await this.getClient();
 
       // 獲取觀看次數最高的 6 部剪輯（Twitch API 預設按熱門排序）
-      const topClips = await client.clips.getClipsForBroadcaster(twitchUserId, {
-        limit: 6,
-      });
+      // 第 6 輪審查 NT：同上，viewer clips Helix 呼叫包逾時（逾時走既有 catch）
+      const topClips = await withTimeout<ViewerClipsResponse>(
+        client.clips.getClipsForBroadcaster(twitchUserId, {
+          limit: 6,
+        }),
+        15000,
+        "Helix getClipsForBroadcaster timed out"
+      );
 
       const incomingClips = topClips.data.map(
         (clip: {
