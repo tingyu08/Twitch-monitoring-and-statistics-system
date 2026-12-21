@@ -353,11 +353,13 @@ describe("TwurpleVideoService", () => {
 
       await service.syncVideos("user-1", "streamer-1");
 
+      // 第 6 輪審查 OJ：差異刪除加 7 天 scrapedAt 寬限（比照 clips）
       expect(prisma.video.deleteMany).toHaveBeenCalledWith({
         where: {
           streamerId: "streamer-1",
           type: "archive",
           twitchVideoId: { notIn: ["vid-1", "vid-2"] },
+          scrapedAt: { lt: expect.any(Date) },
         },
       });
     });

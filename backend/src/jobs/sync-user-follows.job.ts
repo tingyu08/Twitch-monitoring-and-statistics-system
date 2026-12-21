@@ -918,7 +918,23 @@ export class SyncUserFollowsJob {
       followStatus: "complete" as FollowedChannelsStatus,
     };
 
-    // 1. 從 Twitch 獲取追蹤名單 (使用完整 Token 資訊以支援自動刷新)
+    // 第 6 輪審查 OJ：先讀 DB 既有追蹤再抓 Twitch（比照登入路徑）。
+    // 原順序先抓 Twitch（多頁耗時）再讀 DB：抓取期間登入同步新寫入的
+    // 追蹤會被讀進 existing、又不在舊名單裡，差異刪除把剛追蹤的刪掉。
+    // 先讀 DB 後，期間新寫入者不在 existing、不會被刪；插入走
+    // ON CONFLICT DO NOTHING 重複無害。
+    // 1. 獲取目前資料庫中的追蹤記錄（只 select 需要的欄位以減少記憶體）
+    const existingFollows = await this.withDbRetry(() =>
+      prisma.userFollow.findMany({
+      where: { userId: user.id },
+      select: {
+        id: true,
+        channel: { select: { twitchChannelId: true } },
+      },
+      })
+    );
+
+    // 2. 從 Twitch 獲取追蹤名單 (使用完整 Token 資訊以支援自動刷新)
     const decryptedAccessToken = decryptToken(user.accessToken);
     const decryptedRefreshToken = user.refreshToken ? decryptToken(user.refreshToken) : "";
 
@@ -939,17 +955,6 @@ export class SyncUserFollowsJob {
     // INSERT ... ON CONFLICT 同一 statement 影響同一列兩次會整批失敗。
     const followedChannels = Array.from(
       new Map(rawFollowedChannels.map((f) => [f.broadcasterId, f])).values()
-    );
-
-    // 2. 獲取目前資料庫中的追蹤記錄（只 select 需要的欄位以減少記憶體）
-    const existingFollows = await this.withDbRetry(() =>
-      prisma.userFollow.findMany({
-      where: { userId: user.id },
-      select: {
-        id: true,
-        channel: { select: { twitchChannelId: true } },
-      },
-      })
     );
 
     const existingFollowMap = new Map(

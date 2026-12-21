@@ -126,7 +126,8 @@ export class TwurpleVideoService {
         "viewCount" = excluded."viewCount",
         duration = excluded.duration,
         url = excluded.url,
-        "publishedAt" = excluded."publishedAt"
+        "publishedAt" = excluded."publishedAt",
+        "scrapedAt" = NOW()
     `);
         })
       )
@@ -425,7 +426,11 @@ export class TwurpleVideoService {
       }
 
       // HV：差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
+      // 第 6 輪審查 OJ：比照 clips 加 7 天寬限（scrapedAt 於 upsert 時
+      // 更新為 NOW()）。分頁期間 Twitch 上有 VOD 被刪會讓 cursor 位移
+      // 跳過一支，無寬限會把還存在的 VOD 誤刪到下一輪同步才回來。
       if (completedFetch && syncedCount > 0) {
+        const graceCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_CLEANUP, () =>
           retryDatabaseOperation(() =>
             prisma.video.deleteMany({
@@ -433,6 +438,7 @@ export class TwurpleVideoService {
                 streamerId,
                 type: "archive",
                 twitchVideoId: { notIn: fetchedIds },
+                scrapedAt: { lt: graceCutoff },
               },
             })
           )
