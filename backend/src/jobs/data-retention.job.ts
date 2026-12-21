@@ -245,6 +245,16 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deletedViewerMessageCount} 則過期訊息`);
       });
 
+      // 第 6 輪審查 OF：OA 清除標記全表清理。緩衝純記憶體，7 天前的
+      // marker 不可能再擋到任何訊息；只靠下次清除順刪會永久留存。
+      await runStep("清除標記清理", async () => {
+        const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
+        const deleted = await prisma.viewerMessageClearMarker.deleteMany({
+          where: { clearedAt: { lt: sevenDaysAgo } },
+        });
+        logger.info("DataRetention", `清理了 ${deleted.count} 筆過期清除標記`);
+      });
+
       // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
       await runStep("stream_metrics 降採樣", async () => {
         const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);

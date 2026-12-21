@@ -416,6 +416,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 6 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 9 }) },
+        viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         // 第 3 輪審查 M9：匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
         // 不再事先讀清單（讀清單與 tx 之間完成的匯出會變孤兒）。
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
@@ -516,6 +517,8 @@ describe("AccountDeletionService", () => {
         },
       });
       expect(tx.extensionHeartbeatDedup.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
+      // 第 6 輪審查 OF：OA 清除標記隨刪帳一併刪除（cascade 不觸發）
+      expect(tx.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       // 第 3 輪審查 M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
       expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
       expect(tx.$queryRaw).toHaveBeenCalledWith(
@@ -615,6 +618,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -675,6 +679,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
@@ -739,6 +744,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
@@ -800,6 +806,7 @@ describe("AccountDeletionService", () => {
         viewerChannelSummary: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>

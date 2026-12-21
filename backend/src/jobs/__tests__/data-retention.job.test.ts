@@ -7,6 +7,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
     streamMetric: { findFirst: jest.fn() },
+    viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     systemSetting: { findUnique: jest.fn(), upsert: jest.fn() },
   },
 }));
@@ -182,6 +183,10 @@ describe("DataRetentionJob", () => {
         expect.objectContaining({ message: "deletion down" })
       );
       expect(dataExportService.cleanupExpiredExports).toHaveBeenCalledTimes(1);
+      // 第 6 輪審查 OF：7 天前 OA 清除標記全表清理
+      expect(prisma.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({
+        where: { clearedAt: { lt: expect.any(Date) } },
+      });
       expect(deleteSpy).toHaveBeenCalledTimes(1);
       expect(callsTouching("viewer_channel_messages")).toHaveLength(1);
       expect(callsTouching("stream_metrics")).toHaveLength(1);

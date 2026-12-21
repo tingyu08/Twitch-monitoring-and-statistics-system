@@ -496,6 +496,10 @@ export class AccountDeletionService {
         where: { viewerId },
       });
 
+      // 第 6 輪審查 OF：OA 清除標記也要刪。viewer 列只匿名化不刪，
+      // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
+      await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId } });
+
       // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
       //（檔案在 commit 後才 unlink）。第 3 輪審查 M9：tx 內 DELETE …
       // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——
