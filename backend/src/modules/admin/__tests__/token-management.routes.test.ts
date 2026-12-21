@@ -40,14 +40,6 @@ jest.mock("../../../jobs/validate-tokens.job", () => ({
   }),
 }));
 
-jest.mock("../../../services/token-management.init", () => ({
-  getTokenManagementStatus: jest.fn().mockResolvedValue({
-    authProviderCount: 3,
-    activeUserIds: ["u1", "u2"],
-    tokenStats: { active: 10, expired: 2 },
-  }),
-}));
-
 jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -69,7 +61,6 @@ import {
   validateSingleToken,
 } from "../../../jobs/validate-tokens.job";
 import { tokenValidationService } from "../../../services/token-validation.service";
-import { getTokenManagementStatus } from "../../../services/token-management.init";
 
 const app = express();
 app.use(express.json());
@@ -89,9 +80,6 @@ describe("token-management.routes", () => {
     (tokenValidationService.getTokensNeedingRefresh as jest.Mock).mockResolvedValue([
       { id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" },
     ]);
-    (getTokenManagementStatus as jest.Mock).mockResolvedValue({
-      authProviderCount: 3, activeUserIds: ["u1", "u2"], tokenStats: { active: 10, expired: 2 },
-    });
   });
 
   // ====================================================
@@ -103,11 +91,14 @@ describe("token-management.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty("tokenStats");
-      expect(res.body.data.activeProviders).toBe(3);
+      // NY：假統計欄位已移除
+      expect(res.body.data).not.toHaveProperty("activeProviders");
+      expect(res.body.data).not.toHaveProperty("activeUserIds");
     });
 
     it("returns 500 on error", async () => {
-      (getTokenManagementStatus as jest.Mock).mockRejectedValue(new Error("fail"));
+      const { getTokenStatusStats } = jest.requireMock("../../../jobs/validate-tokens.job");
+      (getTokenStatusStats as jest.Mock).mockRejectedValueOnce(new Error("fail"));
       const res = await request(app).get("/api/admin/tokens/stats");
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);

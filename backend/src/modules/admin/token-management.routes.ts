@@ -19,7 +19,6 @@ import {
   getTokenStatusStats,
   validateSingleToken,
 } from "../../jobs/validate-tokens.job";
-import { getTokenManagementStatus } from "../../services/token-management.init";
 import { logger } from "../../utils/logger";
 import { getSingleStringValue } from "../../utils/request-values";
 import { validateRequest } from "../../middlewares/validate.middleware";
@@ -34,14 +33,13 @@ const router = Router();
 router.get("/stats", async (_req: Request, res: Response) => {
   try {
     const stats = await getTokenStatusStats();
-    const managementStatus = await getTokenManagementStatus();
 
+    // 第 6 輪審查 NY：移除 activeProviders/activeUserIds 假統計
+    //（user provider 死碼移除後永遠 0/[]，且原本還重複查一次 tokenStats）
     res.json({
       success: true,
       data: {
         tokenStats: stats,
-        activeProviders: managementStatus.authProviderCount,
-        activeUserIds: managementStatus.activeUserIds,
       },
     });
   } catch (error) {
