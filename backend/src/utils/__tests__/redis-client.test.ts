@@ -259,6 +259,42 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(rc.redisGetTagVersions(["viewer:v1", "viewer:v2"])).resolves.toEqual([3, 0]);
   });
 
+  // 第 6 輪審查 OI：redisSetJsonForFill 本體測試（OE 行為：寫回失敗
+  // 不切世代）。eval 回 1=true、0=false；eval 拒絕回 false 且世代不變。
+  it("redisSetJsonForFill passes version-checked Lua args and maps result (OI)", async () => {
+    const client = rc.getRedisClient() as any;
+    client.eval.mockResolvedValueOnce(1);
+    await expect(
+      rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
+    ).resolves.toBe(true);
+    const call = client.eval.mock.calls.at(-1);
+    expect(call[1]).toBe(4); // 1 + 3n keys
+    expect(call[2]).toContain("fill-key");
+    expect(call.slice(3, 6)).toEqual([
+      "bmad:cache-tagz:g7:viewer:v1",
+      "bmad:cache-tag:viewer:v1",
+      "bmad:cache-tag-ver:viewer:v1",
+    ]);
+    expect(call.slice(6)).toEqual([60_000, 24 * 60 * 60, JSON.stringify({ v: 1 }), 60, 1, 3]);
+
+    client.eval.mockResolvedValueOnce(0);
+    await expect(
+      rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
+    ).resolves.toBe(false);
+  });
+
+  it("redisSetJsonForFill failure does not bump cache generation (OE/OI)", async () => {
+    const client = rc.getRedisClient() as any;
+    client.eval.mockRejectedValueOnce(new Error("write timeout"));
+    await expect(
+      rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [0])
+    ).resolves.toBe(false);
+    // 世代未切：之後 tag 寫入仍在 g7（OE 前會 bump 到 g8 清全叢集 L1）
+    client.eval.mockResolvedValue(1);
+    await rc.redisTagAddKeys("viewer:v1", ["fill-key"], 60);
+    expect(client.eval.mock.calls.at(-1)[2]).toBe("bmad:cache-tagz:g7:viewer:v1");
+  });
+
   it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
     const client = rc.getRedisClient() as any;
     const keys = await rc.redisTagGetKeys("tag1");
