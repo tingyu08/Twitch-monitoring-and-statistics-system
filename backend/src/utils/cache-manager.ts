@@ -322,6 +322,12 @@ export class CacheManager {
         ) {
           return value;
         }
+        // 第 6 輪審查 OG：await 期間世代 adopt 的 clearLocal 會把 token
+        // 標失效（世代 bump 不 INCR tag version，比對仍通過），不重查
+        // 就會把舊值寫回剛清完的 L1 活到 TTL。與 Lua 分支對齊重查。
+        if (token.invalidated) {
+          return value;
+        }
       } else {
         const written = await redisSetJsonForFill(
           key,

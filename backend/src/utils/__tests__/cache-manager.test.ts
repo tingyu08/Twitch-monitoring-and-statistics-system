@@ -932,6 +932,29 @@ describe("CacheManager", () => {
       expect(redisCache.get("od-hit")).toBeNull();
     });
 
+    // 第 6 輪審查 OG：命中回填的 version 重讀期間 clearLocal（世代 adopt）
+    // 標失效 token，舊值不得寫回 L1
+    it("does not backfill L1 when clearLocal invalidates during version recheck (OG)", async () => {
+      let resolveVersions!: (v: number[]) => void;
+      redisMock.redisGetTagVersions
+        .mockResolvedValueOnce([0])
+        .mockReturnValueOnce(new Promise<number[]>((resolve) => { resolveVersions = resolve; }));
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
+      const promise = redisCache.getOrSetWithTags(
+        "og-hit",
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1"]
+      );
+      // 等 fill 走到 version 重讀的 await
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+      redisCache.clearLocal();
+      resolveVersions([0]);
+      await expect(promise).resolves.toEqual({ old: true });
+      expect(redisCache.get("og-hit")).toBeNull();
+    });
+
     // 第 6 輪審查 OD：version 讀取失敗（null）fail-closed 只寫 L1、不寫 Redis
     it("writes L1 only when tag version read fails (OD)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValue(null);
