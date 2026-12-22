@@ -196,6 +196,7 @@ export class TwitchOAuthClient {
       );
       return response.data;
     } catch (error: unknown) {
+      if (error instanceof TimeoutError) throw error;
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         if (status === 400) {
@@ -223,9 +224,18 @@ export class TwitchOAuthClient {
     const byTier = { tier1: 0, tier2: 0, tier3: 0 };
     let cursor: string | undefined;
     let page = 0;
+    // PJ：整體時間上限，每頁逾時 × 100 頁最壞掛約 33 分鐘
+    const startedAt = Date.now();
+    const OVERALL_TIMEOUT_MS = 60000;
 
     try {
       do {
+        if (Date.now() - startedAt > OVERALL_TIMEOUT_MS) {
+          throw new TimeoutError(
+            "Twitch subscriptions overall timed out",
+            OVERALL_TIMEOUT_MS
+          );
+        }
         const params: Record<string, string | number | undefined> = {
           broadcaster_id: broadcasterId,
           first: 100,
@@ -266,6 +276,7 @@ export class TwitchOAuthClient {
         throw new Error(`Subscription pagination exceeded ${MAX_PAGES} pages`);
       }
     } catch (error: unknown) {
+      if (error instanceof TimeoutError) throw error;
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         if (status === 401) {
