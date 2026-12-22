@@ -6,6 +6,7 @@
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([{ remaining: false }]),
     streamMetric: { findFirst: jest.fn() },
     viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     systemSetting: { findUnique: jest.fn(), upsert: jest.fn() },
@@ -72,6 +73,7 @@ const NOW_MS = Date.parse("2026-12-11T03:25:00.000Z");
 const CUTOFF_HOUR_MS = Date.parse("2026-11-11T03:00:00.000Z");
 
 const executeRawMock = prisma.$executeRaw as unknown as jest.Mock;
+const queryRawMock = (prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw;
 const findFirstMetricMock = prisma.streamMetric.findFirst as unknown as jest.Mock;
 const findSettingMock = prisma.systemSetting.findUnique as unknown as jest.Mock;
 const upsertSettingMock = prisma.systemSetting.upsert as unknown as jest.Mock;
@@ -226,6 +228,15 @@ describe("DataRetentionJob", () => {
       expect(query.text).toContain('"timestamp" >= ?');
       // 視窗跑完才推進水印
       expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
+    });
+
+    it("第 6 輪審查 OX：視窗仍有未合併區段時不推進水印", async () => {
+      mockExecuteRaw([0]);
+      queryRawMock.mockResolvedValueOnce([{ remaining: true }]);
+
+      await new DataRetentionJob().execute();
+
+      expect(watermarkWrites()).toEqual([]);
     });
 
     it("第 6 輪審查 BT：水印已到截止整點時完全不掃 stream_metrics", async () => {

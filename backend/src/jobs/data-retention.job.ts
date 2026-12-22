@@ -104,6 +104,26 @@ export class DataRetentionJob {
         await new Promise((resolve) => setTimeout(resolve, this.BATCH_DELAY_MS));
       }
 
+      // 第 6 輪審查 OX：多實例並行同視窗時，落敗者批次刪到 0 列會
+      // 提早 break；推進水印前確認視窗內已無多列區段，否則勝者崩潰
+      // 後剩餘區段因水印越過永不降採樣。仍有剩餘就停在本視窗，
+      // 下輪重跑（SQL 冪等）。
+      const remaining = await prisma.$queryRaw<Array<{ remaining: boolean }>>(Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM stream_metrics
+          WHERE "timestamp" >= ${windowStart} AND "timestamp" < ${to}
+          GROUP BY "streamSessionId", date_trunc('hour', "timestamp")
+          HAVING count(*) > 1
+        ) AS remaining
+      `);
+      if (remaining[0]?.remaining) {
+        logger.warn(
+          "DataRetention",
+          "stream_metrics 降採樣視窗仍有未合併區段（可能他實例處理中），水印不推進"
+        );
+        break;
+      }
+
       await this.writeDownsampleWatermark(to);
       from = to;
     }
