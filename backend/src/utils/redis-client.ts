@@ -777,7 +777,9 @@ export async function redisGetTagVersions(tags: string[]): Promise<number[] | nu
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));
     // PF/PH：任一 tag 有未過期失效標記就回 null，fill/回填 fail-closed
-    const nowMs = Date.now();
+    // PI：標記 score 用 Redis TIME，這裡用 app 時鐘比對；留 5 秒容差
+    // 吸收時鐘偏移（多擋 5 秒只是多一次 miss）
+    const nowMs = Date.now() - 5000;
     for (const tag of tags) pipeline.zcount(tagInvalidationKey(tag), nowMs, "+inf");
     const results = await pipeline.exec();
     // 第 6 輪審查 OH：ioredis pipeline 單指令失敗不 throw，錯誤在
