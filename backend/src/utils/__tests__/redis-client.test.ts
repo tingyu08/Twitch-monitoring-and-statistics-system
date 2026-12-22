@@ -249,12 +249,14 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const client = rc.getRedisClient() as any;
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
+      zcount: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([[new Error("command timeout"), undefined]]),
     }));
     await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
-      exec: jest.fn().mockResolvedValue([[null, "3"], [null, null]]),
+      zcount: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([[null, "3"], [null, 0], [null, 0], [null, 0]]),
     }));
     await expect(rc.redisGetTagVersions(["viewer:v1", "viewer:v2"])).resolves.toEqual([3, 0]);
   });
@@ -264,7 +266,8 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const client = rc.getRedisClient() as any;
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
-      exec: jest.fn().mockResolvedValue([[null, "4"], [null, "1"]]),
+      zcount: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([[null, "4"], [null, 1]]),
     }));
     await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
   });

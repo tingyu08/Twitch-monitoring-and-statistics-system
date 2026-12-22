@@ -7,6 +7,7 @@
  * - TTL 支援
  */
 
+import { randomUUID } from "crypto";
 import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
 import {
@@ -718,8 +719,10 @@ export class CacheManager {
     // 第 6 輪審查 OB：先 INCR tag version，讓他實例 in-flight fill 的
     // 寫回被 Lua 擋下；刪完後再 INCR 一次，擋 INCR→DEL 空窗內讀到
     // 舊值又回填 L1 的 fill（其 version 比對會看到第二次 INCR）。
+    // PH：每次失效一筆唯一標記，漏 end 自行到期不續命
+    const markerId = randomUUID();
     if (this.redisEnabled) {
-      await redisBumpTagVersion(tag, "begin");
+      await redisBumpTagVersion(tag, "begin", markerId);
     }
 
     const localKeys = Array.from(this.tagIndex.get(tag) || []);
@@ -751,7 +754,7 @@ export class CacheManager {
     }
 
     if (this.redisEnabled) {
-      await redisBumpTagVersion(tag, "end");
+      await redisBumpTagVersion(tag, "end", markerId);
     }
 
     return keys.length;

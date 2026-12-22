@@ -1008,8 +1008,8 @@ describe("CacheManager", () => {
       await redisCache.invalidateTag("viewer:v1");
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
       // PG：PF 失效進行中計數 begin/end 順序不可交換或遺漏
-      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(1, "viewer:v1", "begin");
-      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(2, "viewer:v1", "end");
+      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(1, "viewer:v1", "begin", expect.any(String));
+      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(2, "viewer:v1", "end", expect.any(String));
     });
 
     // 第 6 輪審查 OS：onFillCommitted 只在主鍵確定寫入後呼叫，
