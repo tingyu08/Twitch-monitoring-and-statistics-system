@@ -16,7 +16,9 @@ import { Prisma } from "@prisma/client";
  *
  * - 回傳筆數（executeRaw）= 本批合併的小時區段數；不足 batchSize 代表已處理完
  * - 冪等：合併後每個區段只剩一筆，不會再被 HAVING count(*) > 1 挑中
- * - 所有子句共用同一個 snapshot，merged 讀到的是刪除前的資料，DELETE 也看不到新插入的列
+ * - 第 6 輪審查 OR：merged 只依 DELETE ... RETURNING 實際刪掉的列計算。
+ *   多實例並行同視窗時，落敗者刪到 0 列就不插入；舊寫法 merged 用自己
+ *   snapshot 計算，落敗者仍寫入重複合併列且水印推進後永不修正。
  */
 /**
  * 第 6 輪審查 BT：原本只有上界，每天每批都對整張表的歷史做 GROUP BY。
@@ -38,22 +40,21 @@ export function buildStreamMetricDownsampleSql(
       HAVING count(*) > 1
       LIMIT ${batchSize}
     ),
-    merged AS (
-      SELECT m."streamSessionId" AS session_id,
-             min(m."timestamp") AS sampled_at,
-             round(avg(m."viewerCount"))::int AS viewer_count,
-             sum(m."chatCount")::int AS chat_count
-      FROM stream_metrics m
-      JOIN target t
-        ON t.session_id = m."streamSessionId" AND t.hour = date_trunc('hour', m."timestamp")
-      WHERE m."timestamp" >= ${from} AND m."timestamp" < ${before}
-      GROUP BY m."streamSessionId", t.hour
-    ),
     removed AS (
       DELETE FROM stream_metrics m
       USING target t
       WHERE m."streamSessionId" = t.session_id AND date_trunc('hour', m."timestamp") = t.hour
         AND m."timestamp" >= ${from} AND m."timestamp" < ${before}
+      RETURNING m."streamSessionId" AS session_id, m."timestamp" AS sampled_at,
+                m."viewerCount" AS viewer_count, m."chatCount" AS chat_count
+    ),
+    merged AS (
+      SELECT session_id,
+             min(sampled_at) AS sampled_at,
+             round(avg(viewer_count))::int AS viewer_count,
+             sum(chat_count)::int AS chat_count
+      FROM removed
+      GROUP BY session_id, date_trunc('hour', sampled_at)
     )
     INSERT INTO stream_metrics (id, "streamSessionId", "timestamp", "viewerCount", "chatCount")
     SELECT gen_random_uuid()::text, session_id, sampled_at, viewer_count, chat_count

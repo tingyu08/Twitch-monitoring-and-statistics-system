@@ -216,7 +216,10 @@ describe("DataRetentionJob", () => {
       const downsampleQueries = callsTouching("stream_metrics");
       expect(downsampleQueries).toHaveLength(1);
       const [query] = downsampleQueries;
-      // SQL 參數順序：target(from, before, batch) → merged(from, before) → removed(from, before)
+      // SQL 參數順序：target(from, before, batch) → removed(from, before)
+      // OR：merged 依 removed RETURNING 計算，多實例並行不寫重複列
+      expect(query.text).toContain("RETURNING");
+      expect(query.text).toContain("FROM removed");
       expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
       expect(query.values[1]).toEqual(new Date(CUTOFF_HOUR_MS));
       expect(query.values[2]).toBe(2000);
