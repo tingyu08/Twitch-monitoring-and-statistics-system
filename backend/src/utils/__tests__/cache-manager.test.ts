@@ -1043,6 +1043,20 @@ describe("CacheManager", () => {
       expect(redisCache.get("od-hit")).toBeNull();
     });
 
+    // 第 6 輪審查 OV：tag version 讀取失敗（null）時 Redis 命中不回填 L1
+    it("does not backfill L1 when tag versions are unknown (OV)", async () => {
+      redisMock.redisGetTagVersions.mockResolvedValue(null);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
+      const result = await redisCache.getOrSetWithTags(
+        "ov-hit",
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1"]
+      );
+      expect(result).toEqual({ old: true });
+      expect(redisCache.get("ov-hit")).toBeNull();
+    });
+
     // 第 6 輪審查 OG：命中回填的 version 重讀期間 clearLocal（世代 adopt）
     // 標失效 token，舊值不得寫回 L1
     it("does not backfill L1 when clearLocal invalidates during version recheck (OG)", async () => {

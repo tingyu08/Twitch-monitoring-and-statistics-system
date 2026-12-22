@@ -75,6 +75,8 @@ export interface CacheSetOptions {
    * version 未知 fail-closed 分支與 Redis 命中回填不呼叫。
    */
   onFillCommitted?: (value: unknown) => void;
+  /** 內部用：Redis 命中回填 L1（與 factory 的 localOnly 區分，OV）。 */
+  redisBackfill?: boolean;
 }
 
 interface FillToken {
@@ -373,6 +375,11 @@ export class CacheManager {
       return value;
     }
 
+    // OV：Redis 命中回填時 tag version 未知（讀取失敗）屬 fail-open，
+    // 失效空窗舊值會不比對就回填 L1；比照 OH fail-closed 只回傳值。
+    if (options.redisBackfill && tags.length > 0 && this.redisEnabled && !token.tagVersions) {
+      return value;
+    }
     this.setInternal(key, value, ttlSeconds, tags, options);
     if (!options.localOnly) {
       options.onFillCommitted?.(value);
@@ -632,7 +639,7 @@ export class CacheManager {
             resolvePromise(
               await this.commitFill(
                 key, token, redisCached.value,
-                Math.min(ttlSeconds, redisCached.ttlSeconds), tags, { localOnly: true }
+                Math.min(ttlSeconds, redisCached.ttlSeconds), tags, { localOnly: true, redisBackfill: true }
               )
             );
             return;
@@ -650,7 +657,7 @@ export class CacheManager {
                 resolvePromise(
                   await this.commitFill(
                     key, token, waited.value,
-                    Math.min(ttlSeconds, waited.ttlSeconds), tags, { localOnly: true }
+                    Math.min(ttlSeconds, waited.ttlSeconds), tags, { localOnly: true, redisBackfill: true }
                   )
                 );
                 return;
