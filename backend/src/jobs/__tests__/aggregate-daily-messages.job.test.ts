@@ -155,6 +155,27 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(upsertCalls[1][0].update.value).toBe("2026-12-11T00:00:00.000Z");
   });
 
+  // 第 6 輪審查 OQ：先 FOR SHARE 鎖 viewers 再 DELETE agg，鎖序與清除/刪帳一致
+  it("locks viewers FOR SHARE before deleting agg rows (OQ)", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    const queryTexts = collectSqlTexts(mockTx.$queryRaw.mock.calls);
+    const shareIdx = queryTexts.findIndex((sql) => sql.includes("FOR SHARE"));
+    expect(shareIdx).toBeGreaterThanOrEqual(0);
+    expect(queryTexts[shareIdx]).toContain("UNION");
+    const firstDeleteOrder = Math.min(
+      ...mockTx.$executeRaw.mock.calls
+        .map((call, i) =>
+          collectSqlTexts([call])[0].includes("DELETE FROM")
+            ? mockTx.$executeRaw.mock.invocationCallOrder[i]
+            : Number.POSITIVE_INFINITY
+        )
+    );
+    expect(mockTx.$queryRaw.mock.invocationCallOrder[shareIdx]).toBeLessThan(firstDeleteOrder);
+  });
+
   it("advances the watermark on an empty day", async () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
     mockTx.$executeRaw.mockResolvedValue(0);
