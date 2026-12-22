@@ -1009,6 +1009,24 @@ describe("CacheManager", () => {
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
     });
 
+    // 第 6 輪審查 OS：onFillCommitted 只在主鍵確定寫入後呼叫，
+    // Lua 擋下（跨實例失效）時 staleKey 類副作用不得執行
+    it("calls onFillCommitted only after the fill is written (OS)", async () => {
+      const onFillCommitted = jest.fn();
+      redisMock.redisSetJsonForFill.mockResolvedValue(false);
+      await redisCache.getOrSetWithTags("os-blocked", async () => "old", 60, ["streamer:s1"], {
+        onFillCommitted,
+      });
+      expect(onFillCommitted).not.toHaveBeenCalled();
+
+      redisMock.redisSetJsonForFill.mockResolvedValue(true);
+      await redisCache.getOrSetWithTags("os-written", async () => "fresh", 60, ["streamer:s1"], {
+        onFillCommitted,
+      });
+      expect(onFillCommitted).toHaveBeenCalledTimes(1);
+      expect(onFillCommitted).toHaveBeenCalledWith("fresh");
+    });
+
     // 第 6 輪審查 OD：Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
     it("does not backfill L1 from Redis when tag version changed (OD)", async () => {
       redisMock.redisGetTagVersions

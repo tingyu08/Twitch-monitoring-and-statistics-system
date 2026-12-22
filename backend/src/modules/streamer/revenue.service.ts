@@ -858,11 +858,13 @@ export class RevenueService {
       CacheTTL.SHORT,
       [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW],
       {
-        // MT：staleKey 在 commitFill 通過 fill token 檢查後才寫，
-        // 失效競態下不會把舊值寫回（BU/JY 語意保留）
-        shouldCache: (value) => {
-          cacheManager.setWithTags(staleKey, value, CacheTTL.MEDIUM, [`streamer:${streamerId}`]);
-          return true;
+        // MT/OS：staleKey 在主鍵確定寫入後才寫（onFillCommitted），
+        // 跨實例失效的 version 比對擋下主鍵時 staleKey 也不寫；
+        // 讀取只讀 L1，寫入加 localOnly 不再死寫 Redis。
+        onFillCommitted: (value) => {
+          cacheManager.setWithTags(staleKey, value, CacheTTL.MEDIUM, [`streamer:${streamerId}`], {
+            localOnly: true,
+          });
         },
       }
     );

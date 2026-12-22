@@ -68,6 +68,13 @@ export interface CacheSetOptions {
    * 用於部分失敗的聚合結果：回給前端可以，但不能快取 TTL 長度。
    */
   shouldCache?: (value: unknown) => boolean;
+  /**
+   * 第 6 輪審查 OS：fill 確定寫入後才呼叫（Lua version 比對通過、
+   * 或無 Redis 的本機寫入）。shouldCache 在 version 比對前執行，
+   * 副作用寫入（如 revenue staleKey）放這裡才不會繞過跨實例失效；
+   * version 未知 fail-closed 分支與 Redis 命中回填不呼叫。
+   */
+  onFillCommitted?: (value: unknown) => void;
 }
 
 interface FillToken {
@@ -357,6 +364,7 @@ export class CacheManager {
           return value;
         }
         this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
+        options.onFillCommitted?.(value);
         return value;
       }
     } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
@@ -366,6 +374,9 @@ export class CacheManager {
     }
 
     this.setInternal(key, value, ttlSeconds, tags, options);
+    if (!options.localOnly) {
+      options.onFillCommitted?.(value);
+    }
     return value;
   }
 

@@ -94,10 +94,16 @@ describe("RevenueService", () => {
         resolver: () => Promise<unknown>,
         _ttl?: number,
         _tags?: string[],
-        options?: { shouldCache?: (value: unknown) => boolean }
+        options?: {
+          shouldCache?: (value: unknown) => boolean;
+          onFillCommitted?: (value: unknown) => void;
+        }
       ) => {
         const value = await resolver();
-        options?.shouldCache?.(value);
+        // OS：mock 模擬 fill 確定寫入，觸發 onFillCommitted
+        if (options?.shouldCache?.(value) !== false) {
+          options?.onFillCommitted?.(value);
+        }
         return value;
       }
     );
