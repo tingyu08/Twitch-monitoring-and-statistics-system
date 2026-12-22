@@ -167,10 +167,12 @@ class TwurpleHelixService {
   /**
    * 透過用戶名獲取用戶資訊
    */
+  // 第 6 輪審查 ON：以下單次 Helix 呼叫比照 FT 加 15s 逾時，
+  // Twurple 無請求逾時，半開連線會卡約 300 秒（undici headersTimeout）。
   async getUserByLogin(login: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();
-      const user = await api.users.getUserByName(login);
+      const user = await withTimeout(api.users.getUserByName(login), 15000, "Helix getUserByName timed out");
       if (!user) return null;
 
       return {
@@ -196,7 +198,7 @@ class TwurpleHelixService {
   async getUserById(id: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();
-      const user = await api.users.getUserById(id);
+      const user = await withTimeout(api.users.getUserById(id), 15000, "Helix getUserById timed out");
       if (!user) return null;
 
       return {
@@ -228,7 +230,7 @@ class TwurpleHelixService {
 
     try {
       const api = await this.getApiClient();
-      const users = await api.users.getUsersByIds(ids);
+      const users = await withTimeout(api.users.getUsersByIds(ids), 15000, "Helix getUsersByIds timed out");
 
       return users.map((user) => ({
         id: user.id,
@@ -255,7 +257,7 @@ class TwurpleHelixService {
   async getChannelInfo(broadcasterId: string): Promise<TwitchChannel | null> {
     try {
       const api = await this.getApiClient();
-      const channel = await api.channels.getChannelInfoById(broadcasterId);
+      const channel = await withTimeout(api.channels.getChannelInfoById(broadcasterId), 15000, "Helix getChannelInfoById timed out");
       if (!channel) return null;
 
       return {
@@ -282,7 +284,7 @@ class TwurpleHelixService {
   async getStream(userId: string): Promise<TwitchStream | null> {
     try {
       const api = await this.getApiClient();
-      const stream = await api.streams.getStreamByUserId(userId);
+      const stream = await withTimeout(api.streams.getStreamByUserId(userId), 15000, "Helix getStreamByUserId timed out");
       if (!stream) return null;
 
       return {
@@ -364,7 +366,7 @@ class TwurpleHelixService {
   async getFollowerCount(broadcasterId: string): Promise<number> {
     try {
       const api = await this.getApiClient();
-      const result = await api.channels.getChannelFollowerCount(broadcasterId);
+      const result = await withTimeout(api.channels.getChannelFollowerCount(broadcasterId), 15000, "Helix getChannelFollowerCount timed out");
       return result;
     } catch (error) {
       // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
@@ -544,22 +546,33 @@ class TwurpleHelixService {
       const paginator = api.channels.getFollowedChannelsPaginated(userId);
 
       let count = 0;
-      for await (const follow of paginator) {
-        yield {
-          broadcasterId: follow.broadcasterId,
-          broadcasterLogin: follow.broadcasterName.toLowerCase(),
-          broadcasterName: follow.broadcasterDisplayName,
-          followedAt: follow.followDate,
-        };
+      // ON：手動逐頁 getNext 各自包 15s 逾時，for await 無法對單頁
+      // 設逾時，一頁卡住會佔住 sync-user-follows 並行槽約 300 秒；
+      // 逾時 throw 由外層 catch 回 "error"，不誤刪追蹤。
+      for (;;) {
+        const page = await withTimeout(
+          paginator.getNext(),
+          15000,
+          "Helix getFollowedChannels page timed out"
+        );
+        if (page.length === 0) break;
+        for (const follow of page) {
+          yield {
+            broadcasterId: follow.broadcasterId,
+            broadcasterLogin: follow.broadcasterName.toLowerCase(),
+            broadcasterName: follow.broadcasterDisplayName,
+            followedAt: follow.followDate,
+          };
 
-        count += 1;
-        if (count >= MAX_FOLLOWS) {
-          // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
-          logger.warn(
-            "Twurple Helix",
-            `用戶追蹤數量超過 ${MAX_FOLLOWS}，已截斷 (user=${hashLogId(userId)})`
-          );
-          return "truncated";
+          count += 1;
+          if (count >= MAX_FOLLOWS) {
+            // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
+            logger.warn(
+              "Twurple Helix",
+              `用戶追蹤數量超過 ${MAX_FOLLOWS}，已截斷 (user=${hashLogId(userId)})`
+            );
+            return "truncated";
+          }
         }
       }
 

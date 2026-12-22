@@ -98,9 +98,10 @@ describe("TwurpleHelixService", () => {
       RefreshingAuthProvider: mockRefreshingAuthProviderCtor,
     });
 
-    mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(async function* () {
-      return;
-    });
+    // ON：paginator 改手動 getNext 逐頁
+    mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => ({
+      getNext: jest.fn().mockResolvedValue([]),
+    }));
 
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (encryptToken as jest.Mock).mockImplementation((value: string) => `enc:${value}`);
@@ -467,8 +468,15 @@ describe("TwurpleHelixService", () => {
         },
       ];
 
-      mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(async function* () {
-        yield* follows;
+      mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => {
+        let served = false;
+        return {
+          getNext: jest.fn(async () => {
+            if (served) return [];
+            served = true;
+            return follows;
+          }),
+        };
       });
 
       const firstResult = await twurpleHelixService.getFollowedChannels("user-1", undefined, tokenInfo);
@@ -742,15 +750,23 @@ describe("TwurpleHelixService", () => {
     });
 
     it("stops reading follows when MAX_FOLLOWS is reached", async () => {
-      mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(async function* () {
-        for (let i = 0; i < 2100; i += 1) {
-          yield {
-            broadcasterId: `${i}`,
-            broadcasterName: `streamer${i}`,
-            broadcasterDisplayName: `Streamer ${i}`,
-            followDate: new Date(),
-          };
-        }
+      mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => {
+        let offset = 0;
+        return {
+          getNext: jest.fn(async () => {
+            const page = Array.from({ length: 100 }, (_, j) => {
+              const i = offset + j;
+              return {
+                broadcasterId: `${i}`,
+                broadcasterName: `streamer${i}`,
+                broadcasterDisplayName: `Streamer ${i}`,
+                followDate: new Date(),
+              };
+            });
+            offset += 100;
+            return offset <= 2100 ? page : [];
+          }),
+        };
       });
 
       const result = await twurpleHelixService.getFollowedChannels("user-max", "legacy-token-1234567890123456");
@@ -758,6 +774,24 @@ describe("TwurpleHelixService", () => {
       expect(result.items).toHaveLength(2000);
       expect(result.status).toBe("truncated");
       expect(logger.warn).toHaveBeenCalled();
+    });
+
+    // 第 6 輪審查 ON：單頁 getNext 卡住逾時回 error，不誤刪追蹤
+    it("returns error status when a follows page times out", async () => {
+      jest.useFakeTimers();
+      try {
+        mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => ({
+          getNext: jest.fn(() => new Promise(() => undefined)),
+        }));
+
+        const promise = twurpleHelixService.getFollowedChannels("user-timeout", "legacy-token-1234");
+        await jest.advanceTimersByTimeAsync(15000);
+        const result = await promise;
+
+        expect(result).toEqual({ items: [], status: "error" });
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("returns empty array when paginator creation throws", async () => {
