@@ -9,7 +9,7 @@
 
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
-import { withTimeout } from "../utils/timeout.utils";
+import { TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
 import { prisma } from "../db/prisma";
@@ -319,7 +319,10 @@ export class TwurpleChatService {
           }
 
           const errorMessage = error instanceof Error ? error.message : String(error);
+          // OW：withTimeout 丟 TimeoutError（訊息 "timed out" 不含
+          // "timeout"），以型別判斷才走退避重試而非等 5 分鐘背景重試
           const isRetryable =
+            error instanceof TimeoutError ||
             errorMessage.includes("timeout") ||
             errorMessage.includes("ETIMEDOUT") ||
             errorMessage.includes("ECONNRESET") ||

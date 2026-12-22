@@ -50,6 +50,7 @@ import { importTwurpleAuth, importTwurpleChat } from "../../utils/dynamic-import
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 // 第 6 輪審查 CI：未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
@@ -493,6 +494,20 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       "Twurple Chat",
       expect.stringContaining("初始化失敗")
     );
+    await service.disconnect();
+  });
+
+  // 第 6 輪審查 OW：TimeoutError（"timed out"）須走退避重試
+  it("retries initialize on TimeoutError from addUserForToken (OW)", async () => {
+    const service = new TwurpleChatService();
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
+      .mockResolvedValueOnce(undefined);
+
+    await service.initialize(2, 1);
+
+    expect(initSpy).toHaveBeenCalledTimes(2);
     await service.disconnect();
   });
 
