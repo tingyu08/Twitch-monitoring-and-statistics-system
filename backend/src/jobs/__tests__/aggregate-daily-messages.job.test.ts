@@ -44,7 +44,17 @@ type MockTx = {
 function createMockTx(): MockTx {
   return {
     $executeRaw: jest.fn().mockResolvedValue(0),
-    $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+    // OT：依 SQL 區分 advisory lock 與 FOR SHARE 鎖查詢回傳形狀
+    $queryRaw: jest.fn(async (sqlArgs: unknown[]) => {
+      const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      if (strings.join(" ").includes("FOR SHARE")) {
+        return [
+          { id: "v1", isAnonymized: false },
+          { id: "v2", isAnonymized: true },
+        ];
+      }
+      return [{ locked: true }];
+    }),
     systemSetting: { upsert: jest.fn().mockResolvedValue({}) },
   };
 }
@@ -174,6 +184,41 @@ describe("aggregateDailyMessages (replace 模式)", () => {
         )
     );
     expect(mockTx.$queryRaw.mock.invocationCallOrder[shareIdx]).toBeLessThan(firstDeleteOrder);
+  });
+
+  // 第 6 輪審查 OT：匿名化 viewer 必須被 JS filter 擋在 INSERT 外
+  it("excludes anonymized viewers from the INSERT (OT)", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    const insertCalls = mockTx.$executeRaw.mock.calls.filter((call) =>
+      collectSqlTexts([call])[0].includes("INSERT INTO")
+    );
+    expect(insertCalls.length).toBeGreaterThan(0);
+    for (const call of insertCalls) {
+      const args = call[0] as unknown[];
+      expect(args).toContainEqual(["v1"]);
+      expect(args).not.toContainEqual(["v1", "v2"]);
+    }
+  });
+
+  it("skips INSERT when all locked viewers are anonymized (OT)", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+    mockTx.$queryRaw.mockImplementation(async (sqlArgs: unknown[]) => {
+      const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      if (strings.join(" ").includes("FOR SHARE")) {
+        return [{ id: "v2", isAnonymized: true }];
+      }
+      return [{ locked: true }];
+    });
+
+    await aggregateDailyMessages();
+
+    const sqlTexts = collectSqlTexts(mockTx.$executeRaw.mock.calls);
+    expect(sqlTexts.filter((sql) => sql.includes("DELETE FROM")).length).toBe(2);
+    expect(sqlTexts.filter((sql) => sql.includes("INSERT INTO")).length).toBe(0);
+    expect(mockTx.systemSetting.upsert).toHaveBeenCalledTimes(2);
   });
 
   it("advances the watermark on an empty day", async () => {
