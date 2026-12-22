@@ -187,6 +187,15 @@ export async function syncSubscriptionsHandler(req: AuthRequest, res: Response):
         });
         return;
       }
+      // PD：Twitch API 逾時回 504，與 revenue 同步端點一致
+      if (
+        error.message.includes("timeout") ||
+        error.message.includes("timed out") ||
+        error.message.includes("ETIMEDOUT")
+      ) {
+        res.status(504).json({ error: "Sync timeout - try again later" });
+        return;
+      }
       if (error.message.includes("Unauthorized") || error.message.includes("Forbidden")) {
         res.status(403).json({
           error: "Unable to access subscription data. Please check permissions.",

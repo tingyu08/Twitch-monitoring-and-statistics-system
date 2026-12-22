@@ -264,6 +264,7 @@ describe("StreamerController", () => {
         { msg: "No Twitch token found", status: 403 },
         { msg: "Unauthorized", status: 403 },
         { msg: "Forbidden", status: 403 },
+        { msg: "timeout of 15000ms exceeded", status: 504 }, // PD
         { msg: "Other", status: 500 },
       ];
 
