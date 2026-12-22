@@ -71,6 +71,24 @@ export async function getViewerMessageStats(
     startDate = maxRangeStart;
   }
 
+  // 第 6 輪審查 OM：daily agg 的 date 是 UTC 午夜列，快取 key 只到
+  // 日期；查詢若用帶時分的完整時間，同一 key 可對應不同涵蓋列
+  //（無 startDate 時起點 now-30d 帶時分排除起始日、BFF 午夜起點
+  // 包含起始日），互相覆蓋差一天。正規化：start ceil、end floor 到
+  // UTC 午夜（ceil 保留原實際涵蓋列，不把 30 天變 31 天），key 與
+  // 查詢一致；ceil 後 start>end（同日帶時分）夾到 end。
+  const floorUtcDay = (d: Date) =>
+    new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  endDate.setTime(floorUtcDay(endDate).getTime());
+  const startFloor = floorUtcDay(startDate);
+  startDate =
+    startFloor.getTime() === startDate.getTime()
+      ? startFloor
+      : new Date(startFloor.getTime() + 24 * 60 * 60 * 1000);
+  if (startDate > endDate) {
+    startDate = new Date(endDate.getTime());
+  }
+
   const startKey = startDate.toISOString().split("T")[0];
   const endKey = endDate.toISOString().split("T")[0];
   const cacheKey = `viewer:${viewerId}:channel:${channelId}:msgstats:${startKey}:${endKey}`;

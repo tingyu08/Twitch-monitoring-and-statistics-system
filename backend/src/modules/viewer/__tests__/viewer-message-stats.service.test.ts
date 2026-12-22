@@ -162,7 +162,31 @@ describe("getViewerMessageStats", () => {
       const diffDays = Math.round(
         (endDate.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)
       );
-      expect(diffDays).toBeCloseTo(30, 0);
+      // OM：start ceil/end floor 到 UTC 午夜，實際涵蓋 30 列、跨度 29 天
+      expect(diffDays).toBe(29);
+    });
+
+    // 第 6 輪審查 OM：帶時分的起訖正規化到 UTC 午夜，key 與查詢一致
+    it("帶時分的日期應正規化（start ceil、end floor）且 key 一致", async () => {
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
+      const { cacheManager } = jest.requireMock("../../../utils/cache-manager") as {
+        cacheManager: { getOrSetWithTags: jest.Mock };
+      };
+
+      const result = await getViewerMessageStats(
+        "viewer1",
+        "channel1",
+        "2026-01-01T15:00:00.000Z",
+        "2026-01-31T10:00:00.000Z"
+      );
+
+      const call = prisma.viewerChannelMessageDailyAgg.findMany.mock.calls[0][0];
+      expect((call.where.date.gte as Date).toISOString()).toBe("2026-01-02T00:00:00.000Z");
+      expect((call.where.date.lte as Date).toISOString()).toBe("2026-01-31T00:00:00.000Z");
+      expect(cacheManager.getOrSetWithTags.mock.calls[0][0]).toContain(
+        "msgstats:2026-01-02:2026-01-31"
+      );
+      expect(result.timeRange).toEqual({ startDate: "2026-01-02", endDate: "2026-01-31" });
     });
 
     it("startDate > endDate 時應 fallback 為最近 30 天", async () => {
