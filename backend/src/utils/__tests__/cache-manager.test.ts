@@ -825,11 +825,61 @@ describe("CacheManager", () => {
         ["viewer:v1"]
       );
       expect(refilled).toEqual({ old: true });
-      expect(redisCache.get(key)).toEqual({ old: true });
+      // OO：失效進行中開始的 fill 不寫 L1（舊值只回傳給本次呼叫者）
+      expect(redisCache.get(key)).toBeNull();
 
       resolveDelete();
       await invalidating;
       expect(redisCache.get(key)).toBeNull();
+    });
+
+    // 第 6 輪審查 OO：巢狀快取同 tag，失效空窗內外層 fill 讀到內層
+    // 舊值不得寫回（外層 key 不在失效快照、version 比對也會通過）
+    it("does not cache a fill started during invalidateTag (OO)", async () => {
+      const innerKey = "viewer:v1:channel:c1:stats:30d";
+      const outerKey = "viewer:v1:channel:c1:bff:31d";
+      redisCache.setWithTags(innerKey, { old: true }, 180, ["viewer:v1"]);
+      redisMock.redisTagGetKeys.mockResolvedValue([innerKey]);
+      // 卡在 INCR1：內層 L1 尚未清掉的空窗
+      let resolveDelete!: () => void;
+      redisMock.redisBumpTagVersion.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+      );
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+
+      const invalidating = redisCache.invalidateTag("viewer:v1");
+      await new Promise((resolve) => setImmediate(resolve));
+      // 外層 factory 讀內層 L1 舊值（失效尚未清到）
+      const outer = await redisCache.getOrSetWithTags(
+        outerKey,
+        async () => redisCache.get(innerKey) ?? { fresh: true },
+        180,
+        ["viewer:v1", "channel:c1"]
+      );
+      expect(outer).toEqual({ old: true });
+      expect(redisCache.get(outerKey)).toBeNull();
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalledWith(
+        outerKey,
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything()
+      );
+
+      resolveDelete();
+      await invalidating;
+      expect(redisCache.get(outerKey)).toBeNull();
+      // 失效完成後的新 fill 正常寫快取
+      const fresh = await redisCache.getOrSetWithTags(
+        outerKey,
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1", "channel:c1"]
+      );
+      expect(fresh).toEqual({ fresh: true });
+      expect(redisCache.get(outerKey)).toEqual({ fresh: true });
     });
 
     it("should return Redis cached value on hit", async () => {
@@ -1053,6 +1103,55 @@ describe("CacheManager", () => {
     afterEach(() => {
       redisMock.isRedisReady.mockReturnValue(false);
       redisCache.clear();
+    });
+
+    // 第 6 輪審查 OO：巢狀快取同 tag，失效空窗內外層 fill 讀到內層
+    // 舊值不得寫回（外層 key 不在失效快照、version 比對也會通過）
+    it("does not cache a fill started during invalidateTag (OO)", async () => {
+      const innerKey = "viewer:v1:channel:c1:stats:30d";
+      const outerKey = "viewer:v1:channel:c1:bff:31d";
+      redisCache.setWithTags(innerKey, { old: true }, 180, ["viewer:v1"]);
+      redisMock.redisTagGetKeys.mockResolvedValue([innerKey]);
+      // 卡在 INCR1：內層 L1 尚未清掉的空窗
+      let resolveDelete!: () => void;
+      redisMock.redisBumpTagVersion.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+      );
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+
+      const invalidating = redisCache.invalidateTag("viewer:v1");
+      await new Promise((resolve) => setImmediate(resolve));
+      // 外層 factory 讀內層 L1 舊值（失效尚未清到）
+      const outer = await redisCache.getOrSetWithTags(
+        outerKey,
+        async () => redisCache.get(innerKey) ?? { fresh: true },
+        180,
+        ["viewer:v1", "channel:c1"]
+      );
+      expect(outer).toEqual({ old: true });
+      expect(redisCache.get(outerKey)).toBeNull();
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalledWith(
+        outerKey,
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything()
+      );
+
+      resolveDelete();
+      await invalidating;
+      expect(redisCache.get(outerKey)).toBeNull();
+      // 失效完成後的新 fill 正常寫快取
+      const fresh = await redisCache.getOrSetWithTags(
+        outerKey,
+        async () => ({ fresh: true }),
+        180,
+        ["viewer:v1", "channel:c1"]
+      );
+      expect(fresh).toEqual({ fresh: true });
+      expect(redisCache.get(outerKey)).toEqual({ fresh: true });
     });
 
     it("should return Redis cached value on hit", async () => {

@@ -97,6 +97,8 @@ export class CacheManager {
   // 第 6 輪審查 AW：fill 期間若有 explicit set/delete/invalidate，舊 factory
   // 結果不得再寫回快取；pending 也要同步移除，失效後的新呼叫者不能合併到舊 fill。
   private inflightFills: Map<string, Set<FillToken>>;
+  // 第 6 輪審查 OO：進行中的 invalidateTag（tag -> 計數）
+  private activeInvalidations: Map<string, number>;
   // 第 6 輪審查 GP：delete 世代。getOrSet 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
   private keyEpochs: Map<string, number>;
@@ -118,6 +120,7 @@ export class CacheManager {
     this.keyToExpiryBucket = new Map();
     this.pendingPromises = new Map();
     this.inflightFills = new Map();
+    this.activeInvalidations = new Map();
     this.keyEpochs = new Map();
 
     this.tagIndex = new Map();
@@ -247,7 +250,16 @@ export class CacheManager {
   }
 
   private registerFill(key: string, tags: string[]): FillToken {
-    const token: FillToken = { invalidated: false, tags: [...tags], tagVersions: null };
+    // OO：失效進行中才開始的 fill，factory 可能讀到尚未清掉的內層
+    // 快取舊值（巢狀快取同 tag），且外層 key 不在失效快照內、version
+    // 比對也會通過（讀到 INCR1 後的新 version、寫回在 INCR2 前），
+    // 已刪除資料會被寫回 Redis+L1 活到 TTL。這類 fill 只回傳值、
+    // 不寫快取（token 預先標失效）。
+    const token: FillToken = {
+      invalidated: tags.some((tag) => (this.activeInvalidations.get(tag) ?? 0) > 0),
+      tags: [...tags],
+      tagVersions: null,
+    };
     const bucket = this.inflightFills.get(key) || new Set<FillToken>();
     bucket.add(token);
     this.inflightFills.set(key, bucket);
@@ -658,6 +670,21 @@ export class CacheManager {
   }
 
   async invalidateTag(tag: string): Promise<number> {
+    // OO：同步登記進行中失效，期間新開始的 fill 不寫快取（見 registerFill）
+    this.activeInvalidations.set(tag, (this.activeInvalidations.get(tag) ?? 0) + 1);
+    try {
+      return await this.invalidateTagInner(tag);
+    } finally {
+      const remaining = (this.activeInvalidations.get(tag) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.activeInvalidations.delete(tag);
+      } else {
+        this.activeInvalidations.set(tag, remaining);
+      }
+    }
+  }
+
+  private async invalidateTagInner(tag: string): Promise<number> {
     // key 尚未進 tagIndex 時也要先讓帶此 tag 的 in-flight fill 失效，
     // 不能等 redisTagGetKeys 回來才處理。
     this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
