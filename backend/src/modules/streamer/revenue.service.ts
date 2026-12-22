@@ -8,7 +8,7 @@ import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：stream
 import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { NonRetryableError } from "../../utils/non-retryable-error";
-import { withTimeout } from "../../utils/timeout.utils";
+import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   REVENUE_SHARE,
   BITS_TO_USD_RATE,
@@ -333,7 +333,11 @@ export class RevenueService {
           this.syncInFlight.delete(streamerId);
         }
         logger.error("RevenueService", `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${hashLogId(streamerId)}`);
-        throw new Error(`Subscription sync timed out after ${this.SYNC_TIMEOUT_MS}ms`);
+        // PC：整體逾時丟 TimeoutError，controller 以型別回 504（PB）
+        throw new TimeoutError(
+          `Subscription sync timed out after ${this.SYNC_TIMEOUT_MS}ms`,
+          this.SYNC_TIMEOUT_MS
+        );
       }
       throw error;
     }
