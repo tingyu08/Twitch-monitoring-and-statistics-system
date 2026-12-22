@@ -196,7 +196,6 @@ export class TwitchOAuthClient {
       );
       return response.data;
     } catch (error: unknown) {
-      if (error instanceof TimeoutError) throw error;
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         if (status === 400) {

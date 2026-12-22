@@ -190,6 +190,22 @@ describe("TwitchOAuthClient", () => {
       );
     });
 
+    // 第 6 輪審查 PK：整體逾時（PJ）第二頁開始前丟 TimeoutError
+    it("throws TimeoutError when overall budget exceeded (PJ/PK)", async () => {
+      const { TimeoutError } = await import("../../../utils/timeout.utils");
+      mockedAxios.get.mockResolvedValueOnce({
+        data: { data: [{ tier: "1000" }], pagination: { cursor: "c1" } },
+      });
+      const nowSpy = jest.spyOn(Date, "now");
+      let nowCalls = 0;
+      nowSpy.mockImplementation(() => (++nowCalls <= 2 ? 0 : 61000));
+      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toBeInstanceOf(
+        TimeoutError
+      );
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      nowSpy.mockRestore();
+    });
+
     it("should handle generic errors", async () => {
       mockedAxios.get.mockRejectedValueOnce(new Error("Network Error"));
       await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Failed to get/);

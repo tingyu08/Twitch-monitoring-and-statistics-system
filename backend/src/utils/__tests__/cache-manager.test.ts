@@ -1010,6 +1010,9 @@ describe("CacheManager", () => {
       // PG：PF 失效進行中計數 begin/end 順序不可交換或遺漏
       expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(1, "viewer:v1", "begin", expect.any(String));
       expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(2, "viewer:v1", "end", expect.any(String));
+      // PK：begin/end 必須同一 markerId，否則 ZREM 刪不到標記擋滿 30 秒
+      const bumpCalls = redisMock.redisBumpTagVersion.mock.calls;
+      expect(bumpCalls[0][2]).toBe(bumpCalls[1][2]);
     });
 
     // 第 6 輪審查 OS：onFillCommitted 只在主鍵確定寫入後呼叫，
