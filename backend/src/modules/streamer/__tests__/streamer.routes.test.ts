@@ -138,7 +138,16 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
     app.use("/api/streamer", streamerRoutes);
   });
 
-  it.each(["/me/summary", "/me/time-series", "/me/heatmap"])(
+  // PM：PL 補的四支私人端點一併納入 noCache 防回歸
+  it.each([
+    "/me/summary",
+    "/me/time-series",
+    "/me/heatmap",
+    "/me/subscription-trend",
+    "/me/game-stats",
+    "/me/videos",
+    "/me/clips",
+  ])(
     "%s responds with no-store and no private max-age",
     async (path) => {
       const res = await request(app).get(`/api/streamer${path}?range=30d`);
