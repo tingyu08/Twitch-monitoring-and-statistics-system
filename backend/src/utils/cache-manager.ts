@@ -600,7 +600,12 @@ export class CacheManager {
       resolvePromise = resolve;
       rejectPromise = reject;
     });
-    this.pendingPromises.set(key, promise as Promise<unknown>);
+    // OP：失效進行中開始的 fill（token 預先標失效）不登記 pending，
+    // 否則失效完成後的新請求會合併進來拿到已刪除舊值，違反
+    // read-your-writes；它只服務本次呼叫者。
+    if (!token.invalidated) {
+      this.pendingPromises.set(key, promise as Promise<unknown>);
+    }
 
     void (async () => {
       try {
@@ -675,6 +680,9 @@ export class CacheManager {
     try {
       return await this.invalidateTagInner(tag);
     } finally {
+      // OP：失效期間開始、快照外 key 的 fill pending 一併清掉，
+      // 失效完成後的新請求重跑 factory 不合併舊 fill。
+      this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
       const remaining = (this.activeInvalidations.get(tag) ?? 1) - 1;
       if (remaining <= 0) {
         this.activeInvalidations.delete(tag);

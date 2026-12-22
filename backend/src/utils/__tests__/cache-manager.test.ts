@@ -882,6 +882,49 @@ describe("CacheManager", () => {
       expect(redisCache.get(outerKey)).toEqual({ fresh: true });
     });
 
+    // 第 6 輪審查 OP：失效完成時外層 fill 還沒結束，新請求不得合併舊 fill
+    it("does not merge post-invalidation requests into a stale fill (OP)", async () => {
+      const outerKey = "viewer:v1:channel:c1:bff:31d";
+      let resolveBump!: () => void;
+      redisMock.redisBumpTagVersion.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveBump = resolve;
+        })
+      );
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+      let resolveFactory!: (value: { old: boolean }) => void;
+      const staleFactory = jest.fn(
+        () =>
+          new Promise<{ old: boolean }>((resolve) => {
+            resolveFactory = resolve;
+          })
+      );
+
+      const invalidating = redisCache.invalidateTag("viewer:v1");
+      await new Promise((resolve) => setImmediate(resolve));
+      const stalePromise = redisCache.getOrSetWithTags(outerKey, staleFactory, 180, [
+        "viewer:v1",
+      ]);
+      // 等 stale fill 走到 factory
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(staleFactory).toHaveBeenCalledTimes(1);
+
+      resolveBump();
+      await invalidating;
+
+      const freshFactory = jest.fn().mockResolvedValue({ fresh: true });
+      const fresh = await redisCache.getOrSetWithTags(outerKey, freshFactory, 180, [
+        "viewer:v1",
+      ]);
+      expect(freshFactory).toHaveBeenCalledTimes(1);
+      expect(fresh).toEqual({ fresh: true });
+
+      resolveFactory({ old: true });
+      // token 已失效且 L1 有新值，commitFill 回新值而非舊 factory 結果
+      await expect(stalePromise).resolves.toEqual({ fresh: true });
+      expect(redisCache.get(outerKey)).toEqual({ fresh: true });
+    });
+
     it("should return Redis cached value on hit", async () => {
       redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { cached: "from-redis" }, ttlSeconds: 30 });
 

@@ -483,16 +483,23 @@ class TwurpleHelixService {
         }
       });
 
-      await authProvider.addUserForToken(
-        {
-          accessToken: tokenInfo.accessToken,
-          refreshToken: tokenInfo.refreshToken,
-          expiresIn: tokenInfo.expiresAt
-            ? Math.floor((tokenInfo.expiresAt.getTime() - Date.now()) / 1000)
-            : null,
-          obtainmentTimestamp: Date.now(),
-        },
-        ["user:read:follows"]
+      // OP：addUserForToken 會打 token 驗證/刷新（網路請求），比照
+      // ON 包 15s 逾時，否則半開連線照樣卡住 sync 並行槽約 300 秒；
+      // 逾時由 iterateFollowedChannels 外層 catch 回 "error"。
+      await withTimeout(
+        authProvider.addUserForToken(
+          {
+            accessToken: tokenInfo.accessToken,
+            refreshToken: tokenInfo.refreshToken,
+            expiresIn: tokenInfo.expiresAt
+              ? Math.floor((tokenInfo.expiresAt.getTime() - Date.now()) / 1000)
+              : null,
+            obtainmentTimestamp: Date.now(),
+          },
+          ["user:read:follows"]
+        ),
+        15000,
+        "Helix addUserForToken timed out"
       );
 
       return this.rememberUserApiClient(

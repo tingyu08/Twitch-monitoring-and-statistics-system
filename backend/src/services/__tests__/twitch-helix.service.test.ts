@@ -794,6 +794,32 @@ describe("TwurpleHelixService", () => {
       }
     });
 
+    // 第 6 輪審查 OP：addUserForToken 卡住逾時回 error，不卡 sync 槽
+    it("returns error status when addUserForToken times out", async () => {
+      jest.useFakeTimers();
+      try {
+        mockRefreshingAuthProviderCtor.mockImplementation(() => ({
+          onRefresh: jest.fn(),
+          onRefreshFailure: jest.fn(),
+          addUserForToken: jest.fn(() => new Promise(() => undefined)),
+        }));
+        const tokenInfo = {
+          accessToken: "access-token",
+          refreshToken: "refresh-token",
+          expiresAt: new Date(Date.now() + 120_000),
+          tokenId: "token-adduser-timeout",
+        };
+
+        const promise = twurpleHelixService.getFollowedChannels("user-adduser", undefined, tokenInfo);
+        await jest.advanceTimersByTimeAsync(15000);
+        const result = await promise;
+
+        expect(result).toEqual({ items: [], status: "error" });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("returns empty array when paginator creation throws", async () => {
       mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => {
         throw new Error("paginator-failed");
