@@ -163,6 +163,7 @@ viewerApiRoutes.get(
   "/privacy/export/:jobId/download",
   noCache,
   requireAuth(["viewer"]),
+  validateRequest(schemas.getExportStatusSchema), // PN：與 status 一致驗 uuid
   privacyController.downloadExport.bind(privacyController)
 );
 
