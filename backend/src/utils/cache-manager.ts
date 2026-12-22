@@ -719,7 +719,7 @@ export class CacheManager {
     // 寫回被 Lua 擋下；刪完後再 INCR 一次，擋 INCR→DEL 空窗內讀到
     // 舊值又回填 L1 的 fill（其 version 比對會看到第二次 INCR）。
     if (this.redisEnabled) {
-      await redisBumpTagVersion(tag);
+      await redisBumpTagVersion(tag, "begin");
     }
 
     const localKeys = Array.from(this.tagIndex.get(tag) || []);
@@ -751,7 +751,7 @@ export class CacheManager {
     }
 
     if (this.redisEnabled) {
-      await redisBumpTagVersion(tag);
+      await redisBumpTagVersion(tag, "end");
     }
 
     return keys.length;

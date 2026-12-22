@@ -15,6 +15,11 @@ const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
 // 把失效前舊值寫回 Redis 擴散到所有實例（本機 fill token 只管本機）。
 const TAG_VER_PREFIX = "bmad:cache-tag-ver:";
 const TAG_VER_TTL_SECONDS = 7 * 24 * 60 * 60;
+// PF：跨實例「失效進行中」計數。OO 的 activeInvalidations 只管本機；
+// 他實例在 INCR1→INCR2 空窗開始的巢狀 fill 讀到新 version、內層命中
+// 未刪舊值，外層 Lua 比對通過把舊值寫回 Redis L2 擴散全叢集。
+const TAG_INVAL_PREFIX = "bmad:cache-tag-inval:";
+const TAG_INVAL_TTL_SECONDS = 30;
 // 舊 SET 補的 TTL：舊實例寫入的 key TTL 不會超過這個（保守取 24h），過了就沒有
 // 需要靠它失效的 key。
 const LEGACY_TAG_SET_TTL_SECONDS = 24 * 60 * 60;
@@ -760,6 +765,10 @@ function tagVersionKey(tag: string): string {
   return `${TAG_VER_PREFIX}${tag}`;
 }
 
+function tagInvalidationKey(tag: string): string {
+  return `${TAG_INVAL_PREFIX}${tag}`;
+}
+
 /** OB：讀各 tag 目前 version（缺 key = 0）。失敗回 null（未知，呼叫端 fail-closed 不寫 Redis）。 */
 export async function redisGetTagVersions(tags: string[]): Promise<number[] | null> {
   const client = getHealthyRedisClient();
@@ -767,6 +776,8 @@ export async function redisGetTagVersions(tags: string[]): Promise<number[] | nu
   try {
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));
+    // PF：任一 tag 失效進行中就回 null，fill/回填走 fail-closed
+    for (const tag of tags) pipeline.get(tagInvalidationKey(tag));
     const results = await pipeline.exec();
     // 第 6 輪審查 OH：ioredis pipeline 單指令失敗不 throw，錯誤在
     // results[i][0]。不檢查會把失敗當 version 0 回傳（fail-open），
@@ -778,6 +789,11 @@ export async function redisGetTagVersions(tags: string[]): Promise<number[] | nu
       markRedisFailure();
       return null;
     }
+    const invalidating = tags.some((_, i) => {
+      const raw = results?.[tags.length + i]?.[1] as string | null | undefined;
+      return raw ? Number(raw) > 0 : false;
+    });
+    if (invalidating) return null;
     markRedisSuccess();
     return tags.map((_, i) => {
       const raw = results?.[i]?.[1] as string | null | undefined;
@@ -791,16 +807,31 @@ export async function redisGetTagVersions(tags: string[]): Promise<number[] | nu
   }
 }
 
-/** OB：INCR tag version 並刷新 TTL（Lua 原子，避免 INCR 後掛掉留無 TTL key）。 */
-export async function redisBumpTagVersion(tag: string): Promise<void> {
+/**
+ * OB：INCR tag version 並刷新 TTL（Lua 原子，避免 INCR 後掛掉留無 TTL key）。
+ * PF：phase=begin 同步 INCR 失效進行中計數（短 TTL 防當機卡住），
+ * phase=end DECR（歸零刪 key）；無 phase 維持單純 bump。
+ */
+export async function redisBumpTagVersion(
+  tag: string,
+  phase?: "begin" | "end"
+): Promise<void> {
   const client = getClientForInvalidation();
   if (!client) return;
   try {
+    const script =
+      phase === "begin"
+        ? "local v = redis.call('INCR', KEYS[1]) redis.call('EXPIRE', KEYS[1], ARGV[1]) redis.call('INCR', KEYS[2]) redis.call('EXPIRE', KEYS[2], ARGV[2]) return v"
+        : phase === "end"
+          ? "local v = redis.call('INCR', KEYS[1]) redis.call('EXPIRE', KEYS[1], ARGV[1]) local c = redis.call('DECR', KEYS[2]) if c <= 0 then redis.call('DEL', KEYS[2]) end return v"
+          : "local v = redis.call('INCR', KEYS[1]) redis.call('EXPIRE', KEYS[1], ARGV[1]) return v";
     await client.eval(
-      "local v = redis.call('INCR', KEYS[1]) redis.call('EXPIRE', KEYS[1], ARGV[1]) return v",
-      1,
+      script,
+      2,
       tagVersionKey(tag),
-      TAG_VER_TTL_SECONDS
+      tagInvalidationKey(tag),
+      TAG_VER_TTL_SECONDS,
+      TAG_INVAL_TTL_SECONDS
     );
     markRedisSuccess();
   } catch (error) {
@@ -815,7 +846,7 @@ export async function redisBumpTagVersion(tag: string): Promise<void> {
  * OB：fill 寫回 Redis 的原子條件寫入。任一 tag version 與 fill 開始時
  * 不同（期間有人失效）就整筆不寫（回 false）；全等才 SET value 並
  * ZADD 各 tag 索引（邏輯同 TAG_ADD_SCRIPT）。
- * KEYS: [cacheKey, ...tagZKeys, ...legacyTagKeys, ...tagVersionKeys]
+ * KEYS: [cacheKey, ...tagZKeys, ...legacyTagKeys, ...tagVersionKeys, ...tagInvalidationKeys]
  * ARGV: [ttlMs, legacyTtlSeconds, json, ttlSeconds, ...expectedVersions]
  */
 export async function redisSetJsonForFill(
@@ -836,6 +867,8 @@ local n = tonumber(ARGV[5])
 for i = 1, n do
   local cur = tonumber(redis.call('GET', KEYS[1 + 2 * n + i]) or '0')
   if cur ~= tonumber(ARGV[5 + i]) then return 0 end
+  -- PF：任一 tag 失效進行中不寫回
+  if tonumber(redis.call('GET', KEYS[1 + 3 * n + i]) or '0') > 0 then return 0 end
 end
 redis.call('SET', KEYS[1], ARGV[3], 'EX', tonumber(ARGV[4]))
 local ttlMs = tonumber(ARGV[1])
@@ -857,11 +890,12 @@ return 1
   try {
     const result = await client.eval(
       script,
-      1 + tags.length * 3,
+      1 + tags.length * 4,
       cacheKey(key),
       ...tags.map((tag) => tagKey(tag)),
       ...tags.map((tag) => legacyTagKey(tag)),
       ...tags.map((tag) => tagVersionKey(tag)),
+      ...tags.map((tag) => tagInvalidationKey(tag)),
       ttl * 1000,
       LEGACY_TAG_SET_TTL_SECONDS,
       JSON.stringify(value),
