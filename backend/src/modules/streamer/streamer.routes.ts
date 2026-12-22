@@ -89,17 +89,18 @@ router.get(
 router.get(
   "/me/subscription-trend",
   requireAuth(),
+  noCache, // PL：私人統計不可進瀏覽器快取（同 DA）
   getSubscriptionTrendHandler
 );
 
 // GET /api/streamer/me/game-stats - 遊戲/分類統計
-router.get("/me/game-stats", requireAuth(), getGameStatsHandler);
+router.get("/me/game-stats", requireAuth(), noCache, getGameStatsHandler); // PL
 
 // GET /api/streamer/me/videos - VOD 列表
-router.get("/me/videos", requireAuth(), getVideosHandler);
+router.get("/me/videos", requireAuth(), noCache, getVideosHandler); // PL
 
 // GET /api/streamer/me/clips - Clips 列表
-router.get("/me/clips", requireAuth(), getClipsHandler);
+router.get("/me/clips", requireAuth(), noCache, getClipsHandler); // PL
 
 // POST /api/streamer/me/sync-subscriptions - 手動同步訂閱數據
 router.post("/me/sync-subscriptions", requireAuth(), syncSubscriptionsLimiter, syncSubscriptionsHandler);
