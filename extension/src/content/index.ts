@@ -73,9 +73,11 @@ function handleDashboardMessage(event: MessageEvent): void {
           type: "SYNC_TOKEN",
           token: data.token,
         },
-        () => {
+        (response?: { success?: boolean }) => {
           // 第 6 輪審查 DH：送達失敗（無接收端）不能回報成功
-          if (chrome.runtime?.lastError) {
+          // PA：背景明確回 success:false（格式錯/不信任來源）同樣
+          // 不能回報成功，否則前端誤顯示已連線
+          if (chrome.runtime?.lastError || response?.success !== true) {
             notifyExtensionStale();
             return;
           }

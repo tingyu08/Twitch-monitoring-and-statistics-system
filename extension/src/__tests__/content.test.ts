@@ -181,13 +181,15 @@ describe("content script dashboard bridge (DH)", () => {
     dashRuntime = {
       id: "ext-id",
       onMessage: { addListener: vi.fn() }, // 第 6 輪審查 ES：存活 ping listener
-      sendMessage: vi.fn((_message: unknown, callback?: () => void) => {
-        if (callback) {
-          callback();
-          return undefined;
+      sendMessage: vi.fn(
+        (_message: unknown, callback?: (response?: { success?: boolean }) => void) => {
+          if (callback) {
+            callback({ success: true });
+            return undefined;
+          }
+          return Promise.resolve();
         }
-        return Promise.resolve();
-      }),
+      ),
     };
     listener = undefined;
     fakeWindow = {
@@ -260,6 +262,20 @@ describe("content script dashboard bridge (DH)", () => {
       callback?.();
       dashRuntime.lastError = undefined;
     });
+
+    dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" });
+    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+  });
+
+  // 第 6 輪審查 PA：背景回 success:false 不得回報同步成功
+  it("posts STALE when SYNC_TOKEN response is success:false (PA)", async () => {
+    await importContent();
+    fakeWindow.postMessage.mockClear();
+    dashRuntime.sendMessage.mockImplementation(
+      (_message: unknown, callback?: (response?: { success?: boolean }) => void) => {
+        callback?.({ success: false });
+      }
+    );
 
     dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" });
     expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
