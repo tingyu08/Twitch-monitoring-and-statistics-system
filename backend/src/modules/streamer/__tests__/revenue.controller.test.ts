@@ -426,6 +426,18 @@ describe("RevenueController", () => {
       expect(res.status).toHaveBeenCalledWith(504);
     });
 
+    // 第 6 輪審查 PB：分頁 TimeoutError 也回 504
+    it("returns 504 when sync throws TimeoutError (PB)", async () => {
+      const { TimeoutError } = await import("../../../utils/timeout.utils");
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+        new TimeoutError("Revenue getSubscriptions page timed out", 15000)
+      );
+      const req = makeReq();
+      const res = makeRes();
+      await revenueController.syncSubscriptions(req, res);
+      expect(res.status).toHaveBeenCalledWith(504);
+    });
+
     // 第 6 輪審查 KI/KU：逾時回 504 後背景同步完成，要再清一次快取
     it("clears cache again when background sync finishes after 504 (KI)", async () => {
       jest.useFakeTimers();

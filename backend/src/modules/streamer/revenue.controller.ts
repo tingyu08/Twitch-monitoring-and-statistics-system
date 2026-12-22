@@ -11,6 +11,7 @@ import {
   BITS_TO_USD_RATE,
 } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 /**
  * 從已驗證的請求中提取 streamerId
@@ -213,7 +214,8 @@ export class RevenueController {
 
       // 更友善的錯誤訊息
       // OZ：service 的 SYNC_TIMEOUT 帶後綴說明，精確比對會落到 500
-      if (err.message?.startsWith("SYNC_TIMEOUT")) {
+      // PB：分頁/addUserForToken 的 TimeoutError 同屬同步逾時，回 504
+      if (err instanceof TimeoutError || err.message?.startsWith("SYNC_TIMEOUT")) {
         // 第 5 輪審查 AR：504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
           cacheManager.deleteRevenueCache(getStreamerId(req));
