@@ -415,6 +415,17 @@ describe("RevenueController", () => {
       );
     });
 
+    // 第 6 輪審查 OZ：service 的 SYNC_TIMEOUT 帶後綴也要回 504
+    it("returns 504 when service throws SYNC_TIMEOUT with suffix (OZ)", async () => {
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+        new Error("SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved 100 subscriptions before timeout.")
+      );
+      const req = makeReq();
+      const res = makeRes();
+      await revenueController.syncSubscriptions(req, res);
+      expect(res.status).toHaveBeenCalledWith(504);
+    });
+
     // 第 6 輪審查 KI/KU：逾時回 504 後背景同步完成，要再清一次快取
     it("clears cache again when background sync finishes after 504 (KI)", async () => {
       jest.useFakeTimers();

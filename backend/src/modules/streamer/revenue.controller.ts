@@ -190,7 +190,7 @@ export class RevenueController {
       } catch (error) {
         // 第 6 輪審查 KI：逾時回 504 後背景同步完成時再清一次快取，
         // 避免期間回填的舊值留到 TTL 到期
-        if ((error as Error).message === "SYNC_TIMEOUT") {
+        if ((error as Error).message?.startsWith("SYNC_TIMEOUT")) {
           void syncPromise.then(
             () => cacheManager.deleteRevenueCache(streamerId),
             (): void => undefined
@@ -212,7 +212,8 @@ export class RevenueController {
       const err = error as Error;
 
       // 更友善的錯誤訊息
-      if (err.message === "SYNC_TIMEOUT") {
+      // OZ：service 的 SYNC_TIMEOUT 帶後綴說明，精確比對會落到 500
+      if (err.message?.startsWith("SYNC_TIMEOUT")) {
         // 第 5 輪審查 AR：504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
           cacheManager.deleteRevenueCache(getStreamerId(req));
