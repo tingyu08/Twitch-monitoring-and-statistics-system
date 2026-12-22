@@ -43,6 +43,12 @@ const DEFAULT_DEADLINE_MS = 10000;
 const SHUTDOWN_TAIL_RESERVE_MS = 1500;
 /** 等 HTTP 關完之前，留給最後斷 DB 的時間。 */
 const PRISMA_DISCONNECT_RESERVE_MS = 500;
+/** 第 6 輪審查 OL：斷聊天上限（健康時數十 ms，3s 容一筆慢查詢）。 */
+const STOP_CHAT_CAP_MS = 3000;
+/** 第 6 輪審查 OL：斷 WebSocket 上限。 */
+const CLOSE_WS_CAP_MS = 1500;
+/** 第 6 輪審查 OL：保證留給 drain 的最少時間。 */
+const DRAIN_MIN_MS = 2000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -65,6 +71,39 @@ export async function runGracefulShutdown(
   };
   const errorDetail = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
+  // OL：前段步驟預算依總期限等比縮放（測試用小期限時不被固定保留吃光）。
+  const scale = (capMs: number, ratio: number) =>
+    Math.min(capMs, deadlineMs * ratio);
+  const stopChatCapMs = scale(STOP_CHAT_CAP_MS, 0.3);
+  const closeWsCapMs = scale(CLOSE_WS_CAP_MS, 0.15);
+  const drainMinMs = scale(DRAIN_MIN_MS, 0.2);
+  const tailReserveMs = scale(SHUTDOWN_TAIL_RESERVE_MS, 0.15);
+  const stepBudgetMs = (capMs: number, reserveAfterMs: number) =>
+    Math.max(
+      0,
+      Math.min(capMs, startedAt + deadlineMs - reserveAfterMs - Date.now())
+    );
+  // OL：步驟 2/4 比照步驟 6 以預算 race，卡住時記 ok:false 繼續，
+  // 不讓 drain/queues/$disconnect 被 force-exit 一併跳過。
+  const runStepWithBudget = async (
+    step: string,
+    budgetMs: number,
+    fn: () => Promise<void>
+  ): Promise<void> => {
+    try {
+      const result = await Promise.race([
+        fn().then((): "done" => "done"),
+        sleep(budgetMs).then((): "timeout" => "timeout"),
+      ]);
+      if (result === "timeout") {
+        record(step, false, "超過期限，繼續關閉");
+      } else {
+        record(step, true);
+      }
+    } catch (error) {
+      record(step, false, errorDetail(error));
+    }
+  };
 
   // 0. 先停止接受新心跳。已建立的 keep-alive 連線在後續步驟期間仍可能
   // 送進請求；回 503 讓 extension pending 重試，避免回 200 後遺失。
@@ -83,13 +122,15 @@ export async function runGracefulShutdown(
     record("stop-jobs", false, errorDetail(error));
   }
 
-  // 2. 斷聊天，不再收新訊息。
-  try {
-    await deps.shutdownChat();
-    record("stop-chat", true);
-  } catch (error) {
-    record("stop-chat", false, errorDetail(error));
-  }
+  // 2. 斷聊天，不再收新訊息。OL：disconnect 本身同步不卡，卡的是
+  // 分散模式 coordinator.stop() 的連串 DB 呼叫（pool timeout 各 10s），
+  // 須設上限並保證 drain 最少時間；逾時放棄的只是放鎖（鎖 TTL 到期
+  // 後他實例接手，與 force-exit 現況相同），聊天連線已先斷。
+  await runStepWithBudget(
+    "stop-chat",
+    stepBudgetMs(stopChatCapMs, closeWsCapMs + drainMinMs + tailReserveMs),
+    deps.shutdownChat
+  );
 
   // 3. 開始關 HTTP：先拿 promise，不等它——Socket.IO 連線還開著，
   // close 的 callback 現在不會跑，要等第 4 步斷掉 socket 才會完成。
@@ -99,19 +140,20 @@ export async function runGracefulShutdown(
 
   // 4. 斷 WebSocket。io.close() 會斷開所有 socket 並關掉 HTTP server，
   // 解除第 3 步的等待。
-  try {
-    await deps.shutdownGateway();
-    record("close-websocket", true);
-  } catch (error) {
-    record("close-websocket", false, errorDetail(error));
-  }
+  // OL：io.close()/Redis quit 永不 settle 時同樣不能擋 drain（此路徑
+  // 與 DB 無關，DB 健康時 drain 本可成功，卡住是真資料遺失）。
+  await runStepWithBudget(
+    "close-websocket",
+    stepBudgetMs(closeWsCapMs, drainMinMs + tailReserveMs),
+    deps.shutdownGateway
+  );
 
   // 5. 並行排乾訊息與心跳 buffer，共用同一絕對期限（開始時間 + 總期限
   // − 後段保留）；drain 自己跑超過時用 race 放行（強制退出計時器是最後
   // 防線），但 $disconnect 一定會跑到。
   const drainBudgetMs = Math.max(
     0,
-    startedAt + deadlineMs - SHUTDOWN_TAIL_RESERVE_MS - Date.now()
+    startedAt + deadlineMs - tailReserveMs - Date.now()
   );
   const drainResults = await Promise.race([
     Promise.allSettled([deps.drainMessages(drainBudgetMs), deps.drainHeartbeats(drainBudgetMs)]),
@@ -151,7 +193,10 @@ export async function runGracefulShutdown(
   // 結束、Prisma disconnect 跑不到。預算為尾段保留扣掉 DB 保留。
   const queueBudgetMs = Math.max(
     0,
-    startedAt + deadlineMs - PRISMA_DISCONNECT_RESERVE_MS - Date.now()
+    startedAt +
+      deadlineMs -
+      scale(PRISMA_DISCONNECT_RESERVE_MS, 0.05) -
+      Date.now()
   );
   try {
     const queueResult = await Promise.race([
@@ -173,7 +218,7 @@ export async function runGracefulShutdown(
   // 第 4 步處理。
   const httpWaitMs = Math.max(
     0,
-    startedAt + deadlineMs - PRISMA_DISCONNECT_RESERVE_MS - Date.now()
+    startedAt + deadlineMs - scale(PRISMA_DISCONNECT_RESERVE_MS, 0.05) - Date.now()
   );
   await Promise.race([httpClosed, sleep(httpWaitMs)]);
   try {
@@ -233,10 +278,16 @@ export function createGracefulShutdownTrigger(deps: GracefulShutdownTriggerDeps)
 
     deps
       .run()
-      .then(() => {
+      .then((result) => {
         clearTimeout(forceExitTimeout);
-        console.log(`🏁 優雅關閉完成（exit ${exitCode}）`);
-        deps.exit(exitCode);
+        // OL：任一步驟失敗（含預算逾時、drain 丟棄）一律 exit 1，
+        // 落實上方「關機流程失敗或超時一律 1」；否則步驟 race 逾時
+        // 後反而以 0 結束，監控看不到異常。
+        const steps = (result as { steps?: ShutdownStep[] } | null)?.steps;
+        const failed = steps?.some((s) => !s.ok) ?? false;
+        const finalCode = failed ? 1 : exitCode;
+        console.log(`🏁 優雅關閉完成（exit ${finalCode}）`);
+        deps.exit(finalCode);
       })
       .catch((error: unknown) => {
         console.error("❌ 優雅關閉失敗", error);

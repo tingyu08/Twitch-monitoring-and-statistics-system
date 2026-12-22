@@ -135,6 +135,22 @@ describe("runGracefulShutdown (H4)", () => {
     expect(logger.info).not.toHaveBeenCalledWith("Server", expect.stringContaining("丟棄"));
   });
 
+  // 第 6 輪審查 OL：步驟 2/4 卡住不得擋 drain 與 $disconnect。
+  it.each([
+    ["shutdownChat", "stop-chat"],
+    ["shutdownGateway", "close-websocket"],
+  ] as const)("still drains and disconnects when %s hangs", async (dep, step) => {
+    const deps = createDeps();
+    deps[dep].mockReturnValue(new Promise(() => undefined));
+
+    const { steps } = await runGracefulShutdown(deps, { deadlineMs: 1000 });
+
+    expect(steps.find((s) => s.step === step)?.ok).toBe(false);
+    expect(deps.drainMessages).toHaveBeenCalled();
+    expect(deps.drainMessages.mock.calls[0][0]).toBeGreaterThanOrEqual(200);
+    expect(deps.disconnectPrisma).toHaveBeenCalledTimes(1);
+  });
+
   it("continues past a failing step instead of aborting the shutdown", async () => {
     const deps = createDeps();
     deps.shutdownChat.mockRejectedValue(new Error("chat disconnect failed"));
@@ -202,6 +218,16 @@ describe("graceful shutdown exit codes (BQ)", () => {
     proc.emit("SIGTERM");
     await flush();
     expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  // 第 6 輪審查 OL：任一步驟失敗（含逾時）SIGTERM 也以 1 結束。
+  it("exits with 1 when a shutdown step failed", async () => {
+    const { exit, proc } = setup(() =>
+      Promise.resolve({ steps: [{ step: "stop-chat", ok: false }] })
+    );
+    proc.emit("SIGTERM");
+    await flush();
     expect(exit).toHaveBeenCalledWith(1);
   });
 
