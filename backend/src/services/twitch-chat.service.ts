@@ -467,16 +467,22 @@ export class TwurpleChatService {
     });
 
     // 添加使用者的 Token（這是可能超時的步驟）
-    await authProvider.addUserForToken(
-      {
-        accessToken,
-        refreshToken,
-        expiresIn: tokenRecord.expiresAt
-          ? Math.floor((tokenRecord.expiresAt.getTime() - Date.now()) / 1000)
-          : null,
-        obtainmentTimestamp: tokenRecord.updatedAt.getTime(),
-      },
-      ["chat"]
+    // 第 6 輪審查 OU：比照 OP 包 15s 逾時，半開連線不卡 initializing
+    // 與啟動流程約 300 秒；逾時訊息含 timeout 走既有退避重試。
+    await withTimeout(
+      authProvider.addUserForToken(
+        {
+          accessToken,
+          refreshToken,
+          expiresIn: tokenRecord.expiresAt
+            ? Math.floor((tokenRecord.expiresAt.getTime() - Date.now()) / 1000)
+            : null,
+          obtainmentTimestamp: tokenRecord.updatedAt.getTime(),
+        },
+        ["chat"]
+      ),
+      15000,
+      "Chat addUserForToken timed out"
     );
 
     // 建立 Chat Client（先 quit 舊的，避免多條連線同時收訊息重複計數）
