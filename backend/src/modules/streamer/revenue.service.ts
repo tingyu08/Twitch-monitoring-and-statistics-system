@@ -8,6 +8,7 @@ import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：stream
 import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { NonRetryableError } from "../../utils/non-retryable-error";
+import { withTimeout } from "../../utils/timeout.utils";
 import {
   REVENUE_SHARE,
   BITS_TO_USD_RATE,
@@ -501,14 +502,19 @@ export class RevenueService {
         }
       );
 
-      await authProvider.addUserForToken(
-        {
-          accessToken,
-          refreshToken,
-          expiresIn: null,
-          obtainmentTimestamp: 0,
-        },
-        ["channel:read:subscriptions"]
+      // OY：addUserForToken 會打 token 驗證/刷新，比照 OP/OU 包逾時
+      await withTimeout(
+        authProvider.addUserForToken(
+          {
+            accessToken,
+            refreshToken,
+            expiresIn: null,
+            obtainmentTimestamp: 0,
+          },
+          ["channel:read:subscriptions"]
+        ),
+        15000,
+        "Revenue addUserForToken timed out"
       );
 
       const apiClient = new ApiClient({ authProvider });
@@ -537,9 +543,11 @@ export class RevenueService {
 
     try {
       // 先嘗試快速方式：獲取第一頁來取得總數
-      const firstPage = await apiClient.subscriptions.getSubscriptions(broadcasterId, {
-        limit: 100,
-      });
+      const firstPage = await withTimeout(
+        apiClient.subscriptions.getSubscriptions(broadcasterId, { limit: 100 }),
+        15000,
+        "Revenue getSubscriptions timed out"
+      );
 
       // 如果訂閱者很少，直接計算第一頁
       if (firstPage.data.length < 100) {
@@ -554,12 +562,16 @@ export class RevenueService {
 
       const paginator = apiClient.subscriptions.getSubscriptionsPaginated(broadcasterId);
 
-      const timer = setTimeout(() => {
-        // Timer 作為安全網，主迴圈中已有時間檢查
-      }, SUBSCRIPTION_SYNC.MAX_TIME_MS);
-
-      try {
-        for await (const sub of paginator) {
+      // OY：手動逐頁 getNext 各自包 15s 逾時，for await 單頁卡住
+      // 要等 undici 約 300 秒，MAX_TIME_MS 檢查也執行不到
+      for (;;) {
+        const page = await withTimeout(
+          paginator.getNext(),
+          15000,
+          "Revenue getSubscriptions page timed out"
+        );
+        if (page.length === 0) break;
+        for (const sub of page) {
           result.total++;
           if (sub.tier === "1000") result.tier1++;
           else if (sub.tier === "2000") result.tier2++;
@@ -577,13 +589,12 @@ export class RevenueService {
               "RevenueService",
               `同步超時 (${SUBSCRIPTION_SYNC.MAX_TIME_MS}ms)，目前已獲取 ${result.total} 筆`
             );
-            throw new Error(
+            // OY：超時多為訂閱數決定性過大，佇列重試只會重打 API
+            throw new NonRetryableError(
               `SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved ${result.total} subscriptions before timeout.`
             );
           }
         }
-      } finally {
-        clearTimeout(timer);
       }
     } catch (error: unknown) {
       // 處理權限不足或 Token 無效的情況

@@ -755,11 +755,14 @@ describe("RevenueService", () => {
       addUserForToken = jest.fn().mockResolvedValue(undefined);
     }
 
+    // OY：paginator 改手動 getNext 逐頁
+    let paginatorServed = false;
     const paginator = {
-      async *[Symbol.asyncIterator]() {
-        yield { tier: "1000" };
-        yield { tier: "2000" };
-      },
+      getNext: jest.fn(async () => {
+        if (paginatorServed) return [];
+        paginatorServed = true;
+        return [{ tier: "1000" }, { tier: "2000" }];
+      }),
     };
 
     class FakeApiOk {
@@ -906,10 +909,13 @@ describe("RevenueService", () => {
       onRefresh = jest.fn();
       addUserForToken = jest.fn().mockResolvedValue(undefined);
     }
+    let served3000 = false;
     const paginator = {
-      async *[Symbol.asyncIterator]() {
-        yield { tier: "3000" };
-      },
+      getNext: jest.fn(async () => {
+        if (served3000) return [];
+        served3000 = true;
+        return [{ tier: "3000" }];
+      }),
     };
     class FakeApi {
       subscriptions = {
@@ -982,12 +988,13 @@ describe("RevenueService", () => {
       addUserForToken = jest.fn().mockResolvedValue(undefined);
     }
 
+    let servedLimit = false;
     const paginator = {
-      async *[Symbol.asyncIterator]() {
-        for (let i = 0; i < 5001; i += 1) {
-          yield { tier: "1000" };
-        }
-      },
+      getNext: jest.fn(async () => {
+        if (servedLimit) return [];
+        servedLimit = true;
+        return new Array(5001).fill({ tier: "1000" });
+      }),
     };
 
     class FakeApi {
@@ -1182,7 +1189,7 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
 
-  it("fetchSubscriptionsWithTwurple paginator branch handles unknown tier and executes timer callback", async () => {
+  it("fetchSubscriptionsWithTwurple paginator branch handles unknown tier", async () => {
     const prevId = process.env.TWITCH_CLIENT_ID;
     const prevSecret = process.env.TWITCH_CLIENT_SECRET;
     process.env.TWITCH_CLIENT_ID = "cid";
@@ -1192,10 +1199,13 @@ describe("RevenueService", () => {
       onRefresh = jest.fn();
       addUserForToken = jest.fn().mockResolvedValue(undefined);
     }
+    let servedUnknown = false;
     const paginator = {
-      async *[Symbol.asyncIterator]() {
-        yield { tier: "unknown" };
-      },
+      getNext: jest.fn(async () => {
+        if (servedUnknown) return [];
+        servedUnknown = true;
+        return [{ tier: "unknown" }];
+      }),
     };
     class FakeApi {
       subscriptions = {
@@ -1206,13 +1216,6 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
-    const timeoutSpy = jest
-      .spyOn(global, "setTimeout")
-      .mockImplementation(((cb: (...args: unknown[]) => void) => {
-        cb();
-        return 1 as unknown as NodeJS.Timeout;
-      }) as typeof setTimeout);
-
     const result = await (service as any).fetchSubscriptionsWithTwurple("bv", {
       id: "token-v",
       accessToken: "a",
@@ -1220,7 +1223,6 @@ describe("RevenueService", () => {
     });
 
     expect(result).toEqual({ total: 1, tier1: 0, tier2: 0, tier3: 0 });
-    timeoutSpy.mockRestore();
     process.env.TWITCH_CLIENT_ID = prevId;
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
