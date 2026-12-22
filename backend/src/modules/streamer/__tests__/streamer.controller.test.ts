@@ -264,7 +264,6 @@ describe("StreamerController", () => {
         { msg: "No Twitch token found", status: 403 },
         { msg: "Unauthorized", status: 403 },
         { msg: "Forbidden", status: 403 },
-        { msg: "timeout of 15000ms exceeded", status: 504 }, // PD
         { msg: "Other", status: 500 },
       ];
 
@@ -278,6 +277,19 @@ describe("StreamerController", () => {
         );
         expect(statusMock).toHaveBeenLastCalledWith(pair.status);
       }
+    });
+
+    // 第 6 輪審查 PE：client 逾時丟 TimeoutError，controller 回 504
+    it("returns 504 on TimeoutError (PE)", async () => {
+      const { TimeoutError } = await import("../../../utils/timeout.utils");
+      (SubService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValueOnce(
+        new TimeoutError("Twitch subscriptions request timed out", 20000)
+      );
+      await StreamerController.syncSubscriptionsHandler(
+        mockReq as AuthRequest,
+        mockRes as Response
+      );
+      expect(statusMock).toHaveBeenLastCalledWith(504);
     });
 
     it("returns TWITCH_REAUTH_REQUIRED code when Twitch token is missing", async () => {

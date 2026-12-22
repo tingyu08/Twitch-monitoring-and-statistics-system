@@ -1,5 +1,6 @@
 import axios from "axios";
 import { env } from "../../config/env";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 const OAUTH_REQUEST_TIMEOUT_MS = Number(process.env.TWITCH_OAUTH_TIMEOUT_MS || 20000);
 const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(
@@ -275,6 +276,14 @@ export class TwitchOAuthClient {
         }
         if (status === 429) {
           throw new Error("Rate limit exceeded: Please try again later");
+        }
+        // PE：逾時保留型別，controller 才能回 504（PD 字串比對被
+        // 下面的通用訊息改寫掉，正式路徑永遠比不到）
+        if (!error.response && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
+          throw new TimeoutError(
+            "Twitch subscriptions request timed out",
+            OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS
+          );
         }
       }
       throw new Error("Failed to get broadcaster subscriptions from Twitch");

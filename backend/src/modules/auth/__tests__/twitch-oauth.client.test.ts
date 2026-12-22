@@ -177,6 +177,19 @@ describe("TwitchOAuthClient", () => {
       await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Rate limit/);
     });
 
+    // 第 6 輪審查 PE：axios 逾時丟 TimeoutError，不被通用訊息吞掉
+    it("throws TimeoutError on axios timeout (PE)", async () => {
+      const { TimeoutError } = await import("../../../utils/timeout.utils");
+      mockedAxios.get.mockRejectedValueOnce({
+        isAxiosError: true,
+        code: "ECONNABORTED",
+        message: "timeout of 20000ms exceeded",
+      });
+      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toBeInstanceOf(
+        TimeoutError
+      );
+    });
+
     it("should handle generic errors", async () => {
       mockedAxios.get.mockRejectedValueOnce(new Error("Network Error"));
       await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Failed to get/);

@@ -4,6 +4,7 @@ import { getStreamerSummary, getStreamerTimeSeries, getStreamerHeatmap } from ".
 import { getSubscriptionTrend, syncSubscriptionSnapshot } from "./subscription-sync.service";
 import { streamerLogger } from "../../utils/logger";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 export async function getSummaryHandler(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -187,12 +188,8 @@ export async function syncSubscriptionsHandler(req: AuthRequest, res: Response):
         });
         return;
       }
-      // PD：Twitch API 逾時回 504，與 revenue 同步端點一致
-      if (
-        error.message.includes("timeout") ||
-        error.message.includes("timed out") ||
-        error.message.includes("ETIMEDOUT")
-      ) {
+      // PD/PE：Twitch API 逾時回 504，與 revenue 同步端點一致
+      if (error instanceof TimeoutError) {
         res.status(504).json({ error: "Sync timeout - try again later" });
         return;
       }
