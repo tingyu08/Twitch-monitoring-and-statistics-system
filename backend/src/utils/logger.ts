@@ -57,6 +57,9 @@ function redactObjectArg(arg: Record<string, unknown>): Record<string, unknown> 
       result[key] = "[REDACTED]";
     } else if (typeof value === "string") {
       result[key] = redactSecrets(value);
+    } else if (value instanceof Error) {
+      // QX：巢狀 Error 走 normalizeError，避免 inspect 印出 config.headers
+      result[key] = normalizeError(value, 0);
     } else {
       result[key] = value;
     }

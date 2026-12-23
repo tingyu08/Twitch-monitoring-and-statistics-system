@@ -57,7 +57,7 @@ export class ViewerMessageStatsController {
       const result = await getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr);
 
       const totalTime = Date.now() - startTime;
-      logger.debug("ViewerMessageStats", `Stats retrieved in ${totalTime}ms for viewer ${viewerId}, channel ${channelId}`);
+      logger.debug("ViewerMessageStats", `Stats retrieved in ${totalTime}ms`);
 
       return res.json(result);
     } catch (error) {
