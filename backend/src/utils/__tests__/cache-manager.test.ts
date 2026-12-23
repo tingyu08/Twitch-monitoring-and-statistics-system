@@ -1117,8 +1117,9 @@ describe("CacheManager", () => {
       expect(redisCache.get("og-hit")).toBeNull();
     });
 
-    // 第 6 輪審查 OD：version 讀取失敗（null）fail-closed 只寫 L1、不寫 Redis
-    it("writes L1 only when tag version read fails (OD)", async () => {
+    // 第 6 輪審查 OD/QI：version 未知（失效進行中/讀取失敗）fail-closed，
+    // L1 與 Redis 都不寫，避免巢狀 fill 舊值留滿 TTL
+    it("writes neither L1 nor Redis when tag version unknown (OD/QI)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValue(null);
       redisMock.redisSetJsonForFill.mockClear();
       const result = await redisCache.getOrSetWithTags(
@@ -1128,7 +1129,7 @@ describe("CacheManager", () => {
         ["viewer:v1"]
       );
       expect(result).toBe("v");
-      expect(redisCache.get("od-null")).toBe("v");
+      expect(redisCache.get("od-null")).toBeNull();
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
     });
 

@@ -178,6 +178,8 @@ export class CacheManager {
 
     // 如果單個項目超過最大記憶體限制的 25%，拒絕快取 (Zeabur 免費層優化)
     if (size > this.maxMemoryBytes * 0.25) {
+      // QI：拒絕寫入前先移除同 key 舊值，呼叫端以為已覆寫時不續供舊值
+      this.removeLocal(key);
       logger.warn(
         "Cache",
         `Item too large to cache: ${redactCacheKeyForLog(key)} (${(size / 1024 / 1024).toFixed(2)}MB)`
@@ -373,8 +375,8 @@ export class CacheManager {
         return value;
       }
     } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
-      // version 未知：不寫 Redis（避免蓋掉他實例失效），只寫 L1
-      this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
+      // QI：version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
+      // 否則巢狀 fill 讀到他實例失效中的舊值會在 L1 留滿 TTL（隱私）
       return value;
     }
 

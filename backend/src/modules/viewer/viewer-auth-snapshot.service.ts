@@ -83,19 +83,22 @@ export async function getViewerAuthSnapshotByTwitchUserId(
  * 600 秒 snapshot；numeric key 本身快取 60 秒且只存本機。
  */
 export async function getViewerTokenVersion(viewerId: string): Promise<number | null> {
-  return cacheManager.getOrSetWithTags<number | null>(
+  // QI：null 無法被 get() 與 miss 區分，用 -1 sentinel 負快取已刪 viewer，
+  // 避免持未過期 JWT 的已刪帳號每請求打 DB
+  const version = await cacheManager.getOrSetWithTags<number>(
     getViewerTokenVersionCacheKey(viewerId),
     async () => {
       const viewer = await prisma.viewer.findUnique({
         where: { id: viewerId },
         select: { tokenVersion: true },
       });
-      return viewer?.tokenVersion ?? null;
+      return viewer?.tokenVersion ?? -1;
     },
     60,
     [`viewer:${viewerId}`, CacheTags.AUTH_TOKEN_VERSION],
     { localOnly: true }
   );
+  return version === -1 ? null : version;
 }
 
 /**
