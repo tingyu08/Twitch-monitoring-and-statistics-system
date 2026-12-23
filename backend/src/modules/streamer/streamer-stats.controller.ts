@@ -195,6 +195,18 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
       take: 6, // 最多 6 部
     });
 
+    // QV：查無影片時確認頻道存在，不存在回 404（與其他公開端點一致）
+    if (videos.length === 0) {
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { id: true },
+      });
+      if (!channel) {
+        res.status(404).json({ error: "Channel not found" });
+        return;
+      }
+    }
+
     res.json({
       data: videos,
       total: videos.length,
@@ -240,6 +252,17 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
       },
       take: 6, // 最多 6 部
     });
+
+    if (clips.length === 0) {
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { id: true },
+      });
+      if (!channel) {
+        res.status(404).json({ error: "Channel not found" });
+        return;
+      }
+    }
 
     res.json({
       data: clips,

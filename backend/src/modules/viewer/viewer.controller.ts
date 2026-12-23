@@ -93,7 +93,9 @@ export class ViewerController {
         return res.status(400).json({ error: "Date range must not exceed 365 days" });
       }
     } else {
-      days = parseInt(getStringWithDefault(req.query.days, "30"), 10);
+      // QV：與 revenue QL 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
+      const daysRaw = getStringWithDefault(req.query.days, "30");
+      days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
       if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
         return res.status(400).json({ error: "days must be between 1 and 365" });
       }
@@ -152,7 +154,8 @@ export class ViewerController {
 
     // 解析查詢參數：第 6 輪審查 BE，自訂範圍必須傳 startDate/endDate，
     // 只傳 days 會把過去範圍顯示成最近 N 天。
-    const days = parseInt(getStringWithDefault(req.query.days, "30"), 10);
+    const daysRaw = getStringWithDefault(req.query.days, "30");
+    const days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
     const startDateQuery = getSingleStringValue(req.query.startDate);
     const endDateQuery = getSingleStringValue(req.query.endDate);
     let customStart: Date | undefined;
