@@ -18,6 +18,7 @@ interface AuthContextType {
   user: UserInfo | null;
   loading: boolean;
   error: string | null;
+  authUnknown: boolean;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   isStreamer: boolean;
@@ -45,6 +46,7 @@ export function AuthProvider({
   const [user, setUser] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [authUnknown, setAuthUnknown] = useState(false);
 
   // P0 Fix: 防止重複初始化
   const isInitializedRef = useRef(false);
@@ -101,6 +103,7 @@ export function AuthProvider({
         return;
       }
 
+      setAuthUnknown(false);
       setUser(userData);
       isInitializedRef.current = true;
     } catch (err) {
@@ -114,24 +117,21 @@ export function AuthProvider({
           : err instanceof TypeError ||
             (err instanceof Error && err.message.startsWith("Request timed out"));
       if (authStillCurrent && transient) {
-        // RV：暫時無法確認身分不當登出，保持 loading 並背景重抓
+        // RV/RY：暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
         setError(err instanceof Error ? err.message : "Failed to fetch user");
-        isFetchingRef.current = false;
+        setAuthUnknown(true);
         const retryAfterMs =
           err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
         setTimeout(() => void fetchUser(), Math.min(Math.max(retryAfterMs, 15000), 120000));
         return;
       }
-      if (authStillCurrent) {
+      if (authStillCurrent && !transient) {
+        setAuthUnknown(false);
         setError(err instanceof Error ? err.message : "Failed to fetch user");
         setUser(null);
       }
     } finally {
-      if (!isFetchingRef.current) {
-        // transient 重試路徑保持 loading
-      } else {
-        setLoading(false);
-      }
+      setLoading(false);
       isFetchingRef.current = false;
     }
   };
@@ -188,6 +188,7 @@ export function AuthProvider({
         user,
         loading,
         error,
+        authUnknown,
         logout,
         refresh: fetchUser,
         isStreamer,

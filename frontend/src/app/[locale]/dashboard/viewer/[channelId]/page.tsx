@@ -48,7 +48,7 @@ export default function ViewerChannelStatsPage() {
 
   const router = useRouter();
 
-  const { user, loading: authLoading } = useAuthSession();
+  const { user, loading: authLoading, authUnknown } = useAuthSession();
 
   const [selectedStream, setSelectedStream] = useState<ViewerTrendPoint | null>(null);
 
@@ -132,10 +132,10 @@ export default function ViewerChannelStatsPage() {
 
   // 重定向未登入使用者
   useEffect(() => {
-    if (!authLoading && !user) {
+    if (!authLoading && !user && !authUnknown) {
       router.push("/");
     }
-  }, [authLoading, user, router]);
+  }, [authLoading, user, authUnknown, router]);
 
   const handleRangeChange = (newRange: TimeRange) => {
     setRangeError(null);

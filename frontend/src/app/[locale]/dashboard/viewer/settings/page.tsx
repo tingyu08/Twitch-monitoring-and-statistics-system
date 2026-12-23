@@ -70,7 +70,7 @@ export default function ViewerSettingsPage() {
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
-  const { user, loading, logout } = useAuthSession();
+  const { user, loading, authUnknown, logout } = useAuthSession();
   const [revoking, setRevoking] = useState(false); // Kept for legacy compatibility if needed
 
   // States merged from PrivacySettingsPage
@@ -122,10 +122,10 @@ export default function ViewerSettingsPage() {
   }, []);
 
   useEffect(() => {
-    if (!loading && !user) {
+    if (!loading && !user && !authUnknown) {
       router.replace("/");
     }
-  }, [loading, user, router]);
+  }, [loading, user, authUnknown, router]);
 
   // 載入設定
   useEffect(() => {

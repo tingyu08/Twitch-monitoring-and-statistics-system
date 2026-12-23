@@ -32,7 +32,7 @@ export default function ViewerDashboardPage() {
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
-  const { user, loading: authLoading, logout } = useAuthSession();
+  const { user, loading: authLoading, authUnknown, logout } = useAuthSession();
   const queryClient = useQueryClient();
 
   // P1 優化：使用 React Query 管理頻道資料，自動處理快取和去重
@@ -60,10 +60,10 @@ export default function ViewerDashboardPage() {
 
   // 重定向未登入使用者
   useEffect(() => {
-    if (!authLoading && !user) {
+    if (!authLoading && !user && !authUnknown) {
       router.push("/");
     }
-  }, [authLoading, user, router]);
+  }, [authLoading, user, authUnknown, router]);
 
   // WebSocket 事件監聽（只處理開台/關台事件，觀眾數由 React Query 輪詢）
   useEffect(() => {

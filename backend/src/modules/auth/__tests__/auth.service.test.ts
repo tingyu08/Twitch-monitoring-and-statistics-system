@@ -257,7 +257,7 @@ describe("auth.service", () => {
       expect(encryptToken).toHaveBeenCalledWith("refresh-token");
       // 第 6 輪審查 FA：互動式 tx + 資格鎖（viewer 先、streamer 後）
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-        maxWait: 5000,
+        maxWait: 6000,
         timeout: 15000,
       });
       expect(lockViewerEligible).toHaveBeenCalledWith(expect.anything(), "viewer-1");

@@ -71,7 +71,7 @@ export default function StreamerDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const router = useRouter();
-  const { logout, user: authUser, loading: authLoading } = useAuthSession();
+  const { logout, user: authUser, loading: authLoading, authUnknown } = useAuthSession();
   const { mutate } = useSWRConfig();
 
   const [chartRange, setChartRange] = useState<ChartRange>("30d");
@@ -129,6 +129,7 @@ export default function StreamerDashboard() {
     }
 
     if (!authUser) {
+      if (authUnknown) return;
       setError(t("dashboardFetchFailed"));
       setLoading(false);
       setTimeout(() => router.push("/"), 1500);
@@ -146,7 +147,7 @@ export default function StreamerDashboard() {
     setError(t("dashboardNotStreamer"));
     setLoading(false);
     setTimeout(() => router.push("/"), 1500);
-  }, [authLoading, authUser, router, t]);
+  }, [authLoading, authUser, authUnknown, router, t]);
 
   useEffect(() => {
     if (!user) return;
