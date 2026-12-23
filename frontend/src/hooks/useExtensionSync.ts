@@ -74,7 +74,18 @@ export function useExtensionSync(userId: string | null) {
     if (syncInFlightRef.current) return;
     // 換帳號不受最小間隔限制，否則新帳號 token 會被擋下
     const sameUser = lastSyncUserIdRef.current === userIdRef.current;
-    if (sameUser && Date.now() - lastSyncAtRef.current < 10_000) return;
+    if (sameUser && Date.now() - lastSyncAtRef.current < 10_000) {
+      // PX：被最小間隔擋下時排延遲同步（重裝 extension 後 READY 在
+      // 10 秒內被丟掉會一直未登入），間隔結束後補做一次
+      if (!retryTimerRef.current) {
+        const wait = 10_000 - (Date.now() - lastSyncAtRef.current);
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (mountedRef.current && userIdRef.current) void syncToExtension();
+        }, wait);
+      }
+      return;
+    }
     syncInFlightRef.current = true;
     lastSyncAtRef.current = Date.now();
     lastSyncUserIdRef.current = userIdRef.current;
@@ -89,6 +100,7 @@ export function useExtensionSync(userId: string | null) {
         lastSyncAtRef.current = 0;
         if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
         retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
           if (mountedRef.current && userIdRef.current) void syncToExtension();
         }, delay);
       }
@@ -166,6 +178,19 @@ export function useExtensionSync(userId: string | null) {
         if (wasInstalled && userIdRef.current) {
           retryAttemptRef.current = 0; // MY：新一輪同步重置重試
           void syncToExtension();
+        }
+      }
+
+      if (event.data?.type === "BMAD_SYNC_FAILED") {
+        // PX：背景拒收 token，走退避重試（重新整理解決不了）
+        if (userIdRef.current && retryAttemptRef.current < 5 && !retryTimerRef.current) {
+          const delay = Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000);
+          retryAttemptRef.current += 1;
+          lastSyncAtRef.current = 0;
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (mountedRef.current && userIdRef.current) void syncToExtension();
+          }, delay);
         }
       }
 

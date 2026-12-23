@@ -75,10 +75,14 @@ function handleDashboardMessage(event: MessageEvent): void {
         },
         (response?: { success?: boolean }) => {
           // 第 6 輪審查 DH：送達失敗（無接收端）不能回報成功
-          // PA：背景明確回 success:false（格式錯/不信任來源）同樣
-          // 不能回報成功，否則前端誤顯示已連線
-          if (chrome.runtime?.lastError || response?.success !== true) {
+          if (chrome.runtime?.lastError) {
             notifyExtensionStale();
+            return;
+          }
+          // PA/PX：背景明確回 success:false（拒收）不能回報成功；
+          // 與 runtime 失效分開通知，前端走重試而非提示重新整理
+          if (response?.success !== true) {
+            window.postMessage({ type: "BMAD_SYNC_FAILED" }, event.origin);
             return;
           }
           // P0 Security: Use specific origin instead of "*"

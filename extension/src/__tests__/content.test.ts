@@ -268,7 +268,7 @@ describe("content script dashboard bridge (DH)", () => {
   });
 
   // 第 6 輪審查 PA：背景回 success:false 不得回報同步成功
-  it("posts STALE when SYNC_TOKEN response is success:false (PA)", async () => {
+  it("posts SYNC_FAILED (not STALE) when SYNC_TOKEN response is success:false (PA/PX)", async () => {
     await importContent();
     fakeWindow.postMessage.mockClear();
     dashRuntime.sendMessage.mockImplementation(
@@ -278,7 +278,7 @@ describe("content script dashboard bridge (DH)", () => {
     );
 
     dispatch({ type: "BMAD_SYNC_TOKEN", token: "jwt" });
-    expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
+    expect(postedTypes()).toEqual(["BMAD_SYNC_FAILED"]);
   });
 
   it("posts STALE when LOGOUT throws synchronously", async () => {
