@@ -66,7 +66,10 @@ export async function getViewerMessageStats(
     startDate = fallbackStartDate;
   }
 
-  const maxRangeStart = new Date(endDate.getTime() - MAX_RANGE_DAYS * 24 * 60 * 60 * 1000);
+  const endMidnight = new Date(
+    Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate())
+  );
+  const maxRangeStart = new Date(endMidnight.getTime() - MAX_RANGE_DAYS * 24 * 60 * 60 * 1000);
   if (startDate < maxRangeStart) {
     startDate = maxRangeStart;
   }

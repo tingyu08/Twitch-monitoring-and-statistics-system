@@ -672,7 +672,7 @@ export class RevenueService {
       throw new Error(`Days must be between ${QUERY_LIMITS.MIN_DAYS} and ${QUERY_LIMITS.MAX_DAYS}`);
     }
 
-    const effectiveDays = Math.min(days, 90);
+    const effectiveDays = days;
 
     // 使用快取（5 分鐘 TTL）
     return cacheManager.getOrSetWithTags(
@@ -747,7 +747,7 @@ export class RevenueService {
       throw new Error(`Days must be between ${QUERY_LIMITS.MIN_DAYS} and ${QUERY_LIMITS.MAX_DAYS}`);
     }
 
-    const effectiveDays = Math.min(days, 90);
+    const effectiveDays = days;
 
     // 使用快取（5 分鐘 TTL）
     return cacheManager.getOrSetWithTags(

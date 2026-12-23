@@ -7,7 +7,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { isViewer } from "@/lib/api/auth";
 import { viewerApi } from "@/lib/api/viewer";
-import { httpClient } from "@/lib/api/httpClient";
+import { fetchWithRefresh, httpClient } from "@/lib/api/httpClient";
 
 // 隱私設定類別定義 (Simplified for i18n)
 // 第 3 輪審查 H1：只有 collectDailyWatchTime 與 collectChatMessages 真的有
@@ -326,9 +326,30 @@ export default function ViewerSettingsPage() {
   };
 
   // 下載匯出檔案
-  const handleDownload = () => {
-    if (exportStatus.jobId) {
-      window.open(`/api/viewer/privacy/export/${exportStatus.jobId}/download`, "_blank");
+  const handleDownload = async () => {
+    if (!exportStatus.jobId) return;
+    try {
+      const res = await fetchWithRefresh(
+        `/api/viewer/privacy/export/${exportStatus.jobId}/download`,
+        { credentials: "include" }
+      );
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 410) {
+          setExportStatus({ isExporting: false });
+        }
+        throw new Error("Download failed");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "viewer-data-export.zip";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
     }
   };
 
