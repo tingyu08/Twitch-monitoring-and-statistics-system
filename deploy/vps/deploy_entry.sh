@@ -133,6 +133,14 @@ extract_release() {
         rm -rf "$RELEASE.tmp"
         exit 1
     fi
+    # QJ：先在 tmp 驗證 REVISION 完整性，通過才換掉上一份完整 release，
+    # 截斷的 tar 不蓋掉手動重新部署用的舊版
+    revision=$(head -n 1 "$RELEASE.tmp/REVISION" 2>/dev/null || true)
+    if ! printf '%s' "$revision" | grep -Eq '^[0-9a-f]{40}$'; then
+        log "REVISION 格式不符，release 可能不完整，拒絕部署"
+        rm -rf "$RELEASE.tmp"
+        exit 1
+    fi
     rm -rf "$RELEASE"
     mv "$RELEASE.tmp" "$RELEASE"
 }
@@ -145,14 +153,7 @@ main() {
 
     extract_release
 
-    # 第 6 輪審查 LV：REVISION 是完整性標記（git archive --add-file 排在最後），
-    # 缺失或非 40 碼 hex 代表 tar 可能被截斷，拒絕部署且不動 SRC。
-    # 驗證原始第一行，不先過濾字元；log 不寫原值。
-    revision=$(head -n 1 "$RELEASE/REVISION" 2>/dev/null || true)
-    if ! printf '%s' "$revision" | grep -Eq '^[0-9a-f]{40}$'; then
-        log "REVISION 格式不符，release 可能不完整，拒絕部署"
-        exit 1
-    fi
+    # 第 6 輪審查 LV/QJ：REVISION 完整性已在 extract_release 於 tmp 驗證
     log "開始部署 $revision"
 
     cd "$APP"
