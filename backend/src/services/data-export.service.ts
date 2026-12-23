@@ -246,16 +246,15 @@ export class DataExportService {
     try {
       downloadPath = await this.generateExport(job.viewerId, job.id);
 
-      await prisma.$transaction([
-        prisma.exportJob.update({
-          where: { id: job.id },
-          data: {
-            status: "completed",
-            downloadPath,
-            errorMessage: null,
-          },
-        }),
-        prisma.privacyAuditLog.create({
+      // RM：完成更新帶 status='processing' 條件，清除訊息已失效的
+      // job 不被標回 completed（舊檔含已刪資料）
+      const completed = await prisma.$transaction(async (tx) => {
+        const updated = await tx.exportJob.updateMany({
+          where: { id: job.id, status: "processing" },
+          data: { status: "completed", downloadPath, errorMessage: null },
+        });
+        if (updated.count === 0) return false;
+        await tx.privacyAuditLog.create({
           data: {
             viewerId: job.viewerId,
             action: "data_exported",
@@ -264,8 +263,13 @@ export class DataExportService {
               expiresAt: job.expiresAt.toISOString(),
             }),
           },
-        }),
-      ]);
+        });
+        return true;
+      });
+      if (!completed) {
+        await unlinkBestEffort(downloadPath);
+        return;
+      }
     } catch (error) {
       if (isRecordNotFoundError(error)) {
         if (downloadPath) {

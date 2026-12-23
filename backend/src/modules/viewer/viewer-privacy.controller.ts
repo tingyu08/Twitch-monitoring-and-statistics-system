@@ -145,11 +145,32 @@ const clearMessageData = async (
         data: { messageCount: 0 },
       });
 
-      return { messages: deletedMessages.count, aggregations: deletedAggs.count };
+      // RM：既有匯出 ZIP 含已刪資料，一併失效（commit 後刪檔）
+      const exportJobs = await tx.exportJob.findMany({
+        where: { viewerId, status: { in: ["completed", "processing"] } },
+        select: { id: true, downloadPath: true },
+      });
+      if (exportJobs.length > 0) {
+        await tx.exportJob.updateMany({
+          where: { id: { in: exportJobs.map((j) => j.id) } },
+          data: { status: "expired", downloadPath: null, errorMessage: "資料已清除，請重新匯出" },
+        });
+      }
+
+      return {
+        messages: deletedMessages.count,
+        aggregations: deletedAggs.count,
+        exportPaths: exportJobs
+          .map((j) => j.downloadPath)
+          .filter((p): p is string => Boolean(p)),
+      };
     },
     { maxWait: 5000, timeout: 15000 }
   );
 
+  for (const exportPath of result.exportPaths) {
+    await fs.promises.unlink(exportPath).catch((): void => undefined);
+  }
   return { messages: preDeleted + result.messages, aggregations: result.aggregations };
 };
 

@@ -354,8 +354,8 @@ async function updateChannelsWithChanges(
               ${update.twitchId}::text,
               ${isLiveValue}::boolean,
               ${update.viewerCount}::integer,
-              ${update.title || null}::text,
-              ${update.gameName || null}::text,
+              ${update.isLive !== false ? update.title : update.title || null}::text,
+              ${update.isLive !== false ? update.gameName : update.gameName || null}::text,
               ${update.startedAt}::timestamptz,
               ${now}::timestamptz
             )`;

@@ -600,7 +600,7 @@ describe("viewer.service", () => {
         "offline-no-last-follow-new",
         "offline-no-last-follow-old",
       ]);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
     // 第 6 輪審查 DS N1：請求路徑不再打 Helix 校正，直播狀態直接採用 channels 表 COALESCE 結果
@@ -639,7 +639,7 @@ describe("viewer.service", () => {
       });
       expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
       // 僅背景 summary stats sync 一次寫入，無直播快照改寫
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
     it("does not rewrite summary live snapshots on the request path", async () => {
@@ -684,7 +684,7 @@ describe("viewer.service", () => {
         category: "Old",
       });
       expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
     it("falls back to source query and persists summary when summary rows are empty", async () => {
@@ -1050,7 +1050,7 @@ describe("viewer.service", () => {
       });
       expect(result.find((channel) => channel.id === "c-live")?.category).toBe("Just Chatting");
       expect(result.find((channel) => channel.id === "c-local")?.isLive).toBe(false);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
     it("sorts by displayName when followedAt values are tied", async () => {
@@ -1479,7 +1479,7 @@ describe("viewer.service", () => {
 
       await syncSummaryStatsFromLifetime("viewer-1");
 
-      const sqlArg = prisma.$executeRaw.mock.calls[0][0];
+      const sqlArg = prisma.$executeRaw.mock.calls[1][0];
       const queryText = sqlArg.strings.join(" ");
       expect(queryText).toContain('"messageCount" IS DISTINCT FROM COALESCE(');
       expect(queryText).toContain('OR "totalWatchMin" IS DISTINCT FROM GREATEST(');
@@ -1490,7 +1490,7 @@ describe("viewer.service", () => {
 
       await syncSummaryStatsFromLifetime("viewer-1");
 
-      const queryText: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      const queryText: string = prisma.$executeRaw.mock.calls[1][0].strings.join(" ");
       expect(queryText).not.toContain("viewer_channel_daily_stats");
       expect(queryText).not.toContain("SUM(");
       expect(queryText).toContain('"totalWatchMin" = GREATEST(');

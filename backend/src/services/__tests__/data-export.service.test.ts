@@ -122,7 +122,8 @@ describe("DataExportService", () => {
     txMock = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       exportJob: prisma.exportJob,
-    };
+      privacyAuditLog: prisma.privacyAuditLog,
+    } as typeof txMock;
     (prisma.$transaction as jest.Mock)
       .mockReset()
       .mockImplementation(async (arg: unknown) =>
@@ -132,7 +133,11 @@ describe("DataExportService", () => {
       );
     // createExportJob always runs the stale-job reclaim (exportJob.updateMany, f37c0d4) and
     // reads `.count`; default to "nothing reclaimed". Tests that care override with Once.
-    (prisma.exportJob.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    (prisma.exportJob.updateMany as jest.Mock).mockImplementation(
+      async (arg: { where?: { status?: string } }) => ({
+        count: arg?.where?.status === "processing" ? 1 : 0,
+      })
+    );
     service = new DataExportService();
   });
 
@@ -335,8 +340,8 @@ describe("DataExportService", () => {
       // 兩個操作在組 array 時就會被呼叫（mock 回 undefined），$transaction
       // 收到 [undefined, undefined]，await 它即可。
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
         data: {
           status: "completed",
           downloadPath: "./exports/viewer-data-export-viewer-1.zip",
@@ -516,9 +521,7 @@ describe("DataExportService", () => {
       // catch 裡標 failed 的 update，讓它失敗，驗證原始錯誤仍被丟出。
       // Once-chain instead of a persistent mockImplementation: Jest 30's restoreAllMocks no
       // longer resets plain jest.fn() implementations, so it leaked into the next test.
-      (prisma.exportJob.update as jest.Mock)
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error("also down"));
+      (prisma.exportJob.update as jest.Mock).mockRejectedValueOnce(new Error("also down"));
 
       await expect(service.processExportJob("job-1")).rejects.toThrow("db down");
 
@@ -556,7 +559,7 @@ describe("DataExportService", () => {
 
       expect(unlinkSpy).toHaveBeenCalledWith(zipPath);
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(prisma.exportJob.update).toHaveBeenCalledTimes(1);
+      expect(prisma.exportJob.update).not.toHaveBeenCalled();
     });
   });
 

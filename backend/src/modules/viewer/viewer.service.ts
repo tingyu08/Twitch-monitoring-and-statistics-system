@@ -977,7 +977,12 @@ export async function refreshViewerChannelSummaryForViewer(viewerId: string): Pr
  */
 export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<void> {
   try {
-    await prisma.$executeRaw(Prisma.sql`
+    // RM：先 FOR SHARE 鎖 viewer，與清除 tx 序列化，snapshot 不用舊值
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(Prisma.sql`
+        SELECT id FROM viewers WHERE id = ${viewerId}::text FOR SHARE
+      `);
+      await tx.$executeRaw(Prisma.sql`
       UPDATE viewer_channel_summary
       SET
         "messageCount" = COALESCE(
@@ -1018,7 +1023,8 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
             )
           )
         )
-    `);
+      `);
+    });
   } catch (error) {
     logger.debug("ViewerService", "從 lifetime_stats 同步摘要統計失敗", error);
   }

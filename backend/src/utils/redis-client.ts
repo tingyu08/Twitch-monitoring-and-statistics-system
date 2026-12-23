@@ -79,7 +79,11 @@ function bumpCacheGeneration(reason: string): void {
     void Promise.resolve()
       .then(() => client.incr("bmad:cache-gen"))
       .then((gen) => {
-        if (gen > cacheGeneration) cacheGeneration = gen;
+        if (gen > cacheGeneration) {
+          cacheGeneration = gen;
+          // RM：採用更大世代也要清 L1/作廢進行中 fill
+          onGenerationAdopted?.();
+        }
         generationDirty = false;
       })
       .catch((): undefined => {
