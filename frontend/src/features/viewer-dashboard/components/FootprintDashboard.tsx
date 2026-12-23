@@ -253,6 +253,8 @@ export const FootprintDashboard = ({
   const handleReset = async () => {
     if (confirm(t("footprint.confirmReset"))) {
       try {
+        // RJ：先取消待送的 debounce 存檔，避免 DELETE 後舊版面被存回
+        saveLayout.cancel();
         await resetDashboardLayout(channelId);
         setLayout(DEFAULT_LAYOUT);
       } catch (err) {

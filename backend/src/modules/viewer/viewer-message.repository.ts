@@ -821,6 +821,8 @@ export class ViewerMessageRepository {
     // 第 3 輪審查 H4：關機排水進行中不再重排 timer，行程都要退出了。
     if (this.shuttingDown || this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
+      // RJ：先清 handle，否則 flush 進行中觸發後 scheduleFlush 永遠 return
+      this.flushTimer = null;
       this.flushBuffers().catch((err) =>
         logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err)
       );

@@ -397,7 +397,10 @@ export class ChatListenerManager {
     try {
       const chatStatus = twurpleChatService.getStatus();
       this.isHealthy = chatStatus.connected;
-      // MG：自己頻道鎖遺失被 leave 後，健康檢查定期補加入（冪等）
+      // MG/RJ：自己頻道補加入兩種模式都做（非分散式關台 leave 後也要回來）
+      if (!ENABLE_DISTRIBUTED_MODE && chatStatus.connected) {
+        void twurpleChatService.ensureOwnChannelJoined().catch((): void => undefined);
+      }
       if (ENABLE_DISTRIBUTED_MODE) {
         if (!chatStatus.connected && distributedCoordinator.getAcquiredChannels().length > 0) {
           // MJ：token 失效等斷線時心跳仍續約會擋其他實例接手，健康檢查放鎖；
