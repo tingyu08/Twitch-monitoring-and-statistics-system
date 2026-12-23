@@ -133,7 +133,9 @@ describe("ViewerMessageStatsController unit", () => {
     (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
     const req = makeReq({
       params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
-      query: { startDate: "2026-01-01" } as AuthRequest["query"],
+      query: {
+        startDate: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
+      } as AuthRequest["query"],
     });
     const res = makeRes();
 
@@ -142,7 +144,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect(getViewerMessageStats).toHaveBeenCalledWith(
       "viewer1",
       "channel1",
-      "2026-01-01",
+      new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
       undefined
     );
     expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });

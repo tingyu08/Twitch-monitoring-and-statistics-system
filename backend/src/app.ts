@@ -196,6 +196,9 @@ class App {
         expose?: unknown;
         type?: unknown;
       };
+      if (err instanceof URIError) {
+        return res.status(400).json({ error: "Bad Request" });
+      }
       const rawStatus = errorProps.status ?? errorProps.statusCode;
       const status = typeof rawStatus === "number" ? rawStatus : NaN;
       if (Number.isInteger(status) && status >= 400 && status < 500 && errorProps.expose === true) {

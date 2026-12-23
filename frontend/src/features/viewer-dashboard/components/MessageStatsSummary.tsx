@@ -1,7 +1,5 @@
 import { MessageStatsSummary as SummaryType } from "@/lib/api/viewer";
 import { MessageSquare, Calendar, ChevronRight, Hash } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import { zhTW, enUS } from "date-fns/locale";
 import { useTranslations, useLocale } from "next-intl";
 
 interface MessageStatsSummaryProps {
@@ -12,7 +10,6 @@ interface MessageStatsSummaryProps {
 export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryProps) {
   const t = useTranslations();
   const locale = useLocale();
-  const dateLocale = locale === "zh-TW" ? zhTW : enUS;
 
   if (isLoading) {
     return (
@@ -50,16 +47,12 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
     },
     {
       title: t("stats.recentMessage"),
+      // RP：lastMessageAt 只有日期，只顯示日期不假裝時間戳
       value: summary.lastMessageAt
-        ? formatDistanceToNow(new Date(summary.lastMessageAt), {
-            addSuffix: true,
-            locale: dateLocale,
-          })
+        ? new Date(summary.lastMessageAt).toLocaleDateString(locale)
         : "-",
       icon: ChevronRight,
-      description: summary.lastMessageAt
-        ? new Date(summary.lastMessageAt).toLocaleString(locale)
-        : "",
+      description: "",
     },
   ];
 

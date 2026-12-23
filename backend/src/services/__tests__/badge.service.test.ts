@@ -22,7 +22,7 @@ describe("BadgeService", () => {
   });
 
   it("should unlock 'newcomer' badge when watch time > 10m", () => {
-    // Threshold is 10 * 60 minutes = 600 minutes
+    // RP：新人門檻 1 分鐘
     const stats = { ...mockStats, totalWatchTimeMinutes: 650 };
     const badges = badgeService.checkBadges(stats);
 
@@ -33,9 +33,8 @@ describe("BadgeService", () => {
   });
 
   it("should calculate progress correctly for incomplete badges", () => {
-    // Threshold for 'loyal-viewer' is 50 * 60 = 3000 minutes
-    // Current: 1500 minutes (50% progress)
-    const stats = { ...mockStats, totalWatchTimeMinutes: 1500 };
+    // RP：忠實觀眾門檻 10 小時 = 600 分鐘，300 分鐘 = 50%
+    const stats = { ...mockStats, totalWatchTimeMinutes: 300 };
     const badges = badgeService.checkBadges(stats);
 
     const badge = badges.find((b) => b.id === "loyal-viewer");

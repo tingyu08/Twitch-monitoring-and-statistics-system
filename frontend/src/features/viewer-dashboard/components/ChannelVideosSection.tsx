@@ -177,7 +177,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                     {v.title}
                   </h3>
                   <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-                    <span>{new Date(v.createdAt).toLocaleDateString(locale)}</span>
+                    <span>{new Date(v.publishedAt).toLocaleDateString(locale)}</span>
                     <span className="flex items-center gap-1">
                       👁️ {v.viewCount.toLocaleString()}
                     </span>

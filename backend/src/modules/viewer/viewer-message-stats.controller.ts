@@ -37,7 +37,9 @@ export class ViewerMessageStatsController {
 
       // RF：單邊日期也算實際範圍（缺 end=今天、缺 start=end-30天），
       // 超過上限回 400，不靜默截斷
-      const effectiveEnd = parsedEnd ?? new Date();
+      const now = new Date();
+      const effectiveEnd =
+        parsedEnd ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
       const effectiveStart =
         parsedStart ?? new Date(effectiveEnd.getTime() - 30 * 86400000);
       if (effectiveStart > effectiveEnd) {

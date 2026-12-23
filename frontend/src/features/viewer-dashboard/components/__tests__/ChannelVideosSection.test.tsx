@@ -28,7 +28,7 @@ const video = {
   title: "My VOD",
   thumbnailUrl: null,
   duration: "1h",
-  createdAt: "2026-03-10T00:00:00.000Z",
+  publishedAt: "2026-03-10T00:00:00.000Z",
   viewCount: 10,
 };
 

@@ -28,31 +28,31 @@ export class BadgeService {
       id: "newcomer",
       name: "新人觀眾",
       category: "watch-time",
-      thresholdMinutes: 10 * 60,
+      thresholdMinutes: 1,
     },
     {
       id: "loyal-viewer",
       name: "忠實觀眾",
       category: "watch-time",
-      thresholdMinutes: 50 * 60,
+      thresholdMinutes: 10 * 60,
     },
     {
       id: "veteran-fan",
       name: "資深粉絲",
       category: "watch-time",
-      thresholdMinutes: 100 * 60,
+      thresholdMinutes: 50 * 60,
     },
     {
       id: "iron-fan",
       name: "鐵粉",
       category: "watch-time",
-      thresholdMinutes: 500 * 60,
+      thresholdMinutes: 100 * 60,
     },
     {
       id: "legendary",
       name: "傳奇支持者",
       category: "watch-time",
-      thresholdMinutes: 1000 * 60,
+      thresholdMinutes: 500 * 60,
     }, // AC says > 500, I'll use 1000 for legendary or stick to AC.
     // AC: 100-500 is Iron, >500 is Legendary. So threshold 500*60 for Legendary.
 
