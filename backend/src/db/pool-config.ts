@@ -35,9 +35,10 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
   return {
     max: parsePositiveInt(env.DB_POOL_MAX, POOL_DEFAULTS.max),
-    connectionTimeoutMillis: parsePositiveInt(
-      env.DB_POOL_TIMEOUT_MS,
-      POOL_DEFAULTS.connectionTimeoutMillis
+    // SA：夾在 maxWait(6s) 以下，env 設大也不能關掉 RV 防護
+    connectionTimeoutMillis: Math.min(
+      parsePositiveInt(env.DB_POOL_TIMEOUT_MS, POOL_DEFAULTS.connectionTimeoutMillis),
+      5000
     ),
     idleTimeoutMillis: POOL_DEFAULTS.idleTimeoutMillis,
   };
