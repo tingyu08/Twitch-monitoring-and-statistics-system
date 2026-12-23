@@ -87,7 +87,11 @@ healthy_and_stable() {
 }
 
 restore_src() {
-    rm -rf "$SRC" && mv "$SRC.prev" "$SRC"
+    # QA：新 VPS/災後重建可能沒有 .prev，刪掉 src 即可，不讓 set -e 中斷
+    rm -rf "$SRC"
+    if [ -d "$SRC.prev" ]; then
+        mv "$SRC.prev" "$SRC"
+    fi
 }
 
 rollback() {
@@ -154,7 +158,12 @@ main() {
     cd "$APP"
 
     rm -rf "$SRC.prev"
-    mv "$SRC" "$SRC.prev"
+    # QA：SRC 不存在（新 VPS/災後重建）時不 mv，避免 set -e 無 log 結束
+    if [ -d "$SRC" ]; then
+        mv "$SRC" "$SRC.prev"
+    else
+        log "SRC 不存在，視為首次部署"
+    fi
     mkdir -p "$SRC"
     cp -a "$RELEASE/." "$SRC/"
 

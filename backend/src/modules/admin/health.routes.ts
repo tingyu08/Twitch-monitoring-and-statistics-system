@@ -14,6 +14,7 @@ import { logger } from "../../utils/logger";
 import { getFailedStartupComponents, isStartupDegraded } from "../../utils/startup-state";
 import { requireAdmin, requireAuth } from "../auth/auth.middleware";
 import { noCache } from "../../middlewares/cache-control.middleware";
+import { getPendingMigrations } from "../../utils/migration-guard";
 
 const healthRoutes = Router();
 
@@ -40,7 +41,15 @@ function runDbCheck(): Promise<void> {
       timeoutId = setTimeout(() => reject(new Error("DB check timeout")), 5000);
     });
     dbCheckInFlight = Promise.race([
-      prisma.$queryRaw`SELECT 1`,
+      (async () => {
+        await prisma.$queryRaw`SELECT 1`;
+        // QA：production 有未套用 migration 時視為不健康（503），
+        // 部署回滾而非假成功；套用後下一次檢查自動恢復
+        const pending = await getPendingMigrations(prisma);
+        if (pending.length > 0) {
+          throw new Error(`Pending migrations: ${pending.length}`);
+        }
+      })(),
       timeoutPromise,
     ]).then(
       (): void => undefined,

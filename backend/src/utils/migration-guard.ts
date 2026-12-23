@@ -1,0 +1,59 @@
+/**
+ * QA：部署 migration 守衛。production 健康檢查比對映像內
+ * prisma/migrations 目錄與 _prisma_migrations 已套用紀錄，
+ * 有未套用 migration 時 health 回 503，部署走既有回滾流程，
+ * 不再出現「新碼已部署、schema 未套用、CI 綠燈」的假成功。
+ * （prisma CLI 是 devDependency，正式映像內沒有，不能用 migrate status。）
+ */
+import fs from "fs";
+import path from "path";
+import { logger } from "./logger";
+
+// src/utils 與 dist/utils 深度相同，../../prisma/migrations 皆指向 backend/prisma
+const MIGRATIONS_DIR = path.resolve(__dirname, "../../prisma/migrations");
+
+export function computePendingMigrations(
+  localMigrations: string[],
+  appliedMigrations: string[]
+): string[] {
+  const applied = new Set(appliedMigrations);
+  return localMigrations.filter((name) => !applied.has(name)).sort();
+}
+
+export function listLocalMigrations(dir: string = MIGRATIONS_DIR): string[] {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+}
+
+interface MigrationQueryClient {
+  $queryRaw: <T>(query: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
+}
+
+/**
+ * 回傳未套用 migration 名稱；非 production 一律回空陣列（開發/測試不擋）。
+ * 查詢或讀目錄失敗時 throw，由 health 轉 503（fail-closed）。
+ */
+export async function getPendingMigrations(
+  client: MigrationQueryClient,
+  dir: string = MIGRATIONS_DIR
+): Promise<string[]> {
+  if (process.env.NODE_ENV !== "production") return [];
+  const local = listLocalMigrations(dir);
+  const rows = await client.$queryRaw<Array<{ migration_name: string }>>`
+    SELECT migration_name FROM "_prisma_migrations"
+    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+  `;
+  const pending = computePendingMigrations(
+    local,
+    rows.map((row) => row.migration_name)
+  );
+  if (pending.length > 0) {
+    logger.error(
+      "Health",
+      `未套用 migration（${pending.length}）：${pending.join(", ")}，請先在 VPS 套用再部署`
+    );
+  }
+  return pending;
+}

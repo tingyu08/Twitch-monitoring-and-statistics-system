@@ -25,6 +25,11 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
+// QA：migration 守衛另有單元測試，health 測試預設無 pending
+jest.mock("../../../utils/migration-guard", () => ({
+  getPendingMigrations: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
     getStats: jest.fn().mockReturnValue({ hits: 10, misses: 2, size: 12 }),
