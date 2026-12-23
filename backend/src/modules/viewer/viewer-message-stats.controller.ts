@@ -35,6 +35,14 @@ export class ViewerMessageStatsController {
         return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
       }
 
+      // RF：單邊日期也算實際範圍（缺 end=今天、缺 start=end-30天），
+      // 超過上限回 400，不靜默截斷
+      const effectiveEnd = parsedEnd ?? new Date();
+      const effectiveStart =
+        parsedStart ?? new Date(effectiveEnd.getTime() - 30 * 86400000);
+      if ((effectiveEnd.getTime() - effectiveStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
+        return res.status(400).json({ error: "Date range must not exceed 365 days" });
+      }
       // 第 6 輪審查 JS：兩邊都有傳時比照 stats 端點驗範圍，不靜默改範圍
       if (parsedStart && parsedEnd) {
         if (parsedStart > parsedEnd) {

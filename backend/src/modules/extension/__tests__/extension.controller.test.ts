@@ -74,6 +74,7 @@ function makeRes(): Response {
   const res = {
     status: jest.fn(),
     json: jest.fn(),
+    setHeader: jest.fn(),
   } as unknown as Response;
   (res.status as jest.Mock).mockReturnValue(res);
   return res;

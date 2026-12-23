@@ -1005,6 +1005,8 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
     // 第 6 輪審查 CI：不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
     logger.debug("EXTENSION", "Generated extension token");
 
+    // RF：token 回應 no-store（比照 socket-token）
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       token: extensionToken,
       expiresIn: EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
