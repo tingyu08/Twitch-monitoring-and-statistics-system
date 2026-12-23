@@ -615,10 +615,14 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
       // bmadViewerId 不清（401 只是過期，不是登出），新 session 繼續用它蓋章。
       // 401 不消耗重試次數：本人重新同步後就能上傳，比照 429 保留。
       console.error("[Bmad BG] Auth failed, keeping session pending without retry");
-      if (authToken === tokenUsed) {
-        authToken = null;
-        await chrome.storage.local.remove("bmadToken");
-      }
+      // RA：清除走 auth lock 並在鎖內重查，避免與 SYNC 的 storage.set
+      // 交錯把新 token 從 storage 刪掉（記憶體與 storage 不一致）
+      await withAuthMutationLock(async () => {
+        if (authToken === tokenUsed) {
+          authToken = null;
+          await chrome.storage.local.remove("bmadToken");
+        }
+      });
       return "auth-pending";
     }
 
