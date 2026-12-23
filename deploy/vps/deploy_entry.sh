@@ -55,8 +55,9 @@ run_logged() {
 }
 
 healthy() {
-    elapsed=0
-    while [ "$elapsed" -lt "$HEALTH_SECONDS" ]; do
+    # PQ：用實際時間算截止，docker exec/node 啟動耗時也計入（原 elapsed 只累加 sleep）
+    deadline=$(( $(date +%s) + HEALTH_SECONDS ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
         if docker exec "$SERVICE" node -e \
             "fetch('http://127.0.0.1:8080/api/health', { signal: AbortSignal.timeout(5000) })
                .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" \
@@ -64,7 +65,6 @@ healthy() {
             return 0
         fi
         sleep 5
-        elapsed=$((elapsed + 5))
     done
     return 1
 }

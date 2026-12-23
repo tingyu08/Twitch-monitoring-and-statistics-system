@@ -34,9 +34,10 @@ export function resetHealthCacheForTests(): void {
 
 function runDbCheck(): Promise<void> {
   if (!dbCheckInFlight) {
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("DB check timeout")), 5000)
-    );
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error("DB check timeout")), 5000);
+    });
     dbCheckInFlight = Promise.race([
       prisma.$queryRaw`SELECT 1`,
       timeoutPromise,
@@ -46,6 +47,8 @@ function runDbCheck(): Promise<void> {
         throw error;
       }
     ).finally(() => {
+      // PQ：檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
+      if (timeoutId) clearTimeout(timeoutId);
       dbCheckInFlight = null;
     });
   }

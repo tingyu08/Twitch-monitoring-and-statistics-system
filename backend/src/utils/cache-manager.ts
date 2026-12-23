@@ -112,6 +112,8 @@ export class CacheManager {
   // 第 6 輪審查 GP：delete 世代。getOrSet 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
   private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
+  // PQ：epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）
+  private epochSeq = 0;
   /** 動態判斷 Redis 是否已連線 */
   private get redisEnabled(): boolean {
     return isRedisReady();
@@ -448,7 +450,7 @@ export class CacheManager {
   // NI：只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
   private deleteLocalOnly(key: string): void {
     if (key.startsWith("lookup:viewer:")) {
-      this.keyEpochs.set(key, { epoch: this.getKeyEpoch(key) + 1, updatedAt: Date.now() });
+      this.keyEpochs.set(key, { epoch: ++this.epochSeq, updatedAt: Date.now() });
     }
     this.invalidateFillsForKey(key);
     this.removeLocal(key);

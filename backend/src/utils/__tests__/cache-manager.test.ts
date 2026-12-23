@@ -760,7 +760,11 @@ describe("CacheManager", () => {
         Date.now = realNow;
       }
       expect(c.getKeyEpoch("lookup:viewer:old")).toBe(0);
-      expect(c.getKeyEpoch("lookup:viewer:fresh")).toBe(1);
+      expect(c.getKeyEpoch("lookup:viewer:fresh")).toBeGreaterThan(1);
+      // PQ：cleanup 刪除後再 delete，epoch 不得重用刪除前的值（ABA）
+      const before = 1;
+      c.delete("lookup:viewer:old");
+      expect(c.getKeyEpoch("lookup:viewer:old")).not.toBe(before);
       c.clear();
     });
   });
