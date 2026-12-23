@@ -27,6 +27,20 @@ function getStreamerId(req: AuthRequest): string {
 
 // 第 6 輪審查 BS：查詢逾時以前回 200 + 全 0 / 空陣列，前端會當成「真的沒有收入」
 // 顯示。改回 504 + 穩定 code，讓前端走錯誤 UI。
+// QL：days/limit 嚴格驗證（與 viewer 端點一致），不合法回 400 而非
+// 悄悄夾值/用預設，匯出範圍才不會與請求不符
+function parseIntParam(
+  value: unknown,
+  defaultValue: number,
+  min: number,
+  max: number
+): number | null {
+  if (value === undefined) return defaultValue;
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return parsed >= min && parsed <= max ? parsed : null;
+}
+
 function sendQueryTimeout(res: Response) {
   return res.status(504).json({
     error: "Revenue query timeout - please try again later",
@@ -75,13 +89,15 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      const days = Math.min(
-        Math.max(
-          parseInt(req.query.days as string) || QUERY_LIMITS.DEFAULT_DAYS,
-          QUERY_LIMITS.MIN_DAYS
-        ),
+      const days = parseIntParam(
+        req.query.days,
+        QUERY_LIMITS.DEFAULT_DAYS,
+        QUERY_LIMITS.MIN_DAYS,
         QUERY_LIMITS.MAX_DAYS
       );
+      if (days === null) {
+        return res.status(400).json({ error: "Invalid days parameter" });
+      }
 
       let timeoutId: NodeJS.Timeout | undefined;
       const timeoutPromise = new Promise<never>((_, reject) => {
@@ -116,13 +132,15 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      const days = Math.min(
-        Math.max(
-          parseInt(req.query.days as string) || QUERY_LIMITS.DEFAULT_DAYS,
-          QUERY_LIMITS.MIN_DAYS
-        ),
+      const days = parseIntParam(
+        req.query.days,
+        QUERY_LIMITS.DEFAULT_DAYS,
+        QUERY_LIMITS.MIN_DAYS,
         QUERY_LIMITS.MAX_DAYS
       );
+      if (days === null) {
+        return res.status(400).json({ error: "Invalid days parameter" });
+      }
 
       let timeoutId: NodeJS.Timeout | undefined;
       const timeoutPromise = new Promise<never>((_, reject) => {
@@ -157,13 +175,15 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      const limit = Math.min(
-        Math.max(
-          parseInt(req.query.limit as string) || QUERY_LIMITS.DEFAULT_LIMIT,
-          QUERY_LIMITS.MIN_LIMIT
-        ),
+      const limit = parseIntParam(
+        req.query.limit,
+        QUERY_LIMITS.DEFAULT_LIMIT,
+        QUERY_LIMITS.MIN_LIMIT,
         QUERY_LIMITS.MAX_LIMIT
       );
+      if (limit === null) {
+        return res.status(400).json({ error: "Invalid limit parameter" });
+      }
       const supporters = await revenueService.getTopSupporters(streamerId, limit);
       return res.json(supporters);
     } catch (error) {
@@ -275,13 +295,15 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      const days = Math.min(
-        Math.max(
-          parseInt(req.query.days as string) || QUERY_LIMITS.DEFAULT_DAYS,
-          QUERY_LIMITS.MIN_DAYS
-        ),
+      const days = parseIntParam(
+        req.query.days,
+        QUERY_LIMITS.DEFAULT_DAYS,
+        QUERY_LIMITS.MIN_DAYS,
         QUERY_LIMITS.MAX_DAYS
       );
+      if (days === null) {
+        return res.status(400).json({ error: "Invalid days parameter" });
+      }
       const format = (req.query.format as string) || "csv";
 
       if (format !== "csv" && format !== "pdf") {
