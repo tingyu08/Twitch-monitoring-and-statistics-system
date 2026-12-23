@@ -656,7 +656,7 @@ export class CacheManager {
           }
 
           const lockToken = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-          const lockState = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
+          const { state: lockState, lockKey: acquiredLockKey } = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
 
           if (lockState === "held") {
             for (let i = 0; i < this.redisWaitRetries; i++) {
@@ -682,7 +682,7 @@ export class CacheManager {
               logger.warn("Cache", `Factory failed for key: ${redactCacheKeyForLog(key)}`);
               throw error;
             } finally {
-              await redisReleaseLock(key, lockToken);
+              if (acquiredLockKey) await redisReleaseLock(acquiredLockKey, lockToken); // PZ：用取鎖時的 lockKey
             }
           }
         }

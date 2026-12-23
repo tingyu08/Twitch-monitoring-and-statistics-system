@@ -927,39 +927,43 @@ function lockKey(key: string): string {
   return `${CACHE_PREFIX}lock:g${cacheGeneration}:${key}`; // MX：鎖範圍與值空間世代一致
 }
 
+// PZ：回傳實際 lockKey，世代切換後解鎖仍對同一把鎖（不重新計算世代）
 export async function redisAcquireLock(
   key: string,
   token: string,
   ttlMs: number
-): Promise<"acquired" | "held" | "unavailable"> {
+): Promise<{ state: "acquired" | "held" | "unavailable"; lockKey: string | null }> {
   const client = getHealthyRedisClient();
-  if (!client) return "unavailable"; // MN：與被持有區分，呼叫端不等待
+  if (!client) return { state: "unavailable", lockKey: null }; // MN：與被持有區分，呼叫端不等待
 
+  const fullLockKey = lockKey(key);
   try {
-    const result = await client.set(lockKey(key), token, "PX", Math.max(1, ttlMs), "NX");
+    const result = await client.set(fullLockKey, token, "PX", Math.max(1, ttlMs), "NX");
     markRedisSuccess();
-    return result === "OK" ? "acquired" : "held";
+    return result === "OK"
+      ? { state: "acquired", lockKey: fullLockKey }
+      : { state: "held", lockKey: null };
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
     logger.warn("Redis", `Redis lock acquire failed key=${redactCacheKeyForLog(key)}`, error);
-    return "unavailable";
+    return { state: "unavailable", lockKey: null };
   }
 }
 
-export async function redisReleaseLock(key: string, token: string): Promise<void> {
+export async function redisReleaseLock(fullLockKey: string, token: string): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client) return;
 
   try {
     const script =
       "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-    await client.eval(script, 1, lockKey(key), token);
+    await client.eval(script, 1, fullLockKey, token);
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis lock release failed key=${redactCacheKeyForLog(key)}`, error);
+    logger.warn("Redis", `Redis lock release failed key=${redactCacheKeyForLog(fullLockKey)}`, error);
   }
 }
 
