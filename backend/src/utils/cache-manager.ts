@@ -380,7 +380,7 @@ export class CacheManager {
     } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
       if (token.tagVersionsUnavailable) {
         // QM：熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
-        // 避免所有請求打 DB（恢復時世代 adopt 會清 L1）
+        // 避免所有請求打 DB；殘留上限 30 秒（恢復不保證清 L1）
         this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
           ...options,
           localOnly: true,
@@ -588,18 +588,23 @@ export class CacheManager {
    * 刪除特定實況主的所有收益相關快取
    * @param streamerId 實況主 ID
    */
-  deleteRevenueCache(streamerId: string): void {
+  // QS：回傳 Promise，prewarm 呼叫端等失效完成再暖快取（否則 fill 被
+  // 進行中失效預標、永遠寫不進去）
+  deleteRevenueCache(streamerId: string): Promise<void> {
     const deleted = this.deletePattern(`revenue:${streamerId}:`);
-    void this.invalidateTag(`streamer:${streamerId}`).catch((err) =>
-      logger.warn(
-        "Cache",
-        `invalidateTag failed for ${redactCacheKeyForLog(`streamer:${streamerId}`)}`,
-        err
-      )
-    );
+    const done = this.invalidateTag(`streamer:${streamerId}`)
+      .then((): void => undefined)
+      .catch((err) =>
+        logger.warn(
+          "Cache",
+          `invalidateTag failed for ${redactCacheKeyForLog(`streamer:${streamerId}`)}`,
+          err
+        )
+      );
     if (deleted > 0) {
       logger.debug("Cache", `Deleted ${deleted} revenue cache entries for streamer ${streamerId}`);
     }
+    return done;
   }
 
   /**

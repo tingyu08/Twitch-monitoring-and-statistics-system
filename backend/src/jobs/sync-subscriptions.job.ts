@@ -47,7 +47,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
 
   // 第 5 輪審查 AR：cron sync 後先清舊快取再 prewarm，否則使用者看到
   // 的是 sync 前的舊數字直到 TTL 到期。
-  cacheManager.deleteRevenueCache(streamerId);
+  await cacheManager.deleteRevenueCache(streamerId);
   await revenueService.prewarmRevenueCache(streamerId);
 
   logger.debug("Jobs", `已同步 ${streamerName || streamerId} 的訂閱快照`);

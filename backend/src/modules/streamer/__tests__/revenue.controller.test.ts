@@ -41,7 +41,7 @@ jest.mock("../../../utils/cache-manager", () => ({
     delete: jest.fn(),
     get: jest.fn(),
     set: jest.fn(),
-    deleteRevenueCache: jest.fn(),
+    deleteRevenueCache: jest.fn().mockResolvedValue(undefined),
     getOrSetWithTags: jest.fn(),
   },
 }));

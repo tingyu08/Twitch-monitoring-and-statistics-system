@@ -31,7 +31,7 @@ jest.mock("../../utils/revenue-sync-queue", () => ({
 }));
 
 jest.mock("../../utils/cache-manager", () => ({
-  cacheManager: { deleteRevenueCache: jest.fn() },
+  cacheManager: { deleteRevenueCache: jest.fn().mockResolvedValue(undefined) },
 }));
 
 jest.mock("../../utils/logger", () => ({
