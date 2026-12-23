@@ -35,9 +35,33 @@ function parseLogFormat(value?: string): LogFormat {
 // token 端點的 query string 內含 client_secret / refresh_token 明文。所有 Error
 // message/stack 與字串參數統一遮罩後才輸出。`\b` 避免誤遮 statusCode= 這類欄位。
 const SECRET_QUERY_PARAM_PATTERN = /\b(client_secret|refresh_token|access_token|code)=[^&\s]+/gi;
+// QN：JSON 格式與 Bearer 格式也要遮
+const SECRET_JSON_PATTERN =
+  /("(?:client_secret|refresh_token|access_token|code|token|password|secret)"\s*:\s*")[^"]*(")/gi;
+const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
 
 export function redactSecrets(value: string): string {
-  return value.replace(SECRET_QUERY_PARAM_PATTERN, "$1=[REDACTED]");
+  return value
+    .replace(SECRET_QUERY_PARAM_PATTERN, "$1=[REDACTED]")
+    .replace(SECRET_JSON_PATTERN, "$1[REDACTED]$2")
+    .replace(BEARER_PATTERN, "Bearer [REDACTED]");
+}
+
+const SECRET_KEY_PATTERN = /secret|token|password|authorization|cookie/i;
+
+// QN：一般物件參數淺層遮罩敏感鍵名，字串值再經 redactSecrets
+function redactObjectArg(arg: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(arg)) {
+    if (SECRET_KEY_PATTERN.test(key)) {
+      result[key] = "[REDACTED]";
+    } else if (typeof value === "string") {
+      result[key] = redactSecrets(value);
+    } else {
+      result[key] = value;
+    }
+  }
+  return result;
 }
 
 // 第 6 輪審查 ED：Error 只留 name/message/stack 時，undici 的 "fetch failed"
@@ -105,6 +129,10 @@ function normalizeLogArg(arg: unknown): unknown {
 
   if (typeof arg === "bigint") {
     return arg.toString();
+  }
+
+  if (arg !== null && typeof arg === "object" && !Array.isArray(arg)) {
+    return redactObjectArg(arg as Record<string, unknown>);
   }
 
   return arg;

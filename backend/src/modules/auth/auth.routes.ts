@@ -80,8 +80,11 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
       avatarUrl: req.user?.avatarUrl,
       channelUrl: req.user?.channelUrl,
       role: req.user?.role,
-      consentedAt: consentedAt ?? req.user?.consentedAt ?? null,
-      consentVersion: consentVersion ?? req.user?.consentVersion ?? null,
+      // QN：有 viewerId 時以 DB snapshot 為準（撤回同意不退回 JWT 舊值）
+      consentedAt: req.user?.viewerId ? consentedAt : (req.user?.consentedAt ?? null),
+      consentVersion: req.user?.viewerId
+        ? consentVersion
+        : (req.user?.consentVersion ?? null),
     };
 
     res.json(response);
