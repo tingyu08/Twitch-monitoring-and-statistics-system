@@ -117,7 +117,11 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
 `_prisma_migrations`：有未套用的 migration 時 `/api/health` 回 503，部署自動
 回滾到舊版。因此順序必須是「先套用 migration，再部署新碼」：
 
-1. 在映像外（本機或 VPS 上有 repo 與 prisma CLI 的環境）對正式 DB 跑
-   `prisma migrate deploy`（正式映像已 prune 掉 prisma CLI，不要在容器內
-   `npx prisma`，會臨時抓未固定版本的 CLI）。
-2. 確認套用完成後再 push／觸發部署。
+1. 用「含新 migration 的映像」的一次性容器對正式 DB 跑 migrate deploy
+   （prisma CLI 在 backend dependencies，正式映像內有固定版本）：
+   在 VPS 上先建置新映像（或部署流程建置後、換版前），執行
+   `docker compose run --rm --no-deps -w /src/backend <service> npx prisma migrate deploy`。
+   不要用舊映像的容器跑（migration 目錄是舊的，會誤判無待套用）。
+   RN 起 deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
+2. 確認套用完成後再 push／觸發部署。FM/HD/CR 三支清除型 migration
+   若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。

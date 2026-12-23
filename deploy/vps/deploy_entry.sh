@@ -149,6 +149,7 @@ main() {
     # 和同機的 StockwiseAI 共用同一把部署鎖：2C2G 的機器同時建兩個映像容易記憶體不足，
     # 兩次 push 接連觸發時也會排隊，不會有兩個部署同時動同一份檔案
     exec 9>"$HOME/.stockwise-deploy.lock"
+    log "等待部署鎖"
     flock -w 1800 9 || { log "等不到上一次部署結束，放棄"; exit 1; }
 
     extract_release
@@ -176,6 +177,31 @@ main() {
     # 否則 VPS 本機舊 digest 永遠沿用、CI 測的版本與正式環境不一致
     if ! docker compose build --pull "$SERVICE"; then
         log "建置失敗，線上版本未變動"
+        restore_src
+        exit 1
+    fi
+
+    # RN：換版前用新映像一次性容器檢查未套用 migration，有就中止
+    # （舊容器不動），不再讓新碼線上跑到 health 503 才回滾。
+    # 入口腳本需人工重裝到 VPS 才生效。
+    log "檢查未套用 migration"
+    if ! docker compose run --rm --no-deps -T "$SERVICE" node -e "
+      const { prisma } = require('./backend/dist/db/prisma');
+      const { getPendingMigrations } = require('./backend/dist/utils/migration-guard');
+      getPendingMigrations(prisma)
+        .then((pending) => {
+          if (pending.length > 0) {
+            console.error('pending migrations: ' + pending.join(','));
+            process.exit(1);
+          }
+        })
+        .catch((e) => { console.error(e); process.exit(1); })
+        .finally(() => prisma.\$disconnect());
+    " >>"$LOG_FILE" 2>&1; then
+        log "有未套用 migration 或檢查失敗，中止部署（舊容器未動）"
+        if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
+            docker tag "$IMAGE:previous" "$IMAGE:latest"
+        fi
         restore_src
         exit 1
     fi

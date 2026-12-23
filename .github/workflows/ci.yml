@@ -255,13 +255,19 @@ jobs:
           base=""
           # frontend/extension job 失敗會讓整個 run 是 failure，但後端可能已部署成功；
           # 查 completed 再用下面 jq 驗證 Deploy to VPS step，不要漏掉部署基準。
-          runs=$(curl -fsSL -H "$auth" "$api/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
+          runs=$(curl -fsSL -H "$auth" "$api/actions/workflows/ci.yml/runs?branch=main&per_page=30" \
             | jq -r '.workflow_runs[] | "\(.id) \(.head_sha)"') || runs=""
           while read -r run_id sha; do
             [ -n "$run_id" ] || continue
-            deployed=$(curl -fsSL -H "$auth" "$api/actions/runs/$run_id/jobs" \
+            [ "$run_id" = "$GITHUB_RUN_ID" ] && continue
+            # RN：查 jobs 失敗直接部署，不跳過找更舊基準（revert 可能不上線）
+            if ! deployed=$(curl -fsSL -H "$auth" "$api/actions/runs/$run_id/jobs" \
               | jq '[.jobs[] | select(.name == "deploy-backend") | .steps[]
-                     | select(.name == "Deploy to VPS" and .conclusion == "success")] | length') || deployed=0
+                     | select(.name == "Deploy to VPS" and .conclusion == "success")] | length'); then
+              echo "查 run $run_id jobs 失敗，直接部署"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             if [ "${deployed:-0}" -gt 0 ]; then
               base=$sha
               break
@@ -303,4 +309,4 @@ jobs:
               Dockerfile .dockerignore backend \
               package.json package-lock.json frontend/package.json extension/package.json \
               ':(exclude)backend/exports' \
-            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes ubuntu@"$VPS_HOST"
+            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 ubuntu@"$VPS_HOST"
