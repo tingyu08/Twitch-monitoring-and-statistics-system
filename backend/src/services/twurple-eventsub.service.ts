@@ -640,6 +640,12 @@ class TwurpleEventSubService {
         `Failed to subscribe to channel=${hashLogId(twitchChannelId)}`,
         error
       );
+      // QF：補訂同步拋錯時把 onlyTopics 放回 pending，避免永久漏訂
+      if (onlyTopics && onlyTopics.size > 0) {
+        const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
+        for (const topic of onlyTopics) topics.add(topic);
+        this.pendingTopicResubscribe.set(twitchChannelId, topics);
+      }
     }
   }
 
@@ -693,20 +699,6 @@ class TwurpleEventSubService {
       } else {
         let created = false;
 await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
-        // 使用重試機制檢查是否已有進行中的 session
-          const existingSession = await retryDatabaseOperation<StreamSessionResult | null>(() =>
-            prisma.streamSession.findFirst({
-              where: {
-                channelId: channel.id,
-                endedAt: null,
-              },
-            })
-          );
-
-          if (existingSession) {
-            return;
-          }
-
           // 第 6 輪審查 EU：interactive transaction 先條件寫入 channel 列
           // （isMonitored=true 才寫 isLive），拿列鎖並擋住「讀到啟用、接著
           // 被 cleanup 停用」的競態；count=0 代表已被停用，不建 session。
@@ -719,6 +711,14 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
                 data: { isLive: true, currentStreamStartedAt: data.startedAt },
               });
               if (result.count === 0) {
+                return false;
+              }
+              // QF：已有進行中 session 的檢查移到交易內、channel 列鎖之後，
+              // shared authority 多實例下不與 Helix job 建出重複 open session
+              const existingSession = await tx.streamSession.findFirst({
+                where: { channelId: channel.id, endedAt: null },
+              });
+              if (existingSession) {
                 return false;
               }
               await tx.streamSession.create({
