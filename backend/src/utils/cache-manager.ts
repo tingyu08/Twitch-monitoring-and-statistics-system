@@ -116,6 +116,7 @@ export class CacheManager {
   private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
   // PQ：epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）
   private epochSeq = 0;
+  private epochFloor = 0;
   /** 動態判斷 Redis 是否已連線 */
   private get redisEnabled(): boolean {
     return isRedisReady();
@@ -458,7 +459,7 @@ export class CacheManager {
    * 刪除快取項目
    */
   getKeyEpoch(key: string): number {
-    return this.keyEpochs.get(key)?.epoch ?? 0;
+    return this.keyEpochs.get(key)?.epoch ?? this.epochFloor;
   }
 
   // NI：只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
@@ -526,11 +527,9 @@ export class CacheManager {
     this.invalidateFillsMatching(() => true);
     // PT：全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
     // 查到的值寫回（同 GP/PR 防護；含已不在 L1 但有 epoch 記錄的 key）
-    for (const key of new Set([...keysSnapshot, ...this.keyEpochs.keys()])) {
-      if (key.startsWith("lookup:viewer:")) {
-        this.keyEpochs.set(key, { epoch: ++this.epochSeq, updatedAt: Date.now() });
-      }
-    }
+    // RQ：epochFloor 取代逐 key 寫入，避免 keyEpochs 無界累積
+    this.epochFloor = ++this.epochSeq;
+    this.keyEpochs.clear();
 
     this.cache.clear();
     this.expiryBuckets.clear();
@@ -874,7 +873,7 @@ export class CacheManager {
         if (entry && now > entry.expiresAt) {
           this.removeLocal(key);
           cleaned++;
-        } else {
+        } else if (!entry) {
           bucket.delete(key);
         }
       }

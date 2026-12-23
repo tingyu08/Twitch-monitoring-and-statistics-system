@@ -223,14 +223,19 @@ class TwurpleHelixService {
    */
   async getUsersByIds(ids: string[]): Promise<TwitchUser[]> {
     if (ids.length === 0) return [];
-    if (ids.length > 100) {
-      logger.warn("Twurple Helix", "getUsersByIds: 請求超過 100 個用戶，已截斷");
-      ids = ids.slice(0, 100);
-    }
-
     try {
       const api = await this.getApiClient();
-      const users = await withTimeout(api.users.getUsersByIds(ids), 15000, "Helix getUsersByIds timed out");
+      // RQ：每 100 位分批，不截斷丟棄
+      const users = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        users.push(
+          ...(await withTimeout(
+            api.users.getUsersByIds(ids.slice(i, i + 100)),
+            15000,
+            "Helix getUsersByIds timed out"
+          ))
+        );
+      }
 
       return users.map((user) => ({
         id: user.id,

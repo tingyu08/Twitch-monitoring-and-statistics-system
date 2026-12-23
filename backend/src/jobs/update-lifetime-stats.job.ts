@@ -39,7 +39,8 @@ async function collectTargetsFromDailyStats(
   targets: Set<string>,
   where?: Prisma.ViewerChannelDailyStatWhereInput,
   shouldStop: () => boolean = () => false,
-  onFlush?: () => Promise<void>
+  onFlush?: () => Promise<void>,
+  processedPairs: Set<string> = new Set()
 ): Promise<void> {
   let cursorId: string | undefined;
 
@@ -61,7 +62,9 @@ async function collectTargetsFromDailyStats(
     if (rows.length === 0) break;
 
     for (const row of rows) {
-      appendPairTarget(targets, row.viewerId, row.channelId);
+      if (!processedPairs.has(`${row.viewerId}|${row.channelId}`)) {
+        appendPairTarget(targets, row.viewerId, row.channelId);
+      }
 
       if (onFlush && targets.size >= TARGET_FLUSH_SIZE) {
         await onFlush();
@@ -77,7 +80,8 @@ async function collectTargetsFromMessageAgg(
   targets: Set<string>,
   where?: Prisma.ViewerChannelMessageDailyAggWhereInput,
   shouldStop: () => boolean = () => false,
-  onFlush?: () => Promise<void>
+  onFlush?: () => Promise<void>,
+  processedPairs: Set<string> = new Set()
 ): Promise<void> {
   let cursorId: string | undefined;
 
@@ -98,7 +102,9 @@ async function collectTargetsFromMessageAgg(
     if (rows.length === 0) break;
 
     for (const row of rows) {
-      appendPairTarget(targets, row.viewerId, row.channelId);
+      if (!processedPairs.has(`${row.viewerId}|${row.channelId}`)) {
+        appendPairTarget(targets, row.viewerId, row.channelId);
+      }
 
       if (onFlush && targets.size >= TARGET_FLUSH_SIZE) {
         await onFlush();
@@ -271,6 +277,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       }
     };
 
+    const processedPairs = new Set<string>();
     const flushTargets = async (totalHint?: number): Promise<void> => {
       if (targets.size === 0 || shouldStop()) {
         return;
@@ -280,13 +287,14 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       // 改為複製後清空同一個 Set。
       const toProcess = new Set(targets);
       targets.clear();
+      for (const t of toProcess) processedPairs.add(t);
       await processTargets(toProcess, totalHint);
     };
 
     if (fullUpdate) {
       // 全量更新：分段收集與分段處理，避免 targets 無上限累積
-      await collectTargetsFromDailyStats(targets, undefined, shouldStop, () => flushTargets());
-      await collectTargetsFromMessageAgg(targets, undefined, shouldStop, () => flushTargets());
+      await collectTargetsFromDailyStats(targets, undefined, shouldStop, () => flushTargets(), processedPairs);
+      await collectTargetsFromMessageAgg(targets, undefined, shouldStop, () => flushTargets(), processedPairs);
       await flushTargets();
     } else {
       // 增量更新：找出過去 26 小時有變動的 (多留一點緩衝)
