@@ -550,6 +550,12 @@ export class CacheManager {
    * @returns 刪除的項目數量
    */
   deletePattern(pattern: string): number {
+    return this.deletePatternTracked(pattern).count;
+  }
+
+  // RC：可 await 版本，prewarm 等 prefix 刪除完成才暖（SCAN 晚完成
+  // 會刪掉剛暖好的值）
+  deletePatternTracked(pattern: string): { count: number; done: Promise<void> } {
     this.invalidateFillsMatching((key) => key.startsWith(pattern));
     const indexedKeys = this.prefixIndex.get(pattern);
     const candidateKeys = indexedKeys ? Array.from(indexedKeys) : Array.from(this.cache.keys());
@@ -562,10 +568,11 @@ export class CacheManager {
       }
     }
 
+    let done: Promise<void> = Promise.resolve();
     if (this.redisEnabled) {
       // NX：同 delete，DEL 完成後再掃一次本機，擋空窗回填的舊值
-      void redisDeleteByPrefix(pattern)
-        .then(() => {
+      done = redisDeleteByPrefix(pattern)
+        .then((): void => {
           for (const key of Array.from(this.cache.keys())) {
             if (key.startsWith(pattern)) {
               this.deleteLocalOnly(key);
@@ -581,7 +588,7 @@ export class CacheManager {
         );
     }
 
-    return count;
+    return { count, done };
   }
 
   /**
@@ -591,8 +598,13 @@ export class CacheManager {
   // QS：回傳 Promise，prewarm 呼叫端等失效完成再暖快取（否則 fill 被
   // 進行中失效預標、永遠寫不進去）
   deleteRevenueCache(streamerId: string): Promise<void> {
-    const deleted = this.deletePattern(`revenue:${streamerId}:`);
-    const done = this.invalidateTag(`streamer:${streamerId}`)
+    const { count: deleted, done: prefixDone } = this.deletePatternTracked(
+      `revenue:${streamerId}:`
+    );
+    const done = Promise.all([
+      prefixDone,
+      this.invalidateTag(`streamer:${streamerId}`),
+    ])
       .then((): void => undefined)
       .catch((err) =>
         logger.warn(
