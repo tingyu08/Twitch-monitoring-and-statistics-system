@@ -43,6 +43,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { isTransientDbError } from "../utils/db-errors";
+import { RAW_MESSAGE_RETENTION_DAYS } from "../constants";
 import {
   recordJobFailure,
   recordJobSuccess,
@@ -62,8 +63,7 @@ const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
 const CLOSED_DAY_BUFFER_MS = 60 * 60 * 1000;
 /** 每次執行除了水印之後的日子，也重算最近這麼多個已關閉日 */
 const RECENT_CLOSED_DAYS_TO_RECHECK = 2;
-/** 原始訊息保留天數（與 data-retention.job.ts 一致）；超過此範圍無法重建 */
-const RAW_MESSAGE_RETENTION_DAYS = 90;
+/** 原始訊息保留天數見 constants（RI 共用） */
 /** 單次執行最多處理的天數；其餘留待下次執行（水印逐日推進，不會漏） */
 const MAX_DAYS_PER_RUN = 90;
 /** advisory lock key 基礎值；實際 key 為 base + 自 epoch 起的天數 */
@@ -173,16 +173,23 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
 
   // QO：DELETE 前依 (viewerId, channelId) 順序鎖列，與 flush upsert
   // 排序上鎖一致，避免遲到批次與整日 DELETE 互等死鎖
-  await tx.$queryRaw(Prisma.sql`
-    SELECT id FROM viewer_channel_message_daily_aggs
-    WHERE date = ${dayStartStr}::timestamp
-    ORDER BY "viewerId", "channelId"
-    FOR UPDATE
-  `);
-  await tx.$executeRaw(Prisma.sql`
-    DELETE FROM viewer_channel_message_daily_aggs
-    WHERE date = ${dayStartStr}::timestamp
-  `);
+  // RI：鎖列與 DELETE 限定鎖到的 viewer（含匿名化者）；鎖後才首次
+  // 出現的 viewer 新列不刪，INSERT 快照未含他也不會少算永久
+  const lockedViewerIds = lockedRows.map((row) => row.id);
+  if (lockedViewerIds.length > 0) {
+    await tx.$queryRaw(Prisma.sql`
+      SELECT id FROM viewer_channel_message_daily_aggs
+      WHERE date = ${dayStartStr}::timestamp
+        AND "viewerId" = ANY(${lockedViewerIds}::text[])
+      ORDER BY "viewerId", "channelId"
+      FOR UPDATE
+    `);
+    await tx.$executeRaw(Prisma.sql`
+      DELETE FROM viewer_channel_message_daily_aggs
+      WHERE date = ${dayStartStr}::timestamp
+        AND "viewerId" = ANY(${lockedViewerIds}::text[])
+    `);
+  }
 
   const eligibleViewerIds = lockedRows
     .filter((row) => !row.isAnonymized)

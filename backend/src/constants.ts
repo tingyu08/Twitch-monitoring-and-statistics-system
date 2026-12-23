@@ -39,6 +39,8 @@ export const CacheTags = {
 /** 第 3 輪審查 M1：自訂日期範圍與 days 參數的上限（天數）共用，
  * 避免一端改、另一端漏。 */
 export const MAX_STATS_RANGE_DAYS = 365;
+// RI：原始訊息保留天數共用常數（聚合重建下限與 data-retention 清除須一致）
+export const RAW_MESSAGE_RETENTION_DAYS = 90;
 
 // ---------------------------------------------------------------------------
 // Write Guard Keys — used with runWithWriteGuard (keyed mode)

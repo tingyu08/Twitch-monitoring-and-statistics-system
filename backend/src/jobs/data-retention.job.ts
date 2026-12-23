@@ -15,7 +15,7 @@ import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { runWithWriteGuard } from "./job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
-import { WriteGuardKeys } from "../constants";
+import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -260,7 +260,7 @@ export class DataRetentionJob {
       // 3. 清理過期聊天室訊息（保留 90 天，使用分批刪除避免鎖表）
       await runStep("過期訊息清除", async () => {
         const ninetyDaysAgo = new Date();
-        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - RAW_MESSAGE_RETENTION_DAYS);
         const deletedViewerMessageCount = await this.batchDeleteViewerMessages(ninetyDaysAgo);
         logger.info("DataRetention", `清理了 ${deletedViewerMessageCount} 則過期訊息`);
       });
