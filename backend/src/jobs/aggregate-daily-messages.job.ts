@@ -170,6 +170,14 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   `
   );
 
+  // QO：DELETE 前依 (viewerId, channelId) 順序鎖列，與 flush upsert
+  // 排序上鎖一致，避免遲到批次與整日 DELETE 互等死鎖
+  await tx.$queryRaw(Prisma.sql`
+    SELECT id FROM viewer_channel_message_daily_aggs
+    WHERE date = ${dayStartStr}::timestamp
+    ORDER BY "viewerId", "channelId"
+    FOR UPDATE
+  `);
   await tx.$executeRaw(Prisma.sql`
     DELETE FROM viewer_channel_message_daily_aggs
     WHERE date = ${dayStartStr}::timestamp
