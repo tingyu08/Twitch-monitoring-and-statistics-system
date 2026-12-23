@@ -65,6 +65,9 @@ jest.mock("../../../services/twitch-token-revocation", () => ({
 }));
 
 jest.mock("../../../utils/logger", () => ({
+  redactSecrets: (v: string) => v,
+  hashLogId: (v: string) => v,
+  twurpleLoggerOptions: () => ({}),
   logger: {
     info: jest.fn(),
     warn: jest.fn(),

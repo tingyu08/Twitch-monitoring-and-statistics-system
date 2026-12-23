@@ -1104,7 +1104,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
               twitchUserId: event.isAnonymous ? null : event.userId,
               userName: event.isAnonymous ? null : event.userDisplayName,
               bits: event.bits,
-              message: event.message,
+              message: null, // RR：cheer 留言原文不落地（比照 FM）
               isAnonymous: event.isAnonymous,
               cheeredAt,
               cheeredDate,

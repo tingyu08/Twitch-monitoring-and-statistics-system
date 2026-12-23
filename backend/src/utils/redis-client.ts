@@ -999,8 +999,8 @@ export function getBullMQConnectionOptions(): RedisOptions | null {
     return {
       host: url.hostname,
       port: Number(url.port || 6379),
-      username: url.username || undefined,
-      password: url.password || undefined,
+      username: url.username ? decodeURIComponent(url.username) : undefined,
+      password: url.password ? decodeURIComponent(url.password) : undefined,
       db: url.pathname && url.pathname !== "/" ? Number(url.pathname.slice(1)) || 0 : 0,
       // 第 6 輪審查 BI：producer 連線不可無限排隊。maxRetriesPerRequest
       // null + offline queue 預設開啟時，Redis 斷線會讓 queue.add/

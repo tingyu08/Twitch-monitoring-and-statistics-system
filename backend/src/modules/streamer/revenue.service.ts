@@ -626,10 +626,14 @@ export class RevenueService {
     } catch (error: unknown) {
       // 處理權限不足或 Token 無效的情況
       const apiError = error as import("../../types/twitch.types").TwitchApiError;
-      if (apiError.statusCode === 401 || apiError.statusCode === 403) {
+      if (
+        apiError.statusCode === 401 ||
+        apiError.statusCode === 403 ||
+        apiError.statusCode === 400
+      ) {
         logger.error(
           "RevenueService",
-          `Permission error for ${hashLogId(broadcasterId)}: ${apiError.message}`
+          `Permission error for ${hashLogId(broadcasterId)}: ${redactSecrets(apiError.message ?? "")}`
         );
         // 清除快取的 client，下次重建
         this.twurpleClients.delete(broadcasterId);
@@ -637,10 +641,17 @@ export class RevenueService {
         // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
         // 是聊天 bot / follow sync 在用的）。
         throw new NonRetryableError(
-          apiError.statusCode === 401
-            ? "Token invalid or missing required scope - please re-login"
-            : "Permission denied - requires Affiliate/Partner status"
+          apiError.statusCode === 403
+            ? "Permission denied - requires Affiliate/Partner status"
+            : apiError.statusCode === 401
+              ? "Token invalid or missing required scope - please re-login"
+              : "Token refresh failed - please re-login"
         );
+      }
+      // RR：其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
+      if (error instanceof NonRetryableError) throw error;
+      if (error instanceof Error) {
+        throw new Error(redactSecrets(error.message));
       }
       throw error;
     }

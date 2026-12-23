@@ -146,6 +146,8 @@ const clearMessageData = async (
       });
 
       // RM：既有匯出 ZIP 含已刪資料，一併失效（commit 後刪檔）
+      // RR：先鎖列，避免完成更新插在 findMany 與 updateMany 之間漏刪檔
+      await tx.$queryRaw`SELECT id FROM "export_jobs" WHERE "viewerId" = ${viewerId} FOR UPDATE`;
       const exportJobs = await tx.exportJob.findMany({
         where: { viewerId, status: { in: ["completed", "processing"] } },
         select: { id: true, downloadPath: true },
