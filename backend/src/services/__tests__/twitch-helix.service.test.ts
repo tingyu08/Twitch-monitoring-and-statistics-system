@@ -34,6 +34,7 @@ jest.mock("../../utils/esm-import", () => ({
 }));
 
 jest.mock("../../utils/logger", () => ({
+  twurpleLoggerOptions: () => ({ minLevel: "error" }),
   logger: {
     info: jest.fn(),
     warn: jest.fn(),

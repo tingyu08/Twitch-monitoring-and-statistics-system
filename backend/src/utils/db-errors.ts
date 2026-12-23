@@ -31,17 +31,26 @@ const DATA_ERROR_CODES = new Set([
   "P2023", // 資料不一致
 ]);
 
-/** 從錯誤物件裡挖出 SQLSTATE（兩種形狀都支援）。 */
+/** 從錯誤物件裡挖出 SQLSTATE（RL：含 adapter-pg 7.7 實際形狀）。 */
 function sqlStateCode(error: unknown): string | null {
-  const meta = (error as { meta?: unknown } | null)?.meta;
+  const e = error as {
+    meta?: unknown;
+    cause?: { code?: unknown; originalCode?: unknown };
+    originalCode?: unknown;
+  } | null;
+  // DriverAdapterError 原樣拋出：error.cause.code / originalCode
+  if (typeof e?.cause?.code === "string") return e.cause.code;
+  if (typeof e?.cause?.originalCode === "string") return e.cause.originalCode;
+  if (typeof e?.originalCode === "string") return e.originalCode;
+  const meta = e?.meta;
   if (!meta || typeof meta !== "object") return null;
   const direct = (meta as { code?: unknown }).code;
   if (typeof direct === "string") return direct;
-  // adapter 形狀：SQLSTATE 藏在 meta.driverAdapterError.cause.code
   const cause = (
-    meta as { driverAdapterError?: { cause?: { code?: unknown } } }
-  ).driverAdapterError?.cause?.code;
-  if (typeof cause === "string") return cause;
+    meta as { driverAdapterError?: { cause?: { code?: unknown; originalCode?: unknown } } }
+  ).driverAdapterError?.cause;
+  if (typeof cause?.code === "string") return cause.code;
+  if (typeof cause?.originalCode === "string") return cause.originalCode;
   return null;
 }
 
@@ -69,7 +78,12 @@ export function isDataError(error: unknown): boolean {
     }
     if (DATA_ERROR_CODES.has(code)) return true;
   }
-  return false;
+  // RL：raw 查詢只有 originalCode 的形狀
+  const sqlState = sqlStateCode(error);
+  return (
+    sqlState !== null &&
+    (sqlState.startsWith("22") || sqlState.startsWith("23") || sqlState === "54000")
+  );
 }
 
 /** 確定的基礎設施／連線類錯誤代碼：bisect 遇到就提早中止，不再往下拆。 */
@@ -127,6 +141,7 @@ const TRANSIENT_ERROR_CODES = new Set([
   "40001", // serialization_failure
   "40P01", // deadlock_detected
   "57P03", // cannot_connect_now（DB 啟動/關機中）
+  "57P01", // admin_shutdown
   "53300", // too_many_connections
   "ENQUEUE_FAILED", // job 入列失敗（Redis 連線類，sync-subscriptions 用）
 ]);

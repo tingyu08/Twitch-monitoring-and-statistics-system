@@ -1,4 +1,5 @@
 jest.mock("../../utils/logger", () => ({
+  twurpleLoggerOptions: () => ({ minLevel: "error" }),
   logger: {
     debug: jest.fn(),
     info: jest.fn(),

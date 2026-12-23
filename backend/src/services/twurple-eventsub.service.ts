@@ -47,7 +47,7 @@ import { twurpleAuthService } from "./twurple-auth.service";
 import { webSocketGateway } from "./websocket.gateway";
 import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
 import { prisma } from "../db/prisma";
-import { logger } from "../utils/logger";
+import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import {
   markEventSubStreamOffline,
@@ -167,6 +167,9 @@ class TwurpleEventSubService {
   // 第 5 輪審查 AS：被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   private pendingTopicResubscribe = new Map<string, Set<string>>();
+  // RL：cheer 403（缺 bits:read）時間，1 小時後 reconcile 再試，
+  // 實況主之後授權不必等重啟；pending 保留不丟
+  private cheerForbiddenAt = new Map<string, number>();
   // 第 6 輪審查 JV：建立失敗補訂次數上限，避免無限迴圈
   private createFailureRetries = new Map<string, { count: number; lastAt: number }>();
   // 第 5 輪審查 AT：保存 Twurple subscription 物件，unsubscribe 時用
@@ -217,7 +220,7 @@ class TwurpleEventSubService {
       const { ApiClient } = await importTwurpleApi();
       const apiClient = new ApiClient({
         authProvider,
-        logger: { minLevel: "error" }, // 隱藏 rate-limit 警告
+        logger: twurpleLoggerOptions("TwurpleEventSub"),
       });
       this.apiClient = apiClient;
 
@@ -235,9 +238,7 @@ class TwurpleEventSubService {
         hostName,
         pathPrefix: config.pathPrefix || "/api/eventsub",
         secret: config.secret,
-          logger: {
-            minLevel: "error", // 第 5 輪 AO：critical 會吞掉訂閱建立失敗
-          },
+          logger: twurpleLoggerOptions("TwurpleEventSub"),
         });
       }
 
@@ -383,7 +384,12 @@ class TwurpleEventSubService {
         // PY/QB：核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
         // channel.cheer 需 bits:read，外部頻道 403 是常態，不可標記整個
         // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
-        if (topic && topic !== "channel.cheer") {
+        if (topic === "channel.cheer") {
+          this.cheerForbiddenAt.set(broadcasterId, Date.now());
+          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
+          topics.add(topic);
+          this.pendingTopicResubscribe.set(broadcasterId, topics);
+        } else if (topic) {
           this.revokedChannels.set(broadcasterId, Date.now());
           // QE：同時放進 pending，標記過期後 reconcile 才會補訂該 topic
           // （頻道已在 subscribedChannels，否則兩個迴圈都跳過）
@@ -408,17 +414,19 @@ class TwurpleEventSubService {
       const prev = this.createFailureRetries.get(retryKey);
       const attempts =
         prev && Date.now() - prev.lastAt < 24 * 60 * 60 * 1000 ? prev.count + 1 : 1;
-      if (attempts > 5) {
-        logger.error(
-          "TwurpleEventSub",
-          `訂閱建立補訂已達上限，放棄：${hashLogId(broadcasterId)} ${topic}`
-        );
-        return;
-      }
       this.createFailureRetries.set(retryKey, { count: attempts, lastAt: Date.now() });
       const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
       topics.add(topic);
       this.pendingTopicResubscribe.set(broadcasterId, topics);
+      // RL：達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
+      // 未達上限才排 60 秒快速補訂
+      if (attempts > 5) {
+        logger.error(
+          "TwurpleEventSub",
+          `訂閱建立補訂已達快速上限，改週期重試：${hashLogId(broadcasterId)} ${topic}`
+        );
+        return;
+      }
       if (!this.revokeReconcileTimer) {
         this.revokeReconcileTimer = setTimeout(() => {
           this.revokeReconcileTimer = null;
@@ -471,6 +479,19 @@ class TwurpleEventSubService {
         }
         // QB：撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
         if (this.isRevokedChannel(twitchChannelId)) continue;
+        // RL：cheer 403 後 1 小時內不重試（保留 pending）
+        const cheerAt = this.cheerForbiddenAt.get(twitchChannelId);
+        if (
+          cheerAt &&
+          Date.now() - cheerAt < 60 * 60 * 1000 &&
+          topics.size === 1 &&
+          topics.has("channel.cheer")
+        ) {
+          continue;
+        }
+        if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
+          this.cheerForbiddenAt.delete(twitchChannelId);
+        }
         this.pendingTopicResubscribe.delete(twitchChannelId);
         await this.subscribeToChannel(twitchChannelId, undefined, topics);
       }

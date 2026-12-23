@@ -100,6 +100,7 @@ interface WatchTimeRecalculationTarget {
   viewerId: string;
   channelId: string;
   date: Date;
+  attempts?: number;
 }
 
 // 類型守衛：檢查是否為 RawChatMessage
@@ -325,6 +326,14 @@ export class ViewerMessageRepository {
             }
           } else {
             failed += 1;
+            // RL：失敗有限次放回 pending（最多 3 次），不永久少算
+            const attempts = (target.attempts ?? 0) + 1;
+            if (attempts <= 3 && !this.shuttingDown) {
+              const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
+              if (!this.pendingWatchTimeTargets.has(key)) {
+                this.pendingWatchTimeTargets.set(key, { ...target, attempts });
+              }
+            }
           }
           this.watchTimeInFlightCount = Math.max(0, this.watchTimeInFlightCount - 1);
         }

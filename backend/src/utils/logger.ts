@@ -281,3 +281,14 @@ export const streamerLogger = {
   error: (message: string, ...args: unknown[]) => logger.error("STREAMER", message, ...args),
 };
 
+
+// RL：Twurple 內建 logger 會直接印 token 端點 URL（含 client_secret/
+// refresh_token 明文），一律轉進自家 logger 走遮罩
+export function twurpleLoggerOptions(category: string) {
+  return {
+    minLevel: "error" as const,
+    custom: {
+      log: (_level: unknown, message: string) => logger.error(category, message),
+    },
+  };
+}

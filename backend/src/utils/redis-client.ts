@@ -416,6 +416,11 @@ export async function redisGetJsonWithTtl<T>(
       .get(cacheKey(key))
       .pttl(cacheKey(key))
       .exec();
+    // RL：pipeline 單指令錯誤不 throw，檢查後才計成功
+    if (results?.[0]?.[0] || results?.[1]?.[0]) {
+      markRedisFailure();
+      return null;
+    }
     markRedisSuccess();
     const data = results?.[0]?.[1] as string | null | undefined;
     const pttl = results?.[1]?.[1] as number | undefined;

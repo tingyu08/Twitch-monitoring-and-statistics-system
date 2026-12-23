@@ -7,7 +7,7 @@
  * - 處理訂閱、Cheer 等互動事件
  */
 
-import { logger } from "../utils/logger";
+import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import { TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -501,9 +501,7 @@ export class TwurpleChatService {
     this.chatClient = new ChatClient({
       authProvider,
       channels: [], // 初始為空，稍後動態加入
-      logger: {
-        minLevel: "error", // Suppress "Unrecognized usernotice ID" warnings
-      },
+      logger: twurpleLoggerOptions("Twurple Chat"),
     }) as unknown as ChatClientInterface;
 
     this.setupEventHandlers();

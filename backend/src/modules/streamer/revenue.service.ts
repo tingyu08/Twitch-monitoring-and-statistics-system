@@ -3,7 +3,7 @@ import { revokePlainTokensBestEffort } from "../../services/twitch-token-revocat
 import { importTwurpleApi, importTwurpleAuth } from "../../utils/dynamic-import";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
-import { logger } from "../../utils/logger";
+import { logger, redactSecrets } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
@@ -525,14 +525,22 @@ export class RevenueService {
         );
       } catch (error: unknown) {
         const apiError = error as import("../../types/twitch.types").TwitchApiError;
-        if (apiError.statusCode === 401 || apiError.statusCode === 403) {
+        // RL：400（授權撤銷）比照 401 不重試；其餘錯誤訊息先遮罩，
+        // 不讓含 client_secret/refresh_token 的 URL 進 BullMQ/Redis
+        if (
+          apiError.statusCode === 400 ||
+          apiError.statusCode === 401 ||
+          apiError.statusCode === 403
+        ) {
           throw new NonRetryableError(
-            apiError.statusCode === 401
-              ? "Token invalid or missing required scope - please re-login"
-              : "Permission denied - requires Affiliate/Partner status"
+            apiError.statusCode === 403
+              ? "Permission denied - requires Affiliate/Partner status"
+              : "Token invalid or missing required scope - please re-login"
           );
         }
-        throw error;
+        throw new Error(
+          redactSecrets(error instanceof Error ? error.message : "addUserForToken failed")
+        );
       }
 
       const apiClient = new ApiClient({ authProvider });

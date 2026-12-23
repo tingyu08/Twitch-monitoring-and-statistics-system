@@ -14,7 +14,7 @@ import { prisma } from "../db/prisma";
 import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
-import { logger } from "../utils/logger";
+import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
 import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
@@ -155,7 +155,7 @@ class TwurpleHelixService {
       const authProvider = await twurpleAuthService.getAppAuthProvider();
       this.apiClient = new ApiClient({
         authProvider,
-        logger: { minLevel: "error" }, // 隱藏 rate-limit 警告
+        logger: twurpleLoggerOptions("Twurple Helix"),
       });
       logger.info("Twurple Helix", "Twurple Helix API 客戶端初始化完成");
     }
@@ -506,7 +506,7 @@ class TwurpleHelixService {
         cacheKey,
         new ApiClient({
           authProvider,
-          logger: { minLevel: "error" },
+          logger: twurpleLoggerOptions("Twurple Helix"),
         })
       );
     }
@@ -526,7 +526,7 @@ class TwurpleHelixService {
         cacheKey,
         new ApiClient({
           authProvider,
-          logger: { minLevel: "error" },
+          logger: twurpleLoggerOptions("Twurple Helix"),
         })
       );
       logger.debug("Twurple Helix", `使用 StaticAuthProvider（不支援自動刷新）`);

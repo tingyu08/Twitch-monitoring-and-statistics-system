@@ -23,6 +23,7 @@ jest.mock("../../utils/viewer-eligibility", () => ({
 }));
 
 jest.mock("../../utils/logger", () => ({
+  twurpleLoggerOptions: () => ({ minLevel: "error" }),
   logger: {
     info: jest.fn(),
     warn: jest.fn(),
