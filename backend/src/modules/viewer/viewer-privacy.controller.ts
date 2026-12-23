@@ -474,7 +474,12 @@ export class ViewerPrivacyController {
 
       // 發送檔案下載
       const fileName = path.basename(job.downloadPath);
-      res.download(job.downloadPath, fileName);
+      // PV：existsSync 後檔案被並行刪除時回一致的 {error} 格式，不走預設錯誤處理
+      res.download(job.downloadPath, fileName, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).json({ error: "匯出檔案不存在，請重新匯出" });
+        }
+      });
     } catch (error) {
       logger.error("ViewerPrivacy", "下載匯出檔案失敗:", error);
       res.status(500).json({ error: "下載匯出檔案失敗" });

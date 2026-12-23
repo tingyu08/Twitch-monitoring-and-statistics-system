@@ -214,6 +214,17 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     WHERE timestamp >= ${dayStartStr}::timestamp AND timestamp < ${dayEndStr}::timestamp
       AND "viewerId" = ANY(${eligibleViewerIds}::text[])
     GROUP BY "viewerId", "channelId"
+    -- PV：遲到訊息在鎖定後、INSERT 前由 flush 寫入同日 agg 列時，
+    -- 取代語意覆寫而非撞唯一鍵整輪失敗
+    ON CONFLICT ("viewerId", "channelId", date) DO UPDATE SET
+      "totalMessages" = EXCLUDED."totalMessages",
+      "chatMessages" = EXCLUDED."chatMessages",
+      subscriptions = EXCLUDED.subscriptions,
+      cheers = EXCLUDED.cheers,
+      "giftSubs" = EXCLUDED."giftSubs",
+      raids = EXCLUDED.raids,
+      "totalBits" = EXCLUDED."totalBits",
+      "updatedAt" = EXCLUDED."updatedAt"
   `);
 
   return Number(insertedRows);
