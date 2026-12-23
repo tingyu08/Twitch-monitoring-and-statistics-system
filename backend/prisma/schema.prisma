@@ -119,6 +119,7 @@ model Channel {
   @@index([isMonitored, id]) // 優化監控頻道 cursor scan (isMonitored + orderBy id)
   @@index([isMonitored, twitchChannelId]) // 優化 update-live-status 監控頻道掃描
   @@index([isMonitored, isLive]) // 優化 groupBy isLive 的監控頻道計數查詢
+  @@index([streamerId])
   @@map("channels")
 }
 

@@ -123,5 +123,5 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
    `docker compose run --rm --no-deps -w /src/backend <service> npx prisma migrate deploy`。
    不要用舊映像的容器跑（migration 目錄是舊的，會誤判無待套用）。
    RN 起 deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
-2. 確認套用完成後再 push／觸發部署。FM/HD/CR 三支清除型 migration
+2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages） 三支清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。

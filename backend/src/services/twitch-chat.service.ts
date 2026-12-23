@@ -876,6 +876,7 @@ export class TwurpleChatService {
         badges: this.extractBadges(msg),
         bitsAmount: msg.bits || null,
         emotesUsed: this.extractEmotes(msg),
+        twitchMessageId: msg.id,
       };
 
       // 2. 儲存訊息
@@ -990,6 +991,7 @@ export class TwurpleChatService {
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
+        twitchMessageId: msg?.id,
       };
 
       viewerMessageRepository.saveMessage(channelName, parsedMessage);
@@ -1029,6 +1031,7 @@ export class TwurpleChatService {
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
+        twitchMessageId: msg?.id,
       };
 
       viewerMessageRepository.saveMessage(channelName, parsedMessage);
@@ -1066,6 +1069,7 @@ export class TwurpleChatService {
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
+        twitchMessageId: msg?.id,
       };
 
       viewerMessageRepository.saveMessage(channelName, parsedMessage);

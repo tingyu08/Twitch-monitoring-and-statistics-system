@@ -190,10 +190,19 @@ export class ViewerMessageRepository {
   private lastWatchTimePendingWarnAt = 0;
   private recentMessageFingerprints = new Map<string, number>();
 
-  private buildMessageFingerprint(message: Pick<
-    BufferedMessage,
-    "viewerId" | "twitchUserId" | "channelId" | "channelName" | "messageType" | "messageText" | "timestamp" | "bitsAmount"
-  >): string {
+  private buildMessageFingerprint(
+    message: Pick<
+      BufferedMessage,
+      | "viewerId"
+      | "twitchUserId"
+      | "channelId"
+      | "channelName"
+      | "messageType"
+      | "messageText"
+      | "timestamp"
+      | "bitsAmount"
+    > & { twitchMessageId?: string }
+  ): string {
     const timestamp =
       message.timestamp instanceof Date
         ? message.timestamp.toISOString()
@@ -206,6 +215,8 @@ export class ViewerMessageRepository {
       message.messageText,
       timestamp,
       message.bitsAmount ?? 0,
+      // RS：同毫秒多筆贈訂靠 Twitch 訊息 id 區分
+      message.twitchMessageId ?? "",
     ].join("|");
 
     // 第 6 輪審查 HD：HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
@@ -669,6 +680,7 @@ export class ViewerMessageRepository {
           messageText: message.messageText,
           timestamp: message.timestamp,
           bitsAmount: message.bits > 0 ? message.bits : null,
+          twitchMessageId: message.twitchMessageId,
         }),
       });
 

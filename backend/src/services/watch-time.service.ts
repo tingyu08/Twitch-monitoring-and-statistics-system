@@ -294,7 +294,7 @@ export async function updateViewerWatchTime(
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
         VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-          "watchSeconds" = excluded."watchSeconds",
+          "watchSeconds" = GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds"),
           source = excluded.source,
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'

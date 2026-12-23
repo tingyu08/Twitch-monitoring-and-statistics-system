@@ -16,6 +16,7 @@ export interface ParsedMessage {
   badges: Record<string, string> | null;
   emotes: string[] | null;
   bits: number;
+  twitchMessageId?: string;
 }
 
 // 從 Chat Service 傳入的原始訊息格式
@@ -29,6 +30,7 @@ export interface RawChatMessage {
   badges: Record<string, string> | null;
   bitsAmount: number | null;
   emotesUsed: string[] | null;
+  twitchMessageId?: string;
 }
 
 // ========== 工具函數 ==========
@@ -47,6 +49,7 @@ export class MessageParser {
       badges: raw.badges,
       emotes: raw.emotesUsed,
       bits: raw.bitsAmount || 0,
+      twitchMessageId: raw.twitchMessageId,
     };
   }
 
