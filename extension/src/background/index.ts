@@ -354,6 +354,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
   })().catch((error) => {
     console.error("[Bmad BG] Message handling failed", error);
+    // QG：SYNC_TOKEN 處理拋錯（如 storage 配額滿）也要回 success:false，
+    // 前端走 FAILED 退避重試，而非誤判 STALE 提示重新整理
+    if (message.type === "SYNC_TOKEN") {
+      try {
+        sendResponse({ success: false, error: "Sync failed" });
+      } catch {
+        // port 已關閉，忽略
+      }
+    }
   });
 
   return true; // 保持 sendResponse 有效

@@ -90,12 +90,16 @@ export function useExtensionSync(userId: string | null) {
     lastSyncAtRef.current = Date.now();
     lastSyncUserIdRef.current = userIdRef.current;
     try {
-      const ok = await syncToExtensionInner();
+      const { ok, retryAfterMs } = await syncToExtensionInner();
       // PY：送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
       // 否則 FAILED 重試計數每輪歸零、無限打 auth-token 端點
       if (!ok && mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
         // MV：同步失敗退避重試，否則新安裝 extension 觀看時數無聲遺失
-        const delay = Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000);
+        // QG：429 時延遲至少等 retryAfterMs，不白白耗掉重試額度
+        const delay = Math.max(
+          Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000),
+          retryAfterMs ?? 0
+        );
         retryAttemptRef.current += 1;
         lastSyncAtRef.current = 0;
         if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
@@ -108,7 +112,7 @@ export function useExtensionSync(userId: string | null) {
       syncInFlightRef.current = false;
     }
 
-    async function syncToExtensionInner(): Promise<boolean> {
+    async function syncToExtensionInner(): Promise<{ ok: boolean; retryAfterMs?: number }> {
       const userIdAtFetchStart = userIdRef.current;
       const authEpochAtFetchStart = captureAuthEpoch();
 
@@ -116,7 +120,7 @@ export function useExtensionSync(userId: string | null) {
       // userIdRef 仍是舊值，也不能再開始抓 token。
       if (authEpochAtFetchStart === null) {
         console.log("[Bmad] Logged out before token fetch, skipping extension sync");
-        return true; // 登出不重試
+        return { ok: true }; // 登出不重試
       }
 
       try {
@@ -133,7 +137,7 @@ export function useExtensionSync(userId: string | null) {
           userIdRef.current !== userIdAtFetchStart
         ) {
           console.log("[Bmad] User changed during token fetch, skipping extension sync");
-          return true;
+          return { ok: true };
         }
 
         if (response.token) {
@@ -146,12 +150,18 @@ export function useExtensionSync(userId: string | null) {
             window.location.origin
           );
           console.log("[Bmad] Sent extension JWT to Extension");
-          return true;
+          return { ok: true };
         }
-        return false;
+        return { ok: false };
       } catch (error) {
         console.error("[Bmad] Failed to fetch extension token:", error);
-        return false;
+        return {
+          ok: false,
+          retryAfterMs:
+            typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === "number"
+              ? (error as { retryAfterMs: number }).retryAfterMs
+              : undefined,
+        };
       }
     }
   }, []);
