@@ -89,8 +89,10 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
 
   const handleChartClick = (e: any) => {
     // RK：recharts 3 無 activePayload，改用 activeTooltipIndex
-    const idx = e?.activeTooltipIndex;
-    if (typeof idx !== "number" || !dailyData[idx]) return;
+    const rawIdx = e?.activeTooltipIndex;
+    if (rawIdx === null || rawIdx === undefined) return;
+    const idx = Number(rawIdx);
+    if (!Number.isInteger(idx) || !dailyData[idx]) return;
     handleDaySelect(dailyData[idx]);
   };
 

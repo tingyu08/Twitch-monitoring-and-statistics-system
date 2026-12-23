@@ -51,6 +51,7 @@ jest.mock("../../../db/prisma", () => {
     exportJob: {
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     viewerChannelMessage: {
       deleteMany: jest.fn(),

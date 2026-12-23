@@ -538,6 +538,7 @@ export class RevenueService {
               : "Token invalid or missing required scope - please re-login"
           );
         }
+        if (error instanceof TimeoutError) throw error;
         throw new Error(
           redactSecrets(error instanceof Error ? error.message : "addUserForToken failed")
         );

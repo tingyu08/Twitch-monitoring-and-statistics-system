@@ -493,7 +493,15 @@ class TwurpleEventSubService {
           this.cheerForbiddenAt.delete(twitchChannelId);
         }
         this.pendingTopicResubscribe.delete(twitchChannelId);
-        await this.subscribeToChannel(twitchChannelId, undefined, topics);
+        // RO：頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
+        if (this.subscribedChannels.has(twitchChannelId)) {
+          await this.subscribeToChannel(twitchChannelId, undefined, topics);
+        } else {
+          const channelName = channels.find(
+            (c) => c.twitchChannelId === twitchChannelId
+          )?.channelName;
+          await this.subscribeToChannel(twitchChannelId, channelName);
+        }
       }
       for (const channel of channels) {
         if (

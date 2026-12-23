@@ -245,6 +245,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "手動觸發，直接部署"
             echo "deploy=true" >> "$GITHUB_OUTPUT"
