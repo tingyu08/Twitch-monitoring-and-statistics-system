@@ -421,7 +421,8 @@ export class RevenueService {
     );
     // MZ：真正寫入後清快取，外層逾時也不漏（LU/KI 掛外層 promise 無效）
     if (wroteSnapshot) {
-      cacheManager.deleteRevenueCache(streamerId);
+      // QZ：await 失效，避免與外層失效重疊讓 prewarm fill 被預標
+      await cacheManager.deleteRevenueCache(streamerId);
     }
   }
 

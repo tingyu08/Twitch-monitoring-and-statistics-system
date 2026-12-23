@@ -46,6 +46,7 @@ export class DistributedListenerCoordinator {
   // MA：每頻道取得世代，遺失判定只處理快照後未被重新取得者
   private acquireGenerations: Map<string, number> = new Map();
   private generationCounter = 0;
+  private releaseAllEpoch = 0;
   private onLockLost: ((channelId: string) => void) | null = null;
   private heartbeatInFlight = false;
   private startPromise: Promise<void> | null = null;
@@ -161,8 +162,13 @@ export class DistributedListenerCoordinator {
         return false;
       }
 
-      // 嘗試獲取鎖
+      // QZ：取鎖期間 releaseAll 發生就放掉剛取得的鎖，不擋其他實例接手
+      const epochAtStart = this.releaseAllEpoch;
       const acquired = (await this.acquireLock(channelId)) === "acquired";
+      if (acquired && epochAtStart !== this.releaseAllEpoch) {
+        await this.releaseLock(channelId).catch((): void => undefined);
+        return false;
+      }
       if (acquired) {
         this.acquiredChannels.add(channelId);
         this.acquireGenerations.set(channelId, ++this.generationCounter);
@@ -357,6 +363,7 @@ export class DistributedListenerCoordinator {
    */
   // MJ：聊天斷線時由 CLM 健康檢查呼叫，放掉全部鎖讓其他實例接手
   public async releaseAllChannels(): Promise<void> {
+    this.releaseAllEpoch++;
     // ML：先同步快照並清集合，再只刪快照頻道，避免刪掉放鎖期間新取得的鎖
     const snapshot = Array.from(this.acquiredChannels);
     this.acquiredChannels.clear();
