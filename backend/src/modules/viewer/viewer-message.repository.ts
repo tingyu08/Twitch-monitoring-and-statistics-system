@@ -993,13 +993,15 @@ export class ViewerMessageRepository {
           // statement——READ COMMITTED 每條 statement 新 snapshot，等鎖後
           // 才看得到清除 tx 已 commit 的 marker；併進資格查詢的 CTE 會用
           // 等鎖前的 snapshot 而漏掉。timestamp <= clearedAt 且頻道相符
-          // QO 註記：訊息 timestamp 為 app 主機時間、clearedAt 為 DB
-          // clock_timestamp()，目前同機時鐘一致；DB 若搬離同機需加容差
+          // QY：訊息 timestamp 來自 Twitch tmi-sent-ts、clearedAt 為 DB
+          // clock_timestamp()，時鐘來源不同，比對加 10 秒容差
           // （marker.channelId null = 全部）者丟棄，不進 INSERT/聚合。
           // fingerprint 仍會標 persisted（dedupedBatch 全標），重複副本
           // 反正也會被 marker 擋，無害。
+          const MARKER_CLOCK_TOLERANCE_MS = 10_000;
           const minTimestamp = new Date(
-            Math.min(...dedupedBatch.map((msg) => new Date(msg.timestamp).getTime()))
+            Math.min(...dedupedBatch.map((msg) => new Date(msg.timestamp).getTime())) -
+              MARKER_CLOCK_TOLERANCE_MS
           );
           const clearMarkers = await tx.$queryRaw<
             Array<{ viewerId: string; channelId: string | null; clearedAt: Date }>
@@ -1016,7 +1018,8 @@ export class ViewerMessageRepository {
                 (marker) =>
                   marker.viewerId === msg.viewerId &&
                   (marker.channelId === null || marker.channelId === msg.channelId) &&
-                  new Date(msg.timestamp).getTime() <= new Date(marker.clearedAt).getTime()
+                  new Date(msg.timestamp).getTime() <=
+                    new Date(marker.clearedAt).getTime() + MARKER_CLOCK_TOLERANCE_MS
               )
           );
           if (eligibleBatch.length === 0) {

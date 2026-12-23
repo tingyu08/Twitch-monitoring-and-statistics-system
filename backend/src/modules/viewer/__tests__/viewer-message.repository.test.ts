@@ -1918,7 +1918,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
     const ok = await (repo as any).flushBatch([
       mk("c1", "old-cleared-msg", new Date(clearedAt.getTime() - 1000)),
-      mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 1000)),
+      mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 11_000)), // QY 容差 10 秒外
       mk("c2", "other-channel-msg", new Date(clearedAt.getTime() - 1000)),
     ]);
     expect(ok).toBe(true);
