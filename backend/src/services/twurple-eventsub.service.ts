@@ -378,7 +378,23 @@ class TwurpleEventSubService {
         }
         return;
       }
-      if (statusCode === 409) return;
+      if (statusCode === 409) {
+        // QH：409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認，
+        // 不直接 return 造成永久漏訂（topic 已在上方取得）
+        if (topic) {
+          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
+          topics.add(topic);
+          this.pendingTopicResubscribe.set(broadcasterId, topics);
+          if (!this.revokeReconcileTimer) {
+            this.revokeReconcileTimer = setTimeout(() => {
+              this.revokeReconcileTimer = null;
+              void this.reconcileSubscriptions();
+            }, 60_000);
+            this.revokeReconcileTimer.unref?.();
+          }
+        }
+        return;
+      }
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
       // PT：順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
@@ -582,6 +598,35 @@ class TwurpleEventSubService {
       };
 
       const middleware = this.middleware as Middleware;
+
+      // QH：Twitch 端還活著的訂閱（物件有 _twitchSubscriptionData）不要
+      // stop 後重建——Twurple stop() 的刪除是非同步未 await，與建立並行
+      // 會 409 後被刪除完成蓋掉、永久漏訂。只重建確定失效的 topic。
+      const requestedTopics = onlyTopics
+        ? new Set(onlyTopics)
+        : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
+      const aliveTopics = new Set(
+        (this.subscriptionObjects.get(twitchChannelId) ?? [])
+          .filter(
+            (entry) =>
+              (entry.subscription as { _twitchSubscriptionData?: unknown })
+                ._twitchSubscriptionData !== undefined
+          )
+          .map((entry) => entry.topic)
+      );
+      const effectiveTopics = new Set(
+        Array.from(requestedTopics).filter(
+          (topic) =>
+            !aliveTopics.has(topic) &&
+            !(topic === "channel.update.v2" && aliveTopics.has("channel.update"))
+        )
+      );
+      if (effectiveTopics.size === 0) {
+        this.subscribedChannels.add(twitchChannelId);
+        return;
+      }
+      // 後續建立判斷改看 effectiveTopics
+      onlyTopics = effectiveTopics;
 
       // 第 6 輪審查 CW：重訂前先 stop 並移除同 topic 的舊物件，避免 Twurple
       // 重複訂閱與 subscriptionObjects 只增不減。
@@ -1121,7 +1166,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         if (!condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId) {
           try {
             await apiClient.eventSub.deleteSubscription(sub.id);
-            logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${twitchChannelId}`);
+            logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`);
           } catch (deleteError) {
             // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）。
             // 第 6 輪審查 DJ N3：其他 status（401/429/5xx）代表訂閱可能還留在
@@ -1133,7 +1178,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
                 "TwurpleEventSub",
                 `Delete subscription failed: type=${sub.type} status=${
                   typeof status === "number" ? status : "unknown"
-                } channel=${twitchChannelId} (total failures: ${this.unsubscribeDeleteFailures})`
+                } channel=${hashLogId(twitchChannelId)} (total failures: ${this.unsubscribeDeleteFailures})`
               );
             }
           }
@@ -1141,7 +1186,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       }
 
     } catch (error) {
-      logger.error("TwurpleEventSub", `Failed to unsubscribe from ${twitchChannelId}`, error);
+      logger.error("TwurpleEventSub", `Failed to unsubscribe from ${hashLogId(twitchChannelId)}`, error);
     } finally {
       this.subscribedChannels.delete(twitchChannelId);
     }

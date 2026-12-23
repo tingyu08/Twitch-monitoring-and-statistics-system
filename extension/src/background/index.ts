@@ -387,12 +387,14 @@ async function handleAuthMessage(
           sendResponse({ success: false, error: "Untrusted sender" });
         } else {
           const prevViewerId = bmadViewerId;
-          authToken = message.token;
-          bmadViewerId = nextViewerId;
+          // QH：先寫 storage 成功才改記憶體，寫入失敗時兩邊一致，
+          // SW 重啟不會讀回前一個帳號的 token 造成歸屬錯誤
           await chrome.storage.local.set({
             bmadToken: message.token,
             [VIEWER_ID_KEY]: nextViewerId,
           });
+          authToken = message.token;
+          bmadViewerId = nextViewerId;
           console.log("[Bmad BG] Token synced and saved");
           if (prevViewerId && prevViewerId !== nextViewerId) {
             // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。

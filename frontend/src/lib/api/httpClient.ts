@@ -259,34 +259,32 @@ export async function httpClient<T = any>(
     apiLogger.info(`${config.method || "GET"} ${url}`);
 
     // 每次嘗試各自建 AbortController/timeout，重試不沿用已 abort 的 signal
-    const attempt = async (): Promise<Response> => {
+    // QH：讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
+    const attempt = async (): Promise<{ response: Response; data: unknown }> => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeout);
       try {
-        return await fetch(url, { ...config, signal: controller.signal });
+        const response = await fetch(url, { ...config, signal: controller.signal });
+        const contentType = response.headers.get("content-type");
+        const data =
+          contentType && contentType.includes("application/json")
+            ? await response.json()
+            : await response.text();
+        return { response, data };
       } finally {
         clearTimeout(timeoutId);
       }
     };
 
-    let response = await attempt();
+    let { response, data } = await attempt();
     if (response.status === 401 && !skipAuth && isRefreshEligible(url)) {
       const refreshed = await ensureSession();
       if (refreshed === "ok") {
-        response = await attempt();
+        ({ response, data } = await attempt());
       } else if (refreshed === "transient") {
         // HP：refresh 暫時失敗丟 503，上層退避重試而非判定登出
         throw new HttpClientError("Session refresh temporarily unavailable", 503);
       }
-    }
-
-    // 嘗試解析響應
-    let data;
-    const contentType = response.headers.get("content-type");
-    if (contentType && contentType.includes("application/json")) {
-      data = await response.json();
-    } else {
-      data = await response.text();
     }
 
     if (!response.ok) {
