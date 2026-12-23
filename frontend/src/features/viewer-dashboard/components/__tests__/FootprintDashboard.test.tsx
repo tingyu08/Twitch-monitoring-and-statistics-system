@@ -9,11 +9,13 @@ const gridLayoutPropsRef: { current: any } = { current: null };
 const mockSaveDashboardLayout = saveDashboardLayout as jest.MockedFunction<typeof saveDashboardLayout>;
 const mockResetDashboardLayout = resetDashboardLayout as jest.MockedFunction<typeof resetDashboardLayout>;
 const mockDebounceCancel = jest.fn();
+const mockDebounceFlush = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("lodash.debounce", () => {
   return (fn: (...args: any[]) => any) => {
     const debounced = (...args: any[]) => fn(...args);
     debounced.cancel = mockDebounceCancel;
+    debounced.flush = mockDebounceFlush;
     return debounced;
   };
 });
@@ -23,7 +25,7 @@ jest.mock("@/lib/api/dashboard-layout", () => ({
   resetDashboardLayout: jest.fn(),
 }));
 
-jest.mock("react-grid-layout", () => ({
+jest.mock("react-grid-layout/legacy", () => ({
   __esModule: true,
   default: (props: any) => {
     gridLayoutPropsRef.current = props;
@@ -269,11 +271,11 @@ describe("FootprintDashboard", () => {
     });
   });
 
-  it("cancels pending debounced saves on unmount", () => {
+  it("flushes pending debounced saves on unmount", () => {
     const { unmount } = render(<FootprintDashboard stats={mockStats} channelId="c1" />);
 
     unmount();
 
-    expect(mockDebounceCancel).toHaveBeenCalled();
+    expect(mockDebounceFlush).toHaveBeenCalled();
   });
 });

@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import GridLayout, { Layout } from "react-grid-layout";
+// RK：v2 預設匯出不認 v1 props，legacy 才相容 isDraggable 等
+import GridLayout, { Layout } from "react-grid-layout/legacy";
 import debounce from "lodash.debounce";
 import { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 import {
@@ -224,7 +225,8 @@ export const FootprintDashboard = ({
   // Cancel debounce on unmount
   useEffect(() => {
     return () => {
-      saveLayout.cancel();
+      // RK：卸載時 flush 待送存檔，不遺失拖曳調整
+      void saveLayout.flush();
     };
   }, [saveLayout]);
 
@@ -253,7 +255,8 @@ export const FootprintDashboard = ({
   const handleReset = async () => {
     if (confirm(t("footprint.confirmReset"))) {
       try {
-        // RJ：先取消待送的 debounce 存檔，避免 DELETE 後舊版面被存回
+        // RJ/RK：先等已送出/待送存檔完成再 DELETE，避免舊版面存回
+        await saveLayout.flush();
         saveLayout.cancel();
         await resetDashboardLayout(channelId);
         setLayout(DEFAULT_LAYOUT);

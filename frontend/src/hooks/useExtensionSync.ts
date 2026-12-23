@@ -227,6 +227,22 @@ export function useExtensionSync(userId: string | null) {
     }
   }, [userId, status.isInstalled, syncToExtension]);
 
+  // RK：extension token 7 天到期，分頁回前景且距上次同步逾 1 天就續期
+  useEffect(() => {
+    const onVisible = () => {
+      if (
+        document.visibilityState === "visible" &&
+        userIdRef.current &&
+        isInstalledRef.current &&
+        Date.now() - lastSyncAtRef.current > 24 * 60 * 60 * 1000
+      ) {
+        void syncToExtension();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [syncToExtension]);
+
   return {
     ...status,
     syncToExtension,

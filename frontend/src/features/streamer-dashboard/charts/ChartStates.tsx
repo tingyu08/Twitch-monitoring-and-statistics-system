@@ -39,7 +39,7 @@ export function ChartError({ error, onRetry }: ChartErrorProps) {
       </p>
       {onRetry && (
         <button
-          onClick={onRetry}
+          onClick={() => onRetry()}
           className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
         >
           {t("retry")}
