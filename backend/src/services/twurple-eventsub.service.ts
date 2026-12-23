@@ -152,7 +152,18 @@ class TwurpleEventSubService {
   private subscribedChannels: Set<string> = new Set();
   // 第 5 輪審查 AO：authorization_revoked / user_removed 等不可重訂的撤銷，
   // 記下來讓 reconcile 跳過，避免每輪都打一輪 Twitch API 必失敗。
-  private revokedChannels: Set<string> = new Set();
+  // PY：撤銷標記帶時間戳、1 小時過期；重新授權後 reconcile 可補訂，
+  // 不必等程序重啟（建立仍 403 時 onSubscriptionCreateFailure 會重新標記）
+  private revokedChannels: Map<string, number> = new Map();
+  private isRevokedChannel(twitchChannelId: string): boolean {
+    const at = this.revokedChannels.get(twitchChannelId);
+    if (at === undefined) return false;
+    if (Date.now() - at >= 60 * 60 * 1000) {
+      this.revokedChannels.delete(twitchChannelId);
+      return false;
+    }
+    return true;
+  }
   // 第 5 輪審查 AS：被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   private pendingTopicResubscribe = new Map<string, Set<string>>();
@@ -331,7 +342,7 @@ class TwurpleEventSubService {
           this.revokeReconcileTimer.unref?.();
         }
       } else {
-        this.revokedChannels.add(broadcasterId);
+        this.revokedChannels.set(broadcasterId, Date.now());
         this.subscribedChannels.delete(broadcasterId);
       }
     });
@@ -352,7 +363,12 @@ class TwurpleEventSubService {
       if (!broadcasterId) return;
       const statusCode = (error as { statusCode?: number; status?: number })?.statusCode
         ?? (error as { status?: number })?.status;
-      if (statusCode === 409 || statusCode === 403) return;
+      if (statusCode === 403) {
+        // PY：缺 scope/未授權，重新標記撤銷，1 小時後 reconcile 再試
+        this.revokedChannels.set(broadcasterId, Date.now());
+        return;
+      }
+      if (statusCode === 409) return;
       const topic = topicOf(subscription);
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
@@ -425,19 +441,24 @@ class TwurpleEventSubService {
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
       for (const [twitchChannelId, topics] of Array.from(this.pendingTopicResubscribe)) {
         this.pendingTopicResubscribe.delete(twitchChannelId);
-        if (monitored.has(twitchChannelId) && !this.revokedChannels.has(twitchChannelId)) {
+        if (monitored.has(twitchChannelId) && !this.isRevokedChannel(twitchChannelId)) {
           await this.subscribeToChannel(twitchChannelId, undefined, topics);
         }
       }
       for (const channel of channels) {
         if (
           !this.subscribedChannels.has(channel.twitchChannelId) &&
-          !this.revokedChannels.has(channel.twitchChannelId)
+          !this.isRevokedChannel(channel.twitchChannelId)
         ) {
           await this.subscribeToChannel(channel.twitchChannelId, channel.channelName);
         }
       }
-      for (const twitchChannelId of Array.from(this.subscribedChannels)) {
+      // PY：撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
+      // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度
+      for (const twitchChannelId of new Set([
+        ...this.subscribedChannels,
+        ...this.subscriptionObjects.keys(),
+      ])) {
         if (!monitored.has(twitchChannelId)) {
           await this.unsubscribeFromChannel(twitchChannelId);
         }
@@ -490,7 +511,7 @@ class TwurpleEventSubService {
       return;
     }
 
-    if (this.revokedChannels.has(twitchChannelId)) {
+    if (this.isRevokedChannel(twitchChannelId)) {
       return;
     }
     // 避免重複訂閱（只重建被撤銷 topic 時不跳過）

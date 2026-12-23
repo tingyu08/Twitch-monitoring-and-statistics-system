@@ -507,7 +507,9 @@ export class RevenueService {
       );
 
       // OY：addUserForToken 會打 token 驗證/刷新，比照 OP/OU 包逾時
-      await withTimeout(
+      // PY：401/403 比照下方分類轉 NonRetryableError，不讓佇列無謂重試
+      try {
+        await withTimeout(
         authProvider.addUserForToken(
           {
             accessToken,
@@ -517,9 +519,20 @@ export class RevenueService {
           },
           ["channel:read:subscriptions"]
         ),
-        15000,
-        "Revenue addUserForToken timed out"
-      );
+          15000,
+          "Revenue addUserForToken timed out"
+        );
+      } catch (error: unknown) {
+        const apiError = error as import("../../types/twitch.types").TwitchApiError;
+        if (apiError.statusCode === 401 || apiError.statusCode === 403) {
+          throw new NonRetryableError(
+            apiError.statusCode === 401
+              ? "Token invalid or missing required scope - please re-login"
+              : "Permission denied - requires Affiliate/Partner status"
+          );
+        }
+        throw error;
+      }
 
       const apiClient = new ApiClient({ authProvider });
       this.twurpleClients.set(broadcasterId, {

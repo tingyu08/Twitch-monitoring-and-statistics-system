@@ -91,9 +91,9 @@ export function useExtensionSync(userId: string | null) {
     lastSyncUserIdRef.current = userIdRef.current;
     try {
       const ok = await syncToExtensionInner();
-      if (ok) {
-        retryAttemptRef.current = 0;
-      } else if (mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
+      // PY：送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
+      // 否則 FAILED 重試計數每輪歸零、無限打 auth-token 端點
+      if (!ok && mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
         // MV：同步失敗退避重試，否則新安裝 extension 觀看時數無聲遺失
         const delay = Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000);
         retryAttemptRef.current += 1;
@@ -182,6 +182,7 @@ export function useExtensionSync(userId: string | null) {
       }
 
       if (event.data?.type === "BMAD_SYNC_FAILED") {
+        setStatus((prev) => ({ ...prev, isConnected: false }));
         // PX：背景拒收 token，走退避重試（重新整理解決不了）
         if (userIdRef.current && retryAttemptRef.current < 5 && !retryTimerRef.current) {
           const delay = Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000);
@@ -195,6 +196,7 @@ export function useExtensionSync(userId: string | null) {
       }
 
       if (event.data?.type === "BMAD_SYNC_SUCCESS") {
+        retryAttemptRef.current = 0; // PY：背景確認收下才歸零
         console.log("[Bmad] Extension sync successful");
         setStatus((prev) => ({ ...prev, isConnected: true }));
       }
