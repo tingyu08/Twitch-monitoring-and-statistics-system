@@ -279,7 +279,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.eval.mockResolvedValueOnce(1);
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
-    ).resolves.toBe(true);
+    ).resolves.toBe("written");
     const call = client.eval.mock.calls.at(-1);
     expect(call[1]).toBe(5); // PF：1 + 4n keys（含失效進行中計數）
     expect(call[2]).toContain("fill-key");
@@ -294,7 +294,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.eval.mockResolvedValueOnce(0);
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
-    ).resolves.toBe(false);
+    ).resolves.toBe("conflict");
   });
 
   it("redisSetJsonForFill failure does not bump cache generation (OE/OI)", async () => {
@@ -302,7 +302,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.eval.mockRejectedValueOnce(new Error("write timeout"));
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [0])
-    ).resolves.toBe(false);
+    ).resolves.toBe("error");
     // 世代未切：之後 tag 寫入仍在 g7（OE 前會 bump 到 g8 清全叢集 L1）
     client.eval.mockResolvedValue(1);
     await rc.redisTagAddKeys("viewer:v1", ["fill-key"], 60);

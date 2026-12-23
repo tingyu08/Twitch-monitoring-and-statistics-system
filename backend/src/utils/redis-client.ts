@@ -595,8 +595,9 @@ export async function redisDeleteKey(key: string): Promise<void> {
   }
 }
 export async function redisDeleteKeys(keys: string[]): Promise<number> {
+  if (keys.length === 0) return 0;
   const client = getClientForInvalidation();
-  if (!client || keys.length === 0) return 0;
+  if (!client) return 0;
 
   try {
     await syncGenerationBeforeInvalidation(client);
@@ -699,8 +700,9 @@ export async function redisTagAddKeys(
 ): Promise<void> {
   // 第 6 輪審查 JX：tag 寫入被略過/失敗時 value 已在 Redis 但不在
   // tag 索引，失效刪不到。比照失效命令：跳過或失敗都 bump 世代。
+  if (keys.length === 0) return;
   const client = getClientForInvalidation();
-  if (!client || keys.length === 0) return;
+  if (!client) return;
 
   // 與 redisSetJson 相同的下限，tag 成員到期時間 >= 對應 cache key 的到期時間
   const ttlMs = (Number.isFinite(ttlSeconds) ? Math.max(1, Math.ceil(ttlSeconds)) : 1) * 1000;
@@ -787,9 +789,9 @@ function tagInvalidationKey(tag: string): string {
 export async function redisGetTagVersions(
   tags: string[]
 ): Promise<number[] | null | "unavailable"> {
+  if (tags.length === 0) return null;
   const client = getHealthyRedisClient();
   if (!client) return "unavailable";
-  if (tags.length === 0) return null;
   try {
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));
@@ -880,12 +882,12 @@ export async function redisSetJsonForFill(
   ttlSeconds: number,
   tags: string[],
   expectedVersions: number[]
-): Promise<boolean> {
+): Promise<"written" | "conflict" | "error"> {
   // 第 6 輪審查 OE：fill 寫回失敗不走 invalidation 語意。Lua 原子，
   // 失敗整筆不寫、不留舊值；若比照失效失敗 bump 世代，寫入逾時/MISCONF
   // 會讓全叢集切世代清 L1、新 key 全 miss、更多 fill 再失敗自我放大。
   const client = getHealthyRedisClient();
-  if (!client) return false;
+  if (!client) return "error";
   const ttl = Math.max(1, Math.ceil(ttlSeconds));
   const script = `
 local n = tonumber(ARGV[5])
@@ -931,12 +933,12 @@ return 1
       ...expectedVersions
     );
     markRedisSuccess();
-    return result === 1;
+    return result === 1 ? "written" : "conflict";
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
     logger.warn("Redis", `Redis fill set failed for key=${redactCacheKeyForLog(key)}`, error);
-    return false;
+    return "error";
   }
 }
 

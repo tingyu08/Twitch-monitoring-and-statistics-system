@@ -21,7 +21,7 @@ jest.mock("../redis-client", () => ({
   redisAcquireLock: jest.fn(),
   redisBumpTagVersion: jest.fn().mockResolvedValue(undefined),
   redisGetTagVersions: jest.fn().mockResolvedValue([0, 0]),
-  redisSetJsonForFill: jest.fn().mockResolvedValue(true),
+  redisSetJsonForFill: jest.fn().mockResolvedValue("written"),
   redisDeleteByPrefix: jest.fn(),
   redisDeleteKeys: jest.fn(),
   redisDeleteKey: jest.fn(),
@@ -806,7 +806,7 @@ describe("CacheManager", () => {
       redisMock.redisTagDelete.mockResolvedValue(undefined);
       redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
       redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
-      redisMock.redisSetJsonForFill.mockResolvedValue(true);
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
       redisMock.redisDeleteKey.mockResolvedValue(undefined);
       redisMock.redisDeleteKeys.mockResolvedValue(undefined);
       redisMock.redisDeleteByPrefix.mockResolvedValue(undefined);
@@ -1039,7 +1039,7 @@ describe("CacheManager", () => {
     // 第 6 輪審查 OB：fill 期間他實例失效（version 變化）時 Lua 擋下寫回，
     // 值只回傳呼叫者，不進 L1/Redis
     it("does not cache fill result when tag version changed during fill (OB)", async () => {
-      redisMock.redisSetJsonForFill.mockResolvedValue(false);
+      redisMock.redisSetJsonForFill.mockResolvedValue("conflict");
       const factory = jest.fn().mockResolvedValue("stale-data");
       const result = await redisCache.getOrSetWithTags("ob-key", factory, 60, ["viewer:v1"]);
       expect(result).toBe("stale-data");
@@ -1060,13 +1060,13 @@ describe("CacheManager", () => {
     // Lua 擋下（跨實例失效）時 staleKey 類副作用不得執行
     it("calls onFillCommitted only after the fill is written (OS)", async () => {
       const onFillCommitted = jest.fn();
-      redisMock.redisSetJsonForFill.mockResolvedValue(false);
+      redisMock.redisSetJsonForFill.mockResolvedValue("conflict");
       await redisCache.getOrSetWithTags("os-blocked", async () => "old", 60, ["streamer:s1"], {
         onFillCommitted,
       });
       expect(onFillCommitted).not.toHaveBeenCalled();
 
-      redisMock.redisSetJsonForFill.mockResolvedValue(true);
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
       await redisCache.getOrSetWithTags("os-written", async () => "fresh", 60, ["streamer:s1"], {
         onFillCommitted,
       });
@@ -1149,7 +1149,7 @@ describe("CacheManager", () => {
       redisMock.redisTagDelete.mockResolvedValue(undefined);
       redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
       redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
-      redisMock.redisSetJsonForFill.mockResolvedValue(true);
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
 
       const count = await redisCache.invalidateTag("combo-tag");
       expect(count).toBeGreaterThanOrEqual(1);
@@ -1219,7 +1219,7 @@ describe("CacheManager", () => {
       redisMock.redisTagDelete.mockResolvedValue(undefined);
       redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
       redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
-      redisMock.redisSetJsonForFill.mockResolvedValue(true);
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
       redisCache = new CacheManager(1);
     });
 

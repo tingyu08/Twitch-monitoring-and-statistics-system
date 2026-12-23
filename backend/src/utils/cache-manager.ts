@@ -366,7 +366,22 @@ export class CacheManager {
           tags,
           token.tagVersions
         );
-        if (!written) {
+        if (written === "conflict") {
+          return value;
+        }
+        if (written === "error") {
+          // RW：Redis 能讀不能寫時重讀 version，相符短 TTL 只寫 L1
+          const current = await redisGetTagVersions(tags);
+          if (
+            !token.invalidated &&
+            Array.isArray(current) &&
+            current.every((version, i) => version === token.tagVersions?.[i])
+          ) {
+            this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
+              ...options,
+              localOnly: true,
+            });
+          }
           return value;
         }
         // Lua 往返期間本機失效可能已發生：Redis 值會被該次失效的
