@@ -53,7 +53,7 @@ const frontendOrigin = new URL(frontendUrl).origin;
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
-  port: Number(process.env.PORT ?? 4000),
+  port: Number(process.env.PORT || 4000), // RD：空字串視同未設
   twitchClientId: getRequiredEnv("TWITCH_CLIENT_ID"),
   twitchClientSecret: getRequiredEnv("TWITCH_CLIENT_SECRET"),
   // 第 6 輪審查 BF：預設值修正為實際 callback 路徑。暫不改 production

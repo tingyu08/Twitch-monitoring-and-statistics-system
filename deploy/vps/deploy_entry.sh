@@ -59,7 +59,7 @@ healthy() {
     deadline=$(( $(date +%s) + HEALTH_SECONDS ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
         if docker exec "$SERVICE" node -e \
-            "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/api/health', { signal: AbortSignal.timeout(5000) })
+            "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) /* RD: 與 server 預設一致，空字串視同未設 */ + '/api/health', { signal: AbortSignal.timeout(5000) })
                .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" \
             >/dev/null 2>&1; then
             return 0
