@@ -459,8 +459,9 @@ export class ViewerPrivacyController {
 
       // 檢查檔案是否存在
       if (!fs.existsSync(job.downloadPath)) {
-        await prisma.exportJob.update({
-          where: { id: job.id },
+        // PU：updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500
+        await prisma.exportJob.updateMany({
+          where: { id: job.id, viewerId: viewer.id },
           data: {
             status: "expired",
             downloadPath: null,

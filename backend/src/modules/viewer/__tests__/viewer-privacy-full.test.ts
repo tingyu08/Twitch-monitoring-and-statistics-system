@@ -50,6 +50,7 @@ jest.mock("../../../db/prisma", () => {
     },
     exportJob: {
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     viewerChannelMessage: {
       deleteMany: jest.fn(),
@@ -620,8 +621,9 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       const res = await request(app).get("/api/viewer/privacy/export/job-nodisk/download");
       expect(res.status).toBe(404);
-      expect(mockPrisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-nodisk" },
+      // PU：updateMany 帶擁有者條件，刪帳並行刪列不丟 P2025
+      expect(mockPrisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-nodisk", viewerId: MOCK_VIEWER.id },
         data: expect.objectContaining({ status: "expired", downloadPath: null }),
       });
     });
