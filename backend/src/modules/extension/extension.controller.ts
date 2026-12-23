@@ -772,8 +772,13 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     const written = await flushEntries(entries);
 
     const affectedViewerIds = Array.from(new Set(written.map((heartbeat) => heartbeat.viewerId)));
-    for (const viewerId of affectedViewerIds) {
-      await cacheManager.invalidateTag(`viewer:${viewerId}`);
+    // QM：有限並行失效（每批 8），避免逐一 await 拉長 flush、buffer 累積
+    for (let i = 0; i < affectedViewerIds.length; i += 8) {
+      await Promise.all(
+        affectedViewerIds
+          .slice(i, i + 8)
+          .map((viewerId) => cacheManager.invalidateTag(`viewer:${viewerId}`))
+      );
     }
 
     heartbeatFlushFailureCount = 0;

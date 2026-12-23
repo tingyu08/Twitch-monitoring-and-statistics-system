@@ -769,10 +769,18 @@ function tagInvalidationKey(tag: string): string {
   return `${TAG_INVAL_PREFIX}${tag}`;
 }
 
-/** OB：讀各 tag 目前 version（缺 key = 0）。失敗回 null（未知，呼叫端 fail-closed 不寫 Redis）。 */
-export async function redisGetTagVersions(tags: string[]): Promise<number[] | null> {
+/**
+ * OB：讀各 tag 目前 version（缺 key = 0）。
+ * QM 三態：number[] 正常；null = 失效進行中/pipeline 錯誤（fail-closed
+ * 什麼都不寫）；"unavailable" = 熔斷/未連線拿不到 client（讀不到 Redis
+ * 就不會讀到失效中舊值，呼叫端可短 TTL 寫 L1 避免 DB 被打爆）。
+ */
+export async function redisGetTagVersions(
+  tags: string[]
+): Promise<number[] | null | "unavailable"> {
   const client = getHealthyRedisClient();
-  if (!client || tags.length === 0) return null;
+  if (!client) return "unavailable";
+  if (tags.length === 0) return null;
   try {
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));

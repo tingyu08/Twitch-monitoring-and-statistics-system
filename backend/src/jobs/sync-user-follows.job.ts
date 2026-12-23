@@ -414,6 +414,13 @@ async function runSummaryRefreshFlush(): Promise<void> {
             summaryRefreshFailureCounts.delete(viewerId);
             completedSummaryViewerAt.set(viewerId, Date.now());
             completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
+            // QM：Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
+            // 避免 Map 無限長且每次 persist 全量序列化
+            while (completedSinceWriteSummaryViewerIds.size > 10000) {
+              const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
+              if (!oldest) break;
+              completedSinceWriteSummaryViewerIds.delete(oldest);
+            }
             adoptedSummaryViewerAddedAt.delete(viewerId);
             if (completedSummaryViewerAt.size > 10000) {
               // NR：依插入順序從頭淘汰，避免每筆全掃
@@ -439,6 +446,13 @@ async function runSummaryRefreshFlush(): Promise<void> {
               summaryRefreshFailureCounts.delete(viewerId);
               completedSummaryViewerAt.set(viewerId, Date.now());
               completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
+            // QM：Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
+            // 避免 Map 無限長且每次 persist 全量序列化
+            while (completedSinceWriteSummaryViewerIds.size > 10000) {
+              const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
+              if (!oldest) break;
+              completedSinceWriteSummaryViewerIds.delete(oldest);
+            }
             adoptedSummaryViewerAddedAt.delete(viewerId);
               logger.warn(
                 "Jobs",

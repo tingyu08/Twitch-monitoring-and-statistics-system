@@ -87,6 +87,8 @@ interface FillToken {
   // 失敗，寫回時 fail-closed 不寫 Redis）。失效期間 version 被 INCR，
   // 他實例的舊 fill 寫回會被 Lua 擋下。
   tagVersions: number[] | null;
+  // QM：Redis 熔斷/未連線（unavailable）與失效進行中（null）區分
+  tagVersionsUnavailable?: boolean;
 }
 
 // NB：世代被其他實例推進時清掉所有本機 L1，避免讀回舊值
@@ -344,6 +346,7 @@ export class CacheManager {
         const current = await redisGetTagVersions(tags);
         if (
           !current ||
+          current === "unavailable" ||
           current.some((version, i) => version !== token.tagVersions?.[i])
         ) {
           return value;
@@ -375,6 +378,15 @@ export class CacheManager {
         return value;
       }
     } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
+      if (token.tagVersionsUnavailable) {
+        // QM：熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
+        // 避免所有請求打 DB（恢復時世代 adopt 會清 L1）
+        this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
+          ...options,
+          localOnly: true,
+        });
+        return value;
+      }
       // QI：version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
       // 否則巢狀 fill 讀到他實例失效中的舊值會在 L1 留滿 TTL（隱私）
       return value;
@@ -641,7 +653,12 @@ export class CacheManager {
       try {
         // OB：fill 開始先讀 tag version，之後的失效都會讓寫回被擋
         if (this.redisEnabled && !options.localOnly && tags.length > 0) {
-          token.tagVersions = await redisGetTagVersions(tags);
+          const versions = await redisGetTagVersions(tags);
+          if (versions === "unavailable") {
+            token.tagVersionsUnavailable = true;
+          } else {
+            token.tagVersions = versions;
+          }
         }
         if (this.redisEnabled && !options.localOnly) {
           const redisCached = await redisGetJsonWithTtl<T>(key);
