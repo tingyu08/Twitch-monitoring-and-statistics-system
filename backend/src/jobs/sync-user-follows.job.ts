@@ -509,6 +509,11 @@ async function flushLiveStatusRefresh(): Promise<void> {
     logger.warn("Jobs", "批次開台狀態更新失敗（不影響主流程）", error);
   } finally {
     isLiveStatusRefreshing = false;
+    // PW：刷新期間又有新變動（pending flag 被重新設起、timer 已提前返回）時
+    // 重排一次，不等每分鐘 cron 或重啟才接手
+    if (liveStatusRefreshPendingFlag) {
+      scheduleLiveStatusRefresh();
+    }
     await persistMaintenanceState();
   }
 }

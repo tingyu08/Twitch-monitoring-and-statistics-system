@@ -215,7 +215,9 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       AND "viewerId" = ANY(${eligibleViewerIds}::text[])
     GROUP BY "viewerId", "channelId"
     -- PV：遲到訊息在鎖定後、INSERT 前由 flush 寫入同日 agg 列時，
-    -- 取代語意覆寫而非撞唯一鍵整輪失敗
+    -- 取代語意覆寫而非撞唯一鍵整輪失敗。EXCLUDED 為 INSERT 開始快照，
+    -- 可能暫時少算該筆 flush，靠 RECENT_CLOSED_DAYS_TO_RECHECK 重算補回；
+    -- PW 註記：重算窗口天數必須大於 flush 最大重試延遲，不可調成 1。
     ON CONFLICT ("viewerId", "channelId", date) DO UPDATE SET
       "totalMessages" = EXCLUDED."totalMessages",
       "chatMessages" = EXCLUDED."chatMessages",
