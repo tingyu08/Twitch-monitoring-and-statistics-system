@@ -91,6 +91,8 @@ interface BufferedMessage {
   bitsAmount: number | null;
   emoteCount: number;
   retryCount: number;
+  // QR：暫時性錯誤專用退避計數（不消耗丟棄上限，但拉長重試間隔）
+  transientAttempts?: number;
   fingerprint?: string;
 }
 
@@ -831,7 +833,7 @@ export class ViewerMessageRepository {
       }
       this.retryBuffer.push({
         message,
-        readyAt: now + this.getRetryDelayMs(message.retryCount),
+        readyAt: now + this.getRetryDelayMs(message.retryCount + (message.transientAttempts ?? 0)),
       });
     }
   }
@@ -1457,12 +1459,16 @@ export class ViewerMessageRepository {
       // 第 2 輪審查 M6：all-or-nothing，失敗時什麼都沒落地，整批重排。
       // 重排原始 batch（不是 dedupedBatch）：resolve 階段就拋錯時 dedupedBatch
       // 還沒產生；被過濾掉的訊息下一輪再被過濾一次。
-      // QP：死鎖等暫時性錯誤不消耗丟棄上限（retryCount 不遞增）
+      // QP/QR：死鎖等暫時性錯誤不消耗丟棄上限（retryCount 不遞增），
+      // 但 transientAttempts 遞增拉長退避，避免 DB 長期故障時每 5 秒重打
       const transient = isTransientDbError(error);
       const retryableMessages = batch
         .map((message) => ({
           ...message,
           retryCount: transient ? message.retryCount : message.retryCount + 1,
+          transientAttempts: transient
+            ? (message.transientAttempts ?? 0) + 1
+            : message.transientAttempts,
         }))
         .filter((message) => message.retryCount <= MESSAGE_BATCH_MAX_RETRIES);
 

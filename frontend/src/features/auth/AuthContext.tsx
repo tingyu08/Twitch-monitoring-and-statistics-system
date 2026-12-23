@@ -80,11 +80,12 @@ export function AuthProvider({
               : err instanceof TypeError ||
                 (err instanceof Error && err.message.startsWith("Request timed out"));
           if (!transient || attempt >= 3) throw err;
-          // QQ：429 尊重 retryAfterMs，不在限流視窗內白耗重試
-          const delay = Math.max(
-            1000 * 2 ** attempt,
-            err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0
-          );
+          // QQ/QR：429 尊重 retryAfterMs，但超過 10 秒直接進錯誤 UI，
+          // 不讓 loading 掛十幾分鐘（全域 limiter 視窗最長約 900 秒）
+          const retryAfterMs =
+            err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
+          if (retryAfterMs > 10_000) throw err;
+          const delay = Math.max(1000 * 2 ** attempt, retryAfterMs);
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
       }

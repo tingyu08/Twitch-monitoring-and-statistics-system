@@ -308,6 +308,8 @@ async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
 /** 登出清理（第 2 輪審查 M2）：清掉 token、viewerId、currentSession 與全部 pending。 */
 async function handleLogout(): Promise<void> {
   sessionEpoch++;
+  // QR：currentSession 先清，避免 remove 期間 heartbeat 把舊 session 寫回
+  currentSession = null;
   // QQ：先刪 storage 成功才清記憶體（同 QH SYNC 方向）；刪除失敗時
   // 記憶體與 storage 一致、前端可重試，SW 重啟不會讀回已登出 token
   // 第 3 輪審查 M2：remove 也走共用鎖，否則 retry 的合併寫回可能在 remove
@@ -322,7 +324,6 @@ async function handleLogout(): Promise<void> {
   });
   authToken = null;
   bmadViewerId = null;
-  currentSession = null;
   console.log("[Bmad BG] Logged out, token and sessions cleared");
 }
 
