@@ -225,8 +225,8 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     jest.useRealTimers();
   });
 
-  // 第 6 輪審查 KA（JV regression）：暫時性建立失敗排補訂，409/403 不排
-  it("create failure 5xx resubscribes topic, 409/403 do not (JV)", async () => {
+  // 第 6 輪審查 KA/QK：暫時性失敗與 409 排補訂（計數上限），403 核心 topic 標記撤銷保留 pending
+  it("create failure 5xx/409 resubscribe topic, 403 marks revoked (JV/QK)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1" },
     ]);
@@ -245,12 +245,35 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { id: "channel.cheer.b1" },
       Object.assign(new Error("exists"), { statusCode: 409 })
     );
+    await jest.advanceTimersByTimeAsync(60_000);
+    // QK：409 排補訂重建 cheer（計數上限內）
+    expect(created.filter((c) => c.topic === "channel.cheer")).toHaveLength(1);
+
+    created = [];
     createFailureHandler(
       { id: "stream.online.b1" },
       Object.assign(new Error("forbidden"), { statusCode: 403 })
     );
     await jest.advanceTimersByTimeAsync(60_000);
-    expect(created).toHaveLength(0);
+    // 403 stream.online 標記撤銷，pending 保留未建
+    expect(created.filter((c) => c.topic === "stream.online")).toHaveLength(0);
+  });
+
+  // QK：撤銷物件留有 _twitchSubscriptionData 也不可被當活訂閱跳過補訂
+  it("resubscribes revoked topic even if object kept twitch data (QK)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1" },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    const online = created.find((c) => c.topic === "stream.online")!.sub as unknown as {
+      _twitchSubscriptionData?: unknown;
+    };
+    online._twitchSubscriptionData = { id: "tw-1" };
+    created = [];
+    revokeHandler({ id: "stream.online.b1" }, "notification_failures_exceeded");
+    await jest.advanceTimersByTimeAsync(60_000);
+    await service.reconcilePromise;
+    expect(created.filter((c) => c.topic === "stream.online")).toHaveLength(1);
   });
 
   it("coalesces many retryable revokes into a single reconcile", async () => {

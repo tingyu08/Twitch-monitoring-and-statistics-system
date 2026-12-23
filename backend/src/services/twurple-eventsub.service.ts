@@ -322,6 +322,21 @@ class TwurpleEventSubService {
       // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
       logger.warn("TwurpleEventSub", `訂閱被撤銷：${hashLogId(broadcasterId)} (${status})`);
       if (!broadcasterId) return;
+      // QK：撤銷後移除該 topic 的訂閱物件。Twurple revoke 不清物件上的
+      // _twitchSubscriptionData，留著會被 QH 活訂閱判斷誤認仍存活、永不補訂
+      const revokedTopic = topicOf(subscription);
+      if (revokedTopic) {
+        const list = this.subscriptionObjects.get(broadcasterId);
+        if (list) {
+          const kept = list.filter(
+            (entry) =>
+              entry.topic !== revokedTopic &&
+              !(entry.topic === "channel.update" && revokedTopic === "channel.update.v2")
+          );
+          if (kept.length > 0) this.subscriptionObjects.set(broadcasterId, kept);
+          else this.subscriptionObjects.delete(broadcasterId);
+        }
+      }
       const retryable =
         status === "notification_failures_exceeded" ||
         status === "webhook_callback_verification_failed";
@@ -378,23 +393,8 @@ class TwurpleEventSubService {
         }
         return;
       }
-      if (statusCode === 409) {
-        // QH：409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認，
-        // 不直接 return 造成永久漏訂（topic 已在上方取得）
-        if (topic) {
-          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
-          topics.add(topic);
-          this.pendingTopicResubscribe.set(broadcasterId, topics);
-          if (!this.revokeReconcileTimer) {
-            this.revokeReconcileTimer = setTimeout(() => {
-              this.revokeReconcileTimer = null;
-              void this.reconcileSubscriptions();
-            }, 60_000);
-            this.revokeReconcileTimer.unref?.();
-          }
-        }
-        return;
-      }
+      // QK：409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認；
+      // 走下方共用計數上限（24 小時 5 次），持續 409 不無限每分鐘迴圈
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
       // PT：順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
