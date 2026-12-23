@@ -323,25 +323,13 @@ describe("CacheManager", () => {
       expect(cache.get("revenue:xyz:overview")).toBe("v3");
     });
 
-    it("RC: resolves only after Redis prefix delete completes", async () => {
+    it("RG: does not SCAN Redis by prefix (tag invalidation covers it)", async () => {
       const redisMock = jest.requireMock("../redis-client");
       redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisDeleteByPrefix.mockClear();
       const redisCache = new CacheManager(1);
-      let resolveDelete!: () => void;
-      redisMock.redisDeleteByPrefix.mockReturnValue(
-        new Promise<void>((resolve) => {
-          resolveDelete = resolve;
-        })
-      );
-      let settled = false;
-      const pending = redisCache.deleteRevenueCache("abc").then(() => {
-        settled = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(settled).toBe(false);
-      resolveDelete();
-      await pending;
-      expect(settled).toBe(true);
+      await redisCache.deleteRevenueCache("abc");
+      expect(redisMock.redisDeleteByPrefix).not.toHaveBeenCalled();
       redisCache.clear();
     });
   });

@@ -555,7 +555,7 @@ export class CacheManager {
 
   // RC：可 await 版本，prewarm 等 prefix 刪除完成才暖（SCAN 晚完成
   // 會刪掉剛暖好的值）
-  deletePatternTracked(pattern: string): { count: number; done: Promise<void> } {
+  deletePatternTracked(pattern: string, localOnly = false): { count: number; done: Promise<void> } {
     this.invalidateFillsMatching((key) => key.startsWith(pattern));
     const indexedKeys = this.prefixIndex.get(pattern);
     const candidateKeys = indexedKeys ? Array.from(indexedKeys) : Array.from(this.cache.keys());
@@ -569,7 +569,7 @@ export class CacheManager {
     }
 
     let done: Promise<void> = Promise.resolve();
-    if (this.redisEnabled) {
+    if (this.redisEnabled && !localOnly) {
       // NX：同 delete，DEL 完成後再掃一次本機，擋空窗回填的舊值
       done = redisDeleteByPrefix(pattern)
         .then((): void => {
@@ -598,8 +598,11 @@ export class CacheManager {
   // QS：回傳 Promise，prewarm 呼叫端等失效完成再暖快取（否則 fill 被
   // 進行中失效預標、永遠寫不進去）
   deleteRevenueCache(streamerId: string): Promise<void> {
+    // RG：revenue key 全帶 streamer tag，Redis 由 invalidateTag 清，
+    // 不再全 keyspace prefix SCAN；本機仍清 prefix
     const { count: deleted, done: prefixDone } = this.deletePatternTracked(
-      `revenue:${streamerId}:`
+      `revenue:${streamerId}:`,
+      true
     );
     // RE：invalidateTag 失敗不可讓 Promise.all 提早 resolve，prefix
     // 刪除仍須等完（prewarm 不被晚完成 SCAN 刪掉）
