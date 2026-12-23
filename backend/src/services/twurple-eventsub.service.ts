@@ -363,13 +363,17 @@ class TwurpleEventSubService {
       if (!broadcasterId) return;
       const statusCode = (error as { statusCode?: number; status?: number })?.statusCode
         ?? (error as { status?: number })?.status;
+      const topic = topicOf(subscription);
       if (statusCode === 403) {
-        // PY：缺 scope/未授權，重新標記撤銷，1 小時後 reconcile 再試
-        this.revokedChannels.set(broadcasterId, Date.now());
+        // PY/QB：核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
+        // channel.cheer 需 bits:read，外部頻道 403 是常態，不可標記整個
+        // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
+        if (topic && topic !== "channel.cheer") {
+          this.revokedChannels.set(broadcasterId, Date.now());
+        }
         return;
       }
       if (statusCode === 409) return;
-      const topic = topicOf(subscription);
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
       // PT：順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
@@ -440,10 +444,14 @@ class TwurpleEventSubService {
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
       for (const [twitchChannelId, topics] of Array.from(this.pendingTopicResubscribe)) {
-        this.pendingTopicResubscribe.delete(twitchChannelId);
-        if (monitored.has(twitchChannelId) && !this.isRevokedChannel(twitchChannelId)) {
-          await this.subscribeToChannel(twitchChannelId, undefined, topics);
+        if (!monitored.has(twitchChannelId)) {
+          this.pendingTopicResubscribe.delete(twitchChannelId);
+          continue;
         }
+        // QB：撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
+        if (this.isRevokedChannel(twitchChannelId)) continue;
+        this.pendingTopicResubscribe.delete(twitchChannelId);
+        await this.subscribeToChannel(twitchChannelId, undefined, topics);
       }
       for (const channel of channels) {
         if (

@@ -110,7 +110,7 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
   });
 
   it("redisAcquireLock returns false", async () => {
-    expect(await rc.redisAcquireLock("key", "token", 1000)).toBe("unavailable");
+    expect(await rc.redisAcquireLock("key", "token", 1000)).toEqual({ state: "unavailable", lockKey: null });
   });
 
   it("redisReleaseLock is a no-op", async () => {
@@ -352,14 +352,17 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const client = rc.getRedisClient() as any;
     client.set.mockResolvedValueOnce("OK");
     const result = await rc.redisAcquireLock("lock-key", "tok", 5000);
-    expect(result).toBe("acquired");
+    // PZ：回傳實際 lockKey，解鎖用同一字串
+    expect(result.state).toBe("acquired");
+    expect(result.lockKey).toContain("lock:g");
+    expect(result.lockKey).toContain("lock-key");
   });
 
   it("redisAcquireLock returns held on null (already locked)", async () => {
     const client = rc.getRedisClient() as any;
     client.set.mockResolvedValueOnce(null);
     const result = await rc.redisAcquireLock("lock-key", "tok", 5000);
-    expect(result).toBe("held");
+    expect(result).toEqual({ state: "held", lockKey: null });
   });
 
   it("redisReleaseLock calls eval script", async () => {
@@ -585,7 +588,7 @@ describe("redis-client – error handling paths", () => {
   });
 
   it("redisAcquireLock returns unavailable on error", async () => {
-    expect(await rc.redisAcquireLock("k", "t", 100)).toBe("unavailable");
+    expect(await rc.redisAcquireLock("k", "t", 100)).toEqual({ state: "unavailable", lockKey: null });
   });
 
   it("redisReleaseLock handles error gracefully", async () => {

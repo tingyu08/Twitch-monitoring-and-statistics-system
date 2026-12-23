@@ -116,6 +116,17 @@ describe("health.routes", () => {
 
     // 第 6 輪審查 BQ：背景服務初始化失敗反映在 degraded，但仍回 200
     //（deploy.sh 只看 r.ok），且不洩漏元件名稱或錯誤細節。
+    // QA/QB：有未套用 migration 時 health 回 503，部署回滾不假成功
+    it("returns 503 when migrations are pending (QA)", async () => {
+      const guard = jest.requireMock("../../../utils/migration-guard") as {
+        getPendingMigrations: jest.Mock;
+      };
+      guard.getPendingMigrations.mockResolvedValueOnce(["20261221204600_x"]);
+      const res = await request(app).get("/api/health/");
+      expect(res.status).toBe(503);
+      expect(JSON.stringify(res.body)).not.toContain("20261221204600");
+    });
+
     it("reports degraded=false when all background services initialized", async () => {
       const res = await request(app).get("/api/health/");
       expect(res.status).toBe(200);
