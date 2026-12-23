@@ -12,6 +12,7 @@ jest.mock("../../db/prisma", () => ({
       findFirst: jest.fn(),
       findMany: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       groupBy: jest.fn(),
     },
   },
@@ -54,6 +55,7 @@ const mockedFindUnique = prisma.twitchToken.findUnique as jest.Mock;
 const mockedFindFirst = prisma.twitchToken.findFirst as jest.Mock;
 const mockedFindMany = prisma.twitchToken.findMany as jest.Mock;
 const mockedUpdate = prisma.twitchToken.update as jest.Mock;
+const mockedUpdateMany = prisma.twitchToken.updateMany as jest.Mock;
 const mockedGroupBy = prisma.twitchToken.groupBy as jest.Mock;
 const mockedDecryptToken = decryptToken as jest.Mock;
 
@@ -426,7 +428,7 @@ describe("validateAndUpdateToken", () => {
     expect(result.isValid).toBe(false);
     expect(result.status).toBe(TokenStatus.INVALID);
     expect(result.transient).toBe(false);
-    expect(mockedUpdate).toHaveBeenCalledWith(
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "token-1" },
         data: expect.objectContaining({ status: TokenStatus.INVALID, failureCount: 3 }),

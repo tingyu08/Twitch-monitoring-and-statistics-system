@@ -117,7 +117,8 @@ export class StreamerSettingsService {
         // getTokensNeedingRefresh 再撈到它）；暫時性失敗不改狀態。
         if (isRefreshTokenInvalidError(refreshError)) {
           logger.error("StreamerSettings", "Refresh token invalid, marking token invalid");
-          await prisma.twitchToken.update({
+          // RB：updateMany，列已被登出/重登刪除時不拋 P2025 蓋掉 403
+          await prisma.twitchToken.updateMany({
             where: { id: tokenRecord.id },
             data: { status: "invalid", failureCount: 3 },
           });

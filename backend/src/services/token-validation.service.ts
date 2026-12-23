@@ -264,7 +264,7 @@ class TokenValidationService {
         if (isRefreshTokenInvalidError(refreshError)) {
           // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
           // 讓 getTokensNeedingRefresh() 不會再撈到它。
-          await prisma.twitchToken.update({
+          await prisma.twitchToken.updateMany({
             where: { id: tokenId },
             data: {
               status: TokenStatus.INVALID,

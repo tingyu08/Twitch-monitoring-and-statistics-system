@@ -710,7 +710,7 @@ class TwurpleEventSubService {
       );
 
       if (!channel) {
-        logger.warn("TwurpleEventSub", `Channel not found: ${twitchChannelId}`);
+        logger.warn("TwurpleEventSub", `Channel not found: ${hashLogId(twitchChannelId)}`);
         return;
       }
 
@@ -781,7 +781,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         });
 
         if (!created) {
-          logger.debug("TwurpleEventSub", `Session already exists for ${data.displayName}`);
+          logger.debug("TwurpleEventSub", `Session already exists for ${hashLogId(twitchChannelId)}`);
           return;
         }
       }
@@ -839,7 +839,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
       );
 
       if (!channel) {
-        logger.warn("TwurpleEventSub", `Channel not found: ${twitchChannelId}`);
+        logger.warn("TwurpleEventSub", `Channel not found: ${hashLogId(twitchChannelId)}`);
         return;
       }
 

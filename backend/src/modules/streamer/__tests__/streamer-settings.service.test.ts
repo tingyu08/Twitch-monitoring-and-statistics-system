@@ -5,6 +5,7 @@ jest.mock("../../../db/prisma", () => ({
     },
     twitchToken: {
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn(),
     },
   },
@@ -314,7 +315,7 @@ describe("StreamerSettingsService", () => {
       // 第 6 輪審查 CP N2：refresh token 已死 → 需要重新授權。
       await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
 
-      expect(prisma.twitchToken.update).toHaveBeenCalledWith({
+      expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
         where: { id: "token-1" },
         data: { status: "invalid", failureCount: 3 },
       });
