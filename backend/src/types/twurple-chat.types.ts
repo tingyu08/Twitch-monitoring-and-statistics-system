@@ -84,6 +84,9 @@ export interface ChatClientInterface {
   join(channel: string): Promise<void>;
   part(channel: string): void;
   quit(): Promise<void>;
+  onAction(
+    handler: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void
+  ): void;
   onMessage(
     callback: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void
   ): void;

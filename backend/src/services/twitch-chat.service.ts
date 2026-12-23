@@ -569,6 +569,13 @@ export class TwurpleChatService {
       }
     );
 
+    client.onAction?.(
+      (channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+        if (!isCurrent()) return;
+        this.handleMessage(channel, user, text, msg);
+      }
+    );
+
     // 監聯訂閱事件
     client.onSub(
       (channel: string, user: string, subInfo: TwitchSubInfo, msg: TwitchChatMessage | null) => {

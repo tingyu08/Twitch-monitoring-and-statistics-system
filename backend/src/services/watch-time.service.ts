@@ -289,12 +289,24 @@ export async function updateViewerWatchTime(
     // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
     // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
     const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
+    // SC：只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
+    const clearMarker = await tx.viewerMessageClearMarker.findFirst({
+      where: {
+        viewerId,
+        clearedAt: { gte: dayStart },
+        OR: [{ channelId }, { channelId: null }],
+      },
+      select: { id: true },
+    });
+    const watchSecondsExpr = clearMarker
+      ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
+      : Prisma.sql`excluded."watchSeconds"`;
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_daily_stats
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
         VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-          "watchSeconds" = GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds"),
+          "watchSeconds" = ${watchSecondsExpr},
           source = excluded.source,
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
