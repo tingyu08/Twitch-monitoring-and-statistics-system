@@ -486,6 +486,11 @@ export class ViewerMessageRepository {
     }
 
     const twitchUserIds = Array.from(new Set(unresolved.map((message) => message.twitchUserId as string)));
+    // PR：查詢前記下 epoch，寫入快取前比對（同 GP）；查詢期間暫停/刪帳失效
+    // 不得被舊結果蓋掉（flush SQL 仍會過濾，此為避免 LONG TTL 殘留）
+    const epochs = new Map(
+      twitchUserIds.map((id) => [id, cacheManager.getKeyEpoch(CacheKeys.viewerLookup(id))])
+    );
 
     const existingViewers = await prisma.viewer.findMany({
       where: {
@@ -517,7 +522,9 @@ export class ViewerMessageRepository {
 
       if (message.twitchUserId && !message.viewerId && !cachedViewerIds.has(message.twitchUserId)) {
         cachedViewerIds.add(message.twitchUserId);
-        cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG, { localOnly: true });
+        if (cacheManager.getKeyEpoch(CacheKeys.viewerLookup(message.twitchUserId)) === epochs.get(message.twitchUserId)) {
+          cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG, { localOnly: true });
+        }
       }
 
       return [{ ...message, viewerId }];

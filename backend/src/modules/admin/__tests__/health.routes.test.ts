@@ -225,6 +225,28 @@ describe("health.routes", () => {
       );
     });
 
+    // PR：DB 先完成時逾時計時器須被清掉（PQ 防回歸）
+    it("clears DB check timeout timer when check succeeds first", async () => {
+      jest.useFakeTimers();
+      const origNow = Date.now;
+      jest.spyOn(Date, "now").mockReturnValue(origNow() + 60 * 1000);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ "?column?": 1 }]);
+      const rootLayer = (healthRoutes as unknown as { stack: Array<{ route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> } }> }).stack.find(
+        (layer) => layer.route?.path === "/"
+      );
+      const handler = rootLayer?.route?.stack?.[0]?.handle as
+        | ((req: Request, res: Response) => Promise<void>)
+        | undefined;
+      const res = {
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn().mockReturnThis(),
+      } as unknown as Response;
+      await handler?.({} as Request, res);
+      expect(jest.getTimerCount()).toBe(0);
+      jest.spyOn(Date, "now").mockRestore();
+      jest.useRealTimers();
+    });
+
     // 第 6 輪審查 JO（JJ regression）：失敗快取 5 秒內不打 DB
     it("caches failure for 5s without hitting DB again (JJ)", async () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));

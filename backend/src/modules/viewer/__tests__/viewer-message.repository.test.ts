@@ -489,6 +489,25 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
   });
 
+  // PR：resolveViewerIds 查詢期間失效（epoch 改變）不寫 LONG TTL 快取
+  it("does not cache resolved viewerId when invalidated during findMany", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.getKeyEpoch as jest.Mock).mockReturnValueOnce(0).mockReturnValueOnce(1);
+    (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "v-pr", twitchUserId: "tu-pr" },
+    ]);
+    const resolved = await (repo as any).resolveViewerIds([
+      { viewerId: null, twitchUserId: "tu-pr" },
+    ]);
+    expect(resolved).toHaveLength(1);
+    expect(cacheManager.set).not.toHaveBeenCalledWith(
+      "lookup:viewer:tu-pr",
+      "v-pr",
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
   it("flushBatch drops messages from existing but unconsented viewers", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
