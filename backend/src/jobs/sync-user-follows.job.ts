@@ -412,7 +412,10 @@ async function runSummaryRefreshFlush(): Promise<void> {
             await refreshViewerChannelSummaryForViewer(viewerId);
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
             summaryRefreshFailureCounts.delete(viewerId);
+            // QP：先 delete 再 set 更新插入序，上限淘汰不刪剛完成的項目
+            completedSummaryViewerAt.delete(viewerId);
             completedSummaryViewerAt.set(viewerId, Date.now());
+            completedSinceWriteSummaryViewerIds.delete(viewerId);
             completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
             // QM：Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
             // 避免 Map 無限長且每次 persist 全量序列化

@@ -6,7 +6,7 @@ import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { updateViewerWatchTime } from "../../services/watch-time.service";
 import { cacheManager, CacheTTL } from "../../utils/cache-manager";
-import { errorCodeOf } from "../../utils/db-errors";
+import { errorCodeOf, isTransientDbError } from "../../utils/db-errors";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { createThrottledWarn } from "../../utils/throttled-warn";
@@ -1457,10 +1457,12 @@ export class ViewerMessageRepository {
       // 第 2 輪審查 M6：all-or-nothing，失敗時什麼都沒落地，整批重排。
       // 重排原始 batch（不是 dedupedBatch）：resolve 階段就拋錯時 dedupedBatch
       // 還沒產生；被過濾掉的訊息下一輪再被過濾一次。
+      // QP：死鎖等暫時性錯誤不消耗丟棄上限（retryCount 不遞增）
+      const transient = isTransientDbError(error);
       const retryableMessages = batch
         .map((message) => ({
           ...message,
-          retryCount: message.retryCount + 1,
+          retryCount: transient ? message.retryCount : message.retryCount + 1,
         }))
         .filter((message) => message.retryCount <= MESSAGE_BATCH_MAX_RETRIES);
 

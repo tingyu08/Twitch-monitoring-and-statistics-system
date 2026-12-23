@@ -42,6 +42,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { isTransientDbError } from "../utils/db-errors";
 import {
   recordJobFailure,
   recordJobSuccess,
@@ -253,6 +254,18 @@ async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boo
   return rows[0]?.locked === true;
 }
 
+// QP：單日交易遇死鎖/暫時性錯誤重試一次（QO 排序鎖列降低但不完全消除
+// 與遲到 flush 新鍵插入的互等），不計入熔斷失敗
+async function runDayTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (!isTransientDbError(error)) throw error;
+    logger.warn("Cron", "每日聚合交易暫時性錯誤，重試一次", error);
+    return fn();
+  }
+}
+
 async function processDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   const insertedRows = await replaceDay(tx, dayStart);
   await tx.systemSetting.upsert({
@@ -307,13 +320,15 @@ export async function aggregateDailyMessages(): Promise<void> {
       let lockAcquired = false;
       let dayInsertedRows = 0;
 
-      await prisma.$transaction(async (tx) => {
-        lockAcquired = await tryAcquireDayLock(tx, dayStart);
-        if (!lockAcquired) {
-          return;
-        }
-        dayInsertedRows = await processDay(tx, dayStart);
-      }, AGGREGATE_DAY_TX_OPTIONS);
+      await runDayTransaction(() =>
+        prisma.$transaction(async (tx) => {
+          lockAcquired = await tryAcquireDayLock(tx, dayStart);
+          if (!lockAcquired) {
+            return;
+          }
+          dayInsertedRows = await processDay(tx, dayStart);
+        }, AGGREGATE_DAY_TX_OPTIONS)
+      );
 
       if (!lockAcquired) {
         logger.warn(
@@ -400,13 +415,15 @@ export async function rebuildDailyMessageAggs(
       let lockAcquired = false;
       let dayInsertedRows = 0;
 
-      await prisma.$transaction(async (tx) => {
-        lockAcquired = await tryAcquireDayLock(tx, dayStart);
-        if (!lockAcquired) {
-          return;
-        }
-        dayInsertedRows = await replaceDay(tx, dayStart);
-      }, AGGREGATE_DAY_TX_OPTIONS);
+      await runDayTransaction(() =>
+        prisma.$transaction(async (tx) => {
+          lockAcquired = await tryAcquireDayLock(tx, dayStart);
+          if (!lockAcquired) {
+            return;
+          }
+          dayInsertedRows = await replaceDay(tx, dayStart);
+        }, AGGREGATE_DAY_TX_OPTIONS)
+      );
 
       if (!lockAcquired) {
         throw new Error(
