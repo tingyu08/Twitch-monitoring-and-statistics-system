@@ -17,6 +17,7 @@ const SUBMIT_INTERVAL_MINUTES = 1; // chrome.alarms 最小間隔為 1 分鐘
 const MAX_RETRY_ATTEMPTS = 3;
 const PENDING_SESSIONS_KEY = "bmadPendingSessions";
 const VIEWER_ID_KEY = "bmadViewerId";
+const LOGOUT_PENDING_KEY = "bmadLogoutPending";
 /**
  * pending session 最長保留 24h（第 3 輪審查 M2）：與後端
  * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts:99）一致，超過這個
@@ -167,11 +168,21 @@ async function loadState(): Promise<void> {
     "bmadToken",
     "bmadCurrentSession",
     VIEWER_ID_KEY,
+    LOGOUT_PENDING_KEY,
   ]) as {
     bmadToken?: string;
     bmadCurrentSession?: WatchSession;
     bmadViewerId?: string;
+    bmadLogoutPending?: boolean;
   };
+
+  // QU：上次登出 storage 刪除失敗留下的旗標——不讀回舊 token，重試清除
+  if (result.bmadLogoutPending) {
+    await chrome.storage.local
+      .remove(["bmadToken", VIEWER_ID_KEY, "bmadCurrentSession", PENDING_SESSIONS_KEY, LOGOUT_PENDING_KEY])
+      .catch(() => undefined);
+    return;
+  }
 
   if (result.bmadToken && typeof result.bmadToken === "string") {
     authToken = result.bmadToken;
@@ -308,22 +319,29 @@ async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
 /** 登出清理（第 2 輪審查 M2）：清掉 token、viewerId、currentSession 與全部 pending。 */
 async function handleLogout(): Promise<void> {
   sessionEpoch++;
-  // QR：currentSession 先清，避免 remove 期間 heartbeat 把舊 session 寫回
-  currentSession = null;
-  // QQ：先刪 storage 成功才清記憶體（同 QH SYNC 方向）；刪除失敗時
-  // 記憶體與 storage 一致、前端可重試，SW 重啟不會讀回已登出 token
-  // 第 3 輪審查 M2：remove 也走共用鎖，否則 retry 的合併寫回可能在 remove
-  // 之後把舊 pending 又寫回來（epoch 檢查是第二層防線，見 retryPendingSessions）。
-  await withPendingLock(async () => {
-    await chrome.storage.local.remove([
-      "bmadToken",
-      VIEWER_ID_KEY,
-      "bmadCurrentSession",
-      PENDING_SESSIONS_KEY,
-    ]);
-  });
+  // QU：記憶體一律先清（前端不會重試 LOGOUT，QQ 的「先刪 storage」會讓
+  // 刪除失敗時舊 token 留在記憶體繼續上傳）；storage 刪除失敗重試，
+  // 仍失敗就留旗標，SW 重啟 loadState 不讀回舊 token 並再清一次
   authToken = null;
   bmadViewerId = null;
+  currentSession = null;
+  const keys = ["bmadToken", VIEWER_ID_KEY, "bmadCurrentSession", PENDING_SESSIONS_KEY];
+  await withPendingLock(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await chrome.storage.local.remove(keys);
+        return;
+      } catch (error) {
+        if (attempt >= 2) {
+          await chrome.storage.local
+            .set({ [LOGOUT_PENDING_KEY]: true })
+            .catch(() => undefined);
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
+  });
   console.log("[Bmad BG] Logged out, token and sessions cleared");
 }
 
@@ -395,6 +413,7 @@ async function handleAuthMessage(
           await chrome.storage.local.set({
             bmadToken: message.token,
             [VIEWER_ID_KEY]: nextViewerId,
+            [LOGOUT_PENDING_KEY]: false,
           });
           authToken = message.token;
           bmadViewerId = nextViewerId;

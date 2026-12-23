@@ -818,8 +818,8 @@ export class ViewerMessageRepository {
     this.flushTimer.unref?.();
   }
 
-  private getRetryDelayMs(retryCount: number): number {
-    const expDelay = Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(0, retryCount - 1), RETRY_MAX_DELAY_MS);
+  private getRetryDelayMs(retryCount: number, maxDelayMs = RETRY_MAX_DELAY_MS): number {
+    const expDelay = Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(0, retryCount - 1), maxDelayMs);
     const jitter = Math.floor(Math.random() * RETRY_JITTER_MS);
     return expDelay + jitter;
   }
@@ -833,7 +833,13 @@ export class ViewerMessageRepository {
       }
       this.retryBuffer.push({
         message,
-        readyAt: now + this.getRetryDelayMs(message.retryCount + (message.transientAttempts ?? 0)),
+        // QU：暫時性錯誤退避上限 60 秒，DB 長期故障不每 5 秒重打
+        readyAt:
+          now +
+          this.getRetryDelayMs(
+            message.retryCount + (message.transientAttempts ?? 0),
+            (message.transientAttempts ?? 0) > 0 ? 60_000 : RETRY_MAX_DELAY_MS
+          ),
       });
     }
   }
