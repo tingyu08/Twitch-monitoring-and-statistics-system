@@ -46,6 +46,10 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(authUrl.toString());
   response.cookies.set("twitch_auth_state", state, getCookieOptions());
+  // RU：登入導向時清舊 auth/refresh cookie，取消登入維持登出
+  for (const name of ["auth_token", "refresh_token"]) {
+    response.cookies.set(name, "", { ...getCookieOptions(), maxAge: 0 });
+  }
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
   return response;
 }

@@ -49,7 +49,7 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
       title: t("stats.recentMessage"),
       // RP：lastMessageAt 只有日期，只顯示日期不假裝時間戳
       value: summary.lastMessageAt
-        ? new Date(summary.lastMessageAt).toLocaleDateString(locale)
+        ? new Date(summary.lastMessageAt).toLocaleDateString(locale, { timeZone: "UTC" })
         : "-",
       icon: ChevronRight,
       description: "",

@@ -114,8 +114,9 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
                 verticalAlign="bottom"
                 height={36}
                 onClick={(e) => {
-                  if (typeof e.value === "string") {
-                    openModal(e.value);
+                  const id = (e as { payload?: { id?: string } }).payload?.id;
+                  if (typeof id === "string") {
+                    openModal(id);
                   }
                 }}
                 wrapperStyle={{ cursor: "pointer" }}

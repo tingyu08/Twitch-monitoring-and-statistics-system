@@ -234,6 +234,7 @@ export function useExtensionSync(userId: string | null) {
         document.visibilityState === "visible" &&
         userIdRef.current &&
         isInstalledRef.current &&
+        !retryTimerRef.current &&
         Date.now() - lastSyncAtRef.current > 24 * 60 * 60 * 1000
       ) {
         void syncToExtension();
