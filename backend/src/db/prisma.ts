@@ -48,6 +48,7 @@ const adapter = new PrismaPg({ connectionString: databaseUrl, ...resolvePoolConf
 
 const prismaOptions = {
   adapter,
+  transactionOptions: { maxWait: 6000 },
   log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
 };
 

@@ -583,7 +583,7 @@ export class AccountDeletionService {
       },
       // 第 6 輪審查 BV：明確 timeout/maxWait（比照 viewer-message.repository），
       // 不依賴 Prisma 預設（timeout 5s / maxWait 2s），大量訊息刪除不致被預設值中斷。
-      { maxWait: 5000, timeout: 15000 });
+      { maxWait: 6000, timeout: 15000 });
     } catch (error) {
       // 第 6 輪審查 GD：tx 失敗還原 claim，隔天 cron 可重試
       await prisma.deletionRequest

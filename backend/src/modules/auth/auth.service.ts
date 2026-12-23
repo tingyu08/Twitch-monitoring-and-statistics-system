@@ -116,7 +116,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
               );
               return true;
             },
-            { maxWait: 5000, timeout: 15000 }
+            { maxWait: 6000, timeout: 15000 }
           ),
         {
           maxRetries: 1,
@@ -446,7 +446,7 @@ async function completeStreamerLogin(
         },
       });
     },
-    { maxWait: 5000, timeout: 15000 }
+    { maxWait: 6000, timeout: 15000 }
   );
 
   loginTokenState.persisted = true;

@@ -1279,7 +1279,7 @@ export class SyncUserFollowsJob {
                 `
               );
             },
-            { maxWait: 5000, timeout: 15000 }
+            { maxWait: 6000, timeout: 15000 }
           )
         );
 
@@ -1567,7 +1567,7 @@ export async function triggerFollowSyncForUser(
                   `
                 );
               },
-              { maxWait: 5000, timeout: 15000 }
+              { maxWait: 6000, timeout: 15000 }
             ),
           DB_RETRY_OPTIONS
         );

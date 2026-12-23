@@ -93,6 +93,7 @@ const INFRASTRUCTURE_ERROR_CODES = new Set([
   "P1008", // 操作逾時
   "P1017", // 連線已關閉
   "P2024", // 連線池逾時
+  "P2028", // 無法開始交易
   "P2037", // 連線數過多
   "ECONNREFUSED",
   "ECONNRESET",

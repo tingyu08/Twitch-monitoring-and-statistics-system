@@ -794,7 +794,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
       `);
     }
       },
-      { maxWait: 5000, timeout: 15000 }
+      { maxWait: 6000, timeout: 15000 }
     );
   } catch (error) {
     logger.warn("ViewerService", "寫入 viewer_channel_summary 失敗", error);

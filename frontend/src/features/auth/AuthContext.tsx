@@ -108,12 +108,30 @@ export function AuthProvider({
         authEpochAtFetchStart === null
           ? captureAuthEpoch() !== null
           : isAuthEpochCurrent(authEpochAtFetchStart);
+      const transient =
+        err instanceof HttpClientError
+          ? err.status >= 500 || err.status === 429
+          : err instanceof TypeError ||
+            (err instanceof Error && err.message.startsWith("Request timed out"));
+      if (authStillCurrent && transient) {
+        // RV：暫時無法確認身分不當登出，保持 loading 並背景重抓
+        setError(err instanceof Error ? err.message : "Failed to fetch user");
+        isFetchingRef.current = false;
+        const retryAfterMs =
+          err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
+        setTimeout(() => void fetchUser(), Math.min(Math.max(retryAfterMs, 15000), 120000));
+        return;
+      }
       if (authStillCurrent) {
         setError(err instanceof Error ? err.message : "Failed to fetch user");
         setUser(null);
       }
     } finally {
-      setLoading(false);
+      if (!isFetchingRef.current) {
+        // transient 重試路徑保持 loading
+      } else {
+        setLoading(false);
+      }
       isFetchingRef.current = false;
     }
   };

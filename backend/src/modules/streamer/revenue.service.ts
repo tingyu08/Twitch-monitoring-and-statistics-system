@@ -223,7 +223,7 @@ export class RevenueService {
           "updatedAt" = CURRENT_TIMESTAMP
           `;
         },
-        { maxWait: 5000, timeout: 15000 }
+        { maxWait: 6000, timeout: 15000 }
       );
     });
   }
@@ -417,7 +417,7 @@ export class RevenueService {
         });
         wroteSnapshot = true;
       },
-      { maxWait: 5000, timeout: 15000 }
+      { maxWait: 6000, timeout: 15000 }
     );
     // MZ：真正寫入後清快取，外層逾時也不漏（LU/KI 掛外層 promise 無效）
     if (wroteSnapshot) {
@@ -649,6 +649,7 @@ export class RevenueService {
         );
       }
       // RR：其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
+      this.twurpleClients.delete(broadcasterId);
       if (error instanceof NonRetryableError) throw error;
       if (error instanceof Error) {
         throw new Error(redactSecrets(error.message));

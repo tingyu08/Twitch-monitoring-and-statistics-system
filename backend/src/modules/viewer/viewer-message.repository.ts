@@ -1440,7 +1440,7 @@ export class ViewerMessageRepository {
             watchTimeTargets,
           };
         },
-        { maxWait: 5000, timeout: 15000 }
+        { maxWait: 6000, timeout: 15000 }
       );
 
       // commit 之後才 mark fingerprint：維持舊行為，對 dedupedBatch 的全部訊息

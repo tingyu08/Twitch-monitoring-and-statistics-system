@@ -299,7 +299,7 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
-    }, { maxWait: 5000, timeout: 15000 });
+    }, { maxWait: 6000, timeout: 15000 });
 
     if (WATCH_TIME_DEBUG_LOGS) {
       logger.debug(

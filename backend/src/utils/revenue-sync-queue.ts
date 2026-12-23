@@ -92,10 +92,11 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
     this.queue = new Queue<RevenueSyncJobData>("revenue-sync", {
       connection,
       defaultJobOptions: {
-        attempts: 3,
+        // RV：每日快照重試涵蓋約 1 小時，隔天補不回來
+        attempts: 8,
         backoff: {
           type: "exponential",
-          delay: 10000,
+          delay: 30000,
         },
         removeOnComplete: 50,
         removeOnFail: 100,

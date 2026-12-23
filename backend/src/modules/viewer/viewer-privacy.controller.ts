@@ -167,7 +167,7 @@ const clearMessageData = async (
           .filter((p): p is string => Boolean(p)),
       };
     },
-    { maxWait: 5000, timeout: 15000 }
+    { maxWait: 6000, timeout: 15000 }
   );
 
   for (const exportPath of result.exportPaths) {

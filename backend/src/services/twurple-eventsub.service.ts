@@ -1112,7 +1112,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
           });
           return true;
         },
-        { maxWait: 5000, timeout: 15000 }
+        { maxWait: 6000, timeout: 15000 }
       );
       if (!saved) {
         logger.debug("TwurpleEventSub", "Ignoring cheer event: streamer anonymized");

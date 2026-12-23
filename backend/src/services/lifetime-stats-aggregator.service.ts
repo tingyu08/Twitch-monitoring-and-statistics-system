@@ -147,7 +147,7 @@ export class LifetimeStatsAggregatorService {
             await this.upsertStatsFull(tx, viewerId, channelId, stats);
           }
         },
-        { maxWait: 5000, timeout: 15000 }
+        { maxWait: 6000, timeout: 15000 }
       );
 
       // 第 6 輪審查 CI：不在正式 log 記 viewer+channel 組合（個人行為明細）。
@@ -194,7 +194,7 @@ export class LifetimeStatsAggregatorService {
           await this.upsertStatsFull(tx, viewerId, channelId, stats);
         }
       },
-      { maxWait: 5000, timeout: 15000 }
+      { maxWait: 6000, timeout: 15000 }
     );
 
     return prisma.viewerChannelLifetimeStats.findUnique({

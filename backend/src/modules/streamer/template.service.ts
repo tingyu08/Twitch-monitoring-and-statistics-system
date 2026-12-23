@@ -83,7 +83,7 @@ export class TemplateService {
           },
         });
       },
-      { maxWait: 5000, timeout: 15000 }
+      { maxWait: 6000, timeout: 15000 }
     );
 
     return this.toResponse(template);

@@ -72,7 +72,7 @@ const ADVISORY_LOCK_KEY_BASE = 100000000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // 第 6 輪審查 BV：每日聚合 interactive transaction 明確設定 timeout/maxWait
 // （比照 viewer-message.repository），不依賴 Prisma 預設（timeout 5s / maxWait 2s）。
-const AGGREGATE_DAY_TX_OPTIONS = { maxWait: 5000, timeout: 15000 } as const;
+const AGGREGATE_DAY_TX_OPTIONS = { maxWait: 6000, timeout: 15000 } as const;
 
 let isAggregating = false;
 

@@ -18,7 +18,8 @@ export interface PoolConfig {
 
 export const POOL_DEFAULTS: PoolConfig = {
   max: 10,
-  connectionTimeoutMillis: 10000,
+  // RV：池逾時須短於交易 maxWait（6s），避免放棄交易後 BEGIN 污染連線
+  connectionTimeoutMillis: 4000,
   // pg-pool 原本預設 10000；拉長到 30 秒減少閒置連線反覆重建
   idleTimeoutMillis: 30000,
 };
