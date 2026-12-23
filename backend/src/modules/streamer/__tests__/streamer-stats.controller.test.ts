@@ -159,11 +159,11 @@ describe("streamer-stats.controller", () => {
       expect(getStreamerGameStats).toHaveBeenCalledWith("streamer-1", "30d");
     });
 
-    it("returns 401 when no streamerId", async () => {
+    it("returns 403 when no streamerId (QC)", async () => {
       const req = mockAuthReq({ user: undefined });
       const res = mockRes();
       await getGameStatsHandler(req, res);
-      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it("returns 400 for invalid range", async () => {
@@ -280,11 +280,11 @@ describe("streamer-stats.controller", () => {
       expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", 100, 1);
     });
 
-    it("returns 401 when no streamerId", async () => {
+    it("returns 403 when no streamerId (QC)", async () => {
       const req = mockAuthReq({ user: undefined });
       const res = mockRes();
       await getVideosHandler(req, res);
-      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it("returns 500 on error", async () => {
@@ -346,11 +346,11 @@ describe("streamer-stats.controller", () => {
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 10, 1);
     });
 
-    it("returns 401 when no streamerId", async () => {
+    it("returns 403 when no streamerId (QC)", async () => {
       const req = mockAuthReq({ user: undefined });
       const res = mockRes();
       await getClipsHandler(req, res);
-      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it("returns 500 on error", async () => {

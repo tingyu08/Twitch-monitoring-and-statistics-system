@@ -15,6 +15,7 @@ import monitoringRoutes from "./routes/monitoring.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
+import { noCache } from "./middlewares/cache-control.middleware";
 import {
   createRateLimitStore,
   shouldSkipApiRateLimit,
@@ -144,6 +145,7 @@ class App {
       "/api/admin/performance",
       requireAuth(["streamer"]),
       requireAdmin,
+      noCache, // QC：管理資料不可進瀏覽器快取（同 PS）
       performanceRoutes
     );
 
@@ -152,6 +154,7 @@ class App {
       "/api/admin/tokens",
       requireAuth(["streamer"]),
       requireAdmin,
+      noCache, // QC：管理資料不可進瀏覽器快取（同 PS）
       tokenManagementRoutes
     );
 
