@@ -112,6 +112,12 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
 
 ## 部署限制
 
-`deploy/vps/deploy_entry.sh`（VPS 部署入口）目前不會跑 migration，回滾也不會倒回 schema。
-新增 migration 後，要另外在 VPS 上手動 `prisma migrate deploy`
-（或先把自動化補進部署流程再依賴它）。
+`deploy/vps/deploy_entry.sh`（VPS 部署入口）不會跑 migration，回滾也不會倒回 schema。
+第 6 輪審查 QA 起，production 健康檢查會比對映像內 migrations 目錄與
+`_prisma_migrations`：有未套用的 migration 時 `/api/health` 回 503，部署自動
+回滾到舊版。因此順序必須是「先套用 migration，再部署新碼」：
+
+1. 在映像外（本機或 VPS 上有 repo 與 prisma CLI 的環境）對正式 DB 跑
+   `prisma migrate deploy`（正式映像已 prune 掉 prisma CLI，不要在容器內
+   `npx prisma`，會臨時抓未固定版本的 CLI）。
+2. 確認套用完成後再 push／觸發部署。

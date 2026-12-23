@@ -11,6 +11,8 @@ import { logger } from "./logger";
 
 // src/utils 與 dist/utils 深度相同，../../prisma/migrations 皆指向 backend/prisma
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../prisma/migrations");
+let lastLoggedPendingKey = "";
+let lastLoggedPendingAt = 0;
 
 export function computePendingMigrations(
   localMigrations: string[],
@@ -50,10 +52,17 @@ export async function getPendingMigrations(
     rows.map((row) => row.migration_name)
   );
   if (pending.length > 0) {
-    logger.error(
-      "Health",
-      `未套用 migration（${pending.length}）：${pending.join(", ")}，請先在 VPS 套用再部署`
-    );
+    // QD：同一份 pending 清單 10 分鐘只記一次，避免 health 每 5 秒洗 log
+    const key = pending.join(",");
+    const now = Date.now();
+    if (key !== lastLoggedPendingKey || now - lastLoggedPendingAt >= 10 * 60 * 1000) {
+      lastLoggedPendingKey = key;
+      lastLoggedPendingAt = now;
+      logger.error(
+        "Health",
+        `未套用 migration（${pending.length}）：${pending.join(", ")}，請先套用再部署`
+      );
+    }
   }
   return pending;
 }
