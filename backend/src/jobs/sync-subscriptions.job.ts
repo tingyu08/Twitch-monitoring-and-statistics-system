@@ -25,15 +25,17 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
 
   // 使用 Promise.race 實現超時保護
   const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
+  // QW：逾時 timer 存 handle，結束即清（比照 revenue.controller）
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       syncPromise,
-      new Promise((_, reject) =>
-        setTimeout(
+      new Promise((_, reject) => {
+        timeoutHandle = setTimeout(
           () => reject(new Error(`Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`)),
           PER_STREAMER_TIMEOUT_MS
-        )
-      ),
+        );
+      }),
     ]);
   } catch (error) {
     // 第 6 輪審查 LU：逾時不取消背景同步，完成寫入後補清快取（同 KI），
@@ -43,6 +45,8 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
       () => {}
     );
     throw error;
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
   }
 
   // 第 5 輪審查 AR：cron sync 後先清舊快取再 prewarm，否則使用者看到

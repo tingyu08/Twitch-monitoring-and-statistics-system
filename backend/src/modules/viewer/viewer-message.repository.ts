@@ -134,6 +134,18 @@ const CacheKeys = {
   channelLookup: (channelName: string) => `lookup:channel:${channelName.toLowerCase()}`,
 };
 
+let cachedDedupKey: { secret: string; key: Buffer } | null = null;
+function getMessageDedupKey(): Buffer {
+  const secret = process.env.APP_JWT_SECRET || "dev-only-dedup-key";
+  if (!cachedDedupKey || cachedDedupKey.secret !== secret) {
+    cachedDedupKey = {
+      secret,
+      key: crypto.createHmac("sha256", secret).update("message-dedup-v1").digest(),
+    };
+  }
+  return cachedDedupKey.key;
+}
+
 export class ViewerMessageRepository {
   private messageBuffer: BufferedMessage[] = [];
   private retryBuffer: Array<{ message: BufferedMessage; readyAt: number }> = [];
@@ -198,10 +210,8 @@ export class ViewerMessageRepository {
     // 第 6 輪審查 HD：HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
     // 可用字典還原短訊息（FM 原文不落地的殘留路徑）。key 由
     // APP_JWT_SECRET 衍生（不存 DB、跨重啟穩定、免新增 VPS 設定）
-    const key = crypto
-      .createHmac("sha256", process.env.APP_JWT_SECRET || "dev-only-dedup-key")
-      .update("message-dedup-v1")
-      .digest();
+    // QW：衍生 key 模組層級快取，熱路徑不每則重算 HMAC
+    const key = getMessageDedupKey();
     // 第 6 輪審查 HO：h1: 版本前綴，讓 HD 改寫 migration 能區分
     // 新 HMAC key 與舊裸 sha256，部署與 migration 先後順序都不出錯
     return `h1:${crypto.createHmac("sha256", key).update(material).digest("hex")}`;
