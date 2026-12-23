@@ -746,6 +746,15 @@ describe("CacheManager", () => {
       c.clear();
     });
 
+    it("PT: clearLocal bumps lookup epoch so in-flight lookup cannot write back", () => {
+      const c = new CacheManager(10);
+      c.set("lookup:viewer:pt", "v");
+      const before = c.getKeyEpoch("lookup:viewer:pt");
+      c.clearLocal();
+      expect(c.getKeyEpoch("lookup:viewer:pt")).not.toBe(before);
+      c.clear();
+    });
+
     it("PP: cleanup removes keyEpochs older than 1 hour but keeps recent ones", () => {
       const c = new CacheManager(10);
       const internals = c as unknown as { cleanup: () => void };

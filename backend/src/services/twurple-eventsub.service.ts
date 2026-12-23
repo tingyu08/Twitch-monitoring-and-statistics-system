@@ -356,6 +356,12 @@ class TwurpleEventSubService {
       const topic = topicOf(subscription);
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
+      // PT：順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
+      for (const [key, entry] of this.createFailureRetries) {
+        if (Date.now() - entry.lastAt >= 24 * 60 * 60 * 1000) {
+          this.createFailureRetries.delete(key);
+        }
+      }
       // 第 6 輪審查 JZ：次數以 24 小時窗計，成功補訂後隔天再失敗
       // 不會被一輩子累計的上限擋下
       const prev = this.createFailureRetries.get(retryKey);

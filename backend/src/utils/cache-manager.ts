@@ -510,6 +510,13 @@ export class CacheManager {
   clearLocal(): string[] {
     const keysSnapshot = Array.from(this.cache.keys());
     this.invalidateFillsMatching(() => true);
+    // PT：全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
+    // 查到的值寫回（同 GP/PR 防護；含已不在 L1 但有 epoch 記錄的 key）
+    for (const key of new Set([...keysSnapshot, ...this.keyEpochs.keys()])) {
+      if (key.startsWith("lookup:viewer:")) {
+        this.keyEpochs.set(key, { epoch: ++this.epochSeq, updatedAt: Date.now() });
+      }
+    }
 
     this.cache.clear();
     this.expiryBuckets.clear();
