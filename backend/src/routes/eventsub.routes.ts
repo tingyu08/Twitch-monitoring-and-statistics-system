@@ -23,6 +23,7 @@ import {
 } from "../services/eventsub.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 import { logger } from "../utils/logger";
+import { noCache } from "../middlewares/cache-control.middleware";
 import { requireAdmin, requireAuth } from "../modules/auth/auth.middleware";
 
 const router = Router();
@@ -148,7 +149,8 @@ router.post("/callback", requireLegacyCallbackEnabled, verifyEventSubSignature, 
  * 第 3 輪審查 L2：以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
  * 與 /api/health/detailed 相同模式：必須登入且為管理員。
  */
-router.get("/status", requireAuth(["streamer"]), requireAdmin, (_req: Request, res: Response) => {
+// QE：管理資料不進瀏覽器快取
+router.get("/status", requireAuth(["streamer"]), requireAdmin, noCache, (_req: Request, res: Response) => {
   const status = twurpleEventSubService.getStatus();
   res.json({
     ...status,

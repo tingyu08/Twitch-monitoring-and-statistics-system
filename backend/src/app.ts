@@ -168,6 +168,7 @@ class App {
         "/api/monitoring",
         requireAuth(["streamer"]),
         requireAdmin,
+        noCache, // QE：管理資料不可進瀏覽器快取（同 PS/QC）
         monitoringRoutes
       );
     }

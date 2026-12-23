@@ -370,6 +370,11 @@ class TwurpleEventSubService {
         // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
         if (topic && topic !== "channel.cheer") {
           this.revokedChannels.set(broadcasterId, Date.now());
+          // QE：同時放進 pending，標記過期後 reconcile 才會補訂該 topic
+          // （頻道已在 subscribedChannels，否則兩個迴圈都跳過）
+          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
+          topics.add(topic);
+          this.pendingTopicResubscribe.set(broadcasterId, topics);
         }
         return;
       }
