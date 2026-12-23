@@ -650,6 +650,7 @@ export class RevenueService {
       }
       // RR：其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
       this.twurpleClients.delete(broadcasterId);
+      if (error instanceof TimeoutError) throw error;
       if (error instanceof NonRetryableError) throw error;
       if (error instanceof Error) {
         throw new Error(redactSecrets(error.message));

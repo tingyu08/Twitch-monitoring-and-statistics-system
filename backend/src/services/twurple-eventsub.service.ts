@@ -978,7 +978,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
     } catch (error) {
       logger.warn(
         "TwurpleEventSub",
-        `Failed to handle stream.offline for ${twitchChannelId}`,
+        `Failed to handle stream.offline for ${hashLogId(twitchChannelId)}`,
         error instanceof Error ? error.message : String(error)
       );
     }
@@ -1042,7 +1042,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       // 降級為 warning，因為 channel.update 事件失敗不影響核心功能
       logger.warn(
         "TwurpleEventSub",
-        `Failed to handle channel.update for ${twitchChannelId}`,
+        `Failed to handle channel.update for ${hashLogId(twitchChannelId)}`,
         error instanceof Error ? error.message : String(error)
       );
     }

@@ -469,6 +469,10 @@ export class ViewerPrivacyController {
         return;
       }
 
+      if (job.status === "expired") {
+        res.status(410).json({ error: "匯出檔案已過期" });
+        return;
+      }
       if (job.status !== "completed" || !job.downloadPath) {
         res.status(400).json({ error: "匯出尚未完成或檔案不存在" });
         return;
