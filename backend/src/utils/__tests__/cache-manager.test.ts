@@ -745,6 +745,24 @@ describe("CacheManager", () => {
       expect(c.getStats().memoryUsage).toBe(0);
       c.clear();
     });
+
+    it("PP: cleanup removes keyEpochs older than 1 hour but keeps recent ones", () => {
+      const c = new CacheManager(10);
+      const internals = c as unknown as { cleanup: () => void };
+      c.delete("lookup:viewer:old");
+      expect(c.getKeyEpoch("lookup:viewer:old")).toBe(1);
+      const realNow = Date.now;
+      try {
+        Date.now = () => realNow() + 61 * 60 * 1000;
+        c.delete("lookup:viewer:fresh");
+        internals.cleanup();
+      } finally {
+        Date.now = realNow;
+      }
+      expect(c.getKeyEpoch("lookup:viewer:old")).toBe(0);
+      expect(c.getKeyEpoch("lookup:viewer:fresh")).toBe(1);
+      c.clear();
+    });
   });
 
   // ========== getOrSet with Redis enabled paths ==========

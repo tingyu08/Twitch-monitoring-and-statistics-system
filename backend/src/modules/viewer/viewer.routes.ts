@@ -127,6 +127,7 @@ viewerApiRoutes.delete(
 viewerApiRoutes.get(
   "/pref/status",
   requireAuth(["viewer"]),
+  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
   privacyController.getConsentSettings.bind(privacyController)
 );
 
@@ -184,6 +185,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/privacy/deletion-status",
   requireAuth(["viewer"]),
+  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
   privacyController.getDeletionStatus.bind(privacyController)
 );
 
@@ -191,6 +193,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/:viewerId/channels/:channelId/lifetime-stats",
   requireAuth(["viewer"]),
+  noCache, // PP：私人統計不可進瀏覽器快取（同 PL）
   viewerLifetimeStatsController.getLifetimeStats
 );
 
@@ -205,6 +208,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
+  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
   validateRequest(schemas.getDashboardLayoutSchema),
   dashboardLayoutController.getLayout
 );

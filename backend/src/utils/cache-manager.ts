@@ -111,7 +111,7 @@ export class CacheManager {
   private activeInvalidations: Map<string, number>;
   // 第 6 輪審查 GP：delete 世代。getOrSet 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
-  private keyEpochs: Map<string, number>;
+  private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
   /** 動態判斷 Redis 是否已連線 */
   private get redisEnabled(): boolean {
     return isRedisReady();
@@ -442,13 +442,13 @@ export class CacheManager {
    * 刪除快取項目
    */
   getKeyEpoch(key: string): number {
-    return this.keyEpochs.get(key) ?? 0;
+    return this.keyEpochs.get(key)?.epoch ?? 0;
   }
 
   // NI：只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
   private deleteLocalOnly(key: string): void {
     if (key.startsWith("lookup:viewer:")) {
-      this.keyEpochs.set(key, this.getKeyEpoch(key) + 1);
+      this.keyEpochs.set(key, { epoch: this.getKeyEpoch(key) + 1, updatedAt: Date.now() });
     }
     this.invalidateFillsForKey(key);
     this.removeLocal(key);
@@ -839,6 +839,14 @@ export class CacheManager {
     if (this.currentMemoryUsage > this.maxMemoryBytes * HIGH_PRESSURE_RATIO) {
       const targetBytes = Math.floor(this.maxMemoryBytes * TARGET_PRESSURE_RATIO);
       this.evictToTargetUsage(targetBytes);
+    }
+
+    // PP：keyEpochs 只增不刪會隨 viewer 數無限累積；超過 1 小時未更新的
+    // epoch 已不可能有進行中的 lookup 讀取（DB 查詢遠短於 1 小時），可安全移除。
+    for (const [key, entry] of this.keyEpochs) {
+      if (now - entry.updatedAt > 60 * 60 * 1000) {
+        this.keyEpochs.delete(key);
+      }
     }
 
     if (cleaned > 0) {

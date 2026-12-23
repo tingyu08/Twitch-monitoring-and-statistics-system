@@ -24,6 +24,7 @@ describe("viewer.routes wiring", () => {
       const deleteAccountSchema = { name: "deleteAccountSchema" };
       const saveDashboardLayoutSchema = { name: "saveDashboardLayoutSchema" };
       const listenChannelsSchema = { name: "listenChannelsSchema" };
+      const getDashboardLayoutSchema = { name: "getDashboardLayoutSchema" };
 
       const validateRequest = jest.fn((schema: unknown) => ({ schema }));
       const noCache = { name: "noCache" };
@@ -107,6 +108,7 @@ describe("viewer.routes wiring", () => {
         requestExportSchema,
         deleteAccountSchema,
         saveDashboardLayoutSchema,
+        getDashboardLayoutSchema,
         listenChannelsSchema,
       }));
       jest.doMock("../viewer.controller", () => ({
@@ -231,6 +233,24 @@ describe("viewer.routes wiring", () => {
         authMiddleware,
         noCache,
         viewerController.getChannels
+      );
+
+      // PP：私人 GET 端點皆須掛 noCache（同 PL）
+      for (const path of ["/pref/status", "/privacy/deletion-status"]) {
+        expect(get).toHaveBeenCalledWith(path, authMiddleware, noCache, expect.any(Function));
+      }
+      expect(get).toHaveBeenCalledWith(
+        "/:viewerId/channels/:channelId/lifetime-stats",
+        authMiddleware,
+        noCache,
+        lifetimeStatsController.getLifetimeStats
+      );
+      expect(get).toHaveBeenCalledWith(
+        "/dashboard-layout/:channelId",
+        authMiddleware,
+        noCache,
+        { schema: getDashboardLayoutSchema },
+        layoutController.getLayout
       );
 
       expect(post).toHaveBeenCalledWith(
