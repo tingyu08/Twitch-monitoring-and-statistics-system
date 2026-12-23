@@ -601,18 +601,18 @@ export class CacheManager {
     const { count: deleted, done: prefixDone } = this.deletePatternTracked(
       `revenue:${streamerId}:`
     );
+    // RE：invalidateTag 失敗不可讓 Promise.all 提早 resolve，prefix
+    // 刪除仍須等完（prewarm 不被晚完成 SCAN 刪掉）
     const done = Promise.all([
       prefixDone,
-      this.invalidateTag(`streamer:${streamerId}`),
-    ])
-      .then((): void => undefined)
-      .catch((err) =>
+      this.invalidateTag(`streamer:${streamerId}`).catch((err) =>
         logger.warn(
           "Cache",
           `invalidateTag failed for ${redactCacheKeyForLog(`streamer:${streamerId}`)}`,
           err
         )
-      );
+      ),
+    ]).then((): void => undefined);
     if (deleted > 0) {
       logger.debug("Cache", `Deleted ${deleted} revenue cache entries for streamer ${streamerId}`);
     }

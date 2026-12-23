@@ -322,6 +322,28 @@ describe("CacheManager", () => {
       expect(cache.get("revenue:abc:subs:30d")).toBeNull();
       expect(cache.get("revenue:xyz:overview")).toBe("v3");
     });
+
+    it("RC: resolves only after Redis prefix delete completes", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      const redisCache = new CacheManager(1);
+      let resolveDelete!: () => void;
+      redisMock.redisDeleteByPrefix.mockReturnValue(
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+      );
+      let settled = false;
+      const pending = redisCache.deleteRevenueCache("abc").then(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(settled).toBe(false);
+      resolveDelete();
+      await pending;
+      expect(settled).toBe(true);
+      redisCache.clear();
+    });
   });
 
   // ========== getOrSet 防擊穿 ==========
