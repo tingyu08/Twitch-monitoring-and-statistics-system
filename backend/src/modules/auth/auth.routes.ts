@@ -15,6 +15,7 @@ import {
 import { exchangeLimiter, refreshLimiter } from "./auth-rate-limit";
 import { exchangeBodySchema } from "./auth.schema";
 import { validateRequest } from "../../middlewares/validate.middleware";
+import { noCache } from "../../middlewares/cache-control.middleware";
 
 // 建立 AuthController 實例
 const authController = new AuthController();
@@ -32,7 +33,7 @@ oauthRouter.post(
 
 // API 路由（需要認證）
 const apiRouter = Router();
-apiRouter.get("/me", requireAuth(), getMeHandler);
+apiRouter.get("/me", requireAuth(), noCache, getMeHandler); // PS：身分資料不可進瀏覽器快取
 // 第 2 輪審查 M1：登出不掛 requireAuth。access cookie 1 小時過期後 requireAuth
 // 一律 401，tokenVersion 遞增不了、7 天 extension token 繼續有效。
 // resolveLogoutUser 先試 access、再試 refresh（7 天），任一通過即可登出。

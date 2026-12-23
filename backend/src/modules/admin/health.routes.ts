@@ -13,6 +13,7 @@ import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
 import { getFailedStartupComponents, isStartupDegraded } from "../../utils/startup-state";
 import { requireAdmin, requireAuth } from "../auth/auth.middleware";
+import { noCache } from "../../middlewares/cache-control.middleware";
 
 const healthRoutes = Router();
 
@@ -154,7 +155,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
  * 管理員（與 /api/admin/performance 相同模式）。/ 與 /ping 維持公開、
  * 不限流（deploy.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
  */
-healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, async (_req: Request, res: Response) => {
+healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, noCache, async (_req: Request, res: Response) => {
   try {
     // 1. 資料庫檢查
     let dbStatus = "healthy";
@@ -243,7 +244,7 @@ healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, async (_r
  *
  * 第 2 輪審查 L1：列出頻道名，僅限管理員。
  */
-healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, (_req: Request, res: Response) => {
+healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, noCache, (_req: Request, res: Response) => {
   const health = chatListenerManager.getHealthStatus();
   const stats = chatListenerManager.getStats();
   const channels = chatListenerManager.getChannels();
@@ -266,7 +267,7 @@ healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, (_req: R
  *
  * 第 2 輪審查 L1：列出 instance ID、channel lock 與 heartbeat，僅限管理員。
  */
-healthRoutes.get("/distributed", requireAuth(["streamer"]), requireAdmin, async (_req: Request, res: Response) => {
+healthRoutes.get("/distributed", requireAuth(["streamer"]), requireAdmin, noCache, async (_req: Request, res: Response) => {
   const instances = await distributedCoordinator.getAllInstances();
   const locks = await distributedCoordinator.getChannelLocks();
   const currentInstanceId = distributedCoordinator.getInstanceId();

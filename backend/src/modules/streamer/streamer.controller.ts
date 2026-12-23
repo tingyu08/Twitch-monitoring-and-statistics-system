@@ -11,7 +11,7 @@ export async function getSummaryHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -68,7 +68,7 @@ export async function getTimeSeriesHandler(req: AuthRequest, res: Response): Pro
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -107,7 +107,7 @@ export async function getHeatmapHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -136,7 +136,7 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -165,7 +165,7 @@ export async function syncSubscriptionsHandler(req: AuthRequest, res: Response):
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 

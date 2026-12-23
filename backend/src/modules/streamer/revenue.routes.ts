@@ -43,6 +43,7 @@ const exportLimiter = rateLimit({
 // 所有路由都需要認證，且必須是 Streamer
 router.use(requireAuth());
 router.use(requireStreamer);
+router.use(noCache); // PS：營收為私人資料，全 router 不可進瀏覽器快取（同 DA/PL）
 
 // GET /api/streamer/revenue/overview - 收益總覽
 router.get("/overview", (req, res) => revenueController.getOverview(req, res));

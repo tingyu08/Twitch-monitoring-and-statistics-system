@@ -216,6 +216,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.delete(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
+  validateRequest(schemas.getDashboardLayoutSchema), // PS：與 GET 一致驗 uuid，非 uuid 不再假成功
   dashboardLayoutController.resetLayout
 );
 

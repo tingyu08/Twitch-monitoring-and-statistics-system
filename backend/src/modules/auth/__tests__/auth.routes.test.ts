@@ -169,7 +169,13 @@ describe("auth.routes", () => {
     expect(requireAuthMock).toHaveBeenNthCalledWith(1);
     expect(requireAuthMock).toHaveBeenNthCalledWith(2);
 
-    expect(apiRouter.get).toHaveBeenCalledWith("/me", authGuardForMe, routesModule.getMeHandler);
+    // PS：/me 掛 noCache（身分資料不進瀏覽器快取）
+    expect(apiRouter.get).toHaveBeenCalledWith(
+      "/me",
+      authGuardForMe,
+      expect.any(Function),
+      routesModule.getMeHandler
+    );
     expect(apiRouter.post).toHaveBeenCalledWith(
       "/logout",
       resolveLogoutUserMock,

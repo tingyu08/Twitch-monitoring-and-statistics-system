@@ -56,11 +56,11 @@ describe("StreamerController", () => {
       });
     });
 
-    it("should 401 if no streamerId", async () => {
+    it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
       await StreamerController.getSummaryHandler(mockReq as AuthRequest, mockRes as Response);
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusMock).toHaveBeenCalledWith(403);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });
 
     it("should 500 on error", async () => {
@@ -133,11 +133,11 @@ describe("StreamerController", () => {
       expect(jsonMock).toHaveBeenCalledWith([]);
     });
 
-    it("should 401 if no streamerId", async () => {
+    it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
       await StreamerController.getTimeSeriesHandler(mockReq as AuthRequest, mockRes as Response);
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusMock).toHaveBeenCalledWith(403);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });
 
     it("should 400 for invalid range", async () => {
@@ -174,11 +174,11 @@ describe("StreamerController", () => {
       expect(jsonMock).toHaveBeenCalledWith({});
     });
 
-    it("should 401 if no streamerId", async () => {
+    it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
       await StreamerController.getHeatmapHandler(mockReq as AuthRequest, mockRes as Response);
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusMock).toHaveBeenCalledWith(403);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });
 
     it("should 400 for invalid range", async () => {
@@ -209,14 +209,14 @@ describe("StreamerController", () => {
       expect(jsonMock).toHaveBeenCalledWith([]);
     });
 
-    it("should 401 if no streamerId", async () => {
+    it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
       await StreamerController.getSubscriptionTrendHandler(
         mockReq as AuthRequest,
         mockRes as Response
       );
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusMock).toHaveBeenCalledWith(403);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });
 
     it("should 400 for invalid range", async () => {
@@ -250,11 +250,11 @@ describe("StreamerController", () => {
       expect(jsonMock).toHaveBeenCalledWith({ message: "Subscription data synced successfully" });
     });
 
-    it("should 401 if no streamerId", async () => {
+    it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
       await StreamerController.syncSubscriptionsHandler(mockReq as AuthRequest, mockRes as Response);
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusMock).toHaveBeenCalledWith(403);
+      expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });
 
     it("should handle error with specific messages", async () => {

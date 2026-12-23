@@ -2,6 +2,7 @@ import { Router } from "express";
 import { streamerSettingsController } from "./streamer-settings.controller";
 import { requireAuth } from "../auth/auth.middleware";
 import { validateRequest } from "../../middlewares/validate.middleware";
+import { noCache } from "../../middlewares/cache-control.middleware";
 import {
   createTemplateSchema,
   updateSettingsSchema,
@@ -18,7 +19,8 @@ const router = Router();
 // ========== 頻道設定 ==========
 
 // GET /api/streamer/settings - 獲取當前頻道設定
-router.get("/settings", requireAuth(), (req, res) => streamerSettingsController.getSettings(req, res));
+// PS：私人設定不可進瀏覽器快取
+router.get("/settings", requireAuth(), noCache, (req, res) => streamerSettingsController.getSettings(req, res));
 
 // POST /api/streamer/settings - 更新頻道設定
 router.post(
@@ -36,7 +38,8 @@ router.get("/games/search", requireAuth(), validateRequest(searchGamesSchema), (
 // ========== 設定模板 ==========
 
 // GET /api/streamer/templates - 列出所有模板
-router.get("/templates", requireAuth(), (req, res) => streamerSettingsController.listTemplates(req, res));
+// PS：私人模板不可進瀏覽器快取
+router.get("/templates", requireAuth(), noCache, (req, res) => streamerSettingsController.listTemplates(req, res));
 
 // POST /api/streamer/templates - 建立模板
 router.post(
