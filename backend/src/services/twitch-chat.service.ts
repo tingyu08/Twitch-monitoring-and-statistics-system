@@ -497,6 +497,10 @@ export class TwurpleChatService {
       }
       this.chatClient = null;
       this.isConnected = false;
+      // RT：重建 client 推進世代，舊 rejoin 迴圈中止、新 client 完整重加
+      this.connectionGeneration += 1;
+      this.reconnectInFlight = false;
+      this.pendingJoins.clear();
     }
     this.chatClient = new ChatClient({
       authProvider,

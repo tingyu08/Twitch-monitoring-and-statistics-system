@@ -306,8 +306,8 @@ export class DataExportService {
       // 標 failed 本身也可能失敗（例如 DB 斷線），那時不要蓋掉原始錯誤。
       // 第 6 輪審查 BQ：非最後一次嘗試只更新 errorMessage、維持 processing。
       try {
-        await prisma.exportJob.update({
-          where: { id: job.id },
+        await prisma.exportJob.updateMany({
+          where: { id: job.id, status: "processing" },
           data: isFinalAttempt
             ? {
                 status: "failed",

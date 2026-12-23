@@ -378,8 +378,8 @@ describe("DataExportService", () => {
       // 第 3 輪審查 M9：標 failed 時同時把 downloadPath 寫回 null，避免 row
       // 指向已刪除的檔案（這裡 generateExport 失敗，downloadPath 本來就是
       // undefined，仍寫 null 保持語意一致）。
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
         data: {
           status: "failed",
           downloadPath: null,
@@ -402,8 +402,8 @@ describe("DataExportService", () => {
 
       await expect(service.processExportJob("job-1")).rejects.toBe("boom");
 
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
         data: {
           status: "failed",
           downloadPath: null,
@@ -431,15 +431,15 @@ describe("DataExportService", () => {
         service.processExportJob("job-1", { isFinalAttempt: false })
       ).rejects.toThrow("ENOSPC");
 
-      expect(prisma.exportJob.update).toHaveBeenCalledTimes(1);
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
         data: {
           downloadPath: null,
           errorMessage: "匯出暫時失敗，系統將自動重試",
         },
       });
-      const updateData = (prisma.exportJob.update as jest.Mock).mock.calls[0][0].data;
+      const updateData = (prisma.exportJob.updateMany as jest.Mock).mock.calls[0][0].data;
       expect(updateData).not.toHaveProperty("status");
     });
 
@@ -490,8 +490,8 @@ describe("DataExportService", () => {
       await expect(service.processExportJob("job-1")).rejects.toThrow("db down");
 
       expect(unlinkSpy).toHaveBeenCalledWith(zipPath);
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
         data: {
           status: "failed",
           downloadPath: null,
@@ -521,7 +521,7 @@ describe("DataExportService", () => {
       // catch 裡標 failed 的 update，讓它失敗，驗證原始錯誤仍被丟出。
       // Once-chain instead of a persistent mockImplementation: Jest 30's restoreAllMocks no
       // longer resets plain jest.fn() implementations, so it leaked into the next test.
-      (prisma.exportJob.update as jest.Mock).mockRejectedValueOnce(new Error("also down"));
+      (prisma.exportJob.updateMany as jest.Mock).mockRejectedValueOnce(new Error("also down"));
 
       await expect(service.processExportJob("job-1")).rejects.toThrow("db down");
 

@@ -208,16 +208,17 @@ export class ViewerMessageRepository {
         ? message.timestamp.toISOString()
         : new Date(message.timestamp || 0).toISOString();
 
-    const material = [
-      message.viewerId || `twitch:${message.twitchUserId || "unknown"}`,
-      message.channelId || `channel:${message.channelName || "unknown"}`,
-      message.messageType,
-      message.messageText,
-      timestamp,
-      message.bitsAmount ?? 0,
-      // RS：同毫秒多筆贈訂靠 Twitch 訊息 id 區分
-      message.twitchMessageId ?? "",
-    ].join("|");
+    // RT：有 Twitch 訊息 id 時只用 id+類型，不依本機快取狀態
+    const material = message.twitchMessageId
+      ? [message.twitchMessageId, message.messageType].join("|")
+      : [
+          message.viewerId || `twitch:${message.twitchUserId || "unknown"}`,
+          message.channelId || `channel:${message.channelName || "unknown"}`,
+          message.messageType,
+          message.messageText,
+          timestamp,
+          message.bitsAmount ?? 0,
+        ].join("|");
 
     // 第 6 輪審查 HD：HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
     // 可用字典還原短訊息（FM 原文不落地的殘留路徑）。key 由
