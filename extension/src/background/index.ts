@@ -308,9 +308,8 @@ async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
 /** 登出清理（第 2 輪審查 M2）：清掉 token、viewerId、currentSession 與全部 pending。 */
 async function handleLogout(): Promise<void> {
   sessionEpoch++;
-  authToken = null;
-  bmadViewerId = null;
-  currentSession = null;
+  // QQ：先刪 storage 成功才清記憶體（同 QH SYNC 方向）；刪除失敗時
+  // 記憶體與 storage 一致、前端可重試，SW 重啟不會讀回已登出 token
   // 第 3 輪審查 M2：remove 也走共用鎖，否則 retry 的合併寫回可能在 remove
   // 之後把舊 pending 又寫回來（epoch 檢查是第二層防線，見 retryPendingSessions）。
   await withPendingLock(async () => {
@@ -321,6 +320,9 @@ async function handleLogout(): Promise<void> {
       PENDING_SESSIONS_KEY,
     ]);
   });
+  authToken = null;
+  bmadViewerId = null;
+  currentSession = null;
   console.log("[Bmad BG] Logged out, token and sessions cleared");
 }
 
@@ -356,7 +358,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     console.error("[Bmad BG] Message handling failed", error);
     // QG：SYNC_TOKEN 處理拋錯（如 storage 配額滿）也要回 success:false，
     // 前端走 FAILED 退避重試，而非誤判 STALE 提示重新整理
-    if (message.type === "SYNC_TOKEN") {
+    if (message.type === "SYNC_TOKEN" || message.type === "LOGOUT") {
       try {
         sendResponse({ success: false, error: "Sync failed" });
       } catch {
