@@ -101,6 +101,7 @@ describe("AuthController", () => {
       redirect: redirectMock,
       cookie: cookieMock,
       clearCookie: clearCookieMock,
+      setHeader: jest.fn(),
     } as unknown as Partial<Response>;
 
     jest.clearAllMocks();

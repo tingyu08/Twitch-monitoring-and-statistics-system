@@ -240,6 +240,8 @@ export class AuthController {
       // 使用前端傳來的 redirectUri（因為 Twitch 要求必須與授權時相同）
       // 如果沒傳則使用後端預設值（向後相容）
       const { accessToken, refreshToken } = await handleStreamerTwitchCallback(code, redirectUri);
+      // RH：token 回應 no-store（比照 RF/socket-token）
+      res.setHeader("Cache-Control", "no-store");
       return res.json({ accessToken, refreshToken });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Unknown error";

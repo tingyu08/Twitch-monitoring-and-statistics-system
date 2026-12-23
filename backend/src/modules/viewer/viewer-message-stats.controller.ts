@@ -40,6 +40,9 @@ export class ViewerMessageStatsController {
       const effectiveEnd = parsedEnd ?? new Date();
       const effectiveStart =
         parsedStart ?? new Date(effectiveEnd.getTime() - 30 * 86400000);
+      if (effectiveStart > effectiveEnd) {
+        return res.status(400).json({ error: "startDate must be before endDate" });
+      }
       if ((effectiveEnd.getTime() - effectiveStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
         return res.status(400).json({ error: "Date range must not exceed 365 days" });
       }
