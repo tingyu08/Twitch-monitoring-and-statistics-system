@@ -169,7 +169,11 @@ main() {
     mkdir -p "$SRC"
     cp -a "$RELEASE/." "$SRC/"
 
-    if docker image inspect "$IMAGE:latest" >/dev/null 2>&1; then
+    # RX：previous 取執行中容器映像，不取可能已被重建的 latest
+    running_image=$(docker inspect -f '{{.Image}}' twitch-backend 2>/dev/null || true)
+    if [ -n "$running_image" ]; then
+        docker tag "$running_image" "$IMAGE:previous"
+    elif docker image inspect "$IMAGE:latest" >/dev/null 2>&1; then
         docker tag "$IMAGE:latest" "$IMAGE:previous"
     fi
     log "建置新映像（舊容器照常服務）"
