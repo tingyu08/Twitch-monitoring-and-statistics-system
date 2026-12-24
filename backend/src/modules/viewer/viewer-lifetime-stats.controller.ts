@@ -28,12 +28,12 @@ export class ViewerLifetimeStatsController {
 
       const result = await viewerLifetimeStatsService.getStats(viewerId, channelId);
 
-      if (!result) {
-        // 返回一個空的預設結構，方便前端渲染 "無數據" 狀態
+      if (!result || !result.lifetimeStats) {
+        // 返回一個空的預設結構，方便前端渲染 "無數據" 狀態（TZ：帶真實頻道名）
         return res.json({
           channelId,
-          channelName: "",
-          channelDisplayName: "",
+          channelName: result?.channelName ?? "",
+          channelDisplayName: result?.channelDisplayName ?? "",
           lifetimeStats: {
             watchTime: {
               totalMinutes: 0,

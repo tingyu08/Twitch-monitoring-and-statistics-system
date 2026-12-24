@@ -57,6 +57,23 @@ describe("PrivacyConsentService", () => {
     await expect(service.createDefaultConsent(viewerId)).resolves.toEqual(consentRow);
   });
 
+  // TZ：tx 內撞 P2002 直接拋出（交易已中止，同 tx 後備必 25P02），外層重跑整個 tx
+  it("rethrows P2002 when called with a transaction client", async () => {
+    const tx = {
+      viewerPrivacyConsent: {
+        upsert: jest.fn().mockRejectedValue({ code: "P2002" }),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+    } as any;
+    await expect(service.createDefaultConsent(viewerId, tx)).rejects.toEqual({ code: "P2002" });
+    await expect(
+      service.updateConsent(viewerId, { collectRankings: false }, tx)
+    ).rejects.toEqual({ code: "P2002" });
+    expect(tx.viewerPrivacyConsent.findUnique).not.toHaveBeenCalled();
+    expect(tx.viewerPrivacyConsent.update).not.toHaveBeenCalled();
+  });
+
   it("getConsent proxies findUnique", async () => {
     (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
 

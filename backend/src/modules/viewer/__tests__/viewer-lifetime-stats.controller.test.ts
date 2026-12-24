@@ -173,7 +173,13 @@ describe("ViewerLifetimeStatsController", () => {
     });
 
     it("returns default empty structure when service result is null", async () => {
-      mockedViewerLifetimeStatsService.getStats.mockResolvedValue(null);
+      // TZ：service 無統計時帶回頻道名，空結構不可回空字串
+      mockedViewerLifetimeStatsService.getStats.mockResolvedValue({
+        channelId: "channel-1",
+        channelName: "demo",
+        channelDisplayName: "demo",
+        lifetimeStats: null,
+      } as Awaited<ReturnType<typeof viewerLifetimeStatsService.getStats>>);
 
       const req = makeReq({
         params: { viewerId: "viewer-1", channelId: "channel-1" },
@@ -185,8 +191,8 @@ describe("ViewerLifetimeStatsController", () => {
 
       expect(res.json).toHaveBeenCalledWith({
         channelId: "channel-1",
-        channelName: "",
-        channelDisplayName: "",
+        channelName: "demo",
+        channelDisplayName: "demo",
         lifetimeStats: {
           watchTime: {
             totalMinutes: 0,

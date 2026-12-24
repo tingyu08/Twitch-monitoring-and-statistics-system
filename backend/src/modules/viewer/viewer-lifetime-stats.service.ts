@@ -21,14 +21,17 @@ export class ViewerLifetimeStatsService {
     // 2. 如果沒有資料，首次訪問時即時觸發彙總
     // 第 6 輪審查 BS：已有彙總列代表 channel 必定存在（FK），只有沒列時才查 channel，
     // 不存在就回 404，不進入彙總。
+    let emptyChannelName: string | null = null;
     if (!stat) {
       const channel = await prisma.channel.findUnique({
         where: { id: channelId },
-        select: { id: true },
+        // TZ：無統計時空結構也要帶真實頻道名，不要回空字串
+        select: { id: true, channelName: true },
       });
       if (!channel) {
         throw new LifetimeStatsChannelNotFoundError(channelId);
       }
+      emptyChannelName = channel.channelName;
       stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
     } else if (stat.trackingDays === 0 || stat.mostActiveMonth === null) {
       // 第 6 輪審查 CY：heartbeat / 訊息 flush 的增量 INSERT 只寫總量，trackingDays、
@@ -40,8 +43,13 @@ export class ViewerLifetimeStatsService {
 
     if (!stat) {
       // 仍然沒有資料代表該 viewer 與 channel 尚未建立有效統計，
-      // 直接回傳 null，交由上層決定顯示空狀態。
-      return null;
+      // 回傳帶頻道名的空標記，交由上層組空結構（TZ）。
+      return {
+        channelId,
+        channelName: emptyChannelName ?? "",
+        channelDisplayName: emptyChannelName ?? "",
+        lifetimeStats: null as null,
+      };
     }
 
     // 3. 計算徽章

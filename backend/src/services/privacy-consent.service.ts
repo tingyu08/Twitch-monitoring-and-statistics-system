@@ -43,7 +43,9 @@ export class PrivacyConsentService {
         update: {},
       });
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+      // TZ：tx 內撞 P2002 後交易已中止（25P02），同 tx 後備查詢必失敗；
+      // 直接拋出讓外層 runConsentTx 重跑整個 tx。非 tx 才走後備。
+      if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
       const existing = await client.viewerPrivacyConsent.findUnique({ where: { viewerId } });
       if (!existing) throw error;
       return existing;
@@ -74,7 +76,8 @@ export class PrivacyConsentService {
         update: settings,
       });
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+      // TZ：同 createDefaultConsent，tx 內直接拋 P2002 讓外層重跑整個 tx
+      if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
       return client.viewerPrivacyConsent.update({
         where: { viewerId },
         data: settings,
