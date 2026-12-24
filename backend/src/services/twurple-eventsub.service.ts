@@ -19,7 +19,7 @@
 //   EventSubChannelUpdateEvent,
 // } from "@twurple/eventsub-http";
 // import type { ApiClient } from "@twurple/api";
-import type { Application } from "express";
+import type { Application, NextFunction, Request, Response } from "express";
 import { isPoolAcquireTimeout } from "../utils/db-errors";
 
 // Types for database query results
@@ -63,6 +63,11 @@ import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
+import { createThrottledWarn } from "../utils/throttled-warn";
+
+// 第 6 輪審查 UX：EventSub 路由錯誤（假簽名非 JSON、%FF 解碼失敗等）
+// 匿名可無限觸發，log 必須節流，不能逐筆印 stack。
+const warnEventSubRequestError = createThrottledWarn("TwurpleEventSub", "EventSub request error");
 
 /**
  * 第 6 輪審查 FF：EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
@@ -284,6 +289,17 @@ class TwurpleEventSubService {
           res.status(404).end("Not OK");
         });
         await (this.middleware as { apply: (app: Application) => Promise<void> }).apply(app);
+        // 第 6 輪審查 UX：initialize 在全域 error handler 之後才掛路由，
+        // Twurple handler 的 next(e)（驗簽前 JSON.parse 非 JSON body 拋
+        // SyntaxError）與 :id 解碼失敗（%FF）會落到 Express 預設處理，
+        // 逐筆 console.error 印完整 stack 且 /eventsub 跳過限流，匿名可
+        // 無上限灌 log。補 prefix 專屬 error handler：節流 warn + 400。
+        app.use(prefix, (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+          warnEventSubRequestError(err);
+          if (!res.headersSent) {
+            res.status(400).end("Not OK");
+          }
+        });
         this.middlewareApplied = true;
       }
       logger.info("TwurpleEventSub", "EventSub Middleware 已應用至 Express");
@@ -1268,17 +1284,33 @@ class TwurpleEventSubService {
       const runCheerTx = () =>
         prisma.$transaction(
           async (tx) => {
+            // 第 6 輪審查 UX：暫停收集的觀眾 cheer 不得以實名寫入（設定頁
+            // 宣稱暫停全面生效，聊天/觀看路徑都已擋，cheer 是漏網路徑）。
+            // 改存匿名、bits 照存，營收總額不受影響。viewer 列 FOR SHARE
+            // 與暫停切換（FOR NO KEY UPDATE）及刪帳 UPDATE 互斥；鎖序
+            // viewer → streamer 與刪帳 tx 一致，避免死鎖反轉。
+            let anonymize = event.isAnonymous;
+            if (!anonymize && event.userId) {
+              const rows = await tx.$queryRaw<Array<{ collectionPaused: boolean }>>`
+                SELECT "collectionPaused" FROM viewers
+                WHERE "twitchUserId" = ${event.userId}
+                FOR SHARE
+              `;
+              if (rows[0]?.collectionPaused) {
+                anonymize = true;
+              }
+            }
             if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
               return false;
             }
             await tx.cheerEvent.create({
               data: {
                 streamerId: streamer.id,
-                twitchUserId: event.isAnonymous ? null : event.userId,
-                userName: event.isAnonymous ? null : event.userDisplayName,
+                twitchUserId: anonymize ? null : event.userId,
+                userName: anonymize ? null : event.userDisplayName,
                 bits: event.bits,
                 message: null, // RR：cheer 留言原文不落地（比照 FM）
-                isAnonymous: event.isAnonymous,
+                isAnonymous: anonymize,
                 cheeredAt,
                 cheeredDate,
               },

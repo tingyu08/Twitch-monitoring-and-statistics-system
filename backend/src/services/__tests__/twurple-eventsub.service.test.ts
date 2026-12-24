@@ -8,6 +8,8 @@ import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 jest.mock("../../db/prisma", () => {
   const mockPrisma = {
     $executeRaw: jest.fn(),
+    // UX：cheer 暫停收集檢查（預設查無 viewer 列 = 未暫停）
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
     streamer: { findFirst: jest.fn() },
     channel: { findMany: jest.fn() },
@@ -135,6 +137,50 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     });
 
     expect(db.cheerEvent.create).not.toHaveBeenCalled();
+  });
+
+  // 第 6 輪審查 UX：暫停收集的觀眾 cheer 改存匿名（bits 照存、營收不受影響），
+  // 未暫停維持實名（舊行為）
+  it("anonymizes cheer from collection-paused viewer, keeps named otherwise (UX)", async () => {
+    const queryRaw = prisma.$queryRaw as jest.Mock;
+    queryRaw.mockResolvedValue([{ collectionPaused: true }]);
+
+    await service.handleChannelCheer({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "SomeStreamer",
+      userId: "u-1",
+      userDisplayName: "SecretViewer",
+      bits: 100,
+      isAnonymous: false,
+    });
+
+    expect(db.cheerEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        twitchUserId: null,
+        userName: null,
+        isAnonymous: true,
+        bits: 100,
+      }),
+    });
+
+    db.cheerEvent.create.mockClear();
+    queryRaw.mockResolvedValue([{ collectionPaused: false }]);
+    await service.handleChannelCheer({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "SomeStreamer",
+      userId: "u-1",
+      userDisplayName: "SecretViewer",
+      bits: 100,
+      isAnonymous: false,
+    });
+    expect(db.cheerEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        twitchUserId: "u-1",
+        userName: "SecretViewer",
+        isAnonymous: false,
+        bits: 100,
+      }),
+    });
   });
 
   // 第 6 輪審查 DF：cheer_daily_agg 只由 revenue 從 cheer_events 重算（單一寫入者），
@@ -560,7 +606,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
     jest.useFakeTimers();
     try {
-      const first = service.initialize({ post: jest.fn() }, config);
+      const first = service.initialize({ post: jest.fn(), use: jest.fn() }, config);
       const firstAssertion = expect(first).rejects.toThrow("network down");
       await jest.advanceTimersByTimeAsync(60_000);
       await firstAssertion;
@@ -569,7 +615,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       expect(apply).toHaveBeenCalledTimes(1);
 
       markAsReady.mockResolvedValue(undefined);
-      await service.initialize({ post: jest.fn() }, config);
+      await service.initialize({ post: jest.fn(), use: jest.fn() }, config);
       expect(service.getStatus().initialized).toBe(true);
       // 重試沿用已 apply 的 middleware：不重建、不重複掛路由
       expect(middlewareCtor).toHaveBeenCalledTimes(1);
@@ -646,6 +692,65 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
         .expect(200);
       expect(reached).toHaveBeenCalledTimes(1);
     } finally {
+      if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+      service.reconcileTimer = null;
+      service.isInitialized = false;
+      service.middleware = null;
+      service.middlewareApplied = false;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // UX：Twurple handler next(e)（假簽名非 JSON 的 SyntaxError）與 %FF
+  // 解碼失敗不得落到 Express 預設處理逐筆 console.error 印 stack，
+  // 應由 prefix error handler 回 400
+  it("handles EventSub route errors with 400 instead of default handler (UX)", async () => {
+    const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
+      "../../utils/dynamic-import"
+    ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
+    const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
+      twurpleAuthService: Record<string, jest.Mock>;
+    };
+    twurpleAuthService.getAppAuthProvider = jest.fn().mockResolvedValue({});
+    importTwurpleApi.mockResolvedValue({ ApiClient: class {} });
+    const apply = jest.fn(async (app: express.Application) => {
+      app.post("/api/eventsub/event/:id", (_req, _res, next) => {
+        next(new SyntaxError("Unexpected token"));
+      });
+    });
+    importTwurpleEventSub.mockResolvedValue({
+      EventSubMiddleware: jest.fn().mockImplementation(() => ({
+        apply,
+        markAsReady: jest.fn().mockResolvedValue(undefined),
+        onRevoke: jest.fn(),
+        onSubscriptionCreateFailure: jest.fn(),
+      })),
+    });
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    service.isInitialized = false;
+    service.middleware = null;
+    service.middlewareApplied = false;
+    if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+    service.reconcileTimer = null;
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const app = express();
+      await service.initialize(app, {
+        secret: "test-secret-1234567890",
+        hostName: "https://example.com",
+      });
+
+      await request(app)
+        .post("/api/eventsub/event/stream.online.b1")
+        .set("twitch-eventsub-message-signature", "sha256=deadbeef")
+        .set("Content-Type", "application/json")
+        .send("not-json")
+        .expect(400, "Not OK");
+      // %FF 路由參數解碼失敗（無簽名標頭也觸發）同樣回 400
+      await request(app).post("/api/eventsub/event/%FF").send("{}").expect(400, "Not OK");
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
       if (service.reconcileTimer) clearInterval(service.reconcileTimer);
       service.reconcileTimer = null;
       service.isInitialized = false;
