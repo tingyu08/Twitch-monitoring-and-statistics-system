@@ -5,7 +5,15 @@ const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
 test.describe("Authentication Flow", () => {
   test.beforeEach(async ({ page }) => {
-    // Navigate to the home page
+    // 第 6 輪審查 UJ：CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
+    // 首頁不顯示登入鈕。先 mock 401 再進首頁。
+    await page.route("**/api/auth/me", async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Unauthorized" }),
+      });
+    });
     await page.goto("/");
   });
 
@@ -30,22 +38,23 @@ test.describe("Authentication Flow", () => {
   });
 
   test("should show loading state during authentication", async ({ page }) => {
-    // Mock slow network to see loading state
-    await page.route("**/api/auth/**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      route.continue();
+    // 第 6 輪審查 UJ：舊版點登入後 route.continue() 打假後端、斷言失敗又被
+    // .catch 吞掉，等於沒測。改為延遲 /api/auth/me（後註冊的 route 優先），
+    // 重新進首頁驗證 session 載入中的狀態，401 回來後登入鈕出現。
+    await page.route("**/api/auth/me", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Unauthorized" }),
+      });
     });
 
-    const loginButton = page.getByRole("button", { name: LOGIN_BUTTON_NAME });
-    await loginButton.click();
-
-    // Should show some loading indicator (adjust selector based on your UI)
-    // This is a placeholder - adjust based on actual implementation
-    await expect(page.locator('[aria-busy="true"]').or(page.locator(".loading")))
-      .toBeVisible({ timeout: 500 })
-      .catch(() => {
-        // Loading state might be too fast to catch, that's okay
-      });
+    await page.goto("/");
+    await expect(page.getByText(/載入中|loading/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
+      timeout: 10000,
+    });
   });
 });
 

@@ -261,8 +261,9 @@ test.describe("Dashboard Charts and Data Visualization", () => {
   });
 
   test("should handle API errors gracefully", async ({ page }) => {
-    // Override one route to return error
-    await page.route("**/api/streamer/me/summary**", async (route) => {
+    // 第 6 輪審查 UJ：summary 已由 bootstrap BFF 預填、不再自抓舊 summary API，
+    // 覆寫舊路徑測不到錯誤狀態；改覆寫 bootstrap endpoint 回 500。
+    await page.route("**/api/streamer/dashboard**", async (route) => {
       await route.fulfill({
         status: 500,
         contentType: "application/json",
@@ -284,20 +285,17 @@ test.describe("Dashboard Charts and Data Visualization", () => {
   });
 
   test("should show loading state while fetching data", async ({ page }) => {
-    // Add delay to API responses
+    // 第 6 輪審查 UJ：舊版 route.continue() 打假後端、斷言失敗又被 .catch
+    // 吞掉。改延遲後 fallback 到 beforeEach 的 mock，骨架（aria-busy）必須出現，
+    // 資料到達後 summary 區塊顯示。
     await page.route("**/api/streamer/**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      await route.continue();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fallback();
     });
 
     await page.goto("/dashboard/streamer");
 
-    // Should show loading indicator
-    const loading = page.locator('[class*="loading"]').or(page.locator('[aria-busy="true"]'));
-    await expect(loading.first())
-      .toBeVisible({ timeout: 2000 })
-      .catch(() => {
-        // Loading might be too fast, that's acceptable
-      });
+    await expect(page.locator('[aria-busy="true"]').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("summary-section")).toBeVisible({ timeout: 15000 });
   });
 });

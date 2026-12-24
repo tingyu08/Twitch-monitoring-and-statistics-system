@@ -5,6 +5,15 @@ const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
 test.describe("Viewer Authentication Flow", () => {
   test.beforeEach(async ({ page }) => {
+    // 第 6 輪審查 UJ：CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
+    // 首頁不顯示登入鈕。先 mock 401 再進首頁。
+    await page.route("**/api/auth/me", async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Unauthorized" }),
+      });
+    });
     await page.goto("/");
   });
 

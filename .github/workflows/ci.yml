@@ -80,12 +80,21 @@ jobs:
         run: npm run lint
       # github-actions reporter 把失敗的測試寫成 annotation：公開 repo 的 log 要登入才看得到，
       # annotation 則任何人都能從 API 讀到
+      # 第 6 輪審查 UJ：覆蓋率 ratchet 門檻（只升不降）。門檻寫在這裡而非
+      # backend/jest.config.js，避免改 backend/ 觸發部署判定。
+      # 2026-12-25 本機實測（pg 測試本機 skip、CI 會跑，覆蓋率只會更高）：
+      # statements 89.35 / branches 82.89 / functions 89.45 / lines 90.08；
+      # 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3。
+      # deploy 依賴本 job，餘裕留足；覆蓋率提升後同步調高，不要調低求綠。
       - name: Test
         working-directory: backend
         env:
           # 用 127.0.0.1 而非 localhost：Node 17+ 可能先解析成 ::1，service container 未必綁 IPv6
           TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
-        run: npm test -- --reporters=default --reporters=github-actions
+        run: >-
+          npm test -- --coverage
+          --coverageThreshold='{"global":{"statements":87,"branches":79,"functions":87,"lines":88}}'
+          --reporters=default --reporters=github-actions
 
   frontend:
     runs-on: ubuntu-latest
@@ -110,9 +119,11 @@ jobs:
       - name: Lint
         working-directory: frontend
         run: npm run lint
+      # 第 6 輪審查 UJ：--coverage 啟用 frontend/jest.config.mjs 的
+      # collectCoverageFrom 與 coverageThreshold ratchet 門檻（只升不降）。
       - name: Test
         working-directory: frontend
-        run: npm test -- --reporters=default --reporters=github-actions
+        run: npm test -- --coverage --reporters=default --reporters=github-actions
       # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
       # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
       # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。
@@ -156,6 +167,48 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx playwright test --project=chromium e2e/security-headers.spec.ts e2e/privacy.spec.ts
+
+  # 第 6 輪審查 UJ：其餘 mock 型 e2e spec 之前從未在 CI 跑，會無聲漂移。
+  # 先放獨立非阻擋 job（continue-on-error）觀察 flaky（networkidle、dev
+  # 冷編譯）；穩定後移除 continue-on-error 改為阻擋。cross-browser 多為
+  # 空斷言，暫不納入。失敗時上傳 trace/screenshot artifact 供除錯。
+  e2e-extended:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci --workspace frontend --include-workspace-root
+      - name: E2E (extended, non-blocking)
+        working-directory: frontend
+        env:
+          BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
+          NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: >-
+          npx playwright test --project=chromium
+          e2e/auth.spec.ts e2e/viewer-auth.spec.ts
+          e2e/dashboard-navigation.spec.ts e2e/dashboard-charts.spec.ts
+          e2e/display-preferences.spec.ts
+          e2e/viewer-footprint.spec.ts e2e/viewer-stats.spec.ts
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces-e2e-extended
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   extension:
     runs-on: ubuntu-latest
