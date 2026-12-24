@@ -8,7 +8,13 @@ test.describe("Security headers", () => {
       const headers = response.headers();
 
       expect(headers["x-frame-options"]).toBe("DENY");
-      expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+      const csp = headers["content-security-policy"] ?? "";
+      expect(csp).toContain("frame-ancestors 'none'");
+      // UB：完整 CSP 指令（dev 版含 unsafe-eval，production 字串由 csp 單元測試驗）
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("frame-src 'none'");
+      expect(csp).toContain("base-uri 'self'");
     });
   }
 });

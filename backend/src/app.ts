@@ -75,10 +75,14 @@ class App {
 
   private middleware(): void {
     // 0. 安全性標頭中介層 (Helmet)
-    // 先維持寬鬆設定，避免 CSP 影響前端或 Twitch API 整合。
+    // 第 6 輪審查 UB：後端只回 JSON/檔案下載、不回 HTML，CSP 收緊為 default-src 'none'
+    // （頁面 CSP 由前端 next.config 負責，兩者互不影響）。
     this.express.use(
       helmet({
         crossOriginResourcePolicy: { policy: "cross-origin" },
+        contentSecurityPolicy: {
+          directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+        },
       })
     );
 

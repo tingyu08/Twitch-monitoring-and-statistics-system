@@ -1,4 +1,5 @@
 import createNextIntlPlugin from "next-intl/plugin";
+import csp from "./csp.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,17 +27,23 @@ const nextConfig = {
     // Point Turbopack at the shared parent so it can resolve hoisted packages.
     root: path.join(__dirname, ".."),
   },
-  // 第 6 輪審查 CI：防點擊劫持，全路徑禁止被任何來源以 iframe 嵌入
-  //（已 grep 確認前端/extension 沒有合法的 iframe 嵌入需求）。
-  // X-Frame-Options 給舊瀏覽器，CSP frame-ancestors 給新瀏覽器；只加這一條指令，
-  // 不影響其他資源載入。
+  // 第 6 輪審查 CI：防點擊劫持（X-Frame-Options + frame-ancestors）。
+  // 第 6 輪審查 UB：完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 取
+  // NEXT_PUBLIC_BACKEND_URL（Socket.IO 直連用，改 env 需重新 build 才生效）。
   async headers() {
     return [
       {
         source: "/:path*",
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          {
+            key: "Content-Security-Policy",
+            value: csp.buildCsp({
+              isDev: process.env.NODE_ENV !== "production",
+              backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
+              gaId: process.env.NEXT_PUBLIC_GA_ID,
+            }),
+          },
         ],
       },
     ];
