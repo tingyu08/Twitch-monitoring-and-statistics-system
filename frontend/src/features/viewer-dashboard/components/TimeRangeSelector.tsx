@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { differenceInCalendarDays } from "date-fns";
 import { DateRangePicker } from "./DateRangePicker";
 
 export type TimeRange = "7" | "30" | "90" | "all" | "custom";
@@ -105,7 +106,6 @@ export function getRangeDays(range: TimeRange): number {
 }
 
 export function getCustomRangeDays(range: CustomDateRange): number {
-  const diffTime = Math.abs(range.endDate.getTime() - range.startDate.getTime());
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  return diffDays + 1;
+  // SP：日曆天數，跨 DST 不多算
+  return Math.abs(differenceInCalendarDays(range.endDate, range.startDate)) + 1;
 }

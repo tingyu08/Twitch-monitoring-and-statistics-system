@@ -10,7 +10,7 @@ function viewerSessionKey(
   req: Request,
   cookieName: "auth_token" | "refresh_token",
   tokenType: "access" | "refresh"
-): string {
+): string | null {
   const token = req.cookies?.[cookieName];
   if (typeof token === "string" && token) {
     const payload = verifyTokenForRateLimitKey(token, tokenType);
@@ -20,7 +20,7 @@ function viewerSessionKey(
       return `viewer:${payload.viewerId}:v${payload.tokenVersion ?? "none"}`;
     }
   }
-  return ipKeyGenerator(req.ip ?? "");
+  return null;
 }
 
 /**
@@ -29,11 +29,17 @@ function viewerSessionKey(
  * viewer session 為限流 key；匿名或偽造 token 仍回到 IP key。
  */
 export function getApiRateLimitKey(req: Request): string {
-  return viewerSessionKey(req, "auth_token", "access");
+  // SP：access cookie 過期被瀏覽器刪掉後，只剩 refresh_token；
+  // 退回它當 key，避免已登入者掉進共用 IP 桶拿 429 而非 401。
+  return (
+    viewerSessionKey(req, "auth_token", "access") ??
+    viewerSessionKey(req, "refresh_token", "refresh") ??
+    ipKeyGenerator(req.ip ?? "")
+  );
 }
 
 export function getRefreshRateLimitKey(req: Request): string {
-  return viewerSessionKey(req, "refresh_token", "refresh");
+  return viewerSessionKey(req, "refresh_token", "refresh") ?? ipKeyGenerator(req.ip ?? "");
 }
 
 export const refreshLimiter = rateLimit({

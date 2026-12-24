@@ -223,10 +223,7 @@ export function DateRangePicker({
               {range?.from
                 ? range?.to
                   ? t("selectedDays", {
-                      days:
-                        Math.ceil(
-                          (range.to.getTime() - range.from.getTime()) / (1000 * 60 * 60 * 24)
-                        ) + 1,
+                      days: differenceInCalendarDays(range.to, range.from) + 1,
                     })
                   : t("selectEnd")
                 : t("selectStart")}

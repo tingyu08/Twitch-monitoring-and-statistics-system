@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import type { FollowedChannel } from "@/lib/api/viewer";
 
@@ -13,6 +13,13 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   onOpen: (channelId: string) => void;
 }) {
+  // SP：直播時每分鐘 tick，時長不因 memo/structuralSharing 凍結
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!channel.isLive) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, [channel.isLive]);
   return (
     <div
       role="button"
