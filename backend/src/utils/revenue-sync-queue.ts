@@ -208,7 +208,7 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
 
     const processing = counts.active || 0;
 
-    const waitingJobs = await this.queue.getJobs(["waiting", "delayed"], 0, 29, true);
+    const waitingJobs = await this.queue.getJobs(["waiting", "prioritized"], 0, 29, true);
     const oldestWaitingMs =
       waitingJobs.length > 0
         ? Date.now() - Math.min(...waitingJobs.map((job) => job.timestamp || Date.now()))

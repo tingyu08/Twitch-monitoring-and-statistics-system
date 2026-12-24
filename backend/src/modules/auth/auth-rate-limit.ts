@@ -49,6 +49,8 @@ export const refreshLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: getRefreshRateLimitKey,
+  skipFailedRequests: true, // TA：5xx 不扣額度
+  requestWasSuccessful: (_req, res) => res.statusCode < 500,
   store: createRateLimitStore("rl:auth:refresh:"),
 });
 

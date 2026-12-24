@@ -104,9 +104,8 @@ describe("auth.ts", () => {
 
       expect(global.fetch).toHaveBeenCalledWith("/api/auth/logout", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
+        signal: expect.any(AbortSignal),
       });
       expect(localStorage.getItem("logout_pending")).toBeNull();
       expect(mockHttpClient).not.toHaveBeenCalled();
@@ -215,9 +214,8 @@ describe("auth.ts", () => {
 
       expect(global.fetch).toHaveBeenCalledWith("/api/auth/logout", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
+        signal: expect.any(AbortSignal),
       });
       expect(result).toEqual(mockResponse);
     });

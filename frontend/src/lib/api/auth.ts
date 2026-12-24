@@ -114,9 +114,8 @@ export async function logout(): Promise<{ message: string }> {
   // 不再直接調用後端，因為跨域 Cookie 清除在某些瀏覽器環境下不穩定
   const response = await fetch("/api/auth/logout", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10_000), // TA
   });
 
   if (!response.ok) {
