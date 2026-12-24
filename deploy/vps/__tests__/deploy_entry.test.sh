@@ -82,6 +82,7 @@ run_entry
 check "建置失敗 exit 非 0" '[ "$rc" != 0 ]'
 check "建置失敗還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "建置失敗不 compose up" '! grep -q "^compose up" "$FAKE_LOG"'
+check "TX 建置失敗還原 latest 標籤" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
 
 # 3. 健康檢查失敗：回滾
 setup unhealthy

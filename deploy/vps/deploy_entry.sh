@@ -182,6 +182,12 @@ main() {
     # 否則 VPS 本機舊 digest 永遠沿用、CI 測的版本與正式環境不一致
     if ! docker compose build --pull "$SERVICE"; then
         log "建置失敗，線上版本未變動"
+        # TX：建置收尾失敗（例如 ssh 斷線致 docker CLI 寫 stdout 失敗）時
+        # daemon 可能已把 latest 指到新映像；比照 RN 中止路徑還原標籤，
+        # 避免日後人工 compose up 換上未過 migration/健康檢查的新版。
+        if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
+            docker tag "$IMAGE:previous" "$IMAGE:latest"
+        fi
         restore_src
         exit 1
     fi

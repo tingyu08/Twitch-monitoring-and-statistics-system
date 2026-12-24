@@ -23,8 +23,12 @@ npx prisma migrate deploy
 正式資料庫在 baseline 重建之前就已存在且有資料，**不要**直接跑
 `migrate deploy`——它會真的執行 `0_init` 的建表 SQL，因表已存在而失敗，
 並留下一筆失敗紀錄。要先把 `0_init` 標記為已套用。順序如下，
-全程在 VPS 上執行（先確認含 `0_init` 的版本已部署上去；部署本身不跑
-migration，是安全的）。`$DB_URL` 換成正式資料庫的連線字串；
+全程在 VPS 上執行。不要先部署含 `0_init` 的版本：未接 baseline 時
+migration 守衛（RN 入口檢查／QA 健康檢查）會擋下部署，舊容器映像也沒有
+`0_init` 目錄，在舊容器跑 `resolve` 會失敗。第 3、5、6 步改用一次性容器，
+把含 `0_init` 的 release（`~/twitch-release`，部署被 RN 中止後仍保留新版；
+若尚未收到，手動把該版 git archive 解到該目錄）的 prisma 目錄掛進去。
+`$DB_URL` 換成正式資料庫的連線字串；
 PostgreSQL 若在 compose 裡，psql 改用 `docker compose exec <db服務> psql ...`。
 
 ```sh
@@ -46,7 +50,9 @@ psql "$DB_URL" -c "SELECT migration_name, started_at, finished_at, rolled_back_a
 #    先完成下方 resolve 0_init，再跑 migrate deploy 把後續 migration 補上。
 #    若 diff 出現後續 migration 以外的差異，先停下處理，不要 resolve。
 #    在只有 0_init 的版本上做 baseline 時，這一步應為 exit 0（空 diff）。
-docker exec -w /src/backend twitch-backend npx prisma migrate diff \
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate diff \
   --from-config-datasource --to-schema prisma/schema.prisma --script --exit-code
 ```
 
@@ -82,13 +88,23 @@ docker exec -w /src/backend twitch-backend npx prisma migrate diff \
 - **有其他名稱的紀錄（包括 `0_init`）**：停下調查，不要繼續。
 
 ```sh
-# 5. 標記 baseline 為已套用（不執行建表 SQL）
-docker exec -w /src/backend twitch-backend npx prisma migrate resolve --applied 0_init
+# 5. 標記 baseline 為已套用（不執行建表 SQL；一次性容器掛新版 prisma 目錄，
+#    不要在舊容器跑——舊映像沒有 0_init 目錄）
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate resolve --applied 0_init
 
-# 6. 確認結果，並套用 0_init 之後的 migration（若有）
-docker exec -w /src/backend twitch-backend npx prisma migrate status
-docker exec -w /src/backend twitch-backend npx prisma migrate deploy
-docker exec -w /src/backend twitch-backend npx prisma migrate status   # 預期 up to date
+# 6. 確認結果，並套用 0_init 之後的 migration（若有；同樣掛新版目錄，
+#    用舊映像目錄會誤報無待套用且 exit 0）
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate deploy
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status   # 預期 up to date
 ```
 
 注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
