@@ -269,20 +269,18 @@ jobs:
               echo "deploy=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            case ",$deployed," in
-              *,success,*)
-                base=$sha
-                break
-                ;;
-              *,skipped,*|,,)
-                ;;
-              *)
-                # RX：部署 step 非 success/skipped，線上狀態不明，直接部署
-                echo "run $run_id 部署結論 $deployed 不明，直接部署"
-                echo "deploy=true" >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-            esac
+            # SI：只有全部 skipped（或沒執行）才往前找；skipped,failure
+            # 這類混合結論屬狀態不明，直接部署
+            if echo ",$deployed," | grep -q ',success,'; then
+              base=$sha
+              break
+            elif echo ",$deployed," | grep -Eq '^,(skipped,)*$'; then
+              :
+            else
+              echo "run $run_id 部署結論 $deployed 不明，直接部署"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           done <<EOF
           $runs
           EOF

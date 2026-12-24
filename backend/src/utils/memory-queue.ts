@@ -138,6 +138,11 @@ export class MemoryQueue<T = unknown> {
       this.retryQueue.splice(insertIndex, 0, retryItem);
     }
 
+    // SI：指數退避下新重試可能最早到期，已有計時器要重設對準它
+    if (insertIndex === 0 && this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
     this.armRetryTimer();
   }
 

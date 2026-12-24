@@ -119,9 +119,10 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
 
 1. 用「含新 migration 的映像」的一次性容器對正式 DB 跑 migrate deploy
    （prisma CLI 在 backend dependencies，正式映像內有固定版本）：
-   在 VPS 上先建置新映像（或部署流程建置後、換版前），執行
-   `docker compose run --rm --no-deps -w /src/backend <service> npx prisma migrate deploy`。
-   不要用舊映像的容器跑（migration 目錄是舊的，會誤判無待套用）。
+   RN 中止後 `latest` 與 `~/twitch/src` 已還原舊版，只有
+   `~/twitch-release` 仍是新版，必須把它的 prisma 目錄掛進容器：
+   `cd ~/twitch && docker compose run --rm --no-deps -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" -w /src/backend twitch-backend npx prisma migrate deploy`。
+   不要用舊映像的目錄跑（會誤判無待套用且 exit 0）。套完再重新部署。
    RN 起 deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages） 三支清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。

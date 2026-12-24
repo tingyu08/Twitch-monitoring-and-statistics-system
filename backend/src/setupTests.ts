@@ -21,3 +21,6 @@ process.env.FOLLOW_SYNC_STATE_PATH ??= join(
   tmpdir(),
   `follow-sync-maintenance-state-test-${process.env.JEST_WORKER_ID ?? "1"}.json`
 );
+
+// SI：明確設定 cron（同預設值）停用 SG 啟動補跑，避免測試受執行時刻影響
+process.env.SYNC_SUBSCRIPTIONS_CRON ??= "20 0 * * *";

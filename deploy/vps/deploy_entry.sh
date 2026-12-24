@@ -119,6 +119,7 @@ rollback() {
     else
         log "沒有上一版映像可回滾，需要人工處理"
     fi
+    docker image prune -f >/dev/null 2>&1 || true
     exit 1
 }
 
@@ -203,10 +204,14 @@ main() {
         .finally(() => prisma.\$disconnect());
     " >>"$LOG_FILE" 2>&1; then
         log "有未套用 migration 或檢查失敗，中止部署（舊容器未動）"
+        # SI：中止後 latest/src 已還原舊版，套 migration 須掛新 release 的
+        # prisma 目錄，否則舊目錄誤報無待套用。套完再重新部署。
+        log "套用方式：cd $APP && docker compose run --rm --no-deps -v $RELEASE/backend/prisma:/src/backend/prisma:ro -w /src/backend $SERVICE npx prisma migrate deploy"
         if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
             docker tag "$IMAGE:previous" "$IMAGE:latest"
         fi
         restore_src
+        docker image prune -f >/dev/null 2>&1 || true
         exit 1
     fi
 
