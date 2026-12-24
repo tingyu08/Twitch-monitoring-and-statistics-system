@@ -451,7 +451,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
     jest.useFakeTimers();
     try {
-      const first = service.initialize({}, config);
+      const first = service.initialize({ post: jest.fn() }, config);
       const firstAssertion = expect(first).rejects.toThrow("network down");
       await jest.advanceTimersByTimeAsync(60_000);
       await firstAssertion;
@@ -460,7 +460,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       expect(apply).toHaveBeenCalledTimes(1);
 
       markAsReady.mockResolvedValue(undefined);
-      await service.initialize({}, config);
+      await service.initialize({ post: jest.fn() }, config);
       expect(service.getStatus().initialized).toBe(true);
       // 重試沿用已 apply 的 middleware：不重建、不重複掛路由
       expect(middlewareCtor).toHaveBeenCalledTimes(1);

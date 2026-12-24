@@ -245,6 +245,27 @@ class TwurpleEventSubService {
 
       // 5. 將 middleware 應用到 Express (必須在其他 body-parser 之前)
       if (!this.middlewareApplied) {
+        // 第 6 輪審查 TQ：Twurple 另掛 POST <prefix>/:id legacy handler，
+        // 只比對 Host 不驗簽就 deleteSubscription，匿名可刪訂閱；先註冊
+        // guard 固定 404（event/:id 兩段路徑不受影響）。
+        // 同時 event handler 驗簽前以 getRawBody 無上限讀 body，先擋
+        // 無簽名標頭或 Content-Length 超過 256KB 的請求（不讀 stream）。
+        const prefix = (config.pathPrefix || "/api/eventsub").replace(/\/$/, "");
+        app.post(`${prefix}/event/:id`, (req, res, next) => {
+          const len = Number(req.headers["content-length"]);
+          if (!req.headers["twitch-eventsub-message-signature"] || !Number.isFinite(len)) {
+            res.status(400).end("Not OK");
+            return;
+          }
+          if (len > 256 * 1024) {
+            res.status(413).end("Payload Too Large");
+            return;
+          }
+          next();
+        });
+        app.post(`${prefix}/:id`, (_req, res) => {
+          res.status(404).end("Not OK");
+        });
         await (this.middleware as { apply: (app: Application) => Promise<void> }).apply(app);
         this.middlewareApplied = true;
       }

@@ -406,7 +406,7 @@ describe("AccountDeletionService", () => {
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
         video: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
-        clip: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
+        clip: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         cheerEvent: {
           deleteMany: jest.fn().mockResolvedValue({ count: 8 }),
           updateMany: jest.fn().mockResolvedValue({ count: 2 }),
@@ -633,6 +633,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
@@ -695,6 +696,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
@@ -763,6 +765,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
@@ -826,6 +829,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>

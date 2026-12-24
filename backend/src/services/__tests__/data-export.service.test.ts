@@ -28,6 +28,9 @@ jest.mock("../../db/prisma", () => ({
     userFollow: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    cheerEvent: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   },
 }));
 
@@ -987,6 +990,7 @@ describe("DataExportService", () => {
       const followsSpy = jest
         .spyOn(service as any, "generateFollowsJson")
         .mockResolvedValue(undefined);
+      jest.spyOn(service as any, "generateCheerEventsJson").mockResolvedValue(undefined);
       const dailySpy = jest
         .spyOn(service as any, "generateDailyStatsFiles")
         .mockResolvedValue(undefined);

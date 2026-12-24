@@ -470,6 +470,11 @@ export class AccountDeletionService {
           data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
         })
       ).count;
+      // 第 6 輪審查 TQ：本人在他人頻道剪的 clip 留有 creatorId/Name，一併清掉
+      await tx.clip.updateMany({
+        where: { creatorId: viewer.twitchUserId },
+        data: { creatorId: null, creatorName: null },
+      });
 
       // 2. 刪除 Twitch token。注意：登入時只建立一筆 token 列，同時帶
       //    viewerId 與 streamerId（ownerType: "streamer"），所以按 viewerId

@@ -364,6 +364,7 @@ export class DataExportService {
       await this.generateAuditLogJson(exportDir, viewerId);
       await this.generateLifetimeStatsJson(exportDir, viewerId);
       await this.generateFollowsJson(exportDir, viewerId);
+      await this.generateCheerEventsJson(exportDir, viewer.twitchUserId);
 
       await this.generateDailyStatsFiles(exportDir, viewerId);
       await this.generateMessageAggFiles(exportDir, viewerId);
@@ -467,6 +468,40 @@ export class DataExportService {
     await fs.promises.writeFile(
       path.join(exportDir, "json", "follows.json"),
       JSON.stringify(rows, null, 2)
+    );
+  }
+
+  // TQ：本人 cheer 也是個資，完整副本須納入匯出
+  private async generateCheerEventsJson(
+    exportDir: string,
+    twitchUserId: string | null
+  ): Promise<void> {
+    const rows = twitchUserId
+      ? await prisma.cheerEvent.findMany({
+          where: { twitchUserId },
+          select: {
+            bits: true,
+            message: true,
+            isAnonymous: true,
+            cheeredAt: true,
+            streamer: { select: { displayName: true } },
+          },
+          orderBy: { cheeredAt: "asc" },
+        })
+      : [];
+    await fs.promises.writeFile(
+      path.join(exportDir, "json", "cheer-events.json"),
+      JSON.stringify(
+        rows.map((r) => ({
+          channelName: r.streamer?.displayName,
+          bits: r.bits,
+          message: r.message,
+          isAnonymous: r.isAnonymous,
+          cheeredAt: r.cheeredAt,
+        })),
+        null,
+        2
+      )
     );
   }
 
