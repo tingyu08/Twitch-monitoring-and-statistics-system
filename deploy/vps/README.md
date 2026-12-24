@@ -104,3 +104,31 @@ environment:
 volumes:
   - follow-sync-state:/data
 ```
+
+## 容器非 root（UK，待 VPS 確認後才改 Dockerfile）
+
+後端容器目前以 root 執行。改 `USER node`（uid 1000）前必須先確認 volume
+權限：執行期只寫匯出目錄（`EXPORT_STORAGE_PATH`，預設 `/src/exports`）與
+追蹤狀態檔（`FOLLOW_SYNC_STATE_PATH`，預設 `/src/tmp`，compose 範例掛
+`/data`）。若掛載目錄 uid 1000 不可寫，啟動與健康檢查仍會全綠（不會自動
+回滾），但狀態檔寫入失敗、匯出失敗、過期 ZIP 刪不掉（個資留在磁碟）。
+推上 main 會自動部署，文件前置步驟擋不住，所以順序不可顛倒：
+
+1. 查現行掛載與 user：`docker inspect -f '{{json .Mounts}} {{.Config.User}}' twitch-backend`
+2. 用現有 root 容器改權限（路徑換成實際掛載點）：
+   `docker exec -u 0 twitch-backend chown -R 1000:1000 /data`
+3. 用現行映像試寫：
+   `docker compose run --rm --no-deps -T -u 1000:1000 twitch-backend sh -c 'touch /data/.w && rm /data/.w'`
+   （匯出目錄若有掛載也要試寫；另試以 node 身分跑 `npx prisma migrate status`。）
+4. 通過後才改 Dockerfile（prune 之後、CMD 之前）並推 main：
+
+   ```dockerfile
+   RUN mkdir -p exports tmp /data && chown node:node exports tmp /data
+   USER node
+   ```
+
+   程式碼不 `COPY --chown`，留給 root 擁有，執行身分才改不了。
+5. 上線後再 chown 並試寫一次，處理空窗期 root 建立的檔案。
+
+compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執行而寫不了
+`/src`）；緊急時可暫設 `user: "0:0"` 退回 root。
