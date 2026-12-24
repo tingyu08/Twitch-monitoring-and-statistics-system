@@ -435,7 +435,7 @@ export async function getStreamerSummary(
       // 不用 now-startedAt 估算，以免未正常關閉的殘留 session 時長無限成長。
       const rows = await prisma.$queryRaw<StreamerSummaryRow[]>(Prisma.sql`
         SELECT
-          SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
+          SUM(COALESCE("durationSeconds", 0))::float8 AS "totalSeconds",
           COUNT(*) AS "sessionCount"
         FROM stream_sessions
         WHERE "channelId" = ${channelId}
@@ -716,7 +716,14 @@ interface SessionAnalyticsRow {
   category: string | null;
 }
 
-function toNumber(value: number | bigint | string | null | undefined): number {
+function toNumber(
+  value: number | bigint | string | { toNumber?: () => number } | null | undefined
+): number {
+  // TH：SUM(bigint) 回 numeric，Prisma 轉 Decimal 物件
+  if (value && typeof value === "object" && typeof value.toNumber === "function") {
+    const parsed = value.toNumber();
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "bigint") return Number(value);
   if (typeof value === "string") {
@@ -735,9 +742,9 @@ async function getGameStatsByChannelId(
     SELECT
       COALESCE(category, 'Uncategorized') AS "gameName",
       SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
-      SUM(COALESCE("avgViewers", 0)::bigint * COALESCE("durationSeconds", 0)) AS "weightedViewersSum",
-      MAX(COALESCE("peakViewers", 0)) AS "peakViewers",
-      COUNT(*) AS "streamCount"
+      SUM(COALESCE("avgViewers", 0)::bigint * COALESCE("durationSeconds", 0))::float8 AS "weightedViewersSum",
+      MAX(COALESCE("peakViewers", 0))::float8 AS "peakViewers",
+      COUNT(*)::float8 AS "streamCount"
     FROM stream_sessions
     WHERE "channelId" = ${channelId} AND "startedAt" >= ${cutoffDate}
       AND (${endDateExclusive ?? null}::timestamp IS NULL OR "startedAt" < ${endDateExclusive ?? null})

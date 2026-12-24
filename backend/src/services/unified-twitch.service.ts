@@ -294,7 +294,7 @@ export class UnifiedTwitchService {
         id: snapshot.broadcasterId,
         login: snapshot.broadcasterLogin,
         displayName: snapshot.broadcasterName,
-        avatarUrl: "",
+        avatarUrl: snapshot.profileImageUrl || "", // TH
         isLive: snapshot.isLive,
         currentGame: snapshot.gameName,
         streamTitle: snapshot.title,

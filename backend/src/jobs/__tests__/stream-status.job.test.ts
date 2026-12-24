@@ -29,6 +29,7 @@ jest.mock("../../db/prisma", () => ({
       upsert: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     streamMetric: { create: jest.fn(), aggregate: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
   },
@@ -87,6 +88,7 @@ describe("StreamStatusJob resilience", () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamSession.create as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "session-1" });
+    (prisma.streamSession.updateMany as jest.Mock).mockResolvedValue({ count: 1 }); // TH
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
     (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({ _avg: { viewerCount: null } });
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
@@ -478,9 +480,9 @@ describe("StreamStatusJob resilience", () => {
 
       expect(endCalls()).toHaveLength(0);
       expect(prisma.streamSession.create).not.toHaveBeenCalled();
-      expect(prisma.streamSession.update).toHaveBeenCalledWith(
+      expect(prisma.streamSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "s1" },
+          where: { id: "s1", endedAt: null }, // TH
           data: expect.objectContaining({ title: "New" }),
         })
       );
@@ -559,6 +561,7 @@ describe("StreamStatusJob resilience", () => {
         activeSession("111"),
       ]);
       (isolatedPrisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "s1" });
+      (isolatedPrisma.streamSession.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
       (isolatedPrisma.streamMetric.create as jest.Mock).mockResolvedValue({});
       (isolatedTwitch.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         apiStream("222", new Date("2026-03-11T13:00:00.000Z")),

@@ -523,7 +523,8 @@ export class StreamStatusJob {
       return true;
     }
 
-    return Boolean(channel.currentStreamStartedAt);
+    // TH：EventSub 開台先清 viewerCount/title/game 為 null，取得 Helix 真實快照前不算新鮮，避免假 0 樣本
+    return Boolean(channel.currentStreamStartedAt) && channel.currentViewerCount !== null;
   }
 
   private getFreshStreamFromChannel(channel: MonitoredChannel): {
@@ -754,8 +755,8 @@ export class StreamStatusJob {
 
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_UPDATE, async () => {
       // 直接更新
-      await prisma.streamSession.update({
-        where: { id: activeSession.id },
+      const updated = await prisma.streamSession.updateMany({
+        where: { id: activeSession.id, endedAt: null }, // TH：已結束不覆寫真平均
         data: {
           title: stream.title,
           category: stream.gameName,
@@ -764,7 +765,7 @@ export class StreamStatusJob {
         },
       });
 
-      if (shouldSampleMetric) {
+      if (shouldSampleMetric && updated.count > 0) {
         await prisma.streamMetric.create({
           data: {
             streamSessionId: activeSession.id,

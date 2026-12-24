@@ -64,6 +64,7 @@ export interface TwitchChannelSnapshot {
   broadcasterId: string;
   broadcasterLogin: string;
   broadcasterName: string;
+  profileImageUrl?: string; // TH
   gameName?: string;
   title?: string;
   isLive: boolean;
@@ -669,6 +670,7 @@ class TwurpleHelixService {
             broadcasterId: user.id,
             broadcasterLogin: user.login,
             broadcasterName: user.displayName,
+            profileImageUrl: user.profileImageUrl,
             gameName: stream?.gameName,
             title: stream?.title,
             isLive: stream?.type === "live",

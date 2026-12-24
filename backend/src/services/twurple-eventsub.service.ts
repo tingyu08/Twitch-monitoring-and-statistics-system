@@ -761,7 +761,7 @@ class TwurpleEventSubService {
         const result = await retryDatabaseOperation(() =>
           prisma.channel.updateMany({
             where: { id: channel.id, isLive: false, isMonitored: true },
-            data: { isLive: true, currentStreamStartedAt: data.startedAt },
+            data: { isLive: true, currentStreamStartedAt: data.startedAt, currentViewerCount: null, currentTitle: null, currentGameName: null }, // TH：清上一場殘留，null=尚未取得真實快照
           })
         );
         if (result.count === 0) {
@@ -783,7 +783,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
             prisma.$transaction(async (tx) => {
               const result = await tx.channel.updateMany({
                 where: { id: channel.id, isMonitored: true },
-                data: { isLive: true, currentStreamStartedAt: data.startedAt },
+                data: { isLive: true, currentStreamStartedAt: data.startedAt, currentViewerCount: null, currentTitle: null, currentGameName: null }, // TH
               });
               if (result.count === 0) {
                 return false;

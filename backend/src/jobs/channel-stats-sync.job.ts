@@ -13,7 +13,9 @@ import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
 import { runWithWriteGuard } from "./job-write-guard";
-import { WriteGuardKeys } from "../constants";
+import { CacheTags, WriteGuardKeys } from "../constants";
+import { cacheManager } from "../utils/cache-manager";
+import { ANONYMIZED_USER_ID_PREFIX } from "../utils/viewer-eligibility";
 import {
   recordJobFailure,
   recordJobSuccess,
@@ -152,6 +154,7 @@ export class ChannelStatsSyncJob {
           id: true,
           channelName: true,
           twitchChannelId: true,
+          streamer: { select: { id: true, displayName: true, avatarUrl: true, twitchUserId: true } },
         },
       });
 
@@ -222,9 +225,12 @@ export class ChannelStatsSyncJob {
       id: string;
       channelName: string;
       twitchChannelId: string;
+      streamer?: { id: string; displayName: string; avatarUrl: string | null; twitchUserId: string } | null;
     },
     channelInfo: {
       login: string;
+      displayName?: string;
+      avatarUrl?: string;
       isLive: boolean;
       streamTitle?: string;
       currentGame?: string;
@@ -252,6 +258,26 @@ export class ChannelStatsSyncJob {
       } catch (error) {
         logger.warn("ChannelStatsSync", `釋放舊名稱聊天監聽失敗：${channel.channelName}`, error);
       }
+    }
+
+    // TH：外部實況主改名/換頭像同步到 streamers，否則讀取端優先舊值永不更新
+    const streamer = channel.streamer;
+    if (
+      streamer &&
+      !streamer.twitchUserId.startsWith(ANONYMIZED_USER_ID_PREFIX) &&
+      channelInfo.displayName &&
+      (streamer.displayName !== channelInfo.displayName ||
+        (channelInfo.avatarUrl && streamer.avatarUrl !== channelInfo.avatarUrl))
+    ) {
+      await prisma.streamer.update({
+        where: { id: streamer.id },
+        data: {
+          displayName: channelInfo.displayName,
+          ...(channelInfo.avatarUrl ? { avatarUrl: channelInfo.avatarUrl } : {}),
+        },
+      });
+      await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
+      await cacheManager.invalidateTag(`streamer:${streamer.id}`).catch((): undefined => undefined);
     }
 
     // Session title/category 寫入已收斂至 stream-status/EventSub 權威路徑。
