@@ -141,6 +141,7 @@ viewerApiRoutes.patch(
 viewerApiRoutes.post(
   "/pref/opt-all",
   requireAuth(["viewer"]),
+  validateRequest(schemas.acceptAllConsentSchema),
   privacyController.acceptAllConsent.bind(privacyController)
 );
 
@@ -224,8 +225,10 @@ viewerApiRoutes.delete(
 // CHANNELS_PER_PAGE，frontend/src/app/[locale]/dashboard/viewer/page.tsx:26）。
 // 超過者以預設優先級（1）加入；已在監聽者不計入、也不覆寫其優先級。
 // K 算「嘗試加入」的次數（不論成功與否），才能真正限制 JOIN 成本。
-// 注意：前端 httpClient 無 fetch timeout，dashboard 在 effect 內 await 此呼叫，
-// 依序加入的延遲不會造成 timeout，僅影響回應時間。
+// 注意：前端 httpClient 預設 15 秒 timeout，setListenChannels 已覆寫為
+// 90 秒（UV）：依序 JOIN 受 Twitch 速率限制（約 20 個/11 秒），且單一
+// 頻道 join 上限即 15 秒，15 秒預設值會在後端仍處理時先中止、還原
+// 去重 key 並重送整份清單。90 秒涵蓋上限 80 個頻道的排隊時間。
 const LISTEN_CHANNELS_HIGH_PRIORITY_COUNT = 24;
 
 /** 頻道名稱正規化，須與 chat-listener-manager 一致（小寫、去 # 前綴）。 */

@@ -4,6 +4,7 @@
  * Zod strips unlisted fields by default, so a mismatch silently empties req.body.
  */
 import {
+  acceptAllConsentSchema,
   consentSchema,
   updateConsentSettingsSchema,
   updatePrivacySettingsSchema,
@@ -97,5 +98,17 @@ describe("updatePrivacySettingsSchema (H1)", () => {
         allowPublicProfile: true,
       }).success
     ).toBe(false);
+  });
+});
+
+describe("acceptAllConsentSchema (UV)", () => {
+  it("accepts an empty body", () => {
+    expect(acceptAllConsentSchema.body.safeParse({}).success).toBe(true);
+  });
+
+  // opt-all 僅全開、不讀 body；帶 { enabled: false } 想全關的呼叫必須被拒，
+  // 不能被當成接受全部寫入同意。
+  it("rejects any body field (no opt-out via opt-all)", () => {
+    expect(acceptAllConsentSchema.body.safeParse({ enabled: false }).success).toBe(false);
   });
 });

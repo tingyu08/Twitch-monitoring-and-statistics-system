@@ -71,6 +71,14 @@ export const updateConsentSettingsSchema = {
     .refine((o) => Object.keys(o).length > 0, { message: "至少需要一個欄位" }),
 };
 
+// POST /api/viewer/pref/opt-all - 一鍵接受全部（僅全開，無全關）
+// 第 6 輪審查 UV：handler 不讀 body，帶 { enabled: false } 想全關的呼叫
+// 以前會被當成接受全部並寫入 consentedAt。strictObject({}) 讓任何
+// body 欄位直接 400，誤用不會留下 acceptedAll 稽核紀錄。
+export const acceptAllConsentSchema = {
+  body: z.strictObject({}),
+};
+
 // PUT /api/viewer/privacy/settings - 更新隱私設定
 // 第 3 輪審查 H1：controller 全文只讀 pauseCollection，設成必填；
 // dataRetentionDays / allowPublicProfile / allowStatsSharing 在整個 repo

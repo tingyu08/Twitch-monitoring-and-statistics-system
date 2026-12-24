@@ -415,6 +415,10 @@ export const viewerApi = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channels }),
+        // 第 6 輪審查 UV：後端依序 JOIN（Twitch 約 20 個/11 秒、單頻道
+        // 上限 15 秒），httpClient 預設 15 秒會先中止並觸發重送；90 秒
+        // 涵蓋後端上限 80 個頻道的排隊時間。
+        timeout: 90_000,
       });
     } catch (err) {
       console.warn("Failed to set listen channels", err);

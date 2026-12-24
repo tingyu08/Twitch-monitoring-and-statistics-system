@@ -614,6 +614,8 @@ describe("viewer api", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channels }),
+        // UV：後端依序 JOIN 可能超過 httpClient 預設 15 秒
+        timeout: 90_000,
       });
     });
 

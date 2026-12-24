@@ -24,6 +24,7 @@ describe("viewer.routes wiring", () => {
       const deleteAccountSchema = { name: "deleteAccountSchema" };
       const saveDashboardLayoutSchema = { name: "saveDashboardLayoutSchema" };
       const listenChannelsSchema = { name: "listenChannelsSchema" };
+      const acceptAllConsentSchema = { name: "acceptAllConsentSchema" };
       const getDashboardLayoutSchema = { name: "getDashboardLayoutSchema" };
 
       const validateRequest = jest.fn((schema: unknown) => ({ schema }));
@@ -110,6 +111,7 @@ describe("viewer.routes wiring", () => {
         saveDashboardLayoutSchema,
         getDashboardLayoutSchema,
         listenChannelsSchema,
+        acceptAllConsentSchema,
       }));
       jest.doMock("../viewer.controller", () => ({
         ViewerController: jest.fn(() => viewerController),
@@ -275,6 +277,13 @@ describe("viewer.routes wiring", () => {
         "/listen-channels",
         authMiddleware,
         { schema: listenChannelsSchema },
+        expect.any(Function)
+      );
+      // UV：opt-all 掛 strict 空 body 驗證，帶欄位想全關的呼叫直接 400
+      expect(post).toHaveBeenCalledWith(
+        "/pref/opt-all",
+        authMiddleware,
+        { schema: acceptAllConsentSchema },
         expect.any(Function)
       );
 

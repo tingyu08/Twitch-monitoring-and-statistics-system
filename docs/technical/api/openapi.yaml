@@ -409,23 +409,46 @@ paths:
           description: 未認證
     patch:
       tags: [Viewer]
-      summary: 更新收集偏好（暫停/恢復）
+      summary: 更新收集偏好（collect* 欄位，至少一個；暫停收集走 PUT /api/viewer/privacy/settings）
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                collectDailyWatchTime: { type: boolean }
+                collectWatchTimeDistribution: { type: boolean }
+                collectMonthlyAggregates: { type: boolean }
+                collectChatMessages: { type: boolean }
+                collectInteractions: { type: boolean }
+                collectInteractionFrequency: { type: boolean }
+                collectBadgeProgress: { type: boolean }
+                collectFootprintData: { type: boolean }
+                collectRankings: { type: boolean }
+                collectRadarAnalysis: { type: boolean }
       responses:
         "200":
           description: 成功
+        "400":
+          description: 驗證失敗（未知欄位或未提供任何欄位）
         "401":
           description: 未認證
   /api/viewer/pref/opt-all:
     post:
       tags: [Viewer]
-      summary: 一鍵全開/全關收集偏好
+      summary: 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 body 欄位）
       security:
         - cookieAuth: []
       responses:
         "200":
           description: 成功
+        "400":
+          description: 驗證失敗（帶有 body 欄位）
         "401":
           description: 未認證
   /api/viewer/privacy/settings:
@@ -787,12 +810,32 @@ paths:
   /api/streamer/revenue/export:
     get:
       tags: [Streamer]
-      summary: 營收匯出（PDF）
+      summary: 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
       security:
         - cookieAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, pdf]
+            default: csv
+          description: 匯出格式
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+          description: 匯出天數（含今天）
       responses:
         "200":
           description: 成功
+        "400":
+          description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天）
         "401":
           description: 未認證
   /api/streamer/revenue/sync:
