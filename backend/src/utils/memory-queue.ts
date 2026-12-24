@@ -490,9 +490,10 @@ export class MemoryQueue<T = unknown> {
     overflowRecovered: number;
   } {
     return {
-      queued: this.queue.length,
+      // SL：退避等待中的重試計入 queued（比照 BullMQ delayed）
+      queued: this.queue.length + this.retryQueue.length,
       processing: this.processing,
-      total: this.queue.length + this.processing,
+      total: this.queue.length + this.retryQueue.length + this.processing,
       overflowPersisted: this.overflowPersisted,
       overflowRecovered: this.overflowRecovered,
     };

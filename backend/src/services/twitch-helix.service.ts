@@ -227,14 +227,24 @@ class TwurpleHelixService {
       const api = await this.getApiClient();
       // RQ：每 100 位分批，不截斷丟棄
       const users = [];
+      let failedBatches = 0;
       for (let i = 0; i < ids.length; i += 100) {
-        users.push(
-          ...(await withTimeout(
-            api.users.getUsersByIds(ids.slice(i, i + 100)),
-            15000,
-            "Helix getUsersByIds timed out"
-          ))
-        );
+        try {
+          users.push(
+            ...(await withTimeout(
+              api.users.getUsersByIds(ids.slice(i, i + 100)),
+              15000,
+              "Helix getUsersByIds timed out"
+            ))
+          );
+        } catch (batchError) {
+          // SL：單批失敗保留已成功批次，不全有或全無
+          failedBatches++;
+          logger.warn("Twurple Helix", `getUsersByIds 批次失敗（offset ${i}）`, batchError);
+        }
+      }
+      if (failedBatches > 0) {
+        logger.warn("Twurple Helix", `getUsersByIds ${failedBatches} 批失敗，回傳其餘 ${users.length} 位`);
       }
 
       return users.map((user) => ({
