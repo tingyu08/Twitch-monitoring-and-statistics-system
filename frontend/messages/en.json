@@ -38,6 +38,12 @@
     "logout": "Logout",
     "login": "Login"
   },
+  "error": {
+    "title": "Something went wrong",
+    "description": "An error occurred while loading the page. Please refresh or go back home.",
+    "retry": "Refresh",
+    "home": "Back to home"
+  },
   "nav": {
     "viewerDashboard": "Viewer Dashboard",
     "streamerDashboard": "Streamer Dashboard",
@@ -59,7 +65,8 @@
       "exchangeFailed": "Sign-in timed out or failed. Please try signing in again.",
       "serverConfig": "Login is temporarily unavailable due to a server configuration issue. Please contact the site administrator.",
       "unknown": "An unknown error occurred during login."
-    }
+    },
+    "logoutPendingRetry": "Sign-out is not complete yet. Please try again shortly."
   },
   "viewer": {
     "welcome": "Welcome back, {name}",

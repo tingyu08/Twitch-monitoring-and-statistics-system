@@ -195,7 +195,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
 
   // Handle tag input
   const handleTagKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && tagInput.trim()) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && tagInput.trim()) { // TJ：IME 組字 Enter 不送出
       e.preventDefault();
       if (tags.length >= 10) {
         toast.error(t("tagsHint"));

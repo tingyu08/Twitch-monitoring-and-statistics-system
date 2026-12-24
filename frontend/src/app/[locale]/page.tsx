@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams, useRouter } from "next/navigation";
-import { useEffect, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { prepareLoginRedirect } from "@/lib/api/auth";
@@ -15,6 +15,7 @@ function LandingPageContent() {
   const router = useRouter();
   const { user, loading, authUnknown, authRateLimited } = useAuthSession();
   const authError = searchParams.get("authError");
+  const [loginBlocked, setLoginBlocked] = useState(false); // TJ
 
   // 如果已登入，導向儀表板切換頁（保持當前語言）
   useEffect(() => {
@@ -27,6 +28,8 @@ function LandingPageContent() {
     // TG：logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
     if (await prepareLoginRedirect()) {
       window.location.assign("/api/auth/login");
+    } else {
+      setLoginBlocked(true); // TJ：補撤銷失敗要提示，不可無反應
     }
   };
 
@@ -61,9 +64,9 @@ function LandingPageContent() {
         <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 dark:border-red-700 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4 max-w-md">
           <p className="font-bold mb-2">{t("home.loginFailed")}</p>
           <p className="text-sm">
-            {authError === "authorization_failed"
+            {authError === "authorization_failed" || authError === "access_denied"
               ? t("home.authErrors.authorizationFailed")
-              : authError === "callback_exception"
+              : ["callback_exception", "server_error", "no_code", "state_mismatch"].includes(authError)
                 ? t("home.authErrors.callbackException")
                 : authError === "invalid_grant" // 第 6 輪審查 CN
                   ? t("home.authErrors.invalidGrant")
@@ -80,6 +83,9 @@ function LandingPageContent() {
         <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
           {t("home.loginHint")}
         </p>
+        {loginBlocked && (
+          <p className="text-sm text-red-600 dark:text-red-300 text-center">{t("home.logoutPendingRetry")}</p>
+        )}
         {authUnknown && !authRateLimited ? (
           <p className="text-center text-sm">{t("common.authUnknownRetry")}</p>
         ) : (

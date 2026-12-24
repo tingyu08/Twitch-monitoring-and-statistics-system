@@ -38,6 +38,12 @@
     "logout": "登出",
     "login": "登入"
   },
+  "error": {
+    "title": "發生錯誤",
+    "description": "頁面載入時發生錯誤，請重新整理或返回首頁。",
+    "retry": "重新整理",
+    "home": "返回首頁"
+  },
   "nav": {
     "viewerDashboard": "觀眾儀表板",
     "streamerDashboard": "實況主儀表板",
@@ -59,7 +65,8 @@
       "exchangeFailed": "登入逾時或失敗，請重新登入。",
       "serverConfig": "伺服器設定有誤，暫時無法登入，請聯絡網站管理員。",
       "unknown": "登入過程中發生未知錯誤。"
-    }
+    },
+    "logoutPendingRetry": "登出尚未完成，請稍後再試。"
   },
   "viewer": {
     "welcome": "歡迎回來，{name}",

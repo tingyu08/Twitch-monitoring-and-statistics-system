@@ -239,9 +239,10 @@ export default function ViewerDashboardPage() {
 
   // 計算分頁
   const totalPages = Math.ceil(filteredChannels.length / CHANNELS_PER_PAGE);
+  const effectivePage = Math.min(currentPage, Math.max(1, totalPages)); // TJ：清單縮短不越界
   const currentPageChannels = useMemo(
-    () => getCurrentPageChannels(filteredChannels, currentPage, CHANNELS_PER_PAGE),
-    [filteredChannels, currentPage]
+    () => getCurrentPageChannels(filteredChannels, effectivePage, CHANNELS_PER_PAGE),
+    [filteredChannels, effectivePage]
   );
 
   // 第 6 輪審查 CQ：只訂閱當頁 + 目前開台頻道（合計 <= 50）。用排序後的 key
@@ -422,7 +423,7 @@ export default function ViewerDashboardPage() {
               ({t("viewer.channelCount", { count: filteredChannels.length })}
               {totalPages > 1
                 ? ` · ${t("viewer.pageInfo", {
-                    current: currentPage,
+                    current: effectivePage,
                     total: totalPages,
                   })}`
                 : ""}
@@ -489,8 +490,8 @@ export default function ViewerDashboardPage() {
               <div className="mt-8 flex justify-center items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handlePageChange(currentPage - 1)}
-                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(effectivePage - 1)}
+                  disabled={effectivePage === 1}
                   className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm text-purple-300 transition-colors border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   ← {t("viewer.prevPage")}
@@ -502,7 +503,7 @@ export default function ViewerDashboardPage() {
                       // 顯示前3頁、後3頁、當前頁附近3頁
                       if (page <= 3) return true;
                       if (page >= totalPages - 2) return true;
-                      if (Math.abs(page - currentPage) <= 1) return true;
+                      if (Math.abs(page - effectivePage) <= 1) return true;
                       return false;
                     })
                     .map((page, index, arr) => (
@@ -514,7 +515,7 @@ export default function ViewerDashboardPage() {
                           type="button"
                           onClick={() => handlePageChange(page)}
                           className={`w-10 h-10 rounded-lg text-sm font-medium transition-all ${
-                            currentPage === page
+                            effectivePage === page
                               ? "bg-purple-600 text-white shadow-lg shadow-purple-900/30"
                               : "bg-white/10 text-purple-300 hover:bg-white/20 border border-white/10"
                           }`}
@@ -527,8 +528,8 @@ export default function ViewerDashboardPage() {
 
                 <button
                   type="button"
-                  onClick={() => handlePageChange(currentPage + 1)}
-                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(effectivePage + 1)}
+                  disabled={effectivePage === totalPages}
                   className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm text-purple-300 transition-colors border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {t("viewer.nextPage")} →
