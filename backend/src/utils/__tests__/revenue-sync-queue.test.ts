@@ -39,7 +39,7 @@ describe("revenue-sync-queue", () => {
       expect(mockRevProcess).toHaveBeenCalledWith(processor);
 
       await expect(
-        revenueSyncQueue.add({ streamerId: "s1", streamerName: "TestStreamer" }, 3)
+        revenueSyncQueue.add({ streamerId: "s1" }, 3)
       ).resolves.toBe("rev-job-id");
       await expect(revenueSyncQueue.getStatus()).resolves.toEqual({
         queued: 2,
@@ -71,10 +71,10 @@ describe("revenue-sync-queue", () => {
       adapter.process(processor);
       expect(mockRevProcess).toHaveBeenCalledWith(processor);
       await expect(
-        adapter.add({ streamerId: "s-default", streamerName: "Default" })
+        adapter.add({ streamerId: "s-default" })
       ).resolves.toBe("rev-job-id");
       await expect(
-        adapter.add({ streamerId: "s-direct", streamerName: "Direct" }, 2)
+        adapter.add({ streamerId: "s-direct" }, 2)
       ).resolves.toBe("rev-job-id");
     });
   });
@@ -206,11 +206,11 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(processor);
 
       const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as
-        | ((job: { data: { streamerId: string; streamerName: string } }) => Promise<void>)
+        | ((job: { data: { streamerId: string } }) => Promise<void>)
         | undefined;
 
-      await workerProcessor?.({ data: { streamerId: "s-pass", streamerName: "Streamer" } });
-      expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass", streamerName: "Streamer" });
+      await workerProcessor?.({ data: { streamerId: "s-pass" } });
+      expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass" });
     });
 
     // 第 6 輪審查 LQ：不可重試錯誤轉 UnrecoverableError，一般錯誤原樣丟
@@ -281,11 +281,11 @@ describe("revenue-sync-queue", () => {
       });
       mockQueueAdd.mockResolvedValue(undefined);
 
-      const id = await revenueSyncQueue.add({ streamerId: "s1", streamerName: "Name" }, 3);
+      const id = await revenueSyncQueue.add({ streamerId: "s1" }, 3);
       expect(id).toBe("revenue:s1:2026-03-12T15");
       expect(mockQueueAdd).toHaveBeenCalledWith(
         "revenue:s1:2026-03-12T15",
-        { streamerId: "s1", streamerName: "Name" },
+        { streamerId: "s1" },
         { priority: 7, jobId: "revenue:s1:2026-03-12T15" }
       );
       isoSpy.mockRestore();
@@ -297,11 +297,11 @@ describe("revenue-sync-queue", () => {
       mockQueueGetJobCounts.mockResolvedValue({});
       mockQueueAdd.mockResolvedValue(undefined);
 
-      await revenueSyncQueue.add({ streamerId: "s4", streamerName: "Clamp" }, 99);
+      await revenueSyncQueue.add({ streamerId: "s4" }, 99);
 
       expect(mockQueueAdd).toHaveBeenCalledWith(
         "revenue:s4:2026-03-12T15",
-        { streamerId: "s4", streamerName: "Clamp" },
+        { streamerId: "s4" },
         { priority: 1, jobId: "revenue:s4:2026-03-12T15" }
       );
       isoSpy.mockRestore();
@@ -322,7 +322,7 @@ describe("revenue-sync-queue", () => {
       });
 
       await expect(
-        revenueSyncQueue.add({ streamerId: "s2", streamerName: "Name" })
+        revenueSyncQueue.add({ streamerId: "s2" })
       ).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalled();
       delete process.env.REVENUE_QUEUE_MAX_WAITING;
@@ -336,7 +336,7 @@ describe("revenue-sync-queue", () => {
       mockQueueGetJobCounts.mockRejectedValue(new Error("counts fail"));
 
       await expect(
-        revenueSyncQueue.add({ streamerId: "s3", streamerName: "Name" })
+        revenueSyncQueue.add({ streamerId: "s3" })
       ).rejects.toThrow("counts fail");
       expect(logger.error).toHaveBeenCalled();
     });

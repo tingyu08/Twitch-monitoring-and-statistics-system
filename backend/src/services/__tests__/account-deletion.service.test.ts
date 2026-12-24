@@ -624,7 +624,6 @@ describe("AccountDeletionService", () => {
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         $executeRaw: jest.fn().mockResolvedValue(1),
-        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockRejectedValue(new Error("missing consent")) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
