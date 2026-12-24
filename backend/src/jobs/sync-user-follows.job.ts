@@ -1055,12 +1055,14 @@ export class SyncUserFollowsJob {
     }> = [];
     const channelsToUpdate: string[] = [];
     const newFollowedChannels: FollowedChannel[] = [];
+    const existingFollowDateUpdates: FollowedChannel[] = [];
 
     for (const follow of followedChannels) {
       const existingFollow = existingFollowMap.get(follow.broadcasterId);
 
       if (existingFollow) {
         existingFollowMap.delete(follow.broadcasterId);
+        existingFollowDateUpdates.push(follow);
         // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
         // isMonitored=false，cron 路徑原本只在新 follow 時恢復，頻道會
         // 永久不被監控。既有 follow 也要恢復。
@@ -1235,7 +1237,8 @@ export class SyncUserFollowsJob {
       followedAt: Date;
     }> = [];
 
-    for (const follow of newFollowedChannels) {
+    // SN：既有追蹤也 upsert，退追再追時 followedAt 更新
+    for (const follow of [...newFollowedChannels, ...existingFollowDateUpdates]) {
       const channel = existingChannelMap.get(follow.broadcasterId);
       if (channel) {
         followsToCreate.push({
@@ -1275,7 +1278,9 @@ export class SyncUserFollowsJob {
                 Prisma.sql`
                   INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
                   VALUES ${Prisma.join(rows)}
-                  ON CONFLICT("userId", "channelId") DO NOTHING
+                  ON CONFLICT("userId", "channelId") DO UPDATE
+                    SET "followedAt" = excluded."followedAt"
+                    WHERE user_follows."followedAt" IS DISTINCT FROM excluded."followedAt"
                 `
               );
             },
@@ -1563,7 +1568,9 @@ export async function triggerFollowSyncForUser(
                   Prisma.sql`
                     INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
                     VALUES ${Prisma.join(rows)}
-                    ON CONFLICT("userId", "channelId") DO NOTHING
+                    ON CONFLICT("userId", "channelId") DO UPDATE
+                    SET "followedAt" = excluded."followedAt"
+                    WHERE user_follows."followedAt" IS DISTINCT FROM excluded."followedAt"
                   `
                 );
               },
@@ -1652,9 +1659,9 @@ export async function triggerFollowSyncForUser(
         const existingFollow = existingFollowMap.get(follow.broadcasterId);
         if (existingFollow) {
           existingFollowMap.delete(follow.broadcasterId);
-        } else {
-          newFollows.push(follow);
         }
+        // SN：既有追蹤也 upsert 更新 followedAt
+        newFollows.push(follow);
 
         const existingChannel = existingChannelMap.get(follow.broadcasterId);
         if (!existingChannel) {

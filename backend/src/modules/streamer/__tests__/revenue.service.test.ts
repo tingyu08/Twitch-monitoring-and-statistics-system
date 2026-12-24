@@ -12,6 +12,7 @@ jest.mock("../../../db/prisma", () => {
     },
     cheerEvent: {
       groupBy: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     twitchToken: {
       update: jest.fn(),
@@ -265,7 +266,7 @@ describe("RevenueService", () => {
     await expect(service.getTopSupporters("streamer-1", 0)).rejects.toThrow("Limit must be between");
 
     (prisma.cheerEvent.groupBy as jest.Mock).mockResolvedValue([
-      { userName: null, _sum: { bits: null }, _count: 2 },
+      { twitchUserId: "u1", _sum: { bits: null }, _count: 2 },
     ]);
 
     const rows = await service.getTopSupporters("streamer-1", 10);

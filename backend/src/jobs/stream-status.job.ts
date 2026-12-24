@@ -801,9 +801,20 @@ export class StreamStatusJob {
   ): Promise<void> {
     // 第 6 輪審查 BN：重開台切分時以新場次 startedAt 結束舊 session；
     // 不得早於舊 session 的 startedAt（避免負時長）。
-    const endedAt = endedAtOverride
+    let endedAt = endedAtOverride
       ? new Date(Math.max(endedAtOverride.getTime(), activeSession.startedAt.getTime()))
       : new Date();
+    // SN：長時間中斷後以最後一筆 metric 為結束，不灌大時長
+    const lastMetric = await prisma.streamMetric.findFirst({
+      where: { streamSessionId: activeSession.id },
+      orderBy: { timestamp: "desc" },
+      select: { timestamp: true },
+    });
+    if (lastMetric && endedAt.getTime() - lastMetric.timestamp.getTime() > 30 * 60 * 1000) {
+      endedAt = new Date(
+        Math.max(lastMetric.timestamp.getTime(), activeSession.startedAt.getTime())
+      );
+    }
     const durationSeconds = Math.floor(
       (endedAt.getTime() - activeSession.startedAt.getTime()) / 1000
     );

@@ -940,12 +940,13 @@ export class RevenueService {
       );
     }
 
+    // SN：以 twitchUserId 分組，改名不拆列；顯示最新名稱
     const supporters = await prisma.cheerEvent.groupBy({
-      by: ["userName"],
+      by: ["twitchUserId"],
       where: {
         streamerId,
         isAnonymous: false,
-        userName: { not: null },
+        twitchUserId: { not: null },
       },
       _sum: { bits: true },
       _count: true,
@@ -953,11 +954,20 @@ export class RevenueService {
       take: limit,
     });
 
-    return supporters.map((s) => ({
-      userName: s.userName || "Unknown",
-      totalBits: s._sum.bits || 0,
-      eventCount: s._count,
-    }));
+    return Promise.all(
+      supporters.map(async (s) => {
+        const latest = await prisma.cheerEvent.findFirst({
+          where: { streamerId, twitchUserId: s.twitchUserId, userName: { not: null } },
+          orderBy: { cheeredAt: "desc" },
+          select: { userName: true },
+        });
+        return {
+          userName: latest?.userName || "Unknown",
+          totalBits: s._sum.bits || 0,
+          eventCount: s._count,
+        };
+      })
+    );
   }
 }
 

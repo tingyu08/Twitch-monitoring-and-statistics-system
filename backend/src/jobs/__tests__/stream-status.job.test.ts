@@ -30,7 +30,7 @@ jest.mock("../../db/prisma", () => ({
       create: jest.fn(),
       update: jest.fn(),
     },
-    streamMetric: { create: jest.fn(), aggregate: jest.fn() },
+    streamMetric: { create: jest.fn(), aggregate: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
   },
 }));
 

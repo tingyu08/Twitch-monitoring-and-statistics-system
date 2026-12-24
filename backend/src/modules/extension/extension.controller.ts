@@ -562,6 +562,7 @@ async function flushEntries(
     // 既有灌水部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
     // 同一配對本批跨兩天時先按配對聚合，避免同一 INSERT ... ON CONFLICT
     // 出現重複 conflict key（PostgreSQL "cannot affect row a second time"）。
+    const negativePairs = new Set<string>();
     const lifetimeByPair = new Map<
       string,
       { viewerId: string; channelId: string; lastWatchedAt: Date; watchMinutes: number }
@@ -571,10 +572,12 @@ async function flushEntries(
       const delta = deltaByKey.get(key);
       const oldWatchSeconds = delta?.oldWatchSeconds ?? 0;
       const newWatchSeconds = delta?.newWatchSeconds ?? pending.watchSeconds;
-      const watchMinutes = Math.max(
-        0,
-        Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60)
-      );
+      const rawDeltaMinutes =
+        Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60);
+      if (rawDeltaMinutes < 0) {
+        negativePairs.add(`${pending.viewerId}:${pending.channelId}`);
+      }
+      const watchMinutes = Math.max(0, rawDeltaMinutes);
       const pairKey = `${pending.viewerId}:${pending.channelId}`;
       const existing = lifetimeByPair.get(pairKey);
       if (existing) {
@@ -637,6 +640,22 @@ async function flushEntries(
           viewer_channel_lifetime_stats."totalWatchTimeMinutes" + excluded."totalWatchTimeMinutes",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
+
+    // SN：負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
+    // 否則後續正增量會重複累加已計入的估算分鐘
+    for (const pairKey of negativePairs) {
+      const [viewerId, channelId] = pairKey.split(":");
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE viewer_channel_lifetime_stats
+        SET "totalWatchTimeMinutes" = COALESCE((
+          SELECT FLOOR(SUM("watchSeconds") / 60)::integer
+          FROM viewer_channel_daily_stats
+          WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+        ), 0),
+        "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+      `);
+    }
 
     return clamped;
     // 第 6 輪審查 FK：明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
