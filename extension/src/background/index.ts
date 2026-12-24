@@ -271,9 +271,11 @@ async function handlePeriodicSubmit() {
     // 第 3 輪審查 M2：持久化由呼叫端負責。submitWithBackoff 只回狀態不存；
     // 只有暫時性失敗（5xx/網路）、限流、認證過期才留 pending，永久 4xx
     // （rejected）與無法歸屬（dropped）不留。
+    // TN：先落盤 pending 再送，worker 中途結束不遺失；成功/永久失敗再移除
+    const pendingId = await savePendingSession(sessionToSubmit);
     const status = await submitWithBackoff(sessionToSubmit);
-    if (status === "transient" || status === "rate-limited" || status === "auth-pending") {
-      await savePendingSession(sessionToSubmit);
+    if (pendingId && status !== "transient" && status !== "rate-limited" && status !== "auth-pending") {
+      await removePendingSession(pendingId);
     }
   }
 
@@ -674,12 +676,13 @@ async function submitWithBackoff(session: WatchSession): Promise<SubmitStatus> {
 }
 
 // P0 Fix: 儲存失敗的 session 以便稍後重試
-async function savePendingSession(session: WatchSession) {
+async function savePendingSession(session: WatchSession): Promise<string | null> {
   // 第 3 輪審查 M2：讀-改-寫走共用鎖；歸屬檢查在鎖「裡面」重做一次——
   // 檢查與 get 之間若登出發生，鎖外的檢查擋不住，鎖內的才擋得住。
   // （第 2 輪審查 M2：只保留屬於目前 bmadViewerId 的 session。已登出
   // 或已換人時，in-flight 提交在這裡被丟棄，不會把 LOGOUT 剛清掉的
   // pending 又寫回來。）
+  let savedId: string | null = null;
   await withPendingLock(async () => {
     if (!bmadViewerId || session.viewerId !== bmadViewerId) {
       console.warn("[Bmad BG] Dropping session not owned by current viewer");
@@ -695,14 +698,28 @@ async function savePendingSession(session: WatchSession) {
       pendingSessions.shift(); // 移除最舊的
     }
 
+    savedId = crypto.randomUUID();
     pendingSessions.push({
       ...session,
-      id: crypto.randomUUID(),
+      id: savedId,
       pendingAttempts: 0,
     });
 
     await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: pendingSessions });
     console.log(`[Bmad BG] Saved pending session, total: ${pendingSessions.length}`);
+  });
+  return savedId;
+}
+
+async function removePendingSession(id: string): Promise<void> {
+  await withPendingLock(async () => {
+    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+    const stored = result[PENDING_SESSIONS_KEY];
+    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const kept = pendingSessions.filter((s) => pendingSessionId(s) !== id);
+    if (kept.length !== pendingSessions.length) {
+      await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
+    }
   });
 }
 

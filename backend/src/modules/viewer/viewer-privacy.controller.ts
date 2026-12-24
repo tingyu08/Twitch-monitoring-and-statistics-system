@@ -38,6 +38,16 @@ const getViewerFromRequest = async (req: Request) => {
 
 // 第 6 輪審查 FG：清除訊息後清 viewer tag 快取，否則 msgstats/BFF 等
 // 衍生統計在 TTL 內仍回傳已刪除資料。資料已刪，清快取失敗只 warn 不回 500。
+// TN：tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
+async function runConsentTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  try {
+    return await prisma.$transaction(fn);
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+    return prisma.$transaction(fn);
+  }
+}
+
 const invalidateViewerCache = async (viewerId: string): Promise<void> => {
   try {
     await cacheManager.invalidateTag(`viewer:${viewerId}`);
@@ -261,7 +271,7 @@ export class ViewerPrivacyController {
       }
 
       // TK：設定與稽核同 tx，避免已生效卻回500且無稽核
-      const updatedConsent = await prisma.$transaction(async (tx) => {
+      const updatedConsent = await runConsentTx(async (tx) => {
         const consent = await privacyConsentService.updateConsent(viewer.id, settings, tx);
         await tx.privacyAuditLog.create({
           data: {
@@ -307,7 +317,7 @@ export class ViewerPrivacyController {
       }
 
       // TK：同意記錄、viewer 時間與稽核同 tx
-      const consent = await prisma.$transaction(async (tx) => {
+      const consent = await runConsentTx(async (tx) => {
         const created = await privacyConsentService.createDefaultConsent(viewer.id, tx);
         await tx.viewer.update({
           where: { id: viewer.id },
