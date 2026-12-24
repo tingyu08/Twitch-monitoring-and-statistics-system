@@ -1494,6 +1494,20 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
+  // UO：同一表情在一則訊息出現多次要逐次計（emoteOffsets 位置陣列長度）
+  it("extractEmotes counts repeated occurrences of the same emote (UO)", async () => {
+    const service = new TwurpleChatService();
+    const emotes = (service as any).extractEmotes({
+      emoteOffsets: new Map<string, string[]>([
+        ["25", ["0-4", "6-10", "12-16"]],
+        ["1902", ["18-22"]],
+      ]),
+    });
+
+    expect(emotes).toEqual(["25", "25", "25", "1902"]);
+    await service.disconnect();
+  });
+
   it("checkChatHeat handles zero overflowCount branch", async () => {
     const service = new TwurpleChatService();
     const channelName = "zero-overflow";

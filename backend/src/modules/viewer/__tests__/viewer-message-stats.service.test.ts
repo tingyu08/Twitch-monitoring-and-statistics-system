@@ -3,6 +3,9 @@ jest.mock("../../../db/prisma", () => ({
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
     },
+    streamSession: {
+      findMany: jest.fn(),
+    },
   },
 }));
 
@@ -23,6 +26,7 @@ import { prisma as prismaClient } from "../../../db/prisma";
 
 const prisma = prismaClient as unknown as {
   viewerChannelMessageDailyAgg: { findMany: jest.Mock };
+  streamSession: { findMany: jest.Mock };
 };
 
 function makeAgg(
@@ -53,6 +57,8 @@ function makeAgg(
 describe("getViewerMessageStats", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // UO：預設查不到場次，平均每場退回活躍日數（既有斷言口徑）
+    prisma.streamSession.findMany.mockResolvedValue([]);
   });
 
   describe("正常聚合計算", () => {
@@ -75,6 +81,61 @@ describe("getViewerMessageStats", () => {
       expect(result.summary.avgMessagesPerStream).toBe(10); // 20 / 2
       expect(result.interactionBreakdown.totalBits).toBe(100);
       expect(result.dailyBreakdown).toHaveLength(2);
+    });
+
+    // UO：平均每場分母是場次數，不是活躍日數
+    it("同日兩場時平均每場應除以場次數（UO）", async () => {
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        makeAgg(new Date("2026-01-10"), { totalMessages: 80 }),
+      ]);
+      prisma.streamSession.findMany.mockResolvedValue([
+        {
+          startedAt: new Date("2026-01-10T02:00:00.000Z"),
+          endedAt: new Date("2026-01-10T05:00:00.000Z"),
+        },
+        {
+          startedAt: new Date("2026-01-10T12:00:00.000Z"),
+          endedAt: new Date("2026-01-10T15:00:00.000Z"),
+        },
+      ]);
+
+      const result = await getViewerMessageStats("viewer1", "channel1", "2026-01-01", "2026-01-31");
+
+      expect(result.summary.avgMessagesPerStream).toBe(40); // 80 / 2 場，非 80 / 1 天
+    });
+
+    it("跨 UTC 午夜一場時平均每場應只除以一場（UO）", async () => {
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        makeAgg(new Date("2026-01-10"), { totalMessages: 40 }),
+        makeAgg(new Date("2026-01-11"), { totalMessages: 40 }),
+      ]);
+      prisma.streamSession.findMany.mockResolvedValue([
+        {
+          startedAt: new Date("2026-01-10T22:00:00.000Z"),
+          endedAt: new Date("2026-01-11T02:00:00.000Z"),
+        },
+      ]);
+
+      const result = await getViewerMessageStats("viewer1", "channel1", "2026-01-01", "2026-01-31");
+
+      expect(result.summary.avgMessagesPerStream).toBe(80); // 80 / 1 場，非 80 / 2 天
+    });
+
+    it("場次與活躍日不重疊時退回活躍日數（UO）", async () => {
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        makeAgg(new Date("2026-01-10"), { totalMessages: 20 }),
+        makeAgg(new Date("2026-01-15"), { totalMessages: 20 }),
+      ]);
+      prisma.streamSession.findMany.mockResolvedValue([
+        {
+          startedAt: new Date("2026-01-12T02:00:00.000Z"),
+          endedAt: new Date("2026-01-12T05:00:00.000Z"),
+        },
+      ]);
+
+      const result = await getViewerMessageStats("viewer1", "channel1", "2026-01-01", "2026-01-31");
+
+      expect(result.summary.avgMessagesPerStream).toBe(20); // 40 / 2 天
     });
 
     it("應從所有日期中找出最活躍日", async () => {

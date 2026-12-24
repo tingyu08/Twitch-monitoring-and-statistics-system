@@ -1167,8 +1167,15 @@ export class TwurpleChatService {
       if (!emotes || emotes.size === 0) return null;
 
       const emoteIds: string[] = [];
-      emotes.forEach((_offsets: unknown, emoteId: string) => {
-        emoteIds.push(emoteId);
+      emotes.forEach((offsets: string[], emoteId: string) => {
+        // 第 6 輪審查 UO：emoteOffsets 是「表情 ID → 出現位置陣列」，
+        // 每種只 push 一次會把 Kappa Kappa Kappa 計成 1（下游以
+        // emotes.length 當 emoteCount）。每個位置 push 一次；位置陣列
+        // 異常為空/非陣列時退回計 1，保留舊行為。
+        const occurrences = Array.isArray(offsets) && offsets.length > 0 ? offsets.length : 1;
+        for (let i = 0; i < occurrences; i++) {
+          emoteIds.push(emoteId);
+        }
       });
 
       return emoteIds.length > 0 ? emoteIds : null;

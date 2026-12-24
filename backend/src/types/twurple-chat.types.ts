@@ -16,7 +16,9 @@ export interface TwitchBadgeInfo {
  */
 export interface TwitchEmoteOffsets {
   size: number;
-  forEach(callback: (offsets: unknown, emoteId: string) => void): void;
+  // UO：offsets 是該表情在訊息中的出現位置陣列（"start-end" 字串），
+  // 長度即出現次數，不是 unknown。
+  forEach(callback: (offsets: string[], emoteId: string) => void): void;
 }
 
 /**

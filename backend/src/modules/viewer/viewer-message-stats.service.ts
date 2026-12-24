@@ -151,9 +151,35 @@ export async function getViewerMessageStats(
         };
       });
 
+      // 第 6 輪審查 UO：欄位/文案是「平均每場」，分母不能用活躍日數
+      //（同日兩場會高估、跨 UTC 午夜一場會低估）。改數與觀眾有留言的
+      // 日期重疊的 stream_sessions（原始訊息只保留 90 天、統計範圍可達
+      // 365 天，不能 join 訊息表精確歸場；同日未參加的場次也會被計入，
+      // 是此口徑的已知近似）。查不到場次（紀錄缺失/場外留言）退回日數。
       const activeDays = aggs.length;
+      let streamCount = 0;
+      if (activeDays > 0) {
+        const rangeEndExclusive = new Date(endDate.getTime() + 24 * 60 * 60 * 1000);
+        const sessions = await prisma.streamSession.findMany({
+          where: {
+            channelId,
+            startedAt: { lt: rangeEndExclusive },
+            OR: [{ endedAt: null }, { endedAt: { gte: startDate } }],
+          },
+          select: { startedAt: true, endedAt: true },
+        });
+        const dayMs = 24 * 60 * 60 * 1000;
+        streamCount = sessions.filter((session) =>
+          aggs.some((agg) => {
+            const dayStart = agg.date.getTime();
+            const sessionEnd = session.endedAt ? session.endedAt.getTime() : Infinity;
+            return session.startedAt.getTime() < dayStart + dayMs && sessionEnd >= dayStart;
+          })
+        ).length;
+      }
+      const denominator = streamCount > 0 ? streamCount : activeDays;
       const avgMessagesPerStream =
-        activeDays > 0 ? Math.round(summary.totalMessages / activeDays) : 0;
+        denominator > 0 ? Math.round(summary.totalMessages / denominator) : 0;
 
       const mostActive = aggs.reduce<{ date: Date | null; count: number }>(
         (best, curr) => {

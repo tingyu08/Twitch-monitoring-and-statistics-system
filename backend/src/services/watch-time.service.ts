@@ -240,6 +240,26 @@ export async function updateViewerWatchTime(
           },
         });
 
+        // 第 6 輪審查 UO：新場 session 由 stream-status 每 5 分鐘建立，
+        // 但 channel.isLive/currentStreamStartedAt 由 EventSub 即時或
+        // update-live-status 每分鐘先更新。session 尚未建立時留言會被
+        // findSessionFor 歸到同日上一場、終點截到上一場 endedAt 算成
+        // 0 秒，且重算只由新留言觸發、可能永不修正。尚無對應 session
+        //（startedAt >= 開台時間者）時補虛擬場次（endedAt null）再算。
+        const channel = await tx.channel.findUnique({
+          where: { id: channelId },
+          select: { isLive: true, currentStreamStartedAt: true },
+        });
+        const liveStartedAt = channel?.isLive ? channel.currentStreamStartedAt : null;
+        if (
+          liveStartedAt &&
+          liveStartedAt.getTime() < dayEnd.getTime() &&
+          !streamSessions.some((s) => s.startedAt.getTime() >= liveStartedAt.getTime())
+        ) {
+          streamSessions.push({ startedAt: liveStartedAt, endedAt: null });
+          streamSessions.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+        }
+
         let accumulator: WatchTimeAccumulator = {
           currentStart: null,
           lastMessage: null,

@@ -32,6 +32,8 @@ function setupTxMock(eligible = true) {
     // 第 6 輪審查 GB：讀取搬進 tx，tx client 委派同一組 mock
     streamSession: prisma.streamSession,
     viewerChannelMessage: prisma.viewerChannelMessage,
+    // UO：虛擬場次補償讀 channel live 狀態，預設非直播
+    channel: { findUnique: jest.fn().mockResolvedValue(null) },
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
     viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue(eligible ? [{ id: "viewer-1" }] : []),
@@ -137,6 +139,34 @@ describe("watch-time.service updateViewerWatchTime", () => {
       .map((args: unknown[]) => JSON.stringify(args))
       .join(" ");
     expect(sqlText).toContain("GREATEST");
+  });
+
+  // UO：同日第二場 session 尚未建立（stream-status 每 5 分鐘）但
+  // channel 已標記直播中時，補虛擬場次，留言不再被上一場截成 0 秒
+  it("uses virtual session for live stream without session row yet (UO)", async () => {
+    const txMock = setupTxMock();
+    txMock.channel.findUnique.mockResolvedValue({
+      isLive: true,
+      currentStreamStartedAt: new Date("2026-02-26T12:00:00.000Z"),
+    });
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T02:00:00.000Z"),
+        endedAt: new Date("2026-02-26T04:00:00.000Z"),
+      },
+    ]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T12:02:30.000Z") },
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    // 起點 clamp 到開台 12:00、終點 12:12:30 => 750 秒（舊行為為 0）
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 750, messageCount: 1 }),
+      })
+    );
   });
 
   it("does not upsert when no messages found", async () => {
