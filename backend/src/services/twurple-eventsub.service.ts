@@ -126,9 +126,14 @@ interface EventSubSubscription {
   condition: Record<string, unknown>;
   created_at: string;
   cost: number;
-  transport: {
+  transport?: {
     method: string;
     callback: string;
+  };
+  // UR：Helix 物件的 transport 在 _transport（getter 只有 transportMethod）
+  _transport?: {
+    method?: string;
+    callback?: string;
   };
 }
 
@@ -136,6 +141,9 @@ interface EventSubSubscription {
 type ApiClientWithEventSub = {
   eventSub: {
     getSubscriptions(): Promise<{ data: EventSubSubscription[] }>;
+    getSubscriptionsPaginated?: () => {
+      getAll(): Promise<EventSubSubscription[]>;
+    };
     getSubscriptionsForUserPaginated?: (userId: string) => {
       getAll(): Promise<EventSubSubscription[]>;
     };
@@ -195,6 +203,8 @@ class TwurpleEventSubService {
   private unsubscribeDeleteFailures = 0;
   // 第 6 輪審查 KG：middleware 已 apply 旗標，重試初始化不重複掛路由
   private middlewareApplied = false;
+  // 第 6 輪審查 UR：本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
+  private callbackUrlPrefix: string | null = null;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
@@ -232,6 +242,9 @@ class TwurpleEventSubService {
       // 3. 解析 hostname (移除 protocol 和路徑)
       const url = new URL(config.hostName);
       const hostName = url.hostname;
+      // UR：比照 Twurple _buildHookUrl 組 callback 前綴（pathPrefix 去頭尾斜線）
+      const trimmedPrefix = (config.pathPrefix || "/api/eventsub").replace(/^\/|\/$/g, "");
+      this.callbackUrlPrefix = `https://${hostName}${trimmedPrefix ? `/${trimmedPrefix}` : ""}/event/`;
 
       logger.info("TwurpleEventSub", `使用 Hostname 初始化中: ${hostName}`);
 
@@ -483,6 +496,101 @@ class TwurpleEventSubService {
     return this.reconcilePromise;
   }
 
+  /**
+   * 第 6 輪審查 UR：對帳原本只看本機狀態。callback 不通期間 Twitch 以
+   * notification_failures_exceeded 撤銷訂閱、撤銷通知也送不進來時，
+   * 本機物件仍帶 _twitchSubscriptionData，reconcile 永遠判定正常，
+   * cheer Bits 永久漏記到重啟為止。這裡分頁抓遠端訂閱比對：本機認為
+   * 存活（有 _twitchSubscriptionData、建立逾 10 分鐘避開建立中競態）
+   * 但遠端缺少或狀態非 enabled/pending 的 topic，移除本機物件、清
+   * Twurple _twitchSubscriptions 舊快取（不清的話重訂會 resume 死訂閱
+   * 不打 API），排入 pendingTopicResubscribe 由既有流程補訂（撤銷/
+   * cheer 403 守衛照常適用）。抓取失敗只跳過本輪比對，不可當全部遺失。
+   */
+  private async detectRemoteMissingSubscriptions(monitored: Set<string>): Promise<void> {
+    if (!this.apiClient || !this.callbackUrlPrefix) return;
+    const apiClient = this.apiClient as ApiClientWithEventSub;
+    let remote: EventSubSubscription[];
+    try {
+      const fetchAll = apiClient.eventSub.getSubscriptionsPaginated
+        ? apiClient.eventSub.getSubscriptionsPaginated().getAll()
+        : apiClient.eventSub.getSubscriptions().then((r) => r.data);
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        remote = await Promise.race([
+          fetchAll,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("getSubscriptions timed out")), 30_000);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    } catch (error) {
+      logger.warn("TwurpleEventSub", "遠端訂閱比對抓取失敗，跳過本輪", error);
+      return;
+    }
+    // callback 後綴即 Twurple subscription id（topic.channelId；
+    // channel.update 的 id 是 channel.update.v2.<channelId>）
+    const remoteById = new Map<string, EventSubSubscription>();
+    for (const sub of remote) {
+      const callback = sub._transport?.callback ?? sub.transport?.callback;
+      if (!callback?.startsWith(this.callbackUrlPrefix)) continue;
+      const id = callback.slice(this.callbackUrlPrefix.length);
+      if (!id.includes("/")) remoteById.set(id, sub);
+    }
+    const dropTwitch = (
+      this.middleware as { _dropTwitchSubscription?: (id: string) => void } | null
+    )?._dropTwitchSubscription;
+    for (const twitchChannelId of monitored) {
+      if (!this.subscribedChannels.has(twitchChannelId)) continue;
+      const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
+      for (const entry of [...entries]) {
+        const sub = entry.subscription as { _twitchSubscriptionData?: unknown };
+        if (sub._twitchSubscriptionData === undefined) continue;
+        if (Date.now() - entry.createdAt < 10 * 60 * 1000) continue;
+        const remoteId =
+          entry.topic === "channel.update"
+            ? `channel.update.v2.${twitchChannelId}`
+            : `${entry.topic}.${twitchChannelId}`;
+        const remoteSub = remoteById.get(remoteId);
+        if (
+          remoteSub &&
+          (remoteSub.status === "enabled" ||
+            remoteSub.status === "webhook_callback_verification_pending")
+        ) {
+          continue;
+        }
+        // 遠端還留著壞狀態的列時先刪，否則重建會 409
+        if (remoteSub) {
+          try {
+            await apiClient.eventSub.deleteSubscription(remoteSub.id);
+          } catch {
+            // 已被 Twitch 清掉（404）等情況忽略，補訂流程會再處理
+          }
+        }
+        logger.warn(
+          "TwurpleEventSub",
+          `遠端訂閱遺失或失效，排補訂：${entry.topic} ${hashLogId(twitchChannelId)}`
+        );
+        const kept = (this.subscriptionObjects.get(twitchChannelId) ?? []).filter(
+          (e) => e !== entry
+        );
+        if (kept.length > 0) this.subscriptionObjects.set(twitchChannelId, kept);
+        else this.subscriptionObjects.delete(twitchChannelId);
+        try {
+          dropTwitch?.call(this.middleware, remoteId);
+        } catch {
+          // 私有 API 不存在或改版時忽略；補訂 409 仍有既有重試路徑
+        }
+        const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
+        topics.add(entry.topic);
+        this.pendingTopicResubscribe.set(twitchChannelId, topics);
+      }
+    }
+  }
+
   private async runReconcile(): Promise<void> {
     try {
       const channels = await this.withDbRetry(() =>
@@ -492,6 +600,8 @@ class TwurpleEventSubService {
         })
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
+      // UR：先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
+      await this.detectRemoteMissingSubscriptions(monitored);
       for (const [twitchChannelId, topics] of Array.from(this.pendingTopicResubscribe)) {
         if (!monitored.has(twitchChannelId)) {
           this.pendingTopicResubscribe.delete(twitchChannelId);

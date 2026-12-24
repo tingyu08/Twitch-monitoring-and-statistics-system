@@ -646,6 +646,21 @@ export class TwurpleChatService {
         void this.handleAuthenticationFailure(text, retryCount, clientTokenId);
       });
     }
+
+    // 第 6 輪審查 UR：取 token 時 validate 暫時性失敗（5xx/網路）會觸發
+    // onTokenFetchFailure，ircv3 隨後 quit()（手動斷線、不自動重連），
+    // onDisconnect 也不排重試，聊天監聽會停擺到有人登入或重啟。
+    // 這不是 token 已死的證據，不標 INVALID；斷線後排背景重試重選。
+    if (typeof client.onTokenFetchFailure === "function") {
+      client.onTokenFetchFailure((error: Error) => {
+        if (!isCurrent() || clientTokenId !== this.currentTokenId) return;
+        logger.error("Twurple Chat", "取 Token 失敗，排背景重試", describeTwitchError(error));
+        void (async () => {
+          await this.disconnect();
+          this.scheduleRetry();
+        })();
+      });
+    }
   }
 
   /**

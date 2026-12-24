@@ -566,6 +566,44 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
+  // UR：取 token 暫時性失敗（ircv3 quit、不自動重連）要斷線並排背景重試，
+  // 不可停擺到有人登入或重啟
+  it("onTokenFetchFailure disconnects and schedules retry (UR)", async () => {
+    const service = new TwurpleChatService();
+    let onTokenFetchFailure: ((error: Error) => void) | undefined;
+    const fakeChatClient = {
+      onMessage: jest.fn(),
+      onSub: jest.fn(),
+      onResub: jest.fn(),
+      onSubGift: jest.fn(),
+      onRaid: jest.fn(),
+      onDisconnect: jest.fn(),
+      onConnect: jest.fn(),
+      onTokenFetchFailure: jest.fn((cb: (error: Error) => void) => {
+        onTokenFetchFailure = cb;
+      }),
+      connect: jest.fn(),
+      join: jest.fn(),
+      part: jest.fn(),
+      quit: jest.fn(),
+    };
+    (service as any).chatClient = fakeChatClient;
+    (service as any).currentTokenId = "token-1";
+    const scheduleRetry = jest
+      .spyOn(service as any, "scheduleRetry")
+      .mockImplementation(() => undefined);
+    (service as any).setupEventHandlers();
+
+    onTokenFetchFailure?.(Object.assign(new Error("validate 503"), { statusCode: 503 }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fakeChatClient.quit).toHaveBeenCalledTimes(1);
+    expect((service as any).chatClient).toBeNull();
+    expect(scheduleRetry).toHaveBeenCalledTimes(1);
+    await service.disconnect();
+  });
+
   it("joinChannel warns once when client not initialized", async () => {
     const service = new TwurpleChatService();
 

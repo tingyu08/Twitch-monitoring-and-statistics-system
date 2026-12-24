@@ -129,4 +129,6 @@ export interface ChatClientInterface {
   // 第 3 輪審查 M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
   // fake client 沒有這個方法，呼叫端以 typeof 檢查。
   onAuthenticationFailure?(callback: (text: string, retryCount: number) => void): void;
+  // 第 6 輪審查 UR：取 token 失敗事件（ircv3 隨後 quit、不自動重連）。選填同上。
+  onTokenFetchFailure?(callback: (error: Error) => void): void;
 }

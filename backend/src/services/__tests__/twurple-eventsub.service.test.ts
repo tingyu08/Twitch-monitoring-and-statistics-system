@@ -273,6 +273,59 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created.filter((c) => c.topic === "stream.online")).toHaveLength(1);
   });
 
+  // UR：漏收撤銷通知時，reconcile 比對遠端訂閱發現 cheer 遺失要補訂，
+  // 並清 Twurple 舊快取避免 resume 死訂閱；遠端抓取失敗不可誤判全遺失
+  it("resubscribes topic missing remotely and drops stale twurple cache (UR)", async () => {
+    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.createdAt = Date.now() - 11 * 60 * 1000;
+      entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const dropTwitch = jest.fn();
+    service.middleware._dropTwitchSubscription = dropTwitch;
+    const remoteSub = (id: string) => ({
+      id: `remote-${id}`,
+      type: id,
+      status: "enabled",
+      condition: {},
+      _transport: { method: "webhook", callback: `${prefix}${id}.b1` },
+    });
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest
+            .fn()
+            .mockResolvedValue([
+              remoteSub("stream.online"),
+              remoteSub("stream.offline"),
+              remoteSub("channel.update.v2"),
+            ]),
+        })),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      expect(created.map((c) => c.topic)).toEqual(["channel.cheer"]);
+      expect(dropTwitch).toHaveBeenCalledWith("channel.cheer.b1");
+
+      // 遠端抓取失敗：跳過比對，不可把存活訂閱全判遺失重建
+      service.apiClient.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
+        getAll: jest.fn().mockRejectedValue(new Error("helix 503")),
+      }));
+      created = [];
+      await service.reconcileSubscriptions();
+      expect(created).toHaveLength(0);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
   it("coalesces many retryable revokes into a single reconcile", async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `b${i}`);
     db.channel.findMany.mockResolvedValue(
