@@ -810,7 +810,7 @@ export class StreamStatusJob {
       orderBy: { timestamp: "desc" },
       select: { timestamp: true },
     });
-    if (lastMetric && endedAt.getTime() - lastMetric.timestamp.getTime() > 30 * 60 * 1000) {
+    if (lastMetric && endedAt.getTime() - lastMetric.timestamp.getTime() > Math.max(30, 3 * METRIC_SAMPLE_MINUTES) * 60 * 1000) {
       endedAt = new Date(
         Math.max(lastMetric.timestamp.getTime(), activeSession.startedAt.getTime())
       );

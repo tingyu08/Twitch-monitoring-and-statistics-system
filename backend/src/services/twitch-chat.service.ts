@@ -465,6 +465,8 @@ export class TwurpleChatService {
       if (isAuthError(error)) {
         await this.markTokenInvalid(tokenRecord.id);
       }
+      // SO：await 期間已換新 token/client 不可斷新連線
+      if (this.currentTokenId !== tokenRecord.id) return;
       await this.disconnect();
       this.scheduleRetry();
     });

@@ -90,7 +90,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
   });
 
   it("should calculate watch time and messages correctly", async () => {
@@ -124,8 +124,8 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0]; // SO：[0] 是 advisory lock
     expect(sqlArg.strings.join(" ")).toContain('"mostActiveMonth"');
     expect(sqlArg.values).toContain("2025-12");
   });
@@ -214,7 +214,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
   });
 
   it("should calculate current streak correctly if active recently", async () => {
@@ -248,7 +248,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
   });
 
   it("prevents key lifetime totals from decreasing by default", async () => {
@@ -280,7 +280,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
   });
 
   it("allows decreases when preventDecreases is false", async () => {
@@ -371,7 +371,7 @@ describe("LifetimeStatsAggregatorService", () => {
       preventDecreases: true,
     });
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: { channel: { select: { channelName: true } } },
@@ -421,7 +421,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStatsWithChannel(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledTimes(1);
   });
 
@@ -516,7 +516,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     const result = await service.aggregateStatsWithChannel(viewerId, channelId);
 
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1); // SO：只剩 advisory lock
     expect(result).toBeNull();
   });
 

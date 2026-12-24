@@ -1258,7 +1258,11 @@ export class SyncUserFollowsJob {
       const batch = followsToCreate.slice(i, i + UPSERT_BATCH_SIZE);
 
       try {
-        const rows = batch.map((followData) =>
+        // SO：DO UPDATE 同批重複 channelId 會 21000，先去重保留最後一筆
+        const dedupedBatch = Array.from(
+          new Map(batch.map((f) => [f.channelId, f])).values()
+        );
+        const rows = dedupedBatch.map((followData) =>
           Prisma.sql`(${randomUUID()}::text, ${followData.userId}::text, ${followData.userType}::text, ${
             followData.channelId
           }::text, ${followData.followedAt}::timestamptz)`
@@ -1547,7 +1551,10 @@ export async function triggerFollowSyncForUser(
         return;
       }
 
-      const rows = followsToUpsert.map(
+      // SO：同批重複 channelId 去重（DO UPDATE 21000）
+      const rows = Array.from(
+        new Map(followsToUpsert.map((f) => [f.channelId, f])).values()
+      ).map(
         (followData) =>
           Prisma.sql`(${randomUUID()}::text, ${followData.userId}::text, ${followData.userType}::text, ${
             followData.channelId
