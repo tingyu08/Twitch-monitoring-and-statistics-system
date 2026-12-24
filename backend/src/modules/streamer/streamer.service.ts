@@ -366,11 +366,13 @@ async function loadHeatmapAggregate(
 async function persistHeatmapAggregate(
   channelId: string,
   range: string,
-  cells: HeatmapCell[]
+  cells: HeatmapCell[],
+  // SH：updatedAt 用讀場次前的時刻，否則讀後結束的場次被舊矩陣蓋過
+  asOf: Date
 ): Promise<void> {
   try {
     const values = cells.map((cell) =>
-      Prisma.sql`(${channelId}, ${cell.dayOfWeek}, ${cell.hour}, ${cell.value}, ${range}, CURRENT_TIMESTAMP)`
+      Prisma.sql`(${channelId}, ${cell.dayOfWeek}, ${cell.hour}, ${cell.value}, ${range}, ${asOf})`
     );
 
     await prisma.$executeRaw(Prisma.sql`
@@ -385,7 +387,7 @@ async function persistHeatmapAggregate(
       VALUES ${Prisma.join(values)}
       ON CONFLICT("channelId", "dayOfWeek", hour, "range") DO UPDATE SET
         "totalHours" = excluded."totalHours",
-        "updatedAt" = CURRENT_TIMESTAMP
+        "updatedAt" = excluded."updatedAt"
     `);
   } catch (error) {
     // 聚合表不存在或寫入失敗時，不影響主流程
@@ -674,6 +676,7 @@ export async function getStreamerHeatmap(
     return aggregated;
   }
 
+  const heatmapAsOf = new Date();
   let response: HeatmapResponse;
   try {
     response = await buildHeatmapFromSessionsSql(channel.id, cutoffDate, range);
@@ -681,7 +684,7 @@ export async function getStreamerHeatmap(
     warnHeatmapThrottled("sql", "heatmap SQL 聚合失敗，改用 fallback 計算", error);
     response = await buildHeatmapFromSessionsFallback(channel.id, cutoffDate, range);
   }
-  await persistHeatmapAggregate(channel.id, range, response.data);
+  await persistHeatmapAggregate(channel.id, range, response.data, heatmapAsOf);
   return response;
 }
 

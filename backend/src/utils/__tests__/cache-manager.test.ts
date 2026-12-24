@@ -1074,6 +1074,25 @@ describe("CacheManager", () => {
       expect(onFillCommitted).toHaveBeenCalledWith("fresh");
     });
 
+    // 第 6 輪審查 SH：RW error 分支——version 相符短 TTL 只寫 L1 且
+    // 不呼叫 onFillCommitted；version 已變不寫
+    it("RW error branch writes L1 only when versions still match (SH)", async () => {
+      const onFillCommitted = jest.fn();
+      redisMock.redisSetJsonForFill.mockResolvedValue("error");
+      redisMock.redisGetTagVersions.mockResolvedValue([0]);
+      await redisCache.getOrSetWithTags("sh-error-ok", async () => "v1", 60, ["viewer:v1"], {
+        onFillCommitted,
+      });
+      expect(redisCache.get("sh-error-ok")).toBe("v1");
+      expect(onFillCommitted).not.toHaveBeenCalled();
+
+      redisMock.redisGetTagVersions
+        .mockResolvedValueOnce([0])
+        .mockResolvedValueOnce([1]);
+      await redisCache.getOrSetWithTags("sh-error-stale", async () => "v2", 60, ["viewer:v1"]);
+      expect(redisCache.get("sh-error-stale")).toBeNull();
+    });
+
     // 第 6 輪審查 OD：Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
     it("does not backfill L1 from Redis when tag version changed (OD)", async () => {
       redisMock.redisGetTagVersions
