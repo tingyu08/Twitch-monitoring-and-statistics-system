@@ -182,9 +182,9 @@ test.describe("Dashboard Charts and Data Visualization", () => {
       (response) => response.url().includes("/api/auth/me") && response.status() === 200
     );
 
-    // 等待 summary API
+    // UH：summary 由 bootstrap BFF 預填，不再自抓 /api/streamer/me/summary
     const summaryPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/streamer/me/summary") && response.status() === 200
+      (response) => response.url().includes("/api/streamer/dashboard") && response.status() === 200
     );
 
     await page.goto("/dashboard/streamer");
@@ -215,7 +215,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     await expect(chartContainer).toBeVisible({ timeout: 10000 });
 
     // Check for Recharts SVG inside the container (選擇主圖表,排除圖例)
-    const chart = chartContainer.locator('svg.recharts-surface[role="application"]');
+    const chart = chartContainer.locator("svg.recharts-surface").first();
     await expect(chart).toBeVisible();
   });
 
@@ -247,7 +247,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     const chartContainer = page.getByTestId("timeseries-chart");
     await expect(chartContainer).toBeVisible({ timeout: 10000 });
 
-    const chart = chartContainer.locator('svg.recharts-surface[role="application"]');
+    const chart = chartContainer.locator("svg.recharts-surface").first();
     await expect(chart).toBeVisible();
 
     // Hover over chart area

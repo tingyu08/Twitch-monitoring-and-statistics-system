@@ -1,7 +1,22 @@
 ﻿import { render, screen, waitFor, act, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { StreamSummaryCards } from "../components/StreamSummaryCards";
+import { streamerDashboardKeys } from "../hooks/useChartData";
 import * as streamerApi from "@/lib/api/streamer";
+
+// 每個 render 一個全新 QueryClient；retryDelay 0 讓錯誤重試不等待（UH）
+function FreshQueryClient({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })
+  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+function renderCards(ui: ReactElement) {
+  return render(ui, { wrapper: FreshQueryClient });
+}
 
 jest.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -48,7 +63,7 @@ describe("StreamSummaryCards", () => {
         })
     );
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     // 檢查是否有 animate-pulse 類別（skeleton 狀態）
     const skeletonElements = document.querySelectorAll(".animate-pulse");
@@ -58,7 +73,7 @@ describe("StreamSummaryCards", () => {
   it("應該成功載入並顯示統計數據", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       expect(screen.getByText("10.5")).toBeInTheDocument();
@@ -81,7 +96,7 @@ describe("StreamSummaryCards", () => {
     };
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(emptySummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
@@ -91,7 +106,7 @@ describe("StreamSummaryCards", () => {
   it("應該在錯誤時顯示錯誤訊息", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockRejectedValue(new Error("載入統計資料失敗"));
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     // Wait for error state to be set and loading to complete
     await waitFor(() => {
@@ -108,7 +123,7 @@ describe("StreamSummaryCards", () => {
     const user = userEvent.setup();
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     // 等待初始載入完成
     await waitFor(() => {
@@ -137,7 +152,7 @@ describe("StreamSummaryCards", () => {
     const estimatedSummary = { ...mockSummary, isEstimated: true };
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(estimatedSummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       // 檢查是否有 "估算" 文字
@@ -148,7 +163,7 @@ describe("StreamSummaryCards", () => {
   it("應該預設顯示 30 天範圍", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     expect(streamerApi.getStreamerSummary).toHaveBeenCalledWith("30d");
 
@@ -163,7 +178,7 @@ describe("StreamSummaryCards", () => {
     const onRangeChange = jest.fn();
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
 
-    render(<StreamSummaryCards selectedRange="30d" onRangeChange={onRangeChange} />);
+    renderCards(<StreamSummaryCards selectedRange="30d" onRangeChange={onRangeChange} />);
 
     await waitFor(() => {
       expect(screen.getByText("10.5")).toBeInTheDocument();
@@ -175,23 +190,64 @@ describe("StreamSummaryCards", () => {
     expect(onRangeChange).toHaveBeenCalledWith("7d");
   });
 
-  it("應該在有 initialSummary 且 range 等於 initialRange 時使用初始資料", async () => {
-    // When initialSummary is provided and range matches initialRange, should use it
-    // without calling API
+  it("bootstrap 未結束（enabled=false）時顯示骨架且不自抓 summary（UH）", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
 
-    render(<StreamSummaryCards initialSummary={mockSummary} initialRange="30d" />);
+    const { rerender } = renderCards(<StreamSummaryCards enabled={false} />);
 
-    // Should show data (either from initialSummary or API)
+    expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(streamerApi.getStreamerSummary).not.toHaveBeenCalled();
+
+    rerender(<StreamSummaryCards enabled />);
     await waitFor(() => {
       expect(screen.getByText("10.5")).toBeInTheDocument();
     });
+    // bootstrap 失敗降級後只抓一次
+    expect(streamerApi.getStreamerSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("bootstrap 預填的 summary 直接顯示、不重複請求（UH）", async () => {
+    (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    client.setQueryData(streamerDashboardKeys.summary("30d"), mockSummary);
+
+    render(
+      <QueryClientProvider client={client}>
+        <StreamSummaryCards enabled />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("10.5")).toBeInTheDocument();
+    });
+    expect(streamerApi.getStreamerSummary).not.toHaveBeenCalled();
+  });
+
+  it("切回先前範圍命中快取、不重抓（UH）", async () => {
+    const user = userEvent.setup();
+    (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(mockSummary);
+
+    renderCards(<StreamSummaryCards />);
+    await waitFor(() => {
+      expect(screen.getByText("10.5")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText("recent7"));
+    await waitFor(() => {
+      expect(streamerApi.getStreamerSummary).toHaveBeenCalledTimes(2);
+    });
+
+    await user.click(screen.getByText("recent30"));
+    await waitFor(() => {
+      expect(screen.getByText("10.5")).toBeInTheDocument();
+    });
+    expect(streamerApi.getStreamerSummary).toHaveBeenCalledTimes(2);
   });
 
   it("應該在無資料且 summary=null 時顯示 noStreamData", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(null);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
@@ -208,7 +264,7 @@ describe("StreamSummaryCards", () => {
     };
     (streamerApi.getStreamerSummary as jest.Mock).mockResolvedValue(zeroEstimatedSummary);
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
@@ -219,7 +275,7 @@ describe("StreamSummaryCards", () => {
   it("應該在錯誤為非 Error 物件時顯示預設錯誤訊息", async () => {
     (streamerApi.getStreamerSummary as jest.Mock).mockRejectedValue("string error");
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
       expect(screen.getByText(/Failed to load stats/)).toBeInTheDocument();
@@ -236,7 +292,7 @@ describe("StreamSummaryCards", () => {
         })
     );
 
-    render(<StreamSummaryCards />);
+    renderCards(<StreamSummaryCards />);
 
     // 初始為載入狀態
     expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);

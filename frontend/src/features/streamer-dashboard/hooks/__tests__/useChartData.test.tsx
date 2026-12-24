@@ -1,19 +1,32 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import { SWRConfig } from "swr";
-import { useTimeSeriesData, useHeatmapData, useSubscriptionTrendData } from "../useChartData";
-import type { FC, ReactNode } from "react";
+import { renderHook, waitFor, act } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  useTimeSeriesData,
+  useHeatmapData,
+  useSubscriptionTrendData,
+  useStreamerSummary,
+  streamerDashboardKeys,
+} from "../useChartData";
+import { useState, type ReactNode } from "react";
 import * as streamerApi from "@/lib/api/streamer";
 
 jest.mock("@/lib/api/streamer");
 const mockedStreamerApi = streamerApi as jest.Mocked<typeof streamerApi>;
 
-const wrapper: any = ({ children }: { children: ReactNode }) => {
-  return (
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      {children as any}
-    </SWRConfig>
+// 每個 renderHook 一個全新 QueryClient；retryDelay 0 讓重試測試不等待
+function Wrapper({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })
   );
-};
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+const wrapper = Wrapper;
+
+function wrapperWithClient(client: QueryClient) {
+  return function WrapperWithClient({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+}
 
 describe("useChartData Hooks", () => {
   beforeEach(() => {
@@ -211,5 +224,81 @@ describe("useChartData Hooks", () => {
 
       expect(result.current.data).toEqual([]);
     });
+  });
+
+  describe("useStreamerSummary (UH)", () => {
+    const mockSummary = {
+      range: "30d" as const,
+      totalStreamHours: 10.5,
+      totalStreamSessions: 5,
+      avgStreamDurationMinutes: 126,
+      isEstimated: false,
+    };
+
+    it("does not fetch while disabled (bootstrap pending), fetches once when enabled", async () => {
+      mockedStreamerApi.getStreamerSummary.mockResolvedValue(mockSummary);
+      const { result, rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useStreamerSummary("30d", enabled),
+        { wrapper, initialProps: { enabled: false } }
+      );
+      expect(mockedStreamerApi.getStreamerSummary).not.toHaveBeenCalled();
+      expect(result.current.isLoading).toBe(false);
+
+      rerender({ enabled: true });
+      await waitFor(() => expect(result.current.data).toEqual(mockSummary));
+      expect(mockedStreamerApi.getStreamerSummary).toHaveBeenCalledTimes(1);
+    });
+
+    it("bootstrap-seeded summary is not refetched on mount", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+      client.setQueryData(streamerDashboardKeys.summary("30d"), mockSummary);
+      const { result } = renderHook(() => useStreamerSummary("30d", true), {
+        wrapper: wrapperWithClient(client),
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.data).toEqual(mockSummary);
+      expect(mockedStreamerApi.getStreamerSummary).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("retry policy (UH)", () => {
+    it.each([400, 429])("does not retry %s", async (status) => {
+      mockedStreamerApi.getStreamerHeatmap.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status })
+      );
+      const { result } = renderHook(() => useHeatmapData("30d"), { wrapper });
+      await waitFor(() => expect(result.current.error).toBe(`HTTP ${status}`));
+      expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries 5xx at most once", async () => {
+      mockedStreamerApi.getStreamerHeatmap.mockRejectedValue(
+        Object.assign(new Error("HTTP 500"), { status: 500 })
+      );
+      const { result } = renderHook(() => useHeatmapData("30d"), { wrapper });
+      await waitFor(() => expect(result.current.error).toBe("HTTP 500"));
+      expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("switching back to a previous range hits the cache (UH)", async () => {
+    mockedStreamerApi.getStreamerTimeSeries.mockImplementation(async (range) => ({
+      data: [{ date: "2025-12-01", totalHours: range === "7d" ? 7 : 30, sessionCount: 1 }],
+      range: range ?? "30d",
+      granularity: "day",
+    }));
+    const { result, rerender } = renderHook(
+      ({ range }: { range: "7d" | "30d" }) => useTimeSeriesData(range, "day"),
+      { wrapper, initialProps: { range: "7d" as "7d" | "30d" } }
+    );
+    await waitFor(() => expect(result.current.data[0]?.totalHours).toBe(7));
+    rerender({ range: "30d" });
+    await waitFor(() => expect(result.current.data[0]?.totalHours).toBe(30));
+    rerender({ range: "7d" });
+    await waitFor(() => expect(result.current.data[0]?.totalHours).toBe(7));
+    // 7d 只抓一次（切回命中 staleTime 內快取），30d 一次
+    expect(mockedStreamerApi.getStreamerTimeSeries).toHaveBeenCalledTimes(2);
   });
 });

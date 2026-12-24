@@ -21,7 +21,7 @@ import {
   useTimeSeriesData,
   useHeatmapData,
   useSubscriptionTrendData,
-  markBootstrapSeeded,
+  streamerDashboardKeys,
   type ChartRange,
   type ChartGranularity,
 } from "@/features/streamer-dashboard/hooks/useChartData";
@@ -30,7 +30,7 @@ import { authLogger } from "@/lib/logger";
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
-import { useSWRConfig } from "swr";
+import { useQueryClient } from "@tanstack/react-query";
 import { fetchWithRefresh } from "@/lib/api/httpClient";
 import type {
   HeatmapResponse,
@@ -76,7 +76,7 @@ export default function StreamerDashboard() {
   const [error, setError] = useState("");
   const router = useRouter();
   const { logout, user: authUser, loading: authLoading, authUnknown } = useAuthSession();
-  const { mutate } = useSWRConfig();
+  const queryClient = useQueryClient();
 
   const [chartRange, setChartRange] = useState<ChartRange>("30d");
   const [granularity, setGranularity] = useState<ChartGranularity>("day");
@@ -85,7 +85,6 @@ export default function StreamerDashboard() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const [bootstrapLoaded, setBootstrapLoaded] = useState(false);
-  const [bootstrapSummary, setBootstrapSummary] = useState<StreamerSummary | null>(null);
   const canFetch = !!user && bootstrapLoaded;
 
   const timeSeries = useTimeSeriesData(chartRange, granularity, canFetch);
@@ -158,7 +157,7 @@ export default function StreamerDashboard() {
       setBootstrapLoaded(false);
       try {
         // 第 6 輪審查 DB：首次載入加逾時（route handler 上游 10 秒 + 緩衝），
-        // 逾時走下方 catch 的降級路徑，由各圖表 SWR 自行重抓，不卡住整頁。
+        // 逾時走下方 catch 的降級路徑，由各圖表 query 自行重抓，不卡住整頁。
         const response = await fetchWithRefresh(`/api/streamer/dashboard`, {
           credentials: "include",
           signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
@@ -177,32 +176,31 @@ export default function StreamerDashboard() {
 
         if (cancelled) return;
 
-        setBootstrapSummary(data.summary ?? null);
-        mutate(
-          `/api/streamer/time-series/${bootstrapChartRange}/${bootstrapGranularity}`,
-          data.timeSeries.data,
-          false
+        // 第 6 輪審查 UH：setQueryData 預填寫入新鮮時間戳，staleTime
+        // 30 秒內各 hook 掛載不重抓（取代 SWR bootstrapSeededAt 補丁）；
+        // summary 一併預填，不再由 StreamSummaryCards 自抓重複請求。
+        if (data.summary) {
+          queryClient.setQueryData(
+            streamerDashboardKeys.summary(bootstrapChartRange),
+            data.summary
+          );
+        }
+        queryClient.setQueryData(
+          streamerDashboardKeys.timeSeries(bootstrapChartRange, bootstrapGranularity),
+          data.timeSeries.data
         );
-        mutate(`/api/streamer/heatmap/${bootstrapChartRange}`, data.heatmap, false);
-        mutate(
-          `/api/streamer/subscription-trend/${bootstrapSubsRange}`,
-          data.subscriptionTrend,
-          false
+        queryClient.setQueryData(streamerDashboardKeys.heatmap(bootstrapChartRange), data.heatmap);
+        queryClient.setQueryData(
+          streamerDashboardKeys.subscriptionTrend(bootstrapSubsRange),
+          data.subscriptionTrend
         );
-        // 第 6 輪審查 HX：標記預填鍵，hook 掛載時跳過重驗證
-        markBootstrapSeeded([
-          `/api/streamer/time-series/${bootstrapChartRange}/${bootstrapGranularity}`,
-          `/api/streamer/heatmap/${bootstrapChartRange}`,
-          `/api/streamer/subscription-trend/${bootstrapSubsRange}`,
-        ]);
         setBootstrapLoaded(true);
       } catch (err) {
         authLogger.warn("Dashboard bootstrap failed", err);
         if (!cancelled) {
           setBootstrapLoaded(true);
-          mutate(`/api/streamer/time-series/${bootstrapChartRange}/${bootstrapGranularity}`);
-          mutate(`/api/streamer/heatmap/${bootstrapChartRange}`);
-          mutate(`/api/streamer/subscription-trend/${bootstrapSubsRange}`);
+          // 降級：標記失效讓已啟用的各 query 自行重抓（含 summary）。
+          void queryClient.invalidateQueries({ queryKey: ["streamer"] });
         }
       }
     };
@@ -212,7 +210,7 @@ export default function StreamerDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [user, mutate]);
+  }, [user, queryClient]);
 
   if (loading) {
     return (
@@ -300,8 +298,7 @@ export default function StreamerDashboard() {
         {uiPrefs.showSummaryCards && (
           <div className="mb-8" data-testid="summary-section">
             <StreamSummaryCards
-              initialSummary={bootstrapSummary}
-              initialRange="30d"
+              enabled={canFetch}
               selectedRange={chartRange}
               onRangeChange={setChartRange}
             />

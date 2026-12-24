@@ -12,7 +12,7 @@ describe("queryClient", () => {
     expect(queryOptions?.refetchOnWindowFocus).toBe(false);
     expect(queryOptions?.refetchOnReconnect).toBe(true);
     expect(queryOptions?.refetchOnMount).toBe(false);
-    expect(mutationOptions?.retry).toBe(1);
+    expect(mutationOptions?.retry).toBe(0); // UH：POST 不自動重送
   });
 
   it("applies exponential retry delay with 30s cap", () => {

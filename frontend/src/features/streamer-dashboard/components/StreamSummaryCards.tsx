@@ -1,29 +1,27 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { getStreamerSummary, type StreamerSummary } from "@/lib/api/streamer";
+import { useStreamerSummary, type ChartRange } from "../hooks/useChartData";
 import { StatCard } from "./StatCard";
 import { DateRangePicker } from "./DateRangePicker";
-import { apiLogger } from "@/lib/logger";
 
-type DateRange = "7d" | "30d" | "90d";
+type DateRange = ChartRange;
 
 interface StreamSummaryCardsProps {
-  initialSummary?: StreamerSummary | null;
-  initialRange?: DateRange;
+  /** bootstrap 未結束時為 false：不自抓 summary，避免與 BFF 重複請求（UH）。 */
+  enabled?: boolean;
   selectedRange?: DateRange;
   onRangeChange?: (range: DateRange) => void;
 }
 
 export function StreamSummaryCards({
-  initialSummary = null,
-  initialRange = "30d",
+  enabled = true,
   selectedRange,
   onRangeChange,
 }: StreamSummaryCardsProps) {
   const t = useTranslations("streamer");
-  const [internalRange, setInternalRange] = useState<DateRange>(initialRange);
+  const [internalRange, setInternalRange] = useState<DateRange>("30d");
   const range = selectedRange ?? internalRange;
   const handleRangeChange = (nextRange: DateRange) => {
     if (onRangeChange) {
@@ -32,41 +30,11 @@ export function StreamSummaryCards({
     }
     setInternalRange(nextRange);
   };
-  const [summary, setSummary] = useState<StreamerSummary | null>(initialSummary);
-  const [loading, setLoading] = useState(!initialSummary);
-  const appliedInitialRef = useRef<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const fetchSummary = async () => {
-      if (initialSummary && range === initialRange && appliedInitialRef.current !== initialRange) {
-        appliedInitialRef.current = initialRange;
-        setSummary(initialSummary);
-        setError(null); // SF：bootstrap 資料到達清掉先前自抓的錯誤
-        setLoading(false);
-        return;
-      }
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await getStreamerSummary(range);
-        // 第 6 輪審查 BH：快速切換範圍時舊回應不得覆蓋新範圍。
-        if (!cancelled) setSummary(data);
-      } catch (err) {
-        if (cancelled) return;
-        apiLogger.error("Failed to fetch summary:", err);
-        setError(err instanceof Error ? err.message : "Failed to load stats");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    fetchSummary();
-    return () => {
-      cancelled = true;
-    };
-  }, [range, initialSummary, initialRange]);
+  const { data: summary, error: queryError, isLoading } = useStreamerSummary(range, enabled);
+  // 停用中 query 的 isLoading 為 false；bootstrap 前（尚無預填資料）
+  // 自行顯示骨架，預填到達後直接顯示。
+  const loading = isLoading || (!enabled && !summary);
+  const error = queryError ? queryError.message || "Failed to load stats" : null;
 
   const getDays = (r: DateRange) => (r === "7d" ? "7" : r === "30d" ? "30" : "90");
 

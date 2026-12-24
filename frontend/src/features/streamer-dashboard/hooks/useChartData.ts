@@ -1,130 +1,105 @@
 /**
- * Chart Data Hooks using SWR
+ * Streamer Dashboard Data Hooks using React Query
  *
- * 使用 SWR 管理圖表資料獲取、快取和重新驗證
+ * 第 6 輪審查 UH：實況主儀表板由 SWR 遷移至 React Query，與 viewer
+ * 資料層統一。bootstrap 以 setQueryData 預填（寫入 dataUpdatedAt），
+ * staleTime 30 秒內掛載不重抓，取代舊 SWR 的 bootstrapSeededAt 補丁。
  */
 
-import useSWR from "swr";
+import { useQuery } from "@tanstack/react-query";
 import {
+  getStreamerSummary,
   getStreamerTimeSeries,
   getStreamerHeatmap,
   getStreamerSubscriptionTrend,
 } from "@/lib/api/streamer";
 import type {
+  StreamerSummary,
   TimeSeriesDataPoint,
-  HeatmapCell,
   HeatmapResponse,
   SubscriptionTrendResponse,
-  SubscriptionDataPoint,
 } from "@/lib/api/streamer";
 import { chartLogger } from "@/lib/logger";
 
 export type ChartRange = "7d" | "30d" | "90d";
-
-// 第 6 輪審查 HX：bootstrap 以 mutate(key, data, false) 預填不會寫入
-// SWR 的 FETCH 時間戳，dedupingInterval 擋不到掛載重驗證，預填等於
-// 失效。記錄預填時間，30 秒內的鍵跳過掛載重驗證；其他區間/粒度
-// 維持 HR 行為（掛載重驗證）。
-const bootstrapSeededAt = new Map<string, number>();
-
-export function markBootstrapSeeded(keys: string[]): void {
-  const now = Date.now();
-  for (const key of keys) bootstrapSeededAt.set(key, now);
-}
-
-// 第 6 輪審查 HZ：SWR 預設錯誤重試不限次數、不看狀態碼。
-// 永久性 4xx 不重試；429 依 Retry-After 延後；其他最多 3 次。
-type ChartErrorRetryOpts = { retryCount: number; dedupe?: boolean };
-type ChartErrorRetry = (
-  error: unknown,
-  key: string,
-  config: unknown,
-  revalidate: (opts: ChartErrorRetryOpts) => void,
-  opts: ChartErrorRetryOpts
-) => void;
-
-// SWR 呼叫時 retryCount 從 1 起算（ID）
-const chartOnErrorRetry: ChartErrorRetry = (error, _key, _config, revalidate, opts) => {
-  const { retryCount } = opts;
-  const { status, retryAfterMs } = (error ?? {}) as {
-    status?: unknown;
-    retryAfterMs?: unknown;
-  };
-  if (status === 400 || status === 401 || status === 403 || status === 404) return;
-  if (retryCount > 3) return;
-  const delay =
-    status === 429
-      ? typeof retryAfterMs === "number" && retryAfterMs > 0
-        ? retryAfterMs
-        : 60_000
-      : Math.min(5_000 * 2 ** (retryCount - 1), 30_000);
-  setTimeout(() => revalidate({ ...opts }), delay);
-};
-
-function shouldRevalidateIfStale(key: string | null): boolean {
-  if (!key) return true;
-  const seededAt = bootstrapSeededAt.get(key);
-  return !(seededAt !== undefined && Date.now() - seededAt < 30_000);
-}
 export type ChartGranularity = "day" | "week";
 
+/** 儀表板 query key；page bootstrap 預填與各 hook 共用同一組。 */
+export const streamerDashboardKeys = {
+  summary: (range: ChartRange) => ["streamer", "summary", range] as const,
+  timeSeries: (range: ChartRange, granularity: ChartGranularity) =>
+    ["streamer", "time-series", range, granularity] as const,
+  heatmap: (range: ChartRange) => ["streamer", "heatmap", range] as const,
+  subscriptionTrend: (range: ChartRange) => ["streamer", "subscription-trend", range] as const,
+};
+
+// 第 6 輪審查 UH：4xx（含 429）不重試——429 依 Retry-After 等待會
+// 長時間卡住圖表，且舊 SWR 三次退避對重查詢過重；其他錯誤最多重試一次
+// （failureCount 從 0 起算）。
+export function shouldRetryDashboardQuery(failureCount: number, error: unknown): boolean {
+  const { status } = (error ?? {}) as { status?: unknown };
+  if (typeof status === "number" && status >= 400 && status < 500) return false;
+  return failureCount < 1;
+}
+
+// 全域 queryClient refetchOnMount:false；圖表覆寫 true，讓非 bootstrap
+// 預填的區間/粒度在 stale（30 秒）後掛載重驗證（HR 行為），預填鍵
+// 因 setQueryData 寫入新鮮時間戳而跳過（HX 行為）。
+const dashboardQueryOptions = {
+  staleTime: 30_000,
+  refetchOnMount: true,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: true,
+  retry: shouldRetryDashboardQuery,
+} as const;
+
 /**
- * 使用 SWR 獲取時間序列資料
+ * 開台統計總覽。enabled=false（bootstrap 未結束）時不抓，避免與
+ * bootstrap BFF 重複請求同一份 30d summary。
  */
+export function useStreamerSummary(range: ChartRange, enabled = true) {
+  return useQuery<StreamerSummary>({
+    queryKey: streamerDashboardKeys.summary(range),
+    queryFn: () => getStreamerSummary(range),
+    enabled,
+    ...dashboardQueryOptions,
+  });
+}
+
 export function useTimeSeriesData(
   range: ChartRange,
   granularity: ChartGranularity,
   enabled = true
 ) {
-  const key = enabled ? `/api/streamer/time-series/${range}/${granularity}` : null;
-  const { data, error, isLoading, mutate } = useSWR<TimeSeriesDataPoint[]>(
-    key,
-    async () => {
+  const { data, error, isLoading, refetch } = useQuery<TimeSeriesDataPoint[]>({
+    queryKey: streamerDashboardKeys.timeSeries(range, granularity),
+    queryFn: async () => {
       chartLogger.debug("Fetching time series data", { range, granularity });
       const response = await getStreamerTimeSeries(range, granularity);
       return response.data;
     },
-    {
-      revalidateOnFocus: false,
-      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
-      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
-      revalidateIfStale: shouldRevalidateIfStale(key),
-      revalidateOnReconnect: true,
-      dedupingInterval: 30000, // 30秒內不重複請求
-      onErrorRetry: chartOnErrorRetry,
-    }
-  );
+    enabled,
+    ...dashboardQueryOptions,
+  });
 
   return {
     data: Array.isArray(data) ? data : [],
     error: error?.message || null,
     isLoading,
-    refresh: mutate,
+    refresh: refetch,
   };
 }
 
-/**
- * 使用 SWR 獲取熱力圖資料
- */
 export function useHeatmapData(range: ChartRange, enabled = true) {
-  const key = enabled ? `/api/streamer/heatmap/${range}` : null;
-  const { data, error, isLoading, mutate } = useSWR<HeatmapResponse>(
-    key,
-    async () => {
+  const { data, error, isLoading, refetch } = useQuery<HeatmapResponse>({
+    queryKey: streamerDashboardKeys.heatmap(range),
+    queryFn: async () => {
       chartLogger.debug("Fetching heatmap data", { range });
-      const response = await getStreamerHeatmap(range);
-      return response;
+      return getStreamerHeatmap(range);
     },
-    {
-      revalidateOnFocus: false,
-      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
-      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
-      revalidateIfStale: shouldRevalidateIfStale(key),
-      revalidateOnReconnect: true,
-      dedupingInterval: 30000,
-      onErrorRetry: chartOnErrorRetry,
-    }
-  );
+    enabled,
+    ...dashboardQueryOptions,
+  });
 
   return {
     data: data?.data || [],
@@ -132,32 +107,20 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
     minValue: data?.minValue || 0,
     error: error?.message || null,
     isLoading,
-    refresh: mutate,
+    refresh: refetch,
   };
 }
 
-/**
- * 使用 SWR 獲取訂閱趨勢資料
- */
 export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
-  const key = enabled ? `/api/streamer/subscription-trend/${range}` : null;
-  const { data, error, isLoading, mutate } = useSWR<SubscriptionTrendResponse>(
-    key,
-    async () => {
+  const { data, error, isLoading, refetch } = useQuery<SubscriptionTrendResponse>({
+    queryKey: streamerDashboardKeys.subscriptionTrend(range),
+    queryFn: async () => {
       chartLogger.debug("Fetching subscription trend data", { range });
-      const response = await getStreamerSubscriptionTrend(range);
-      return response;
+      return getStreamerSubscriptionTrend(range);
     },
-    {
-      revalidateOnFocus: false,
-      // HR：非 bootstrap 預填的區間/粒度掛載重驗證；HX：預填鍵
-      // 30 秒內跳過，避免 bootstrap 後重打三支重查詢。
-      revalidateIfStale: shouldRevalidateIfStale(key),
-      revalidateOnReconnect: true,
-      dedupingInterval: 30000,
-      onErrorRetry: chartOnErrorRetry,
-    }
-  );
+    enabled,
+    ...dashboardQueryOptions,
+  });
 
   return {
     data: data?.data || [],
@@ -167,6 +130,6 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     minDataDays: data?.minDataDays ?? 7,
     error: error?.message || null,
     isLoading,
-    refresh: mutate,
+    refresh: refetch,
   };
 }

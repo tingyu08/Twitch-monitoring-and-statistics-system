@@ -92,7 +92,7 @@ Backend Patterns
 
 Frontend Patterns
 - Data access lives under `frontend/src/lib/api` and uses `httpClient`.
-- Prefer SWR for data fetching in UI; keep fetch logic in `lib/api` modules.
+- Prefer React Query (`@tanstack/react-query`) for data fetching in UI; keep fetch logic in `lib/api` modules.
 - For UI tests, use Testing Library best practices and Playwright role-based selectors.
 - For Next.js routing, place pages in `frontend/src/app` and keep shared UI in `components/`.
 - Route handlers live in `app/**/route.ts`; keep them server-only (no `use client`).

@@ -41,6 +41,12 @@ jest.mock("@/features/auth/AuthContext", () => ({
   }),
 }));
 
+const mockQueryClient = { setQueryData: jest.fn(), invalidateQueries: jest.fn() };
+jest.mock("@tanstack/react-query", () => ({
+  ...jest.requireActual("@tanstack/react-query"),
+  useQueryClient: () => mockQueryClient,
+}));
+
 jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useTimeSeriesData: () => ({ data: [], isLoading: false, error: null, refresh: jest.fn() }),
   useHeatmapData: () => ({
@@ -59,6 +65,17 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
     minDataDays: 7,
     isEstimated: false,
   }),
+  streamerDashboardKeys: {
+    summary: (range: string) => ["streamer", "summary", range],
+    timeSeries: (range: string, granularity: string) => [
+      "streamer",
+      "time-series",
+      range,
+      granularity,
+    ],
+    heatmap: (range: string) => ["streamer", "heatmap", range],
+    subscriptionTrend: (range: string) => ["streamer", "subscription-trend", range],
+  },
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({

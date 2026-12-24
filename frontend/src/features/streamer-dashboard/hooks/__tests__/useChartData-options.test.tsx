@@ -1,107 +1,81 @@
 /**
- * 第 6 輪審查 HT：HR 回歸測試——圖表 hook 不可設 revalidateIfStale:false，
- * 否則非 30d 區間在 SPA 工作階段內永遠不重驗證。
+ * 第 6 輪審查 UH：SWR→React Query 後的選項回歸測試——
+ * 圖表 query 必須覆寫全域 refetchOnMount:false（HR：stale 後掛載重驗證；
+ * bootstrap 預填鍵靠 setQueryData 的新鮮時間戳 + staleTime 跳過，HX），
+ * retry 為 4xx（含 429）不重試、其他最多一次（取代 HZ 的 SWR 三次退避）。
  */
 import { renderHook } from "@testing-library/react";
-import useSWR from "swr";
-import { useTimeSeriesData, useHeatmapData, useSubscriptionTrendData } from "../useChartData";
+import { useQuery } from "@tanstack/react-query";
+import {
+  useTimeSeriesData,
+  useHeatmapData,
+  useSubscriptionTrendData,
+  useStreamerSummary,
+  shouldRetryDashboardQuery,
+} from "../useChartData";
 
-jest.mock("swr", () => ({
-  __esModule: true,
-  default: jest.fn(() => ({
+jest.mock("@tanstack/react-query", () => ({
+  useQuery: jest.fn(() => ({
     data: undefined,
-    error: undefined,
+    error: null,
     isLoading: false,
-    mutate: jest.fn(),
+    refetch: jest.fn(),
   })),
 }));
 jest.mock("@/lib/api/streamer", () => ({
+  getStreamerSummary: jest.fn(),
   getStreamerTimeSeries: jest.fn(),
   getStreamerHeatmap: jest.fn(),
   getStreamerSubscriptionTrend: jest.fn(),
 }));
 
-const mockUseSWR = useSWR as jest.Mock;
+const mockUseQuery = useQuery as jest.Mock;
 
-describe("useChartData SWR options (HR)", () => {
+describe("useChartData React Query options (UH)", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it.each([
-    ["useTimeSeriesData", () => useTimeSeriesData("7d", "day")],
-    ["useHeatmapData", () => useHeatmapData("90d")],
-    ["useSubscriptionTrendData", () => useSubscriptionTrendData("7d")],
-  ])("%s does not disable stale revalidation", (_name, hook) => {
+    ["useStreamerSummary", () => useStreamerSummary("30d"), ["streamer", "summary", "30d"]],
+    [
+      "useTimeSeriesData",
+      () => useTimeSeriesData("7d", "day"),
+      ["streamer", "time-series", "7d", "day"],
+    ],
+    ["useHeatmapData", () => useHeatmapData("90d"), ["streamer", "heatmap", "90d"]],
+    [
+      "useSubscriptionTrendData",
+      () => useSubscriptionTrendData("7d"),
+      ["streamer", "subscription-trend", "7d"],
+    ],
+  ])("%s revalidates on mount when stale and uses dashboard retry", (_name, hook, queryKey) => {
     renderHook(hook as () => unknown);
-    const options = mockUseSWR.mock.calls[0][2];
-    expect(options.revalidateIfStale).toBe(true);
-    expect(options.dedupingInterval).toBe(30000);
+    const options = mockUseQuery.mock.calls[0][0];
+    expect(options.queryKey).toEqual(queryKey);
+    expect(options.refetchOnMount).toBe(true);
+    expect(options.staleTime).toBe(30_000);
+    expect(options.refetchOnWindowFocus).toBe(false);
+    expect(options.refetchOnReconnect).toBe(true);
+    expect(options.retry).toBe(shouldRetryDashboardQuery);
+  });
+
+  it("passes enabled through so bootstrap-pending queries do not fetch", () => {
+    renderHook(() => useStreamerSummary("30d", false));
+    expect(mockUseQuery.mock.calls[0][0].enabled).toBe(false);
+    renderHook(() => useHeatmapData("30d", false));
+    expect(mockUseQuery.mock.calls[1][0].enabled).toBe(false);
   });
 });
 
-describe("bootstrap seeded keys skip mount revalidation (HX)", () => {
-  it("seeded key gets revalidateIfStale=false, unseeded stays true", () => {
-    const { markBootstrapSeeded } = jest.requireActual(
-      "../useChartData"
-    ) as typeof import("../useChartData");
-    markBootstrapSeeded(["/api/streamer/heatmap/30d"]);
-    renderHook(() => useHeatmapData("30d"));
-    expect(mockUseSWR.mock.calls.at(-1)[2].revalidateIfStale).toBe(false);
-    renderHook(() => useHeatmapData("7d"));
-    expect(mockUseSWR.mock.calls.at(-1)[2].revalidateIfStale).toBe(true);
-  });
-});
-
-describe("chartOnErrorRetry (HZ/ID)", () => {
-  const getOnErrorRetry = () => {
-    renderHook(() => useHeatmapData("30d"));
-    return mockUseSWR.mock.calls.at(-1)[2].onErrorRetry as (
-      error: unknown,
-      key: string,
-      config: unknown,
-      revalidate: jest.Mock,
-      opts: { retryCount: number; dedupe?: boolean }
-    ) => void;
-  };
-
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  it.each([400, 401, 403, 404])("does not retry %s", (status) => {
-    const revalidate = jest.fn();
-    getOnErrorRetry()({ status }, "k", {}, revalidate, { retryCount: 1, dedupe: true });
-    jest.runAllTimers();
-    expect(revalidate).not.toHaveBeenCalled();
+describe("shouldRetryDashboardQuery (UH)", () => {
+  it.each([400, 401, 403, 404, 429])("does not retry %s", (status) => {
+    expect(shouldRetryDashboardQuery(0, { status })).toBe(false);
   });
 
-  it("429 waits retryAfterMs and preserves dedupe", () => {
-    const revalidate = jest.fn();
-    getOnErrorRetry()({ status: 429, retryAfterMs: 45_000 }, "k", {}, revalidate, {
-      retryCount: 1,
-      dedupe: true,
-    });
-    jest.advanceTimersByTime(44_999);
-    expect(revalidate).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1);
-    expect(revalidate).toHaveBeenCalledWith({ retryCount: 1, dedupe: true });
-  });
-
-  it("429 without retryAfterMs waits 60s", () => {
-    const revalidate = jest.fn();
-    getOnErrorRetry()({ status: 429 }, "k", {}, revalidate, { retryCount: 1 });
-    jest.advanceTimersByTime(59_999);
-    expect(revalidate).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1);
-    expect(revalidate).toHaveBeenCalled();
-  });
-
-  it("retries 5xx up to retryCount 3 then stops", () => {
-    const onErrorRetry = getOnErrorRetry();
-    const revalidate = jest.fn();
-    onErrorRetry({ status: 500 }, "k", {}, revalidate, { retryCount: 3, dedupe: true });
-    jest.runAllTimers();
-    expect(revalidate).toHaveBeenCalledTimes(1);
-    onErrorRetry({ status: 500 }, "k", {}, revalidate, { retryCount: 4, dedupe: true });
-    jest.runAllTimers();
-    expect(revalidate).toHaveBeenCalledTimes(1);
+  it("retries 5xx / network errors at most once", () => {
+    expect(shouldRetryDashboardQuery(0, { status: 500 })).toBe(true);
+    expect(shouldRetryDashboardQuery(1, { status: 500 })).toBe(false);
+    expect(shouldRetryDashboardQuery(0, new Error("network"))).toBe(true);
+    expect(shouldRetryDashboardQuery(1, new Error("network"))).toBe(false);
+    expect(shouldRetryDashboardQuery(0, null)).toBe(true);
   });
 });

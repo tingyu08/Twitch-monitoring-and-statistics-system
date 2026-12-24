@@ -7,7 +7,13 @@ import StreamerDashboard from "../page";
 const mockPush = jest.fn();
 const mockPrefetch = jest.fn();
 const mockLogout = jest.fn();
-const mockMutate = jest.fn();
+const mockSetQueryData = jest.fn();
+const mockInvalidateQueries = jest.fn();
+// useQueryClient 須回穩定物件，否則 page bootstrap effect 反覆重跑
+const mockQueryClient = {
+  setQueryData: mockSetQueryData,
+  invalidateQueries: mockInvalidateQueries,
+};
 const mockWarn = jest.fn();
 const mockTogglePreference = jest.fn();
 
@@ -45,8 +51,9 @@ jest.mock("@/features/auth/AuthContext", () => ({
   useAuthSession: () => ({ logout: mockLogout, loading: mockAuthLoading, user: mockAuthUser }),
 }));
 
-jest.mock("swr", () => ({
-  useSWRConfig: () => ({ mutate: mockMutate }),
+jest.mock("@tanstack/react-query", () => ({
+  ...jest.requireActual("@tanstack/react-query"),
+  useQueryClient: () => mockQueryClient,
 }));
 
 jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
@@ -57,7 +64,17 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useTimeSeriesData: () => mockTimeSeries,
   useHeatmapData: () => mockHeatmap,
   useSubscriptionTrendData: () => mockSubscriptionTrend,
-  markBootstrapSeeded: jest.fn(),
+  streamerDashboardKeys: {
+    summary: (range: string) => ["streamer", "summary", range],
+    timeSeries: (range: string, granularity: string) => [
+      "streamer",
+      "time-series",
+      range,
+      granularity,
+    ],
+    heatmap: (range: string) => ["streamer", "heatmap", range],
+    subscriptionTrend: (range: string) => ["streamer", "subscription-trend", range],
+  },
 }));
 
 jest.mock("@/lib/logger", () => ({
@@ -69,10 +86,10 @@ jest.mock("@/components", () => ({
 }));
 
 jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => ({
-  StreamSummaryCards: ({ selectedRange, onRangeChange, initialSummary }: any) => (
+  StreamSummaryCards: ({ selectedRange, onRangeChange, enabled }: any) => (
     <div data-testid="summary-cards">
       <span>{selectedRange}</span>
-      <span>{initialSummary?.streamCount ?? "no-summary"}</span>
+      <span>{enabled ? "summary-enabled" : "summary-disabled"}</span>
       <button type="button" onClick={() => onRangeChange("7d")}>
         range-7d
       </button>
@@ -241,7 +258,18 @@ describe("StreamerDashboardPage", () => {
       expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
     });
 
-    expect(mockMutate).toHaveBeenCalledWith("/api/streamer/time-series/30d/day", [{ x: 1 }], false);
+    // UH：bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
+    expect(mockSetQueryData).toHaveBeenCalledWith(
+      ["streamer", "time-series", "30d", "day"],
+      [{ x: 1 }]
+    );
+    expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "summary", "30d"], {
+      streamCount: 5,
+    });
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getByText("summary-enabled")).toBeInTheDocument();
+    });
     expect(screen.getByTestId("summary-cards")).toBeInTheDocument();
     expect(screen.getByText("timeseries:day")).toBeInTheDocument();
     expect(screen.getByText("heatmap:30d")).toBeInTheDocument();
@@ -290,7 +318,8 @@ describe("StreamerDashboardPage", () => {
 
     await waitFor(() => {
       expect(mockWarn).toHaveBeenCalled();
-      expect(mockMutate).toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+      // UH：bootstrap 失敗降級，invalidate 讓各 query 自行重抓
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["streamer"] });
     });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "heatmap-error" })).toBeInTheDocument();
@@ -366,7 +395,12 @@ describe("StreamerDashboardPage", () => {
     render(<StreamerDashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText("no-summary")).toBeInTheDocument();
+      expect(screen.getByText("summary-enabled")).toBeInTheDocument();
+      // summary 為 null 時不預填，summary query 啟用後自行抓取
+      expect(mockSetQueryData).not.toHaveBeenCalledWith(
+        ["streamer", "summary", "30d"],
+        expect.anything()
+      );
     });
 
     // SF：bootstrap 完成前圖表顯示 loading，等完成後才出現空狀態
@@ -395,7 +429,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.queryByText("allHidden")).not.toBeInTheDocument();
   });
 
-  // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 SWR 自行重抓）
+  // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 query 自行重抓）
   it("aborts a hanging bootstrap after the timeout and falls back to per-chart fetching", async () => {
     let bootstrapSignal: AbortSignal | undefined;
     (global.fetch as jest.Mock).mockImplementationOnce(
@@ -408,17 +442,15 @@ describe("StreamerDashboardPage", () => {
 
     render(<StreamerDashboard />);
     await waitFor(() => expect(bootstrapSignal).toBeDefined());
-    expect(mockMutate).not.toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
 
     await act(async () => {
       jest.advanceTimersByTime(15_000);
     });
 
     await waitFor(() => {
-      expect(mockMutate).toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["streamer"] });
     });
-    expect(mockMutate).toHaveBeenCalledWith("/api/streamer/heatmap/30d");
-    expect(mockMutate).toHaveBeenCalledWith("/api/streamer/subscription-trend/30d");
     expect(mockWarn).toHaveBeenCalledWith("Dashboard bootstrap failed", expect.anything());
   });
 
@@ -447,10 +479,9 @@ describe("StreamerDashboardPage", () => {
       await Promise.resolve();
     });
 
-    expect(mockMutate).not.toHaveBeenCalledWith(
-      "/api/streamer/time-series/30d/day",
-      expect.anything(),
-      false
+    expect(mockSetQueryData).not.toHaveBeenCalledWith(
+      ["streamer", "time-series", "30d", "day"],
+      expect.anything()
     );
   });
 
@@ -472,7 +503,7 @@ describe("StreamerDashboardPage", () => {
     });
 
     expect(mockWarn).toHaveBeenCalled();
-    expect(mockMutate).not.toHaveBeenCalledWith("/api/streamer/time-series/30d/day");
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
   it("logs null userId when role mismatch user lacks viewerId", async () => {

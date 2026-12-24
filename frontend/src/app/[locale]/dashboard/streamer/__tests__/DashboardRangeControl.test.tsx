@@ -6,7 +6,13 @@ const mockPrefetch = jest.fn();
 const mockRouter = { push: mockPush, prefetch: mockPrefetch };
 
 const mockLogout = jest.fn();
-const mockMutate = jest.fn();
+const mockSetQueryData = jest.fn();
+const mockInvalidateQueries = jest.fn();
+// useQueryClient 須回穩定物件，否則 page bootstrap effect 反覆重跑
+const mockQueryClient = {
+  setQueryData: mockSetQueryData,
+  invalidateQueries: mockInvalidateQueries,
+};
 const mockAuthUser = {
   displayName: "Test Streamer",
   avatarUrl: "",
@@ -50,8 +56,9 @@ jest.mock("@/features/auth/AuthContext", () => ({
   }),
 }));
 
-jest.mock("swr", () => ({
-  useSWRConfig: () => ({ mutate: mockMutate }),
+jest.mock("@tanstack/react-query", () => ({
+  ...jest.requireActual("@tanstack/react-query"),
+  useQueryClient: () => mockQueryClient,
 }));
 
 jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => ({
@@ -81,6 +88,17 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useTimeSeriesData: (...args: unknown[]) => mockUseTimeSeriesData(...args),
   useHeatmapData: (...args: unknown[]) => mockUseHeatmapData(...args),
   useSubscriptionTrendData: (...args: unknown[]) => mockUseSubscriptionTrendData(...args),
+  streamerDashboardKeys: {
+    summary: (range: string) => ["streamer", "summary", range],
+    timeSeries: (range: string, granularity: string) => [
+      "streamer",
+      "time-series",
+      range,
+      granularity,
+    ],
+    heatmap: (range: string) => ["streamer", "heatmap", range],
+    subscriptionTrend: (range: string) => ["streamer", "subscription-trend", range],
+  },
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
