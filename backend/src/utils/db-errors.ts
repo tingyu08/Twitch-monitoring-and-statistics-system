@@ -112,7 +112,11 @@ const INFRASTRUCTURE_ERROR_CODES = new Set([
 export function isPoolAcquireTimeout(error: unknown): boolean {
   return (
     error instanceof Error &&
-    error.message.toLowerCase().includes("timeout exceeded when trying to connect")
+    (error.message.toLowerCase().includes("timeout exceeded when trying to connect") ||
+      // SG：新建連線逾時同樣在 BEGIN 前（完整句比對，不放寬）
+      error.message
+        .toLowerCase()
+        .includes("connection terminated due to connection timeout"))
   );
 }
 

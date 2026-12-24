@@ -78,7 +78,7 @@ const clearMessageData = async (
       INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
       VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId ?? null}::text, clock_timestamp(), clock_timestamp())
     `);
-  });
+  }, { maxWait: 6000, timeout: 15000 });
 
   // 第 6 輪審查 FK：訊息量最大（90 天），先在 tx 外分批刪，避免 FOR UPDATE
   // 鎖住 viewer 列期間卡住全站聊天/心跳 flush（它們 FOR SHARE 等這把鎖）。

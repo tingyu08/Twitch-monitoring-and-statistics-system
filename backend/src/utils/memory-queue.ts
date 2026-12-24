@@ -126,7 +126,9 @@ export class MemoryQueue<T = unknown> {
   }
 
   private scheduleRetry(job: QueueJob<T>): void {
-    const executeAt = Date.now() + this.retryDelayMs;
+    // SG：指數退避（比照 BullMQ），retries 已先遞增
+    const delay = this.retryDelayMs * 2 ** Math.max(0, job.retries - 1);
+    const executeAt = Date.now() + delay;
     const insertIndex = this.retryQueue.findIndex((retryItem) => retryItem.executeAt > executeAt);
 
     const retryItem = { executeAt, job };
@@ -555,7 +557,7 @@ export class MemoryQueue<T = unknown> {
         job.retries++;
         logger.info(
           "MemoryQueue",
-          `Job ${job.id} will retry (${job.retries}/${this.maxRetries}) in ${this.retryDelayMs}ms`
+          `Job ${job.id} will retry (${job.retries}/${this.maxRetries}) in ${this.retryDelayMs * 2 ** Math.max(0, job.retries - 1)}ms`
         );
         this.scheduleRetry(job);
       } else {

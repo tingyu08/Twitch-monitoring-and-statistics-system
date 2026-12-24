@@ -192,5 +192,17 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
 }
 
 export function startSyncSubscriptionsJob(): ScheduledTask {
-  return cron.schedule(SYNC_SUBSCRIPTIONS_CRON, runSyncSubscriptionsOnce);
+  const task = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, runSyncSubscriptionsOnce);
+  // SG：任務延遲 10 分鐘才註冊，00:10-00:20 UTC 重啟會錯過當天 cron
+  // 且無補跑；預設 cron 下，啟動落在 00:20-02:00 UTC 補跑一次
+  // （快照同日覆寫冪等）。
+  if (!process.env.SYNC_SUBSCRIPTIONS_CRON) {
+    const now = new Date();
+    const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+    if (utcMinutes >= 20 && utcMinutes < 120) {
+      logger.info("Jobs", "Sync Subscriptions 啟動補跑（可能錯過 00:20 UTC cron）");
+      void runSyncSubscriptionsOnce();
+    }
+  }
+  return task;
 }

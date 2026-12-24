@@ -616,9 +616,11 @@ export class RevenueService {
               "RevenueService",
               `同步超時 (${SUBSCRIPTION_SYNC.MAX_TIME_MS}ms)，目前已獲取 ${result.total} 筆`
             );
-            // OY：超時多為訂閱數決定性過大，佇列重試只會重打 API
-            throw new NonRetryableError(
-              `SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved ${result.total} subscriptions before timeout.`
+            // SG：總時長超限也可能是 Twitch 暫時變慢，丟 TimeoutError
+            // 讓佇列退避重試；訂閱數超限仍 NonRetryable
+            throw new TimeoutError(
+              `SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved ${result.total} subscriptions before timeout.`,
+              SUBSCRIPTION_SYNC.MAX_TIME_MS
             );
           }
         }

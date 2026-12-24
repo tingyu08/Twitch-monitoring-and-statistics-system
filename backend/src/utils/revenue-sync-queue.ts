@@ -52,12 +52,13 @@ interface RevenueSyncQueueAdapter {
 class MemoryRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
   private queue = new MemoryQueue<RevenueSyncJobData>({
     concurrency: 2,
-    maxRetries: 2,
+    // SG：與 BullMQ attempts 8 / 30s 指數退避對齊（約 1 小時）
+    maxRetries: 7,
     // 第 5 輪審查 AN：50 會讓第 51 位之後的實況主每天被跳過（且 findMany
     // 無 orderBy，大概同一批人）。記憶體佇列只是 Redis 不可用時的 fallback，
     // 上限放寬到與 BullMQ 路徑同級。
     maxQueueSize: Number(process.env.REVENUE_MEMORY_QUEUE_MAX_SIZE || 500),
-    retryDelayMs: 10000,
+    retryDelayMs: 30000,
   });
 
   process(processor: QueueProcessor): void {
