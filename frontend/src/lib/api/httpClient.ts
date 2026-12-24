@@ -163,6 +163,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(10_000), // SZ
         });
         if (response.ok) {
           lastRefreshSuccessAt = Date.now();
@@ -285,7 +286,7 @@ export async function httpClient<T = any>(
       if (refreshed === "ok") {
         ({ response, data } = await attempt());
       } else if (refreshed === "transient" || refreshed === "rateLimited") {
-        throw new HttpClientError("Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503, lastRefreshRetryAfterMs);
+        throw new HttpClientError(refreshed === "rateLimited" ? resolveErrorMessage(null, 429) : "Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503, lastRefreshRetryAfterMs);
       }
     }
 
