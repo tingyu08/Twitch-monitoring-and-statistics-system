@@ -68,11 +68,19 @@ const MIN_BACKOFF_TICK_MS = 1000;
  * 第 6 輪審查 CH N1：429 退避截止時間（epoch ms）；非 429 回 null。
  * 由 query state 推算（errorUpdatedAt + Retry-After），不另存狀態，多個 observer 一致。
  */
+// TV：429 截止時間存模組變數，socket setQueryData 清掉 error 也不取消退避
+let channelsRateLimitedUntil = 0;
+export function resetChannelsRateLimitForTests(): void {
+  channelsRateLimitedUntil = 0;
+}
 function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | null {
-  if (!(error instanceof HttpClientError) || error.status !== 429) {
-    return null;
+  if (error instanceof HttpClientError && error.status === 429) {
+    channelsRateLimitedUntil = Math.max(
+      channelsRateLimitedUntil,
+      errorUpdatedAt + (error.retryAfterMs ?? CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS)
+    );
   }
-  return errorUpdatedAt + (error.retryAfterMs ?? CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS);
+  return channelsRateLimitedUntil > Date.now() ? channelsRateLimitedUntil : null;
 }
 
 /**

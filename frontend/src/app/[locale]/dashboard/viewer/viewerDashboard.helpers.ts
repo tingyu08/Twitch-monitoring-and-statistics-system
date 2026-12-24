@@ -129,8 +129,16 @@ export function applyStreamOnlineUpdate(
     gameName?: string;
   }
 ) {
-  const nextViewerCount = data.viewerCount ?? ch.viewerCount;
-  const nextCurrentViewerCount = data.viewerCount ?? ch.currentViewerCount ?? 0;
+  // TV：推播沒帶觀眾數且非同場直播時設 null（尚未取得快照），不沿用舊值
+  const sameStream =
+    ch.isLive &&
+    (!data.startedAt ||
+      data.startedAt === ch.currentStreamStartedAt ||
+      data.startedAt === ch.streamStartedAt);
+  const nextViewerCount =
+    data.viewerCount ?? (sameStream ? ch.viewerCount : null);
+  const nextCurrentViewerCount =
+    data.viewerCount ?? (sameStream ? ch.currentViewerCount : undefined);
   const nextTitle = data.title || ch.currentTitle;
   const nextGame = data.gameName || ch.currentGameName;
   const nextStartedAt =
@@ -157,7 +165,8 @@ export function applyStreamOnlineUpdate(
     currentGameName: nextGame,
     currentViewerCount: nextCurrentViewerCount,
     currentStreamStartedAt: nextStartedAt,
-    viewerCountAt: data.viewerCount !== undefined ? Date.now() : ch.viewerCountAt,
+    viewerCountAt:
+      data.viewerCount !== undefined ? Date.now() : sameStream ? ch.viewerCountAt : undefined,
   };
 }
 

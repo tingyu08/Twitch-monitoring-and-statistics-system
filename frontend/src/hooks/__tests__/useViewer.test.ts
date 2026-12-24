@@ -15,6 +15,7 @@ import {
   CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS,
   CHANNELS_POLL_INTERVAL_MS,
   mergeFollowedChannels,
+  resetChannelsRateLimitForTests,
   useChannelDetail,
   useChannels,
 } from "../useViewer";
@@ -152,6 +153,7 @@ describe("mergeFollowedChannels", () => {
 describe("viewer hooks", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetChannelsRateLimitForTests(); // TV
   });
 
   it("useChannels uses fresh numeric values over existing cache (KW)", async () => {

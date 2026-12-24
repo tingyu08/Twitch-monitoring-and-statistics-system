@@ -212,8 +212,8 @@ describe("viewerDashboard.helpers", () => {
       const updated = applyStreamOnlineUpdate(channel, {});
 
       expect(updated.isLive).toBe(true);
-      expect(updated.viewerCount).toBe(5);
-      expect(updated.currentViewerCount).toBe(0);
+      expect(updated.viewerCount).toBeNull(); // TV：未帶觀眾數不沿用舊值
+      expect(updated.currentViewerCount).toBeUndefined();
       expect(updated.currentTitle).toBe("Old");
       expect(updated.currentGameName).toBe("OldGame");
       expect(updated.streamStartedAt).toBe("2026-01-01T12:00:00.000Z");
