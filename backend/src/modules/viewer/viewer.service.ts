@@ -550,7 +550,7 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         COALESCE(c."isLive", vcs."isLive") AS "isLive",
         COALESCE(c."currentViewerCount", vcs."viewerCount") AS "viewerCount",
         COALESCE(c."currentStreamStartedAt", vcs."streamStartedAt") AS "streamStartedAt",
-        vcs."lastWatched",
+        GREATEST(l."lastWatchedAt", vcs."lastWatched") AS "lastWatched",
         GREATEST(
           COALESCE(l."totalWatchTimeMinutes", 0),
           COALESCE(dw."dailyWatchMin", 0),

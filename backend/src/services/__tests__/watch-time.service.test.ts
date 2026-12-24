@@ -33,6 +33,7 @@ function setupTxMock(eligible = true) {
     streamSession: prisma.streamSession,
     viewerChannelMessage: prisma.viewerChannelMessage,
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
+    viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue(eligible ? [{ id: "viewer-1" }] : []),
     $executeRaw: jest.fn(async (sql: { strings: string[]; values: unknown[] }) => {
       if (JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")) {

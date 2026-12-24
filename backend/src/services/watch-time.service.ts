@@ -8,6 +8,7 @@
 import { prisma } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 import { logger } from "../utils/logger";
+import { lockViewerWrites } from "../utils/viewer-write-lock";
 
 // 配置常數
 const PRE_MESSAGE_BUFFER_MIN = 5; // 第一則訊息前保守回推 5 分鐘
@@ -204,6 +205,7 @@ export async function updateViewerWatchTime(
     // 與推算秒數寫回 daily 列。
     let totalWatchSeconds = 0;
     await prisma.$transaction(async (tx) => {
+      await lockViewerWrites(tx, [viewerId]); // SX
       const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id FROM viewers
         WHERE id = ${viewerId}::text
@@ -301,6 +303,10 @@ export async function updateViewerWatchTime(
     const watchSecondsExpr = clearMarker
       ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
       : Prisma.sql`excluded."watchSeconds"`;
+      const prevDaily = await tx.viewerChannelDailyStat.findFirst({
+        where: { viewerId, channelId, date: dayStart },
+        select: { watchSeconds: true, source: true },
+      });
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_daily_stats
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
@@ -311,6 +317,19 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
+      // SX：訊息路徑下修 daily 時同步下修 lifetime 與摘要
+      if (!clearMarker && prevDaily && prevDaily.source !== "extension" && totalWatchSecondsRounded < prevDaily.watchSeconds) {
+        for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
+          const col = table.endsWith("lifetime_stats") ? "totalWatchTimeMinutes" : "totalWatchMin";
+          await tx.$executeRaw(Prisma.sql`
+            UPDATE ${Prisma.raw(table)} SET ${Prisma.raw(`"${col}"`)} = COALESCE((
+              SELECT FLOOR(SUM("watchSeconds") / 60)::integer FROM viewer_channel_daily_stats
+              WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+            ), 0)
+            WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+          `);
+        }
+      }
     }, { maxWait: 6000, timeout: 15000 });
 
     if (WATCH_TIME_DEBUG_LOGS) {
