@@ -31,6 +31,7 @@ case "$1 $2" in
   "inspect -f")
     case "$3" in
       *ExitCode*) echo "137 3"; exit 0 ;;
+      *Image*) echo "sha256:oldimage"; exit 0 ;; # TM
     esac
     n=$(cat "$FAKE_LOG.n" 2>/dev/null || echo 0)
     [ "${FAKE_RESTART:-0}" = 1 ] && n=$((n + 1)) && echo "$n" >"$FAKE_LOG.n"
@@ -169,6 +170,8 @@ run_entry
 check "migration 未套用 exit 非 0" '[ "$rc" != 0 ]'
 check "migration 未套用不 compose up" '! grep -q "^compose up" "$FAKE_LOG"'
 check "migration 未套用 src 還原" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "TM migration 中止還原 latest 標籤" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
+check "TM previous 取執行中容器映像" 'grep -q "^tag sha256:oldimage twitch-backend:previous" "$FAKE_LOG"'
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES 項失敗"
