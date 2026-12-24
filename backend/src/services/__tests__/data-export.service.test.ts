@@ -25,6 +25,9 @@ jest.mock("../../db/prisma", () => ({
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
     },
+    userFollow: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   },
 }));
 
@@ -981,6 +984,9 @@ describe("DataExportService", () => {
       const lifetimeSpy = jest
         .spyOn(service as any, "generateLifetimeStatsJson")
         .mockResolvedValue(undefined);
+      const followsSpy = jest
+        .spyOn(service as any, "generateFollowsJson")
+        .mockResolvedValue(undefined);
       const dailySpy = jest
         .spyOn(service as any, "generateDailyStatsFiles")
         .mockResolvedValue(undefined);
@@ -996,6 +1002,7 @@ describe("DataExportService", () => {
       expect(jsonSpy).toHaveBeenCalledTimes(1);
       expect(auditSpy).toHaveBeenCalledTimes(1);
       expect(lifetimeSpy).toHaveBeenCalledTimes(1);
+      expect(followsSpy).toHaveBeenCalledTimes(1);
       expect(dailySpy).toHaveBeenCalledTimes(1);
       expect(messageSpy).toHaveBeenCalledTimes(1);
       expect(readmeSpy).toHaveBeenCalledTimes(1);

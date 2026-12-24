@@ -18,6 +18,7 @@ import { viewerMessageRepository } from "../modules/viewer/viewer-message.reposi
 import { webSocketGateway } from "./websocket.gateway";
 import { dataExportService } from "./data-export.service";
 import { cacheManager } from "../utils/cache-manager";
+import { CacheTags } from "../constants";
 import * as fs from "fs";
 
 // 冷靜期天數
@@ -432,6 +433,15 @@ export class AccountDeletionService {
           select: { id: true },
         });
         if (streamerChannels.length > 0) {
+          // TG：其他觀眾摘要列存有本頻道 displayName/avatarUrl，streamerId
+          // 設 null 後讀取端 COALESCE 會退回舊值，須一併改回頻道名與空頭像
+          await tx.$executeRaw(Prisma.sql`
+            UPDATE viewer_channel_summary vcs
+            SET "displayName" = c."channelName", "avatarUrl" = ''
+            FROM channels c
+            WHERE vcs."channelId" = c.id
+              AND vcs."channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
+          `);
           await tx.channelDailyStat.updateMany({
             where: { channelId: { in: streamerChannels.map((c) => c.id) } },
             data: { subsTotal: null, subsDelta: null },
@@ -624,6 +634,10 @@ export class AccountDeletionService {
     // 放在 revoke（外部網路）之前，不被其延遲拖住。
     try {
       await cacheManager.invalidateTag(`viewer:${viewerId}`);
+      // TG：他人摘要列已 scrub，列表快取也要失效
+      if (result.streamerAnonymized) {
+        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+      }
       if (result.streamerAnonymized && streamer) {
         await cacheManager.invalidateTag(`streamer:${streamer.id}`);
       }

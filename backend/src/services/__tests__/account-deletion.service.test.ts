@@ -565,6 +565,15 @@ describe("AccountDeletionService", () => {
       // 第 6 輪審查 FG：個人統計快取一併失效（viewer + streamer tag）
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${viewerId}`);
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:streamer-1");
+      // TG：他人摘要列 scrub 後失效列表快取，且 tx 內有 scrub UPDATE
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+      expect(tx.$executeRaw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          strings: expect.arrayContaining([
+            expect.stringContaining("UPDATE viewer_channel_summary"),
+          ]),
+        })
+      );
       // 第 6 輪 AW：匿名化後同步刪除 by-id、numeric、舊/匿名 twitch key
       expect(refreshViewerAuthSnapshot).toHaveBeenCalledWith(viewerId, [
         "twitch-123",

@@ -93,6 +93,21 @@ export async function getMe(): Promise<UserInfo> {
   return user;
 }
 
+// TG：登出補撤銷未完成時不可直接進登入流程，否則 login route 清掉
+// refresh cookie 後舊 session 永遠撤銷不了。成功才清旗標放行。
+export async function prepareLoginRedirect(): Promise<boolean> {
+  if (typeof window === "undefined" || localStorage.getItem("logout_pending") !== "true") {
+    return true;
+  }
+  try {
+    await logout();
+    localStorage.removeItem("logout_pending");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function logout(): Promise<{ message: string }> {
   // 第 6 輪審查 AV：先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
   // extension sync；即使 postMessage 或後端登出失敗，也不能再送舊 token。

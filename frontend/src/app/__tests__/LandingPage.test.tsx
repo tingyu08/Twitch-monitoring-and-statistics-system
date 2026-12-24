@@ -10,6 +10,10 @@ const mockUseAuthSession = jest.fn();
 jest.mock("@/features/auth/AuthContext", () => ({
   useAuthSession: () => mockUseAuthSession(),
 }));
+const mockPrepareLoginRedirect = jest.fn().mockResolvedValue(true);
+jest.mock("@/lib/api/auth", () => ({
+  prepareLoginRedirect: () => mockPrepareLoginRedirect(),
+}));
 
 // Mock next/navigation
 const mockPush = jest.fn();
@@ -154,8 +158,7 @@ describe("LandingPage", () => {
     });
   });
 
-  it("點擊登入時會清除 logout_pending 並導向登入頁", async () => {
-    const removeItemSpy = jest.spyOn(Storage.prototype, "removeItem");
+  it("點擊登入時先補撤銷 logout_pending 再導向登入頁 (TG)", async () => {
 
     mockUseAuthSession.mockReturnValue({
       user: null,
@@ -175,9 +178,7 @@ describe("LandingPage", () => {
       // jsdom navigation is not implemented; the click still covers the login path
     }
 
-    expect(removeItemSpy).toHaveBeenCalledWith("logout_pending");
-
-    removeItemSpy.mockRestore();
+    await waitFor(() => expect(mockPrepareLoginRedirect).toHaveBeenCalled());
   });
 
   describe("已登入狀態", () => {

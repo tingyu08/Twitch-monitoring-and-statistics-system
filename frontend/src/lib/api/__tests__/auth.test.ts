@@ -5,6 +5,7 @@ import {
   isStreamer,
   isViewer,
   logout,
+  prepareLoginRedirect,
   resetAuthEpochForTests,
 } from "../auth";
 import { httpClient } from "../httpClient";
@@ -122,6 +123,23 @@ describe("auth.ts", () => {
 
       expect(localStorage.getItem("logout_pending")).toBe("true");
       expect(mockHttpClient).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("prepareLoginRedirect (TG)", () => {
+    it("blocks login and keeps marker when pending logout fails", async () => {
+      localStorage.setItem("logout_pending", "true");
+      (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 502 } as Response);
+      await expect(prepareLoginRedirect()).resolves.toBe(false);
+      expect(localStorage.getItem("logout_pending")).toBe("true");
+    });
+    it("allows login after pending logout succeeds", async () => {
+      localStorage.setItem("logout_pending", "true");
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true, status: 200, json: async () => ({ message: "ok" }),
+      } as Response);
+      await expect(prepareLoginRedirect()).resolves.toBe(true);
+      expect(localStorage.getItem("logout_pending")).toBeNull();
     });
   });
 

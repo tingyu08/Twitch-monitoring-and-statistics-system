@@ -363,6 +363,7 @@ export class DataExportService {
       });
       await this.generateAuditLogJson(exportDir, viewerId);
       await this.generateLifetimeStatsJson(exportDir, viewerId);
+      await this.generateFollowsJson(exportDir, viewerId);
 
       await this.generateDailyStatsFiles(exportDir, viewerId);
       await this.generateMessageAggFiles(exportDir, viewerId);
@@ -449,6 +450,23 @@ export class DataExportService {
     await fs.promises.writeFile(
       path.join(exportDir, "json", "privacy-audit-log.json"),
       JSON.stringify(logs, null, 2)
+    );
+  }
+
+  // TG：追蹤清單也是個人資料，政策宣稱完整副本須納入匯出
+  private async generateFollowsJson(exportDir: string, viewerId: string): Promise<void> {
+    const follows = await prisma.userFollow.findMany({
+      where: { userId: viewerId, userType: "viewer" },
+      include: { channel: { select: { channelName: true } } },
+      orderBy: { followedAt: "asc" },
+    });
+    const rows = follows.map((f) => ({
+      channelName: f.channel?.channelName,
+      followedAt: f.followedAt,
+    }));
+    await fs.promises.writeFile(
+      path.join(exportDir, "json", "follows.json"),
+      JSON.stringify(rows, null, 2)
     );
   }
 
@@ -709,6 +727,7 @@ export class DataExportService {
 - lifetime-stats.json - 全時段統計聚合
 - privacy-settings.json - 您的隱私設定
 - privacy-audit-log.json - 隱私操作審計記錄（含 IP 與瀏覽器資訊）
+- follows.json - 追蹤頻道清單
 
 ### csv/ 目錄
 - watch-time-daily.csv - 每日觀看時數（可用 Excel 開啟）

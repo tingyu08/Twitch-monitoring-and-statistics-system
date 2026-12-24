@@ -4,6 +4,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect, Suspense } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
+import { prepareLoginRedirect } from "@/lib/api/auth";
 import { ThemeToggle } from "@/features/theme";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 
@@ -22,10 +23,11 @@ function LandingPageContent() {
     }
   }, [loading, user, router, locale]);
 
-  const handleLogin = () => {
-    // 清除登出標誌，允許重新登入
-    localStorage.removeItem("logout_pending");
-    window.location.assign("/api/auth/login");
+  const handleLogin = async () => {
+    // TG：logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
+    if (await prepareLoginRedirect()) {
+      window.location.assign("/api/auth/login");
+    }
   };
 
   if (loading) {
