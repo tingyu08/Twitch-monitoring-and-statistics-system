@@ -105,6 +105,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       setSettings(null);
       setTitle("");
       setSelectedGame(null);
+      setGameQuery(""); // SK：清殘字避免 SF 未選分類鎖住儲存
       setTags([]);
       try {
         // 使用 getApiUrl 取得完整後端 URL
@@ -329,6 +330,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     } else {
       setSelectedGame(null);
     }
+    setGameQuery("");
     setTags(template.tags || []);
     setShowManageTemplatesDialog(false);
     toast.success(t("templateLoaded"));

@@ -12,7 +12,7 @@ function LandingPageContent() {
   const locale = useLocale();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, loading, authUnknown } = useAuthSession();
+  const { user, loading, authUnknown, authRateLimited } = useAuthSession();
   const authError = searchParams.get("authError");
 
   // 如果已登入，導向儀表板切換頁（保持當前語言）
@@ -78,7 +78,7 @@ function LandingPageContent() {
         <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
           {t("home.loginHint")}
         </p>
-        {authUnknown ? (
+        {authUnknown && !authRateLimited ? (
           <p className="text-center text-sm">{t("common.authUnknownRetry")}</p>
         ) : (
         <button

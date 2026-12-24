@@ -227,7 +227,7 @@ export async function getChannelStats(
 
   // 計算實際天數差異（滾動視窗固定為 days 天）
   const actualDays = hasCustomRange
-    ? Math.ceil((queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24))
+    ? Math.ceil((queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1 // SK：含首尾
     : days;
 
   // 第 3 輪審查 M1：防線——controller 已擋 400，但 service 也可能被其他

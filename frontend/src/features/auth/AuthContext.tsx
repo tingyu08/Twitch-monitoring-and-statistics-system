@@ -19,6 +19,8 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   authUnknown: boolean;
+  // SK：429 限流時登入流程仍可用，首頁不藏登入鈕
+  authRateLimited: boolean;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   isStreamer: boolean;
@@ -47,6 +49,7 @@ export function AuthProvider({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [authUnknown, setAuthUnknown] = useState(false);
+  const [authRateLimited, setAuthRateLimited] = useState(false);
 
   // P0 Fix: 防止重複初始化
   const isInitializedRef = useRef(false);
@@ -104,6 +107,7 @@ export function AuthProvider({
       }
 
       setAuthUnknown(false);
+      setAuthRateLimited(false);
       setUser(userData);
       isInitializedRef.current = true;
     } catch (err) {
@@ -121,6 +125,7 @@ export function AuthProvider({
         // RV/RY：暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
         setError(err instanceof Error ? err.message : "Failed to fetch user");
         setAuthUnknown(true);
+        setAuthRateLimited(err instanceof HttpClientError && err.status === 429);
         const retryAfterMs =
           err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
         setTimeout(() => void fetchUser(), Math.min(Math.max(retryAfterMs, 15000), 120000));
@@ -128,6 +133,7 @@ export function AuthProvider({
       }
       if (authStillCurrent && !transient) {
         setAuthUnknown(false);
+        setAuthRateLimited(false);
         setError(err instanceof Error ? err.message : "Failed to fetch user");
         setUser(null);
       }
@@ -190,6 +196,7 @@ export function AuthProvider({
         loading,
         error,
         authUnknown,
+        authRateLimited,
         logout,
         refresh: fetchUser,
         isStreamer,

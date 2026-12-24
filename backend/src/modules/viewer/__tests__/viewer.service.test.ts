@@ -198,7 +198,7 @@ describe("viewer.service", () => {
       expect(result.timeRange).toEqual({
         startDate: "2026-01-01",
         endDate: "2026-01-31",
-        days: 30,
+        days: 31, // SK：含首尾
       });
       expect(result.channel).toEqual({
         id: "c1",
