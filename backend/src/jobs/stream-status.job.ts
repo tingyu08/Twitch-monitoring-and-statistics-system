@@ -41,6 +41,7 @@ const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 const METRIC_SAMPLE_MINUTES = Number(process.env.STREAM_METRIC_SAMPLE_MINUTES || 10);
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const STREAM_STATUS_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "eventsub";
+const STREAM_TRANSITION_GRACE_MS = Number(process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000); // TI：同 update-live-status
 const RECENT_CHANNEL_STATUS_MAX_AGE_MS = Number(
   process.env.STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS || 2 * 60 * 1000
 );
@@ -338,6 +339,30 @@ export class StreamStatusJob {
       const activeSession = activeSessionMap.get(channel.id);
 
       try {
+        // TI：TH 後 viewerCount=null 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
+        // 且 startedAt 在寬限內，不可誤判下播/stopListening。舊場以新 startedAt 結束。
+        const pendingStartedAt = channel.currentStreamStartedAt;
+        if (
+          !isLive &&
+          channel.isLive &&
+          pendingStartedAt &&
+          Date.now() - pendingStartedAt.getTime() >= 0 &&
+          Date.now() - pendingStartedAt.getTime() < STREAM_TRANSITION_GRACE_MS
+        ) {
+          if (
+            activeSession &&
+            STREAM_STATUS_WRITES_SESSION &&
+            this.isDifferentStream(activeSession, {
+              id: `channel:${channel.id}:${pendingStartedAt.toISOString()}`,
+              startedAt: pendingStartedAt,
+            })
+          ) {
+            await this.endStreamSession(activeSession, pendingStartedAt, channel);
+            result.endedSessions++;
+          }
+          result.online++;
+          return;
+        }
         if (isLive && stream && !activeSession) {
           // 新開播：建立 session
           if (STREAM_STATUS_WRITES_SESSION) {

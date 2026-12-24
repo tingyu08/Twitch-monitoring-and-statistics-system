@@ -269,15 +269,17 @@ export class ChannelStatsSyncJob {
       (streamer.displayName !== channelInfo.displayName ||
         (channelInfo.avatarUrl && streamer.avatarUrl !== channelInfo.avatarUrl))
     ) {
-      await prisma.streamer.update({
-        where: { id: streamer.id },
+      const updated = await prisma.streamer.updateMany({
+        where: { id: streamer.id, twitchUserId: streamer.twitchUserId }, // TI：刪帳後不寫回匿名列
         data: {
           displayName: channelInfo.displayName,
           ...(channelInfo.avatarUrl ? { avatarUrl: channelInfo.avatarUrl } : {}),
         },
       });
-      await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
-      await cacheManager.invalidateTag(`streamer:${streamer.id}`).catch((): undefined => undefined);
+      if (updated.count > 0) {
+        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
+        await cacheManager.invalidateTag(`streamer:${streamer.id}`).catch((): undefined => undefined);
+      }
     }
 
     // Session title/category 寫入已收斂至 stream-status/EventSub 權威路徑。

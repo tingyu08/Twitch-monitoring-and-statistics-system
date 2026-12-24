@@ -106,16 +106,35 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
     // 全有全無下，proxy 重試拿到 401（tokenVersion 已不符）就代表後端
     // 已撤銷；tx 失敗回 500 且不先清 cookie，refresh cookie 還能重試。
     // token 刪除不依 role 分支，viewerId/streamerId 任一命中都刪。
+    let alreadyRevoked = false;
     await prisma.$transaction(async (tx) => {
       // 第 6 輪審查 GA：鎖順序比照刪帳/登入 tx（viewer 列先、token 後），
       // 原順序相反，登出與刪帳/登入交錯會死鎖（刪帳被中止延後一天）
       if (viewerId) {
-        const updatedViewer = await tx.viewer.update({
-          where: { id: viewerId },
-          data: { tokenVersion: { increment: 1 } },
-          select: { twitchUserId: true },
-        });
-        updatedTwitchUserId = updatedViewer.twitchUserId;
+        const expectedVersion = (req.user as { tokenVersion?: number } | undefined)?.tokenVersion;
+        if (typeof expectedVersion === "number") {
+          // TI：版本條件原子遞增；count=0 代表已撤銷/已重新登入，不刪新 token
+          const updated = await tx.viewer.updateMany({
+            where: { id: viewerId, tokenVersion: expectedVersion },
+            data: { tokenVersion: { increment: 1 } },
+          });
+          if (updated.count === 0) {
+            alreadyRevoked = true;
+            return;
+          }
+          const viewer = await tx.viewer.findUnique({
+            where: { id: viewerId },
+            select: { twitchUserId: true },
+          });
+          updatedTwitchUserId = viewer?.twitchUserId ?? null;
+        } else {
+          const updatedViewer = await tx.viewer.update({
+            where: { id: viewerId },
+            data: { tokenVersion: { increment: 1 } },
+            select: { twitchUserId: true },
+          });
+          updatedTwitchUserId = updatedViewer.twitchUserId;
+        }
       }
 
       if (viewerId && streamerId) {

@@ -456,6 +456,21 @@ describe("StreamStatusJob resilience", () => {
       );
     });
 
+    it("TI: Helix lag after EventSub restart does not end/stop listening", async () => {
+      const newStartedAt = new Date(Date.now() - 30 * 1000);
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        { ...liveChannel, currentViewerCount: null, currentTitle: null, currentGameName: null, currentStreamStartedAt: newStartedAt },
+      ]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
+      const result = await new StreamStatusJob().execute();
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      expect(endCalls()).toHaveLength(1);
+      expect(endCalls()[0][0].data.endedAt).toEqual(newStartedAt);
+      expect(result).toEqual(expect.objectContaining({ online: 1, offline: 0, endedSessions: 1 }));
+    });
+
     it("splits when both real ids differ even if startedAt is within tolerance", async () => {
       const newStartedAt = new Date(oldStartedAt.getTime() + 30 * 1000);
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
