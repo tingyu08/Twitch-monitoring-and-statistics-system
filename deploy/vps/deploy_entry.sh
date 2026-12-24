@@ -156,7 +156,10 @@ main() {
     extract_release
 
     # 第 6 輪審查 LV/QJ：REVISION 完整性已在 extract_release 於 tmp 驗證
-    log "開始部署 $revision"
+    # VD：入口需人工重裝，log 出自身 sha256 前 12 碼與 CI 印的 repo 版比對，
+    # 漏裝舊版時能從 log 看出來（CI 無法驗證 VPS 上那份）
+    entry_sha=$(sha256sum "$0" 2>/dev/null | cut -c1-12) || entry_sha=unknown
+    log "開始部署 $revision（入口腳本 sha256:${entry_sha:-unknown}）"
 
     cd "$APP"
 
@@ -168,14 +171,28 @@ main() {
         log "SRC 不存在，視為首次部署"
     fi
     mkdir -p "$SRC"
-    cp -a "$RELEASE/." "$SRC/"
+    # VD：cp/tag 失敗（磁碟滿等）要還原 src 並寫 log，否則 set -e 直接結束，
+    # 下次部署會刪掉完好的 src.prev、把殘缺 src 移成新的 .prev
+    cp -a "$RELEASE/." "$SRC/" || {
+        log "複製 release 失敗，線上版本未變動"
+        restore_src
+        exit 1
+    }
 
     # RX：previous 取執行中容器映像，不取可能已被重建的 latest
     running_image=$(docker inspect -f '{{.Image}}' twitch-backend 2>/dev/null || true)
     if [ -n "$running_image" ]; then
-        docker tag "$running_image" "$IMAGE:previous"
+        docker tag "$running_image" "$IMAGE:previous" || {
+            log "標記 previous 映像失敗，線上版本未變動"
+            restore_src
+            exit 1
+        }
     elif docker image inspect "$IMAGE:latest" >/dev/null 2>&1; then
-        docker tag "$IMAGE:latest" "$IMAGE:previous"
+        docker tag "$IMAGE:latest" "$IMAGE:previous" || {
+            log "標記 previous 映像失敗，線上版本未變動"
+            restore_src
+            exit 1
+        }
     fi
     log "建置新映像（舊容器照常服務）"
     # 第 6 輪審查 FU：--pull 讓 base image（node:22）與 apt 層拿到安全修補，

@@ -377,6 +377,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           echo "$VPS_HOST $VPS_HOST_KEY" > ~/.ssh/known_hosts
           echo "$GITHUB_SHA" > REVISION
+          # VD：印 repo 版入口 sha256 前 12 碼，與 VPS 部署 log 的入口 sha 比對，
+          # 不一致表示入口腳本未人工重裝（CI 無法驗證 VPS 上那份）
+          echo "repo 入口腳本 sha256:$(sha256sum deploy/vps/deploy_entry.sh | cut -c1-12)"
           # 這把金鑰在 VPS 上被 forced command 綁死在 ~/bin/twitch-deploy-entry（人工安裝的
           # deploy/vps/deploy_entry.sh），只能從 stdin 送 tar。第 6 輪審查 CA：入口只把 tar
           # 當建置來源解開，不執行其中任何腳本、不自我更新，所以不再送 deploy/vps/；

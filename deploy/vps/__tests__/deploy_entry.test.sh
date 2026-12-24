@@ -20,6 +20,7 @@ cat >"$WORK/fakebin/docker" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
+  "tag "*) [ "${FAKE_TAG_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose run") [ "${FAKE_MIGRATE_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose build")
     # 第 6 輪審查 CM：讓 ssh 斷線測試確定在 build 結束前 stdout 已經沒有讀端
@@ -41,6 +42,14 @@ exit 0
 EOF
 chmod +x "$WORK/fakebin/docker"
 
+# VD：假 cp 模擬磁碟滿等複製失敗
+cat >"$WORK/fakebin/cp" <<'EOF'
+#!/bin/sh
+[ "${FAKE_CP_FAIL:-0}" = 1 ] && exit 1
+exec /bin/cp "$@"
+EOF
+chmod +x "$WORK/fakebin/cp"
+
 # 建立測試用的 HOME 與一份 release tar；tar 內放一支會留下記號的 deploy.sh，
 # 用來證明入口不會執行 tar 內的腳本
 setup() {
@@ -56,7 +65,8 @@ setup() {
     printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy_entry.sh"
     FAKE_LOG="$WORK/docker-$1.log"
     export HOME FAKE_LOG
-    unset FAKE_BUILD_FAIL FAKE_BUILD_SLEEP FAKE_HEALTH FAKE_RESTART FAKE_MIGRATE_FAIL HS
+    unset FAKE_BUILD_FAIL FAKE_BUILD_SLEEP FAKE_HEALTH FAKE_RESTART FAKE_MIGRATE_FAIL \
+        FAKE_CP_FAIL FAKE_TAG_FAIL HS
 }
 
 run_entry() {
@@ -74,6 +84,9 @@ check "成功部署更新 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = new ]'
 check "不執行 tar 內腳本" '[ ! -e "$HOME/PWNED" ]'
 check "不自我更新入口" 'cmp -s "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"'
 check "有 compose build/up" 'grep -q "^compose build --pull" "$FAKE_LOG" && grep -q "^compose up" "$FAKE_LOG"'
+# VD：log 印入口 sha256 前 12 碼供與 CI repo 版比對
+check "VD log 印入口 sha256" \
+    'grep -q "入口腳本 sha256:$(sha256sum "$ENTRY_SRC" | cut -c1-12)" "$WORK/out"'
 
 # 2. 建置失敗：src 還原、不動線上
 setup buildfail
@@ -173,6 +186,24 @@ check "migration 未套用不 compose up" '! grep -q "^compose up" "$FAKE_LOG"'
 check "migration 未套用 src 還原" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "TM migration 中止還原 latest 標籤" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
 check "TM previous 取執行中容器映像" 'grep -q "^tag sha256:oldimage twitch-backend:previous" "$FAKE_LOG"'
+
+# VD：複製 release 失敗還原 src、不 build、寫 log
+setup cpfail
+export FAKE_CP_FAIL=1
+run_entry
+check "VD cp 失敗 exit 非 0" '[ "$rc" != 0 ]'
+check "VD cp 失敗還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "VD cp 失敗不 build" '! grep -q "^compose build" "$FAKE_LOG" 2>/dev/null'
+check "VD cp 失敗寫 log" 'grep -q "複製 release 失敗" "$HOME/twitch-deploy.log"'
+
+# VD：標記 previous 失敗還原 src、不 build
+setup tagfail
+export FAKE_TAG_FAIL=1
+run_entry
+check "VD tag 失敗 exit 非 0" '[ "$rc" != 0 ]'
+check "VD tag 失敗還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+check "VD tag 失敗不 build" '! grep -q "^compose build" "$FAKE_LOG"'
+check "VD tag 失敗寫 log" 'grep -q "標記 previous 映像失敗" "$HOME/twitch-deploy.log"'
 
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES 項失敗"
