@@ -52,6 +52,18 @@ export const refreshLimiter = rateLimit({
   store: createRateLimitStore("rl:auth:refresh:"),
 });
 
+// SW：logout 專屬限流；無有效簽章 skip（不查 DB、不可落共用 IP 桶）
+export const logoutLimiter = rateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: isDev ? 100 : 30,
+  message: { error: "Too many logout attempts, please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => viewerSessionKey(req, "auth_token", "access") ?? viewerSessionKey(req, "refresh_token", "refresh") ?? "anonymous",
+  skip: (req) => !viewerSessionKey(req, "auth_token", "access") && !viewerSessionKey(req, "refresh_token", "refresh"),
+  store: createRateLimitStore("rl:auth:logout:"),
+});
+
 // exchange 是 Vercel server-to-server 呼叫，來源可能是共用 egress IP；
 // 額度需容納正常登入量，但仍保留 IP 上限擋無效 code 灌流量。
 export const exchangeLimiter = rateLimit({

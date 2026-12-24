@@ -178,6 +178,7 @@ describe("auth.routes", () => {
     );
     expect(apiRouter.post).toHaveBeenCalledWith(
       "/logout",
+      expect.any(Function), // SW logoutLimiter
       resolveLogoutUserMock,
       routesModule.logoutHandler
     );

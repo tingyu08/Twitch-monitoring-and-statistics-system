@@ -12,7 +12,7 @@ import {
   getViewerAuthSnapshotById,
   refreshViewerAuthSnapshot,
 } from "../viewer/viewer-auth-snapshot.service";
-import { exchangeLimiter, refreshLimiter } from "./auth-rate-limit";
+import { exchangeLimiter, logoutLimiter, refreshLimiter } from "./auth-rate-limit";
 import { exchangeBodySchema } from "./auth.schema";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import { noCache } from "../../middlewares/cache-control.middleware";
@@ -37,7 +37,7 @@ apiRouter.get("/me", requireAuth(), noCache, getMeHandler); // PS：身分資料
 // 第 2 輪審查 M1：登出不掛 requireAuth。access cookie 1 小時過期後 requireAuth
 // 一律 401，tokenVersion 遞增不了、7 天 extension token 繼續有效。
 // resolveLogoutUser 先試 access、再試 refresh（7 天），任一通過即可登出。
-apiRouter.post("/logout", resolveLogoutUser, logoutHandler);
+apiRouter.post("/logout", logoutLimiter, resolveLogoutUser, logoutHandler);
 apiRouter.post("/refresh", refreshLimiter, authController.refresh);
 // 第 2 輪審查 H1：WebSocket 專用短效 token（60 秒，每次重連重新取）。
 // 走 /api/auth 掛載點，共用 apiLimiter（100/15min/viewer session）。

@@ -157,6 +157,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
   }
   if (!refreshPromise) {
     refreshPromise = (async () => {
+      lastRefreshRetryAfterMs = undefined; // SW
       try {
         const response = await fetch("/api/auth/refresh", {
           method: "POST",
@@ -187,6 +188,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
 export function __resetSessionRefreshForTesting(): void {
   refreshPromise = null;
   lastRefreshSuccessAt = 0;
+  lastRefreshRetryAfterMs = undefined;
 }
 
 /**
