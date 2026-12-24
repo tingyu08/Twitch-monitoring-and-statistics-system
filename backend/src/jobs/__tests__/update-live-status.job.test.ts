@@ -386,8 +386,8 @@ describe("affectsFollowedChannelsList (review-r6-BL)", () => {
     ).toBe(false);
   });
 
-  it("detects title, game and stream restart changes", () => {
-    expect(affectsFollowedChannelsList(liveChannel, { ...sameStream, title: "New" })).toBe(true);
+  it("detects game and stream restart changes, ignores title (TF)", () => {
+    expect(affectsFollowedChannelsList(liveChannel, { ...sameStream, title: "New" })).toBe(false);
     expect(affectsFollowedChannelsList(liveChannel, { ...sameStream, gameName: "Other" })).toBe(
       true
     );

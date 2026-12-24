@@ -95,8 +95,7 @@ export function affectsFollowedChannelsList(
   if (!stream) {
     return false;
   }
-  return (
-    channel.currentTitle !== stream.title ||
+  return ( // TF：標題不在列表回傳，不清快取
     channel.currentGameName !== stream.gameName ||
     channel.currentStreamStartedAt?.getTime() !== (stream.startedAt ?? null)?.getTime()
   );
