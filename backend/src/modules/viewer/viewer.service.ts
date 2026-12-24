@@ -534,7 +534,8 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
     return await prisma.$queryRaw<ViewerChannelSummaryRow[]>(Prisma.sql`
       WITH daily_watch AS (
         -- 第 6 輪審查 CS：與 Int 欄位一致改 FLOOR 取整分鐘，避免 float 四捨五入偏高 1 分鐘
-        SELECT "viewerId", "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"
+        SELECT "viewerId", "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin",
+               MAX(date) FILTER (WHERE "watchSeconds" > 0) AS "dailyLastWatched"
         FROM viewer_channel_daily_stats
         WHERE "viewerId" = ${viewerId}
         GROUP BY "viewerId", "channelId"
@@ -550,7 +551,7 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         COALESCE(c."isLive", vcs."isLive") AS "isLive",
         CASE WHEN c.id IS NOT NULL THEN c."currentViewerCount" ELSE vcs."viewerCount" END AS "viewerCount",
         CASE WHEN c.id IS NOT NULL THEN c."currentStreamStartedAt" ELSE vcs."streamStartedAt" END AS "streamStartedAt",
-        GREATEST(l."lastWatchedAt", vcs."lastWatched") AS "lastWatched",
+        GREATEST(l."lastWatchedAt", vcs."lastWatched", dw."dailyLastWatched") AS "lastWatched", -- TR
         GREATEST(
           COALESCE(l."totalWatchTimeMinutes", 0),
           COALESCE(dw."dailyWatchMin", 0),
@@ -890,7 +891,8 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
     ),
     daily_watch AS (
       -- 第 6 輪審查 CS：FLOOR 取整分鐘，寫入 Int 欄位時不再被四捨五入
-      SELECT "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"
+      SELECT "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin",
+             MAX(date) FILTER (WHERE "watchSeconds" > 0) AS "dailyLastWatched"
       FROM viewer_channel_daily_stats
       WHERE "viewerId" = ${viewerId}
       GROUP BY "channelId"
@@ -927,7 +929,7 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
       s."avatarUrl",
       GREATEST(COALESCE(st."totalWatchTimeMinutes", 0), COALESCE(dw."dailyWatchMin", 0)) AS "totalWatchTimeMinutes",
       st."totalMessages",
-      st."lastWatchedAt",
+      GREATEST(st."lastWatchedAt", dw."dailyLastWatched") AS "lastWatchedAt", -- TR
       f."followedAt"
     FROM merged_channels mc
     JOIN channels c ON c.id = mc."channelId"

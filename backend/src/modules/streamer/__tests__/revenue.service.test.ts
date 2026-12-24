@@ -774,7 +774,7 @@ describe("RevenueService", () => {
 
     class FakeApiOk {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }) }),
+        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -926,7 +926,7 @@ describe("RevenueService", () => {
     };
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }) }),
+        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -1006,7 +1006,7 @@ describe("RevenueService", () => {
 
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }) }),
+        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -1216,7 +1216,7 @@ describe("RevenueService", () => {
     };
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }) }),
+        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }

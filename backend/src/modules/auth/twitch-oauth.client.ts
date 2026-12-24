@@ -250,7 +250,10 @@ export class TwitchOAuthClient {
           timeout: OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS,
         });
 
-        const subscriptions: Array<{ tier: string }> = response.data.data ?? [];
+        const subscriptions: Array<{ tier: string; user_id?: string }> =
+          (response.data.data ?? []).filter(
+            (sub: { user_id?: string }) => sub.user_id !== broadcasterId // TR：排除本人
+          );
         total += subscriptions.length;
 
         subscriptions.forEach((sub) => {

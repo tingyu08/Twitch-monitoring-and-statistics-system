@@ -577,8 +577,10 @@ export class RevenueService {
       );
 
       // 如果訂閱者很少，直接計算第一頁
-      if (firstPage.data.length < 100) {
+      // TR：以 cursor 判斷是否抓完，不以筆數（不足100仍可能有下一頁）
+      if (!firstPage.cursor) {
         for (const sub of firstPage.data) {
+          if (sub.userId === broadcasterId) continue; // TR：排除實況主本人
           result.total++;
           if (sub.tier === "1000") result.tier1++;
           else if (sub.tier === "2000") result.tier2++;
@@ -599,6 +601,7 @@ export class RevenueService {
         );
         if (page.length === 0) break;
         for (const sub of page) {
+          if (sub.userId === broadcasterId) continue; // TR：排除實況主本人
           result.total++;
           if (sub.tier === "1000") result.tier1++;
           else if (sub.tier === "2000") result.tier2++;
