@@ -343,7 +343,7 @@ export default function StreamerDashboard() {
                 </div>
               </div>
 
-              {timeSeries.isLoading ? (
+              {(timeSeries.isLoading || (!bootstrapLoaded && timeSeries.data.length === 0)) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : timeSeries.error ? (
                 <ChartError
@@ -381,7 +381,7 @@ export default function StreamerDashboard() {
               >
                 {t("timeDistribution")}
               </h2>
-              {heatmap.isLoading ? (
+              {(heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0)) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : heatmap.error ? (
                 <ChartError error={heatmap.error} onRetry={heatmap.refresh} />
@@ -426,7 +426,7 @@ export default function StreamerDashboard() {
                   />
                 )}
 
-              {subscriptionTrend.isLoading ? (
+              {(subscriptionTrend.isLoading || (!bootstrapLoaded && subscriptionTrend.data.length === 0)) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : subscriptionTrend.error ? (
                 <ChartError

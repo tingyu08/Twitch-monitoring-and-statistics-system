@@ -1,5 +1,6 @@
 {
   "common": {
+    "authUnknownRetry": "Unable to confirm sign-in status, retrying…",
     "loading": "Loading...",
     "close": "Close",
     "estimated": "Est.",
@@ -410,6 +411,7 @@
       "gameCategory": "Game Category",
       "gameCategoryPlaceholder": "Search games...",
       "gameSearchFailed": "Search failed, please retry",
+      "selectGameRequired": "Select a category from the list, or clear the field",
       "tags": "Tags",
       "tagsPlaceholder": "Type tag and press Enter",
       "tagsHint": "Max 10 tags",

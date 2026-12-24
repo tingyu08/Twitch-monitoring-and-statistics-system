@@ -116,6 +116,7 @@ export function AuthProvider({
           ? err.status >= 500 || err.status === 429
           : err instanceof TypeError ||
             (err instanceof Error && err.message.startsWith("Request timed out"));
+      if (!authStillCurrent) setAuthUnknown(false); // SF：epoch 失效勿永久卡住
       if (authStillCurrent && transient) {
         // RV/RY：暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
         setError(err instanceof Error ? err.message : "Failed to fetch user");

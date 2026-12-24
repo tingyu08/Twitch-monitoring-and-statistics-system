@@ -341,10 +341,12 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const isTitleBlank = trimmedTitle.length === 0;
   const isTitleChanged = trimmedTitle !== (settings?.title ?? "").trim();
   const isSaveBlockedByTitle = isTitleBlank && isTitleChanged;
+  // SF：打了字未選分類不可儲存（會誤清 Twitch 分類/存無分類範本）
+  const isGameUnselected = !selectedGame && gameQuery.trim().length > 0;
 
   // Save settings
   const handleSave = async () => {
-    if (isSaveBlockedByTitle || error || !settings) return;
+    if (isSaveBlockedByTitle || isGameUnselected || error || !settings) return;
     setSaving(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
@@ -494,6 +496,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                   )}
                 </div>
 
+                {isGameUnselected && (
+                  <p role="alert" className="mt-1 text-sm text-red-400">{t("selectGameRequired")}</p>
+                )}
                 {gameSearchFailed && !selectedGame && (
                   <p className="mt-1 text-sm text-red-400">{t("gameSearchFailed")}</p>
                 )}
@@ -589,7 +594,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading || isSaveBlockedByTitle || !!error || !settings}
+              disabled={saving || loading || isSaveBlockedByTitle || isGameUnselected || !!error || !settings}
               title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
               className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
                        text-white rounded-lg font-medium transition-colors disabled:opacity-50
@@ -636,7 +641,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               </button>
               <button
                 onClick={handleCreateTemplate}
-                disabled={!newTemplateName.trim() || isTitleBlank || templateActionLoading}
+                disabled={!newTemplateName.trim() || isTitleBlank || isGameUnselected || templateActionLoading}
                 className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 disabled:opacity-50"
               >
                 {tCommon("save")}

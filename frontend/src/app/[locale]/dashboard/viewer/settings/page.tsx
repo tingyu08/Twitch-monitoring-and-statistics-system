@@ -328,6 +328,7 @@ export default function ViewerSettingsPage() {
   // 下載匯出檔案
   const handleDownload = async () => {
     if (!exportStatus.jobId) return;
+    setMessage(null); // SF：清掉舊失敗訊息
     try {
       const res = await fetchWithRefresh(
         `/api/viewer/privacy/export/${exportStatus.jobId}/download`,
@@ -350,6 +351,7 @@ export default function ViewerSettingsPage() {
       window.URL.revokeObjectURL(url);
     } catch {
       setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
+      setTimeout(() => setMessage(null), 3000);
     }
   };
 
@@ -427,7 +429,11 @@ export default function ViewerSettingsPage() {
   }
 
   if (!user) {
-    return null;
+    return authUnknown ? (
+      <main className="min-h-screen flex items-center justify-center">
+        <div className="animate-pulse theme-text-secondary">{t("common.authUnknownRetry")}</div>
+      </main>
+    ) : null;
   }
 
   const viewerUser = isViewer(user) ? user : null;

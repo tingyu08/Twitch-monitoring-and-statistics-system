@@ -34,7 +34,7 @@ export default function ViewerFootprintPage() {
   const params = useParams();
   const router = useRouter();
   const channelId = params.channelId as string;
-  const { user, loading: authLoading } = useAuthSession();
+  const { user, loading: authLoading, authUnknown } = useAuthSession();
 
   const [stats, setStats] = useState<LifetimeStatsResponse | null>(null);
   const [layout, setLayout] = useState<DashboardLayout | null>(null);
@@ -84,7 +84,7 @@ export default function ViewerFootprintPage() {
   if (!user) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-        <div className="text-purple-300/70">{t("common.login")}</div>
+        <div className="text-purple-300/70">{authUnknown ? t("common.authUnknownRetry") : t("common.login")}</div>
       </main>
     );
   }

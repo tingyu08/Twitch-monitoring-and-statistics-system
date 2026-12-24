@@ -334,7 +334,10 @@ describe("StreamerDashboardPage", () => {
       expect(screen.getByText("no-summary")).toBeInTheDocument();
     });
 
-    expect(screen.getByText("noStreamData")).toBeInTheDocument();
+    // SF：bootstrap 完成前圖表顯示 loading，等完成後才出現空狀態
+    await waitFor(() => {
+      expect(screen.getByText("noStreamData")).toBeInTheDocument();
+    });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(1);
   });
 

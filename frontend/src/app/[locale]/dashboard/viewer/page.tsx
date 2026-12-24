@@ -336,7 +336,12 @@ export default function ViewerDashboardPage() {
   }
 
   if (!user) {
-    return null;
+    // SF：authUnknown 顯示重試中而非空白頁
+    return authUnknown ? (
+      <main className="min-h-screen flex items-center justify-center">
+        <div className="animate-pulse theme-text-secondary">{t("common.authUnknownRetry")}</div>
+      </main>
+    ) : null;
   }
 
   const viewerUser = isViewer(user) ? user : null;

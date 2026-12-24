@@ -43,6 +43,7 @@ export function StreamSummaryCards({
       if (initialSummary && range === initialRange && appliedInitialRef.current !== initialRange) {
         appliedInitialRef.current = initialRange;
         setSummary(initialSummary);
+        setError(null); // SF：bootstrap 資料到達清掉先前自抓的錯誤
         setLoading(false);
         return;
       }

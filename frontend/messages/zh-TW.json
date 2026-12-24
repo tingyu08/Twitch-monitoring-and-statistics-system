@@ -1,5 +1,6 @@
 {
   "common": {
+    "authUnknownRetry": "暫時無法確認登入狀態，重試中…",
     "loading": "載入中...",
     "close": "關閉",
     "estimated": "估算",
@@ -401,6 +402,7 @@
       "gameCategory": "遊戲分類",
       "gameCategoryPlaceholder": "搜尋遊戲...",
       "gameSearchFailed": "搜尋失敗，請重試",
+      "selectGameRequired": "請從清單選擇分類，或清空欄位",
       "tags": "標籤",
       "tagsPlaceholder": "輸入標籤後按 Enter",
       "tagsHint": "最多 10 個標籤",
