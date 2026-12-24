@@ -270,6 +270,10 @@ export class ChannelStatsSyncJob {
           data: { channelName: channelInfo.login },
         })
       );
+      // 第 6 輪審查 VC：只改 login、顯示名稱/頭像未變時，下方 streamer
+      // 更新分支不會清快取，清單/詳細頁會繼續給舊帳號名（立即觀看連舊址）。
+      await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
+      await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined);
       // 第 6 輪審查 CK：監聽表以名稱為鍵，舊名稱不再出現在監控名單中，
       // 不會被 auto-join 對帳停掉；直播中的項目也不會被驅逐，會永遠占名額。
       // 改名後主動釋放舊名稱，新名稱由下一輪 auto-join 加入。失敗不影響改名。

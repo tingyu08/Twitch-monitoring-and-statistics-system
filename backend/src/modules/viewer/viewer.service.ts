@@ -527,7 +527,9 @@ function mapSummaryRowsToFollowedChannels(rows: ViewerChannelSummaryRow[]): Foll
     id: row.channelId,
     channelName: row.channelName,
     displayName: row.displayName,
-    avatarUrl: row.avatarUrl,
+    avatarUrl:
+      row.avatarUrl ||
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(row.displayName)}&background=6366f1&color=fff&size=150`,
     category: row.category || "Uncategorized", // UY
     isLive: Boolean(row.isLive),
     viewerCount: row.viewerCount,
@@ -556,16 +558,33 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         FROM viewer_channel_daily_stats
         WHERE "viewerId" = ${viewerId}
         GROUP BY "viewerId", "channelId"
+      ),
+      follow_rows AS (
+        SELECT "channelId", "followedAt"
+        FROM user_follows
+        WHERE "userId" = ${viewerId} AND "userType" = 'viewer'
+      ),
+      -- 第 6 輪審查 VC：心跳/留言只建 daily/lifetime 列、不補 summary 列；
+      -- 讀取端以來源聯集補齊，否則已有 summary 的觀眾新觀看/留言頻道
+      -- 要等追蹤同步或每日 job 重建摘要才會出現（清快取也沒用）。
+      merged_channels AS (
+        SELECT "channelId" FROM viewer_channel_summary WHERE "viewerId" = ${viewerId}
+        UNION
+        SELECT "channelId" FROM viewer_channel_lifetime_stats WHERE "viewerId" = ${viewerId}
+        UNION
+        SELECT "channelId" FROM daily_watch
+        UNION
+        SELECT "channelId" FROM follow_rows
       )
       SELECT
-        vcs."viewerId",
-        vcs."channelId",
+        ${viewerId}::text AS "viewerId",
+        mc."channelId",
         c."twitchChannelId",
         COALESCE(c."channelName", vcs."channelName") AS "channelName",
-        COALESCE(s."displayName", vcs."displayName") AS "displayName",
-        COALESCE(s."avatarUrl", vcs."avatarUrl") AS "avatarUrl",
+        COALESCE(s."displayName", vcs."displayName", c."channelName") AS "displayName",
+        COALESCE(s."avatarUrl", vcs."avatarUrl", '') AS "avatarUrl",
         CASE WHEN c.id IS NOT NULL THEN c."currentGameName" ELSE vcs.category END AS category, -- TL
-        COALESCE(c."isLive", vcs."isLive") AS "isLive",
+        COALESCE(c."isLive", vcs."isLive", false) AS "isLive",
         CASE WHEN c.id IS NOT NULL THEN c."currentViewerCount" ELSE vcs."viewerCount" END AS "viewerCount",
         CASE WHEN c.id IS NOT NULL THEN c."currentStreamStartedAt" ELSE vcs."streamStartedAt" END AS "streamStartedAt",
         GREATEST(l."lastWatchedAt", vcs."lastWatched", dw."dailyLastWatched") AS "lastWatched", -- TR
@@ -574,16 +593,20 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
           COALESCE(dw."dailyWatchMin", 0),
           COALESCE(vcs."totalWatchMin", 0)
         )::int AS "totalWatchMin",
-        COALESCE(l."totalMessages", vcs."messageCount") AS "messageCount",
-        vcs."isExternal",
-        vcs."followedAt",
-        vcs."updatedAt"
-      FROM viewer_channel_summary vcs
-      LEFT JOIN channels c ON c.id = vcs."channelId"
+        COALESCE(l."totalMessages", vcs."messageCount", 0) AS "messageCount",
+        COALESCE(vcs."isExternal", c.source = 'external', false) AS "isExternal",
+        COALESCE(f."followedAt", vcs."followedAt") AS "followedAt",
+        COALESCE(vcs."updatedAt", CURRENT_TIMESTAMP) AS "updatedAt"
+      FROM merged_channels mc
+      LEFT JOIN viewer_channel_summary vcs
+        ON vcs."viewerId" = ${viewerId} AND vcs."channelId" = mc."channelId"
+      LEFT JOIN channels c ON c.id = mc."channelId"
       LEFT JOIN streamers s ON s.id = c."streamerId"
-      LEFT JOIN viewer_channel_lifetime_stats l ON l."viewerId" = vcs."viewerId" AND l."channelId" = vcs."channelId"
-      LEFT JOIN daily_watch dw ON dw."viewerId" = vcs."viewerId" AND dw."channelId" = vcs."channelId"
-      WHERE vcs."viewerId" = ${viewerId}
+      LEFT JOIN viewer_channel_lifetime_stats l
+        ON l."viewerId" = ${viewerId} AND l."channelId" = mc."channelId"
+      LEFT JOIN daily_watch dw ON dw."channelId" = mc."channelId"
+      LEFT JOIN follow_rows f ON f."channelId" = mc."channelId"
+      WHERE c.id IS NOT NULL OR vcs."channelId" IS NOT NULL
     `);
   } catch (error) {
     logger.debug("ViewerService", "viewer_channel_summary 尚未就緒，改用來源查詢回退", error);

@@ -53,6 +53,10 @@ jest.mock("node-cron", () => {
   };
 });
 
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(0) },
+}));
+
 jest.mock("../../services/chat-listener-manager", () => ({
   chatListenerManager: { stopListening: jest.fn().mockResolvedValue(undefined) },
 }));
@@ -71,6 +75,7 @@ import { unifiedTwitchService } from "../../services/unified-twitch.service";
 import cron from "node-cron";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { chatListenerManager } from "../../services/chat-listener-manager";
+import { cacheManager } from "../../utils/cache-manager";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -261,6 +266,22 @@ describe("ChannelStatsSyncJob", () => {
         })
       );
       expect(result.synced).toBe(1);
+    });
+
+    // 第 6 輪審查 VC：只改 login 時也要清清單/頻道快取，否則舊帳號名殘留至 TTL
+    it("invalidates viewer-channels and channel cache tags after rename", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
+      ]);
+      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
+        new Map([["twitch-1", { login: "new-name", isLive: false }]])
+      );
+      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+
+      await job.execute();
+
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:ch1");
     });
 
     it("should NOT call channel.update when login matches channelName", async () => {

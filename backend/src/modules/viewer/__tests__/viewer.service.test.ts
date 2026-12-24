@@ -1504,6 +1504,44 @@ describe("viewer.service", () => {
       expect(summarySql).toMatch(/GREATEST\([\s\S]*"dailyWatchMin"[\s\S]*vcs\."totalWatchMin"/);
     });
 
+    // 第 6 輪審查 VC：已有 summary 的觀眾新觀看/留言頻道只在來源表，
+    // 讀取查詢須聯集 lifetime/daily/follows 補齊，不能只讀 summary。
+    it("fetchSummaryRows unions source channels missing from summary (第 6 輪審查 VC)", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          viewerId: "viewer-vc",
+          channelId: "vc-new",
+          twitchChannelId: "tw-vc",
+          channelName: "vc-new",
+          displayName: "VC New",
+          avatarUrl: "",
+          category: null,
+          isLive: true,
+          viewerCount: 3,
+          streamStartedAt: null,
+          lastWatched: new Date("2026-02-05T00:00:00.000Z"),
+          totalWatchMin: 1,
+          messageCount: 2,
+          isExternal: false,
+          followedAt: null,
+          updatedAt: new Date("2026-02-05T00:00:00.000Z"),
+        },
+      ]);
+      prisma.$executeRaw.mockResolvedValue(0);
+
+      const result = await getFollowedChannels("viewer-vc");
+
+      expect(result.map((c) => c.id)).toEqual(["vc-new"]);
+      expect(result[0].avatarUrl).toContain("ui-avatars.com");
+      const summarySql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
+      expect(summarySql).toContain("merged_channels AS");
+      expect(summarySql).toMatch(
+        /SELECT "channelId" FROM viewer_channel_summary[\s\S]*UNION[\s\S]*viewer_channel_lifetime_stats[\s\S]*UNION[\s\S]*daily_watch[\s\S]*UNION[\s\S]*follow_rows/
+      );
+      expect(summarySql).toContain("LEFT JOIN viewer_channel_summary vcs");
+      expect(summarySql).toContain("FROM user_follows");
+    });
+
     it("throttles background summary sync per viewer (第 6 輪審查 DZ)", async () => {
       const nowSpy = jest.spyOn(Date, "now");
       try {
