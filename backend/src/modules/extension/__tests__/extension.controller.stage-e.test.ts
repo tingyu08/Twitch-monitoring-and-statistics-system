@@ -605,7 +605,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
           source: "message",
         },
       ],
-      // 實測 60s 取代估算 3600s：floor 差為負，lifetime 不往下修（取 0）。
+      // 實測 60s 取代估算 3600s：floor 差為負，SN 下修 lifetime。
       dailyDeltaRows: [
         {
           viewerId: "viewer-delta",
@@ -628,12 +628,10 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     expect(dailyCteCall).toBeDefined();
     expect(JSON.stringify(dailyCteCall![0])).toContain("IN ('chat', 'message')");
 
-    // lifetime 分鐘增量取 max(0, floor 差) = 0，不往下修
-    const lifetimeCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
-      JSON.stringify(sql).includes("viewer_channel_lifetime_stats")
-    );
-    expect(lifetimeCall).toBeDefined();
-    expect(collectNumericParams(lifetimeCall)).toContain(0);
+    // ST/SN/SR：負變化另以 daily 總和下修 lifetime 與 summary
+    const allSql = txMock.$executeRaw.mock.calls.map(([sql]) => JSON.stringify(sql));
+    expect(allSql.some((x) => x.includes("UPDATE viewer_channel_lifetime_stats"))).toBe(true);
+    expect(allSql.some((x) => x.includes("UPDATE viewer_channel_summary"))).toBe(true);
   });
 
   it("credits lifetime the positive daily delta, not the raw pending seconds", async () => {

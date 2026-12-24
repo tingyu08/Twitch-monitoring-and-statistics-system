@@ -144,7 +144,7 @@ function isRefreshEligible(url: string): boolean {
 
 // 第 6 輪審查 HP：refresh 結果分三態。暫時性失敗（5xx/429/網路）
 // 不可當登出，否則 refresh token 有效的使用者會被踢回首頁
-export type SessionRefreshResult = "ok" | "unauthorized" | "transient";
+export type SessionRefreshResult = "ok" | "unauthorized" | "transient" | "rateLimited";
 
 export function ensureSession(): Promise<SessionRefreshResult> {
   if (typeof window === "undefined") {
@@ -166,9 +166,9 @@ export function ensureSession(): Promise<SessionRefreshResult> {
           lastRefreshSuccessAt = Date.now();
           return "ok" as const;
         }
-        return response.status === 401 || response.status === 403
-          ? ("unauthorized" as const)
-          : ("transient" as const);
+        if (response.status === 401 || response.status === 403) return "unauthorized" as const;
+        // ST：429 保留，首頁仍顯示登入鈕
+        return response.status === 429 ? ("rateLimited" as const) : ("transient" as const);
       } catch {
         return "transient" as const;
       } finally {
@@ -203,10 +203,9 @@ export async function fetchWithRefresh(
   if (refreshed === "unauthorized") {
     return response;
   }
-  if (refreshed === "transient") {
-    // HP：refresh 暫時失敗回 503，不讓呼叫端誤判登出
+  if (refreshed === "transient" || refreshed === "rateLimited") {
     return new Response(JSON.stringify({ error: "Session refresh temporarily unavailable" }), {
-      status: 503,
+      status: refreshed === "rateLimited" ? 429 : 503,
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -281,9 +280,8 @@ export async function httpClient<T = any>(
       const refreshed = await ensureSession();
       if (refreshed === "ok") {
         ({ response, data } = await attempt());
-      } else if (refreshed === "transient") {
-        // HP：refresh 暫時失敗丟 503，上層退避重試而非判定登出
-        throw new HttpClientError("Session refresh temporarily unavailable", 503);
+      } else if (refreshed === "transient" || refreshed === "rateLimited") {
+        throw new HttpClientError("Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503);
       }
     }
 
