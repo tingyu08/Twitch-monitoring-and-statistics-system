@@ -39,6 +39,7 @@ type TransactionClient = Prisma.TransactionClient;
 
 interface ExistingFollow {
   id: string;
+  followedAt: Date;
   channel: { twitchChannelId: string };
 }
 
@@ -951,6 +952,7 @@ export class SyncUserFollowsJob {
       where: { userId: user.id },
       select: {
         id: true,
+        followedAt: true,
         channel: { select: { twitchChannelId: true } },
       },
       })
@@ -1062,7 +1064,10 @@ export class SyncUserFollowsJob {
 
       if (existingFollow) {
         existingFollowMap.delete(follow.broadcasterId);
-        existingFollowDateUpdates.push(follow);
+        // 第 6 輪審查 TP：日期沒變就不 upsert，避免每小時鎖全部既有追蹤列
+        if (existingFollow.followedAt?.getTime() !== follow.followedAt.getTime()) {
+          existingFollowDateUpdates.push(follow);
+        }
         // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
         // isMonitored=false，cron 路徑原本只在新 follow 時恢復，頻道會
         // 永久不被監控。既有 follow 也要恢復。

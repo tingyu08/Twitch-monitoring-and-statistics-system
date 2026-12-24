@@ -30,15 +30,31 @@ export function mergeFollowedChannels(
   return fresh.map((channel) => {
     const previous = prevMap.get(channel.id);
     if (!previous) return channel;
-    if (channel.currentTitle && channel.currentGameName && channel.currentStreamStartedAt) {
-      return channel;
+    const merged: FollowedChannel =
+      channel.currentTitle && channel.currentGameName && channel.currentStreamStartedAt
+        ? { ...channel }
+        : {
+            ...channel,
+            currentTitle: channel.currentTitle || previous.currentTitle,
+            currentGameName: channel.currentGameName || previous.currentGameName,
+            currentStreamStartedAt:
+              channel.currentStreamStartedAt || previous.currentStreamStartedAt,
+          };
+    // 第 6 輪審查 TP：後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
+    // 同場直播且推播未滿 180 秒時保留推播觀眾數，避免每分鐘跳回舊值。
+    const pushFresh =
+      previous.viewerCountAt !== undefined && Date.now() - previous.viewerCountAt < 180_000;
+    const sameStream =
+      channel.isLive &&
+      previous.isLive &&
+      (channel.streamStartedAt ?? channel.currentStreamStartedAt) ===
+        (previous.streamStartedAt ?? previous.currentStreamStartedAt);
+    if (pushFresh && sameStream) {
+      merged.viewerCount = previous.viewerCount;
+      merged.currentViewerCount = previous.currentViewerCount;
+      merged.viewerCountAt = previous.viewerCountAt;
     }
-    return {
-      ...channel,
-      currentTitle: channel.currentTitle || previous.currentTitle,
-      currentGameName: channel.currentGameName || previous.currentGameName,
-      currentStreamStartedAt: channel.currentStreamStartedAt || previous.currentStreamStartedAt,
-    };
+    return merged;
   });
 }
 

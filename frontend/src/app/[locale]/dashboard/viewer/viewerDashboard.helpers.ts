@@ -157,6 +157,7 @@ export function applyStreamOnlineUpdate(
     currentGameName: nextGame,
     currentViewerCount: nextCurrentViewerCount,
     currentStreamStartedAt: nextStartedAt,
+    viewerCountAt: data.viewerCount !== undefined ? Date.now() : ch.viewerCountAt,
   };
 }
 
@@ -172,6 +173,7 @@ export function applyStreamOfflineUpdate(ch: FollowedChannel) {
     streamStartedAt: null,
     currentViewerCount: 0,
     currentStreamStartedAt: undefined,
+    viewerCountAt: undefined,
   };
 }
 
@@ -202,6 +204,7 @@ export function applyChannelUpdate(
     currentTitle: nextTitle,
     currentGameName: nextGame,
     currentStreamStartedAt: nextStartedAt,
+    viewerCountAt: data.viewerCount !== undefined ? Date.now() : ch.viewerCountAt,
   };
 }
 

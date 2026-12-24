@@ -52,6 +52,8 @@ export interface FollowedChannel {
   currentGameName?: string;
   currentViewerCount?: number;
   currentStreamStartedAt?: string;
+  // 第 6 輪審查 TP：socket 推播觀眾數的時間（epoch ms），合併時防舊快取蓋回
+  viewerCountAt?: number;
 }
 
 function toNumberOrFallback(value: unknown, fallback: number): number {

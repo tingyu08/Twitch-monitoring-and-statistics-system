@@ -99,6 +99,15 @@ describe("mergeFollowedChannels", () => {
     expect(merged[0].messageCount).toBe(0);
   });
 
+  it("keeps fresh socket viewerCount over older poll cache (TP)", () => {
+    const started = "2026-02-24T09:00:00.000Z";
+    const previous = [createChannel({ isLive: true, viewerCount: 130, streamStartedAt: started, viewerCountAt: Date.now() })];
+    const fresh = [createChannel({ isLive: true, viewerCount: 100, streamStartedAt: started })];
+    expect(mergeFollowedChannels(fresh, previous)[0].viewerCount).toBe(130);
+    const stale = [createChannel({ isLive: true, viewerCount: 130, streamStartedAt: started, viewerCountAt: Date.now() - 200_000 })];
+    expect(mergeFollowedChannels(fresh, stale)[0].viewerCount).toBe(100);
+  });
+
   it("falls back to previous title/game/start data when fresh fields are missing", () => {
     const previous = [
       createChannel({
