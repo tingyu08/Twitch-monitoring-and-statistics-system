@@ -59,6 +59,8 @@ export async function POST(request: NextRequest) {
         : [backendResponse.headers.get("set-cookie")].filter(
             (value): value is string => Boolean(value)
           );
+    const retryAfter = backendResponse.headers.get("retry-after");
+    if (retryAfter) response.headers.set("Retry-After", retryAfter); // SU
     for (const cookie of setCookies) {
       response.headers.append("set-cookie", cookie);
     }

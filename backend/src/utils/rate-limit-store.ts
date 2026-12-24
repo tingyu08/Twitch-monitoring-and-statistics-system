@@ -131,7 +131,7 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   }
   // 第 5 輪審查 AI-1：refresh 有專屬 viewer-session limiter；若再疊共用
   // apiLimiter，Vercel egress IP 共用額度仍會讓使用者被登出。
-  if (path === "/auth/refresh") {
+  if (path === "/auth/refresh" || path === "/auth/logout") { // SU：登出不可被共用額度擋下撤銷
     return true;
   }
   // 第 6 輪審查 CH N1：觀眾儀表板每 20 秒輪詢 /viewer/channels，單分頁就吃掉

@@ -124,6 +124,7 @@ export function resolveErrorMessage(data: unknown, status: number): string {
  */
 let refreshPromise: Promise<SessionRefreshResult> | null = null;
 let lastRefreshSuccessAt = 0;
+let lastRefreshRetryAfterMs: number | undefined; // SU
 
 function isRefreshEligible(url: string): boolean {
   if (typeof window === "undefined") {
@@ -166,6 +167,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
           lastRefreshSuccessAt = Date.now();
           return "ok" as const;
         }
+        lastRefreshRetryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
         if (response.status === 401 || response.status === 403) return "unauthorized" as const;
         // ST：429 保留，首頁仍顯示登入鈕
         return response.status === 429 ? ("rateLimited" as const) : ("transient" as const);
@@ -206,7 +208,7 @@ export async function fetchWithRefresh(
   if (refreshed === "transient" || refreshed === "rateLimited") {
     return new Response(JSON.stringify({ error: "Session refresh temporarily unavailable" }), {
       status: refreshed === "rateLimited" ? 429 : 503,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(lastRefreshRetryAfterMs ? { "Retry-After": String(Math.ceil(lastRefreshRetryAfterMs / 1000)) } : {}) },
     });
   }
   return fetch(input, init);
@@ -281,7 +283,7 @@ export async function httpClient<T = any>(
       if (refreshed === "ok") {
         ({ response, data } = await attempt());
       } else if (refreshed === "transient" || refreshed === "rateLimited") {
-        throw new HttpClientError("Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503);
+        throw new HttpClientError("Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503, lastRefreshRetryAfterMs);
       }
     }
 
