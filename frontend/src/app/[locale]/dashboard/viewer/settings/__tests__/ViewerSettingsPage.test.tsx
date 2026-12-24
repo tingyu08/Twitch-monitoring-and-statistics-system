@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ViewerSettingsPage from "../page";
-import { httpClient } from "@/lib/api/httpClient";
+import { fetchWithRefresh, httpClient } from "@/lib/api/httpClient";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { viewerApi } from "@/lib/api/viewer";
@@ -97,6 +97,13 @@ describe("ViewerSettingsPage", () => {
       return Promise.resolve({});
     });
     window.open = mockOpen;
+    // SJ：RZ 下載改 fetchWithRefresh+blob
+    (fetchWithRefresh as jest.Mock).mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["x"]),
+    });
+    window.URL.createObjectURL = jest.fn(() => "blob:mock");
+    window.URL.revokeObjectURL = jest.fn();
   });
 
   it("redirects anonymous users to home", async () => {
@@ -260,7 +267,7 @@ describe("ViewerSettingsPage", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
-    expect(mockOpen).not.toHaveBeenCalled();
+    expect(fetchWithRefresh).not.toHaveBeenCalled();
   });
 
   it("navigates back to the dashboard", async () => {
@@ -337,7 +344,7 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
-    expect(mockOpen).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", "_blank");
+    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", { credentials: "include" });
   });
 
   it("shows export errors", async () => {
@@ -757,6 +764,12 @@ describe("ViewerSettingsPage export polling resilience", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     window.open = mockOpen;
+    (fetchWithRefresh as jest.Mock).mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["x"]),
+    });
+    window.URL.createObjectURL = jest.fn(() => "blob:mock");
+    window.URL.revokeObjectURL = jest.fn();
   });
 
   afterEach(() => {
@@ -783,7 +796,7 @@ describe("ViewerSettingsPage export polling resilience", () => {
       name: "📥 settings.dataManagement.download",
     });
     await user.click(download);
-    expect(mockOpen).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", "_blank");
+    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", { credentials: "include" });
   });
 
   it("shows failure only after consecutive poll failures reach the limit", async () => {

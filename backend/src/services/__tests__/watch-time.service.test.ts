@@ -116,6 +116,24 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
+  // SJ：SC 有清除標記時 upsert 走 GREATEST 保留既有時數
+  it("uses GREATEST when a clear marker exists today (SJ)", async () => {
+    const txMock = setupTxMock();
+    txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
+      startedAt: new Date("2026-02-26T09:00:00.000Z"),
+      endedAt: new Date("2026-02-26T12:00:00.000Z"),
+    }]);
+    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+    ]);
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+    const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .join(" ");
+    expect(sqlText).toContain("GREATEST");
+  });
+
   it("does not upsert when no messages found", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([]);

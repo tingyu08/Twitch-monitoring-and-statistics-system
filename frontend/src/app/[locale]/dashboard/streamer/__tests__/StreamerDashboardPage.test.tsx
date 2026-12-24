@@ -55,6 +55,7 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useTimeSeriesData: () => mockTimeSeries,
   useHeatmapData: () => mockHeatmap,
   useSubscriptionTrendData: () => mockSubscriptionTrend,
+  markBootstrapSeeded: jest.fn(),
 }));
 
 jest.mock("@/lib/logger", () => ({

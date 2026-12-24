@@ -274,7 +274,7 @@ jobs:
             if echo ",$deployed," | grep -q ',success,'; then
               base=$sha
               break
-            elif echo ",$deployed," | grep -Eq '^,(skipped,)*$'; then
+            elif [ -z "$deployed" ] || echo ",$deployed," | grep -Eq '^,(skipped,)*$'; then
               :
             else
               echo "run $run_id 部署結論 $deployed 不明，直接部署"

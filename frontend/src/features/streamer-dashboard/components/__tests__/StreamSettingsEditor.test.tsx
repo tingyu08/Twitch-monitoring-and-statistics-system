@@ -437,7 +437,8 @@ describe("StreamSettingsEditor", () => {
     expect(container.querySelectorAll(".animate-spin").length).toBeGreaterThan(0);
 
     resolveSearch?.(createJsonResponse([{ id: "game-4", name: "Pending Search", boxArtUrl: "" }]));
-    expect(await screen.findByRole("button", { name: /Pending Search/i })).toBeInTheDocument();
+    // SJ：SF 未選分類停用存範本，先選分類再存
+    await user.click(await screen.findByRole("button", { name: /Pending Search/i }));
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
     const saveButtons = screen.getAllByRole("button", { name: "save" });
