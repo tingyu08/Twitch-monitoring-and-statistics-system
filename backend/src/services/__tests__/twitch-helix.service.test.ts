@@ -232,14 +232,15 @@ describe("TwurpleHelixService", () => {
       expect(mockUsersApi.getUsersByIds).not.toHaveBeenCalled();
     });
 
-    it("truncates getUsersByIds input when > 100", async () => {
+    it("batches getUsersByIds input when > 100", async () => {
       const ids = Array.from({ length: 120 }, (_, index) => `${index + 1}`);
       mockUsersApi.getUsersByIds.mockResolvedValue([]);
 
       await twurpleHelixService.getUsersByIds(ids);
 
-      expect(mockUsersApi.getUsersByIds).toHaveBeenCalledWith(ids.slice(0, 100));
-      expect(logger.warn).toHaveBeenCalled();
+      expect(mockUsersApi.getUsersByIds).toHaveBeenCalledTimes(2);
+      expect(mockUsersApi.getUsersByIds).toHaveBeenNthCalledWith(1, ids.slice(0, 100));
+      expect(mockUsersApi.getUsersByIds).toHaveBeenNthCalledWith(2, ids.slice(100));
     });
 
     it("returns empty array on getUsersByIds exception", async () => {
