@@ -509,7 +509,7 @@ describe("RevenueController", () => {
     });
 
     it("returns 403 when permission is denied", async () => {
-      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(new Error("403"));
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(new Error("Permission denied: missing scope"));
 
       const req = makeReq();
       const res = makeRes();
