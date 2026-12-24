@@ -676,7 +676,7 @@ export async function getStreamerHeatmap(
     return aggregated;
   }
 
-  const heatmapAsOf = new Date();
+  const heatmapAsOf = new Date(Date.now() - 10_000); // SR：10 秒容差
   let response: HeatmapResponse;
   try {
     response = await buildHeatmapFromSessionsSql(channel.id, cutoffDate, range);

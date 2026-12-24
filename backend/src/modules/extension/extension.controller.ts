@@ -655,6 +655,16 @@ async function flushEntries(
         "updatedAt" = CURRENT_TIMESTAMP
         WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
       `);
+      // SR：摘要表同步下修，避免列表 GREATEST 選到舊高值
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE viewer_channel_summary
+        SET "totalWatchMin" = COALESCE((
+          SELECT FLOOR(SUM("watchSeconds") / 60)::integer
+          FROM viewer_channel_daily_stats
+          WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+        ), 0)
+        WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+      `);
     }
 
     return clamped;
