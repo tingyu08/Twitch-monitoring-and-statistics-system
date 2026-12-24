@@ -169,8 +169,8 @@ export function ensureSession(): Promise<SessionRefreshResult> {
           lastRefreshSuccessAt = Date.now();
           return "ok" as const;
         }
-        lastRefreshRetryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
         if (response.status === 401 || response.status === 403) return "unauthorized" as const;
+        lastRefreshRetryAfterMs = parseRetryAfterMs(response.headers?.get("retry-after"));
         // ST：429 保留，首頁仍顯示登入鈕
         return response.status === 429 ? ("rateLimited" as const) : ("transient" as const);
       } catch {

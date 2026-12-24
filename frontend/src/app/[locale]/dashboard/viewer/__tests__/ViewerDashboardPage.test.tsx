@@ -467,7 +467,7 @@ describe("ViewerDashboardPage", () => {
         viewerCount: 123,
         title: "Changed title",
       });
-      jest.runAllTimers();
+      jest.advanceTimersByTime(200);
     });
 
     expect(mockChannels.find((channel) => channel.id === "live-a")?.viewerCount).toBe(123);
