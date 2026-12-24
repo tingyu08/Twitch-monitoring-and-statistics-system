@@ -279,6 +279,7 @@ export class ChannelStatsSyncJob {
       if (updated.count > 0) {
         await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
         await cacheManager.invalidateTag(`streamer:${streamer.id}`).catch((): undefined => undefined);
+        await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined); // TL
       }
     }
 

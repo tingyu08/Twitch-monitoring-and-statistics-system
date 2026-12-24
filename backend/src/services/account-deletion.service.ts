@@ -357,6 +357,7 @@ export class AccountDeletionService {
     let deletedExportPaths: string[] = [];
     let deletedExportJobIds: string[] = [];
     let deletedAccessTokens: string[] = [];
+    let deletedStreamerChannelIds: string[] = []; // TL
     let result;
     try {
       result = await prisma.$transaction(async (tx) => {
@@ -432,6 +433,7 @@ export class AccountDeletionService {
           where: { streamerId: streamer.id },
           select: { id: true },
         });
+        deletedStreamerChannelIds = streamerChannels.map((c) => c.id);
         if (streamerChannels.length > 0) {
           // TG：其他觀眾摘要列存有本頻道 displayName/avatarUrl，streamerId
           // 設 null 後讀取端 COALESCE 會退回舊值，須一併改回頻道名與空頭像
@@ -640,6 +642,9 @@ export class AccountDeletionService {
       }
       if (result.streamerAnonymized && streamer) {
         await cacheManager.invalidateTag(`streamer:${streamer.id}`);
+      }
+      for (const channelId of deletedStreamerChannelIds) {
+        await cacheManager.invalidateTag(`channel:${channelId}`); // TL
       }
     } catch (error) {
       logger.warn("AccountDeletion", "刪帳後失效個人統計快取失敗", error);

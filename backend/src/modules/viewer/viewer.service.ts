@@ -546,10 +546,10 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         COALESCE(c."channelName", vcs."channelName") AS "channelName",
         COALESCE(s."displayName", vcs."displayName") AS "displayName",
         COALESCE(s."avatarUrl", vcs."avatarUrl") AS "avatarUrl",
-        COALESCE(c."currentGameName", vcs.category) AS category,
+        CASE WHEN c.id IS NOT NULL THEN c."currentGameName" ELSE vcs.category END AS category, -- TL
         COALESCE(c."isLive", vcs."isLive") AS "isLive",
-        COALESCE(c."currentViewerCount", vcs."viewerCount") AS "viewerCount",
-        COALESCE(c."currentStreamStartedAt", vcs."streamStartedAt") AS "streamStartedAt",
+        CASE WHEN c.id IS NOT NULL THEN c."currentViewerCount" ELSE vcs."viewerCount" END AS "viewerCount",
+        CASE WHEN c.id IS NOT NULL THEN c."currentStreamStartedAt" ELSE vcs."streamStartedAt" END AS "streamStartedAt",
         GREATEST(l."lastWatchedAt", vcs."lastWatched") AS "lastWatched",
         GREATEST(
           COALESCE(l."totalWatchTimeMinutes", 0),
