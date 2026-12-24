@@ -310,4 +310,43 @@ describe("StreamSummaryCards", () => {
     // 確認不再是載入狀態
     expect(document.querySelectorAll(".animate-pulse").length).toBe(0);
   });
+
+  it("背景重抓失敗時保留已載入 summary、不顯示錯誤（UQ）", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    client.setQueryData(streamerDashboardKeys.summary("30d"), mockSummary);
+    (streamerApi.getStreamerSummary as jest.Mock).mockRejectedValue(new Error("refetch failed"));
+
+    render(
+      <QueryClientProvider client={client}>
+        <StreamSummaryCards enabled />
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText("10.5")).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: streamerDashboardKeys.summary("30d") });
+    });
+
+    expect(streamerApi.getStreamerSummary).toHaveBeenCalled();
+    expect(screen.getByText("10.5")).toBeInTheDocument();
+    expect(screen.queryByText(/refetch failed/)).not.toBeInTheDocument();
+  });
+
+  it("無資料錯誤時有重試鈕、點擊後可恢復（UQ）", async () => {
+    const user = userEvent.setup();
+    (streamerApi.getStreamerSummary as jest.Mock)
+      .mockRejectedValueOnce(new Error("載入統計資料失敗"))
+      .mockRejectedValueOnce(new Error("載入統計資料失敗"))
+      .mockResolvedValue(mockSummary);
+
+    renderCards(<StreamSummaryCards />);
+
+    const retryButton = await screen.findByRole("button", { name: "charts.states.retry" });
+    await user.click(retryButton);
+    await waitFor(() => {
+      expect(screen.getByText("10.5")).toBeInTheDocument();
+    });
+  });
 });

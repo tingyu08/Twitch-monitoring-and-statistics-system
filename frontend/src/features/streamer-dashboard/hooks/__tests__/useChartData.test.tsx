@@ -1,5 +1,5 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   useTimeSeriesData,
   useHeatmapData,
@@ -281,6 +281,42 @@ describe("useChartData Hooks", () => {
       await waitFor(() => expect(result.current.error).toBe("HTTP 500"));
       expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("背景重抓失敗時保留既有資料且不回報 error（UQ）", async () => {
+    const mockData = [{ date: "2025-12-01", totalHours: 4.5, sessionCount: 2 }];
+    mockedStreamerApi.getStreamerTimeSeries
+      .mockResolvedValueOnce({ data: mockData, range: "7d", granularity: "day" })
+      .mockRejectedValue(new Error("refetch failed"));
+    const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(mockData));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.data).toEqual(mockData);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("離線 paused 時 isLoading 為 true、不誤報無資料（UQ）", async () => {
+    mockedStreamerApi.getStreamerHeatmap.mockResolvedValue({
+      data: [],
+      range: "7d",
+      maxValue: 0,
+      minValue: 0,
+    });
+    onlineManager.setOnline(false);
+    try {
+      const { result } = renderHook(() => useHeatmapData("7d"), { wrapper });
+      expect(result.current.isLoading).toBe(true);
+      expect(result.current.error).toBeNull();
+      expect(mockedStreamerApi.getStreamerHeatmap).not.toHaveBeenCalled();
+      onlineManager.setOnline(true);
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("switching back to a previous range hits the cache (UH)", async () => {

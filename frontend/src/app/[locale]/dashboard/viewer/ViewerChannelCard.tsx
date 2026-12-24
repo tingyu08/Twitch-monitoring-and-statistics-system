@@ -4,6 +4,16 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 
 import { buildAvatarUrl, formatStreamDuration } from "./viewerDashboard.helpers";
 
+// 第 6 輪審查 UQ：followedAt 是精確時間戳，直接切 UTC 字串會讓
+// UTC+ 時區凌晨追蹤的日期少一天；改以本地日期顯示（YYYY-MM-DD）。
+// lastWatched 混有 UTC 午夜的日統計值，維持原切法不套用。
+function formatLocalDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.split("T")[0];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export const ViewerChannelCard = React.memo(function ViewerChannelCard({
   channel,
   t,
@@ -138,7 +148,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
           <div className="flex justify-between items-center">
             <span>{t("viewer.followedAt")}</span>
             <span className="text-purple-900 dark:text-purple-300 font-medium">
-              {channel.followedAt.split("T")[0]}
+              {formatLocalDate(channel.followedAt)}
             </span>
           </div>
         )}

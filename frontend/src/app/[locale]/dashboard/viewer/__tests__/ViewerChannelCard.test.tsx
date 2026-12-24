@@ -76,4 +76,35 @@ describe("ViewerChannelCard", () => {
 
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it("followedAt 以本地日期顯示、不切 UTC 字串（UQ）", () => {
+    const followedAt = "2026-03-01T18:00:00.000Z";
+    const local = new Date(followedAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const expected = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`;
+    render(
+      <ViewerChannelCard
+        channel={{
+          id: "channel-3",
+          channelName: "demochannel",
+          displayName: "Demo Channel",
+          avatarUrl: "",
+          category: "",
+          isLive: false,
+          viewerCount: 0,
+          streamStartedAt: null,
+          followedAt,
+          tags: [],
+          lastWatched: "2026-03-15T00:00:00.000Z",
+          totalWatchMinutes: 0,
+          messageCount: 0,
+        }}
+        t={t}
+        onOpen={onOpen}
+      />
+    );
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    // lastWatched 為日統計值，維持原日期
+    expect(screen.getByText("2026-03-15")).toBeInTheDocument();
+  });
 });

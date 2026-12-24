@@ -66,12 +66,16 @@ export function useStreamerSummary(range: ChartRange, enabled = true) {
   });
 }
 
+// 第 6 輪審查 UQ：背景重抓失敗時 React Query 保留舊 data 並設定 error，
+// 有快取資料就不回報 error，避免已載入圖表被錯誤畫面蓋掉且無從恢復；
+// isLoading 改用 enabled && isPending，離線 paused（isLoading=false）
+// 時顯示載入中而非誤報無資料，停用（bootstrap 未結束）仍為 false。
 export function useTimeSeriesData(
   range: ChartRange,
   granularity: ChartGranularity,
   enabled = true
 ) {
-  const { data, error, isLoading, refetch } = useQuery<TimeSeriesDataPoint[]>({
+  const { data, error, isPending, refetch } = useQuery<TimeSeriesDataPoint[]>({
     queryKey: streamerDashboardKeys.timeSeries(range, granularity),
     queryFn: async () => {
       chartLogger.debug("Fetching time series data", { range, granularity });
@@ -84,14 +88,14 @@ export function useTimeSeriesData(
 
   return {
     data: Array.isArray(data) ? data : [],
-    error: error?.message || null,
-    isLoading,
+    error: data === undefined ? error?.message || null : null,
+    isLoading: enabled && isPending,
     refresh: refetch,
   };
 }
 
 export function useHeatmapData(range: ChartRange, enabled = true) {
-  const { data, error, isLoading, refetch } = useQuery<HeatmapResponse>({
+  const { data, error, isPending, refetch } = useQuery<HeatmapResponse>({
     queryKey: streamerDashboardKeys.heatmap(range),
     queryFn: async () => {
       chartLogger.debug("Fetching heatmap data", { range });
@@ -105,14 +109,14 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
     data: data?.data || [],
     maxValue: data?.maxValue || 0,
     minValue: data?.minValue || 0,
-    error: error?.message || null,
-    isLoading,
+    error: data === undefined ? error?.message || null : null,
+    isLoading: enabled && isPending,
     refresh: refetch,
   };
 }
 
 export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
-  const { data, error, isLoading, refetch } = useQuery<SubscriptionTrendResponse>({
+  const { data, error, isPending, refetch } = useQuery<SubscriptionTrendResponse>({
     queryKey: streamerDashboardKeys.subscriptionTrend(range),
     queryFn: async () => {
       chartLogger.debug("Fetching subscription trend data", { range });
@@ -128,8 +132,8 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     isEstimated: data?.isEstimated ?? false,
     currentDataDays: data?.currentDataDays ?? 0,
     minDataDays: data?.minDataDays ?? 7,
-    error: error?.message || null,
-    isLoading,
+    error: data === undefined ? error?.message || null : null,
+    isLoading: enabled && isPending,
     refresh: refetch,
   };
 }

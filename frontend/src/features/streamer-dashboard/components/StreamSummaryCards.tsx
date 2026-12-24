@@ -30,11 +30,18 @@ export function StreamSummaryCards({
     }
     setInternalRange(nextRange);
   };
-  const { data: summary, error: queryError, isLoading } = useStreamerSummary(range, enabled);
-  // 停用中 query 的 isLoading 為 false；bootstrap 前（尚無預填資料）
-  // 自行顯示骨架，預填到達後直接顯示。
-  const loading = isLoading || (!enabled && !summary);
-  const error = queryError ? queryError.message || "Failed to load stats" : null;
+  const {
+    data: summary,
+    error: queryError,
+    isPending,
+    refetch,
+  } = useStreamerSummary(range, enabled);
+  // 第 6 輪審查 UQ：離線 paused 時 isLoading 為 false，改用
+  // enabled && isPending 顯示骨架而非誤報無資料；bootstrap 前
+  // （尚無預填資料）自行顯示骨架，預填到達後直接顯示。
+  const loading = (enabled && isPending) || (!enabled && !summary);
+  // 背景重抓失敗但已有快取 summary 時保留畫面，不被錯誤蓋掉（UQ）。
+  const error = queryError && !summary ? queryError.message || "Failed to load stats" : null;
 
   const getDays = (r: DateRange) => (r === "7d" ? "7" : r === "30d" ? "30" : "90");
 
@@ -54,6 +61,13 @@ export function StreamSummaryCards({
           aria-live="assertive"
         >
           <p className="text-red-400">⚠️ {error}</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
+          >
+            {t("charts.states.retry")}
+          </button>
         </div>
       </section>
     );
