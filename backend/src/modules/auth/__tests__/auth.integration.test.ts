@@ -4,6 +4,15 @@ import cookieParser from "cookie-parser";
 import { signAccessToken } from "../jwt.utils";
 import { requireAuth, getMeHandler } from "../auth.routes";
 
+// US：getMeHandler 以 DB 為準查 streamer/channel 顯示值；此整合測試
+// 只驗 JWT 路徑，mock 查無列 → 退回 JWT 值（不連真 DB）。
+jest.mock("../../../db/prisma", () => ({
+  prisma: {
+    streamer: { findUnique: jest.fn().mockResolvedValue(null) },
+    channel: { findFirst: jest.fn().mockResolvedValue(null) },
+  },
+}));
+
 // Mock environment variables
 process.env.APP_JWT_SECRET = "test-secret-key-for-integration-testing";
 process.env.FRONTEND_URL = "http://localhost:3000";

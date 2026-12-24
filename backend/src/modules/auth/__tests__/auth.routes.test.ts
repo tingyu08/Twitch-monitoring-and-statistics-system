@@ -28,6 +28,8 @@ describe("auth.routes", () => {
   let revokeMock: jest.Mock;
   let prismaMock: {
     viewer: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock };
+    streamer: { findUnique: jest.Mock };
+    channel: { findFirst: jest.Mock };
     twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
     $queryRaw: jest.Mock;
     $transaction: jest.Mock;
@@ -84,6 +86,8 @@ describe("auth.routes", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUnique: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }),
       },
+      streamer: { findUnique: jest.fn().mockResolvedValue(null) },
+      channel: { findFirst: jest.fn().mockResolvedValue(null) },
       twitchToken: {
         deleteMany: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -269,6 +273,73 @@ describe("auth.routes", () => {
       expect.objectContaining({
         consentedAt: "2026-03-01T00:00:00.000Z",
         consentVersion: 3,
+      })
+    );
+  });
+
+  it("getMeHandler 以 DB 為準回 displayName/avatarUrl/channelUrl，不回 JWT 舊值（US）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-1",
+        twitchUserId: "tw-1",
+        displayName: "OldName",
+        avatarUrl: "https://old/avatar.png",
+        channelUrl: "https://www.twitch.tv/old_login",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
+      consentedAt: null,
+      consentVersion: null,
+    });
+    getFollowedChannelsMock.mockResolvedValue([]);
+    prismaMock.streamer.findUnique.mockResolvedValue({
+      displayName: "NewName",
+      avatarUrl: "https://new/avatar.png",
+    });
+    prismaMock.channel.findFirst.mockResolvedValue({ channelName: "new_login" });
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(prismaMock.streamer.findUnique).toHaveBeenCalledWith({
+      where: { id: "streamer-1" },
+      select: { displayName: true, avatarUrl: true },
+    });
+    expect(prismaMock.channel.findFirst).toHaveBeenCalledWith({
+      where: { streamerId: "streamer-1", twitchChannelId: "tw-1" },
+      select: { channelName: true },
+    });
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: "NewName",
+        avatarUrl: "https://new/avatar.png",
+        channelUrl: "https://www.twitch.tv/new_login",
+      })
+    );
+  });
+
+  it("getMeHandler 查無 streamer 列時退回 JWT 顯示值（US）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-gone",
+        twitchUserId: "tw-9",
+        displayName: "JwtName",
+        avatarUrl: "https://jwt/avatar.png",
+        channelUrl: "https://www.twitch.tv/jwt_login",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: "JwtName",
+        avatarUrl: "https://jwt/avatar.png",
+        channelUrl: "https://www.twitch.tv/jwt_login",
       })
     );
   });

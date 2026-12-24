@@ -48,6 +48,36 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
   try {
     let consentedAt: string | null = null;
     let consentVersion: number | null = null;
+    let displayName = req.user?.displayName;
+    let avatarUrl = req.user?.avatarUrl;
+    let channelUrl = req.user?.channelUrl;
+
+    // US：displayName/avatarUrl/channelUrl 是登入時寫進 JWT 的快取副本，
+    // refresh 又把舊 claims 原樣重簽延 7 天，改名/換頭像後永不過期。
+    // 比照 consentedAt 以 DB 為準；查無 streamer 列才退回 JWT 值。
+    // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
+    // channelUrl 欄位本身也會是舊值）。
+    if (req.user?.streamerId) {
+      const [streamerRecord, ownChannel] = await Promise.all([
+        prisma.streamer.findUnique({
+          where: { id: req.user.streamerId },
+          select: { displayName: true, avatarUrl: true },
+        }),
+        req.user.twitchUserId
+          ? prisma.channel.findFirst({
+              where: { streamerId: req.user.streamerId, twitchChannelId: req.user.twitchUserId },
+              select: { channelName: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      if (streamerRecord) {
+        displayName = streamerRecord.displayName;
+        avatarUrl = streamerRecord.avatarUrl ?? "";
+      }
+      if (ownChannel) {
+        channelUrl = `https://www.twitch.tv/${ownChannel.channelName}`;
+      }
+    }
 
     // 第 4 輪審查 X：JWT 一律 role "streamer" 帶 viewerId，舊條件
     // role === "viewer" 永遠不成立，consentedAt/consentVersion 永遠回 JWT 裡的舊值。
@@ -76,9 +106,9 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
       streamerId: req.user?.streamerId,
       viewerId: req.user?.viewerId,
       twitchUserId: req.user?.twitchUserId,
-      displayName: req.user?.displayName,
-      avatarUrl: req.user?.avatarUrl,
-      channelUrl: req.user?.channelUrl,
+      displayName,
+      avatarUrl,
+      channelUrl,
       role: req.user?.role,
       // QN：有 viewerId 時以 DB snapshot 為準（撤回同意不退回 JWT 舊值）
       consentedAt: req.user?.viewerId ? consentedAt : (req.user?.consentedAt ?? null),
