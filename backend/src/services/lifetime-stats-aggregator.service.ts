@@ -4,6 +4,7 @@ import { hashLogId } from "../utils/log-hash";
 import { lockViewerEligible } from "../utils/viewer-eligibility";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { logger } from "../utils/logger";
+import { retryDatabaseOperation } from "../utils/db-retry";
 
 interface LifetimeStatsResult {
   totalWatchTimeMinutes: number;
@@ -605,7 +606,11 @@ export class LifetimeStatsAggregatorService {
     // 重算，但只寫值真的有變的列（IS DISTINCT FROM），避免無謂的整表 UPDATE。
     // 第 6 輪審查 BM：ORDER BY 不含 id，同分者同名次（PERCENT_RANK 的 peer
     // 語意）；加 id 會讓同分的人依 cuid 字串順序拿到不同百分位。
-    await prisma.$executeRaw(Prisma.sql`
+    // 第 6 輪審查 UZ：全頻道 UPDATE 的上鎖順序由查詢計畫決定，與依
+    // viewerId 排序的訊息/心跳 flush 可能互等死鎖（40P01）；flush 端會
+    // 自動重排，本句冪等可重跑，包 retry 避免排名停舊值到隔天。
+    await retryDatabaseOperation(() =>
+      prisma.$executeRaw(Prisma.sql`
       WITH base AS (
         SELECT id, "totalWatchTimeMinutes", "totalMessages"
         FROM viewer_channel_lifetime_stats
@@ -629,7 +634,8 @@ export class LifetimeStatsAggregatorService {
           target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"
           OR target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"
         )
-    `);
+      `)
+    );
 
     logger.info(
       "LifetimeStats",

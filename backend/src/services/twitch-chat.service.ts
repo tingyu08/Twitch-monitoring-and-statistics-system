@@ -17,7 +17,7 @@ import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
 import { isRefreshTokenInvalidError, refreshAndPersistToken } from "./token-refresh";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
-import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
+import { revokeRefreshedTokensAfterRowDeleted } from "./twitch-token-revocation";
 import type {
   ChatClientInterface,
   TwitchChatMessage,
@@ -451,7 +451,11 @@ export class TwurpleChatService {
           );
           if (updated.count === 0) {
             // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
-            await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+            await revokeRefreshedTokensAfterRowDeleted(
+              newTokenData.accessToken,
+              newTokenData.refreshToken,
+              { streamerId: tokenRecord.streamerId, viewerId: tokenRecord.viewerId }
+            );
           }
         } catch (error) {
           logger.error("Twurple Chat", "刷新後 Token 寫入 DB 失敗", error);

@@ -1,5 +1,5 @@
 import { prisma } from "../../db/prisma";
-import { revokePlainTokensBestEffort } from "../../services/twitch-token-revocation";
+import { revokeRefreshedTokensAfterRowDeleted } from "../../services/twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../../utils/dynamic-import";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
@@ -518,9 +518,10 @@ export class RevenueService {
             });
             if (updated.count === 0) {
               // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
-              await revokePlainTokensBestEffort(
+              await revokeRefreshedTokensAfterRowDeleted(
                 newTokenData.accessToken,
-                newTokenData.refreshToken
+                newTokenData.refreshToken,
+                { streamerId: tokenData.streamerId, viewerId: tokenData.viewerId }
               );
               return;
             }

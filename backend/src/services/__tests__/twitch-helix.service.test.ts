@@ -3,7 +3,7 @@ import * as esmImportUtils from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
 import { prisma } from "../../db/prisma";
 import { encryptToken } from "../../utils/crypto.utils";
-import { revokePlainTokensBestEffort } from "../twitch-token-revocation";
+import { revokeRefreshedTokensAfterRowDeleted } from "../twitch-token-revocation";
 
 const mockUsersApi = {
   getUserByName: jest.fn(),
@@ -53,7 +53,7 @@ jest.mock("../../db/prisma", () => ({
 }));
 
 jest.mock("../twitch-token-revocation", () => ({
-  revokePlainTokensBestEffort: jest.fn().mockResolvedValue(undefined),
+  revokeRefreshedTokensAfterRowDeleted: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../utils/crypto.utils", () => ({
@@ -556,7 +556,13 @@ describe("TwurpleHelixService", () => {
         expiresIn: 120,
       });
 
-      expect(revokePlainTokensBestEffort).toHaveBeenCalledWith("new-access", "new-refresh");
+      expect(revokeRefreshedTokensAfterRowDeleted).toHaveBeenCalledWith(
+        "new-access",
+        "new-refresh",
+        {
+          twitchUserId: "user-deleted",
+        }
+      );
     });
 
     it("persists refreshed token data when refresh callback succeeds", async () => {

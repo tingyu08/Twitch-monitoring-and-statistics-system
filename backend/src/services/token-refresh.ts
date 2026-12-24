@@ -17,7 +17,10 @@ import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../modules/auth/twitch-oauth.client";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
-import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
+import {
+  revokeRefreshedTokensAfterRowDeleted,
+  type TokenOwnerRef,
+} from "./twitch-token-revocation";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -36,6 +39,18 @@ export async function refreshAndPersistToken(
   encryptedRefreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {
   const refreshToken = decryptToken(encryptedRefreshToken);
+  // 第 6 輪審查 UZ：刷新前先記下擁有者，寫回 count=0（列被重新登入換掉）
+  // 時才能查現存列濾同值再撤銷；查不到/失敗不擋刷新（owner=null 時
+  // 撤銷端只撤 access）。
+  let owner: TokenOwnerRef | null = null;
+  try {
+    owner = await prisma.twitchToken.findUnique({
+      where: { id: tokenId },
+      select: { streamerId: true, viewerId: true },
+    });
+  } catch {
+    owner = null;
+  }
   const newTokenData = await twitchClient.refreshAccessToken(refreshToken);
 
   const updated = await prisma.twitchToken.updateMany({
@@ -51,7 +66,11 @@ export async function refreshAndPersistToken(
   });
   // 第 6 輪審查 GK：列已被登出/刪帳刪除，新 token 立即撤銷且不回傳使用
   if (updated.count === 0) {
-    await revokePlainTokensBestEffort(newTokenData.access_token, newTokenData.refresh_token);
+    await revokeRefreshedTokensAfterRowDeleted(
+      newTokenData.access_token,
+      newTokenData.refresh_token,
+      owner
+    );
     throw new Error("Token row deleted during refresh; new token revoked");
   }
 

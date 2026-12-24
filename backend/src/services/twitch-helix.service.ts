@@ -16,7 +16,7 @@ import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
-import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
+import { revokeRefreshedTokensAfterRowDeleted } from "./twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
@@ -480,9 +480,10 @@ class TwurpleHelixService {
             if (updated.count === 0) {
               // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token 並清快取 client
               this.userApiClients.delete(cacheKey);
-              await revokePlainTokensBestEffort(
+              await revokeRefreshedTokensAfterRowDeleted(
                 newTokenData.accessToken,
-                newTokenData.refreshToken
+                newTokenData.refreshToken,
+                { twitchUserId: userId }
               );
             }
           } catch (dbError) {

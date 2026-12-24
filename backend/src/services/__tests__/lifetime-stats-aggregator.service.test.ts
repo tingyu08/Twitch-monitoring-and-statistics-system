@@ -547,6 +547,20 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(queryText).not.toMatch(/PERCENT_RANK\(\) OVER \(ORDER BY [^)]*, id\)/);
   });
 
+  // 第 6 輪審查 UZ：全頻道 UPDATE 與 flush 死鎖（40P01）時重跑，不停舊值到隔天
+  it("updatePercentileRankings retries the ranking UPDATE on deadlock (UZ)", async () => {
+    jest.useRealTimers();
+    (prisma.viewerChannelLifetimeStats.count as jest.Mock)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(2);
+    const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+    (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(deadlock).mockResolvedValueOnce(2);
+
+    await service.updatePercentileRankings(channelId);
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+  });
+
   it("updatePercentileRankings skips SQL when less than 2 rows", async () => {
     (prisma.viewerChannelLifetimeStats.count as jest.Mock)
       .mockResolvedValueOnce(1)

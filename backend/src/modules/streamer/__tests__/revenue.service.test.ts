@@ -64,7 +64,7 @@ jest.mock("../../../utils/cache-manager", () => ({
 }));
 
 jest.mock("../../../services/twitch-token-revocation", () => ({
-  revokePlainTokensBestEffort: jest.fn().mockResolvedValue(undefined),
+  revokeRefreshedTokensAfterRowDeleted: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -86,7 +86,7 @@ import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../../../utils/dynamic-import";
 import { RevenueService } from "../revenue.service";
 import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
-import { revokePlainTokensBestEffort } from "../../../services/twitch-token-revocation";
+import { revokeRefreshedTokensAfterRowDeleted } from "../../../services/twitch-token-revocation";
 
 describe("RevenueService", () => {
   let service: RevenueService;
@@ -762,12 +762,17 @@ describe("RevenueService", () => {
 
     await (service as any).fetchSubscriptionsWithTwurple("b-deleted", {
       id: "token-deleted",
+      streamerId: "s-deleted",
+      viewerId: null,
       accessToken: "enc-access",
       refreshToken: "enc-refresh",
     });
     await refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
 
-    expect(revokePlainTokensBestEffort).toHaveBeenCalledWith("new-a", "new-r");
+    expect(revokeRefreshedTokensAfterRowDeleted).toHaveBeenCalledWith("new-a", "new-r", {
+      streamerId: "s-deleted",
+      viewerId: null,
+    });
 
     process.env.TWITCH_CLIENT_ID = prevId;
     process.env.TWITCH_CLIENT_SECRET = prevSecret;

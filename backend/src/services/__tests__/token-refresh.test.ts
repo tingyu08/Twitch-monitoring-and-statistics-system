@@ -6,6 +6,7 @@ jest.mock("../../db/prisma", () => ({
     twitchToken: {
       update: jest.fn(),
       updateMany: jest.fn(),
+      findUnique: jest.fn(),
     },
   },
 }));
@@ -25,7 +26,7 @@ jest.mock("../../utils/crypto.utils", () => ({
 
 const mockRevokePlain = jest.fn().mockResolvedValue(undefined);
 jest.mock("../twitch-token-revocation", () => ({
-  revokePlainTokensBestEffort: (...args: unknown[]) => mockRevokePlain(...args),
+  revokeRefreshedTokensAfterRowDeleted: (...args: unknown[]) => mockRevokePlain(...args),
 }));
 
 jest.mock("../../utils/logger", () => ({
@@ -51,6 +52,10 @@ describe("refreshAndPersistToken (H2)", () => {
       expires_in: 14400,
     });
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      streamerId: "s1",
+      viewerId: "v1",
+    });
   });
 
   it("persists the new pair, resets failureCount and writes expiresAt", async () => {
@@ -80,7 +85,10 @@ describe("refreshAndPersistToken (H2)", () => {
   it("revokes new tokens and throws when the row was deleted during refresh", async () => {
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(/revoked/);
-    expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh");
+    expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", {
+      streamerId: "s1",
+      viewerId: "v1",
+    });
   });
 
   it("does not touch the DB when the refresh call fails", async () => {
