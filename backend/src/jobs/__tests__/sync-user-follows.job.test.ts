@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
 import {
   SyncUserFollowsJob,
+  __followSyncMaintenanceTestables,
   flushPendingFollowSyncMaintenance,
   triggerFollowSyncForUser,
 } from "../sync-user-follows.job";
@@ -40,9 +41,6 @@ jest.mock("../../db/prisma", () => ({
 jest.mock("../../services/twitch-helix.service", () => ({
   twurpleHelixService: {
     getFollowedChannels: jest.fn().mockResolvedValue({ items: [], status: "complete" }),
-    iterateFollowedChannels: jest.fn(async function* () {
-      return "complete";
-    }),
     getUsersByIds: jest.fn().mockResolvedValue([]),
   },
 }));
@@ -100,11 +98,10 @@ describe("SyncUserFollowsJob resilience", () => {
     (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
-      async function* () {
-        return "complete";
-      }
-    );
+    (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+      items: [],
+      status: "complete",
+    });
   });
 
   it("returns zero result when circuit breaker is active", async () => {
@@ -146,14 +143,10 @@ describe("SyncUserFollowsJob resilience", () => {
       followedAt: new Date("2026-03-11T00:00:00.000Z"),
     }));
 
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
-      async function* () {
-        for (const follow of follows) {
-          yield follow;
-        }
-        return "complete";
-      }
-    );
+    (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+      items: follows,
+      status: "complete",
+    });
     (prisma.channel.findMany as jest.Mock).mockImplementation(
       ({ where }: { where: { twitchChannelId: { in: string[] } } }) =>
         Promise.resolve(
@@ -170,8 +163,9 @@ describe("SyncUserFollowsJob resilience", () => {
 
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(3);
     expect(prisma.streamer.findMany).toHaveBeenCalledTimes(3);
-    // 第 6 輪審查 EV：flush 改每批一個 tx（內含資格檢查 + INSERT）
-    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
+    // 第 6 輪審查 EV：flush 改每批一個 tx（內含資格檢查 + INSERT）；
+    // UF：刪除/排刷新前再驗一次資格，多一個 tx
+    expect(prisma.$transaction).toHaveBeenCalledTimes(6);
   });
 
   it("skips deletion on login sync when the follow list is incomplete", async () => {
@@ -184,17 +178,17 @@ describe("SyncUserFollowsJob resilience", () => {
     ]);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
-      async function* () {
-        yield {
+    (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+      items: [
+        {
           broadcasterId: "b1",
           broadcasterLogin: "login1",
           broadcasterName: "Login 1",
           followedAt: new Date("2026-03-11T00:00:00.000Z"),
-        };
-        return "error";
-      }
-    );
+        },
+      ],
+      status: "error",
+    });
 
     await triggerFollowSyncForUser("viewer-1", "access-token");
 
@@ -286,17 +280,17 @@ describe("SyncUserFollowsJob resilience", () => {
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
       { id: "s1", twitchUserId: "b1", avatarUrl: "" },
     ]);
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
-      async function* () {
-        yield {
+    (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+      items: [
+        {
           broadcasterId: "b1",
           broadcasterLogin: "login1",
           broadcasterName: "Login 1",
           followedAt: new Date("2026-03-11T00:00:00.000Z"),
-        };
-        return "complete";
-      }
-    );
+        },
+      ],
+      status: "complete",
+    });
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn().mockResolvedValue([{ id: "viewer-1" }]),
@@ -330,17 +324,17 @@ describe("SyncUserFollowsJob resilience", () => {
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
       { id: "s1", twitchUserId: "b1", avatarUrl: "" },
     ]);
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
-      async function* () {
-        yield {
+    (twurpleHelixService.getFollowedChannels as jest.Mock).mockResolvedValue({
+      items: [
+        {
           broadcasterId: "b1",
           broadcasterLogin: "login1",
           broadcasterName: "Login 1",
           followedAt: new Date("2026-03-11T00:00:00.000Z"),
-        };
-        return "complete";
-      }
-    );
+        },
+      ],
+      status: "complete",
+    });
     // 資格檢查查不到合格 viewer（已匿名化）
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
@@ -352,8 +346,14 @@ describe("SyncUserFollowsJob resilience", () => {
       async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
     );
 
+    __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.clear();
     await triggerFollowSyncForUser("viewer-1", "access-token");
 
+    // UF：匿名化不排摘要刷新
+    expect(__followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.has("viewer-1")).toBe(
+      false
+    );
+    expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
     const insertCalls = tx.$executeRaw.mock.calls.filter(([sql]: [{ strings: string[] }]) =>
       sql.strings.join("?").includes("INSERT INTO user_follows")
     );
