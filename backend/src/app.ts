@@ -115,16 +115,10 @@ class App {
     this.express.use("/auth", authLimiter);
 
     // 4. 解析 JSON body，但保留 EventSub webhook 的 raw body 給 Twurple 驗證
-    // 第 3 輪審查 L2：legacy /eventsub/callback 也要保留 raw body（router 層
-    // 的 json({ verify }) 會把它存進 req.rawBody 供 HMAC 驗簽）；只跳過
-    // /api/eventsub 時，全域解析器會先把 body 吃掉，router 層的解析器就
-    // 不會再跑，rawBody 永遠是 undefined。
+    // （UE：舊版 /eventsub/callback 已刪，只需跳過 Twurple 的 /api/eventsub，
+    // 否則全域解析器先吃掉 body，Twurple 無法驗簽。）
     this.express.use((req: Request, res: Response, next: NextFunction) => {
-      if (
-        req.path.startsWith("/api/eventsub") ||
-        req.path === "/eventsub" ||
-        req.path.startsWith("/eventsub/")
-      ) {
+      if (req.path.startsWith("/api/eventsub")) {
         next();
       } else {
         express.json({ limit: JSON_BODY_LIMIT })(req, res, next);

@@ -5,11 +5,10 @@ info:
     Twitch 實況監控與統計平台 API 文檔
 
     > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
-    > （81 路徑、87 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
+    > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
     > 但**回應 schema 僅部分端點完整**，未標 schema 者以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
-    > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`/eventsub/callback` 需 EventSub
-    > 啟用並初始化，否則 404；`GET /api/streamer/{streamerId}/summary` 僅非 production。
+    > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
     > Twurple 動態路由（EventSub 啟用後）：`POST /api/eventsub/event/{id}`（HMAC 簽章）、
     > `GET /api/eventsub`（公開）；`POST /api/eventsub/{id}` 固定 404（legacy guard）。
 
@@ -1175,13 +1174,6 @@ paths:
           description: 成功
         "401":
           description: 未認證
-  /eventsub/callback:
-    post:
-      tags: [EventSub]
-      summary: EventSub webhook（HMAC 簽章驗證）
-      responses:
-        "200":
-          description: 成功
   /eventsub/status:
     get:
       tags: [EventSub]
