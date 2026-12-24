@@ -20,6 +20,7 @@ cat >"$WORK/fakebin/docker" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
+  "compose run") [ "${FAKE_MIGRATE_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose build")
     # 第 6 輪審查 CM：讓 ssh 斷線測試確定在 build 結束前 stdout 已經沒有讀端
     [ -n "${FAKE_BUILD_SLEEP:-}" ] && sleep "$FAKE_BUILD_SLEEP"
@@ -54,7 +55,7 @@ setup() {
     printf '#!/bin/sh\ntouch "$HOME/PWNED"\n' >"$PAYLOAD/deploy/vps/deploy_entry.sh"
     FAKE_LOG="$WORK/docker-$1.log"
     export HOME FAKE_LOG
-    unset FAKE_BUILD_FAIL FAKE_BUILD_SLEEP FAKE_HEALTH FAKE_RESTART HS
+    unset FAKE_BUILD_FAIL FAKE_BUILD_SLEEP FAKE_HEALTH FAKE_RESTART FAKE_MIGRATE_FAIL HS
 }
 
 run_entry() {
@@ -161,9 +162,18 @@ run_entry
 check "REVISION 格式不符 exit 非 0" '[ "$rc" != 0 ]'
 check "REVISION 格式不符 src 不變" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 
+# TC：未套用 migration 中止
+setup migratefail
+export FAKE_MIGRATE_FAIL=1
+run_entry
+check "migration 未套用 exit 非 0" '[ "$rc" != 0 ]'
+check "migration 未套用不 compose up" '! grep -q "^compose up" "$FAKE_LOG"'
+check "migration 未套用 src 還原" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
+
 if [ "$FAILURES" -gt 0 ]; then
     echo "$FAILURES 項失敗"
     cat "$WORK/out"
     exit 1
 fi
 echo "全部通過"
+
