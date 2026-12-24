@@ -327,13 +327,13 @@
 
 | 層級            | 技術方案                                                 |
 | :-------------- | :------------------------------------------------------- |
-| **Frontend**    | Next.js 14 (App Router), TailwindCSS, Zustand, Recharts  |
+| **Frontend**    | Next.js 16 (App Router), React 19, TailwindCSS 4, React Query, SWR, Recharts |
 | **Backend**     | Express, TypeScript, Prisma ORM, Socket.IO               |
 | **Database**    | PostgreSQL（VPS 本機）                                  |
-| **Cache/Queue** | Redis, Memory Queue (回壓保護)                           |
+| **Cache/Queue** | Redis, BullMQ（Memory Queue 為備援／回壓保護）           |
 | **Integration** | Twurple (Twitch API), Google Analytics                   |
-| **CI/CD**       | GitHub Actions (自動備份、測試、部署)                     |
-| **Monitoring**  | 錯誤追蹤、Slow Query Logger、每日自動資料庫備份 |
+| **CI/CD**       | GitHub Actions (測試、部署；repo 內無自動備份排程)        |
+| **Monitoring**  | 錯誤追蹤、Slow Query Logger（資料庫備份機制待確認，見下） |
 
 ---
 
@@ -341,9 +341,9 @@
 
 | 措施            | 實施狀態 | 說明                                      |
 | :-------------- | :------- | :---------------------------------------- |
-| **自動備份**    | ✅ 已實施 | GitHub Actions 每日凌晨 2 點自動備份      |
-| **備份保留**    | ✅ 已實施 | 保留 30 天備份歷史，可隨時下載恢復         |
-| **手動備份**    | ✅ 已實施 | 提供手動備份腳本，隨時可執行               |
+| **自動備份**    | ⚠️ 待確認 | repo 內無自動備份排程／腳本，VPS 現行備份機制待確認 |
+| **備份保留**    | ⚠️ 待確認 | 無 repo 內證據，待查 VPS 實際設定            |
+| **手動備份**    | ⚠️ 待確認 | repo 內無手動備份腳本                       |
 | **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨資料庫遷移至 VPS 本機 PostgreSQL 失效，現行備份／恢復機制待確認 |
 | **Migration 審查** | ✅ 已強化 | 禁止使用 DROP TABLE 等危險操作          |
 | **寫入護欄**    | ✅ 已實施 | job-write-guard 防止異常批次寫入           |

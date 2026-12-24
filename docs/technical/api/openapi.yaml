@@ -4,12 +4,14 @@ info:
   description: |
     Twitch 實況監控與統計平台 API 文檔
 
-    > **注意（第 6 輪審查 DY）**：本文件僅涵蓋部分端點，**不可作為完整 API 合約依據**。
-    > 未涵蓋的現行端點包括（不限於）：`/api/viewer/*` 其餘路由（message-stats、
-    > lifetime-stats、channel-detail、dashboard-layout、privacy 等）、`/api/streamer/*`
-    > （me/summary、me/time-series、revenue 等）、`/api/extension/*`、`/api/sync/*`、
-    > `/api/health`、`/eventsub`。實際行為以 `backend/src/modules/*/*.routes.ts` 為準。
-    > 已移除先前記載但不存在的 `/api/streamer/sessions` 與 `/api/streamer/stats/daily`。
+    > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
+    > （81 路徑、87 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
+    > 但**回應 schema 僅部分端點完整**，未標 schema 者以
+    > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
+    > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`/eventsub/callback` 需 EventSub
+    > 啟用並初始化，否則 404；`GET /api/streamer/{streamerId}/summary` 僅非 production。
+    > Twurple 動態路由（EventSub 啟用後）：`POST /api/eventsub/event/{id}`（HMAC 簽章）、
+    > `GET /api/eventsub`（公開）；`POST /api/eventsub/{id}` 固定 404（legacy guard）。
 
     ## 認證方式
     所有需要認證的 API 端點都使用 JWT Token，通過 httpOnly Cookie `auth_token` 傳遞。
@@ -20,7 +22,7 @@ info:
       "error": "錯誤描述訊息"
     }
     ```
-  version: 0.2.0
+  version: 0.3.0
   contact:
     name: API Support
     email: support@example.com
@@ -36,6 +38,18 @@ tags:
     description: 認證相關 API
   - name: Viewer
     description: 觀眾相關 API
+  - name: Streamer
+    description: 實況主相關 API
+  - name: Extension
+    description: 瀏覽器擴充功能 API
+  - name: Health
+    description: 健康檢查 API
+  - name: Admin
+    description: 管理員 API（cookie 加 ADMIN_TWITCH_USER_IDS）
+  - name: Monitoring
+    description: 監控 API（管理員；ENABLE_MONITORING=true 才掛載）
+  - name: EventSub
+    description: Twitch EventSub webhook
   - name: Streamer
     description: 實況主相關 API
 
@@ -64,9 +78,19 @@ paths:
           schema:
             type: string
           description: Twitch 授權碼
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+          description: OAuth state（CSRF 防護，須與登入時核發一致）
       responses:
         "302":
           description: 重導向至前端儀表板
+        "400":
+          description: 缺少 code/state 或參數無效
+        "403":
+          description: state 不符
 
   /api/auth/me:
     get:
@@ -97,7 +121,10 @@ paths:
       tags:
         - Auth
       summary: 登出
-      description: 清除 JWT Cookie
+      description: 清除 JWT Cookie（access 或 refresh cookie 任一）
+      security:
+        - cookieAuth: []
+        - refreshCookieAuth: []
       responses:
         "200":
           description: 成功登出
@@ -224,6 +251,957 @@ paths:
         "403":
           description: 無權限
 
+
+  # ==================== UA 補齊：其餘現行路由（schema 未完整，見檔頭註記） ====================
+  /auth/twitch/exchange:
+    post:
+      tags: [Auth]
+      summary: 交換 OAuth code 核發 JWT cookie
+      responses:
+        "200":
+          description: 成功
+  /api/auth/socket-token:
+    post:
+      tags: [Auth]
+      summary: 核發 Socket.IO 連線 token
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: 以 refresh cookie 換發 access token
+      security:
+        - refreshCookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/channel-detail/{channelId}:
+    get:
+      tags: [Viewer]
+      summary: 觀眾對單一頻道的詳細統計
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/{viewerId}/channels/{channelId}/message-stats:
+    get:
+      tags: [Viewer]
+      summary: 訊息統計（限本人）
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: viewerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats:
+    get:
+      tags: [Viewer]
+      summary: 終身統計（限本人）
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: viewerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/listen-channels:
+    post:
+      tags: [Viewer]
+      summary: 設定聊天監聽頻道
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/dashboard-layout:
+    post:
+      tags: [Viewer]
+      summary: 儲存儀表板版面
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/dashboard-layout/{channelId}:
+    get:
+      tags: [Viewer]
+      summary: 取得頻道儀表板版面
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    delete:
+      tags: [Viewer]
+      summary: 刪除頻道儀表板版面
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/pref/status:
+    get:
+      tags: [Viewer]
+      summary: 取得收集偏好狀態
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    patch:
+      tags: [Viewer]
+      summary: 更新收集偏好（暫停/恢復）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/pref/opt-all:
+    post:
+      tags: [Viewer]
+      summary: 一鍵全開/全關收集偏好
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/settings:
+    get:
+      tags: [Viewer]
+      summary: 取得隱私設定
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    put:
+      tags: [Viewer]
+      summary: 更新隱私設定
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/data-summary:
+    get:
+      tags: [Viewer]
+      summary: 個人資料摘要
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/deletion-status:
+    get:
+      tags: [Viewer]
+      summary: 刪帳狀態
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/messages:
+    delete:
+      tags: [Viewer]
+      summary: 清除全部訊息資料
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/messages/{channelId}:
+    delete:
+      tags: [Viewer]
+      summary: 清除單一頻道訊息資料
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/export:
+    post:
+      tags: [Viewer]
+      summary: 申請資料匯出
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/export/{jobId}:
+    get:
+      tags: [Viewer]
+      summary: 查詢匯出工作狀態
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/export/{jobId}/download:
+    get:
+      tags: [Viewer]
+      summary: 下載匯出檔
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/delete-account:
+    post:
+      tags: [Viewer]
+      summary: 申請刪除帳號
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/viewer/privacy/cancel-deletion:
+    post:
+      tags: [Viewer]
+      summary: 取消刪帳申請
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/summary:
+    get:
+      tags: [Streamer]
+      summary: 實況主統計總覽
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/time-series:
+    get:
+      tags: [Streamer]
+      summary: 觀眾時間序列
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/heatmap:
+    get:
+      tags: [Streamer]
+      summary: 直播熱力圖
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/subscription-trend:
+    get:
+      tags: [Streamer]
+      summary: 訂閱趨勢
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/game-stats:
+    get:
+      tags: [Streamer]
+      summary: 遊戲分布統計
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/videos:
+    get:
+      tags: [Streamer]
+      summary: 自己的影片列表
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/clips:
+    get:
+      tags: [Streamer]
+      summary: 自己的剪輯列表
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/me/sync-subscriptions:
+    post:
+      tags: [Streamer]
+      summary: 同步訂閱者資料
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/settings:
+    get:
+      tags: [Streamer]
+      summary: 取得頻道設定
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    post:
+      tags: [Streamer]
+      summary: 更新頻道設定
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/templates:
+    get:
+      tags: [Streamer]
+      summary: 範本列表
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    post:
+      tags: [Streamer]
+      summary: 建立範本
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/templates/{id}:
+    put:
+      tags: [Streamer]
+      summary: 更新範本
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+    delete:
+      tags: [Streamer]
+      summary: 刪除範本
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/games/search:
+    get:
+      tags: [Streamer]
+      summary: 搜尋遊戲分類（只需登入）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/overview:
+    get:
+      tags: [Streamer]
+      summary: 營收總覽
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/subscriptions:
+    get:
+      tags: [Streamer]
+      summary: 訂閱營收
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/bits:
+    get:
+      tags: [Streamer]
+      summary: Bits 營收
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/top-supporters:
+    get:
+      tags: [Streamer]
+      summary: 主要支持者
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/export:
+    get:
+      tags: [Streamer]
+      summary: 營收匯出（PDF）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/revenue/sync:
+    post:
+      tags: [Streamer]
+      summary: 同步營收資料
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/streamer/{streamerId}/videos:
+    get:
+      tags: [Streamer]
+      summary: 公開影片列表（參數實為 channelId）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/streamer/{streamerId}/clips:
+    get:
+      tags: [Streamer]
+      summary: 公開剪輯列表（參數實為 channelId）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/streamer/{streamerId}/game-stats:
+    get:
+      tags: [Streamer]
+      summary: 公開遊戲統計（參數實為 channelId）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/streamer/{streamerId}/viewer-trends:
+    get:
+      tags: [Streamer]
+      summary: 公開觀眾趨勢（參數實為 channelId）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/streamer/{streamerId}/stream-hourly:
+    get:
+      tags: [Streamer]
+      summary: 公開每小時直播統計（參數實為 channelId）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/streamer/{streamerId}/summary:
+    get:
+      tags: [Streamer]
+      summary: 統計總覽（僅非 production）
+      parameters:
+        - name: streamerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+  /api/extension/auth-token:
+    post:
+      tags: [Extension]
+      summary: 核發 extension JWT
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/extension/heartbeat:
+    post:
+      tags: [Extension]
+      summary: extension 觀看心跳
+      security:
+        - extensionBearerAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/health:
+    get:
+      tags: [Health]
+      summary: 健康檢查
+      responses:
+        "200":
+          description: 成功
+  /api/health/ping:
+    get:
+      tags: [Health]
+      summary: ping
+      responses:
+        "200":
+          description: 成功
+  /api/health/detailed:
+    get:
+      tags: [Health]
+      summary: 詳細健康狀態（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/health/listeners:
+    get:
+      tags: [Health]
+      summary: 聊天監聽狀態（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/health/distributed:
+    get:
+      tags: [Health]
+      summary: 分散式狀態（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/stats:
+    get:
+      tags: [Admin]
+      summary: 效能統計（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/slow:
+    get:
+      tags: [Admin]
+      summary: 慢查詢（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/queues:
+    get:
+      tags: [Admin]
+      summary: 佇列狀態（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/queues/failed:
+    get:
+      tags: [Admin]
+      summary: 失敗工作（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/health:
+    get:
+      tags: [Admin]
+      summary: 效能健康（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/performance/reset:
+    post:
+      tags: [Admin]
+      summary: 重置效能統計（管理員；production 403）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/stats:
+    get:
+      tags: [Admin]
+      summary: token 統計（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/last-validation:
+    get:
+      tags: [Admin]
+      summary: 上次 token 驗證（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/needs-refresh:
+    get:
+      tags: [Admin]
+      summary: 待刷新 token（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/validate-all:
+    post:
+      tags: [Admin]
+      summary: 驗證全部 token（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/recover-invalid:
+    post:
+      tags: [Admin]
+      summary: 復原失效 token（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/{tokenId}/validate:
+    post:
+      tags: [Admin]
+      summary: 驗證單一 token（管理員）
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/admin/tokens/{tokenId}/status:
+    patch:
+      tags: [Admin]
+      summary: 更新 token 狀態（管理員）
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/performance:
+    get:
+      tags: [Monitoring]
+      summary: 監控：效能（管理員，條件掛載）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/cache:
+    get:
+      tags: [Monitoring]
+      summary: 監控：快取（管理員，條件掛載）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/memory:
+    get:
+      tags: [Monitoring]
+      summary: 監控：記憶體（管理員，條件掛載）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/slow-requests:
+    get:
+      tags: [Monitoring]
+      summary: 監控：慢請求（管理員，條件掛載）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/health:
+    get:
+      tags: [Monitoring]
+      summary: 監控：健康（管理員，條件掛載）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /api/monitoring/reset:
+    post:
+      tags: [Monitoring]
+      summary: 監控：重置（管理員；production 403）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /eventsub/callback:
+    post:
+      tags: [EventSub]
+      summary: EventSub webhook（HMAC 簽章驗證）
+      responses:
+        "200":
+          description: 成功
+  /eventsub/status:
+    get:
+      tags: [EventSub]
+      summary: EventSub 狀態（管理員）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 成功
+        "401":
+          description: 未認證
+  /:
+    get:
+      tags: [Auth]
+      summary: 服務根路徑
+      responses:
+        "200":
+          description: 成功
+
 components:
   securitySchemes:
     cookieAuth:
@@ -231,6 +1209,16 @@ components:
       in: cookie
       name: auth_token
       description: JWT access token stored in httpOnly cookie (auth_token)
+    refreshCookieAuth:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: JWT refresh token stored in httpOnly cookie (refresh_token)
+    extensionBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Extension 專用 JWT（POST /api/extension/auth-token 核發）
 
   schemas:
     Error:
@@ -320,6 +1308,30 @@ components:
         messageCount:
           type: integer
           example: 12
+        category:
+          type: string
+          nullable: true
+        viewerCount:
+          type: integer
+          nullable: true
+        streamStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+        followedAt:
+          type: string
+          format: date-time
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        lastWatched:
+          type: string
+          format: date-time
+          nullable: true
+        isExternal:
+          type: boolean
 
     ViewerDailyStat:
       type: object

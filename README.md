@@ -4,14 +4,14 @@
 提供深度的 Twitch 直播數據分析與個人統計追蹤。
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=flat-square&logo=typescript&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js_14-000000?style=flat-square&logo=next.js&logoColor=white)
-![React](https://img.shields.io/badge/React_18-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![Next.js](https://img.shields.io/badge/Next.js_16-000000?style=flat-square&logo=next.js&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?style=flat-square&logo=react&logoColor=61DAFB)
 ![Node.js](https://img.shields.io/badge/Node.js-43853D?style=flat-square&logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-404D59?style=flat-square&logo=express&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=flat-square&logo=prisma&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-45ba4b?style=flat-square&logo=playwright&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-235%2B_Passing-brightgreen?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-CI-brightgreen?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Production-success?style=flat-square)
 
 ---
@@ -34,7 +34,7 @@
 | 功能             | 說明                                                |
 | ---------------- | --------------------------------------------------- |
 | **會話統計總覽** | 即時顯示總直播時數、場次數量、平均時長、巔峰觀眾    |
-| **觀眾趨勢圖表** | Recharts 繪製的時間序列折線圖，支援 24h/7d/30d 切換 |
+| **觀眾趨勢圖表** | Recharts 繪製的時間序列折線圖，支援 7d/30d/90d 切換 |
 | **直播熱力圖**   | 視覺化每週各時段的直播頻率分布                      |
 | **訂閱趨勢分析** | 訂閱人數變化與增長率計算                            |
 | **偏好設定**     | 自訂顯示/隱藏區塊，設定自動儲存至 localStorage      |
@@ -64,7 +64,7 @@
 | 功能               | 說明                                                |
 | ------------------ | --------------------------------------------------- |
 | **毫秒級數據更新** | 使用 Socket.IO 實現即時推送，延遲從 3 秒降至 ~200ms |
-| **零輪詢架構**     | 前端不再定時輪詢，只在有新數據時才更新              |
+| **推送為主、輪詢為輔** | Socket.IO 推送即時更新，另有低頻輪詢（20–60 秒）補齊觀眾數等資料 |
 | **智慧重連**       | 網路斷線自動重連，確保持久穩定連線                  |
 | **節省資源**       | 大幅減少 API 請求次數，節省資料庫查詢與雲端免費額度 |
 
@@ -81,7 +81,7 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                      Frontend (Next.js 14)                  │
+│                      Frontend (Next.js 16)                  │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
 │  │ Streamer    │  │ Viewer      │  │ Privacy Settings    │  │
 │  │ Dashboard   │  │ Dashboard   │  │ & Consent           │  │
@@ -89,7 +89,7 @@
 │         │                │                    │             │
 │         └────────────────┼────────────────────┘             │
 │                          ▼                                  │
-│               SWR (Data Fetching & Caching)                 │
+│               React Query + SWR (Data Fetching & Caching)                 │
 └──────────────────────────┬──────────────────────────────────┘
                            │ HTTPS
                            ▼
@@ -104,7 +104,7 @@
 │                          ▼                                  │
 │                Prisma ORM + PostgreSQL (VPS)                │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │ 17+ Models: Streamer, Viewer, Channel, Stats,        │   │
+│  │ 33 Models: Streamer, Viewer, Channel, Stats,        │   │
 │  │ LifetimeStats, Privacy, ExportJob, AuditLog...       │   │
 │  └──────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────┘
@@ -123,28 +123,34 @@
 
 | 技術              | 版本    | 用途                    |
 | ----------------- | ------- | ----------------------- |
-| Next.js           | 14.2.33 | React 框架 (App Router) |
-| React             | 18.3.1  | UI 函式庫               |
-| TypeScript        | 5.6.3   | 類型安全                |
-| TailwindCSS       | 3.4.14  | 樣式框架                |
-| Recharts          | 3.5.1   | 資料視覺化圖表          |
-| SWR               | 2.3.7   | 資料獲取與快取          |
-| react-grid-layout | 2.1.0   | 可拖拽網格佈局          |
-| Lucide React      | 0.561.0 | 圖示庫                  |
+| Next.js           | 16.x    | React 框架 (App Router) |
+| React             | 19.x    | UI 函式庫               |
+| TypeScript        | 5.x     | 類型安全                |
+| TailwindCSS       | 4.x     | 樣式框架                |
+| Recharts          | 3.x     | 資料視覺化圖表          |
+| React Query       | 5.x     | 資料獲取與快取          |
+| SWR               | 2.x     | 資料獲取與快取          |
+| react-grid-layout | 2.x     | 可拖拽網格佈局          |
+| Lucide React      | 0.577.x | 圖示庫                  |
+
+> 版本以 `frontend/package.json` 為準，上表僅列主版號避免過期。
 
 ### 後端技術棧
 
 | 技術           | 版本   | 用途               |
 | -------------- | ------ | ------------------ |
-| Node.js        | 20.x   | 執行環境           |
-| Express        | 4.19.2 | HTTP 框架          |
-| TypeScript     | 5.6.3  | 類型安全           |
-| Prisma         | 7.1.0  | ORM                |
+| Node.js        | ^20.19 或 ≥22.12（CI 用 22） | 執行環境 |
+| Express        | 5.x    | HTTP 框架          |
+| TypeScript     | 5.x    | 類型安全           |
+| Prisma         | 7.x    | ORM                |
 | PostgreSQL     | -      | 資料庫（VPS 本機） |
-| Twurple        | 8.0.2  | Twitch API 客戶端  |
-| Socket.IO      | 4.8.x  | WebSocket 即時推送 |
-| node-cron      | 4.2.1  | 排程任務           |
-| Archiver       | 7.0.1  | 資料匯出 ZIP 打包  |
+| Twurple        | 8.x    | Twitch API 客戶端  |
+| Socket.IO      | 4.x    | WebSocket 即時推送 |
+| BullMQ         | 5.x    | 佇列（Redis；記憶體佇列為備援） |
+| node-cron      | 4.x    | 排程任務           |
+| Archiver       | 7.x    | 資料匯出 ZIP 打包  |
+
+> 版本以 `backend/package.json` 為準，上表僅列主版號避免過期。
 
 ### 測試工具
 
@@ -196,33 +202,27 @@
 | Story | 名稱                 | 狀態 | 完成日期   |
 | ----- | -------------------- | ---- | ---------- |
 | 5.1   | WebSocket 即時推送   | ✅   | 2025-12-29 |
-| 5.2   | 即時通知系統 (Toast) | ⏳   | 規劃中     |
+| 5.2   | 即時通知系統 (Toast) | ✅   | 已實作     |
 | 5.3   | 聊天室即時鏡像       | ⏳   | 規劃中     |
 
 ### 未來規劃 (Epic 6~7)
 
 - **Epic 6**: 使用者體驗優化
-  - 深色/淺色主題切換
+  - 深色/淺色主題切換（已實作）
   - 行動裝置 RWD 優化
-  - 多語言支援 (i18n)
-  - PWA 離線支援
+  - 多語言支援 (i18n)（已實作，next-intl）
+  - PWA：目前僅 manifest，無 service worker，離線支援未實作
 
 - **Epic 7**: 營運監控與維護
   - 錯誤追蹤與告警整合
-  - Google Analytics 整合
-  - 自動備份機制
+  - Google Analytics 整合（已實作）
+  - 自動備份機制（repo 內無自動備份排程／腳本，VPS 現行備份機制待確認）
 
 ---
 
 ## 🧪 測試覆蓋
 
-| 類型             | 測試套件 | 測試數   | 通過率      |
-| ---------------- | -------- | -------- | ----------- |
-| 後端單元測試     | 7+       | 64+      | **100%** ✅ |
-| 前端單元測試     | 16+      | 109+     | **100%** ✅ |
-| E2E (Playwright) | 10       | 59       | CI 只跑 security-headers 和 privacy（chromium），其他只在本機跑 |
-| 效能測試         | 1        | 3        | **100%** ✅ |
-| **總計**         | **34+**  | **235+** | **100%** 🎉 |
+測試套件涵蓋後端、前端、extension 與 Playwright E2E（CI 只跑 security-headers 和 privacy 的 chromium 專案，其餘 E2E 在本機跑）；實際數量以 CI 結果為準，不在此寫死。
 
 ---
 
@@ -232,8 +232,8 @@
 Twitch-Analytics/
 ├── frontend/                    # Next.js 前端
 │   ├── src/
-│   │   ├── app/                 # App Router 頁面
-│   │   │   ├── dashboard/
+│   │   ├── app/                 # App Router 頁面（[locale]/ 下）
+│   │   │   ├── [locale]/dashboard/
 │   │   │   │   ├── streamer/    # 實況主儀表板
 │   │   │   │   └── viewer/      # 觀眾儀表板
 │   │   │   │       ├── [channelId]/   # 頻道詳情
@@ -249,14 +249,16 @@ Twitch-Analytics/
 │   │   ├── components/          # 共用元件
 │   │   └── lib/                 # 工具函式
 │   ├── e2e/                     # Playwright E2E 測試
-│   └── __tests__/               # Jest 單元測試
+│   └── src/**/__tests__/        # Jest 單元測試（與原始碼同層）
 │
 ├── backend/                     # Express 後端
 │   ├── src/
 │   │   ├── modules/             # 功能模組
 │   │   │   ├── auth/            # 認證 (OAuth/JWT)
 │   │   │   ├── streamer/        # 實況主 API
-│   │   │   └── viewer/          # 觀眾 API
+│   │   │   ├── viewer/          # 觀眾 API
+│   │   │   ├── admin/           # 管理 API（health/performance/tokens）
+│   │   │   └── extension/       # 瀏覽器擴充功能 API
 │   │   ├── services/            # 服務層
 │   │   │   ├── account-deletion.service.ts
 │   │   │   ├── data-export.service.ts
@@ -268,10 +270,11 @@ Twitch-Analytics/
 │   │   └── db/                  # 資料庫連線
 │   └── prisma/                  # Prisma Schema
 │
+├── extension/                   # Chrome 擴充功能（觀看時長追蹤）
 └── docs/                        # 專案文件
-    ├── stories/                 # User Stories (12 份)
-    ├── architecture/            # 架構文件
-    └── qa/                      # QA 報告
+    ├── epics/、planning/        # 規劃文件
+    ├── guides/                  # 使用指南
+    └── technical/               # 技術文件（含 api/openapi.yaml）
 ```
 
 ---
@@ -442,6 +445,8 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 
 ## 🔌 API 端點
 
+> 下表為節錄；完整路由清單（method/path/認證）見 [docs/technical/api/openapi.yaml](docs/technical/api/openapi.yaml)，並有測試比對實際路由防過期。
+
 ### 認證
 
 | 方法 | 端點                        | 說明                |
@@ -464,7 +469,7 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 
 | 方法 | 端點                                    | 說明             |
 | ---- | --------------------------------------- | ---------------- |
-| GET  | `/api/viewer/channels`                  | 觀看過的頻道列表 |
+| GET  | `/api/viewer/channels`                  | 追蹤的頻道列表 |
 | GET  | `/api/viewer/stats/:channelId`          | 頻道觀看統計     |
 | GET  | `/api/viewer/:viewerId/channels/:channelId/message-stats`             | 聊天統計         |
 | GET  | `/api/viewer/:viewerId/channels/:channelId/lifetime-stats` | 全時段統計       |
