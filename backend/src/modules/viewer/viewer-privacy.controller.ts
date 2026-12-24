@@ -660,11 +660,21 @@ export class ViewerPrivacyController {
 
       // 第 1 輪審查 #8：暫停收集用獨立旗標，不再借用 isAnonymized
       //（舊寫法會讓暫停的使用者被誤判為「已被匿名化」，刪除請求永遠卡住）。
-      await prisma.viewer.update({
-        where: { id: viewer.id },
-        data: {
-          collectionPaused: pauseCollection,
-        },
+      // TU：設定與稽核同 tx（含 IP/UA，與隱私政策一致）
+      await prisma.$transaction(async (tx) => {
+        await tx.viewer.update({
+          where: { id: viewer.id },
+          data: { collectionPaused: pauseCollection },
+        });
+        await tx.privacyAuditLog.create({
+          data: {
+            viewerId: viewer.id,
+            action: pauseCollection ? "collection_paused" : "collection_resumed",
+            details: JSON.stringify({ pauseCollection }),
+            ipAddress: req.ip,
+            userAgent: req.get("User-Agent"),
+          },
+        });
       });
 
       // 讓暫停/恢復立刻生效（優化；正確性由各 ingestion 路徑 flush 時的

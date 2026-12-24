@@ -176,12 +176,20 @@ export interface ViewerChannelStatsSummary {
  * 記錄觀看者同意條款
  */
 export async function recordConsent(viewerId: string, version: number = 1) {
-  const updated = await prisma.viewer.update({
-    where: { id: viewerId },
-    data: {
-      consentedAt: new Date(),
-      consentVersion: version,
-    },
+  // TU：同意與稽核同 tx
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.viewer.update({
+      where: { id: viewerId },
+      data: { consentedAt: new Date(), consentVersion: version },
+    });
+    await tx.privacyAuditLog.create({
+      data: {
+        viewerId,
+        action: "consent_recorded",
+        details: JSON.stringify({ consentVersion: version }),
+      },
+    });
+    return row;
   });
   // 第 4 輪審查 X：getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
   invalidateViewerAuthSnapshot(viewerId, updated.twitchUserId);

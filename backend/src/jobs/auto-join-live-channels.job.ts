@@ -101,14 +101,18 @@ export class AutoJoinLiveChannelsJob {
             // Twurple _joinRateLimiter: bucketSize=20, timeFrame=11000ms
             await new Promise((resolve) => setTimeout(resolve, 600));
           }
-        } else {
-          // 第 6 輪審查 TS：快照可能已過期（迴圈逐台 join 耗時），停止前重查
-          const current = await prisma.channel.findFirst({
-            where: { channelName: channel.channelName },
-            select: { isLive: true, isMonitored: true },
-          });
-          if (!current?.isLive || !current.isMonitored) {
-            await chatListenerManager.stopListening(channel.channelName);
+        } else if (joinedChannels.has(channel.channelName.toLowerCase())) {
+          // TS/TU：只對正在監聽者重查（快照可能過期），逐台 try/catch 不中止整輪
+          try {
+            const current = await prisma.channel.findFirst({
+              where: { channelName: channel.channelName },
+              select: { isLive: true, isMonitored: true },
+            });
+            if (!current?.isLive || !current.isMonitored) {
+              await chatListenerManager.stopListening(channel.channelName);
+            }
+          } catch (error) {
+            logger.warn("Jobs", `重查頻道狀態失敗：${channel.channelName}`, error);
           }
         }
       }

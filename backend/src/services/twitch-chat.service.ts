@@ -15,6 +15,7 @@ import { viewerMessageRepository } from "../modules/viewer/viewer-message.reposi
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
+import { isRefreshTokenInvalidError, refreshAndPersistToken } from "./token-refresh";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
 import { revokePlainTokensBestEffort } from "./twitch-token-revocation";
 import type {
@@ -666,7 +667,24 @@ export class TwurpleChatService {
       // SE：await 期間若已換 token，不可斷新 client / 標新 token
       if (tokenId !== this.currentTokenId) return;
       if (tokenId) {
-        await this.markTokenInvalid(tokenId);
+        // TU：先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
+        try {
+          const row = await prisma.twitchToken.findUnique({
+            where: { id: tokenId },
+            select: { refreshToken: true },
+          });
+          if (row?.refreshToken) {
+            await refreshAndPersistToken(tokenId, row.refreshToken);
+          } else {
+            await this.markTokenInvalid(tokenId);
+          }
+        } catch (refreshError) {
+          if (isRefreshTokenInvalidError(refreshError)) {
+            await this.markTokenInvalid(tokenId);
+          } else {
+            logger.warn("Twurple Chat", "驗證失敗後 refresh 未定論，保留 token 待重試", refreshError);
+          }
+        }
       }
       // SM：await 期間可能已換新 token/client，不可斷新 client
       if (tokenId !== this.currentTokenId) return;

@@ -15,6 +15,7 @@ jest.mock("../../db/prisma", () => ({
     },
     twitchToken: {
       findFirst: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
       updateMany: jest.fn(),
     },

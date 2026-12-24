@@ -22,6 +22,7 @@ jest.mock("../../../db/prisma", () => ({
     viewer: {
       update: jest.fn(),
     },
+    privacyAuditLog: { create: jest.fn() },
     viewerChannelDailyStat: {
       findMany: jest.fn(),
     },
