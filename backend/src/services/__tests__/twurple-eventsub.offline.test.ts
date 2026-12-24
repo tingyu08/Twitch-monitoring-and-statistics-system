@@ -270,7 +270,14 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
     expect(db.channel.updateMany).toHaveBeenCalledWith({
       where: { id: "c1", isMonitored: true },
-      data: { isLive: true, currentStreamStartedAt: expect.any(Date) },
+      // TH：開台清上一場殘留 title/game/viewer，避免假 0/舊值
+      data: {
+        isLive: true,
+        currentStreamStartedAt: expect.any(Date),
+        currentTitle: null,
+        currentGameName: null,
+        currentViewerCount: null,
+      },
     });
     expect(db.streamSession.create).not.toHaveBeenCalled();
     expect(broadcasts("stream.online")).toHaveLength(0);

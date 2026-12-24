@@ -99,7 +99,14 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
 
     expect(db.channel.updateMany).toHaveBeenCalledWith({
       where: { id: "c1", isLive: false, isMonitored: true },
-      data: { isLive: true, currentStreamStartedAt: startedAt },
+      // TH：開台清上一場殘留 title/game/viewer，避免假 0/舊值
+      data: {
+        isLive: true,
+        currentStreamStartedAt: startedAt,
+        currentTitle: null,
+        currentGameName: null,
+        currentViewerCount: null,
+      },
     });
     expect(db.channel.update).not.toHaveBeenCalled();
     expect(broadcasts("stream.online")).toHaveLength(1);

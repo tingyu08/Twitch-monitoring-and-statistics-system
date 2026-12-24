@@ -32,6 +32,8 @@ jest.mock("../../db/prisma", () => ({
       create: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
+      // TH：updateStreamSession 改 updateMany（endedAt:null 條件）
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
       findMany: jest.fn(),
       upsert: jest.fn(),
@@ -117,7 +119,10 @@ describe("Story 3.3: Jobs Integration", () => {
 
       await streamStatusJob.execute();
 
-      expect(prisma.streamSession.update).toHaveBeenCalled();
+      // TH：已改條件式 updateMany（已結束 session 不覆寫）
+      expect(prisma.streamSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "s1", endedAt: null } })
+      );
     });
   });
 
