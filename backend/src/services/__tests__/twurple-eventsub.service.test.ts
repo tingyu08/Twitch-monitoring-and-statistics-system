@@ -1,3 +1,5 @@
+import express from "express";
+import request from "supertest";
 import { twurpleEventSubService } from "../twurple-eventsub.service";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
@@ -326,6 +328,64 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
+  // UU：遠端列還在但狀態失效也要先刪壞列再補訂；建立未滿 10 分鐘不可誤判
+  it("resubscribes remotely failed topic after deleting it, spares young entries (UU)", async () => {
+    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.createdAt = Date.now() - 11 * 60 * 1000;
+      entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const remoteSub = (id: string, status = "enabled") => ({
+      id: `remote-${id}`,
+      type: id,
+      status,
+      condition: {},
+      _transport: { method: "webhook", callback: `${prefix}${id}.b1` },
+    });
+    const deleteSubscription = jest.fn().mockResolvedValue(undefined);
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest
+            .fn()
+            .mockResolvedValue([
+              remoteSub("stream.online"),
+              remoteSub("stream.offline"),
+              remoteSub("channel.update.v2"),
+              remoteSub("channel.cheer", "notification_failures_exceeded"),
+            ]),
+        })),
+        deleteSubscription,
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      expect(deleteSubscription).toHaveBeenCalledWith("remote-channel.cheer");
+      expect(created.map((c) => c.topic)).toEqual(["channel.cheer"]);
+
+      // 建立未滿 10 分鐘：遠端還看不到也不可刪/重建（建立中競態保護）
+      for (const entry of service.subscriptionObjects.get("b1")) {
+        entry.createdAt = Date.now();
+        entry.subscription._twitchSubscriptionData = { id: "tw-y" };
+      }
+      service.apiClient.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
+        getAll: jest.fn().mockResolvedValue([]),
+      }));
+      deleteSubscription.mockClear();
+      created = [];
+      await service.reconcileSubscriptions();
+      expect(deleteSubscription).not.toHaveBeenCalled();
+      expect(created).toHaveLength(0);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
   it("coalesces many retryable revokes into a single reconcile", async () => {
     const ids = Array.from({ length: 50 }, (_, i) => `b${i}`);
     db.channel.findMany.mockResolvedValue(
@@ -521,6 +581,77 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       service.isInitialized = false;
       service.middleware = null;
       service.middlewareApplied = false;
+    }
+  });
+
+  // UU：TQ webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
+  // 否則兩個 app.post 全刪測試仍綠（匿名刪訂閱/無簽名大 body 防護失效無人知）
+  it("guards webhook entry points and builds callbackUrlPrefix (UU)", async () => {
+    const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
+      "../../utils/dynamic-import"
+    ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
+    const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
+      twurpleAuthService: Record<string, jest.Mock>;
+    };
+    twurpleAuthService.getAppAuthProvider = jest.fn().mockResolvedValue({});
+    importTwurpleApi.mockResolvedValue({ ApiClient: class {} });
+    const reached = jest.fn();
+    const apply = jest.fn(async (app: express.Application) => {
+      app.post("/api/eventsub/event/:id", (_req, res) => {
+        reached();
+        res.status(200).end("ok");
+      });
+    });
+    importTwurpleEventSub.mockResolvedValue({
+      EventSubMiddleware: jest.fn().mockImplementation(() => ({
+        apply,
+        markAsReady: jest.fn().mockResolvedValue(undefined),
+        onRevoke: jest.fn(),
+        onSubscriptionCreateFailure: jest.fn(),
+      })),
+    });
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    service.isInitialized = false;
+    service.middleware = null;
+    service.middlewareApplied = false;
+    if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+    service.reconcileTimer = null;
+    try {
+      const app = express();
+      await service.initialize(app, {
+        secret: "test-secret-1234567890",
+        hostName: "https://example.com",
+      });
+      expect(service.callbackUrlPrefix).toBe("https://example.com/api/eventsub/event/");
+
+      // legacy /:id 匿名刪訂閱入口固定 404
+      await request(app).post("/api/eventsub/stream.online.b1").send({}).expect(404);
+      // 無簽名標頭擋在 Twurple handler 前
+      await request(app).post("/api/eventsub/event/stream.online.b1").send("{}").expect(400);
+      expect(reached).not.toHaveBeenCalled();
+      // 有簽名但 body 超過 256KB 回 413，不讀 stream
+      await request(app)
+        .post("/api/eventsub/event/stream.online.b1")
+        .set("twitch-eventsub-message-signature", "sha256=deadbeef")
+        .set("Content-Type", "application/json")
+        .send("x".repeat(256 * 1024 + 1))
+        .expect(413);
+      expect(reached).not.toHaveBeenCalled();
+      // 合法請求放行到 handler
+      await request(app)
+        .post("/api/eventsub/event/stream.online.b1")
+        .set("twitch-eventsub-message-signature", "sha256=deadbeef")
+        .set("Content-Type", "application/json")
+        .send("{}")
+        .expect(200);
+      expect(reached).toHaveBeenCalledTimes(1);
+    } finally {
+      if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+      service.reconcileTimer = null;
+      service.isInitialized = false;
+      service.middleware = null;
+      service.middlewareApplied = false;
+      service.callbackUrlPrefix = null;
     }
   });
 });

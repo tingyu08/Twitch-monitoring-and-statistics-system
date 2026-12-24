@@ -40,6 +40,13 @@ jest.mock("../../utils/crypto.utils", () => ({
   encryptToken: jest.fn(),
 }));
 
+// UU：驗證失敗先 refresh 的分支需可控 mock，否則 findUnique 恆 null 只測到舊路徑
+jest.mock("../token-refresh", () => ({
+  refreshAndPersistToken: jest.fn(),
+  isRefreshTokenInvalidError: (error: unknown) =>
+    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+}));
+
 jest.mock("../../utils/dynamic-import", () => ({
   importTwurpleAuth: jest.fn(),
   importTwurpleChat: jest.fn(),
@@ -52,6 +59,7 @@ import { importTwurpleAuth, importTwurpleChat } from "../../utils/dynamic-import
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
+import { refreshAndPersistToken } from "../token-refresh";
 import { TimeoutError } from "../../utils/timeout.utils";
 
 // 第 6 輪審查 CI：未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
@@ -1658,6 +1666,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
+    (refreshAndPersistToken as jest.Mock).mockReset();
   });
 
   it("only picks active streamer tokens, newest first", async () => {
@@ -1986,5 +1996,95 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     expect(fakeChatClient.quit).toHaveBeenCalled();
     expect((service as any).retryTimer).not.toBeNull();
     await service.disconnect();
+  });
+
+  // UU：TU 驗證失敗先 refresh——成功/未定論不可標 INVALID，確定失效才標，
+  // refresh 期間換 token 不可斷新 client。舊測試 findUnique 恆 null 只走到標 INVALID。
+  describe("onAuthenticationFailure refresh-first branches (UU)", () => {
+    const setup = async () => {
+      const service = new TwurpleChatService();
+      let onAuthFailure: ((text: string, retryCount: number) => void) | undefined;
+      const fakeChatClient = {
+        onMessage: jest.fn(),
+        onSub: jest.fn(),
+        onResub: jest.fn(),
+        onSubGift: jest.fn(),
+        onRaid: jest.fn(),
+        onDisconnect: jest.fn(),
+        onConnect: jest.fn(),
+        onAuthenticationFailure: jest.fn((cb: (text: string, retryCount: number) => void) => {
+          onAuthFailure = cb;
+        }),
+        connect: jest.fn().mockResolvedValue(undefined),
+        join: jest.fn().mockResolvedValue(undefined),
+        part: jest.fn().mockResolvedValue(undefined),
+        quit: jest.fn(),
+      };
+      (importTwurpleChat as jest.Mock).mockResolvedValue({
+        ChatClient: jest.fn().mockImplementation(() => fakeChatClient),
+      });
+      (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+        refreshToken: "enc-r1",
+      });
+      await service.initialize();
+      expect(onAuthFailure).toBeDefined();
+      const fire = async () => {
+        onAuthFailure!("Login authentication failed", 1);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      };
+      return { service, fakeChatClient, fire };
+    };
+    const invalidUpdate = {
+      where: { id: "token-1" },
+      data: { status: "invalid" },
+    };
+
+    it("refresh success keeps token active and schedules retry", async () => {
+      (refreshAndPersistToken as jest.Mock).mockResolvedValue({
+        accessToken: "na",
+        expiresIn: 3600,
+      });
+      const { service, fakeChatClient, fire } = await setup();
+      await fire();
+      expect(refreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-r1");
+      expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+      expect(fakeChatClient.quit).toHaveBeenCalled();
+      expect((service as any).retryTimer).not.toBeNull();
+      await service.disconnect();
+    });
+
+    it("refresh token definitively invalid marks INVALID", async () => {
+      (refreshAndPersistToken as jest.Mock).mockRejectedValue(
+        new Error("Refresh token is invalid or expired")
+      );
+      const { service, fire } = await setup();
+      await fire();
+      expect(prisma.twitchToken.update).toHaveBeenCalledWith(invalidUpdate);
+      expect((service as any).retryTimer).not.toBeNull();
+      await service.disconnect();
+    });
+
+    it("transient refresh failure keeps token and schedules retry", async () => {
+      (refreshAndPersistToken as jest.Mock).mockRejectedValue(
+        new Error("Failed to refresh access token: 503")
+      );
+      const { service, fire } = await setup();
+      await fire();
+      expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+      expect((service as any).retryTimer).not.toBeNull();
+      await service.disconnect();
+    });
+
+    it("token swapped during refresh does not disconnect the new client", async () => {
+      const { service, fakeChatClient, fire } = await setup();
+      (refreshAndPersistToken as jest.Mock).mockImplementation(async () => {
+        (service as any).currentTokenId = "token-2";
+        return { accessToken: "na", expiresIn: 3600 };
+      });
+      await fire();
+      expect(fakeChatClient.quit).not.toHaveBeenCalled();
+      expect((service as any).retryTimer).toBeNull();
+      await service.disconnect();
+    });
   });
 });

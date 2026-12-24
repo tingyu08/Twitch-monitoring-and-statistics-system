@@ -1412,64 +1412,6 @@ class TwurpleEventSubService {
   }
 
   /**
-   * 列出所有訂閱
-   */
-  public async listSubscriptions(): Promise<{ type: string; status: string; id: string }[]> {
-    if (!this.apiClient) {
-      logger.error("TwurpleEventSub", "API client not initialized");
-      return [];
-    }
-
-    try {
-      const apiClient = this.apiClient as ApiClientWithEventSub;
-      const subscriptions = await apiClient.eventSub.getSubscriptions();
-
-      logger.info("EventSub", `Currently active subscriptions: ${subscriptions.data.length}`);
-
-      const result = subscriptions.data.map((sub: EventSubSubscription) => ({
-        id: sub.id,
-        type: sub.type,
-        status: sub.status,
-      }));
-
-      logger.info("TwurpleEventSub", `Total subscriptions: ${result.length}`);
-      return result;
-    } catch (error) {
-      logger.error("TwurpleEventSub", "Failed to list subscriptions", error);
-      return [];
-    }
-  }
-
-  /**
-   * 清除所有訂閱
-   */
-  public async clearAllSubscriptions(): Promise<number> {
-    if (!this.apiClient) {
-      logger.error("TwurpleEventSub", "API client not initialized");
-      return 0;
-    }
-
-    try {
-      const apiClient = this.apiClient as ApiClientWithEventSub;
-      const subscriptions = await apiClient.eventSub.getSubscriptions();
-      const count = subscriptions.data.length;
-
-      logger.info("TwurpleEventSub", `Clearing ${count} subscriptions...`);
-
-      for (const sub of subscriptions.data) {
-        await apiClient.eventSub.deleteSubscription(sub.id);
-      }
-
-      this.subscribedChannels.clear();
-      logger.info("TwurpleEventSub", "All subscriptions cleared");
-      return count;
-    } catch (error) {
-      logger.error("TwurpleEventSub", "Failed to clear subscriptions", error);
-      return 0;
-    }
-  }
-
-  /**
    * 獲取服務狀態
    */
   public getStatus(): {

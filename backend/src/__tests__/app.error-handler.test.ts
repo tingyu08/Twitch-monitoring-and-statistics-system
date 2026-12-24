@@ -46,6 +46,18 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
+  // UU：/api/eventsub 必須跳過全域 JSON 解析，raw body 留給 Twurple 驗簽；
+  // 壞 JSON 打到該路徑不可被解析器以 400 Invalid JSON 攔下（無 handler 時 404）
+  it("does not JSON-parse EventSub webhook bodies (UU)", async () => {
+    const response = await request(app)
+      .post("/api/eventsub/event/stream.online.b1")
+      .set("Content-Type", "application/json")
+      .send('{"channelName": ');
+
+    expect(response.status).not.toBe(400);
+    expect(response.body).not.toEqual({ error: "Invalid JSON" });
+  });
+
   it("returns 413 Payload too large for oversized JSON bodies", async () => {
     const response = await request(app)
       .post("/api/extension/heartbeat")
