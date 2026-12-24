@@ -687,7 +687,7 @@ model CheerEvent {
 
   @@index([streamerId, cheeredAt])
   @@index([streamerId, cheeredDate])
-  @@index([streamerId, userName, isAnonymous])
+  @@index([twitchUserId, streamerId, cheeredAt])
   @@map("cheer_events")
 }
 

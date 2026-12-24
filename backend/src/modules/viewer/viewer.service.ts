@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { lockViewerEligible } from "../../utils/viewer-eligibility";
+import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { hashLogId } from "../../utils/log-hash";
 import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
 
@@ -604,6 +605,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
 
     await prisma.$transaction(
       async (tx) => {
+        await lockViewerWrites(tx, [viewerId]); // SV
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
           return;
@@ -612,13 +614,13 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         // 後把鎖前算出的舊值寫回 summary
         const lifetimeRows = await tx.viewerChannelLifetimeStats.findMany({
           where: { viewerId },
-          select: { channelId: true, totalMessages: true },
+          select: { channelId: true, totalMessages: true, totalWatchTimeMinutes: true },
         });
-        const lifetimeByChannel = new Map(
-          lifetimeRows.map((r) => [r.channelId, r.totalMessages])
-        );
+        const lifetimeByChannel = new Map(lifetimeRows.map((r) => [r.channelId, r]));
         for (const row of nextRows.values()) {
-          row.messageCount = lifetimeByChannel.get(row.channelId) ?? 0;
+          const lt = lifetimeByChannel.get(row.channelId);
+          row.messageCount = lt?.totalMessages ?? 0;
+          if (lt && Number.isFinite(lt.totalWatchTimeMinutes)) row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
         }
     const existingRows = await tx.viewerChannelSummary.findMany({
       where: { viewerId },
@@ -979,6 +981,7 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
   try {
     // RM：先 FOR SHARE 鎖 viewer，與清除 tx 序列化，snapshot 不用舊值
     await prisma.$transaction(async (tx) => {
+      await lockViewerWrites(tx, [viewerId]); // SV
       await tx.$executeRaw(Prisma.sql`
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR SHARE
       `);

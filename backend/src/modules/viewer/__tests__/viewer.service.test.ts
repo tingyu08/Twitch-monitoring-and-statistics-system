@@ -600,7 +600,7 @@ describe("viewer.service", () => {
         "offline-no-last-follow-new",
         "offline-no-last-follow-old",
       ]);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
     // 第 6 輪審查 DS N1：請求路徑不再打 Helix 校正，直播狀態直接採用 channels 表 COALESCE 結果
@@ -639,7 +639,7 @@ describe("viewer.service", () => {
       });
       expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
       // 僅背景 summary stats sync 一次寫入，無直播快照改寫
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
     it("does not rewrite summary live snapshots on the request path", async () => {
@@ -684,7 +684,7 @@ describe("viewer.service", () => {
         category: "Old",
       });
       expect(twitch.getStreamsByUserIds).not.toHaveBeenCalled();
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
     it("falls back to source query and persists summary when summary rows are empty", async () => {
@@ -849,7 +849,7 @@ describe("viewer.service", () => {
         "viewer_channel_summary 尚未就緒，改用來源查詢回退",
         expect.any(Error)
       );
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4);
     });
 
     it("applies deep sort tie-breakers for live and offline channels", async () => {
@@ -1050,7 +1050,7 @@ describe("viewer.service", () => {
       });
       expect(result.find((channel) => channel.id === "c-live")?.category).toBe("Just Chatting");
       expect(result.find((channel) => channel.id === "c-local")?.isLive).toBe(false);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
     it("sorts by displayName when followedAt values are tied", async () => {
@@ -1410,7 +1410,7 @@ describe("viewer.service", () => {
       expect(result).toHaveLength(2);
       expect(result.find((channel) => channel.id === "ins-false")?.viewerCount).toBeNull();
       expect(result.find((channel) => channel.id === "ins-false")?.totalWatchMinutes).toBe(0);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
     it("normalizes invalid existing summary dates without forcing writes", async () => {
@@ -1458,7 +1458,8 @@ describe("viewer.service", () => {
       const result = await getFollowedChannels("viewer-invalid-date");
 
       expect(result).toHaveLength(1);
-      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      // SV：只允許 advisory lock，無寫入
+      expect(prisma.$executeRaw.mock.calls.every(([q]: any[]) => q.strings.join(" ").includes("pg_advisory_xact_lock"))).toBe(true);
     });
   });
 
@@ -1479,7 +1480,7 @@ describe("viewer.service", () => {
 
       await syncSummaryStatsFromLifetime("viewer-1");
 
-      const sqlArg = prisma.$executeRaw.mock.calls[1][0];
+      const sqlArg = prisma.$executeRaw.mock.calls[2][0];
       const queryText = sqlArg.strings.join(" ");
       expect(queryText).toContain('"messageCount" IS DISTINCT FROM COALESCE(');
       expect(queryText).toContain('OR "totalWatchMin" IS DISTINCT FROM GREATEST(');
@@ -1490,7 +1491,7 @@ describe("viewer.service", () => {
 
       await syncSummaryStatsFromLifetime("viewer-1");
 
-      const queryText: string = prisma.$executeRaw.mock.calls[1][0].strings.join(" ");
+      const queryText: string = prisma.$executeRaw.mock.calls[2][0].strings.join(" ");
       expect(queryText).not.toContain("viewer_channel_daily_stats");
       expect(queryText).not.toContain("SUM(");
       expect(queryText).toContain('"totalWatchMin" = GREATEST(');
@@ -1591,7 +1592,7 @@ describe("viewer.service", () => {
       const sourceSql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
       expect(sourceSql).toContain('FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"');
 
-      const insertSql: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      const insertSql: string = prisma.$executeRaw.mock.calls.find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0].strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).not.toContain("::float8");
       expect(insertSql).toMatch(/::timestamptz,\s+::integer,\s+::integer,/);
@@ -1766,7 +1767,7 @@ describe("viewer.service", () => {
 
       await refreshViewerChannelSummaryForViewer("viewer-upsert");
 
-      const insertSql: string = prisma.$executeRaw.mock.calls[0][0].strings.join(" ");
+      const insertSql: string = prisma.$executeRaw.mock.calls.find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0].strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).toContain('ON CONFLICT ("viewerId", "channelId") DO UPDATE SET');
     });
