@@ -431,10 +431,10 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
           return sorted;
         }
 
-        const computed = await buildFollowedChannelsFromSource(viewerId);
+        const snapshotAt = new Date(); const computed = await buildFollowedChannelsFromSource(viewerId);
         // 第 6 輪審查 CT：persistSummaryRows 改為往外丟錯，降級路徑在此吞掉，
         // 寫入失敗仍回傳即時計算結果（錯誤已在 persistSummaryRows 記 warn）。
-        await persistSummaryRows(viewerId, computed).catch((): void => undefined);
+        await persistSummaryRows(viewerId, computed, snapshotAt).catch((): void => undefined);
 
         const sorted = sortFollowedChannels(computed);
         const totalTime = Date.now() - startTime;
@@ -573,14 +573,14 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   }
 }
 
-async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[]): Promise<void> {
+async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[], snapshotAt = new Date()): Promise<void> {
   try {
     if (rows.length === 0) {
       // 空 rows 只刪不寫，不需資格檢查（第 6 輪審查 EV）
       await prisma.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
-        WHERE "viewerId" = ${viewerId}
-      `);
+        WHERE "viewerId" = ${viewerId} AND "updatedAt" < ${snapshotAt}
+      `); // TB：不刪快照後新建列
       return;
     }
 
@@ -638,6 +638,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         messageCount: true,
         isExternal: true,
         followedAt: true,
+        updatedAt: true,
       },
     });
 
@@ -647,8 +648,8 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
     const updates: PersistableSummaryRow[] = [];
 
     for (const existing of existingRows) {
-      if (!nextRows.has(existing.channelId)) {
-        deletes.push(existing.channelId);
+      if (!nextRows.has(existing.channelId) && (!existing.updatedAt || existing.updatedAt < snapshotAt)) {
+        deletes.push(existing.channelId); // TB
       }
     }
 
@@ -964,8 +965,9 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
 }
 
 export async function refreshViewerChannelSummaryForViewer(viewerId: string): Promise<void> {
+  const snapshotAt = new Date();
   const rows = await buildFollowedChannelsFromSource(viewerId);
-  await persistSummaryRows(viewerId, rows);
+  await persistSummaryRows(viewerId, rows, snapshotAt);
   await cacheManager.invalidateTag(`viewer:${viewerId}`);
 }
 
