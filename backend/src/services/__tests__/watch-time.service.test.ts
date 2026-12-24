@@ -585,6 +585,24 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(JSON.stringify(eligibilityCall![0])).toContain("FOR SHARE");
   });
 
+  // UW：當日列已是 extension 實測時提早返回，不讀 session 與全部訊息
+  //（舊行為算完整天訊息後 upsert 被 WHERE source <> 'extension' 丟棄）
+  it("skips recalculation entirely when the daily row is extension-sourced (UW)", async () => {
+    const txMock = setupTxMock();
+    txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+      watchSeconds: 3600,
+      source: "extension",
+    });
+
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).resolves.toBe(true);
+
+    expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
+    expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
   it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {

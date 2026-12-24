@@ -173,9 +173,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(ok).toBe(true);
     // 第 2 輪審查 M6：INSERT 移進 tx；第 6 輪 OA 加清除標記查詢，
     // tx.$queryRaw 共 3 次（資格檢查 + 清除標記 + INSERT）。
-    // 第 6 輪審查 KT：tx.$executeRaw 含 2 個 viewer 的 advisory lock + 3 個 upsert。
+    // 第 6 輪審查 KT：tx.$executeRaw 含 advisory lock + 3 個 upsert；
+    // UW 後 2 個 viewer 的鎖合併為單一語句，共 4 次。
     expect(txQueryRaw).toHaveBeenCalledTimes(3);
-    expect(txExecuteRaw).toHaveBeenCalledTimes(5);
+    expect(txExecuteRaw).toHaveBeenCalledTimes(4);
 
     expect(webSocketGateway.emitViewerStatsBatch).toHaveBeenCalledWith(
       "v1",

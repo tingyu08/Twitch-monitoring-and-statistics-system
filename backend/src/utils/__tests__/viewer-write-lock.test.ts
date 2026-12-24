@@ -17,12 +17,12 @@ describe("lockViewerWrites", () => {
 
     await lockViewerWrites(tx, ["v2", "v1", "v2", "v10"]);
 
-    expect(calls).toHaveLength(3);
-    expect(calls.map((c) => c.values[1])).toEqual(["v1", "v10", "v2"]);
-    for (const call of calls) {
-      expect(call.strings.join(" ")).toContain("pg_advisory_xact_lock");
-      expect(call.values[0]).toBe(VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE);
-    }
+    // UW：單一語句以 unnest 展開排序去重後的 id 陣列取鎖，
+    // 不再逐一往返；陣列順序即取鎖順序。
+    expect(calls).toHaveLength(1);
+    expect(calls[0].strings.join(" ")).toContain("pg_advisory_xact_lock");
+    expect(calls[0].strings.join(" ")).toContain("unnest");
+    expect(calls[0].values).toEqual([VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE, "v1", "v10", "v2"]);
   });
 
   it("does nothing for an empty list", async () => {

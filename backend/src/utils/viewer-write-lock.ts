@@ -26,9 +26,13 @@ export async function lockViewerWrites(
   viewerIds: readonly string[]
 ): Promise<void> {
   const sorted = Array.from(new Set(viewerIds)).sort();
-  for (const viewerId of sorted) {
-    await tx.$executeRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(${VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE}, hashtext(${viewerId}::text))`
-    );
-  }
+  if (sorted.length === 0) return;
+  // UW：單一語句取全部鎖，取代逐一往返（心跳滿批 200 筆時省 199 次
+  // round-trip，期間還佔著連線池一條連線與已取得的鎖）。unnest 依陣列
+  // 順序產列、volatile 的 pg_advisory_xact_lock 逐列求值，取鎖順序與
+  // JS 端排序後的順序一致，防死鎖性質不變。
+  await tx.$executeRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(${VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE}, hashtext(viewer_id))
+    FROM unnest(ARRAY[${Prisma.join(sorted.map((id) => Prisma.sql`${id}::text`))}]) AS viewer_id
+  `);
 }

@@ -220,6 +220,19 @@ export async function updateViewerWatchTime(
       `);
         if (eligible.length === 0) return;
 
+        // UW：當日列已是 extension 實測時，下方 upsert 的
+        // WHERE source <> 'extension' 保證不更新任何列，讀 session、
+        // 全部訊息與計算都是白做（裝了 extension 的觀眾發言後每 60 秒
+        // debounce 重算一次，訊息越多讀得越多）。先讀 prevDaily 提早
+        // 返回；本 tx 已持 lockViewerWrites，心跳 flush 共用同一把鎖，
+        // 鎖內 source 不會被改掉。upsert 的 WHERE 仍保留，擋不拿這把
+        // 鎖的寫入者。prevDaily 之後還用於 SX 下修同步，一併提前讀。
+        const prevDaily = await tx.viewerChannelDailyStat.findFirst({
+          where: { viewerId, channelId, date: dayStart },
+          select: { watchSeconds: true, source: true },
+        });
+        if (prevDaily?.source === "extension") return;
+
         // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
         // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
         // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
@@ -324,10 +337,6 @@ export async function updateViewerWatchTime(
         const watchSecondsExpr = clearMarker
           ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
           : Prisma.sql`excluded."watchSeconds"`;
-        const prevDaily = await tx.viewerChannelDailyStat.findFirst({
-          where: { viewerId, channelId, date: dayStart },
-          select: { watchSeconds: true, source: true },
-        });
         await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_daily_stats
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
