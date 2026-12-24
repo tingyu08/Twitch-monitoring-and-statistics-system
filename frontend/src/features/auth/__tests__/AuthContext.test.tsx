@@ -564,6 +564,95 @@ describe("AuthContext / AuthProvider", () => {
     expect(shouldInitializeAuth(false, true)).toBe(false);
   });
 
+  // 第 6 輪審查 UN：其他分頁登出寫 logout_pending，本分頁收到 storage
+  // 事件要清掉 user（整頁跳首頁 jsdom 不支援導航，只驗 user 清除）
+  it("其他分頁登出（storage 事件）時清除本分頁 user (UN)", async () => {
+    mockGetMe.mockResolvedValueOnce({
+      viewerId: "v1",
+      twitchUserId: "t1",
+      displayName: "Tab User",
+      avatarUrl: "https://example.com/avatar.png",
+      role: "viewer",
+    });
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
+      );
+    });
+    expect(screen.getByTestId("user").textContent).toBe("");
+  });
+
+  it("回前景重驗發現已換帳號時清除舊 user (UN)", async () => {
+    mockGetMe
+      .mockResolvedValueOnce({
+        viewerId: "v1",
+        twitchUserId: "t1",
+        displayName: "First User",
+        avatarUrl: "https://example.com/avatar.png",
+        role: "viewer",
+      })
+      .mockResolvedValueOnce({
+        viewerId: "v2",
+        twitchUserId: "t2",
+        displayName: "Second User",
+        avatarUrl: "https://example.com/avatar.png",
+        role: "viewer",
+      });
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("First User");
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("");
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+  });
+
+  it("回前景重驗遇暫時性失敗時保留 user (UN)", async () => {
+    mockGetMe
+      .mockResolvedValueOnce({
+        viewerId: "v1",
+        twitchUserId: "t1",
+        displayName: "Same User",
+        avatarUrl: "https://example.com/avatar.png",
+        role: "viewer",
+      })
+      .mockRejectedValueOnce(new HttpClientError("server error", 503));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Same User");
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => {
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId("user").textContent).toBe("Same User");
+  });
+
   it("resolveViewerId returns expected values for user variants", () => {
     expect(resolveViewerId(null)).toBeNull();
     expect(resolveViewerId({ viewerId: "viewer-1", role: "viewer" } as any)).toBe("viewer-1");
