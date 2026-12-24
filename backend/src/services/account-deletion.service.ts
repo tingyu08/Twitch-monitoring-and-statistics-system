@@ -110,8 +110,11 @@ export class AccountDeletionService {
             scheduledAt: request.executionScheduledAt,
           };
 
-    const recordLogs = async (): Promise<void> => {
-      await prisma.privacyAuditLog.create({
+    // 第 6 輪審查 TO：狀態變更與稽核同交易，稽核失敗不留已生效卻無紀錄的請求
+    const recordLogs = async (
+      tx: Pick<typeof prisma, "privacyAuditLog" | "dataRetentionLog">
+    ): Promise<void> => {
+      await tx.privacyAuditLog.create({
         data: {
           viewerId,
           action: "deletion_requested",
@@ -121,7 +124,7 @@ export class AccountDeletionService {
           }),
         },
       });
-      await prisma.dataRetentionLog.create({
+      await tx.dataRetentionLog.create({
         data: {
           viewerId,
           action: "user_delete",
@@ -130,8 +133,7 @@ export class AccountDeletionService {
       });
     };
 
-    const successResult = async (request: DeletionRequest): Promise<DeletionRequestResult> => {
-      await recordLogs();
+    const successResult = (request: DeletionRequest): DeletionRequestResult => {
       return {
         success: true,
         message: `帳號刪除請求已建立，將在 ${COOLING_PERIOD_DAYS} 天後執行`,
@@ -141,18 +143,21 @@ export class AccountDeletionService {
     };
 
     const reactivateCancelled = async (requestId: string): Promise<DeletionRequestResult> => {
-      const reactivated = await prisma.deletionRequest.updateMany({
-        where: { id: requestId, status: "cancelled" },
-        data: {
-          status: "pending",
-          requestedAt: new Date(),
-          executionScheduledAt,
-        },
+      const reactivatedRequest = await prisma.$transaction(async (tx) => {
+        const reactivated = await tx.deletionRequest.updateMany({
+          where: { id: requestId, status: "cancelled" },
+          data: {
+            status: "pending",
+            requestedAt: new Date(),
+            executionScheduledAt,
+          },
+        });
+        if (reactivated.count !== 1) return null;
+        const request = await tx.deletionRequest.findUnique({ where: { viewerId } });
+        if (request) await recordLogs(tx);
+        return request;
       });
-      if (reactivated.count === 1) {
-        const request = await prisma.deletionRequest.findUnique({ where: { viewerId } });
-        if (request) return successResult(request);
-      }
+      if (reactivatedRequest) return successResult(reactivatedRequest);
       const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
       return current
         ? existingResult(current)
@@ -167,8 +172,12 @@ export class AccountDeletionService {
     }
 
     try {
-      const deletionRequest = await prisma.deletionRequest.create({
-        data: { viewerId, executionScheduledAt, status: "pending" },
+      const deletionRequest = await prisma.$transaction(async (tx) => {
+        const created = await tx.deletionRequest.create({
+          data: { viewerId, executionScheduledAt, status: "pending" },
+        });
+        await recordLogs(tx);
+        return created;
       });
       return successResult(deletionRequest);
     } catch (error) {
@@ -201,11 +210,31 @@ export class AccountDeletionService {
 
     // 第 6 輪審查 AX：conditional update 與執行端最後的 pending→executed
     // 互斥；誰先 commit 誰贏，輸的一方 count=0，不會把 executed 蓋成 cancelled。
-    const cancelled = await prisma.deletionRequest.updateMany({
-      where: { viewerId, status: "pending" },
-      data: { status: "cancelled" },
+    // 第 6 輪審查 TO：撤銷與稽核同交易
+    const updated = await prisma.$transaction(async (tx) => {
+      const cancelled = await tx.deletionRequest.updateMany({
+        where: { viewerId, status: "pending" },
+        data: { status: "cancelled" },
+      });
+      if (cancelled.count === 0) return null;
+      const row = await tx.deletionRequest.findUnique({ where: { viewerId } });
+      if (!row) return null;
+      await tx.privacyAuditLog.create({
+        data: {
+          viewerId,
+          action: "deletion_cancelled",
+          details: JSON.stringify({
+            cancelledAt: new Date().toISOString(),
+            originalScheduledAt: deletionRequest.executionScheduledAt.toISOString(),
+          }),
+        },
+      });
+      await tx.dataRetentionLog.create({
+        data: { viewerId, action: "user_cancel", reason: "使用者撤銷刪除請求" },
+      });
+      return row;
     });
-    if (cancelled.count === 0) {
+    if (!updated) {
       const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
       return {
         success: false,
@@ -214,29 +243,6 @@ export class AccountDeletionService {
           : "找不到刪除請求",
       };
     }
-    const updated = await prisma.deletionRequest.findUnique({ where: { viewerId } });
-    if (!updated) {
-      return { success: false, message: "找不到刪除請求" };
-    }
-
-    await prisma.privacyAuditLog.create({
-      data: {
-        viewerId,
-        action: "deletion_cancelled",
-        details: JSON.stringify({
-          cancelledAt: new Date().toISOString(),
-          originalScheduledAt: deletionRequest.executionScheduledAt.toISOString(),
-        }),
-      },
-    });
-
-    await prisma.dataRetentionLog.create({
-      data: {
-        viewerId,
-        action: "user_cancel",
-        reason: "使用者撤銷刪除請求",
-      },
-    });
 
     return {
       success: true,

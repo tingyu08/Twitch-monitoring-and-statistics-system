@@ -265,7 +265,8 @@ export class RevenueController {
         });
       }
 
-      if (err.message?.includes("Permission") || err.message?.includes("403")) {
+      // 第 6 輪審查 TO：service 已把真 403 轉 Permission denied；includes("403") 會誤判含 403 的 Twitch ID
+      if (err.message?.includes("Permission")) {
         return res.status(403).json({
           error: "Permission denied",
           details:
@@ -499,11 +500,37 @@ export class RevenueController {
     doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
     doc.moveDown(1);
 
+    // 第 6 輪審查 TO：overview.bits 只算本月至今，報表標 Last N Days 須改用 bitsStats 期間合計
+    const periodBits = bitsStats.reduce(
+      (acc, b) => ({
+        totalBits: acc.totalBits + b.totalBits,
+        eventCount: acc.eventCount + b.eventCount,
+        estimatedRevenue: acc.estimatedRevenue + b.estimatedRevenue,
+      }),
+      { totalBits: 0, eventCount: 0, estimatedRevenue: 0 }
+    );
+    const periodTotalRevenue =
+      overview.subscriptions.estimatedMonthlyRevenue + periodBits.estimatedRevenue;
+    // 表格列：共用同一 y，避免表頭階梯錯位；列跨頁前先換頁，避免每格各自換頁
+    const writeRow = (cells: string[], widths: number[]): void => {
+      const rowHeight = 14;
+      const pageBottom = (doc.page?.height ?? 842) - 50;
+      if (doc.y + rowHeight > pageBottom) doc.addPage();
+      const y = doc.y;
+      let x = 50;
+      cells.forEach((cell, i) => {
+        doc.text(cell, x, y);
+        x += widths[i];
+      });
+      doc.x = 50;
+      doc.y = y + rowHeight;
+    };
+
     // 總覽摘要
     doc.fontSize(14).font("Helvetica-Bold").text("REVENUE OVERVIEW");
     doc.moveDown(0.5);
     doc.fontSize(11).font("Helvetica");
-    doc.text(`Total Estimated Revenue: $${overview.totalEstimatedRevenue.toFixed(2)}`);
+    doc.text(`Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)}`);
     // 第 6 輪審查 BU：overview 逾時回的是標記過的舊值，報表上註明
     if (overview.stale) {
       doc.fontSize(9).font("Helvetica-Oblique");
@@ -525,9 +552,9 @@ export class RevenueController {
     // Bits 統計
     doc.fontSize(12).font("Helvetica-Bold").text("Bits:");
     doc.fontSize(10).font("Helvetica");
-    doc.text(`  Total Bits: ${overview.bits.totalBits.toLocaleString()}`);
-    doc.text(`  Cheer Events: ${overview.bits.eventCount}`);
-    doc.text(`  Estimated Revenue: $${overview.bits.estimatedRevenue.toFixed(2)}`);
+    doc.text(`  Total Bits: ${periodBits.totalBits.toLocaleString()}`);
+    doc.text(`  Cheer Events: ${periodBits.eventCount}`);
+    doc.text(`  Estimated Revenue: $${periodBits.estimatedRevenue.toFixed(2)}`);
     doc.moveDown(1);
 
     // 訂閱歷史（只顯示最近 10 筆以節省記憶體）
@@ -543,41 +570,16 @@ export class RevenueController {
         });
       doc.moveDown(0.5);
 
-      // 表格標題
       doc.fontSize(9).font("Helvetica-Bold");
-      const colWidths = { date: 80, t1: 40, t2: 40, t3: 40, total: 50, revenue: 70 };
-      let x = 50;
-      doc.text("Date", x, doc.y);
-      x += colWidths.date;
-      doc.text("T1", x, doc.y);
-      x += colWidths.t1;
-      doc.text("T2", x, doc.y);
-      x += colWidths.t2;
-      doc.text("T3", x, doc.y);
-      x += colWidths.t3;
-      doc.text("Total", x, doc.y);
-      x += colWidths.total;
-      doc.text("Revenue", x, doc.y);
-      doc.moveDown(0.3);
-
-      // 表格數據（最近 10 筆）
+      const subWidths = [80, 40, 40, 40, 50, 70];
+      writeRow(["Date", "T1", "T2", "T3", "Total", "Revenue"], subWidths);
       doc.fontSize(9).font("Helvetica");
-      const recentSubscriptions = subscriptionStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE);
-      for (const stat of recentSubscriptions) {
-        x = 50;
-        const y = doc.y;
-        doc.text(stat.date, x, y);
-        x += colWidths.date;
-        doc.text(String(stat.tier1Count), x, y);
-        x += colWidths.t1;
-        doc.text(String(stat.tier2Count), x, y);
-        x += colWidths.t2;
-        doc.text(String(stat.tier3Count), x, y);
-        x += colWidths.t3;
-        doc.text(String(stat.totalSubscribers), x, y);
-        x += colWidths.total;
-        doc.text(`$${stat.estimatedRevenue.toFixed(2)}`, x, y);
-        doc.moveDown(0.5);
+      for (const stat of subscriptionStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
+        writeRow(
+          [stat.date, String(stat.tier1Count), String(stat.tier2Count), String(stat.tier3Count),
+           String(stat.totalSubscribers), `$${stat.estimatedRevenue.toFixed(2)}`],
+          subWidths
+        );
       }
       doc.moveDown(0.5);
     }
@@ -593,33 +595,16 @@ export class RevenueController {
         .text(`(Showing last 10 records out of ${bitsStats.length} total)`, { align: "left" });
       doc.moveDown(0.5);
 
-      // 表格標題
       doc.fontSize(9).font("Helvetica-Bold");
-      const colWidths = { date: 80, bits: 80, events: 60, revenue: 70 };
-      let x = 50;
-      doc.text("Date", x, doc.y);
-      x += colWidths.date;
-      doc.text("Total Bits", x, doc.y);
-      x += colWidths.bits;
-      doc.text("Events", x, doc.y);
-      x += colWidths.events;
-      doc.text("Revenue", x, doc.y);
-      doc.moveDown(0.3);
-
-      // 表格數據（最近 10 筆）
+      const bitsWidths = [80, 80, 60, 70];
+      writeRow(["Date", "Total Bits", "Events", "Revenue"], bitsWidths);
       doc.fontSize(9).font("Helvetica");
-      const recentBits = bitsStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE);
-      for (const stat of recentBits) {
-        x = 50;
-        const y = doc.y;
-        doc.text(stat.date, x, y);
-        x += colWidths.date;
-        doc.text(String(stat.totalBits), x, y);
-        x += colWidths.bits;
-        doc.text(String(stat.eventCount), x, y);
-        x += colWidths.events;
-        doc.text(`$${stat.estimatedRevenue.toFixed(2)}`, x, y);
-        doc.moveDown(0.5);
+      for (const stat of bitsStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
+        writeRow(
+          [stat.date, String(stat.totalBits), String(stat.eventCount),
+           `$${stat.estimatedRevenue.toFixed(2)}`],
+          bitsWidths
+        );
       }
       doc.moveDown(0.5);
     }

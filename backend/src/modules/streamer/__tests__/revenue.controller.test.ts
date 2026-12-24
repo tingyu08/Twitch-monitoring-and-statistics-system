@@ -508,6 +508,17 @@ describe("RevenueController", () => {
       );
     });
 
+    it("returns 500 (not 403) when a 5xx message contains an ID with 403", async () => {
+      // 第 6 輪審查 TO：includes("403") 誤判含 403 的 Twitch ID 已移除
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+        new Error("Twitch API error 500 URL: subscriptions?broadcaster_id=14032")
+      );
+      const req = makeReq();
+      const res = makeRes();
+      await revenueController.syncSubscriptions(req, res);
+      expect(res.status).toHaveBeenCalledWith(500);
+    });
+
     it("returns 403 when permission is denied", async () => {
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(new Error("Permission denied: missing scope"));
 

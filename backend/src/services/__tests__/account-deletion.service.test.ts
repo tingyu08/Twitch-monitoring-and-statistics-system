@@ -100,6 +100,10 @@ describe("AccountDeletionService", () => {
     jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as unknown as void);
     // 第 6 輪審查 GD：claim pending→executing 預設成功
     (prisma.deletionRequest.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    // 第 6 輪審查 TO：請求/撤銷與稽核同交易，預設 tx 直接以 prisma 本身執行
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma)
+    );
     service = new AccountDeletionService();
   });
 
