@@ -189,6 +189,7 @@ export class TwurpleChatService {
       try {
         const channel = await prisma.channel.findFirst({
           where: { channelName: normalizedName },
+          orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
           select: { id: true },
         });
 

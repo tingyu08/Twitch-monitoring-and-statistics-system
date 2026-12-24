@@ -754,12 +754,18 @@ export class ViewerMessageRepository {
 
     const existingChannels = await prisma.channel.findMany({
       where: { channelName: { in: channelNames } },
+      orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
       select: { id: true, channelName: true },
     });
 
-    const channelIdByName = new Map(
-      existingChannels.map((channel) => [channel.channelName.toLowerCase(), channel.id])
-    );
+    // UY：已依監控中/最近更新排序，同名只保留第一筆，不可被舊頻道覆蓋
+    const channelIdByName = new Map<string, string>();
+    for (const channel of existingChannels) {
+      const key = channel.channelName.toLowerCase();
+      if (!channelIdByName.has(key)) {
+        channelIdByName.set(key, channel.id);
+      }
+    }
 
     // 第 6 輪審查 KV：同批同頻道名只寫一次 sentinel、只 log 一次
     const unknownNamesLogged = new Set<string>();

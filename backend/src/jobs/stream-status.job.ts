@@ -606,7 +606,8 @@ export class StreamStatusJob {
       userId: channel.twitchChannelId,
       userName: channel.channelName,
       title: channel.currentTitle || channel.channelName,
-      gameName: channel.currentGameName || "Just Chatting",
+      // UY：沒設分類時 Helix 回空字串，如實保留；不可冒充 Just Chatting 寫入場次
+      gameName: channel.currentGameName ?? "",
       viewerCount: channel.currentViewerCount ?? 0,
       startedAt: channel.currentStreamStartedAt,
     };

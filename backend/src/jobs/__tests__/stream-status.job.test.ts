@@ -163,6 +163,32 @@ describe("StreamStatusJob resilience", () => {
     );
   });
 
+  it("keeps empty category for uncategorized streams instead of Just Chatting (UY)", async () => {
+    const job = new StreamStatusJob();
+    const startedAt = new Date("2026-03-11T10:00:00.000Z");
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "c1",
+        twitchChannelId: "t1",
+        channelName: "demo",
+        isLive: true,
+        lastLiveCheckAt: new Date(),
+        currentViewerCount: 42,
+        currentTitle: "Live now",
+        currentGameName: "",
+        currentStreamStartedAt: startedAt,
+      },
+    ]);
+
+    await job.execute();
+
+    expect(prisma.streamSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ channelId: "c1", category: "" }),
+      })
+    );
+  });
+
   it("reopens same startedAt session across id sources without peak regression (BD)", async () => {
     const job = new StreamStatusJob();
     const startedAt = new Date("2026-03-11T10:00:00.000Z");

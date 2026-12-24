@@ -953,6 +953,7 @@ async function getCachedChannelId(channelName: string): Promise<string | null> {
     where: {
       channelName: normalized,
     },
+    orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
     select: {
       id: true,
     },

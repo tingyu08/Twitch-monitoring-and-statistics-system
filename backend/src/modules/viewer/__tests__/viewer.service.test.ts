@@ -990,7 +990,7 @@ describe("viewer.service", () => {
         "off-no-last-a",
         "off-no-last-b",
       ]);
-      expect(result[0].category).toBe("Just Chatting");
+      expect(result[0].category).toBe("Uncategorized");
     });
 
     it("maps mixed Twitch IDs from summary rows without Helix or snapshot writes", async () => {
@@ -1043,7 +1043,7 @@ describe("viewer.service", () => {
         isLive: true,
         viewerCount: 100,
       });
-      expect(result.find((channel) => channel.id === "c-live")?.category).toBe("Just Chatting");
+      expect(result.find((channel) => channel.id === "c-live")?.category).toBe("Uncategorized");
       expect(result.find((channel) => channel.id === "c-local")?.isLive).toBe(false);
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });

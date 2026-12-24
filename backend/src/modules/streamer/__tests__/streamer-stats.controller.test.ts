@@ -615,7 +615,7 @@ describe("streamer-stats.controller", () => {
         // 第 6 輪審查 BO N1：公開 viewer-trends 也帶 sessionId
         sessionId: "sess-1",
         title: "Untitled",
-        category: "Just Chatting",
+        category: "Uncategorized", // UY
         avgViewers: 0,
         peakViewers: 0,
         durationHours: 0,

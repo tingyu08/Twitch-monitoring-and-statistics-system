@@ -741,7 +741,7 @@ async function getGameStatsByChannelId(
 ): Promise<GameStats[]> {
   const rows = await prisma.$queryRaw<GameStatsRow[]>(Prisma.sql`
     SELECT
-      COALESCE(category, 'Uncategorized') AS "gameName",
+      COALESCE(NULLIF(category, ''), 'Uncategorized') AS "gameName", -- UY：空字串=未分類
       SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
       SUM(COALESCE("avgViewers", 0)::bigint * COALESCE("durationSeconds", 0))::float8 AS "weightedViewersSum",
       MAX(COALESCE("peakViewers", 0))::float8 AS "peakViewers",
@@ -751,7 +751,7 @@ async function getGameStatsByChannelId(
       AND (${endDateExclusive ?? null}::timestamp IS NULL OR "startedAt" < ${endDateExclusive ?? null})
       -- 第 6 輪審查 CS：排除直播中場次（時數為 0），與 CB 已結束場次口徑一致
       AND "endedAt" IS NOT NULL
-    GROUP BY COALESCE(category, 'Uncategorized')
+    GROUP BY COALESCE(NULLIF(category, ''), 'Uncategorized')
     ORDER BY "totalSeconds" DESC
   `);
 

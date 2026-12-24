@@ -106,6 +106,7 @@ export class AutoJoinLiveChannelsJob {
           try {
             const current = await prisma.channel.findFirst({
               where: { channelName: channel.channelName },
+              orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
               select: { isLive: true, isMonitored: true },
             });
             if (!current?.isLive || !current.isMonitored) {

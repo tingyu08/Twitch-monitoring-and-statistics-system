@@ -355,7 +355,7 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
             avgViewers: s.avgViewers || 0,
             peakViewers: s.peakViewers || 0,
             durationHours: Math.round(((s.durationSeconds || 0) / 3600) * 10) / 10,
-            category: s.category || "Just Chatting",
+            category: s.category || "Uncategorized", // UY：未分類不可冒充 Just Chatting
           })
         );
       },

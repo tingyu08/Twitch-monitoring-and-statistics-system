@@ -528,7 +528,7 @@ function mapSummaryRowsToFollowedChannels(rows: ViewerChannelSummaryRow[]): Foll
     channelName: row.channelName,
     displayName: row.displayName,
     avatarUrl: row.avatarUrl,
-    category: row.category || "Just Chatting",
+    category: row.category || "Uncategorized", // UY
     isLive: Boolean(row.isLive),
     viewerCount: row.viewerCount,
     streamStartedAt:
@@ -979,7 +979,7 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
       channelName: row.channelName,
       displayName,
       avatarUrl,
-      category: row.currentGameName || "Just Chatting",
+      category: row.currentGameName || "Uncategorized", // UY
       isLive: Boolean(row.isLive) || Boolean(row.hasActiveSession),
       viewerCount: row.currentViewerCount ?? null,
       streamStartedAt: toIsoStringOrNull(row.currentStreamStartedAt),
