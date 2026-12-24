@@ -84,7 +84,7 @@ export function __resetSyncSubscriptionsRetryForTesting(): void {
 // 第 6 輪審查 HY：補跑排程共用。入列失敗、讀 DB 失敗、熔斷器跳過
 // 都要補跑，否則當天訂閱快照遺失（快照日期是今天，隔天補不回來）。
 // 跨過 UTC 日界線就放棄，避免寫到隔天。
-function scheduleCatchUp(): void {
+function scheduleCatchUp(onlyIds?: string[]): void {
   if (retryScheduled) return;
   retryScheduled = true;
   const scheduledUtcDate = new Date().toISOString().slice(0, 10);
@@ -94,11 +94,11 @@ function scheduleCatchUp(): void {
       logger.warn("Jobs", "Sync Subscriptions 補跑已跨 UTC 日界線，放棄");
       return;
     }
-    void runSyncSubscriptionsOnce();
+    void runSyncSubscriptionsOnce(onlyIds);
   }, 30 * 60 * 1000).unref?.();
 }
 
-async function runSyncSubscriptionsOnce(): Promise<void> {
+async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
   if (CRON_JITTER_MAX_MS > 0) {
     const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
     if (jitterMs > 0) {
@@ -133,12 +133,16 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
       })
     );
 
+    const targetStreamers = onlyIds
+      ? streamers.filter((s) => onlyIds.includes(s.id))
+      : streamers;
     let addedCount = 0;
     let rejectedCount = 0;
+    const rejectedIds: string[] = [];
     let errorCount = 0;
 
     // 將所有實況主加入佇列
-    for (const streamer of streamers) {
+    for (const streamer of targetStreamers) {
       try {
         // SM：payload 不帶顯示名稱，刪帳後 Redis 不殘留
         const jobId = await revenueSyncQueue.add({ streamerId: streamer.id });
@@ -147,6 +151,7 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
           addedCount++;
         } else {
           rejectedCount++;
+          rejectedIds.push(streamer.id);
           // 第 6 輪審查 DT：displayName 屬一般登入使用者，warn log 改記 hashLogId。
           logger.warn("Jobs", `無法加入同步任務 - 佇列已滿: streamer=${hashLogId(streamer.id)}`);
         }
@@ -168,6 +173,10 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
       );
     } catch (error) {
       logger.warn("Jobs", "取得佇列狀態失敗（不影響補跑排程）", error);
+    }
+    if (errorCount === 0 && rejectedIds.length > 0) {
+      // SQ：佇列滿被拒者 30 分鐘後只補這些（整批重跑會再被塞滿）
+      scheduleCatchUp(rejectedIds);
     }
     if (errorCount > 0) {
       recordJobFailure(
@@ -196,7 +205,7 @@ export function shouldCatchUpOnStart(now: Date): boolean {
 }
 
 export function startSyncSubscriptionsJob(): ScheduledTask {
-  const task = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, runSyncSubscriptionsOnce);
+  const task = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, () => runSyncSubscriptionsOnce());
   // SG：任務延遲 10 分鐘才註冊，00:10-00:20 UTC 重啟會錯過當天 cron
   // 且無補跑；預設 cron 下，啟動落在 00:20-02:00 UTC 補跑一次
   // （快照同日覆寫冪等）。

@@ -501,8 +501,9 @@ class TwurpleHelixService {
       // OP：addUserForToken 會打 token 驗證/刷新（網路請求），比照
       // ON 包 15s 逾時，否則半開連線照樣卡住 sync 並行槽約 300 秒；
       // 逾時由 iterateFollowedChannels 外層 catch 回 "error"。
-      await withTimeout(
-        authProvider.addUserForToken(
+      try {
+        await withTimeout(
+          authProvider.addUserForToken(
           {
             accessToken: tokenInfo.accessToken,
             refreshToken: tokenInfo.refreshToken,
@@ -513,9 +514,19 @@ class TwurpleHelixService {
           },
           ["user:read:follows"]
         ),
-        15000,
-        "Helix addUserForToken timed out"
-      );
+          15000,
+          "Helix addUserForToken timed out"
+        );
+      } catch (error) {
+        // SQ：addUserForToken 刷新失敗不觸發 onRefreshFailure，
+        // auth 錯誤在此直接標 invalid
+        if (isAuthError(error)) {
+          await prisma.twitchToken
+            .updateMany({ where: { id: tokenInfo.tokenId }, data: { status: "invalid" } })
+            .catch((): undefined => undefined);
+        }
+        throw error;
+      }
 
       return this.rememberUserApiClient(
         cacheKey,
