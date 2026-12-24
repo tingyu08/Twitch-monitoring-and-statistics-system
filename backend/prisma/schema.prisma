@@ -193,7 +193,6 @@ model ViewerChannelDailyStat {
   viewer       Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, channelId, date])
-  @@index([viewerId]) // 優化：支援 getFollowedChannels 的 groupBy 查詢
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
   @@index([date]) // 第 4 輪審查 Z：lifetime stale 檢查以 date 查特定日
   @@map("viewer_channel_daily_stats")
@@ -256,7 +255,6 @@ model ViewerChannelMessageDailyAgg {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, channelId, date])
-  @@index([viewerId])
   @@index([channelId])
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
   @@index([date]) // 第 4 輪審查 Z：每小時 replaceDay 的 DELETE WHERE date= 避免全表掃描
@@ -280,7 +278,6 @@ model TwitchToken {
   viewer          Viewer?   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   streamer        Streamer? @relation(fields: [streamerId], references: [id], onDelete: Cascade)
 
-  @@index([ownerType])
   @@index([status])
   @@index([streamerId])
   @@index([viewerId])
@@ -341,7 +338,6 @@ model UserFollow {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([userId, channelId])
-  @@index([userId])
   @@index([channelId])
   @@index([userId, userType]) // 優化 viewer/streamer 分流查詢
   @@map("user_follows")
@@ -391,7 +387,6 @@ model ViewerChannelLifetimeStats {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, channelId])
-  @@index([viewerId]) // 優化：支援 getFollowedChannels 查詢
   @@index([channelId]) // 優化：支援 updatePercentileRankings 查詢
   @@index([viewerId, lastWatchedAt]) // 優化：支援按最後觀看時間排序
   @@map("viewer_channel_lifetime_stats")
@@ -449,7 +444,6 @@ model ViewerDashboardLayout {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, channelId])
-  @@index([viewerId])
   @@map("viewer_dashboard_layouts")
 }
 
@@ -667,7 +661,6 @@ model SubscriptionSnapshot {
   streamer Streamer @relation(fields: [streamerId], references: [id], onDelete: Cascade)
 
   @@unique([streamerId, snapshotDate])
-  @@index([streamerId])
   @@map("subscription_snapshots")
 }
 
@@ -701,6 +694,5 @@ model CheerDailyAgg {
   streamer Streamer @relation(fields: [streamerId], references: [id], onDelete: Cascade)
 
   @@id([streamerId, date])
-  @@index([streamerId])
   @@map("cheer_daily_agg")
 }
