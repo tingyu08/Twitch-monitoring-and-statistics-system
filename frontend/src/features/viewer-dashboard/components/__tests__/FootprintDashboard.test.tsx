@@ -197,6 +197,36 @@ describe("FootprintDashboard", () => {
     expect(gridLayoutPropsRef.current.isDraggable).toBe(false);
   });
 
+  // VA：手機改單欄堆疊（cols=1），且單欄版面變化不存檔覆蓋桌機佈局
+  it("uses single-column layout on mobile and does not save it (VA)", () => {
+    Object.defineProperty(window, "innerWidth", { value: 360, configurable: true });
+    render(<FootprintDashboard stats={mockStats} channelId="c1" />);
+
+    expect(gridLayoutPropsRef.current.cols).toBe(1);
+    const mobileLayout = gridLayoutPropsRef.current.layout;
+    expect(mobileLayout).toHaveLength(9);
+    expect(mobileLayout.every((item: any) => item.x === 0 && item.w === 1)).toBe(true);
+    expect(mobileLayout.every((item: any) => item.minW === undefined)).toBe(true);
+    // 依桌機 y、x 順序堆疊，y 累加高度不重疊
+    expect(mobileLayout.map((item: any) => item.i)).toEqual([
+      "total-watch-time",
+      "total-messages",
+      "tracking-days",
+      "streak",
+      "radar-chart",
+      "badges",
+      "most-active-month",
+      "ranking",
+      "avg-session",
+    ]);
+    expect(mobileLayout.map((item: any) => item.y)).toEqual([0, 1, 2, 3, 4, 7, 10, 11, 12]);
+
+    act(() => {
+      gridLayoutPropsRef.current.onLayoutChange(mobileLayout);
+    });
+    expect(mockSaveDashboardLayout).not.toHaveBeenCalled();
+  });
+
   it("ignores zero-width resize entries and missing container resize handling", () => {
     jest.spyOn(document, "getElementById").mockReturnValue(null);
     render(<FootprintDashboard stats={mockStats} channelId="c1" />);

@@ -1,3 +1,20 @@
+import enMessages from "../../messages/en.json";
+import zhMessages from "../../messages/zh-TW.json";
+
+function collectKeys(value: unknown, prefix = ""): string[] {
+  if (!value || typeof value !== "object") return [prefix];
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+    collectKeys(child, prefix ? `${prefix}.${key}` : key)
+  );
+}
+
+describe("i18n messages", () => {
+  // VA：en 缺 viewer.loadFailed/retry 時英文介面會顯示翻譯鍵名，兩份鍵集合須一致
+  it("keeps zh-TW and en message keys in sync (VA)", () => {
+    expect(collectKeys(enMessages).sort()).toEqual(collectKeys(zhMessages).sort());
+  });
+});
+
 describe("i18n config", () => {
   afterEach(() => {
     jest.resetModules();

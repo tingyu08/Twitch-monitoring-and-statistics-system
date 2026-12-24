@@ -78,6 +78,8 @@
     "searchPlaceholder": "Search channels...",
     "noChannels": "No channels found matching the criteria",
     "noFollowedChannels": "You haven't followed any channels yet",
+    "loadFailed": "Failed to load your channel list. Please try again later.",
+    "retry": "Retry",
     "exploreStreamers": "Start exploring streamers",
     "watchNow": "Watch Now",
     "goToWatch": "Go to Watch",

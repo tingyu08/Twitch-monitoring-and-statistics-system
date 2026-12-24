@@ -148,6 +148,24 @@ describe("mergeFollowedChannels", () => {
     );
   });
 
+  // VA：請求開始後套用的 socket 留言增量不被慢輪詢舊快照蓋回；
+  // 請求在增量之後開始則 fresh 為準（隱私清除歸零仍生效）
+  it("keeps socket message delta newer than fetch start over stale poll (VA)", () => {
+    const fetchStartedAt = 1_000_000;
+    const previous = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt + 1000 })];
+    const stale = [createChannel({ messageCount: 25 })];
+    const merged = mergeFollowedChannels(stale, previous, fetchStartedAt);
+    expect(merged[0].messageCount).toBe(28);
+    expect(merged[0].messageCountAt).toBe(fetchStartedAt + 1000);
+    // fetch 在增量之後開始：fresh 為準
+    expect(mergeFollowedChannels(stale, previous, fetchStartedAt + 2000)[0].messageCount).toBe(25);
+    // fresh 已含增量（>= 推播值）：用 fresh 且不保留時間戳
+    const caughtUp = [createChannel({ messageCount: 30 })];
+    const mergedCaughtUp = mergeFollowedChannels(caughtUp, previous, fetchStartedAt);
+    expect(mergedCaughtUp[0].messageCount).toBe(30);
+    expect(mergedCaughtUp[0].messageCountAt).toBeUndefined();
+  });
+
   it("falls back to previous title/game/start data when fresh fields are missing", () => {
     const previous = [
       createChannel({
@@ -266,7 +284,28 @@ describe("viewer hooks", () => {
       mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
       const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
+      // VA：interval 以實際抓取時間為錨，剛抓完約剩 20 秒
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeLessThanOrEqual(CHANNELS_POLL_INTERVAL_MS);
+      expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS - 1000);
+    });
+
+    // VA：socket setQueryData 重設計時器時，interval 依實際抓取時間縮短，
+    // 推播間隔小於 20 秒也不會無限延後輪詢
+    it("anchors poll interval to last fetch despite socket updates (VA)", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      const realNow = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(realNow + 15_000);
+      act(() => {
+        queryClient.setQueryData(["viewer", "channels"], [createChannel({ messageCount: 26 })]);
+      });
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeLessThanOrEqual(5_000);
+      expect(interval).toBeGreaterThan(4_000);
     });
 
     it("does not retry a 429, backs off by Retry-After, and skips the network meanwhile", async () => {
@@ -360,7 +399,10 @@ describe("viewer hooks", () => {
       const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
       await waitFor(() => expect(result.current.isError).toBe(true));
       expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
-      expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
+      // VA：以實際抓取時間為錨，剛失敗約剩 20 秒（不立即重打）
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeLessThanOrEqual(CHANNELS_POLL_INTERVAL_MS);
+      expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS - 1000);
     });
   });
 

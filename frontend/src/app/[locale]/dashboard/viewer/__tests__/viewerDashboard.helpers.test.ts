@@ -400,8 +400,10 @@ describe("viewerDashboard.helpers", () => {
   });
 
   describe("applyStatsDelta", () => {
-    it("adds message delta", () => {
-      expect(applyStatsDelta(makeChannel({ messageCount: 2 }), 3).messageCount).toBe(5);
+    it("adds message delta and stamps messageCountAt (VA)", () => {
+      const updated = applyStatsDelta(makeChannel({ messageCount: 2 }), 3);
+      expect(updated.messageCount).toBe(5);
+      expect(typeof updated.messageCountAt).toBe("number");
     });
   });
 

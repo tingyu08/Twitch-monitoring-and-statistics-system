@@ -231,5 +231,6 @@ export function applyStatsDelta(ch: FollowedChannel, messageCountDelta: number) 
   return {
     ...ch,
     messageCount: ch.messageCount + messageCountDelta,
+    messageCountAt: Date.now(), // VA：合併輪詢時判斷增量是否晚於請求開始
   };
 }

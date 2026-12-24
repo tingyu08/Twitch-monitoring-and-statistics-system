@@ -78,6 +78,18 @@ export function mergeFollowedChannels(
       merged.currentTitle = previous.currentTitle ?? merged.currentTitle;
       merged.currentGameName = previous.currentGameName ?? merged.currentGameName;
     }
+    // VA：請求開始後才套用的 socket 留言增量比這份回應新（回應快照可能
+    // 在後端 commit 前讀取），保留增量後的值，避免留言數倒退。請求在
+    // 增量之後開始則 fresh 為準，隱私清除歸零仍生效（KW）。
+    if (
+      fetchStartedAt !== undefined &&
+      previous.messageCountAt !== undefined &&
+      previous.messageCountAt > fetchStartedAt &&
+      previous.messageCount > channel.messageCount
+    ) {
+      merged.messageCount = previous.messageCount;
+      merged.messageCountAt = previous.messageCountAt;
+    }
     return merged;
   });
 }
@@ -94,8 +106,13 @@ const MIN_BACKOFF_TICK_MS = 1000;
  */
 // TV：429 截止時間存模組變數，socket setQueryData 清掉 error 也不取消退避
 let channelsRateLimitedUntil = 0;
+// VA：上次實際打網路抓清單的時間。React Query 每次 query 更新（含 socket
+// setQueryData）都會重設 refetchInterval 計時器，推播間隔小於 20 秒時輪詢
+// 會被無限延後；interval 改以此時間為錨計算剩餘毫秒。
+let lastChannelsFetchStartedAt = 0;
 export function resetChannelsRateLimitForTests(): void {
   channelsRateLimitedUntil = 0;
+  lastChannelsFetchStartedAt = 0;
 }
 function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | null {
   if (error instanceof HttpClientError && error.status === 429) {
@@ -133,6 +150,7 @@ export function useChannels() {
         throw new HttpClientError(message, 429, remaining);
       }
       const fetchStartedAt = Date.now(); // UP
+      lastChannelsFetchStartedAt = fetchStartedAt; // VA
       const fresh = await viewerApi.getFollowedChannels();
       // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間
       // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
@@ -143,10 +161,15 @@ export function useChannels() {
     gcTime: 5 * 60 * 1000, // 5 分鐘後清除快取
     refetchInterval: (query) => {
       const until = getRateLimitedUntil(query.state.error, query.state.errorUpdatedAt);
-      if (until === null) {
+      if (until !== null) {
+        return Math.max(until - Date.now(), MIN_BACKOFF_TICK_MS);
+      }
+      // VA：以實際抓取時間為錨，socket 更新重設計時器也不延後下一次輪詢
+      if (lastChannelsFetchStartedAt === 0) {
         return CHANNELS_POLL_INTERVAL_MS;
       }
-      return Math.max(until - Date.now(), MIN_BACKOFF_TICK_MS);
+      const remaining = lastChannelsFetchStartedAt + CHANNELS_POLL_INTERVAL_MS - Date.now();
+      return Math.min(Math.max(remaining, MIN_BACKOFF_TICK_MS), CHANNELS_POLL_INTERVAL_MS);
     },
     // 與全域預設 retry: 1 相同，但 429 不重試
     retry: (failureCount, error) =>

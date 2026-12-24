@@ -56,6 +56,8 @@ export interface FollowedChannel {
   viewerCountAt?: number;
   // 第 6 輪審查 UP：socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
   liveStatusAt?: number;
+  // 第 6 輪審查 VA：socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
+  messageCountAt?: number;
 }
 
 function toNumberOrFallback(value: unknown, fallback: number): number {

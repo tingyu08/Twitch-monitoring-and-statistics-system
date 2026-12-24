@@ -90,6 +90,30 @@ function isSameLayout(prevLayout: DashboardGridItem[], nextLayout: DashboardGrid
   return true;
 }
 
+/**
+ * 第 6 輪審查 VA：手機（<768px）改單欄堆疊。桌機 12 欄版面在 360px
+ * 寬容器下 w:3 卡片只剩約 64px，內容無法閱讀。依桌機 y、x 順序排，
+ * 高度沿用，拿掉 minW/maxW 避免單欄被撐爆。
+ */
+export function toMobileLayout(layout: DashboardGridItem[]): DashboardGridItem[] {
+  let nextY = 0;
+  return [...layout]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((item) => {
+      const mobileItem: DashboardGridItem = {
+        i: item.i,
+        x: 0,
+        y: nextY,
+        w: 1,
+        h: item.h,
+        minH: item.minH,
+        maxH: item.maxH,
+      };
+      nextY += item.h;
+      return mobileItem;
+    });
+}
+
 function normalizeLayoutItems(items: unknown[]): DashboardGridItem[] {
   const normalized: DashboardGridItem[] = [];
 
@@ -217,9 +241,13 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     };
   }, [saveLayout]);
 
+  const isMobile = !viewport.isDraggable;
+  const mobileLayout = useMemo(() => toMobileLayout(layout), [layout]);
+
   const handleLayoutChange = useCallback(
     (newLayout: unknown) => {
-      if (!Array.isArray(newLayout)) {
+      // VA：手機單欄是衍生版面，不可寫回 state 或存檔覆蓋桌機佈局
+      if (isMobile || !Array.isArray(newLayout)) {
         return;
       }
 
@@ -236,7 +264,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         return nextLayout;
       });
     },
-    [saveLayout]
+    [saveLayout, isMobile]
   );
 
   const handleReset = async () => {
@@ -278,8 +306,8 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
       <div id="dashboard-container" className="w-full relative min-h-[500px]">
         <GridLayoutAny
           className="layout"
-          layout={layout}
-          cols={12}
+          layout={isMobile ? mobileLayout : layout}
+          cols={isMobile ? 1 : 12}
           rowHeight={100}
           width={viewport.width}
           isDraggable={viewport.isDraggable}
