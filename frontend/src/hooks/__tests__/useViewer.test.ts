@@ -311,7 +311,7 @@ describe("viewer hooks", () => {
       gameStats: GameStats[] | null;
       viewerTrends: ViewerTrendPoint[] | null;
     } = {
-      channelStats: null,
+      channelStats: {} as never,
       messageStats: null,
       gameStats: null,
       viewerTrends: null,
@@ -334,7 +334,7 @@ describe("viewer hooks", () => {
   // 第 6 輪審查 BL：切換範圍保留舊資料，換頻道不保留
   it("useChannelDetail keeps previous range data as placeholder within the same channel", async () => {
     const queryClient = createQueryClient();
-    const first = { channelStats: null, messageStats: null, gameStats: [], viewerTrends: [] };
+    const first = { channelStats: {} as never, messageStats: null, gameStats: [], viewerTrends: [] };
     let resolveSecond!: (value: typeof first) => void;
     mockedViewerApi.getChannelDetailAll
       .mockResolvedValueOnce(first)
@@ -361,7 +361,7 @@ describe("viewer hooks", () => {
 
   it("useChannelDetail does not reuse another channel's data as placeholder", async () => {
     const queryClient = createQueryClient();
-    const first = { channelStats: null, messageStats: null, gameStats: [], viewerTrends: [] };
+    const first = { channelStats: {} as never, messageStats: null, gameStats: [], viewerTrends: [] };
     mockedViewerApi.getChannelDetailAll
       .mockResolvedValueOnce(first)
       .mockImplementationOnce(() => new Promise(() => {}));

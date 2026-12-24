@@ -256,6 +256,10 @@ export class ViewerController {
             logger.warn("BFF", "取得頻道分析資料失敗", analyticsResult.reason);
           }
 
+          if (channelStatsResult.status === "rejected") {
+            // TK：主統計失敗回 503，不可用 200+null 覆寫前端好資料
+            throw new Error("CHANNEL_STATS_UNAVAILABLE");
+          }
           return {
             channelStats,
             messageStats,
@@ -288,6 +292,9 @@ export class ViewerController {
 
       return res.json(result);
     } catch (err) {
+      if (err instanceof Error && err.message === "CHANNEL_STATS_UNAVAILABLE") {
+        return res.status(503).json({ error: "Channel stats unavailable" });
+      }
       if (err instanceof Error && err.message === "BFF_TIMEOUT") {
         logger.error("BFF", `BFF 查詢逾時（${this.BFF_TIMEOUT_MS}ms）：頻道 ${channelId}`);
         return res.status(504).json({ error: "Gateway Timeout" });

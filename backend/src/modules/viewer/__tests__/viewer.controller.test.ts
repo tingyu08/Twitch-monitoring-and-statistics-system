@@ -728,7 +728,7 @@ describe("ViewerController", () => {
       expect(options.shouldCache({ channelStats: { channel: { id: "c" } } })).toBe(true);
     });
 
-    it("returns partial payload and logs warnings when some sources fail", async () => {
+    it("TK: returns 503 when main channel stats fail", async () => {
       mockedGetChannelStats.mockRejectedValue(new Error("stats-fail"));
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
@@ -744,17 +744,7 @@ describe("ViewerController", () => {
 
       await controller.getChannelDetailAll(req, res);
 
-      expect(res.json).toHaveBeenCalledWith({
-        channelStats: null,
-        messageStats: expect.any(Object),
-        gameStats: null,
-        viewerTrends: null,
-      });
-      // 第 6 輪審查 BL：部分失敗的結果照樣回前端，但不寫快取
-      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
-        shouldCache: (value: unknown) => boolean;
-      };
-      expect(options.shouldCache({})).toBe(false);
+      expect(res.status).toHaveBeenCalledWith(503);
       expect(mockedLogger.warn).toHaveBeenCalledWith(
         "BFF",
         "取得頻道統計失敗",

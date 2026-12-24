@@ -32,6 +32,10 @@ jest.mock("../../../services/data-export.service", () => ({
 // Mock Prisma
 jest.mock("../../../db/prisma", () => ({
   prisma: {
+    $transaction: jest.fn(async (cb: any) => cb({
+      viewer: { update: jest.fn() },
+      privacyAuditLog: { create: jest.fn() },
+    })),
     viewer: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -142,9 +146,11 @@ describe("Viewer Privacy Routes", () => {
       expect(res.body.success).toBe(true);
       // 第 3 輪審查 H1：舊測試只斷言 200，schema 刪掉欄位也抓不到；
       // 改斷言 updateConsent 收到前端送的欄位原樣。
-      expect(privacyConsentService.updateConsent).toHaveBeenCalledWith("viewer-1", {
-        collectDailyWatchTime: false,
-      });
+      expect(privacyConsentService.updateConsent).toHaveBeenCalledWith(
+        "viewer-1",
+        { collectDailyWatchTime: false },
+        expect.anything()
+      );
     });
 
     it("should reject a misspelled field (strict schema)", async () => {

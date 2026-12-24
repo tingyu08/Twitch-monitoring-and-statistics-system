@@ -260,8 +260,20 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // 更新設定
-      const updatedConsent = await privacyConsentService.updateConsent(viewer.id, settings);
+      // TK：設定與稽核同 tx，避免已生效卻回500且無稽核
+      const updatedConsent = await prisma.$transaction(async (tx) => {
+        const consent = await privacyConsentService.updateConsent(viewer.id, settings, tx);
+        await tx.privacyAuditLog.create({
+          data: {
+            viewerId: viewer.id,
+            action: "consent_updated",
+            details: JSON.stringify({ updatedFields: Object.keys(settings), newValues: settings }),
+            ipAddress: req.ip,
+            userAgent: req.get("User-Agent"),
+          },
+        });
+        return consent;
+      });
 
       // 第 3 輪審查 H1：collectChatMessages 有變動時，讓 viewer lookup 快取
       // 立刻失效（跟 updatePrivacySettings 的做法一樣；正確性由 flush 時的
@@ -269,20 +281,6 @@ export class ViewerPrivacyController {
       if ("collectChatMessages" in settings) {
         viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
       }
-
-      // 記錄審計日誌
-      await prisma.privacyAuditLog.create({
-        data: {
-          viewerId: viewer.id,
-          action: "consent_updated",
-          details: JSON.stringify({
-            updatedFields: Object.keys(settings),
-            newValues: settings,
-          }),
-          ipAddress: req.ip,
-          userAgent: req.get("User-Agent"),
-        },
-      });
 
       res.json({
         success: true,
@@ -308,36 +306,29 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // 建立預設同意記錄
-      const consent = await privacyConsentService.createDefaultConsent(viewer.id);
-
-      // 更新觀眾的同意時間
-      await prisma.viewer.update({
-        where: { id: viewer.id },
-        data: {
-          consentedAt: new Date(),
-          consentVersion: 1,
-        },
+      // TK：同意記錄、viewer 時間與稽核同 tx
+      const consent = await prisma.$transaction(async (tx) => {
+        const created = await privacyConsentService.createDefaultConsent(viewer.id, tx);
+        await tx.viewer.update({
+          where: { id: viewer.id },
+          data: { consentedAt: new Date(), consentVersion: 1 },
+        });
+        await tx.privacyAuditLog.create({
+          data: {
+            viewerId: viewer.id,
+            action: "consent_accepted",
+            details: JSON.stringify({ consentVersion: created.consentVersion, acceptedAll: true }),
+            ipAddress: req.ip,
+            userAgent: req.get("User-Agent"),
+          },
+        });
+        return created;
       });
 
       // 第 6 輪審查 BL：未同意者的 lookup sentinel 為 10 分鐘，同意後立刻失效
       viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
       // 第 6 輪審查 HA：auth snapshot 的 consentedAt 也要失效
       invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
-
-      // 記錄審計日誌
-      await prisma.privacyAuditLog.create({
-        data: {
-          viewerId: viewer.id,
-          action: "consent_accepted",
-          details: JSON.stringify({
-            consentVersion: consent.consentVersion,
-            acceptedAll: true,
-          }),
-          ipAddress: req.ip,
-          userAgent: req.get("User-Agent"),
-        },
-      });
 
       res.json({
         success: true,

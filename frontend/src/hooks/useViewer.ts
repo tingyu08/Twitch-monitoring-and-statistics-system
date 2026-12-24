@@ -132,7 +132,11 @@ export function useChannelDetail(
       customRange?.startDate.getTime() ?? null,
       customRange?.endDate.getTime() ?? null,
     ],
-    queryFn: () => viewerApi.getChannelDetailAll(channelId, days, customRange),
+    queryFn: async () => {
+      const data = await viewerApi.getChannelDetailAll(channelId, days, customRange);
+      if (data && data.channelStats === null) throw new Error("Channel stats unavailable"); // TK
+      return data;
+    },
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）
     gcTime: 10 * 60 * 1000, // 10 分鐘後清除快取
     // 第 6 輪審查 JN：全域 refetchOnMount:false 讓 staleTime 失效，

@@ -6,7 +6,7 @@
  */
 
 import { prisma } from "../db/prisma";
-import type { ViewerPrivacyConsent } from "@prisma/client";
+import type { Prisma, ViewerPrivacyConsent } from "@prisma/client";
 
 // 第 3 輪審查 H1：10 個 collect* 欄位的唯一來源。Zod schema
 //（viewer.schema.ts）與 controller 的 validFields 都用它，不要再寫第三份。
@@ -33,18 +33,18 @@ export class PrivacyConsentService {
    * 為觀眾建立預設的隱私同意設定
    * 首次登入時呼叫，所有收集項目預設為啟用 (Opt-Out 模式)
    */
-  async createDefaultConsent(viewerId: string): Promise<ViewerPrivacyConsent> {
+  async createDefaultConsent(viewerId: string, client: Prisma.TransactionClient | typeof prisma = prisma): Promise<ViewerPrivacyConsent> {
     // 第 6 輪審查 AX：upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
     // update:{} 不動既有 collect* 設定。
     try {
-      return await prisma.viewerPrivacyConsent.upsert({
+      return await client.viewerPrivacyConsent.upsert({
         where: { viewerId },
         create: { viewerId, consentVersion: "v1.0" },
         update: {},
       });
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
-      const existing = await prisma.viewerPrivacyConsent.findUnique({ where: { viewerId } });
+      const existing = await client.viewerPrivacyConsent.findUnique({ where: { viewerId } });
       if (!existing) throw error;
       return existing;
     }
@@ -64,17 +64,18 @@ export class PrivacyConsentService {
    */
   async updateConsent(
     viewerId: string,
-    settings: PrivacySettingsUpdate
+    settings: PrivacySettingsUpdate,
+    client: Prisma.TransactionClient | typeof prisma = prisma
   ): Promise<ViewerPrivacyConsent> {
     try {
-      return await prisma.viewerPrivacyConsent.upsert({
+      return await client.viewerPrivacyConsent.upsert({
         where: { viewerId },
         create: { viewerId, consentVersion: "v1.0", ...settings },
         update: settings,
       });
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
-      return prisma.viewerPrivacyConsent.update({
+      return client.viewerPrivacyConsent.update({
         where: { viewerId },
         data: settings,
       });

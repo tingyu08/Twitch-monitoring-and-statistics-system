@@ -179,7 +179,7 @@ class TwurpleEventSubService {
   // 第 6 輪審查 CW：記錄 topic，重建單一 topic 前可先 stop 並移除舊物件。
   private subscriptionObjects = new Map<
     string,
-    Array<{ topic: string; subscription: { stop: () => void } }>
+    Array<{ topic: string; createdAt: number; subscription: { stop: () => void; verified?: boolean } }>
   >();
   private reconcileTimer: NodeJS.Timeout | null = null;
   // 第 6 輪審查 CW：大量撤銷只排一次 reconcile（單一計時器合併），且
@@ -637,11 +637,16 @@ class TwurpleEventSubService {
         : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
       const aliveTopics = new Set(
         (this.subscriptionObjects.get(twitchChannelId) ?? [])
-          .filter(
-            (entry) =>
-              (entry.subscription as { _twitchSubscriptionData?: unknown })
-                ._twitchSubscriptionData !== undefined
-          )
+          .filter((entry) => {
+            const sub = entry.subscription as {
+              _twitchSubscriptionData?: unknown;
+              verified?: boolean;
+            };
+            if (sub._twitchSubscriptionData === undefined) return false;
+            // TK：challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
+            if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000) return false;
+            return true;
+          })
           .map((entry) => entry.topic)
       );
       const effectiveTopics = new Set(
@@ -1153,7 +1158,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
   ): void {
     if (!subscription || typeof subscription.stop !== "function") return;
     const list = this.subscriptionObjects.get(twitchChannelId) ?? [];
-    list.push({ topic, subscription });
+    list.push({ topic, createdAt: Date.now(), subscription }); // TK
     this.subscriptionObjects.set(twitchChannelId, list);
   }
 
