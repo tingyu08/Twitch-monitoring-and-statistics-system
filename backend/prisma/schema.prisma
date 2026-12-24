@@ -183,10 +183,12 @@ model ViewerChannelDailyStat {
   viewerId     String
   channelId    String
   date         DateTime
+  // 第 6 輪審查 UL：daily 為觀看時數規劃中的唯一權威來源，lifetime/summary
+  // 應由 FLOOR(SUM(watchSeconds)/60) 重算（方案：docs/technical/watch-time-single-source.md）
   watchSeconds Int      @default(0)
   messageCount Int      @default(0)
   emoteCount   Int      @default(0)
-  source       String   @default("chat") // 'chat' | 'extension' — 觀看時間來源，extension 資料優先
+  source       String   @default("chat") // 'chat'（flush 建的 0 秒列）| 'message'（訊息推算估算）| 'extension'（實測，優先）
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   channel      Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -350,7 +352,7 @@ model ViewerChannelLifetimeStats {
   viewerId  String
   channelId String
 
-  // 觀看統計
+  // 觀看統計（UL：衍生值，權威來源為 daily watchSeconds 總和，勿視為獨立事實）
   totalWatchTimeMinutes Int       @default(0)
   totalSessions         Int       @default(0)
   avgSessionMinutes     Int       @default(0)
@@ -403,6 +405,7 @@ model ViewerChannelSummary {
   viewerCount     Int?
   streamStartedAt DateTime?
   lastWatched     DateTime?
+  // UL：衍生值，權威來源為 daily watchSeconds 總和（見 watch-time-single-source.md）
   totalWatchMin   Int       @default(0)
   messageCount    Int       @default(0)
   isExternal      Boolean   @default(false)

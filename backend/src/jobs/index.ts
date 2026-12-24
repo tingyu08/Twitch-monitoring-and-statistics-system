@@ -19,6 +19,7 @@ import { startSyncVideosJob } from "./sync-videos.job";
 import { startSyncSubscriptionsJob } from "./sync-subscriptions.job";
 import { startUpdateLiveStatusJob } from "./update-live-status.job";
 import { startCleanupExtensionHeartbeatDedupJob } from "./cleanup-extension-heartbeat-dedup.job";
+import { startWatchTimeReconciliationJob } from "./watch-time-reconciliation.job";
 import { autoJoinLiveChannelsJob } from "./auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
@@ -141,6 +142,9 @@ export function startAllJobs(): void {
 
       // 清理 heartbeat dedup 舊資料
       registerTask(startCleanupExtensionHeartbeatDedupJob());
+
+      // 第 6 輪審查 UL：觀看時數每日唯讀對帳（只 log 不改資料）
+      registerTask(startWatchTimeReconciliationJob());
     },
     10 * 60 * 1000
   ); // 延長到 10 分鐘

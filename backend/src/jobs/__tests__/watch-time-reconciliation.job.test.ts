@@ -1,0 +1,103 @@
+/**
+ * watch-time-reconciliation.job.ts 單元測試（第 6 輪審查 UL）
+ * 唯讀對帳：只 log 彙總、不改資料、不記 viewer 明文。
+ */
+
+jest.mock("../../db/prisma", () => ({
+  prisma: { $queryRaw: jest.fn() },
+}));
+
+jest.mock("../../utils/logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+import { prisma } from "../../db/prisma";
+import { logger } from "../../utils/logger";
+import { WatchTimeReconciliationJob } from "../watch-time-reconciliation.job";
+
+const queryRaw = prisma.$queryRaw as jest.Mock;
+
+function tableRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    totalPairs: BigInt(10),
+    higherPairs: BigInt(0),
+    lowerPairs: BigInt(0),
+    maxHigherDiffMinutes: null,
+    maxLowerDiffMinutes: null,
+    missingStoredPairs: BigInt(0),
+    ...overrides,
+  };
+}
+
+describe("WatchTimeReconciliationJob", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("無漂移時回傳彙總並記 info，不記 warn", async () => {
+    queryRaw
+      .mockResolvedValueOnce([tableRow()])
+      .mockResolvedValueOnce([tableRow({ totalPairs: BigInt(8), missingStoredPairs: BigInt(2) })])
+      .mockResolvedValueOnce([{ count: BigInt(0) }]);
+
+    const result = await new WatchTimeReconciliationJob().run(new Date("2026-12-25T02:40:00Z"));
+
+    expect(result?.hasDrift).toBe(false);
+    expect(result?.lifetime.totalPairs).toBe(10);
+    expect(result?.summary.missingStoredPairs).toBe(2);
+    expect(result?.zeroWatchClosedDays).toBe(0);
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("偏高/偏低/零時數日存在時記 warn 彙總（含最大差異）", async () => {
+    queryRaw
+      .mockResolvedValueOnce([
+        tableRow({
+          higherPairs: BigInt(3),
+          maxHigherDiffMinutes: BigInt(120),
+          lowerPairs: BigInt(1),
+          maxLowerDiffMinutes: BigInt(45),
+        }),
+      ])
+      .mockResolvedValueOnce([tableRow({ lowerPairs: BigInt(2), maxLowerDiffMinutes: BigInt(9) })])
+      .mockResolvedValueOnce([{ count: BigInt(4) }]);
+
+    const result = await new WatchTimeReconciliationJob().run();
+
+    expect(result?.hasDrift).toBe(true);
+    expect(result?.lifetime.maxHigherDiffMinutes).toBe(120);
+    expect(result?.summary.maxLowerDiffMinutes).toBe(9);
+    expect(result?.zeroWatchClosedDays).toBe(4);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const message = (logger.warn as jest.Mock).mock.calls[0][1] as string;
+    expect(message).toContain("偏高 3（最大 120 分）");
+    expect(message).toContain("有訊息但時數 0 的已關閉日 4 筆");
+    expect(message).toContain("未修改資料");
+  });
+
+  it("查詢失敗時回傳 null 並記 error，不拋出", async () => {
+    queryRaw.mockRejectedValue(new Error("db down"));
+
+    const result = await new WatchTimeReconciliationJob().run();
+
+    expect(result).toBeNull();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("執行中重入直接跳過", async () => {
+    const resolvers: Array<(value: unknown) => void> = [];
+    queryRaw.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+    const job = new WatchTimeReconciliationJob();
+    const first = job.run();
+    const second = await job.run();
+    expect(second).toBeNull();
+    resolvers.forEach((resolve) => resolve([tableRow()]));
+    await first;
+  });
+});

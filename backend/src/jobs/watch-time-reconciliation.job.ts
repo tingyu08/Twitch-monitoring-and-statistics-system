@@ -1,0 +1,179 @@
+import cron from "node-cron";
+import type { ScheduledTask } from "node-cron";
+
+import { Prisma } from "@prisma/client";
+import { prisma } from "../db/prisma";
+import { logger } from "../utils/logger";
+
+/**
+ * 第 6 輪審查 UL：觀看時數每日唯讀對帳（方案見
+ * docs/technical/watch-time-single-source.md）。
+ *
+ * daily（viewer_channel_daily_stats.watchSeconds）規劃為唯一權威來源；
+ * lifetime / summary 目前各自增量維護，會與 FLOOR(SUM(daily)/60) 漂移
+ * （chat 上修不同步、每日 job 只升不降等）。本 job 只量測漂移規模：
+ * 統計偏高/偏低筆數與最大差異，另查「有訊息但時數 0 的已關閉日」
+ * （chat 重算佇列只在記憶體，重啟遺失的痕跡）。只 log 彙總告警，
+ * 不改任何資料、不記 viewer 明文（只記筆數與差異分鐘）。
+ */
+
+// 心跳增量以分鐘差值累加、daily 以秒計，floor 取整可差 1 分鐘，容忍之。
+export const RECONCILIATION_TOLERANCE_MINUTES = 1;
+
+// 台北 10:40：lifetime 每日 job（02:00 UTC = 10:00 台北）跑完之後再對帳，
+// 減少「等每日 job 同步中」的假性偏低。FW 教訓：程序 TZ=UTC，須明示 timezone。
+const RECONCILIATION_CRON = process.env.WATCH_TIME_RECONCILIATION_CRON || "40 10 * * *";
+
+export interface WatchTimeTableReconciliation {
+  table: "lifetime" | "summary";
+  totalPairs: number;
+  higherPairs: number;
+  lowerPairs: number;
+  maxHigherDiffMinutes: number;
+  maxLowerDiffMinutes: number;
+  /** daily 有列但該表無列的配對數（不計入偏低，另行呈現） */
+  missingStoredPairs: number;
+}
+
+export interface WatchTimeReconciliationResult {
+  lifetime: WatchTimeTableReconciliation;
+  summary: WatchTimeTableReconciliation;
+  zeroWatchClosedDays: number;
+  hasDrift: boolean;
+}
+
+interface ReconciliationRow {
+  totalPairs: bigint | number;
+  higherPairs: bigint | number;
+  lowerPairs: bigint | number;
+  maxHigherDiffMinutes: bigint | number | null;
+  maxLowerDiffMinutes: bigint | number | null;
+  missingStoredPairs: bigint | number;
+}
+
+function toNumber(value: bigint | number | null): number {
+  return value === null ? 0 : Number(value);
+}
+
+/**
+ * stored 表（lifetime/summary）逐配對比對 FLOOR(SUM(daily.watchSeconds)/60)。
+ * 表名與欄名為內部常數（非外部輸入），以 Prisma.raw 帶入。
+ */
+async function reconcileTable(
+  table: "lifetime" | "summary",
+  storedTable: string,
+  storedColumn: string
+): Promise<WatchTimeTableReconciliation> {
+  const rows = await prisma.$queryRaw<ReconciliationRow[]>(Prisma.sql`
+    WITH daily_totals AS (
+      SELECT "viewerId", "channelId",
+             FLOOR(SUM("watchSeconds") / 60)::integer AS expected_minutes
+      FROM viewer_channel_daily_stats
+      GROUP BY "viewerId", "channelId"
+    ),
+    compared AS (
+      SELECT s.${Prisma.raw(`"${storedColumn}"`)} - COALESCE(d.expected_minutes, 0) AS diff
+      FROM ${Prisma.raw(storedTable)} s
+      LEFT JOIN daily_totals d
+        ON d."viewerId" = s."viewerId" AND d."channelId" = s."channelId"
+    )
+    SELECT
+      COUNT(*) AS "totalPairs",
+      COUNT(*) FILTER (WHERE diff > ${RECONCILIATION_TOLERANCE_MINUTES}) AS "higherPairs",
+      COUNT(*) FILTER (WHERE diff < ${-RECONCILIATION_TOLERANCE_MINUTES}) AS "lowerPairs",
+      MAX(diff) FILTER (WHERE diff > ${RECONCILIATION_TOLERANCE_MINUTES})
+        AS "maxHigherDiffMinutes",
+      MAX(-diff) FILTER (WHERE diff < ${-RECONCILIATION_TOLERANCE_MINUTES})
+        AS "maxLowerDiffMinutes",
+      (
+        SELECT COUNT(*) FROM daily_totals d
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ${Prisma.raw(storedTable)} s
+          WHERE s."viewerId" = d."viewerId" AND s."channelId" = d."channelId"
+        )
+      ) AS "missingStoredPairs"
+    FROM compared
+  `);
+  const row = rows[0];
+  return {
+    table,
+    totalPairs: toNumber(row?.totalPairs ?? 0),
+    higherPairs: toNumber(row?.higherPairs ?? 0),
+    lowerPairs: toNumber(row?.lowerPairs ?? 0),
+    maxHigherDiffMinutes: toNumber(row?.maxHigherDiffMinutes ?? null),
+    maxLowerDiffMinutes: toNumber(row?.maxLowerDiffMinutes ?? null),
+    missingStoredPairs: toNumber(row?.missingStoredPairs ?? 0),
+  };
+}
+
+export class WatchTimeReconciliationJob {
+  private isRunning = false;
+
+  async run(now: Date = new Date()): Promise<WatchTimeReconciliationResult | null> {
+    if (this.isRunning) {
+      logger.warn("Jobs", "Watch time reconciliation 正在執行中，跳過...");
+      return null;
+    }
+    this.isRunning = true;
+    try {
+      // 已關閉日 = UTC 今天以前（daily 以 UTC 日切分）
+      const todayUtcMidnight = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+      );
+      const [lifetime, summary, zeroRows] = await Promise.all([
+        reconcileTable("lifetime", "viewer_channel_lifetime_stats", "totalWatchTimeMinutes"),
+        reconcileTable("summary", "viewer_channel_summary", "totalWatchMin"),
+        prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+          SELECT COUNT(*) AS count
+          FROM viewer_channel_daily_stats
+          WHERE date < ${todayUtcMidnight}::date
+            AND "messageCount" > 0
+            AND "watchSeconds" = 0
+        `),
+      ]);
+      const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
+      const hasDrift =
+        lifetime.higherPairs > 0 ||
+        lifetime.lowerPairs > 0 ||
+        summary.higherPairs > 0 ||
+        summary.lowerPairs > 0 ||
+        zeroWatchClosedDays > 0;
+      const result: WatchTimeReconciliationResult = {
+        lifetime,
+        summary,
+        zeroWatchClosedDays,
+        hasDrift,
+      };
+      const describe = (r: WatchTimeTableReconciliation): string =>
+        `${r.table} 共 ${r.totalPairs} 配對，偏高 ${r.higherPairs}（最大 ${r.maxHigherDiffMinutes} 分）、` +
+        `偏低 ${r.lowerPairs}（最大 ${r.maxLowerDiffMinutes} 分）、缺列 ${r.missingStoredPairs}`;
+      const message =
+        `觀看時數對帳：${describe(lifetime)}；${describe(summary)}；` +
+        `有訊息但時數 0 的已關閉日 ${zeroWatchClosedDays} 筆`;
+      if (hasDrift) {
+        logger.warn("Jobs", `${message}（唯讀對帳，未修改資料）`);
+      } else {
+        logger.info("Jobs", `${message}（容忍 ${RECONCILIATION_TOLERANCE_MINUTES} 分內無漂移）`);
+      }
+      return result;
+    } catch (error) {
+      logger.error("Jobs", "Watch time reconciliation 失敗", error);
+      return null;
+    } finally {
+      this.isRunning = false;
+    }
+  }
+}
+
+export const watchTimeReconciliationJobInstance = new WatchTimeReconciliationJob();
+
+// 工廠函式，import 時不啟動，由 jobs/index 分階段呼叫並收集 task 以便關機停止。
+export function startWatchTimeReconciliationJob(): ScheduledTask {
+  return cron.schedule(
+    RECONCILIATION_CRON,
+    async () => {
+      await watchTimeReconciliationJobInstance.run();
+    },
+    { timezone: "Asia/Taipei" }
+  );
+}

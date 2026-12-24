@@ -285,7 +285,8 @@ export async function updateViewerWatchTime(
         // 更新資料庫
         // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
         // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
-        // 列再寫（這裡不拿 lock，read-then-write 會競爭）。列已是 extension 時，
+        // 列再寫（read-then-write 會競爭；SX 起本 tx 已先 lockViewerWrites
+        // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
         // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
         // 第 2 輪審查 M6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
         // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
