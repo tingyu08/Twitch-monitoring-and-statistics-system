@@ -251,7 +251,9 @@ jobs:
 
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    needs: [backend]
+    # 第 6 輪審查 UT：部署守衛（latest-main、deploy_entry）的 shell 測試沒過就不部署，
+    # 否則改壞守衛的提交仍會用壞守衛上線、重跑舊 run 可能靜默降版。
+    needs: [backend, deploy-scripts]
     runs-on: ubuntu-latest
     # 第 6 輪審查 CM：VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
     # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
