@@ -559,6 +559,9 @@ export class TwurpleChatService {
     // AM：handler 綁在 this 上，舊 client quit 後的事件不能覆蓋新 client
     // 狀態（onDisconnect 把 isConnected 設 false 等），每個 handler 先驗身分。
     const client = this.chatClient;
+    // SE：綁定此 client 的 token。重建時 currentTokenId 先換新、舊 client
+    // 稍後才 quit，舊 client 驗證失敗不可把新 token 標 invalid。
+    const clientTokenId = this.currentTokenId;
     const isCurrent = () => client === this.chatClient;
 
     // 監聽一般訊息
@@ -637,8 +640,8 @@ export class TwurpleChatService {
     // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
     if (typeof client.onAuthenticationFailure === "function") {
       client.onAuthenticationFailure((text: string, retryCount: number) => {
-        if (!isCurrent()) return;
-        void this.handleAuthenticationFailure(text, retryCount);
+        if (!isCurrent() || clientTokenId !== this.currentTokenId) return;
+        void this.handleAuthenticationFailure(text, retryCount, clientTokenId);
       });
     }
   }
@@ -647,13 +650,19 @@ export class TwurpleChatService {
    * IRC 驗證失敗的處理（第 3 輪審查 M5）：把目前這筆 token 標 INVALID、
    * 停掉 Twurple 自己的重試迴圈、排背景重選。可能連續觸發多次，只處理第一次。
    */
-  private async handleAuthenticationFailure(text: string, retryCount: number): Promise<void> {
+  private async handleAuthenticationFailure(
+    text: string,
+    retryCount: number,
+    expectedTokenId?: string | null
+  ): Promise<void> {
     if (this.handlingAuthFailure) return;
     this.handlingAuthFailure = true;
     try {
       logger.error("Twurple Chat", `聊天驗證失敗（第 ${retryCount} 次）：${text}`);
       this.isConnected = false;
-      const tokenId = this.currentTokenId;
+      const tokenId = expectedTokenId ?? this.currentTokenId;
+      // SE：await 期間若已換 token，不可斷新 client / 標新 token
+      if (tokenId !== this.currentTokenId) return;
       if (tokenId) {
         await this.markTokenInvalid(tokenId);
       }

@@ -20,6 +20,7 @@
 // } from "@twurple/eventsub-http";
 // import type { ApiClient } from "@twurple/api";
 import type { Application } from "express";
+import { isPoolAcquireTimeout } from "../utils/db-errors";
 
 // Types for database query results
 interface ChannelResult {
@@ -1093,7 +1094,7 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
       // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
       // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
-      const saved = await prisma.$transaction(
+      const runCheerTx = () => prisma.$transaction(
         async (tx) => {
           if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
             return false;
@@ -1114,6 +1115,17 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         },
         { maxWait: 6000, timeout: 15000 }
       );
+      // SE：取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
+      let saved: boolean;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          saved = await runCheerTx();
+          break;
+        } catch (error) {
+          if (!isPoolAcquireTimeout(error) || attempt >= 2) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+        }
+      }
       if (!saved) {
         logger.debug("TwurpleEventSub", "Ignoring cheer event: streamer anonymized");
         return;

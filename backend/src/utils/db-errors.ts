@@ -109,7 +109,7 @@ const INFRASTRUCTURE_ERROR_CODES = new Set([
  * P2024 而是原樣丟出（可能再被 Prisma 包一層，故用 includes 比對）。
  * 這條訊息只可能是連線池問題、不可能是資料毒丸。
  */
-function isPoolAcquireTimeout(error: unknown): boolean {
+export function isPoolAcquireTimeout(error: unknown): boolean {
   return (
     error instanceof Error &&
     error.message.toLowerCase().includes("timeout exceeded when trying to connect")
