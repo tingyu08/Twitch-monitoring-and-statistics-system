@@ -21,7 +21,7 @@ const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
  * 使用 MemoryQueue 進行併發控制和重試
  */
 revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
-  const { streamerId, streamerName } = data;
+  const { streamerId } = data;
 
   // 使用 Promise.race 實現超時保護
   const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
@@ -54,7 +54,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
   await cacheManager.deleteRevenueCache(streamerId);
   await revenueService.prewarmRevenueCache(streamerId);
 
-  logger.debug("Jobs", `已同步 ${streamerName || streamerId} 的訂閱快照`);
+  logger.debug("Jobs", `已同步 ${streamerId} 的訂閱快照`);
 });
 
 /**
@@ -140,10 +140,8 @@ async function runSyncSubscriptionsOnce(): Promise<void> {
     // 將所有實況主加入佇列
     for (const streamer of streamers) {
       try {
-        const jobId = await revenueSyncQueue.add({
-          streamerId: streamer.id,
-          streamerName: streamer.displayName,
-        });
+        // SM：payload 不帶顯示名稱，刪帳後 Redis 不殘留
+        const jobId = await revenueSyncQueue.add({ streamerId: streamer.id });
 
         if (jobId) {
           addedCount++;

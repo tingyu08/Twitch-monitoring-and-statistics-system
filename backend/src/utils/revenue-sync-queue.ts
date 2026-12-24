@@ -99,8 +99,8 @@ class BullMQRevenueSyncQueueAdapter implements RevenueSyncQueueAdapter {
           type: "exponential",
           delay: 30000,
         },
-        removeOnComplete: 50,
-        removeOnFail: 100,
+        removeOnComplete: { count: 50, age: 86400 },
+        removeOnFail: { count: 100, age: 86400 },
       },
     });
     // 第 6 輪審查 CF：掛 error listener 走 logger 並節流（同類錯誤每分鐘一次）

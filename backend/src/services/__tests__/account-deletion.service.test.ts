@@ -424,13 +424,14 @@ describe("AccountDeletionService", () => {
             ? [{ accessToken: "enc-token" }]
             : [{ downloadPath: "/tmp/exports/a.zip" }]
         ),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
 
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 
@@ -520,7 +521,7 @@ describe("AccountDeletionService", () => {
       // 第 6 輪審查 OF：OA 清除標記隨刪帳一併刪除（cascade 不觸發）
       expect(tx.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       // 第 3 輪審查 M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // SM：含標記 tx 鎖列
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
           strings: expect.arrayContaining([
@@ -622,13 +623,15 @@ describe("AccountDeletionService", () => {
         cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockRejectedValue(new Error("missing consent")) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
 
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 
@@ -685,12 +688,13 @@ describe("AccountDeletionService", () => {
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens") ? [{ accessToken: "enc-token" }] : []
         ),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 
@@ -712,9 +716,11 @@ describe("AccountDeletionService", () => {
 
       const tx = {
         viewer: { update: jest.fn().mockRejectedValue(new Error("update failed")) },
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
       };
 
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 
@@ -755,20 +761,21 @@ describe("AccountDeletionService", () => {
                 { id: "job-killed", downloadPath: null },
               ]
         ),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
 
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 
       const result = await service.executeAnonymization(viewerId);
 
       expect(prisma.exportJob.findMany).not.toHaveBeenCalled();
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // SM：含標記 tx 鎖列
       expect(fs.promises.unlink).toHaveBeenCalledTimes(1);
       expect(fs.promises.unlink).toHaveBeenCalledWith("/tmp/exports/late.zip");
       expect(result.deletedCounts).toEqual(
@@ -814,12 +821,13 @@ describe("AccountDeletionService", () => {
             ? []
             : [{ id: "job-1", downloadPath: null }]
         ),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
+        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
-      (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
       );
 

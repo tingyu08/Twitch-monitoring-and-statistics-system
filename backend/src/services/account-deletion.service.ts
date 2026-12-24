@@ -310,6 +310,16 @@ export class AccountDeletionService {
     }
     let preDeletedMessages = 0;
     try {
+      // SM：比照 SE，預刪前先寫清除標記，後段失敗撤銷後重算走 GREATEST
+      await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
+      `);
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
+        VALUES (gen_random_uuid()::text, ${viewerId}::text, NULL, clock_timestamp(), clock_timestamp())
+      `);
+      }, { maxWait: 6000, timeout: 15000 });
       for (;;) {
         const deleted = await prisma.$executeRaw(Prisma.sql`
           DELETE FROM viewer_channel_messages
@@ -533,6 +543,12 @@ export class AccountDeletionService {
           where: { viewerId },
         })
         .catch((): null => null); // 可能不存在
+
+      // SM：審計列保留但清空 IP/UA（個資）
+      await tx.privacyAuditLog.updateMany({
+        where: { viewerId },
+        data: { ipAddress: null, userAgent: null },
+      });
 
       // 6. 記錄審計日誌（稽核紀錄本身保留，不刪）
       await tx.privacyAuditLog.create({

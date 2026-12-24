@@ -578,5 +578,4 @@ export class MemoryQueue<T = unknown> {
  */
 export interface RevenueSyncJobData {
   streamerId: string;
-  streamerName?: string;
 }
