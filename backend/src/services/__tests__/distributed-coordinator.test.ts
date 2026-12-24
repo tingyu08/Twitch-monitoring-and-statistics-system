@@ -82,7 +82,11 @@ describe("DistributedListenerCoordinator", () => {
 
       await expect(coordinator.start()).rejects.toThrow("db down");
       expect(mockedPrisma.listenerInstance.upsert).not.toHaveBeenCalled();
-      expect(logger.error).toHaveBeenCalledWith("DistributedCoordinator", "Database connection failed", err);
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Database connection failed",
+        err
+      );
     });
 
     it("stop is a no-op when coordinator was never started", async () => {
@@ -315,10 +319,15 @@ describe("DistributedListenerCoordinator", () => {
       coordinator.lastCleanupAt = 0;
 
       const cleanupSpy = jest
-        .spyOn(coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }, "cleanupExpiredLocks")
+        .spyOn(
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> },
+          "cleanupExpiredLocks"
+        )
         .mockResolvedValue(undefined);
 
-      await (coordinator as unknown as { performHeartbeat: () => Promise<void> }).performHeartbeat();
+      await (
+        coordinator as unknown as { performHeartbeat: () => Promise<void> }
+      ).performHeartbeat();
 
       expect(mockedPrisma.listenerInstance.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -344,10 +353,15 @@ describe("DistributedListenerCoordinator", () => {
       coordinator.lastCleanupAt = Date.now();
 
       const cleanupSpy = jest
-        .spyOn(coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }, "cleanupExpiredLocks")
+        .spyOn(
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> },
+          "cleanupExpiredLocks"
+        )
         .mockResolvedValue(undefined);
 
-      await (coordinator as unknown as { performHeartbeat: () => Promise<void> }).performHeartbeat();
+      await (
+        coordinator as unknown as { performHeartbeat: () => Promise<void> }
+      ).performHeartbeat();
 
       expect(mockedPrisma.channelListenerLock.updateMany).not.toHaveBeenCalled();
       expect(cleanupSpy).not.toHaveBeenCalled();
@@ -363,7 +377,11 @@ describe("DistributedListenerCoordinator", () => {
 
       await coordinator.performHeartbeat();
 
-      expect(logger.error).toHaveBeenCalledWith("DistributedCoordinator", "Instance heartbeat failed", err);
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Instance heartbeat failed",
+        err
+      );
       expect(mockedPrisma.channelListenerLock.updateMany).toHaveBeenCalled();
       expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
     });
@@ -414,7 +432,9 @@ describe("DistributedListenerCoordinator", () => {
       const coordinator = new DistributedListenerCoordinator();
       mockedPrisma.channelListenerLock.deleteMany.mockResolvedValueOnce({ count: 3 });
 
-      await (coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }).cleanupExpiredLocks();
+      await (
+        coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }
+      ).cleanupExpiredLocks();
 
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -442,10 +462,14 @@ describe("DistributedListenerCoordinator", () => {
 
     it("cleanupExpiredLocks swallows errors", async () => {
       const coordinator = new DistributedListenerCoordinator();
-      mockedPrisma.channelListenerLock.deleteMany.mockRejectedValueOnce(new Error("cleanup failed"));
+      mockedPrisma.channelListenerLock.deleteMany.mockRejectedValueOnce(
+        new Error("cleanup failed")
+      );
 
       await expect(
-        (coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }).cleanupExpiredLocks()
+        (
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }
+        ).cleanupExpiredLocks()
       ).resolves.toBeUndefined();
     });
   });

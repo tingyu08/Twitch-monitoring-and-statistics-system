@@ -36,9 +36,7 @@ export const TrackingDaysCard = React.forwardRef<
           </span>
           <span className="text-sm text-slate-400">{t("days")}</span>
         </div>
-        <div className="text-xs text-slate-500 mt-1">
-          {t("since", { date: startedText })}
-        </div>
+        <div className="text-xs text-slate-500 mt-1">{t("since", { date: startedText })}</div>
       </div>
     </DashboardCardWrapper>
   );

@@ -2,31 +2,29 @@ import { assertSeedTargetAllowed } from "../seed-guard";
 
 describe("assertSeedTargetAllowed (review-r4-U)", () => {
   it("allows databases whose name contains a test/dev/local segment", () => {
-    expect(
-      assertSeedTargetAllowed("postgresql://u:p@localhost:5432/twitch_test", {})
-    ).toEqual({ host: "localhost", database: "twitch_test" });
+    expect(assertSeedTargetAllowed("postgresql://u:p@localhost:5432/twitch_test", {})).toEqual({
+      host: "localhost",
+      database: "twitch_test",
+    });
     expect(assertSeedTargetAllowed("postgresql://u:p@localhost/dev", {})).toEqual({
       host: "localhost",
       database: "dev",
     });
-    expect(
-      assertSeedTargetAllowed("postgresql://u:p@db.internal:5432/app_local_1", {})
-    ).toEqual({ host: "db.internal", database: "app_local_1" });
+    expect(assertSeedTargetAllowed("postgresql://u:p@db.internal:5432/app_local_1", {})).toEqual({
+      host: "db.internal",
+      database: "app_local_1",
+    });
   });
 
   it("rejects a production-looking database on localhost (VM-local PostgreSQL)", () => {
-    expect(() =>
-      assertSeedTargetAllowed("postgresql://u:p@localhost:5432/twitch", {})
-    ).toThrow(/SEED_CONFIRM_DATABASE=twitch/);
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost:5432/twitch", {})).toThrow(
+      /SEED_CONFIRM_DATABASE=twitch/
+    );
   });
 
   it("does not treat substrings like 'latest' or 'device' as safe segments", () => {
-    expect(() =>
-      assertSeedTargetAllowed("postgresql://u:p@localhost/latest", {})
-    ).toThrow();
-    expect(() =>
-      assertSeedTargetAllowed("postgresql://u:p@localhost/device", {})
-    ).toThrow();
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/latest", {})).toThrow();
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/device", {})).toThrow();
   });
 
   it("allows a non-safe database only when SEED_CONFIRM_DATABASE matches exactly", () => {
@@ -63,9 +61,7 @@ describe("assertSeedTargetAllowed (review-r4-U)", () => {
 
   it("rejects unparseable URLs and missing database names", () => {
     expect(() => assertSeedTargetAllowed("not a url", {})).toThrow();
-    expect(() =>
-      assertSeedTargetAllowed("postgresql://u:p@localhost:5432/", {})
-    ).toThrow();
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost:5432/", {})).toThrow();
     expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost", {})).toThrow();
   });
 });

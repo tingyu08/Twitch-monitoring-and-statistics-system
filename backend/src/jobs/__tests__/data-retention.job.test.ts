@@ -274,7 +274,10 @@ describe("DataRetentionJob", () => {
         new Date(firstHour + 2 * DAY_MS).toISOString(),
         new Date(CUTOFF_HOUR_MS).toISOString(),
       ]);
-      expect(logger.info).toHaveBeenCalledWith("DataRetention", expect.stringContaining("合併了 6"));
+      expect(logger.info).toHaveBeenCalledWith(
+        "DataRetention",
+        expect.stringContaining("合併了 6")
+      );
     });
 
     it("第 6 輪審查 BT：表是空的時直接把水印設到截止整點", async () => {

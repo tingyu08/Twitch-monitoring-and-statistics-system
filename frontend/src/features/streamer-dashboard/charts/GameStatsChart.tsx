@@ -58,9 +58,7 @@ export function GameStatsChart({
 
   if (isLoading) return <ChartLoading />;
   if (error && !externalData)
-    return (
-      <ChartError error={t("noGameStats")} onRetry={() => setRetryKey((k) => k + 1)} />
-    );
+    return <ChartError error={t("noGameStats")} onRetry={() => setRetryKey((k) => k + 1)} />;
   if (displayData.length === 0) return <ChartEmpty description={t("noGameStatsDesc")} />;
 
   // Take top 5

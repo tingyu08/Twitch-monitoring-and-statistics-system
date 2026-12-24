@@ -187,9 +187,7 @@ describe("DataExportService", () => {
       expect(prisma.exportJob.create).not.toHaveBeenCalled();
       // 第 5 輪 AR：檢查+建立在 advisory lock 內串行化
       expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(txMock.$executeRaw.mock.calls[0][0].join("")).toContain(
-        "pg_advisory_xact_lock"
-      );
+      expect(txMock.$executeRaw.mock.calls[0][0].join("")).toContain("pg_advisory_xact_lock");
     });
 
     it("expires completed job with missing file and creates a new one", async () => {
@@ -433,9 +431,9 @@ describe("DataExportService", () => {
         .spyOn(service as any, "generateExport")
         .mockRejectedValueOnce(new Error("ENOSPC: /srv/exports/secret-path"));
 
-      await expect(
-        service.processExportJob("job-1", { isFinalAttempt: false })
-      ).rejects.toThrow("ENOSPC");
+      await expect(service.processExportJob("job-1", { isFinalAttempt: false })).rejects.toThrow(
+        "ENOSPC"
+      );
 
       expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
       expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
@@ -629,7 +627,9 @@ describe("DataExportService", () => {
     it("cleans expired exports regardless of status", async () => {
       // 第 3 輪審查 M9：cleanup 不再只看 completed——歷史上 failed 卻仍有
       // downloadPath 的 row 也要能被清掉。
-      const expiredJobs = [{ id: "job-failed", status: "failed", downloadPath: "/tmp/f.zip" }] as any;
+      const expiredJobs = [
+        { id: "job-failed", status: "failed", downloadPath: "/tmp/f.zip" },
+      ] as any;
 
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce(expiredJobs);
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
@@ -655,12 +655,14 @@ describe("DataExportService", () => {
       //（例如 process 在 processing 期間被 kill）也要被清掉；只清超過
       //「有效期 + 1 小時」的，不碰新檔案與非匯出檔。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([
-        "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z.zip",
-        "viewer-data-export-abcd1234-2026-12-11T04-00-00-000Z.zip",
-        "random.txt",
-        "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z",
-      ] as any);
+      jest
+        .spyOn(fs.promises, "readdir")
+        .mockResolvedValue([
+          "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z.zip",
+          "viewer-data-export-abcd1234-2026-12-11T04-00-00-000Z.zip",
+          "random.txt",
+          "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z",
+        ] as any);
       const nowMs = Date.now();
       jest.spyOn(fs.promises, "stat").mockImplementation(async (targetPath) => {
         const fileName = String(targetPath).split("/").pop() ?? "";
@@ -687,12 +689,14 @@ describe("DataExportService", () => {
       // 第 6 輪審查 CC：匯出中途被 kill 留下含個資明文的暫存目錄，mtime 超過
       // STALE_PROCESSING_JOB_TTL_MS（2h）就遞迴刪除；ZIP 與非匯出項目不碰。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([
-        "viewer-data-export-abcd1234-job-old-2026-12-11T00-00-00-000Z",
-        "viewer-data-export-abcd1234-job-new-2026-12-11T05-00-00-000Z",
-        "viewer-data-export-abcd1234-2026-12-11T05-00-00-000Z.zip",
-        "other-dir",
-      ] as any);
+      jest
+        .spyOn(fs.promises, "readdir")
+        .mockResolvedValue([
+          "viewer-data-export-abcd1234-job-old-2026-12-11T00-00-00-000Z",
+          "viewer-data-export-abcd1234-job-new-2026-12-11T05-00-00-000Z",
+          "viewer-data-export-abcd1234-2026-12-11T05-00-00-000Z.zip",
+          "other-dir",
+        ] as any);
       const nowMs = Date.now();
       jest.spyOn(fs.promises, "stat").mockImplementation(async (targetPath) => {
         const name = String(targetPath);
@@ -723,11 +727,13 @@ describe("DataExportService", () => {
     it("removeExportTempDirsForJobs only removes directories of the given job ids", async () => {
       // 第 6 輪審查 CC：帳號刪除時依 jobId 精確刪掉暫存目錄，不誤刪他人（viewerId
       // 前 8 碼相同）的目錄，也不碰 ZIP。
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([
-        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z",
-        "viewer-data-export-abcd1234-job-2-2026-12-11T05-00-00-000Z",
-        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z.zip",
-      ] as any);
+      jest
+        .spyOn(fs.promises, "readdir")
+        .mockResolvedValue([
+          "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z",
+          "viewer-data-export-abcd1234-job-2-2026-12-11T05-00-00-000Z",
+          "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z.zip",
+        ] as any);
       jest
         .spyOn(fs.promises, "stat")
         .mockResolvedValue({ mtimeMs: Date.now(), isDirectory: () => true } as any);
@@ -762,7 +768,7 @@ describe("DataExportService", () => {
       expect(writeFileSpy).toHaveBeenCalledTimes(1);
       expect(writeFileSpy).toHaveBeenCalledWith(
         expect.stringContaining("profile.json"),
-        expect.stringContaining("\"twitchUserId\": \"tw-1\"")
+        expect.stringContaining('"twitchUserId": "tw-1"')
       );
     });
 
@@ -797,7 +803,7 @@ describe("DataExportService", () => {
       expect(writeFileSpy).toHaveBeenCalledTimes(2);
       expect(writeFileSpy).toHaveBeenCalledWith(
         expect.stringContaining("privacy-settings.json"),
-        expect.stringContaining("\"consentVersion\": \"v1\"")
+        expect.stringContaining('"consentVersion": "v1"')
       );
     });
 
@@ -809,7 +815,10 @@ describe("DataExportService", () => {
       await (service as any).generateLifetimeStatsJson(exportDir, "viewer-1");
 
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenCalledTimes(1);
-      const json = await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8");
+      const json = await fs.promises.readFile(
+        path.join(exportDir, "json", "lifetime-stats.json"),
+        "utf8"
+      );
       expect(json).toContain("[\n");
       expect(json).toContain("\n]\n");
 
@@ -863,7 +872,10 @@ describe("DataExportService", () => {
         2,
         expect.objectContaining({ where: expect.objectContaining({ id: { gt: "life-200" } }) })
       );
-      const json = await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8");
+      const json = await fs.promises.readFile(
+        path.join(exportDir, "json", "lifetime-stats.json"),
+        "utf8"
+      );
       expect(json).toContain('"channelName": "ch-1"');
       expect(json).toContain('"totalWatchTimeMinutes": 5');
 
@@ -904,8 +916,14 @@ describe("DataExportService", () => {
         2,
         expect.objectContaining({ where: expect.objectContaining({ id: { gt: "daily-1" } }) })
       );
-      const csv = await fs.promises.readFile(path.join(exportDir, "csv", "watch-time-daily.csv"), "utf8");
-      const json = await fs.promises.readFile(path.join(exportDir, "json", "watch-time-stats.json"), "utf8");
+      const csv = await fs.promises.readFile(
+        path.join(exportDir, "csv", "watch-time-daily.csv"),
+        "utf8"
+      );
+      const json = await fs.promises.readFile(
+        path.join(exportDir, "json", "watch-time-stats.json"),
+        "utf8"
+      );
       expect(csv).toContain("\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數");
       expect(csv).toContain("2026-02-22,,125,2,4,1");
       expect(json).toContain('"watchSeconds": 125');
@@ -959,8 +977,14 @@ describe("DataExportService", () => {
           { channelId: "ch-1", date: { gt: new Date("2026-02-23T00:00:00.000Z") } },
         ],
       });
-      const csv = await fs.promises.readFile(path.join(exportDir, "csv", "messages-daily.csv"), "utf8");
-      const json = await fs.promises.readFile(path.join(exportDir, "json", "message-stats.json"), "utf8");
+      const csv = await fs.promises.readFile(
+        path.join(exportDir, "csv", "messages-daily.csv"),
+        "utf8"
+      );
+      const json = await fs.promises.readFile(
+        path.join(exportDir, "json", "message-stats.json"),
+        "utf8"
+      );
       expect(csv).toContain(",6,5,0,1,0,0,0\n");
       expect(json).toContain('"totalBits": null');
 
@@ -1034,7 +1058,9 @@ describe("DataExportService", () => {
       expect(rmSpy).toHaveBeenCalledTimes(1);
       // 第 3 輪審查 M9：zipPath 不在 exportDir 底下，半成品 ZIP 也要清掉。
       expect(unlinkSpy).toHaveBeenCalledTimes(1);
-      expect(unlinkSpy).toHaveBeenCalledWith(expect.stringContaining("viewer-data-export-viewer-1"));
+      expect(unlinkSpy).toHaveBeenCalledWith(
+        expect.stringContaining("viewer-data-export-viewer-1")
+      );
       expect(unlinkSpy).toHaveBeenCalledWith(expect.stringMatching(/\.zip$/));
     });
 
@@ -1069,9 +1095,9 @@ describe("DataExportService", () => {
 
       (archiver as unknown as jest.Mock).mockReturnValue(archive);
 
-      await expect((service as any).createZipArchive("/tmp/source", "/tmp/out.zip")).rejects.toThrow(
-        "archive failed"
-      );
+      await expect(
+        (service as any).createZipArchive("/tmp/source", "/tmp/out.zip")
+      ).rejects.toThrow("archive failed");
       // 第 3 輪審查 M9：archive 錯誤時先關掉還開著的 output stream。
       expect(mockStream.destroy).toHaveBeenCalledTimes(1);
     });

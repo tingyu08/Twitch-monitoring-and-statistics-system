@@ -18,9 +18,7 @@ export default function ViewerConsentPage() {
       await viewerApi.submitConsent(true);
       router.push("/dashboard/viewer");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "提交同意時發生錯誤，請稍後再試"
-      );
+      setError(err instanceof Error ? err.message : "提交同意時發生錯誤，請稍後再試");
     } finally {
       setSubmitting(false);
     }
@@ -51,9 +49,7 @@ export default function ViewerConsentPage() {
         </h1>
 
         <div className="mb-6 text-gray-700 space-y-4">
-          <p>
-            歡迎使用 Twitch 觀眾統計平台！在您開始使用之前，請詳閱以下資料使用說明：
-          </p>
+          <p>歡迎使用 Twitch 觀眾統計平台！在您開始使用之前，請詳閱以下資料使用說明：</p>
 
           <div className="bg-blue-50 border-l-4 border-blue-500 p-4">
             <h2 className="font-semibold mb-2">我們會收集的資料：</h2>

@@ -19,7 +19,12 @@ function parseLogLevel(value?: string): LogLevel | null {
   }
 
   const normalized = value.trim().toLowerCase();
-  if (normalized === "debug" || normalized === "info" || normalized === "warn" || normalized === "error") {
+  if (
+    normalized === "debug" ||
+    normalized === "info" ||
+    normalized === "warn" ||
+    normalized === "error"
+  ) {
     return normalized;
   }
 
@@ -150,7 +155,8 @@ export class Logger {
 
   constructor() {
     this.isDevelopment = process.env.NODE_ENV !== "production";
-    this.defaultMinLevel = parseLogLevel(process.env.LOG_LEVEL) || (this.isDevelopment ? "debug" : "info");
+    this.defaultMinLevel =
+      parseLogLevel(process.env.LOG_LEVEL) || (this.isDevelopment ? "debug" : "info");
     this.categoryLevels = this.parseCategoryLevels(process.env.LOG_LEVEL_OVERRIDES || "");
     this.mutedCategories = new Set(
       (process.env.LOG_MUTE_CATEGORIES || "")
@@ -280,7 +286,6 @@ export const streamerLogger = {
   warn: (message: string, ...args: unknown[]) => logger.warn("STREAMER", message, ...args),
   error: (message: string, ...args: unknown[]) => logger.error("STREAMER", message, ...args),
 };
-
 
 // RL：Twurple 內建 logger 會直接印 token 端點 URL（含 client_secret/
 // refresh_token 明文），一律轉進自家 logger 走遮罩

@@ -32,7 +32,9 @@ jest.mock("next-intl", () => ({
 jest.mock("next/image", () => ({
   __esModule: true,
   // eslint-disable-next-line @next/next/no-img-element
-  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} alt={props.alt || ""} />,
+  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
+    <img {...props} alt={props.alt || ""} />
+  ),
 }));
 
 jest.mock("@/lib/api/auth", () => ({
@@ -71,36 +73,56 @@ jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => (
     <div data-testid="summary-cards">
       <span>{selectedRange}</span>
       <span>{initialSummary?.streamCount ?? "no-summary"}</span>
-      <button type="button" onClick={() => onRangeChange("7d")}>range-7d</button>
+      <button type="button" onClick={() => onRangeChange("7d")}>
+        range-7d
+      </button>
     </div>
   ),
 }));
 
 jest.mock("@/features/streamer-dashboard/components/DisplayPreferences", () => ({
   DisplayPreferences: (props: any) => (
-    <button type="button" onClick={() => props.onToggle("showSummaryCards")}>toggle-pref</button>
+    <button type="button" onClick={() => props.onToggle("showSummaryCards")}>
+      toggle-pref
+    </button>
   ),
 }));
 
 jest.mock("@/features/streamer-dashboard/components/QuickActionsPanel", () => ({
   QuickActionsPanel: ({ onManageSettings }: any) => {
     quickActionsOnManageSettings = onManageSettings;
-    return <button type="button" onClick={onManageSettings}>manage-settings</button>;
+    return (
+      <button type="button" onClick={onManageSettings}>
+        manage-settings
+      </button>
+    );
   },
 }));
 
 jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () => ({
   StreamSettingsEditor: (props: any) => {
     streamSettingsEditorProps = props;
-    return props.isOpen ? <button type="button" onClick={props.onClose}>close-settings</button> : <div data-testid="settings-closed" />;
+    return props.isOpen ? (
+      <button type="button" onClick={props.onClose}>
+        close-settings
+      </button>
+    ) : (
+      <div data-testid="settings-closed" />
+    );
   },
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
   ChartLoading: ({ message }: any) => <div>{message}</div>,
-  ChartError: ({ error, onRetry }: any) => <button type="button" onClick={onRetry}>{error}</button>,
+  ChartError: ({ error, onRetry }: any) => (
+    <button type="button" onClick={onRetry}>
+      {error}
+    </button>
+  ),
   ChartEmpty: ({ title }: any) => <div>{title}</div>,
-  ChartDataLimitedBanner: ({ currentDays, minDays }: any) => <div>{`limited:${currentDays}/${minDays}`}</div>,
+  ChartDataLimitedBanner: ({ currentDays, minDays }: any) => (
+    <div>{`limited:${currentDays}/${minDays}`}</div>
+  ),
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/TimeSeriesChart", () => ({
@@ -143,7 +165,13 @@ describe("StreamerDashboardPage", () => {
       visibleCount: 4,
     };
     mockTimeSeries = { data: [{ x: 1 }], isLoading: false, error: null, refresh: jest.fn() };
-    mockHeatmap = { data: [{ x: 1 }], isLoading: false, error: null, refresh: jest.fn(), maxValue: 1 };
+    mockHeatmap = {
+      data: [{ x: 1 }],
+      isLoading: false,
+      error: null,
+      refresh: jest.fn(),
+      maxValue: 1,
+    };
     mockSubscriptionTrend = {
       data: [{ x: 1 }],
       isLoading: false,
@@ -241,7 +269,13 @@ describe("StreamerDashboardPage", () => {
   it("covers bootstrap failure and chart state branches", async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 500 });
     mockTimeSeries = { data: [], isLoading: true, error: null, refresh: jest.fn() };
-    mockHeatmap = { data: [], isLoading: false, error: "heatmap-error", refresh: jest.fn(), maxValue: 0 };
+    mockHeatmap = {
+      data: [],
+      isLoading: false,
+      error: "heatmap-error",
+      refresh: jest.fn(),
+      maxValue: 0,
+    };
     mockSubscriptionTrend = {
       data: [],
       isLoading: false,
@@ -302,7 +336,7 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(screen.getByText("allHidden")).toBeInTheDocument();
     });
-    expect(screen.getByText("welcome:{\"name\":\"Streamer\"}")).toBeInTheDocument();
+    expect(screen.getByText('welcome:{"name":"Streamer"}')).toBeInTheDocument();
   });
 
   it("covers preference fallback, bootstrap null summary, and remaining chart states", async () => {

@@ -195,10 +195,8 @@ function sendMessage(
 ): Promise<unknown> {
   return new Promise((resolve) => {
     if (!messageListener) throw new Error("no message listener registered");
-    messageListener(
-      message,
-      { url: senderUrl } as chrome.runtime.MessageSender,
-      (response) => resolve(response)
+    messageListener(message, { url: senderUrl } as chrome.runtime.MessageSender, (response) =>
+      resolve(response)
     );
   });
 }
@@ -387,8 +385,7 @@ describe("background service worker (stage Q)", () => {
           pendingAttempts: 0,
         },
       ]);
-      fetchImpl = () =>
-        Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
+      fetchImpl = () => Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
       await importBackground();
       await fireAlarm();
       await flush();
@@ -432,7 +429,11 @@ describe("background service worker (stage Q)", () => {
       const alarmPromise = fireAlarm();
       await flush();
       // Meanwhile a live channel switch saves a new pending session.
-      await sendMessage({ type: "HEARTBEAT", channel: "live1", timestamp: new Date().toISOString() });
+      await sendMessage({
+        type: "HEARTBEAT",
+        channel: "live1",
+        timestamp: new Date().toISOString(),
+      });
       sendMessage({ type: "HEARTBEAT", channel: "live2", timestamp: new Date().toISOString() });
       await vi.advanceTimersByTimeAsync(8000);
       await flush();

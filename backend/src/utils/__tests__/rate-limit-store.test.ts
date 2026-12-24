@@ -47,7 +47,6 @@ describe("shouldSkipApiRateLimit", () => {
   });
 });
 
-
 describe("shouldSkipAuthRateLimit", () => {
   it("skips exchange, which has its own limiter", () => {
     expect(shouldSkipAuthRateLimit("/twitch/exchange")).toBe(true);

@@ -82,15 +82,26 @@ describe("performance.routes", () => {
     jest.clearAllMocks();
     // restore defaults
     (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
-      pending: 0, processing: 0, failed: 0, completed: 10,
-      oldestWaitingMs: 0, failedRatioPercent: 0,
+      pending: 0,
+      processing: 0,
+      failed: 0,
+      completed: 10,
+      oldestWaitingMs: 0,
+      failedRatioPercent: 0,
     });
     (dataExportQueue.getStatus as jest.Mock).mockResolvedValue({
-      pending: 0, processing: 0, failed: 0, completed: 5,
-      oldestWaitingMs: 0, failedRatioPercent: 0,
+      pending: 0,
+      processing: 0,
+      failed: 0,
+      completed: 5,
+      oldestWaitingMs: 0,
+      failedRatioPercent: 0,
     });
     (performanceMonitor.getStats as jest.Mock).mockReturnValue({
-      totalRequests: 100, averageResponseTime: 120, p95: 300, slowRequests: 5,
+      totalRequests: 100,
+      averageResponseTime: 120,
+      p95: 300,
+      slowRequests: 5,
     });
   });
 
@@ -110,7 +121,8 @@ describe("performance.routes", () => {
 
     it("pushes alert when revenue queue oldestWaitingMs > 120s", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
-        oldestWaitingMs: 200000, failedRatioPercent: 0,
+        oldestWaitingMs: 200000,
+        failedRatioPercent: 0,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);
@@ -119,7 +131,8 @@ describe("performance.routes", () => {
 
     it("pushes alert when export queue oldestWaitingMs > 300s", async () => {
       (dataExportQueue.getStatus as jest.Mock).mockResolvedValue({
-        oldestWaitingMs: 400000, failedRatioPercent: 0,
+        oldestWaitingMs: 400000,
+        failedRatioPercent: 0,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);
@@ -128,7 +141,8 @@ describe("performance.routes", () => {
 
     it("pushes alert when revenue failedRatioPercent > 5%", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
-        oldestWaitingMs: 0, failedRatioPercent: 10,
+        oldestWaitingMs: 0,
+        failedRatioPercent: 10,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);
@@ -137,7 +151,8 @@ describe("performance.routes", () => {
 
     it("pushes alert when export failedRatioPercent > 10%", async () => {
       (dataExportQueue.getStatus as jest.Mock).mockResolvedValue({
-        oldestWaitingMs: 0, failedRatioPercent: 15,
+        oldestWaitingMs: 0,
+        failedRatioPercent: 15,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);
@@ -268,7 +283,10 @@ describe("performance.routes", () => {
   describe("GET /health", () => {
     it("returns 200 healthy when avg < 500 and p95 < 1000", async () => {
       (performanceMonitor.getStats as jest.Mock).mockReturnValue({
-        totalRequests: 100, averageResponseTime: 200, p95: 500, slowRequests: 2,
+        totalRequests: 100,
+        averageResponseTime: 200,
+        p95: 500,
+        slowRequests: 2,
       });
       const res = await request(app).get("/api/admin/performance/health");
       expect(res.status).toBe(200);
@@ -277,7 +295,10 @@ describe("performance.routes", () => {
 
     it("returns 503 degraded when avg >= 500", async () => {
       (performanceMonitor.getStats as jest.Mock).mockReturnValue({
-        totalRequests: 100, averageResponseTime: 600, p95: 500, slowRequests: 50,
+        totalRequests: 100,
+        averageResponseTime: 600,
+        p95: 500,
+        slowRequests: 50,
       });
       const res = await request(app).get("/api/admin/performance/health");
       expect(res.status).toBe(503);
@@ -286,7 +307,10 @@ describe("performance.routes", () => {
 
     it("calculates slowRequestsRatio as 0 when totalRequests = 0", async () => {
       (performanceMonitor.getStats as jest.Mock).mockReturnValue({
-        totalRequests: 0, averageResponseTime: 50, p95: 100, slowRequests: 0,
+        totalRequests: 0,
+        averageResponseTime: 50,
+        p95: 100,
+        slowRequests: 0,
       });
       const res = await request(app).get("/api/admin/performance/health");
       expect(res.status).toBe(200);
@@ -302,5 +326,4 @@ describe("performance.routes", () => {
       expect(res.body.success).toBe(false);
     });
   });
-
 });

@@ -89,7 +89,7 @@ describe("Logger", () => {
       "[Custom] message",
       "arg1",
       { key: "value" },
-      [1, 2, 3],
+      [1, 2, 3]
     );
   });
 

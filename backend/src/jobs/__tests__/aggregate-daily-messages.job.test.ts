@@ -146,7 +146,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     // 第 4 輪審查 Z/AE：日期參數用 ::timestamp，不依賴 session TimeZone
     expect(sqlTexts.join(" ")).toContain("::timestamp");
     expect(sqlTexts.join(" ")).not.toContain("::timestamptz");
-    expect(sqlTexts.join(" ")).not.toContain("viewer_channel_message_daily_aggs.\"totalMessages\" +");
+    expect(sqlTexts.join(" ")).not.toContain('viewer_channel_message_daily_aggs."totalMessages" +');
 
     const dates = collectDates(executeRawCalls).map((date) => date.toISOString().slice(0, 10));
     expect(dates).toContain("2026-12-09");
@@ -176,12 +176,11 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(shareIdx).toBeGreaterThanOrEqual(0);
     expect(queryTexts[shareIdx]).toContain("UNION");
     const firstDeleteOrder = Math.min(
-      ...mockTx.$executeRaw.mock.calls
-        .map((call, i) =>
-          collectSqlTexts([call])[0].includes("DELETE FROM")
-            ? mockTx.$executeRaw.mock.invocationCallOrder[i]
-            : Number.POSITIVE_INFINITY
-        )
+      ...mockTx.$executeRaw.mock.calls.map((call, i) =>
+        collectSqlTexts([call])[0].includes("DELETE FROM")
+          ? mockTx.$executeRaw.mock.invocationCallOrder[i]
+          : Number.POSITIVE_INFINITY
+      )
     );
     expect(mockTx.$queryRaw.mock.invocationCallOrder[shareIdx]).toBeLessThan(firstDeleteOrder);
   });
@@ -240,7 +239,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     // 以 DELETE 呼叫的日期為準：重算 12/09 與 12/10，開放中的 12/11 絕不碰
     const deleteDates = collectDates(
-      mockTx.$executeRaw.mock.calls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      mockTx.$executeRaw.mock.calls.filter((call) =>
+        collectSqlTexts([call])[0].includes("DELETE FROM")
+      )
     ).map((date) => date.toISOString().slice(0, 10));
     expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
   });
@@ -252,7 +253,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     await aggregateDailyMessages();
 
     const deleteDates = collectDates(
-      mockTx.$executeRaw.mock.calls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      mockTx.$executeRaw.mock.calls.filter((call) =>
+        collectSqlTexts([call])[0].includes("DELETE FROM")
+      )
     ).map((date) => date.toISOString().slice(0, 10));
     expect(deleteDates).toEqual([
       "2026-12-05",
@@ -295,14 +298,20 @@ describe("rebuildDailyMessageAggs", () => {
   it("rejects a range starting before the retention cutoff", async () => {
     // 2026-12-11 往回 90 天是 09/12 02:30，第一個完整日是 09/13
     await expect(
-      rebuildDailyMessageAggs(new Date("2026-09-12T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"))
+      rebuildDailyMessageAggs(
+        new Date("2026-09-12T00:00:00.000Z"),
+        new Date("2026-12-10T00:00:00.000Z")
+      )
     ).rejects.toThrow("保留");
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("rejects an unclosed end day", async () => {
     await expect(
-      rebuildDailyMessageAggs(new Date("2026-12-09T00:00:00.000Z"), new Date("2026-12-11T00:00:00.000Z"))
+      rebuildDailyMessageAggs(
+        new Date("2026-12-09T00:00:00.000Z"),
+        new Date("2026-12-11T00:00:00.000Z")
+      )
     ).rejects.toThrow("尚未關閉");
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -322,7 +331,10 @@ describe("rebuildDailyMessageAggs", () => {
     mockTx.$queryRaw.mockResolvedValue([{ locked: false }]);
 
     await expect(
-      rebuildDailyMessageAggs(new Date("2026-12-10T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"))
+      rebuildDailyMessageAggs(
+        new Date("2026-12-10T00:00:00.000Z"),
+        new Date("2026-12-10T00:00:00.000Z")
+      )
     ).rejects.toThrow("其他實例");
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
   });

@@ -128,7 +128,7 @@ describe("setupSlowQueryLogger – singleton guard", () => {
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 1000);
     const resultSecond = setupSlowQueryLogger(prisma, 1000);
-    expect((prisma.$extends as jest.Mock)).toHaveBeenCalledTimes(1);
+    expect(prisma.$extends as jest.Mock).toHaveBeenCalledTimes(1);
     // Second call returns prisma directly
     expect(resultSecond).toBe(prisma);
   });
@@ -154,7 +154,7 @@ describe("query extension handler – core behaviour", () => {
     jest.doMock("../query-metrics", () => ({ recordQueryDuration: localRecordDuration }));
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = await import("../slow-query-logger") as any;
+    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 100); // threshold: 100ms
     handler = extractQueryHandler(prisma);
@@ -232,7 +232,12 @@ describe("query extension handler – core behaviour", () => {
     let call = 0;
     const dateSpy = jest.spyOn(Date, "now").mockImplementation(() => (call++ === 0 ? 0 : 50));
     try {
-      const result = await handler({ model: "Post", operation: "findFirst", args: {}, query: fakeQuery });
+      const result = await handler({
+        model: "Post",
+        operation: "findFirst",
+        args: {},
+        query: fakeQuery,
+      });
       expect(result).toBe("my-result");
     } finally {
       dateSpy.mockRestore();
@@ -259,7 +264,7 @@ describe("query extension handler – throttle behavior", () => {
     process.env.SLOW_QUERY_LOG_THROTTLE_MS = "60000"; // 1 min throttle
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = await import("../slow-query-logger") as any;
+    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 100); // threshold: 100ms
     handler = extractQueryHandler(prisma);
@@ -306,7 +311,7 @@ describe("SLOW_QUERY_LOG_IGNORE env variable", () => {
     process.env.SLOW_QUERY_LOG_IGNORE = "User.findMany,Post.findFirst";
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = await import("../slow-query-logger") as any;
+    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 10); // very low threshold
     handler = extractQueryHandler(prisma);
@@ -358,7 +363,7 @@ describe("SLOW_QUERY_TOP_N aggregation mode", () => {
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
     jest.useFakeTimers();
-    const { setupSlowQueryLogger } = await import("../slow-query-logger") as any;
+    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 10); // low threshold
     handler = extractQueryHandler(prisma);

@@ -105,8 +105,7 @@ export const __uiPreferencesTestables = {
  * ```
  */
 export function useUiPreferences() {
-  const [preferences, setPreferences] =
-    useState<UiPreferences>(DEFAULT_PREFERENCES);
+  const [preferences, setPreferences] = useState<UiPreferences>(DEFAULT_PREFERENCES);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // 初始化時從 localStorage 讀取
@@ -136,15 +135,12 @@ export function useUiPreferences() {
   /**
    * 設定單一偏好
    */
-  const setPreference = useCallback(
-    (key: keyof UiPreferences, value: boolean) => {
-      setPreferences((prev) => ({
-        ...prev,
-        [key]: value,
-      }));
-    },
-    []
-  );
+  const setPreference = useCallback((key: keyof UiPreferences, value: boolean) => {
+    setPreferences((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  }, []);
 
   /**
    * 重置為預設值

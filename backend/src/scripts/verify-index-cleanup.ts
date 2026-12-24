@@ -29,7 +29,9 @@ async function main(): Promise<void> {
   const stillPresent = REMOVED_INDEX_NAMES.filter((indexName) => existing.has(indexName));
 
   if (stillPresent.length > 0) {
-    console.error("以下冗餘索引仍存在，請先套用 prisma/legacy-manual-sql/manual_20260210_index_cleanup.sql:");
+    console.error(
+      "以下冗餘索引仍存在，請先套用 prisma/legacy-manual-sql/manual_20260210_index_cleanup.sql:"
+    );
     stillPresent.forEach((indexName) => console.error(`  - ${indexName}`));
     process.exitCode = 1;
   } else {
@@ -45,7 +47,9 @@ async function main(): Promise<void> {
       AND date = ${"2026-02-13"}
     LIMIT 1
   `);
-  console.log(`- channel_daily_stats(channelId, date): ${plan1.map((r) => r["QUERY PLAN"]).join(" | ")}`);
+  console.log(
+    `- channel_daily_stats(channelId, date): ${plan1.map((r) => r["QUERY PLAN"]).join(" | ")}`
+  );
 
   const plan2 = await prisma.$queryRaw<Array<{ "QUERY PLAN": string }>>(Prisma.sql`
     EXPLAIN SELECT id
@@ -55,7 +59,9 @@ async function main(): Promise<void> {
       AND date = ${"2026-02-13"}
     LIMIT 1
   `);
-  console.log(`- viewer_channel_daily_stats(viewerId, channelId, date): ${plan2.map((r) => r["QUERY PLAN"]).join(" | ")}`);
+  console.log(
+    `- viewer_channel_daily_stats(viewerId, channelId, date): ${plan2.map((r) => r["QUERY PLAN"]).join(" | ")}`
+  );
 
   if (process.exitCode === 1) {
     console.error("\nSCHEMA-01 驗證未通過。\n");

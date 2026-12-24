@@ -85,9 +85,7 @@ export async function GET(request: NextRequest) {
     const backendDataUrl = resolveBackendOrigin();
     if (!backendDataUrl) {
       console.error("[Auth Callback] Backend URL is not configured");
-      return withNoStore(
-        NextResponse.redirect(new URL("/?authError=server_config", request.url))
-      );
+      return withNoStore(NextResponse.redirect(new URL("/?authError=server_config", request.url)));
     }
 
     // 必須傳遞 redirect_uri，因為 Twitch 要求交換 token 時的 redirect_uri
@@ -119,7 +117,9 @@ export async function GET(request: NextRequest) {
         }
       }
       console.error("[Auth Callback] Token exchange failed", exchangeResponse.status);
-      return withNoStore(NextResponse.redirect(new URL("/?authError=exchange_failed", request.url)));
+      return withNoStore(
+        NextResponse.redirect(new URL("/?authError=exchange_failed", request.url))
+      );
     }
 
     const { accessToken, refreshToken } = (await exchangeResponse.json()) as {

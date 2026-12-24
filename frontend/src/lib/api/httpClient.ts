@@ -196,10 +196,7 @@ export function __resetSessionRefreshForTesting(): void {
  * 直接用 fetch 的呼叫端共用入口：401 時 refresh 一次再重試原請求一次。
  * body 必須可重送（字串 / FormData / undefined；目前呼叫端皆是 JSON 字串）。
  */
-export async function fetchWithRefresh(
-  input: string,
-  init: RequestInit = {}
-): Promise<Response> {
+export async function fetchWithRefresh(input: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(input, init);
   if (response.status !== 401 || !isRefreshEligible(input)) {
     return response;
@@ -211,7 +208,12 @@ export async function fetchWithRefresh(
   if (refreshed === "transient" || refreshed === "rateLimited") {
     return new Response(JSON.stringify({ error: "Session refresh temporarily unavailable" }), {
       status: refreshed === "rateLimited" ? 429 : 503,
-      headers: { "Content-Type": "application/json", ...(lastRefreshRetryAfterMs ? { "Retry-After": String(Math.ceil(lastRefreshRetryAfterMs / 1000)) } : {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...(lastRefreshRetryAfterMs
+          ? { "Retry-After": String(Math.ceil(lastRefreshRetryAfterMs / 1000)) }
+          : {}),
+      },
     });
   }
   return fetch(input, init);
@@ -220,10 +222,7 @@ export async function fetchWithRefresh(
 /**
  * 發送 API 請求
  */
-export async function httpClient<T = any>(
-  endpoint: string,
-  options?: RequestOptions
-): Promise<T> {
+export async function httpClient<T = any>(endpoint: string, options?: RequestOptions): Promise<T> {
   const requestOptions = {
     ...options,
     timeout: options?.timeout ?? 15000,
@@ -286,7 +285,13 @@ export async function httpClient<T = any>(
       if (refreshed === "ok") {
         ({ response, data } = await attempt());
       } else if (refreshed === "transient" || refreshed === "rateLimited") {
-        throw new HttpClientError(refreshed === "rateLimited" ? resolveErrorMessage(null, 429) : "Session refresh temporarily unavailable", refreshed === "rateLimited" ? 429 : 503, lastRefreshRetryAfterMs);
+        throw new HttpClientError(
+          refreshed === "rateLimited"
+            ? resolveErrorMessage(null, 429)
+            : "Session refresh temporarily unavailable",
+          refreshed === "rateLimited" ? 429 : 503,
+          lastRefreshRetryAfterMs
+        );
       }
     }
 
@@ -307,7 +312,6 @@ export async function httpClient<T = any>(
 
     return data as T;
   } catch (error) {
-
     // 處理超時錯誤
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("Request timed out. Server may be starting up, please try again.");

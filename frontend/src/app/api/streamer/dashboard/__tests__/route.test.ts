@@ -1,11 +1,13 @@
 // 第 6 輪審查 BX：上游失敗要留 server log，但不能記 cookie/body。
 jest.mock("next/server", () => ({
   NextResponse: {
-    json: jest.fn((body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
-      body,
-      status: init?.status ?? 200,
-      headers: init?.headers,
-    })),
+    json: jest.fn(
+      (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
+        body,
+        status: init?.status ?? 200,
+        headers: init?.headers,
+      })
+    ),
   },
 }));
 
@@ -139,21 +141,19 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
 
   // 第 6 輪審查 EY：非法 range/granularity/subsRange（含參數注入字串）
   // 回 400 且不打上游，不再映射成 500
-  it.each([
-    "range=365d",
-    "range=30d%26granularity%3Dweek",
-    "granularity=month",
-    "subsRange=1d",
-  ])("returns 400 without calling upstream for ?%s", async (query) => {
-    global.fetch = jest.fn() as never;
-    const request = {
-      url: `https://frontend.example/api/streamer/dashboard?${query}`,
-      headers: { get: (name: string) => (name === "cookie" ? SECRET_COOKIE : null) },
-    } as unknown as Request;
+  it.each(["range=365d", "range=30d%26granularity%3Dweek", "granularity=month", "subsRange=1d"])(
+    "returns 400 without calling upstream for ?%s",
+    async (query) => {
+      global.fetch = jest.fn() as never;
+      const request = {
+        url: `https://frontend.example/api/streamer/dashboard?${query}`,
+        headers: { get: (name: string) => (name === "cookie" ? SECRET_COOKIE : null) },
+      } as unknown as Request;
 
-    const response = (await GET(request)) as unknown as { status: number };
+      const response = (await GET(request)) as unknown as { status: number };
 
-    expect(response.status).toBe(400);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(400);
+      expect(global.fetch).not.toHaveBeenCalled();
+    }
+  );
 });

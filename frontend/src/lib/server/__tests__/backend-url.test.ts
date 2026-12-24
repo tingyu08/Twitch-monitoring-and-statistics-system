@@ -44,8 +44,6 @@ describe("resolveBackendOrigin (round 5 AI-2)", () => {
   });
 
   it("defaults to localhost outside production", () => {
-    expect(resolveBackendOrigin({ NODE_ENV: "development" })).toBe(
-      "http://localhost:4000"
-    );
+    expect(resolveBackendOrigin({ NODE_ENV: "development" })).toBe("http://localhost:4000");
   });
 });

@@ -191,9 +191,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     `);
   }
 
-  const eligibleViewerIds = lockedRows
-    .filter((row) => !row.isAnonymized)
-    .map((row) => row.id);
+  const eligibleViewerIds = lockedRows.filter((row) => !row.isAnonymized).map((row) => row.id);
   if (eligibleViewerIds.length === 0) {
     return 0;
   }
@@ -322,7 +320,10 @@ export async function aggregateDailyMessages(): Promise<void> {
     let upsertCount = 0;
     let dayCursor = startDay;
 
-    while (dayCursor.getTime() <= lastClosedDayStart.getTime() && processedDays < MAX_DAYS_PER_RUN) {
+    while (
+      dayCursor.getTime() <= lastClosedDayStart.getTime() &&
+      processedDays < MAX_DAYS_PER_RUN
+    ) {
       const dayStart = dayCursor;
       let lockAcquired = false;
       let dayInsertedRows = 0;

@@ -42,9 +42,7 @@ describe("viewerDashboard.helpers", () => {
     });
 
     it("builds ui-avatars fallback when avatarUrl is empty", () => {
-      expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain(
-        "Alpha%20Beta"
-      );
+      expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain("Alpha%20Beta");
     });
   });
 
@@ -133,14 +131,42 @@ describe("viewerDashboard.helpers", () => {
       expect(filterAndSortChannels(byFollow, "").map((c) => c.id)).toEqual(["3", "4"]);
 
       const byDisplay = [
-        makeChannel({ id: "5", channelName: "a", displayName: "Beta", isLive: true, streamStartedAt: null, followedAt: null }),
-        makeChannel({ id: "6", channelName: "b", displayName: "Alpha", isLive: true, streamStartedAt: null, followedAt: null }),
+        makeChannel({
+          id: "5",
+          channelName: "a",
+          displayName: "Beta",
+          isLive: true,
+          streamStartedAt: null,
+          followedAt: null,
+        }),
+        makeChannel({
+          id: "6",
+          channelName: "b",
+          displayName: "Alpha",
+          isLive: true,
+          streamStartedAt: null,
+          followedAt: null,
+        }),
       ];
       expect(filterAndSortChannels(byDisplay, "").map((c) => c.id)).toEqual(["6", "5"]);
 
       const byId = [
-        makeChannel({ id: "b", channelName: "a", displayName: "Same", isLive: true, streamStartedAt: null, followedAt: null }),
-        makeChannel({ id: "a", channelName: "b", displayName: "Same", isLive: true, streamStartedAt: null, followedAt: null }),
+        makeChannel({
+          id: "b",
+          channelName: "a",
+          displayName: "Same",
+          isLive: true,
+          streamStartedAt: null,
+          followedAt: null,
+        }),
+        makeChannel({
+          id: "a",
+          channelName: "b",
+          displayName: "Same",
+          isLive: true,
+          streamStartedAt: null,
+          followedAt: null,
+        }),
       ];
       expect(filterAndSortChannels(byId, "").map((c) => c.id)).toEqual(["a", "b"]);
     });
@@ -154,8 +180,18 @@ describe("viewerDashboard.helpers", () => {
       ]);
 
       const byFollow = [
-        makeChannel({ id: "3", displayName: "Same", lastWatched: null, followedAt: "2026-01-03T00:00:00.000Z" }),
-        makeChannel({ id: "4", displayName: "Same", lastWatched: null, followedAt: "2026-01-02T00:00:00.000Z" }),
+        makeChannel({
+          id: "3",
+          displayName: "Same",
+          lastWatched: null,
+          followedAt: "2026-01-03T00:00:00.000Z",
+        }),
+        makeChannel({
+          id: "4",
+          displayName: "Same",
+          lastWatched: null,
+          followedAt: "2026-01-02T00:00:00.000Z",
+        }),
       ];
       expect(filterAndSortChannels(byFollow, "").map((c) => c.id)).toEqual(["3", "4"]);
 
@@ -201,13 +237,25 @@ describe("viewerDashboard.helpers", () => {
         currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
         streamStartedAt: "2026-01-01T00:00:00.000Z",
       });
-      expect(applyStreamOnlineUpdate(channel, { viewerCount: 10, title: "Title", gameName: "Game", startedAt: "2026-01-01T00:00:00.000Z" })).toBe(channel);
+      expect(
+        applyStreamOnlineUpdate(channel, {
+          viewerCount: 10,
+          title: "Title",
+          gameName: "Game",
+          startedAt: "2026-01-01T00:00:00.000Z",
+        })
+      ).toBe(channel);
     });
 
     it("applies fallback values and marks channel live", () => {
       jest.useFakeTimers();
       jest.setSystemTime(new Date("2026-01-01T12:00:00.000Z"));
-      const channel = makeChannel({ viewerCount: 5, currentViewerCount: undefined, currentTitle: "Old", currentGameName: "OldGame" });
+      const channel = makeChannel({
+        viewerCount: 5,
+        currentViewerCount: undefined,
+        currentTitle: "Old",
+        currentGameName: "OldGame",
+      });
 
       const updated = applyStreamOnlineUpdate(channel, {});
 
@@ -223,7 +271,12 @@ describe("viewerDashboard.helpers", () => {
 
   describe("applyStreamOfflineUpdate", () => {
     it("returns original channel when already offline and cleared", () => {
-      const channel = makeChannel({ isLive: false, viewerCount: 0, currentViewerCount: 0, currentStreamStartedAt: undefined });
+      const channel = makeChannel({
+        isLive: false,
+        viewerCount: 0,
+        currentViewerCount: 0,
+        currentStreamStartedAt: undefined,
+      });
       expect(applyStreamOfflineUpdate(channel)).toBe(channel);
     });
 
@@ -239,7 +292,13 @@ describe("viewerDashboard.helpers", () => {
     });
 
     it("clears live fields when going offline", () => {
-      const channel = makeChannel({ isLive: true, viewerCount: 5, streamStartedAt: "2026-01-01T00:00:00.000Z", currentViewerCount: 5, currentStreamStartedAt: "2026-01-01T00:00:00.000Z" });
+      const channel = makeChannel({
+        isLive: true,
+        viewerCount: 5,
+        streamStartedAt: "2026-01-01T00:00:00.000Z",
+        currentViewerCount: 5,
+        currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
+      });
       expect(applyStreamOfflineUpdate(channel)).toMatchObject({
         isLive: false,
         viewerCount: 0,
@@ -265,12 +324,31 @@ describe("viewerDashboard.helpers", () => {
 
   describe("applyChannelUpdate", () => {
     it("returns original channel when nothing changes", () => {
-      const channel = makeChannel({ viewerCount: 5, currentViewerCount: 5, currentTitle: "Title", currentGameName: "Game", currentStreamStartedAt: "2026-01-01T00:00:00.000Z" });
-      expect(applyChannelUpdate(channel, { viewerCount: 5, title: "Title", gameName: "Game", startedAt: "2026-01-01T00:00:00.000Z" })).toBe(channel);
+      const channel = makeChannel({
+        viewerCount: 5,
+        currentViewerCount: 5,
+        currentTitle: "Title",
+        currentGameName: "Game",
+        currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
+      });
+      expect(
+        applyChannelUpdate(channel, {
+          viewerCount: 5,
+          title: "Title",
+          gameName: "Game",
+          startedAt: "2026-01-01T00:00:00.000Z",
+        })
+      ).toBe(channel);
     });
 
     it("updates fields using fallbacks", () => {
-      const channel = makeChannel({ viewerCount: 5, currentViewerCount: 3, currentTitle: "Old", currentGameName: "OldGame", currentStreamStartedAt: "2026-01-01T00:00:00.000Z" });
+      const channel = makeChannel({
+        viewerCount: 5,
+        currentViewerCount: 3,
+        currentTitle: "Old",
+        currentGameName: "OldGame",
+        currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
+      });
       expect(applyChannelUpdate(channel, { viewerCount: 7 })).toMatchObject({
         viewerCount: 7,
         currentViewerCount: 7,
@@ -307,13 +385,13 @@ describe("viewerDashboard.helpers", () => {
         currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
       });
 
-      expect(
-        applyChannelUpdate(channel, { title: "", gameName: "", startedAt: "" })
-      ).toMatchObject({
-        currentTitle: "Old",
-        currentGameName: "OldGame",
-        currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
-      });
+      expect(applyChannelUpdate(channel, { title: "", gameName: "", startedAt: "" })).toMatchObject(
+        {
+          currentTitle: "Old",
+          currentGameName: "OldGame",
+          currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
+        }
+      );
     });
   });
 

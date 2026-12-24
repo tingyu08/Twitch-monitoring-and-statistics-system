@@ -78,8 +78,6 @@ describe("lifetime-stats api", () => {
   it("propagates request failures", async () => {
     mockHttpClient.mockRejectedValueOnce(new Error("stats unavailable"));
 
-    await expect(getLifetimeStats("viewer-2", "channel-9")).rejects.toThrow(
-      "stats unavailable"
-    );
+    await expect(getLifetimeStats("viewer-2", "channel-9")).rejects.toThrow("stats unavailable");
   });
 });

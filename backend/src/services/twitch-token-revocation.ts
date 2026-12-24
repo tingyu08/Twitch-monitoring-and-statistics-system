@@ -15,9 +15,7 @@
 import { logger } from "../utils/logger";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 
-export async function revokeTwitchTokensBestEffort(
-  encryptedAccessTokens: string[]
-): Promise<void> {
+export async function revokeTwitchTokensBestEffort(encryptedAccessTokens: string[]): Promise<void> {
   const clientId = process.env.TWITCH_CLIENT_ID;
   if (!clientId) {
     logger.warn("TwitchTokenRevocation", "TWITCH_CLIENT_ID 未設定，跳過 Twitch 端 token 撤銷");

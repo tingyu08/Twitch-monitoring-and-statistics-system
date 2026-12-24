@@ -17,14 +17,10 @@ interface InteractionTypeInfo {
   icon: string;
   color: string;
   getValue: (data: InteractionBreakdown) => number;
-  getDetails: (
-    data: InteractionBreakdown
-  ) => { label: string; value: string }[];
+  getDetails: (data: InteractionBreakdown) => { label: string; value: string }[];
 }
 
-const getInteractionTypes = (
-  t: (key: string) => string
-): Record<string, InteractionTypeInfo> => ({
+const getInteractionTypes = (t: (key: string) => string): Record<string, InteractionTypeInfo> => ({
   chat: {
     name: t("stats.interactionModal.chatName"),
     description: t("stats.interactionModal.chatDesc"),
@@ -39,12 +35,7 @@ const getInteractionTypes = (
       {
         label: t("stats.interactionModal.ratio"),
         value: `${(
-          (d.chatMessages /
-            (d.chatMessages +
-              d.subscriptions +
-              d.cheers +
-              d.giftSubs +
-              d.raids)) *
+          (d.chatMessages / (d.chatMessages + d.subscriptions + d.cheers + d.giftSubs + d.raids)) *
           100
         ).toFixed(1)}%`,
       },
@@ -64,12 +55,7 @@ const getInteractionTypes = (
       {
         label: t("stats.interactionModal.ratio"),
         value: `${(
-          (d.subscriptions /
-            (d.chatMessages +
-              d.subscriptions +
-              d.cheers +
-              d.giftSubs +
-              d.raids)) *
+          (d.subscriptions / (d.chatMessages + d.subscriptions + d.cheers + d.giftSubs + d.raids)) *
           100
         ).toFixed(1)}%`,
       },
@@ -110,12 +96,7 @@ const getInteractionTypes = (
       {
         label: t("stats.interactionModal.ratio"),
         value: `${(
-          (d.giftSubs /
-            (d.chatMessages +
-              d.subscriptions +
-              d.cheers +
-              d.giftSubs +
-              d.raids)) *
+          (d.giftSubs / (d.chatMessages + d.subscriptions + d.cheers + d.giftSubs + d.raids)) *
           100
         ).toFixed(1)}%`,
       },
@@ -135,12 +116,7 @@ const getInteractionTypes = (
       {
         label: t("stats.interactionModal.ratio"),
         value: `${(
-          (d.raids /
-            (d.chatMessages +
-              d.subscriptions +
-              d.cheers +
-              d.giftSubs +
-              d.raids)) *
+          (d.raids / (d.chatMessages + d.subscriptions + d.cheers + d.giftSubs + d.raids)) *
           100
         ).toFixed(1)}%`,
       },
@@ -165,10 +141,7 @@ export function InteractionDetailModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal */}
       <div
@@ -191,9 +164,7 @@ export function InteractionDetailModal({
             </span>
             <div>
               <h2 className="text-xl font-bold">{typeInfo.name}</h2>
-              <p className="text-sm text-muted-foreground">
-                {typeInfo.description}
-              </p>
+              <p className="text-sm text-muted-foreground">{typeInfo.description}</p>
             </div>
           </div>
           <button
@@ -202,12 +173,7 @@ export function InteractionDetailModal({
             className="p-2 rounded-lg hover:bg-muted transition-colors"
             aria-label={t("stats.interactionModal.close")}
           >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"

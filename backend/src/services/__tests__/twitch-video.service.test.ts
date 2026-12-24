@@ -77,19 +77,21 @@ import { logger } from "../../utils/logger";
 import { TwurpleVideoService, twurpleVideoService } from "../twitch-video.service";
 
 // Helper to build a fake raw video response entry
-function makeRawVideo(overrides: Partial<{
-  id: string;
-  title: string;
-  description: string | null;
-  url: string;
-  thumbnail_url: string | null;
-  view_count: number;
-  duration: string;
-  language: string | null;
-  type: string;
-  created_at: string;
-  published_at: string;
-}> = {}) {
+function makeRawVideo(
+  overrides: Partial<{
+    id: string;
+    title: string;
+    description: string | null;
+    url: string;
+    thumbnail_url: string | null;
+    view_count: number;
+    duration: string;
+    language: string | null;
+    type: string;
+    created_at: string;
+    published_at: string;
+  }> = {}
+) {
   return {
     id: "vid-1",
     title: "Test Video",
@@ -107,15 +109,17 @@ function makeRawVideo(overrides: Partial<{
 }
 
 // Helper to build a fake Twurple SDK video (for syncViewerVideos)
-function makeSdkVideo(overrides: Partial<{
-  id: string;
-  title: string;
-  url: string;
-  thumbnailUrl: string;
-  views: number;
-  duration: string;
-  publishDate: Date;
-}> = {}) {
+function makeSdkVideo(
+  overrides: Partial<{
+    id: string;
+    title: string;
+    url: string;
+    thumbnailUrl: string;
+    views: number;
+    duration: string;
+    publishDate: Date;
+  }> = {}
+) {
   return {
     id: "vid-1",
     title: "Test Video",
@@ -129,20 +133,22 @@ function makeSdkVideo(overrides: Partial<{
 }
 
 // Helper to build a fake raw clip response entry
-function makeRawClip(overrides: Partial<{
-  id: string;
-  url: string;
-  embed_url: string | null;
-  creator_id: string | null;
-  creator_name: string | null;
-  video_id: string | null;
-  game_id: string | null;
-  title: string;
-  view_count: number;
-  created_at: string;
-  thumbnail_url: string | null;
-  duration: number;
-}> = {}) {
+function makeRawClip(
+  overrides: Partial<{
+    id: string;
+    url: string;
+    embed_url: string | null;
+    creator_id: string | null;
+    creator_name: string | null;
+    video_id: string | null;
+    game_id: string | null;
+    title: string;
+    view_count: number;
+    created_at: string;
+    thumbnail_url: string | null;
+    duration: number;
+  }> = {}
+) {
   return {
     id: "clip-1",
     url: "https://clips.twitch.tv/clip-1",
@@ -161,16 +167,18 @@ function makeRawClip(overrides: Partial<{
 }
 
 // Helper to build a fake Twurple SDK clip (for syncViewerClips)
-function makeSdkClip(overrides: Partial<{
-  id: string;
-  creatorDisplayName: string | null;
-  title: string;
-  url: string;
-  thumbnailUrl: string;
-  views: number;
-  duration: number;
-  creationDate: Date;
-}> = {}) {
+function makeSdkClip(
+  overrides: Partial<{
+    id: string;
+    creatorDisplayName: string | null;
+    title: string;
+    url: string;
+    thumbnailUrl: string;
+    views: number;
+    duration: number;
+    creationDate: Date;
+  }> = {}
+) {
   return {
     id: "clip-1",
     creatorDisplayName: "Creator",
@@ -189,8 +197,7 @@ function makeTxMock(initialVideos: unknown[] = [], initialClips: unknown[] = [])
   const tx = {
     // 第 6 輪審查 GV：資格鎖 + upsert 走 tx
     $queryRaw: jest.fn().mockResolvedValue([{ id: "streamer-1" }]),
-    $executeRaw: (...args: unknown[]) =>
-      (prisma.$executeRaw as jest.Mock)(...args),
+    $executeRaw: (...args: unknown[]) => (prisma.$executeRaw as jest.Mock)(...args),
     viewerChannelVideo: {
       findMany: jest.fn().mockResolvedValue(initialVideos),
       deleteMany: jest.fn().mockResolvedValue({}),
@@ -215,10 +222,12 @@ describe("TwurpleVideoService", () => {
     // Reset the singleton's cached apiClient between tests
     service = new TwurpleVideoService();
     // Default $transaction behaviour: execute the callback with a fresh tx
-    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => {
-      const tx = makeTxMock();
-      return cb(tx);
-    });
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = makeTxMock();
+        return cb(tx);
+      }
+    );
   });
 
   // ──────────────────────────────────────────────────────────────
@@ -348,7 +357,10 @@ describe("TwurpleVideoService", () => {
     // 第 6 輪審查 IA（HV regression）：完整抓取才差異刪除
     it("diff-deletes videos not in fetched list on complete fetch (HV)", async () => {
       mockCallApi
-        .mockResolvedValueOnce({ data: [makeRawVideo({ id: "vid-1" })], pagination: { cursor: "c2" } })
+        .mockResolvedValueOnce({
+          data: [makeRawVideo({ id: "vid-1" })],
+          pagination: { cursor: "c2" },
+        })
         .mockResolvedValueOnce({ data: [makeRawVideo({ id: "vid-2" })], pagination: {} });
 
       await service.syncVideos("user-1", "streamer-1");
@@ -465,27 +477,33 @@ describe("TwurpleVideoService", () => {
 
       await service.syncViewerVideos("channel-1", "twitch-user-1");
 
-      expect(prisma.viewerChannelVideo.deleteMany).toHaveBeenCalledWith({ where: { channelId: "channel-1" } });
+      expect(prisma.viewerChannelVideo.deleteMany).toHaveBeenCalledWith({
+        where: { channelId: "channel-1" },
+      });
     });
 
     it("does not call update when existing video has no changes", async () => {
       const publishDate = new Date("2024-01-01T00:00:00Z");
-      const existing = [{
-        id: "db-id-1",
-        twitchVideoId: "vid-1",
-        title: "Test Video",
-        url: "https://twitch.tv/videos/vid-1",
-        thumbnailUrl: "https://thumb/320x180.jpg",
-        viewCount: 100,
-        duration: "1h2m3s",
-        publishedAt: publishDate,
-      }];
+      const existing = [
+        {
+          id: "db-id-1",
+          twitchVideoId: "vid-1",
+          title: "Test Video",
+          url: "https://twitch.tv/videos/vid-1",
+          thumbnailUrl: "https://thumb/320x180.jpg",
+          viewCount: 100,
+          duration: "1h2m3s",
+          publishedAt: publishDate,
+        },
+      ];
 
       mockGetVideosByUser.mockResolvedValueOnce({
-        data: [makeSdkVideo({
-          thumbnailUrl: "https://thumb/320x180.jpg",
-          publishDate,
-        })],
+        data: [
+          makeSdkVideo({
+            thumbnailUrl: "https://thumb/320x180.jpg",
+            publishDate,
+          }),
+        ],
       });
 
       (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValueOnce(existing);
@@ -497,23 +515,27 @@ describe("TwurpleVideoService", () => {
 
     it("calls update when existing video has changed viewCount", async () => {
       const publishDate = new Date("2024-01-01T00:00:00Z");
-      const existing = [{
-        id: "db-id-1",
-        twitchVideoId: "vid-1",
-        title: "Test Video",
-        url: "https://twitch.tv/videos/vid-1",
-        thumbnailUrl: "https://thumb/320x180.jpg",
-        viewCount: 50, // different from incoming (100)
-        duration: "1h2m3s",
-        publishedAt: publishDate,
-      }];
+      const existing = [
+        {
+          id: "db-id-1",
+          twitchVideoId: "vid-1",
+          title: "Test Video",
+          url: "https://twitch.tv/videos/vid-1",
+          thumbnailUrl: "https://thumb/320x180.jpg",
+          viewCount: 50, // different from incoming (100)
+          duration: "1h2m3s",
+          publishedAt: publishDate,
+        },
+      ];
 
       mockGetVideosByUser.mockResolvedValueOnce({
-        data: [makeSdkVideo({
-          thumbnailUrl: "https://thumb/320x180.jpg",
-          publishDate,
-          views: 100,
-        })],
+        data: [
+          makeSdkVideo({
+            thumbnailUrl: "https://thumb/320x180.jpg",
+            publishDate,
+            views: 100,
+          }),
+        ],
       });
 
       (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValueOnce(existing);
@@ -554,16 +576,18 @@ describe("TwurpleVideoService", () => {
     });
 
     it("deletes viewer videos not in the incoming list", async () => {
-      const existing = [{
-        id: "db-id-old",
-        twitchVideoId: "vid-old",
-        title: "Old Video",
-        url: "https://twitch.tv/videos/vid-old",
-        thumbnailUrl: null,
-        viewCount: 10,
-        duration: "30m",
-        publishedAt: new Date("2023-01-01T00:00:00Z"),
-      }];
+      const existing = [
+        {
+          id: "db-id-old",
+          twitchVideoId: "vid-old",
+          title: "Old Video",
+          url: "https://twitch.tv/videos/vid-old",
+          thumbnailUrl: null,
+          viewCount: 10,
+          duration: "30m",
+          publishedAt: new Date("2023-01-01T00:00:00Z"),
+        },
+      ];
 
       mockGetVideosByUser.mockResolvedValueOnce({ data: [makeSdkVideo({ id: "vid-new" })] });
 
@@ -726,28 +750,34 @@ describe("TwurpleVideoService", () => {
 
       await service.syncViewerClips("channel-1", "twitch-user-1");
 
-      expect(prisma.viewerChannelClip.deleteMany).toHaveBeenCalledWith({ where: { channelId: "channel-1" } });
+      expect(prisma.viewerChannelClip.deleteMany).toHaveBeenCalledWith({
+        where: { channelId: "channel-1" },
+      });
     });
 
     it("does not call update when existing clip has no changes", async () => {
       const creationDate = new Date("2024-01-01T00:00:00Z");
-      const existing = [{
-        id: "db-clip-1",
-        twitchClipId: "clip-1",
-        creatorName: null, // TY：同步固定寫 null
-        title: "Test Clip",
-        url: "https://clips.twitch.tv/clip-1",
-        thumbnailUrl: "https://thumb/320x180.jpg",
-        viewCount: 500,
-        duration: 30,
-        createdAt: creationDate,
-      }];
+      const existing = [
+        {
+          id: "db-clip-1",
+          twitchClipId: "clip-1",
+          creatorName: null, // TY：同步固定寫 null
+          title: "Test Clip",
+          url: "https://clips.twitch.tv/clip-1",
+          thumbnailUrl: "https://thumb/320x180.jpg",
+          viewCount: 500,
+          duration: 30,
+          createdAt: creationDate,
+        },
+      ];
 
       mockGetClipsForBroadcaster.mockResolvedValueOnce({
-        data: [makeSdkClip({
-          thumbnailUrl: "https://thumb/320x180.jpg",
-          creationDate,
-        })],
+        data: [
+          makeSdkClip({
+            thumbnailUrl: "https://thumb/320x180.jpg",
+            creationDate,
+          }),
+        ],
       });
 
       (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValueOnce(existing);
@@ -759,24 +789,28 @@ describe("TwurpleVideoService", () => {
 
     it("calls update when existing clip has changed viewCount", async () => {
       const creationDate = new Date("2024-01-01T00:00:00Z");
-      const existing = [{
-        id: "db-clip-1",
-        twitchClipId: "clip-1",
-        creatorName: "Creator",
-        title: "Test Clip",
-        url: "https://clips.twitch.tv/clip-1",
-        thumbnailUrl: "https://thumb/320x180.jpg",
-        viewCount: 200, // different from incoming (500)
-        duration: 30,
-        createdAt: creationDate,
-      }];
+      const existing = [
+        {
+          id: "db-clip-1",
+          twitchClipId: "clip-1",
+          creatorName: "Creator",
+          title: "Test Clip",
+          url: "https://clips.twitch.tv/clip-1",
+          thumbnailUrl: "https://thumb/320x180.jpg",
+          viewCount: 200, // different from incoming (500)
+          duration: 30,
+          createdAt: creationDate,
+        },
+      ];
 
       mockGetClipsForBroadcaster.mockResolvedValueOnce({
-        data: [makeSdkClip({
-          thumbnailUrl: "https://thumb/320x180.jpg",
-          creationDate,
-          views: 500,
-        })],
+        data: [
+          makeSdkClip({
+            thumbnailUrl: "https://thumb/320x180.jpg",
+            creationDate,
+            views: 500,
+          }),
+        ],
       });
 
       (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValueOnce(existing);
@@ -805,17 +839,19 @@ describe("TwurpleVideoService", () => {
     });
 
     it("deletes viewer clips not in the incoming list", async () => {
-      const existing = [{
-        id: "db-clip-old",
-        twitchClipId: "clip-old",
-        creatorName: "OldCreator",
-        title: "Old Clip",
-        url: "https://clips.twitch.tv/old",
-        thumbnailUrl: null,
-        viewCount: 10,
-        duration: 15,
-        createdAt: new Date("2023-01-01T00:00:00Z"),
-      }];
+      const existing = [
+        {
+          id: "db-clip-old",
+          twitchClipId: "clip-old",
+          creatorName: "OldCreator",
+          title: "Old Clip",
+          url: "https://clips.twitch.tv/old",
+          thumbnailUrl: null,
+          viewCount: 10,
+          duration: 15,
+          createdAt: new Date("2023-01-01T00:00:00Z"),
+        },
+      ];
 
       mockGetClipsForBroadcaster.mockResolvedValueOnce({ data: [makeSdkClip({ id: "clip-new" })] });
 

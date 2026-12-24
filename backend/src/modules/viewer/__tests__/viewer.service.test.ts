@@ -51,9 +51,7 @@ jest.mock("../../../services/twitch-helix.service", () => ({
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
     getOrSet: jest.fn(async (_key: string, factory: () => Promise<unknown>) => factory()),
-    getOrSetWithTags: jest.fn(
-      async (_key: string, factory: () => Promise<unknown>) => factory()
-    ),
+    getOrSetWithTags: jest.fn(async (_key: string, factory: () => Promise<unknown>) => factory()),
     delete: jest.fn(),
     invalidateTag: jest.fn().mockResolvedValue(0),
   },
@@ -117,8 +115,8 @@ describe("viewer.service", () => {
     jest.clearAllMocks();
     resetSummarySyncThrottleForTests();
     (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
-    cache.getOrSetWithTags = jest.fn(
-      async (_key: string, factory: () => Promise<unknown>) => factory()
+    cache.getOrSetWithTags = jest.fn(async (_key: string, factory: () => Promise<unknown>) =>
+      factory()
     );
     cache.getOrSet.mockImplementation(async (_key: string, factory: () => Promise<unknown>) => {
       return factory();
@@ -689,26 +687,24 @@ describe("viewer.service", () => {
     });
 
     it("falls back to source query and persists summary when summary rows are empty", async () => {
-      prisma.$queryRaw
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "c2",
-            channelName: "source-channel",
-            isLive: 1,
-            hasActiveSession: 0,
-            currentViewerCount: 456,
-            currentStreamStartedAt: new Date("2026-02-01T02:00:00.000Z"),
-            currentGameName: "Chess",
-            source: "external",
-            displayName: null,
-            avatarUrl: null,
-            totalWatchTimeMinutes: 40,
-            totalMessages: null,
-            lastWatchedAt: null,
-            followedAt: new Date("2025-01-02T00:00:00.000Z"),
-          },
-        ]);
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "c2",
+          channelName: "source-channel",
+          isLive: 1,
+          hasActiveSession: 0,
+          currentViewerCount: 456,
+          currentStreamStartedAt: new Date("2026-02-01T02:00:00.000Z"),
+          currentGameName: "Chess",
+          source: "external",
+          displayName: null,
+          avatarUrl: null,
+          totalWatchTimeMinutes: 40,
+          totalMessages: null,
+          lastWatchedAt: null,
+          followedAt: new Date("2025-01-02T00:00:00.000Z"),
+        },
+      ]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
       prisma.$executeRaw.mockResolvedValue(1);
 
@@ -741,58 +737,56 @@ describe("viewer.service", () => {
     });
 
     it("falls back when summary query errors and persists deletes/inserts/updates", async () => {
-      prisma.$queryRaw
-        .mockRejectedValueOnce(new Error("no summary table"))
-        .mockResolvedValueOnce([
-          {
-            id: "same",
-            channelName: "same-name",
-            isLive: 0,
-            hasActiveSession: 0,
-            currentViewerCount: 10,
-            currentStreamStartedAt: "invalid-date",
-            currentGameName: null,
-            source: "internal",
-            displayName: "same-display",
-            avatarUrl: "same-avatar",
-            totalWatchTimeMinutes: 5,
-            totalMessages: 2,
-            lastWatchedAt: new Date("2026-02-01T00:00:00.000Z"),
-            followedAt: new Date("2026-01-01T00:00:00.000Z"),
-          },
-          {
-            id: "upd",
-            channelName: "upd-name",
-            isLive: 1,
-            hasActiveSession: 0,
-            currentViewerCount: 20,
-            currentStreamStartedAt: new Date("2026-02-03T00:00:00.000Z"),
-            currentGameName: "Chess",
-            source: "external",
-            displayName: "upd-display",
-            avatarUrl: "upd-avatar",
-            totalWatchTimeMinutes: 50,
-            totalMessages: 99,
-            lastWatchedAt: new Date("2026-02-03T00:00:00.000Z"),
-            followedAt: "also-invalid-date",
-          },
-          {
-            id: "ins",
-            channelName: "ins-name",
-            isLive: 0,
-            hasActiveSession: 1,
-            currentViewerCount: 30,
-            currentStreamStartedAt: null,
-            currentGameName: "Shooter",
-            source: "internal",
-            displayName: null,
-            avatarUrl: null,
-            totalWatchTimeMinutes: 20,
-            totalMessages: 7,
-            lastWatchedAt: null,
-            followedAt: null,
-          },
-        ]);
+      prisma.$queryRaw.mockRejectedValueOnce(new Error("no summary table")).mockResolvedValueOnce([
+        {
+          id: "same",
+          channelName: "same-name",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 10,
+          currentStreamStartedAt: "invalid-date",
+          currentGameName: null,
+          source: "internal",
+          displayName: "same-display",
+          avatarUrl: "same-avatar",
+          totalWatchTimeMinutes: 5,
+          totalMessages: 2,
+          lastWatchedAt: new Date("2026-02-01T00:00:00.000Z"),
+          followedAt: new Date("2026-01-01T00:00:00.000Z"),
+        },
+        {
+          id: "upd",
+          channelName: "upd-name",
+          isLive: 1,
+          hasActiveSession: 0,
+          currentViewerCount: 20,
+          currentStreamStartedAt: new Date("2026-02-03T00:00:00.000Z"),
+          currentGameName: "Chess",
+          source: "external",
+          displayName: "upd-display",
+          avatarUrl: "upd-avatar",
+          totalWatchTimeMinutes: 50,
+          totalMessages: 99,
+          lastWatchedAt: new Date("2026-02-03T00:00:00.000Z"),
+          followedAt: "also-invalid-date",
+        },
+        {
+          id: "ins",
+          channelName: "ins-name",
+          isLive: 0,
+          hasActiveSession: 1,
+          currentViewerCount: 30,
+          currentStreamStartedAt: null,
+          currentGameName: "Shooter",
+          source: "internal",
+          displayName: null,
+          avatarUrl: null,
+          totalWatchTimeMinutes: 20,
+          totalMessages: 7,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([
         {
           channelId: "same",
@@ -1318,26 +1312,24 @@ describe("viewer.service", () => {
     });
 
     it("swallows persist summary write failures and still returns computed channels", async () => {
-      prisma.$queryRaw
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "persist-only",
-            channelName: "persist-only",
-            isLive: 0,
-            hasActiveSession: 0,
-            currentViewerCount: 1,
-            currentStreamStartedAt: null,
-            currentGameName: null,
-            source: "internal",
-            displayName: "persist-only",
-            avatarUrl: "avatar",
-            totalWatchTimeMinutes: 10,
-            totalMessages: 1,
-            lastWatchedAt: null,
-            followedAt: null,
-          },
-        ]);
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "persist-only",
+          channelName: "persist-only",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 1,
+          currentStreamStartedAt: null,
+          currentGameName: null,
+          source: "internal",
+          displayName: "persist-only",
+          avatarUrl: "avatar",
+          totalWatchTimeMinutes: 10,
+          totalMessages: 1,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
       prisma.viewerChannelSummary.findMany.mockRejectedValueOnce(new Error("persist unavailable"));
 
       const result = await getFollowedChannels("viewer-persist-error");
@@ -1351,42 +1343,40 @@ describe("viewer.service", () => {
     });
 
     it("persists insert/update rows with false flags and invalid existing dates", async () => {
-      prisma.$queryRaw
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "upd-false",
-            channelName: "upd-false",
-            isLive: 0,
-            hasActiveSession: 0,
-            currentViewerCount: 10,
-            currentStreamStartedAt: null,
-            currentGameName: "Puzzle",
-            source: "internal",
-            displayName: "upd-false",
-            avatarUrl: "upd-avatar",
-            totalWatchTimeMinutes: 5,
-            totalMessages: 1,
-            lastWatchedAt: null,
-            followedAt: null,
-          },
-          {
-            id: "ins-false",
-            channelName: "ins-false",
-            isLive: 0,
-            hasActiveSession: 0,
-            currentViewerCount: null,
-            currentStreamStartedAt: null,
-            currentGameName: null,
-            source: "internal",
-            displayName: "ins-false",
-            avatarUrl: "ins-avatar",
-            totalWatchTimeMinutes: null,
-            totalMessages: 0,
-            lastWatchedAt: null,
-            followedAt: null,
-          },
-        ]);
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "upd-false",
+          channelName: "upd-false",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 10,
+          currentStreamStartedAt: null,
+          currentGameName: "Puzzle",
+          source: "internal",
+          displayName: "upd-false",
+          avatarUrl: "upd-avatar",
+          totalWatchTimeMinutes: 5,
+          totalMessages: 1,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+        {
+          id: "ins-false",
+          channelName: "ins-false",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: null,
+          currentStreamStartedAt: null,
+          currentGameName: null,
+          source: "internal",
+          displayName: "ins-false",
+          avatarUrl: "ins-avatar",
+          totalWatchTimeMinutes: null,
+          totalMessages: 0,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([
         {
           channelId: "upd-false",
@@ -1415,26 +1405,24 @@ describe("viewer.service", () => {
     });
 
     it("normalizes invalid existing summary dates without forcing writes", async () => {
-      prisma.$queryRaw
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "same-invalid-date",
-            channelName: "same-invalid-date",
-            isLive: 0,
-            hasActiveSession: 0,
-            currentViewerCount: 0,
-            currentStreamStartedAt: null,
-            currentGameName: "Just Chatting",
-            source: "internal",
-            displayName: "same-invalid-date",
-            avatarUrl: "same-avatar",
-            totalWatchTimeMinutes: 4,
-            totalMessages: 2,
-            lastWatchedAt: null,
-            followedAt: null,
-          },
-        ]);
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "same-invalid-date",
+          channelName: "same-invalid-date",
+          isLive: 0,
+          hasActiveSession: 0,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          currentGameName: "Just Chatting",
+          source: "internal",
+          displayName: "same-invalid-date",
+          avatarUrl: "same-avatar",
+          totalWatchTimeMinutes: 4,
+          totalMessages: 2,
+          lastWatchedAt: null,
+          followedAt: null,
+        },
+      ]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([
         {
           channelId: "same-invalid-date",
@@ -1460,7 +1448,11 @@ describe("viewer.service", () => {
 
       expect(result).toHaveLength(1);
       // SV：只允許 advisory lock，無寫入
-      expect(prisma.$executeRaw.mock.calls.every(([q]: any[]) => q.strings.join(" ").includes("pg_advisory_xact_lock"))).toBe(true);
+      expect(
+        prisma.$executeRaw.mock.calls.every(([q]: any[]) =>
+          q.strings.join(" ").includes("pg_advisory_xact_lock")
+        )
+      ).toBe(true);
     });
   });
 
@@ -1591,9 +1583,13 @@ describe("viewer.service", () => {
       await refreshViewerChannelSummaryForViewer("viewer-floor");
 
       const sourceSql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
-      expect(sourceSql).toContain('FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"');
+      expect(sourceSql).toContain(
+        'FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin"'
+      );
 
-      const insertSql: string = prisma.$executeRaw.mock.calls.find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0].strings.join(" ");
+      const insertSql: string = prisma.$executeRaw.mock.calls
+        .find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0]
+        .strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).not.toContain("::float8");
       expect(insertSql).toMatch(/::timestamptz,\s+::integer,\s+::integer,/);
@@ -1619,12 +1615,16 @@ describe("viewer.service", () => {
         },
       ]);
       prisma.$executeRaw.mockImplementationOnce(
-        () => new Promise<number>((resolve) => {
-          resolveWrite = resolve;
-        })
+        () =>
+          new Promise<number>((resolve) => {
+            resolveWrite = resolve;
+          })
       );
 
-      await Promise.all([getFollowedChannels("viewer-sync-once"), getFollowedChannels("viewer-sync-once")]);
+      await Promise.all([
+        getFollowedChannels("viewer-sync-once"),
+        getFollowedChannels("viewer-sync-once"),
+      ]);
       await flushAsync();
 
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
@@ -1768,7 +1768,9 @@ describe("viewer.service", () => {
 
       await refreshViewerChannelSummaryForViewer("viewer-upsert");
 
-      const insertSql: string = prisma.$executeRaw.mock.calls.find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0].strings.join(" ");
+      const insertSql: string = prisma.$executeRaw.mock.calls
+        .find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0]
+        .strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).toContain('ON CONFLICT ("viewerId", "channelId") DO UPDATE SET');
     });

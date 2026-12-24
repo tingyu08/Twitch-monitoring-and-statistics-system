@@ -206,7 +206,10 @@ describe("TwurpleChatService heat detection", () => {
     const service = new TwurpleChatService();
     let resolveQuery: (value: { id: string }) => void = () => {};
     (prisma.channel.findFirst as jest.Mock).mockImplementation(
-      () => new Promise((resolve) => { resolveQuery = resolve; })
+      () =>
+        new Promise((resolve) => {
+          resolveQuery = resolve;
+        })
     );
 
     const first = (service as any).getChannelId("demo");
@@ -492,10 +495,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.initialize(2, 1);
 
     expect(initSpy).toHaveBeenCalledTimes(2);
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Twurple Chat",
-      expect.stringContaining("初始化失敗")
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Twurple Chat", expect.stringContaining("初始化失敗"));
     await service.disconnect();
   });
 
@@ -582,12 +582,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("joinChannel retries timeout and eventually succeeds", async () => {
     const service = new TwurpleChatService();
-    const timeoutSpy = jest
-      .spyOn(global, "setTimeout")
-      .mockImplementation((cb: TimerHandler) => {
-        if (typeof cb === "function") cb();
-        return 0 as unknown as NodeJS.Timeout;
-      });
+    const timeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((cb: TimerHandler) => {
+      if (typeof cb === "function") cb();
+      return 0 as unknown as NodeJS.Timeout;
+    });
     const join = jest
       .fn()
       .mockRejectedValueOnce(new Error("Did not receive a reply"))
@@ -599,22 +597,17 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     expect(join).toHaveBeenCalledTimes(2);
     expect(service.getStatus().channels).toContain("abc");
-    expect(logger.info).toHaveBeenCalledWith(
-      "Twurple Chat",
-      "重試 1 次後成功加入頻道：abc"
-    );
+    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "重試 1 次後成功加入頻道：abc");
     await service.disconnect();
     timeoutSpy.mockRestore();
   });
 
   it("joinChannel logs warn after max timeout retries", async () => {
     const service = new TwurpleChatService();
-    const timeoutSpy = jest
-      .spyOn(global, "setTimeout")
-      .mockImplementation((cb: TimerHandler) => {
-        if (typeof cb === "function") cb();
-        return 0 as unknown as NodeJS.Timeout;
-      });
+    const timeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((cb: TimerHandler) => {
+      if (typeof cb === "function") cb();
+      return 0 as unknown as NodeJS.Timeout;
+    });
     const join = jest.fn().mockRejectedValue(new Error("Did not receive a reply"));
 
     (service as any).chatClient = { join, quit: jest.fn() };
@@ -632,7 +625,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("leaveChannel logs error when part fails", async () => {
     const service = new TwurpleChatService();
-    const part = jest.fn(() => { throw new Error("part failed"); });
+    const part = jest.fn(() => {
+      throw new Error("part failed");
+    });
 
     (service as any).chatClient = { part, quit: jest.fn() };
     (service as any).channels.add("abc");
@@ -654,7 +649,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const service = new TwurpleChatService();
       let resolveJoin: () => void = () => undefined;
       const join = jest.fn(
-        () => new Promise<void>((resolve) => { resolveJoin = resolve; })
+        () =>
+          new Promise<void>((resolve) => {
+            resolveJoin = resolve;
+          })
       );
       const part = jest.fn();
       (service as any).chatClient = { join, part, quit: jest.fn() };
@@ -686,7 +684,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const service = new TwurpleChatService();
       let resolveJoin: () => void = () => undefined;
       const join = jest.fn(
-        () => new Promise<void>((resolve) => { resolveJoin = resolve; })
+        () =>
+          new Promise<void>((resolve) => {
+            resolveJoin = resolve;
+          })
       );
       const part = jest.fn();
       (service as any).chatClient = { join, part, quit: jest.fn() };
@@ -746,12 +747,18 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("updates token in onRefresh callback", async () => {
     const service = new TwurpleChatService();
     let refreshCallback:
-      | ((userId: string, data: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>)
+      | ((
+          userId: string,
+          data: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
       | undefined;
     const provider = {
       onRefresh: jest.fn(
         (
-          cb: (userId: string, data: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>
+          cb: (
+            userId: string,
+            data: { accessToken: string; refreshToken?: string; expiresIn?: number }
+          ) => Promise<void>
         ) => {
           refreshCallback = cb;
         }
@@ -800,37 +807,42 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("wires message/sub/gift/raid handlers through setupEventHandlers callbacks", async () => {
     const service = new TwurpleChatService();
     let onMessage:
-      | ((channel: string, user: string, text: string, msg: unknown) => void)
-      | undefined;
+      ((channel: string, user: string, text: string, msg: unknown) => void) | undefined;
     let onSub:
-      | ((channel: string, user: string, subInfo: unknown, msg: unknown) => void)
-      | undefined;
+      ((channel: string, user: string, subInfo: unknown, msg: unknown) => void) | undefined;
     let onResub:
-      | ((channel: string, user: string, subInfo: unknown, msg: unknown) => void)
-      | undefined;
+      ((channel: string, user: string, subInfo: unknown, msg: unknown) => void) | undefined;
     let onSubGift:
-      | ((channel: string, user: string, subInfo: unknown, msg: unknown) => void)
-      | undefined;
+      ((channel: string, user: string, subInfo: unknown, msg: unknown) => void) | undefined;
     let onRaid:
-      | ((channel: string, user: string, raidInfo: unknown, msg: unknown) => void)
-      | undefined;
+      ((channel: string, user: string, raidInfo: unknown, msg: unknown) => void) | undefined;
 
     const fakeChatClient = {
-      onMessage: jest.fn((cb: (channel: string, user: string, text: string, msg: unknown) => void) => {
-        onMessage = cb;
-      }),
-      onSub: jest.fn((cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
-        onSub = cb;
-      }),
-      onResub: jest.fn((cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
-        onResub = cb;
-      }),
-      onSubGift: jest.fn((cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
-        onSubGift = cb;
-      }),
-      onRaid: jest.fn((cb: (channel: string, user: string, raidInfo: unknown, msg: unknown) => void) => {
-        onRaid = cb;
-      }),
+      onMessage: jest.fn(
+        (cb: (channel: string, user: string, text: string, msg: unknown) => void) => {
+          onMessage = cb;
+        }
+      ),
+      onSub: jest.fn(
+        (cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
+          onSub = cb;
+        }
+      ),
+      onResub: jest.fn(
+        (cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
+          onResub = cb;
+        }
+      ),
+      onSubGift: jest.fn(
+        (cb: (channel: string, user: string, subInfo: unknown, msg: unknown) => void) => {
+          onSubGift = cb;
+        }
+      ),
+      onRaid: jest.fn(
+        (cb: (channel: string, user: string, raidInfo: unknown, msg: unknown) => void) => {
+          onRaid = cb;
+        }
+      ),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
       connect: jest.fn(),
@@ -839,7 +851,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       quit: jest.fn(),
     };
 
-    const messageSpy = jest.spyOn(service as any, "handleMessage").mockImplementation(() => undefined);
+    const messageSpy = jest
+      .spyOn(service as any, "handleMessage")
+      .mockImplementation(() => undefined);
     const subSpy = jest
       .spyOn(service as any, "handleSubscription")
       .mockImplementation(() => undefined);
@@ -894,9 +908,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("logs async heat-check errors for message/sub/gift paths", async () => {
     const service = new TwurpleChatService();
-    jest
-      .spyOn(service as any, "checkChatHeat")
-      .mockRejectedValue(new Error("heat async failed"));
+    jest.spyOn(service as any, "checkChatHeat").mockRejectedValue(new Error("heat async failed"));
 
     (service as any).handleMessage("#demo", "u", "hello", {
       userInfo: { userId: "u1", displayName: "U", badges: new Map<string, string>() },
@@ -973,9 +985,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("handles raid path errors", async () => {
     const service = new TwurpleChatService();
-    jest
-      .spyOn(service as any, "checkChatHeat")
-      .mockRejectedValue(new Error("raid heat failed"));
+    jest.spyOn(service as any, "checkChatHeat").mockRejectedValue(new Error("raid heat failed"));
     jest.spyOn(service as any, "getChannelId").mockResolvedValue("c1");
 
     await (service as any).handleRaid(
@@ -1031,12 +1041,18 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("onRefresh uses fallback refreshToken and null expiresAt when fields missing", async () => {
     const service = new TwurpleChatService();
     let refreshCallback:
-      | ((userId: string, data: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>)
+      | ((
+          userId: string,
+          data: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
       | undefined;
     const provider = {
       onRefresh: jest.fn(
         (
-          cb: (userId: string, data: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>
+          cb: (
+            userId: string,
+            data: { accessToken: string; refreshToken?: string; expiresIn?: number }
+          ) => Promise<void>
         ) => {
           refreshCallback = cb;
         }
@@ -1306,12 +1322,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initialize logs error after exhausting retryable attempts", async () => {
     const service = new TwurpleChatService();
-    const timeoutSpy = jest
-      .spyOn(global, "setTimeout")
-      .mockImplementation((cb: TimerHandler) => {
-        if (typeof cb === "function") cb();
-        return 0 as unknown as NodeJS.Timeout;
-      });
+    const timeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((cb: TimerHandler) => {
+      if (typeof cb === "function") cb();
+      return 0 as unknown as NodeJS.Timeout;
+    });
     // Restore in finally: if an assertion fails, a leaked immediate-invoke setTimeout spy
     // would break every later test in this file.
     try {
@@ -1652,9 +1666,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     process.env.NODE_ENV = "development";
     process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
     const service = new TwurpleChatService();
-    const initSpy = jest
-      .spyOn(service as any, "initializeInternal")
-      .mockResolvedValue(undefined);
+    const initSpy = jest.spyOn(service as any, "initializeInternal").mockResolvedValue(undefined);
 
     await service.initialize();
 
@@ -1834,11 +1846,9 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     let onRefreshFailure: ((userId: string, error: Error) => Promise<void>) | undefined;
     const provider = {
       onRefresh: jest.fn(),
-      onRefreshFailure: jest.fn(
-        (cb: (userId: string, error: Error) => Promise<void>) => {
-          onRefreshFailure = cb;
-        }
-      ),
+      onRefreshFailure: jest.fn((cb: (userId: string, error: Error) => Promise<void>) => {
+        onRefreshFailure = cb;
+      }),
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
     (importTwurpleAuth as jest.Mock).mockResolvedValue({

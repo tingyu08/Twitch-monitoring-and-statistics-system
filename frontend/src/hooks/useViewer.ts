@@ -111,9 +111,7 @@ export function useChannels() {
       const fresh = await viewerApi.getFollowedChannels();
       // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間
       // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
-      const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as
-        | FollowedChannel[]
-        | undefined;
+      const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined;
       return mergeFollowedChannels(fresh, prev);
     },
     staleTime: 15 * 1000, // 15 秒內視為新鮮
@@ -179,4 +177,3 @@ export function useChannelDetail(
       previousQuery?.queryKey[2] === channelId ? keepPreviousData(previousData) : undefined,
   });
 }
-

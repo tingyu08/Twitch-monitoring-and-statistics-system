@@ -28,7 +28,10 @@ const CHANNEL_STATS_CRON = process.env.CHANNEL_STATS_CRON || "35 * * * *";
 // P0 Fix: 加入批次處理配置
 const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 500; // 每批次間隔 500ms
-const CRON_JITTER_MAX_MS = Number.parseInt(process.env.CHANNEL_STATS_CRON_JITTER_MAX_MS || "5000", 10);
+const CRON_JITTER_MAX_MS = Number.parseInt(
+  process.env.CHANNEL_STATS_CRON_JITTER_MAX_MS || "5000",
+  10
+);
 const JOB_CIRCUIT_BREAKER_NAME = "channel-stats-sync";
 
 export interface ChannelStatsSyncResult {
@@ -51,7 +54,10 @@ interface DailySessionRow {
 function aggregateSessionsForDay(
   sessions: DailySessionRow[],
   dayStart: Date
-): Map<string, { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }> {
+): Map<
+  string,
+  { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }
+> {
   const dayEnd = new Date(dayStart);
   dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
@@ -154,7 +160,9 @@ export class ChannelStatsSyncJob {
           id: true,
           channelName: true,
           twitchChannelId: true,
-          streamer: { select: { id: true, displayName: true, avatarUrl: true, twitchUserId: true } },
+          streamer: {
+            select: { id: true, displayName: true, avatarUrl: true, twitchUserId: true },
+          },
         },
       });
 
@@ -169,7 +177,7 @@ export class ChannelStatsSyncJob {
         const channelInfoByTwitchId = await unifiedTwitchService.getChannelInfoByIds(
           batch.map((channel) => channel.twitchChannelId)
         );
-        
+
         const batchResults = await Promise.all(
           batch.map(async (channel) => {
             try {
@@ -198,9 +206,10 @@ export class ChannelStatsSyncJob {
       result.dailyStatsUpdated = await this.updateDailyStats();
 
       // 優化日誌：避免 "failed" 關鍵字導致日誌顯示為紅色
-      const summary = result.failed > 0
-        ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`
-        : `頻道統計同步完成：成功 ${result.synced} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`;
+      const summary =
+        result.failed > 0
+          ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`
+          : `頻道統計同步完成：成功 ${result.synced} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`;
 
       logger.info("ChannelStatsSync", summary);
 
@@ -225,7 +234,12 @@ export class ChannelStatsSyncJob {
       id: string;
       channelName: string;
       twitchChannelId: string;
-      streamer?: { id: string; displayName: string; avatarUrl: string | null; twitchUserId: string } | null;
+      streamer?: {
+        id: string;
+        displayName: string;
+        avatarUrl: string | null;
+        twitchUserId: string;
+      } | null;
     },
     channelInfo: {
       login: string;
@@ -237,13 +251,19 @@ export class ChannelStatsSyncJob {
     } | null
   ): Promise<void> {
     if (!channelInfo) {
-      logger.warn("ChannelStatsSync", `無法取得頻道資訊：ID=${channel.twitchChannelId}（${channel.channelName}）`);
+      logger.warn(
+        "ChannelStatsSync",
+        `無法取得頻道資訊：ID=${channel.twitchChannelId}（${channel.channelName}）`
+      );
       return;
     }
 
     // 如果頻道名稱有變更，更新資料庫
     if (channelInfo.login !== channel.channelName) {
-      logger.info("ChannelStatsSync", `頻道名稱已更新：${channel.channelName} -> ${channelInfo.login}`);
+      logger.info(
+        "ChannelStatsSync",
+        `頻道名稱已更新：${channel.channelName} -> ${channelInfo.login}`
+      );
       await runWithWriteGuard(WriteGuardKeys.CHANNEL_STATS_RENAME, () =>
         prisma.channel.update({
           where: { id: channel.id },
@@ -277,8 +297,12 @@ export class ChannelStatsSyncJob {
         },
       });
       if (updated.count > 0) {
-        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
-        await cacheManager.invalidateTag(`streamer:${streamer.id}`).catch((): undefined => undefined);
+        await cacheManager
+          .invalidateTag(CacheTags.VIEWER_CHANNELS)
+          .catch((): undefined => undefined);
+        await cacheManager
+          .invalidateTag(`streamer:${streamer.id}`)
+          .catch((): undefined => undefined);
         await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined); // TL
       }
     }

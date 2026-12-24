@@ -1,14 +1,7 @@
 import React, { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { DashboardCardWrapper } from "../DashboardCardWrapper";
-import {
-  Radar,
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Tooltip,
-} from "recharts";
+import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Tooltip } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 
 interface Props {
@@ -52,16 +45,8 @@ export const RadarChartCard = React.forwardRef<
       <SafeResponsiveContainer className="w-full h-full min-h-[200px]">
         <RadarChart cx="50%" cy="50%" outerRadius="70%" data={data}>
           <PolarGrid stroke="#334155" />
-          <PolarAngleAxis
-            dataKey="subject"
-            tick={{ fill: "#94a3b8", fontSize: 10 }}
-          />
-          <PolarRadiusAxis
-            angle={30}
-            domain={[0, 100]}
-            tick={false}
-            axisLine={false}
-          />
+          <PolarAngleAxis dataKey="subject" tick={{ fill: "#94a3b8", fontSize: 10 }} />
+          <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
           <Radar
             name={t("radar.myScore")}
             dataKey="A"

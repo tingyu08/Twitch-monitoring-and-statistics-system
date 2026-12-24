@@ -89,5 +89,7 @@ export async function importTwurpleChat(): Promise<typeof import("@twurple/chat"
 }
 
 export async function importTwurpleEventSub(): Promise<typeof import("@twurple/eventsub-http")> {
-  return dynamicImport("@twurple/eventsub-http") as Promise<typeof import("@twurple/eventsub-http")>;
+  return dynamicImport("@twurple/eventsub-http") as Promise<
+    typeof import("@twurple/eventsub-http")
+  >;
 }

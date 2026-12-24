@@ -111,7 +111,10 @@ describe("StreamerController", () => {
     it("should return 500 when service throws", async () => {
       mockReq.params = { streamerId: "s2" };
       (StreamerService.getStreamerSummary as jest.Mock).mockRejectedValue(new Error("boom"));
-      await StreamerController.getStreamerSummaryByIdHandler(mockReq as Request, mockRes as Response);
+      await StreamerController.getStreamerSummaryByIdHandler(
+        mockReq as Request,
+        mockRes as Response
+      );
       expect(statusMock).toHaveBeenCalledWith(500);
       expect(jsonMock).toHaveBeenCalledWith({ error: "Internal Server Error" });
     });
@@ -245,14 +248,20 @@ describe("StreamerController", () => {
   describe("syncSubscriptionsHandler", () => {
     it("should sync successfully", async () => {
       (SubService.syncSubscriptionSnapshot as jest.Mock).mockResolvedValue(undefined);
-      await StreamerController.syncSubscriptionsHandler(mockReq as AuthRequest, mockRes as Response);
+      await StreamerController.syncSubscriptionsHandler(
+        mockReq as AuthRequest,
+        mockRes as Response
+      );
       expect(SubService.syncSubscriptionSnapshot).toHaveBeenCalledWith("s1");
       expect(jsonMock).toHaveBeenCalledWith({ message: "Subscription data synced successfully" });
     });
 
     it("should 403 if no streamerId (PS)", async () => {
       mockReq.user = undefined;
-      await StreamerController.syncSubscriptionsHandler(mockReq as AuthRequest, mockRes as Response);
+      await StreamerController.syncSubscriptionsHandler(
+        mockReq as AuthRequest,
+        mockRes as Response
+      );
       expect(statusMock).toHaveBeenCalledWith(403);
       expect(jsonMock).toHaveBeenCalledWith({ error: "Not a streamer" });
     });

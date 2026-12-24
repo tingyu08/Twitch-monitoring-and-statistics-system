@@ -38,10 +38,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 import { prisma } from "../../db/prisma";
-import {
-  refreshAndPersistToken,
-  isRefreshTokenInvalidError,
-} from "../token-refresh";
+import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../token-refresh";
 
 const mockRefreshAccessToken = jest.fn();
 
@@ -103,9 +100,7 @@ describe("isRefreshTokenInvalidError (H2)", () => {
         new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
       )
     ).toBe(true);
-    expect(isRefreshTokenInvalidError(new Error("Failed to refresh access token"))).toBe(
-      false
-    );
+    expect(isRefreshTokenInvalidError(new Error("Failed to refresh access token"))).toBe(false);
     expect(isRefreshTokenInvalidError(new Error("socket hang up"))).toBe(false);
     expect(isRefreshTokenInvalidError(null)).toBe(false);
   });

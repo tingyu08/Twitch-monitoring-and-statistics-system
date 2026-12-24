@@ -10,7 +10,12 @@
 describe("query-metrics", () => {
   // 每個測試使用獨立的模組實例，避免共享模組層級狀態
   let recordQueryDuration: (durationMs: number) => void;
-  let getQueryStats: () => { count: number; averageMs: number; p95Ms: number; maxMs: number } | null;
+  let getQueryStats: () => {
+    count: number;
+    averageMs: number;
+    p95Ms: number;
+    maxMs: number;
+  } | null;
 
   beforeEach(async () => {
     jest.resetModules();

@@ -312,9 +312,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
     // 清快取在推播之前
-    expect(
-      (cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]
-    ).toBeLessThan(
+    expect((cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (webSocketGateway.broadcastStreamStatus as jest.Mock).mock.invocationCallOrder[0]
     );
 

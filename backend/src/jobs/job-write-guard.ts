@@ -4,8 +4,12 @@ const DEFAULT_WRITE_GAP_MS = 300;
 const DEFAULT_GUARD_MODE = "keyed";
 
 const parsedGapMs = Number.parseInt(process.env.JOB_WRITE_GAP_MS || `${DEFAULT_WRITE_GAP_MS}`, 10);
-const WRITE_GAP_MS = Number.isFinite(parsedGapMs) && parsedGapMs >= 0 ? parsedGapMs : DEFAULT_WRITE_GAP_MS;
-const GUARD_KEY_RETENTION_MS = Number.parseInt(process.env.JOB_WRITE_GUARD_KEY_RETENTION_MS || "600000", 10);
+const WRITE_GAP_MS =
+  Number.isFinite(parsedGapMs) && parsedGapMs >= 0 ? parsedGapMs : DEFAULT_WRITE_GAP_MS;
+const GUARD_KEY_RETENTION_MS = Number.parseInt(
+  process.env.JOB_WRITE_GUARD_KEY_RETENTION_MS || "600000",
+  10
+);
 const KEY_CLEANUP_TRIGGER_SIZE = Number.parseInt(
   process.env.JOB_WRITE_GUARD_KEY_CLEANUP_TRIGGER_SIZE || "200",
   10
@@ -45,7 +49,10 @@ function cleanupStaleGuardKeys(now: number): void {
   }
 }
 
-export async function runWithWriteGuard<T>(jobName: string, operation: () => Promise<T>): Promise<T> {
+export async function runWithWriteGuard<T>(
+  jobName: string,
+  operation: () => Promise<T>
+): Promise<T> {
   const guardKey = resolveGuardKey(jobName);
 
   if (!guardKey) {

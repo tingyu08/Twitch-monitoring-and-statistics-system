@@ -88,14 +88,17 @@ function scheduleCatchUp(onlyIds?: string[]): void {
   if (retryScheduled) return;
   retryScheduled = true;
   const scheduledUtcDate = new Date().toISOString().slice(0, 10);
-  setTimeout(() => {
-    retryScheduled = false;
-    if (new Date().toISOString().slice(0, 10) !== scheduledUtcDate) {
-      logger.warn("Jobs", "Sync Subscriptions 補跑已跨 UTC 日界線，放棄");
-      return;
-    }
-    void runSyncSubscriptionsOnce(onlyIds);
-  }, 30 * 60 * 1000).unref?.();
+  setTimeout(
+    () => {
+      retryScheduled = false;
+      if (new Date().toISOString().slice(0, 10) !== scheduledUtcDate) {
+        logger.warn("Jobs", "Sync Subscriptions 補跑已跨 UTC 日界線，放棄");
+        return;
+      }
+      void runSyncSubscriptionsOnce(onlyIds);
+    },
+    30 * 60 * 1000
+  ).unref?.();
 }
 
 async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
@@ -133,9 +136,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       })
     );
 
-    const targetStreamers = onlyIds
-      ? streamers.filter((s) => onlyIds.includes(s.id))
-      : streamers;
+    const targetStreamers = onlyIds ? streamers.filter((s) => onlyIds.includes(s.id)) : streamers;
     let addedCount = 0;
     let rejectedCount = 0;
     const rejectedIds: string[] = [];

@@ -46,9 +46,7 @@ function sanitizeOAuthErrorDescription(value: unknown): string {
   if (typeof value !== "string") {
     return "";
   }
-  return value
-    .replace(OAUTH_LOG_CONTROL_CHARS, " ")
-    .slice(0, OAUTH_ERROR_DESCRIPTION_MAX_LENGTH);
+  return value.replace(OAUTH_LOG_CONTROL_CHARS, " ").slice(0, OAUTH_ERROR_DESCRIPTION_MAX_LENGTH);
 }
 
 function normalizeUri(value: string): string {

@@ -20,7 +20,8 @@ type SlowQueryAggregate = {
 
 const SLOW_QUERY_LOG_THROTTLE_MS = Number(process.env.SLOW_QUERY_LOG_THROTTLE_MS || 120000);
 const SLOW_QUERY_LOG_STATE_TTL_MS = Number(
-  process.env.SLOW_QUERY_LOG_STATE_TTL_MS || Math.max(10 * 60 * 1000, SLOW_QUERY_LOG_THROTTLE_MS * 10)
+  process.env.SLOW_QUERY_LOG_STATE_TTL_MS ||
+    Math.max(10 * 60 * 1000, SLOW_QUERY_LOG_THROTTLE_MS * 10)
 );
 const SLOW_QUERY_TOP_N = Math.max(0, Number(process.env.SLOW_QUERY_TOP_N || 0));
 const SLOW_QUERY_TOP_N_WINDOW_MS = Number(
@@ -54,7 +55,11 @@ function isIgnored(queryKey: string): boolean {
   return SLOW_QUERY_LOG_IGNORE_KEYS.has(queryKey);
 }
 
-function recordSlowQueryAggregate(model: string | undefined, operation: string, duration: number): void {
+function recordSlowQueryAggregate(
+  model: string | undefined,
+  operation: string,
+  duration: number
+): void {
   const queryKey = getQueryKey(model, operation);
   if (isIgnored(queryKey)) {
     return;
@@ -109,12 +114,16 @@ function flushTopNSlowQueries(): void {
     })
     .slice(0, SLOW_QUERY_TOP_N);
 
-  logger.warn("SlowQuery", `Top ${SLOW_QUERY_TOP_N} slow queries in last ${Math.round(
-    SLOW_QUERY_TOP_N_WINDOW_MS / 1000
-  )}s`, {
-    mode: "top-n",
-    topQueries: rows,
-  });
+  logger.warn(
+    "SlowQuery",
+    `Top ${SLOW_QUERY_TOP_N} slow queries in last ${Math.round(
+      SLOW_QUERY_TOP_N_WINDOW_MS / 1000
+    )}s`,
+    {
+      mode: "top-n",
+      topQueries: rows,
+    }
+  );
 
   slowQueryAggregates.clear();
 }
@@ -160,7 +169,11 @@ function ensureTopNFlushTimer(): void {
   }
 }
 
-function logSlowQueryWithThrottle(model: string | undefined, operation: string, duration: number): void {
+function logSlowQueryWithThrottle(
+  model: string | undefined,
+  operation: string,
+  duration: number
+): void {
   const queryKey = getQueryKey(model, operation);
 
   if (isIgnored(queryKey)) {
@@ -239,7 +252,12 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
     // 第 6 輪審查 DB：改用頂層 $allOperations。$allModels 不涵蓋 model 為 $none 的
     // raw 查詢（$queryRaw / $executeRaw 等），導致慢查詢 log 與 DB 指標看不到 raw SQL。
     query: {
-      async $allOperations({ model, operation, args, query }: {
+      async $allOperations({
+        model,
+        operation,
+        args,
+        query,
+      }: {
         model?: string;
         operation: string;
         args: unknown;

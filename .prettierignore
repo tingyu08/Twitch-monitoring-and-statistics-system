@@ -7,3 +7,6 @@ coverage
 pnpm-lock.yaml
 package-lock.json
 yarn.lock
+backend/exports
+frontend/next-env.d.ts
+*.md

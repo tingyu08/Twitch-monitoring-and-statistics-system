@@ -7,18 +7,29 @@ jest.mock("../../../db/prisma", () => ({
     viewerChannelVideo: {
       findMany: jest.fn().mockResolvedValue([
         {
-          id: "v1", twitchVideoId: "tv1", title: "Video 1",
-          url: "https://twitch.tv/v/1", thumbnailUrl: null,
-          viewCount: 100, duration: 3600, publishedAt: new Date().toISOString(),
+          id: "v1",
+          twitchVideoId: "tv1",
+          title: "Video 1",
+          url: "https://twitch.tv/v/1",
+          thumbnailUrl: null,
+          viewCount: 100,
+          duration: 3600,
+          publishedAt: new Date().toISOString(),
         },
       ]),
     },
     viewerChannelClip: {
       findMany: jest.fn().mockResolvedValue([
         {
-          id: "c1", twitchClipId: "tc1", creatorName: "creator",
-          title: "Clip 1", url: "https://clips.twitch.tv/1",
-          thumbnailUrl: null, viewCount: 50, duration: 30, createdAt: new Date().toISOString(),
+          id: "c1",
+          twitchClipId: "tc1",
+          creatorName: "creator",
+          title: "Clip 1",
+          url: "https://clips.twitch.tv/1",
+          thumbnailUrl: null,
+          viewCount: 50,
+          duration: 30,
+          createdAt: new Date().toISOString(),
         },
       ]),
     },
@@ -28,8 +39,12 @@ jest.mock("../../../db/prisma", () => ({
     streamSession: {
       findMany: jest.fn().mockResolvedValue([
         {
-          startedAt: new Date(), title: "Stream", category: "Gaming",
-          avgViewers: 100, peakViewers: 150, durationSeconds: 3600,
+          startedAt: new Date(),
+          title: "Stream",
+          category: "Gaming",
+          avgViewers: 100,
+          peakViewers: 150,
+          durationSeconds: 3600,
         },
       ]),
       findFirst: jest.fn().mockResolvedValue(null),
@@ -40,8 +55,12 @@ jest.mock("../../../db/prisma", () => ({
 jest.mock("../streamer.service", () => ({
   getStreamerGameStats: jest.fn().mockResolvedValue([{ game: "Minecraft", hours: 10 }]),
   getChannelGameStats: jest.fn().mockResolvedValue([{ game: "Fortnite", hours: 5 }]),
-  getStreamerVideos: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 }),
-  getStreamerClips: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 }),
+  getStreamerVideos: jest
+    .fn()
+    .mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 }),
+  getStreamerClips: jest
+    .fn()
+    .mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 }),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -140,8 +159,12 @@ describe("streamer-stats.controller", () => {
     (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "ch1" });
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
-        startedAt: new Date(), title: "Stream", category: "Gaming",
-        avgViewers: 100, peakViewers: 150, durationSeconds: 3600,
+        startedAt: new Date(),
+        title: "Stream",
+        category: "Gaming",
+        avgViewers: 100,
+        peakViewers: 150,
+        durationSeconds: 3600,
       },
     ]);
   });
@@ -209,7 +232,10 @@ describe("streamer-stats.controller", () => {
     });
 
     it("returns 400 for invalid range", async () => {
-      const req = { params: { streamerId: "ch1" }, query: { range: "invalid" } } as unknown as Request;
+      const req = {
+        params: { streamerId: "ch1" },
+        query: { range: "invalid" },
+      } as unknown as Request;
       (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
       (getStringWithDefault as jest.Mock).mockReturnValue("invalid");
       const res = mockRes();
@@ -310,12 +336,15 @@ describe("streamer-stats.controller", () => {
       ["0", "0", 1, 1],
       ["3", "500", 100, 3],
       ["2", "1", 1, 2],
-    ])("normalizes page=%s limit=%s to limit=%i page=%i", async (page, limit, expLimit, expPage) => {
-      const req = mockAuthReq({ query: { page, limit } });
-      const res = mockRes();
-      await getVideosHandler(req, res);
-      expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", expLimit, expPage);
-    });
+    ])(
+      "normalizes page=%s limit=%s to limit=%i page=%i",
+      async (page, limit, expLimit, expPage) => {
+        const req = mockAuthReq({ query: { page, limit } });
+        const res = mockRes();
+        await getVideosHandler(req, res);
+        expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", expLimit, expPage);
+      }
+    );
 
     // 第 6 輪審查 EL N1：超大 page 不能讓 skip 溢位回 500，要夾到上限 10000。
     it.each([
@@ -522,7 +551,10 @@ describe("streamer-stats.controller", () => {
     // 第 6 輪審查 BS：不存在的 channel 回 404（以前 throw 變 500），且不查 session
     it("returns 404 when channel does not exist", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
-      const req = { params: { streamerId: "notexist" }, query: { range: "30d" } } as unknown as Request;
+      const req = {
+        params: { streamerId: "notexist" },
+        query: { range: "30d" },
+      } as unknown as Request;
       (getSingleStringValue as jest.Mock).mockReturnValue("notexist");
       (getStringWithDefault as jest.Mock).mockReturnValue("30d");
       const res = mockRes();
@@ -612,21 +644,21 @@ describe("streamer-stats.controller", () => {
       "not-a-date",
       "2026-01-01T00:00:00",
       "2026-01-01T25:00:00Z",
-    ])(
-      "returns 400 for invalid date %p",
-      async (date) => {
-        const req = { params: { streamerId: "ch1" }, query: { date } } as unknown as Request;
-        const res = mockRes();
-        await getPublicStreamHourlyHandler(req, res);
-        expect(res.status).toHaveBeenCalledWith(400);
-        expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
-        expect(prisma.streamSession.findFirst).not.toHaveBeenCalled();
-      }
-    );
+    ])("returns 400 for invalid date %p", async (date) => {
+      const req = { params: { streamerId: "ch1" }, query: { date } } as unknown as Request;
+      const res = mockRes();
+      await getPublicStreamHourlyHandler(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+      expect(prisma.streamSession.findFirst).not.toHaveBeenCalled();
+    });
 
     it("accepts a real leap day", async () => {
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
-      const req = { params: { streamerId: "ch1" }, query: { date: "2028-02-29" } } as unknown as Request;
+      const req = {
+        params: { streamerId: "ch1" },
+        query: { date: "2028-02-29" },
+      } as unknown as Request;
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
       expect(res.status).not.toHaveBeenCalled();
@@ -878,7 +910,10 @@ describe("streamer-stats.controller", () => {
 
       it("sessionId 404 results are not written to cache", async () => {
         (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
-        const req = { params: { streamerId: "ch1" }, query: { sessionId: "nope" } } as unknown as Request;
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { sessionId: "nope" },
+        } as unknown as Request;
         const res = mockRes();
         await getPublicStreamHourlyHandler(req, res);
         expect(res.status).toHaveBeenCalledWith(404);

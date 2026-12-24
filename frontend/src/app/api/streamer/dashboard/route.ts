@@ -89,9 +89,7 @@ export async function GET(request: Request) {
       const chosen =
         priority
           .map((status) =>
-            failures.find(
-              (failure) => (failure.reason as UpstreamError | null)?.status === status
-            )
+            failures.find((failure) => (failure.reason as UpstreamError | null)?.status === status)
           )
           .find(Boolean) ?? failures[0];
       throw chosen.reason;

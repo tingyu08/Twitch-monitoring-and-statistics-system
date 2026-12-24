@@ -167,8 +167,11 @@
 
 /* 主題切換動畫 */
 .theme-transition {
-  transition: background-color 0.2s ease, border-color 0.2s ease,
-    color 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 /* ========== 滾動條樣式 ========== */
@@ -305,4 +308,3 @@
     box-shadow: inherit;
   }
 }
-

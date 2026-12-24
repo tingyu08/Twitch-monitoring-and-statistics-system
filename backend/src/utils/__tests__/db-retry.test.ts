@@ -40,7 +40,9 @@ describe("retryDatabaseOperation", () => {
   it("should retry on retryable error and succeed", async () => {
     const op = jest
       .fn()
-      .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: "P1001" }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Can't reach database server"), { code: "P1001" })
+      )
       .mockResolvedValue("recovered");
 
     const promise = retryDatabaseOperation(op, {
@@ -96,9 +98,9 @@ describe("retryDatabaseOperation", () => {
     const error = new Error("unique constraint violation");
     const op = jest.fn().mockRejectedValue(error);
 
-    await expect(
-      retryDatabaseOperation(op, { maxRetries: 3 })
-    ).rejects.toThrow("unique constraint violation");
+    await expect(retryDatabaseOperation(op, { maxRetries: 3 })).rejects.toThrow(
+      "unique constraint violation"
+    );
 
     expect(op).toHaveBeenCalledTimes(1);
   });
@@ -143,10 +145,7 @@ describe("retryDatabaseOperation", () => {
     ];
 
     for (const msg of retryableMessages) {
-      const op = jest
-        .fn()
-        .mockRejectedValueOnce(new Error(msg))
-        .mockResolvedValue("ok");
+      const op = jest.fn().mockRejectedValueOnce(new Error(msg)).mockResolvedValue("ok");
 
       const promise = retryDatabaseOperation(op, {
         maxRetries: 1,
@@ -185,9 +184,7 @@ describe("retryDatabaseOperation", () => {
   it("should not retry non-Error thrown values by default", async () => {
     const op = jest.fn().mockRejectedValue("string error");
 
-    await expect(
-      retryDatabaseOperation(op, { maxRetries: 3 })
-    ).rejects.toBe("string error");
+    await expect(retryDatabaseOperation(op, { maxRetries: 3 })).rejects.toBe("string error");
 
     expect(op).toHaveBeenCalledTimes(1);
   });

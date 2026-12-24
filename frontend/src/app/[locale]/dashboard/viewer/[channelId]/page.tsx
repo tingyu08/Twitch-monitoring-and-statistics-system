@@ -525,7 +525,6 @@ export default function ViewerChannelStatsPage() {
         {/* 影片與剪輯列表 */}
 
         {channelId && <ChannelVideosSection channelId={channelId} />}
-
       </div>
     </main>
   );

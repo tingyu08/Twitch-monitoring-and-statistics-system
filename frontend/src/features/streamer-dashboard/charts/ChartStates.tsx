@@ -31,12 +31,8 @@ export function ChartError({ error, onRetry }: ChartErrorProps) {
   return (
     <div className="flex flex-col items-center justify-center h-[300px] px-4">
       <div className="text-5xl mb-4">⚠️</div>
-      <p className="text-base sm:text-lg font-medium text-red-400 mb-2">
-        {t("errorTitle")}
-      </p>
-      <p className="text-xs sm:text-sm text-gray-400 text-center mb-4">
-        {error}
-      </p>
+      <p className="text-base sm:text-lg font-medium text-red-400 mb-2">{t("errorTitle")}</p>
+      <p className="text-xs sm:text-sm text-gray-400 text-center mb-4">{error}</p>
       {onRetry && (
         <button
           onClick={() => onRetry()}
@@ -72,9 +68,7 @@ export function ChartEmpty({
   return (
     <div className="flex flex-col items-center justify-center h-[300px] text-gray-400 px-4">
       <div className="text-5xl mb-4">{emoji}</div>
-      <p className="text-base sm:text-lg font-medium mb-2">
-        {title || t("emptyTitle")}
-      </p>
+      <p className="text-base sm:text-lg font-medium mb-2">{title || t("emptyTitle")}</p>
       <p className="text-xs sm:text-sm text-center">{description}</p>
       {hint && <p className="text-xs text-gray-500 mt-2">{hint}</p>}
       {actionButton && (
@@ -179,4 +173,3 @@ export function ChartDataLimitedBanner({
     </div>
   );
 }
-

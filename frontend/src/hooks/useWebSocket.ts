@@ -169,8 +169,13 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     }
 
     // Check max retries
-    if (maxRetriesRef.current !== undefined && reconnectAttemptRef.current >= maxRetriesRef.current) {
-      console.log(`[WebSocket] Max retries (${maxRetriesRef.current}) reached, stopping reconnection`);
+    if (
+      maxRetriesRef.current !== undefined &&
+      reconnectAttemptRef.current >= maxRetriesRef.current
+    ) {
+      console.log(
+        `[WebSocket] Max retries (${maxRetriesRef.current}) reached, stopping reconnection`
+      );
       onMaxRetriesReachedRef.current?.();
       return;
     }

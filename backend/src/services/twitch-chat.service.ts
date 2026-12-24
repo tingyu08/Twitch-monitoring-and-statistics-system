@@ -62,7 +62,10 @@ export class TwurpleChatService {
   private connectionGeneration = 0;
   // 第 6 輪審查 JD：同頻道 in-flight join 共用同一 promise，
   // 避免逾時晚到 PART 把後來 join 追蹤中的頻道踢掉
-  private pendingJoins: Map<string, { promise: Promise<void>; generation: number; waiters: number; claimed: boolean }> = new Map();
+  private pendingJoins: Map<
+    string,
+    { promise: Promise<void>; generation: number; waiters: number; claimed: boolean }
+  > = new Map();
   // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
@@ -244,19 +247,19 @@ export class TwurpleChatService {
     this.initializing = true;
     this.initAttempted = true;
     try {
-    // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
-    // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
-    // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
-    // currentTokenId 指向不存在的列，必須重建。
-    if (this.isConnected && this.chatClient && this.currentTokenId) {
-      const current = await prisma.twitchToken.findUnique({
-        where: { id: this.currentTokenId },
-        select: { status: true },
-      });
-      if (current?.status === TokenStatus.ACTIVE) {
-        return;
+      // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
+      // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
+      // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
+      // currentTokenId 指向不存在的列，必須重建。
+      if (this.isConnected && this.chatClient && this.currentTokenId) {
+        const current = await prisma.twitchToken.findUnique({
+          where: { id: this.currentTokenId },
+          select: { status: true },
+        });
+        if (current?.status === TokenStatus.ACTIVE) {
+          return;
+        }
       }
-    }
       // 第 6 輪審查 CI：統一登入下每位登入者的 token 都是 ownerType "streamer"，
       // 未指定 bot 擁有者時舊寫法會任挑一位使用者的 token 連 IRC 並加入最多 80 個頻道
       // （冒用身分、未揭露）。現在必須設 TWITCH_CHAT_BOT_STREAMER_ID；未設定時停用聊天監聽。
@@ -423,32 +426,32 @@ export class TwurpleChatService {
         // 第 6 輪審查 JM：Twurple 不 await 回調，DB 失敗不可變
         // unhandledRejection；寫入走 retryDatabaseOperation
         try {
-        // 第 6 輪審查 DP：info log 不帶 userId，只記事件
-        logger.info("Twurple Chat", "Token 已刷新");
+          // 第 6 輪審查 DP：info log 不帶 userId，只記事件
+          logger.info("Twurple Chat", "Token 已刷新");
 
-        // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
-        const updated = await retryDatabaseOperation(() =>
-          prisma.twitchToken.updateMany({
-          where: { id: tokenRecord.id },
-          data: {
-            accessToken: encryptToken(newTokenData.accessToken),
-            refreshToken: newTokenData.refreshToken
-              ? encryptToken(newTokenData.refreshToken)
-              : tokenRecord.refreshToken,
-            expiresAt: newTokenData.expiresIn
-              ? new Date(Date.now() + newTokenData.expiresIn * 1000)
-              : null,
-            // 第 3 輪審查 M5：刷新成功也要把狀態寫回 active、failureCount
-            // 歸零，否則驗證排程之前標的 invalid 會一直留在 DB 上。
-            status: TokenStatus.ACTIVE,
-            failureCount: 0,
-          },
-          })
-        );
-        if (updated.count === 0) {
-          // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
-          await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
-        }
+          // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
+          const updated = await retryDatabaseOperation(() =>
+            prisma.twitchToken.updateMany({
+              where: { id: tokenRecord.id },
+              data: {
+                accessToken: encryptToken(newTokenData.accessToken),
+                refreshToken: newTokenData.refreshToken
+                  ? encryptToken(newTokenData.refreshToken)
+                  : tokenRecord.refreshToken,
+                expiresAt: newTokenData.expiresIn
+                  ? new Date(Date.now() + newTokenData.expiresIn * 1000)
+                  : null,
+                // 第 3 輪審查 M5：刷新成功也要把狀態寫回 active、failureCount
+                // 歸零，否則驗證排程之前標的 invalid 會一直留在 DB 上。
+                status: TokenStatus.ACTIVE,
+                failureCount: 0,
+              },
+            })
+          );
+          if (updated.count === 0) {
+            // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
+            await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+          }
         } catch (error) {
           logger.error("Twurple Chat", "刷新後 Token 寫入 DB 失敗", error);
         }
@@ -568,19 +571,15 @@ export class TwurpleChatService {
     const isCurrent = () => client === this.chatClient;
 
     // 監聽一般訊息
-    client.onMessage(
-      (channel: string, user: string, text: string, msg: TwitchChatMessage) => {
-        if (!isCurrent()) return;
-        this.handleMessage(channel, user, text, msg);
-      }
-    );
+    client.onMessage((channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+      if (!isCurrent()) return;
+      this.handleMessage(channel, user, text, msg);
+    });
 
-    client.onAction?.(
-      (channel: string, user: string, text: string, msg: TwitchChatMessage) => {
-        if (!isCurrent()) return;
-        this.handleMessage(channel, user, text, msg);
-      }
-    );
+    client.onAction?.((channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+      if (!isCurrent()) return;
+      this.handleMessage(channel, user, text, msg);
+    });
 
     // 監聯訂閱事件
     client.onSub(
@@ -682,7 +681,11 @@ export class TwurpleChatService {
           if (isRefreshTokenInvalidError(refreshError)) {
             await this.markTokenInvalid(tokenId);
           } else {
-            logger.warn("Twurple Chat", "驗證失敗後 refresh 未定論，保留 token 待重試", refreshError);
+            logger.warn(
+              "Twurple Chat",
+              "驗證失敗後 refresh 未定論，保留 token 待重試",
+              refreshError
+            );
           }
         }
       }
@@ -737,7 +740,11 @@ export class TwurpleChatService {
             !(await distributedCoordinator.tryAcquireChannel(channelName))
           ) {
             this.channels.delete(channelName);
-            try { this.chatClient.part(channelName); } catch { /* ignore */ }
+            try {
+              this.chatClient.part(channelName);
+            } catch {
+              /* ignore */
+            }
             continue;
           }
           if (!this.channels.has(channelName)) {
@@ -848,10 +855,7 @@ export class TwurpleChatService {
         await this.joinWithTimeout(channelName);
         this.channels.add(channelName);
         if (retryCount > 0) {
-          logger.info(
-            "Twurple Chat",
-            `重試 ${retryCount} 次後成功加入頻道：${channelName}`
-          );
+          logger.info("Twurple Chat", `重試 ${retryCount} 次後成功加入頻道：${channelName}`);
         }
         return true;
       }
@@ -896,7 +900,7 @@ export class TwurpleChatService {
         this.chatClient.part(channelName);
       }
     } catch (error) {
-        logger.error("Twurple Chat", `離開頻道失敗：${channelName}`, error);
+      logger.error("Twurple Chat", `離開頻道失敗：${channelName}`, error);
     }
   }
 

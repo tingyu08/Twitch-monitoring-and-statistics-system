@@ -16,8 +16,8 @@ describe("queryClient", () => {
   });
 
   it("applies exponential retry delay with 30s cap", () => {
-    const retryDelay = queryClient.getDefaultOptions().queries
-      ?.retryDelay as ((attemptIndex: number) => number) | undefined;
+    const retryDelay = queryClient.getDefaultOptions().queries?.retryDelay as
+      ((attemptIndex: number) => number) | undefined;
 
     expect(retryDelay).toBeDefined();
     expect(retryDelay?.(0)).toBe(1000);

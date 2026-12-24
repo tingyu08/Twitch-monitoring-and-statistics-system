@@ -53,9 +53,16 @@ import { logger } from "../../utils/logger";
 import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
 import { revenueService } from "../../modules/streamer/revenue.service";
 import { cacheManager } from "../../utils/cache-manager";
-import { shouldSkipForCircuitBreaker, recordJobFailure, recordJobSuccess } from "../../utils/job-circuit-breaker";
+import {
+  shouldSkipForCircuitBreaker,
+  recordJobFailure,
+  recordJobSuccess,
+} from "../../utils/job-circuit-breaker";
 
-import { startSyncSubscriptionsJob, __resetSyncSubscriptionsRetryForTesting } from "../sync-subscriptions.job";
+import {
+  startSyncSubscriptionsJob,
+  __resetSyncSubscriptionsRetryForTesting,
+} from "../sync-subscriptions.job";
 
 startSyncSubscriptionsJob();
 // 第 6 輪審查 LU：processor 在 import 時註冊，beforeEach clearAllMocks 前先捕捉
@@ -117,9 +124,7 @@ describe("sync-subscriptions resilience", () => {
 
   // 第 6 輪審查 GS/GO：入列連線錯誤記 failure 不記 success
   it("records failure when enqueue throws", async () => {
-    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
-      { id: "s1", displayName: "Name" },
-    ]);
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{ id: "s1", displayName: "Name" }]);
     (revenueSyncQueue.add as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
 
     await handler();
@@ -167,7 +172,6 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-
   // 第 6 輪審查 LU：逾時後背景同步完成要補清收益快取
   it("clears revenue cache after background sync completes post-timeout (LU)", async () => {
     jest.useFakeTimers();
@@ -175,7 +179,10 @@ describe("sync-subscriptions resilience", () => {
       const processor = queueProcessor;
       let resolveSync!: () => void;
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementationOnce(
-        () => new Promise<void>((resolve) => { resolveSync = resolve; })
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSync = resolve;
+          })
       );
 
       const pending = processor({ streamerId: "s-timeout" });

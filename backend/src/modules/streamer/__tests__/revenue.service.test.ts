@@ -49,10 +49,12 @@ jest.mock("../../../utils/cache-manager", () => ({
     get: jest.fn(),
   },
   CacheKeys: {
-    revenueSubscriptions: jest.fn((streamerId: string, days: number) =>
-      `revenue:subscriptions:${streamerId}:${days}`
+    revenueSubscriptions: jest.fn(
+      (streamerId: string, days: number) => `revenue:subscriptions:${streamerId}:${days}`
     ),
-    revenueBits: jest.fn((streamerId: string, days: number) => `revenue:bits:${streamerId}:${days}`),
+    revenueBits: jest.fn(
+      (streamerId: string, days: number) => `revenue:bits:${streamerId}:${days}`
+    ),
     revenueOverview: jest.fn((streamerId: string) => `revenue:overview:${streamerId}`),
   },
   CacheTTL: {
@@ -213,7 +215,9 @@ describe("RevenueService", () => {
       tier2Count: 2,
       tier3Count: 0,
     });
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalBits: BigInt(300), eventCount: BigInt(3) }]);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { totalBits: BigInt(300), eventCount: BigInt(3) },
+    ]);
 
     const data = await service.getRevenueOverview("streamer-1");
 
@@ -263,7 +267,9 @@ describe("RevenueService", () => {
   });
 
   it("getTopSupporters validates limit and maps null names", async () => {
-    await expect(service.getTopSupporters("streamer-1", 0)).rejects.toThrow("Limit must be between");
+    await expect(service.getTopSupporters("streamer-1", 0)).rejects.toThrow(
+      "Limit must be between"
+    );
 
     (prisma.cheerEvent.groupBy as jest.Mock).mockResolvedValue([
       { twitchUserId: "u1", _sum: { bits: null }, _count: 2 },
@@ -333,7 +339,9 @@ describe("RevenueService", () => {
       async (_key: string, resolver: () => Promise<unknown>) => resolver()
     );
     jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(null);
-    const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
+    const refreshSpy = jest
+      .spyOn(service as any, "refreshBitsDailyAgg")
+      .mockResolvedValue(undefined);
 
     await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
@@ -361,7 +369,9 @@ describe("RevenueService", () => {
     };
     // 7 天範圍重算後聚合表已有最新資料
     jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(daysAgoKey(0));
-    const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
+    const refreshSpy = jest
+      .spyOn(service as any, "refreshBitsDailyAgg")
+      .mockResolvedValue(undefined);
 
     await (service as any).ensureBitsDailyAggFresh("streamer-1", daysAgoKey(7));
     refreshSpy.mockClear();
@@ -410,7 +420,9 @@ describe("RevenueService", () => {
     });
 
     it("keeps the 3-day window when the agg table is up to date", async () => {
-      jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(toKey(new Date()));
+      jest
+        .spyOn(service as any, "getLatestBitsDailyAggDateKey")
+        .mockResolvedValue(toKey(new Date()));
       const refreshSpy = jest
         .spyOn(service as any, "refreshBitsDailyAgg")
         .mockResolvedValue(undefined);
@@ -677,7 +689,12 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_ID = "cid";
     process.env.TWITCH_CLIENT_SECRET = "sec";
 
-    let refreshCb: ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>) | undefined;
+    let refreshCb:
+      | ((
+          uid: string,
+          token: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
+      | undefined;
 
     class FakeAuth {
       onRefresh = jest.fn((cb: any) => {
@@ -721,7 +738,12 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_ID = "cid";
     process.env.TWITCH_CLIENT_SECRET = "secret";
 
-    let refreshCb: ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>) | undefined;
+    let refreshCb:
+      | ((
+          uid: string,
+          token: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
+      | undefined;
     class FakeAuth {
       onRefresh = jest.fn((cb: any) => {
         refreshCb = cb;
@@ -774,7 +796,9 @@ describe("RevenueService", () => {
 
     class FakeApiOk {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -872,7 +896,12 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_ID = "cid";
     process.env.TWITCH_CLIENT_SECRET = "sec";
 
-    let refreshCb: ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>) | undefined;
+    let refreshCb:
+      | ((
+          uid: string,
+          token: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
+      | undefined;
     class FakeAuth {
       onRefresh = jest.fn((cb: any) => {
         refreshCb = cb;
@@ -926,7 +955,9 @@ describe("RevenueService", () => {
     };
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -1006,7 +1037,9 @@ describe("RevenueService", () => {
 
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }
@@ -1075,7 +1108,9 @@ describe("RevenueService", () => {
         key.includes("bits_daily_agg_bootstrap") ? true : resolver()
     );
     jest.spyOn(service as any, "getLatestBitsDailyAggDateKey").mockResolvedValue(null);
-    const refreshSpy = jest.spyOn(service as any, "refreshBitsDailyAgg").mockResolvedValue(undefined);
+    const refreshSpy = jest
+      .spyOn(service as any, "refreshBitsDailyAgg")
+      .mockResolvedValue(undefined);
 
     await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
@@ -1089,7 +1124,10 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = "sec";
 
     let refreshCb:
-      | ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>)
+      | ((
+          uid: string,
+          token: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
       | undefined;
     class FakeAuth {
       onRefresh = jest.fn((cb: any) => {
@@ -1131,7 +1169,10 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = "sec";
 
     let refreshCb:
-      | ((uid: string, token: { accessToken: string; refreshToken?: string; expiresIn?: number }) => Promise<void>)
+      | ((
+          uid: string,
+          token: { accessToken: string; refreshToken?: string; expiresIn?: number }
+        ) => Promise<void>)
       | undefined;
     class FakeAuth {
       onRefresh = jest.fn((cb: any) => {
@@ -1216,7 +1257,9 @@ describe("RevenueService", () => {
     };
     class FakeApi {
       subscriptions = {
-        getSubscriptions: jest.fn().mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
         getSubscriptionsPaginated: jest.fn().mockReturnValue(paginator),
       };
     }

@@ -13,15 +13,17 @@ async function getOrSetWithOptionalTags<T>(
   tags: string[],
   options: CacheSetOptions = {}
 ): Promise<T> {
-  const tagged = (cacheManager as unknown as {
-    getOrSetWithTags?: (
-      cacheKey: string,
-      cacheFactory: () => Promise<T>,
-      cacheTtl?: number,
-      cacheTags?: string[],
-      cacheOptions?: CacheSetOptions
-    ) => Promise<T>;
-  }).getOrSetWithTags;
+  const tagged = (
+    cacheManager as unknown as {
+      getOrSetWithTags?: (
+        cacheKey: string,
+        cacheFactory: () => Promise<T>,
+        cacheTtl?: number,
+        cacheTags?: string[],
+        cacheOptions?: CacheSetOptions
+      ) => Promise<T>;
+    }
+  ).getOrSetWithTags;
 
   if (typeof tagged === "function") {
     return tagged.call(cacheManager, key, factory, ttl, tags, options);
@@ -244,10 +246,7 @@ export async function getChannelStats(
   // 並寫進快取。
   // 用 throw 不用 clamp：靜默 clamp 會讓呼叫者拿到以為是全範圍、實際只有
   // 365 天的資料。位置在 getOrSet 之前，避免超大結果進快取。
-  if (
-    (queryEndDate.getTime() - queryStartDate.getTime()) / 86400000 >
-    MAX_STATS_RANGE_DAYS
-  ) {
+  if ((queryEndDate.getTime() - queryStartDate.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
     throw new RangeError(`Date range must not exceed ${MAX_STATS_RANGE_DAYS} days`);
   }
 
@@ -294,7 +293,10 @@ export async function getChannelStats(
       ]);
 
       // 轉換為前端友好的格式，並填補缺失日期（確保圖表完整顯示所有天）
-      const statsMap = new Map<string, { watchSeconds: number; messageCount: number; emoteCount: number }>();
+      const statsMap = new Map<
+        string,
+        { watchSeconds: number; messageCount: number; emoteCount: number }
+      >();
       for (const stat of stats) {
         const dateKey = stat.date.toISOString().split("T")[0];
         const existing = statsMap.get(dateKey) || {
@@ -336,8 +338,14 @@ export async function getChannelStats(
       }
 
       // 構建頻道基本資訊
-      const totalWatchHours = dailyStats.reduce((sum: number, s: { watchHours: number }) => sum + s.watchHours, 0);
-      const totalMessages = dailyStats.reduce((sum: number, s: { messageCount: number }) => sum + s.messageCount, 0);
+      const totalWatchHours = dailyStats.reduce(
+        (sum: number, s: { watchHours: number }) => sum + s.watchHours,
+        0
+      );
+      const totalMessages = dailyStats.reduce(
+        (sum: number, s: { messageCount: number }) => sum + s.messageCount,
+        0
+      );
 
       // 第 6 輪審查 CB：摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
       // 每日陣列推算：首次/最後觀看日永遠是範圍起訖、總時數是逐日四捨五入後
@@ -439,7 +447,8 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
           return sorted;
         }
 
-        const snapshotAt = new Date(); const computed = await buildFollowedChannelsFromSource(viewerId);
+        const snapshotAt = new Date();
+        const computed = await buildFollowedChannelsFromSource(viewerId);
         // 第 6 輪審查 CT：persistSummaryRows 改為往外丟錯，降級路徑在此吞掉，
         // 寫入失敗仍回傳即時計算結果（錯誤已在 persistSummaryRows 記 warn）。
         await persistSummaryRows(viewerId, computed, snapshotAt).catch((): void => undefined);
@@ -582,7 +591,11 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   }
 }
 
-async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[], snapshotAt = new Date()): Promise<void> {
+async function persistSummaryRows(
+  viewerId: string,
+  rows: FollowedChannelResult[],
+  snapshotAt = new Date()
+): Promise<void> {
   try {
     if (rows.length === 0) {
       // 空 rows 只刪不寫，不需資格檢查（第 6 輪審查 EV）
@@ -629,69 +642,74 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         for (const row of nextRows.values()) {
           const lt = lifetimeByChannel.get(row.channelId);
           row.messageCount = lt?.totalMessages ?? 0;
-          if (lt && Number.isFinite(lt.totalWatchTimeMinutes)) row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
+          if (lt && Number.isFinite(lt.totalWatchTimeMinutes))
+            row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
         }
-    const existingRows = await tx.viewerChannelSummary.findMany({
-      where: { viewerId },
-      select: {
-        channelId: true,
-        channelName: true,
-        displayName: true,
-        avatarUrl: true,
-        category: true,
-        isLive: true,
-        viewerCount: true,
-        streamStartedAt: true,
-        lastWatched: true,
-        totalWatchMin: true,
-        messageCount: true,
-        isExternal: true,
-        followedAt: true,
-        updatedAt: true,
-      },
-    });
+        const existingRows = await tx.viewerChannelSummary.findMany({
+          where: { viewerId },
+          select: {
+            channelId: true,
+            channelName: true,
+            displayName: true,
+            avatarUrl: true,
+            category: true,
+            isLive: true,
+            viewerCount: true,
+            streamStartedAt: true,
+            lastWatched: true,
+            totalWatchMin: true,
+            messageCount: true,
+            isExternal: true,
+            followedAt: true,
+            updatedAt: true,
+          },
+        });
 
-    const existingByChannelId = new Map(existingRows.map((row) => [row.channelId, row]));
-    const deletes: string[] = [];
-    const inserts: PersistableSummaryRow[] = [];
-    const updates: PersistableSummaryRow[] = [];
+        const existingByChannelId = new Map(existingRows.map((row) => [row.channelId, row]));
+        const deletes: string[] = [];
+        const inserts: PersistableSummaryRow[] = [];
+        const updates: PersistableSummaryRow[] = [];
 
-    for (const existing of existingRows) {
-      if (!nextRows.has(existing.channelId) && (!existing.updatedAt || existing.updatedAt < snapshotAt)) {
-        deletes.push(existing.channelId); // TB
-      }
-    }
+        for (const existing of existingRows) {
+          if (
+            !nextRows.has(existing.channelId) &&
+            (!existing.updatedAt || existing.updatedAt < snapshotAt)
+          ) {
+            deletes.push(existing.channelId); // TB
+          }
+        }
 
-    for (const nextRow of nextRows.values()) {
-      const existing = existingByChannelId.get(nextRow.channelId);
+        for (const nextRow of nextRows.values()) {
+          const existing = existingByChannelId.get(nextRow.channelId);
 
-      if (!existing) {
-        inserts.push(nextRow);
-        continue;
-      }
+          if (!existing) {
+            inserts.push(nextRow);
+            continue;
+          }
 
-      if (hasSummaryRowChanges(existing, nextRow)) {
-        updates.push(nextRow);
-      }
-    }
+          if (hasSummaryRowChanges(existing, nextRow)) {
+            updates.push(nextRow);
+          }
+        }
 
-    // 第 6 輪審查 EV：寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
-    // （M6 invariant）；刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
-    // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
+        // 第 6 輪審查 EV：寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
+        // （M6 invariant）；刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
+        // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
 
-    for (let i = 0; i < deletes.length; i += SQLITE_IN_CHUNK_SIZE) {
-      const deleteChunk = deletes.slice(i, i + SQLITE_IN_CHUNK_SIZE);
-      await tx.$executeRaw(Prisma.sql`
+        for (let i = 0; i < deletes.length; i += SQLITE_IN_CHUNK_SIZE) {
+          const deleteChunk = deletes.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+          await tx.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
         WHERE "viewerId" = ${viewerId}
           AND "channelId" IN (${Prisma.join(deleteChunk)})
       `);
-    }
+        }
 
-    for (let i = 0; i < inserts.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
-      const insertChunk = inserts.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
-      const values = insertChunk.map((row) =>
-        Prisma.sql`(
+        for (let i = 0; i < inserts.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
+          const insertChunk = inserts.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
+          const values = insertChunk.map(
+            (row) =>
+              Prisma.sql`(
           ${viewerId}::text,
           ${row.channelId}::text,
           ${row.channelName}::text,
@@ -708,9 +726,9 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           ${row.followedAt}::timestamptz,
           CURRENT_TIMESTAMP
         )`
-      );
+          );
 
-      await tx.$executeRaw(Prisma.sql`
+          await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_summary (
           "viewerId",
           "channelId",
@@ -746,12 +764,13 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           "followedAt" = EXCLUDED."followedAt",
           "updatedAt" = EXCLUDED."updatedAt"
       `);
-    }
+        }
 
-    for (let i = 0; i < updates.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
-      const updateChunk = updates.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
-      const values = updateChunk.map((row) =>
-        Prisma.sql`(
+        for (let i = 0; i < updates.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
+          const updateChunk = updates.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
+          const values = updateChunk.map(
+            (row) =>
+              Prisma.sql`(
           ${row.channelId}::text,
           ${row.channelName}::text,
           ${row.displayName}::text,
@@ -766,9 +785,9 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
           ${row.isExternal}::boolean,
           ${row.followedAt}::timestamptz
         )`
-      );
+          );
 
-      await tx.$executeRaw(Prisma.sql`
+          await tx.$executeRaw(Prisma.sql`
         WITH updates(
           "channelId",
           "channelName",
@@ -804,7 +823,7 @@ async function persistSummaryRows(viewerId: string, rows: FollowedChannelResult[
         WHERE "viewerId" = ${viewerId}
           AND "channelId" IN (SELECT "channelId" FROM updates)
       `);
-    }
+        }
       },
       { maxWait: 6000, timeout: 15000 }
     );
@@ -1081,16 +1100,22 @@ export async function refreshViewerChannelSummaryForChannels(
 
   try {
     const deduped = Array.from(
-      snapshots.reduce((map, snapshot) => map.set(snapshot.channelId, snapshot), new Map<string, SummaryChannelSnapshot>()).values()
+      snapshots
+        .reduce(
+          (map, snapshot) => map.set(snapshot.channelId, snapshot),
+          new Map<string, SummaryChannelSnapshot>()
+        )
+        .values()
     );
 
     const CHUNK_SIZE = 120;
     for (let i = 0; i < deduped.length; i += CHUNK_SIZE) {
       const chunk = deduped.slice(i, i + CHUNK_SIZE);
-      const values = chunk.map((snapshot) =>
-        Prisma.sql`(${snapshot.channelId}::text, ${snapshot.isLive}::boolean, ${snapshot.viewerCount}::integer, ${
-          snapshot.streamStartedAt
-        }::timestamptz, ${snapshot.category}::text)`
+      const values = chunk.map(
+        (snapshot) =>
+          Prisma.sql`(${snapshot.channelId}::text, ${snapshot.isLive}::boolean, ${snapshot.viewerCount}::integer, ${
+            snapshot.streamStartedAt
+          }::timestamptz, ${snapshot.category}::text)`
       );
 
       await prisma.$executeRaw(Prisma.sql`
@@ -1142,7 +1167,9 @@ export async function warmViewerChannelsCache(limit = 100): Promise<void> {
   const CONCURRENCY = 8;
   for (let i = 0; i < viewerIds.length; i += CONCURRENCY) {
     const batch = viewerIds.slice(i, i + CONCURRENCY);
-    const results = await Promise.allSettled(batch.map((viewerId) => getFollowedChannels(viewerId)));
+    const results = await Promise.allSettled(
+      batch.map((viewerId) => getFollowedChannels(viewerId))
+    );
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {

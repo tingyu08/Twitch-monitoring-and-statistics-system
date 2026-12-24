@@ -65,10 +65,7 @@ interface ViewportState {
   isDraggable: boolean;
 }
 
-function isSameLayout(
-  prevLayout: DashboardGridItem[],
-  nextLayout: DashboardGridItem[]
-): boolean {
+function isSameLayout(prevLayout: DashboardGridItem[], nextLayout: DashboardGridItem[]): boolean {
   if (prevLayout.length !== nextLayout.length) return false;
 
   for (let i = 0; i < prevLayout.length; i += 1) {
@@ -128,19 +125,11 @@ function normalizeLayoutItems(items: unknown[]): DashboardGridItem[] {
   return normalized;
 }
 
-export const FootprintDashboard = ({
-  stats,
-  channelId,
-  initialLayout,
-}: Props) => {
+export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) => {
   const t = useTranslations();
   // Ensure initialLayout is compatible or fallback to default
   const [layout, setLayout] = useState<DashboardGridItem[]>(() => {
-    if (
-      initialLayout &&
-      Array.isArray(initialLayout) &&
-      initialLayout.length > 0
-    ) {
+    if (initialLayout && Array.isArray(initialLayout) && initialLayout.length > 0) {
       // Cast the initial layout to Layout[] after validation if needed,
       // or ensure DashboardLayout type is effectively Layout[]
       return initialLayout as unknown as DashboardGridItem[];
@@ -201,19 +190,17 @@ export const FootprintDashboard = ({
       debounce(async (newLayout: DashboardGridItem[]) => {
         try {
           // Clean layout data before saving to avoid circular references or extra junk
-          const cleanLayout = newLayout.map(
-            ({ i, x, y, w, h, minW, maxW, minH, maxH }) => ({
-              i,
-              x,
-              y,
-              w,
-              h,
-              minW,
-              maxW,
-              minH,
-              maxH,
-            })
-          );
+          const cleanLayout = newLayout.map(({ i, x, y, w, h, minW, maxW, minH, maxH }) => ({
+            i,
+            x,
+            y,
+            w,
+            h,
+            minW,
+            maxW,
+            minH,
+            maxH,
+          }));
           await saveDashboardLayout(channelId, cleanLayout);
         } catch (err) {
           console.error("Failed to save layout", err);
@@ -303,9 +290,7 @@ export const FootprintDashboard = ({
           compactType="vertical"
         >
           <div key="total-watch-time" className="h-full">
-            <TotalWatchTimeCard
-              minutes={stats.lifetimeStats.watchTime.totalMinutes}
-            />
+            <TotalWatchTimeCard minutes={stats.lifetimeStats.watchTime.totalMinutes} />
           </div>
           <div key="total-messages" className="h-full">
             <TotalMessagesCard
@@ -346,9 +331,7 @@ export const FootprintDashboard = ({
             />
           </div>
           <div key="avg-session" className="h-full">
-            <AvgSessionCard
-              minutes={stats.lifetimeStats.watchTime.avgSessionMinutes}
-            />
+            <AvgSessionCard minutes={stats.lifetimeStats.watchTime.avgSessionMinutes} />
           </div>
         </GridLayoutAny>
       </div>

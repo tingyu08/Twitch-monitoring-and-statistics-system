@@ -47,16 +47,12 @@ describe("auth rate limit keys (round 5 AI-1)", () => {
       tokenVersion: 7,
     });
 
-    expect(getRefreshRateLimitKey(makeReq({ refresh_token: "valid" }))).toBe(
-      "viewer:viewer-2:v7"
-    );
+    expect(getRefreshRateLimitKey(makeReq({ refresh_token: "valid" }))).toBe("viewer:viewer-2:v7");
   });
 
   it("falls back to IP for invalid refresh tokens", () => {
     (verifyTokenForRateLimitKey as jest.Mock).mockReturnValue(null);
 
-    expect(getRefreshRateLimitKey(makeReq({ refresh_token: "forged" }))).toBe(
-      "ip:203.0.113.10"
-    );
+    expect(getRefreshRateLimitKey(makeReq({ refresh_token: "forged" }))).toBe("ip:203.0.113.10");
   });
 });

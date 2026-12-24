@@ -80,15 +80,18 @@ const clearMessageData = async (
   // 第 6 輪審查 SE：預刪前先短 tx 鎖 viewer 寫清除標記。否則預刪已
   // commit、後段 tx 失敗（或多批刪除中途）時標記不存在，watch-time
   // 重算讀殘缺訊息且無標記不走 GREATEST，當日時數被永久覆寫偏低。
-  await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw(Prisma.sql`
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw(Prisma.sql`
       SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
     `);
-    await tx.$executeRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
       VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId ?? null}::text, clock_timestamp(), clock_timestamp())
     `);
-  }, { maxWait: 6000, timeout: 15000 });
+    },
+    { maxWait: 6000, timeout: 15000 }
+  );
 
   // 第 6 輪審查 FK：訊息量最大（90 天），先在 tx 外分批刪，避免 FOR UPDATE
   // 鎖住 viewer 列期間卡住全站聊天/心跳 flush（它們 FOR SHARE 等這把鎖）。
@@ -185,9 +188,7 @@ const clearMessageData = async (
       return {
         messages: deletedMessages.count,
         aggregations: deletedAggs.count,
-        exportPaths: exportJobs
-          .map((j) => j.downloadPath)
-          .filter((p): p is string => Boolean(p)),
+        exportPaths: exportJobs.map((j) => j.downloadPath).filter((p): p is string => Boolean(p)),
       };
     },
     { maxWait: 6000, timeout: 15000 }

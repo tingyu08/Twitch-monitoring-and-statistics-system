@@ -35,7 +35,10 @@ const LAST_CHECK_UPDATE_INTERVAL_MS = 5 * 60 * 1000; // 5 分鐘
 // 每分鐘第 30 秒執行（不是每 30 秒）。
 // 目的：錯開多數整分鐘觸發的 job，降低同秒 DB/Twitch API 峰值競爭。
 const UPDATE_LIVE_STATUS_CRON = process.env.UPDATE_LIVE_STATUS_CRON || "30 * * * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(process.env.UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS || "3000", 10);
+const CRON_JITTER_MAX_MS = Number.parseInt(
+  process.env.UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS || "3000",
+  10
+);
 const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 
 // 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）
@@ -45,9 +48,7 @@ const TARGET_SLOW_CHANNELS_PER_CYCLE = 250;
 const MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE = 300;
 const BASE_API_BATCH_SIZE = 100;
 const CHANNEL_QUERY_BATCH_SIZE = 500;
-const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(
-  process.env.CHANNEL_UPDATE_MIN_INTERVAL_MS || 15000
-);
+const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(process.env.CHANNEL_UPDATE_MIN_INTERVAL_MS || 15000);
 // 第 6 輪審查 EJ：STREAM_ONLINE/OFFLINE_DEBOUNCE_MS 與 shouldEmit* 已搬到
 // utils/stream-transition-tracker，EventSub 推播前也走同一套防抖。
 // 第 6 輪審查 EI：Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：
@@ -95,7 +96,8 @@ export function affectsFollowedChannelsList(
   if (!stream) {
     return false;
   }
-  return ( // TF：標題不在列表回傳，不清快取
+  return (
+    // TF：標題不在列表回傳，不清快取
     channel.currentGameName !== stream.gameName ||
     channel.currentStreamStartedAt?.getTime() !== (stream.startedAt ?? null)?.getTime()
   );
@@ -111,7 +113,10 @@ function getPollGroup(channelId: string, groups: number): number {
 
 function getAdaptiveSlowPollGroups(slowChannelCount: number): number {
   const dynamicGroups = Math.ceil(slowChannelCount / TARGET_SLOW_CHANNELS_PER_CYCLE);
-  return Math.max(SLOW_POLL_GROUPS, Math.min(MAX_SLOW_POLL_GROUPS, dynamicGroups || SLOW_POLL_GROUPS));
+  return Math.max(
+    SLOW_POLL_GROUPS,
+    Math.min(MAX_SLOW_POLL_GROUPS, dynamicGroups || SLOW_POLL_GROUPS)
+  );
 }
 
 function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
@@ -321,16 +326,12 @@ async function updateChannelsWithChanges(
   }
 
   const combinedUpdates = Array.from(mergedUpdatesByTwitchId.values());
-  const TX_BATCH_SIZE =
-    combinedUpdates.length > 800 ? 10 : combinedUpdates.length > 300 ? 12 : 15;
+  const TX_BATCH_SIZE = combinedUpdates.length > 800 ? 10 : combinedUpdates.length > 300 ? 12 : 15;
 
   for (let i = 0; i < combinedUpdates.length; i += TX_BATCH_SIZE) {
     // 記憶體保護：如果記憶體過高，中止剩餘更新
     if (memoryMonitor.isOverLimit()) {
-      logger.warn(
-        "Jobs",
-        `記憶體超限，跳過剩餘 ${combinedUpdates.length - i} 個頻道的 DB 更新`
-      );
+      logger.warn("Jobs", `記憶體超限，跳過剩餘 ${combinedUpdates.length - i} 個頻道的 DB 更新`);
       break;
     }
 
@@ -346,8 +347,7 @@ async function updateChannelsWithChanges(
           }
 
           const values = batch.map((update) => {
-            const isLiveValue =
-              typeof update.isLive === "boolean" ? update.isLive : null;
+            const isLiveValue = typeof update.isLive === "boolean" ? update.isLive : null;
 
             return Prisma.sql`(
               ${update.twitchId}::text,
@@ -503,12 +503,12 @@ export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.
  */
 export function startUpdateLiveStatusJob(): ScheduledTask {
   return cron.schedule(UPDATE_LIVE_STATUS_CRON, async () => {
-  if (CRON_JITTER_MAX_MS > 0) {
-    const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-    if (jitterMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, jitterMs));
+    if (CRON_JITTER_MAX_MS > 0) {
+      const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
+      if (jitterMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, jitterMs));
+      }
     }
-  }
     await updateLiveStatusFn();
   });
 }
@@ -571,12 +571,7 @@ export async function updateLiveStatusFn() {
     const { twurpleHelixService } = await import("../services/twitch-helix.service");
 
     // 3. 分批處理
-    const BATCH_SIZE =
-      scannedCount > 2000
-        ? 60
-        : scannedCount > 1000
-          ? 80
-          : BASE_API_BATCH_SIZE;
+    const BATCH_SIZE = scannedCount > 2000 ? 60 : scannedCount > 1000 ? 80 : BASE_API_BATCH_SIZE;
     const now = new Date();
 
     const adaptiveSlowPollGroups = getAdaptiveSlowPollGroups(slowChannelCount);
@@ -770,8 +765,7 @@ export async function updateLiveStatusFn() {
           // 前端收到推播重拉列表會拿到舊快取、狀態來回跳。整輪尾的清除
           // 保留給純標題/遊戲變動。
           const batchHasLiveTransition = changedUpdates.some(
-            (update) =>
-              succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive
+            (update) => succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive
           );
           if (batchHasLiveTransition) {
             try {
@@ -852,7 +846,11 @@ export async function updateLiveStatusFn() {
           // 查詢失敗：整批跳過，不寫狀態、不推播、不更新 lastLiveCheckAt，
           // 下次執行再查。絕對不能把查不到的頻道當成離線。
           skippedBatchCount++;
-          logger.error("Jobs", `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`, err);
+          logger.error(
+            "Jobs",
+            `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`,
+            err
+          );
         }
 
         if (i + BATCH_SIZE < channels.length) {
@@ -917,4 +915,3 @@ export async function updateLiveStatusFn() {
     }
   }
 }
-

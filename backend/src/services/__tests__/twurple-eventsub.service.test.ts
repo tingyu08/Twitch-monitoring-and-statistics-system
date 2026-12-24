@@ -228,9 +228,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
   // 第 6 輪審查 KA/QK：暫時性失敗與 409 排補訂（計數上限），403 核心 topic 標記撤銷保留 pending
   it("create failure 5xx/409 resubscribe topic, 403 marks revoked (JV/QK)", async () => {
-    db.channel.findMany.mockResolvedValue([
-      { twitchChannelId: "b1", channelName: "b1" },
-    ]);
+    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
     service.subscribedChannels.add("b1");
 
     createFailureHandler(
@@ -262,9 +260,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
   // QK：撤銷物件留有 _twitchSubscriptionData 也不可被當活訂閱跳過補訂
   it("resubscribes revoked topic even if object kept twitch data (QK)", async () => {
-    db.channel.findMany.mockResolvedValue([
-      { twitchChannelId: "b1", channelName: "b1" },
-    ]);
+    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
     await service.subscribeToChannel("b1", "b1");
     const online = created.find((c) => c.topic === "stream.online")!.sub as unknown as {
       _twitchSubscriptionData?: unknown;
@@ -301,7 +297,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   it("does not run reconcile concurrently and reruns once if requested mid-run", async () => {
     let release!: () => void;
     db.channel.findMany.mockImplementationOnce(
-      () => new Promise((resolve) => (release = () => resolve([]))),
+      () => new Promise((resolve) => (release = () => resolve([])))
     );
     db.channel.findMany.mockResolvedValue([]);
 

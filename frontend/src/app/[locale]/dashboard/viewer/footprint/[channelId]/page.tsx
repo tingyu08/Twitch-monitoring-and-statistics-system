@@ -4,14 +4,8 @@ import React, { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  getLifetimeStats,
-  LifetimeStatsResponse,
-} from "@/lib/api/lifetime-stats";
-import {
-  getDashboardLayout,
-  DashboardLayout,
-} from "@/lib/api/dashboard-layout";
+import { getLifetimeStats, LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
+import { getDashboardLayout, DashboardLayout } from "@/lib/api/dashboard-layout";
 import { useAuthSession } from "@/features/auth/AuthContext";
 
 import { isViewer } from "@/lib/api/auth";
@@ -74,9 +68,7 @@ export default function ViewerFootprintPage() {
   if (loading || authLoading) {
     return (
       <main className="min-h-screen flex items-center justify-center">
-        <div className="theme-text-secondary animate-pulse">
-          {t("common.loading")}
-        </div>
+        <div className="theme-text-secondary animate-pulse">{t("common.loading")}</div>
       </main>
     );
   }
@@ -84,7 +76,9 @@ export default function ViewerFootprintPage() {
   if (!user) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-        <div className="text-purple-300/70">{authUnknown ? t("common.authUnknownRetry") : t("common.login")}</div>
+        <div className="text-purple-300/70">
+          {authUnknown ? t("common.authUnknownRetry") : t("common.login")}
+        </div>
       </main>
     );
   }
@@ -92,9 +86,7 @@ export default function ViewerFootprintPage() {
   if (error || !stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary p-8">
-        <h1 className="text-2xl font-bold theme-text-secondary mb-2">
-          {t("channel.noData")}
-        </h1>
+        <h1 className="text-2xl font-bold theme-text-secondary mb-2">{t("channel.noData")}</h1>
         <p className="theme-text-muted mb-4">{error || t("channel.noData")}</p>
         <button
           onClick={() => window.location.reload()}
@@ -125,9 +117,7 @@ export default function ViewerFootprintPage() {
             {stats.channelDisplayName || stats.channelName}
           </button>
           <span>/</span>
-          <span className="theme-text-primary">
-            {t("channel.viewFootprint")}
-          </span>
+          <span className="theme-text-primary">{t("channel.viewFootprint")}</span>
         </div>
       </header>
 
@@ -144,11 +134,7 @@ export default function ViewerFootprintPage() {
           </p>
         </section>
 
-        <FootprintDashboard
-          stats={stats}
-          channelId={channelId}
-          initialLayout={layout}
-        />
+        <FootprintDashboard stats={stats} channelId={channelId} initialLayout={layout} />
       </div>
     </main>
   );

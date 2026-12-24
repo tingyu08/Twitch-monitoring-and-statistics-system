@@ -65,8 +65,12 @@ export class RevenueService {
     string,
     { authProvider: unknown; apiClient: unknown; tokenId: string; lastUsedAt: number }
   >();
-  private readonly twurpleClientTtlMs = Number(process.env.REVENUE_TWURPLE_CLIENT_TTL_MS || 15 * 60 * 1000);
-  private readonly twurpleClientMaxEntries = Number(process.env.REVENUE_TWURPLE_CLIENT_MAX_ENTRIES || 200);
+  private readonly twurpleClientTtlMs = Number(
+    process.env.REVENUE_TWURPLE_CLIENT_TTL_MS || 15 * 60 * 1000
+  );
+  private readonly twurpleClientMaxEntries = Number(
+    process.env.REVENUE_TWURPLE_CLIENT_MAX_ENTRIES || 200
+  );
   private readonly twurpleCleanupIntervalMs = Number(
     process.env.REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS || 5 * 60 * 1000
   );
@@ -147,7 +151,10 @@ export class RevenueService {
     }
   }
 
-  private async runBitsDailyAggWithRetry(operationName: string, operation: () => Promise<void>): Promise<void> {
+  private async runBitsDailyAggWithRetry(
+    operationName: string,
+    operation: () => Promise<void>
+  ): Promise<void> {
     for (let attempt = 1; attempt <= BITS_DAILY_AGG_MAX_RETRIES; attempt += 1) {
       try {
         await operation();
@@ -168,7 +175,10 @@ export class RevenueService {
     }
   }
 
-  private async withBitsDailyAggRefreshLock(lockKey: string, operation: () => Promise<void>): Promise<void> {
+  private async withBitsDailyAggRefreshLock(
+    lockKey: string,
+    operation: () => Promise<void>
+  ): Promise<void> {
     const previous = this.bitsDailyAggRefreshLocks.get(lockKey) || Promise.resolve();
 
     let releaseCurrent: (() => void) | null = null;
@@ -247,12 +257,15 @@ export class RevenueService {
     await cacheManager.getOrSetWithTags(
       bootstrapKey,
       async () => {
-        await this.withBitsDailyAggRefreshLock(`bootstrap:${streamerId}:${startDateKey}`, async () => {
-          // 第 6 輪審查 DG：不再以「範圍內有沒有任何一筆」判斷要不要 bootstrap。
-          // 先看 7 天再看 90 天時，7 天的資料會讓 90 天誤判已有資料而永久少算。
-          // 重算是覆寫冪等，且每個範圍受 24h 快取限制最多一次，直接重算即可。
-          await this.refreshBitsDailyAgg(streamerId, startDateKey);
-        });
+        await this.withBitsDailyAggRefreshLock(
+          `bootstrap:${streamerId}:${startDateKey}`,
+          async () => {
+            // 第 6 輪審查 DG：不再以「範圍內有沒有任何一筆」判斷要不要 bootstrap。
+            // 先看 7 天再看 90 天時，7 天的資料會讓 90 天誤判已有資料而永久少算。
+            // 重算是覆寫冪等，且每個範圍受 24h 快取限制最多一次，直接重算即可。
+            await this.refreshBitsDailyAgg(streamerId, startDateKey);
+          }
+        );
         return true;
       },
       BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS,
@@ -267,17 +280,20 @@ export class RevenueService {
     await cacheManager.getOrSetWithTags(
       refreshKey,
       async () => {
-        await this.withBitsDailyAggRefreshLock(`recent:${streamerId}:${recentStartKey}`, async () => {
-          // 第 6 輪審查 DF：聚合表最新一天早於 3 天前時，從那天起重算，補上空窗。
-          // 重算是覆寫（不是累加），範圍放寬只多掃描 cheer_events，不會重複計數。
-          // 放在快取 resolver 內：命中快取時不多打這次查詢。
-          const latestAggKey = await this.getLatestBitsDailyAggDateKey(streamerId);
-          const refreshFromKey =
-            latestAggKey && latestAggKey < recentStartKey
-              ? this.maxDateKey(startDateKey, latestAggKey)
-              : recentStartKey;
-          await this.refreshBitsDailyAgg(streamerId, refreshFromKey);
-        });
+        await this.withBitsDailyAggRefreshLock(
+          `recent:${streamerId}:${recentStartKey}`,
+          async () => {
+            // 第 6 輪審查 DF：聚合表最新一天早於 3 天前時，從那天起重算，補上空窗。
+            // 重算是覆寫（不是累加），範圍放寬只多掃描 cheer_events，不會重複計數。
+            // 放在快取 resolver 內：命中快取時不多打這次查詢。
+            const latestAggKey = await this.getLatestBitsDailyAggDateKey(streamerId);
+            const refreshFromKey =
+              latestAggKey && latestAggKey < recentStartKey
+                ? this.maxDateKey(startDateKey, latestAggKey)
+                : recentStartKey;
+            await this.refreshBitsDailyAgg(streamerId, refreshFromKey);
+          }
+        );
         return true;
       },
       BITS_DAILY_AGG_REFRESH_TTL_SECONDS,
@@ -332,7 +348,10 @@ export class RevenueService {
         if (this.syncInFlight.get(streamerId) === inner) {
           this.syncInFlight.delete(streamerId);
         }
-        logger.error("RevenueService", `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${hashLogId(streamerId)}`);
+        logger.error(
+          "RevenueService",
+          `syncSubscriptionSnapshot overall timeout (${this.SYNC_TIMEOUT_MS}ms) for streamer ${hashLogId(streamerId)}`
+        );
         // PC：整體逾時丟 TimeoutError，controller 以型別回 504（PB）
         throw new TimeoutError(
           `Subscription sync timed out after ${this.SYNC_TIMEOUT_MS}ms`,
@@ -480,7 +499,10 @@ export class RevenueService {
           newTokenData: import("../../types/twitch.types").TwurpleRefreshCallbackData
         ) => {
           try {
-            logger.info("RevenueService", `Token refreshed for streamer ${hashLogId(broadcasterId)}`);
+            logger.info(
+              "RevenueService",
+              `Token refreshed for streamer ${hashLogId(broadcasterId)}`
+            );
             const updated = await prisma.twitchToken.updateMany({
               where: { id: tokenData.id },
               data: {
@@ -496,7 +518,10 @@ export class RevenueService {
             });
             if (updated.count === 0) {
               // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
-              await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+              await revokePlainTokensBestEffort(
+                newTokenData.accessToken,
+                newTokenData.refreshToken
+              );
               return;
             }
             logger.info("RevenueService", "Token successfully saved to database");
@@ -511,15 +536,15 @@ export class RevenueService {
       // PY：401/403 比照下方分類轉 NonRetryableError，不讓佇列無謂重試
       try {
         await withTimeout(
-        authProvider.addUserForToken(
-          {
-            accessToken,
-            refreshToken,
-            expiresIn: null,
-            obtainmentTimestamp: 0,
-          },
-          ["channel:read:subscriptions"]
-        ),
+          authProvider.addUserForToken(
+            {
+              accessToken,
+              refreshToken,
+              expiresIn: null,
+              obtainmentTimestamp: 0,
+            },
+            ["channel:read:subscriptions"]
+          ),
           15000,
           "Revenue addUserForToken timed out"
         );
@@ -691,17 +716,18 @@ export class RevenueService {
         startDate.setHours(0, 0, 0, 0);
 
         try {
-          const snapshots = await this.withQueryTimeout(() =>
-            prisma.$queryRaw<
-              Array<{
-                snapshotDate: string;
-                tier1Count: number;
-                tier2Count: number;
-                tier3Count: number;
-                totalSubscribers: number;
-                estimatedRevenue: number | null;
-              }>
-            >`
+          const snapshots = await this.withQueryTimeout(
+            () =>
+              prisma.$queryRaw<
+                Array<{
+                  snapshotDate: string;
+                  tier1Count: number;
+                  tier2Count: number;
+                  tier3Count: number;
+                  totalSubscribers: number;
+                  estimatedRevenue: number | null;
+                }>
+              >`
               SELECT
                 "snapshotDate",
                 "tier1Count",
@@ -770,18 +796,17 @@ export class RevenueService {
           // 先刷新日聚合表，再從聚合表讀取，避免每次掃描 cheer_events
           // 第 6 輪審查 DM：重算也要在逾時保護內，否則卡住時請求會一直掛著、到不了 504。
           // 逾時包在鎖外面：鎖會等真正的 DB 查詢結束才放，後續請求不會疊加重算。
-          await this.withQueryTimeout(() =>
-            this.ensureBitsDailyAggFresh(streamerId, startDateKey)
-          );
+          await this.withQueryTimeout(() => this.ensureBitsDailyAggFresh(streamerId, startDateKey));
 
-          const results = await this.withQueryTimeout(() =>
-            prisma.$queryRaw<
-              Array<{
-                date: string | Date;
-                totalBits: bigint | number;
-                eventCount: bigint | number;
-              }>
-            >`
+          const results = await this.withQueryTimeout(
+            () =>
+              prisma.$queryRaw<
+                Array<{
+                  date: string | Date;
+                  totalBits: bigint | number;
+                  eventCount: bigint | number;
+                }>
+              >`
               SELECT
                 date,
                 "totalBits",
@@ -806,7 +831,10 @@ export class RevenueService {
         } catch (error) {
           // 第 6 輪審查 BU：逾時不再吞成 []，往上丟給 504
           if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
-            logger.error("RevenueService", `getBitsStats query timeout for streamer ${hashLogId(streamerId)}`);
+            logger.error(
+              "RevenueService",
+              `getBitsStats query timeout for streamer ${hashLogId(streamerId)}`
+            );
           }
           throw error;
         }
@@ -841,7 +869,10 @@ export class RevenueService {
       if ((error as Error).message !== REVENUE_QUERY_TIMEOUT) {
         throw error;
       }
-      logger.error("RevenueService", `getRevenueOverview query timeout for streamer ${hashLogId(streamerId)}`);
+      logger.error(
+        "RevenueService",
+        `getRevenueOverview query timeout for streamer ${hashLogId(streamerId)}`
+      );
       const stale = cacheManager.get<RevenueOverview>(staleKey);
       if (stale) {
         return { ...stale, stale: true };
@@ -876,7 +907,9 @@ export class RevenueService {
               where: { streamerId },
               orderBy: { snapshotDate: "desc" },
             }),
-            prisma.$queryRaw<Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>>`
+            prisma.$queryRaw<
+              Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>
+            >`
               SELECT
                 COALESCE(SUM("totalBits"), 0) as "totalBits",
                 COALESCE(SUM("eventCount"), 0) as "eventCount"

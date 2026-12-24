@@ -89,9 +89,7 @@ describe("mergeFollowedChannels", () => {
     const previous = [
       createChannel({ viewerCount: 220, totalWatchMinutes: 120, messageCount: 40 }),
     ];
-    const fresh = [
-      createChannel({ viewerCount: 160, totalWatchMinutes: 100, messageCount: 0 }),
-    ];
+    const fresh = [createChannel({ viewerCount: 160, totalWatchMinutes: 100, messageCount: 0 })];
 
     const merged = mergeFollowedChannels(fresh, previous);
 
@@ -102,10 +100,24 @@ describe("mergeFollowedChannels", () => {
 
   it("keeps fresh socket viewerCount over older poll cache (TP)", () => {
     const started = "2026-02-24T09:00:00.000Z";
-    const previous = [createChannel({ isLive: true, viewerCount: 130, streamStartedAt: started, viewerCountAt: Date.now() })];
+    const previous = [
+      createChannel({
+        isLive: true,
+        viewerCount: 130,
+        streamStartedAt: started,
+        viewerCountAt: Date.now(),
+      }),
+    ];
     const fresh = [createChannel({ isLive: true, viewerCount: 100, streamStartedAt: started })];
     expect(mergeFollowedChannels(fresh, previous)[0].viewerCount).toBe(130);
-    const stale = [createChannel({ isLive: true, viewerCount: 130, streamStartedAt: started, viewerCountAt: Date.now() - 200_000 })];
+    const stale = [
+      createChannel({
+        isLive: true,
+        viewerCount: 130,
+        streamStartedAt: started,
+        viewerCountAt: Date.now() - 200_000,
+      }),
+    ];
     expect(mergeFollowedChannels(fresh, stale)[0].viewerCount).toBe(100);
   });
 
@@ -158,11 +170,9 @@ describe("viewer hooks", () => {
 
   it("useChannels uses fresh numeric values over existing cache (KW)", async () => {
     const queryClient = createQueryClient();
-    queryClient.setQueryData(
-      ["viewer", "channels"],
-      [createChannel({ viewerCount: 200 })],
-      { updatedAt: Date.now() - 60_000 }
-    );
+    queryClient.setQueryData(["viewer", "channels"], [createChannel({ viewerCount: 200 })], {
+      updatedAt: Date.now() - 60_000,
+    });
 
     mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel({ viewerCount: 160 })]);
 
@@ -254,8 +264,7 @@ describe("viewer hooks", () => {
       const interval = getRefetchInterval(queryClient);
       expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS);
       expect(interval).toBeLessThanOrEqual(45_000);
-      const until =
-        queryClient.getQueryState(["viewer", "channels"])!.errorUpdatedAt + 45_000;
+      const until = queryClient.getQueryState(["viewer", "channels"])!.errorUpdatedAt + 45_000;
 
       // 退避期間的手動 refetch（可見性 / socket 重連）不打網路，也不延長截止時間
       await act(async () => {
@@ -370,7 +379,12 @@ describe("viewer hooks", () => {
   // 第 6 輪審查 BL：切換範圍保留舊資料，換頻道不保留
   it("useChannelDetail keeps previous range data as placeholder within the same channel", async () => {
     const queryClient = createQueryClient();
-    const first = { channelStats: {} as never, messageStats: null, gameStats: [], viewerTrends: [] };
+    const first = {
+      channelStats: {} as never,
+      messageStats: null,
+      gameStats: [],
+      viewerTrends: [],
+    };
     let resolveSecond!: (value: typeof first) => void;
     mockedViewerApi.getChannelDetailAll
       .mockResolvedValueOnce(first)
@@ -397,7 +411,12 @@ describe("viewer hooks", () => {
 
   it("useChannelDetail does not reuse another channel's data as placeholder", async () => {
     const queryClient = createQueryClient();
-    const first = { channelStats: {} as never, messageStats: null, gameStats: [], viewerTrends: [] };
+    const first = {
+      channelStats: {} as never,
+      messageStats: null,
+      gameStats: [],
+      viewerTrends: [],
+    };
     mockedViewerApi.getChannelDetailAll
       .mockResolvedValueOnce(first)
       .mockImplementationOnce(() => new Promise(() => {}));
@@ -430,5 +449,4 @@ describe("viewer hooks", () => {
 
     expect(result.current.error?.message).toBe("detail failed");
   });
-
 });

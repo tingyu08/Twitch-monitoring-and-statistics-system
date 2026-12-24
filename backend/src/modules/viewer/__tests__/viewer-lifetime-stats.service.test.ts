@@ -70,7 +70,9 @@ describe("ViewerLifetimeStatsService", () => {
     const result = await service.getStats("v1", "c1");
 
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { viewerId_channelId: { viewerId: "v1", channelId: "c1" } } })
+      expect.objectContaining({
+        where: { viewerId_channelId: { viewerId: "v1", channelId: "c1" } },
+      })
     );
     expect(badgeService.checkBadges).toHaveBeenCalledWith(baseStat);
     expect(result).toEqual(
@@ -98,13 +100,24 @@ describe("ViewerLifetimeStatsService", () => {
     expect(result).toEqual(expect.objectContaining({ channelName: "Demo Channel" }));
   });
 
-  it("returns null when no data even after aggregation", async () => {
+  // TZ：無統計時回空結構（帶真實頻道名）而非 null，前端據 lifetimeStats:null 顯示空狀態
+  it("returns empty structure with channel name when no data even after aggregation", async () => {
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
     (lifetimeStatsAggregator.aggregateStatsWithChannel as jest.Mock).mockResolvedValue(null);
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
+      id: "c1",
+      channelName: "demo",
+      displayName: "Demo Channel",
+    });
 
     const result = await service.getStats("v1", "c1");
 
-    expect(result).toBeNull();
+    expect(result).toEqual({
+      channelId: "c1",
+      channelName: "demo",
+      channelDisplayName: "demo",
+      lifetimeStats: null,
+    });
   });
 
   // 第 6 輪審查 BS：不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）

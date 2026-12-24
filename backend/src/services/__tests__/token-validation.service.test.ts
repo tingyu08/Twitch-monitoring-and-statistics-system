@@ -60,17 +60,19 @@ const mockedGroupBy = prisma.twitchToken.groupBy as jest.Mock;
 const mockedDecryptToken = decryptToken as jest.Mock;
 
 // 輔助：建立假 token DB 記錄
-function makeToken(overrides: Partial<{
-  id: string;
-  accessToken: string;
-  status: string;
-  failureCount: number;
-  lastValidatedAt: Date | null;
-  ownerType: string;
-  streamerId: string | null;
-  viewerId: string | null;
-  refreshToken: string | null;
-}> = {}) {
+function makeToken(
+  overrides: Partial<{
+    id: string;
+    accessToken: string;
+    status: string;
+    failureCount: number;
+    lastValidatedAt: Date | null;
+    ownerType: string;
+    streamerId: string | null;
+    viewerId: string | null;
+    refreshToken: string | null;
+  }> = {}
+) {
   return {
     id: "token-1",
     accessToken: "encrypted_access",
@@ -207,8 +209,8 @@ describe("validateToken", () => {
     axiosError.config = { headers: { Authorization: "OAuth FAKE_SECRET_TOKEN" } };
     axiosError.response = { status: 503 };
     axiosError.isAxiosError = true;
-    (mockedAxios.isAxiosError as unknown as jest.Mock).mockImplementation(
-      (e: unknown) => Boolean((e as { isAxiosError?: boolean })?.isAxiosError)
+    (mockedAxios.isAxiosError as unknown as jest.Mock).mockImplementation((e: unknown) =>
+      Boolean((e as { isAxiosError?: boolean })?.isAxiosError)
     );
     mockedAxios.get.mockRejectedValue(axiosError);
 
@@ -443,9 +445,7 @@ describe("validateAndUpdateToken", () => {
       status: 401,
       data: { message: "Invalid access token" },
     });
-    mockedRefreshAndPersistToken.mockRejectedValue(
-      new Error("Failed to refresh access token")
-    );
+    mockedRefreshAndPersistToken.mockRejectedValue(new Error("Failed to refresh access token"));
 
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
@@ -468,7 +468,6 @@ describe("validateAndUpdateToken", () => {
     expect(result.status).toBe(TokenStatus.ACTIVE);
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
-
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -497,7 +496,9 @@ describe("validateAllActiveTokens", () => {
     // t1 → ACTIVE (valid), t2 → EXPIRED (invalid)
     mockedFindUnique
       .mockResolvedValueOnce(makeToken({ id: "t1", accessToken: "enc1" }))
-      .mockResolvedValueOnce(makeToken({ id: "t2", accessToken: "enc2", status: TokenStatus.ACTIVE, failureCount: 0 }));
+      .mockResolvedValueOnce(
+        makeToken({ id: "t2", accessToken: "enc2", status: TokenStatus.ACTIVE, failureCount: 0 })
+      );
 
     mockedAxios.get
       .mockResolvedValueOnce({
@@ -599,30 +600,34 @@ describe("validateAllActiveTokens", () => {
     delete process.env.TOKEN_VALIDATION_CONCURRENCY;
 
     try {
-      const ServiceConstructor = (tokenValidationService as unknown as {
-        constructor: new () => {
-          validateAllActiveTokens: () => Promise<{
-            total: number;
-            valid: number;
-            invalid: number;
-            transient: number;
-            errors: string[];
-          }>;
-          validateAndUpdateToken: (tokenId: string) => Promise<{
-            isValid: boolean;
-            status: string;
-            message: string;
-            shouldRetry: boolean;
-            transient: boolean;
-          }>;
-          getValidationConcurrencyLimit: () => number;
-        };
-      }).constructor;
+      const ServiceConstructor = (
+        tokenValidationService as unknown as {
+          constructor: new () => {
+            validateAllActiveTokens: () => Promise<{
+              total: number;
+              valid: number;
+              invalid: number;
+              transient: number;
+              errors: string[];
+            }>;
+            validateAndUpdateToken: (tokenId: string) => Promise<{
+              isValid: boolean;
+              status: string;
+              message: string;
+              shouldRetry: boolean;
+              transient: boolean;
+            }>;
+            getValidationConcurrencyLimit: () => number;
+          };
+        }
+      ).constructor;
 
       const isolatedService = new ServiceConstructor();
 
       mockedFindMany
-        .mockResolvedValueOnce([{ id: "iso-1", ownerType: "streamer", streamerId: "s1", viewerId: null }])
+        .mockResolvedValueOnce([
+          { id: "iso-1", ownerType: "streamer", streamerId: "s1", viewerId: null },
+        ])
         .mockResolvedValueOnce([]);
 
       const validateSpy = jest.spyOn(isolatedService, "validateAndUpdateToken").mockResolvedValue({
@@ -729,9 +734,12 @@ describe("validateAllActiveTokens", () => {
   });
 
   it("awaits delay between validations when delay is greater than zero", async () => {
-    const originalDelay = (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number })
-      .TOKEN_VALIDATION_DELAY_MS;
-    (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }).TOKEN_VALIDATION_DELAY_MS = 1;
+    const originalDelay = (
+      tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+    ).TOKEN_VALIDATION_DELAY_MS;
+    (
+      tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+    ).TOKEN_VALIDATION_DELAY_MS = 1;
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
 
     const batch = [{ id: "delayed-1", ownerType: "streamer", streamerId: "s1", viewerId: null }];
@@ -754,15 +762,19 @@ describe("validateAllActiveTokens", () => {
     } finally {
       validateSpy.mockRestore();
       setTimeoutSpy.mockRestore();
-      (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }).TOKEN_VALIDATION_DELAY_MS =
-        originalDelay;
+      (
+        tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+      ).TOKEN_VALIDATION_DELAY_MS = originalDelay;
     }
   });
 
   it("skips delay wait when delay is zero", async () => {
-    const originalDelay = (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number })
-      .TOKEN_VALIDATION_DELAY_MS;
-    (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }).TOKEN_VALIDATION_DELAY_MS = 0;
+    const originalDelay = (
+      tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+    ).TOKEN_VALIDATION_DELAY_MS;
+    (
+      tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+    ).TOKEN_VALIDATION_DELAY_MS = 0;
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
 
     const batch = [{ id: "no-delay-1", ownerType: "streamer", streamerId: "s1", viewerId: null }];
@@ -785,8 +797,9 @@ describe("validateAllActiveTokens", () => {
     } finally {
       validateSpy.mockRestore();
       setTimeoutSpy.mockRestore();
-      (tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }).TOKEN_VALIDATION_DELAY_MS =
-        originalDelay;
+      (
+        tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
+      ).TOKEN_VALIDATION_DELAY_MS = originalDelay;
     }
   });
 
@@ -800,12 +813,12 @@ describe("validateAllActiveTokens", () => {
     }));
     const secondBatch: typeof firstBatch = [];
 
-    mockedFindMany
-      .mockResolvedValueOnce(firstBatch)
-      .mockResolvedValueOnce(secondBatch);
+    mockedFindMany.mockResolvedValueOnce(firstBatch).mockResolvedValueOnce(secondBatch);
 
     // All tokens valid
-    mockedFindUnique.mockResolvedValue(makeToken({ status: TokenStatus.ACTIVE, failureCount: 0, lastValidatedAt: null }));
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ status: TokenStatus.ACTIVE, failureCount: 0, lastValidatedAt: null })
+    );
     mockedAxios.get.mockResolvedValue({
       status: 200,
       data: { expires_in: 100, client_id: "c", login: "l", scopes: [], user_id: "u" },
@@ -982,10 +995,12 @@ describe("getTokensNeedingRefresh", () => {
   });
 
   it("falls back to default take=500 when refresh limit is invalid", async () => {
-    const originalLimit = (tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number })
-      .TOKENS_NEEDING_REFRESH_LIMIT;
-    (tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }).TOKENS_NEEDING_REFRESH_LIMIT =
-      0;
+    const originalLimit = (
+      tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }
+    ).TOKENS_NEEDING_REFRESH_LIMIT;
+    (
+      tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }
+    ).TOKENS_NEEDING_REFRESH_LIMIT = 0;
     mockedFindMany.mockResolvedValue([]);
 
     try {
@@ -997,8 +1012,9 @@ describe("getTokensNeedingRefresh", () => {
         })
       );
     } finally {
-      (tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }).TOKENS_NEEDING_REFRESH_LIMIT =
-        originalLimit;
+      (
+        tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }
+      ).TOKENS_NEEDING_REFRESH_LIMIT = originalLimit;
     }
   });
 });

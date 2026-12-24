@@ -51,7 +51,9 @@ router.get("/stats", (_req: Request, res: Response) => {
           performanceLogger.warn(`Queue alerts: ${alerts.join("; ")}`);
         }
 
-        performanceLogger.info(`Performance stats requested: ${stats.totalRequests} total requests`);
+        performanceLogger.info(
+          `Performance stats requested: ${stats.totalRequests} total requests`
+        );
         res.json({
           success: true,
           data: {

@@ -141,10 +141,7 @@ export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChart
           <h3 className="text-sm font-medium text-gray-300" id="heatmap-title">
             {t("title")}
           </h3>
-          <div
-            className="flex items-center gap-2 text-xs text-gray-400"
-            aria-hidden="true"
-          >
+          <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden="true">
             {legendItems.map((item) => {
               return (
                 <div key={item.key} className="flex items-center gap-1">
@@ -188,9 +185,7 @@ export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChart
                     className="h-8 rounded hover:ring-2 hover:ring-blue-400 cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 ease-in-out hover:scale-105"
                     style={{
                       backgroundColor: color,
-                      animation: `fadeIn 0.5s ease-in-out ${
-                        (dayIndex * 24 + hour) * 10
-                      }ms both`,
+                      animation: `fadeIn 0.5s ease-in-out ${(dayIndex * 24 + hour) * 10}ms both`,
                     }}
                     title={t("cellTooltip", {
                       day: DAYS[dayIndex],

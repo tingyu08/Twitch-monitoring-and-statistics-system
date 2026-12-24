@@ -53,35 +53,27 @@ describe("TimeSeriesChart", () => {
   ];
 
   it("should render without crashing", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
 
     // Should render a wrapper div
     expect(container.querySelector(".w-full")).toBeInTheDocument();
   });
 
   it("should render with empty data", () => {
-    const { container } = render(
-      <TimeSeriesChart data={[]} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={[]} granularity="day" />);
 
     // Should still render the container
     expect(container.querySelector(".w-full")).toBeInTheDocument();
   });
 
   it("should render with week granularity", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="week" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="week" />);
 
     expect(container.querySelector(".w-full")).toBeInTheDocument();
   });
 
   it("should render chart content", async () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
 
     await waitFor(() => {
       const chartWrapper = container.querySelector(".recharts-wrapper");
@@ -125,9 +117,7 @@ describe("TimeSeriesChart", () => {
   });
 
   it("should render chart container and wrapper", async () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
 
     // Check that chart wrapper and chart content are rendered
     expect(container.querySelector(".w-full")).toBeInTheDocument();
@@ -139,9 +129,7 @@ describe("TimeSeriesChart", () => {
   });
 
   it("should handle tooltip and legend formatters", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
 
     // Component should render without errors with formatters
     expect(container.querySelector(".w-full")).toBeInTheDocument();

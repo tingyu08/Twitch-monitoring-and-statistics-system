@@ -23,9 +23,7 @@ jest.mock("../../../utils/viewer-eligibility", () => ({
 jest.mock("../../../db/prisma", () => {
   const prismaMock: Record<string, unknown> = {
     $queryRaw: jest.fn(),
-    $transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) =>
-      callback(prismaMock)
-    ),
+    $transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) => callback(prismaMock)),
     channel: {
       findFirst: jest.fn(),
     },
@@ -311,9 +309,7 @@ describe("SubscriptionSyncService", () => {
 
       expect(res.range).toBe("90d");
       expect(res.availableDays).toBe(2);
-      expect(res.data[0]).toEqual(
-        expect.objectContaining({ subsTotal: 100, subsDelta: null })
-      );
+      expect(res.data[0]).toEqual(expect.objectContaining({ subsTotal: 100, subsDelta: null }));
     });
 
     it("should return empty if no channel", async () => {

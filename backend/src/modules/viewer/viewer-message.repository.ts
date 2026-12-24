@@ -443,9 +443,7 @@ export class ViewerMessageRepository {
    */
   private async getCachedViewerId(
     twitchUserId: string
-  ): Promise<
-    { kind: "found"; viewerId: string } | { kind: "skip" } | { kind: "unknown" }
-  > {
+  ): Promise<{ kind: "found"; viewerId: string } | { kind: "skip" } | { kind: "unknown" }> {
     const cacheKey = CacheKeys.viewerLookup(twitchUserId);
 
     const cached = cacheManager.get<string>(cacheKey);
@@ -461,7 +459,8 @@ export class ViewerMessageRepository {
     // 否則訊息被靜默丟棄最多 10 分鐘
     const epoch = cacheManager.getKeyEpoch(cacheKey);
     // 包一層 { row } 區分「查詢失敗」與「查無此人」（{ row: null }）
-    const result = await retryDatabaseOperation(async () => ({
+    const result = await retryDatabaseOperation(
+      async () => ({
         row: await prisma.viewer.findUnique({
           where: { twitchUserId, collectionPaused: false },
           select: {
@@ -475,11 +474,11 @@ export class ViewerMessageRepository {
         }),
       }), // IL：熱路徑只重試 1 次短退避，flush 時會再解析；log 由節流 warn 負責
       { maxRetries: 1, initialDelayMs: 100, maxDelayMs: 200, jitterMs: 50, silent: true }
-      ).catch((error: unknown): null => {
-        // IJ：節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
-        warnViewerLookupFailure(error);
-        return null;
-      });
+    ).catch((error: unknown): null => {
+      // IJ：節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
+      warnViewerLookupFailure(error);
+      return null;
+    });
 
     if (!result) {
       return { kind: "unknown" };
@@ -487,11 +486,7 @@ export class ViewerMessageRepository {
 
     const row = result.row;
     const epochChanged = cacheManager.getKeyEpoch(cacheKey) !== epoch;
-    if (
-      !row ||
-      !row.consentedAt ||
-      row.privacyConsent?.collectChatMessages === false
-    ) {
+    if (!row || !row.consentedAt || row.privacyConsent?.collectChatMessages === false) {
       if (epochChanged) return { kind: "unknown" };
       cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, VIEWER_NULL_LOOKUP_TTL_SECONDS, {
         localOnly: true,
@@ -515,10 +510,14 @@ export class ViewerMessageRepository {
   private async resolveViewerIds(batch: BufferedMessage[]): Promise<BufferedMessage[]> {
     const unresolved = batch.filter((message) => !message.viewerId && message.twitchUserId);
     if (unresolved.length === 0) {
-      return batch.filter((message): message is BufferedMessage & { viewerId: string } => Boolean(message.viewerId));
+      return batch.filter((message): message is BufferedMessage & { viewerId: string } =>
+        Boolean(message.viewerId)
+      );
     }
 
-    const twitchUserIds = Array.from(new Set(unresolved.map((message) => message.twitchUserId as string)));
+    const twitchUserIds = Array.from(
+      new Set(unresolved.map((message) => message.twitchUserId as string))
+    );
     // PR：查詢前記下 epoch，寫入快取前比對（同 GP）；查詢期間暫停/刪帳失效
     // 不得被舊結果蓋掉（flush SQL 仍會過濾，此為避免 LONG TTL 殘留）
     const epochs = new Map(
@@ -546,7 +545,9 @@ export class ViewerMessageRepository {
 
     const cachedViewerIds = new Set<string>(); // MI：同批每 key 只寫一次
     const resolvedBatch = batch.flatMap((message) => {
-      const viewerId = message.viewerId || (message.twitchUserId ? viewerIdByTwitchUserId.get(message.twitchUserId) : null);
+      const viewerId =
+        message.viewerId ||
+        (message.twitchUserId ? viewerIdByTwitchUserId.get(message.twitchUserId) : null);
 
       if (!viewerId) {
         this.logSkippedUnauthorizedViewer();
@@ -555,8 +556,13 @@ export class ViewerMessageRepository {
 
       if (message.twitchUserId && !message.viewerId && !cachedViewerIds.has(message.twitchUserId)) {
         cachedViewerIds.add(message.twitchUserId);
-        if (cacheManager.getKeyEpoch(CacheKeys.viewerLookup(message.twitchUserId)) === epochs.get(message.twitchUserId)) {
-          cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG, { localOnly: true });
+        if (
+          cacheManager.getKeyEpoch(CacheKeys.viewerLookup(message.twitchUserId)) ===
+          epochs.get(message.twitchUserId)
+        ) {
+          cacheManager.set(CacheKeys.viewerLookup(message.twitchUserId), viewerId, CacheTTL.LONG, {
+            localOnly: true,
+          });
         }
       }
 
@@ -569,7 +575,9 @@ export class ViewerMessageRepository {
   private async resolveChannelIds(batch: BufferedMessage[]): Promise<BufferedMessage[]> {
     const unresolved = batch.filter((message) => !message.channelId && message.channelName);
     if (unresolved.length === 0) {
-      return batch.filter((message): message is BufferedMessage & { channelId: string } => Boolean(message.channelId));
+      return batch.filter((message): message is BufferedMessage & { channelId: string } =>
+        Boolean(message.channelId)
+      );
     }
 
     const channelNames = Array.from(
@@ -590,23 +598,36 @@ export class ViewerMessageRepository {
     const cachedChannelNames = new Set<string>(); // MI
     return batch.flatMap((message) => {
       const normalizedChannelName = message.channelName?.toLowerCase();
-      const channelId = message.channelId || (normalizedChannelName ? channelIdByName.get(normalizedChannelName) : null);
+      const channelId =
+        message.channelId ||
+        (normalizedChannelName ? channelIdByName.get(normalizedChannelName) : null);
 
       if (!channelId) {
         const logKey = normalizedChannelName || "unknown";
         if (!unknownNamesLogged.has(logKey)) {
           unknownNamesLogged.add(logKey);
           if (normalizedChannelName) {
-            cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), CACHE_NULL_SENTINEL, NULL_LOOKUP_TTL_SECONDS, { localOnly: true });
+            cacheManager.set(
+              CacheKeys.channelLookup(normalizedChannelName),
+              CACHE_NULL_SENTINEL,
+              NULL_LOOKUP_TTL_SECONDS,
+              { localOnly: true }
+            );
           }
           warnUnknownChannelFlush(`channelName=${message.channelName || "unknown"}`);
         }
         return [];
       }
 
-      if (normalizedChannelName && !message.channelId && !cachedChannelNames.has(normalizedChannelName)) {
+      if (
+        normalizedChannelName &&
+        !message.channelId &&
+        !cachedChannelNames.has(normalizedChannelName)
+      ) {
         cachedChannelNames.add(normalizedChannelName);
-        cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), channelId, CacheTTL.LONG, { localOnly: true });
+        cacheManager.set(CacheKeys.channelLookup(normalizedChannelName), channelId, CacheTTL.LONG, {
+          localOnly: true,
+        });
       }
 
       return [{ ...message, channelId }];
@@ -648,7 +669,11 @@ export class ViewerMessageRepository {
       // 2. 優先只讀取 channel 快取，cache miss 留給 flush 時批次解析
       const cachedChannel = cacheManager.get<string>(CacheKeys.channelLookup(channelName));
       const channelId =
-        cachedChannel === null ? null : cachedChannel === CACHE_NULL_SENTINEL ? CACHE_NULL_SENTINEL : cachedChannel;
+        cachedChannel === null
+          ? null
+          : cachedChannel === CACHE_NULL_SENTINEL
+            ? CACHE_NULL_SENTINEL
+            : cachedChannel;
 
       if (channelId === CACHE_NULL_SENTINEL) {
         warnUnknownChannelSave(`channelName=${channelName}`);
@@ -830,9 +855,7 @@ export class ViewerMessageRepository {
     this.messageBuffer.push(message);
 
     if (this.messageBuffer.length >= MESSAGE_BATCH_SIZE) {
-      this.flushBuffers().catch((err) =>
-        logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err)
-      );
+      this.flushBuffers().catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
       return;
     }
 
@@ -845,9 +868,7 @@ export class ViewerMessageRepository {
     this.flushTimer = setTimeout(() => {
       // RJ：先清 handle，否則 flush 進行中觸發後 scheduleFlush 永遠 return
       this.flushTimer = null;
-      this.flushBuffers().catch((err) =>
-        logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err)
-      );
+      this.flushBuffers().catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
     }, MESSAGE_BATCH_FLUSH_MS);
     this.flushTimer.unref?.();
   }
@@ -1236,10 +1257,11 @@ export class ViewerMessageRepository {
           );
           /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
           if (messageAggRows.length > 0) {
-            const aggValues = messageAggRows.map((agg) =>
-              Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date}::timestamptz, ${agg.totalMessages}::integer, ${
-                agg.chatMessages
-              }::integer, ${agg.subscriptions}::integer, ${agg.cheers}::integer, ${agg.giftSubs}::integer, ${agg.raids}::integer, ${agg.totalBits}::integer)`
+            const aggValues = messageAggRows.map(
+              (agg) =>
+                Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date}::timestamptz, ${agg.totalMessages}::integer, ${
+                  agg.chatMessages
+                }::integer, ${agg.subscriptions}::integer, ${agg.cheers}::integer, ${agg.giftSubs}::integer, ${agg.raids}::integer, ${agg.totalBits}::integer)`
             );
 
             await tx.$executeRaw(Prisma.sql`
@@ -1301,8 +1323,9 @@ export class ViewerMessageRepository {
           const dailyRows = Array.from(dailyStatIncrements.values()).sort(byViewerChannelDate);
           /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
           if (dailyRows.length > 0) {
-            const dailyValues = dailyRows.map((daily) =>
-              Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date}::timestamptz, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
+            const dailyValues = dailyRows.map(
+              (daily) =>
+                Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date}::timestamptz, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
             );
 
             await tx.$executeRaw(Prisma.sql`
@@ -1357,10 +1380,11 @@ export class ViewerMessageRepository {
           // 不會自己修正，部署後需跑一次 runLifetimeStatsUpdate(true)（見 README）。
           /* istanbul ignore next - large SQL upsert block is validated via higher-level flush tests */
           if (lifetimeRows.length > 0) {
-            const lifetimeValues = lifetimeRows.map((lifetime) =>
-              Prisma.sql`(${lifetime.viewerId}::text, ${lifetime.channelId}::text, ${lifetime.totalMessages}::integer, ${
-                lifetime.totalChatMessages
-              }::integer, ${lifetime.totalSubscriptions}::integer, ${lifetime.totalCheers}::integer, ${lifetime.totalBits}::integer)`
+            const lifetimeValues = lifetimeRows.map(
+              (lifetime) =>
+                Prisma.sql`(${lifetime.viewerId}::text, ${lifetime.channelId}::text, ${lifetime.totalMessages}::integer, ${
+                  lifetime.totalChatMessages
+                }::integer, ${lifetime.totalSubscriptions}::integer, ${lifetime.totalCheers}::integer, ${lifetime.totalBits}::integer)`
             );
 
             await tx.$executeRaw(Prisma.sql`
@@ -1472,15 +1496,20 @@ export class ViewerMessageRepository {
 
           affectedViewerIds.add(daily.viewerId);
           const perViewer = viewerDeltaMap.get(daily.viewerId) || new Map<string, number>();
-          perViewer.set(daily.channelId, (perViewer.get(daily.channelId) || 0) + daily.messageCount);
+          perViewer.set(
+            daily.channelId,
+            (perViewer.get(daily.channelId) || 0) + daily.messageCount
+          );
           viewerDeltaMap.set(daily.viewerId, perViewer);
         }
 
         for (const [viewerId, perChannel] of viewerDeltaMap.entries()) {
-          const updates = Array.from(perChannel.entries()).map(([channelId, messageCountDelta]) => ({
-            channelId,
-            messageCountDelta,
-          }));
+          const updates = Array.from(perChannel.entries()).map(
+            ([channelId, messageCountDelta]) => ({
+              channelId,
+              messageCountDelta,
+            })
+          );
 
           if (updates.length === 1) {
             webSocketGateway.emitViewerStats(viewerId, updates[0]);
@@ -1493,7 +1522,11 @@ export class ViewerMessageRepository {
           await cacheManager.invalidateTag(`viewer:${viewerId}`);
         }
       } catch (sideEffectError) {
-        logger.error("ViewerMessage", "批次寫入 commit 後副作用失敗（資料已落地，不重排）", sideEffectError);
+        logger.error(
+          "ViewerMessage",
+          "批次寫入 commit 後副作用失敗（資料已落地，不重排）",
+          sideEffectError
+        );
       }
       return true;
     } catch (error) {
@@ -1532,7 +1565,6 @@ export class ViewerMessageRepository {
       return false;
     }
   }
-
 }
 
 export const viewerMessageRepository = new ViewerMessageRepository();

@@ -1,15 +1,15 @@
-import { renderHook, act, waitFor } from '@testing-library/react';
-import { __uiPreferencesTestables, useUiPreferences } from '../useUiPreferences';
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { __uiPreferencesTestables, useUiPreferences } from "../useUiPreferences";
 
-const STORAGE_KEY = 'bmad.streamerDashboard.uiPreferences.v1';
+const STORAGE_KEY = "bmad.streamerDashboard.uiPreferences.v1";
 
-describe('useUiPreferences', () => {
+describe("useUiPreferences", () => {
   beforeEach(() => {
     localStorage.clear();
     jest.clearAllMocks();
   });
 
-  it('should load default preferences when storage is empty', async () => {
+  it("should load default preferences when storage is empty", async () => {
     const { result } = renderHook(() => useUiPreferences());
 
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
@@ -23,7 +23,7 @@ describe('useUiPreferences', () => {
     expect(result.current.visibleCount).toBe(4);
   });
 
-  it('should merge stored preferences and keep defaults for missing fields', async () => {
+  it("should merge stored preferences and keep defaults for missing fields", async () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ showSummaryCards: false, showHeatmapChart: false })
@@ -42,23 +42,23 @@ describe('useUiPreferences', () => {
     expect(result.current.visibleCount).toBe(2);
   });
 
-  it('should persist changes when toggling preferences', async () => {
-    const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
+  it("should persist changes when toggling preferences", async () => {
+    const setItemSpy = jest.spyOn(Storage.prototype, "setItem");
     const { result } = renderHook(() => useUiPreferences());
 
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
 
     act(() => {
-      result.current.togglePreference('showSummaryCards');
+      result.current.togglePreference("showSummaryCards");
     });
 
     await waitFor(() => expect(setItemSpy).toHaveBeenCalled());
 
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     expect(stored.showSummaryCards).toBe(false);
   });
 
-  it('should reset to defaults and update storage', async () => {
+  it("should reset to defaults and update storage", async () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ showSummaryCards: false, showSubscriptionChart: false })
@@ -73,7 +73,7 @@ describe('useUiPreferences', () => {
     });
 
     await waitFor(() => {
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
       expect(stored).toEqual({
         showSummaryCards: true,
         showTimeSeriesChart: true,
@@ -83,12 +83,12 @@ describe('useUiPreferences', () => {
     });
   });
 
-  it('setPreference should set a specific key to a given value', async () => {
+  it("setPreference should set a specific key to a given value", async () => {
     const { result } = renderHook(() => useUiPreferences());
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
 
     act(() => {
-      result.current.setPreference('showSummaryCards', false);
+      result.current.setPreference("showSummaryCards", false);
     });
 
     await waitFor(() => {
@@ -96,7 +96,7 @@ describe('useUiPreferences', () => {
     });
 
     act(() => {
-      result.current.setPreference('showSummaryCards', true);
+      result.current.setPreference("showSummaryCards", true);
     });
 
     await waitFor(() => {
@@ -104,7 +104,7 @@ describe('useUiPreferences', () => {
     });
   });
 
-  it('showAll should set all preferences to true', async () => {
+  it("showAll should set all preferences to true", async () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -136,7 +136,7 @@ describe('useUiPreferences', () => {
     expect(result.current.visibleCount).toBe(4);
   });
 
-  it('hideAll should set all preferences to false', async () => {
+  it("hideAll should set all preferences to false", async () => {
     const { result } = renderHook(() => useUiPreferences());
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
 
@@ -158,9 +158,9 @@ describe('useUiPreferences', () => {
     expect(result.current.visibleCount).toBe(0);
   });
 
-  it('should handle localStorage parse error gracefully', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    localStorage.setItem(STORAGE_KEY, 'invalid-json{{{');
+  it("should handle localStorage parse error gracefully", async () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    localStorage.setItem(STORAGE_KEY, "invalid-json{{{");
 
     const { result } = renderHook(() => useUiPreferences());
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
@@ -176,10 +176,10 @@ describe('useUiPreferences', () => {
     warnSpy.mockRestore();
   });
 
-  it('savePreferences logs warning when localStorage.setItem throws', () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const setItemSpy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota exceeded');
+  it("savePreferences logs warning when localStorage.setItem throws", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const setItemSpy = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota exceeded");
     });
 
     __uiPreferencesTestables.savePreferences({
@@ -194,10 +194,8 @@ describe('useUiPreferences', () => {
     warnSpy.mockRestore();
   });
 
-  it('loadPreferences returns defaults when hasWindow is false', () => {
-    const hasWindowSpy = jest
-      .spyOn(__uiPreferencesTestables, 'hasWindow')
-      .mockReturnValue(false);
+  it("loadPreferences returns defaults when hasWindow is false", () => {
+    const hasWindowSpy = jest.spyOn(__uiPreferencesTestables, "hasWindow").mockReturnValue(false);
 
     expect(__uiPreferencesTestables.loadPreferences()).toEqual({
       showSummaryCards: true,
@@ -209,11 +207,9 @@ describe('useUiPreferences', () => {
     hasWindowSpy.mockRestore();
   });
 
-  it('savePreferences returns early when hasWindow is false', () => {
-    const hasWindowSpy = jest
-      .spyOn(__uiPreferencesTestables, 'hasWindow')
-      .mockReturnValue(false);
-    const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
+  it("savePreferences returns early when hasWindow is false", () => {
+    const hasWindowSpy = jest.spyOn(__uiPreferencesTestables, "hasWindow").mockReturnValue(false);
+    const setItemSpy = jest.spyOn(Storage.prototype, "setItem");
 
     __uiPreferencesTestables.savePreferences({
       showSummaryCards: true,
@@ -225,5 +221,4 @@ describe('useUiPreferences', () => {
     expect(setItemSpy).not.toHaveBeenCalled();
     hasWindowSpy.mockRestore();
   });
-
 });

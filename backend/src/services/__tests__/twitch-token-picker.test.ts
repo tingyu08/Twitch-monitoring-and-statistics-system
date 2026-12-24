@@ -75,10 +75,13 @@ describe("pickActiveStreamerToken (M5/L5)", () => {
       process.env.NODE_ENV = originalNodeEnv;
     });
 
-    it.each([undefined, null, ""])("returns null without querying for streamerId %p", async (id) => {
-      await expect(pickActiveStreamerToken({ streamerId: id })).resolves.toBeNull();
-      expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
-    });
+    it.each([undefined, null, ""])(
+      "returns null without querying for streamerId %p",
+      async (id) => {
+        await expect(pickActiveStreamerToken({ streamerId: id })).resolves.toBeNull();
+        expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
+      }
+    );
 
     it("ignores the dev opt-in in production", async () => {
       process.env.NODE_ENV = "production";

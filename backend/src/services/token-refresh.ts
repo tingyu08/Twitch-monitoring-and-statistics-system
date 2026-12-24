@@ -23,10 +23,7 @@ const twitchClient = new TwitchOAuthClient();
 
 /** True when the error means the refresh token itself is dead. */
 export function isRefreshTokenInvalidError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    error.message.includes("Refresh token is invalid or expired")
-  );
+  return error instanceof Error && error.message.includes("Refresh token is invalid or expired");
 }
 
 /**

@@ -81,9 +81,7 @@ describe("ConsentBanner", () => {
     fireEvent.click(customizeBtn);
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith(
-        "/dashboard/viewer/settings?mode=privacy"
-      );
+      expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer/settings?mode=privacy");
     });
   });
 

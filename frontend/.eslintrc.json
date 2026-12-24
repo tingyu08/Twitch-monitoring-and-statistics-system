@@ -1,8 +1,4 @@
 {
   "extends": "next/core-web-vitals",
-  "ignorePatterns": [
-    "public/sw.js",
-    "public/workbox-*.js",
-    "public/swe-worker-*.js"
-  ]
+  "ignorePatterns": ["public/sw.js", "public/workbox-*.js", "public/swe-worker-*.js"]
 }

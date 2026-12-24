@@ -9,10 +9,7 @@ interface ThemeToggleProps {
   size?: "sm" | "md" | "lg";
 }
 
-export function ThemeToggle({
-  showLabel = false,
-  size = "md",
-}: ThemeToggleProps) {
+export function ThemeToggle({ showLabel = false, size = "md" }: ThemeToggleProps) {
   const t = useTranslations("common");
   const { theme, setTheme, resolvedTheme } = useTheme();
 
@@ -61,11 +58,7 @@ export function ThemeToggle({
 }
 
 // 簡化版：只有單一按鈕切換
-export function ThemeToggleSimple({
-  size = "md",
-}: {
-  size?: "sm" | "md" | "lg";
-}) {
+export function ThemeToggleSimple({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
   const t = useTranslations("common");
   const { resolvedTheme, setTheme } = useTheme();
 
@@ -85,11 +78,7 @@ export function ThemeToggleSimple({
       className="p-2 rounded-lg bg-gray-100 dark:bg-dark-card border border-gray-200 dark:border-dark-border text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-dark-hover transition-colors"
       aria-label={resolvedTheme === "dark" ? t("switchToLight") : t("switchToDark")}
     >
-      {resolvedTheme === "dark" ? (
-        <Sun size={iconSizes[size]} />
-      ) : (
-        <Moon size={iconSizes[size]} />
-      )}
+      {resolvedTheme === "dark" ? <Sun size={iconSizes[size]} /> : <Moon size={iconSizes[size]} />}
     </button>
   );
 }

@@ -1,8 +1,4 @@
-import {
-  staticDataCache,
-  dynamicCache,
-  noCache,
-} from "../cache-control.middleware";
+import { staticDataCache, dynamicCache, noCache } from "../cache-control.middleware";
 
 const makeReqResNext = () => {
   const req: any = {};
@@ -63,7 +59,9 @@ describe("Cache-Control Middleware", () => {
     it("should set no-store headers and call next", () => {
       const { req, res, next, headers } = makeReqResNext();
       noCache(req, res, next);
-      expect(headers["Cache-Control"]).toBe("no-store, no-cache, must-revalidate, proxy-revalidate");
+      expect(headers["Cache-Control"]).toBe(
+        "no-store, no-cache, must-revalidate, proxy-revalidate"
+      );
       expect(headers["Pragma"]).toBe("no-cache");
       expect(headers["Expires"]).toBe("0");
       expect(next).toHaveBeenCalled();

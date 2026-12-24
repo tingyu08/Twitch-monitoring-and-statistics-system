@@ -1,0 +1,26 @@
+# 第 6 輪審查 UC（code review 缺點：相依掃描）：Dependabot 為主、audit workflow 為輔。
+# npm 只需根目錄一筆（workspaces 共用 lockfile）；低頻+合組，避免 lockfile 變更頻繁觸發後端部署。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # major 升級人工評估；playwright 須與 ci.yml e2e 映像同版；
+      # @types/react* 與 handlebars 已由 root overrides 釘死；prettier 升版會改變排版、單獨處理
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@playwright/test"
+      - dependency-name: "@types/react"
+      - dependency-name: "@types/react-dom"
+      - dependency-name: "handlebars"
+      - dependency-name: "prettier"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

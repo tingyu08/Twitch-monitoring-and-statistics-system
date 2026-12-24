@@ -4,7 +4,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-
 // Mock AuthContext
 const mockUseAuthSession = jest.fn();
 jest.mock("@/features/auth/AuthContext", () => ({
@@ -159,7 +158,6 @@ describe("LandingPage", () => {
   });
 
   it("點擊登入時先補撤銷 logout_pending 再導向登入頁 (TG)", async () => {
-
     mockUseAuthSession.mockReturnValue({
       user: null,
       loading: false,

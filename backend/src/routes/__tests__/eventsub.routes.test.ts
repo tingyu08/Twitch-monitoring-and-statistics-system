@@ -133,13 +133,15 @@ describe("EventSub Routes", () => {
     rawApp.use("/eventsub", eventSubRoutes);
 
     let capturedRawBody: unknown;
-    (verifyEventSubSignature as jest.Mock).mockImplementationOnce((req: any, _res: any, next: any) => {
-      // 第 3 輪審查 L2：以前這個案例沒有真的檢查 rawBody；現在斷言 router 層
-      // 的 json({ verify }) 確實把原始 body 存進 req.rawBody。
-      capturedRawBody = req.rawBody;
-      req.eventsubMessageType = "webhook_callback_verification";
-      next();
-    });
+    (verifyEventSubSignature as jest.Mock).mockImplementationOnce(
+      (req: any, _res: any, next: any) => {
+        // 第 3 輪審查 L2：以前這個案例沒有真的檢查 rawBody；現在斷言 router 層
+        // 的 json({ verify }) 確實把原始 body 存進 req.rawBody。
+        capturedRawBody = req.rawBody;
+        req.eventsubMessageType = "webhook_callback_verification";
+        next();
+      }
+    );
 
     const res = await request(rawApp)
       .post("/eventsub/callback")

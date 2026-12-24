@@ -33,7 +33,10 @@ export class PrivacyConsentService {
    * 為觀眾建立預設的隱私同意設定
    * 首次登入時呼叫，所有收集項目預設為啟用 (Opt-Out 模式)
    */
-  async createDefaultConsent(viewerId: string, client: Prisma.TransactionClient | typeof prisma = prisma): Promise<ViewerPrivacyConsent> {
+  async createDefaultConsent(
+    viewerId: string,
+    client: Prisma.TransactionClient | typeof prisma = prisma
+  ): Promise<ViewerPrivacyConsent> {
     // 第 6 輪審查 AX：upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
     // update:{} 不動既有 collect* 設定。
     try {

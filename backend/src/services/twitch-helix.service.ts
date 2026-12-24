@@ -173,7 +173,11 @@ class TwurpleHelixService {
   async getUserByLogin(login: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();
-      const user = await withTimeout(api.users.getUserByName(login), 15000, "Helix getUserByName timed out");
+      const user = await withTimeout(
+        api.users.getUserByName(login),
+        15000,
+        "Helix getUserByName timed out"
+      );
       if (!user) return null;
 
       return {
@@ -199,7 +203,11 @@ class TwurpleHelixService {
   async getUserById(id: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();
-      const user = await withTimeout(api.users.getUserById(id), 15000, "Helix getUserById timed out");
+      const user = await withTimeout(
+        api.users.getUserById(id),
+        15000,
+        "Helix getUserById timed out"
+      );
       if (!user) return null;
 
       return {
@@ -245,7 +253,10 @@ class TwurpleHelixService {
         }
       }
       if (failedBatches > 0) {
-        logger.warn("Twurple Helix", `getUsersByIds ${failedBatches} 批失敗，回傳其餘 ${users.length} 位`);
+        logger.warn(
+          "Twurple Helix",
+          `getUsersByIds ${failedBatches} 批失敗，回傳其餘 ${users.length} 位`
+        );
       }
 
       return users.map((user) => ({
@@ -273,7 +284,11 @@ class TwurpleHelixService {
   async getChannelInfo(broadcasterId: string): Promise<TwitchChannel | null> {
     try {
       const api = await this.getApiClient();
-      const channel = await withTimeout(api.channels.getChannelInfoById(broadcasterId), 15000, "Helix getChannelInfoById timed out");
+      const channel = await withTimeout(
+        api.channels.getChannelInfoById(broadcasterId),
+        15000,
+        "Helix getChannelInfoById timed out"
+      );
       if (!channel) return null;
 
       return {
@@ -300,7 +315,11 @@ class TwurpleHelixService {
   async getStream(userId: string): Promise<TwitchStream | null> {
     try {
       const api = await this.getApiClient();
-      const stream = await withTimeout(api.streams.getStreamByUserId(userId), 15000, "Helix getStreamByUserId timed out");
+      const stream = await withTimeout(
+        api.streams.getStreamByUserId(userId),
+        15000,
+        "Helix getStreamByUserId timed out"
+      );
       if (!stream) return null;
 
       return {
@@ -382,7 +401,11 @@ class TwurpleHelixService {
   async getFollowerCount(broadcasterId: string): Promise<number> {
     try {
       const api = await this.getApiClient();
-      const result = await withTimeout(api.channels.getChannelFollowerCount(broadcasterId), 15000, "Helix getChannelFollowerCount timed out");
+      const result = await withTimeout(
+        api.channels.getChannelFollowerCount(broadcasterId),
+        15000,
+        "Helix getChannelFollowerCount timed out"
+      );
       return result;
     } catch (error) {
       // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
@@ -457,7 +480,10 @@ class TwurpleHelixService {
             if (updated.count === 0) {
               // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token 並清快取 client
               this.userApiClients.delete(cacheKey);
-              await revokePlainTokensBestEffort(newTokenData.accessToken, newTokenData.refreshToken);
+              await revokePlainTokensBestEffort(
+                newTokenData.accessToken,
+                newTokenData.refreshToken
+              );
             }
           } catch (dbError) {
             logger.error("Twurple Helix", `Token 刷新後更新資料庫失敗`, dbError);
@@ -491,11 +517,7 @@ class TwurpleHelixService {
             `Token 刷新 auth 失敗，已標記為 invalid（TokenID: ${tokenInfo.tokenId}）`
           );
         } catch (dbError) {
-          logger.error(
-            "Twurple Helix",
-            `標記 token ${tokenInfo.tokenId} 為 invalid 失敗`,
-            dbError
-          );
+          logger.error("Twurple Helix", `標記 token ${tokenInfo.tokenId} 為 invalid 失敗`, dbError);
         }
       });
 
@@ -505,16 +527,16 @@ class TwurpleHelixService {
       try {
         await withTimeout(
           authProvider.addUserForToken(
-          {
-            accessToken: tokenInfo.accessToken,
-            refreshToken: tokenInfo.refreshToken,
-            expiresIn: tokenInfo.expiresAt
-              ? Math.floor((tokenInfo.expiresAt.getTime() - Date.now()) / 1000)
-              : null,
-            obtainmentTimestamp: Date.now(),
-          },
-          ["user:read:follows"]
-        ),
+            {
+              accessToken: tokenInfo.accessToken,
+              refreshToken: tokenInfo.refreshToken,
+              expiresIn: tokenInfo.expiresAt
+                ? Math.floor((tokenInfo.expiresAt.getTime() - Date.now()) / 1000)
+                : null,
+              obtainmentTimestamp: Date.now(),
+            },
+            ["user:read:follows"]
+          ),
           15000,
           "Helix addUserForToken timed out"
         );

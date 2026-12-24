@@ -54,7 +54,10 @@ export class ChatListenerManager {
     const key = channelName.toLowerCase().replace(/^#/, "");
     const prev = this.channelOps.get(key) ?? Promise.resolve();
     const run = prev.then(op, op);
-    const tracked: Promise<void> = run.then((): void => undefined, (): void => undefined);
+    const tracked: Promise<void> = run.then(
+      (): void => undefined,
+      (): void => undefined
+    );
     this.channelOps.set(key, tracked);
     void tracked.finally(() => {
       if (this.channelOps.get(key) === tracked) this.channelOps.delete(key);
@@ -178,8 +181,7 @@ export class ChatListenerManager {
         const joinedChannels = new Set(twurpleChatService.getStatus().channels);
         if (!joinedChannels.has(normalizedName)) {
           // MA：rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
-          const wasHeld =
-            ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
+          const wasHeld = ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
           if (
             ENABLE_DISTRIBUTED_MODE &&
             !(await distributedCoordinator.tryAcquireChannel(normalizedName))
@@ -273,9 +275,7 @@ export class ChatListenerManager {
    * 停止監聽頻道
    */
   public async stopListening(channelName: string): Promise<void> {
-    return this.serializeChannelOp(channelName, () =>
-      this.stopListeningInner(channelName)
-    );
+    return this.serializeChannelOp(channelName, () => this.stopListeningInner(channelName));
   }
 
   /**
@@ -432,9 +432,7 @@ export class ChatListenerManager {
               logger.info("ListenerManager", `已自動停止非活躍頻道：${name}`);
             }
           })
-          .catch((error) =>
-            logger.error("ListenerManager", `停止頻道失敗：${name}`, error)
-          );
+          .catch((error) => logger.error("ListenerManager", `停止頻道失敗：${name}`, error));
       }
 
       if (channelsToRemove.length > 0) {

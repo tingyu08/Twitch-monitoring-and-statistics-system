@@ -41,9 +41,7 @@ describe("migration-guard (QA)", () => {
     const client = {
       $queryRaw: jest.fn().mockResolvedValue([{ migration_name: "20260101_a" }]),
     };
-    await expect(getPendingMigrations(client as never, dir)).resolves.toEqual([
-      "20260102_b",
-    ]);
+    await expect(getPendingMigrations(client as never, dir)).resolves.toEqual(["20260102_b"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

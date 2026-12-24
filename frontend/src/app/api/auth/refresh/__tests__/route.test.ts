@@ -1,11 +1,13 @@
 // 第 6 輪審查 BX：上游失敗要留 server log，但不能記 cookie/body。
 jest.mock("next/server", () => ({
   NextResponse: {
-    json: jest.fn((body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
-      body,
-      status: init?.status ?? 200,
-      headers: init?.headers,
-    })),
+    json: jest.fn(
+      (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
+        body,
+        status: init?.status ?? 200,
+        headers: init?.headers,
+      })
+    ),
   },
 }));
 

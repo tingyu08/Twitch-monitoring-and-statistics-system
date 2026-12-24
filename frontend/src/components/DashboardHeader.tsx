@@ -52,10 +52,11 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                 type="button"
                 onClick={() => !isViewer && router.push(`/${currentLocale}/dashboard/viewer`)}
                 onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/viewer`)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${isViewer
-                  ? "bg-purple-600 text-white shadow-sm cursor-default"
-                  : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
-                  }`}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+                  isViewer
+                    ? "bg-purple-600 text-white shadow-sm cursor-default"
+                    : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
+                }`}
               >
                 {t("viewer.roleViewer")}
               </button>
@@ -63,10 +64,11 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                 type="button"
                 onClick={() => !isStreamer && router.push(`/${currentLocale}/dashboard/streamer`)}
                 onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/streamer`)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${isStreamer
-                  ? "bg-purple-600 text-white shadow-sm cursor-default"
-                  : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
-                  }`}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+                  isStreamer
+                    ? "bg-purple-600 text-white shadow-sm cursor-default"
+                    : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
+                }`}
               >
                 {t("viewer.roleStreamer")}
               </button>
@@ -106,10 +108,11 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                     setMobileMenuOpen(false);
                   }}
                   onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/viewer`)}
-                  className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${isViewer
-                    ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
-                    : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
-                    }`}
+                  className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+                    isViewer
+                      ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
+                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
+                  }`}
                 >
                   <User size={18} />
                   <span>{t("nav.viewerDashboard")}</span>
@@ -126,10 +129,11 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                     setMobileMenuOpen(false);
                   }}
                   onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/streamer`)}
-                  className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${isStreamer
-                    ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
-                    : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
-                    }`}
+                  className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+                    isStreamer
+                      ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
+                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
+                  }`}
                 >
                   <LayoutDashboard size={18} />
                   <span>{t("nav.streamerDashboard")}</span>

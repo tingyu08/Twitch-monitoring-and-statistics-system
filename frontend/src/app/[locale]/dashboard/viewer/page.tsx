@@ -26,8 +26,6 @@ import {
 // 每頁顯示的頻道數量
 const CHANNELS_PER_PAGE = 24;
 
-
-
 export default function ViewerDashboardPage() {
   const t = useTranslations();
   const locale = useLocale();
@@ -318,9 +316,12 @@ export default function ViewerDashboardPage() {
     };
   }, [leaveChannel]);
 
-  const handleChannelClick = useCallback((channelId: string) => {
-    router.push(`/dashboard/viewer/${channelId}`);
-  }, [router]);
+  const handleChannelClick = useCallback(
+    (channelId: string) => {
+      router.push(`/dashboard/viewer/${channelId}`);
+    },
+    [router]
+  );
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
@@ -497,7 +498,12 @@ export default function ViewerDashboardPage() {
           <>
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               {currentPageChannels.map((channel) => (
-                <ViewerChannelCard key={channel.id} channel={channel} t={t} onOpen={handleChannelClick} />
+                <ViewerChannelCard
+                  key={channel.id}
+                  channel={channel}
+                  t={t}
+                  onOpen={handleChannelClick}
+                />
               ))}
             </div>
 

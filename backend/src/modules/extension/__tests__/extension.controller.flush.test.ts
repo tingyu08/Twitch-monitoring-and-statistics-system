@@ -416,6 +416,6 @@ describe("extension.controller flush – low cache limits", () => {
       makeReq({ extensionUser: { viewerId: "viewer-bufhit2" }, body: payload }),
       res2
     );
-    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+    expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 });

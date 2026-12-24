@@ -32,10 +32,12 @@ jest.mock("../../../services/data-export.service", () => ({
 // Mock Prisma
 jest.mock("../../../db/prisma", () => ({
   prisma: {
-    $transaction: jest.fn(async (cb: any) => cb({
-      viewer: { update: jest.fn() },
-      privacyAuditLog: { create: jest.fn() },
-    })),
+    $transaction: jest.fn(async (cb: any) =>
+      cb({
+        viewer: { update: jest.fn() },
+        privacyAuditLog: { create: jest.fn() },
+      })
+    ),
     viewer: {
       findUnique: jest.fn(),
       update: jest.fn(),

@@ -109,80 +109,88 @@ router.post("/recover-invalid", async (_req: Request, res: Response) => {
  * POST /api/admin/tokens/:tokenId/validate
  * 驗證單個 Token
  */
-router.post("/:tokenId/validate", validateRequest(schemas.validateTokenSchema), async (req: Request, res: Response) => {
-  try {
-    const tokenId = getSingleStringValue(req.params.tokenId);
+router.post(
+  "/:tokenId/validate",
+  validateRequest(schemas.validateTokenSchema),
+  async (req: Request, res: Response) => {
+    try {
+      const tokenId = getSingleStringValue(req.params.tokenId);
 
-    if (!tokenId) {
-      return res.status(400).json({ success: false, error: "tokenId is required" });
+      if (!tokenId) {
+        return res.status(400).json({ success: false, error: "tokenId is required" });
+      }
+
+      const result = await validateSingleToken(tokenId);
+
+      // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
+      if (result.notFound) {
+        return res.status(404).json({ success: false, error: "Token not found" });
+      }
+
+      res.json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      logger.error("Token Admin", `Failed to validate token ${req.params.tokenId}`, error);
+      res.status(500).json({
+        success: false,
+        error: "Failed to validate token",
+      });
     }
-
-    const result = await validateSingleToken(tokenId);
-
-    // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
-    if (result.notFound) {
-      return res.status(404).json({ success: false, error: "Token not found" });
-    }
-
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    logger.error("Token Admin", `Failed to validate token ${req.params.tokenId}`, error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to validate token",
-    });
   }
-});
+);
 
 /**
  * PATCH /api/admin/tokens/:tokenId/status
  * 手動更新 Token 狀態
  */
-router.patch("/:tokenId/status", validateRequest(schemas.updateTokenStatusSchema), async (req: Request, res: Response) => {
-  try {
-    const tokenId = getSingleStringValue(req.params.tokenId);
-    const { status, reason } = req.body;
+router.patch(
+  "/:tokenId/status",
+  validateRequest(schemas.updateTokenStatusSchema),
+  async (req: Request, res: Response) => {
+    try {
+      const tokenId = getSingleStringValue(req.params.tokenId);
+      const { status, reason } = req.body;
 
-    if (!tokenId) {
-      return res.status(400).json({ success: false, error: "tokenId is required" });
-    }
+      if (!tokenId) {
+        return res.status(400).json({ success: false, error: "tokenId is required" });
+      }
 
-    // 驗證狀態值
-    const validStatuses: TokenStatusType[] = [
-      TokenStatus.ACTIVE,
-      TokenStatus.EXPIRED,
-      TokenStatus.REVOKED,
-      TokenStatus.INVALID,
-    ];
+      // 驗證狀態值
+      const validStatuses: TokenStatusType[] = [
+        TokenStatus.ACTIVE,
+        TokenStatus.EXPIRED,
+        TokenStatus.REVOKED,
+        TokenStatus.INVALID,
+      ];
 
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
+        });
+      }
+
+      await tokenValidationService.markTokenStatus(tokenId, status, reason);
+
+      res.json({
+        success: true,
+        message: `Token ${tokenId} status updated to ${status}`,
+      });
+    } catch (error) {
+      // 第 6 輪審查 HL：tokenId 不存在是客戶端錯誤，回 404 不誤報 500
+      if ((error as { code?: string })?.code === "P2025") {
+        return res.status(404).json({ success: false, error: "Token not found" });
+      }
+      logger.error("Token Admin", `Failed to update token status`, error);
+      res.status(500).json({
         success: false,
-        error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
+        error: "Failed to update token status",
       });
     }
-
-    await tokenValidationService.markTokenStatus(tokenId, status, reason);
-
-    res.json({
-      success: true,
-      message: `Token ${tokenId} status updated to ${status}`,
-    });
-  } catch (error) {
-    // 第 6 輪審查 HL：tokenId 不存在是客戶端錯誤，回 404 不誤報 500
-    if ((error as { code?: string })?.code === "P2025") {
-      return res.status(404).json({ success: false, error: "Token not found" });
-    }
-    logger.error("Token Admin", `Failed to update token status`, error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to update token status",
-    });
   }
-});
+);
 
 /**
  * GET /api/admin/tokens/last-validation

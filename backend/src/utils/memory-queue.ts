@@ -198,9 +198,12 @@ export class MemoryQueue<T = unknown> {
             await this.persistOverflowJob(retryJob);
           } else {
             void this.persistOverflowJob(retryJob).catch((err) =>
-              logger.warn("MemoryQueue", `persistOverflowJob failed for retry job ${retryJob.id}`, err)
+              logger.warn(
+                "MemoryQueue",
+                `persistOverflowJob failed for retry job ${retryJob.id}`,
+                err
+              )
             );
-
           }
         } else {
           logger.warn("MemoryQueue", `Retry queue full, dropping job ${retryJob.id}`);
@@ -296,7 +299,9 @@ export class MemoryQueue<T = unknown> {
     }
   }
 
-  private async acquireOverflowLock(lockPath: string): Promise<Awaited<ReturnType<typeof open>> | null> {
+  private async acquireOverflowLock(
+    lockPath: string
+  ): Promise<Awaited<ReturnType<typeof open>> | null> {
     for (let attempt = 1; attempt <= OVERFLOW_LOCK_MAX_ATTEMPTS; attempt += 1) {
       try {
         return await open(lockPath, "wx");
@@ -436,7 +441,10 @@ export class MemoryQueue<T = unknown> {
     }
   }
 
-  private async writeOverflowLine(stream: ReturnType<typeof createWriteStream>, line: string): Promise<void> {
+  private async writeOverflowLine(
+    stream: ReturnType<typeof createWriteStream>,
+    line: string
+  ): Promise<void> {
     if (stream.write(`${line}\n`)) {
       return;
     }
@@ -567,7 +575,10 @@ export class MemoryQueue<T = unknown> {
         );
         this.scheduleRetry(job);
       } else {
-        logger.error("MemoryQueue", `Job ${job.id} failed after ${this.maxRetries} retries. Giving up.`);
+        logger.error(
+          "MemoryQueue",
+          `Job ${job.id} failed after ${this.maxRetries} retries. Giving up.`
+        );
       }
     }
   }

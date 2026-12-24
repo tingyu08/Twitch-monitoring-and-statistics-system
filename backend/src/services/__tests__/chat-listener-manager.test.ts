@@ -72,8 +72,9 @@ describe("ChatListenerManager", () => {
       let freshManager: InstanceType<typeof ChatListenerManager> | undefined;
       let freshCoordinator: typeof distributedCoordinator | undefined;
       jest.isolateModules(() => {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const freshModule = require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+        const freshModule =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../chat-listener-manager") as typeof import("../chat-listener-manager");
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         freshCoordinator = require("../distributed-coordinator").distributedCoordinator;
         freshManager = new freshModule.ChatListenerManager();
@@ -104,10 +105,12 @@ describe("ChatListenerManager", () => {
       let freshCoordinatorModule: typeof import("../distributed-coordinator") | undefined;
 
       jest.isolateModules(() => {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const freshModule = require("../chat-listener-manager") as typeof import("../chat-listener-manager");
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        freshCoordinatorModule = require("../distributed-coordinator") as typeof import("../distributed-coordinator");
+        const freshModule =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+        freshCoordinatorModule =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../distributed-coordinator") as typeof import("../distributed-coordinator");
         ChatListenerManagerCtor = freshModule.ChatListenerManager;
       });
 
@@ -132,7 +135,10 @@ describe("ChatListenerManager", () => {
   });
 
   it("requestListen updates existing channel info", async () => {
-    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({ connected: true, channels: ["demo"] });
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({
+      connected: true,
+      channels: ["demo"],
+    });
     await manager.requestListen("demo", { priority: 1, isLive: true });
     const ok = await manager.requestListen("#Demo", { priority: 5, isLive: false });
 
@@ -145,7 +151,10 @@ describe("ChatListenerManager", () => {
   });
 
   it("requestListen keeps existing values when update options are omitted", async () => {
-    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({ connected: true, channels: ["demo"] });
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({
+      connected: true,
+      channels: ["demo"],
+    });
     await manager.requestListen("demo", { priority: 3, isLive: true });
 
     const ok = await manager.requestListen("demo");
@@ -222,7 +231,10 @@ describe("ChatListenerManager", () => {
     }
     let resolveJoin: (v: boolean) => void = () => undefined;
     (twurpleChatService.joinChannel as jest.Mock).mockImplementation(
-      () => new Promise<boolean>((resolve) => { resolveJoin = resolve; })
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveJoin = resolve;
+        })
     );
 
     const first = manager.requestListen("first-new", { isLive: true });
@@ -243,10 +255,7 @@ describe("ChatListenerManager", () => {
     const ok = await manager.requestListen("demo");
 
     expect(ok).toBe(false);
-    expect(logger.warn).toHaveBeenCalledWith(
-      "ListenerManager",
-      "加入頻道未成功：demo"
-    );
+    expect(logger.warn).toHaveBeenCalledWith("ListenerManager", "加入頻道未成功：demo");
   });
 
   it("requestListen re-joins tracked channel when chat service lost subscription", async () => {
@@ -329,7 +338,10 @@ describe("ChatListenerManager", () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(twurpleChatService.leaveChannel).toHaveBeenCalledWith("offline-old");
-    expect(logger.info).toHaveBeenCalledWith("ListenerManager", "已自動停止非活躍頻道：offline-old");
+    expect(logger.info).toHaveBeenCalledWith(
+      "ListenerManager",
+      "已自動停止非活躍頻道：offline-old"
+    );
     expect(logger.info).toHaveBeenCalledWith("ListenerManager", "健康檢查：已移除 1 個非活躍頻道");
   });
 
@@ -365,7 +377,10 @@ describe("ChatListenerManager", () => {
   it("stop queued during pending join still leaves channel (HW/IB)", async () => {
     let resolveJoin: (v: boolean) => void = () => undefined;
     (twurpleChatService.joinChannel as jest.Mock).mockImplementationOnce(
-      () => new Promise<boolean>((resolve) => { resolveJoin = resolve; })
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveJoin = resolve;
+        })
     );
 
     const listenPromise = manager.requestListen("race-chan", { isLive: true });
@@ -437,7 +452,10 @@ describe("ChatListenerManager", () => {
     (twurpleChatService.getStatus as jest.Mock).mockReturnValueOnce({ connected: false });
     expect(manager.getHealthStatus().status).toBe("unhealthy");
 
-    (twurpleChatService.getStatus as jest.Mock).mockReturnValueOnce({ connected: true, channels: [] });
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValueOnce({
+      connected: true,
+      channels: [],
+    });
     for (let i = 0; i < 71; i += 1) {
       (manager as any).channels.set(`d${i}`, {
         channelName: `d${i}`,
@@ -452,7 +470,10 @@ describe("ChatListenerManager", () => {
 
   it("returns healthy status when connected and listener count is below threshold", async () => {
     await manager.requestListen("healthy-channel", { isLive: true });
-    (twurpleChatService.getStatus as jest.Mock).mockReturnValueOnce({ connected: true, channels: [] });
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValueOnce({
+      connected: true,
+      channels: [],
+    });
 
     const health = manager.getHealthStatus();
 
@@ -469,8 +490,9 @@ describe("ChatListenerManager", () => {
       let ChatListenerManagerCtor: typeof ChatListenerManager | undefined;
 
       jest.isolateModules(() => {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const freshModule = require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+        const freshModule =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../chat-listener-manager") as typeof import("../chat-listener-manager");
         ChatListenerManagerCtor = freshModule.ChatListenerManager;
       });
 

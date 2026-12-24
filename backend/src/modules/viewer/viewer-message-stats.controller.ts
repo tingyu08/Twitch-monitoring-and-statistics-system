@@ -40,8 +40,7 @@ export class ViewerMessageStatsController {
       const now = new Date();
       const effectiveEnd =
         parsedEnd ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-      const effectiveStart =
-        parsedStart ?? new Date(effectiveEnd.getTime() - 30 * 86400000);
+      const effectiveStart = parsedStart ?? new Date(effectiveEnd.getTime() - 30 * 86400000);
       if (effectiveStart > effectiveEnd) {
         return res.status(400).json({ error: "startDate must be before endDate" });
       }

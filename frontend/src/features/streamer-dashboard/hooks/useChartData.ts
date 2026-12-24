@@ -1,15 +1,25 @@
 /**
  * Chart Data Hooks using SWR
- * 
+ *
  * 使用 SWR 管理圖表資料獲取、快取和重新驗證
  */
 
-import useSWR from 'swr';
-import { getStreamerTimeSeries, getStreamerHeatmap, getStreamerSubscriptionTrend } from '@/lib/api/streamer';
-import type { TimeSeriesDataPoint, HeatmapCell, HeatmapResponse, SubscriptionTrendResponse, SubscriptionDataPoint } from '@/lib/api/streamer';
-import { chartLogger } from '@/lib/logger';
+import useSWR from "swr";
+import {
+  getStreamerTimeSeries,
+  getStreamerHeatmap,
+  getStreamerSubscriptionTrend,
+} from "@/lib/api/streamer";
+import type {
+  TimeSeriesDataPoint,
+  HeatmapCell,
+  HeatmapResponse,
+  SubscriptionTrendResponse,
+  SubscriptionDataPoint,
+} from "@/lib/api/streamer";
+import { chartLogger } from "@/lib/logger";
 
-export type ChartRange = '7d' | '30d' | '90d';
+export type ChartRange = "7d" | "30d" | "90d";
 
 // 第 6 輪審查 HX：bootstrap 以 mutate(key, data, false) 預填不會寫入
 // SWR 的 FETCH 時間戳，dedupingInterval 擋不到掛載重驗證，預填等於
@@ -44,7 +54,7 @@ const chartOnErrorRetry: ChartErrorRetry = (error, _key, _config, revalidate, op
   if (retryCount > 3) return;
   const delay =
     status === 429
-      ? typeof retryAfterMs === 'number' && retryAfterMs > 0
+      ? typeof retryAfterMs === "number" && retryAfterMs > 0
         ? retryAfterMs
         : 60_000
       : Math.min(5_000 * 2 ** (retryCount - 1), 30_000);
@@ -56,17 +66,21 @@ function shouldRevalidateIfStale(key: string | null): boolean {
   const seededAt = bootstrapSeededAt.get(key);
   return !(seededAt !== undefined && Date.now() - seededAt < 30_000);
 }
-export type ChartGranularity = 'day' | 'week';
+export type ChartGranularity = "day" | "week";
 
 /**
  * 使用 SWR 獲取時間序列資料
  */
-export function useTimeSeriesData(range: ChartRange, granularity: ChartGranularity, enabled = true) {
+export function useTimeSeriesData(
+  range: ChartRange,
+  granularity: ChartGranularity,
+  enabled = true
+) {
   const key = enabled ? `/api/streamer/time-series/${range}/${granularity}` : null;
   const { data, error, isLoading, mutate } = useSWR<TimeSeriesDataPoint[]>(
     key,
     async () => {
-      chartLogger.debug('Fetching time series data', { range, granularity });
+      chartLogger.debug("Fetching time series data", { range, granularity });
       const response = await getStreamerTimeSeries(range, granularity);
       return response.data;
     },
@@ -97,7 +111,7 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
   const { data, error, isLoading, mutate } = useSWR<HeatmapResponse>(
     key,
     async () => {
-      chartLogger.debug('Fetching heatmap data', { range });
+      chartLogger.debug("Fetching heatmap data", { range });
       const response = await getStreamerHeatmap(range);
       return response;
     },
@@ -130,7 +144,7 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
   const { data, error, isLoading, mutate } = useSWR<SubscriptionTrendResponse>(
     key,
     async () => {
-      chartLogger.debug('Fetching subscription trend data', { range });
+      chartLogger.debug("Fetching subscription trend data", { range });
       const response = await getStreamerSubscriptionTrend(range);
       return response;
     },

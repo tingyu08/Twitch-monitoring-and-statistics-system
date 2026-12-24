@@ -47,12 +47,13 @@ export async function retryDatabaseOperation<T>(
 
       // 如果不應該重試，或已達到最大重試次數，直接拋出錯誤
       if (!opts.shouldRetry(error) || attempt === opts.maxRetries) {
-        if (!opts.silent) logger.warn(
-          "DB Retry",
-          `資料庫操作重試失敗 (attempt ${attempt + 1}/${opts.maxRetries + 1})，放棄重試: ${
-            error instanceof Error ? error.message.substring(0, 120) : String(error)
-          }`
-        );
+        if (!opts.silent)
+          logger.warn(
+            "DB Retry",
+            `資料庫操作重試失敗 (attempt ${attempt + 1}/${opts.maxRetries + 1})，放棄重試: ${
+              error instanceof Error ? error.message.substring(0, 120) : String(error)
+            }`
+          );
         throw error;
       }
 
@@ -78,6 +79,5 @@ export async function retryDatabaseOperation<T>(
   // 理論上不會執行到這裡，但為了 TypeScript 類型安全
   throw lastError;
 }
-
 
 // 第 6 輪審查 HT：移除未使用的 batchOperation。

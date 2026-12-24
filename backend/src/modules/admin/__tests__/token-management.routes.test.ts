@@ -11,9 +11,9 @@ jest.mock("../../../services/token-validation.service", () => ({
       stillInvalid: 0,
       skipped: 0,
     }),
-    getTokensNeedingRefresh: jest.fn().mockResolvedValue([
-      { id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" },
-    ]),
+    getTokensNeedingRefresh: jest
+      .fn()
+      .mockResolvedValue([{ id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" }]),
     getTokenStats: jest.fn().mockResolvedValue({ active: 10, expired: 2 }),
   },
   TokenStatus: {
@@ -70,12 +70,16 @@ describe("token-management.routes", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (validateTokensJob as jest.Mock).mockResolvedValue({
-      success: true, durationMs: 123,
-      stats: { total: 10, valid: 8, invalid: 2 }, errors: [],
+      success: true,
+      durationMs: 123,
+      stats: { total: 10, valid: 8, invalid: 2 },
+      errors: [],
     });
     (getLastRunResult as jest.Mock).mockReturnValue(null);
     (validateSingleToken as jest.Mock).mockResolvedValue({
-      isValid: true, status: "active", message: "Token is valid",
+      isValid: true,
+      status: "active",
+      message: "Token is valid",
     });
     (tokenValidationService.getTokensNeedingRefresh as jest.Mock).mockResolvedValue([
       { id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" },
@@ -118,7 +122,8 @@ describe("token-management.routes", () => {
 
     it("returns success:false when job result has success=false", async () => {
       (validateTokensJob as jest.Mock).mockResolvedValue({
-        success: false, durationMs: 50,
+        success: false,
+        durationMs: 50,
         stats: { total: 0, valid: 0, invalid: 0 },
         errors: ["err1", "err2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "e10", "e11"],
       });
@@ -215,7 +220,9 @@ describe("token-management.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(tokenValidationService.markTokenStatus).toHaveBeenCalledWith(
-        validId, "expired", "manual"
+        validId,
+        "expired",
+        "manual"
       );
     });
 

@@ -215,7 +215,9 @@ class BullMQDataExportQueueAdapter implements DataExportQueueAdapter {
       .filter((v): v is number => typeof v === "number");
 
     const avgCompletedMs =
-      durations.length > 0 ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0;
+      durations.length > 0
+        ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+        : 0;
     const p95CompletedMs = durations.length > 0 ? Math.round(percentile(durations, 0.95)) : 0;
     const completedCount = counts.completed || 0;
     const failedCount = counts.failed || 0;

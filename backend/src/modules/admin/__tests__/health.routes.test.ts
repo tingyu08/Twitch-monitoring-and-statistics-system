@@ -7,7 +7,12 @@ jest.mock("../../../services/chat-listener-manager", () => ({
     getHealthStatus: jest.fn().mockReturnValue({ status: "healthy" }),
     getStats: jest.fn().mockReturnValue({ activeListeners: 2, totalMessages: 100 }),
     getChannels: jest.fn().mockReturnValue([
-      { channelName: "testchan", isLive: true, priority: 1, lastActivity: new Date().toISOString() },
+      {
+        channelName: "testchan",
+        isLive: true,
+        priority: 1,
+        lastActivity: new Date().toISOString(),
+      },
     ]),
   },
 }));
@@ -39,9 +44,7 @@ jest.mock("../../../utils/cache-manager", () => ({
 // 第 2 輪審查 L1：/detailed、/listeners、/distributed 已加 auth；既有功能測試
 // 把兩個 middleware mock 成直接放行，接線（401/403/200）另見 health.routes.auth.test.ts。
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () =>
-    (_req: Request, _res: Response, next: NextFunction) =>
-      next(),
+  requireAuth: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   requireAdmin: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
@@ -78,9 +81,17 @@ describe("health.routes", () => {
     // Restore all mock implementations (clearAllMocks does not reset mockImplementation)
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ "1": 1 }]);
     (chatListenerManager.getHealthStatus as jest.Mock).mockReturnValue({ status: "healthy" });
-    (chatListenerManager.getStats as jest.Mock).mockReturnValue({ activeListeners: 2, totalMessages: 100 });
+    (chatListenerManager.getStats as jest.Mock).mockReturnValue({
+      activeListeners: 2,
+      totalMessages: 100,
+    });
     (chatListenerManager.getChannels as jest.Mock).mockReturnValue([
-      { channelName: "testchan", isLive: true, priority: 1, lastActivity: new Date().toISOString() },
+      {
+        channelName: "testchan",
+        isLive: true,
+        priority: 1,
+        lastActivity: new Date().toISOString(),
+      },
     ]);
     process.env.ENABLE_DISTRIBUTED_MODE = originalDistributedMode;
     resetStartupStateForTests();
@@ -215,12 +226,15 @@ describe("health.routes", () => {
       jest.spyOn(Date, "now").mockReturnValue(origNow() + 60 * 1000);
       (prisma.$queryRaw as jest.Mock).mockImplementation(() => new Promise(() => undefined));
 
-      const rootLayer = (healthRoutes as unknown as { stack: Array<{ route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> } }> }).stack.find(
-        (layer) => layer.route?.path === "/"
-      );
+      const rootLayer = (
+        healthRoutes as unknown as {
+          stack: Array<{
+            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+          }>;
+        }
+      ).stack.find((layer) => layer.route?.path === "/");
       const handler = rootLayer?.route?.stack?.[0]?.handle as
-        | ((req: Request, res: Response) => Promise<void>)
-        | undefined;
+        ((req: Request, res: Response) => Promise<void>) | undefined;
 
       const res = {
         status: jest.fn().mockReturnThis(),
@@ -234,9 +248,9 @@ describe("health.routes", () => {
       jest.spyOn(Date, "now").mockRestore();
       jest.useRealTimers();
 
-      expect((res.status as jest.Mock)).toHaveBeenCalledWith(503);
+      expect(res.status as jest.Mock).toHaveBeenCalledWith(503);
       // 第 2 輪審查 L1：不回傳 error.message，固定回 Database connection failed。
-      expect((res.json as jest.Mock)).toHaveBeenCalledWith(
+      expect(res.json as jest.Mock).toHaveBeenCalledWith(
         expect.objectContaining({ status: "unhealthy", error: "Database connection failed" })
       );
     });
@@ -247,12 +261,15 @@ describe("health.routes", () => {
       const origNow = Date.now;
       jest.spyOn(Date, "now").mockReturnValue(origNow() + 60 * 1000);
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ "?column?": 1 }]);
-      const rootLayer = (healthRoutes as unknown as { stack: Array<{ route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> } }> }).stack.find(
-        (layer) => layer.route?.path === "/"
-      );
+      const rootLayer = (
+        healthRoutes as unknown as {
+          stack: Array<{
+            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+          }>;
+        }
+      ).stack.find((layer) => layer.route?.path === "/");
       const handler = rootLayer?.route?.stack?.[0]?.handle as
-        | ((req: Request, res: Response) => Promise<void>)
-        | undefined;
+        ((req: Request, res: Response) => Promise<void>) | undefined;
       const res = {
         status: jest.fn().mockReturnThis(),
         json: jest.fn().mockReturnThis(),
@@ -280,7 +297,10 @@ describe("health.routes", () => {
     it("concurrent health checks share one DB query (JJ)", async () => {
       let resolveQuery: (v: unknown) => void = () => undefined;
       (prisma.$queryRaw as jest.Mock).mockImplementation(
-        () => new Promise((resolve) => { resolveQuery = resolve; })
+        () =>
+          new Promise((resolve) => {
+            resolveQuery = resolve;
+          })
       );
 
       const pending = Promise.all([

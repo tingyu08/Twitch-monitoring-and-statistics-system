@@ -13,6 +13,19 @@ permissions:
   actions: read
 
 jobs:
+  # 第 6 輪審查 UC：Prettier 格式檢查（獨立 job，不擋 deploy needs）
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install root dependencies
+        run: npm ci --ignore-scripts
+      - name: Prettier check
+        run: npm run format:check
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20

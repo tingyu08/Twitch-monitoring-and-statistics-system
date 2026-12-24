@@ -6,9 +6,9 @@ jest.mock("../../utils/performance-monitor", () => ({
   performanceMonitor: {
     getStats: jest.fn().mockReturnValue({ requests: 100, avgDuration: 50 }),
     getMemorySnapshot: jest.fn().mockReturnValue({ heapUsed: 50000000 }),
-    getSlowRequests: jest.fn().mockReturnValue([
-      { path: "/api/test", duration: 2000, timestamp: Date.now() },
-    ]),
+    getSlowRequests: jest
+      .fn()
+      .mockReturnValue([{ path: "/api/test", duration: 2000, timestamp: Date.now() }]),
     reset: jest.fn(),
   },
 }));

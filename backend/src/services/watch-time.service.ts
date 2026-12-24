@@ -86,9 +86,7 @@ function accumulateWatchTime(
   };
 
   if (!accumulator.currentStart || !accumulator.lastMessage) {
-    const startTime = clampStart(
-      new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000)
-    );
+    const startTime = clampStart(new Date(msgTime.getTime() - PRE_MESSAGE_BUFFER_MIN * 60 * 1000));
 
     return {
       currentStart: startTime,
@@ -106,7 +104,10 @@ function accumulateWatchTime(
     // 用 lastMessage 的 session clamp 前一段的終點
     const endTime = clampEnd(previousSessionEnd, accumulator.lastSession);
 
-    const durationSeconds = Math.max(0, (endTime.getTime() - accumulator.currentStart.getTime()) / 1000);
+    const durationSeconds = Math.max(
+      0,
+      (endTime.getTime() - accumulator.currentStart.getTime()) / 1000
+    );
 
     // 第 6 輪審查 BM：訊息間隔 10~15 分鐘時，新段起點（msg-5min）會早於
     // 前一段終點，重疊部分被算兩次。新段起點取 max(clampStart, 前段終點)；
@@ -138,9 +139,7 @@ function finalizeAccumulator(
   dayEnd?: Date
 ): WatchTimeAccumulator {
   if (accumulator.currentStart && accumulator.lastMessage) {
-    let endTime = new Date(
-      accumulator.lastMessage.getTime() + POST_MESSAGE_BUFFER_MIN * 60 * 1000
-    );
+    let endTime = new Date(accumulator.lastMessage.getTime() + POST_MESSAGE_BUFFER_MIN * 60 * 1000);
 
     // 用 lastMessage 的 session clamp 終點，再 clamp 到當天結束
     if (accumulator.lastSession?.endedAt && endTime > accumulator.lastSession.endedAt) {
@@ -204,9 +203,10 @@ export async function updateViewerWatchTime(
     // 鎖外先讀會讀到清除訊息前的舊訊息，清除 commit 後把舊 messageCount
     // 與推算秒數寫回 daily 列。
     let totalWatchSeconds = 0;
-    await prisma.$transaction(async (tx) => {
-      await lockViewerWrites(tx, [viewerId]); // SX
-      const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    await prisma.$transaction(
+      async (tx) => {
+        await lockViewerWrites(tx, [viewerId]); // SX
+        const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id FROM viewers
         WHERE id = ${viewerId}::text
           AND "collectionPaused" = false
@@ -218,96 +218,96 @@ export async function updateViewerWatchTime(
           )
         FOR SHARE
       `);
-      if (eligible.length === 0) return;
+        if (eligible.length === 0) return;
 
-    // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
-    // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
-    // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
-    const streamSessions = await tx.streamSession.findMany({
-      where: {
-        channelId,
-        startedAt: {
-          lt: dayEnd,
-        },
-        OR: [{ endedAt: null }, { endedAt: { gte: dayStart } }],
-      },
-      select: {
-        startedAt: true,
-        endedAt: true,
-      },
-      orderBy: {
-        startedAt: "asc",
-      },
-    });
+        // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
+        // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
+        // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
+        const streamSessions = await tx.streamSession.findMany({
+          where: {
+            channelId,
+            startedAt: {
+              lt: dayEnd,
+            },
+            OR: [{ endedAt: null }, { endedAt: { gte: dayStart } }],
+          },
+          select: {
+            startedAt: true,
+            endedAt: true,
+          },
+          orderBy: {
+            startedAt: "asc",
+          },
+        });
 
-    let accumulator: WatchTimeAccumulator = {
-      currentStart: null,
-      lastMessage: null,
-      totalSeconds: 0,
-    };
-    let totalMessages = 0;
+        let accumulator: WatchTimeAccumulator = {
+          currentStart: null,
+          lastMessage: null,
+          totalSeconds: 0,
+        };
+        let totalMessages = 0;
 
-    // B4 優化：單次查詢取代分頁 + OR keyset 條件，降低 DB round-trip
-    const messages = await tx.viewerChannelMessage.findMany({
-      where: {
-        viewerId,
-        channelId,
-        timestamp: {
-          gte: dayStart,
-          lt: dayEnd,
-        },
-      },
-      select: {
-        timestamp: true,
-      },
-      orderBy: [{ timestamp: "asc" }, { id: "asc" }],
-    });
+        // B4 優化：單次查詢取代分頁 + OR keyset 條件，降低 DB round-trip
+        const messages = await tx.viewerChannelMessage.findMany({
+          where: {
+            viewerId,
+            channelId,
+            timestamp: {
+              gte: dayStart,
+              lt: dayEnd,
+            },
+          },
+          select: {
+            timestamp: true,
+          },
+          orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+        });
 
-    for (const message of messages) {
-      totalMessages++;
-      accumulator = accumulateWatchTime(
-        accumulator,
-        message.timestamp,
-        streamSessions,
-        dayStart,
-        dayEnd
-      );
-    }
+        for (const message of messages) {
+          totalMessages++;
+          accumulator = accumulateWatchTime(
+            accumulator,
+            message.timestamp,
+            streamSessions,
+            dayStart,
+            dayEnd
+          );
+        }
 
-    if (totalMessages === 0) {
-      return;
-    }
+        if (totalMessages === 0) {
+          return;
+        }
 
-    accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
+        accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
 
-    totalWatchSeconds = accumulator.totalSeconds;
+        totalWatchSeconds = accumulator.totalSeconds;
 
-    // 更新資料庫
-    // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
-    // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
-    // 列再寫（這裡不拿 lock，read-then-write 會競爭）。列已是 extension 時，
-    // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
-    // 第 2 輪審查 M6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
-    // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
-    // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
-    const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-    // SC：只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
-    const clearMarker = await tx.viewerMessageClearMarker.findFirst({
-      where: {
-        viewerId,
-        clearedAt: { gte: dayStart },
-        OR: [{ channelId }, { channelId: null }],
-      },
-      select: { id: true },
-    });
-    const watchSecondsExpr = clearMarker
-      ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
-      : Prisma.sql`excluded."watchSeconds"`;
-      const prevDaily = await tx.viewerChannelDailyStat.findFirst({
-        where: { viewerId, channelId, date: dayStart },
-        select: { watchSeconds: true, source: true },
-      });
-      await tx.$executeRaw(Prisma.sql`
+        // 更新資料庫
+        // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
+        // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
+        // 列再寫（這裡不拿 lock，read-then-write 會競爭）。列已是 extension 時，
+        // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
+        // 第 2 輪審查 M6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
+        // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
+        // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
+        const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
+        // SC：只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
+        const clearMarker = await tx.viewerMessageClearMarker.findFirst({
+          where: {
+            viewerId,
+            clearedAt: { gte: dayStart },
+            OR: [{ channelId }, { channelId: null }],
+          },
+          select: { id: true },
+        });
+        const watchSecondsExpr = clearMarker
+          ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
+          : Prisma.sql`excluded."watchSeconds"`;
+        const prevDaily = await tx.viewerChannelDailyStat.findFirst({
+          where: { viewerId, channelId, date: dayStart },
+          select: { watchSeconds: true, source: true },
+        });
+        await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_channel_daily_stats
           (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
         VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -317,20 +317,29 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
-      // SX：訊息路徑下修 daily 時同步下修 lifetime 與摘要
-      if (!clearMarker && prevDaily && prevDaily.source !== "extension" && totalWatchSecondsRounded < prevDaily.watchSeconds) {
-        for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
-          const col = table.endsWith("lifetime_stats") ? "totalWatchTimeMinutes" : "totalWatchMin";
-          await tx.$executeRaw(Prisma.sql`
+        // SX：訊息路徑下修 daily 時同步下修 lifetime 與摘要
+        if (
+          !clearMarker &&
+          prevDaily &&
+          prevDaily.source !== "extension" &&
+          totalWatchSecondsRounded < prevDaily.watchSeconds
+        ) {
+          for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
+            const col = table.endsWith("lifetime_stats")
+              ? "totalWatchTimeMinutes"
+              : "totalWatchMin";
+            await tx.$executeRaw(Prisma.sql`
             UPDATE ${Prisma.raw(table)} SET ${Prisma.raw(`"${col}"`)} = COALESCE((
               SELECT FLOOR(SUM("watchSeconds") / 60)::integer FROM viewer_channel_daily_stats
               WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
             ), 0)
             WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
           `);
+          }
         }
-      }
-    }, { maxWait: 6000, timeout: 15000 });
+      },
+      { maxWait: 6000, timeout: 15000 }
+    );
 
     if (WATCH_TIME_DEBUG_LOGS) {
       logger.debug(

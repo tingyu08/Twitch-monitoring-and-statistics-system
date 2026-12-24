@@ -77,16 +77,14 @@ describe("LifetimeStatsAggregatorService", () => {
         totalBits: null,
       },
     });
-    (prisma.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          activeDaysLast30: 0,
-          activeDaysLast90: 0,
-          mostActiveMonth: null,
-          mostActiveMonthCount: 0,
-        },
-      ]);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        activeDaysLast30: 0,
+        activeDaysLast90: 0,
+        mostActiveMonth: null,
+        mostActiveMonthCount: 0,
+      },
+    ]);
 
     await service.aggregateStats(viewerId, channelId);
 
@@ -570,7 +568,9 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("aggregateStats logs and rethrows when calculateStats fails", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockRejectedValueOnce(new Error("agg failed"));
+    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockRejectedValueOnce(
+      new Error("agg failed")
+    );
 
     await expect(service.aggregateStats(viewerId, channelId)).rejects.toThrow("agg failed");
     // 第 6 輪審查 DP：error log 以短 hash 關聯，不含 viewerId 明文

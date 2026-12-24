@@ -59,9 +59,7 @@ describe("ViewerMessageStatsController", () => {
     it("應回傳 200 與訊息統計資料", async () => {
       (getViewerMessageStats as jest.Mock).mockResolvedValue(mockResult);
 
-      const res = await request(app).get(
-        "/api/viewer/viewer1/channels/channel1/message-stats"
-      );
+      const res = await request(app).get("/api/viewer/viewer1/channels/channel1/message-stats");
 
       expect(res.status).toBe(200);
       expect(res.body.channelId).toBe("channel1");
@@ -103,9 +101,7 @@ describe("ViewerMessageStatsController", () => {
     it("service 拋出例外時應回傳 500", async () => {
       (getViewerMessageStats as jest.Mock).mockRejectedValue(new Error("DB Error"));
 
-      const res = await request(app).get(
-        "/api/viewer/viewer1/channels/channel1/message-stats"
-      );
+      const res = await request(app).get("/api/viewer/viewer1/channels/channel1/message-stats");
 
       expect(res.status).toBe(500);
       expect(res.body.error).toBe("Internal Server Error");
@@ -114,9 +110,7 @@ describe("ViewerMessageStatsController", () => {
     it("回傳資料應包含完整的 interactionBreakdown 欄位", async () => {
       (getViewerMessageStats as jest.Mock).mockResolvedValue(mockResult);
 
-      const res = await request(app).get(
-        "/api/viewer/viewer1/channels/channel1/message-stats"
-      );
+      const res = await request(app).get("/api/viewer/viewer1/channels/channel1/message-stats");
 
       expect(res.body.interactionBreakdown).toMatchObject({
         chatMessages: expect.any(Number),

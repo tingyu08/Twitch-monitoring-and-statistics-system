@@ -318,7 +318,10 @@ function markRedisFailure(): void {
     bumpedForCurrentProbe = false;
     redisFailureCount = 0;
     bumpCacheGeneration("circuit-open");
-    logger.warn("Redis", `Half-open probe failed, reopen circuit for ${REDIS_CIRCUIT_BREAKER_MS}ms`);
+    logger.warn(
+      "Redis",
+      `Half-open probe failed, reopen circuit for ${REDIS_CIRCUIT_BREAKER_MS}ms`
+    );
     return;
   }
 
@@ -415,11 +418,7 @@ export async function redisGetJsonWithTtl<T>(
   const client = getHealthyRedisClient();
   if (!client) return null;
   try {
-    const results = await client
-      .pipeline()
-      .get(cacheKey(key))
-      .pttl(cacheKey(key))
-      .exec();
+    const results = await client.pipeline().get(cacheKey(key)).pttl(cacheKey(key)).exec();
     // RL：pipeline 單指令錯誤不 throw，檢查後才計成功
     if (results?.[0]?.[0] || results?.[1]?.[0]) {
       markRedisFailure();
@@ -468,11 +467,20 @@ export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function redisSetJsonRaw(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+export async function redisSetJsonRaw(
+  key: string,
+  value: unknown,
+  ttlSeconds: number
+): Promise<void> {
   const client = getHealthyRedisClient();
   if (!client) return;
   try {
-    await client.set(`${CACHE_PREFIX}raw:${key}`, JSON.stringify(value), "EX", Math.max(1, ttlSeconds));
+    await client.set(
+      `${CACHE_PREFIX}raw:${key}`,
+      JSON.stringify(value),
+      "EX",
+      Math.max(1, ttlSeconds)
+    );
     markRedisSuccess();
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
@@ -488,7 +496,11 @@ export async function redisMergeFollowSyncState(
   liveStatusRefreshPending: boolean,
   liveClearedAt: number,
   ttlSeconds: number
-): Promise<{ pendingSummaryViewerIds: string[]; pendingSummaryViewerAddedAt?: Record<string, number>; updatedAt: number } | null> {
+): Promise<{
+  pendingSummaryViewerIds: string[];
+  pendingSummaryViewerAddedAt?: Record<string, number>;
+  updatedAt: number;
+} | null> {
   const client = getHealthyRedisClient();
   if (!client) return null;
   const script = `
@@ -655,7 +667,6 @@ export async function redisDeleteByPrefix(prefix: string): Promise<number> {
   }
   return scanDelete(`${CACHE_PREFIX}g${cacheGeneration}:${prefix}*`, client ?? undefined);
 }
-
 
 function tagKey(tag: string): string {
   return `${TAG_ZSET_PREFIX}g${cacheGeneration}:${tag}`;
@@ -865,7 +876,11 @@ export async function redisBumpTagVersion(
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     // version 沒推進 = 失效可能被舊 fill 蓋回，比照失效失敗 bump 世代涵蓋
     markInvalidationFailure();
-    logger.warn("Redis", `Redis tag version bump failed for tag=${redactCacheKeyForLog(tag)}`, error);
+    logger.warn(
+      "Redis",
+      `Redis tag version bump failed for tag=${redactCacheKeyForLog(tag)}`,
+      error
+    );
   }
 }
 
@@ -982,7 +997,11 @@ export async function redisReleaseLock(fullLockKey: string, token: string): Prom
   } catch (error) {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
-    logger.warn("Redis", `Redis lock release failed key=${redactCacheKeyForLog(fullLockKey)}`, error);
+    logger.warn(
+      "Redis",
+      `Redis lock release failed key=${redactCacheKeyForLog(fullLockKey)}`,
+      error
+    );
   }
 }
 

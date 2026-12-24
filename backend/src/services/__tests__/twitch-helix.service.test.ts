@@ -481,7 +481,11 @@ describe("TwurpleHelixService", () => {
         };
       });
 
-      const firstResult = await twurpleHelixService.getFollowedChannels("user-1", undefined, tokenInfo);
+      const firstResult = await twurpleHelixService.getFollowedChannels(
+        "user-1",
+        undefined,
+        tokenInfo
+      );
       const secondResult = await twurpleHelixService.getFollowedChannels(
         "user-1",
         undefined,
@@ -632,7 +636,9 @@ describe("TwurpleHelixService", () => {
         tokenId: "token-dj",
       };
 
-      async function getFailureCallback(): Promise<(userId: string, error: Error) => Promise<void>> {
+      async function getFailureCallback(): Promise<
+        (userId: string, error: Error) => Promise<void>
+      > {
         await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
         const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
           onRefreshFailure: jest.Mock;
@@ -712,7 +718,10 @@ describe("TwurpleHelixService", () => {
 
     it("evicts oldest cached user api client when cache limit exceeded", async () => {
       for (let i = 0; i <= 50; i += 1) {
-        await twurpleHelixService.getFollowedChannels("legacy-user", `token-prefix-${i}-abcdefghijkl`);
+        await twurpleHelixService.getFollowedChannels(
+          "legacy-user",
+          `token-prefix-${i}-abcdefghijkl`
+        );
       }
 
       expect(mockApiClientCtor).toHaveBeenCalledTimes(51);
@@ -728,7 +737,10 @@ describe("TwurpleHelixService", () => {
         key: string,
         client: unknown
       ) => unknown;
-      const cache = service.userApiClients as Map<string, { apiClient: unknown; lastUsedAt: number }>;
+      const cache = service.userApiClients as Map<
+        string,
+        { apiClient: unknown; lastUsedAt: number }
+      >;
 
       for (let i = 0; i <= 50; i += 1) {
         rememberUserApiClient(`k-${i}`, { id: i });
@@ -771,7 +783,10 @@ describe("TwurpleHelixService", () => {
         };
       });
 
-      const result = await twurpleHelixService.getFollowedChannels("user-max", "legacy-token-1234567890123456");
+      const result = await twurpleHelixService.getFollowedChannels(
+        "user-max",
+        "legacy-token-1234567890123456"
+      );
 
       expect(result.items).toHaveLength(2000);
       expect(result.status).toBe("truncated");
@@ -786,7 +801,10 @@ describe("TwurpleHelixService", () => {
           getNext: jest.fn(() => new Promise(() => undefined)),
         }));
 
-        const promise = twurpleHelixService.getFollowedChannels("user-timeout", "legacy-token-1234");
+        const promise = twurpleHelixService.getFollowedChannels(
+          "user-timeout",
+          "legacy-token-1234"
+        );
         await jest.advanceTimersByTimeAsync(15000);
         const result = await promise;
 
@@ -812,7 +830,11 @@ describe("TwurpleHelixService", () => {
           tokenId: "token-adduser-timeout",
         };
 
-        const promise = twurpleHelixService.getFollowedChannels("user-adduser", undefined, tokenInfo);
+        const promise = twurpleHelixService.getFollowedChannels(
+          "user-adduser",
+          undefined,
+          tokenInfo
+        );
         await jest.advanceTimersByTimeAsync(15000);
         const result = await promise;
 
@@ -827,7 +849,10 @@ describe("TwurpleHelixService", () => {
         throw new Error("paginator-failed");
       });
 
-      const result = await twurpleHelixService.getFollowedChannels("user-fail", "legacy-token-1234");
+      const result = await twurpleHelixService.getFollowedChannels(
+        "user-fail",
+        "legacy-token-1234"
+      );
 
       expect(result).toEqual({ items: [], status: "error" });
       expect(logger.error).toHaveBeenCalled();
@@ -880,12 +905,7 @@ describe("TwurpleHelixService", () => {
         )
       );
 
-      const ids = [
-        ...Array.from({ length: 120 }, (_, index) => `${index + 1}`),
-        "1",
-        "",
-        "2",
-      ];
+      const ids = [...Array.from({ length: 120 }, (_, index) => `${index + 1}`), "1", "", "2"];
       const result = await twurpleHelixService.getChannelSnapshotsByIds(ids);
 
       expect(mockUsersApi.getUsersByIds).toHaveBeenCalledTimes(2);

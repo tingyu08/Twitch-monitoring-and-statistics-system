@@ -61,86 +61,91 @@ function requireLegacyCallbackEnabled(req: Request, res: Response, next: NextFun
  * POST /eventsub/callback
  * 接收所有 Twitch EventSub Webhook 事件
  */
-router.post("/callback", requireLegacyCallbackEnabled, verifyEventSubSignature, async (req: EventSubRequest, res: Response) => {
-  const messageType = req.eventsubMessageType;
+router.post(
+  "/callback",
+  requireLegacyCallbackEnabled,
+  verifyEventSubSignature,
+  async (req: EventSubRequest, res: Response) => {
+    const messageType = req.eventsubMessageType;
 
-  try {
-    // 處理 Challenge 驗證請求
-    if (messageType === EVENTSUB_MESSAGE_TYPE.VERIFICATION) {
-      const challenge = req.body.challenge;
-      logger.info("EventSub", "Challenge 驗證請求");
-      res.status(200).type("text/plain").send(challenge);
-      return;
-    }
-
-    // 處理訂閱撤銷通知
-    if (messageType === EVENTSUB_MESSAGE_TYPE.REVOCATION) {
-      const subscription = req.body.subscription as {
-        type: string;
-        status: string;
-      };
-      logger.warn("EventSub", `訂閱已撤銷: ${subscription.type} (${subscription.status})`);
-      res.status(204).send();
-      return;
-    }
-
-    // 處理一般通知
-    if (messageType === EVENTSUB_MESSAGE_TYPE.NOTIFICATION) {
-      const notification = req.body as unknown as EventSubNotification;
-      const eventType = notification.subscription.type;
-
-      logger.info("EventSub", `收到事件: ${eventType}`);
-
-      // 根據事件類型分發處理
-      // Gate: skip session-related events in legacy handler when Twurple is active
-      const twurpleActive = twurpleEventSubService.getStatus().initialized;
-
-      switch (eventType) {
-        case EVENTSUB_TYPES.STREAM_ONLINE:
-          if (twurpleActive) {
-            logger.debug("EventSub", "Skipping legacy stream.online — Twurple is active");
-          } else {
-            await eventSubService.handleStreamOnline(notification.event as StreamOnlineEvent);
-          }
-          break;
-
-        case EVENTSUB_TYPES.STREAM_OFFLINE:
-          if (twurpleActive) {
-            logger.debug("EventSub", "Skipping legacy stream.offline — Twurple is active");
-          } else {
-            await eventSubService.handleStreamOffline(notification.event as StreamOfflineEvent);
-          }
-          break;
-
-        case EVENTSUB_TYPES.CHANNEL_UPDATE:
-          await eventSubService.handleChannelUpdate(notification.event as ChannelUpdateEvent);
-          break;
-
-        case EVENTSUB_TYPES.CHANNEL_SUBSCRIBE:
-        case EVENTSUB_TYPES.CHANNEL_SUBSCRIPTION_MESSAGE:
-          await eventSubService.handleSubscription(notification.event as ChannelSubscribeEvent);
-          break;
-
-        case EVENTSUB_TYPES.CHANNEL_CHEER:
-          await eventSubService.handleCheer(notification.event as ChannelCheerEvent);
-          break;
-
-        default:
-          logger.info("EventSub", `未處理的事件類型: ${eventType}`);
+    try {
+      // 處理 Challenge 驗證請求
+      if (messageType === EVENTSUB_MESSAGE_TYPE.VERIFICATION) {
+        const challenge = req.body.challenge;
+        logger.info("EventSub", "Challenge 驗證請求");
+        res.status(200).type("text/plain").send(challenge);
+        return;
       }
 
-      res.status(204).send();
-      return;
-    }
+      // 處理訂閱撤銷通知
+      if (messageType === EVENTSUB_MESSAGE_TYPE.REVOCATION) {
+        const subscription = req.body.subscription as {
+          type: string;
+          status: string;
+        };
+        logger.warn("EventSub", `訂閱已撤銷: ${subscription.type} (${subscription.status})`);
+        res.status(204).send();
+        return;
+      }
 
-    // 未知的 message type
-    logger.warn("EventSub", `未知的 message type: ${messageType}`);
-    res.status(400).json({ error: "Unknown message type" });
-  } catch (error) {
-    logger.error("EventSub", "處理錯誤:", error);
-    res.status(500).json({ error: "Internal server error" });
+      // 處理一般通知
+      if (messageType === EVENTSUB_MESSAGE_TYPE.NOTIFICATION) {
+        const notification = req.body as unknown as EventSubNotification;
+        const eventType = notification.subscription.type;
+
+        logger.info("EventSub", `收到事件: ${eventType}`);
+
+        // 根據事件類型分發處理
+        // Gate: skip session-related events in legacy handler when Twurple is active
+        const twurpleActive = twurpleEventSubService.getStatus().initialized;
+
+        switch (eventType) {
+          case EVENTSUB_TYPES.STREAM_ONLINE:
+            if (twurpleActive) {
+              logger.debug("EventSub", "Skipping legacy stream.online — Twurple is active");
+            } else {
+              await eventSubService.handleStreamOnline(notification.event as StreamOnlineEvent);
+            }
+            break;
+
+          case EVENTSUB_TYPES.STREAM_OFFLINE:
+            if (twurpleActive) {
+              logger.debug("EventSub", "Skipping legacy stream.offline — Twurple is active");
+            } else {
+              await eventSubService.handleStreamOffline(notification.event as StreamOfflineEvent);
+            }
+            break;
+
+          case EVENTSUB_TYPES.CHANNEL_UPDATE:
+            await eventSubService.handleChannelUpdate(notification.event as ChannelUpdateEvent);
+            break;
+
+          case EVENTSUB_TYPES.CHANNEL_SUBSCRIBE:
+          case EVENTSUB_TYPES.CHANNEL_SUBSCRIPTION_MESSAGE:
+            await eventSubService.handleSubscription(notification.event as ChannelSubscribeEvent);
+            break;
+
+          case EVENTSUB_TYPES.CHANNEL_CHEER:
+            await eventSubService.handleCheer(notification.event as ChannelCheerEvent);
+            break;
+
+          default:
+            logger.info("EventSub", `未處理的事件類型: ${eventType}`);
+        }
+
+        res.status(204).send();
+        return;
+      }
+
+      // 未知的 message type
+      logger.warn("EventSub", `未知的 message type: ${messageType}`);
+      res.status(400).json({ error: "Unknown message type" });
+    } catch (error) {
+      logger.error("EventSub", "處理錯誤:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
   }
-});
+);
 
 /**
  * GET /eventsub/status
@@ -150,13 +155,19 @@ router.post("/callback", requireLegacyCallbackEnabled, verifyEventSubSignature, 
  * 與 /api/health/detailed 相同模式：必須登入且為管理員。
  */
 // QE：管理資料不進瀏覽器快取
-router.get("/status", requireAuth(["streamer"]), requireAdmin, noCache, (_req: Request, res: Response) => {
-  const status = twurpleEventSubService.getStatus();
-  res.json({
-    ...status,
-    enabled: process.env.EVENTSUB_ENABLED === "true",
-    callbackUrl: process.env.EVENTSUB_CALLBACK_URL,
-  });
-});
+router.get(
+  "/status",
+  requireAuth(["streamer"]),
+  requireAdmin,
+  noCache,
+  (_req: Request, res: Response) => {
+    const status = twurpleEventSubService.getStatus();
+    res.json({
+      ...status,
+      enabled: process.env.EVENTSUB_ENABLED === "true",
+      callbackUrl: process.env.EVENTSUB_CALLBACK_URL,
+    });
+  }
+);
 
 export const eventSubRoutes = router;

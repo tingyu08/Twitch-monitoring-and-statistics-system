@@ -128,7 +128,11 @@ export class StreamerSettingsController {
       if (!templateId) {
         return res.status(400).json({ error: "Template ID is required" });
       }
-      const updatedTemplate = await streamerSettingsService.updateTemplate(streamerId, templateId, req.body);
+      const updatedTemplate = await streamerSettingsService.updateTemplate(
+        streamerId,
+        templateId,
+        req.body
+      );
       return res.json(updatedTemplate);
     } catch (error) {
       if (error instanceof Error && error.message.includes("Template not found")) {

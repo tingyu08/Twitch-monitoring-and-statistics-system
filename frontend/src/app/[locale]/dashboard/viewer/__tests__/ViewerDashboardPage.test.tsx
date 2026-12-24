@@ -80,7 +80,9 @@ jest.mock("@/components", () => ({
 jest.mock("next/image", () => ({
   __esModule: true,
   // eslint-disable-next-line @next/next/no-img-element
-  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} alt={props.alt || ""} />,
+  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
+    <img {...props} alt={props.alt || ""} />
+  ),
 }));
 
 describe("ViewerDashboardPage", () => {
@@ -282,10 +284,10 @@ describe("ViewerDashboardPage", () => {
 
     await waitFor(() => {
       expect(mockRefetchChannels).toHaveBeenCalled();
-    expect(mockSetListenChannels).toHaveBeenCalledWith([
-      { channelName: "livealpha", isLive: true },
-      { channelName: "livebeta", isLive: true },
-    ]);
+      expect(mockSetListenChannels).toHaveBeenCalledWith([
+        { channelName: "livealpha", isLive: true },
+        { channelName: "livebeta", isLive: true },
+      ]);
       expect(mockJoinChannel).toHaveBeenCalledWith("live-a");
       expect(mockJoinChannel).toHaveBeenCalledWith("live-b");
       expect(mockJoinChannel).toHaveBeenCalledWith("off-a");
@@ -311,10 +313,18 @@ describe("ViewerDashboardPage", () => {
     expect(mockChannels.find((ch) => ch.id === "live-a")?.isLive).toBe(false);
 
     act(() => {
-      socketHandlers.get("channel.update")?.({ channelId: "live-b", viewerCount: 99, title: "Updated" });
+      socketHandlers.get("channel.update")?.({
+        channelId: "live-b",
+        viewerCount: 99,
+        title: "Updated",
+      });
       socketHandlers.get("stats-update")?.({ channelId: "live-b", messageCountDelta: 5 });
-      socketHandlers.get("stats-update-batch")?.({ updates: [{ channelId: "live-b", messageCountDelta: 4 }] });
-      socketHandlers.get("stats-update-batch")?.({ updates: [{ channelId: "live-b", messageCountDelta: 0 }] });
+      socketHandlers.get("stats-update-batch")?.({
+        updates: [{ channelId: "live-b", messageCountDelta: 4 }],
+      });
+      socketHandlers.get("stats-update-batch")?.({
+        updates: [{ channelId: "live-b", messageCountDelta: 0 }],
+      });
       jest.runOnlyPendingTimers();
     });
     expect(mockChannels.find((ch) => ch.id === "live-b")?.messageCount).toBe(29);

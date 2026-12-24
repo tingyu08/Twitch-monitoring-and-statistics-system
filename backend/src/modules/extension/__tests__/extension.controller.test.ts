@@ -32,8 +32,8 @@ jest.mock("../../../utils/cache-manager", () => ({
 
 jest.mock("../../auth/jwt.utils", () => ({
   // The controller also imports this constant (extension.controller.ts:20,826); use the real value.
-  EXTENSION_TOKEN_EXPIRES_IN_SECONDS: jest.requireActual("../../auth/jwt.utils")
-    .EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
+  EXTENSION_TOKEN_EXPIRES_IN_SECONDS:
+    jest.requireActual("../../auth/jwt.utils").EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken: jest.fn(),
   verifyAccessToken: jest.fn(),
 }));
@@ -188,8 +188,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
   });
 
   it("returns 401 if verifyAccessToken returns null", async () => {
@@ -200,8 +200,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Invalid session" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid session" });
   });
 
   it("returns 401 if verifyAccessToken payload has no viewerId", async () => {
@@ -212,8 +212,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Invalid session" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid session" });
   });
 
   it("returns 401 if viewer not found", async () => {
@@ -225,8 +225,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Viewer not found" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Viewer not found" });
   });
 
   it("returns 401 if access token tokenVersion is stale", async () => {
@@ -238,8 +238,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Token has been invalidated" });
     expect(signExtensionToken).not.toHaveBeenCalled();
   });
 
@@ -252,8 +252,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Token has been invalidated" });
     expect(signExtensionToken).not.toHaveBeenCalled();
   });
 
@@ -268,7 +268,7 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(signExtensionToken).toHaveBeenCalledWith("v1", 3);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       token: "signed-extension-jwt",
       expiresIn: 7 * 24 * 60 * 60, // 7 天，與 refresh token 壽命一致
     });
@@ -284,8 +284,8 @@ describe("getExtensionTokenHandler", () => {
 
     await getExtensionTokenHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(500);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Internal Server Error" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(500);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Internal Server Error" });
   });
 });
 
@@ -311,9 +311,9 @@ describe("flushHeartbeatBuffer paths", () => {
         }
         // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
         if (sqlText.includes("FROM viewers")) {
-          return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map(
-            (id) => ({ id })
-          );
+          return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map((id) => ({
+            id,
+          }));
         }
         return [];
       }),
@@ -373,10 +373,7 @@ describe("flushHeartbeatBuffer paths", () => {
     jest.clearAllMocks();
     const ts3a = new Date(Date.now() - 180_000).toISOString();
     const ts3b = new Date(Date.now() - 120_000).toISOString();
-    makeTxMock([
-      `viewer-f3:ch-f3:${ts3a}:30`,
-      `viewer-f3:ch-f3:${ts3b}:45`,
-    ]);
+    makeTxMock([`viewer-f3:ch-f3:${ts3a}:30`, `viewer-f3:ch-f3:${ts3b}:45`]);
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-f3" });
 
     await postHeartbeatHandler(
@@ -459,7 +456,7 @@ describe("isDuplicateHeartbeat – dedup cache overflow (lines 100-104)", () => 
       });
       const res = makeRes();
       await postHeartbeatHandler(req, res);
-      expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+      expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
     }
   });
 });
@@ -484,7 +481,7 @@ describe("postHeartbeatHandler – buffer hit dedup (lines 447-449)", () => {
     });
     const res1 = makeRes();
     await postHeartbeatHandler(req1, res1);
-    expect((res1.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res1.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     // The dedupKey was already added to heartbeatDedupCache by the first call,
     // so the second call hits isDuplicateHeartbeat (returns true at line 430).
@@ -509,7 +506,7 @@ describe("postHeartbeatHandler – buffer hit dedup (lines 447-449)", () => {
     });
     const res2 = makeRes();
     await postHeartbeatHandler(req2, res2);
-    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+    expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 });
 
@@ -551,8 +548,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
   });
 
   it("returns 401 if extensionUser has no viewerId", async () => {
@@ -561,8 +558,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(401);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
   });
 
   it("returns 400 if channelName is missing", async () => {
@@ -574,8 +571,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
     });
   });
@@ -589,8 +586,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
     });
   });
@@ -604,8 +601,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
     });
   });
@@ -621,7 +618,7 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       success: true,
       message: "Channel not tracked",
     });
@@ -639,8 +636,8 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Invalid timestamp format",
     });
   });
@@ -657,7 +654,7 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
   });
 
   it("returns 200 { success: true, deduped: true } for duplicate in-memory heartbeat (same dedupKey)", async () => {
@@ -673,13 +670,13 @@ describe("postHeartbeatHandler", () => {
     const req1 = makeReq(payload);
     const res1 = makeRes();
     await postHeartbeatHandler(req1, res1);
-    expect((res1.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res1.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     // Second call – same dedupKey, isDuplicateHeartbeat returns true
     const req2 = makeReq(payload);
     const res2 = makeRes();
     await postHeartbeatHandler(req2, res2);
-    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+    expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 
   // 第 6 輪審查 BY：dedupKey 用正規化的 toISOString()，同一時刻的不同寫法視為同一筆
@@ -702,7 +699,7 @@ describe("postHeartbeatHandler", () => {
       }),
       res1
     );
-    expect((res1.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res1.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     const res2 = makeRes();
     await postHeartbeatHandler(
@@ -712,7 +709,7 @@ describe("postHeartbeatHandler", () => {
       }),
       res2
     );
-    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+    expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 
   it("returns 500 on unexpected error", async () => {
@@ -726,7 +723,7 @@ describe("postHeartbeatHandler", () => {
 
     await postHeartbeatHandler(req, res);
 
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(500);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Internal Server Error" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(500);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Internal Server Error" });
   });
 });

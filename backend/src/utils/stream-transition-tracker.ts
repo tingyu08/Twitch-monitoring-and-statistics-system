@@ -118,7 +118,6 @@ export function getLastEventSubStreamOfflineAt(channelId: string): number | unde
   return eventSubStreamOfflineAt.get(channelId);
 }
 
-
 /** 測試用：清空所有記錄 */
 export function resetStreamTransitionTracker(): void {
   streamOnlineLastEmittedAt.clear();

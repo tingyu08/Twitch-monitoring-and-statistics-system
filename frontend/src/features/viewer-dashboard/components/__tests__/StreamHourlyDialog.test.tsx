@@ -98,9 +98,7 @@ describe("StreamHourlyDialog", () => {
   });
 
   it("clears previous session data when opening another session", async () => {
-    mockGetHourly.mockResolvedValueOnce([
-      { timestamp: "2026-03-10T02:00:00.000Z", viewers: 11 },
-    ]);
+    mockGetHourly.mockResolvedValueOnce([{ timestamp: "2026-03-10T02:00:00.000Z", viewers: 11 }]);
     const { rerender } = render(<StreamHourlyDialog {...baseProps} sessionId="sess-a" />);
     expect(await screen.findByTestId("hourly-chart")).toHaveTextContent("11");
 

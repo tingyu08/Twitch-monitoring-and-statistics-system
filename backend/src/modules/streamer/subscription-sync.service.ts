@@ -94,17 +94,17 @@ export async function syncSubscriptionSnapshot(streamerId: string): Promise<void
     await prisma.$transaction(async (tx) => {
       if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
       await tx.channelDailyStat.upsert({
-      where: {
-        channelId_date: {
-          channelId: channel.id,
-          date: today,
+        where: {
+          channelId_date: {
+            channelId: channel.id,
+            date: today,
+          },
         },
-      },
-      update: {
-        subsTotal: currentSubsTotal,
-        subsDelta,
-        updatedAt: new Date(),
-      },
+        update: {
+          subsTotal: currentSubsTotal,
+          subsDelta,
+          updatedAt: new Date(),
+        },
         create: {
           channelId: channel.id,
           date: today,

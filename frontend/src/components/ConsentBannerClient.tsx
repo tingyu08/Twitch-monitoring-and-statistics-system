@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 
 const ConsentBannerWrapper = dynamic(
-  () => import("@/features/privacy/components/ConsentBanner").then((mod) => mod.ConsentBannerWrapper),
+  () =>
+    import("@/features/privacy/components/ConsentBanner").then((mod) => mod.ConsentBannerWrapper),
   { ssr: false }
 );
 

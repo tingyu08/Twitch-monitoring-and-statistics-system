@@ -179,10 +179,7 @@ describe("updateLiveStatusFn", () => {
 
       await Promise.all([first, second]);
 
-      expect(logger.debug).toHaveBeenCalledWith(
-        "Jobs",
-        expect.stringContaining("正在執行中")
-      );
+      expect(logger.debug).toHaveBeenCalledWith("Jobs", expect.stringContaining("正在執行中"));
     });
 
     it("allows re-entry after the first run completes", async () => {
@@ -228,10 +225,7 @@ describe("updateLiveStatusFn", () => {
     await updateLiveStatusFn();
 
     expect(prisma.channel.groupBy).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Jobs",
-      expect.stringContaining("circuit breaker")
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("circuit breaker"));
   });
 
   // ── DB connection guard (M8) ─────────────────────────────────────────────
@@ -341,7 +335,9 @@ describe("buildChangedChannelUpdateQuery", () => {
 
     const queryText = (query as any)[0].join(" ");
     expect(queryText).toContain("AND EXISTS (");
-    expect(queryText).toContain('"currentViewerCount" IS DISTINCT FROM updates."viewerCount"::integer');
+    expect(queryText).toContain(
+      '"currentViewerCount" IS DISTINCT FROM updates."viewerCount"::integer'
+    );
     expect(queryText).toContain('"currentTitle" IS DISTINCT FROM updates."titleValue"::text');
     expect(queryText).toContain('"currentGameName" IS DISTINCT FROM updates."gameNameValue"::text');
   });
@@ -381,9 +377,7 @@ describe("affectsFollowedChannelsList (review-r6-BL)", () => {
   });
 
   it("ignores channels that stay offline", () => {
-    expect(
-      affectsFollowedChannelsList({ ...liveChannel, isLive: false }, undefined)
-    ).toBe(false);
+    expect(affectsFollowedChannelsList({ ...liveChannel, isLive: false }, undefined)).toBe(false);
   });
 
   it("detects game and stream restart changes, ignores title (TF)", () => {
@@ -431,9 +425,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
   beforeEach(() => {
     (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
-    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
-      { isLive: true, _count: { id: 3 } },
-    ]);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 3 } }]);
   });
 
   it("does not invalidate when only viewerCount changes (DB still updated)", async () => {
@@ -486,9 +478,9 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     const broadcast = webSocketGateway.broadcastStreamStatus as jest.Mock;
     expect(broadcast).toHaveBeenCalled();
-    expect(
-      (cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]
-    ).toBeLessThan(broadcast.mock.invocationCallOrder[0]);
+    expect((cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      broadcast.mock.invocationCallOrder[0]
+    );
   });
 
   it("does not fail the job when invalidation throws", async () => {
@@ -498,11 +490,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     await updateLiveStatusFn();
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Jobs",
-      "失效追蹤頻道列表快取失敗",
-      expect.any(Error)
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Jobs", "失效追蹤頻道列表快取失敗", expect.any(Error));
     expect(logger.error).not.toHaveBeenCalledWith(
       "Jobs",
       expect.stringContaining("直播狀態更新任務執行失敗"),
@@ -559,9 +547,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
       pendingStreams.filter((s) => ids.includes(s.userId))
     );
-    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
-      { isLive: true, _count: { id: 1 } },
-    ]);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
     // 確保已過「重啟後第一輪」（第一輪不推 stream.online）
     await runOnce([channelRow("warmup", false)], []);
     broadcast().mockClear();
@@ -638,7 +624,10 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
     const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
-    await runOnce(rows, ids.map((id) => stream(id)));
+    await runOnce(
+      rows,
+      ids.map((id) => stream(id))
+    );
 
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
     expect(prisma.$executeRaw).toHaveBeenCalled();
@@ -805,9 +794,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     mockGetStreamsByUserIdsStrict.mockReset();
     mockGetStreamsByUserIdsStrict.mockImplementation(async () => []);
-    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
-      { isLive: true, _count: { id: 1 } },
-    ]);
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
     // 過掉「重啟後第一輪」
     await runFullSlowRound([], []);
     resetStreamTransitionTracker();

@@ -359,13 +359,7 @@ export class CacheManager {
           return value;
         }
       } else {
-        const written = await redisSetJsonForFill(
-          key,
-          value,
-          ttlSeconds,
-          tags,
-          token.tagVersions
-        );
+        const written = await redisSetJsonForFill(key, value, ttlSeconds, tags, token.tagVersions);
         if (written === "conflict") {
           return value;
         }
@@ -701,15 +695,23 @@ export class CacheManager {
             // MW：本機 TTL 不超過 Redis 剩餘 TTL
             resolvePromise(
               await this.commitFill(
-                key, token, redisCached.value,
-                Math.min(ttlSeconds, redisCached.ttlSeconds), tags, { localOnly: true, redisBackfill: true }
+                key,
+                token,
+                redisCached.value,
+                Math.min(ttlSeconds, redisCached.ttlSeconds),
+                tags,
+                { localOnly: true, redisBackfill: true }
               )
             );
             return;
           }
 
           const lockToken = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-          const { state: lockState, lockKey: acquiredLockKey } = await redisAcquireLock(key, lockToken, this.redisLockTtlMs);
+          const { state: lockState, lockKey: acquiredLockKey } = await redisAcquireLock(
+            key,
+            lockToken,
+            this.redisLockTtlMs
+          );
 
           if (lockState === "held") {
             for (let i = 0; i < this.redisWaitRetries; i++) {
@@ -719,8 +721,12 @@ export class CacheManager {
                 this.stats.hits++;
                 resolvePromise(
                   await this.commitFill(
-                    key, token, waited.value,
-                    Math.min(ttlSeconds, waited.ttlSeconds), tags, { localOnly: true, redisBackfill: true }
+                    key,
+                    token,
+                    waited.value,
+                    Math.min(ttlSeconds, waited.ttlSeconds),
+                    tags,
+                    { localOnly: true, redisBackfill: true }
                   )
                 );
                 return;
@@ -952,7 +958,6 @@ export class CacheManager {
       bucket.add(key);
       this.prefixIndex.set(prefix, bucket);
     }
-
   }
 
   private untrackKeyIndexes(key: string): void {
@@ -972,7 +977,6 @@ export class CacheManager {
         this.prefixIndex.delete(prefix);
       }
     }
-
   }
 
   private toExpiryBucket(expiresAt: number): number {
@@ -1015,7 +1019,6 @@ export class CacheManager {
 
     return prefixes;
   }
-
 
   private estimateSizeInternal(value: unknown, depth: number, seen: WeakSet<object>): number {
     if (value === null || value === undefined) return 16;

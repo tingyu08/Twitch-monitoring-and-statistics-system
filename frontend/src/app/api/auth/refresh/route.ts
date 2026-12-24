@@ -47,8 +47,7 @@ export async function POST(request: NextRequest) {
     const response = new NextResponse(body, {
       status: backendResponse.status,
       headers: {
-        "Content-Type":
-          backendResponse.headers.get("content-type") || "application/json",
+        "Content-Type": backendResponse.headers.get("content-type") || "application/json",
         "Cache-Control": NO_STORE_CACHE_CONTROL,
       },
     });
@@ -56,8 +55,8 @@ export async function POST(request: NextRequest) {
     const setCookies =
       typeof backendResponse.headers.getSetCookie === "function"
         ? backendResponse.headers.getSetCookie()
-        : [backendResponse.headers.get("set-cookie")].filter(
-            (value): value is string => Boolean(value)
+        : [backendResponse.headers.get("set-cookie")].filter((value): value is string =>
+            Boolean(value)
           );
     const retryAfter = backendResponse.headers.get("retry-after");
     if (retryAfter) response.headers.set("Retry-After", retryAfter); // SU

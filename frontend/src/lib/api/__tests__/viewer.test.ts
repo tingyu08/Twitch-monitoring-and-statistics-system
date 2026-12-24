@@ -471,9 +471,7 @@ describe("viewer api", () => {
     it("throws for channelDetailAll when request fails (BH)", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("channel detail failed"));
 
-      await expect(viewerApi.getChannelDetailAll("ch-4")).rejects.toThrow(
-        "channel detail failed"
-      );
+      await expect(viewerApi.getChannelDetailAll("ch-4")).rejects.toThrow("channel detail failed");
       expect(warnSpy).toHaveBeenCalledWith("Failed to fetch channel detail", expect.any(Error));
     });
 
@@ -577,10 +575,7 @@ describe("viewer api", () => {
       const result = await viewerApi.updatePrivacySettings(true);
 
       expect(result).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith(
-        "Failed to update privacy settings",
-        expect.any(Error)
-      );
+      expect(warnSpy).toHaveBeenCalledWith("Failed to update privacy settings", expect.any(Error));
     });
 
     it("gets data summary", async () => {
@@ -674,7 +669,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01" });
 
       expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-h/stream-hourly?date=2025-01-01");
+      expect(mockHttpClient).toHaveBeenCalledWith(
+        "/api/streamer/ch-h/stream-hourly?date=2025-01-01"
+      );
     });
 
     // 第 6 輪審查 BO N1：有 sessionId 時優先以 sessionId 查詢，不再送 date

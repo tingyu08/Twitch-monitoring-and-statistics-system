@@ -144,9 +144,9 @@ describe("DashboardLayoutService", () => {
         Object.assign(new Error("Foreign key constraint failed"), { code: "P2003" })
       );
 
-      await expect(service.saveLayout(viewerId, "missing-channel", validLayout)).rejects.toBeInstanceOf(
-        NotFoundError
-      );
+      await expect(
+        service.saveLayout(viewerId, "missing-channel", validLayout)
+      ).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it("rethrows other database errors unchanged", async () => {
@@ -177,7 +177,9 @@ describe("DashboardLayoutService", () => {
     });
 
     it("propagates real database failures", async () => {
-      (prisma.viewerDashboardLayout.deleteMany as jest.Mock).mockRejectedValue(new Error("db fail"));
+      (prisma.viewerDashboardLayout.deleteMany as jest.Mock).mockRejectedValue(
+        new Error("db fail")
+      );
 
       await expect(service.resetLayout(viewerId, channelId)).rejects.toThrow("db fail");
     });

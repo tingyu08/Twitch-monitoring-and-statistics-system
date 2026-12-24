@@ -16,13 +16,7 @@ interface Props {
 /**
  * 當天有多場直播時，顯示直播列表讓使用者選擇要查看哪場的小時分析
  */
-export function DaySessionsDialog({
-  open,
-  onOpenChange,
-  date,
-  sessions,
-  onSelectSession,
-}: Props) {
+export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelectSession }: Props) {
   const t = useTranslations();
   const modalRef = useRef<HTMLDivElement>(null);
 

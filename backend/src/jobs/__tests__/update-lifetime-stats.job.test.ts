@@ -245,11 +245,9 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
-        "v-stale",
-        "ch-stale",
-        { preventDecreases: true }
-      );
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-stale", "ch-stale", {
+        preventDecreases: true,
+      });
       // review-r5-AJ: activeDays stale 檢查改為 mismatch 查詢，不再用
       // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
       expect((prisma as any).$queryRaw).toHaveBeenCalledTimes(1);
@@ -268,7 +266,9 @@ describe("update-lifetime-stats.job", () => {
         values: unknown[];
       };
       expect(sql.sql).toContain("MAX(d) AS last_d");
-      expect(sql.sql).toMatch(/"currentStreakDays" > 0\s+AND \(c\.last_d IS NULL OR c\.last_d::date </);
+      expect(sql.sql).toMatch(
+        /"currentStreakDays" > 0\s+AND \(c\.last_d IS NULL OR c\.last_d::date </
+      );
       expect(sql.sql).not.toContain("lastWatchedAt");
       const now = new Date();
       const yesterdayUtc =
@@ -477,7 +477,6 @@ describe("update-lifetime-stats.job", () => {
       const calls = (prisma.viewerChannelDailyStat.findMany as jest.Mock).mock.calls;
       // Second call should include cursor pointing to last row of page1
       expect(calls[1][0].where.id).toEqual({ gt: page1[page1.length - 1].id });
-      
     });
 
     it("fetches multiple pages from viewerChannelMessageDailyAgg until short page", async () => {
@@ -535,10 +534,10 @@ describe("update-lifetime-stats.job", () => {
       jest.clearAllMocks();
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
-    ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
-    ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
-    ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
-    ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
+      ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
+      ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
+      ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
 
       // Should not skip (isRunning was reset in finally)
       await run(false);

@@ -400,12 +400,9 @@ describe("CacheManager", () => {
     it("should cache with tags and allow tag invalidation", async () => {
       const factory = jest.fn().mockResolvedValue({ total: 100 });
 
-      const result = await cache.getOrSetWithTags(
-        "revenue:s1:overview",
-        factory,
-        300,
-        ["streamer:s1"]
-      );
+      const result = await cache.getOrSetWithTags("revenue:s1:overview", factory, 300, [
+        "streamer:s1",
+      ]);
       expect(result).toEqual({ total: 100 });
 
       // Should be cached
@@ -439,9 +436,7 @@ describe("CacheManager", () => {
 
     it("shares a non-cacheable result with concurrent waiters", async () => {
       let resolveFactory!: (value: string) => void;
-      const factory = jest.fn(
-        () => new Promise<string>((resolve) => (resolveFactory = resolve))
-      );
+      const factory = jest.fn(() => new Promise<string>((resolve) => (resolveFactory = resolve)));
       const options = { shouldCache: () => false };
 
       const p1 = cache.getOrSetWithTags("bff:shared", factory, 300, [], options);
@@ -581,7 +576,10 @@ describe("CacheManager", () => {
     });
 
     it("should handle Map value", () => {
-      const m = new Map([["a", 1], ["b", 2]]);
+      const m = new Map([
+        ["a", 1],
+        ["b", 2],
+      ]);
       cache.set("map-key", m);
       expect(cache.get("map-key")).toEqual(m);
     });
@@ -859,12 +857,9 @@ describe("CacheManager", () => {
       const invalidating = redisCache.invalidateTag("viewer:v1");
       // 等 invalidateTag 走到 await redisDeleteKeys
       await new Promise((resolve) => setImmediate(resolve));
-      const refilled = await redisCache.getOrSetWithTags(
-        key,
-        async () => ({ fresh: true }),
-        180,
-        ["viewer:v1"]
-      );
+      const refilled = await redisCache.getOrSetWithTags(key, async () => ({ fresh: true }), 180, [
+        "viewer:v1",
+      ]);
       expect(refilled).toEqual({ old: true });
       // OO：失效進行中開始的 fill 不寫 L1（舊值只回傳給本次呼叫者）
       expect(redisCache.get(key)).toBeNull();
@@ -943,9 +938,7 @@ describe("CacheManager", () => {
 
       const invalidating = redisCache.invalidateTag("viewer:v1");
       await new Promise((resolve) => setImmediate(resolve));
-      const stalePromise = redisCache.getOrSetWithTags(outerKey, staleFactory, 180, [
-        "viewer:v1",
-      ]);
+      const stalePromise = redisCache.getOrSetWithTags(outerKey, staleFactory, 180, ["viewer:v1"]);
       // 等 stale fill 走到 factory
       await new Promise((resolve) => setImmediate(resolve));
       expect(staleFactory).toHaveBeenCalledTimes(1);
@@ -954,9 +947,7 @@ describe("CacheManager", () => {
       await invalidating;
 
       const freshFactory = jest.fn().mockResolvedValue({ fresh: true });
-      const fresh = await redisCache.getOrSetWithTags(outerKey, freshFactory, 180, [
-        "viewer:v1",
-      ]);
+      const fresh = await redisCache.getOrSetWithTags(outerKey, freshFactory, 180, ["viewer:v1"]);
       expect(freshFactory).toHaveBeenCalledTimes(1);
       expect(fresh).toEqual({ fresh: true });
 
@@ -967,7 +958,10 @@ describe("CacheManager", () => {
     });
 
     it("should return Redis cached value on hit", async () => {
-      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { cached: "from-redis" }, ttlSeconds: 30 });
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({
+        value: { cached: "from-redis" },
+        ttlSeconds: 30,
+      });
 
       const factory = jest.fn().mockResolvedValue("fresh");
       const result = await redisCache.getOrSet("redis-hit", factory, 60);
@@ -994,7 +988,9 @@ describe("CacheManager", () => {
 
       const factory = jest.fn().mockRejectedValue(new Error("factory failed"));
 
-      await expect(redisCache.getOrSet("fail-redis", factory, 60)).rejects.toThrow("factory failed");
+      await expect(redisCache.getOrSet("fail-redis", factory, 60)).rejects.toThrow(
+        "factory failed"
+      );
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
 
@@ -1049,8 +1045,18 @@ describe("CacheManager", () => {
       await redisCache.invalidateTag("viewer:v1");
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
       // PG：PF 失效進行中計數 begin/end 順序不可交換或遺漏
-      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(1, "viewer:v1", "begin", expect.any(String));
-      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(2, "viewer:v1", "end", expect.any(String));
+      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(
+        1,
+        "viewer:v1",
+        "begin",
+        expect.any(String)
+      );
+      expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(
+        2,
+        "viewer:v1",
+        "end",
+        expect.any(String)
+      );
       // PK：begin/end 必須同一 markerId，否則 ZREM 刪不到標記擋滿 30 秒
       const bumpCalls = redisMock.redisBumpTagVersion.mock.calls;
       expect(bumpCalls[0][2]).toBe(bumpCalls[1][2]);
@@ -1086,18 +1092,14 @@ describe("CacheManager", () => {
       expect(redisCache.get("sh-error-ok")).toBe("v1");
       expect(onFillCommitted).not.toHaveBeenCalled();
 
-      redisMock.redisGetTagVersions
-        .mockResolvedValueOnce([0])
-        .mockResolvedValueOnce([1]);
+      redisMock.redisGetTagVersions.mockResolvedValueOnce([0]).mockResolvedValueOnce([1]);
       await redisCache.getOrSetWithTags("sh-error-stale", async () => "v2", 60, ["viewer:v1"]);
       expect(redisCache.get("sh-error-stale")).toBeNull();
     });
 
     // 第 6 輪審查 OD：Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
     it("does not backfill L1 from Redis when tag version changed (OD)", async () => {
-      redisMock.redisGetTagVersions
-        .mockResolvedValueOnce([0])
-        .mockResolvedValueOnce([1]);
+      redisMock.redisGetTagVersions.mockResolvedValueOnce([0]).mockResolvedValueOnce([1]);
       redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
       const result = await redisCache.getOrSetWithTags(
         "od-hit",
@@ -1127,16 +1129,15 @@ describe("CacheManager", () => {
     // 標失效 token，舊值不得寫回 L1
     it("does not backfill L1 when clearLocal invalidates during version recheck (OG)", async () => {
       let resolveVersions!: (v: number[]) => void;
-      redisMock.redisGetTagVersions
-        .mockResolvedValueOnce([0])
-        .mockReturnValueOnce(new Promise<number[]>((resolve) => { resolveVersions = resolve; }));
-      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
-      const promise = redisCache.getOrSetWithTags(
-        "og-hit",
-        async () => ({ fresh: true }),
-        180,
-        ["viewer:v1"]
+      redisMock.redisGetTagVersions.mockResolvedValueOnce([0]).mockReturnValueOnce(
+        new Promise<number[]>((resolve) => {
+          resolveVersions = resolve;
+        })
       );
+      redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
+      const promise = redisCache.getOrSetWithTags("og-hit", async () => ({ fresh: true }), 180, [
+        "viewer:v1",
+      ]);
       // 等 fill 走到 version 重讀的 await
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
@@ -1151,12 +1152,9 @@ describe("CacheManager", () => {
     it("writes neither L1 nor Redis when tag version unknown (OD/QI)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValue(null);
       redisMock.redisSetJsonForFill.mockClear();
-      const result = await redisCache.getOrSetWithTags(
-        "od-null",
-        async () => "v",
-        60,
-        ["viewer:v1"]
-      );
+      const result = await redisCache.getOrSetWithTags("od-null", async () => "v", 60, [
+        "viewer:v1",
+      ]);
       expect(result).toBe("v");
       expect(redisCache.get("od-null")).toBeNull();
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
@@ -1172,7 +1170,10 @@ describe("CacheManager", () => {
 
       const count = await redisCache.invalidateTag("combo-tag");
       expect(count).toBeGreaterThanOrEqual(1);
-      expect(redisMock.redisTagDelete).toHaveBeenCalledWith("combo-tag", expect.arrayContaining(["local-key", "redis-key"]));
+      expect(redisMock.redisTagDelete).toHaveBeenCalledWith(
+        "combo-tag",
+        expect.arrayContaining(["local-key", "redis-key"])
+      );
     });
 
     it("should use Redis delete on key deletion", () => {
@@ -1329,7 +1330,9 @@ describe("CacheManager", () => {
       redisMock.redisAcquireLock.mockResolvedValue({ state: "acquired", lockKey: "lock:test" });
 
       const factory = jest.fn().mockRejectedValue(new Error("oops"));
-      await expect(redisCache.getOrSetWithTags("fail-tag-key", factory, 60, ["t1"])).rejects.toThrow("oops");
+      await expect(
+        redisCache.getOrSetWithTags("fail-tag-key", factory, 60, ["t1"])
+      ).rejects.toThrow("oops");
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
 
@@ -1424,7 +1427,8 @@ describe("CacheManager", () => {
 
   describe("getOrSet pending promise cleanup", () => {
     it("should allow retry after factory error clears pending promise", async () => {
-      const factory = jest.fn()
+      const factory = jest
+        .fn()
         .mockRejectedValueOnce(new Error("first fail"))
         .mockResolvedValueOnce("success");
 
@@ -1437,7 +1441,10 @@ describe("CacheManager", () => {
 
     it("should report pending requests during concurrent getOrSet", async () => {
       let resolveFactory!: (v: string) => void;
-      const factory = () => new Promise<string>((resolve) => { resolveFactory = resolve; });
+      const factory = () =>
+        new Promise<string>((resolve) => {
+          resolveFactory = resolve;
+        });
 
       const promise = cache.getOrSet("slow-key", factory, 60);
       const stats = cache.getStats();
@@ -1546,13 +1553,9 @@ describe("CacheManager", () => {
       jest.clearAllMocks();
       redisMock.isRedisReady.mockReturnValue(true);
 
-      const result = await cache.getOrSetWithTags(
-        "auth:key",
-        async () => "v1",
-        60,
-        ["viewer:1"],
-        { localOnly: true }
-      );
+      const result = await cache.getOrSetWithTags("auth:key", async () => "v1", 60, ["viewer:1"], {
+        localOnly: true,
+      });
       cache.setWithTags("auth:key2", "v2", 60, ["viewer:1"], { localOnly: true });
 
       expect(result).toBe("v1");
@@ -1582,5 +1585,4 @@ describe("CacheManager", () => {
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
     });
   });
-
 });

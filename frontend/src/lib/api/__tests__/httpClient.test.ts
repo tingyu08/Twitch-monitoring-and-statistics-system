@@ -27,23 +27,26 @@ if (typeof globalThis.Response === "undefined") {
     status: number;
     ok: boolean;
     headers = new Headers({ "content-type": "application/json" });
-    constructor(private body: string, init?: { status?: number }) {
+    constructor(
+      private body: string,
+      init?: { status?: number }
+    ) {
       this.status = init?.status ?? 200;
       this.ok = this.status >= 200 && this.status < 300;
     }
-    async json() { return JSON.parse(this.body); }
-    async text() { return this.body; }
+    async json() {
+      return JSON.parse(this.body);
+    }
+    async text() {
+      return this.body;
+    }
   } as unknown as typeof Response;
 }
 
 global.fetch = jest.fn();
 const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>;
 
-const jsonResponse = <T>(
-  data: T,
-  status = 200,
-  contentType = "application/json"
-): Response =>
+const jsonResponse = <T>(data: T, status = 200, contentType = "application/json"): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
@@ -330,9 +333,7 @@ describe("httpClient", () => {
   it("does not refresh when the refresh endpoint itself returns 401 (review-r4-AD)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Invalid refresh token" }, 401));
 
-    await expect(
-      httpClient("/api/auth/refresh", { method: "POST" })
-    ).rejects.toThrow();
+    await expect(httpClient("/api/auth/refresh", { method: "POST" })).rejects.toThrow();
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -385,9 +386,7 @@ describe("httpClient", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Not found" }, 404));
 
-    await expect(
-      httpClient("/silent-404", { silentStatuses: [404] })
-    ).rejects.toThrow("Not found");
+    await expect(httpClient("/silent-404", { silentStatuses: [404] })).rejects.toThrow("Not found");
 
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();

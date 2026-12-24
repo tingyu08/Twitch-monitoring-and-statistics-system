@@ -26,13 +26,15 @@ jest.mock("../../db/prisma", () => ({
     userFollow: { findMany: jest.fn(), deleteMany: jest.fn() },
     streamer: { findMany: jest.fn() },
     $executeRaw: jest.fn(),
-    $transaction: jest.fn(async (cb: (tx: any) => Promise<unknown>) => cb({
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      // 第 6 輪審查 EV：資格檢查 FOR SHARE 預設合格
-      $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
-      streamer: { findMany: jest.fn().mockResolvedValue([]) },
-      channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
-    })),
+    $transaction: jest.fn(async (cb: (tx: any) => Promise<unknown>) =>
+      cb({
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        // 第 6 輪審查 EV：資格檢查 FOR SHARE 預設合格
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
+        streamer: { findMany: jest.fn().mockResolvedValue([]) },
+        channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+      })
+    ),
   },
 }));
 jest.mock("../../services/twitch-helix.service", () => ({
@@ -51,7 +53,9 @@ jest.mock("../../utils/crypto.utils", () => ({ decryptToken: jest.fn((v: string)
 jest.mock("../../utils/cache-manager", () => ({
   cacheManager: { delete: jest.fn(), invalidateTag: jest.fn().mockResolvedValue(1) },
 }));
-jest.mock("../../utils/db-retry", () => ({ retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()) }));
+jest.mock("../../utils/db-retry", () => ({
+  retryDatabaseOperation: jest.fn((fn: () => unknown) => fn()),
+}));
 jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
   redisGetJsonRaw: jest.fn(),
@@ -124,8 +128,9 @@ describe("SyncUserFollowsJob resilience", () => {
 
   it("soft-fails and returns result object when critical DB read throws", async () => {
     const job = new SyncUserFollowsJob();
-    (job as unknown as { getUsersWithFollowScope: () => Promise<unknown> }).getUsersWithFollowScope =
-      jest.fn().mockRejectedValue(new Error("db timeout"));
+    (
+      job as unknown as { getUsersWithFollowScope: () => Promise<unknown> }
+    ).getUsersWithFollowScope = jest.fn().mockRejectedValue(new Error("db timeout"));
 
     const result = await job.execute();
 
@@ -141,21 +146,24 @@ describe("SyncUserFollowsJob resilience", () => {
       followedAt: new Date("2026-03-11T00:00:00.000Z"),
     }));
 
-    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(async function* () {
-      for (const follow of follows) {
-        yield follow;
+    (twurpleHelixService.iterateFollowedChannels as jest.Mock).mockImplementation(
+      async function* () {
+        for (const follow of follows) {
+          yield follow;
+        }
+        return "complete";
       }
-      return "complete";
-    });
-    (prisma.channel.findMany as jest.Mock).mockImplementation(({ where }: { where: { twitchChannelId: { in: string[] } } }) =>
-      Promise.resolve(
-        where.twitchChannelId.in.map((id) => ({
-          id: `channel-${id}`,
-          twitchChannelId: id,
-          isMonitored: true,
-          streamerId: `streamer-${id}`,
-        }))
-      )
+    );
+    (prisma.channel.findMany as jest.Mock).mockImplementation(
+      ({ where }: { where: { twitchChannelId: { in: string[] } } }) =>
+        Promise.resolve(
+          where.twitchChannelId.in.map((id) => ({
+            id: `channel-${id}`,
+            twitchChannelId: id,
+            isMonitored: true,
+            streamerId: `streamer-${id}`,
+          }))
+        )
     );
 
     await triggerFollowSyncForUser("viewer-1", "access-token");
@@ -230,7 +238,9 @@ describe("SyncUserFollowsJob resilience", () => {
 
   it("orphan cleanup resets live state and closes open sessions (review-r6-DX)", async () => {
     const job = new SyncUserFollowsJob();
-    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-live", streamerId: "s-live" }]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "ch-live", streamerId: "s-live" },
+    ]);
     const tx = {
       channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $executeRaw: jest.fn().mockResolvedValue(1),

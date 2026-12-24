@@ -9,11 +9,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useTranslations } from "next-intl";
-import {
-  useUiPreferences,
-  PREFERENCE_ITEMS,
-  type UiPreferences,
-} from "../hooks/useUiPreferences";
+import { useUiPreferences, PREFERENCE_ITEMS, type UiPreferences } from "../hooks/useUiPreferences";
 
 interface DisplayPreferencesProps {
   /** 外部傳入的偏好設定（用於受控模式） */
@@ -125,10 +121,7 @@ export function DisplayPreferences({
     if (!isExpanded) return;
 
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node)
-      ) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsExpanded(false);
       }
     };
@@ -176,20 +169,13 @@ export function DisplayPreferences({
           <span>{t("displaySettings")}</span>
           <span className="text-xs text-gray-500">({visibleCount}/4)</span>
           <svg
-            className={`w-4 h-4 transition-transform ${
-              isExpanded ? "rotate-180" : ""
-            }`}
+            className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
             aria-hidden="true"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
 
@@ -201,9 +187,7 @@ export function DisplayPreferences({
             data-testid="display-preferences-panel"
           >
             <div className="p-4 space-y-2">
-              <div className="text-sm font-medium text-gray-300 mb-3">
-                {t("showHide")}
-              </div>
+              <div className="text-sm font-medium text-gray-300 mb-3">{t("showHide")}</div>
               {translatedItems.map((item) => (
                 <Toggle
                   key={item.key}
@@ -283,9 +267,7 @@ export function DisplayPreferences({
             />
           </svg>
           <div>
-            <h3 className="text-sm font-medium text-white">
-              {t("displaySettings")}
-            </h3>
+            <h3 className="text-sm font-medium text-white">{t("displaySettings")}</h3>
             <p className="text-xs text-gray-400">{t("customize")}</p>
           </div>
         </div>
@@ -302,12 +284,7 @@ export function DisplayPreferences({
             viewBox="0 0 24 24"
             aria-hidden="true"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </div>
       </button>

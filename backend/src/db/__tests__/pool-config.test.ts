@@ -21,9 +21,9 @@ describe("resolvePoolConfig", () => {
 
   it("falls back to defaults for invalid values", () => {
     for (const bad of ["0", "-5", "abc", "1.5", "", "  ", "10ms"]) {
-      expect(
-        resolvePoolConfig({ DB_POOL_MAX: bad, DB_POOL_TIMEOUT_MS: bad })
-      ).toEqual(POOL_DEFAULTS);
+      expect(resolvePoolConfig({ DB_POOL_MAX: bad, DB_POOL_TIMEOUT_MS: bad })).toEqual(
+        POOL_DEFAULTS
+      );
     }
   });
 });

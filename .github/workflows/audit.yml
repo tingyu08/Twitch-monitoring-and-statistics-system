@@ -1,0 +1,22 @@
+name: Dependency Audit
+# 第 6 輪審查 UC：每週相依漏洞掃描。獨立 workflow（不加 schedule 到 ci.yml，
+# 避免排程 run 干擾 ci.yml 部署基準查詢）。先只警告不擋版，清完既有漏洞後再收緊門檻。
+on:
+  schedule:
+    - cron: "17 3 * * 1" # 每週一 03:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit (production deps, high+)
+        run: |
+          if ! npm audit --package-lock-only --omit=dev --audit-level=high; then
+            echo "::warning title=npm audit::production 相依有 high 以上漏洞或 audit 執行失敗，請查看上方輸出"
+          fi

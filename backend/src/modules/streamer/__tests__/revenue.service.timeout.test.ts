@@ -54,7 +54,10 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     cacheManager.clear();
     service = new RevenueService();
     jest
-      .spyOn(service as unknown as { ensureBitsDailyAggFresh: () => Promise<void> }, "ensureBitsDailyAggFresh")
+      .spyOn(
+        service as unknown as { ensureBitsDailyAggFresh: () => Promise<void> },
+        "ensureBitsDailyAggFresh"
+      )
       .mockResolvedValue(undefined);
   });
 

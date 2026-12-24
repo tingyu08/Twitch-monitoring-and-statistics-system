@@ -251,7 +251,6 @@ paths:
         "403":
           description: 無權限
 
-
   # ==================== UA 補齊：其餘現行路由（schema 未完整，見檔頭註記） ====================
   /auth/twitch/exchange:
     post:

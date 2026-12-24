@@ -4,10 +4,7 @@ import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
-import {
-  refreshAndPersistToken,
-  isRefreshTokenInvalidError,
-} from "../../services/token-refresh";
+import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
 import { twurpleAuthService } from "../../services/twurple-auth.service";
 import { describeTwitchError } from "../../utils/twitch-auth-error";
 import {
@@ -61,7 +58,10 @@ export class StreamerSettingsService {
     // 第 6 輪審查 CP N2：實況主存在但沒有 active token（已被標 invalid 或從未授權）
     // 代表需要重新登入 Twitch，不再回 null 讓 controller 誤報 404/500。
     if (streamer.twitchTokens.length === 0) {
-      logger.warn("StreamerSettings", `No active token found for streamer ${hashLogId(streamerId)}`);
+      logger.warn(
+        "StreamerSettings",
+        `No active token found for streamer ${hashLogId(streamerId)}`
+      );
       throw new TwitchReauthRequiredError();
     }
 

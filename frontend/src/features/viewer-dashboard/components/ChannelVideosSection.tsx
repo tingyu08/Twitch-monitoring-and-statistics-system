@@ -85,11 +85,7 @@ export function ChannelVideosSection({ channelId }: Props) {
     <div className="theme-card p-6 mb-8">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-lg font-semibold theme-text-gradient flex items-center gap-2">
-          {activeTab === "vods" ? (
-            <>📺 {t("latestVods")}</>
-          ) : (
-            <>🎬 {t("topClips")}</>
-          )}
+          {activeTab === "vods" ? <>📺 {t("latestVods")}</> : <>🎬 {t("topClips")}</>}
         </h2>
 
         <div className="flex bg-gray-100 dark:bg-white/5 rounded-lg p-1">
@@ -120,10 +116,7 @@ export function ChannelVideosSection({ channelId }: Props) {
         {loading ? (
           // Loading Skeletons
           Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-48 bg-gray-200 dark:bg-white/5 animate-pulse rounded-xl"
-            />
+            <div key={i} className="h-48 bg-gray-200 dark:bg-white/5 animate-pulse rounded-xl" />
           ))
         ) : hasError ? (
           <div
@@ -152,9 +145,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                 <div className="aspect-video relative">
                   {v.thumbnailUrl ? (
                     <Image
-                      src={v.thumbnailUrl
-                        .replace("%{width}", "320")
-                        .replace("%{height}", "180")}
+                      src={v.thumbnailUrl.replace("%{width}", "320").replace("%{height}", "180")}
                       alt={v.title}
                       fill
                       sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
@@ -226,9 +217,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                 </h3>
                 <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
                   <span>{new Date(c.createdAt).toLocaleDateString(locale)}</span>
-                  <span className="flex items-center gap-1">
-                    👁️ {c.viewCount.toLocaleString()}
-                  </span>
+                  <span className="flex items-center gap-1">👁️ {c.viewCount.toLocaleString()}</span>
                 </div>
               </div>
             </a>

@@ -92,10 +92,7 @@ describe("getViewerMessageStats", () => {
     });
 
     it("應將 lastMessageAt 設為最後一筆聚合的日期", async () => {
-      const aggs = [
-        makeAgg(new Date("2026-01-10")),
-        makeAgg(new Date("2026-01-20")),
-      ];
+      const aggs = [makeAgg(new Date("2026-01-10")), makeAgg(new Date("2026-01-20"))];
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue(aggs);
 
       const result = await getViewerMessageStats("viewer1", "channel1");
@@ -237,12 +234,7 @@ describe("getViewerMessageStats", () => {
     it("應在回傳結果中包含正確的 timeRange", async () => {
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
 
-      const result = await getViewerMessageStats(
-        "viewer1",
-        "channel1",
-        "2026-01-01",
-        "2026-01-31"
-      );
+      const result = await getViewerMessageStats("viewer1", "channel1", "2026-01-01", "2026-01-31");
 
       expect(result.timeRange.startDate).toBe("2026-01-01");
       expect(result.timeRange.endDate).toBe("2026-01-31");

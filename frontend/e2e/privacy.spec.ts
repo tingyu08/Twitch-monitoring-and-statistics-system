@@ -97,8 +97,7 @@ test.describe("Viewer Privacy Settings", () => {
 
     // Start waiting for request before clicking
     const requestPromise = page.waitForRequest(
-      (request) =>
-        request.url().includes("/api/viewer/pref/status") && request.method() === "PATCH"
+      (request) => request.url().includes("/api/viewer/pref/status") && request.method() === "PATCH"
     );
 
     await switchButton.click();

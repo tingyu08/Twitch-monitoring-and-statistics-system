@@ -76,7 +76,11 @@ export function filterAndSortChannels(
   return filtered;
 }
 
-export function getCurrentPageChannels(channels: FollowedChannel[], currentPage: number, perPage: number) {
+export function getCurrentPageChannels(
+  channels: FollowedChannel[],
+  currentPage: number,
+  perPage: number
+) {
   const startIndex = (currentPage - 1) * perPage;
   const endIndex = startIndex + perPage;
   return channels.slice(startIndex, endIndex);
@@ -135,8 +139,7 @@ export function applyStreamOnlineUpdate(
     (!data.startedAt ||
       data.startedAt === ch.currentStreamStartedAt ||
       data.startedAt === ch.streamStartedAt);
-  const nextViewerCount =
-    data.viewerCount ?? (sameStream ? ch.viewerCount : null);
+  const nextViewerCount = data.viewerCount ?? (sameStream ? ch.viewerCount : null);
   const nextCurrentViewerCount =
     data.viewerCount ?? (sameStream ? ch.currentViewerCount : undefined);
   const nextTitle = data.title || ch.currentTitle;
@@ -171,7 +174,12 @@ export function applyStreamOnlineUpdate(
 }
 
 export function applyStreamOfflineUpdate(ch: FollowedChannel) {
-  if (!ch.isLive && ch.viewerCount === 0 && (ch.currentViewerCount ?? 0) === 0 && !ch.currentStreamStartedAt) {
+  if (
+    !ch.isLive &&
+    ch.viewerCount === 0 &&
+    (ch.currentViewerCount ?? 0) === 0 &&
+    !ch.currentStreamStartedAt
+  ) {
     return ch;
   }
 

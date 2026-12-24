@@ -15,7 +15,9 @@ jest.mock("next-intl", () => ({
 jest.mock("next/image", () => ({
   __esModule: true,
   // eslint-disable-next-line @next/next/no-img-element
-  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} alt={props.alt || ""} />,
+  default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
+    <img {...props} alt={props.alt || ""} />
+  ),
 }));
 
 jest.mock("sonner", () => ({
@@ -186,7 +188,11 @@ describe("StreamSettingsEditor", () => {
     const tagInput = screen.getByPlaceholderText("tagsPlaceholder");
     await user.type(tagInput, "beta{enter}");
     expect(screen.getByText("beta")).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button").find((button) => button.className.includes("hover:text-red-400"))!);
+    await user.click(
+      screen
+        .getAllByRole("button")
+        .find((button) => button.className.includes("hover:text-red-400"))!
+    );
     expect(screen.queryByText("alpha")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
@@ -234,13 +240,15 @@ describe("StreamSettingsEditor", () => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateDeleteSuccess");
     });
 
-    (global.fetch as jest.Mock).mockImplementationOnce((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && init?.method === "POST") {
-        return Promise.resolve({ ok: false });
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && init?.method === "POST") {
+          return Promise.resolve({ ok: false });
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     await user.click(screen.getAllByRole("button", { name: "save" })[0]);
     await waitFor(() => {
@@ -279,36 +287,38 @@ describe("StreamSettingsEditor", () => {
   // 第 6 輪審查 BK N4：舊模板只有 gameId（gameName 為 null）時仍要套用分類。
   it("applies a template game when only gameId is stored", async () => {
     const user = userEvent.setup();
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({
-            title: "Current title",
-            gameId: "game-1",
-            gameName: "Old Game",
-            tags: [],
-            language: "zh-tw",
-          })
-        );
-      }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse([
-            {
-              id: "tpl-id-only",
-              templateName: "Id Only",
-              title: "Id Only Title",
-              gameId: "game-9",
-              gameName: null,
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
               tags: [],
               language: "zh-tw",
-            },
-          ])
-        );
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse([
+              {
+                id: "tpl-id-only",
+                templateName: "Id Only",
+                title: "Id Only Title",
+                gameId: "game-9",
+                gameName: null,
+                tags: [],
+                language: "zh-tw",
+              },
+            ])
+          );
+        }
+        return Promise.resolve(createJsonResponse({ success: true }));
       }
-      return Promise.resolve(createJsonResponse({ success: true }));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -332,43 +342,50 @@ describe("StreamSettingsEditor", () => {
 
   it("shows tag limit error and loads template without a game", async () => {
     const user = userEvent.setup();
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({
-            title: "Current title",
-            gameId: "game-1",
-            gameName: "Old Game",
-            tags: ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"],
-            language: "zh-tw",
-          })
-        );
-      }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse([
-            {
-              id: "tpl-null",
-              templateName: "No Game",
-              title: "No Game Title",
-              gameId: "",
-              gameName: "",
-              tags: ["solo"],
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"],
               language: "zh-tw",
-            },
-          ])
-        );
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse([
+              {
+                id: "tpl-null",
+                templateName: "No Game",
+                title: "No Game Title",
+                gameId: "",
+                gameName: "",
+                tags: ["solo"],
+                language: "zh-tw",
+              },
+            ])
+          );
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
 
     const tagInput = screen.getByPlaceholderText("tagsPlaceholder");
     fireEvent.change(tagInput, { target: { value: "overflow" } });
-    fireEvent.keyDown(tagInput, { key: "Enter", code: "Enter", charCode: 13, preventDefault: jest.fn() });
+    fireEvent.keyDown(tagInput, {
+      key: "Enter",
+      code: "Enter",
+      charCode: 13,
+      preventDefault: jest.fn(),
+    });
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith("tagsHint");
@@ -397,36 +414,38 @@ describe("StreamSettingsEditor", () => {
     let resolveCreate: ((value: unknown) => void) | undefined;
     let resolveTemplates: ((value: unknown) => void) | undefined;
 
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({
-            title: "Current title",
-            gameId: "game-1",
-            gameName: "Old Game",
-            tags: [],
-            language: "zh-tw",
-          })
-        );
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: [],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return new Promise((resolve) => {
+            resolveTemplates = resolve;
+          });
+        }
+        if (url.includes("/api/streamer/games/search")) {
+          return new Promise((resolve) => {
+            resolveSearch = resolve;
+          });
+        }
+        if (url.endsWith("/api/streamer/templates") && init?.method === "POST") {
+          return new Promise((resolve) => {
+            resolveCreate = resolve;
+          });
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return new Promise((resolve) => {
-          resolveTemplates = resolve;
-        });
-      }
-      if (url.includes("/api/streamer/games/search")) {
-        return new Promise((resolve) => {
-          resolveSearch = resolve;
-        });
-      }
-      if (url.endsWith("/api/streamer/templates") && init?.method === "POST") {
-        return new Promise((resolve) => {
-          resolveCreate = resolve;
-        });
-      }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     const { container } = render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -459,27 +478,29 @@ describe("StreamSettingsEditor", () => {
 
   it("covers template fetch failure and game search failure branches", async () => {
     const user = userEvent.setup();
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({
-            title: "Current title",
-            gameId: "game-1",
-            gameName: "Old Game",
-            tags: [],
-            language: "zh-tw",
-          })
-        );
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: [],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.reject(new Error("templates down"));
+        }
+        if (url.includes("/api/streamer/games/search")) {
+          return Promise.reject(new Error("search down"));
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.reject(new Error("templates down"));
-      }
-      if (url.includes("/api/streamer/games/search")) {
-        return Promise.reject(new Error("search down"));
-      }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -493,29 +514,31 @@ describe("StreamSettingsEditor", () => {
   it("covers false ok fetches, duplicate tags, confirm cancellation, and unknown select option", async () => {
     const user = userEvent.setup();
     let resolveTemplates: ((value: unknown) => void) | undefined;
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({
-            title: "Current title",
-            gameId: "game-1",
-            gameName: "Old Game",
-            tags: ["alpha"],
-            language: "zh-tw",
-          })
-        );
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return new Promise((resolve) => {
+            resolveTemplates = resolve;
+          });
+        }
+        if (url.includes("/api/streamer/games/search")) {
+          return Promise.resolve({ ok: false, json: async () => [] });
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return new Promise((resolve) => {
-          resolveTemplates = resolve;
-        });
-      }
-      if (url.includes("/api/streamer/games/search")) {
-        return Promise.resolve({ ok: false, json: async () => [] });
-      }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
     window.confirm = jest.fn(() => false);
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
@@ -523,7 +546,12 @@ describe("StreamSettingsEditor", () => {
 
     const tagInput = screen.getByPlaceholderText("tagsPlaceholder");
     fireEvent.change(tagInput, { target: { value: "alpha" } });
-    fireEvent.keyDown(tagInput, { key: "Enter", code: "Enter", charCode: 13, preventDefault: jest.fn() });
+    fireEvent.keyDown(tagInput, {
+      key: "Enter",
+      code: "Enter",
+      charCode: 13,
+      preventDefault: jest.fn(),
+    });
     expect(screen.getAllByText("alpha")).toHaveLength(1);
 
     // 第 6 輪審查 EF：含組合記號的印地文 tag 可加入，分解形輸入以 NFC 儲存；
@@ -629,21 +657,29 @@ describe("StreamSettingsEditor", () => {
   it("covers non-ok game search responses", async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({ title: "Current title", gameId: "", gameName: "", tags: [], language: "zh-tw" })
-        );
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "",
+              gameName: "",
+              tags: [],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(createJsonResponse([]));
+        }
+        if (url.includes("/api/streamer/games/search")) {
+          return Promise.resolve({ ok: false, json: async () => [] });
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(createJsonResponse([]));
-      }
-      if (url.includes("/api/streamer/games/search")) {
-        return Promise.resolve({ ok: false, json: async () => [] });
-      }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -666,29 +702,37 @@ describe("StreamSettingsEditor", () => {
 
   it("falls back to an empty tag list when a template has no tags", async () => {
     const user = userEvent.setup();
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({ title: "Current title", gameId: "", gameName: "", tags: ["alpha"], language: "zh-tw" })
-        );
-      }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse([
-            {
-              id: "tpl-no-tags",
-              templateName: "No Tags",
-              title: "Fallback Tags Title",
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
               gameId: "",
               gameName: "",
+              tags: ["alpha"],
               language: "zh-tw",
-            },
-          ])
-        );
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse([
+              {
+                id: "tpl-no-tags",
+                templateName: "No Tags",
+                title: "Fallback Tags Title",
+                gameId: "",
+                gameName: "",
+                language: "zh-tw",
+              },
+            ])
+          );
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -743,19 +787,41 @@ describe("StreamSettingsEditor", () => {
       expect(mockToastError).toHaveBeenCalledWith("templateCreateError");
     });
 
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(createJsonResponse({ title: "Current title", gameId: "game-1", gameName: "Old Game", tags: ["alpha"], language: "zh-tw" }));
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse([
+              {
+                id: "tpl-1",
+                templateName: "Starter",
+                title: "Template title",
+                gameId: "",
+                gameName: "",
+                tags: [],
+                language: "zh-tw",
+              },
+            ])
+          );
+        }
+        if (url.includes("/api/streamer/templates/") && init?.method === "DELETE") {
+          return Promise.resolve({ ok: false });
+        }
+        return Promise.resolve(createJsonResponse({}));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(createJsonResponse([{ id: "tpl-1", templateName: "Starter", title: "Template title", gameId: "", gameName: "", tags: [], language: "zh-tw" }]));
-      }
-      if (url.includes("/api/streamer/templates/") && init?.method === "DELETE") {
-        return Promise.resolve({ ok: false });
-      }
-      return Promise.resolve(createJsonResponse({}));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findAllByDisplayValue("Current title");
@@ -790,18 +856,26 @@ describe("StreamSettingsEditor", () => {
 
   it("omits gameId when there was no category to begin with", async () => {
     const user = userEvent.setup();
-    (global.fetch as jest.Mock).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/streamer/settings") && !init?.method) {
-        return Promise.resolve(
-          createJsonResponse({ title: "Current title", gameId: "", gameName: "", tags: [], language: "zh" })
-        );
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "",
+              gameName: "",
+              tags: [],
+              language: "zh",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(createJsonResponse([]));
+        }
+        return Promise.resolve(createJsonResponse({ success: true }));
       }
-      if (url.endsWith("/api/streamer/templates") && !init?.method) {
-        return Promise.resolve(createJsonResponse([]));
-      }
-      return Promise.resolve(createJsonResponse({ success: true }));
-    });
+    );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -959,7 +1033,10 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
   // MM：設定載入失敗時儲存停用，不可送出空 tags 清空 Twitch 標籤
   it("disables save when settings fail to load (MM)", async () => {
     (global.fetch as jest.Mock).mockImplementationOnce(async () => ({
-      ok: false, status: 500, statusText: "Broken", json: async () => ({}),
+      ok: false,
+      status: 500,
+      statusText: "Broken",
+      json: async () => ({}),
     }));
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     expect(await screen.findByText("loadError (Error 500: Broken)")).toBeInTheDocument();

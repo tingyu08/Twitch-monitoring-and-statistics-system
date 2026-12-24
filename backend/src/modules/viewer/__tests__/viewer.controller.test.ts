@@ -7,11 +7,7 @@ import { getChannelGameStatsAndViewerTrendsForRange } from "../../streamer/strea
 import { getAdaptiveTTL, cacheManager, CacheTTL } from "../../../utils/cache-manager";
 import { logger } from "../../../utils/logger";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
-import {
-  getChannelStats,
-  getFollowedChannels,
-  recordConsent,
-} from "../viewer.service";
+import { getChannelStats, getFollowedChannels, recordConsent } from "../viewer.service";
 
 jest.mock("../viewer.service", () => ({
   recordConsent: jest.fn(),
@@ -73,7 +69,9 @@ function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
 
 const mockedRecordConsent = recordConsent as jest.MockedFunction<typeof recordConsent>;
 const mockedGetChannelStats = getChannelStats as jest.MockedFunction<typeof getChannelStats>;
-const mockedGetFollowedChannels = getFollowedChannels as jest.MockedFunction<typeof getFollowedChannels>;
+const mockedGetFollowedChannels = getFollowedChannels as jest.MockedFunction<
+  typeof getFollowedChannels
+>;
 const mockedGetViewerMessageStats = getViewerMessageStats as jest.MockedFunction<
   typeof getViewerMessageStats
 >;
@@ -349,7 +347,13 @@ describe("ViewerController", () => {
 
       await controller.getChannelStats(req, res);
 
-      expect(mockedGetChannelStats).toHaveBeenCalledWith("viewer-1", "channel-1", 30, undefined, undefined);
+      expect(mockedGetChannelStats).toHaveBeenCalledWith(
+        "viewer-1",
+        "channel-1",
+        30,
+        undefined,
+        undefined
+      );
       expect(res.json).toHaveBeenCalledWith({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
@@ -437,10 +441,7 @@ describe("ViewerController", () => {
     });
 
     it("logs warning for slow queries", async () => {
-      const nowSpy = jest
-        .spyOn(Date, "now")
-        .mockReturnValueOnce(1000)
-        .mockReturnValueOnce(1251);
+      const nowSpy = jest.spyOn(Date, "now").mockReturnValueOnce(1000).mockReturnValueOnce(1251);
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
@@ -643,8 +644,18 @@ describe("ViewerController", () => {
         shouldCache: (value: unknown) => boolean;
       };
       expect(options.shouldCache({})).toBe(true);
-      expect(mockedGetChannelStats).toHaveBeenCalledWith("viewer-1", "channel-1", 30, undefined, undefined);
-      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
+      expect(mockedGetChannelStats).toHaveBeenCalledWith(
+        "viewer-1",
+        "channel-1",
+        30,
+        undefined,
+        undefined
+      );
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith(
+        "channel-1",
+        expect.any(Date),
+        expect.any(Date)
+      );
       expect(res.json).toHaveBeenCalledWith({
         channelStats: expect.any(Object),
         messageStats: expect.any(Object),
@@ -734,7 +745,9 @@ describe("ViewerController", () => {
         channelId: "channel-1",
         summary: { totalMessages: 10 },
       } as Awaited<ReturnType<typeof getViewerMessageStats>>);
-      mockedGetChannelGameStatsAndViewerTrendsForRange.mockRejectedValue(new Error("analytics-fail"));
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockRejectedValue(
+        new Error("analytics-fail")
+      );
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -745,11 +758,7 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(503);
-      expect(mockedLogger.warn).toHaveBeenCalledWith(
-        "BFF",
-        "取得頻道統計失敗",
-        expect.any(Error)
-      );
+      expect(mockedLogger.warn).toHaveBeenCalledWith("BFF", "取得頻道統計失敗", expect.any(Error));
       expect(mockedLogger.warn).toHaveBeenCalledWith(
         "BFF",
         "取得頻道分析資料失敗",
@@ -786,11 +795,7 @@ describe("ViewerController", () => {
         shouldCache: (value: unknown) => boolean;
       };
       expect(options.shouldCache({})).toBe(false);
-      expect(mockedLogger.warn).toHaveBeenCalledWith(
-        "BFF",
-        "取得訊息統計失敗",
-        expect.any(Error)
-      );
+      expect(mockedLogger.warn).toHaveBeenCalledWith("BFF", "取得訊息統計失敗", expect.any(Error));
     });
 
     it("maps days=7 to a 7-day date range", async () => {
@@ -816,7 +821,11 @@ describe("ViewerController", () => {
 
       await controller.getChannelDetailAll(req, res);
 
-      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith(
+        "channel-1",
+        expect.any(Date),
+        expect.any(Date)
+      );
     });
 
     it("maps days=90 to a 90-day date range", async () => {
@@ -842,7 +851,11 @@ describe("ViewerController", () => {
 
       await controller.getChannelDetailAll(req, res);
 
-      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith("channel-1", expect.any(Date), expect.any(Date));
+      expect(mockedGetChannelGameStatsAndViewerTrendsForRange).toHaveBeenCalledWith(
+        "channel-1",
+        expect.any(Date),
+        expect.any(Date)
+      );
     });
 
     it("clears timeout in finally block on successful resolution (line 165)", async () => {
@@ -876,14 +889,14 @@ describe("ViewerController", () => {
 
     it("skips clearTimeout when setTimeout returns undefined", async () => {
       const clearTimeoutSpy = jest.spyOn(global, "clearTimeout");
-      const setTimeoutSpy = jest
-        .spyOn(global, "setTimeout")
-        .mockImplementation((((handler: TimerHandler) => {
-          if (typeof handler === "function") {
-            queueMicrotask(handler as () => void);
-          }
-          return undefined as unknown as NodeJS.Timeout;
-        }) as unknown) as typeof setTimeout);
+      const setTimeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation(((
+        handler: TimerHandler
+      ) => {
+        if (typeof handler === "function") {
+          queueMicrotask(handler as () => void);
+        }
+        return undefined as unknown as NodeJS.Timeout;
+      }) as unknown as typeof setTimeout);
 
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
@@ -913,9 +926,7 @@ describe("ViewerController", () => {
 
     it("returns 504 when BFF request times out", async () => {
       jest.useFakeTimers();
-      mockedGetChannelStats.mockImplementation(
-        async () => await new Promise(() => undefined)
-      );
+      mockedGetChannelStats.mockImplementation(async () => await new Promise(() => undefined));
       mockedGetViewerMessageStats.mockImplementation(
         async () => await new Promise(() => undefined)
       );
@@ -962,10 +973,7 @@ describe("ViewerController", () => {
     });
 
     it("logs warning for slow BFF query", async () => {
-      const nowSpy = jest
-        .spyOn(Date, "now")
-        .mockReturnValueOnce(2000)
-        .mockReturnValueOnce(4001); // 超過 BFF_SLOW_QUERY_THRESHOLD_MS (2000ms)
+      const nowSpy = jest.spyOn(Date, "now").mockReturnValueOnce(2000).mockReturnValueOnce(4001); // 超過 BFF_SLOW_QUERY_THRESHOLD_MS (2000ms)
 
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],

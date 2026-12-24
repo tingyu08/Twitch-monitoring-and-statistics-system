@@ -179,7 +179,11 @@ class TwurpleEventSubService {
   // 第 6 輪審查 CW：記錄 topic，重建單一 topic 前可先 stop 並移除舊物件。
   private subscriptionObjects = new Map<
     string,
-    Array<{ topic: string; createdAt: number; subscription: { stop: () => void; verified?: boolean } }>
+    Array<{
+      topic: string;
+      createdAt: number;
+      subscription: { stop: () => void; verified?: boolean };
+    }>
   >();
   private reconcileTimer: NodeJS.Timeout | null = null;
   // 第 6 輪審查 CW：大量撤銷只排一次 reconcile（單一計時器合併），且
@@ -235,10 +239,10 @@ class TwurpleEventSubService {
       if (!this.middleware) {
         const { EventSubMiddleware } = await importTwurpleEventSub();
         this.middleware = new EventSubMiddleware({
-        apiClient,
-        hostName,
-        pathPrefix: config.pathPrefix || "/api/eventsub",
-        secret: config.secret,
+          apiClient,
+          hostName,
+          pathPrefix: config.pathPrefix || "/api/eventsub",
+          secret: config.secret,
           logger: twurpleLoggerOptions("TwurpleEventSub"),
         });
       }
@@ -316,9 +320,7 @@ class TwurpleEventSubService {
 
   private registerSubscriptionListeners(): void {
     const middleware = this.middleware as {
-      onRevoke?: (
-        handler: (subscription: unknown, status: string) => void
-      ) => void;
+      onRevoke?: (handler: (subscription: unknown, status: string) => void) => void;
       onSubscriptionCreateFailure?: (
         handler: (subscription: unknown, error: Error) => void
       ) => void;
@@ -388,19 +390,16 @@ class TwurpleEventSubService {
     middleware.onSubscriptionCreateFailure?.((subscription, error) => {
       const broadcasterId = broadcasterIdOf(subscription);
       // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
-      logger.error(
-        "TwurpleEventSub",
-        `訂閱建立失敗：${hashLogId(broadcasterId)}`,
-        error
-      );
+      logger.error("TwurpleEventSub", `訂閱建立失敗：${hashLogId(broadcasterId)}`, error);
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
       // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
       // 每輪重建迴圈。
       // 第 6 輪審查 JV：暫時性失敗（5xx/429/網路）排補訂，否則該 topic
       // 永遠不存在、cheer Bits 永久漏記。409 已存在與 403 缺 scope 不重試。
       if (!broadcasterId) return;
-      const statusCode = (error as { statusCode?: number; status?: number })?.statusCode
-        ?? (error as { status?: number })?.status;
+      const statusCode =
+        (error as { statusCode?: number; status?: number })?.statusCode ??
+        (error as { status?: number })?.status;
       const topic = topicOf(subscription);
       if (statusCode === 403) {
         // PY/QB：核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
@@ -434,8 +433,7 @@ class TwurpleEventSubService {
       // 第 6 輪審查 JZ：次數以 24 小時窗計，成功補訂後隔天再失敗
       // 不會被一輩子累計的上限擋下
       const prev = this.createFailureRetries.get(retryKey);
-      const attempts =
-        prev && Date.now() - prev.lastAt < 24 * 60 * 60 * 1000 ? prev.count + 1 : 1;
+      const attempts = prev && Date.now() - prev.lastAt < 24 * 60 * 60 * 1000 ? prev.count + 1 : 1;
       this.createFailureRetries.set(retryKey, { count: attempts, lastAt: Date.now() });
       const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
       topics.add(topic);
@@ -665,7 +663,8 @@ class TwurpleEventSubService {
             };
             if (sub._twitchSubscriptionData === undefined) return false;
             // TK：challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
-            if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000) return false;
+            if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000)
+              return false;
             return true;
           })
           .map((entry) => entry.topic)
@@ -689,41 +688,60 @@ class TwurpleEventSubService {
       this.stopSubscriptions(twitchChannelId, onlyTopics);
 
       // 訂閱 stream.online 事件
-      if (!onlyTopics || onlyTopics.has("stream.online")) this.rememberSubscription(twitchChannelId, "stream.online", await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
-        // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
-        logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
-        await this.handleStreamOnline(event.broadcasterId, {
-          displayName: event.broadcasterDisplayName,
-          startedAt: event.startDate,
-        });
-      }));
+      if (!onlyTopics || onlyTopics.has("stream.online"))
+        this.rememberSubscription(
+          twitchChannelId,
+          "stream.online",
+          await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
+            // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+            logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
+            await this.handleStreamOnline(event.broadcasterId, {
+              displayName: event.broadcasterDisplayName,
+              startedAt: event.startDate,
+            });
+          })
+        );
 
       // 訂閱 stream.offline 事件
-      if (!onlyTopics || onlyTopics.has("stream.offline")) this.rememberSubscription(twitchChannelId, "stream.offline", await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
-        // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
-        logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
-        await this.handleStreamOffline(event.broadcasterId);
-      }));
+      if (!onlyTopics || onlyTopics.has("stream.offline"))
+        this.rememberSubscription(
+          twitchChannelId,
+          "stream.offline",
+          await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
+            // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+            logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
+            await this.handleStreamOffline(event.broadcasterId);
+          })
+        );
 
       // 訂閱 channel.update 事件
-      if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2")) this.rememberSubscription(twitchChannelId, "channel.update", await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
-        // 第 6 輪審查 ES：顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
-        logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
-        await this.handleChannelUpdate(event.broadcasterId, {
-          title: event.streamTitle,
-          category: event.categoryName,
-        });
-      }));
+      if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2"))
+        this.rememberSubscription(
+          twitchChannelId,
+          "channel.update",
+          await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
+            // 第 6 輪審查 ES：顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
+            logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
+            await this.handleChannelUpdate(event.broadcasterId, {
+              title: event.streamTitle,
+              category: event.categoryName,
+            });
+          })
+        );
 
       // 訂閱 channel.cheer 事件 (Bits 贊助)
       // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
       try {
         if (!onlyTopics || onlyTopics.has("channel.cheer"))
-        this.rememberSubscription(twitchChannelId, "channel.cheer", await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
-          // 第 6 輪審查 CI：不在正式 log 記觀眾名稱與頻道（個人行為明細）。
-          logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
-          await this.handleChannelCheer(event);
-        }));
+          this.rememberSubscription(
+            twitchChannelId,
+            "channel.cheer",
+            await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
+              // 第 6 輪審查 CI：不在正式 log 記觀眾名稱與頻道（個人行為明細）。
+              logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
+              await this.handleChannelCheer(event);
+            })
+          );
       } catch {
         // bits:read 權限可能不足，忽略此錯誤
         logger.debug(
@@ -787,7 +805,13 @@ class TwurpleEventSubService {
         const result = await retryDatabaseOperation(() =>
           prisma.channel.updateMany({
             where: { id: channel.id, isLive: false, isMonitored: true },
-            data: { isLive: true, currentStreamStartedAt: data.startedAt, currentViewerCount: null, currentTitle: null, currentGameName: null }, // TH：清上一場殘留，null=尚未取得真實快照
+            data: {
+              isLive: true,
+              currentStreamStartedAt: data.startedAt,
+              currentViewerCount: null,
+              currentTitle: null,
+              currentGameName: null,
+            }, // TH：清上一場殘留，null=尚未取得真實快照
           })
         );
         if (result.count === 0) {
@@ -799,7 +823,7 @@ class TwurpleEventSubService {
         }
       } else {
         let created = false;
-await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
+        await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
           // 第 6 輪審查 EU：interactive transaction 先條件寫入 channel 列
           // （isMonitored=true 才寫 isLive），拿列鎖並擋住「讀到啟用、接著
           // 被 cleanup 停用」的競態；count=0 代表已被停用，不建 session。
@@ -809,7 +833,13 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
             prisma.$transaction(async (tx) => {
               const result = await tx.channel.updateMany({
                 where: { id: channel.id, isMonitored: true },
-                data: { isLive: true, currentStreamStartedAt: data.startedAt, currentViewerCount: null, currentTitle: null, currentGameName: null }, // TH
+                data: {
+                  isLive: true,
+                  currentStreamStartedAt: data.startedAt,
+                  currentViewerCount: null,
+                  currentTitle: null,
+                  currentGameName: null,
+                }, // TH
               });
               if (result.count === 0) {
                 return false;
@@ -837,7 +867,10 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         });
 
         if (!created) {
-          logger.debug("TwurpleEventSub", `Session already exists for ${hashLogId(twitchChannelId)}`);
+          logger.debug(
+            "TwurpleEventSub",
+            `Session already exists for ${hashLogId(twitchChannelId)}`
+          );
           return;
         }
       }
@@ -916,8 +949,8 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
         );
         updated = result.count > 0;
       } else {
-await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
-        // 使用重試機制找到進行中的 session
+        await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
+          // 使用重試機制找到進行中的 session
           const openSession = await retryDatabaseOperation<StreamSessionResult | null>(() =>
             prisma.streamSession.findFirst({
               where: {
@@ -934,7 +967,9 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
 
           // 計算時長
           const endedAt = new Date();
-          durationSeconds = Math.floor((endedAt.getTime() - openSession.startedAt.getTime()) / 1000);
+          durationSeconds = Math.floor(
+            (endedAt.getTime() - openSession.startedAt.getTime()) / 1000
+          );
           // 第 6 輪審查 BM：結束時用 stream_metrics 真平均取代直播中的 EMA 近似
           const finalAvg = await computeFinalAvgViewers(openSession.id);
 
@@ -1120,27 +1155,28 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
       // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
       // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
       // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
-      const runCheerTx = () => prisma.$transaction(
-        async (tx) => {
-          if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
-            return false;
-          }
-          await tx.cheerEvent.create({
-            data: {
-              streamerId: streamer.id,
-              twitchUserId: event.isAnonymous ? null : event.userId,
-              userName: event.isAnonymous ? null : event.userDisplayName,
-              bits: event.bits,
-              message: null, // RR：cheer 留言原文不落地（比照 FM）
-              isAnonymous: event.isAnonymous,
-              cheeredAt,
-              cheeredDate,
-            },
-          });
-          return true;
-        },
-        { maxWait: 6000, timeout: 15000 }
-      );
+      const runCheerTx = () =>
+        prisma.$transaction(
+          async (tx) => {
+            if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
+              return false;
+            }
+            await tx.cheerEvent.create({
+              data: {
+                streamerId: streamer.id,
+                twitchUserId: event.isAnonymous ? null : event.userId,
+                userName: event.isAnonymous ? null : event.userDisplayName,
+                bits: event.bits,
+                message: null, // RR：cheer 留言原文不落地（比照 FM）
+                isAnonymous: event.isAnonymous,
+                cheeredAt,
+                cheeredDate,
+              },
+            });
+            return true;
+          },
+          { maxWait: 6000, timeout: 15000 }
+        );
       // SE：取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
       let saved: boolean;
       for (let attempt = 0; ; attempt++) {
@@ -1233,7 +1269,10 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
         if (!condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId) {
           try {
             await apiClient.eventSub.deleteSubscription(sub.id);
-            logger.info("TwurpleEventSub", `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`);
+            logger.info(
+              "TwurpleEventSub",
+              `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`
+            );
           } catch (deleteError) {
             // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）。
             // 第 6 輪審查 DJ N3：其他 status（401/429/5xx）代表訂閱可能還留在
@@ -1251,9 +1290,12 @@ await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
           }
         }
       }
-
     } catch (error) {
-      logger.error("TwurpleEventSub", `Failed to unsubscribe from ${hashLogId(twitchChannelId)}`, error);
+      logger.error(
+        "TwurpleEventSub",
+        `Failed to unsubscribe from ${hashLogId(twitchChannelId)}`,
+        error
+      );
     } finally {
       this.subscribedChannels.delete(twitchChannelId);
     }

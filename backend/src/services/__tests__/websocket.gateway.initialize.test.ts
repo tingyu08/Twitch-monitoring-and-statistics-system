@@ -158,10 +158,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     expect(getRedisClientSpy).not.toHaveBeenCalled();
     expect(io.adapter).not.toHaveBeenCalled();
-    expect(logger.info).toHaveBeenCalledWith(
-      "WebSocket",
-      "Redis adapter 未啟用（Redis 無法使用）"
-    );
+    expect(logger.info).toHaveBeenCalledWith("WebSocket", "Redis adapter 未啟用（Redis 無法使用）");
   });
 
   it("setupRedisAdapter handles duplicate/connect failures gracefully", async () => {
@@ -202,7 +199,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       "啟用 Redis adapter 失敗，改用單機模式",
       expect.any(Error)
     );
-     // 第 6 輪審查 CN：失敗時關掉 duplicate client，避免背景無限重連洩漏連線
+    // 第 6 輪審查 CN：失敗時關掉 duplicate client，避免背景無限重連洩漏連線
     expect(pubClient.disconnect).toHaveBeenCalledTimes(1);
     expect(subClient.disconnect).toHaveBeenCalledTimes(1);
   });

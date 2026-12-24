@@ -36,10 +36,13 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
       setError(null);
       try {
         // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const res = await fetchWithRefresh(getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`), {
-          credentials: "include",
-          signal: abortController.signal,
-        });
+        const res = await fetchWithRefresh(
+          getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`),
+          {
+            credentials: "include",
+            signal: abortController.signal,
+          }
+        );
 
         if (!res.ok) throw new Error("Failed to fetch");
 

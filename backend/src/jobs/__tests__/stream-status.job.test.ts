@@ -31,7 +31,11 @@ jest.mock("../../db/prisma", () => ({
       update: jest.fn(),
       updateMany: jest.fn(),
     },
-    streamMetric: { create: jest.fn(), aggregate: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
+    streamMetric: {
+      create: jest.fn(),
+      aggregate: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
   },
 }));
 
@@ -459,7 +463,13 @@ describe("StreamStatusJob resilience", () => {
     it("TI: Helix lag after EventSub restart does not end/stop listening", async () => {
       const newStartedAt = new Date(Date.now() - 30 * 1000);
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([
-        { ...liveChannel, currentViewerCount: null, currentTitle: null, currentGameName: null, currentStreamStartedAt: newStartedAt },
+        {
+          ...liveChannel,
+          currentViewerCount: null,
+          currentTitle: null,
+          currentGameName: null,
+          currentStreamStartedAt: newStartedAt,
+        },
       ]);
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
       (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);

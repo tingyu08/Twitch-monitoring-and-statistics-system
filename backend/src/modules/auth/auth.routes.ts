@@ -82,9 +82,7 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
       role: req.user?.role,
       // QN：有 viewerId 時以 DB snapshot 為準（撤回同意不退回 JWT 舊值）
       consentedAt: req.user?.viewerId ? consentedAt : (req.user?.consentedAt ?? null),
-      consentVersion: req.user?.viewerId
-        ? consentVersion
-        : (req.user?.consentVersion ?? null),
+      consentVersion: req.user?.viewerId ? consentVersion : (req.user?.consentVersion ?? null),
     };
 
     res.json(response);
@@ -133,20 +131,35 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
       }
 
       if (viewerId && streamerId) {
-        const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+        const rows = await tx.$queryRaw<
+          Array<{ accessToken: string; refreshToken: string | null }>
+        >(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
         );
-        encryptedTokens = rows.flatMap((row) => [row.accessToken, ...(row.refreshToken ? [row.refreshToken] : [])]);
+        encryptedTokens = rows.flatMap((row) => [
+          row.accessToken,
+          ...(row.refreshToken ? [row.refreshToken] : []),
+        ]);
       } else if (viewerId) {
-        const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+        const rows = await tx.$queryRaw<
+          Array<{ accessToken: string; refreshToken: string | null }>
+        >(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
         );
-        encryptedTokens = rows.flatMap((row) => [row.accessToken, ...(row.refreshToken ? [row.refreshToken] : [])]);
+        encryptedTokens = rows.flatMap((row) => [
+          row.accessToken,
+          ...(row.refreshToken ? [row.refreshToken] : []),
+        ]);
       } else if (streamerId) {
-        const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+        const rows = await tx.$queryRaw<
+          Array<{ accessToken: string; refreshToken: string | null }>
+        >(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
         );
-        encryptedTokens = rows.flatMap((row) => [row.accessToken, ...(row.refreshToken ? [row.refreshToken] : [])]);
+        encryptedTokens = rows.flatMap((row) => [
+          row.accessToken,
+          ...(row.refreshToken ? [row.refreshToken] : []),
+        ]);
       }
     });
   } catch (error) {

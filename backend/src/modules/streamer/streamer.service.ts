@@ -277,7 +277,10 @@ async function buildHeatmapFromSessionsFallback(
       hourEnd.setMinutes(0, 0, 0);
       hourEnd.setHours(hour + 1);
 
-      const maxSegmentSeconds = Math.max(1, Math.floor((hourEnd.getTime() - cursor.getTime()) / 1000));
+      const maxSegmentSeconds = Math.max(
+        1,
+        Math.floor((hourEnd.getTime() - cursor.getTime()) / 1000)
+      );
       const segmentSeconds = Math.min(remainingSeconds, maxSegmentSeconds);
 
       const key = `${dayOfWeek}-${hour}`;
@@ -322,7 +325,8 @@ async function loadHeatmapAggregate(
     }
 
     const latestUpdatedAt = rows.reduce<number>((max, row) => {
-      const ts = row.updatedAt instanceof Date ? row.updatedAt.getTime() : new Date(row.updatedAt).getTime();
+      const ts =
+        row.updatedAt instanceof Date ? row.updatedAt.getTime() : new Date(row.updatedAt).getTime();
       return Number.isFinite(ts) ? Math.max(max, ts) : max;
     }, 0);
 
@@ -371,8 +375,9 @@ async function persistHeatmapAggregate(
   asOf: Date
 ): Promise<void> {
   try {
-    const values = cells.map((cell) =>
-      Prisma.sql`(${channelId}, ${cell.dayOfWeek}, ${cell.hour}, ${cell.value}, ${range}, ${asOf})`
+    const values = cells.map(
+      (cell) =>
+        Prisma.sql`(${channelId}, ${cell.dayOfWeek}, ${cell.hour}, ${cell.value}, ${range}, ${asOf})`
     );
 
     await prisma.$executeRaw(Prisma.sql`
@@ -486,13 +491,10 @@ export async function getStreamerTimeSeries(
       // 最後一天是今天且第一天完整。舊寫法 `now - days*DAY` 讓第一天只剩一部分、
       // 今天不在 key 裡。注意：只有 getStreamerTimeSeries 改這裡；summary、
       // heatmap、game stats 仍是滾動視窗，同一頁上視窗定義會略有不同（這輪不擴大範圍）。
-      const cutoffDate = new Date(
-        startOfUTCDay(now).getTime() - (days - 1) * DAY_MS
-      );
+      const cutoffDate = new Date(startOfUTCDay(now).getTime() - (days - 1) * DAY_MS);
       // 週粒度 SQL 下界用 cutoff 所在週的週一：否則第一個 bucket 只統計
       // cutoff 那天到週日，但 key 標的是那週週一，第一根柱子會被低估。
-      const queryCutoffDate =
-        granularity === "week" ? startOfUTCWeek(cutoffDate) : cutoffDate;
+      const queryCutoffDate = granularity === "week" ? startOfUTCWeek(cutoffDate) : cutoffDate;
 
       const channelId = await getChannelIdByStreamerId(streamerId);
 
@@ -604,8 +606,7 @@ function buildWeeklyTimeSeries(
   // 字串比對當迴圈條件：測試把 toISOString mock 成常數時，字串比對會無限迴圈。
   const firstWeekStart = startOfUTCWeek(startDate);
   const lastWeekStart = startOfUTCWeek(endDate);
-  const weekCount =
-    Math.round((lastWeekStart.getTime() - firstWeekStart.getTime()) / WEEK_MS) + 1;
+  const weekCount = Math.round((lastWeekStart.getTime() - firstWeekStart.getTime()) / WEEK_MS) + 1;
   for (let i = 0; i < weekCount; i++) {
     const date = new Date(firstWeekStart.getTime() + i * WEEK_MS);
     const weekKey = getWeekStartIso(date);
@@ -772,8 +773,7 @@ async function getGameStatsByChannelId(
     .map((row) => ({
       gameName: row.gameName,
       totalHours: Math.round((row.totalSeconds / 3600) * 10) / 10,
-      avgViewers:
-        row.totalSeconds > 0 ? Math.round(row.weightedViewersSum / row.totalSeconds) : 0,
+      avgViewers: row.totalSeconds > 0 ? Math.round(row.weightedViewersSum / row.totalSeconds) : 0,
       peakViewers: row.peakViewers,
       streamCount: row.streamCount,
       percentage:
@@ -858,8 +858,6 @@ export interface ViewerTrendPoint {
   durationHours: number;
   category: string;
 }
-
-
 
 /**
  * 第 6 輪審查 BE：任意日期範圍版（自訂範圍/全部/任意天數）。
@@ -962,28 +960,28 @@ export async function getStreamerVideos(streamerId: string, limit = 20, page = 1
   const skip = (page - 1) * limit;
   const fetchVideos = () =>
     Promise.all([
-    prisma.video.findMany({
-      where: { streamerId },
-      // 第 6 輪審查 HU：唯一次排序鍵，避免 offset 分頁同值重複/漏項
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      select: {
-        id: true,
-        twitchVideoId: true,
-        title: true,
-        description: true,
-        url: true,
-        thumbnailUrl: true,
-        viewCount: true,
-        duration: true,
-        language: true,
-        type: true,
-        createdAt: true,
-        publishedAt: true,
-      },
-      take: limit,
-      skip,
-    }),
-    prisma.video.count({ where: { streamerId } }),
+      prisma.video.findMany({
+        where: { streamerId },
+        // 第 6 輪審查 HU：唯一次排序鍵，避免 offset 分頁同值重複/漏項
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          twitchVideoId: true,
+          title: true,
+          description: true,
+          url: true,
+          thumbnailUrl: true,
+          viewCount: true,
+          duration: true,
+          language: true,
+          type: true,
+          createdAt: true,
+          publishedAt: true,
+        },
+        take: limit,
+        skip,
+      }),
+      prisma.video.count({ where: { streamerId } }),
     ]);
 
   let [data, total] = await fetchVideos();
@@ -1005,26 +1003,26 @@ export async function getStreamerClips(streamerId: string, limit = 20, page = 1)
   const skip = (page - 1) * limit;
   const fetchClips = () =>
     Promise.all([
-    prisma.clip.findMany({
-      where: { streamerId },
-      // 第 6 輪審查 HU：唯一次排序鍵（同觀看數剪輯很多）
-      orderBy: [{ viewCount: "desc" }, { id: "asc" }],
-      select: {
-        id: true,
-        twitchClipId: true,
-        creatorName: true,
-        title: true,
-        url: true,
-        embedUrl: true,
-        thumbnailUrl: true,
-        viewCount: true,
-        duration: true,
-        createdAt: true,
-      },
-      take: limit,
-      skip,
-    }),
-    prisma.clip.count({ where: { streamerId } }),
+      prisma.clip.findMany({
+        where: { streamerId },
+        // 第 6 輪審查 HU：唯一次排序鍵（同觀看數剪輯很多）
+        orderBy: [{ viewCount: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          twitchClipId: true,
+          creatorName: true,
+          title: true,
+          url: true,
+          embedUrl: true,
+          thumbnailUrl: true,
+          viewCount: true,
+          duration: true,
+          createdAt: true,
+        },
+        take: limit,
+        skip,
+      }),
+      prisma.clip.count({ where: { streamerId } }),
     ]);
 
   let [data, total] = await fetchClips();

@@ -13,11 +13,7 @@ const createMockSocket = (connected = true): Socket => {
   } as unknown as Socket;
 };
 
-const HookConsumer = ({
-  onRead,
-}: {
-  onRead: (value: UseSocketValue) => void;
-}) => {
+const HookConsumer = ({ onRead }: { onRead: (value: UseSocketValue) => void }) => {
   const value = useSocket();
   onRead(value);
   return null;
@@ -61,12 +57,11 @@ describe("socket.ts", () => {
         React.createElement(
           SocketContext.Provider,
           { value: providedValue },
-          React.createElement(HookConsumer, { onRead }),
-        ),
+          React.createElement(HookConsumer, { onRead })
+        )
       );
 
       expect(onRead).toHaveBeenCalledWith(providedValue);
     });
   });
-
 });

@@ -9,13 +9,7 @@ interface StatCardProps {
   isEstimated?: boolean;
 }
 
-export function StatCard({
-  title,
-  value,
-  unit,
-  subtitle,
-  isEstimated,
-}: StatCardProps) {
+export function StatCard({ title, value, unit, subtitle, isEstimated }: StatCardProps) {
   const t = useTranslations("common");
   const titleId = useId();
   const valueId = useId();

@@ -4,10 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 
 import router from "../extension.routes";
 import * as schemas from "../extension.schema";
-import {
-  getExtensionTokenHandler,
-  postHeartbeatHandler,
-} from "../extension.controller";
+import { getExtensionTokenHandler, postHeartbeatHandler } from "../extension.controller";
 import { extensionAuthMiddleware } from "../extension.middleware";
 import { validateRequest } from "../../../middlewares/validate.middleware";
 

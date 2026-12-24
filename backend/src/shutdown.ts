@@ -69,20 +69,15 @@ export async function runGracefulShutdown(
       logger.error("Server", `優雅關閉：${step}失敗${detail ? `（${detail}）` : ""}`);
     }
   };
-  const errorDetail = (error: unknown) =>
-    error instanceof Error ? error.message : String(error);
+  const errorDetail = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // OL：前段步驟預算依總期限等比縮放（測試用小期限時不被固定保留吃光）。
-  const scale = (capMs: number, ratio: number) =>
-    Math.min(capMs, deadlineMs * ratio);
+  const scale = (capMs: number, ratio: number) => Math.min(capMs, deadlineMs * ratio);
   const stopChatCapMs = scale(STOP_CHAT_CAP_MS, 0.3);
   const closeWsCapMs = scale(CLOSE_WS_CAP_MS, 0.15);
   const drainMinMs = scale(DRAIN_MIN_MS, 0.2);
   const tailReserveMs = scale(SHUTDOWN_TAIL_RESERVE_MS, 0.15);
   const stepBudgetMs = (capMs: number, reserveAfterMs: number) =>
-    Math.max(
-      0,
-      Math.min(capMs, startedAt + deadlineMs - reserveAfterMs - Date.now())
-    );
+    Math.max(0, Math.min(capMs, startedAt + deadlineMs - reserveAfterMs - Date.now()));
   // OL：步驟 2/4 比照步驟 6 以預算 race，卡住時記 ok:false 繼續，
   // 不讓 drain/queues/$disconnect 被 force-exit 一併跳過。
   const runStepWithBudget = async (
@@ -151,10 +146,7 @@ export async function runGracefulShutdown(
   // 5. 並行排乾訊息與心跳 buffer，共用同一絕對期限（開始時間 + 總期限
   // − 後段保留）；drain 自己跑超過時用 race 放行（強制退出計時器是最後
   // 防線），但 $disconnect 一定會跑到。
-  const drainBudgetMs = Math.max(
-    0,
-    startedAt + deadlineMs - tailReserveMs - Date.now()
-  );
+  const drainBudgetMs = Math.max(0, startedAt + deadlineMs - tailReserveMs - Date.now());
   const drainResults = await Promise.race([
     Promise.allSettled([deps.drainMessages(drainBudgetMs), deps.drainHeartbeats(drainBudgetMs)]),
     sleep(drainBudgetMs).then((): null => null),
@@ -193,10 +185,7 @@ export async function runGracefulShutdown(
   // 結束、Prisma disconnect 跑不到。預算為尾段保留扣掉 DB 保留。
   const queueBudgetMs = Math.max(
     0,
-    startedAt +
-      deadlineMs -
-      scale(PRISMA_DISCONNECT_RESERVE_MS, 0.05) -
-      Date.now()
+    startedAt + deadlineMs - scale(PRISMA_DISCONNECT_RESERVE_MS, 0.05) - Date.now()
   );
   try {
     const queueResult = await Promise.race([

@@ -159,9 +159,7 @@ export class AccountDeletionService {
       });
       if (reactivatedRequest) return successResult(reactivatedRequest);
       const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
-      return current
-        ? existingResult(current)
-        : { success: false, message: "找不到刪除請求" };
+      return current ? existingResult(current) : { success: false, message: "找不到刪除請求" };
     };
 
     if (viewer.deletionRequest) {
@@ -238,9 +236,7 @@ export class AccountDeletionService {
       const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
       return {
         success: false,
-        message: current
-          ? `無法撤銷，刪除請求狀態為: ${current.status}`
-          : "找不到刪除請求",
+        message: current ? `無法撤銷，刪除請求狀態為: ${current.status}` : "找不到刪除請求",
       };
     }
 
@@ -318,15 +314,18 @@ export class AccountDeletionService {
     let preDeletedMessages = 0;
     try {
       // SM：比照 SE，預刪前先寫清除標記，後段失敗撤銷後重算走 GREATEST
-      await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw(Prisma.sql`
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
       `);
-      await tx.$executeRaw(Prisma.sql`
+          await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
         VALUES (gen_random_uuid()::text, ${viewerId}::text, NULL, clock_timestamp(), clock_timestamp())
       `);
-      }, { maxWait: 6000, timeout: 15000 });
+        },
+        { maxWait: 6000, timeout: 15000 }
+      );
       for (;;) {
         const deleted = await prisma.$executeRaw(Prisma.sql`
           DELETE FROM viewer_channel_messages
@@ -366,263 +365,269 @@ export class AccountDeletionService {
     let deletedStreamerChannelIds: string[] = []; // TL
     let result;
     try {
-      result = await prisma.$transaction(async (tx) => {
-      // 1. 匿名化 Viewer 表；tokenVersion +1 使殘留的 JWT 立即失效；
-      //    consentedAt/consentVersion 清空當縱深防禦（就算有快取殘留，
-      //    consent 檢查也會擋下來）；collectionPaused 歸零。
-      await tx.viewer.update({
-        where: { id: viewerId },
-        data: {
-          twitchUserId: anonymizedUserId,
-          displayName: "已刪除用戶",
-          avatarUrl: null,
-          isAnonymized: true,
-          anonymizedAt: new Date(),
-          deletedAt: new Date(),
-          tokenVersion: { increment: 1 },
-          consentedAt: null,
-          consentVersion: null,
-          collectionPaused: false,
-        },
-      });
+      result = await prisma.$transaction(
+        async (tx) => {
+          // 1. 匿名化 Viewer 表；tokenVersion +1 使殘留的 JWT 立即失效；
+          //    consentedAt/consentVersion 清空當縱深防禦（就算有快取殘留，
+          //    consent 檢查也會擋下來）；collectionPaused 歸零。
+          await tx.viewer.update({
+            where: { id: viewerId },
+            data: {
+              twitchUserId: anonymizedUserId,
+              displayName: "已刪除用戶",
+              avatarUrl: null,
+              isAnonymized: true,
+              anonymizedAt: new Date(),
+              deletedAt: new Date(),
+              tokenVersion: { increment: 1 },
+              consentedAt: null,
+              consentVersion: null,
+              collectionPaused: false,
+            },
+          });
 
-      // 1b. 匿名化 Streamer 表（同一個人；twitchUserId 唯一，改成匿名 ID 後
-      //     重新登入會建立新的列，不會撞 key）。
-      let streamerAnonymized = false;
-      let deletedSettingTemplates = 0;
-      let deletedSubscriptionSnapshots = 0;
-      let deletedVideos = 0;
-      let deletedClips = 0;
-      let deletedCheerEvents = 0;
-      let deletedCheerDailyAggs = 0;
-      if (streamer) {
-        await tx.streamer.update({
-          where: { id: streamer.id },
-          data: {
-            twitchUserId: anonymizedUserId,
-            displayName: "已刪除用戶",
-            avatarUrl: null,
-            email: null,
-          },
-        });
-        streamerAnonymized = true;
+          // 1b. 匿名化 Streamer 表（同一個人；twitchUserId 唯一，改成匿名 ID 後
+          //     重新登入會建立新的列，不會撞 key）。
+          let streamerAnonymized = false;
+          let deletedSettingTemplates = 0;
+          let deletedSubscriptionSnapshots = 0;
+          let deletedVideos = 0;
+          let deletedClips = 0;
+          let deletedCheerEvents = 0;
+          let deletedCheerDailyAggs = 0;
+          if (streamer) {
+            await tx.streamer.update({
+              where: { id: streamer.id },
+              data: {
+                twitchUserId: anonymizedUserId,
+                displayName: "已刪除用戶",
+                avatarUrl: null,
+                email: null,
+              },
+            });
+            streamerAnonymized = true;
 
-        // 第 6 輪審查 EH：實況主側的個人資料（設定模板、訂閱快照）streamer 列只匿名化
-        // 不刪除，不會觸發 onDelete: Cascade，必須在 tx 內明確刪除，否則刪帳後永久留存。
-        deletedSettingTemplates = (
-          await tx.streamerSettingTemplate.deleteMany({ where: { streamerId: streamer.id } })
-        ).count;
-        deletedSubscriptionSnapshots = (
-          await tx.subscriptionSnapshot.deleteMany({ where: { streamerId: streamer.id } })
-        ).count;
-        // 第 6 輪審查 GU：videos/clips 的 url/twitchVideoId 可反查匿名身分，
-        // 且刪帳後 sync job 不再選到該 streamer、90 天清理永遠不跑，必須刪
-        deletedVideos = (await tx.video.deleteMany({ where: { streamerId: streamer.id } })).count;
-        deletedClips = (await tx.clip.deleteMany({ where: { streamerId: streamer.id } })).count;
-        // 第 6 輪審查 LK：cheer 明細含贊助者身分與留言、daily agg 是收益個資，
-        // streamer 列只匿名化不會 cascade，必須明確刪除（同 EH/GU）
-        deletedCheerEvents = (
-          await tx.cheerEvent.deleteMany({ where: { streamerId: streamer.id } })
-        ).count;
-        deletedCheerDailyAggs = (
-          await tx.cheerDailyAgg.deleteMany({ where: { streamerId: streamer.id } })
-        ).count;
+            // 第 6 輪審查 EH：實況主側的個人資料（設定模板、訂閱快照）streamer 列只匿名化
+            // 不刪除，不會觸發 onDelete: Cascade，必須在 tx 內明確刪除，否則刪帳後永久留存。
+            deletedSettingTemplates = (
+              await tx.streamerSettingTemplate.deleteMany({ where: { streamerId: streamer.id } })
+            ).count;
+            deletedSubscriptionSnapshots = (
+              await tx.subscriptionSnapshot.deleteMany({ where: { streamerId: streamer.id } })
+            ).count;
+            // 第 6 輪審查 GU：videos/clips 的 url/twitchVideoId 可反查匿名身分，
+            // 且刪帳後 sync job 不再選到該 streamer、90 天清理永遠不跑，必須刪
+            deletedVideos = (await tx.video.deleteMany({ where: { streamerId: streamer.id } }))
+              .count;
+            deletedClips = (await tx.clip.deleteMany({ where: { streamerId: streamer.id } })).count;
+            // 第 6 輪審查 LK：cheer 明細含贊助者身分與留言、daily agg 是收益個資，
+            // streamer 列只匿名化不會 cascade，必須明確刪除（同 EH/GU）
+            deletedCheerEvents = (
+              await tx.cheerEvent.deleteMany({ where: { streamerId: streamer.id } })
+            ).count;
+            deletedCheerDailyAggs = (
+              await tx.cheerDailyAgg.deleteMany({ where: { streamerId: streamer.id } })
+            ).count;
 
-        // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
-        // channel upsert 會把它接回新的 Streamer 列。
-        // 第 6 輪審查 ET：source 必須一併改 external，否則 cleanup 只處理
-        // external，刪帳後頻道仍被永久監控。isMonitored 不動：有追蹤者時
-        // 比照一般外部頻道繼續監控，無追蹤者由 cleanup 停用並關 session。
-        // 第 6 輪審查 KD：channel_daily_stats 的訂閱數是收益個資，
-        // 改 external 前清掉，否則重新登入會顯示刪帳前趨勢
-        const streamerChannels = await tx.channel.findMany({
-          where: { streamerId: streamer.id },
-          select: { id: true },
-        });
-        deletedStreamerChannelIds = streamerChannels.map((c) => c.id);
-        if (streamerChannels.length > 0) {
-          // TG：其他觀眾摘要列存有本頻道 displayName/avatarUrl，streamerId
-          // 設 null 後讀取端 COALESCE 會退回舊值，須一併改回頻道名與空頭像
-          await tx.$executeRaw(Prisma.sql`
+            // 頻道改為外部頻道（streamerId 設 null），重新登入時登入流程的
+            // channel upsert 會把它接回新的 Streamer 列。
+            // 第 6 輪審查 ET：source 必須一併改 external，否則 cleanup 只處理
+            // external，刪帳後頻道仍被永久監控。isMonitored 不動：有追蹤者時
+            // 比照一般外部頻道繼續監控，無追蹤者由 cleanup 停用並關 session。
+            // 第 6 輪審查 KD：channel_daily_stats 的訂閱數是收益個資，
+            // 改 external 前清掉，否則重新登入會顯示刪帳前趨勢
+            const streamerChannels = await tx.channel.findMany({
+              where: { streamerId: streamer.id },
+              select: { id: true },
+            });
+            deletedStreamerChannelIds = streamerChannels.map((c) => c.id);
+            if (streamerChannels.length > 0) {
+              // TG：其他觀眾摘要列存有本頻道 displayName/avatarUrl，streamerId
+              // 設 null 後讀取端 COALESCE 會退回舊值，須一併改回頻道名與空頭像
+              await tx.$executeRaw(Prisma.sql`
             UPDATE viewer_channel_summary vcs
             SET "displayName" = c."channelName", "avatarUrl" = ''
             FROM channels c
             WHERE vcs."channelId" = c.id
               AND vcs."channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
           `);
-          await tx.channelDailyStat.updateMany({
-            where: { channelId: { in: streamerChannels.map((c) => c.id) } },
-            data: { subsTotal: null, subsDelta: null },
+              await tx.channelDailyStat.updateMany({
+                where: { channelId: { in: streamerChannels.map((c) => c.id) } },
+                data: { subsTotal: null, subsDelta: null },
+              });
+            }
+            await tx.channel.updateMany({
+              where: { streamerId: streamer.id },
+              data: { streamerId: null, source: "external" },
+            });
+          }
+
+          // 第 6 輪審查 LK：觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
+          // bits 保留給實況主收益統計（daily agg 總額不變），身分與留言清除；
+          // isAnonymous=true 使 getTopSupporters 不再顯示此人
+          const anonymizedCheers = (
+            await tx.cheerEvent.updateMany({
+              where: { twitchUserId: viewer.twitchUserId },
+              data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
+            })
+          ).count;
+          // 第 6 輪審查 TQ：本人在他人頻道剪的 clip 留有 creatorId/Name，一併清掉
+          await tx.clip.updateMany({
+            where: { creatorId: viewer.twitchUserId },
+            data: { creatorId: null, creatorName: null },
           });
-        }
-        await tx.channel.updateMany({
-          where: { streamerId: streamer.id },
-          data: { streamerId: null, source: "external" },
-        });
-      }
 
-      // 第 6 輪審查 LK：觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
-      // bits 保留給實況主收益統計（daily agg 總額不變），身分與留言清除；
-      // isAnonymous=true 使 getTopSupporters 不再顯示此人
-      const anonymizedCheers = (
-        await tx.cheerEvent.updateMany({
-          where: { twitchUserId: viewer.twitchUserId },
-          data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
-        })
-      ).count;
-      // 第 6 輪審查 TQ：本人在他人頻道剪的 clip 留有 creatorId/Name，一併清掉
-      await tx.clip.updateMany({
-        where: { creatorId: viewer.twitchUserId },
-        data: { creatorId: null, creatorName: null },
-      });
+          // 2. 刪除 Twitch token。注意：登入時只建立一筆 token 列，同時帶
+          //    viewerId 與 streamerId（ownerType: "streamer"），所以按 viewerId
+          //    刪一定會連 streamer 的 token 一併撤銷——這是必然發生且預期的
+          //    （使用者已要求刪除帳號），不是邊緣情況。
+          const deletedTokenRows = streamer
+            ? await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+                Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamer.id} RETURNING "accessToken", "refreshToken"`
+              )
+            : await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+                Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
+              );
+          deletedAccessTokens = deletedTokenRows.flatMap((row) => [
+            row.accessToken,
+            ...(row.refreshToken ? [row.refreshToken] : []),
+          ]);
+          const deletedTokens = { count: deletedTokenRows.length };
 
-      // 2. 刪除 Twitch token。注意：登入時只建立一筆 token 列，同時帶
-      //    viewerId 與 streamerId（ownerType: "streamer"），所以按 viewerId
-      //    刪一定會連 streamer 的 token 一併撤銷——這是必然發生且預期的
-      //    （使用者已要求刪除帳號），不是邊緣情況。
-      const deletedTokenRows = streamer
-        ? await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
-            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamer.id} RETURNING "accessToken", "refreshToken"`
-          )
-        : await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
-            Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
+          // 3. 刪除敏感詳細記錄 - 聊天訊息
+          const deletedMessages = await tx.viewerChannelMessage.deleteMany({
+            where: { viewerId },
+          });
+
+          // 3b. 刪除訊息日聚合（只刪原始訊息會留下統計）
+          const deletedMessageAggs = await tx.viewerChannelMessageDailyAgg.deleteMany({
+            where: { viewerId },
+          });
+
+          // 3c. 刪除每日 / 終身 / 摘要統計
+          const deletedDailyStats = await tx.viewerChannelDailyStat.deleteMany({
+            where: { viewerId },
+          });
+          const deletedLifetimeStats = await tx.viewerChannelLifetimeStats.deleteMany({
+            where: { viewerId },
+          });
+          const deletedSummaries = await tx.viewerChannelSummary.deleteMany({
+            where: { viewerId },
+          });
+
+          // 3d. 刪除追蹤清單（viewer 型與 streamer 型都要；舊資料可能有
+          //     userType: "streamer"、userId: streamerId 的記錄）
+          const deletedFollows = await tx.userFollow.deleteMany({
+            where: {
+              OR: streamer
+                ? [
+                    { userId: viewerId, userType: "viewer" },
+                    { userId: streamer.id, userType: "streamer" },
+                  ]
+                : [{ userId: viewerId, userType: "viewer" }],
+            },
+          });
+
+          // 3e. 刪除 extension heartbeat dedup 紀錄
+          const deletedHeartbeatDedups = await tx.extensionHeartbeatDedup.deleteMany({
+            where: { viewerId },
+          });
+
+          // 第 6 輪審查 OF：OA 清除標記也要刪。viewer 列只匿名化不刪，
+          // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
+          await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId } });
+
+          // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
+          //（檔案在 commit 後才 unlink）。第 3 輪審查 M9：tx 內 DELETE …
+          // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——
+          // 匯出的完成更新先 commit：DELETE 會等它的 row lock，重新評估後刪掉
+          // 最新版本，RETURNING 拿到新的 downloadPath；更新在 DELETE 之後才
+          // 執行：拿到 P2025，由 processExportJob 的既有分支 unlink。表名
+          // export_jobs 來自 ExportJob 的 @@map，欄位沒有 @map 所以是駝峰命名。
+          // 這條語句不是 tx 的第一條，不影響 M6 的 invariant（viewer UPDATE
+          // 仍是第一條）。
+          // 第 6 輪審查 CC：一併 RETURNING id，commit 後刪掉對應的匯出暫存目錄。
+          const deletedExportRows = await tx.$queryRaw<
+            Array<{ id: string; downloadPath: string | null }>
+          >(
+            Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${viewerId} RETURNING "id", "downloadPath"`
           );
-      deletedAccessTokens = deletedTokenRows.flatMap((row) => [row.accessToken, ...(row.refreshToken ? [row.refreshToken] : [])]);
-      const deletedTokens = { count: deletedTokenRows.length };
+          deletedExportJobIds = deletedExportRows
+            .map((row) => row.id)
+            .filter((id): id is string => Boolean(id));
+          deletedExportPaths = deletedExportRows
+            .map((row) => row.downloadPath)
+            .filter((downloadPath): downloadPath is string => Boolean(downloadPath));
 
-      // 3. 刪除敏感詳細記錄 - 聊天訊息
-      const deletedMessages = await tx.viewerChannelMessage.deleteMany({
-        where: { viewerId },
-      });
+          // 4. 刪除儀表板佈局
+          const deletedLayouts = await tx.viewerDashboardLayout.deleteMany({
+            where: { viewerId },
+          });
 
-      // 3b. 刪除訊息日聚合（只刪原始訊息會留下統計）
-      const deletedMessageAggs = await tx.viewerChannelMessageDailyAgg.deleteMany({
-        where: { viewerId },
-      });
+          // 5. 刪除隱私同意記錄
+          const deletedConsent = await tx.viewerPrivacyConsent
+            .delete({
+              where: { viewerId },
+            })
+            .catch((): null => null); // 可能不存在
 
-      // 3c. 刪除每日 / 終身 / 摘要統計
-      const deletedDailyStats = await tx.viewerChannelDailyStat.deleteMany({
-        where: { viewerId },
-      });
-      const deletedLifetimeStats = await tx.viewerChannelLifetimeStats.deleteMany({
-        where: { viewerId },
-      });
-      const deletedSummaries = await tx.viewerChannelSummary.deleteMany({
-        where: { viewerId },
-      });
+          // SM：審計列保留但清空 IP/UA（個資）
+          await tx.privacyAuditLog.updateMany({
+            where: { viewerId },
+            data: { ipAddress: null, userAgent: null },
+          });
 
-      // 3d. 刪除追蹤清單（viewer 型與 streamer 型都要；舊資料可能有
-      //     userType: "streamer"、userId: streamerId 的記錄）
-      const deletedFollows = await tx.userFollow.deleteMany({
-        where: {
-          OR: streamer
-            ? [
-                { userId: viewerId, userType: "viewer" },
-                { userId: streamer.id, userType: "streamer" },
-              ]
-            : [{ userId: viewerId, userType: "viewer" }],
+          // 6. 記錄審計日誌（稽核紀錄本身保留，不刪）
+          await tx.privacyAuditLog.create({
+            data: {
+              viewerId,
+              action: "account_deleted",
+              details: JSON.stringify({
+                anonymizedUserId,
+                deletedMessages: preDeletedMessages + deletedMessages.count,
+                deletedLayouts: deletedLayouts.count,
+                deletedTokens: deletedTokens.count,
+                executedAt: new Date().toISOString(),
+              }),
+            },
+          });
+
+          // 7. 請求已在 tx 外 claim 為 executing（GD），這裡標記 executed；
+          // count=0 代表狀態被外部改動，throw 回滾。
+          const claimed = await tx.deletionRequest.updateMany({
+            where: { viewerId, status: "executing" },
+            data: { status: "executed" },
+          });
+          if (claimed.count === 0) {
+            throw new DeletionRequestNotPendingError("刪除請求已撤銷或尚未到期");
+          }
+
+          return {
+            messages: preDeletedMessages + deletedMessages.count,
+            dashboardLayouts: deletedLayouts.count,
+            privacyConsent: !!deletedConsent,
+            tokens: deletedTokens.count,
+            dailyStats: deletedDailyStats.count,
+            lifetimeStats: deletedLifetimeStats.count,
+            summaries: deletedSummaries.count,
+            messageAggs: deletedMessageAggs.count,
+            follows: deletedFollows.count,
+            heartbeatDedups: deletedHeartbeatDedups.count,
+            exportJobs: deletedExportRows.length,
+            settingTemplates: deletedSettingTemplates,
+            subscriptionSnapshots: deletedSubscriptionSnapshots,
+            videos: deletedVideos,
+            clips: deletedClips,
+            cheerEvents: deletedCheerEvents,
+            cheerDailyAggs: deletedCheerDailyAggs,
+            anonymizedCheers,
+            streamerAnonymized,
+          };
         },
-      });
-
-      // 3e. 刪除 extension heartbeat dedup 紀錄
-      const deletedHeartbeatDedups = await tx.extensionHeartbeatDedup.deleteMany({
-        where: { viewerId },
-      });
-
-      // 第 6 輪審查 OF：OA 清除標記也要刪。viewer 列只匿名化不刪，
-      // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
-      await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId } });
-
-      // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
-      //（檔案在 commit 後才 unlink）。第 3 輪審查 M9：tx 內 DELETE …
-      // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——
-      // 匯出的完成更新先 commit：DELETE 會等它的 row lock，重新評估後刪掉
-      // 最新版本，RETURNING 拿到新的 downloadPath；更新在 DELETE 之後才
-      // 執行：拿到 P2025，由 processExportJob 的既有分支 unlink。表名
-      // export_jobs 來自 ExportJob 的 @@map，欄位沒有 @map 所以是駝峰命名。
-      // 這條語句不是 tx 的第一條，不影響 M6 的 invariant（viewer UPDATE
-      // 仍是第一條）。
-      // 第 6 輪審查 CC：一併 RETURNING id，commit 後刪掉對應的匯出暫存目錄。
-      const deletedExportRows = await tx.$queryRaw<
-        Array<{ id: string; downloadPath: string | null }>
-      >(
-        Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${viewerId} RETURNING "id", "downloadPath"`
+        // 第 6 輪審查 BV：明確 timeout/maxWait（比照 viewer-message.repository），
+        // 不依賴 Prisma 預設（timeout 5s / maxWait 2s），大量訊息刪除不致被預設值中斷。
+        { maxWait: 6000, timeout: 15000 }
       );
-      deletedExportJobIds = deletedExportRows
-        .map((row) => row.id)
-        .filter((id): id is string => Boolean(id));
-      deletedExportPaths = deletedExportRows
-        .map((row) => row.downloadPath)
-        .filter((downloadPath): downloadPath is string => Boolean(downloadPath));
-
-      // 4. 刪除儀表板佈局
-      const deletedLayouts = await tx.viewerDashboardLayout.deleteMany({
-        where: { viewerId },
-      });
-
-      // 5. 刪除隱私同意記錄
-      const deletedConsent = await tx.viewerPrivacyConsent
-        .delete({
-          where: { viewerId },
-        })
-        .catch((): null => null); // 可能不存在
-
-      // SM：審計列保留但清空 IP/UA（個資）
-      await tx.privacyAuditLog.updateMany({
-        where: { viewerId },
-        data: { ipAddress: null, userAgent: null },
-      });
-
-      // 6. 記錄審計日誌（稽核紀錄本身保留，不刪）
-      await tx.privacyAuditLog.create({
-        data: {
-          viewerId,
-          action: "account_deleted",
-          details: JSON.stringify({
-            anonymizedUserId,
-            deletedMessages: preDeletedMessages + deletedMessages.count,
-            deletedLayouts: deletedLayouts.count,
-            deletedTokens: deletedTokens.count,
-            executedAt: new Date().toISOString(),
-          }),
-        },
-      });
-
-      // 7. 請求已在 tx 外 claim 為 executing（GD），這裡標記 executed；
-      // count=0 代表狀態被外部改動，throw 回滾。
-      const claimed = await tx.deletionRequest.updateMany({
-        where: { viewerId, status: "executing" },
-        data: { status: "executed" },
-      });
-      if (claimed.count === 0) {
-        throw new DeletionRequestNotPendingError("刪除請求已撤銷或尚未到期");
-      }
-
-      return {
-        messages: preDeletedMessages + deletedMessages.count,
-        dashboardLayouts: deletedLayouts.count,
-        privacyConsent: !!deletedConsent,
-        tokens: deletedTokens.count,
-        dailyStats: deletedDailyStats.count,
-        lifetimeStats: deletedLifetimeStats.count,
-        summaries: deletedSummaries.count,
-        messageAggs: deletedMessageAggs.count,
-        follows: deletedFollows.count,
-        heartbeatDedups: deletedHeartbeatDedups.count,
-        exportJobs: deletedExportRows.length,
-        settingTemplates: deletedSettingTemplates,
-        subscriptionSnapshots: deletedSubscriptionSnapshots,
-        videos: deletedVideos,
-        clips: deletedClips,
-        cheerEvents: deletedCheerEvents,
-        cheerDailyAggs: deletedCheerDailyAggs,
-        anonymizedCheers,
-        streamerAnonymized,
-      };
-      },
-      // 第 6 輪審查 BV：明確 timeout/maxWait（比照 viewer-message.repository），
-      // 不依賴 Prisma 預設（timeout 5s / maxWait 2s），大量訊息刪除不致被預設值中斷。
-      { maxWait: 6000, timeout: 15000 });
     } catch (error) {
       // 第 6 輪審查 GD：tx 失敗還原 claim，隔天 cron 可重試
       await prisma.deletionRequest
@@ -720,7 +725,10 @@ export class AccountDeletionService {
         OR: [
           { status: "pending" },
           // 第 6 輪審查 GH：中斷殘留的 executing 逾時後重新執行
-          { status: "executing", executionStartedAt: { lt: new Date(now.getTime() - 30 * 60 * 1000) } },
+          {
+            status: "executing",
+            executionStartedAt: { lt: new Date(now.getTime() - 30 * 60 * 1000) },
+          },
           { status: "executing", executionStartedAt: null },
         ],
       },

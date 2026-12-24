@@ -174,9 +174,7 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSubscriptionTrend();
 
-      expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/me/subscription-trend?range=30d"
-      );
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=30d");
       expect(result).toEqual(mockResponse);
     });
 
@@ -195,9 +193,7 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSubscriptionTrend("90d");
 
-      expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/me/subscription-trend?range=90d"
-      );
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=90d");
       expect(result).toEqual(mockResponse);
     });
 

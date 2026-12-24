@@ -1,15 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import { Providers } from "../Providers";
 
-const mockQueryClientProvider = jest.fn(
-  ({ children }: { children: React.ReactNode }) => <div data-testid="query-provider">{children}</div>
-);
-const mockThemeProvider = jest.fn(
-  ({ children }: { children: React.ReactNode }) => <div data-testid="theme-provider">{children}</div>
-);
-const mockAuthProvider = jest.fn(
-  ({ children }: { children: React.ReactNode }) => <div data-testid="auth-provider">{children}</div>
-);
+const mockQueryClientProvider = jest.fn(({ children }: { children: React.ReactNode }) => (
+  <div data-testid="query-provider">{children}</div>
+));
+const mockThemeProvider = jest.fn(({ children }: { children: React.ReactNode }) => (
+  <div data-testid="theme-provider">{children}</div>
+));
+const mockAuthProvider = jest.fn(({ children }: { children: React.ReactNode }) => (
+  <div data-testid="auth-provider">{children}</div>
+));
 
 jest.mock("@tanstack/react-query", () => ({
   QueryClientProvider: (props: { client: unknown; children: React.ReactNode }) =>

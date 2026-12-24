@@ -142,13 +142,13 @@ export class TwitchOAuthClient {
     const response = await withOAuthRetry(
       () =>
         axios.post(this.tokenUrl, null, {
-        params: {
-          client_id: this.clientId,
-          client_secret: this.clientSecret,
-          code,
-          grant_type: "authorization_code",
-          redirect_uri: options?.redirectUri ?? this.redirectUri,
-        },
+          params: {
+            client_id: this.clientId,
+            client_secret: this.clientSecret,
+            code,
+            grant_type: "authorization_code",
+            redirect_uri: options?.redirectUri ?? this.redirectUri,
+          },
           timeout: OAUTH_REQUEST_TIMEOUT_MS,
         }),
       isPreSendOAuthError
@@ -230,10 +230,7 @@ export class TwitchOAuthClient {
     try {
       do {
         if (Date.now() - startedAt > OVERALL_TIMEOUT_MS) {
-          throw new TimeoutError(
-            "Twitch subscriptions overall timed out",
-            OVERALL_TIMEOUT_MS
-          );
+          throw new TimeoutError("Twitch subscriptions overall timed out", OVERALL_TIMEOUT_MS);
         }
         const params: Record<string, string | number | undefined> = {
           broadcaster_id: broadcasterId,
@@ -250,10 +247,11 @@ export class TwitchOAuthClient {
           timeout: OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS,
         });
 
-        const subscriptions: Array<{ tier: string; user_id?: string }> =
-          (response.data.data ?? []).filter(
-            (sub: { user_id?: string }) => sub.user_id !== broadcasterId // TR：排除本人
-          );
+        const subscriptions: Array<{ tier: string; user_id?: string }> = (
+          response.data.data ?? []
+        ).filter(
+          (sub: { user_id?: string }) => sub.user_id !== broadcasterId // TR：排除本人
+        );
         total += subscriptions.length;
 
         subscriptions.forEach((sub) => {

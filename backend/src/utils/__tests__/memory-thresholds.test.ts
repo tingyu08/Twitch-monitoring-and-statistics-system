@@ -5,9 +5,7 @@
  * - MEMORY_THRESHOLDS 常數讀取
  */
 
-import {
-  MEMORY_THRESHOLDS,
-} from "../memory-thresholds";
+import { MEMORY_THRESHOLDS } from "../memory-thresholds";
 
 describe("MEMORY_THRESHOLDS", () => {
   it("應有正確的預設常數值", () => {
@@ -23,4 +21,3 @@ describe("MEMORY_THRESHOLDS", () => {
     expect(MEMORY_THRESHOLDS.CRITICAL_MB).toBeLessThan(MEMORY_THRESHOLDS.MAX_MB);
   });
 });
-

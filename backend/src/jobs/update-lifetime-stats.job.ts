@@ -267,7 +267,10 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
 
         processed += batch.length;
         if (processed % 100 === 0 || i + BATCH_SIZE >= targetArray.length) {
-          logger.info("CronJob", `已處理 ${processed}${totalHint ? `/${totalHint}` : ""} 組配對...`);
+          logger.info(
+            "CronJob",
+            `已處理 ${processed}${totalHint ? `/${totalHint}` : ""} 組配對...`
+          );
         }
 
         // P0 Fix: 批次間延遲，讓系統喘息
@@ -293,8 +296,20 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
 
     if (fullUpdate) {
       // 全量更新：分段收集與分段處理，避免 targets 無上限累積
-      await collectTargetsFromDailyStats(targets, undefined, shouldStop, () => flushTargets(), processedPairs);
-      await collectTargetsFromMessageAgg(targets, undefined, shouldStop, () => flushTargets(), processedPairs);
+      await collectTargetsFromDailyStats(
+        targets,
+        undefined,
+        shouldStop,
+        () => flushTargets(),
+        processedPairs
+      );
+      await collectTargetsFromMessageAgg(
+        targets,
+        undefined,
+        shouldStop,
+        () => flushTargets(),
+        processedPairs
+      );
       await flushTargets();
     } else {
       // 增量更新：找出過去 26 小時有變動的 (多留一點緩衝)

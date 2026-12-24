@@ -1,17 +1,17 @@
 /**
  * Logger Utility
- * 
+ *
  * 提供統一的日誌管理,可在生產環境禁用 debug logs
  */
 
-type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+type LogLevel = "debug" | "info" | "warn" | "error";
 
-const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 class Logger {
   private prefix: string;
 
-  constructor(prefix: string = '') {
+  constructor(prefix: string = "") {
     this.prefix = prefix;
   }
 
@@ -46,12 +46,12 @@ class Logger {
 }
 
 // 預設 logger 實例
-export const logger = Logger.create('App');
+export const logger = Logger.create("App");
 
 // 特定功能的 logger
-export const authLogger = Logger.create('Auth');
-export const apiLogger = Logger.create('API');
-export const chartLogger = Logger.create('Chart');
+export const authLogger = Logger.create("Auth");
+export const apiLogger = Logger.create("API");
+export const chartLogger = Logger.create("Chart");
 
 // 導出 Logger class 以供測試使用
 export { Logger };

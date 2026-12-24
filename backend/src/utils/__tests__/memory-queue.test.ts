@@ -612,9 +612,15 @@ describe("MemoryQueue overflow - high priority sync write", () => {
 
   it("should write remaining lines back when queue fills during recovery", async () => {
     // Create an overflow file with many jobs
-    const lines = Array.from({ length: 10 }, (_, i) =>
-      JSON.stringify({ priority: i, data: `item-${i}`, retries: 0, createdAt: new Date().toISOString() })
-    ).join("\n") + "\n";
+    const lines =
+      Array.from({ length: 10 }, (_, i) =>
+        JSON.stringify({
+          priority: i,
+          data: `item-${i}`,
+          retries: 0,
+          createdAt: new Date().toISOString(),
+        })
+      ).join("\n") + "\n";
     await writeFile(overflowFilePath, lines, "utf8");
 
     const queue = new MemoryQueue<string>({

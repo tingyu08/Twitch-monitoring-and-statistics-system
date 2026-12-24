@@ -2,12 +2,7 @@
  * Tests for the shared Prisma error classifier (Round 2 review, M5).
  * The classifier is shared by the heartbeat bisect and the cheer flush.
  */
-import {
-  isDataError,
-  isInfrastructureError,
-  isTransientDbError,
-  errorCodeOf,
-} from "../db-errors";
+import { isDataError, isInfrastructureError, isTransientDbError, errorCodeOf } from "../db-errors";
 
 function prismaError(code: string, meta?: Record<string, unknown>) {
   return Object.assign(new Error(`Prisma error ${code}`), { code, meta });
@@ -52,9 +47,7 @@ describe("isDataError", () => {
 
   it("treats plain and non-Prisma errors as transient", () => {
     expect(isDataError(new Error("tx boom"))).toBe(false);
-    expect(isDataError(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))).toBe(
-      false
-    );
+    expect(isDataError(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))).toBe(false);
     expect(isDataError(null)).toBe(false);
   });
 });
@@ -68,9 +61,7 @@ describe("isInfrastructureError", () => {
 
   it("matches pg driver connection error codes", () => {
     for (const code of ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EPIPE"]) {
-      expect(
-        isInfrastructureError(Object.assign(new Error(code), { code }))
-      ).toBe(true);
+      expect(isInfrastructureError(Object.assign(new Error(code), { code }))).toBe(true);
     }
   });
 
@@ -82,23 +73,19 @@ describe("isInfrastructureError", () => {
   // 第 6 輪審查 KR：pg-pool 取連線逾時無 code，但只可能是池問題，
   // bisect 必須提早中止而非拆到單筆逐筆等池逾時
   it("matches pg-pool acquire timeout (no error code)", () => {
-    expect(
-      isInfrastructureError(new Error("timeout exceeded when trying to connect"))
-    ).toBe(true);
+    expect(isInfrastructureError(new Error("timeout exceeded when trying to connect"))).toBe(true);
   });
 });
 
 describe("isTransientDbError", () => {
   it("matches pg-pool acquire timeout (KR)", () => {
-    expect(isTransientDbError(new Error("timeout exceeded when trying to connect"))).toBe(
-      true
-    );
+    expect(isTransientDbError(new Error("timeout exceeded when trying to connect"))).toBe(true);
   });
 
   it("matches new-connection timeout via connection terminated (KR)", () => {
-    expect(
-      isTransientDbError(new Error("Connection terminated due to connection timeout"))
-    ).toBe(true);
+    expect(isTransientDbError(new Error("Connection terminated due to connection timeout"))).toBe(
+      true
+    );
   });
 
   it("does not match plain errors", () => {

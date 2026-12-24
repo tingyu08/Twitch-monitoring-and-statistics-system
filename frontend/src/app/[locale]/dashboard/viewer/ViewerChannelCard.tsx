@@ -53,7 +53,9 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             {channel.displayName}
           </h3>
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm text-purple-800/60 dark:text-purple-300/50 font-mono">@{channel.channelName}</p>
+            <p className="text-sm text-purple-800/60 dark:text-purple-300/50 font-mono">
+              @{channel.channelName}
+            </p>
             {channel.isLive && (
               <a
                 href={`https://twitch.tv/${channel.channelName}`}
@@ -75,7 +77,9 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             )}
           </div>
           {channel.isLive && channel.category && (
-            <p className="text-xs text-purple-400/70 mt-0.5 truncate max-w-[180px]">🎮 {channel.category}</p>
+            <p className="text-xs text-purple-400/70 mt-0.5 truncate max-w-[180px]">
+              🎮 {channel.category}
+            </p>
           )}
           {channel.isLive && (
             <div className="flex items-center gap-2 mt-1">
@@ -96,21 +100,30 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
         <div className="mb-3 px-3 py-2 bg-red-500/10 rounded-lg border border-red-500/20">
           <div className="flex justify-between items-center text-xs">
             <span className="text-red-300/70">{t("viewer.streamDuration")}</span>
-            <span className="text-red-400 font-mono">{formatStreamDuration(channel.streamStartedAt)}</span>
+            <span className="text-red-400 font-mono">
+              {formatStreamDuration(channel.streamStartedAt)}
+            </span>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 text-sm">
         <div className="bg-blue-600/5 dark:bg-blue-500/10 rounded-xl p-3 border border-blue-200 dark:border-blue-500/20">
-          <p className="text-blue-800 dark:text-blue-300/70 text-xs mb-1">{t("stats.watchHours")}</p>
+          <p className="text-blue-800 dark:text-blue-300/70 text-xs mb-1">
+            {t("stats.watchHours")}
+          </p>
           <p className="font-semibold text-blue-900 dark:text-blue-400 text-lg">
-            {(channel.totalWatchMinutes / 60).toFixed(1)} <span className="text-xs text-blue-700/60 dark:text-blue-400/60">h</span>
+            {(channel.totalWatchMinutes / 60).toFixed(1)}{" "}
+            <span className="text-xs text-blue-700/60 dark:text-blue-400/60">h</span>
           </p>
         </div>
         <div className="bg-green-600/5 dark:bg-green-500/10 rounded-xl p-3 border border-green-200 dark:border-green-500/20">
-          <p className="text-green-800 dark:text-green-300/70 text-xs mb-1">{t("stats.messageCount")}</p>
-          <p className="font-semibold text-green-900 dark:text-green-400 text-lg">{channel.messageCount}</p>
+          <p className="text-green-800 dark:text-green-300/70 text-xs mb-1">
+            {t("stats.messageCount")}
+          </p>
+          <p className="font-semibold text-green-900 dark:text-green-400 text-lg">
+            {channel.messageCount}
+          </p>
         </div>
       </div>
 
@@ -124,7 +137,9 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
         {channel.followedAt && (
           <div className="flex justify-between items-center">
             <span>{t("viewer.followedAt")}</span>
-            <span className="text-purple-900 dark:text-purple-300 font-medium">{channel.followedAt.split("T")[0]}</span>
+            <span className="text-purple-900 dark:text-purple-300 font-medium">
+              {channel.followedAt.split("T")[0]}
+            </span>
           </div>
         )}
       </div>

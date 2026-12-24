@@ -53,10 +53,7 @@ import { webSocketGateway } from "../../../services/websocket.gateway";
 import { cacheManager } from "../../../utils/cache-manager";
 import { logger } from "../../../utils/logger";
 import { updateViewerWatchTime } from "../../../services/watch-time.service";
-import {
-  ViewerMessageRepository,
-  WATCH_TIME_PENDING_MAX,
-} from "../viewer-message.repository";
+import { ViewerMessageRepository, WATCH_TIME_PENDING_MAX } from "../viewer-message.repository";
 
 describe("ViewerMessageRepository flush batch emits", () => {
   const txExecuteRaw = jest.fn();
@@ -85,11 +82,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ id: "viewer-1", consentedAt: new Date("2026-02-01T00:00:00.000Z") });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
+      id: "viewer-1",
+      consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+    });
     (prisma.viewer.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewer.upsert as jest.Mock).mockResolvedValue({ id: "viewer-1" });
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "channel-1" });
-    (prisma.channel.findMany as jest.Mock).mockResolvedValue([{ id: "channel-1", channelName: "demo" }]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { id: "channel-1", channelName: "demo" },
+    ]);
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { messageDedupKey: "k1" },
       { messageDedupKey: "k2" },
@@ -107,11 +109,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
       }
       return [];
     });
-    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: any) => Promise<unknown>) =>
-      callback({
-        $executeRaw: txExecuteRaw,
-        $queryRaw: txQueryRaw,
-      })
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (callback: (tx: any) => Promise<unknown>) =>
+        callback({
+          $executeRaw: txExecuteRaw,
+          $queryRaw: txQueryRaw,
+        })
     );
     txExecuteRaw.mockResolvedValue(1);
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
@@ -284,12 +287,22 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await jest.advanceTimersByTimeAsync(55_000);
 
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
-    expect(updateViewerWatchTime).toHaveBeenCalledWith("v1", "c1", new Date("2026-02-26T00:00:00.000Z"), {
-      allowOverwrite: true,
-    });
-    expect(updateViewerWatchTime).toHaveBeenCalledWith("v1", "c2", new Date("2026-02-26T00:00:00.000Z"), {
-      allowOverwrite: true,
-    });
+    expect(updateViewerWatchTime).toHaveBeenCalledWith(
+      "v1",
+      "c1",
+      new Date("2026-02-26T00:00:00.000Z"),
+      {
+        allowOverwrite: true,
+      }
+    );
+    expect(updateViewerWatchTime).toHaveBeenCalledWith(
+      "v1",
+      "c2",
+      new Date("2026-02-26T00:00:00.000Z"),
+      {
+        allowOverwrite: true,
+      }
+    );
   });
 
   it("returns false and requeues the whole batch when the transaction fails (M6 all-or-nothing)", async () => {
@@ -393,9 +406,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("saveMessage buffers message when viewer lookup fails, without writing sentinel (review-r4-Y)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockRejectedValueOnce(
-      new Error("permission denied")
-    );
+    (prisma.viewer.findUnique as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
 
     await repo.saveMessage("demo", {
       twitchUserId: "tu-unknown",
@@ -411,11 +422,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBeNull();
-    expect(cacheManager.set).not.toHaveBeenCalledWith(
-      "lookup:viewer:tu-unknown",
-      "__NULL__",
-      30
-    );
+    expect(cacheManager.set).not.toHaveBeenCalledWith("lookup:viewer:tu-unknown", "__NULL__", 30);
   });
 
   it("flushBatch drops messages from unknown viewers instead of creating them", async () => {
@@ -460,7 +467,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("treats viewer without consentedAt as skip in cached lookup", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-no-consent", consentedAt: null });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: "viewer-no-consent",
+      consentedAt: null,
+    });
 
     const lookup = await (repo as any).getCachedViewerId("tu-no-consent");
 
@@ -705,7 +715,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const allLogArgs = [
       ...(logger.warn as jest.Mock).mock.calls,
       ...(logger.error as jest.Mock).mock.calls,
-    ].flat().map(String).join(" ");
+    ]
+      .flat()
+      .map(String)
+      .join(" ");
     expect(allLogArgs).not.toContain("tu-4");
   });
 
@@ -775,8 +788,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
     (prisma.viewer.findUnique as jest.Mock)
-      .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: "P1001" }))
-      .mockResolvedValueOnce({ id: "viewer-retry", consentedAt: new Date("2026-02-01T00:00:00.000Z") });
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Can't reach database server"), { code: "P1001" })
+      )
+      .mockResolvedValueOnce({
+        id: "viewer-retry",
+        consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+      });
 
     const promise = (repo as any).getCachedViewerId("tu-retry");
     await jest.advanceTimersByTimeAsync(5000);
@@ -884,7 +902,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("flushBatch resolves missing channels in batch before inserting messages", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
-    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "channel-new", channelName: "demo" }]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "channel-new", channelName: "demo" },
+    ]);
 
     await (repo as any).flushBatch([
       {
@@ -1155,17 +1175,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // Mirror the real failure contract of flushBatch (repository catch path): the failed batch
     // goes back into retryBuffer with retryCount + 1 and false is returned. A bare
     // mockResolvedValue(false) silently discards the batch that runFlushBuffers spliced out.
-    jest
-      .spyOn(repo as any, "flushBatch")
-      .mockImplementation(async (batch: unknown) => {
-        (repo as any).enqueueRetryMessages(
-          (batch as Array<{ retryCount: number }>).map((m) => ({
-            ...m,
-            retryCount: m.retryCount + 1,
-          }))
-        );
-        return false;
-      });
+    jest.spyOn(repo as any, "flushBatch").mockImplementation(async (batch: unknown) => {
+      (repo as any).enqueueRetryMessages(
+        (batch as Array<{ retryCount: number }>).map((m) => ({
+          ...m,
+          retryCount: m.retryCount + 1,
+        }))
+      );
+      return false;
+    });
 
     const drainPromise = repo.drainForShutdown(300);
     await jest.advanceTimersByTimeAsync(500);
@@ -1650,7 +1668,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
       emoteCount: 0,
       retryCount: 1,
     };
-    (repo as any).retryBuffer = Array.from({ length: 3000 }, () => ({ message: { ...msg }, readyAt: 1 }));
+    (repo as any).retryBuffer = Array.from({ length: 3000 }, () => ({
+      message: { ...msg },
+      readyAt: 1,
+    }));
     const overflowSpy = jest.spyOn(repo as any, "logOverflowDrop");
 
     (repo as any).enqueueRetryMessages([{ ...msg }]);
@@ -1842,7 +1863,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ts = new Date("2026-02-26T10:00:00.000Z");
     const originalValues = Map.prototype.values;
 
-    const valuesSpy = jest.spyOn(Map.prototype, "values").mockImplementation(function (this: Map<unknown, unknown>) {
+    const valuesSpy = jest.spyOn(Map.prototype, "values").mockImplementation(function (
+      this: Map<unknown, unknown>
+    ) {
       const entries = Array.from(originalValues.call(this));
       if (
         entries.length > 0 &&
@@ -1881,7 +1904,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     ]);
 
     expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:skip-viewer");
-    expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalledWith("skip-viewer", expect.anything());
+    expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalledWith(
+      "skip-viewer",
+      expect.anything()
+    );
 
     valuesSpy.mockRestore();
   });

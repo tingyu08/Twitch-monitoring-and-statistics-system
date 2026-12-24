@@ -94,7 +94,9 @@ jest.mock("../../../db/prisma", () => ({
     $queryRaw: jest.fn().mockResolvedValue([]),
     streamSession: {
       findMany: jest.fn(async ({ where }: { where: Where }) => mockSortedMatches(where)),
-      findFirst: jest.fn(async ({ where }: { where: Where }) => mockSortedMatches(where)[0] ?? null),
+      findFirst: jest.fn(
+        async ({ where }: { where: Where }) => mockSortedMatches(where)[0] ?? null
+      ),
     },
   },
 }));
@@ -140,9 +142,7 @@ describe("BFF viewerTrends -> stream-hourly contract (第 6 輪審查 BO N1)", (
     const second = viewerTrends[1];
     const res = await fetchHourly("ch-contract", { sessionId: second.sessionId });
     expect(res.status).not.toHaveBeenCalled();
-    expect(res.json).toHaveBeenCalledWith([
-      { timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 },
-    ]);
+    expect(res.json).toHaveBeenCalledWith([{ timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 }]);
 
     const first = viewerTrends[0];
     const resFirst = await fetchHourly("ch-contract", { sessionId: first.sessionId });
@@ -192,8 +192,6 @@ describe("BFF viewerTrends -> stream-hourly contract (第 6 輪審查 BO N1)", (
     );
     const res = await fetchHourly("ch-contract", { date: viewerTrends[1].date });
     expect(res.status).not.toHaveBeenCalled();
-    expect(res.json).toHaveBeenCalledWith([
-      { timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 },
-    ]);
+    expect(res.json).toHaveBeenCalledWith([{ timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 }]);
   });
 });

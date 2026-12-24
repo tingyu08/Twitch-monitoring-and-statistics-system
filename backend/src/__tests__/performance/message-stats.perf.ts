@@ -75,132 +75,132 @@ if (!shouldRunPerfTests) {
     });
 
     it("should complete Message Stats Query within threshold", async () => {
-    const viewer = await prisma.viewer.findFirst();
-    if (!viewer) {
-      console.warn("No viewer found, skipping performance test");
-      return; // Skip if no data
-    }
+      const viewer = await prisma.viewer.findFirst();
+      if (!viewer) {
+        console.warn("No viewer found, skipping performance test");
+        return; // Skip if no data
+      }
 
-    const stat = await prisma.viewerChannelMessageDailyAgg.findFirst({
-      where: { viewerId: viewer.id },
-    });
+      const stat = await prisma.viewerChannelMessageDailyAgg.findFirst({
+        where: { viewerId: viewer.id },
+      });
 
-    if (!stat) {
-      console.warn("No stats found, skipping performance test");
-      return; // Skip if no data
-    }
+      if (!stat) {
+        console.warn("No stats found, skipping performance test");
+        return; // Skip if no data
+      }
 
-    const endDate = new Date();
-    const startDate = new Date(endDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const endDate = new Date();
+      const startDate = new Date(endDate.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    const result = await measurePerformance(
-      "Message Stats Query",
-      async () => {
-        const aggs = await prisma.viewerChannelMessageDailyAgg.findMany({
-          where: {
-            viewerId: viewer.id,
-            channelId: stat.channelId,
-            date: {
-              gte: startDate,
-              lte: endDate,
+      const result = await measurePerformance(
+        "Message Stats Query",
+        async () => {
+          const aggs = await prisma.viewerChannelMessageDailyAgg.findMany({
+            where: {
+              viewerId: viewer.id,
+              channelId: stat.channelId,
+              date: {
+                gte: startDate,
+                lte: endDate,
+              },
             },
-          },
-          orderBy: { date: "asc" },
-        });
+            orderBy: { date: "asc" },
+          });
 
-        await prisma.viewerChannelMessage.findFirst({
-          where: { viewerId: viewer.id, channelId: stat.channelId },
-          orderBy: { timestamp: "desc" },
-          select: { timestamp: true },
-        });
+          await prisma.viewerChannelMessage.findFirst({
+            where: { viewerId: viewer.id, channelId: stat.channelId },
+            orderBy: { timestamp: "desc" },
+            select: { timestamp: true },
+          });
 
-        aggs.reduce(
-          (acc, curr) => ({
-            totalMessages: acc.totalMessages + curr.totalMessages,
-            chatMessages: acc.chatMessages + curr.chatMessages,
-            subscriptions: acc.subscriptions + curr.subscriptions,
-            cheers: acc.cheers + curr.cheers,
-            giftSubs: acc.giftSubs + curr.giftSubs,
-            raids: acc.raids + curr.raids,
-            totalBits: (acc.totalBits || 0) + (curr.totalBits || 0),
-          }),
-          {
-            totalMessages: 0,
-            chatMessages: 0,
-            subscriptions: 0,
-            cheers: 0,
-            giftSubs: 0,
-            raids: 0,
-            totalBits: 0,
-          }
-        );
-      },
-      10,
-      PERFORMANCE_THRESHOLDS.API_RESPONSE_P95_MS
-    );
+          aggs.reduce(
+            (acc, curr) => ({
+              totalMessages: acc.totalMessages + curr.totalMessages,
+              chatMessages: acc.chatMessages + curr.chatMessages,
+              subscriptions: acc.subscriptions + curr.subscriptions,
+              cheers: acc.cheers + curr.cheers,
+              giftSubs: acc.giftSubs + curr.giftSubs,
+              raids: acc.raids + curr.raids,
+              totalBits: (acc.totalBits || 0) + (curr.totalBits || 0),
+            }),
+            {
+              totalMessages: 0,
+              chatMessages: 0,
+              subscriptions: 0,
+              cheers: 0,
+              giftSubs: 0,
+              raids: 0,
+              totalBits: 0,
+            }
+          );
+        },
+        10,
+        PERFORMANCE_THRESHOLDS.API_RESPONSE_P95_MS
+      );
 
-    console.log(`Message Stats Query: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
-    expect(result.passed).toBe(true);
+      console.log(`Message Stats Query: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
+      expect(result.passed).toBe(true);
     }, 30000);
 
     it("should complete Aggregation Query within threshold", async () => {
-    const viewer = await prisma.viewer.findFirst();
-    if (!viewer) {
-      console.warn("No viewer found, skipping aggregation test");
-      return;
-    }
+      const viewer = await prisma.viewer.findFirst();
+      if (!viewer) {
+        console.warn("No viewer found, skipping aggregation test");
+        return;
+      }
 
-    const result = await measurePerformance(
-      "Aggregation Query",
-      async () => {
-        await prisma.viewerChannelMessageDailyAgg.groupBy({
-          by: ["channelId"],
-          where: { viewerId: viewer.id },
-          _sum: {
-            totalMessages: true,
-            cheers: true,
-          },
-          _max: {
-            date: true,
-          },
-        });
-      },
-      10,
-      PERFORMANCE_THRESHOLDS.AGGREGATION_QUERY_MS
-    );
+      const result = await measurePerformance(
+        "Aggregation Query",
+        async () => {
+          await prisma.viewerChannelMessageDailyAgg.groupBy({
+            by: ["channelId"],
+            where: { viewerId: viewer.id },
+            _sum: {
+              totalMessages: true,
+              cheers: true,
+            },
+            _max: {
+              date: true,
+            },
+          });
+        },
+        10,
+        PERFORMANCE_THRESHOLDS.AGGREGATION_QUERY_MS
+      );
 
-    console.log(`Aggregation Query: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
-    expect(result.passed).toBe(true);
+      console.log(`Aggregation Query: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
+      expect(result.passed).toBe(true);
     }, 30000);
 
     it("should complete Batch Read within threshold", async () => {
-    const viewer = await prisma.viewer.findFirst();
-    if (!viewer) {
-      console.warn("No viewer found, skipping batch read test");
-      return;
-    }
+      const viewer = await prisma.viewer.findFirst();
+      if (!viewer) {
+        console.warn("No viewer found, skipping batch read test");
+        return;
+      }
 
-    const result = await measurePerformance(
-      "Batch Read",
-      async () => {
-        await prisma.viewerChannelMessageDailyAgg.findMany({
-          where: { viewerId: viewer.id },
-          orderBy: { date: "desc" },
-          take: 100,
-        });
+      const result = await measurePerformance(
+        "Batch Read",
+        async () => {
+          await prisma.viewerChannelMessageDailyAgg.findMany({
+            where: { viewerId: viewer.id },
+            orderBy: { date: "desc" },
+            take: 100,
+          });
 
-        await prisma.viewerChannelMessage.findMany({
-          where: { viewerId: viewer.id },
-          orderBy: { timestamp: "desc" },
-          take: 100,
-        });
-      },
-      10,
-      PERFORMANCE_THRESHOLDS.AGGREGATION_QUERY_MS
-    );
+          await prisma.viewerChannelMessage.findMany({
+            where: { viewerId: viewer.id },
+            orderBy: { timestamp: "desc" },
+            take: 100,
+          });
+        },
+        10,
+        PERFORMANCE_THRESHOLDS.AGGREGATION_QUERY_MS
+      );
 
-    console.log(`Batch Read: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
-    expect(result.passed).toBe(true);
+      console.log(`Batch Read: P95=${result.p95TimeMs}ms, Avg=${result.avgTimeMs}ms`);
+      expect(result.passed).toBe(true);
     }, 30000);
   });
 }

@@ -9,9 +9,7 @@ interface QuickActionsPanelProps {
   onManageSettings?: () => void;
 }
 
-export function QuickActionsPanel({
-  onManageSettings,
-}: QuickActionsPanelProps) {
+export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) {
   const t = useTranslations("streamer");
   const params = useParams();
   const locale = (params?.locale as string) || "zh-TW";
@@ -35,9 +33,7 @@ export function QuickActionsPanel({
             <Settings className="w-5 h-5 text-purple-400" />
           </div>
           <div className="text-left">
-            <span className="block text-white font-medium">
-              {t("manageSettings")}
-            </span>
+            <span className="block text-white font-medium">{t("manageSettings")}</span>
             <span className="text-xs text-gray-400">{t("quickActionEditDesc")}</span>
           </div>
         </button>
@@ -53,12 +49,8 @@ export function QuickActionsPanel({
             <Video className="w-5 h-5 text-blue-400" />
           </div>
           <div className="text-left">
-            <span className="block text-white font-medium">
-              {t("videosLibrary")}
-            </span>
-            <span className="text-xs text-gray-400">
-              {t("videosLibraryDesc")}
-            </span>
+            <span className="block text-white font-medium">{t("videosLibrary")}</span>
+            <span className="text-xs text-gray-400">{t("videosLibraryDesc")}</span>
           </div>
         </Link>
 
@@ -73,9 +65,7 @@ export function QuickActionsPanel({
             <DollarSign className="w-5 h-5 text-green-400" />
           </div>
           <div className="text-left">
-            <span className="block text-white font-medium">
-              {t("viewRevenue")}
-            </span>
+            <span className="block text-white font-medium">{t("viewRevenue")}</span>
             <span className="text-xs text-gray-400">{t("quickActionRevenueDesc")}</span>
           </div>
         </Link>

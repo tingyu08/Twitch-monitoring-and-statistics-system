@@ -319,7 +319,6 @@ export class LifetimeStatsAggregatorService {
     `);
   }
 
-
   /**
    * 完整重算 upsert（第 6 輪審查 AZ）：總量允許下降，但 first/lastWatchedAt
    * 若既有精確時間落在重算日期的同一天，保留精確值，不要被 daily date
@@ -388,13 +387,18 @@ export class LifetimeStatsAggregatorService {
    * 內部計算邏輯
    * P1 Fix: 使用資料庫聚合函數減少資料傳輸量
    */
-  private async calculateStats(client: TxClient, viewerId: string, channelId: string): Promise<LifetimeStatsResult> {
+  private async calculateStats(
+    client: TxClient,
+    viewerId: string,
+    channelId: string
+  ): Promise<LifetimeStatsResult> {
     const now = new Date();
     // 第 6 輪審查 BU：30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
 
     // P1 Fix: 使用資料庫聚合函數計算總和，避免載入所有記錄到記憶體
-    const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] = await Promise.all([
+    const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] =
+      await Promise.all([
         // 聚合觀看時間統計
         // 第 6 輪審查 CJ：只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
         // 以前會被算進 totalSessions/avgSessionMinutes/first/lastWatchedAt，與 CB 頻道頁
@@ -580,7 +584,9 @@ export class LifetimeStatsAggregatorService {
 
     if (statsCount === 0) return;
 
-    const recentCutoff = new Date(Date.now() - this.percentileRecomputeWindowHours * 60 * 60 * 1000);
+    const recentCutoff = new Date(
+      Date.now() - this.percentileRecomputeWindowHours * 60 * 60 * 1000
+    );
     const recentChangeCount = await prisma.viewerChannelLifetimeStats.count({
       where: {
         channelId,

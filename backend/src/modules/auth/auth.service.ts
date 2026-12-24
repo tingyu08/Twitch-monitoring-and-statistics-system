@@ -94,7 +94,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
               // 第 1 輪審查 #8：帳號刪除時頻道改為外部頻道（streamerId 設 null），
               // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
               await tx.$executeRaw(
-            Prisma.sql`
+                Prisma.sql`
               INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
               VALUES (${randomUUID()}::text, ${payload.twitchChannelId}::text, ${payload.channelName}::text, ${payload.channelUrl}::text, ${payload.streamerId}::text, ${"platform"}::text, ${true}::boolean, ${new Date()}::timestamptz)
               ON CONFLICT("twitchChannelId") DO UPDATE SET
@@ -130,10 +130,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         logger.info("Auth", "Channel upsert skipped: streamer no longer eligible");
         return;
       }
-      logger.info(
-        "Auth",
-        `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`
-      );
+      logger.info("Auth", `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`);
       // 第 6 輪審查 LF：頻道接回後失效 streamer 快取，登入當下可能已
       // 快取的零值 summary/time-series/game-stats 不要留到 TTL 到期。
       await cacheManager.invalidateTag(`streamer:${payload.streamerId}`).catch((err) => {
@@ -197,7 +194,6 @@ export function reinitializeChatServiceAfterLogin(
     logger.error("Auth", "Chat service reinit failed after login", err);
   }
 }
-
 
 // 第 6 輪審查 LD：交換 token 成功後登入失敗（fetchTwitchUser、upsert、
 // token tx 任一步），新核發的 access/refresh 沒存 DB 也沒撤銷，在 Twitch
@@ -543,5 +539,3 @@ async function completeStreamerLogin(
 }
 
 // (handleViewerTwitchCallback removed)
-
-

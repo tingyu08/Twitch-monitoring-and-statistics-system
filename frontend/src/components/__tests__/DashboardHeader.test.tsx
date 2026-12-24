@@ -24,11 +24,21 @@ jest.mock("@/features/auth/AuthContext", () => ({
 }));
 
 jest.mock("@/features/theme", () => ({
-  ThemeToggle: function ThemeToggle() { return <div>ThemeToggle</div>; },
-  ThemeToggleSimple: function ThemeToggleSimple() { return <div>ThemeToggleSimple</div>; },
+  ThemeToggle: function ThemeToggle() {
+    return <div>ThemeToggle</div>;
+  },
+  ThemeToggleSimple: function ThemeToggleSimple() {
+    return <div>ThemeToggleSimple</div>;
+  },
 }));
 
-jest.mock("@/components/LocaleSwitcher", () => function LocaleSwitcher() { return <div>LocaleSwitcher</div>; });
+jest.mock(
+  "@/components/LocaleSwitcher",
+  () =>
+    function LocaleSwitcher() {
+      return <div>LocaleSwitcher</div>;
+    }
+);
 
 describe("DashboardHeader", () => {
   beforeEach(() => {

@@ -276,9 +276,9 @@ describe("auth.service", () => {
       ]);
       // 第 6 輪審查 KH/KU：lookup 快取在 tx commit 後才刪（token 寫入之後）
       expect(cacheManager.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
-      expect(
-        (prisma.twitchToken.create as jest.Mock).mock.invocationCallOrder[0]
-      ).toBeLessThan((cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]);
+      expect((prisma.twitchToken.create as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]
+      );
       expect(prisma.twitchToken.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           ownerType: "streamer",
@@ -590,10 +590,7 @@ describe("auth.service", () => {
         "Auth",
         "Channel upsert skipped: streamer no longer eligible"
       );
-      expect(logger.warn).not.toHaveBeenCalledWith(
-        "Auth",
-        expect.stringContaining("retrying")
-      );
+      expect(logger.warn).not.toHaveBeenCalledWith("Auth", expect.stringContaining("retrying"));
     });
 
     it("passes lock-contention classifier to retry utility", async () => {
@@ -691,7 +688,9 @@ describe("auth.service", () => {
     });
 
     it("logs loader promise rejection for warmup cache branch", async () => {
-      warmupFollowedChannelsCache("viewer-1", () => Promise.reject(new Error("viewer async load failed")));
+      warmupFollowedChannelsCache("viewer-1", () =>
+        Promise.reject(new Error("viewer async load failed"))
+      );
 
       await jest.runAllTimersAsync();
       await Promise.resolve();

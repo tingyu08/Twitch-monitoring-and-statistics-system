@@ -142,10 +142,7 @@ describe("syncVideosJob", () => {
     await jest.runAllTimersAsync();
     await Promise.all([first, second]);
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Jobs",
-      "Sync Videos Job 正在執行中，跳過此次排程"
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Jobs", "Sync Videos Job 正在執行中，跳過此次排程");
   });
 
   it("skips execution when circuit breaker is active", async () => {
@@ -154,10 +151,7 @@ describe("syncVideosJob", () => {
     await run();
 
     expect(prisma.streamer.findMany).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Jobs",
-      expect.stringContaining("circuit breaker")
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("circuit breaker"));
   });
 
   // ── No streamers / no channels ─────────────────────────────────────────
@@ -204,10 +198,7 @@ describe("syncVideosJob", () => {
   });
 
   it("skips streamers with empty twitchUserId", async () => {
-    const streamers = [
-      { id: "s1", twitchUserId: "", displayName: "NoId" },
-      makeStreamer("s2"),
-    ];
+    const streamers = [{ id: "s1", twitchUserId: "", displayName: "NoId" }, makeStreamer("s2")];
     (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce(streamers);
 
     await run();
@@ -253,10 +244,7 @@ describe("syncVideosJob", () => {
   });
 
   it("skips channels with empty twitchChannelId", async () => {
-    const channels = [
-      { id: "c1", twitchChannelId: "", channelName: "NoId" },
-      makeChannel("c2"),
-    ];
+    const channels = [{ id: "c1", twitchChannelId: "", channelName: "NoId" }, makeChannel("c2")];
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(channels);
 
     await run();
@@ -364,10 +352,7 @@ describe("syncVideosJob", () => {
 
     await run();
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      "Jobs",
-      expect.stringContaining("已達超時上限")
-    );
+    expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("已達超時上限"));
   });
 });
 

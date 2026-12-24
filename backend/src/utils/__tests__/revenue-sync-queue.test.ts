@@ -38,9 +38,7 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(processor);
       expect(mockRevProcess).toHaveBeenCalledWith(processor);
 
-      await expect(
-        revenueSyncQueue.add({ streamerId: "s1" }, 3)
-      ).resolves.toBe("rev-job-id");
+      await expect(revenueSyncQueue.add({ streamerId: "s1" }, 3)).resolves.toBe("rev-job-id");
       await expect(revenueSyncQueue.getStatus()).resolves.toEqual({
         queued: 2,
         processing: 1,
@@ -70,12 +68,8 @@ describe("revenue-sync-queue", () => {
       const processor = jest.fn();
       adapter.process(processor);
       expect(mockRevProcess).toHaveBeenCalledWith(processor);
-      await expect(
-        adapter.add({ streamerId: "s-default" })
-      ).resolves.toBe("rev-job-id");
-      await expect(
-        adapter.add({ streamerId: "s-direct" }, 2)
-      ).resolves.toBe("rev-job-id");
+      await expect(adapter.add({ streamerId: "s-default" })).resolves.toBe("rev-job-id");
+      await expect(adapter.add({ streamerId: "s-direct" }, 2)).resolves.toBe("rev-job-id");
     });
   });
 
@@ -144,11 +138,9 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(jest.fn());
 
       const queueError = mockQueueOn.mock.calls.find((call) => call[0] === "error")?.[1] as
-        | ((error: unknown) => void)
-        | undefined;
+        ((error: unknown) => void) | undefined;
       const workerError = mockWorkerOn.mock.calls.find((call) => call[0] === "error")?.[1] as
-        | ((error: unknown) => void)
-        | undefined;
+        ((error: unknown) => void) | undefined;
       expect(queueError).toEqual(expect.any(Function));
       expect(workerError).toEqual(expect.any(Function));
 
@@ -206,8 +198,7 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(processor);
 
       const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as
-        | ((job: { data: { streamerId: string } }) => Promise<void>)
-        | undefined;
+        ((job: { data: { streamerId: string } }) => Promise<void>) | undefined;
 
       await workerProcessor?.({ data: { streamerId: "s-pass" } });
       expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass" });
@@ -222,9 +213,9 @@ describe("revenue-sync-queue", () => {
         .mockRejectedValueOnce(new NonRetryableError("permission denied"))
         .mockRejectedValueOnce(new Error("transient"));
       revenueSyncQueue.process(processor);
-      const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as (
-        job: { data: { streamerId: string } }
-      ) => Promise<void>;
+      const workerProcessor = mockWorkerCtor.mock.calls[0]?.[1] as (job: {
+        data: { streamerId: string };
+      }) => Promise<void>;
 
       await expect(workerProcessor({ data: { streamerId: "s1" } })).rejects.toThrow(
         "permission denied"
@@ -243,8 +234,7 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(jest.fn());
 
       const failedHandler = mockWorkerOn.mock.calls.find((call) => call[0] === "failed")?.[1] as
-        | ((job: { id?: string } | undefined, error: unknown) => void)
-        | undefined;
+        ((job: { id?: string } | undefined, error: unknown) => void) | undefined;
 
       failedHandler?.({ id: "job-1" }, new Error("boom"));
       expect(logger.error).toHaveBeenCalled();
@@ -258,8 +248,7 @@ describe("revenue-sync-queue", () => {
       revenueSyncQueue.process(jest.fn());
 
       const failedHandler = mockWorkerOn.mock.calls.find((call) => call[0] === "failed")?.[1] as
-        | ((job: { id?: string } | undefined, error: unknown) => void)
-        | undefined;
+        ((job: { id?: string } | undefined, error: unknown) => void) | undefined;
 
       failedHandler?.(undefined, new Error("boom"));
       expect(logger.error).toHaveBeenCalledWith(
@@ -270,7 +259,9 @@ describe("revenue-sync-queue", () => {
     });
 
     it("adds a BullMQ revenue job successfully", async () => {
-      const isoSpy = jest.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-03-12T15:00:00.000Z");
+      const isoSpy = jest
+        .spyOn(Date.prototype, "toISOString")
+        .mockReturnValue("2026-03-12T15:00:00.000Z");
       const { revenueSyncQueue } = await setupBullModule();
       mockQueueGetJobCounts.mockResolvedValue({
         waiting: 1,
@@ -292,7 +283,9 @@ describe("revenue-sync-queue", () => {
     });
 
     it("clamps BullMQ priority to minimum 1", async () => {
-      const isoSpy = jest.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-03-12T15:00:00.000Z");
+      const isoSpy = jest
+        .spyOn(Date.prototype, "toISOString")
+        .mockReturnValue("2026-03-12T15:00:00.000Z");
       const { revenueSyncQueue } = await setupBullModule();
       mockQueueGetJobCounts.mockResolvedValue({});
       mockQueueAdd.mockResolvedValue(undefined);
@@ -321,9 +314,7 @@ describe("revenue-sync-queue", () => {
         "waiting-children": 0,
       });
 
-      await expect(
-        revenueSyncQueue.add({ streamerId: "s2" })
-      ).resolves.toBeNull();
+      await expect(revenueSyncQueue.add({ streamerId: "s2" })).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalled();
       delete process.env.REVENUE_QUEUE_MAX_WAITING;
     });
@@ -335,9 +326,7 @@ describe("revenue-sync-queue", () => {
       const { revenueSyncQueue } = await setupBullModule();
       mockQueueGetJobCounts.mockRejectedValue(new Error("counts fail"));
 
-      await expect(
-        revenueSyncQueue.add({ streamerId: "s3" })
-      ).rejects.toThrow("counts fail");
+      await expect(revenueSyncQueue.add({ streamerId: "s3" })).rejects.toThrow("counts fail");
       expect(logger.error).toHaveBeenCalled();
     });
 
@@ -356,19 +345,13 @@ describe("revenue-sync-queue", () => {
         "waiting-children": 1,
       });
       mockQueueGetJobs
-        .mockResolvedValueOnce([
-          { timestamp: 6_000 },
-          { timestamp: 8_000 },
-        ])
+        .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
           { processedOn: null, finishedOn: null },
         ])
-        .mockResolvedValueOnce([
-          { timestamp: 6_000 },
-          { timestamp: 8_000 },
-        ])
+        .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },

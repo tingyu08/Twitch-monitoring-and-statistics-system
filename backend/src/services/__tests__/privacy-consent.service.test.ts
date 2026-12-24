@@ -67,9 +67,9 @@ describe("PrivacyConsentService", () => {
       },
     } as any;
     await expect(service.createDefaultConsent(viewerId, tx)).rejects.toEqual({ code: "P2002" });
-    await expect(
-      service.updateConsent(viewerId, { collectRankings: false }, tx)
-    ).rejects.toEqual({ code: "P2002" });
+    await expect(service.updateConsent(viewerId, { collectRankings: false }, tx)).rejects.toEqual({
+      code: "P2002",
+    });
     expect(tx.viewerPrivacyConsent.findUnique).not.toHaveBeenCalled();
     expect(tx.viewerPrivacyConsent.update).not.toHaveBeenCalled();
   });

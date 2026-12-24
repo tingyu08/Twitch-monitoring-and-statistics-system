@@ -45,12 +45,16 @@ describe("validateTokensJob", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 8, invalid: 2, transient: 0, errors: [],
+      total: 10,
+      valid: 8,
+      invalid: 2,
+      transient: 0,
+      errors: [],
     });
   });
 
   it("runs successfully and returns job result", async () => {
-    const result = await validateTokensJob() as {
+    const result = (await validateTokensJob()) as {
       success: boolean;
       stats: { total: number; valid: number; invalid: number };
       errors: string[];
@@ -65,9 +69,13 @@ describe("validateTokensJob", () => {
 
   it("logs warning when invalid rate > 10%", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 2, invalid: 8, transient: 0, errors: [],
+      total: 10,
+      valid: 2,
+      invalid: 8,
+      transient: 0,
+      errors: [],
     });
-    const result = await validateTokensJob() as { success: boolean };
+    const result = (await validateTokensJob()) as { success: boolean };
     expect(result.success).toBe(true);
     expect(logger.warn).toHaveBeenCalled();
   });
@@ -76,9 +84,16 @@ describe("validateTokensJob", () => {
     // 10 顆裡 1 顆真的 invalid、1 顆暫時性失敗：舊分母 10 會算成 10%（不告警），
     // 新分母 10 - 1 = 9 會算成 11.1%（告警）。
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 8, invalid: 1, transient: 1, errors: [],
+      total: 10,
+      valid: 8,
+      invalid: 1,
+      transient: 1,
+      errors: [],
     });
-    const result = await validateTokensJob() as { success: boolean; stats: { transient: number } };
+    const result = (await validateTokensJob()) as {
+      success: boolean;
+      stats: { transient: number };
+    };
     expect(result.success).toBe(true);
     expect(result.stats.transient).toBe(1);
     expect(logger.warn).toHaveBeenCalled();
@@ -86,7 +101,11 @@ describe("validateTokensJob", () => {
 
   it("does not log warning when invalid rate <= 10%", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 10, valid: 9, invalid: 1, transient: 0, errors: [],
+      total: 10,
+      valid: 9,
+      invalid: 1,
+      transient: 0,
+      errors: [],
     });
     await validateTokensJob();
     expect(logger.warn).not.toHaveBeenCalled();
@@ -96,7 +115,7 @@ describe("validateTokensJob", () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockRejectedValue(
       new Error("DB crash")
     );
-    const result = await validateTokensJob() as {
+    const result = (await validateTokensJob()) as {
       success: boolean;
       errors: string[];
     };
@@ -107,7 +126,7 @@ describe("validateTokensJob", () => {
 
   it("handles non-Error rejection", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockRejectedValue("string error");
-    const result = await validateTokensJob() as { success: boolean; errors: string[] };
+    const result = (await validateTokensJob()) as { success: boolean; errors: string[] };
     expect(result.success).toBe(false);
     expect(result.errors[0]).toBe("Unknown error");
   });
@@ -127,7 +146,10 @@ describe("validateTokensJob", () => {
 describe("getLastRunResult", () => {
   it("returns the result of the last run", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
-      total: 5, valid: 5, invalid: 0, errors: [],
+      total: 5,
+      valid: 5,
+      invalid: 0,
+      errors: [],
     });
     await validateTokensJob();
     const result = getLastRunResult() as { success: boolean; stats: { total: number } };
@@ -147,7 +169,7 @@ describe("getTokenStatusStats", () => {
 
 describe("validateSingleToken", () => {
   it("delegates to tokenValidationService.validateAndUpdateToken", async () => {
-    const result = await validateSingleToken("tok-123") as {
+    const result = (await validateSingleToken("tok-123")) as {
       isValid: boolean;
       status: string;
       message: string;

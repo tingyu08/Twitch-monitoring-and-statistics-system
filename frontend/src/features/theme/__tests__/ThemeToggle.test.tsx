@@ -29,7 +29,9 @@ describe("ThemeToggle", () => {
 
     render(<ThemeToggle showLabel size="lg" />);
 
-    expect(screen.getByRole("button", { name: "switchToTheme:themeLight" }).className).toContain("bg-white");
+    expect(screen.getByRole("button", { name: "switchToTheme:themeLight" }).className).toContain(
+      "bg-white"
+    );
     expect(screen.getByText("themeLight")).toBeInTheDocument();
     expect(screen.getByText("themeDark")).toBeInTheDocument();
     expect(screen.getByText("themeSystem")).toBeInTheDocument();

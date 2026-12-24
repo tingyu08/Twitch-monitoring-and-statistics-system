@@ -413,9 +413,9 @@ describe("env - production environment (NODE_ENV=production)", () => {
   });
 
   it("throws when EVENTSUB_SECRET is shorter than 32 chars in production (EQ)", () => {
-    expect(() =>
-      loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: "a7f3c9e1b5d2048f" })
-    ).toThrow("EVENTSUB_SECRET 長度不足");
+    expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: "a7f3c9e1b5d2048f" })).toThrow(
+      "EVENTSUB_SECRET 長度不足"
+    );
   });
 
   it.each([

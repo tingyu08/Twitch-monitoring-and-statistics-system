@@ -189,7 +189,11 @@ describe("StreamerSettingsController", () => {
 
       await streamerSettingsController.updateSettings(req, res);
 
-      expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Update settings error:", error);
+      expect(logger.error).toHaveBeenCalledWith(
+        "StreamerSettings",
+        "Update settings error:",
+        error
+      );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
     });
@@ -307,7 +311,11 @@ describe("StreamerSettingsController", () => {
 
       await streamerSettingsController.createTemplate(req, res);
 
-      expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Create template error:", error);
+      expect(logger.error).toHaveBeenCalledWith(
+        "StreamerSettings",
+        "Create template error:",
+        error
+      );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Failed to create template" });
     });
@@ -374,13 +382,9 @@ describe("StreamerSettingsController", () => {
 
       await streamerSettingsController.updateTemplate(req, res);
 
-      expect(streamerSettingsService.updateTemplate).toHaveBeenCalledWith(
-        "streamer-1",
-        "tpl-1",
-        {
-          templateName: "Updated",
-        }
-      );
+      expect(streamerSettingsService.updateTemplate).toHaveBeenCalledWith("streamer-1", "tpl-1", {
+        templateName: "Updated",
+      });
       expect(res.json).toHaveBeenCalledWith(updatedTemplate);
     });
 
@@ -406,7 +410,11 @@ describe("StreamerSettingsController", () => {
 
       await streamerSettingsController.updateTemplate(req, res);
 
-      expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Update template error:", error);
+      expect(logger.error).toHaveBeenCalledWith(
+        "StreamerSettings",
+        "Update template error:",
+        error
+      );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Failed to update template" });
     });
@@ -456,7 +464,11 @@ describe("StreamerSettingsController", () => {
 
       await streamerSettingsController.deleteTemplate(req, res);
 
-      expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Delete template error:", error);
+      expect(logger.error).toHaveBeenCalledWith(
+        "StreamerSettings",
+        "Delete template error:",
+        error
+      );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({ error: "Failed to delete template" });
     });

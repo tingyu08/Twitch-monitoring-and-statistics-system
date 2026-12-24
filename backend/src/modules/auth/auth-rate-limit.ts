@@ -61,8 +61,13 @@ export const logoutLimiter = rateLimit({
   message: { error: "Too many logout attempts, please try again later." },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => viewerSessionKey(req, "auth_token", "access") ?? viewerSessionKey(req, "refresh_token", "refresh") ?? "anonymous",
-  skip: (req) => !viewerSessionKey(req, "auth_token", "access") && !viewerSessionKey(req, "refresh_token", "refresh"),
+  keyGenerator: (req) =>
+    viewerSessionKey(req, "auth_token", "access") ??
+    viewerSessionKey(req, "refresh_token", "refresh") ??
+    "anonymous",
+  skip: (req) =>
+    !viewerSessionKey(req, "auth_token", "access") &&
+    !viewerSessionKey(req, "refresh_token", "refresh"),
   store: createRateLimitStore("rl:auth:logout:"),
 });
 

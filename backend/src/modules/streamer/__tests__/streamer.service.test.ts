@@ -88,9 +88,7 @@ describe("StreamerService", () => {
       expect(first.totalStreamSessions).toBe(0);
 
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 3600, sessionCount: 1 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 3600, sessionCount: 1 }]);
       const second = await getStreamerSummary("s_lf_summary", "7d");
       expect(second.totalStreamSessions).toBe(1);
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
@@ -98,9 +96,7 @@ describe("StreamerService", () => {
 
     it("should calculate stats correctly for 30d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 10800, sessionCount: 2 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 10800, sessionCount: 2 }]);
 
       const res = await getStreamerSummary("s1", "30d");
       expect(res.totalStreamSessions).toBe(2);
@@ -110,18 +106,14 @@ describe("StreamerService", () => {
 
     it("should handle 90d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 0, sessionCount: 0 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 0, sessionCount: 0 }]);
       const res = await getStreamerSummary("s1", "90d");
       expect(res.range).toBe("90d");
     });
 
     it("should handle 7d range with correct cutoff", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 3600, sessionCount: 1 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 3600, sessionCount: 1 }]);
       const res = await getStreamerSummary("s1", "7d");
       expect(res.range).toBe("7d");
       expect(res.totalStreamHours).toBeCloseTo(1);
@@ -129,18 +121,14 @@ describe("StreamerService", () => {
 
     it("should default to 30d when range is not provided", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 0, sessionCount: 0 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 0, sessionCount: 0 }]);
       const res = await getStreamerSummary("s1");
       expect(res.range).toBe("30d");
     });
 
     it("should return avgStreamDurationMinutes as 0 when sessions is 0", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 0, sessionCount: 0 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 0, sessionCount: 0 }]);
       const res = await getStreamerSummary("s1", "30d");
       expect(res.avgStreamDurationMinutes).toBe(0);
     });
@@ -156,9 +144,7 @@ describe("StreamerService", () => {
 
     it("should return from cache on second call (cache hit)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 3600, sessionCount: 1 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 3600, sessionCount: 1 }]);
 
       await getStreamerSummary("s_cache1", "30d");
       await getStreamerSummary("s_cache1", "30d");
@@ -169,9 +155,7 @@ describe("StreamerService", () => {
 
     it("only counts ended sessions so live sessions do not drag down the average (review-r6-CB)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 7200, sessionCount: 2 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 7200, sessionCount: 2 }]);
 
       const res = await getStreamerSummary("s_cb_live", "30d");
 
@@ -184,9 +168,7 @@ describe("StreamerService", () => {
 
     it("should treat unknown range as 30d", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { totalSeconds: 0, sessionCount: 0 },
-      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 0, sessionCount: 0 }]);
       const res = await getStreamerSummary("s1", "all");
       expect(res.range).toBe("all");
     });
@@ -403,10 +385,7 @@ describe("StreamerService", () => {
         ]);
         const mondayRes = await getStreamerTimeSeries("s_weekly_match_mon", "7d", "week");
         expect(mondayRes.data).toHaveLength(2);
-        expect(mondayRes.data.map((entry) => entry.date)).toEqual([
-          "2026-03-02",
-          "2026-03-09",
-        ]);
+        expect(mondayRes.data.map((entry) => entry.date)).toEqual(["2026-03-02", "2026-03-09"]);
         const mondayPoint = mondayRes.data.find((entry) => entry.date === "2026-03-09");
         expect(mondayPoint).toBeDefined();
         expect(mondayPoint?.totalHours).toBe(1);
@@ -533,12 +512,10 @@ describe("StreamerService", () => {
     it("should ignore non-numeric SQL heatmap rows and keep valid cells", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
 
-      (prisma.$queryRaw as jest.Mock)
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          { dayOfWeek: "bad", hour: "10", totalHours: "1.2" },
-          { dayOfWeek: 1, hour: 10, totalHours: "2.6" },
-        ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
+        { dayOfWeek: "bad", hour: "10", totalHours: "1.2" },
+        { dayOfWeek: 1, hour: 10, totalHours: "2.6" },
+      ]);
 
       const res = await getStreamerHeatmap("s1_sql_rows", "30d");
       const validCell = res.data.find((cell) => cell.dayOfWeek === 1 && cell.hour === 10);
@@ -728,9 +705,7 @@ describe("StreamerService", () => {
         }
       }
 
-      (prisma.$queryRaw as jest.Mock)
-        .mockResolvedValueOnce(invalidRows)
-        .mockResolvedValueOnce([]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce(invalidRows).mockResolvedValueOnce([]);
 
       const res = await getStreamerHeatmap("s1_agg_invalid_date", "30d");
 
@@ -783,9 +758,7 @@ describe("StreamerService", () => {
 
       // First call: loadHeatmapAggregate returns stale rows -> null
       // Second call: buildHeatmapFromSessionsSql returns data
-      (prisma.$queryRaw as jest.Mock)
-        .mockResolvedValueOnce(staleRows)
-        .mockResolvedValueOnce([]); // SQL heatmap returns empty
+      (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce(staleRows).mockResolvedValueOnce([]); // SQL heatmap returns empty
 
       const res = await getStreamerHeatmap("s1_stale", "30d");
       expect(res.data).toHaveLength(7 * 24);
@@ -1105,24 +1078,22 @@ describe("StreamerService", () => {
     });
 
     it("should trigger one-time sync and refetch when first page is empty", async () => {
-      (prisma.video.findMany as jest.Mock)
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "v1",
-            twitchVideoId: "tw1",
-            title: "Synced VOD",
-            description: null,
-            url: "http://twitch.tv/v1",
-            thumbnailUrl: null,
-            viewCount: 12,
-            duration: "1h",
-            language: "en",
-            type: "archive",
-            createdAt: new Date(),
-            publishedAt: new Date(),
-          },
-        ]);
+      (prisma.video.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "v1",
+          twitchVideoId: "tw1",
+          title: "Synced VOD",
+          description: null,
+          url: "http://twitch.tv/v1",
+          thumbnailUrl: null,
+          viewCount: 12,
+          duration: "1h",
+          language: "en",
+          type: "archive",
+          createdAt: new Date(),
+          publishedAt: new Date(),
+        },
+      ]);
       (prisma.video.count as jest.Mock).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
 
@@ -1262,22 +1233,20 @@ describe("StreamerService", () => {
     });
 
     it("should trigger one-time clip sync and refetch when first page is empty", async () => {
-      (prisma.clip.findMany as jest.Mock)
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "cl1",
-            twitchClipId: "twcl1",
-            creatorName: "Creator",
-            title: "Synced Clip",
-            url: "http://clips.twitch.tv/cl1",
-            embedUrl: "http://clips.twitch.tv/embed/cl1",
-            thumbnailUrl: null,
-            viewCount: 99,
-            duration: 25,
-            createdAt: new Date(),
-          },
-        ]);
+      (prisma.clip.findMany as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          id: "cl1",
+          twitchClipId: "twcl1",
+          creatorName: "Creator",
+          title: "Synced Clip",
+          url: "http://clips.twitch.tv/cl1",
+          embedUrl: "http://clips.twitch.tv/embed/cl1",
+          thumbnailUrl: null,
+          viewCount: 99,
+          duration: 25,
+          createdAt: new Date(),
+        },
+      ]);
       (prisma.clip.count as jest.Mock).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
 

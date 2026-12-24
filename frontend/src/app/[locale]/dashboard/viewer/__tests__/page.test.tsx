@@ -75,16 +75,16 @@ describe("ViewerDashboardPage", () => {
     });
 
     const { container } = renderWithQueryClient(<ViewerDashboardPage />);
-    
+
     // When user is null, loadChannels is not called, so 'loading' state stays true
-    const spinner = container.querySelector('.animate-spin');
+    const spinner = container.querySelector(".animate-spin");
     expect(spinner).toBeInTheDocument();
   });
 
   it("displays empty message when no channels", async () => {
     // Setup API mock first
     (viewerApi.getFollowedChannels as jest.Mock).mockResolvedValue([]);
-    
+
     (useAuthSession as jest.Mock).mockReturnValue({
       user: createMockUser(),
       loading: false,

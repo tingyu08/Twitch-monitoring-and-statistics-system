@@ -49,6 +49,5 @@ export const MEMORY_THRESHOLDS = {
   GC_TRIGGER_MB: parseInt(process.env.MEMORY_GC_TRIGGER_MB || "380"),
 } as const;
 
-
 // 第 6 輪審查 IE：移除未使用的 isMemorySafe/isMemoryCritical/
 // shouldStopNewTasks/getCurrentMemoryMB。

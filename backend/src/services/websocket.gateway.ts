@@ -240,7 +240,10 @@ export class WebSocketGateway {
       const channelId = parseChannelId(payload);
       if (!channelId) {
         // 第 6 輪審查 CG N1：不合格直接忽略，log 不帶原始值。
-        logger.debug("WebSocket", `Client ${socket.id} sent invalid join-channel payload (ignored)`);
+        logger.debug(
+          "WebSocket",
+          `Client ${socket.id} sent invalid join-channel payload (ignored)`
+        );
         return;
       }
       // 第 2 輪審查 H1：每條 socket 的 channel 房間數上限，防 room-flooding。
@@ -396,11 +399,7 @@ export class WebSocketGateway {
    * Broadcast Chat Heat alerts to channel subscribers (room-based)
    * P1 Optimization: Only send to clients subscribed to this channel
    */
-  public broadcastChatHeat(data: {
-    channelId: string;
-    channelName: string;
-    heatLevel: number;
-  }) {
+  public broadcastChatHeat(data: { channelId: string; channelName: string; heatLevel: number }) {
     if (!this.io) return;
 
     // 第 6 輪審查 CX：明確白名單欄位，避免呼叫端夾帶聊天內容等多餘欄位被廣播

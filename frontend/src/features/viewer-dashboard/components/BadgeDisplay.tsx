@@ -10,17 +10,11 @@ interface BadgeDisplayProps {
   showName?: boolean;
 }
 
-export const BadgeDisplay = ({
-  badge,
-  size = "md",
-  showName = true,
-}: BadgeDisplayProps) => {
+export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDisplayProps) => {
   const t = useTranslations("footprint");
   const config = BADGE_CONFIG[badge.id];
   const [isHovered, setIsHovered] = useState(false);
-  const [tooltipPosition, setTooltipPosition] = useState<"top" | "bottom">(
-    "top"
-  );
+  const [tooltipPosition, setTooltipPosition] = useState<"top" | "bottom">("top");
   const badgeRef = useRef<HTMLDivElement>(null);
 
   if (!config) return null;
@@ -71,9 +65,7 @@ export const BadgeDisplay = ({
           size === "sm" && "w-8 h-8 text-sm",
           size === "md" && "w-10 h-10 lg:w-12 lg:h-12 text-xl lg:text-2xl",
           size === "lg" && "w-16 h-16 text-3xl",
-          !isLocked &&
-            isHovered &&
-            "scale-105 shadow-[0_0_15px_rgba(255,255,255,0.1)]"
+          !isLocked && isHovered && "scale-105 shadow-[0_0_15px_rgba(255,255,255,0.1)]"
         )}
       >
         {config.icon}
@@ -118,15 +110,8 @@ export const BadgeDisplay = ({
 
           <div className="space-y-1.5">
             <div className="flex justify-between text-[10px]">
-              <span className="text-slate-400">
-                {t("badgeStatus.progress")}
-              </span>
-              <span
-                className={cn(
-                  "font-medium",
-                  isLocked ? "text-blue-400" : "text-emerald-400"
-                )}
-              >
+              <span className="text-slate-400">{t("badgeStatus.progress")}</span>
+              <span className={cn("font-medium", isLocked ? "text-blue-400" : "text-emerald-400")}>
                 {Math.floor(badge.progress)}%
               </span>
             </div>

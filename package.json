@@ -13,7 +13,9 @@
     "dev:backend": "npm --workspace backend run dev",
     "dev:frontend": "npm --workspace frontend run dev",
     "dev:extension": "npm --workspace extension run dev",
-    "dev": "npm run dev:backend & npm run dev:frontend"
+    "dev": "npm run dev:backend & npm run dev:frontend",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "overrides": {
     "handlebars": "4.7.9",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@prisma/client": "^7.7.0",
+    "prettier": "3.10.3",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   }

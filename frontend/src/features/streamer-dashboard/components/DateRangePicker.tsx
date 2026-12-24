@@ -7,10 +7,7 @@ interface DateRangePickerProps {
   onRangeChange: (range: DateRange) => void;
 }
 
-export function DateRangePicker({
-  selectedRange,
-  onRangeChange,
-}: DateRangePickerProps) {
+export function DateRangePicker({ selectedRange, onRangeChange }: DateRangePickerProps) {
   const t = useTranslations("streamer.datePicker");
 
   const rangeOptions: { value: DateRange; label: string }[] = [
@@ -26,9 +23,7 @@ export function DateRangePicker({
           key={option.value}
           onClick={() => onRangeChange(option.value)}
           aria-pressed={selectedRange === option.value}
-          aria-label={`${option.label}${
-            selectedRange === option.value ? `, ${t("current")}` : ""
-          }`}
+          aria-label={`${option.label}${selectedRange === option.value ? `, ${t("current")}` : ""}`}
           className={`
             px-4 py-2 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] text-sm sm:text-base
             ${

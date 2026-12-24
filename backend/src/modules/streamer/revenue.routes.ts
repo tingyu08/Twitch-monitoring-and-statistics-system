@@ -14,7 +14,11 @@ const router = Router();
  * 注意：由於所有路由都經過 requireAuth 和 requireStreamer，
  * 正常情況下 streamerId 一定存在，不會 fallback 到 IP
  */
-const getStreamerKey = (req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string } ? R : never) => {
+const getStreamerKey = (
+  req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string }
+    ? R
+    : never
+) => {
   const authReq = req as AuthRequest;
   // 認證後的請求一定有 streamerId，不需要 fallback 到 IP
   return authReq.user?.streamerId || "unknown";
@@ -61,6 +65,8 @@ router.get("/top-supporters", (req, res) => revenueController.getTopSupporters(r
 router.post("/sync", syncLimiter, (req, res) => revenueController.syncSubscriptions(req, res));
 
 // GET /api/streamer/revenue/export?format=csv&days=30 - 匯出報表
-router.get("/export", noCache, exportLimiter, (req, res) => revenueController.exportReport(req, res));
+router.get("/export", noCache, exportLimiter, (req, res) =>
+  revenueController.exportReport(req, res)
+);
 
 export default router;

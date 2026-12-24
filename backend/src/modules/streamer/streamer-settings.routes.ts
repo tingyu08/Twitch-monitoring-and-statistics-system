@@ -20,14 +20,13 @@ const router = Router();
 
 // GET /api/streamer/settings - 獲取當前頻道設定
 // PS：私人設定不可進瀏覽器快取
-router.get("/settings", requireAuth(), noCache, (req, res) => streamerSettingsController.getSettings(req, res));
+router.get("/settings", requireAuth(), noCache, (req, res) =>
+  streamerSettingsController.getSettings(req, res)
+);
 
 // POST /api/streamer/settings - 更新頻道設定
-router.post(
-  "/settings",
-  requireAuth(),
-  validateRequest(updateSettingsSchema),
-  (req, res) => streamerSettingsController.updateSettings(req, res)
+router.post("/settings", requireAuth(), validateRequest(updateSettingsSchema), (req, res) =>
+  streamerSettingsController.updateSettings(req, res)
 );
 
 // GET /api/streamer/games/search?q=xxx - 搜尋遊戲分類
@@ -39,25 +38,23 @@ router.get("/games/search", requireAuth(), validateRequest(searchGamesSchema), (
 
 // GET /api/streamer/templates - 列出所有模板
 // PS：私人模板不可進瀏覽器快取
-router.get("/templates", requireAuth(), noCache, (req, res) => streamerSettingsController.listTemplates(req, res));
+router.get("/templates", requireAuth(), noCache, (req, res) =>
+  streamerSettingsController.listTemplates(req, res)
+);
 
 // POST /api/streamer/templates - 建立模板
-router.post(
-  "/templates",
-  requireAuth(),
-  validateRequest(createTemplateSchema),
-  (req, res) => streamerSettingsController.createTemplate(req, res)
+router.post("/templates", requireAuth(), validateRequest(createTemplateSchema), (req, res) =>
+  streamerSettingsController.createTemplate(req, res)
 );
 
 // PUT /api/streamer/templates/:id - 更新模板
-router.put(
-  "/templates/:id",
-  requireAuth(),
-  validateRequest(updateTemplateSchema),
-  (req, res) => streamerSettingsController.updateTemplate(req, res)
+router.put("/templates/:id", requireAuth(), validateRequest(updateTemplateSchema), (req, res) =>
+  streamerSettingsController.updateTemplate(req, res)
 );
 
 // DELETE /api/streamer/templates/:id - 刪除模板
-router.delete("/templates/:id", requireAuth(), (req, res) => streamerSettingsController.deleteTemplate(req, res));
+router.delete("/templates/:id", requireAuth(), (req, res) =>
+  streamerSettingsController.deleteTemplate(req, res)
+);
 
 export default router;

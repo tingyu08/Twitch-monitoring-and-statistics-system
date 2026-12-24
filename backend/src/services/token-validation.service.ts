@@ -12,10 +12,7 @@ import axios from "axios";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
-import {
-  refreshAndPersistToken,
-  isRefreshTokenInvalidError,
-} from "./token-refresh";
+import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 
 // Token 狀態常量
 export const TokenStatus = {
@@ -55,8 +52,7 @@ class TokenValidationService {
   private readonly TWITCH_VALIDATE_URL = "https://id.twitch.tv/oauth2/validate";
   private readonly MAX_FAILURE_COUNT = 3;
   private readonly TOKEN_SCAN_BATCH_SIZE = 200;
-  private readonly DEFAULT_VALIDATION_CONCURRENCY =
-    process.env.NODE_ENV === "production" ? 3 : 5;
+  private readonly DEFAULT_VALIDATION_CONCURRENCY = process.env.NODE_ENV === "production" ? 3 : 5;
   private readonly TOKEN_VALIDATION_DELAY_MS = Number.parseInt(
     process.env.TOKEN_VALIDATION_DELAY_MS || "100",
     10
@@ -66,10 +62,7 @@ class TokenValidationService {
     10
   );
   private readonly ACTIVE_TOKEN_TOUCH_INTERVAL_MS =
-    Number.parseInt(process.env.ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS || "72", 10) *
-    60 *
-    60 *
-    1000;
+    Number.parseInt(process.env.ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS || "72", 10) * 60 * 60 * 1000;
 
   private getValidationConcurrencyLimit(): number {
     const parsed = Number.parseInt(process.env.TOKEN_VALIDATION_CONCURRENCY || "", 10);

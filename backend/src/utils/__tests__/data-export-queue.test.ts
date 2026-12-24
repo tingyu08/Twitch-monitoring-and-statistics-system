@@ -150,11 +150,9 @@ describe("data-export-queue", () => {
       dataExportQueue.process(jest.fn());
 
       const queueError = mockQueueOn.mock.calls.find((call) => call[0] === "error")?.[1] as
-        | ((error: unknown) => void)
-        | undefined;
+        ((error: unknown) => void) | undefined;
       const workerError = mockWorkerOn.mock.calls.find((call) => call[0] === "error")?.[1] as
-        | ((error: unknown) => void)
-        | undefined;
+        ((error: unknown) => void) | undefined;
       expect(queueError).toEqual(expect.any(Function));
       expect(workerError).toEqual(expect.any(Function));
 
@@ -268,8 +266,7 @@ describe("data-export-queue", () => {
       dataExportQueue.process(jest.fn());
 
       const failedHandler = mockWorkerOn.mock.calls.find((call) => call[0] === "failed")?.[1] as
-        | ((job: { id?: string } | undefined, error: unknown) => void)
-        | undefined;
+        ((job: { id?: string } | undefined, error: unknown) => void) | undefined;
 
       failedHandler?.({ id: "job-1" }, new Error("boom"));
       expect(logger.error).toHaveBeenCalled();
@@ -283,8 +280,7 @@ describe("data-export-queue", () => {
       dataExportQueue.process(jest.fn());
 
       const failedHandler = mockWorkerOn.mock.calls.find((call) => call[0] === "failed")?.[1] as
-        | ((job: { id?: string } | undefined, error: unknown) => void)
-        | undefined;
+        ((job: { id?: string } | undefined, error: unknown) => void) | undefined;
 
       failedHandler?.(undefined, new Error("boom"));
       expect(logger.error).toHaveBeenCalledWith(
@@ -373,19 +369,13 @@ describe("data-export-queue", () => {
         "waiting-children": 1,
       });
       mockQueueGetJobs
-        .mockResolvedValueOnce([
-          { timestamp: 6_000 },
-          { timestamp: 8_000 },
-        ])
+        .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
           { processedOn: null, finishedOn: null },
         ])
-        .mockResolvedValueOnce([
-          { timestamp: 6_000 },
-          { timestamp: 8_000 },
-        ])
+        .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },

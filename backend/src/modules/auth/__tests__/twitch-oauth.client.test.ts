@@ -12,7 +12,7 @@ describe("TwitchOAuthClient", () => {
     jest.clearAllMocks();
     // Default mock for axios.isAxiosError
     (axios.isAxiosError as unknown as jest.Mock).mockImplementation(
-        (payload) => payload?.isAxiosError === true
+      (payload) => payload?.isAxiosError === true
     );
   });
 
@@ -96,7 +96,6 @@ describe("TwitchOAuthClient", () => {
       await expect(client.getAccessToken("retry429")).rejects.toBeDefined();
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
-
   });
 
   describe("getUserInfo", () => {

@@ -10,19 +10,16 @@ import request from "supertest";
 import type { Express, NextFunction, Request, Response } from "express";
 
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: jest.fn(
-    () => (req: Request, _res: Response, next: NextFunction) => {
-      // 測試用：x-test-streamer-id header 可切換 streamerId，驗證按人計數。
-      const streamerId =
-        (req.headers["x-test-streamer-id"] as string | undefined) || "streamer-1";
-      (req as unknown as { user: unknown }).user = {
-        streamerId,
-        twitchUserId: "t1",
-        role: "streamer",
-      };
-      next();
-    }
-  ),
+  requireAuth: jest.fn(() => (req: Request, _res: Response, next: NextFunction) => {
+    // 測試用：x-test-streamer-id header 可切換 streamerId，驗證按人計數。
+    const streamerId = (req.headers["x-test-streamer-id"] as string | undefined) || "streamer-1";
+    (req as unknown as { user: unknown }).user = {
+      streamerId,
+      twitchUserId: "t1",
+      role: "streamer",
+    };
+    next();
+  }),
 }));
 
 jest.mock("../streamer-settings.routes", () => ({
@@ -44,9 +41,7 @@ jest.mock("../streamer.controller", () => ({
   ),
   getTimeSeriesHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getHeatmapHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
-  getSubscriptionTrendHandler: jest.fn((_req: Request, res: Response) =>
-    res.status(200).json({})
-  ),
+  getSubscriptionTrendHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   syncSubscriptionsHandler: jest.fn((_req: Request, res: Response) =>
     res.status(200).json({ message: "Subscription data synced successfully" })
   ),
@@ -58,15 +53,9 @@ jest.mock("../streamer-stats.controller", () => ({
   getClipsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getPublicVideosHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getPublicClipsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
-  getPublicGameStatsHandler: jest.fn((_req: Request, res: Response) =>
-    res.status(200).json({})
-  ),
-  getPublicViewerTrendsHandler: jest.fn((_req: Request, res: Response) =>
-    res.status(200).json({})
-  ),
-  getPublicStreamHourlyHandler: jest.fn((_req: Request, res: Response) =>
-    res.status(200).json({})
-  ),
+  getPublicGameStatsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
+  getPublicViewerTrendsHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
+  getPublicStreamHourlyHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
 }));
 
 // 第 6 輪審查 DA：cache-control middleware 不 mock，下方直接驗證 /me/* 的實際 header。
@@ -147,15 +136,12 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
     "/me/game-stats",
     "/me/videos",
     "/me/clips",
-  ])(
-    "%s responds with no-store and no private max-age",
-    async (path) => {
-      const res = await request(app).get(`/api/streamer${path}?range=30d`);
-      expect(res.status).toBe(200);
-      const cacheControl = res.headers["cache-control"];
-      expect(cacheControl).toContain("no-store");
-      expect(cacheControl).not.toMatch(/max-age=[1-9]/);
-      expect(cacheControl).not.toContain("stale-while-revalidate");
-    }
-  );
+  ])("%s responds with no-store and no private max-age", async (path) => {
+    const res = await request(app).get(`/api/streamer${path}?range=30d`);
+    expect(res.status).toBe(200);
+    const cacheControl = res.headers["cache-control"];
+    expect(cacheControl).toContain("no-store");
+    expect(cacheControl).not.toMatch(/max-age=[1-9]/);
+    expect(cacheControl).not.toContain("stale-while-revalidate");
+  });
 });

@@ -81,11 +81,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
     expect(passed).toBeInstanceOf(Error);
     expect(passed.message).toBe("socket auth failed");
     expect(passed).not.toBe(dbErr);
-    expect(logger.warn).toHaveBeenCalledWith(
-      "WebSocket",
-      "Socket handshake auth failed",
-      dbErr
-    );
+    expect(logger.warn).toHaveBeenCalledWith("WebSocket", "Socket handshake auth failed", dbErr);
   });
 
   it("does not log for an invalid token and keeps its specific message", async () => {

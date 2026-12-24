@@ -473,7 +473,9 @@ describe("StreamerSettingsService", () => {
             ok: true,
             status: 200,
             json: {
-              data: [{ id: "1", name: "Elden Ring", box_art_url: "https://img/{width}x{height}.jpg" }],
+              data: [
+                { id: "1", name: "Elden Ring", box_art_url: "https://img/{width}x{height}.jpg" },
+              ],
             },
           })
         );
@@ -492,14 +494,12 @@ describe("StreamerSettingsService", () => {
     it("throws when Twitch search API is non-ok (LP)", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 503 }));
 
-      await expect(service.searchGames("elden ring")).rejects.toThrow(
-        "Game search unavailable"
-      );
+      await expect(service.searchGames("elden ring")).rejects.toThrow("Game search unavailable");
       // 第 6 輪審查 NU：tsconfig lib 為 ES2020 無 Array.prototype.at，
       // CI Typecheck tests（tsconfig.test.json）會 TS2550 擋下部署
-      expect(
-        fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[1].signal
-      ).toBeInstanceOf(AbortSignal);
+      expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[1].signal).toBeInstanceOf(
+        AbortSignal
+      );
     });
 
     it("throws when fetch throws (LP)", async () => {

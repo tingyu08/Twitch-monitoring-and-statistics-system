@@ -66,7 +66,9 @@ function LandingPageContent() {
           <p className="text-sm">
             {authError === "authorization_failed" || authError === "access_denied"
               ? t("home.authErrors.authorizationFailed")
-              : ["callback_exception", "server_error", "no_code", "state_mismatch"].includes(authError)
+              : ["callback_exception", "server_error", "no_code", "state_mismatch"].includes(
+                    authError
+                  )
                 ? t("home.authErrors.callbackException")
                 : authError === "invalid_grant" // 第 6 輪審查 CN
                   ? t("home.authErrors.invalidGrant")
@@ -84,18 +86,20 @@ function LandingPageContent() {
           {t("home.loginHint")}
         </p>
         {loginBlocked && (
-          <p className="text-sm text-red-600 dark:text-red-300 text-center">{t("home.logoutPendingRetry")}</p>
+          <p className="text-sm text-red-600 dark:text-red-300 text-center">
+            {t("home.logoutPendingRetry")}
+          </p>
         )}
         {authUnknown && !authRateLimited ? (
           <p className="text-center text-sm">{t("common.authUnknownRetry")}</p>
         ) : (
-        <button
-          type="button"
-          onClick={handleLogin}
-          className="w-full px-4 py-3 rounded theme-btn-primary"
-        >
-          {t("home.loginButton")}
-        </button>
+          <button
+            type="button"
+            onClick={handleLogin}
+            className="w-full px-4 py-3 rounded theme-btn-primary"
+          >
+            {t("home.loginButton")}
+          </button>
         )}
       </div>
     </main>

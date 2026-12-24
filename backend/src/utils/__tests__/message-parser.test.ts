@@ -119,7 +119,14 @@ describe("MessageParser.parseChatMessage", () => {
   it("應傳遞 badges 和 emotes", () => {
     const badges = { moderator: "1" };
     const emotes = ["Kappa"];
-    const parsed = MessageParser.parseChatMessage("user_1", "Alice", "hello", undefined, badges, emotes);
+    const parsed = MessageParser.parseChatMessage(
+      "user_1",
+      "Alice",
+      "hello",
+      undefined,
+      badges,
+      emotes
+    );
     expect(parsed.badges).toEqual(badges);
     expect(parsed.emotes).toEqual(emotes);
   });

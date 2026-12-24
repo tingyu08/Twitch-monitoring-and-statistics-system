@@ -25,7 +25,10 @@ import {
 
 // 每 5 分鐘執行（第 0 秒觸發）
 const STREAM_STATUS_CRON = process.env.STREAM_STATUS_CRON || "20 */5 * * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(process.env.STREAM_STATUS_CRON_JITTER_MAX_MS || "5000", 10);
+const CRON_JITTER_MAX_MS = Number.parseInt(
+  process.env.STREAM_STATUS_CRON_JITTER_MAX_MS || "5000",
+  10
+);
 const JOB_CIRCUIT_BREAKER_NAME = "stream-status";
 
 // Twitch API 單次查詢最大頻道數
@@ -259,15 +262,18 @@ export class StreamStatusJob {
     // 3. 批次查詢開播狀態
     const now = new Date();
     const staleTwitchChannelIds: string[] = [];
-    const liveStreamMap = new Map<string, {
-      id: string;
-      userId: string;
-      userName: string;
-      title: string;
-      gameName: string;
-      viewerCount: number;
-      startedAt: Date;
-    }>();
+    const liveStreamMap = new Map<
+      string,
+      {
+        id: string;
+        userId: string;
+        userName: string;
+        title: string;
+        gameName: string;
+        viewerCount: number;
+        startedAt: Date;
+      }
+    >();
 
     for (const channel of channels) {
       if (this.hasFreshChannelStatus(channel, now)) {
@@ -281,9 +287,8 @@ export class StreamStatusJob {
       staleTwitchChannelIds.push(channel.twitchChannelId);
     }
 
-    const { streams: liveStreams, failedChannelIds } = await this.fetchStreamStatuses(
-      staleTwitchChannelIds
-    );
+    const { streams: liveStreams, failedChannelIds } =
+      await this.fetchStreamStatuses(staleTwitchChannelIds);
     for (const stream of liveStreams) {
       liveStreamMap.set(stream.userId, stream);
     }
@@ -413,15 +418,18 @@ export class StreamStatusJob {
     await this.runWithConcurrency(tasks, CONCURRENCY_LIMIT);
 
     // 6. 執行後觸發 GC（如果記憶體使用較高）
-      if (memoryMonitor.isNearLimit() && global.gc) {
-        global.gc();
-      }
+    if (memoryMonitor.isNearLimit() && global.gc) {
+      global.gc();
+    }
   }
 
   /**
    * 簡單的並發控制器
    */
-  private async runWithConcurrency(tasks: Array<() => Promise<void>>, limit: number): Promise<void> {
+  private async runWithConcurrency(
+    tasks: Array<() => Promise<void>>,
+    limit: number
+  ): Promise<void> {
     if (tasks.length === 0) {
       return;
     }
@@ -664,57 +672,57 @@ export class StreamStatusJob {
           return;
         }
 
-      // 第 6 輪審查 BD：twitchStreamId 有兩種來源——Helix 真實 id 與
-      // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
-      // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
-      // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
-      const existing = await tx.streamSession.findFirst({
-        where: {
-          OR: [
-            { twitchStreamId: stream.id },
-            { channelId: channel.id, startedAt: stream.startedAt },
-          ],
-        },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, twitchStreamId: true, peakViewers: true },
-      });
-      // 第 6 輪審查 BN：以 startedAt 找到的既有 session 若兩邊都是真實 id
-      // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
-      const existingId = existing?.twitchStreamId;
-      const incompatibleExisting =
-        !!existingId &&
-        /^\d+$/.test(existingId) &&
-        /^\d+$/.test(stream.id) &&
-        existingId !== stream.id;
-      const reusableExisting = incompatibleExisting ? null : existing;
-      isGenuinelyNew = !reusableExisting;
+        // 第 6 輪審查 BD：twitchStreamId 有兩種來源——Helix 真實 id 與
+        // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
+        // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
+        // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
+        const existing = await tx.streamSession.findFirst({
+          where: {
+            OR: [
+              { twitchStreamId: stream.id },
+              { channelId: channel.id, startedAt: stream.startedAt },
+            ],
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, twitchStreamId: true, peakViewers: true },
+        });
+        // 第 6 輪審查 BN：以 startedAt 找到的既有 session 若兩邊都是真實 id
+        // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
+        const existingId = existing?.twitchStreamId;
+        const incompatibleExisting =
+          !!existingId &&
+          /^\d+$/.test(existingId) &&
+          /^\d+$/.test(stream.id) &&
+          existingId !== stream.id;
+        const reusableExisting = incompatibleExisting ? null : existing;
+        isGenuinelyNew = !reusableExisting;
 
-      const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id（BR）
-      const session = reusableExisting
-        ? await tx.streamSession.update({
-            where: { id: reusableExisting.id },
-            data: {
-              // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
-              ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
-              title: stream.title,
-              category: stream.gameName,
-              // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
-              peakViewers: Math.max(reusableExisting.peakViewers ?? 0, stream.viewerCount),
-              endedAt: null,
-              durationSeconds: null,
-            },
-          })
-        : await tx.streamSession.create({
-            data: {
-              channelId: channel.id,
-              twitchStreamId: stream.id,
-              startedAt: stream.startedAt,
-              title: stream.title,
-              category: stream.gameName,
-              avgViewers: stream.viewerCount,
-              peakViewers: stream.viewerCount,
-            },
-          });
+        const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id（BR）
+        const session = reusableExisting
+          ? await tx.streamSession.update({
+              where: { id: reusableExisting.id },
+              data: {
+                // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
+                ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
+                title: stream.title,
+                category: stream.gameName,
+                // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
+                peakViewers: Math.max(reusableExisting.peakViewers ?? 0, stream.viewerCount),
+                endedAt: null,
+                durationSeconds: null,
+              },
+            })
+          : await tx.streamSession.create({
+              data: {
+                channelId: channel.id,
+                twitchStreamId: stream.id,
+                startedAt: stream.startedAt,
+                title: stream.title,
+                category: stream.gameName,
+                avgViewers: stream.viewerCount,
+                peakViewers: stream.viewerCount,
+              },
+            });
 
         await tx.streamMetric.create({
           data: {
@@ -733,7 +741,10 @@ export class StreamStatusJob {
       if (isGenuinelyNew) {
         logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
       } else {
-        logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);
+        logger.info(
+          "JOB",
+          `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`
+        );
       }
     }
   }
@@ -836,7 +847,11 @@ export class StreamStatusJob {
       orderBy: { timestamp: "desc" },
       select: { timestamp: true },
     });
-    if (lastMetric && endedAt.getTime() - lastMetric.timestamp.getTime() > Math.max(30, 3 * METRIC_SAMPLE_MINUTES) * 60 * 1000) {
+    if (
+      lastMetric &&
+      endedAt.getTime() - lastMetric.timestamp.getTime() >
+        Math.max(30, 3 * METRIC_SAMPLE_MINUTES) * 60 * 1000
+    ) {
       endedAt = new Date(
         Math.max(lastMetric.timestamp.getTime(), activeSession.startedAt.getTime())
       );

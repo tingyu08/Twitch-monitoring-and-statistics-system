@@ -136,7 +136,12 @@ function collectNumericParams(value: unknown, out: number[] = []): number[] {
 }
 
 /** txMock：依 SQL 樣板文字分辨查詢種類，回傳設定好的資料。 */
-function makeTxMock({ dedupKeys, overlapRows = [], dailyRows = [], dailyDeltaRows }: TxMockOptions) {
+function makeTxMock({
+  dedupKeys,
+  overlapRows = [],
+  dailyRows = [],
+  dailyDeltaRows,
+}: TxMockOptions) {
   const txMock = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn(async (...args: unknown[]) => {
@@ -180,9 +185,10 @@ beforeEach(() => {
   jest.setSystemTime(utcNoonToday);
   jest.resetAllMocks();
   _resetHeartbeatStateForTesting();
-  (prisma.channel.findFirst as jest.Mock).mockImplementation((args: {
-    where: { channelName: string };
-  }) => Promise.resolve({ id: `ch-${args.where.channelName}` }));
+  (prisma.channel.findFirst as jest.Mock).mockImplementation(
+    (args: { where: { channelName: string } }) =>
+      Promise.resolve({ id: `ch-${args.where.channelName}` })
+  );
 });
 
 afterEach(() => {
@@ -199,8 +205,8 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
       30,
       new Date(Date.now() + 120_000).toISOString()
     );
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Timestamp is too far in the future",
     });
   });
@@ -212,8 +218,8 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
       3601,
       new Date(Date.now() - 60_000).toISOString()
     );
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ error: "Invalid duration" });
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid duration" });
   });
 
   it("returns 200 ignored paused for a paused viewer", async () => {
@@ -230,7 +236,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
       }),
       res
     );
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true, ignored: "paused" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true, ignored: "paused" });
     // 不進 buffer：flush 後什麼都沒有
     expect(await flushHeartbeatBuffer()).toEqual([]);
   });
@@ -242,8 +248,8 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
       30,
       new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
     );
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true, ignored: "stale" });
-    expect((res.status as jest.Mock)).not.toHaveBeenCalledWith(400);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true, ignored: "stale" });
+    expect(res.status as jest.Mock).not.toHaveBeenCalledWith(400);
   });
 
   it("clamps a duration that extends past now + slack instead of rejecting", async () => {
@@ -252,7 +258,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     const base = Math.floor(Date.now() / 1000) * 1000;
     const ts = new Date(base - 5_000).toISOString();
     const res = await sendHeartbeat("viewer-clamp", "clampchannel", 120, ts);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     // flush 後應只寫入裁剪後的 65 秒（now + 60s - start = 65s）
     makeTxMock({ dedupKeys: [`viewer-clamp:ch-clampchannel:${ts}:120`] });
@@ -272,8 +278,8 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     await sendHeartbeat("viewer-bp2", "bpchannel2", 30, ts2);
 
     const res3 = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
-    expect((res3.status as jest.Mock)).toHaveBeenCalledWith(503);
-    expect((res3.json as jest.Mock)).toHaveBeenCalledWith({
+    expect(res3.status as jest.Mock).toHaveBeenCalledWith(503);
+    expect(res3.json as jest.Mock).toHaveBeenCalledWith({
       error: "Heartbeat buffer is full, please retry later",
     });
     expect(mockLogger.error).toHaveBeenCalledWith(
@@ -284,15 +290,12 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     // Drain the buffer, then retry the 3rd payload: it must succeed, not be
     // reported as deduped (the 503 must not have written its dedup key).
     makeTxMock({
-      dedupKeys: [
-        `viewer-bp1:ch-bpchannel1:${ts1}:30`,
-        `viewer-bp2:ch-bpchannel2:${ts2}:30`,
-      ],
+      dedupKeys: [`viewer-bp1:ch-bpchannel1:${ts1}:30`, `viewer-bp2:ch-bpchannel2:${ts2}:30`],
     });
     await flushHeartbeatBuffer();
 
     const resRetry = await sendHeartbeat("viewer-bp3", "bpchannel3", 30, ts3);
-    expect((resRetry.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(resRetry.json as jest.Mock).toHaveBeenCalledWith({ success: true });
   });
 });
 
@@ -304,7 +307,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     const rawTs = new Date(base - 60_000 + H8).toISOString();
     const sentAt = new Date(base + H8).toISOString();
     const res = await sendHeartbeat("viewer-fast", "fastchannel", 60, rawTs, sentAt);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     makeTxMock({ dedupKeys: [`viewer-fast:ch-fastchannel:${rawTs}:60`] });
     const written = await flushHeartbeatBuffer();
@@ -318,7 +321,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     const rawTs = new Date(base - 60_000 - H8).toISOString();
     const sentAt = new Date(base - H8).toISOString();
     const res = await sendHeartbeat("viewer-slow", "slowchannel", 60, rawTs, sentAt);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     makeTxMock({ dedupKeys: [`viewer-slow:ch-slowchannel:${rawTs}:60`] });
     const written = await flushHeartbeatBuffer();
@@ -333,7 +336,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     const rawTs = new Date(base - 60_000 + 25 * 60 * 60 * 1000).toISOString();
     const sentAt = new Date(base + 25 * 60 * 60 * 1000).toISOString();
     const res = await sendHeartbeat("viewer-huge", "hugechannel", 60, rawTs, sentAt);
-    expect((res.status as jest.Mock)).toHaveBeenCalledWith(400);
+    expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
   });
 
   it("leaves timestamps untouched below the correction threshold", async () => {
@@ -341,7 +344,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     const rawTs = new Date(base - 60_000).toISOString();
     const sentAt = new Date(base + 5_000).toISOString(); // skew -5s，低於 10s 門檻
     const res = await sendHeartbeat("viewer-small", "smallchannel", 60, rawTs, sentAt);
-    expect((res.json as jest.Mock)).toHaveBeenCalledWith({ success: true });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
     makeTxMock({ dedupKeys: [`viewer-small:ch-smallchannel:${rawTs}:60`] });
     const written = await flushHeartbeatBuffer();
@@ -351,7 +354,13 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
   it("dedups a resend with a different sentAt (key uses raw timestamp)", async () => {
     const base = Math.floor(Date.now() / 1000) * 1000;
     const rawTs = new Date(base - 60_000 + H8).toISOString();
-    await sendHeartbeat("viewer-dedup", "dedupchannel", 60, rawTs, new Date(base + H8).toISOString());
+    await sendHeartbeat(
+      "viewer-dedup",
+      "dedupchannel",
+      60,
+      rawTs,
+      new Date(base + H8).toISOString()
+    );
     const res2 = await sendHeartbeat(
       "viewer-dedup",
       "dedupchannel",
@@ -359,7 +368,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
       rawTs,
       new Date(base + 30_000 + H8).toISOString()
     );
-    expect((res2.json as jest.Mock)).toHaveBeenCalledWith({ success: true, deduped: true });
+    expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 });
 
@@ -482,10 +491,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     await sendHeartbeat("viewer-cap", "capchannel2", 60, ts2);
 
     makeTxMock({
-      dedupKeys: [
-        `viewer-cap:ch-capchannel1:${ts1}:60`,
-        `viewer-cap:ch-capchannel2:${ts2}:60`,
-      ],
+      dedupKeys: [`viewer-cap:ch-capchannel1:${ts1}:60`, `viewer-cap:ch-capchannel2:${ts2}:60`],
     });
 
     const written = await flushHeartbeatBuffer();
@@ -734,10 +740,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     expect(written).toHaveLength(1);
     expect(written[0].viewerId).toBe("viewer-good");
     expect(written[0].watchSeconds).toBe(30);
-    expect(mockLogger.error).toHaveBeenCalledWith(
-      "EXTENSION",
-      expect.stringContaining("毒丸資料")
-    );
+    expect(mockLogger.error).toHaveBeenCalledWith("EXTENSION", expect.stringContaining("毒丸資料"));
     // 第 6 輪審查 DJ G1：只記筆數 + errorCode + 截短 hash，不能出現 viewer/channel 原文。
     const poisonLog = (mockLogger.error as jest.Mock).mock.calls.find(
       ([, msg]) => typeof msg === "string" && msg.includes("毒丸資料")

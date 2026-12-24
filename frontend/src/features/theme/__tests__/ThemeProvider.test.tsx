@@ -1,9 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider, useTheme } from "../ThemeProvider";
 
-const mockNextThemesProvider = jest.fn(
-  ({ children }: { children: React.ReactNode }) => <div data-testid="next-themes">{children}</div>
-);
+const mockNextThemesProvider = jest.fn(({ children }: { children: React.ReactNode }) => (
+  <div data-testid="next-themes">{children}</div>
+));
 const mockUseNextTheme = jest.fn(() => ({ theme: "system" }));
 
 jest.mock("next-themes", () => ({

@@ -10,7 +10,10 @@ const mockOpen = jest.fn();
 
 jest.mock("next/image", () => ({
   __esModule: true,
-  default: ({ priority: _priority, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { priority?: boolean }) => (
+  default: ({
+    priority: _priority,
+    ...props
+  }: React.ImgHTMLAttributes<HTMLImageElement> & { priority?: boolean }) => (
     // eslint-disable-next-line @next/next/no-img-element
     <img {...props} alt={props.alt || ""} />
   ),
@@ -107,7 +110,11 @@ describe("ViewerSettingsPage", () => {
   });
 
   it("redirects anonymous users to home", async () => {
-    (useAuthSession as jest.Mock).mockReturnValue({ user: null, loading: false, logout: mockLogout });
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: false,
+      logout: mockLogout,
+    });
 
     render(<ViewerSettingsPage />);
 
@@ -117,7 +124,11 @@ describe("ViewerSettingsPage", () => {
   });
 
   it("shows loading state while auth is pending", () => {
-    (useAuthSession as jest.Mock).mockReturnValue({ user: null, loading: true, logout: mockLogout });
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: true,
+      logout: mockLogout,
+    });
     render(<ViewerSettingsPage />);
 
     expect(screen.getByText("common.loading")).toBeInTheDocument();
@@ -163,9 +174,7 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getByText("settings.pendingDeletion.message")).toBeInTheDocument();
     expect(screen.getByText("settings.consentedAt")).toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" })
-    );
+    await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));
     await user.click(
       await screen.findByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     );
@@ -192,7 +201,8 @@ describe("ViewerSettingsPage", () => {
     });
     (viewerApi.getDataSummary as jest.Mock).mockResolvedValue(null);
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
       if (url === "/api/viewer/privacy/deletion-status") {
         return Promise.resolve({ hasPendingDeletion: true, remainingDays: 3 });
       }
@@ -214,8 +224,10 @@ describe("ViewerSettingsPage", () => {
     const user = userEvent.setup();
     let resolveExport: ((value: unknown) => void) | undefined;
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
-      if (url === "/api/viewer/privacy/deletion-status") return Promise.resolve({ hasPendingDeletion: true, remainingDays: 1 });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/privacy/deletion-status")
+        return Promise.resolve({ hasPendingDeletion: true, remainingDays: 1 });
       if (url === "/api/viewer/privacy/export" && options?.method === "POST") {
         return new Promise((resolve) => {
           resolveExport = resolve;
@@ -230,11 +242,17 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.pendingDeletion.cancelButton");
 
-    await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
-    expect(screen.getByRole("button", { name: "settings.dataManagement.exporting" })).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
+    expect(
+      screen.getByRole("button", { name: "settings.dataManagement.exporting" })
+    ).toBeDisabled();
     resolveExport?.({ jobId: "job-2", status: "completed" });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+      ).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));
@@ -261,9 +279,13 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.dataManagement.title");
 
-    await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+      ).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
@@ -336,22 +358,30 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.dataManagement.title");
 
-    await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "📥 settings.dataManagement.download" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+      ).toBeInTheDocument();
     });
     expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
-    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", { credentials: "include" });
+    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
+      credentials: "include",
+    });
   });
 
   it("shows export errors", async () => {
     const user = userEvent.setup();
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
-      if (url === "/api/viewer/privacy/deletion-status") return Promise.resolve({ hasPendingDeletion: false });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/privacy/deletion-status")
+        return Promise.resolve({ hasPendingDeletion: false });
       if (url === "/api/viewer/privacy/export" && options?.method === "POST") {
         return Promise.reject(new Error("export failed"));
       }
@@ -360,7 +390,9 @@ describe("ViewerSettingsPage", () => {
 
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.dataManagement.title");
-    await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
 
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.exportFailed")).toBeInTheDocument();
@@ -372,7 +404,8 @@ describe("ViewerSettingsPage", () => {
     // 第 6 輪審查 LM：操作後重抓 deletion-status，mock 需反映狀態變化
     let pendingDeletion = true;
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
       if (url === "/api/viewer/privacy/deletion-status") {
         return Promise.resolve(
           pendingDeletion
@@ -395,11 +428,16 @@ describe("ViewerSettingsPage", () => {
     });
 
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
       if (url === "/api/viewer/privacy/deletion-status") {
         return Promise.resolve(
           pendingDeletion
-            ? { hasPendingDeletion: true, remainingDays: 7, scheduledAt: "2025-01-08T00:00:00.000Z" }
+            ? {
+                hasPendingDeletion: true,
+                remainingDays: 7,
+                scheduledAt: "2025-01-08T00:00:00.000Z",
+              }
             : { hasPendingDeletion: false }
         );
       }
@@ -412,7 +450,9 @@ describe("ViewerSettingsPage", () => {
 
     render(<ViewerSettingsPage />);
     await screen.findAllByText("settings.dataManagement.delete");
-    await user.click(screen.getAllByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })[0]);
+    await user.click(
+      screen.getAllByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })[0]
+    );
     expect(screen.getByText("⚠️ settings.deleteModal.title")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
@@ -424,8 +464,10 @@ describe("ViewerSettingsPage", () => {
   it("shows delete account failures and logout action", async () => {
     const user = userEvent.setup();
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
-      if (url === "/api/viewer/privacy/deletion-status") return Promise.resolve({ hasPendingDeletion: false });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/privacy/deletion-status")
+        return Promise.resolve({ hasPendingDeletion: false });
       if (url === "/api/viewer/privacy/delete-account" && options?.method === "POST") {
         return Promise.reject(new Error("delete failed"));
       }
@@ -437,7 +479,9 @@ describe("ViewerSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "common.logout" }));
     expect(mockLogout).toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    );
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
 
     await waitFor(() => {
@@ -531,7 +575,8 @@ describe("ViewerSettingsPage", () => {
     const alert = await screen.findByText("settings.privacy.consentLoadError");
     expect(alert).toHaveAttribute("role", "alert");
     const chatSwitch = screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" });
-    const dailySwitch = screen.getByRole("switch", { name: "settings.privacy.collectDailyWatchTime",
+    const dailySwitch = screen.getByRole("switch", {
+      name: "settings.privacy.collectDailyWatchTime",
     });
     expect(chatSwitch).toBeDisabled();
     expect(dailySwitch).toBeDisabled();
@@ -591,7 +636,8 @@ describe("ViewerSettingsPage", () => {
   it("shows impact warnings only for disabled consents once pref/status loads", async () => {
     render(<ViewerSettingsPage />);
 
-    const chatSwitch = await screen.findByRole("switch", { name: "settings.privacy.collectChatMessages",
+    const chatSwitch = await screen.findByRole("switch", {
+      name: "settings.privacy.collectChatMessages",
     });
     await waitFor(() => expect(chatSwitch).toBeEnabled());
     // 預設 mock：collectChatMessages=false → 顯示 Impact；collectDailyWatchTime=true → 不顯示
@@ -631,10 +677,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
 
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith(
-        "Failed to load privacy data:",
-        expect.any(Error)
-      );
+      expect(errorSpy).toHaveBeenCalledWith("Failed to load privacy data:", expect.any(Error));
     });
     // 第 6 輪審查 BQ：整批載入失敗時兩項都顯示錯誤並停用
     expect(
@@ -657,7 +700,8 @@ describe("ViewerSettingsPage", () => {
   it("shows cancel deletion errors and clears flash messages after timeout", async () => {
     const user = userEvent.setup();
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/viewer/pref/status" && !options?.method) return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
       if (url === "/api/viewer/privacy/deletion-status") {
         return Promise.resolve({ hasPendingDeletion: true, remainingDays: 2 });
       }
@@ -683,7 +727,9 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.dataManagement.title");
 
-    await user.click(screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
     });
@@ -693,7 +739,9 @@ describe("ViewerSettingsPage", () => {
       expect(screen.queryByText("settings.dataManagement.exportCompleted")).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" }));
+    await user.click(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    );
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.deleteRequested")).toBeInTheDocument();
@@ -796,7 +844,9 @@ describe("ViewerSettingsPage export polling resilience", () => {
       name: "📥 settings.dataManagement.download",
     });
     await user.click(download);
-    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", { credentials: "include" });
+    expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", {
+      credentials: "include",
+    });
   });
 
   it("shows failure only after consecutive poll failures reach the limit", async () => {

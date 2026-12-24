@@ -18,20 +18,17 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const prevUserRef = useRef<typeof user>(null);
 
   // Event handlers for WebSocket lifecycle
-  const handleConnect = useCallback(
-    (socket: Socket) => {
-      console.log("[SocketProvider] Connected:", socket.id);
+  const handleConnect = useCallback((socket: Socket) => {
+    console.log("[SocketProvider] Connected:", socket.id);
 
-      // 第 2 輪審查 H1：viewer 房間已由伺服器端在連線時依驗證過的 socket
-      // token 直接加入，不再由 client 發 join-viewer（舊事件已成 no-op）。
+    // 第 2 輪審查 H1：viewer 房間已由伺服器端在連線時依驗證過的 socket
+    // token 直接加入，不再由 client 發 join-viewer（舊事件已成 no-op）。
 
-      // Re-join any previously joined channels
-      joinedChannelsRef.current.forEach((channelId) => {
-        socket.emit("join-channel", channelId);
-      });
-    },
-    []
-  );
+    // Re-join any previously joined channels
+    joinedChannelsRef.current.forEach((channelId) => {
+      socket.emit("join-channel", channelId);
+    });
+  }, []);
 
   const handleDisconnect = useCallback((reason: string) => {
     console.log("[SocketProvider] Disconnected:", reason);

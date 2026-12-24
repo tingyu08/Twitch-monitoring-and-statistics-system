@@ -94,7 +94,9 @@ export function normalizeFollowedChannel(raw: unknown): FollowedChannel {
 
   const viewerCountRaw = item.viewerCount ?? item.currentViewerCount;
   const viewerCount =
-    viewerCountRaw === null || viewerCountRaw === undefined ? null : toNumberOrFallback(viewerCountRaw, 0);
+    viewerCountRaw === null || viewerCountRaw === undefined
+      ? null
+      : toNumberOrFallback(viewerCountRaw, 0);
 
   return {
     id,
@@ -502,11 +504,13 @@ export const viewerApi = {
         messageStats: ViewerMessageStatsResponse | null;
         gameStats: GameStats[] | null;
         viewerTrends: ViewerTrendPoint[] | null;
-      }>(`/api/viewer/channel-detail/${channelId}?days=${days}${
-        customRange
-          ? `&startDate=${formatLocalDate(customRange.startDate)}&endDate=${formatLocalDate(customRange.endDate)}`
-          : ""
-      }`);
+      }>(
+        `/api/viewer/channel-detail/${channelId}?days=${days}${
+          customRange
+            ? `&startDate=${formatLocalDate(customRange.startDate)}&endDate=${formatLocalDate(customRange.endDate)}`
+            : ""
+        }`
+      );
 
       const channelStats = response.channelStats
         ? normalizeViewerChannelStats(channelId, response.channelStats)

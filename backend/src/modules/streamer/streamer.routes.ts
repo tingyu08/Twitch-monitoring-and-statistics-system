@@ -24,11 +24,7 @@ import {
 } from "./streamer-stats.controller";
 import streamerSettingsRoutes from "./streamer-settings.routes";
 import revenueRoutes from "./revenue.routes";
-import {
-  staticDataCache,
-  dynamicCache,
-  noCache,
-} from "../../middlewares/cache-control.middleware";
+import { staticDataCache, dynamicCache, noCache } from "../../middlewares/cache-control.middleware";
 
 const router = Router();
 
@@ -40,7 +36,11 @@ const router = Router();
  * 端點的計數目前不共用——既有限制，輪流打兩個端點仍可繞過，記錄在此，
  * 這輪不改 revenue.routes.ts。
  */
-const getStreamerKey = (req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string } ? R : never) => {
+const getStreamerKey = (
+  req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string }
+    ? R
+    : never
+) => {
   const authReq = req as AuthRequest;
   return authReq.user?.streamerId || "unknown";
 };
@@ -103,7 +103,12 @@ router.get("/me/videos", requireAuth(), noCache, getVideosHandler); // PL
 router.get("/me/clips", requireAuth(), noCache, getClipsHandler); // PL
 
 // POST /api/streamer/me/sync-subscriptions - 手動同步訂閱數據
-router.post("/me/sync-subscriptions", requireAuth(), syncSubscriptionsLimiter, syncSubscriptionsHandler);
+router.post(
+  "/me/sync-subscriptions",
+  requireAuth(),
+  syncSubscriptionsLimiter,
+  syncSubscriptionsHandler
+);
 
 // GET /api/streamer/:streamerId/summary?range=30d - 查詢指定 streamer 的統計（開發模式）
 // ⚠️ 注意：這是開發/測試用的端點，生產環境應加上權限控制

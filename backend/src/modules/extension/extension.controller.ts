@@ -12,11 +12,7 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { cacheManager } from "../../utils/cache-manager";
-import {
-  isDataError,
-  isInfrastructureError,
-  errorCodeOf,
-} from "../../utils/db-errors";
+import { isDataError, isInfrastructureError, errorCodeOf } from "../../utils/db-errors";
 import {
   EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken,
@@ -80,9 +76,7 @@ const heartbeatDedupCache = new Map<string, number>();
 const HEARTBEAT_FLUSH_INTERVAL_MS = Number(process.env.HEARTBEAT_FLUSH_INTERVAL_MS || 5000);
 const HEARTBEAT_FLUSH_BATCH_SIZE = Number(process.env.HEARTBEAT_FLUSH_BATCH_SIZE || 200);
 const HEARTBEAT_DEDUP_TTL_MS = Number(process.env.HEARTBEAT_DEDUP_TTL_MS || 5 * 60 * 1000);
-const HEARTBEAT_DEDUP_MAX_CACHE_SIZE = Number(
-  process.env.HEARTBEAT_DEDUP_MAX_CACHE_SIZE || 20000
-);
+const HEARTBEAT_DEDUP_MAX_CACHE_SIZE = Number(process.env.HEARTBEAT_DEDUP_MAX_CACHE_SIZE || 20000);
 const HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS = Number(
   process.env.HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS || 60000
 );
@@ -146,11 +140,7 @@ function mergeIntervals(intervals: TimeInterval[]): TimeInterval[] {
 }
 
 /** 區段 [startMs, endMs) 與聯集的重疊秒數（無條件捨去到整秒）。 */
-function overlapSecondsWithUnion(
-  startMs: number,
-  endMs: number,
-  union: TimeInterval[]
-): number {
+function overlapSecondsWithUnion(startMs: number, endMs: number, union: TimeInterval[]): number {
   let overlappedMs = 0;
   for (const interval of union) {
     if (interval.endMs <= startMs) continue;
@@ -238,11 +228,11 @@ function scheduleHeartbeatFlush(immediate = false): void {
   heartbeatFlushTimer = setTimeout(
     /* istanbul ignore next - callback behavior is covered through higher-level heartbeat tests */
     () => {
-    heartbeatFlushTimer = null;
-    void flushHeartbeatBuffer().catch((err) => {
-      /* istanbul ignore next - timer callback catch is difficult to observe deterministically */
-      logger.warn("Extension", "flushHeartbeatBuffer failed in timer callback", err);
-    });
+      heartbeatFlushTimer = null;
+      void flushHeartbeatBuffer().catch((err) => {
+        /* istanbul ignore next - timer callback catch is difficult to observe deterministically */
+        logger.warn("Extension", "flushHeartbeatBuffer failed in timer callback", err);
+      });
     },
     delayMs
   );
@@ -276,28 +266,27 @@ async function flushEntries(
 
   // 本批 A 裁剪後的區間範圍：[heartbeatTimestamp, +watchSeconds]
   const segmentStarts = allPending.map((p) => p.heartbeatTimestamp.getTime());
-  const segmentEnds = allPending.map(
-    (p) => p.heartbeatTimestamp.getTime() + p.watchSeconds * 1000
-  );
+  const segmentEnds = allPending.map((p) => p.heartbeatTimestamp.getTime() + p.watchSeconds * 1000);
   const minStartMs = Math.min(...segmentStarts);
   const maxEndMs = Math.max(...segmentEnds);
   const viewerIds = Array.from(new Set(allPending.map((p) => p.viewerId))).sort();
 
-  const written = await prisma.$transaction(async (tx) => {
-    // 1. advisory lock（共用函式內去重排序，防死鎖）
-    await lockViewerWrites(tx, viewerIds);
+  const written = await prisma.$transaction(
+    async (tx) => {
+      // 1. advisory lock（共用函式內去重排序，防死鎖）
+      await lockViewerWrites(tx, viewerIds);
 
-    // 1b. 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
-    // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，
-    // buffer 裡也可能殘留舊心跳；只有在寫入前的這一查能保證不寫入。
-    // 放在 lock 之後、dedup INSERT 之前：不合格者的 dedup key 不被消耗。
-    // 第 2 輪審查 M6：FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
-    // UPDATE viewers 互斥（advisory lock 保留：它還負責序列化同一 viewer
-    // 的並行 flush，dedup 區間重疊計算依賴它）。
-    // 第 3 輪審查 H1：collectDailyWatchTime = false 的 viewer 不寫入。
-    // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不影響
-    // FOR SHARE 與刪除 tx 的互斥。
-    const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      // 1b. 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
+      // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，
+      // buffer 裡也可能殘留舊心跳；只有在寫入前的這一查能保證不寫入。
+      // 放在 lock 之後、dedup INSERT 之前：不合格者的 dedup key 不被消耗。
+      // 第 2 輪審查 M6：FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
+      // UPDATE viewers 互斥（advisory lock 保留：它還負責序列化同一 viewer
+      // 的並行 flush，dedup 區間重疊計算依賴它）。
+      // 第 3 輪審查 H1：collectDailyWatchTime = false 的 viewer 不寫入。
+      // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不影響
+      // FOR SHARE 與刪除 tx 的互斥。
+      const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id FROM viewers
       WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
         AND "collectionPaused" = false
@@ -310,29 +299,29 @@ async function flushEntries(
       ORDER BY id
       FOR SHARE
     `);
-    const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
-    const filteredCount = allPending.filter((p) => !eligibleViewerIds.has(p.viewerId)).length;
-    if (filteredCount > 0) {
-      logger.debug(
-        "EXTENSION",
-        `Heartbeat flush 過濾掉 ${filteredCount} 筆已暫停/已刪除/未同意 viewer 的心跳`
-      );
-    }
-    allPending = allPending.filter((p) => eligibleViewerIds.has(p.viewerId));
-    if (allPending.length === 0) return [];
+      const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
+      const filteredCount = allPending.filter((p) => !eligibleViewerIds.has(p.viewerId)).length;
+      if (filteredCount > 0) {
+        logger.debug(
+          "EXTENSION",
+          `Heartbeat flush 過濾掉 ${filteredCount} 筆已暫停/已刪除/未同意 viewer 的心跳`
+        );
+      }
+      allPending = allPending.filter((p) => eligibleViewerIds.has(p.viewerId));
+      if (allPending.length === 0) return [];
 
-    // 2. 既有 dedup 區間（兩邊都有界：下界多留 3600 秒，因 duration ≤ 3600）
-    const pairKeys = Array.from(
-      new Map(allPending.map((p) => [`${p.viewerId}:${p.channelId}`, p])).values()
-    );
-    const existingIntervals = await tx.$queryRaw<
-      Array<{
-        viewerId: string;
-        channelId: string;
-        heartbeatTimestamp: Date;
-        durationSeconds: number;
-      }>
-    >(Prisma.sql`
+      // 2. 既有 dedup 區間（兩邊都有界：下界多留 3600 秒，因 duration ≤ 3600）
+      const pairKeys = Array.from(
+        new Map(allPending.map((p) => [`${p.viewerId}:${p.channelId}`, p])).values()
+      );
+      const existingIntervals = await tx.$queryRaw<
+        Array<{
+          viewerId: string;
+          channelId: string;
+          heartbeatTimestamp: Date;
+          durationSeconds: number;
+        }>
+      >(Prisma.sql`
       SELECT "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds"
       FROM extension_heartbeat_dedups
       WHERE ("viewerId", "channelId") IN (${Prisma.join(
@@ -341,182 +330,178 @@ async function flushEntries(
         AND "heartbeatTimestamp" > ${toUtcTimestampString(
           new Date(minStartMs - 3600_000)
         )}::timestamp
-        AND "heartbeatTimestamp" < ${toUtcTimestampString(
-          new Date(maxEndMs + 1000)
-        )}::timestamp
+        AND "heartbeatTimestamp" < ${toUtcTimestampString(new Date(maxEndMs + 1000))}::timestamp
         AND "heartbeatTimestamp" + "durationSeconds" * interval '1 second' > ${toUtcTimestampString(
           new Date(minStartMs)
         )}::timestamp
     `);
 
-    // 3. dedup INSERT（存 A 裁剪後的區間；注意 heartbeatTimestamp 用 ::timestamp
-    //    配 UTC 字串，與第 2 步的查詢一致；舊資料是用 ::timestamptz 寫入，伺服器
-    //    TZ 為 UTC 時兩者相同）
-    const pendingByDedupKey = new Map(allPending.map((p) => [p.dedupKey, p]));
-    const dedupInsertRows = allPending.map((pending) =>
-      Prisma.sql`(${randomUUID()}::text, ${pending.dedupKey}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${toUtcTimestampString(
-        pending.heartbeatTimestamp
-      )}::timestamp, ${pending.watchSeconds}::integer)`
-    );
-    const insertedRows = await tx.$queryRaw<Array<{ dedupKey: string }>>(Prisma.sql`
+      // 3. dedup INSERT（存 A 裁剪後的區間；注意 heartbeatTimestamp 用 ::timestamp
+      //    配 UTC 字串，與第 2 步的查詢一致；舊資料是用 ::timestamptz 寫入，伺服器
+      //    TZ 為 UTC 時兩者相同）
+      const pendingByDedupKey = new Map(allPending.map((p) => [p.dedupKey, p]));
+      const dedupInsertRows = allPending.map(
+        (pending) =>
+          Prisma.sql`(${randomUUID()}::text, ${pending.dedupKey}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${toUtcTimestampString(
+            pending.heartbeatTimestamp
+          )}::timestamp, ${pending.watchSeconds}::integer)`
+      );
+      const insertedRows = await tx.$queryRaw<Array<{ dedupKey: string }>>(Prisma.sql`
       INSERT INTO extension_heartbeat_dedups
         (id, "dedupKey", "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds")
       VALUES ${Prisma.join(dedupInsertRows)}
       ON CONFLICT("dedupKey") DO NOTHING
       RETURNING "dedupKey"
     `);
-    const acceptedKeys = new Set(insertedRows.map((row) => row.dedupKey));
+      const acceptedKeys = new Set(insertedRows.map((row) => row.dedupKey));
 
-    // 4. 區間聯集裁剪（只算與既有聯集不重疊的部分）
-    const unionByKey = new Map<string, TimeInterval[]>();
-    for (const row of existingIntervals) {
-      const key = `${row.viewerId}:${row.channelId}`;
-      const startMs = new Date(row.heartbeatTimestamp).getTime();
-      const list = unionByKey.get(key) ?? [];
-      list.push({ startMs, endMs: startMs + row.durationSeconds * 1000 });
-      unionByKey.set(key, list);
-    }
-    for (const [key, list] of unionByKey) {
-      list.sort((a, b) => a.startMs - b.startMs);
-      unionByKey.set(key, mergeIntervals(list));
-    }
-    const countableByDedupKey = new Map<string, number>();
-    const acceptedSorted = allPending
-      .filter((p) => acceptedKeys.has(p.dedupKey))
-      .sort((a, b) => a.heartbeatTimestamp.getTime() - b.heartbeatTimestamp.getTime());
-    for (const pending of acceptedSorted) {
-      const key = `${pending.viewerId}:${pending.channelId}`;
-      const union = unionByKey.get(key) ?? [];
-      const startMs = pending.heartbeatTimestamp.getTime();
-      const endMs = startMs + pending.watchSeconds * 1000;
-      const overlap = overlapSecondsWithUnion(startMs, endMs, union);
-      countableByDedupKey.set(pending.dedupKey, Math.max(0, pending.watchSeconds - overlap));
-      // 把本區段併入聯集，供本批後續區段使用
-      union.push({ startMs, endMs });
-      union.sort((a, b) => a.startMs - b.startMs);
-      unionByKey.set(key, mergeIntervals(union));
-    }
-
-    // 5. 聚合（只取 countable > 0 者），按 (viewer, channel, date)
-    const aggregatedByDay = new Map<string, PendingHeartbeat>();
-    for (const pending of acceptedSorted) {
-      const countable = countableByDedupKey.get(pending.dedupKey) ?? 0;
-      if (countable <= 0) continue;
-      const heartbeatKey = buildHeartbeatKey(pending.viewerId, pending.channelId, pending.date);
-      const existing = aggregatedByDay.get(heartbeatKey);
-      if (existing) {
-        existing.watchSeconds += countable;
-        /* istanbul ignore next - timestamp merge path is covered indirectly in aggregate tests */
-        if (pending.lastWatchedAt > existing.lastWatchedAt) {
-          existing.lastWatchedAt = pending.lastWatchedAt;
-        }
-      } else {
-        aggregatedByDay.set(heartbeatKey, { ...pending, watchSeconds: countable });
+      // 4. 區間聯集裁剪（只算與既有聯集不重疊的部分）
+      const unionByKey = new Map<string, TimeInterval[]>();
+      for (const row of existingIntervals) {
+        const key = `${row.viewerId}:${row.channelId}`;
+        const startMs = new Date(row.heartbeatTimestamp).getTime();
+        const list = unionByKey.get(key) ?? [];
+        list.push({ startMs, endMs: startMs + row.durationSeconds * 1000 });
+        unionByKey.set(key, list);
       }
-    }
-    const aggregated = Array.from(aggregatedByDay.values());
-    if (aggregated.length === 0) return [];
-    aggregated.sort(
-      (a, b) =>
-        a.viewerId.localeCompare(b.viewerId) ||
-        a.channelId.localeCompare(b.channelId) ||
-        a.date.getTime() - b.date.getTime()
-    );
+      for (const [key, list] of unionByKey) {
+        list.sort((a, b) => a.startMs - b.startMs);
+        unionByKey.set(key, mergeIntervals(list));
+      }
+      const countableByDedupKey = new Map<string, number>();
+      const acceptedSorted = allPending
+        .filter((p) => acceptedKeys.has(p.dedupKey))
+        .sort((a, b) => a.heartbeatTimestamp.getTime() - b.heartbeatTimestamp.getTime());
+      for (const pending of acceptedSorted) {
+        const key = `${pending.viewerId}:${pending.channelId}`;
+        const union = unionByKey.get(key) ?? [];
+        const startMs = pending.heartbeatTimestamp.getTime();
+        const endMs = startMs + pending.watchSeconds * 1000;
+        const overlap = overlapSecondsWithUnion(startMs, endMs, union);
+        countableByDedupKey.set(pending.dedupKey, Math.max(0, pending.watchSeconds - overlap));
+        // 把本區段併入聯集，供本批後續區段使用
+        union.push({ startMs, endMs });
+        union.sort((a, b) => a.startMs - b.startMs);
+        unionByKey.set(key, mergeIntervals(union));
+      }
 
-    // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
-    //    source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會寫入的這類列現值總和；
-    //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
-    //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑不拿 advisory
-    //    lock，所以總量上限是近似精確，不是絕對保證。
-    const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));
-    const dailyDates = Array.from(
-      new Set(aggregated.map((p) => p.date.toISOString().slice(0, 10)))
-    );
-    const existingDailyRows = await tx.$queryRaw<
-      Array<{
-        viewerId: string;
-        channelId: string;
-        date: Date;
-        watchSeconds: number;
-        source: string;
-      }>
-    >(Prisma.sql`
+      // 5. 聚合（只取 countable > 0 者），按 (viewer, channel, date)
+      const aggregatedByDay = new Map<string, PendingHeartbeat>();
+      for (const pending of acceptedSorted) {
+        const countable = countableByDedupKey.get(pending.dedupKey) ?? 0;
+        if (countable <= 0) continue;
+        const heartbeatKey = buildHeartbeatKey(pending.viewerId, pending.channelId, pending.date);
+        const existing = aggregatedByDay.get(heartbeatKey);
+        if (existing) {
+          existing.watchSeconds += countable;
+          /* istanbul ignore next - timestamp merge path is covered indirectly in aggregate tests */
+          if (pending.lastWatchedAt > existing.lastWatchedAt) {
+            existing.lastWatchedAt = pending.lastWatchedAt;
+          }
+        } else {
+          aggregatedByDay.set(heartbeatKey, { ...pending, watchSeconds: countable });
+        }
+      }
+      const aggregated = Array.from(aggregatedByDay.values());
+      if (aggregated.length === 0) return [];
+      aggregated.sort(
+        (a, b) =>
+          a.viewerId.localeCompare(b.viewerId) ||
+          a.channelId.localeCompare(b.channelId) ||
+          a.date.getTime() - b.date.getTime()
+      );
+
+      // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
+      //    source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會寫入的這類列現值總和；
+      //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
+      //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑不拿 advisory
+      //    lock，所以總量上限是近似精確，不是絕對保證。
+      const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));
+      const dailyDates = Array.from(
+        new Set(aggregated.map((p) => p.date.toISOString().slice(0, 10)))
+      );
+      const existingDailyRows = await tx.$queryRaw<
+        Array<{
+          viewerId: string;
+          channelId: string;
+          date: Date;
+          watchSeconds: number;
+          source: string;
+        }>
+      >(Prisma.sql`
       SELECT "viewerId", "channelId", date, "watchSeconds", source
       FROM viewer_channel_daily_stats
-      WHERE "viewerId" IN (${Prisma.join(
-        dailyViewerIds.map((id) => Prisma.sql`${id}::text`)
-      )})
+      WHERE "viewerId" IN (${Prisma.join(dailyViewerIds.map((id) => Prisma.sql`${id}::text`))})
         AND date IN (${Prisma.join(dailyDates.map((d) => Prisma.sql`${d}::date`))})
     `);
-    const aggregatedKeys = new Set(
-      aggregated.map(
-        (p) => `${p.viewerId}:${p.channelId}:${p.date.toISOString().slice(0, 10)}`
-      )
-    );
-    const dayTotals = new Map<string, number>();
-    const chatCreditByDay = new Map<string, number>();
-    for (const row of existingDailyRows) {
-      const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
-      dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
-      if (
-        (row.source === "chat" || row.source === "message") &&
-        aggregatedKeys.has(
-          `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
-        )
-      ) {
-        chatCreditByDay.set(dayKey, (chatCreditByDay.get(dayKey) ?? 0) + row.watchSeconds);
-      }
-    }
-    const remainingByDay = new Map<string, number>();
-    for (const [dayKey, total] of dayTotals) {
-      remainingByDay.set(
-        dayKey,
-        HEARTBEAT_DAILY_VIEWER_CAP_SECONDS - (total - (chatCreditByDay.get(dayKey) ?? 0))
+      const aggregatedKeys = new Set(
+        aggregated.map((p) => `${p.viewerId}:${p.channelId}:${p.date.toISOString().slice(0, 10)}`)
       );
-    }
-    const clamped: PendingHeartbeat[] = [];
-    for (const pending of aggregated) {
-      const dayKey = `${pending.viewerId}:${pending.date.toISOString().slice(0, 10)}`;
-      const remaining = remainingByDay.get(dayKey) ?? HEARTBEAT_DAILY_VIEWER_CAP_SECONDS;
-      const seconds = Math.min(pending.watchSeconds, Math.max(0, remaining));
-      remainingByDay.set(dayKey, remaining - seconds);
-      if (seconds > 0) {
-        clamped.push({ ...pending, watchSeconds: seconds });
+      const dayTotals = new Map<string, number>();
+      const chatCreditByDay = new Map<string, number>();
+      for (const row of existingDailyRows) {
+        const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
+        dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
+        if (
+          (row.source === "chat" || row.source === "message") &&
+          aggregatedKeys.has(
+            `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
+          )
+        ) {
+          chatCreditByDay.set(dayKey, (chatCreditByDay.get(dayKey) ?? 0) + row.watchSeconds);
+        }
       }
-    }
-    if (clamped.length === 0) return [];
+      const remainingByDay = new Map<string, number>();
+      for (const [dayKey, total] of dayTotals) {
+        remainingByDay.set(
+          dayKey,
+          HEARTBEAT_DAILY_VIEWER_CAP_SECONDS - (total - (chatCreditByDay.get(dayKey) ?? 0))
+        );
+      }
+      const clamped: PendingHeartbeat[] = [];
+      for (const pending of aggregated) {
+        const dayKey = `${pending.viewerId}:${pending.date.toISOString().slice(0, 10)}`;
+        const remaining = remainingByDay.get(dayKey) ?? HEARTBEAT_DAILY_VIEWER_CAP_SECONDS;
+        const seconds = Math.min(pending.watchSeconds, Math.max(0, remaining));
+        remainingByDay.set(dayKey, remaining - seconds);
+        if (seconds > 0) {
+          clamped.push({ ...pending, watchSeconds: seconds });
+        }
+      }
+      if (clamped.length === 0) return [];
 
-    // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
-    // 第 2 輪審查 H2：實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
-    // watchSeconds=0）與 'message' 列（訊息推算的估算值）都直接被取代；
-    // 已是 'extension' 的列才相加。反之 watch-time 也不覆寫 'extension' 列
-    //（見 watch-time.service.ts 的 WHERE source <> 'extension'）。
-    // 已知限制：同一天「早上聊天估算 + 晚上 extension 實測」時，早上的估算
-    // 會被實測取代而遺失；要兩者兼得需分欄（estimatedSeconds /
-    // measuredSeconds）加 migration，超出本階段範圍。
-    const dailyRows = clamped.map((pending) =>
-      Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
-        pending.watchSeconds
-      }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
-    );
-    const dailyKeys = clamped.map(
-      (pending) =>
-        Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date)`
-    );
+      // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
+      // 第 2 輪審查 H2：實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
+      // watchSeconds=0）與 'message' 列（訊息推算的估算值）都直接被取代；
+      // 已是 'extension' 的列才相加。反之 watch-time 也不覆寫 'extension' 列
+      //（見 watch-time.service.ts 的 WHERE source <> 'extension'）。
+      // 已知限制：同一天「早上聊天估算 + 晚上 extension 實測」時，早上的估算
+      // 會被實測取代而遺失；要兩者兼得需分欄（estimatedSeconds /
+      // measuredSeconds）加 migration，超出本階段範圍。
+      const dailyRows = clamped.map(
+        (pending) =>
+          Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
+            pending.watchSeconds
+          }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
+      );
+      const dailyKeys = clamped.map(
+        (pending) =>
+          Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date)`
+      );
 
-    // 第 2 輪審查 H2：lifetime 改加 daily 列的「變化量」，不是原始秒數。
-    // 舊寫法在 daily 被取代時仍把完整秒數加進 lifetime，多算的部分永遠
-    // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
-    // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
-    const dailyDeltas = await tx.$queryRaw<
-      Array<{
-        viewerId: string;
-        channelId: string;
-        date: Date;
-        oldWatchSeconds: number;
-        newWatchSeconds: number;
-      }>
-    >(Prisma.sql`
+      // 第 2 輪審查 H2：lifetime 改加 daily 列的「變化量」，不是原始秒數。
+      // 舊寫法在 daily 被取代時仍把完整秒數加進 lifetime，多算的部分永遠
+      // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
+      // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
+      const dailyDeltas = await tx.$queryRaw<
+        Array<{
+          viewerId: string;
+          channelId: string;
+          date: Date;
+          oldWatchSeconds: number;
+          newWatchSeconds: number;
+        }>
+      >(Prisma.sql`
       WITH old AS (
         SELECT "viewerId", "channelId", date, "watchSeconds"
         FROM viewer_channel_daily_stats
@@ -548,58 +533,57 @@ async function flushEntries(
         AND old."channelId" = up."channelId"
         AND old.date = up.date
     `);
-    const deltaByKey = new Map(
-      dailyDeltas.map((row) => [
-        `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`,
-        row,
-      ])
-    );
-    // 第 5 輪審查 AK：lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
-    // 舊寫法每批四捨五入，30 秒一批會變 1 分鐘，頻繁短 flush 系統性灌水。
-    // floor(new/60)-floor(old/60) 讓累計增量恰好等於 daily 總秒數的 floor，
-    // 餘數留在 daily 列裡自然結轉。變化量可能為負（實測秒數小於被取代的
-    // 估算值、或每日上限裁剪）：lifetime 不往下修，取 max(0, ...)。
-    // 既有灌水部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
-    // 同一配對本批跨兩天時先按配對聚合，避免同一 INSERT ... ON CONFLICT
-    // 出現重複 conflict key（PostgreSQL "cannot affect row a second time"）。
-    const negativePairs = new Set<string>();
-    const lifetimeByPair = new Map<
-      string,
-      { viewerId: string; channelId: string; lastWatchedAt: Date; watchMinutes: number }
-    >();
-    for (const pending of clamped) {
-      const key = `${pending.viewerId}:${pending.channelId}:${pending.date.toISOString().slice(0, 10)}`;
-      const delta = deltaByKey.get(key);
-      const oldWatchSeconds = delta?.oldWatchSeconds ?? 0;
-      const newWatchSeconds = delta?.newWatchSeconds ?? pending.watchSeconds;
-      const rawDeltaMinutes =
-        Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60);
-      if (rawDeltaMinutes < 0) {
-        negativePairs.add(`${pending.viewerId}:${pending.channelId}`);
-      }
-      const watchMinutes = Math.max(0, rawDeltaMinutes);
-      const pairKey = `${pending.viewerId}:${pending.channelId}`;
-      const existing = lifetimeByPair.get(pairKey);
-      if (existing) {
-        existing.watchMinutes += watchMinutes;
-        if (pending.lastWatchedAt > existing.lastWatchedAt) {
-          existing.lastWatchedAt = pending.lastWatchedAt;
+      const deltaByKey = new Map(
+        dailyDeltas.map((row) => [
+          `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`,
+          row,
+        ])
+      );
+      // 第 5 輪審查 AK：lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
+      // 舊寫法每批四捨五入，30 秒一批會變 1 分鐘，頻繁短 flush 系統性灌水。
+      // floor(new/60)-floor(old/60) 讓累計增量恰好等於 daily 總秒數的 floor，
+      // 餘數留在 daily 列裡自然結轉。變化量可能為負（實測秒數小於被取代的
+      // 估算值、或每日上限裁剪）：lifetime 不往下修，取 max(0, ...)。
+      // 既有灌水部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
+      // 同一配對本批跨兩天時先按配對聚合，避免同一 INSERT ... ON CONFLICT
+      // 出現重複 conflict key（PostgreSQL "cannot affect row a second time"）。
+      const negativePairs = new Set<string>();
+      const lifetimeByPair = new Map<
+        string,
+        { viewerId: string; channelId: string; lastWatchedAt: Date; watchMinutes: number }
+      >();
+      for (const pending of clamped) {
+        const key = `${pending.viewerId}:${pending.channelId}:${pending.date.toISOString().slice(0, 10)}`;
+        const delta = deltaByKey.get(key);
+        const oldWatchSeconds = delta?.oldWatchSeconds ?? 0;
+        const newWatchSeconds = delta?.newWatchSeconds ?? pending.watchSeconds;
+        const rawDeltaMinutes = Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60);
+        if (rawDeltaMinutes < 0) {
+          negativePairs.add(`${pending.viewerId}:${pending.channelId}`);
         }
-      } else {
-        lifetimeByPair.set(pairKey, {
-          viewerId: pending.viewerId,
-          channelId: pending.channelId,
-          lastWatchedAt: pending.lastWatchedAt,
-          watchMinutes,
-        });
+        const watchMinutes = Math.max(0, rawDeltaMinutes);
+        const pairKey = `${pending.viewerId}:${pending.channelId}`;
+        const existing = lifetimeByPair.get(pairKey);
+        if (existing) {
+          existing.watchMinutes += watchMinutes;
+          if (pending.lastWatchedAt > existing.lastWatchedAt) {
+            existing.lastWatchedAt = pending.lastWatchedAt;
+          }
+        } else {
+          lifetimeByPair.set(pairKey, {
+            viewerId: pending.viewerId,
+            channelId: pending.channelId,
+            lastWatchedAt: pending.lastWatchedAt,
+            watchMinutes,
+          });
+        }
       }
-    }
-    const lifetimeRows = Array.from(lifetimeByPair.values()).map(
-      (row) =>
-        Prisma.sql`(${row.viewerId}::text, ${row.channelId}::text, ${row.lastWatchedAt}::timestamptz, ${row.watchMinutes}::integer)`
-    );
+      const lifetimeRows = Array.from(lifetimeByPair.values()).map(
+        (row) =>
+          Prisma.sql`(${row.viewerId}::text, ${row.channelId}::text, ${row.lastWatchedAt}::timestamptz, ${row.watchMinutes}::integer)`
+      );
 
-    await tx.$executeRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
       WITH src ("viewerId", "channelId", "lastWatchedAt", "watchMinutes") AS (
         VALUES ${Prisma.join(lifetimeRows)}
       )
@@ -641,11 +625,11 @@ async function flushEntries(
         "updatedAt" = CURRENT_TIMESTAMP
     `);
 
-    // SN：負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
-    // 否則後續正增量會重複累加已計入的估算分鐘
-    for (const pairKey of negativePairs) {
-      const [viewerId, channelId] = pairKey.split(":");
-      await tx.$executeRaw(Prisma.sql`
+      // SN：負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
+      // 否則後續正增量會重複累加已計入的估算分鐘
+      for (const pairKey of negativePairs) {
+        const [viewerId, channelId] = pairKey.split(":");
+        await tx.$executeRaw(Prisma.sql`
         UPDATE viewer_channel_lifetime_stats
         SET "totalWatchTimeMinutes" = COALESCE((
           SELECT FLOOR(SUM("watchSeconds") / 60)::integer
@@ -655,8 +639,8 @@ async function flushEntries(
         "updatedAt" = CURRENT_TIMESTAMP
         WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
       `);
-      // SR：摘要表同步下修，避免列表 GREATEST 選到舊高值
-      await tx.$executeRaw(Prisma.sql`
+        // SR：摘要表同步下修，避免列表 GREATEST 選到舊高值
+        await tx.$executeRaw(Prisma.sql`
         UPDATE viewer_channel_summary
         SET "totalWatchMin" = COALESCE((
           SELECT FLOOR(SUM("watchSeconds") / 60)::integer
@@ -665,12 +649,14 @@ async function flushEntries(
         ), 0)
         WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
       `);
-    }
+      }
 
-    return clamped;
-    // 第 6 輪審查 FK：明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
-    // 的 FOR UPDATE 鎖等到逾時、整批重排）
-  }, { maxWait: 6000, timeout: 15000 });
+      return clamped;
+      // 第 6 輪審查 FK：明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
+      // 的 FOR UPDATE 鎖等到逾時、整批重排）
+    },
+    { maxWait: 6000, timeout: 15000 }
+  );
 
   return written;
 }
@@ -923,9 +909,7 @@ async function awaitWithDeadline<T>(
  * 先等 timer 觸發的進行中 flush，再逐批 flush；DB 故障導致整批 requeue
  * 且 buffer 沒變小時立即停止，避免在關機期限內無限重試。
  */
-export async function drainHeartbeatsForShutdown(
-  deadlineMs: number
-): Promise<{ dropped: number }> {
+export async function drainHeartbeatsForShutdown(deadlineMs: number): Promise<{ dropped: number }> {
   stopAcceptingHeartbeats();
   const deadlineAt = Date.now() + Math.max(0, deadlineMs);
 
@@ -1070,7 +1054,10 @@ export function _resetHeartbeatStateForTesting(): void {
   heartbeatFlushFailureCount = 0;
 }
 
-export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Response): Promise<void> {
+export async function postHeartbeatHandler(
+  req: ExtensionAuthRequest,
+  res: Response
+): Promise<void> {
   try {
     // P0 Security: viewerId is now extracted from JWT by middleware
     const viewerId = req.extensionUser?.viewerId;
@@ -1134,10 +1121,7 @@ export async function postHeartbeatHandler(req: ExtensionAuthRequest, res: Respo
         ) {
           startMs = rawStartMs + skewMs;
           // 只記 skew 量級，不帶 viewer/channel（CI 去識別原則）
-          logger.debug(
-            "EXTENSION",
-            `Heartbeat 時鐘校正：skew=${Math.round(skewMs / 1000)}s`
-          );
+          logger.debug("EXTENSION", `Heartbeat 時鐘校正：skew=${Math.round(skewMs / 1000)}s`);
         }
       }
     }

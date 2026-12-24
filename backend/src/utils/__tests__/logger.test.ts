@@ -310,7 +310,6 @@ describe("Logger - named loggers", () => {
     expect((console.info as jest.Mock).mock.calls[0][0]).toContain("STREAMER");
     expect((console.error as jest.Mock).mock.calls[0][0]).toContain("STREAMER");
   });
-
 });
 
 describe("Logger - muted categories", () => {

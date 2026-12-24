@@ -153,11 +153,7 @@ describe("UnifiedTwitchService", () => {
       const result = await service.getChannelInfo("broken");
 
       expect(result).toBeNull();
-      expect(logger.error).toHaveBeenCalledWith(
-        "Twitch Service",
-        "獲取頻道資訊失敗: broken",
-        err
-      );
+      expect(logger.error).toHaveBeenCalledWith("Twitch Service", "獲取頻道資訊失敗: broken", err);
     });
   });
 
@@ -183,7 +179,9 @@ describe("UnifiedTwitchService", () => {
         profileImageUrl: "new-avatar",
       });
       (twurpleHelixService.getStream as jest.Mock).mockResolvedValue({ type: "offline" });
-      (twurpleHelixService.getFollowerCount as jest.Mock).mockRejectedValue(new Error("follower down"));
+      (twurpleHelixService.getFollowerCount as jest.Mock).mockRejectedValue(
+        new Error("follower down")
+      );
 
       const result = await service.getChannelInfoById("exp-1");
 
@@ -427,16 +425,18 @@ describe("UnifiedTwitchService", () => {
 
   describe("getChannelsInfo", () => {
     it("processes in batches and filters null values", async () => {
-      const spy = jest
-        .spyOn(service, "getChannelInfo")
-        .mockImplementation(async (login: string) => (login === "drop" ? null : {
-          id: login,
-          login,
-          displayName: login.toUpperCase(),
-          avatarUrl: "x",
-          isLive: false,
-          followerCount: 0,
-        }));
+      const spy = jest.spyOn(service, "getChannelInfo").mockImplementation(async (login: string) =>
+        login === "drop"
+          ? null
+          : {
+              id: login,
+              login,
+              displayName: login.toUpperCase(),
+              avatarUrl: "x",
+              isLive: false,
+              followerCount: 0,
+            }
+      );
 
       const logins = Array.from({ length: 21 }, (_, i) => `u${i + 1}`);
       logins[5] = "drop";
@@ -510,7 +510,7 @@ describe("UnifiedTwitchService", () => {
         viewerAccountAge: "8 years",
       });
     });
-  
+
     it("returns null when relation aggregation throws", async () => {
       jest.spyOn(service, "getChannelInfo").mockRejectedValue(new Error("channel crash"));
 
@@ -526,10 +526,10 @@ describe("UnifiedTwitchService", () => {
   });
 
   describe("chat and live status", () => {
-    
-    
     it("passes through stream batch provider and services status", async () => {
-      (twurpleHelixService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([{ userId: "10" }]);
+      (twurpleHelixService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        { userId: "10" },
+      ]);
 
       const streams = await service.getStreamsByUserIdsStrict(["10"]);
       const status = service.getServicesStatus();

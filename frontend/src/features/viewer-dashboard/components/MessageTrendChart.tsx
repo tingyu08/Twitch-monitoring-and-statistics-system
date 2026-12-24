@@ -1,15 +1,7 @@
 "use client";
 
 import { MessageDailyStat } from "@/lib/api/viewer";
-import {
-  Bar,
-  BarChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Legend,
-} from "recharts";
+import { Bar, BarChart, Tooltip, XAxis, YAxis, CartesianGrid, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { formatMonthDay } from "@/lib/utils/format-date";
 import { useTranslations } from "next-intl";
@@ -19,10 +11,7 @@ interface MessageTrendChartProps {
   height?: number;
 }
 
-export function MessageTrendChart({
-  data,
-  height = 350,
-}: MessageTrendChartProps) {
+export function MessageTrendChart({ data, height = 350 }: MessageTrendChartProps) {
   const t = useTranslations("stats");
 
   if (!data || data.length === 0) {
@@ -39,9 +28,7 @@ export function MessageTrendChart({
       aria-label="Message Trend Chart"
     >
       <div className="p-6 flex flex-col space-y-1.5">
-        <h3 className="font-semibold leading-none tracking-tight">
-          {t("messageTrendTitle")}
-        </h3>
+        <h3 className="font-semibold leading-none tracking-tight">{t("messageTrendTitle")}</h3>
         <p className="text-sm text-muted-foreground">{t("messageTrendDesc")}</p>
       </div>
       <div className="p-6 pt-0 pl-0">

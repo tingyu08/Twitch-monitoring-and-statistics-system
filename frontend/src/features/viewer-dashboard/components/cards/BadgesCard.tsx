@@ -17,12 +17,7 @@ export const BadgesCard = React.forwardRef<
   const t = useTranslations("footprint");
 
   return (
-    <DashboardCardWrapper
-      ref={ref}
-      title={t("badges")}
-      className="overflow-visible"
-      {...props}
-    >
+    <DashboardCardWrapper ref={ref} title={t("badges")} className="overflow-visible" {...props}>
       <div className="grid grid-cols-4 gap-2 lg:gap-3 p-1 content-start overflow-visible">
         {badges.map((badge) => (
           <BadgeDisplay key={badge.id} badge={badge} size="md" />

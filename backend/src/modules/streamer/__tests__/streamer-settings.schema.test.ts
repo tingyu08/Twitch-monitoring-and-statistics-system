@@ -44,7 +44,10 @@ describe("streamer-settings.schema", () => {
   });
 
   it("accepts valid update template payload and rejects empty payload", () => {
-    const valid = updateTemplateSchema.body.safeParse({ templateName: "  Updated ", language: "ja" });
+    const valid = updateTemplateSchema.body.safeParse({
+      templateName: "  Updated ",
+      language: "ja",
+    });
     const invalid = updateTemplateSchema.body.safeParse({});
 
     expect(valid.success).toBe(true);

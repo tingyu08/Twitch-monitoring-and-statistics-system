@@ -54,11 +54,17 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(dashboardLayoutService.saveLayout).toHaveBeenCalledWith("v1", mockChannelId, mockLayout);
+      expect(dashboardLayoutService.saveLayout).toHaveBeenCalledWith(
+        "v1",
+        mockChannelId,
+        mockLayout
+      );
     });
 
     it("should fail validation if missing fields", async () => {
-      const res = await request(app).post("/api/viewer/dashboard-layout").send({ channelId: mockChannelId }); // missing layout
+      const res = await request(app)
+        .post("/api/viewer/dashboard-layout")
+        .send({ channelId: mockChannelId }); // missing layout
 
       expect(res.status).toBe(400);
     });

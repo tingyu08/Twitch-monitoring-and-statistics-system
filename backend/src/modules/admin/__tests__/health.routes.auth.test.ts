@@ -14,7 +14,12 @@ jest.mock("../../../services/chat-listener-manager", () => ({
     getHealthStatus: jest.fn().mockReturnValue({ status: "healthy" }),
     getStats: jest.fn().mockReturnValue({ activeListeners: 2, totalMessages: 100 }),
     getChannels: jest.fn().mockReturnValue([
-      { channelName: "testchan", isLive: true, priority: 1, lastActivity: new Date().toISOString() },
+      {
+        channelName: "testchan",
+        isLive: true,
+        priority: 1,
+        lastActivity: new Date().toISOString(),
+      },
     ]),
   },
 }));

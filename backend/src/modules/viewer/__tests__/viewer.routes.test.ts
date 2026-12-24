@@ -16,7 +16,11 @@ jest.mock("../viewer.service", () => ({
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth:
     (_roles?: UserRole[]) =>
-    (req: Request & { user?: { viewerId: string; role: "viewer" } }, _res: Response, next: NextFunction) => {
+    (
+      req: Request & { user?: { viewerId: string; role: "viewer" } },
+      _res: Response,
+      next: NextFunction
+    ) => {
       req.user = { viewerId: "viewer_test_1", role: "viewer" };
       next();
     },
@@ -135,9 +139,7 @@ describe("Viewer Routes", () => {
       const payload = { dailyStats: [], channel: { id: "c" } };
       (getChannelStats as jest.Mock).mockResolvedValue(payload);
 
-      const res = await request(app).get(
-        "/api/viewer/stats/7f3c2a10-1b2c-4d5e-8f90-123456789abc"
-      );
+      const res = await request(app).get("/api/viewer/stats/7f3c2a10-1b2c-4d5e-8f90-123456789abc");
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual(payload);

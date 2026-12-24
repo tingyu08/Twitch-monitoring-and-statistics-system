@@ -152,9 +152,7 @@ async function runEndpointLoad(
     }
   };
 
-  await Promise.all(
-    Array.from({ length: Math.max(1, concurrency) }, () => worker())
-  );
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, () => worker()));
 
   const successRequests = statuses.filter((code) => code >= 200 && code < 400).length;
   const failedRequests = statuses.length - successRequests;
@@ -165,7 +163,8 @@ async function runEndpointLoad(
     totalRequests: statuses.length,
     successRequests,
     failedRequests,
-    successRate: statuses.length > 0 ? Math.round((successRequests / statuses.length) * 10000) / 100 : 0,
+    successRate:
+      statuses.length > 0 ? Math.round((successRequests / statuses.length) * 10000) / 100 : 0,
     averageMs: average(latencies),
     p50Ms: percentile(latencies, 0.5),
     p95Ms: percentile(latencies, 0.95),
@@ -280,15 +279,17 @@ function compareSnapshots(before: Snapshot, after: Snapshot): string {
 
   const dbBefore = before.backendStats.dbQueries;
   const dbAfter = after.backendStats.dbQueries;
-  const dbLine = dbBefore && dbAfter
-    ? `- DB query p95: ${dbBefore.p95Ms}ms -> ${dbAfter.p95Ms}ms (${Math.round((dbAfter.p95Ms - dbBefore.p95Ms) * 100) / 100 >= 0 ? "+" : ""}${Math.round((dbAfter.p95Ms - dbBefore.p95Ms) * 100) / 100})`
-    : "- DB query stats: unavailable (check /api/admin/performance/stats access)";
+  const dbLine =
+    dbBefore && dbAfter
+      ? `- DB query p95: ${dbBefore.p95Ms}ms -> ${dbAfter.p95Ms}ms (${Math.round((dbAfter.p95Ms - dbBefore.p95Ms) * 100) / 100 >= 0 ? "+" : ""}${Math.round((dbAfter.p95Ms - dbBefore.p95Ms) * 100) / 100})`
+      : "- DB query stats: unavailable (check /api/admin/performance/stats access)";
 
   const memoryBefore = before.backendStats.memory;
   const memoryAfter = after.backendStats.memory;
-  const memoryLine = memoryBefore && memoryAfter
-    ? `- Memory RSS: ${memoryBefore.rss}MB -> ${memoryAfter.rss}MB (${memoryAfter.rss - memoryBefore.rss >= 0 ? "+" : ""}${memoryAfter.rss - memoryBefore.rss}MB)`
-    : "- Memory stats: unavailable (check /api/admin/performance/stats access)";
+  const memoryLine =
+    memoryBefore && memoryAfter
+      ? `- Memory RSS: ${memoryBefore.rss}MB -> ${memoryAfter.rss}MB (${memoryAfter.rss - memoryBefore.rss >= 0 ? "+" : ""}${memoryAfter.rss - memoryBefore.rss}MB)`
+      : "- Memory stats: unavailable (check /api/admin/performance/stats access)";
 
   const tableLines = after.tableCounts.map((afterTable) => {
     const beforeTable = before.tableCounts.find((t) => t.table === afterTable.table);

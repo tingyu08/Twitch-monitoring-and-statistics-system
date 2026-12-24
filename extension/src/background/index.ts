@@ -164,12 +164,12 @@ function isDashboardSender(sender: chrome.runtime.MessageSender): boolean {
 // LOGOUT / HEARTBEAT 不能等它。
 async function loadState(): Promise<void> {
   // 載入 Token 和 Session 狀態
-  const result = await chrome.storage.local.get([
+  const result = (await chrome.storage.local.get([
     "bmadToken",
     "bmadCurrentSession",
     VIEWER_ID_KEY,
     LOGOUT_PENDING_KEY,
-  ]) as {
+  ])) as {
     bmadToken?: string;
     bmadCurrentSession?: WatchSession;
     bmadViewerId?: string;
@@ -179,7 +179,13 @@ async function loadState(): Promise<void> {
   // QU：上次登出 storage 刪除失敗留下的旗標——不讀回舊 token，重試清除
   if (result.bmadLogoutPending) {
     await chrome.storage.local
-      .remove(["bmadToken", VIEWER_ID_KEY, "bmadCurrentSession", PENDING_SESSIONS_KEY, LOGOUT_PENDING_KEY])
+      .remove([
+        "bmadToken",
+        VIEWER_ID_KEY,
+        "bmadCurrentSession",
+        PENDING_SESSIONS_KEY,
+        LOGOUT_PENDING_KEY,
+      ])
       .catch(() => undefined);
     return;
   }
@@ -274,7 +280,12 @@ async function handlePeriodicSubmit() {
     // TN：先落盤 pending 再送，worker 中途結束不遺失；成功/永久失敗再移除
     const pendingId = await savePendingSession(sessionToSubmit);
     const status = await submitWithBackoff(sessionToSubmit);
-    if (pendingId && status !== "transient" && status !== "rate-limited" && status !== "auth-pending") {
+    if (
+      pendingId &&
+      status !== "transient" &&
+      status !== "rate-limited" &&
+      status !== "auth-pending"
+    ) {
       await removePendingSession(pendingId);
     }
   }
@@ -335,9 +346,7 @@ async function handleLogout(): Promise<void> {
         return;
       } catch (error) {
         if (attempt >= 2) {
-          await chrome.storage.local
-            .set({ [LOGOUT_PENDING_KEY]: true })
-            .catch(() => undefined);
+          await chrome.storage.local.set({ [LOGOUT_PENDING_KEY]: true }).catch(() => undefined);
           throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
@@ -396,60 +405,59 @@ async function handleAuthMessage(
   sender: chrome.runtime.MessageSender,
   sendResponse: (response: unknown) => void
 ): Promise<void> {
-    if (message.type === "SYNC_TOKEN") {
-      // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
-      if (typeof message.token === "string" && message.token.split(".").length === 3) {
-        // 第 2 輪審查 M2：解不出 viewerId 的 token 不要存進 authToken，否則會出現
-        // 「有 token 但無法歸屬」的第三種狀態。
-        const nextViewerId = decodeTokenViewerId(message.token);
-        if (!nextViewerId) {
-          console.warn("[Bmad BG] Token has no viewerId, rejected");
-          sendResponse({ success: false, error: "Token has no viewerId" });
-        } else if (!isDashboardSender(sender)) {
-          console.warn("[Bmad BG] SYNC_TOKEN from untrusted sender, rejected");
-          sendResponse({ success: false, error: "Untrusted sender" });
-        } else {
-          const prevViewerId = bmadViewerId;
-          // QH：先寫 storage 成功才改記憶體，寫入失敗時兩邊一致，
-          // SW 重啟不會讀回前一個帳號的 token 造成歸屬錯誤
-          await chrome.storage.local.set({
-            bmadToken: message.token,
-            [VIEWER_ID_KEY]: nextViewerId,
-            [LOGOUT_PENDING_KEY]: false,
-          });
-          authToken = message.token;
-          bmadViewerId = nextViewerId;
-          console.log("[Bmad BG] Token synced and saved");
-          if (prevViewerId && prevViewerId !== nextViewerId) {
-            // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。
-            // 同一人換 token 不動任何 session。
-            sessionEpoch++;
-            await dropSessionsForOtherViewer(nextViewerId);
-            sendResponse({ success: true });
-          } else {
-            sendResponse({ success: true });
-          }
-        }
-      } else {
-        console.warn("[Bmad BG] Invalid token format received");
-        sendResponse({ success: false, error: "Invalid token format" });
-      }
-    }
-
-    // 第 2 輪審查 M2：dashboard 登出時清掉 token、viewerId、currentSession 與
-    // 全部 pending sessions，避免登出後錄的觀看紀錄上傳給下一個登入者。
-    // 只在 dashboard 白名單 listener 註冊（content script 那側），Twitch 頁面
-    // 收不到也轉發不了 BMAD_LOGOUT，不怕偽造。
-    if (message.type === "LOGOUT") {
-      if (!isDashboardSender(sender)) {
-        console.warn("[Bmad BG] LOGOUT from untrusted sender, rejected");
+  if (message.type === "SYNC_TOKEN") {
+    // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
+    if (typeof message.token === "string" && message.token.split(".").length === 3) {
+      // 第 2 輪審查 M2：解不出 viewerId 的 token 不要存進 authToken，否則會出現
+      // 「有 token 但無法歸屬」的第三種狀態。
+      const nextViewerId = decodeTokenViewerId(message.token);
+      if (!nextViewerId) {
+        console.warn("[Bmad BG] Token has no viewerId, rejected");
+        sendResponse({ success: false, error: "Token has no viewerId" });
+      } else if (!isDashboardSender(sender)) {
+        console.warn("[Bmad BG] SYNC_TOKEN from untrusted sender, rejected");
         sendResponse({ success: false, error: "Untrusted sender" });
       } else {
-        await handleLogout();
-        sendResponse({ success: true });
+        const prevViewerId = bmadViewerId;
+        // QH：先寫 storage 成功才改記憶體，寫入失敗時兩邊一致，
+        // SW 重啟不會讀回前一個帳號的 token 造成歸屬錯誤
+        await chrome.storage.local.set({
+          bmadToken: message.token,
+          [VIEWER_ID_KEY]: nextViewerId,
+          [LOGOUT_PENDING_KEY]: false,
+        });
+        authToken = message.token;
+        bmadViewerId = nextViewerId;
+        console.log("[Bmad BG] Token synced and saved");
+        if (prevViewerId && prevViewerId !== nextViewerId) {
+          // 換人：丟棄別人的 pending 與 currentSession（無法在新 token 下正確上傳）。
+          // 同一人換 token 不動任何 session。
+          sessionEpoch++;
+          await dropSessionsForOtherViewer(nextViewerId);
+          sendResponse({ success: true });
+        } else {
+          sendResponse({ success: true });
+        }
       }
+    } else {
+      console.warn("[Bmad BG] Invalid token format received");
+      sendResponse({ success: false, error: "Invalid token format" });
     }
+  }
 
+  // 第 2 輪審查 M2：dashboard 登出時清掉 token、viewerId、currentSession 與
+  // 全部 pending sessions，避免登出後錄的觀看紀錄上傳給下一個登入者。
+  // 只在 dashboard 白名單 listener 註冊（content script 那側），Twitch 頁面
+  // 收不到也轉發不了 BMAD_LOGOUT，不怕偽造。
+  if (message.type === "LOGOUT") {
+    if (!isDashboardSender(sender)) {
+      console.warn("[Bmad BG] LOGOUT from untrusted sender, rejected");
+      sendResponse({ success: false, error: "Untrusted sender" });
+    } else {
+      await handleLogout();
+      sendResponse({ success: true });
+    }
+  }
 }
 
 // ============ Heartbeat 處理 ============
@@ -482,8 +490,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
   const heartbeatGapMs =
     currentSession && currentSession.channel === channel && currentSession.heartbeatCount > 0
       ? new Date(timestamp).getTime() -
-        (new Date(currentSession.startTime).getTime() +
-          currentSession.heartbeatCount * 30 * 1000)
+        (new Date(currentSession.startTime).getTime() + currentSession.heartbeatCount * 30 * 1000)
       : 0;
 
   // 第 6 輪審查 CL：章與目前 viewerId 不符（登入前以 null 章開的 session、
@@ -541,12 +548,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
 // rejected（其他 4xx，永久失敗，直接丟棄），pending 迴圈靠這個區分
 // 「停下來等」與「丟掉」。
 type SubmitStatus =
-  | "success"
-  | "rate-limited"
-  | "transient"
-  | "rejected"
-  | "dropped"
-  | "auth-pending";
+  "success" | "rate-limited" | "transient" | "rejected" | "dropped" | "auth-pending";
 
 /**
  * 單次提交（第 3 輪審查 M2）：只做歸屬檢查 + 一次 fetch，不做退避、不存
@@ -830,13 +832,8 @@ async function retryPendingSessions() {
       const fresh: PendingSession[] = Array.isArray(freshStored) ? freshStored : [];
       // 換人後留下來的只可能是新使用者的；登出後（bmadViewerId 為 null）
       // 全部丟棄，不要合併回去。
-      const survivors = bmadViewerId
-        ? stillPending.filter((s) => s.viewerId === bmadViewerId)
-        : [];
-      const merged = [
-        ...fresh.filter((s) => !processedIds.has(pendingSessionId(s))),
-        ...survivors,
-      ];
+      const survivors = bmadViewerId ? stillPending.filter((s) => s.viewerId === bmadViewerId) : [];
+      const merged = [...fresh.filter((s) => !processedIds.has(pendingSessionId(s))), ...survivors];
       // 上限在合併後才套用。
       while (merged.length > MAX_PENDING_SESSIONS) {
         merged.shift();

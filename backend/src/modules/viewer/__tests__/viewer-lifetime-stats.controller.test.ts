@@ -168,7 +168,10 @@ describe("ViewerLifetimeStatsController", () => {
 
       await controller.getLifetimeStats(req, res);
 
-      expect(mockedViewerLifetimeStatsService.getStats).toHaveBeenCalledWith("viewer-1", "channel-1");
+      expect(mockedViewerLifetimeStatsService.getStats).toHaveBeenCalledWith(
+        "viewer-1",
+        "channel-1"
+      );
       expect(res.json).toHaveBeenCalledWith(mockResult);
     });
 

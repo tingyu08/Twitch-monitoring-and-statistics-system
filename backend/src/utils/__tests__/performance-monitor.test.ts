@@ -155,21 +155,21 @@ describe("PerformanceMonitor", () => {
       maxMetricsHistory: 2,
     });
 
-    ;(smallMonitor as any).recordMetric({
+    (smallMonitor as any).recordMetric({
       duration: 10,
       path: "/1",
       method: "GET",
       statusCode: 200,
       timestamp: new Date(),
     });
-    ;(smallMonitor as any).recordMetric({
+    (smallMonitor as any).recordMetric({
       duration: 20,
       path: "/2",
       method: "GET",
       statusCode: 200,
       timestamp: new Date(),
     });
-    ;(smallMonitor as any).recordMetric({
+    (smallMonitor as any).recordMetric({
       duration: 30,
       path: "/3",
       method: "GET",
@@ -184,7 +184,7 @@ describe("PerformanceMonitor", () => {
 
   it("logs warn for slow request when logging enabled", () => {
     const loggingMonitor = new PerformanceMonitor({ enableLogging: true, slowThreshold: 100 });
-    ;(loggingMonitor as any).recordMetric({
+    (loggingMonitor as any).recordMetric({
       duration: 150,
       path: "/slow",
       method: "GET",
@@ -197,7 +197,7 @@ describe("PerformanceMonitor", () => {
 
   it("logs debug for fast request when logging enabled", () => {
     const loggingMonitor = new PerformanceMonitor({ enableLogging: true, slowThreshold: 100 });
-    ;(loggingMonitor as any).recordMetric({
+    (loggingMonitor as any).recordMetric({
       duration: 50,
       path: "/fast",
       method: "GET",

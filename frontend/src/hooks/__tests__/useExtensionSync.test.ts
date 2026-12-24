@@ -23,7 +23,9 @@ describe("useExtensionSync", () => {
     const { unmount } = renderHook(() => useExtensionSync(null));
 
     expect(addEventListenerSpy).toHaveBeenCalledWith("message", expect.any(Function));
-    const messageHandler = addEventListenerSpy.mock.calls.find((call) => call[0] === "message")?.[1];
+    const messageHandler = addEventListenerSpy.mock.calls.find(
+      (call) => call[0] === "message"
+    )?.[1];
 
     unmount();
 
@@ -144,10 +146,7 @@ describe("useExtensionSync", () => {
   it("pings extension after listener mounts so a missed READY can recover", () => {
     const postMessageSpy = jest.spyOn(window, "postMessage");
     renderHook(() => useExtensionSync(null));
-    expect(postMessageSpy).toHaveBeenCalledWith(
-      { type: "BMAD_PING" },
-      window.location.origin
-    );
+    expect(postMessageSpy).toHaveBeenCalledWith({ type: "BMAD_PING" }, window.location.origin);
   });
 
   it("auto-syncs when user is logged in and extension becomes installed", async () => {
@@ -173,7 +172,6 @@ describe("useExtensionSync", () => {
         method: "POST",
       });
     });
-
   });
 
   it("does not post the token when the user changes during the fetch (M2)", async () => {

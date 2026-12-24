@@ -86,10 +86,7 @@ export class ViewerController {
       normalizedStart.setUTCHours(0, 0, 0, 0);
       const normalizedEnd = new Date(endDate);
       normalizedEnd.setUTCHours(0, 0, 0, 0);
-      if (
-        (normalizedEnd.getTime() - normalizedStart.getTime()) / 86400000 >
-        MAX_STATS_RANGE_DAYS
-      ) {
+      if ((normalizedEnd.getTime() - normalizedStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
         return res.status(400).json({ error: "Date range must not exceed 365 days" });
       }
     } else {
@@ -212,7 +209,12 @@ export class ViewerController {
 
           const queryPromise = Promise.allSettled([
             getChannelStats(viewerId, channelId, days, customStart, customEnd),
-            getViewerMessageStats(viewerId, channelId, startDate.toISOString(), endDate.toISOString()),
+            getViewerMessageStats(
+              viewerId,
+              channelId,
+              startDate.toISOString(),
+              endDate.toISOString()
+            ),
             getChannelGameStatsAndViewerTrendsForRange(channelId, startDate, endExclusive),
           ]);
 
@@ -303,5 +305,4 @@ export class ViewerController {
       return res.status(500).json({ error: "Internal Server Error" });
     }
   };
-
 }

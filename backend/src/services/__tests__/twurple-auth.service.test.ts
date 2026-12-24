@@ -73,5 +73,4 @@ describe("TwurpleAuthService", () => {
   it("should return client secret", () => {
     expect(service.getClientSecret()).toBe("test_client_secret");
   });
-
 });

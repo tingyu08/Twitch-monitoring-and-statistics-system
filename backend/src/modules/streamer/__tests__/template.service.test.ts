@@ -44,7 +44,7 @@ describe("TemplateService", () => {
     service = new TemplateService();
     (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(0);
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
-    ((prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw).mockResolvedValue(1);
+    (prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw.mockResolvedValue(1);
   });
 
   it("create serializes tags and maps response", async () => {

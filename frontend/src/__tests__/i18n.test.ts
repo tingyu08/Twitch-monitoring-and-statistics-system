@@ -28,7 +28,8 @@ describe("i18n config", () => {
   });
 
   it("falls back to the default locale for invalid or missing locales", async () => {
-    let configFactory: ((args: { requestLocale: Promise<string | undefined> }) => Promise<unknown>) | undefined;
+    let configFactory:
+      ((args: { requestLocale: Promise<string | undefined> }) => Promise<unknown>) | undefined;
 
     jest.doMock("next-intl/server", () => ({
       getRequestConfig: jest.fn((factory) => {

@@ -166,7 +166,9 @@ export async function getViewerMessageStats(
       );
 
       const lastAggregate = aggs.length > 0 ? aggs[aggs.length - 1] : null;
-      const mostActiveDateStr = mostActive.date ? mostActive.date.toISOString().split("T")[0] : null;
+      const mostActiveDateStr = mostActive.date
+        ? mostActive.date.toISOString().split("T")[0]
+        : null;
 
       return {
         channelId,

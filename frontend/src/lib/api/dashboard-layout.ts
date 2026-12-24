@@ -3,9 +3,7 @@ import { httpClient } from "./httpClient";
 // React Grid Layout Type
 export type DashboardLayout = any[];
 
-export const getDashboardLayout = async (
-  channelId: string
-): Promise<DashboardLayout | null> => {
+export const getDashboardLayout = async (channelId: string): Promise<DashboardLayout | null> => {
   const data = await httpClient<{ layout: DashboardLayout }>(
     `/api/viewer/dashboard-layout/${channelId}`
   );
@@ -22,9 +20,7 @@ export const saveDashboardLayout = async (
   });
 };
 
-export const resetDashboardLayout = async (
-  channelId: string
-): Promise<void> => {
+export const resetDashboardLayout = async (channelId: string): Promise<void> => {
   await httpClient(`/api/viewer/dashboard-layout/${channelId}`, {
     method: "DELETE",
   });

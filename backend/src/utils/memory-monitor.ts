@@ -235,8 +235,7 @@ export class MemoryMonitor {
         setTimeout(() => {
           this.check();
         }, 1000);
-      } catch {
-      }
+      } catch {}
     }
   }
 

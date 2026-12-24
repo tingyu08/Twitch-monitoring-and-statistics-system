@@ -21,9 +21,7 @@ export const MostActiveMonthCard = React.forwardRef<
         <div className="text-2xl lg:text-3xl font-bold text-purple-400 tracking-tight mb-1">
           {month || "-"}
         </div>
-        <div className="text-xs text-slate-500">
-          {t("activeDays", { count })}
-        </div>
+        <div className="text-xs text-slate-500">{t("activeDays", { count })}</div>
       </div>
     </DashboardCardWrapper>
   );

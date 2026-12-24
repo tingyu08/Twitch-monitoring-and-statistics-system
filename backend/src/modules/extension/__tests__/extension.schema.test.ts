@@ -52,6 +52,8 @@ describe("heartbeatSchema", () => {
     expect(parse({ ...valid }).success).toBe(true);
     expect(parse({ ...valid, sentAt: new Date().toISOString() }).success).toBe(true);
     expect(parse({ ...valid, sentAt: "March 1, 2026" }).success).toBe(false);
-    expect(parse({ ...valid, sentAt: `2026-03-01T00:00:00.${"0".repeat(20)}Z` }).success).toBe(false);
+    expect(parse({ ...valid, sentAt: `2026-03-01T00:00:00.${"0".repeat(20)}Z` }).success).toBe(
+      false
+    );
   });
 });

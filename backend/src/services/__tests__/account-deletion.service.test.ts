@@ -406,7 +406,10 @@ describe("AccountDeletionService", () => {
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
         video: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
-        clip: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        clip: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 4 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
         cheerEvent: {
           deleteMany: jest.fn().mockResolvedValue({ count: 8 }),
           updateMany: jest.fn().mockResolvedValue({ count: 2 }),
@@ -432,7 +435,10 @@ describe("AccountDeletionService", () => {
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: {
+          create: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
       };
 
       (prisma.$transaction as jest.Mock).mockImplementation(
@@ -494,9 +500,7 @@ describe("AccountDeletionService", () => {
       // Token 在 tx 內 DELETE … RETURNING，commit 後才向 Twitch 撤銷
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
-          strings: expect.arrayContaining([
-            expect.stringContaining('DELETE FROM "twitch_tokens"'),
-          ]),
+          strings: expect.arrayContaining([expect.stringContaining('DELETE FROM "twitch_tokens"')]),
           values: [viewerId, "streamer-1"],
         })
       );
@@ -528,9 +532,7 @@ describe("AccountDeletionService", () => {
       expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // SM：含標記 tx 鎖列
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
-          strings: expect.arrayContaining([
-            expect.stringContaining('DELETE FROM "export_jobs"'),
-          ]),
+          strings: expect.arrayContaining([expect.stringContaining('DELETE FROM "export_jobs"')]),
           values: [viewerId],
         })
       );
@@ -543,7 +545,10 @@ describe("AccountDeletionService", () => {
           executionScheduledAt: { lte: new Date("2026-02-26T10:00:00.000Z") },
           OR: [
             { status: "pending" },
-            { status: "executing", executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") } },
+            {
+              status: "executing",
+              executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") },
+            },
             { status: "executing", executionStartedAt: null },
           ],
         },
@@ -634,14 +639,20 @@ describe("AccountDeletionService", () => {
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         $executeRaw: jest.fn().mockResolvedValue(1),
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockRejectedValue(new Error("missing consent")) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: {
+          create: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
       };
 
       (prisma.$transaction as jest.Mock).mockImplementation(
@@ -697,7 +708,10 @@ describe("AccountDeletionService", () => {
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens") ? [{ accessToken: "enc-token" }] : []
@@ -706,7 +720,10 @@ describe("AccountDeletionService", () => {
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: {
+          create: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
       };
       (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
@@ -766,7 +783,10 @@ describe("AccountDeletionService", () => {
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
@@ -780,7 +800,10 @@ describe("AccountDeletionService", () => {
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: {
+          create: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
       };
 
       (prisma.$transaction as jest.Mock).mockImplementation(
@@ -800,7 +823,9 @@ describe("AccountDeletionService", () => {
       //（含中途被 kill、沒有 downloadPath 的 job）。
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
-          strings: expect.arrayContaining([expect.stringContaining('RETURNING "id", "downloadPath"')]),
+          strings: expect.arrayContaining([
+            expect.stringContaining('RETURNING "id", "downloadPath"'),
+          ]),
         })
       );
       expect(dataExportService.removeExportTempDirsForJobs).toHaveBeenCalledWith([
@@ -830,7 +855,10 @@ describe("AccountDeletionService", () => {
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         clip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-        cheerEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        cheerEvent: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
         cheerDailyAgg: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
@@ -841,7 +869,10 @@ describe("AccountDeletionService", () => {
         viewerDashboardLayout: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         viewerPrivacyConsent: { delete: jest.fn().mockResolvedValue({ viewerId }) },
         deletionRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        privacyAuditLog: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        privacyAuditLog: {
+          create: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
       };
       (prisma.$transaction as jest.Mock).mockImplementation(
         async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)
@@ -881,7 +912,10 @@ describe("AccountDeletionService", () => {
           executionScheduledAt: { lte: new Date("2026-02-26T10:00:00.000Z") },
           OR: [
             { status: "pending" },
-            { status: "executing", executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") } },
+            {
+              status: "executing",
+              executionStartedAt: { lt: new Date("2026-02-26T09:30:00.000Z") },
+            },
             { status: "executing", executionStartedAt: null },
           ],
         },

@@ -1,34 +1,39 @@
-import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { HttpClientError } from '@/lib/api/httpClient';
-import userEvent from '@testing-library/user-event';
-import { AuthProvider, resolveViewerId, shouldInitializeAuth, useAuthSession } from '../AuthContext';
+import React from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { HttpClientError } from "@/lib/api/httpClient";
+import userEvent from "@testing-library/user-event";
+import {
+  AuthProvider,
+  resolveViewerId,
+  shouldInitializeAuth,
+  useAuthSession,
+} from "../AuthContext";
 
 // Mock API functions
-jest.mock('@/lib/api/auth', () => ({
+jest.mock("@/lib/api/auth", () => ({
   captureAuthEpoch: jest.fn(() => 0),
   getMe: jest.fn(),
   isAuthEpochCurrent: jest.fn(() => true),
   logout: jest.fn(),
-  isStreamer: (user: { role?: string }) => user?.role === 'streamer',
-  isViewer: (user: { role?: string }) => user?.role === 'viewer',
+  isStreamer: (user: { role?: string }) => user?.role === "streamer",
+  isViewer: (user: { role?: string }) => user?.role === "viewer",
 }));
 
-jest.mock('@/hooks/useExtensionSync', () => ({
+jest.mock("@/hooks/useExtensionSync", () => ({
   useExtensionSync: jest.fn(),
 }));
 
-const mockCaptureAuthEpoch = require('@/lib/api/auth').captureAuthEpoch as jest.Mock;
-const mockGetMe = require('@/lib/api/auth').getMe as jest.Mock;
-const mockIsAuthEpochCurrent = require('@/lib/api/auth').isAuthEpochCurrent as jest.Mock;
-const mockLogout = require('@/lib/api/auth').logout as jest.Mock;
-const mockUseExtensionSync = require('@/hooks/useExtensionSync').useExtensionSync as jest.Mock;
+const mockCaptureAuthEpoch = require("@/lib/api/auth").captureAuthEpoch as jest.Mock;
+const mockGetMe = require("@/lib/api/auth").getMe as jest.Mock;
+const mockIsAuthEpochCurrent = require("@/lib/api/auth").isAuthEpochCurrent as jest.Mock;
+const mockLogout = require("@/lib/api/auth").logout as jest.Mock;
+const mockUseExtensionSync = require("@/hooks/useExtensionSync").useExtensionSync as jest.Mock;
 
 // Suppress jsdom "Not implemented: navigation" warnings
 const originalConsoleError = console.error;
 beforeAll(() => {
   console.error = (...args) => {
-    if (args[0]?.toString().includes('Not implemented: navigation')) {
+    if (args[0]?.toString().includes("Not implemented: navigation")) {
       return;
     }
     originalConsoleError(...args);
@@ -43,16 +48,20 @@ function Consumer() {
   const { user, loading, error, logout, refresh } = useAuthSession();
   return (
     <div>
-      <span data-testid='loading'>{loading ? 'true' : 'false'}</span>
-      <span data-testid='error'>{error ?? ''}</span>
-      <span data-testid='user'>{user ? user.displayName : ''}</span>
-      <button onClick={logout} data-testid='logout-btn'>Logout</button>
-      <button onClick={refresh} data-testid='refresh-btn'>Refresh</button>
+      <span data-testid="loading">{loading ? "true" : "false"}</span>
+      <span data-testid="error">{error ?? ""}</span>
+      <span data-testid="user">{user ? user.displayName : ""}</span>
+      <button onClick={logout} data-testid="logout-btn">
+        Logout
+      </button>
+      <button onClick={refresh} data-testid="refresh-btn">
+        Refresh
+      </button>
     </div>
   );
 }
 
-describe('AuthContext / AuthProvider', () => {
+describe("AuthContext / AuthProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCaptureAuthEpoch.mockReturnValue(0);
@@ -60,14 +69,14 @@ describe('AuthContext / AuthProvider', () => {
     mockUseExtensionSync.mockReset();
   });
 
-  it('在載入期間會先顯示 loading=true', async () => {
+  it("在載入期間會先顯示 loading=true", async () => {
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Test User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Test User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     render(
@@ -76,21 +85,21 @@ describe('AuthContext / AuthProvider', () => {
       </AuthProvider>
     );
 
-    expect(screen.getByTestId('loading').textContent).toBe('true');
+    expect(screen.getByTestId("loading").textContent).toBe("true");
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
   });
 
-  it('getMe 成功時會設定 user 並結束 loading', async () => {
+  it("getMe 成功時會設定 user 並結束 loading", async () => {
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Test User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Test User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     render(
@@ -100,15 +109,15 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
 
-    expect(screen.getByTestId('user').textContent).toBe('Test User');
-    expect(screen.getByTestId('error').textContent).toBe('');
+    expect(screen.getByTestId("user").textContent).toBe("Test User");
+    expect(screen.getByTestId("error").textContent).toBe("");
   });
 
-  it('getMe 失敗時會設定 error 並清除 user', async () => {
-    mockGetMe.mockRejectedValueOnce(new Error('network error'));
+  it("getMe 失敗時會設定 error 並清除 user", async () => {
+    mockGetMe.mockRejectedValueOnce(new Error("network error"));
 
     render(
       <AuthProvider>
@@ -117,24 +126,24 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
 
-    expect(screen.getByTestId('user').textContent).toBe('');
-    expect(screen.getByTestId('error').textContent).toContain('network error');
+    expect(screen.getByTestId("user").textContent).toBe("");
+    expect(screen.getByTestId("error").textContent).toContain("network error");
   });
 
   // 第 6 輪審查 HI：5xx 退避重試後成功；401 與 Logging out 不重試
-  it('getMe 5xx 時退避重試，成功後設定 user', async () => {
+  it("getMe 5xx 時退避重試，成功後設定 user", async () => {
     jest.useFakeTimers();
     try {
       mockGetMe
-        .mockRejectedValueOnce(new HttpClientError('server error', 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
         .mockResolvedValueOnce({
-          viewerId: 'v1',
-          twitchUserId: 't1',
-          displayName: 'Retry User',
-          role: 'viewer',
+          viewerId: "v1",
+          twitchUserId: "t1",
+          displayName: "Retry User",
+          role: "viewer",
         });
       render(
         <AuthProvider>
@@ -145,41 +154,41 @@ describe('AuthContext / AuthProvider', () => {
         await jest.advanceTimersByTimeAsync(1000);
       });
       expect(mockGetMe).toHaveBeenCalledTimes(2);
-      expect(screen.getByTestId('user').textContent).toBe('Retry User');
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("user").textContent).toBe("Retry User");
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('getMe 401 時不重試', async () => {
-    mockGetMe.mockRejectedValueOnce(new HttpClientError('unauthorized', 401));
+  it("getMe 401 時不重試", async () => {
+    mockGetMe.mockRejectedValueOnce(new HttpClientError("unauthorized", 401));
     render(
       <AuthProvider>
         <Consumer />
       </AuthProvider>
     );
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
     expect(mockGetMe).toHaveBeenCalledTimes(1);
   });
 
-  it('getMe Logging out 時不重試', async () => {
-    mockGetMe.mockRejectedValueOnce(new Error('Logging out'));
+  it("getMe Logging out 時不重試", async () => {
+    mockGetMe.mockRejectedValueOnce(new Error("Logging out"));
     render(
       <AuthProvider>
         <Consumer />
       </AuthProvider>
     );
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
     expect(mockGetMe).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('error').textContent).toContain('Logging out');
+    expect(screen.getByTestId("error").textContent).toContain("Logging out");
   });
 
-  it('getMe 在 logout 前開始、logout 後回來時不讓舊 user 復活', async () => {
+  it("getMe 在 logout 前開始、logout 後回來時不讓舊 user 復活", async () => {
     let resolveFetch!: (value: unknown) => void;
     mockGetMe.mockImplementationOnce(
       () =>
@@ -196,29 +205,29 @@ describe('AuthContext / AuthProvider', () => {
 
     mockIsAuthEpochCurrent.mockReturnValue(false);
     resolveFetch({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Stale User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Stale User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
-    expect(screen.getByTestId('user').textContent).toBe('');
+    expect(screen.getByTestId("user").textContent).toBe("");
   });
 
-  it('logout 後開始的 getMe 成功解除登出狀態時允許同頁重新登入', async () => {
+  it("logout 後開始的 getMe 成功解除登出狀態時允許同頁重新登入", async () => {
     mockCaptureAuthEpoch.mockReturnValueOnce(null).mockReturnValue(1);
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Relogin User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Relogin User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     render(
@@ -228,21 +237,21 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Relogin User');
+      expect(screen.getByTestId("user").textContent).toBe("Relogin User");
     });
   });
 
-  it('logout 成功時會清除 user 並導向首頁', async () => {
+  it("logout 成功時會清除 user 並導向首頁", async () => {
     const user = userEvent.setup();
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Test User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Test User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
-    mockLogout.mockResolvedValueOnce({ message: 'Logged out' });
+    mockLogout.mockResolvedValueOnce({ message: "Logged out" });
 
     render(
       <AuthProvider>
@@ -251,10 +260,10 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Test User');
+      expect(screen.getByTestId("user").textContent).toBe("Test User");
     });
 
-    const logoutBtn = screen.getByTestId('logout-btn');
+    const logoutBtn = screen.getByTestId("logout-btn");
     await user.click(logoutBtn);
 
     await waitFor(() => {
@@ -265,19 +274,19 @@ describe('AuthContext / AuthProvider', () => {
     // jsdom doesn't fully support navigation testing
   });
 
-  it('logout 失敗時會記錄錯誤但不影響狀態', async () => {
+  it("logout 失敗時會記錄錯誤但不影響狀態", async () => {
     const user = userEvent.setup();
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation();
 
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Test User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Test User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
-    mockLogout.mockRejectedValueOnce(new Error('Logout failed'));
+    mockLogout.mockRejectedValueOnce(new Error("Logout failed"));
 
     render(
       <AuthProvider>
@@ -286,10 +295,10 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Test User');
+      expect(screen.getByTestId("user").textContent).toBe("Test User");
     });
 
-    const logoutBtn = screen.getByTestId('logout-btn');
+    const logoutBtn = screen.getByTestId("logout-btn");
     await user.click(logoutBtn);
 
     await waitFor(() => {
@@ -299,16 +308,16 @@ describe('AuthContext / AuthProvider', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it('logout 超時時仍會完成流程', async () => {
+  it("logout 超時時仍會完成流程", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     jest.useFakeTimers();
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Test User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Test User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
     mockLogout.mockImplementationOnce(
       () =>
@@ -324,10 +333,10 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Test User');
+      expect(screen.getByTestId("user").textContent).toBe("Test User");
     });
 
-    await user.click(screen.getByTestId('logout-btn'));
+    await user.click(screen.getByTestId("logout-btn"));
     jest.advanceTimersByTime(3000);
 
     await waitFor(() => {
@@ -337,24 +346,24 @@ describe('AuthContext / AuthProvider', () => {
     jest.useRealTimers();
   });
 
-  it('refresh 函數可以重新獲取使用者資料', async () => {
+  it("refresh 函數可以重新獲取使用者資料", async () => {
     const user = userEvent.setup();
     mockGetMe
       .mockResolvedValueOnce({
-        streamerId: 's1',
-        twitchUserId: 't1',
-        displayName: 'Initial User',
-        avatarUrl: 'https://example.com/avatar1.png',
-        channelUrl: 'https://twitch.tv/initial',
-        role: 'streamer',
+        streamerId: "s1",
+        twitchUserId: "t1",
+        displayName: "Initial User",
+        avatarUrl: "https://example.com/avatar1.png",
+        channelUrl: "https://twitch.tv/initial",
+        role: "streamer",
       })
       .mockResolvedValueOnce({
-        streamerId: 's2',
-        twitchUserId: 't2',
-        displayName: 'Updated User',
-        avatarUrl: 'https://example.com/avatar2.png',
-        channelUrl: 'https://twitch.tv/updated',
-        role: 'streamer',
+        streamerId: "s2",
+        twitchUserId: "t2",
+        displayName: "Updated User",
+        avatarUrl: "https://example.com/avatar2.png",
+        channelUrl: "https://twitch.tv/updated",
+        role: "streamer",
       });
 
     render(
@@ -364,22 +373,22 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Initial User');
+      expect(screen.getByTestId("user").textContent).toBe("Initial User");
     });
 
-    const refreshBtn = screen.getByTestId('refresh-btn');
+    const refreshBtn = screen.getByTestId("refresh-btn");
     await user.click(refreshBtn);
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Updated User');
+      expect(screen.getByTestId("user").textContent).toBe("Updated User");
     });
 
     expect(mockGetMe).toHaveBeenCalledTimes(2);
   });
 
-  it('useAuthSession 在 AuthProvider 外使用時會拋出錯誤', () => {
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
-    
+  it("useAuthSession 在 AuthProvider 外使用時會拋出錯誤", () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation();
+
     function BadConsumer() {
       useAuthSession();
       return null;
@@ -387,14 +396,14 @@ describe('AuthContext / AuthProvider', () => {
 
     expect(() => {
       render(<BadConsumer />);
-    }).toThrow('useAuthSession must be used within an AuthProvider');
+    }).toThrow("useAuthSession must be used within an AuthProvider");
 
     consoleErrorSpy.mockRestore();
   });
 
-  it('getMe 失敗時以非 Error 物件設定錯誤訊息', async () => {
+  it("getMe 失敗時以非 Error 物件設定錯誤訊息", async () => {
     // Covers the `err instanceof Error ? ... : "Failed to fetch user"` fallback
-    mockGetMe.mockRejectedValueOnce('string error - not an Error instance');
+    mockGetMe.mockRejectedValueOnce("string error - not an Error instance");
 
     render(
       <AuthProvider>
@@ -403,27 +412,27 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
 
-    expect(screen.getByTestId('error').textContent).toBe('Failed to fetch user');
+    expect(screen.getByTestId("error").textContent).toBe("Failed to fetch user");
   });
 
-  it('isStreamer 和 isViewer 在有 user 時正確計算', async () => {
+  it("isStreamer 和 isViewer 在有 user 時正確計算", async () => {
     mockGetMe.mockResolvedValueOnce({
-      viewerId: 'v1',
-      twitchUserId: 't1',
-      displayName: 'Viewer User',
-      avatarUrl: 'https://example.com/avatar.png',
-      role: 'viewer',
+      viewerId: "v1",
+      twitchUserId: "t1",
+      displayName: "Viewer User",
+      avatarUrl: "https://example.com/avatar.png",
+      role: "viewer",
     });
 
     function RoleConsumer() {
       const { isStreamer, isViewer } = useAuthSession();
       return (
         <div>
-          <span data-testid='isStreamer'>{isStreamer ? 'true' : 'false'}</span>
-          <span data-testid='isViewer'>{isViewer ? 'true' : 'false'}</span>
+          <span data-testid="isStreamer">{isStreamer ? "true" : "false"}</span>
+          <span data-testid="isViewer">{isViewer ? "true" : "false"}</span>
         </div>
       );
     }
@@ -435,12 +444,12 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('isStreamer').textContent).toBe('false');
-      expect(screen.getByTestId('isViewer').textContent).toBe('true');
+      expect(screen.getByTestId("isStreamer").textContent).toBe("false");
+      expect(screen.getByTestId("isViewer").textContent).toBe("true");
     });
   });
 
-  it('refresh 在請求進行中時會直接返回，不重複呼叫 getMe', async () => {
+  it("refresh 在請求進行中時會直接返回，不重複呼叫 getMe", async () => {
     const user = userEvent.setup();
     let resolveFetch!: (value: unknown) => void;
     mockGetMe.mockImplementation(
@@ -456,32 +465,32 @@ describe('AuthContext / AuthProvider', () => {
       </AuthProvider>
     );
 
-    const refreshBtn = await screen.findByTestId('refresh-btn');
+    const refreshBtn = await screen.findByTestId("refresh-btn");
     await user.click(refreshBtn);
     await user.click(refreshBtn);
 
     expect(mockGetMe).toHaveBeenCalledTimes(1);
 
     resolveFetch({
-      streamerId: 's1',
-      twitchUserId: 't1',
-      displayName: 'Resolved User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "s1",
+      twitchUserId: "t1",
+      displayName: "Resolved User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Resolved User');
+      expect(screen.getByTestId("user").textContent).toBe("Resolved User");
     });
   });
 
-  it('useExtensionSync receives null when user has no viewerId or streamerId', async () => {
+  it("useExtensionSync receives null when user has no viewerId or streamerId", async () => {
     mockGetMe.mockResolvedValueOnce({
-      twitchUserId: 't1',
-      displayName: 'Unknown Role User',
-      avatarUrl: 'https://example.com/avatar.png',
-      role: 'guest',
+      twitchUserId: "t1",
+      displayName: "Unknown Role User",
+      avatarUrl: "https://example.com/avatar.png",
+      role: "guest",
     });
 
     render(
@@ -491,20 +500,20 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+      expect(screen.getByTestId("loading").textContent).toBe("false");
     });
 
     expect(mockUseExtensionSync).toHaveBeenCalledWith(null);
   });
 
-  it('useExtensionSync receives streamerId fallback for streamer users', async () => {
+  it("useExtensionSync receives streamerId fallback for streamer users", async () => {
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 'streamer-1',
-      twitchUserId: 't1',
-      displayName: 'Streamer User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "streamer-1",
+      twitchUserId: "t1",
+      displayName: "Streamer User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     render(
@@ -514,20 +523,20 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Streamer User');
+      expect(screen.getByTestId("user").textContent).toBe("Streamer User");
     });
 
-    expect(mockUseExtensionSync).toHaveBeenCalledWith('streamer-1');
+    expect(mockUseExtensionSync).toHaveBeenCalledWith("streamer-1");
   });
 
-  it('does not re-fetch on rerender after initialization', async () => {
+  it("does not re-fetch on rerender after initialization", async () => {
     mockGetMe.mockResolvedValueOnce({
-      streamerId: 'streamer-1',
-      twitchUserId: 't1',
-      displayName: 'Stable User',
-      avatarUrl: 'https://example.com/avatar.png',
-      channelUrl: 'https://twitch.tv/test',
-      role: 'streamer',
+      streamerId: "streamer-1",
+      twitchUserId: "t1",
+      displayName: "Stable User",
+      avatarUrl: "https://example.com/avatar.png",
+      channelUrl: "https://twitch.tv/test",
+      role: "streamer",
     });
 
     const { rerender } = render(
@@ -537,7 +546,7 @@ describe('AuthContext / AuthProvider', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('user').textContent).toBe('Stable User');
+      expect(screen.getByTestId("user").textContent).toBe("Stable User");
     });
 
     rerender(
@@ -549,16 +558,18 @@ describe('AuthContext / AuthProvider', () => {
     expect(mockGetMe).toHaveBeenCalledTimes(1);
   });
 
-  it('shouldInitializeAuth returns expected booleans', () => {
+  it("shouldInitializeAuth returns expected booleans", () => {
     expect(shouldInitializeAuth(false, false)).toBe(true);
     expect(shouldInitializeAuth(true, false)).toBe(false);
     expect(shouldInitializeAuth(false, true)).toBe(false);
   });
 
-  it('resolveViewerId returns expected values for user variants', () => {
+  it("resolveViewerId returns expected values for user variants", () => {
     expect(resolveViewerId(null)).toBeNull();
-    expect(resolveViewerId({ viewerId: 'viewer-1', role: 'viewer' } as any)).toBe('viewer-1');
-    expect(resolveViewerId({ streamerId: 'streamer-1', role: 'streamer' } as any)).toBe('streamer-1');
-    expect(resolveViewerId({ role: 'guest' } as any)).toBeNull();
+    expect(resolveViewerId({ viewerId: "viewer-1", role: "viewer" } as any)).toBe("viewer-1");
+    expect(resolveViewerId({ streamerId: "streamer-1", role: "streamer" } as any)).toBe(
+      "streamer-1"
+    );
+    expect(resolveViewerId({ role: "guest" } as any)).toBeNull();
   });
 });

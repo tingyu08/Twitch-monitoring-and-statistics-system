@@ -150,7 +150,12 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
 
     (gateway as any).io = {
-      sockets: { sockets: new Map([['a', {}], ['b', {}]]) },
+      sockets: {
+        sockets: new Map([
+          ["a", {}],
+          ["b", {}],
+        ]),
+      },
       close,
     };
     (gateway as any).pubClient = { quit: pubQuit };
@@ -227,7 +232,9 @@ describe("WebSocketGateway", () => {
 
     jest.advanceTimersByTime(11);
 
-    const emittedChannelIds = events.map((entry) => (entry.data as { channelId: string }).channelId);
+    const emittedChannelIds = events.map(
+      (entry) => (entry.data as { channelId: string }).channelId
+    );
     expect(emittedChannelIds).toEqual(["ch-2", "ch-3"]);
   });
 
@@ -401,7 +408,9 @@ describe("WebSocketGateway", () => {
     expect(() =>
       gateway.emitViewerStats("viewer-x", { channelId: "ch-x", messageCountDelta: 1 })
     ).not.toThrow();
-    expect(() => gateway.broadcastStreamStatus("stream.offline", { channelId: "ch-x" })).not.toThrow();
+    expect(() =>
+      gateway.broadcastStreamStatus("stream.offline", { channelId: "ch-x" })
+    ).not.toThrow();
     expect(() =>
       gateway.broadcastChatHeat({ channelId: "ch-x", channelName: "demo", heatLevel: 1 })
     ).not.toThrow();

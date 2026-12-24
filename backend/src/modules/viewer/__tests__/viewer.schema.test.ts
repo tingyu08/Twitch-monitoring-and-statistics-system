@@ -39,9 +39,7 @@ describe("consentSchema (H1)", () => {
   });
 
   it("rejects unknown fields (strict)", () => {
-    expect(
-      consentSchema.body.safeParse({ consented: true, bogus: 1 }).success
-    ).toBe(false);
+    expect(consentSchema.body.safeParse({ consented: true, bogus: 1 }).success).toBe(false);
   });
 });
 
@@ -57,15 +55,15 @@ describe("updateConsentSettingsSchema (H1)", () => {
   });
 
   it("rejects the old track* field names", () => {
-    expect(
-      updateConsentSettingsSchema.body.safeParse({ trackWatchTime: true }).success
-    ).toBe(false);
+    expect(updateConsentSettingsSchema.body.safeParse({ trackWatchTime: true }).success).toBe(
+      false
+    );
   });
 
   it("rejects a misspelled field (strict)", () => {
-    expect(
-      updateConsentSettingsSchema.body.safeParse({ collectChatMessage: false }).success
-    ).toBe(false);
+    expect(updateConsentSettingsSchema.body.safeParse({ collectChatMessage: false }).success).toBe(
+      false
+    );
   });
 
   it("rejects an empty body (would otherwise write an empty audit log)", () => {

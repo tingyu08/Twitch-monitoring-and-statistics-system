@@ -20,7 +20,6 @@ function mockMemoryUsage(heapUsedMB: number) {
   });
 }
 
-
 describe("MemoryMonitor", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -169,7 +168,9 @@ describe("MemoryMonitor", () => {
 
     it("should not throw when global.gc throws", () => {
       const originalGc = (global as any).gc;
-      (global as any).gc = () => { throw new Error("GC failed"); };
+      (global as any).gc = () => {
+        throw new Error("GC failed");
+      };
 
       const monitor = new MemoryMonitor(400, 480);
       expect(() => (monitor as any).tryGC()).not.toThrow();

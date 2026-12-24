@@ -46,9 +46,7 @@ export async function POST(request: NextRequest) {
       // refresh cookie，讓下次 getMe 的 logout_pending 重試還能成功。
       backendRevoked = backendResponse.ok || backendResponse.status === 401;
       if (!backendRevoked) {
-        console.error(
-          `[Auth Logout] Backend logout failed with status ${backendResponse.status}`
-        );
+        console.error(`[Auth Logout] Backend logout failed with status ${backendResponse.status}`);
       }
     }
   } catch (error) {

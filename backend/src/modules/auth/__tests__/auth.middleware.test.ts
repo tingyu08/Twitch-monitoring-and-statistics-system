@@ -516,11 +516,7 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
 
     expect(statusMock).toHaveBeenCalledWith(500);
     // 第 6 輪審查 BX：catch 必須留 log
-    expect(logger.error).toHaveBeenCalledWith(
-      "AuthMiddleware",
-      "resolveLogoutUser failed",
-      dbErr
-    );
+    expect(logger.error).toHaveBeenCalledWith("AuthMiddleware", "resolveLogoutUser failed", dbErr);
     expect(mockNext).not.toHaveBeenCalled();
   });
 });

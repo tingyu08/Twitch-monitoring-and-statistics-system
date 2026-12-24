@@ -37,11 +37,7 @@ jest.mock("recharts", () => ({
     }
     return null;
   },
-  Legend: ({
-    formatter,
-  }: {
-    formatter?: (value: string) => string;
-  }) => {
+  Legend: ({ formatter }: { formatter?: (value: string) => string }) => {
     // Exercise legend formatter to cover line 84-88
     if (formatter) {
       formatter("totalHours");
@@ -66,9 +62,7 @@ describe("TimeSeriesChart", () => {
   });
 
   it("應該以 figure 元素包裝並有 role=img", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
     const figure = container.querySelector("figure");
     expect(figure).toBeInTheDocument();
     expect(figure).toHaveAttribute("role", "img");
@@ -80,9 +74,7 @@ describe("TimeSeriesChart", () => {
   });
 
   it("granularity=day 時生成含 unitDay 的 aria-label", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="day" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
     const figure = container.querySelector("figure");
     // aria-label contains the summary via t() mock returning key
     expect(figure).toHaveAttribute("aria-label");
@@ -91,9 +83,7 @@ describe("TimeSeriesChart", () => {
   });
 
   it("granularity=week 時生成含 unitWeek 的摘要", () => {
-    const { container } = render(
-      <TimeSeriesChart data={mockData} granularity="week" />
-    );
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="week" />);
     const figure = container.querySelector("figure");
     expect(figure).toHaveAttribute("aria-label");
   });

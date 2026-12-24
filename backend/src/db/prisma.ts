@@ -129,7 +129,10 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
         const result = await Promise.race([
           prisma.$queryRaw`SELECT 1 as ping`,
           new Promise<never>((_, reject) => {
-            timeoutTimer = setTimeout(() => reject(new Error(`連線超時 (${timeoutMs}ms)`)), timeoutMs);
+            timeoutTimer = setTimeout(
+              () => reject(new Error(`連線超時 (${timeoutMs}ms)`)),
+              timeoutMs
+            );
             if (timeoutTimer.unref) {
               timeoutTimer.unref();
             }
@@ -205,7 +208,10 @@ function startConnectionKeepAlive(): void {
       }
     } catch (error) {
       isConnectionWarmed = false;
-      logger.warn("Prisma", `keep-alive ping failed: ${error instanceof Error ? error.message : error}`);
+      logger.warn(
+        "Prisma",
+        `keep-alive ping failed: ${error instanceof Error ? error.message : error}`
+      );
     } finally {
       if (timeoutTimer) {
         clearTimeout(timeoutTimer);
@@ -284,7 +290,10 @@ export async function healthCheck(): Promise<{ healthy: boolean; latencyMs: numb
       logger.error("Prisma", "連續健康檢查失敗，嘗試重新預熱連線...");
       isConnectionWarmed = false;
       // 指數退避重連
-      const backoffMs = Math.min(1000 * Math.pow(2, consecutiveFailures - MAX_CONSECUTIVE_FAILURES), 10000);
+      const backoffMs = Math.min(
+        1000 * Math.pow(2, consecutiveFailures - MAX_CONSECUTIVE_FAILURES),
+        10000
+      );
       await new Promise((resolve) => setTimeout(resolve, backoffMs));
       await warmupConnection(2, 10000);
     }
@@ -292,6 +301,5 @@ export async function healthCheck(): Promise<{ healthy: boolean; latencyMs: numb
     return { healthy: false, latencyMs };
   }
 }
-
 
 export default prisma;

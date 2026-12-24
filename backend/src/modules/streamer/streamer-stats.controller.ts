@@ -27,7 +27,9 @@ function parsePagination(rawPage: unknown, rawLimit: unknown): { page: number; l
   const limit = parseInt(getStringWithDefault(rawLimit, String(DEFAULT_PAGE_LIMIT)), 10);
   return {
     page: Number.isFinite(page) && page >= 1 ? Math.min(page, MAX_PAGE) : 1,
-    limit: Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_PAGE_LIMIT) : DEFAULT_PAGE_LIMIT,
+    limit: Number.isFinite(limit)
+      ? Math.min(Math.max(limit, 1), MAX_PAGE_LIMIT)
+      : DEFAULT_PAGE_LIMIT,
   };
 }
 
@@ -166,7 +168,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
 /**
  * 公開: 取得指定頻道的 VOD 列表（觀眾追蹤名單用）
  * GET /api/streamer/:channelId/videos
- * 
+ *
  * 使用 ViewerChannelVideo 表，此表每個 Channel 最多存 6 部最新影片，
  * 專門優化給觀眾追蹤名單使用，避免查詢實況主的完整 Video 表。
  */
@@ -223,7 +225,7 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
 /**
  * 公開: 取得指定頻道的 Clips 列表（觀眾追蹤名單用）
  * GET /api/streamer/:channelId/clips
- * 
+ *
  * 使用 ViewerChannelClip 表，此表每個 Channel 只保留觀看次數最高的 6 部剪輯，
  * 專門優化給觀眾追蹤名單使用，避免查詢實況主的完整 Clip 表。
  */
@@ -410,7 +412,9 @@ function isValidIsoTimestamp(value: string): boolean {
   return !Number.isNaN(new Date(value).getTime());
 }
 
-function buildHourlyFromSession(session: HourlySession): Array<{ timestamp: string; viewers: number }> {
+function buildHourlyFromSession(
+  session: HourlySession
+): Array<{ timestamp: string; viewers: number }> {
   // 1. 如果有真實數據 (Metrics)，優先使用
   if (session.metrics && session.metrics.length > 0) {
     return session.metrics.map((m: { timestamp: Date; viewerCount: number }) => ({

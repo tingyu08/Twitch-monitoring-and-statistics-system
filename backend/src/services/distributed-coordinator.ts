@@ -418,10 +418,7 @@ export class DistributedListenerCoordinator {
       }
       try {
         const snapshot = new Map(
-          Array.from(this.acquiredChannels).map((ch) => [
-            ch,
-            this.acquireGenerations.get(ch) ?? 0,
-          ])
+          Array.from(this.acquiredChannels).map((ch) => [ch, this.acquireGenerations.get(ch) ?? 0])
         );
         if (snapshot.size > 0) {
           const renewed = await prisma.channelListenerLock.updateMany({
@@ -462,7 +459,11 @@ export class DistributedListenerCoordinator {
               this.acquireGenerations.delete(ch);
               logger.warn("DistributedCoordinator", `Channel lock lost: ${ch}`);
               // fire-and-forget，不 await，避免與序列化 op 互等
-              try { this.onLockLost?.(ch); } catch { /* ignore */ }
+              try {
+                this.onLockLost?.(ch);
+              } catch {
+                /* ignore */
+              }
             }
           }
         }

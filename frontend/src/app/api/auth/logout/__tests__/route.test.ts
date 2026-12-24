@@ -1,11 +1,13 @@
 jest.mock("next/server", () => ({
   NextResponse: {
-    json: jest.fn((body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
-      body,
-      status: init?.status ?? 200,
-      headers: init?.headers,
-      cookies: { set: jest.fn() },
-    })),
+    json: jest.fn(
+      (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
+        body,
+        status: init?.status ?? 200,
+        headers: init?.headers,
+        cookies: { set: jest.fn() },
+      })
+    ),
   },
 }));
 

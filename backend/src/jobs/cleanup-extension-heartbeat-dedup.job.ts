@@ -8,8 +8,7 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "./job-write-guard";
 import { WriteGuardKeys } from "../constants";
 
-const CLEANUP_HEARTBEAT_DEDUP_CRON =
-  process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
+const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
 const HEARTBEAT_DEDUP_RETENTION_DAYS = Number(process.env.HEARTBEAT_DEDUP_RETENTION_DAYS || 14);
 const HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE = Math.max(
   1,
@@ -78,4 +77,3 @@ export function startCleanupExtensionHeartbeatDedupJob(): ScheduledTask {
     await cleanupExtensionHeartbeatDedupJobInstance.run();
   });
 }
-

@@ -56,9 +56,7 @@ describe("auth.ts", () => {
     });
 
     it("isViewer should return true for streamer with viewerId", () => {
-      expect(isViewer({ ...streamerUser, viewerId: "viewer-as-streamer" })).toBe(
-        true,
-      );
+      expect(isViewer({ ...streamerUser, viewerId: "viewer-as-streamer" })).toBe(true);
     });
   });
 
@@ -136,7 +134,9 @@ describe("auth.ts", () => {
     it("allows login after pending logout succeeds", async () => {
       localStorage.setItem("logout_pending", "true");
       (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true, status: 200, json: async () => ({ message: "ok" }),
+        ok: true,
+        status: 200,
+        json: async () => ({ message: "ok" }),
       } as Response);
       await expect(prepareLoginRedirect()).resolves.toBe(true);
       expect(localStorage.getItem("logout_pending")).toBeNull();
@@ -248,10 +248,7 @@ describe("auth.ts", () => {
 
       await logout();
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        { type: "BMAD_LOGOUT" },
-        window.location.origin
-      );
+      expect(postMessageSpy).toHaveBeenCalledWith({ type: "BMAD_LOGOUT" }, window.location.origin);
       // BMAD_LOGOUT 在 fetch 之前送出，後端失敗也不影響
       expect(postMessageSpy.mock.invocationCallOrder[0]).toBeLessThan(
         (global.fetch as jest.Mock).mock.invocationCallOrder[0]
@@ -264,10 +261,7 @@ describe("auth.ts", () => {
       (global.fetch as jest.Mock).mockRejectedValueOnce(new Error("Fetch failed"));
 
       await expect(logout()).rejects.toThrow("Fetch failed");
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        { type: "BMAD_LOGOUT" },
-        window.location.origin
-      );
+      expect(postMessageSpy).toHaveBeenCalledWith({ type: "BMAD_LOGOUT" }, window.location.origin);
       postMessageSpy.mockRestore();
     });
 

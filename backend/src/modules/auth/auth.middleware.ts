@@ -1,10 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import {
-  verifyAccessToken,
-  verifyRefreshToken,
-  type JWTPayload,
-  type UserRole,
-} from "./jwt.utils";
+import { verifyAccessToken, verifyRefreshToken, type JWTPayload, type UserRole } from "./jwt.utils";
 import { env } from "../../config/env";
 import { prisma } from "../../db/prisma";
 import { getViewerTokenVersion } from "../viewer/viewer-auth-snapshot.service";
@@ -71,7 +66,11 @@ async function requireAuthHandler(
   }
 }
 
-type RequireAuthMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<Response | void>;
+type RequireAuthMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => Promise<Response | void>;
 
 export function requireAuth(allowedRoles?: UserRole[]): RequireAuthMiddleware;
 export function requireAuth(

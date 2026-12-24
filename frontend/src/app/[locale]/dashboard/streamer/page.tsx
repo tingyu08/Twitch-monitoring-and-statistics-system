@@ -40,7 +40,10 @@ import type {
 } from "@/lib/api/streamer";
 
 const TimeSeriesChart = dynamic(
-  () => import("@/features/streamer-dashboard/charts/TimeSeriesChart").then((mod) => mod.TimeSeriesChart),
+  () =>
+    import("@/features/streamer-dashboard/charts/TimeSeriesChart").then(
+      (mod) => mod.TimeSeriesChart
+    ),
   { ssr: false }
 );
 
@@ -58,7 +61,8 @@ const SubscriptionTrendChart = dynamic(
 );
 
 const GameStatsChart = dynamic(
-  () => import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
+  () =>
+    import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
   { ssr: false }
 );
 
@@ -88,14 +92,8 @@ export default function StreamerDashboard() {
   const heatmap = useHeatmapData(chartRange, canFetch);
   const subscriptionTrend = useSubscriptionTrendData(chartRange, canFetch);
 
-  const {
-    preferences,
-    togglePreference,
-    showAll,
-    resetToDefault,
-    isLoaded,
-    visibleCount,
-  } = useUiPreferences();
+  const { preferences, togglePreference, showAll, resetToDefault, isLoaded, visibleCount } =
+    useUiPreferences();
 
   const visibleSectionCount = useMemo(() => {
     if (typeof visibleCount === "number") return visibleCount;
@@ -105,10 +103,7 @@ export default function StreamerDashboard() {
       "showTimeSeriesChart",
       "showHeatmapChart",
       "showSubscriptionChart",
-    ].reduce(
-      (acc, key) => (prefs[key as keyof typeof prefs] ? acc + 1 : acc),
-      0
-    );
+    ].reduce((acc, key) => (prefs[key as keyof typeof prefs] ? acc + 1 : acc), 0);
   }, [preferences, visibleCount]);
 
   const uiPrefs = useMemo(
@@ -143,7 +138,9 @@ export default function StreamerDashboard() {
       return;
     }
 
-    authLogger.warn("Dashboard role mismatch", { userId: "viewerId" in authUser ? authUser.viewerId : null });
+    authLogger.warn("Dashboard role mismatch", {
+      userId: "viewerId" in authUser ? authUser.viewerId : null,
+    });
     setError(t("dashboardNotStreamer"));
     setLoading(false);
     setTimeout(() => router.push("/"), 1500);
@@ -187,7 +184,11 @@ export default function StreamerDashboard() {
           false
         );
         mutate(`/api/streamer/heatmap/${bootstrapChartRange}`, data.heatmap, false);
-        mutate(`/api/streamer/subscription-trend/${bootstrapSubsRange}`, data.subscriptionTrend, false);
+        mutate(
+          `/api/streamer/subscription-trend/${bootstrapSubsRange}`,
+          data.subscriptionTrend,
+          false
+        );
         // 第 6 輪審查 HX：標記預填鍵，hook 掛載時跳過重驗證
         markBootstrapSeeded([
           `/api/streamer/time-series/${bootstrapChartRange}/${bootstrapGranularity}`,
@@ -240,11 +241,7 @@ export default function StreamerDashboard() {
   }
 
   return (
-    <div
-      className="min-h-screen"
-      data-testid="dashboard-container"
-      data-loaded="true"
-    >
+    <div className="min-h-screen" data-testid="dashboard-container" data-loaded="true">
       {/* Header Bar */}
       <DashboardHeader variant="streamer" />
 
@@ -296,11 +293,7 @@ export default function StreamerDashboard() {
         </section>
 
         <div className="mb-6 flex justify-end">
-          <DisplayPreferences
-            preferences={uiPrefs}
-            onToggle={togglePreference}
-            compact
-          />
+          <DisplayPreferences preferences={uiPrefs} onToggle={togglePreference} compact />
         </div>
 
         {/* Story 1.2: 開台統計總覽 */}
@@ -331,9 +324,7 @@ export default function StreamerDashboard() {
                     id="chart-granularity"
                     name="chart-granularity"
                     value={granularity}
-                    onChange={(e) =>
-                      setGranularity(e.target.value as "day" | "week")
-                    }
+                    onChange={(e) => setGranularity(e.target.value as "day" | "week")}
                     className="px-3 py-1.5 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-lg text-sm theme-text-primary"
                     data-testid="chart-granularity-select"
                   >
@@ -343,13 +334,10 @@ export default function StreamerDashboard() {
                 </div>
               </div>
 
-              {(timeSeries.isLoading || (!bootstrapLoaded && timeSeries.data.length === 0)) ? (
+              {timeSeries.isLoading || (!bootstrapLoaded && timeSeries.data.length === 0) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : timeSeries.error ? (
-                <ChartError
-                  error={timeSeries.error}
-                  onRetry={timeSeries.refresh}
-                />
+                <ChartError error={timeSeries.error} onRetry={timeSeries.refresh} />
               ) : timeSeries.data.length === 0 ? (
                 <ChartEmpty
                   emoji="📊"
@@ -361,10 +349,7 @@ export default function StreamerDashboard() {
                 />
               ) : (
                 <div data-testid="timeseries-chart">
-                  <TimeSeriesChart
-                    data={timeSeries.data}
-                    granularity={granularity}
-                  />
+                  <TimeSeriesChart data={timeSeries.data} granularity={granularity} />
                 </div>
               )}
             </div>
@@ -381,7 +366,7 @@ export default function StreamerDashboard() {
               >
                 {t("timeDistribution")}
               </h2>
-              {(heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0)) ? (
+              {heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : heatmap.error ? (
                 <ChartError error={heatmap.error} onRetry={heatmap.refresh} />
@@ -417,8 +402,7 @@ export default function StreamerDashboard() {
                 </h2>
               </div>
 
-              {subscriptionTrend.currentDataDays <
-                subscriptionTrend.minDataDays &&
+              {subscriptionTrend.currentDataDays < subscriptionTrend.minDataDays &&
                 subscriptionTrend.currentDataDays > 0 && (
                   <ChartDataLimitedBanner
                     currentDays={subscriptionTrend.currentDataDays}
@@ -426,13 +410,11 @@ export default function StreamerDashboard() {
                   />
                 )}
 
-              {(subscriptionTrend.isLoading || (!bootstrapLoaded && subscriptionTrend.data.length === 0)) ? (
+              {subscriptionTrend.isLoading ||
+              (!bootstrapLoaded && subscriptionTrend.data.length === 0) ? (
                 <ChartLoading message={t("loadingCharts")} />
               ) : subscriptionTrend.error ? (
-                <ChartError
-                  error={subscriptionTrend.error}
-                  onRetry={subscriptionTrend.refresh}
-                />
+                <ChartError error={subscriptionTrend.error} onRetry={subscriptionTrend.refresh} />
               ) : subscriptionTrend.data.length === 0 ? (
                 <ChartEmpty
                   emoji="📈"
@@ -466,9 +448,7 @@ export default function StreamerDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* 基本資料卡片 */}
           <div className="theme-card p-6 h-full">
-            <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
-              {t("accountInfo")}
-            </h2>
+            <h2 className="text-xl font-semibold mb-4 theme-text-gradient">{t("accountInfo")}</h2>
             <div className="space-y-3">
               <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
                 <span className="theme-text-secondary">{t("displayName")}</span>
@@ -476,15 +456,11 @@ export default function StreamerDashboard() {
               </div>
               <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
                 <span className="theme-text-secondary">{t("twitchId")}</span>
-                <span className="text-xs font-mono theme-text-muted">
-                  {user?.twitchUserId}
-                </span>
+                <span className="text-xs font-mono theme-text-muted">{user?.twitchUserId}</span>
               </div>
               <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
                 <span className="theme-text-secondary">{t("systemId")}</span>
-                <span className="text-xs font-mono theme-text-muted">
-                  {user?.streamerId}
-                </span>
+                <span className="text-xs font-mono theme-text-muted">{user?.streamerId}</span>
               </div>
               <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
                 <span className="theme-text-secondary">{t("channelLink")}</span>
@@ -502,18 +478,13 @@ export default function StreamerDashboard() {
 
           {/* Quick Actions Panel */}
           <div className="h-full">
-            <QuickActionsPanel
-              onManageSettings={() => setIsSettingsOpen(true)}
-            />
+            <QuickActionsPanel onManageSettings={() => setIsSettingsOpen(true)} />
           </div>
         </div>
       </div>
 
       {/* Stream Settings Editor */}
-      <StreamSettingsEditor
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-      />
+      <StreamSettingsEditor isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 }

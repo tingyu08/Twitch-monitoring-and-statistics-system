@@ -37,9 +37,7 @@ export function assertSeedTargetAllowed(
   }
 
   if (env.NODE_ENV === "production") {
-    throw new Error(
-      `NODE_ENV=production，拒絕執行 seed（目標 ${host}/${database} 會被清空）`
-    );
+    throw new Error(`NODE_ENV=production，拒絕執行 seed（目標 ${host}/${database} 會被清空）`);
   }
 
   if (SAFE_DATABASE_PATTERN.test(database)) {

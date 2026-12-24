@@ -147,4 +147,3 @@ export async function validateSingleToken(tokenId: string): Promise<{
     notFound: result.notFound,
   };
 }
-

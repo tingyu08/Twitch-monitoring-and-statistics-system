@@ -120,7 +120,11 @@ describe("ChannelVideosSection", () => {
   it("clears loading when switching back to an already loaded tab mid-flight", async () => {
     mockGetVideos.mockResolvedValueOnce({ data: [video] });
     let resolveClips!: (value: { data: never[] }) => void;
-    mockGetClips.mockReturnValueOnce(new Promise((resolve) => { resolveClips = resolve; }));
+    mockGetClips.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveClips = resolve;
+      })
+    );
 
     render(<ChannelVideosSection channelId="ch1" />);
     expect(await screen.findByText("My VOD")).toBeInTheDocument();

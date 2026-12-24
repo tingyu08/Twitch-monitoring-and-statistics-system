@@ -51,16 +51,18 @@ function runDbCheck(): Promise<void> {
         }
       })(),
       timeoutPromise,
-    ]).then(
-      (): void => undefined,
-      (error: unknown) => {
-        throw error;
-      }
-    ).finally(() => {
-      // PQ：檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
-      if (timeoutId) clearTimeout(timeoutId);
-      dbCheckInFlight = null;
-    });
+    ])
+      .then(
+        (): void => undefined,
+        (error: unknown) => {
+          throw error;
+        }
+      )
+      .finally(() => {
+        // PQ：檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
+        if (timeoutId) clearTimeout(timeoutId);
+        dbCheckInFlight = null;
+      });
   }
   return dbCheckInFlight;
 }
@@ -164,88 +166,94 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
  * 管理員（與 /api/admin/performance 相同模式）。/ 與 /ping 維持公開、
  * 不限流（deploy.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
  */
-healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, noCache, async (_req: Request, res: Response) => {
-  try {
-    // 1. 資料庫檢查
-    let dbStatus = "healthy";
+healthRoutes.get(
+  "/detailed",
+  requireAuth(["streamer"]),
+  requireAdmin,
+  noCache,
+  async (_req: Request, res: Response) => {
     try {
-      await prisma.$queryRaw`SELECT 1`;
-    } catch {
-      dbStatus = "unhealthy";
+      // 1. 資料庫檢查
+      let dbStatus = "healthy";
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+      } catch {
+        dbStatus = "unhealthy";
+      }
+
+      // 2. Twurple Chat 狀態
+      const chatStatus = twurpleChatService.getStatus();
+
+      // 3. Listener Manager 狀態
+      const listenerHealth = chatListenerManager.getHealthStatus();
+      const listenerStats = chatListenerManager.getStats();
+
+      // 4. 系統資訊
+      const memUsage = process.memoryUsage();
+
+      // 決定整體狀態
+      let overallStatus: "healthy" | "degraded" | "unhealthy" = "healthy";
+      if (dbStatus === "unhealthy" || listenerHealth.status === "unhealthy") {
+        overallStatus = "unhealthy";
+      } else if (listenerHealth.status === "degraded") {
+        overallStatus = "degraded";
+      }
+
+      // 5. 快取統計
+      const cacheStats = cacheManager.getStats();
+
+      // 記憶體警告檢查（Zeabur 免費層: 512MB）
+      const heapUsedMB = memUsage.heapUsed / 1024 / 1024;
+      const memoryWarning = heapUsedMB > 400 ? "high" : heapUsedMB > 300 ? "medium" : "normal";
+
+      res.json({
+        status: overallStatus,
+        timestamp: new Date().toISOString(),
+        components: {
+          database: {
+            status: dbStatus,
+          },
+          twitchChat: {
+            status: chatStatus.connected ? "healthy" : "unhealthy",
+            connected: chatStatus.connected,
+            channelCount: chatStatus.channelCount,
+          },
+          listenerManager: {
+            status: listenerHealth.status,
+            ...listenerStats,
+          },
+          cache: {
+            status: "healthy",
+            ...cacheStats,
+          },
+          // 第 6 輪審查 BQ：僅管理員端點列出初始化失敗的元件名稱（不含錯誤細節）。
+          startup: {
+            status: isStartupDegraded() ? "degraded" : "healthy",
+            failedComponents: getFailedStartupComponents(),
+          },
+        },
+        system: {
+          uptime: process.uptime(),
+          memory: {
+            heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024) + " MB",
+            heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024) + " MB",
+            rss: Math.round(memUsage.rss / 1024 / 1024) + " MB",
+            warning: memoryWarning,
+          },
+          nodeVersion: process.version,
+          platform: process.platform,
+          env: process.env.NODE_ENV || "development",
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        status: "error",
+        timestamp: new Date().toISOString(),
+        error: err instanceof Error ? err.message : "Unknown error",
+      });
     }
-
-    // 2. Twurple Chat 狀態
-    const chatStatus = twurpleChatService.getStatus();
-
-    // 3. Listener Manager 狀態
-    const listenerHealth = chatListenerManager.getHealthStatus();
-    const listenerStats = chatListenerManager.getStats();
-
-    // 4. 系統資訊
-    const memUsage = process.memoryUsage();
-
-    // 決定整體狀態
-    let overallStatus: "healthy" | "degraded" | "unhealthy" = "healthy";
-    if (dbStatus === "unhealthy" || listenerHealth.status === "unhealthy") {
-      overallStatus = "unhealthy";
-    } else if (listenerHealth.status === "degraded") {
-      overallStatus = "degraded";
-    }
-
-    // 5. 快取統計
-    const cacheStats = cacheManager.getStats();
-
-    // 記憶體警告檢查（Zeabur 免費層: 512MB）
-    const heapUsedMB = memUsage.heapUsed / 1024 / 1024;
-    const memoryWarning = heapUsedMB > 400 ? "high" : heapUsedMB > 300 ? "medium" : "normal";
-
-    res.json({
-      status: overallStatus,
-      timestamp: new Date().toISOString(),
-      components: {
-        database: {
-          status: dbStatus,
-        },
-        twitchChat: {
-          status: chatStatus.connected ? "healthy" : "unhealthy",
-          connected: chatStatus.connected,
-          channelCount: chatStatus.channelCount,
-        },
-        listenerManager: {
-          status: listenerHealth.status,
-          ...listenerStats,
-        },
-        cache: {
-          status: "healthy",
-          ...cacheStats,
-        },
-        // 第 6 輪審查 BQ：僅管理員端點列出初始化失敗的元件名稱（不含錯誤細節）。
-        startup: {
-          status: isStartupDegraded() ? "degraded" : "healthy",
-          failedComponents: getFailedStartupComponents(),
-        },
-      },
-      system: {
-        uptime: process.uptime(),
-        memory: {
-          heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024) + " MB",
-          heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024) + " MB",
-          rss: Math.round(memUsage.rss / 1024 / 1024) + " MB",
-          warning: memoryWarning,
-        },
-        nodeVersion: process.version,
-        platform: process.platform,
-        env: process.env.NODE_ENV || "development",
-      },
-    });
-  } catch (err) {
-    res.status(500).json({
-      status: "error",
-      timestamp: new Date().toISOString(),
-      error: err instanceof Error ? err.message : "Unknown error",
-    });
   }
-});
+);
 
 /**
  * 監聽器狀態
@@ -253,22 +261,28 @@ healthRoutes.get("/detailed", requireAuth(["streamer"]), requireAdmin, noCache, 
  *
  * 第 2 輪審查 L1：列出頻道名，僅限管理員。
  */
-healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, noCache, (_req: Request, res: Response) => {
-  const health = chatListenerManager.getHealthStatus();
-  const stats = chatListenerManager.getStats();
-  const channels = chatListenerManager.getChannels();
+healthRoutes.get(
+  "/listeners",
+  requireAuth(["streamer"]),
+  requireAdmin,
+  noCache,
+  (_req: Request, res: Response) => {
+    const health = chatListenerManager.getHealthStatus();
+    const stats = chatListenerManager.getStats();
+    const channels = chatListenerManager.getChannels();
 
-  res.json({
-    ...health,
-    stats,
-    channels: channels.map((ch) => ({
-      name: ch.channelName,
-      isLive: ch.isLive,
-      priority: ch.priority,
-      lastActivity: ch.lastActivity,
-    })),
-  });
-});
+    res.json({
+      ...health,
+      stats,
+      channels: channels.map((ch) => ({
+        name: ch.channelName,
+        isLive: ch.isLive,
+        priority: ch.priority,
+        lastActivity: ch.lastActivity,
+      })),
+    });
+  }
+);
 
 /**
  * 分佈式協調器狀態
@@ -276,27 +290,33 @@ healthRoutes.get("/listeners", requireAuth(["streamer"]), requireAdmin, noCache,
  *
  * 第 2 輪審查 L1：列出 instance ID、channel lock 與 heartbeat，僅限管理員。
  */
-healthRoutes.get("/distributed", requireAuth(["streamer"]), requireAdmin, noCache, async (_req: Request, res: Response) => {
-  const instances = await distributedCoordinator.getAllInstances();
-  const locks = await distributedCoordinator.getChannelLocks();
-  const currentInstanceId = distributedCoordinator.getInstanceId();
-  const acquiredChannels = distributedCoordinator.getAcquiredChannels();
+healthRoutes.get(
+  "/distributed",
+  requireAuth(["streamer"]),
+  requireAdmin,
+  noCache,
+  async (_req: Request, res: Response) => {
+    const instances = await distributedCoordinator.getAllInstances();
+    const locks = await distributedCoordinator.getChannelLocks();
+    const currentInstanceId = distributedCoordinator.getInstanceId();
+    const acquiredChannels = distributedCoordinator.getAcquiredChannels();
 
-  res.json({
-    enabled: process.env.ENABLE_DISTRIBUTED_MODE === "true",
-    currentInstance: {
-      id: currentInstanceId,
-      acquiredChannels: acquiredChannels.length,
-      channels: acquiredChannels,
-    },
-    allInstances: instances,
-    channelLocks: locks.map((lock) => ({
-      channelId: lock.channelId,
-      instanceId: lock.instanceId,
-      acquiredAt: lock.acquiredAt,
-      lastHeartbeat: lock.lastHeartbeat,
-    })),
-  });
-});
+    res.json({
+      enabled: process.env.ENABLE_DISTRIBUTED_MODE === "true",
+      currentInstance: {
+        id: currentInstanceId,
+        acquiredChannels: acquiredChannels.length,
+        channels: acquiredChannels,
+      },
+      allInstances: instances,
+      channelLocks: locks.map((lock) => ({
+        channelId: lock.channelId,
+        instanceId: lock.instanceId,
+        acquiredAt: lock.acquiredAt,
+        lastHeartbeat: lock.lastHeartbeat,
+      })),
+    });
+  }
+);
 
 export { healthRoutes };

@@ -13,11 +13,7 @@ import type { AuthRequest } from "../auth/auth.middleware";
  * 使用方式：
  * router.get('/revenue/overview', requireStreamer, revenueController.getOverview);
  */
-export const requireStreamer = (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): void => {
+export const requireStreamer = (req: AuthRequest, res: Response, next: NextFunction): void => {
   const streamerId = req.user?.streamerId;
 
   if (!streamerId) {

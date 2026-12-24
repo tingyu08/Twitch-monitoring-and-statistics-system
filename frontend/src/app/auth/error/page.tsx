@@ -36,11 +36,27 @@ function AuthErrorContent() {
   };
 
   const errorMessagesEn: Record<string, { title: string; description: string }> = {
-    internal_error: { title: "Internal error", description: "An internal error occurred during authentication. Please try again later." },
-    authorization_failed: { title: "Authorization failed", description: "Twitch authorization could not be completed. Please make sure you granted the required permissions." },
-    callback_exception: { title: "Callback failed", description: "An error occurred while processing the Twitch callback. Please sign in again." },
-    token_exchange_failed: { title: "Token exchange failed", description: "Could not obtain an access token. Please try signing in again." },
-    unknown: { title: "Unknown error", description: "An unknown authentication error occurred. Please try again." },
+    internal_error: {
+      title: "Internal error",
+      description: "An internal error occurred during authentication. Please try again later.",
+    },
+    authorization_failed: {
+      title: "Authorization failed",
+      description:
+        "Twitch authorization could not be completed. Please make sure you granted the required permissions.",
+    },
+    callback_exception: {
+      title: "Callback failed",
+      description: "An error occurred while processing the Twitch callback. Please sign in again.",
+    },
+    token_exchange_failed: {
+      title: "Token exchange failed",
+      description: "Could not obtain an access token. Please try signing in again.",
+    },
+    unknown: {
+      title: "Unknown error",
+      description: "An unknown authentication error occurred. Please try again.",
+    },
   };
   const messages = isEn ? errorMessagesEn : errorMessages;
   const error = messages[reason] || messages.unknown;

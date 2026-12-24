@@ -293,8 +293,7 @@ viewerApiRoutes.post(
         const options = isNew
           ? {
               isLive: true,
-              priority:
-                newJoinAttempts < LISTEN_CHANNELS_HIGH_PRIORITY_COUNT ? 10 : 1,
+              priority: newJoinAttempts < LISTEN_CHANNELS_HIGH_PRIORITY_COUNT ? 10 : 1,
             }
           : { isLive: true };
         if (isNew) {

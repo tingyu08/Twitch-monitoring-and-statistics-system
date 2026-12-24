@@ -37,7 +37,7 @@ jest.mock("../../services/twitch-helix.service", () => ({
 }));
 
 jest.mock("../../db/prisma", () => ({
-    prisma: {
+  prisma: {
     $queryRaw: jest.fn().mockResolvedValue([]),
     $executeRaw: jest.fn().mockResolvedValue(1),
     twitchToken: {
@@ -92,7 +92,6 @@ jest.mock("../../utils/logger", () => ({
 
 // Type assertion for mocked prisma (prefixed with _ to avoid unused var warning)
 const _mockPrisma = prisma as any;
-
 
 // 第 6 輪審查 NV：execute 會 scheduleSummaryRefresh 排 debounce timer 並
 // 持久化待刷新狀態；比照 NS 補 mock 與 afterAll flush，避免寫真實
@@ -186,16 +185,20 @@ describe("Story 3.6: Sync User Follows Job", () => {
       (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
 
       // Mock: Upsert Streamer (Transaction) - Dynamic return
-      (mockPrismaTransaction.streamer.upsert as jest.Mock).mockImplementation((args) => Promise.resolve({
-        id: `s_${args.where.twitchUserId}`,
-        twitchUserId: args.where.twitchUserId,
-      }));
+      (mockPrismaTransaction.streamer.upsert as jest.Mock).mockImplementation((args) =>
+        Promise.resolve({
+          id: `s_${args.where.twitchUserId}`,
+          twitchUserId: args.where.twitchUserId,
+        })
+      );
 
       // Mock: Channel creation (Transaction)
-      (mockPrismaTransaction.channel.create as jest.Mock).mockImplementation((args) => Promise.resolve({
-        ...args.data,
-        id: `ch_${args.data.twitchChannelId}`,
-      }));
+      (mockPrismaTransaction.channel.create as jest.Mock).mockImplementation((args) =>
+        Promise.resolve({
+          ...args.data,
+          id: `ch_${args.data.twitchChannelId}`,
+        })
+      );
 
       // Mock: UserFollow creation（第 6 輪審查 EV 後在 tx 內執行；
       // 前兩次 $executeRaw 是 streamer/channel batch upsert，第三次是 follow INSERT）
@@ -243,19 +246,23 @@ describe("Story 3.6: Sync User Follows Job", () => {
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
       // Channel already exists (Batch Fetch)
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue([{
-        id: "existing-ch1",
-        twitchChannelId: "ext1",
-        channelName: "existing_channel",
-        source: "external",
-        isMonitored: true,
-      }]);
-      
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "existing-ch1",
+          twitchChannelId: "ext1",
+          channelName: "existing_channel",
+          source: "external",
+          isMonitored: true,
+        },
+      ]);
+
       // Streamer exists
-      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{
-        id: "s_ext1",
-        twitchUserId: "ext1"
-      }]);
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "s_ext1",
+          twitchUserId: "ext1",
+        },
+      ]);
 
       // Mock: UserFollow upsert
       (prisma.userFollow.upsert as jest.Mock).mockResolvedValue({ id: "uf1" });
@@ -348,8 +355,7 @@ describe("Story 3.6: Sync User Follows Job", () => {
       // 第 6 輪審查 EB：關閉 session 時以 stream_metrics 真平均回寫 avgViewers
       expect(mockPrismaTransaction.$executeRaw).toHaveBeenCalled();
       const rawArg = mockPrismaTransaction.$executeRaw.mock.calls[0][0] as
-        | { strings?: string[]; sql?: string }
-        | string[];
+        { strings?: string[]; sql?: string } | string[];
       const sqlText = Array.isArray(rawArg)
         ? rawArg.join("?")
         : (rawArg.strings?.join("?") ?? rawArg.sql ?? "");
@@ -387,17 +393,21 @@ describe("Story 3.6: Sync User Follows Job", () => {
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
       // Channel exists but is inactive (Batch Fetch)
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue([{
-        id: "inactive-ch1",
-        twitchChannelId: "inactive-ch",
-        isMonitored: false,
-        source: "external",
-      }]);
-      
-      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{
-        id: "s_inactive",
-        twitchUserId: "inactive-ch"
-      }]);
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "inactive-ch1",
+          twitchChannelId: "inactive-ch",
+          isMonitored: false,
+          source: "external",
+        },
+      ]);
+
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "s_inactive",
+          twitchUserId: "inactive-ch",
+        },
+      ]);
 
       (mockPrismaTransaction.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
       (prisma.userFollow.upsert as jest.Mock).mockResolvedValue({ id: "uf1" });
@@ -478,18 +488,22 @@ describe("Story 3.6: Sync User Follows Job", () => {
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
 
       // Batch Fetch: Channel exists
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue([{
-        id: "shared-ch1",
-        twitchChannelId: "shared-ch",
-        channelName: "shared_channel",
-        source: "external",
-        isMonitored: true,
-      }]);
-      
-      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{
-        id: "s_shared",
-        twitchUserId: "shared-ch"
-      }]);
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "shared-ch1",
+          twitchChannelId: "shared-ch",
+          channelName: "shared_channel",
+          source: "external",
+          isMonitored: true,
+        },
+      ]);
+
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "s_shared",
+          twitchUserId: "shared-ch",
+        },
+      ]);
 
       // Mock: UserFollow upsert for each user
       (prisma.userFollow.upsert as jest.Mock).mockResolvedValue({ id: "uf1" });

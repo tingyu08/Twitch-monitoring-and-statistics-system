@@ -74,8 +74,9 @@ export class TwurpleVideoService {
     if (videos.length === 0) return;
 
     const rows = Prisma.join(
-      videos.map((video) =>
-        Prisma.sql`(
+      videos.map(
+        (video) =>
+          Prisma.sql`(
           ${randomUUID()},
           ${video.id},
           ${streamerId},
@@ -154,8 +155,9 @@ export class TwurpleVideoService {
     if (clips.length === 0) return;
 
     const rows = Prisma.join(
-      clips.map((clip) =>
-        Prisma.sql`(
+      clips.map(
+        (clip) =>
+          Prisma.sql`(
           ${randomUUID()},
           ${clip.id},
           ${streamerId},
@@ -223,8 +225,9 @@ export class TwurpleVideoService {
 
     const syncedAt = new Date();
     const rows = Prisma.join(
-      videos.map((video) =>
-        Prisma.sql`(
+      videos.map(
+        (video) =>
+          Prisma.sql`(
           ${randomUUID()},
           ${video.twitchVideoId},
           ${channelId},
@@ -284,8 +287,9 @@ export class TwurpleVideoService {
 
     const syncedAt = new Date();
     const rows = Prisma.join(
-      clips.map((clip) =>
-        Prisma.sql`(
+      clips.map(
+        (clip) =>
+          Prisma.sql`(
           ${randomUUID()},
           ${clip.twitchClipId},
           ${channelId},
@@ -486,7 +490,11 @@ export class TwurpleVideoService {
       }
     } catch (error) {
       // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
-      logger.error("TwitchVideo", `Failed to sync videos (streamerId=${hashLogId(streamerId)})`, error);
+      logger.error(
+        "TwitchVideo",
+        `Failed to sync videos (streamerId=${hashLogId(streamerId)})`,
+        error
+      );
       // 第 6 輪審查 LR：往外丟讓 job 統計失敗，不再假成功（頁面呼叫端自行 catch）
       throw error;
     }
@@ -558,7 +566,9 @@ export class TwurpleVideoService {
           })
         );
 
-        const incomingIds = incomingVideos.map((video: { twitchVideoId: string }) => video.twitchVideoId);
+        const incomingIds = incomingVideos.map(
+          (video: { twitchVideoId: string }) => video.twitchVideoId
+        );
 
         await retryDatabaseOperation(() =>
           prisma.viewerChannelVideo.deleteMany({
@@ -737,7 +747,11 @@ export class TwurpleVideoService {
       }
     } catch (error) {
       // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
-      logger.error("TwitchVideo", `Failed to sync clips (streamerId=${hashLogId(streamerId)})`, error);
+      logger.error(
+        "TwitchVideo",
+        `Failed to sync clips (streamerId=${hashLogId(streamerId)})`,
+        error
+      );
       throw error;
     }
   }
@@ -817,7 +831,9 @@ export class TwurpleVideoService {
           })
         );
 
-        const incomingIds = incomingClips.map((clip: { twitchClipId: string }) => clip.twitchClipId);
+        const incomingIds = incomingClips.map(
+          (clip: { twitchClipId: string }) => clip.twitchClipId
+        );
 
         await retryDatabaseOperation(() =>
           prisma.viewerChannelClip.deleteMany({

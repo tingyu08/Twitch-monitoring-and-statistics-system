@@ -11,14 +11,16 @@ jest.mock("../../utils/logger", () => ({
 
 const SECRET = "test-eventsub-secret";
 
-const makeReqResNext = (overrides: Partial<{
-  messageId: string;
-  timestamp: string;
-  signature: string;
-  messageType: string;
-  rawBody: string;
-  body: unknown;
-}> = {}) => {
+const makeReqResNext = (
+  overrides: Partial<{
+    messageId: string;
+    timestamp: string;
+    signature: string;
+    messageType: string;
+    rawBody: string;
+    body: unknown;
+  }> = {}
+) => {
   const messageId = overrides.messageId ?? "msg-123";
   const timestamp = overrides.timestamp ?? new Date().toISOString();
   const rawBody = overrides.rawBody ?? '{"event":"test"}';
@@ -48,7 +50,13 @@ const makeReqResNext = (overrides: Partial<{
 };
 
 function computeValidSignature(messageId: string, timestamp: string, body: string): string {
-  return "sha256=" + crypto.createHmac("sha256", SECRET).update(messageId + timestamp + body).digest("hex");
+  return (
+    "sha256=" +
+    crypto
+      .createHmac("sha256", SECRET)
+      .update(messageId + timestamp + body)
+      .digest("hex")
+  );
 }
 
 describe("verifyEventSubSignature", () => {

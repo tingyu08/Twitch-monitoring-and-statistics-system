@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import React from 'react';
+import { render, screen, waitFor } from "@testing-library/react";
+import React from "react";
 
 const mockPush = jest.fn();
 const mockPrefetch = jest.fn();
@@ -7,33 +7,33 @@ const mockRouter = { push: mockPush, prefetch: mockPrefetch };
 
 const mockLogout = jest.fn();
 const mockAuthUser = {
-  displayName: 'Test Streamer',
-  avatarUrl: '',
-  twitchUserId: '123',
-  streamerId: 'abc',
-  channelUrl: 'https://twitch.tv/test',
-  role: 'streamer' as const,
+  displayName: "Test Streamer",
+  avatarUrl: "",
+  twitchUserId: "123",
+  streamerId: "abc",
+  channelUrl: "https://twitch.tv/test",
+  role: "streamer" as const,
 };
 
-jest.mock('next/navigation', () => ({
+jest.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
-  usePathname: () => '/en/dashboard/streamer',
-  useParams: () => ({ locale: 'en' }),
+  usePathname: () => "/en/dashboard/streamer",
+  useParams: () => ({ locale: "en" }),
 }));
 
-jest.mock('@/lib/api/auth', () => ({
+jest.mock("@/lib/api/auth", () => ({
   getMe: jest.fn().mockResolvedValue({
-    displayName: 'Test Streamer',
-    avatarUrl: '',
-    twitchUserId: '123',
-    streamerId: 'abc',
-    channelUrl: 'https://twitch.tv/test',
-    role: 'streamer',
+    displayName: "Test Streamer",
+    avatarUrl: "",
+    twitchUserId: "123",
+    streamerId: "abc",
+    channelUrl: "https://twitch.tv/test",
+    role: "streamer",
   }),
-  isStreamer: (user: { role?: string }) => user?.role === 'streamer',
+  isStreamer: (user: { role?: string }) => user?.role === "streamer",
 }));
 
-jest.mock('@/features/auth/AuthContext', () => ({
+jest.mock("@/features/auth/AuthContext", () => ({
   useAuthSession: () => ({
     logout: mockLogout,
     loading: false,
@@ -41,9 +41,15 @@ jest.mock('@/features/auth/AuthContext', () => ({
   }),
 }));
 
-jest.mock('@/features/streamer-dashboard/hooks/useChartData', () => ({
+jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
   useTimeSeriesData: () => ({ data: [], isLoading: false, error: null, refresh: jest.fn() }),
-  useHeatmapData: () => ({ data: [], isLoading: false, error: null, refresh: jest.fn(), maxValue: 0 }),
+  useHeatmapData: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refresh: jest.fn(),
+    maxValue: 0,
+  }),
   useSubscriptionTrendData: () => ({
     data: [],
     isLoading: false,
@@ -55,7 +61,7 @@ jest.mock('@/features/streamer-dashboard/hooks/useChartData', () => ({
   }),
 }));
 
-jest.mock('@/features/streamer-dashboard/charts/ChartStates', () => ({
+jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
   ChartLoading: () => <div>loading</div>,
   ChartError: () => <div>error</div>,
   ChartEmpty: () => <div>empty</div>,
@@ -63,23 +69,23 @@ jest.mock('@/features/streamer-dashboard/charts/ChartStates', () => ({
 }));
 
 const mockUseUiPreferences = jest.fn();
-jest.mock('@/features/streamer-dashboard/hooks/useUiPreferences', () => ({
+jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
   useUiPreferences: () => mockUseUiPreferences(),
   PREFERENCE_ITEMS: [
-    { key: 'showSummaryCards', icon: '📊' },
-    { key: 'showTimeSeriesChart', icon: '📈' },
-    { key: 'showHeatmapChart', icon: '🔥' },
-    { key: 'showSubscriptionChart', icon: '⭐' },
+    { key: "showSummaryCards", icon: "📊" },
+    { key: "showTimeSeriesChart", icon: "📈" },
+    { key: "showHeatmapChart", icon: "🔥" },
+    { key: "showSubscriptionChart", icon: "⭐" },
   ],
 }));
 
-jest.mock('@/lib/logger', () => ({
+jest.mock("@/lib/logger", () => ({
   authLogger: { error: jest.fn(), warn: jest.fn() },
 }));
 
-import StreamerDashboard from '../page';
+import StreamerDashboard from "../page";
 
-describe('StreamerDashboard - preferences gating', () => {
+describe("StreamerDashboard - preferences gating", () => {
   beforeEach(() => {
     mockUseUiPreferences.mockReturnValue({
       preferences: {
@@ -96,17 +102,17 @@ describe('StreamerDashboard - preferences gating', () => {
     });
   });
 
-  it('should hide all dashboard sections when preferences are all false', async () => {
+  it("should hide all dashboard sections when preferences are all false", async () => {
     render(<StreamerDashboard />);
 
     await waitFor(() => {
-      expect(screen.getByTestId('dashboard-header')).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-header")).toBeInTheDocument();
     });
 
-    expect(screen.queryByTestId('summary-section')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('timeseries-section')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('heatmap-section')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('subscription-section')).not.toBeInTheDocument();
-    expect(screen.getByText('allHidden')).toBeInTheDocument();
+    expect(screen.queryByTestId("summary-section")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("timeseries-section")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("heatmap-section")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("subscription-section")).not.toBeInTheDocument();
+    expect(screen.getByText("allHidden")).toBeInTheDocument();
   });
 });

@@ -204,7 +204,16 @@ describe("RevenueController", () => {
   // -------------------------------------------------------------------------
   describe("getSubscriptionStats", () => {
     it("returns service result with default days=30", async () => {
-      const mockStats = [{ date: "2025-01-01", tier1Count: 5, tier2Count: 1, tier3Count: 0, totalSubscribers: 6, estimatedRevenue: 30 }];
+      const mockStats = [
+        {
+          date: "2025-01-01",
+          tier1Count: 5,
+          tier2Count: 1,
+          tier3Count: 0,
+          totalSubscribers: 6,
+          estimatedRevenue: 30,
+        },
+      ];
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue(mockStats);
 
       const req = makeReq();
@@ -216,7 +225,16 @@ describe("RevenueController", () => {
     });
 
     it("returns service result with custom days from query param", async () => {
-      const mockStats = [{ date: "2025-01-01", tier1Count: 3, tier2Count: 0, tier3Count: 0, totalSubscribers: 3, estimatedRevenue: 15 }];
+      const mockStats = [
+        {
+          date: "2025-01-01",
+          tier1Count: 3,
+          tier2Count: 0,
+          tier3Count: 0,
+          totalSubscribers: 3,
+          estimatedRevenue: 15,
+        },
+      ];
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue(mockStats);
 
       const req = makeReq({ query: { days: "60" } });
@@ -278,7 +296,9 @@ describe("RevenueController", () => {
   // -------------------------------------------------------------------------
   describe("getBitsStats", () => {
     it("returns service result", async () => {
-      const mockStats = [{ date: "2025-01-01", totalBits: 500, estimatedRevenue: 5, eventCount: 3 }];
+      const mockStats = [
+        { date: "2025-01-01", totalBits: 500, estimatedRevenue: 5, eventCount: 3 },
+      ];
       (revenueService.getBitsStats as jest.Mock).mockResolvedValue(mockStats);
 
       const req = makeReq();
@@ -398,7 +418,9 @@ describe("RevenueController", () => {
 
     it("returns 504 when sync times out", async () => {
       jest.useFakeTimers();
-      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(() => new Promise(() => {}));
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(
+        () => new Promise(() => {})
+      );
 
       const req = makeReq();
       const res = makeRes();
@@ -418,7 +440,9 @@ describe("RevenueController", () => {
     // 第 6 輪審查 OZ：service 的 SYNC_TIMEOUT 帶後綴也要回 504
     it("returns 504 when service throws SYNC_TIMEOUT with suffix (OZ)", async () => {
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved 100 subscriptions before timeout.")
+        new Error(
+          "SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved 100 subscriptions before timeout."
+        )
       );
       const req = makeReq();
       const res = makeRes();
@@ -443,7 +467,10 @@ describe("RevenueController", () => {
       jest.useFakeTimers();
       let resolveSync: () => void = () => {};
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(
-        () => new Promise<void>((resolve) => { resolveSync = resolve; })
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSync = resolve;
+          })
       );
 
       const req = makeReq();
@@ -469,7 +496,10 @@ describe("RevenueController", () => {
       jest.useFakeTimers();
       let rejectSync: (error: Error) => void = () => {};
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockImplementation(
-        () => new Promise<void>((_resolve, reject) => { rejectSync = reject; })
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectSync = reject;
+          })
       );
 
       const req = makeReq();
@@ -520,14 +550,18 @@ describe("RevenueController", () => {
     });
 
     it("returns 403 when permission is denied", async () => {
-      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(new Error("Permission denied: missing scope"));
+      (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+        new Error("Permission denied: missing scope")
+      );
 
       const req = makeReq();
       const res = makeRes();
       await revenueController.syncSubscriptions(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Permission denied" }));
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: "Permission denied" })
+      );
     });
 
     it("returns 507 for subscription limit errors", async () => {
@@ -704,7 +738,9 @@ describe("RevenueController", () => {
     it("includes pdf error details in development", async () => {
       const prevNodeEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = "development";
-      (revenueService.getSubscriptionStats as jest.Mock).mockRejectedValue(new Error("pdf dev failed"));
+      (revenueService.getSubscriptionStats as jest.Mock).mockRejectedValue(
+        new Error("pdf dev failed")
+      );
 
       const req = makeReq({ query: { format: "pdf", days: "30" } });
       const res = makeRes();
@@ -767,8 +803,12 @@ describe("RevenueController", () => {
       expect(res.write).toHaveBeenCalledWith(
         "Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n"
       );
-      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-01,3,1,0,4,20.00,250,2.50"));
-      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-03,0,0,0,0,0.00,100,1.00"));
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining("2025-01-01,3,1,0,4,20.00,250,2.50")
+      );
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining("2025-01-03,0,0,0,0,0.00,100,1.00")
+      );
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 
@@ -776,7 +816,11 @@ describe("RevenueController", () => {
     it("accumulates bits rows sharing the same date (HT/HN)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { date: "2025-01-01", totalBits: BigInt(250), eventCount: BigInt(2) },
-        { date: new Date("2025-01-01T00:00:00.000Z"), totalBits: BigInt(50), eventCount: BigInt(1) },
+        {
+          date: new Date("2025-01-01T00:00:00.000Z"),
+          totalBits: BigInt(50),
+          eventCount: BigInt(1),
+        },
       ]);
       (prisma as any).subscriptionSnapshot = {
         findMany: jest.fn().mockResolvedValue([]),
@@ -817,8 +861,12 @@ describe("RevenueController", () => {
       const res = makeRes();
       await (revenueController as any).streamCsvExport(res, "streamer1", 7);
 
-      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-04,1,0,0,1,0.00,0,0.00"));
-      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-02,0,0,0,0,0.00,0,0.00"));
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining("2025-01-04,1,0,0,1,0.00,0,0.00")
+      );
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining("2025-01-02,0,0,0,0,0.00,0,0.00")
+      );
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 

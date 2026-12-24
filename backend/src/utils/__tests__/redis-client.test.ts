@@ -110,7 +110,10 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
   });
 
   it("redisAcquireLock returns false", async () => {
-    expect(await rc.redisAcquireLock("key", "token", 1000)).toEqual({ state: "unavailable", lockKey: null });
+    expect(await rc.redisAcquireLock("key", "token", 1000)).toEqual({
+      state: "unavailable",
+      lockKey: null,
+    });
   });
 
   it("redisReleaseLock is a no-op", async () => {
@@ -256,7 +259,12 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
       zcount: jest.fn().mockReturnThis(),
-      exec: jest.fn().mockResolvedValue([[null, "3"], [null, 0], [null, 0], [null, 0]]),
+      exec: jest.fn().mockResolvedValue([
+        [null, "3"],
+        [null, 0],
+        [null, 0],
+        [null, 0],
+      ]),
     }));
     await expect(rc.redisGetTagVersions(["viewer:v1", "viewer:v2"])).resolves.toEqual([3, 0]);
   });
@@ -267,7 +275,10 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
       zcount: jest.fn().mockReturnThis(),
-      exec: jest.fn().mockResolvedValue([[null, "4"], [null, 1]]),
+      exec: jest.fn().mockResolvedValue([
+        [null, "4"],
+        [null, 1],
+      ]),
     }));
     await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
   });
@@ -411,7 +422,12 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
 
     await rc.redisSetJsonRaw("state", { a: 1 }, 60);
-    expect(client.set).toHaveBeenLastCalledWith("bmad:cache:raw:state", expect.any(String), "EX", 60);
+    expect(client.set).toHaveBeenLastCalledWith(
+      "bmad:cache:raw:state",
+      expect.any(String),
+      "EX",
+      60
+    );
     await rc.redisGetJsonRaw("state");
     expect(client.get).toHaveBeenLastCalledWith("bmad:cache:raw:state");
   });
@@ -432,7 +448,6 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g8:k", expect.any(String), "EX", 30);
   });
-
 });
 
 describe("redis-client – connection failure fallback", () => {
@@ -588,7 +603,10 @@ describe("redis-client – error handling paths", () => {
   });
 
   it("redisAcquireLock returns unavailable on error", async () => {
-    expect(await rc.redisAcquireLock("k", "t", 100)).toEqual({ state: "unavailable", lockKey: null });
+    expect(await rc.redisAcquireLock("k", "t", 100)).toEqual({
+      state: "unavailable",
+      lockKey: null,
+    });
   });
 
   it("redisReleaseLock handles error gracefully", async () => {
@@ -824,10 +842,7 @@ describe("redis-client – generation adopt gate", () => {
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
-      incr: jest
-        .fn()
-        .mockRejectedValueOnce(new Error("READONLY"))
-        .mockResolvedValue(7),
+      incr: jest.fn().mockRejectedValueOnce(new Error("READONLY")).mockResolvedValue(7),
       incrby: jest.fn().mockResolvedValue(8),
     };
     jest.mock("ioredis", () => ({

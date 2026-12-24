@@ -2,14 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
-import {
-  format,
-  subDays,
-  addDays,
-  startOfDay,
-  isBefore,
-  differenceInCalendarDays,
-} from "date-fns";
+import { format, subDays, addDays, startOfDay, isBefore, differenceInCalendarDays } from "date-fns";
 import { zhTW, enUS } from "date-fns/locale";
 import { useTranslations, useLocale } from "next-intl";
 import "react-day-picker/dist/style.css";

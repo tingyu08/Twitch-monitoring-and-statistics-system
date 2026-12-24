@@ -13,7 +13,9 @@ function toMb(bytes: number): number {
 }
 
 async function getTopChannels(limit: number): Promise<ChannelRow[]> {
-  const rows = await prisma.$queryRaw<Array<{ channelId: string; cnt: number | string }>>(Prisma.sql`
+  const rows = await prisma.$queryRaw<
+    Array<{ channelId: string; cnt: number | string }>
+  >(Prisma.sql`
     SELECT "channelId", COUNT(*) AS cnt
     FROM viewer_channel_lifetime_stats
     GROUP BY "channelId"
@@ -58,7 +60,9 @@ async function main(): Promise<void> {
 
   const worstDeltaMb = toMb(worstDelta);
   const passed = worstDeltaMb <= maxAllowedDeltaMb;
-  console.log(`\nworstDelta=${worstDeltaMb}MB, threshold=${maxAllowedDeltaMb}MB, passed=${passed}\n`);
+  console.log(
+    `\nworstDelta=${worstDeltaMb}MB, threshold=${maxAllowedDeltaMb}MB, passed=${passed}\n`
+  );
 
   if (!passed) {
     process.exitCode = 1;

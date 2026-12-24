@@ -83,10 +83,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("recalculates and upserts when allowOverwrite is true", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:10:00.000Z") },
@@ -121,10 +123,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("uses GREATEST when a clear marker exists today (SJ)", async () => {
     const txMock = setupTxMock();
     txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
     ]);
@@ -169,10 +173,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("clips final session end time by stream end", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T09:20:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T09:20:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:05:00.000Z") },
       { timestamp: new Date("2026-02-26T09:06:00.000Z") },
@@ -201,19 +207,17 @@ describe("watch-time.service updateViewerWatchTime", () => {
       updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
     ).resolves.toBe(false);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "WatchTime",
-      "更新觀看時數失敗",
-      expect.any(Error)
-    );
+    expect(logger.error).toHaveBeenCalledWith("WatchTime", "更新觀看時數失敗", expect.any(Error));
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("clips split-session previous end by stream end", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T08:00:00.000Z"),
-      endedAt: new Date("2026-02-26T09:20:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T08:00:00.000Z"),
+        endedAt: new Date("2026-02-26T09:20:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:00:00.000Z") },
       { timestamp: new Date("2026-02-26T09:40:00.000Z") },
@@ -232,10 +236,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("clips split-session next start by stream start", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T10:00:00.000Z"),
-      endedAt: null,
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T10:00:00.000Z"),
+        endedAt: null,
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:00:00.000Z") },
       { timestamp: new Date("2026-02-26T09:40:00.000Z") },
@@ -261,8 +267,14 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("counts the second stream on the same day (#10)", async () => {
     // 舊程式只取當日第一場，第二場的訊息會被第一場的 endedAt 壓到 0
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T09:00:00.000Z"), endedAt: new Date("2026-02-26T10:00:00.000Z") },
-      { startedAt: new Date("2026-02-26T14:00:00.000Z"), endedAt: new Date("2026-02-26T15:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T10:00:00.000Z"),
+      },
+      {
+        startedAt: new Date("2026-02-26T14:00:00.000Z"),
+        endedAt: new Date("2026-02-26T15:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T09:30:00.000Z") },
@@ -284,7 +296,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("counts cross-midnight stream messages on the next day (#10)", async () => {
     const nextDay = new Date("2026-02-27T10:00:00.000Z");
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T23:00:00.000Z"), endedAt: new Date("2026-02-27T01:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T23:00:00.000Z"),
+        endedAt: new Date("2026-02-27T01:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-27T00:02:00.000Z") },
@@ -316,7 +331,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("clamps a segment ending after midnight to the day boundary (#10)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T23:00:00.000Z"), endedAt: new Date("2026-02-27T01:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T23:00:00.000Z"),
+        endedAt: new Date("2026-02-27T01:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T23:55:00.000Z") },
@@ -336,7 +354,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("counts post-stream chat as ~0 by clamping to the previous session end (#10)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T20:00:00.000Z"),
+        endedAt: new Date("2026-02-26T22:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T22:03:00.000Z") },
@@ -356,7 +377,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("clamps pre-stream chat to the first session start (#10)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T20:00:00.000Z"),
+        endedAt: new Date("2026-02-26T22:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T19:50:00.000Z") },
@@ -375,7 +399,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       // 殘留未關閉的舊場（endedAt 一直是 null）
       { startedAt: new Date("2026-02-25T20:00:00.000Z"), endedAt: null },
-      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T20:45:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T20:00:00.000Z"),
+        endedAt: new Date("2026-02-26T20:45:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T20:30:00.000Z") },
@@ -397,8 +424,14 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("uses the last message's session for a segment spanning two sessions (#10)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T20:00:00.000Z"), endedAt: new Date("2026-02-26T21:00:00.000Z") },
-      { startedAt: new Date("2026-02-26T21:05:00.000Z"), endedAt: new Date("2026-02-26T22:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T20:00:00.000Z"),
+        endedAt: new Date("2026-02-26T21:00:00.000Z"),
+      },
+      {
+        startedAt: new Date("2026-02-26T21:05:00.000Z"),
+        endedAt: new Date("2026-02-26T22:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T20:58:00.000Z") },
@@ -422,10 +455,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("does not double-count overlap when the message gap is 10-15 minutes (BM N1)", async () => {
     // 第 6 輪審查 BM：舊算法第一段 09:55->10:10，第二段 10:07->10:22，
     // 10:07~10:10 重疊被算兩次（1800 秒）。修正後第二段起點取前段終點 10:10。
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:12:00.000Z") },
@@ -464,8 +499,14 @@ describe("watch-time.service updateViewerWatchTime", () => {
     // 前段終點被 A 場 endedAt clamp 到 10:08；新段起點 clamp 到 B 場開始 10:09，
     // max 取 10:09，不會把兩場之間的下線空檔補進來。
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
-      { startedAt: new Date("2026-02-26T09:00:00.000Z"), endedAt: new Date("2026-02-26T10:08:00.000Z") },
-      { startedAt: new Date("2026-02-26T10:09:00.000Z"), endedAt: new Date("2026-02-26T12:00:00.000Z") },
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T10:08:00.000Z"),
+      },
+      {
+        startedAt: new Date("2026-02-26T10:09:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
     ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
@@ -485,10 +526,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("does not overwrite extension-sourced rows (H2)", async () => {
     // 第 2 輪審查 H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
     // raw upsert 帶 WHERE source <> 'extension'。
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:10:00.000Z") },
@@ -513,10 +556,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([{
-      startedAt: new Date("2026-02-26T09:00:00.000Z"),
-      endedAt: new Date("2026-02-26T12:00:00.000Z"),
-    }]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
       { timestamp: new Date("2026-02-26T10:00:00.000Z") },
       { timestamp: new Date("2026-02-26T10:10:00.000Z") },

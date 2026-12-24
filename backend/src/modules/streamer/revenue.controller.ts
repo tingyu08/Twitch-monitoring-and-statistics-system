@@ -62,7 +62,10 @@ export class RevenueController {
         timeoutId.unref?.();
       });
 
-      const overview = await Promise.race([revenueService.getRevenueOverview(streamerId), timeoutPromise]).finally(() => {
+      const overview = await Promise.race([
+        revenueService.getRevenueOverview(streamerId),
+        timeoutPromise,
+      ]).finally(() => {
         if (timeoutId) {
           clearTimeout(timeoutId);
         }
@@ -105,7 +108,10 @@ export class RevenueController {
         timeoutId.unref?.();
       });
 
-      const stats = await Promise.race([revenueService.getSubscriptionStats(streamerId, days), timeoutPromise]).finally(() => {
+      const stats = await Promise.race([
+        revenueService.getSubscriptionStats(streamerId, days),
+        timeoutPromise,
+      ]).finally(() => {
         if (timeoutId) {
           clearTimeout(timeoutId);
         }
@@ -148,7 +154,10 @@ export class RevenueController {
         timeoutId.unref?.();
       });
 
-      const stats = await Promise.race([revenueService.getBitsStats(streamerId, days), timeoutPromise]).finally(() => {
+      const stats = await Promise.race([
+        revenueService.getBitsStats(streamerId, days),
+        timeoutPromise,
+      ]).finally(() => {
         if (timeoutId) {
           clearTimeout(timeoutId);
         }
@@ -576,8 +585,14 @@ export class RevenueController {
       doc.fontSize(9).font("Helvetica");
       for (const stat of subscriptionStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
         writeRow(
-          [stat.date, String(stat.tier1Count), String(stat.tier2Count), String(stat.tier3Count),
-           String(stat.totalSubscribers), `$${stat.estimatedRevenue.toFixed(2)}`],
+          [
+            stat.date,
+            String(stat.tier1Count),
+            String(stat.tier2Count),
+            String(stat.tier3Count),
+            String(stat.totalSubscribers),
+            `$${stat.estimatedRevenue.toFixed(2)}`,
+          ],
           subWidths
         );
       }
@@ -601,8 +616,12 @@ export class RevenueController {
       doc.fontSize(9).font("Helvetica");
       for (const stat of bitsStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
         writeRow(
-          [stat.date, String(stat.totalBits), String(stat.eventCount),
-           `$${stat.estimatedRevenue.toFixed(2)}`],
+          [
+            stat.date,
+            String(stat.totalBits),
+            String(stat.eventCount),
+            `$${stat.estimatedRevenue.toFixed(2)}`,
+          ],
           bitsWidths
         );
       }

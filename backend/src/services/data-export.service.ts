@@ -219,10 +219,7 @@ export class DataExportService {
    *   又被重試改回 completed，或 failed 讓出位置後重複建立匯出）。直接呼叫
    *   （無佇列重試）時預設為 true。
    */
-  async processExportJob(
-    jobId: string,
-    options: { isFinalAttempt?: boolean } = {}
-  ): Promise<void> {
+  async processExportJob(jobId: string, options: { isFinalAttempt?: boolean } = {}): Promise<void> {
     const isFinalAttempt = options.isFinalAttempt ?? true;
     const job = await prisma.exportJob.findUnique({ where: { id: jobId } });
 
@@ -275,10 +272,7 @@ export class DataExportService {
         if (downloadPath) {
           await unlinkBestEffort(downloadPath);
         }
-        logger.warn(
-          "DataExport",
-          `匯出工作 ${job.id} 在產生期間被刪除，已清除剛產生的檔案`
-        );
+        logger.warn("DataExport", `匯出工作 ${job.id} 在產生期間被刪除，已清除剛產生的檔案`);
         return;
       }
 
@@ -509,51 +503,54 @@ export class DataExportService {
     const jsonPath = path.join(exportDir, "json", "lifetime-stats.json");
     const jsonStream = this.createExportWriteStream(jsonPath);
     try {
-    await this.writeLine(jsonStream, "[\n");
+      await this.writeLine(jsonStream, "[\n");
 
-    let isFirst = true;
-    let cursorId: string | undefined;
+      let isFirst = true;
+      let cursorId: string | undefined;
 
-    while (true) {
-      const batch = await prisma.viewerChannelLifetimeStats.findMany({
-        where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
-        include: { channel: { select: { channelName: true } } },
-        orderBy: { id: "asc" },
-        take: 200,
-      });
+      while (true) {
+        const batch = await prisma.viewerChannelLifetimeStats.findMany({
+          where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
+          include: { channel: { select: { channelName: true } } },
+          orderBy: { id: "asc" },
+          take: 200,
+        });
 
-      if (batch.length === 0) {
-        break;
+        if (batch.length === 0) {
+          break;
+        }
+
+        for (const stat of batch) {
+          const row = {
+            channelName: stat.channel?.channelName,
+            totalWatchTimeMinutes: stat.totalWatchTimeMinutes,
+            totalSessions: stat.totalSessions,
+            totalMessages: stat.totalMessages,
+            totalChatMessages: stat.totalChatMessages,
+            totalSubscriptions: stat.totalSubscriptions,
+            totalCheers: stat.totalCheers,
+            totalBits: stat.totalBits,
+            trackingDays: stat.trackingDays,
+            longestStreakDays: stat.longestStreakDays,
+            firstWatchedAt: stat.firstWatchedAt,
+            lastWatchedAt: stat.lastWatchedAt,
+          };
+
+          await this.writeLine(
+            jsonStream,
+            `${isFirst ? "" : ",\n"}${JSON.stringify(row, null, 2)}`
+          );
+          isFirst = false;
+        }
+
+        cursorId = batch[batch.length - 1]?.id;
+        if (batch.length < 200) {
+          break;
+        }
       }
 
-      for (const stat of batch) {
-        const row = {
-          channelName: stat.channel?.channelName,
-          totalWatchTimeMinutes: stat.totalWatchTimeMinutes,
-          totalSessions: stat.totalSessions,
-          totalMessages: stat.totalMessages,
-          totalChatMessages: stat.totalChatMessages,
-          totalSubscriptions: stat.totalSubscriptions,
-          totalCheers: stat.totalCheers,
-          totalBits: stat.totalBits,
-          trackingDays: stat.trackingDays,
-          longestStreakDays: stat.longestStreakDays,
-          firstWatchedAt: stat.firstWatchedAt,
-          lastWatchedAt: stat.lastWatchedAt,
-        };
-
-        await this.writeLine(jsonStream, `${isFirst ? "" : ",\n"}${JSON.stringify(row, null, 2)}`);
-        isFirst = false;
-      }
-
-      cursorId = batch[batch.length - 1]?.id;
-      if (batch.length < 200) {
-        break;
-      }
-    }
-
-    await this.writeLine(jsonStream, "\n]\n");
-    await this.endStream(jsonStream);
+      await this.writeLine(jsonStream, "\n]\n");
+      await this.endStream(jsonStream);
     } finally {
       jsonStream.destroy();
     }
@@ -617,51 +614,51 @@ export class DataExportService {
     const jsonStream = this.createExportWriteStream(jsonPath);
     const csvStream = this.createExportWriteStream(csvPath);
     try {
-    await this.writeLine(jsonStream, "[\n");
-    await this.writeLine(csvStream, "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數\n");
+      await this.writeLine(jsonStream, "[\n");
+      await this.writeLine(csvStream, "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數\n");
 
-    let isFirst = true;
-    let cursorId: string | undefined;
+      let isFirst = true;
+      let cursorId: string | undefined;
 
-    while (true) {
-      const batch = await prisma.viewerChannelDailyStat.findMany({
-        where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
-        include: { channel: { select: { channelName: true } } },
-        orderBy: { id: "asc" },
-        take: 200,
-      });
+      while (true) {
+        const batch = await prisma.viewerChannelDailyStat.findMany({
+          where: { viewerId, ...(cursorId ? { id: { gt: cursorId } } : {}) },
+          include: { channel: { select: { channelName: true } } },
+          orderBy: { id: "asc" },
+          take: 200,
+        });
 
-      if (batch.length === 0) break;
+        if (batch.length === 0) break;
 
-      for (const stat of batch) {
-        const jsonRow = {
-          date: stat.date,
-          channelName: stat.channel?.channelName,
-          watchSeconds: stat.watchSeconds,
-          messageCount: stat.messageCount,
-          emoteCount: stat.emoteCount,
-        };
+        for (const stat of batch) {
+          const jsonRow = {
+            date: stat.date,
+            channelName: stat.channel?.channelName,
+            watchSeconds: stat.watchSeconds,
+            messageCount: stat.messageCount,
+            emoteCount: stat.emoteCount,
+          };
 
-        await this.writeLine(
-          jsonStream,
-          `${isFirst ? "" : ",\n"}${JSON.stringify(jsonRow, null, 2)}`
-        );
-        isFirst = false;
+          await this.writeLine(
+            jsonStream,
+            `${isFirst ? "" : ",\n"}${JSON.stringify(jsonRow, null, 2)}`
+          );
+          isFirst = false;
 
-        await this.writeLine(
-          csvStream,
-          `${stat.date.toISOString().split("T")[0]},${stat.channel?.channelName || ""},${
-            stat.watchSeconds
-          },${Math.round(stat.watchSeconds / 60)},${stat.messageCount},${stat.emoteCount}\n`
-        );
+          await this.writeLine(
+            csvStream,
+            `${stat.date.toISOString().split("T")[0]},${stat.channel?.channelName || ""},${
+              stat.watchSeconds
+            },${Math.round(stat.watchSeconds / 60)},${stat.messageCount},${stat.emoteCount}\n`
+          );
+        }
+
+        cursorId = batch[batch.length - 1].id;
       }
 
-      cursorId = batch[batch.length - 1].id;
-    }
-
-    await this.writeLine(jsonStream, "\n]");
-    await this.endStream(jsonStream);
-    await this.endStream(csvStream);
+      await this.writeLine(jsonStream, "\n]");
+      await this.endStream(jsonStream);
+      await this.endStream(csvStream);
     } finally {
       jsonStream.destroy();
       csvStream.destroy();
@@ -674,71 +671,74 @@ export class DataExportService {
     const jsonStream = this.createExportWriteStream(jsonPath);
     const csvStream = this.createExportWriteStream(csvPath);
     try {
-    await this.writeLine(jsonStream, "[\n");
-    await this.writeLine(csvStream, "\ufeff日期,頻道,總留言數,聊天訊息,訂閱,Cheer,禮物訂閱,Raid,Bits數\n");
+      await this.writeLine(jsonStream, "[\n");
+      await this.writeLine(
+        csvStream,
+        "\ufeff日期,頻道,總留言數,聊天訊息,訂閱,Cheer,禮物訂閱,Raid,Bits數\n"
+      );
 
-    let isFirst = true;
-    // 第 6 輪審查 EB：聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
-    // 用 id cursor 時游標列被刪會讓 Prisma 回空/錯位，且新 id 排序不定會漏列或重複。
-    // 改依穩定唯一鍵做 keyset 分頁。
-    // 第 6 輪審查 EG：排序/游標改為 (channelId, date)，對齊唯一索引
-    // (viewerId, channelId, date)；原 (date, channelId) 用不到索引，每頁都要全掃排序。
-    let lastKey: { channelId: string; date: Date } | undefined;
+      let isFirst = true;
+      // 第 6 輪審查 EB：聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
+      // 用 id cursor 時游標列被刪會讓 Prisma 回空/錯位，且新 id 排序不定會漏列或重複。
+      // 改依穩定唯一鍵做 keyset 分頁。
+      // 第 6 輪審查 EG：排序/游標改為 (channelId, date)，對齊唯一索引
+      // (viewerId, channelId, date)；原 (date, channelId) 用不到索引，每頁都要全掃排序。
+      let lastKey: { channelId: string; date: Date } | undefined;
 
-    while (true) {
-      const batch = await prisma.viewerChannelMessageDailyAgg.findMany({
-        where: lastKey
-          ? {
-              viewerId,
-              OR: [
-                { channelId: { gt: lastKey.channelId } },
-                { channelId: lastKey.channelId, date: { gt: lastKey.date } },
-              ],
-            }
-          : { viewerId },
-        include: { channel: { select: { channelName: true } } },
-        orderBy: [{ channelId: "asc" }, { date: "asc" }],
-        take: 200,
-      });
+      while (true) {
+        const batch = await prisma.viewerChannelMessageDailyAgg.findMany({
+          where: lastKey
+            ? {
+                viewerId,
+                OR: [
+                  { channelId: { gt: lastKey.channelId } },
+                  { channelId: lastKey.channelId, date: { gt: lastKey.date } },
+                ],
+              }
+            : { viewerId },
+          include: { channel: { select: { channelName: true } } },
+          orderBy: [{ channelId: "asc" }, { date: "asc" }],
+          take: 200,
+        });
 
-      if (batch.length === 0) break;
+        if (batch.length === 0) break;
 
-      for (const agg of batch) {
-        const jsonRow = {
-          date: agg.date,
-          channelName: agg.channel?.channelName,
-          totalMessages: agg.totalMessages,
-          chatMessages: agg.chatMessages,
-          subscriptions: agg.subscriptions,
-          cheers: agg.cheers,
-          giftSubs: agg.giftSubs,
-          raids: agg.raids,
-          totalBits: agg.totalBits,
-        };
+        for (const agg of batch) {
+          const jsonRow = {
+            date: agg.date,
+            channelName: agg.channel?.channelName,
+            totalMessages: agg.totalMessages,
+            chatMessages: agg.chatMessages,
+            subscriptions: agg.subscriptions,
+            cheers: agg.cheers,
+            giftSubs: agg.giftSubs,
+            raids: agg.raids,
+            totalBits: agg.totalBits,
+          };
 
-        await this.writeLine(
-          jsonStream,
-          `${isFirst ? "" : ",\n"}${JSON.stringify(jsonRow, null, 2)}`
-        );
-        isFirst = false;
+          await this.writeLine(
+            jsonStream,
+            `${isFirst ? "" : ",\n"}${JSON.stringify(jsonRow, null, 2)}`
+          );
+          isFirst = false;
 
-        await this.writeLine(
-          csvStream,
-          `${agg.date.toISOString().split("T")[0]},${agg.channel?.channelName || ""},${
-            agg.totalMessages
-          },${agg.chatMessages},${agg.subscriptions},${agg.cheers},${agg.giftSubs},${agg.raids},${
-            agg.totalBits || 0
-          }\n`
-        );
+          await this.writeLine(
+            csvStream,
+            `${agg.date.toISOString().split("T")[0]},${agg.channel?.channelName || ""},${
+              agg.totalMessages
+            },${agg.chatMessages},${agg.subscriptions},${agg.cheers},${agg.giftSubs},${agg.raids},${
+              agg.totalBits || 0
+            }\n`
+          );
+        }
+
+        const last = batch[batch.length - 1];
+        lastKey = { channelId: last.channelId, date: last.date };
       }
 
-      const last = batch[batch.length - 1];
-      lastKey = { channelId: last.channelId, date: last.date };
-    }
-
-    await this.writeLine(jsonStream, "\n]");
-    await this.endStream(jsonStream);
-    await this.endStream(csvStream);
+      await this.writeLine(jsonStream, "\n]");
+      await this.endStream(jsonStream);
+      await this.endStream(csvStream);
     } finally {
       jsonStream.destroy();
       csvStream.destroy();

@@ -28,9 +28,30 @@ jest.mock("recharts", () => ({
 const mockedStreamerApi = streamerApi as jest.Mocked<typeof streamerApi>;
 
 const mockGameStats: streamerApi.GameStats[] = [
-  { gameName: "Just Chatting", totalHours: 10, avgViewers: 100, peakViewers: 200, streamCount: 5, percentage: 33 },
-  { gameName: "League of Legends", totalHours: 8, avgViewers: 80, peakViewers: 150, streamCount: 4, percentage: 27 },
-  { gameName: "Minecraft", totalHours: 6, avgViewers: 60, peakViewers: 100, streamCount: 3, percentage: 20 },
+  {
+    gameName: "Just Chatting",
+    totalHours: 10,
+    avgViewers: 100,
+    peakViewers: 200,
+    streamCount: 5,
+    percentage: 33,
+  },
+  {
+    gameName: "League of Legends",
+    totalHours: 8,
+    avgViewers: 80,
+    peakViewers: 150,
+    streamCount: 4,
+    percentage: 27,
+  },
+  {
+    gameName: "Minecraft",
+    totalHours: 6,
+    avgViewers: 60,
+    peakViewers: 100,
+    streamCount: 3,
+    percentage: 20,
+  },
 ];
 
 describe("GameStatsChart", () => {
@@ -141,12 +162,54 @@ describe("GameStatsChart", () => {
 
   it("圖表最多顯示 5 筆資料", async () => {
     const manyGames: streamerApi.GameStats[] = [
-      { gameName: "Game A", totalHours: 10, avgViewers: 100, peakViewers: 200, streamCount: 5, percentage: 20 },
-      { gameName: "Game B", totalHours: 9, avgViewers: 90, peakViewers: 180, streamCount: 4, percentage: 18 },
-      { gameName: "Game C", totalHours: 8, avgViewers: 80, peakViewers: 160, streamCount: 3, percentage: 16 },
-      { gameName: "Game D", totalHours: 7, avgViewers: 70, peakViewers: 140, streamCount: 3, percentage: 14 },
-      { gameName: "Game E", totalHours: 6, avgViewers: 60, peakViewers: 120, streamCount: 2, percentage: 12 },
-      { gameName: "Game F", totalHours: 5, avgViewers: 50, peakViewers: 100, streamCount: 2, percentage: 10 },
+      {
+        gameName: "Game A",
+        totalHours: 10,
+        avgViewers: 100,
+        peakViewers: 200,
+        streamCount: 5,
+        percentage: 20,
+      },
+      {
+        gameName: "Game B",
+        totalHours: 9,
+        avgViewers: 90,
+        peakViewers: 180,
+        streamCount: 4,
+        percentage: 18,
+      },
+      {
+        gameName: "Game C",
+        totalHours: 8,
+        avgViewers: 80,
+        peakViewers: 160,
+        streamCount: 3,
+        percentage: 16,
+      },
+      {
+        gameName: "Game D",
+        totalHours: 7,
+        avgViewers: 70,
+        peakViewers: 140,
+        streamCount: 3,
+        percentage: 14,
+      },
+      {
+        gameName: "Game E",
+        totalHours: 6,
+        avgViewers: 60,
+        peakViewers: 120,
+        streamCount: 2,
+        percentage: 12,
+      },
+      {
+        gameName: "Game F",
+        totalHours: 5,
+        avgViewers: 50,
+        peakViewers: 100,
+        streamCount: 2,
+        percentage: 10,
+      },
     ];
 
     render(<GameStatsChart data={manyGames} loading={false} />);
@@ -177,7 +240,14 @@ describe("GameStatsChart", () => {
     });
 
     mockedStreamerApi.getStreamerGameStats.mockResolvedValue([
-      { gameName: "New Game", totalHours: 15, avgViewers: 200, peakViewers: 400, streamCount: 8, percentage: 50 },
+      {
+        gameName: "New Game",
+        totalHours: 15,
+        avgViewers: 200,
+        peakViewers: 400,
+        streamCount: 8,
+        percentage: 50,
+      },
     ]);
 
     rerender(<GameStatsChart range="90d" />);

@@ -102,12 +102,11 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(lastPersistedPendingIds()).toEqual(["v-fail"]);
     expect(t.hasSummaryRefreshTimer()).toBe(true);
     // NW：原子寫入——先寫 .tmp-<pid> 暫存檔再 rename 到狀態檔
-    const lastWritePath = writeFileMock.mock.calls[writeFileMock.mock.calls.length - 1][0] as string;
+    const lastWritePath = writeFileMock.mock.calls[
+      writeFileMock.mock.calls.length - 1
+    ][0] as string;
     expect(lastWritePath).toContain(".tmp-");
-    expect(renameMock).toHaveBeenCalledWith(
-      lastWritePath,
-      expect.not.stringContaining(".tmp-")
-    );
+    expect(renameMock).toHaveBeenCalledWith(lastWritePath, expect.not.stringContaining(".tmp-"));
   });
 
   it("gives up after the max attempts so a permanently failing viewer is not retried forever", async () => {

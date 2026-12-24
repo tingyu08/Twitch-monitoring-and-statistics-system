@@ -135,11 +135,7 @@ class DecApiService {
       return result;
     } catch (error) {
       // 第 6 輪審查 DP：觀眾 login + 頻道等於追蹤關係，觀眾以 hashLogId 短 hash 記錄
-      logger.error(
-        "DecAPI",
-        `Failed to get followage: ${channel}/user=${hashLogId(user)}`,
-        error
-      );
+      logger.error("DecAPI", `Failed to get followage: ${channel}/user=${hashLogId(user)}`, error);
       return { isFollowing: false, error: "查詢失敗" };
     }
   }

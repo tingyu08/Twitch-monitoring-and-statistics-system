@@ -6,8 +6,12 @@ import { resetDashboardLayout, saveDashboardLayout } from "@/lib/api/dashboard-l
 import type { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 
 const gridLayoutPropsRef: { current: any } = { current: null };
-const mockSaveDashboardLayout = saveDashboardLayout as jest.MockedFunction<typeof saveDashboardLayout>;
-const mockResetDashboardLayout = resetDashboardLayout as jest.MockedFunction<typeof resetDashboardLayout>;
+const mockSaveDashboardLayout = saveDashboardLayout as jest.MockedFunction<
+  typeof saveDashboardLayout
+>;
+const mockResetDashboardLayout = resetDashboardLayout as jest.MockedFunction<
+  typeof resetDashboardLayout
+>;
 const mockDebounceCancel = jest.fn();
 const mockDebounceFlush = jest.fn().mockResolvedValue(undefined);
 
@@ -48,13 +52,21 @@ jest.mock("react-grid-layout/legacy", () => ({
   },
 }));
 
-jest.mock("../cards/TotalWatchTimeCard", () => ({ TotalWatchTimeCard: () => <div>WatchTimeCard</div> }));
-jest.mock("../cards/TotalMessagesCard", () => ({ TotalMessagesCard: () => <div>MessagesCard</div> }));
-jest.mock("../cards/TrackingDaysCard", () => ({ TrackingDaysCard: () => <div>TrackingDaysCard</div> }));
+jest.mock("../cards/TotalWatchTimeCard", () => ({
+  TotalWatchTimeCard: () => <div>WatchTimeCard</div>,
+}));
+jest.mock("../cards/TotalMessagesCard", () => ({
+  TotalMessagesCard: () => <div>MessagesCard</div>,
+}));
+jest.mock("../cards/TrackingDaysCard", () => ({
+  TrackingDaysCard: () => <div>TrackingDaysCard</div>,
+}));
 jest.mock("../cards/StreakCard", () => ({ StreakCard: () => <div>StreakCard</div> }));
 jest.mock("../cards/RadarChartCard", () => ({ RadarChartCard: () => <div>RadarChartCard</div> }));
 jest.mock("../cards/BadgesCard", () => ({ BadgesCard: () => <div>BadgesCard</div> }));
-jest.mock("../cards/MostActiveMonthCard", () => ({ MostActiveMonthCard: () => <div>MostActiveMonthCard</div> }));
+jest.mock("../cards/MostActiveMonthCard", () => ({
+  MostActiveMonthCard: () => <div>MostActiveMonthCard</div>,
+}));
 jest.mock("../cards/RankingCard", () => ({ RankingCard: () => <div>RankingCard</div> }));
 jest.mock("../cards/AvgSessionCard", () => ({ AvgSessionCard: () => <div>AvgSessionCard</div> }));
 
@@ -98,7 +110,8 @@ const mockStats: LifetimeStatsResponse = {
 };
 
 describe("FootprintDashboard", () => {
-  let resizeObserverCallback: ((entries: { contentRect: { width: number } }[]) => void) | null = null;
+  let resizeObserverCallback: ((entries: { contentRect: { width: number } }[]) => void) | null =
+    null;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -142,7 +155,9 @@ describe("FootprintDashboard", () => {
     expect(screen.getByText("WatchTimeCard")).toBeInTheDocument();
     expect(screen.getByText("MessagesCard")).toBeInTheDocument();
     expect(screen.getByText("footprint.yourFootprint")).toBeInTheDocument();
-    expect(gridLayoutPropsRef.current.layout).toEqual([{ i: "total-watch-time", x: 9, y: 9, w: 2, h: 2 }]);
+    expect(gridLayoutPropsRef.current.layout).toEqual([
+      { i: "total-watch-time", x: 9, y: 9, w: 2, h: 2 },
+    ]);
     expect(gridLayoutPropsRef.current.width).toBe(640);
     expect(gridLayoutPropsRef.current.isDraggable).toBe(true);
   });
@@ -205,7 +220,17 @@ describe("FootprintDashboard", () => {
 
     await waitFor(() => {
       expect(mockSaveDashboardLayout).toHaveBeenCalledWith("c1", [
-        { i: "total-watch-time", x: 1, y: 1, w: 3, h: 1, minW: undefined, maxW: undefined, minH: undefined, maxH: undefined },
+        {
+          i: "total-watch-time",
+          x: 1,
+          y: 1,
+          w: 3,
+          h: 1,
+          minW: undefined,
+          maxW: undefined,
+          minH: undefined,
+          maxH: undefined,
+        },
       ]);
     });
   });
@@ -221,7 +246,9 @@ describe("FootprintDashboard", () => {
     );
 
     act(() => {
-      gridLayoutPropsRef.current.onLayoutChange([{ i: "total-watch-time", x: 0, y: 0, w: 3, h: 1 }]);
+      gridLayoutPropsRef.current.onLayoutChange([
+        { i: "total-watch-time", x: 0, y: 0, w: 3, h: 1 },
+      ]);
     });
     expect(mockSaveDashboardLayout).not.toHaveBeenCalled();
 
@@ -241,7 +268,9 @@ describe("FootprintDashboard", () => {
     render(<FootprintDashboard stats={mockStats} channelId="c1" />);
 
     act(() => {
-      gridLayoutPropsRef.current.onLayoutChange([{ i: "total-watch-time", x: 2, y: 2, w: 3, h: 1 }]);
+      gridLayoutPropsRef.current.onLayoutChange([
+        { i: "total-watch-time", x: 2, y: 2, w: 3, h: 1 },
+      ]);
     });
 
     await waitFor(() => {

@@ -90,19 +90,24 @@ export function startAllJobs(): void {
 
   // Token 驗證任務 - 每天凌晨 4 點（台北時間）執行（低流量時段）
   // 第 6 輪審查 FW：程序 TZ=UTC，須明示 timezone，否則實際是中午 12 點
-  const tokenValidationTask = cron.schedule("0 4 * * *", async () => {
-    logger.info("Jobs", "開始執行 Token 驗證任務...");
-    try {
-      const result = await validateTokensJob();
-      logger.info("Jobs", `Token 驗證完成：${result.stats.valid}/${result.stats.total} 個有效`);
-    } catch (error) {
-      logger.error("Jobs", "Token 驗證失敗", error);
-    }
-  }, { timezone: "Asia/Taipei" });
+  const tokenValidationTask = cron.schedule(
+    "0 4 * * *",
+    async () => {
+      logger.info("Jobs", "開始執行 Token 驗證任務...");
+      try {
+        const result = await validateTokensJob();
+        logger.info("Jobs", `Token 驗證完成：${result.stats.valid}/${result.stats.total} 個有效`);
+      } catch (error) {
+        logger.error("Jobs", "Token 驗證失敗", error);
+      }
+    },
+    { timezone: "Asia/Taipei" }
+  );
   registerTask(tokenValidationTask);
 
   // === 階段 2: 延遲 5 分鐘後啟動次要任務 ===
-  scheduleJobTimeout(() => {
+  scheduleJobTimeout(
+    () => {
       logger.info("Jobs", "開始啟動次要任務...");
 
       // 訊息聚合任務
@@ -113,10 +118,13 @@ export function startAllJobs(): void {
 
       // Story 3.3: 頻道統計同步任務 (耗資源)
       startChannelStatsSyncWithMemoryGuard();
-    }, 5 * 60 * 1000); // 延長到 5 分鐘
+    },
+    5 * 60 * 1000
+  ); // 延長到 5 分鐘
 
   // === 階段 3: 延遲 10 分鐘後啟動低優先級任務 ===
-  scheduleJobTimeout(() => {
+  scheduleJobTimeout(
+    () => {
       logger.info("Jobs", "開始啟動低優先級任務...");
 
       // Story 2.5: 資料保留與刪除任務
@@ -133,7 +141,9 @@ export function startAllJobs(): void {
 
       // 清理 heartbeat dedup 舊資料
       registerTask(startCleanupExtensionHeartbeatDedupJob());
-    }, 10 * 60 * 1000); // 延長到 10 分鐘
+    },
+    10 * 60 * 1000
+  ); // 延長到 10 分鐘
 
   logger.info("Jobs", "核心定時任務已啟動（其他任務將在背景分階段啟動）");
 }

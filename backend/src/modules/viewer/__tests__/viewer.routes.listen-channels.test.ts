@@ -12,14 +12,12 @@ describe("viewer.routes /listen-channels", () => {
     const logError = jest.fn();
 
     jest.doMock("../../auth/auth.middleware", () => ({
-      requireAuth:
-        () =>
-        (req: Record<string, unknown>, _res: unknown, next: () => void) => {
-          if (withUser) {
-            req.user = { viewerId: "viewer-1" };
-          }
-          next();
-        },
+      requireAuth: () => (req: Record<string, unknown>, _res: unknown, next: () => void) => {
+        if (withUser) {
+          req.user = { viewerId: "viewer-1" };
+        }
+        next();
+      },
     }));
 
     jest.doMock("../../../middlewares/validate.middleware", () => ({
@@ -258,9 +256,7 @@ describe("viewer.routes /listen-channels", () => {
   it("returns 500 and logs when listener setup fails", async () => {
     const { app, requestListen, userFollowFindMany, logError } = setupApp();
 
-    userFollowFindMany.mockResolvedValue([
-      { channel: { channelName: "live-a", isLive: true } },
-    ]);
+    userFollowFindMany.mockResolvedValue([{ channel: { channelName: "live-a", isLive: true } }]);
     requestListen.mockRejectedValueOnce(new Error("boom"));
 
     const response = await request(app)

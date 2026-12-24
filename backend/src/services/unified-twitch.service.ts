@@ -46,7 +46,10 @@ export interface ViewerChannelRelation {
 // ========== 服務實作 ==========
 
 export class UnifiedTwitchService {
-  private channelInfoByIdCache = new Map<string, { value: ChannelInfo | null; expiresAt: number }>();
+  private channelInfoByIdCache = new Map<
+    string,
+    { value: ChannelInfo | null; expiresAt: number }
+  >();
   private channelInfoByIdPending = new Map<string, Promise<ChannelInfo | null>>();
   private cacheCleanupTimer: NodeJS.Timeout | null = null;
   private readonly channelInfoByIdTtlMs = Number(process.env.CHANNEL_INFO_BY_ID_TTL_MS || 30000);
@@ -56,7 +59,11 @@ export class UnifiedTwitchService {
   private readonly channelInfoByIdCleanupIntervalMs = 60000;
   private lastChannelInfoCleanupAt = 0;
 
-  private setChannelInfoCache(twitchId: string, value: ChannelInfo | null, expiresAt: number): void {
+  private setChannelInfoCache(
+    twitchId: string,
+    value: ChannelInfo | null,
+    expiresAt: number
+  ): void {
     this.channelInfoByIdCache.set(twitchId, { value, expiresAt });
     this.cleanupChannelInfoCacheIfNeeded();
   }
@@ -196,7 +203,11 @@ export class UnifiedTwitchService {
         if (!user) {
           // 降為 debug：帳號可能被封禁/刪除，這是正常情況
           logger.debug("Twitch Service", `Helix 找不到用戶 ID: ${twitchId}（可能已封禁或刪除）`);
-          this.setChannelInfoCache(twitchId, null, now + Math.min(this.channelInfoByIdTtlMs, 10000));
+          this.setChannelInfoCache(
+            twitchId,
+            null,
+            now + Math.min(this.channelInfoByIdTtlMs, 10000)
+          );
           return null;
         }
 

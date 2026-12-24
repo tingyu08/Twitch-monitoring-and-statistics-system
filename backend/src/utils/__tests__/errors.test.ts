@@ -5,12 +5,7 @@
  * - AppError 子類別的建構與屬性（HT 後僅剩實際使用的類別）
  */
 
-import {
-  AppError,
-  BadRequestError,
-  ForbiddenError,
-  NotFoundError,
-} from "../errors";
+import { AppError, BadRequestError, ForbiddenError, NotFoundError } from "../errors";
 
 describe("AppError", () => {
   it("應使用預設值建立錯誤", () => {
