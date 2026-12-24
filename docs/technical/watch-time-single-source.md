@@ -29,7 +29,7 @@
    留在 lifetime；唯一修正路徑 `runLifetimeStatsUpdate(true)` 沒有入口。
 4. **chat 重算佇列只在記憶體**：`viewer-message.repository.ts` 的
    `scheduleWatchTimeFlush` 為程序內佇列，部署/重啟即遺失待重算配對，
-   遺失當天可能停在 0 秒或舊估算（對帳的「有訊息但時數 0 的已關閉日」
+   遺失當天可能停在 0 秒或舊估算（對帳的「有訊息但從未重算的已關閉日」
    就是盯這個）。
 5. **跨午夜口徑不同**：daily 以 UTC 日切分；心跳區段不拆分、歸開始日；
    chat 推算以 dayStart/dayEnd clamp。同一段觀看在兩條路徑可能落在不同日，
@@ -85,7 +85,9 @@
    （管理腳本，需明確參數），並在對帳告警持續偏高時手動執行；
    是否自動允許下降屬決策 §5-2，未拍板前維持手動。
 3. **C-3 重算佇列持久化**：chat 重算待辦落 DB（或啟動時掃描
-   「有訊息、時數 0、已關閉日」補排），解不一致 4。
+   「有訊息、時數 0、source='chat'、已關閉日」補排；UM：須排除
+   collectDailyWatchTime=false 等重算資格不符者，其 0 秒列永遠不會被重算，
+   不排除會反覆重掃），解不一致 4。
 4. **B-1 schema 拆欄**：daily 新增 measured/estimated 欄 + 回填 migration
    （依 `source` 分類）；寫入端雙寫，讀取仍用 `watchSeconds`。
 5. **B-2 合併規則上線**：依 §5-1 決策由 measured/estimated 導出
@@ -125,6 +127,7 @@
 `backend/src/jobs/watch-time-reconciliation.job.ts`：每日台北時間 10:40
 （lifetime 每日 job 之後）唯讀比對 lifetime、summary 與
 `FLOOR(SUM(daily.watchSeconds)/60)`，統計偏高/偏低筆數與最大差異
-（容忍 1 分鐘 floor 誤差），另查「有訊息但時數 0 的已關閉日」筆數；
+（容忍 1 分鐘 floor 誤差），另查「有訊息但從未重算的已關閉日」筆數
+（UM：限 source='chat' 且重算資格相符者，合法 0 秒不算漂移）；
 只 log 彙總告警、不改資料、不記 viewer 明文。排程可用
 `WATCH_TIME_RECONCILIATION_CRON` 覆寫。

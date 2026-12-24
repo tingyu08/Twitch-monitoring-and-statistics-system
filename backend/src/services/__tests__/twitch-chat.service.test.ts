@@ -580,6 +580,28 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
+  it("disconnect 後 chatClient 清為 null，joinChannel 只警告一次不洗版 (UM)", async () => {
+    const service = new TwurpleChatService();
+    const join = jest.fn().mockRejectedValue(new Error("quit client join"));
+    const quit = jest.fn();
+    (service as any).chatClient = { join, quit };
+    (service as any).isConnected = true;
+    const generationBefore = (service as any).connectionGeneration as number;
+
+    await service.disconnect();
+
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect((service as any).chatClient).toBeNull();
+    expect((service as any).connectionGeneration).toBe(generationBefore + 1);
+    // auto-join 反覆呼叫只會走未初始化的一次性警告，不再對已 quit 的
+    // client 呼叫 join 逐頻道記 ERROR。
+    await expect(service.joinChannel("abc")).resolves.toBe(false);
+    await expect(service.joinChannel("def")).resolves.toBe(false);
+    expect(join).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
   it("joinChannel retries timeout and eventually succeeds", async () => {
     const service = new TwurpleChatService();
     const timeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((cb: TimerHandler) => {
@@ -1515,11 +1537,14 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
 
     (service as any).cleanupInterval = null;
-    (service as any).chatClient = { quit: jest.fn() };
+    const quit = jest.fn();
+    (service as any).chatClient = { quit };
 
     await service.disconnect();
 
-    expect((service as any).chatClient.quit).toHaveBeenCalledTimes(1);
+    // UM：disconnect 後 chatClient 清為 null，quit 以事前捕捉的 mock 驗證。
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect((service as any).chatClient).toBeNull();
   });
 
   it("getStatus reflects channels and connected flag", async () => {

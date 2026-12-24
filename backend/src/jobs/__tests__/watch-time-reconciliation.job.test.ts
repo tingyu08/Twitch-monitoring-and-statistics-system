@@ -48,6 +48,13 @@ describe("WatchTimeReconciliationJob", () => {
     expect(result?.zeroWatchClosedDays).toBe(0);
     expect(logger.info).toHaveBeenCalledTimes(1);
     expect(logger.warn).not.toHaveBeenCalled();
+    // UM：零時數日查詢只算從未重算（source='chat'）且重算資格相符者，
+    // 合法 0 秒（重算後 source='message'、關閉 collectDailyWatchTime 等）
+    // 不得計入，否則 hasDrift 永久為真。
+    const zeroSql = (queryRaw.mock.calls[2][0].strings as string[]).join("?");
+    expect(zeroSql).toContain("source = 'chat'");
+    expect(zeroSql).toContain('"collectDailyWatchTime" = false');
+    expect(zeroSql).toContain('"collectionPaused" = false');
   });
 
   it("偏高/偏低/零時數日存在時記 warn 彙總（含最大差異）", async () => {
@@ -72,7 +79,7 @@ describe("WatchTimeReconciliationJob", () => {
     expect(logger.warn).toHaveBeenCalledTimes(1);
     const message = (logger.warn as jest.Mock).mock.calls[0][1] as string;
     expect(message).toContain("偏高 3（最大 120 分）");
-    expect(message).toContain("有訊息但時數 0 的已關閉日 4 筆");
+    expect(message).toContain("有訊息但從未重算的已關閉日 4 筆");
     expect(message).toContain("未修改資料");
   });
 

@@ -12,7 +12,7 @@ import { logger } from "../utils/logger";
  * daily（viewer_channel_daily_stats.watchSeconds）規劃為唯一權威來源；
  * lifetime / summary 目前各自增量維護，會與 FLOOR(SUM(daily)/60) 漂移
  * （chat 上修不同步、每日 job 只升不降等）。本 job 只量測漂移規模：
- * 統計偏高/偏低筆數與最大差異，另查「有訊息但時數 0 的已關閉日」
+ * 統計偏高/偏低筆數與最大差異，另查「有訊息但從未重算的已關閉日」
  * （chat 重算佇列只在記憶體，重啟遺失的痕跡）。只 log 彙總告警，
  * 不改任何資料、不記 viewer 明文（只記筆數與差異分鐘）。
  */
@@ -123,12 +123,26 @@ export class WatchTimeReconciliationJob {
       const [lifetime, summary, zeroRows] = await Promise.all([
         reconcileTable("lifetime", "viewer_channel_lifetime_stats", "totalWatchTimeMinutes"),
         reconcileTable("summary", "viewer_channel_summary", "totalWatchMin"),
+        // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
+        // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
+        // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
+        // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
+        // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
         prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
           SELECT COUNT(*) AS count
-          FROM viewer_channel_daily_stats
-          WHERE date < ${todayUtcMidnight}::date
-            AND "messageCount" > 0
-            AND "watchSeconds" = 0
+          FROM viewer_channel_daily_stats d
+          JOIN viewers v ON v.id = d."viewerId"
+          WHERE d.date < ${todayUtcMidnight}::date
+            AND d."messageCount" > 0
+            AND d."watchSeconds" = 0
+            AND d.source = 'chat'
+            AND v."collectionPaused" = false
+            AND v."isAnonymized" = false
+            AND v."consentedAt" IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM viewer_privacy_consents c
+              WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false
+            )
         `),
       ]);
       const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
@@ -149,7 +163,7 @@ export class WatchTimeReconciliationJob {
         `偏低 ${r.lowerPairs}（最大 ${r.maxLowerDiffMinutes} 分）、缺列 ${r.missingStoredPairs}`;
       const message =
         `觀看時數對帳：${describe(lifetime)}；${describe(summary)}；` +
-        `有訊息但時數 0 的已關閉日 ${zeroWatchClosedDays} 筆`;
+        `有訊息但從未重算的已關閉日 ${zeroWatchClosedDays} 筆`;
       if (hasDrift) {
         logger.warn("Jobs", `${message}（唯讀對帳，未修改資料）`);
       } else {

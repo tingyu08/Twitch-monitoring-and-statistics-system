@@ -1215,15 +1215,29 @@ export class TwurpleChatService {
     }
 
     if (this.chatClient) {
-      this.chatClient.quit();
+      // UM：比照重建路徑先把 chatClient 設 null 並推進世代。只 quit 不清的話，
+      // joinChannel 的 !chatClient 守衛擋不到，之後每次 auto-join 都對已 quit
+      // 的 client 呼叫 join（Twurple 內部 rate limiter 已釋放，必 throw），
+      // 每頻道每輪各記一筆 ERROR 洗版，直到 bot 重新登入。
+      const client = this.chatClient;
+      this.chatClient = null;
       this.isConnected = false;
+      this.connectionGeneration += 1;
+      this.reconnectInFlight = false;
+      this.pendingJoins.clear();
       this.channels.clear();
       // P1 Memory: Clear heat tracking Maps on disconnect
       this.messageTimestamps.clear();
+      this.heatWindowStartIndex.clear();
       this.lastHeatAlert.clear();
       this.channelIdCache.clear();
       this.channelIdNegativeCache.clear();
       this.channelIdInFlight.clear();
+      try {
+        client.quit();
+      } catch {
+        // 舊 client 已斷線時 quit 可能 throw，忽略
+      }
       logger.info("Twurple Chat", "手動斷線");
     }
   }
