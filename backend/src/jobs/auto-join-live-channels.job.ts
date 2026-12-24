@@ -102,7 +102,14 @@ export class AutoJoinLiveChannelsJob {
             await new Promise((resolve) => setTimeout(resolve, 600));
           }
         } else {
-          await chatListenerManager.stopListening(channel.channelName);
+          // 第 6 輪審查 TS：快照可能已過期（迴圈逐台 join 耗時），停止前重查
+          const current = await prisma.channel.findFirst({
+            where: { channelName: channel.channelName },
+            select: { isLive: true, isMonitored: true },
+          });
+          if (!current?.isLive || !current.isMonitored) {
+            await chatListenerManager.stopListening(channel.channelName);
+          }
         }
       }
     } catch (error) {
