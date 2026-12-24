@@ -107,6 +107,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       setSelectedGame(null);
       setGameQuery(""); // SK：清殘字避免 SF 未選分類鎖住儲存
       setTags([]);
+      setTagInput(""); // TT：清殘字
       try {
         // 使用 getApiUrl 取得完整後端 URL
         const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
@@ -332,6 +333,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     }
     setGameQuery("");
     setTags(template.tags || []);
+    setTagInput(""); // TT
     setShowManageTemplatesDialog(false);
     toast.success(t("templateLoaded"));
   };
@@ -345,10 +347,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const isSaveBlockedByTitle = isTitleBlank && isTitleChanged;
   // SF：打了字未選分類不可儲存（會誤清 Twitch 分類/存無分類範本）
   const isGameUnselected = !selectedGame && gameQuery.trim().length > 0;
+  const isTagPending = tagInput.trim().length > 0; // TT：打了標籤未按 Enter 不可儲存
 
   // Save settings
   const handleSave = async () => {
-    if (isSaveBlockedByTitle || isGameUnselected || error || !settings) return;
+    if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
     setSaving(true);
     try {
       // 使用 getApiUrl 取得完整後端 URL
@@ -569,6 +572,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 <p className="mt-1 text-xs text-gray-500">
                   {tags.length}/10 {t("tagsHint")}
                 </p>
+                {isTagPending && (
+                  <p role="alert" className="mt-1 text-sm text-red-400">{t("pressEnterToAddTag")}</p>
+                )}
               </div>
             </div>
           )}
@@ -596,7 +602,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading || isSaveBlockedByTitle || isGameUnselected || !!error || !settings}
+              disabled={saving || loading || isSaveBlockedByTitle || isGameUnselected || isTagPending || !!error || !settings}
               title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
               className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
                        text-white rounded-lg font-medium transition-colors disabled:opacity-50
@@ -643,7 +649,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               </button>
               <button
                 onClick={handleCreateTemplate}
-                disabled={!newTemplateName.trim() || isTitleBlank || isGameUnselected || templateActionLoading}
+                disabled={!newTemplateName.trim() || isTitleBlank || isGameUnselected || isTagPending || templateActionLoading}
                 className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 disabled:opacity-50"
               >
                 {tCommon("save")}

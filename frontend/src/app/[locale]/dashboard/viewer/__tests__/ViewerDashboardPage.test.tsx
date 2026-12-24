@@ -251,7 +251,7 @@ describe("ViewerDashboardPage", () => {
 
     expect(screen.getByText(/viewer.welcomeGuest/)).toBeInTheDocument();
     expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "viewer.exploreStreamers" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "viewer.exploreStreamers" })).toBeInTheDocument(); // TT
 
     await user.type(screen.getByPlaceholderText("viewer.searchPlaceholder"), "abc");
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
@@ -264,7 +264,9 @@ describe("ViewerDashboardPage", () => {
     render(<ViewerDashboardPage />);
 
     expect(screen.getByText("channels failed")).toBeInTheDocument();
-    expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
+    // TT：載入失敗不再誤顯示未追蹤，改顯示失敗+重試
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
   });
 
   it("handles socket updates, visibility refetch, listen notifications, and cleanup", async () => {

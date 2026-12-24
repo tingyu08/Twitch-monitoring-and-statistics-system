@@ -466,15 +466,31 @@ export default function ViewerDashboardPage() {
         {filteredChannels.length === 0 ? (
           <div className="text-center py-20 bg-white/40 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 border-dashed">
             <p className="text-purple-800/80 dark:text-purple-300/70 mb-4 text-lg">
-              {searchQuery ? t("viewer.noChannels") : t("viewer.noFollowedChannels")}
+              {error && !searchQuery
+                ? t("viewer.loadFailed")
+                : searchQuery
+                  ? t("viewer.noChannels")
+                  : t("viewer.noFollowedChannels")}
             </p>
-            {!searchQuery && (
+            {error && !searchQuery ? (
               <button
                 type="button"
+                onClick={() => void refetchChannels()}
                 className="px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-500 hover:to-pink-500 transition-all font-medium shadow-lg shadow-purple-900/30"
               >
-                {t("viewer.exploreStreamers")}
+                {t("viewer.retry")}
               </button>
+            ) : (
+              !searchQuery && (
+                <a
+                  href="https://www.twitch.tv/directory"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-500 hover:to-pink-500 transition-all font-medium shadow-lg shadow-purple-900/30"
+                >
+                  {t("viewer.exploreStreamers")}
+                </a>
+              )
             )}
           </div>
         ) : (

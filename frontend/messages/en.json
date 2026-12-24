@@ -419,6 +419,7 @@
       "gameCategoryPlaceholder": "Search games...",
       "gameSearchFailed": "Search failed, please retry",
       "selectGameRequired": "Select a category from the list, or clear the field",
+      "pressEnterToAddTag": "Press Enter to add the tag, or clear the field",
       "tags": "Tags",
       "tagsPlaceholder": "Type tag and press Enter",
       "tagsHint": "Max 10 tags",
