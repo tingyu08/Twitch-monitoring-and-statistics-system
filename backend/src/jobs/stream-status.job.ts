@@ -395,6 +395,34 @@ export class StreamStatusJob {
           await this.updateStreamSession(activeSession, stream, sampleThisRun);
           result.online++;
         } else if (!isLive && activeSession) {
+          // UP：快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
+          // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
+          // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
+          const current = await prisma.channel.findUnique({
+            where: { id: channel.id },
+            select: { isLive: true, currentStreamStartedAt: true },
+          });
+          const restartedAt = current?.currentStreamStartedAt ?? null;
+          const changedSinceSnapshot =
+            !!current?.isLive &&
+            (!channel.isLive ||
+              (restartedAt?.getTime() ?? null) !==
+                (channel.currentStreamStartedAt?.getTime() ?? null));
+          if (changedSinceSnapshot) {
+            if (
+              restartedAt &&
+              STREAM_STATUS_WRITES_SESSION &&
+              this.isDifferentStream(activeSession, {
+                id: `channel:${channel.id}:${restartedAt.toISOString()}`,
+                startedAt: restartedAt,
+              })
+            ) {
+              await this.endStreamSession(activeSession, restartedAt, channel);
+              result.endedSessions++;
+            }
+            result.online++;
+            return;
+          }
           // 已下播：結束 session (直接使用 activeSession 物件)
           if (STREAM_STATUS_WRITES_SESSION) {
             await this.endStreamSession(activeSession, undefined, channel);

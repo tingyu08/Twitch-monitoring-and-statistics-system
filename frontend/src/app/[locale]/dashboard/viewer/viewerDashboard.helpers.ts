@@ -170,6 +170,7 @@ export function applyStreamOnlineUpdate(
     currentStreamStartedAt: nextStartedAt,
     viewerCountAt:
       data.viewerCount !== undefined ? Date.now() : sameStream ? ch.viewerCountAt : undefined,
+    liveStatusAt: Date.now(), // UP
   };
 }
 
@@ -191,6 +192,7 @@ export function applyStreamOfflineUpdate(ch: FollowedChannel) {
     currentViewerCount: 0,
     currentStreamStartedAt: undefined,
     viewerCountAt: undefined,
+    liveStatusAt: Date.now(), // UP
   };
 }
 

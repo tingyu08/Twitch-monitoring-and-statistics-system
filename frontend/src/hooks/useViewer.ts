@@ -22,7 +22,8 @@ import type {
  */
 export function mergeFollowedChannels(
   fresh: FollowedChannel[],
-  prev?: FollowedChannel[]
+  prev?: FollowedChannel[],
+  fetchStartedAt?: number
 ): FollowedChannel[] {
   if (!prev || prev.length === 0) return fresh;
   const prevMap = new Map(prev.map((ch) => [ch.id, ch]));
@@ -53,6 +54,29 @@ export function mergeFollowedChannels(
       merged.viewerCount = previous.viewerCount;
       merged.currentViewerCount = previous.currentViewerCount;
       merged.viewerCountAt = previous.viewerCountAt;
+    }
+    if (previous.liveStatusAt !== undefined) {
+      merged.liveStatusAt = previous.liveStatusAt;
+    }
+    // UP：請求開始後才到的開台/關台推播比這份回應新，保留推播的直播狀態，
+    // 避免慢輪詢把 LIVE 標示蓋回舊狀態。
+    const pushNewerThanFetch =
+      fetchStartedAt !== undefined &&
+      previous.liveStatusAt !== undefined &&
+      previous.liveStatusAt > fetchStartedAt;
+    const liveStateDiffers =
+      channel.isLive !== previous.isLive ||
+      (channel.streamStartedAt ?? channel.currentStreamStartedAt) !==
+        (previous.streamStartedAt ?? previous.currentStreamStartedAt);
+    if (pushNewerThanFetch && liveStateDiffers) {
+      merged.isLive = previous.isLive;
+      merged.streamStartedAt = previous.streamStartedAt;
+      merged.currentStreamStartedAt = previous.currentStreamStartedAt;
+      merged.viewerCount = previous.viewerCount;
+      merged.currentViewerCount = previous.currentViewerCount;
+      merged.viewerCountAt = previous.viewerCountAt;
+      merged.currentTitle = previous.currentTitle ?? merged.currentTitle;
+      merged.currentGameName = previous.currentGameName ?? merged.currentGameName;
     }
     return merged;
   });
@@ -108,11 +132,12 @@ export function useChannels() {
           state?.error instanceof HttpClientError ? state.error.message : "Rate limited";
         throw new HttpClientError(message, 429, remaining);
       }
+      const fetchStartedAt = Date.now(); // UP
       const fresh = await viewerApi.getFollowedChannels();
       // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間
       // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
       const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined;
-      return mergeFollowedChannels(fresh, prev);
+      return mergeFollowedChannels(fresh, prev, fetchStartedAt);
     },
     staleTime: 15 * 1000, // 15 秒內視為新鮮
     gcTime: 5 * 60 * 1000, // 5 分鐘後清除快取

@@ -121,6 +121,33 @@ describe("mergeFollowedChannels", () => {
     expect(mergeFollowedChannels(fresh, stale)[0].viewerCount).toBe(100);
   });
 
+  // UP：請求開始後到的開台/關台推播不被慢輪詢舊回應蓋回；請求在推播後開始則 fresh 為準
+  it("keeps push live state newer than fetch start over stale poll (UP)", () => {
+    const fetchStartedAt = 1_000_000;
+    const onlinePush = [
+      createChannel({ isLive: true, liveStatusAt: fetchStartedAt + 1000, viewerCount: 5 }),
+    ];
+    const staleOffline = [createChannel({ isLive: false, streamStartedAt: null, viewerCount: 0 })];
+    const mergedOnline = mergeFollowedChannels(staleOffline, onlinePush, fetchStartedAt);
+    expect(mergedOnline[0].isLive).toBe(true);
+    expect(mergedOnline[0].viewerCount).toBe(5);
+
+    const offlinePush = [
+      createChannel({
+        isLive: false,
+        streamStartedAt: null,
+        viewerCount: 0,
+        liveStatusAt: fetchStartedAt + 1000,
+      }),
+    ];
+    const staleOnline = [createChannel({ isLive: true, viewerCount: 99 })];
+    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt)[0].isLive).toBe(false);
+    // fetch 在推播之後開始：fresh 為準
+    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt + 2000)[0].isLive).toBe(
+      true
+    );
+  });
+
   it("falls back to previous title/game/start data when fresh fields are missing", () => {
     const previous = [
       createChannel({

@@ -54,6 +54,8 @@ export interface FollowedChannel {
   currentStreamStartedAt?: string;
   // 第 6 輪審查 TP：socket 推播觀眾數的時間（epoch ms），合併時防舊快取蓋回
   viewerCountAt?: number;
+  // 第 6 輪審查 UP：socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
+  liveStatusAt?: number;
 }
 
 function toNumberOrFallback(value: unknown, fallback: number): number {

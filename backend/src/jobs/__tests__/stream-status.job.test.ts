@@ -21,7 +21,7 @@ jest.mock("../../db/prisma", () => ({
       };
       return fn(mockPrisma);
     }),
-    channel: { findMany: jest.fn(), updateMany: jest.fn() },
+    channel: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     streamSession: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
@@ -86,6 +86,7 @@ describe("StreamStatusJob resilience", () => {
     jest.clearAllMocks();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null); // UP
     (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.streamSession.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
@@ -479,6 +480,44 @@ describe("StreamStatusJob resilience", () => {
       expect(endCalls()).toHaveLength(1);
       expect(endCalls()[0][0].data.endedAt).toEqual(newStartedAt);
       expect(result).toEqual(expect.objectContaining({ online: 1, offline: 0, endedSessions: 1 }));
+    });
+
+    // UP：快照離線、佇列等待期間重開台（DB 已改直播中）不得 stopListening，
+    // 舊場以新 startedAt 結束
+    it("UP: restart during queue wait does not stop listening", async () => {
+      const newStartedAt = new Date("2026-03-11T13:00:00.000Z");
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        { ...liveChannel, isLive: false, currentStreamStartedAt: null },
+      ]);
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
+        isLive: true,
+        currentStreamStartedAt: newStartedAt,
+      });
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(endCalls()).toHaveLength(1);
+      expect(endCalls()[0][0].data.endedAt).toEqual(newStartedAt);
+      expect(result).toEqual(expect.objectContaining({ online: 1, offline: 0, endedSessions: 1 }));
+    });
+
+    // UP：重查與快照未變（舊場 isLive、Helix 已離線）照常結束與停監聽
+    it("UP: unchanged live snapshot still ends session and stops listening", async () => {
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
+        isLive: true,
+        currentStreamStartedAt: oldStartedAt,
+      });
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([activeSession("111")]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(chatListenerManager.stopListening).toHaveBeenCalledWith("demo");
+      expect(endCalls()).toHaveLength(1);
+      expect(result).toEqual(expect.objectContaining({ online: 0, offline: 1, endedSessions: 1 }));
     });
 
     it("splits when both real ids differ even if startedAt is within tolerance", async () => {
