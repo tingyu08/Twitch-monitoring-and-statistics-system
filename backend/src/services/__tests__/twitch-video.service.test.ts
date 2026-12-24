@@ -716,6 +716,8 @@ describe("TwurpleVideoService", () => {
       const joined = sqlArg.values.join(" ");
       expect(joined).toContain("clip-1");
       expect(joined).toContain("channel-1");
+      // TY：不存剪輯者名稱（刪帳清不掉）
+      expect(sqlArg.values).not.toContain("Creator");
       expect(logger.error).not.toHaveBeenCalled();
     });
 
@@ -732,7 +734,7 @@ describe("TwurpleVideoService", () => {
       const existing = [{
         id: "db-clip-1",
         twitchClipId: "clip-1",
-        creatorName: "Creator",
+        creatorName: null, // TY：同步固定寫 null
         title: "Test Clip",
         url: "https://clips.twitch.tv/clip-1",
         thumbnailUrl: "https://thumb/320x180.jpg",

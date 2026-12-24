@@ -780,7 +780,9 @@ export class TwurpleVideoService {
           creationDate: Date;
         }) => ({
           twitchClipId: clip.id,
-          creatorName: clip.creatorDisplayName,
+          // TY：ViewerChannelClip 無 creatorId，刪帳清不掉剪輯者名稱且同步會寫回；
+          // 前端觀眾頁未顯示此欄位，固定寫 null（既有列下次同步因 changed 清除）
+          creatorName: null as string | null,
           title: clip.title,
           url: clip.url,
           thumbnailUrl: clip.thumbnailUrl

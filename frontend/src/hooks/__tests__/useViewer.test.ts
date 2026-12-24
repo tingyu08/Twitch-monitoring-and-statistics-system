@@ -281,6 +281,31 @@ describe("viewer hooks", () => {
       expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
     });
 
+    // TY：429 後 socket setQueryData 清掉 error，退避期手動 refetch 仍不打網路
+    it("keeps backing off after setQueryData clears the 429 error", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels
+        .mockResolvedValueOnce([createChannel({ id: "kept" })])
+        .mockRejectedValueOnce(new HttpClientError("rate limited", 429, 45_000))
+        .mockResolvedValue([createChannel({ id: "fresh" })]);
+      const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      await act(async () => {
+        await result.current.refetch();
+      });
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(HttpClientError));
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+
+      // socket 推播合併清掉 error
+      act(() => {
+        queryClient.setQueryData(["viewer", "channels"], [createChannel({ id: "kept" })]);
+      });
+      await act(async () => {
+        await result.current.refetch();
+      });
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+    });
+
     it("falls back to a default backoff when Retry-After is missing", async () => {
       const queryClient = createQueryClient(false);
       mockedViewerApi.getFollowedChannels.mockRejectedValue(new HttpClientError("rl", 429));

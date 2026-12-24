@@ -101,9 +101,12 @@ export function useChannels() {
       const state = queryClient.getQueryState(CHANNELS_QUERY_KEY);
       const until = state ? getRateLimitedUntil(state.error, state.errorUpdatedAt) : null;
       const remaining = until === null ? 0 : until - Date.now();
-      if (remaining > 0 && state?.error instanceof HttpClientError) {
-        // 新錯誤的 errorUpdatedAt 是現在，帶剩餘毫秒數才能維持原截止時間不被延長
-        throw new HttpClientError(state.error.message, 429, remaining);
+      if (remaining > 0) {
+        // TY：error 可能已被 socket setQueryData 或無資料 refetch 清掉，
+        // 只看模組變數截止時間；帶剩餘毫秒數維持原截止不被延長
+        const message =
+          state?.error instanceof HttpClientError ? state.error.message : "Rate limited";
+        throw new HttpClientError(message, 429, remaining);
       }
       const fresh = await viewerApi.getFollowedChannels();
       // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間

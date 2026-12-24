@@ -242,7 +242,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
       select: {
         id: true,
         twitchClipId: true,
-        creatorName: true,
+        // TY：不回傳 creatorName（刪帳無法清除、見 twitch-video.service）
         title: true,
         url: true,
         thumbnailUrl: true,
@@ -265,7 +265,8 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
     }
 
     res.json({
-      data: clips,
+      // TY：creatorName 固定 null 維持回應形狀，不洩漏刪帳者名稱
+      data: clips.map((clip) => ({ ...clip, creatorName: null as string | null })),
       total: clips.length,
       page: 1,
       limit: 6,

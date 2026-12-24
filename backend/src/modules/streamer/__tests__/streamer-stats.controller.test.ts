@@ -434,6 +434,9 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicClipsHandler(req, res);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1 }));
+      // TY：creatorName 固定 null，不回傳刪帳者名稱
+      const body = (res.json as jest.Mock).mock.calls[0][0];
+      expect(body.data[0].creatorName).toBeNull();
     });
 
     it("returns 400 when channelId missing", async () => {

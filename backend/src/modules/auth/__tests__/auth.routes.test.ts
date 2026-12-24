@@ -27,7 +27,7 @@ describe("auth.routes", () => {
   let clearAuthCookiesMock: jest.Mock;
   let revokeMock: jest.Mock;
   let prismaMock: {
-    viewer: { update: jest.Mock };
+    viewer: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock };
     twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
     $queryRaw: jest.Mock;
     $transaction: jest.Mock;
@@ -78,7 +78,12 @@ describe("auth.routes", () => {
 
     clearAuthCookiesMock = jest.fn();
     prismaMock = {
-      viewer: { update: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }) },
+      viewer: {
+        update: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }),
+        // TY/TI：正式路徑是版本條件 updateMany + findUnique
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUnique: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }),
+      },
       twitchToken: {
         deleteMany: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -358,6 +363,7 @@ describe("auth.routes", () => {
         role: "viewer",
         viewerId: "viewer-4",
         twitchUserId: "tw-4",
+        tokenVersion: 3,
       },
     } as any;
     const res = {
@@ -368,10 +374,9 @@ describe("auth.routes", () => {
     await routesModule.logoutHandler(req, res);
 
     expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
-    expect(prismaMock.viewer.update).toHaveBeenCalledWith({
-      where: { id: "viewer-4" },
+    expect(prismaMock.viewer.updateMany).toHaveBeenCalledWith({
+      where: { id: "viewer-4", tokenVersion: 3 },
       data: { tokenVersion: { increment: 1 } },
-      select: { twitchUserId: true },
     });
     // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4", [
@@ -411,6 +416,7 @@ describe("auth.routes", () => {
         streamerId: "streamer-2",
         viewerId: "viewer-5",
         twitchUserId: "tw-5",
+        tokenVersion: 3,
       },
     } as any;
     const res = {
@@ -421,10 +427,9 @@ describe("auth.routes", () => {
     await routesModule.logoutHandler(req, res);
 
     expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
-    expect(prismaMock.viewer.update).toHaveBeenCalledWith({
-      where: { id: "viewer-5" },
+    expect(prismaMock.viewer.updateMany).toHaveBeenCalledWith({
+      where: { id: "viewer-5", tokenVersion: 3 },
       data: { tokenVersion: { increment: 1 } },
-      select: { twitchUserId: true },
     });
     // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5", [
@@ -463,6 +468,7 @@ describe("auth.routes", () => {
         role: "viewer",
         viewerId: "viewer-4",
         twitchUserId: "tw-4",
+        tokenVersion: 3,
       },
     } as any;
     const res = {
@@ -491,6 +497,7 @@ describe("auth.routes", () => {
         streamerId: "streamer-1",
         viewerId: "viewer-6",
         twitchUserId: "tw-6",
+        tokenVersion: 3,
       },
     } as any;
     const res = {
@@ -517,5 +524,20 @@ describe("auth.routes", () => {
     expect(res.json).toHaveBeenCalledWith({ error: "Logout failed" });
     expect(clearAuthCookiesMock).not.toHaveBeenCalled();
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
+  });
+
+  // TY/TI：版本已不符（已撤銷/已重新登入）時不刪新 token，仍回 200
+  it("logoutHandler does not delete tokens when tokenVersion already changed", async () => {
+    const req = {
+      user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.viewer.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 });
