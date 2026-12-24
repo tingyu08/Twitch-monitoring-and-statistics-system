@@ -1410,6 +1410,26 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
   });
 
+  // VB：暫時性 DB 錯誤放回 pending 不消耗 attempts，改記 transientAttempts
+  it("requeues transient watch-time failures without consuming attempts (VB)", async () => {
+    const repo = new ViewerMessageRepository();
+    const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
+    (updateViewerWatchTime as jest.Mock).mockRejectedValueOnce(transient);
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z"), attempts: 3 },
+    ]);
+
+    await (repo as any).flushPendingWatchTimeTargets();
+
+    const pending = Array.from((repo as any).pendingWatchTimeTargets.values());
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toEqual(
+      expect.objectContaining({ viewerId: "v1", attempts: 3, transientAttempts: 1 })
+    );
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
+  });
+
   it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);

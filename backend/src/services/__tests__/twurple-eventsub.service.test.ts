@@ -219,6 +219,44 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       jest.useRealTimers();
     }
   });
+
+  // VB：交易開始前的暫時性 DB 錯誤（streamer 查詢失敗）退避重試，cheer 不遺失
+  it("retries cheer when streamer lookup hits a transient DB error (VB)", async () => {
+    jest.useFakeTimers();
+    try {
+      const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
+      db.streamer.findFirst.mockRejectedValueOnce(transient);
+      const promise = service.handleChannelCheer({
+        broadcasterId: "b-1",
+        broadcasterDisplayName: "SomeStreamer",
+        userId: "u-1",
+        userDisplayName: "SecretViewer",
+        bits: 100,
+        isAnonymous: false,
+      });
+      await jest.advanceTimersByTimeAsync(1000);
+      await promise;
+      expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
+      expect(service.cheerRetryInFlight).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // VB：已進入交易 callback 後的暫時性錯誤不重試（FS，COMMIT 結果不明）
+  it("does not retry cheer after entering the transaction (VB/FS)", async () => {
+    const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
+    db.cheerEvent.create.mockRejectedValue(transient);
+    await service.handleChannelCheer({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "SomeStreamer",
+      userId: "u-1",
+      userDisplayName: "SecretViewer",
+      bits: 100,
+      isAnonymous: false,
+    });
+    expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
+  });
 });
 
 // 第 6 輪審查 CW：撤銷合併成一次 reconcile、reconcile 不重入、重訂前 stop 舊物件

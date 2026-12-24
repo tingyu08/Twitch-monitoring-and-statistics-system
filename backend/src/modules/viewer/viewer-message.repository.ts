@@ -101,6 +101,8 @@ interface WatchTimeRecalculationTarget {
   channelId: string;
   date: Date;
   attempts?: number;
+  // VB：暫時性 DB 錯誤專用計數，不消耗 attempts 上限，另設較高上限防誤判毒丸無限重試
+  transientAttempts?: number;
 }
 
 // 第 6 輪審查 UG：flushBatch 拆分後的階段型別。resolveChannelIds /
@@ -489,6 +491,7 @@ export class ViewerMessageRepository {
         while (nextIndex < targets.length) {
           const target = targets[nextIndex++];
           let ok = false;
+          let transientFailure = false;
           try {
             ok = await updateViewerWatchTime(target.viewerId, target.channelId, target.date, {
               allowOverwrite: true,
@@ -496,6 +499,7 @@ export class ViewerMessageRepository {
           } catch (error) {
             // 第 6 輪審查 DJ G1：不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
             // 只收集 errorCode，整輪結束後記一筆筆數 + errorCode 分佈。
+            transientFailure = isTransientDbError(error);
             thrownErrorCodes.push(errorCodeOf(error) ?? "unknown");
           }
           if (ok) {
@@ -507,11 +511,17 @@ export class ViewerMessageRepository {
           } else {
             failed += 1;
             // RL：失敗有限次放回 pending（最多 3 次），不永久少算
-            const attempts = (target.attempts ?? 0) + 1;
-            if (attempts <= 3 && !this.shuttingDown) {
+            // VB：暫時性 DB 錯誤不消耗 attempts（DB 中斷久一點就永久少算），
+            // 改用 transientAttempts 上限 30（每輪約 60 秒，約撐 30 分鐘）。
+            const attempts = transientFailure ? (target.attempts ?? 0) : (target.attempts ?? 0) + 1;
+            const transientAttempts = transientFailure
+              ? (target.transientAttempts ?? 0) + 1
+              : target.transientAttempts;
+            const withinLimit = transientFailure ? (transientAttempts ?? 0) <= 30 : attempts <= 3;
+            if (withinLimit && !this.shuttingDown) {
               const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
               if (!this.pendingWatchTimeTargets.has(key)) {
-                this.pendingWatchTimeTargets.set(key, { ...target, attempts });
+                this.pendingWatchTimeTargets.set(key, { ...target, attempts, transientAttempts });
               }
             }
           }

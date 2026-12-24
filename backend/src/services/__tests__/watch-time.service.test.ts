@@ -74,6 +74,20 @@ describe("watch-time.service updateViewerWatchTime", () => {
     setupTxMock();
   });
 
+  // VB：暫時性 DB 錯誤往上拋（呼叫端不消耗次數上限），非暫時性回 false
+  it("rethrows transient DB errors but returns false otherwise (VB)", async () => {
+    const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
+    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(transient);
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).rejects.toBe(transient);
+
+    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("boom"));
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).resolves.toBe(false);
+  });
+
   it("returns early in single-writer mode without hitting DB", async () => {
     await expect(
       updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: false })

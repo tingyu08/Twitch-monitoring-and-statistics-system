@@ -9,6 +9,7 @@ import { prisma } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
+import { isTransientDbError } from "../utils/db-errors";
 
 // 配置常數
 const PRE_MESSAGE_BUFFER_MIN = 5; // 第一則訊息前保守回推 5 分鐘
@@ -175,7 +176,8 @@ function finalizeAccumulator(
  *   - `false` (預設): 跳過重算
  *   - `true`: 從訊息重新計算並覆蓋當日資料
  * @returns 第 6 輪審查 BU：成功（含合法略過：不允許覆寫 / 當天無訊息 / viewer 不符資格）
- *   回 true；DB 錯誤回 false。以前錯誤在這裡被吞掉回 void，呼叫端的 failed 計數永遠是 0。
+ *   回 true；非暫時性 DB 錯誤回 false，暫時性錯誤往上拋（VB，呼叫端
+ *   不消耗次數上限）。以前錯誤在這裡被吞掉回 void，呼叫端的 failed 計數永遠是 0。
  */
 export async function updateViewerWatchTime(
   viewerId: string,
@@ -379,6 +381,9 @@ export async function updateViewerWatchTime(
     }
     return true;
   } catch (error) {
+    // VB：暫時性 DB 錯誤往上拋，讓呼叫端不消耗重算次數上限；
+    // DB 中斷超過約 3-4 分鐘原本會把 target 丟棄、watchSeconds 永久偏低。
+    if (isTransientDbError(error)) throw error;
     logger.error("WatchTime", "更新觀看時數失敗", error);
     return false;
   }

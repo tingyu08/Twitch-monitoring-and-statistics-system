@@ -609,6 +609,7 @@
         "noVideosDesc": "Ensure sync job is running",
         "noClips": "No Clips",
         "loadFailed": "Failed to load videos. Please try again.",
+        "retry": "Retry",
         "previous": "Previous",
         "next": "Next",
         "page": "Page {page}"

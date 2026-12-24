@@ -20,7 +20,7 @@
 // } from "@twurple/eventsub-http";
 // import type { ApiClient } from "@twurple/api";
 import type { Application, NextFunction, Request, Response } from "express";
-import { isPoolAcquireTimeout } from "../utils/db-errors";
+import { isPoolAcquireTimeout, isTransientDbError } from "../utils/db-errors";
 
 // Types for database query results
 interface ChannelResult {
@@ -157,6 +157,16 @@ type ApiClientWithEventSub = {
   };
 };
 
+interface ChannelCheerEventInput {
+  broadcasterId: string;
+  broadcasterDisplayName: string;
+  userId?: string;
+  userDisplayName?: string;
+  bits: number;
+  message?: string;
+  isAnonymous: boolean;
+}
+
 class TwurpleEventSubService {
   // EventSubMiddleware 透過動態導入，使用 unknown 類型
   private middleware: unknown = null;
@@ -210,6 +220,8 @@ class TwurpleEventSubService {
   private middlewareApplied = false;
   // 第 6 輪審查 UR：本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
   private callbackUrlPrefix: string | null = null;
+  // VB：cheer 在交易開始前遇暫時性 DB 錯誤的退避重試進行中筆數（上限保護）
+  private cheerRetryInFlight = 0;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
@@ -1240,111 +1252,141 @@ class TwurpleEventSubService {
    * 處理 Bits 贊助事件
    * eslint-disable-next-line @typescript-eslint/no-explicit-any
    */
-  private async handleChannelCheer(event: {
-    broadcasterId: string;
-    broadcasterDisplayName: string;
-    userId?: string;
-    userDisplayName?: string;
-    bits: number;
-    message?: string;
-    isAnonymous: boolean;
-  }): Promise<void> {
+  private async handleChannelCheer(event: ChannelCheerEventInput): Promise<void> {
+    // VB：cheeredAt 在收到事件時取值，退避補寫不記錯日期
+    const cheeredAt = new Date();
+    // VB：Twitch 先回 202 才執行 handler，處理失敗不會重送。DB 中斷超過
+    // withDbRetry 的約 6 秒時 cheer 原本永久遺失。交易 callback 尚未進入
+    // （確定未寫入）的暫時性錯誤退避重試約 2 分鐘；已進入 callback 後的
+    // 失敗維持 FS 取捨不重試，避免 COMMIT 結果不明重複計 bits。
+    const delaysMs = [1000, 5000, 15000, 30000, 60000];
+    let counted = false;
     try {
-      // 找到對應的實況主
-      const streamer = await this.withDbRetry(() =>
-        prisma.streamer.findFirst({
-          where: { twitchUserId: event.broadcasterId },
-        })
-      );
-
-      if (!streamer) {
-        logger.debug(
-          "TwurpleEventSub",
-          `Ignoring cheer event: Streamer ${event.broadcasterDisplayName} not found in database`
-        );
-        return;
-      }
-
-      const cheeredAt = new Date();
-      // 第 6 輪審查 BD：cheeredDate 直接在 create 寫入（UTC 午夜，與舊
-      // UPDATE 的 ::date 語意一致）。舊寫法 create 與 UPDATE 不在同一
-      // transaction，UPDATE 失敗或程序中斷會讓 cheeredDate 永久 NULL，
-      // 該筆 bits 被收益聚合與 CSV 匯出排除且永不回補。
-      const cheeredDate = new Date(
-        Date.UTC(cheeredAt.getUTCFullYear(), cheeredAt.getUTCMonth(), cheeredAt.getUTCDate())
-      );
-
-      // 第 6 輪審查 FS：cheer create 不套 DB 重試。無冪等鍵（Twurple
-      // callback 不提供事件 id），INSERT 已 commit 但回應遺失時重試會
-      // 重複計入 bits 且永久灌水；單次失敗只漏一筆，收益重算以
-      // cheer_events 為準不會放大錯誤。
-      // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
-      // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
-      // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
-      const runCheerTx = () =>
-        prisma.$transaction(
-          async (tx) => {
-            // 第 6 輪審查 UX：暫停收集的觀眾 cheer 不得以實名寫入（設定頁
-            // 宣稱暫停全面生效，聊天/觀看路徑都已擋，cheer 是漏網路徑）。
-            // 改存匿名、bits 照存，營收總額不受影響。viewer 列 FOR SHARE
-            // 與暫停切換（FOR NO KEY UPDATE）及刪帳 UPDATE 互斥；鎖序
-            // viewer → streamer 與刪帳 tx 一致，避免死鎖反轉。
-            let anonymize = event.isAnonymous;
-            if (!anonymize && event.userId) {
-              const rows = await tx.$queryRaw<Array<{ collectionPaused: boolean }>>`
-                SELECT "collectionPaused" FROM viewers
-                WHERE "twitchUserId" = ${event.userId}
-                FOR SHARE
-              `;
-              if (rows[0]?.collectionPaused) {
-                anonymize = true;
-              }
-            }
-            if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
-              return false;
-            }
-            await tx.cheerEvent.create({
-              data: {
-                streamerId: streamer.id,
-                twitchUserId: anonymize ? null : event.userId,
-                userName: anonymize ? null : event.userDisplayName,
-                bits: event.bits,
-                message: null, // RR：cheer 留言原文不落地（比照 FM）
-                isAnonymous: anonymize,
-                cheeredAt,
-                cheeredDate,
-              },
-            });
-            return true;
-          },
-          { maxWait: 6000, timeout: 15000 }
-        );
-      // SE：取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
-      let saved: boolean;
       for (let attempt = 0; ; attempt++) {
+        const state = { txEntered: false };
         try {
-          saved = await runCheerTx();
-          break;
+          await this.handleChannelCheerOnce(event, cheeredAt, state);
+          return;
         } catch (error) {
-          if (!isPoolAcquireTimeout(error) || attempt >= 2) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+          if (state.txEntered || !isTransientDbError(error) || attempt >= delaysMs.length) {
+            throw error;
+          }
+          if (!counted) {
+            if (this.cheerRetryInFlight >= 500) throw error;
+            this.cheerRetryInFlight += 1;
+            counted = true;
+          }
+          logger.warn(
+            "TwurpleEventSub",
+            `cheer 寫入前遇暫時性 DB 錯誤，${delaysMs[attempt] / 1000} 秒後重試 (${attempt + 1}/${delaysMs.length})`
+          );
+          await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
         }
       }
-      if (!saved) {
-        logger.debug("TwurpleEventSub", "Ignoring cheer event: streamer anonymized");
-        return;
-      }
-
-      // 第 6 輪審查 DF：不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
-      // 「從 cheer_events 重算覆寫」是兩個寫入者：重算已含這筆、buffer flush
-      // 又加一次就重複計數，超出 3 天重算視窗後灌水永久保留。改由 revenue
-      // 重算為唯一寫入者（cheer_events 為唯一事實來源）。
-
-      // 第 6 輪審查 CU：不記錄觀眾名稱與頻道（個資），降為 debug 只留 bits
-      logger.debug("TwurpleEventSub", `Saved cheer event: ${event.bits} bits`);
     } catch (error) {
       logger.error("TwurpleEventSub", "Error handling channel.cheer", error);
+    } finally {
+      if (counted) this.cheerRetryInFlight -= 1;
     }
+  }
+
+  private async handleChannelCheerOnce(
+    event: ChannelCheerEventInput,
+    cheeredAt: Date,
+    state: { txEntered: boolean }
+  ): Promise<void> {
+    // 找到對應的實況主
+    const streamer = await this.withDbRetry(() =>
+      prisma.streamer.findFirst({
+        where: { twitchUserId: event.broadcasterId },
+      })
+    );
+
+    if (!streamer) {
+      logger.debug(
+        "TwurpleEventSub",
+        `Ignoring cheer event: Streamer ${event.broadcasterDisplayName} not found in database`
+      );
+      return;
+    }
+
+    // 第 6 輪審查 BD：cheeredDate 直接在 create 寫入（UTC 午夜，與舊
+    // UPDATE 的 ::date 語意一致）。舊寫法 create 與 UPDATE 不在同一
+    // transaction，UPDATE 失敗或程序中斷會讓 cheeredDate 永久 NULL，
+    // 該筆 bits 被收益聚合與 CSV 匯出排除且永不回補。
+    const cheeredDate = new Date(
+      Date.UTC(cheeredAt.getUTCFullYear(), cheeredAt.getUTCMonth(), cheeredAt.getUTCDate())
+    );
+
+    // 第 6 輪審查 FS：cheer create 不套 DB 重試。無冪等鍵（Twurple
+    // callback 不提供事件 id），INSERT 已 commit 但回應遺失時重試會
+    // 重複計入 bits 且永久灌水；單次失敗只漏一筆，收益重算以
+    // cheer_events 為準不會放大錯誤。
+    // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
+    // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
+    // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
+    const runCheerTx = () =>
+      prisma.$transaction(
+        async (tx) => {
+          state.txEntered = true; // VB：進入 callback 後失敗不再重試（FS）
+          // 第 6 輪審查 UX：暫停收集的觀眾 cheer 不得以實名寫入（設定頁
+          // 宣稱暫停全面生效，聊天/觀看路徑都已擋，cheer 是漏網路徑）。
+          // 改存匿名、bits 照存，營收總額不受影響。viewer 列 FOR SHARE
+          // 與暫停切換（FOR NO KEY UPDATE）及刪帳 UPDATE 互斥；鎖序
+          // viewer → streamer 與刪帳 tx 一致，避免死鎖反轉。
+          let anonymize = event.isAnonymous;
+          if (!anonymize && event.userId) {
+            const rows = await tx.$queryRaw<Array<{ collectionPaused: boolean }>>`
+              SELECT "collectionPaused" FROM viewers
+              WHERE "twitchUserId" = ${event.userId}
+              FOR SHARE
+            `;
+            if (rows[0]?.collectionPaused) {
+              anonymize = true;
+            }
+          }
+          if (!(await lockFollowOwnerEligible(tx, streamer.id, "streamer"))) {
+            return false;
+          }
+          await tx.cheerEvent.create({
+            data: {
+              streamerId: streamer.id,
+              twitchUserId: anonymize ? null : event.userId,
+              userName: anonymize ? null : event.userDisplayName,
+              bits: event.bits,
+              message: null, // RR：cheer 留言原文不落地（比照 FM）
+              isAnonymous: anonymize,
+              cheeredAt,
+              cheeredDate,
+            },
+          });
+          return true;
+        },
+        { maxWait: 6000, timeout: 15000 }
+      );
+    // SE：取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
+    let saved: boolean;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        saved = await runCheerTx();
+        break;
+      } catch (error) {
+        if (!isPoolAcquireTimeout(error) || attempt >= 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+      }
+    }
+    if (!saved) {
+      logger.debug("TwurpleEventSub", "Ignoring cheer event: streamer anonymized");
+      return;
+    }
+
+    // 第 6 輪審查 DF：不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
+    // 「從 cheer_events 重算覆寫」是兩個寫入者：重算已含這筆、buffer flush
+    // 又加一次就重複計數，超出 3 天重算視窗後灌水永久保留。改由 revenue
+    // 重算為唯一寫入者（cheer_events 為唯一事實來源）。
+
+    // 第 6 輪審查 CU：不記錄觀眾名稱與頻道（個資），降為 debug 只留 bits
+    logger.debug("TwurpleEventSub", `Saved cheer event: ${event.bits} bits`);
   }
 
   /**

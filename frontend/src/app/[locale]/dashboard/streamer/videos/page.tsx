@@ -45,10 +45,14 @@ export default function VideosPage() {
 
   const [loadingClips, setLoadingClips] = useState(false);
 
-  useEffect(() => {
-    // 第 6 輪審查 EM：請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection；
+  // VB：載入失敗與「沒有內容」分開顯示，失敗保留原清單並提供重試
+  const [videosError, setVideosError] = useState(false);
+  const [clipsError, setClipsError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
-    // 退回空清單顯示既有的空狀態，log 只在 dev 輸出。
+  useEffect(() => {
+    // 第 6 輪審查 EM：請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection，
+    // log 只在 dev 輸出。VB：失敗不再冒充空狀態，改顯示錯誤與重試、保留原清單。
 
     const handleError = (error: unknown) => {
       if (process.env.NODE_ENV === "development") {
@@ -70,6 +74,8 @@ export default function VideosPage() {
           setVideos(res.data);
 
           setVideosTotalPages(res.totalPages);
+
+          setVideosError(false);
         })
 
         .catch((error: unknown) => {
@@ -77,9 +83,7 @@ export default function VideosPage() {
 
           handleError(error);
 
-          setVideos([]);
-
-          setVideosTotalPages(1);
+          setVideosError(true);
         })
 
         .finally(() => {
@@ -95,6 +99,8 @@ export default function VideosPage() {
           setClips(res.data);
 
           setClipsTotalPages(res.totalPages);
+
+          setClipsError(false);
         })
 
         .catch((error: unknown) => {
@@ -102,9 +108,7 @@ export default function VideosPage() {
 
           handleError(error);
 
-          setClips([]);
-
-          setClipsTotalPages(1);
+          setClipsError(true);
         })
 
         .finally(() => {
@@ -115,7 +119,7 @@ export default function VideosPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, videosPage, clipsPage]);
+  }, [activeTab, videosPage, clipsPage, retryNonce]);
 
   const handleTabChange = (tab: "videos" | "clips") => {
     setActiveTab(tab);
@@ -172,6 +176,19 @@ export default function VideosPage() {
         </button>
       </div>
 
+      {(activeTab === "videos" ? videosError : clipsError) && (
+        <div className="mb-6 flex items-center gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <span>{tv("loadFailed")}</span>
+          <button
+            type="button"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="rounded-lg bg-white px-3 py-1 text-sm font-medium shadow-sm dark:bg-white/10"
+          >
+            {tv("retry")}
+          </button>
+        </div>
+      )}
+
       {/* Content */}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -182,7 +199,7 @@ export default function VideosPage() {
             <div className="col-span-full py-10 text-center text-gray-500">
               {tv("loadingVideos")}
             </div>
-          ) : videos.length === 0 ? (
+          ) : videos.length === 0 && !videosError ? (
             <div className="col-span-full py-10 text-center text-gray-500">
               {tv("noVideos")} - {tv("noVideosDesc")}
             </div>
@@ -243,7 +260,7 @@ export default function VideosPage() {
 
         loadingClips ? (
           <div className="col-span-full py-10 text-center text-gray-500">{tv("loadingClips")}</div>
-        ) : clips.length === 0 ? (
+        ) : clips.length === 0 && !clipsError ? (
           <div className="col-span-full py-10 text-center text-gray-500">{tv("noClips")}</div>
         ) : (
           clips.map((c) => (

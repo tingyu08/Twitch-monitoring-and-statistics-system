@@ -27,26 +27,35 @@ jest.mock("@/lib/api/streamer", () => ({
   getStreamerClips: (...args: unknown[]) => mockGetStreamerClips(...args),
 }));
 
-// 第 6 輪審查 EM：請求失敗不得留下 unhandled rejection，要落回空狀態
-describe("VideosPage error handling (EM)", () => {
+// 第 6 輪審查 EM：請求失敗不得留下 unhandled rejection。
+// VB：失敗顯示錯誤與重試、不再冒充空狀態；重試成功後恢復清單。
+describe("VideosPage error handling (EM/VB)", () => {
   beforeEach(() => {
     mockGetStreamerVideos.mockReset();
     mockGetStreamerClips.mockReset();
   });
 
-  it("falls back to the empty state when videos/clips requests reject", async () => {
-    mockGetStreamerVideos.mockRejectedValue(new Error("sync failed"));
+  it("shows load error with retry instead of empty state when requests reject", async () => {
+    mockGetStreamerVideos.mockRejectedValueOnce(new Error("sync failed"));
+    mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
     mockGetStreamerClips.mockRejectedValue(new Error("sync failed"));
 
     render(<VideosPage />);
 
-    expect(await screen.findByText(/noVideos/)).toBeInTheDocument();
+    expect(await screen.findByText("loadFailed")).toBeInTheDocument();
+    expect(screen.queryByText(/noVideos/)).not.toBeInTheDocument();
     expect(screen.queryByText("loadingVideos")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("retry"));
+
+    expect(await screen.findByText(/noVideos/)).toBeInTheDocument();
+    expect(screen.queryByText("loadFailed")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByText("topClips"));
 
     await waitFor(() => expect(mockGetStreamerClips).toHaveBeenCalledWith(1));
-    expect(await screen.findByText("noClips")).toBeInTheDocument();
+    expect(await screen.findByText("loadFailed")).toBeInTheDocument();
+    expect(screen.queryByText("noClips")).not.toBeInTheDocument();
     expect(screen.queryByText("loadingClips")).not.toBeInTheDocument();
   });
 });
