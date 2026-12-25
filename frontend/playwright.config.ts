@@ -8,13 +8,11 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
-  // 第 6 輪審查 WY：CI 跑 e2e/ 下全部 spec，唯獨 cross-browser 暫不納入
-  // （ZJ 已移除其 networkidle 與恆真斷言，但本機 chromium 實跑 14/15，
-  // Grid 佈局一支因現行 mock 下儀表板呈空白頁而失敗，mock 修好前不進 CI）。
-  // 以前 ci.yml 逐一列 9 支檔名，新增 spec 不會跑
-  // 也沒提示、改名會無聲消失；改在這裡排除，ci.yml 不再列檔名。
-  // 注意：本機設 CI=true 時 test:e2e:cross-browser 也會找不到測試。
-  testIgnore: process.env.CI ? /cross-browser\.spec\.ts$/ : undefined,
+  // 第 6 輪審查 WY/ZR：CI 跑 e2e/ 下全部 spec（以前 ci.yml 逐一列檔名，
+  // 新增 spec 不會跑也沒提示、改名會無聲消失）。cross-browser 曾因 mock
+  // 缺 contentType 讓儀表板卡載入而被 testIgnore 排除，ZR 修好 mock 與
+  // 假綠斷言後移除排除，chromium 進 CI 阻擋 job；firefox/webkit 專案
+  // 只在本機跑（需先 playwright install），CI 不驗。
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

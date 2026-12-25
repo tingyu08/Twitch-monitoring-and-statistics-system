@@ -1,38 +1,148 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-// 增加測試超時時間，應對冷啟動
-test.setTimeout(60000);
+// 增加測試超時時間，應對冷啟動（ZR：本 spec 在 CI 字母序靠前，常是
+// 第一個打到 streamer/viewer 路由觸發 dev 冷編譯的 spec，本機實測
+// 冷編譯可超過 60 秒；拉長的是等待上限，不是放寬斷言）
+test.setTimeout(120000);
 
+const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
+
+// ZR（TEST-2 殘餘）：avatarUrl 必須用 next.config.mjs images 白名單內的網域
+// （static-cdn.jtvnw.net），example.com 會讓 next/image 在 dev 直接 throw、
+// 整頁崩潰。真實 /api/auth/me 同時帶 streamerId 與 viewerId，一併比照。
 const MOCK_STREAMER = {
   streamerId: "mock_streamer_id",
+  viewerId: "mock_viewer_id",
+  twitchUserId: "mock_twitch_id",
   role: "streamer",
   displayName: "TestStreamer",
-  avatarUrl: "https://example.com/avatar.png",
+  avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
+  channelUrl: "https://twitch.tv/teststreamer",
 };
 
-test.describe("跨瀏覽器兼容性測試", () => {
-  // 預熱所有瀏覽器
-  test.beforeAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    try {
-      await page.goto("/");
-      await page.waitForLoadState("domcontentloaded");
-    } catch (e) {
-      console.log("預熱請求失敗或超時，忽略", e);
-    } finally {
-      await page.close();
-    }
+const MOCK_VIEWER = {
+  viewerId: "mock_viewer_id",
+  twitchUserId: "mock_twitch_id",
+  role: "viewer",
+  displayName: "TestViewer",
+  avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
+  consentedAt: "2026-01-01T00:00:00.000Z",
+  consentVersion: 1,
+};
+
+// ZR：所有 mock 都要帶 contentType application/json。缺了會被 httpClient
+// 判為非 JSON 成功回應、合成 502，auth 變成暫時性錯誤重試，儀表板卡在
+// 載入 spinner（Grid 測試原本失敗的根因）。route 後註冊者優先，
+// 故先註冊 /me/** 兜底、再註冊具體端點覆蓋。
+async function mockStreamerDashboard(page: Page): Promise<string[]> {
+  const unexpected: string[] = [];
+  // 兜底：bootstrap 成功後 summary/time-series/heatmap/subscription-trend
+  // 30 秒內不重抓；打到這裡代表 mock 缺端點或降級路徑被觸發，回 500
+  // 並記錄網址供斷言，不用 {} 假裝成功（game-stats 拿到 {} 會崩潰、
+  // summary 拿到 {} 會渲染 undefined 卡片假綠）。
+  await page.route("**/api/streamer/me/**", async (route) => {
+    unexpected.push(route.request().url());
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Unexpected streamer endpoint in cross-browser mock" }),
+    });
   });
+  // GameStatsChart 自行抓 game-stats（不在 bootstrap 內），空陣列是合法空狀態
+  await page.route("**/api/streamer/me/game-stats**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
+  );
+  // 首次載入的 bootstrap BFF（形狀比照 dashboard-charts.spec.ts，固定值）
+  await page.route("**/api/streamer/dashboard**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        summary: {
+          range: "30d",
+          totalStreamHours: 120.5,
+          totalStreamSessions: 45,
+          avgStreamDurationMinutes: 161,
+          isEstimated: false,
+        },
+        timeSeries: {
+          range: "30d",
+          granularity: "day",
+          data: Array.from({ length: 7 }, (_, i) => ({
+            date: `2026-01-0${i + 1}`,
+            totalHours: 4 + i,
+            sessionCount: 1,
+          })),
+          isEstimated: false,
+        },
+        heatmap: {
+          range: "30d",
+          data: Array.from({ length: 168 }, (_, i) => ({
+            dayOfWeek: Math.floor(i / 24),
+            hour: i % 24,
+            value: (i % 5) * 0.5,
+          })),
+          maxValue: 2,
+          minValue: 0,
+          isEstimated: false,
+        },
+        subscriptionTrend: {
+          range: "30d",
+          data: Array.from({ length: 7 }, (_, i) => ({
+            date: `2026-01-0${i + 1}`,
+            subsTotal: 100 + i,
+            subsDelta: 1,
+          })),
+          hasExactData: false,
+          isEstimated: true,
+          estimateSource: "daily_snapshot",
+          minDataDays: 7,
+          currentDataDays: 7,
+          availableDays: 7,
+        },
+      }),
+    })
+  );
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(MOCK_STREAMER),
+    })
+  );
+  return unexpected;
+}
+
+async function mockViewerDashboard(page: Page): Promise<void> {
+  await page.route("**/api/viewer/channels", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
+  );
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(MOCK_VIEWER),
+    })
+  );
+}
+
+async function mockLoggedOut(page: Page): Promise<void> {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Unauthorized" }),
+    })
+  );
+}
+
+test.describe("跨瀏覽器兼容性測試", () => {
+  // ZR：移除 beforeAll 預熱——webServer 就緒檢查已編譯過 /，預熱還會打
+  // 未 mock 的 /api/auth/me，且 catch 攔不住 hook 逾時。
 
   test.describe("首頁渲染", () => {
     test.beforeEach(async ({ page }) => {
-      // Mock 未登入狀態
-      await page.route("**/api/auth/me", (route) =>
-        route.fulfill({
-          status: 401,
-          body: JSON.stringify({ error: "Unauthorized" }),
-        })
-      );
+      await mockLoggedOut(page);
     });
 
     test("應該正確載入首頁", async ({ page, browserName }) => {
@@ -54,50 +164,24 @@ test.describe("跨瀏覽器兼容性測試", () => {
 
   test.describe("儀表板頁面", () => {
     test("實況主儀表板應該正確載入", async ({ page, browserName }) => {
-      // Mock Auth for Streamer
-      await page.route("**/api/auth/me", async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(MOCK_STREAMER),
-        });
-      });
-      // Mock Stats
-      await page.route("**/api/streamer/me/**", (route) =>
-        route.fulfill({ status: 200, body: JSON.stringify({}) })
-      );
-
+      const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      // ZJ（TEST-2/3 殘餘）：不用 networkidle（socket 長連線永不 idle），
-      // 改等 main 可見；不用恆真的 pageContent.length>0
-      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      // ZR：streamer 頁沒有 <main>，原本等 main 其實是等 error.tsx 的
+      // main（假綠）；改等 dashboard-container 與 summary 真資料。
+      await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId("summary-section")).toContainText("120.5", {
+        timeout: 10000,
+      });
       expect(page.url()).toContain("/dashboard/streamer");
+      expect(unexpected).toEqual([]);
       console.log(`[${browserName}] 實況主儀表板頁面載入成功 (Mocked)`);
     });
 
     test("觀眾儀表板應該正確載入", async ({ page, browserName }) => {
-      // Mock Auth for Viewer
-      await page.route("**/api/auth/me", async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            viewerId: "mock_viewer_id",
-            role: "viewer",
-            displayName: "TestViewer",
-            avatarUrl: "https://example.com/avatar.png",
-            consentedAt: new Date().toISOString(),
-            consentVersion: 1,
-          }),
-        });
-      });
-      // Mock Channels
-      await page.route("**/api/viewer/channels", (route) =>
-        route.fulfill({ status: 200, body: JSON.stringify([]) })
-      );
-
+      await mockViewerDashboard(page);
       await page.goto("/dashboard/viewer");
-      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      // ZR：viewer 頁載入中/錯誤分支也有 <main>，改等真內容標題
+      await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 15000 });
       expect(page.url()).toContain("/dashboard/viewer");
       console.log(`[${browserName}] 觀眾儀表板頁面載入成功 (Mocked)`);
     });
@@ -105,51 +189,69 @@ test.describe("跨瀏覽器兼容性測試", () => {
 
   test.describe("CSS 樣式兼容性", () => {
     test.beforeEach(async ({ page }) => {
-      await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401 }));
+      await mockLoggedOut(page);
     });
     test("Flexbox 佈局應該正常運作", async ({ page, browserName }) => {
       await page.goto("/");
+      await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
+        timeout: 15000,
+      });
       // VK（TEST-3）：恆真斷言改真斷言；poll 等 React 渲染完成
       await expect.poll(() => page.locator('[class*="flex"]').count()).toBeGreaterThan(0);
+      console.log(`[${browserName}] Flexbox 檢查通過`);
     });
 
     test("Grid 佈局應該正常運作", async ({ page, browserName }) => {
-      await page.route("**/api/auth/me", (route) =>
-        route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
-      );
-      await page.route("**/api/streamer/me/**", (route) =>
-        route.fulfill({ status: 200, body: "{}" })
-      );
+      const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      await expect.poll(() => page.locator('[class*="grid"]').count()).toBeGreaterThan(0);
+      // ZR：骨架屏本身也是 grid，先等 summary 真資料渲染，再驗該 grid
+      // 的 computed display 與欄數（1280px 視窗 md:grid-cols-3），
+      // 只數 class 測不到 CSS 相容性。
+      const summarySection = page.getByTestId("summary-section");
+      await expect(summarySection).toContainText("120.5", { timeout: 15000 });
+      const grid = summarySection.locator('[class*="grid"]').first();
+      await expect(grid).toBeVisible();
+      const gridStyle = await grid.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { display: style.display, columns: style.gridTemplateColumns.split(" ").length };
+      });
+      expect(gridStyle.display).toBe("grid");
+      expect(gridStyle.columns).toBe(3);
+      expect(unexpected).toEqual([]);
+      console.log(`[${browserName}] Grid 檢查通過`);
     });
 
     test("動畫效果應該正常運作", async ({ page, browserName }) => {
       await page.goto("/");
+      await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
+        timeout: 15000,
+      });
       await expect
         .poll(() => page.locator('[class*="transition"], [class*="animate"]').count())
         .toBeGreaterThan(0);
+      console.log(`[${browserName}] 動畫檢查通過`);
     });
   });
 
   test.describe("JavaScript 功能", () => {
     test("客戶端路由應該正常運作", async ({ page, browserName }) => {
-      await page.route("**/api/auth/me", (route) =>
-        route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
+      await mockStreamerDashboard(page);
+      await page.route("**/api/viewer/channels", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
       );
-      await page.route("**/api/streamer/me/**", (route) =>
-        route.fulfill({ status: 200, body: "{}" })
-      );
-      await page.goto("/");
-      const initialUrl = page.url();
+      // ZR：原本兩次 goto，且登入後首頁會 router.push 到 viewer 與
+      // 第二次 goto 競態；改從 streamer 頁點「觀眾」切換鈕做真客戶端路由。
       await page.goto("/dashboard/streamer");
-      const newUrl = page.url();
-      expect(newUrl).toContain("dashboard");
-      console.log(`[${browserName}] 路由導航: ${initialUrl} -> ${newUrl}`);
+      await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
+      await page.getByRole("button", { name: "觀眾", exact: true }).first().click();
+      // 客戶端導航不觸發 load 事件，waitForURL 預設 waitUntil load 會逾時
+      await expect(page).toHaveURL(/\/dashboard\/viewer/, { timeout: 10000 });
+      await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 10000 });
+      console.log(`[${browserName}] 路由導航: streamer -> viewer`);
     });
 
     test("事件處理應該正常運作", async ({ page, browserName }) => {
-      await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401 }));
+      await mockLoggedOut(page);
       await page.goto("/");
       const clickableElements = page.locator("button, a").first();
       await expect(clickableElements).toBeVisible();
@@ -159,7 +261,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
 
   test.describe("可訪問性 (A11y)", () => {
     test.beforeEach(async ({ page }) => {
-      await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401 }));
+      await mockLoggedOut(page);
     });
     test("頁面應該有正確的語義結構", async ({ page, browserName }) => {
       await page.goto("/");
@@ -174,22 +276,25 @@ test.describe("跨瀏覽器兼容性測試", () => {
     });
 
     test("互動元素應該有適當的 ARIA 標籤", async ({ page, browserName }) => {
-      await page.route("**/api/auth/me", (route) =>
-        route.fulfill({ status: 200, body: JSON.stringify(MOCK_STREAMER) })
-      );
-      await page.route("**/api/streamer/me/**", (route) =>
-        route.fulfill({ status: 200, body: "{}" })
-      );
+      await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
+      // ZR：sonner Notifications 區塊每頁都有 aria，限定在儀表板容器內
+      const container = page.getByTestId("dashboard-container");
+      await expect(container).toBeVisible({ timeout: 15000 });
       await expect
-        .poll(() => page.locator("[aria-label], [aria-labelledby], [role]").count())
+        .poll(() => container.locator("[aria-label], [aria-labelledby], [role]").count())
         .toBeGreaterThan(0);
+      console.log(`[${browserName}] ARIA 檢查通過`);
     });
 
     test("圖片應該有 alt 文字", async ({ page, browserName }) => {
-      await page.goto("/");
+      await mockStreamerDashboard(page);
+      // ZR：首頁沒有任何圖片，原本迴圈從未執行；改在儀表板驗頭像等圖片
+      await page.goto("/dashboard/streamer");
+      await expect(page.getByTestId("user-avatar")).toBeVisible({ timeout: 15000 });
       const images = page.locator("img");
       const imageCount = await images.count();
+      expect(imageCount).toBeGreaterThan(0);
       // VK（TEST-3）：每張圖都必須有 alt 屬性（裝飾圖可為空字串），缺 alt 即失敗
       for (let i = 0; i < imageCount; i++) {
         expect(await images.nth(i).getAttribute("alt")).not.toBeNull();
@@ -200,39 +305,38 @@ test.describe("跨瀏覽器兼容性測試", () => {
 
   test.describe("響應式設計", () => {
     test.beforeEach(async ({ page }) => {
-      await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401 }));
+      await mockLoggedOut(page);
     });
+
+    // ZR：先等登入鈕（真內容）再量捲動，避免量到載入畫面
+    async function expectNoHorizontalScroll(page: Page): Promise<void> {
+      await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
+        timeout: 15000,
+      });
+      const hasHorizontalScroll = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 20
+      );
+      expect(hasHorizontalScroll).toBe(false);
+    }
+
     test("應該在桌面視窗正常顯示", async ({ page, browserName }) => {
       await page.setViewportSize({ width: 1920, height: 1080 });
       await page.goto("/");
-      const hasHorizontalScroll = await page.evaluate(() => {
-        return document.documentElement.scrollWidth > document.documentElement.clientWidth + 20;
-      });
-      console.log(`[${browserName}] 桌面視窗 (1920x1080) 水平滾動: ${hasHorizontalScroll}`);
-      expect(hasHorizontalScroll).toBe(false);
+      await expectNoHorizontalScroll(page);
+      console.log(`[${browserName}] 桌面視窗 (1920x1080) 載入成功`);
     });
 
     test("應該在平板視窗正常顯示", async ({ page, browserName }) => {
       await page.setViewportSize({ width: 768, height: 1024 });
       await page.goto("/");
-      // ZJ：恆真 length 斷言改 main 可見＋無水平捲動（比照桌面視窗）
-      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
-      const hasHorizontalScroll = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 20
-      );
-      expect(hasHorizontalScroll).toBe(false);
+      await expectNoHorizontalScroll(page);
       console.log(`[${browserName}] 平板視窗 (768x1024) 載入成功`);
     });
 
     test("應該在手機視窗正常顯示", async ({ page, browserName }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/");
-      // ZJ：恆真 length 斷言改 main 可見＋無水平捲動（比照桌面視窗）
-      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
-      const hasHorizontalScroll = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 20
-      );
-      expect(hasHorizontalScroll).toBe(false);
+      await expectNoHorizontalScroll(page);
       console.log(`[${browserName}] 手機視窗 (375x812) 載入成功`);
     });
   });

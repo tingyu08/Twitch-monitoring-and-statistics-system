@@ -218,11 +218,11 @@ jobs:
   # （expect 自動等待），自 e2e-extended 移入本阻擋 job。
   # 第 6 輪審查 VS：dashboard-navigation、dashboard-charts 已改
   # expect 自動等待（不再 networkidle），一併移入本阻擋 job，
-  # e2e-extended 非阻擋 job 移除。cross-browser 的 networkidle 已於 ZJ 移除，但 Grid 一支本機實跑失敗（mock 下空白頁），
-  # 暫不納入 CI。
-  # 第 6 輪審查 WY：不再逐一列 spec 檔名（新增 spec 不會跑、改名無聲
-  # 消失），改由 playwright.config.ts 在 CI 時 testIgnore cross-browser，
-  # 這裡跑 e2e/ 下其餘全部。
+  # e2e-extended 非阻擋 job 移除。
+  # 第 6 輪審查 WY/ZR：不再逐一列 spec 檔名（新增 spec 不會跑、改名無聲
+  # 消失），跑 e2e/ 下全部。cross-browser 曾因 mock 缺 contentType 被
+  # testIgnore 排除，ZR 修好後 chromium 一併進本阻擋 job；firefox/webkit
+  # 只在本機跑，CI 不驗（加三瀏覽器拖慢且本機未安裝無法驗證）。
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

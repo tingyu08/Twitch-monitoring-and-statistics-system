@@ -22,14 +22,14 @@ this table when adding specs).
 
 CI split (`.github/workflows/ci.yml`):
 
-- Blocking `e2e` job: every spec in this directory except
-  `cross-browser.spec.ts` (chromium; specs wait with `expect`
+- Blocking `e2e` job: every spec in this directory, including
+  `cross-browser.spec.ts` (chromium only; specs wait with `expect`
   auto-waiting, not `networkidle`).
   New specs are picked up automatically; do not list files in ci.yml.
-- Not in CI yet: `cross-browser` (networkidle removed in ZJ, but its Grid test
-  fails locally — blank dashboard under current mocks), excluded
-  via `testIgnore` in `playwright.config.ts` when `CI` is set. Note that
-  running `test:e2e:cross-browser` locally with `CI=true` finds no tests.
+- `cross-browser` firefox/webkit projects are local-only and not verified
+  in CI; run `npx playwright install firefox webkit` first, then
+  `npm run test:e2e:cross-browser` (all three projects) or
+  `test:e2e:firefox` / `test:e2e:safari`.
 
 ## Running Tests
 
@@ -93,8 +93,9 @@ interception:
 - Auth: `/api/auth/{me,logout}`
 - Streamer: `/api/streamer/dashboard` (first load);
   `/api/streamer/me/{summary,time-series,heatmap,subscription-trend}`
-  (range changes and fallback paths; `cross-browser.spec.ts` mocks
-  `/api/streamer/me/**` as a wildcard)
+  (range changes and fallback paths), `/api/streamer/me/game-stats`
+  (`cross-browser.spec.ts` mocks it as `[]` and guards the rest of
+  `/api/streamer/me/**` with a recorded 500 fallback)
 - Viewer: `/api/viewer/channels`, `/api/viewer/channel-detail/:channelId`,
   `/api/viewer/:viewerId/channels/:channelId/lifetime-stats`,
   `/api/viewer/dashboard-layout[/:channelId]`,
