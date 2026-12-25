@@ -295,3 +295,263 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 });
+
+// 第 6 輪審查 ABG：拆分前特徵測試，鎖成功對位、參數預設、混合失敗優先序
+describe("GET /api/streamer/dashboard characterization (ABG)", () => {
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function makeRequestWithQuery(query: string, cookie: string | null = SECRET_COOKIE) {
+    return {
+      url: `https://frontend.example/api/streamer/dashboard${query}`,
+      headers: { get: (name: string) => (name === "cookie" ? cookie : null) },
+    } as unknown as Request;
+  }
+
+  type UpstreamOutcome =
+    { status: number; body?: unknown; retryAfter?: string | null } | { reject: unknown };
+
+  // 依 URL 路徑回值而非呼叫順序，路徑對調才測得出來
+  function mockUpstream(outcomes: Record<string, UpstreamOutcome>) {
+    const fetchMock = jest.fn((url: string, _init?: unknown) => {
+      const key = Object.keys(outcomes).find((k) => url.includes(k));
+      const outcome: UpstreamOutcome = key ? outcomes[key] : { status: 200, body: {} };
+      if ("reject" in outcome) {
+        return Promise.reject(outcome.reject);
+      }
+      return Promise.resolve({
+        ok: outcome.status >= 200 && outcome.status < 300,
+        status: outcome.status,
+        headers: {
+          get: (name: string) => (name === "retry-after" ? (outcome.retryAfter ?? null) : null),
+        },
+        json: async () => outcome.body ?? {},
+      });
+    });
+    global.fetch = fetchMock as never;
+    return fetchMock;
+  }
+
+  it("maps each upstream payload to its response key and calls exact default URLs", async () => {
+    const fetchMock = mockUpstream({
+      summary: { status: 200, body: { marker: "summary" } },
+      "time-series": { status: 200, body: { marker: "timeSeries" } },
+      heatmap: { status: 200, body: { marker: "heatmap" } },
+      "subscription-trend": { status: 200, body: { marker: "subscriptionTrend" } },
+    });
+
+    const response = (await GET(makeRequestWithQuery(""))) as unknown as {
+      status: number;
+      body: unknown;
+    };
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      summary: { marker: "summary" },
+      timeSeries: { marker: "timeSeries" },
+      heatmap: { marker: "heatmap" },
+      subscriptionTrend: { marker: "subscriptionTrend" },
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://backend.example/api/streamer/me/summary?range=30d",
+      "https://backend.example/api/streamer/me/time-series?range=30d&granularity=day",
+      "https://backend.example/api/streamer/me/heatmap?range=30d",
+      "https://backend.example/api/streamer/me/subscription-trend?range=30d",
+    ]);
+  });
+
+  it("passes explicit range/granularity/subsRange to upstream URLs", async () => {
+    const fetchMock = mockUpstream({});
+
+    await GET(makeRequestWithQuery("?range=7d&granularity=week&subsRange=90d"));
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://backend.example/api/streamer/me/summary?range=7d",
+      "https://backend.example/api/streamer/me/time-series?range=7d&granularity=week",
+      "https://backend.example/api/streamer/me/heatmap?range=7d",
+      "https://backend.example/api/streamer/me/subscription-trend?range=90d",
+    ]);
+  });
+
+  it("defaults subsRange to the given range, not 30d", async () => {
+    const fetchMock = mockUpstream({});
+
+    await GET(makeRequestWithQuery("?range=7d"));
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
+      "https://backend.example/api/streamer/me/subscription-trend?range=7d"
+    );
+  });
+
+  it("treats empty-string params as defaults", async () => {
+    const fetchMock = mockUpstream({});
+
+    const response = (await GET(
+      makeRequestWithQuery("?range=&granularity=&subsRange=")
+    )) as unknown as { status: number };
+
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
+      "https://backend.example/api/streamer/me/time-series?range=30d&granularity=day"
+    );
+  });
+
+  it("sends empty cookie header when request has none", async () => {
+    const fetchMock = mockUpstream({});
+
+    await GET(makeRequestWithQuery("", null));
+
+    for (const [, init] of fetchMock.mock.calls) {
+      expect((init as { headers: { cookie: string } }).headers.cookie).toBe("");
+    }
+  });
+
+  it("prefers 401 over an earlier 429 and takes code/retryAfter from the 401", async () => {
+    mockUpstream({
+      summary: { status: 429, body: { code: "RATE_LIMIT_EXCEEDED" }, retryAfter: "30" },
+      "time-series": { status: 401, body: { code: "AUTH_TOKEN_INVALIDATED" } },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Unauthorized", code: "AUTH_TOKEN_INVALIDATED" });
+    expect(response.headers["Retry-After"]).toBeUndefined();
+  });
+
+  it("prefers 429 over 403 and forwards the 429 code and Retry-After", async () => {
+    mockUpstream({
+      summary: { status: 403, body: { code: "ACCOUNT_SUSPENDED" } },
+      heatmap: { status: 429, body: { code: "RATE_LIMIT_EXCEEDED" }, retryAfter: "45" },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(429);
+    expect(response.body).toEqual({ error: "Too many requests", code: "RATE_LIMIT_EXCEEDED" });
+    expect(response.headers["Retry-After"]).toBe("45");
+  });
+
+  it("prefers 403 over 500 and passes through the distinct 403 code", async () => {
+    mockUpstream({
+      summary: { status: 500, body: { code: "INTERNAL_ERROR" } },
+      heatmap: { status: 403, body: { code: "ACCOUNT_SUSPENDED" } },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Forbidden", code: "ACCOUNT_SUSPENDED" });
+  });
+
+  it("falls back to the first failure when none has priority status", async () => {
+    mockUpstream({
+      summary: { status: 503, body: { code: "SERVICE_UNAVAILABLE" } },
+      heatmap: { status: 500, body: { code: "INTERNAL_ERROR" } },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({
+      error: "Dashboard bootstrap failed",
+      code: "INTERNAL_ERROR",
+    });
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: 503,
+      message: "Request failed: 503",
+    });
+  });
+
+  it("prefers 401 over a timeout on another upstream", async () => {
+    mockUpstream({
+      summary: {
+        reject: Object.assign(new Error("The operation was aborted due to timeout"), {
+          name: "TimeoutError",
+        }),
+      },
+      heatmap: { status: 401, body: { code: "AUTH_TOKEN_INVALIDATED" } },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Unauthorized", code: "AUTH_TOKEN_INVALIDATED" });
+  });
+
+  it("maps AbortError to 504 like TimeoutError", async () => {
+    mockUpstream({
+      summary: { reject: Object.assign(new Error("aborted"), { name: "AbortError" }) },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(504);
+    expect(response.body).toEqual({ error: "Upstream timeout", code: "GATEWAY_TIMEOUT" });
+  });
+
+  it("maps a non-Error rejection to 500 with String(error) in the log", async () => {
+    mockUpstream({ summary: { reject: null } });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({
+      error: "Dashboard bootstrap failed",
+      code: "INTERNAL_ERROR",
+    });
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: null,
+      message: "null",
+    });
+  });
+
+  it("passes through a distinct 429 code and omits Retry-After when upstream has none", async () => {
+    mockUpstream({
+      summary: { status: 429, body: { code: "RATE_LIMIT_EXCEEDED" }, retryAfter: null },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(429);
+    expect(response.body).toEqual({ error: "Too many requests", code: "RATE_LIMIT_EXCEEDED" });
+    expect(response.headers["Retry-After"]).toBeUndefined();
+  });
+
+  it("returns 502 before validating params when backend URL is not configured", async () => {
+    (resolveBackendOrigin as jest.Mock).mockReturnValueOnce(null);
+    global.fetch = jest.fn() as never;
+
+    const response = (await GET(makeRequestWithQuery("?range=365d"))) as unknown as {
+      status: number;
+      body: unknown;
+    };
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      error: "Backend URL is not configured",
+      code: "BAD_GATEWAY",
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

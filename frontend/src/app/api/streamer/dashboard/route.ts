@@ -4,6 +4,7 @@ import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 import {
   errorResponse,
   parseUpstreamErrorCode,
+  type ApiErrorBody,
   type KnownErrorCode,
   type UpstreamErrorCode,
 } from "@/lib/server/error-response";
@@ -25,6 +26,40 @@ const PASSTHROUGH_STATUSES = [401, 429, 403];
 
 function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+// 第 6 輪審查 ABG：catch 錯誤映射抽出，GET complexity 25 降回基準內，行為逐字不變
+function upstreamErrorResponse(error: unknown): NextResponse<ApiErrorBody> {
+  const upstream = error as UpstreamError | null;
+  const upstreamStatus = upstream?.status;
+  const timedOut = isTimeoutError(error);
+  const passthroughStatus: 401 | 403 | 429 | 500 | 504 = timedOut
+    ? 504
+    : upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
+      ? upstreamStatus
+      : 500;
+  // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
+  console.error("[Streamer Dashboard] Upstream request failed", {
+    status: upstreamStatus ?? (timedOut ? "timeout" : null),
+    message: error instanceof Error ? error.message : String(error),
+  });
+  const ERROR_BY_STATUS: Record<typeof passthroughStatus, { error: string; code: KnownErrorCode }> =
+    {
+      401: { error: "Unauthorized", code: "UNAUTHORIZED" },
+      429: { error: "Too many requests", code: "RATE_LIMITED" },
+      403: { error: "Forbidden", code: "FORBIDDEN" },
+      504: { error: "Upstream timeout", code: "GATEWAY_TIMEOUT" },
+      500: { error: "Dashboard bootstrap failed", code: "INTERNAL_ERROR" },
+    };
+  const mapped = ERROR_BY_STATUS[passthroughStatus];
+  // 透傳 status 才用上游 code（如 AUTH_TOKEN_INVALIDATED 區分失效原因）
+  const code = PASSTHROUGH_STATUSES.includes(passthroughStatus)
+    ? (upstream?.code ?? mapped.code)
+    : mapped.code;
+  return errorResponse(passthroughStatus, code, mapped.error, {
+    // Retry-After 只在 429 轉送（403 即使上游有帶也不轉）
+    retryAfter: passthroughStatus === 429 ? upstream?.retryAfter : null,
+  });
 }
 
 export async function GET(request: Request) {
@@ -127,37 +162,6 @@ export async function GET(request: Request) {
       }
     );
   } catch (error) {
-    const upstream = error as UpstreamError | null;
-    const upstreamStatus = upstream?.status;
-    const timedOut = isTimeoutError(error);
-    const passthroughStatus: 401 | 403 | 429 | 500 | 504 = timedOut
-      ? 504
-      : upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
-        ? upstreamStatus
-        : 500;
-    // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
-    console.error("[Streamer Dashboard] Upstream request failed", {
-      status: upstreamStatus ?? (timedOut ? "timeout" : null),
-      message: error instanceof Error ? error.message : String(error),
-    });
-    const ERROR_BY_STATUS: Record<
-      typeof passthroughStatus,
-      { error: string; code: KnownErrorCode }
-    > = {
-      401: { error: "Unauthorized", code: "UNAUTHORIZED" },
-      429: { error: "Too many requests", code: "RATE_LIMITED" },
-      403: { error: "Forbidden", code: "FORBIDDEN" },
-      504: { error: "Upstream timeout", code: "GATEWAY_TIMEOUT" },
-      500: { error: "Dashboard bootstrap failed", code: "INTERNAL_ERROR" },
-    };
-    const mapped = ERROR_BY_STATUS[passthroughStatus];
-    // 透傳 status 才用上游 code（如 AUTH_TOKEN_INVALIDATED 區分失效原因）
-    const code = PASSTHROUGH_STATUSES.includes(passthroughStatus)
-      ? (upstream?.code ?? mapped.code)
-      : mapped.code;
-    return errorResponse(passthroughStatus, code, mapped.error, {
-      // Retry-After 只在 429 轉送（403 即使上游有帶也不轉）
-      retryAfter: passthroughStatus === 429 ? upstream?.retryAfter : null,
-    });
+    return upstreamErrorResponse(error);
   }
 }

@@ -14,7 +14,9 @@ jest.mock("@/lib/server/backend-url", () => ({
 }));
 
 import { createHmac } from "crypto";
+import { NextResponse } from "next/server";
 import { GET } from "../route";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 function makeRequest(headers: Record<string, string> = {}) {
   const url = new URL("https://app.example/auth/twitch/callback?code=abc&state=s1");
@@ -103,11 +105,11 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
   });
 
-  // ZH：409 body 非 JSON（json() reject）由 catch 落 exchange_failed，不變 server_error
-  it("keeps exchange_failed when 409 body is not JSON", async () => {
+  // ZH：400/409 body 非 JSON（json() reject）由 catch 落 exchange_failed，不變 server_error
+  it.each([400, 409])("keeps exchange_failed when %d body is not JSON", async (status) => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
-      status: 409,
+      status,
       json: jest.fn().mockRejectedValue(new SyntaxError("not json")),
     }) as never;
 
@@ -142,9 +144,13 @@ describe("GET /auth/twitch/callback exchange errors", () => {
       .mockRejectedValue(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
     global.fetch = fetchMock as never;
 
-    const response = (await GET(makeRequest())) as unknown as { location: string };
+    const response = (await GET(makeRequest())) as unknown as {
+      location: string;
+      headers: Map<string, string>;
+    };
 
     expect(timeoutSpy).toHaveBeenCalledWith(75_000);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(fetchMock.mock.calls[0][1].signal).toBeDefined();
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
     expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange timed out");
@@ -246,11 +252,251 @@ describe("GET /auth/twitch/callback Twitch error query", () => {
   it("keeps whitelisted OAuth error codes such as access_denied", async () => {
     const response = (await GET(
       makeErrorRequest({ error: "access_denied", error_description: "The user denied" })
-    )) as unknown as { location: string };
+    )) as unknown as { location: string; headers: Map<string, string> };
 
     expect(response.location).toBe("https://app.example/?authError=access_denied");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(console.error).toHaveBeenCalledWith(
       "[Auth Callback] Twitch Error: access_denied - The user denied"
     );
+  });
+});
+
+// 第 6 輪審查 ABG：拆分前特徵測試，鎖前置檢查順序、成功 cookie 全文、交換請求全文
+describe("GET /auth/twitch/callback characterization (ABG)", () => {
+  const env = process.env as Record<string, string | undefined>;
+  const originalNodeEnv = env.NODE_ENV;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    env.NODE_ENV = originalNodeEnv;
+    jest.restoreAllMocks();
+  });
+
+  function makeCallbackRequest(
+    params: Record<string, string>,
+    cookieValue: string | null = "s1",
+    headers: Record<string, string> = {}
+  ) {
+    const url = new URL("https://app.example/auth/twitch/callback");
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
+    return {
+      url: url.toString(),
+      nextUrl: url,
+      headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+      cookies: {
+        get: (name: string) =>
+          name === "twitch_auth_state" && cookieValue !== null ? { value: cookieValue } : undefined,
+      },
+    } as never;
+  }
+
+  type RedirectResponse = {
+    location: string;
+    headers: Map<string, string>;
+    cookies: { set: jest.Mock; delete: jest.Mock };
+  };
+
+  it("redirects with no_code when code is missing, without calling upstream", async () => {
+    global.fetch = jest.fn() as never;
+
+    const response = (await GET(
+      makeCallbackRequest({ state: "s1" })
+    )) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=no_code");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(resolveBackendOrigin).not.toHaveBeenCalled();
+    // redirect 只帶 URL 一個參數，鎖預設狀態碼不被改掉
+    expect((NextResponse.redirect as jest.Mock).mock.calls[0]).toHaveLength(1);
+  });
+
+  it.each([
+    ["missing state param", { code: "abc" }, "s1"],
+    ["missing state cookie", { code: "abc", state: "s1" }, null],
+    ["unequal state", { code: "abc", state: "other" }, "s1"],
+    ["empty state and empty cookie", { code: "abc", state: "" }, ""],
+  ])(
+    "redirects with state_mismatch for %s, before backend resolution",
+    async (_label, params, cookieValue) => {
+      global.fetch = jest.fn() as never;
+
+      const response = (await GET(
+        makeCallbackRequest(params, cookieValue)
+      )) as unknown as RedirectResponse;
+
+      expect(response.location).toBe("https://app.example/?authError=state_mismatch");
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(resolveBackendOrigin).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith("[Auth Callback] CSRF State Mismatch");
+    }
+  );
+
+  it("handles Twitch error even when a valid code and state are present", async () => {
+    global.fetch = jest.fn() as never;
+
+    const response = (await GET(
+      makeCallbackRequest({ error: "access_denied", code: "abc", state: "s1" })
+    )) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=access_denied");
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("redirects with server_config when backend URL is not configured", async () => {
+    (resolveBackendOrigin as jest.Mock).mockReturnValueOnce(null);
+    global.fetch = jest.fn() as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_config");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("sets exact auth cookies and clears the state cookie on success", async () => {
+    mockFetchResponse(200, { accessToken: "at", refreshToken: "rt" });
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/dashboard/viewer");
+    expect(response.cookies.set.mock.calls).toEqual([
+      [
+        "auth_token",
+        "at",
+        { httpOnly: true, secure: false, sameSite: "lax", path: "/", maxAge: 60 * 60 },
+      ],
+      [
+        "refresh_token",
+        "rt",
+        { httpOnly: true, secure: false, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 },
+      ],
+    ]);
+    expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+  });
+
+  it("marks auth cookies secure in production", async () => {
+    env.NODE_ENV = "production";
+    mockFetchResponse(200, { accessToken: "at", refreshToken: "rt" });
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    for (const [, , options] of response.cookies.set.mock.calls) {
+      expect(options.secure).toBe(true);
+    }
+  });
+
+  it("posts the exact exchange request without client-IP headers by default", async () => {
+    mockFetchResponse(200, { accessToken: "at", refreshToken: "rt" });
+
+    await GET(makeRequest());
+
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe("https://backend.example/auth/twitch/exchange");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(init.body)).toEqual({
+      code: "abc",
+      redirectUri: "https://app.example/auth/twitch/callback",
+    });
+  });
+
+  it("logs the status and skips body parsing on generic exchange failure", async () => {
+    const json = jest.fn().mockResolvedValue({ message: "boom" });
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500, json }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(json).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange failed", 500);
+  });
+
+  it("warns on INVALID_GRANT", async () => {
+    mockFetchResponse(400, { code: "INVALID_GRANT" });
+
+    await GET(makeRequest());
+
+    expect(console.warn).toHaveBeenCalledWith(
+      "[Auth Callback] Authorization code invalid or expired"
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("redirects with server_error when the exchange fetch rejects", async () => {
+    const failure = new Error("connection refused");
+    global.fetch = jest.fn().mockRejectedValue(failure) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_error");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(console.error).toHaveBeenCalledWith(
+      "[Auth Callback] Error building redirect URL:",
+      failure
+    );
+  });
+
+  it("redirects with exchange_failed when the exchange aborts", async () => {
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(Object.assign(new Error("aborted"), { name: "AbortError" })) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+    expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange timed out");
+  });
+
+  it("redirects with server_error when the success body is not JSON", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: jest.fn().mockRejectedValue(new SyntaxError("not json")),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_error");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+  });
+
+  it("redirects with exchange_failed when reading the success body times out", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error("timed out"), { name: "TimeoutError" })),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+  });
+
+  // ABG：失敗分支建 redirect 時 throw，仍須落入 catch 的 server_error，
+  // 拆 helper 後靠 await 保住這條路徑
+  it("falls back to server_error when building the failure redirect throws", async () => {
+    (NextResponse.redirect as jest.Mock).mockImplementationOnce(() => {
+      throw new Error("redirect boom");
+    });
+    mockFetchResponse(500, {});
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_error");
+    expect((NextResponse.redirect as jest.Mock).mock.calls).toHaveLength(2);
   });
 });
