@@ -2645,7 +2645,7 @@ export interface paths {
         put?: never;
         /**
          * 前端 render 錯誤回報（無 auth，專屬限流，寫入後端 logger）
-         * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 JSON（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）
+         * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 application/json（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）
          */
         post: {
             parameters: {

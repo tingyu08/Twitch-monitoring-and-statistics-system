@@ -148,6 +148,14 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.exchangeFailed")).toBeInTheDocument();
       });
 
+      // 第 6 輪審查 ZH：登入途中帳號狀態改變要有專屬提示
+      mockGet.mockReturnValue("account_state_changed");
+      rerender(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrors.accountStateChanged")).toBeInTheDocument();
+      });
+
       mockGet.mockReturnValue("something_else");
       rerender(<LandingPage />);
 

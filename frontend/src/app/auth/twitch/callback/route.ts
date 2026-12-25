@@ -135,14 +135,24 @@ export async function GET(request: NextRequest) {
     if (!exchangeResponse.ok) {
       // 第 6 輪審查 CN：後端以 400 INVALID_GRANT 表示 code 無效/過期/已使用，
       // 導回首頁提示重新登入，不當成伺服器錯誤。
-      if (exchangeResponse.status === 400) {
+      // 第 6 輪審查 ZH：409 ACCOUNT_STATE_CHANGED 為登入途中帳號狀態改變
+      // （登入與刪帳競態），專屬提示重新登入，不落通用 exchange_failed
+      // 「登入逾時或失敗」。兩分支都明寫 status，status 與 code 雙重吻合
+      // 才分流（409 帶 INVALID_GRANT、400 帶 ACCOUNT_STATE_CHANGED 皆不分流）。
+      if (exchangeResponse.status === 400 || exchangeResponse.status === 409) {
         const body = (await exchangeResponse.json().catch(() => null)) as {
           code?: unknown;
         } | null;
-        if (body?.code === "INVALID_GRANT") {
+        if (exchangeResponse.status === 400 && body?.code === "INVALID_GRANT") {
           console.warn("[Auth Callback] Authorization code invalid or expired");
           return withNoStore(
             NextResponse.redirect(new URL("/?authError=invalid_grant", request.url))
+          );
+        }
+        if (exchangeResponse.status === 409 && body?.code === "ACCOUNT_STATE_CHANGED") {
+          console.warn("[Auth Callback] Account state changed during login");
+          return withNoStore(
+            NextResponse.redirect(new URL("/?authError=account_state_changed", request.url))
           );
         }
       }

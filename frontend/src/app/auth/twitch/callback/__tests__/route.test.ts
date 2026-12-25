@@ -75,6 +75,47 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
   });
 
+  // ZH：409 ACCOUNT_STATE_CHANGED（登入途中帳號狀態改變）專屬提示，不落通用文案
+  it("redirects with authError=account_state_changed when backend reports 409 ACCOUNT_STATE_CHANGED", async () => {
+    mockFetchResponse(409, { code: "ACCOUNT_STATE_CHANGED", message: "changed" });
+
+    const response = (await GET(makeRequest())) as unknown as {
+      location: string;
+      headers: Map<string, string>;
+    };
+
+    expect(response.location).toBe("https://app.example/?authError=account_state_changed");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(console.warn).toHaveBeenCalledWith("[Auth Callback] Account state changed during login");
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  // ZH：status 與 code 須雙重吻合才分流，錯配維持 exchange_failed
+  it.each([
+    ["409 without ACCOUNT_STATE_CHANGED code", 409, { message: "conflict" }],
+    ["400 with ACCOUNT_STATE_CHANGED code", 400, { code: "ACCOUNT_STATE_CHANGED" }],
+    ["409 with INVALID_GRANT code", 409, { code: "INVALID_GRANT" }],
+  ])("keeps exchange_failed for %s", async (_label, status, body) => {
+    mockFetchResponse(status, body);
+
+    const response = (await GET(makeRequest())) as unknown as { location: string };
+
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+  });
+
+  // ZH：409 body 非 JSON（json() reject）由 catch 落 exchange_failed，不變 server_error
+  it("keeps exchange_failed when 409 body is not JSON", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: jest.fn().mockRejectedValue(new SyntaxError("not json")),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { location: string };
+
+    expect(response.location).toBe("https://app.example/?authError=exchange_failed");
+  });
+
   it("keeps exchange_failed for other backend failures", async () => {
     mockFetchResponse(500, { message: "Token exchange failed" });
 

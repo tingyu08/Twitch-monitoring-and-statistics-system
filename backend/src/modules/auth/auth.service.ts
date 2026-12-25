@@ -26,6 +26,7 @@ import { createRefreshTokenFamily } from "../../services/refresh-token-family.se
  * 走授權流程時 upsert 會建新列。訊息不可含 "timeout"（controller 會誤判 504）。
  */
 export class LoginAccountStateError extends Error {
+  // ZH：ACCOUNT_STATE_CHANGED 不可改名，前端 callback route 靠它分流專屬提示
   readonly code = "ACCOUNT_STATE_CHANGED";
   constructor() {
     super("Account state changed during login, please sign in again");

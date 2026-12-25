@@ -27,7 +27,7 @@ info:
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
     與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）；
     共用解析層：JSON 損壞回 400（`INVALID_JSON`）、body 過大回 413
-    （`PAYLOAD_TOO_LARGE`）、驗 body 的操作收到非 JSON 內容回 415
+    （`PAYLOAD_TOO_LARGE`）、驗 body 的操作收到非 application/json 內容回 415
     （`UNSUPPORTED_MEDIA_TYPE`）。
     各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
     錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
@@ -1739,7 +1739,7 @@ paths:
     post:
       tags: [Health]
       summary: 前端 render 錯誤回報（無 auth，專屬限流，寫入後端 logger）
-      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 JSON（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）
+      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 application/json（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）
       requestBody:
         required: true
         content:

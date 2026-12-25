@@ -78,6 +78,7 @@
       "callbackException": "處理登入時發生錯誤，請稍後再試。",
       "invalidGrant": "登入授權已過期或已被使用，請重新登入。",
       "exchangeFailed": "登入逾時或失敗，請重新登入。",
+      "accountStateChanged": "登入途中帳號狀態已改變，請重新登入。",
       "serverConfig": "伺服器設定有誤，暫時無法登入，請聯絡網站管理員。",
       "unknown": "登入過程中發生未知錯誤。"
     },

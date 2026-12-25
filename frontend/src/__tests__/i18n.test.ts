@@ -13,6 +13,12 @@ describe("i18n messages", () => {
   it("keeps zh-TW and en message keys in sync (VA)", () => {
     expect(collectKeys(enMessages).sort()).toEqual(collectKeys(zhMessages).sort());
   });
+
+  // ZH：accountStateChanged 兩語系都須有非空文案（鍵集合一致擋不住兩邊同時漏加）
+  it("defines accountStateChanged auth error copy in both locales (ZH)", () => {
+    expect(zhMessages.home.authErrors.accountStateChanged).toBeTruthy();
+    expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
+  });
 });
 
 describe("i18n config", () => {
