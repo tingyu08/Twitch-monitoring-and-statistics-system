@@ -1,58 +1,15 @@
 import { httpClient } from "./httpClient";
+import type { components } from "./openapi-types";
 
-export interface Badge {
-  id: string;
-  name: string;
-  category: "watch-time" | "interaction" | "loyalty" | "streak";
-  unlockedAt?: string;
-  progress: number;
-}
+/**
+ * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 慣例）；巢狀五組與 radarScores 後端正常/空結構路徑全欄必回，
+ * channelDisplayName 僅空結構路徑回、維持選填。
+ */
+type Schemas = components["schemas"];
 
-export interface LifetimeStatsResponse {
-  channelId: string;
-  channelName: string;
-  channelDisplayName?: string;
-  lifetimeStats: {
-    watchTime: {
-      totalMinutes: number;
-      totalHours: number;
-      avgSessionMinutes: number;
-      firstWatchedAt: string | null;
-      lastWatchedAt: string | null;
-    };
-    messages: {
-      totalMessages: number;
-      chatMessages: number;
-      subscriptions: number;
-      cheers: number;
-      totalBits: number;
-    };
-    loyalty: {
-      trackingDays: number;
-      longestStreakDays: number;
-      currentStreakDays: number;
-    };
-    activity: {
-      activeDaysLast30: number;
-      activeDaysLast90: number;
-      mostActiveMonth: string | null;
-      mostActiveMonthCount: number;
-    };
-    rankings: {
-      watchTimePercentile: number;
-      messagePercentile: number;
-    };
-  };
-  badges: Badge[];
-  radarScores: {
-    watchTime: number;
-    interaction: number;
-    loyalty: number;
-    activity: number;
-    contribution: number;
-    community: number;
-  };
-}
+export type Badge = Schemas["LifetimeBadge"];
+export type LifetimeStatsResponse = Schemas["LifetimeStatsResponse"];
 
 export const getLifetimeStats = async (
   viewerId: string,

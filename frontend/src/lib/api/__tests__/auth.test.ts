@@ -24,6 +24,8 @@ describe("auth.ts", () => {
     displayName: "TestStreamer",
     avatarUrl: "https://example.com/avatar.jpg",
     channelUrl: "https://twitch.tv/teststreamer",
+    consentedAt: null,
+    consentVersion: null,
   };
 
   const viewerUser = {

@@ -1,4 +1,5 @@
 import { httpClient } from "./httpClient";
+import type { components } from "./openapi-types";
 import type {
   PublicVideoResponse,
   PublicClipResponse,
@@ -13,44 +14,19 @@ function formatLocalDate(date: Date): string {
 
 export type GameStats = StreamerGameStats;
 
-export interface ViewerTrendPoint {
-  /** StreamSession id，用於查該場小時分佈（舊快取資料可能缺） */
-  sessionId?: string;
-  date: string;
-  title: string;
-  avgViewers: number;
-  peakViewers: number;
-  durationHours: number;
-  category: string;
-}
+/**
+ * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 慣例），本檔只保留前端名稱別名。FollowedChannel 另交集 socket
+ * 即時欄位（前端合併狀態、非 API 回應）；isExternal 後端必回、
+ * 先前前端漏宣告，normalize 一併補上。
+ */
+type Schemas = components["schemas"];
 
-export interface HourlyViewerStat {
-  timestamp: string;
-  viewers: number;
-}
+export type ViewerTrendPoint = Schemas["ViewerTrendPoint"];
+export type HourlyViewerStat = Schemas["HourlyViewerStat"];
+export type ViewerConsentResponse = Schemas["ViewerConsentResponse"];
 
-export interface ViewerConsentResponse {
-  viewerId: string;
-  consentedAt: string;
-  consentVersion: number;
-}
-
-// ========== Real API Interfaces ==========
-
-export interface FollowedChannel {
-  id: string;
-  channelName: string; // Twitch Username
-  displayName: string; // Twitch Display Name
-  avatarUrl: string;
-  category: string;
-  isLive: boolean;
-  viewerCount: number | null; // 觀眾人數（開台時才有）
-  streamStartedAt: string | null; // 開台時間 ISO string（開台時才有）
-  followedAt: string | null; // 追蹤時間 ISO string
-  tags: string[];
-  lastWatched: string | null;
-  totalWatchMinutes: number;
-  messageCount: number;
+export type FollowedChannel = Schemas["FollowedChannel"] & {
   // Real-time update fields (for WebSocket)
   currentTitle?: string;
   currentGameName?: string;
@@ -62,7 +38,7 @@ export interface FollowedChannel {
   liveStatusAt?: number;
   // socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
   messageCountAt?: number;
-}
+};
 
 function toNumberOrFallback(value: unknown, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -120,6 +96,7 @@ export function normalizeFollowedChannel(raw: unknown): FollowedChannel {
     lastWatched: toOptionalString(item.lastWatched),
     totalWatchMinutes,
     messageCount,
+    isExternal: Boolean(item.isExternal),
     currentTitle: toOptionalString(item.currentTitle) || undefined,
     currentGameName: toOptionalString(item.currentGameName) || undefined,
     currentViewerCount:
@@ -137,45 +114,19 @@ export function normalizeFollowedChannelsResponse(raw: unknown): FollowedChannel
   return raw.map((item) => normalizeFollowedChannel(item));
 }
 
-export interface RealViewerDailyStat {
-  date: string;
-  watchHours: number;
-  messageCount: number;
-  emoteCount: number;
-}
+export type RealViewerDailyStat = Schemas["ViewerDailyStat"];
+export type ChannelInfo = Schemas["ChannelInfo"];
 
-// Channel info type used in stats
-export interface ChannelInfo {
-  id: string;
-  name: string;
-  displayName: string;
-  avatarUrl: string;
-  isLive: boolean;
-  totalWatchHours: number;
-  totalMessages: number;
-  lastWatched: string;
-}
+/** 前端正規化後形狀：合約回應去掉前端不讀的 timeRange。 */
+export type ViewerChannelStats = Omit<Schemas["ViewerChannelStatsResponse"], "timeRange">;
 
-export interface ViewerChannelStats {
-  channel: ChannelInfo;
-  dailyStats: RealViewerDailyStat[];
-  summary: {
-    totalWatchHours: number;
-    totalMessages: number;
-    totalEmotes: number;
-    sessionCount: number;
-    averageWatchMinutesPerDay: number;
-    firstWatchDate: string;
-    lastWatchDate: string;
-  };
-}
-
-type ViewerChannelStatsBackendResponse = {
-  dailyStats: RealViewerDailyStat[];
-  timeRange?: { startDate: string; endDate: string; days: number };
-  channel?: ChannelInfo | null;
-  // Some endpoints may already include summary.
-  summary?: Partial<ViewerChannelStats["summary"]>;
+/**
+ * normalize 的寬容輸入（舊快取/部分回應 fallback）：以索引存取衍生，
+ * yaml 欄位改名時編譯期會爆，不手寫欄位名。
+ */
+type ViewerChannelStatsInput = Pick<Schemas["ViewerChannelStatsResponse"], "dailyStats"> & {
+  channel?: Schemas["ViewerChannelStatsResponse"]["channel"] | null;
+  summary?: Partial<Schemas["ViewerChannelStatsResponse"]["summary"]>;
 };
 
 function buildViewerChannelSummary(
@@ -205,7 +156,7 @@ function buildViewerChannelSummary(
 
 function normalizeViewerChannelStats(
   channelId: string,
-  input: ViewerChannelStats | ViewerChannelStatsBackendResponse
+  input: ViewerChannelStats | ViewerChannelStatsInput
 ): ViewerChannelStats {
   const dailyStats = Array.isArray(input.dailyStats) ? input.dailyStats : [];
 
@@ -264,41 +215,10 @@ function normalizeViewerChannelStats(
   };
 }
 
-export interface InteractionBreakdown {
-  chatMessages: number;
-  subscriptions: number;
-  cheers: number;
-  giftSubs: number;
-  raids: number;
-  totalBits: number;
-}
-
-export interface MessageStatsSummary {
-  totalMessages: number;
-  avgMessagesPerStream: number;
-  mostActiveDate: string | null;
-  mostActiveDateCount: number;
-  lastMessageAt: string | null;
-}
-
-export interface MessageDailyStat {
-  date: string;
-  totalMessages: number;
-  chatMessages: number;
-  subscriptions: number;
-  cheers: number;
-}
-
-export interface ViewerMessageStatsResponse {
-  channelId: string;
-  timeRange: {
-    startDate: string;
-    endDate: string;
-  };
-  summary: MessageStatsSummary;
-  interactionBreakdown: InteractionBreakdown;
-  dailyBreakdown: MessageDailyStat[];
-}
+export type InteractionBreakdown = Schemas["InteractionBreakdown"];
+export type MessageStatsSummary = Schemas["MessageStatsSummary"];
+export type MessageDailyStat = Schemas["MessageDailyStat"];
+export type ViewerMessageStatsResponse = Schemas["ViewerMessageStatsResponse"];
 
 // ========== API Functions ==========
 
@@ -326,11 +246,11 @@ export const viewerApi = {
    * 取得特定頻道的統計資料
    */
   async getChannelStats(channelId: string, days = 30): Promise<ViewerChannelStats | null> {
-    let response: ViewerChannelStatsBackendResponse | null = null;
+    let response: ViewerChannelStatsInput | null = null;
 
     try {
       // P1 Perf: 直接查詢後端，後端現在會回傳 channel 資訊，無需先拉取 getFollowedChannels
-      response = await httpClient<ViewerChannelStatsBackendResponse>(
+      response = await httpClient<Schemas["ViewerChannelStatsResponse"]>(
         `/api/viewer/stats/${channelId}?days=${days}`
       );
     } catch (err) {
@@ -348,27 +268,20 @@ export const viewerApi = {
    */
   // ============ Privacy Control APIs ============
 
-  async getPrivacySettings(): Promise<{
-    pauseCollection: boolean;
-    consentGivenAt: string | null;
-  } | null> {
+  async getPrivacySettings(): Promise<Schemas["PrivacySettingsResponse"] | null> {
     try {
-      return await httpClient<{
-        pauseCollection: boolean;
-        consentGivenAt: string | null;
-      }>("/api/viewer/privacy/settings");
+      return await httpClient<Schemas["PrivacySettingsResponse"]>("/api/viewer/privacy/settings");
     } catch (err) {
       console.warn("Failed to fetch privacy settings", err);
       return null;
     }
   },
 
-  async updatePrivacySettings(pauseCollection: boolean): Promise<{
-    success: boolean;
-    message: string;
-  } | null> {
+  async updatePrivacySettings(
+    pauseCollection: boolean
+  ): Promise<Schemas["PrivacySettingsUpdateResponse"] | null> {
     try {
-      return await httpClient<{ success: boolean; message: string }>(
+      return await httpClient<Schemas["PrivacySettingsUpdateResponse"]>(
         "/api/viewer/privacy/settings",
         {
           method: "PUT",
@@ -382,42 +295,20 @@ export const viewerApi = {
     }
   },
 
-  async getDataSummary(): Promise<{
-    totalMessages: number;
-    totalAggregations: number;
-    channelCount: number;
-    dateRange: {
-      oldest: string | null;
-      newest: string | null;
-    };
-  } | null> {
+  async getDataSummary(): Promise<Schemas["DataSummaryResponse"] | null> {
     try {
-      return await httpClient<{
-        totalMessages: number;
-        totalAggregations: number;
-        channelCount: number;
-        dateRange: {
-          oldest: string | null;
-          newest: string | null;
-        };
-      }>("/api/viewer/privacy/data-summary");
+      return await httpClient<Schemas["DataSummaryResponse"]>("/api/viewer/privacy/data-summary");
     } catch (err) {
       console.warn("Failed to fetch data summary", err);
       return null;
     }
   },
 
-  async setListenChannels(channels: Array<{ channelName: string; isLive: boolean }>): Promise<{
-    success: boolean;
-    message: string;
-    listening: string[];
-  } | null> {
+  async setListenChannels(
+    channels: Array<{ channelName: string; isLive: boolean }>
+  ): Promise<Schemas["ListenChannelsResponse"] | null> {
     try {
-      return await httpClient<{
-        success: boolean;
-        message: string;
-        listening: string[];
-      }>("/api/viewer/listen-channels", {
+      return await httpClient<Schemas["ListenChannelsResponse"]>("/api/viewer/listen-channels", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channels }),
@@ -511,12 +402,7 @@ export const viewerApi = {
     viewerTrends: ViewerTrendPoint[] | null;
   } | null> {
     try {
-      const response = await httpClient<{
-        channelStats: ViewerChannelStats | ViewerChannelStatsBackendResponse | null;
-        messageStats: ViewerMessageStatsResponse | null;
-        gameStats: GameStats[] | null;
-        viewerTrends: ViewerTrendPoint[] | null;
-      }>(
+      const response = await httpClient<Schemas["ChannelDetailResponse"]>(
         `/api/viewer/channel-detail/${channelId}?days=${days}${
           customRange
             ? `&startDate=${formatLocalDate(customRange.startDate)}&endDate=${formatLocalDate(customRange.endDate)}`

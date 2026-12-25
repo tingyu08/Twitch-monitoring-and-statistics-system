@@ -106,7 +106,7 @@ export interface paths {
         };
         /**
          * 取得當前登入用戶資訊
-         * @description 返回當前 JWT Token 中的用戶資訊
+         * @description 返回登入用戶資訊（身分來自 JWT，displayName/avatarUrl/channelUrl 與同意狀態以 DB 為準，查無列才退回 JWT claims）
          */
         get: {
             parameters: {
@@ -123,7 +123,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["StreamerInfo"] | components["schemas"]["ViewerInfo"];
+                        "application/json": components["schemas"]["AuthMeResponse"];
                     };
                 };
                 /** @description 未認證 */
@@ -173,10 +173,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            /** @example Logged out successfully */
-                            message?: string;
-                        };
+                        "application/json": components["schemas"]["MessageResponse"];
                     };
                 };
             };
@@ -356,6 +353,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description 頻道不存在（channel 為 null 時回 404，故 200 的 channel 非 null） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -552,6 +558,33 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description 頻道不存在（channelStats.channel 為 null） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 主統計查詢失敗（故 200 的 channelStats 非 null） */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 查詢逾時 */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -1698,7 +1731,12 @@ export interface paths {
         /** 自己的影片列表 */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 頁碼 */
+                    page?: number;
+                    /** @description 每頁筆數（後端 parsePagination 夾在 1..100、預設 20） */
+                    limit?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1741,7 +1779,12 @@ export interface paths {
         /** 自己的剪輯列表 */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 頁碼 */
+                    page?: number;
+                    /** @description 每頁筆數（後端 parsePagination 夾在 1..100、預設 20） */
+                    limit?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2347,12 +2390,7 @@ export interface paths {
         /** 公開影片列表（參數實為 channelId；忽略 page/limit，固定回最新 6 筆，total 為本次筆數） */
         get: {
             parameters: {
-                query?: {
-                    /** @description 頁碼 */
-                    page?: number;
-                    /** @description 每頁筆數（上限由後端 parsePagination 夾取） */
-                    limit?: number;
-                };
+                query?: never;
                 header?: never;
                 path: {
                     streamerId: string;
@@ -2399,12 +2437,7 @@ export interface paths {
         /** 公開剪輯列表（參數實為 channelId；忽略 page/limit，固定回熱門 6 筆，total 為本次筆數） */
         get: {
             parameters: {
-                query?: {
-                    /** @description 頁碼 */
-                    page?: number;
-                    /** @description 每頁筆數（上限由後端 parsePagination 夾取） */
-                    limit?: number;
-                };
+                query?: never;
                 header?: never;
                 path: {
                     streamerId: string;
@@ -3916,15 +3949,18 @@ export interface components {
             /** @description 選填的結構化補充（陣列或物件） */
             details?: unknown;
         };
-        StreamerInfo: {
+        AuthMeResponse: {
             /** @example str_123 */
             streamerId?: string;
-            /** @description 實況主同時也是觀眾時的 viewer id */
+            /**
+             * @description 實況主同時也是觀眾時的 viewer id
+             * @example vwr_123
+             */
             viewerId?: string;
             /** @example 12345678 */
-            twitchUserId?: string;
+            twitchUserId: string;
             /** @example Shroud */
-            displayName?: string;
+            displayName: string;
             /** @example https://static-cdn.jtvnw.net/... */
             avatarUrl?: string;
             /** @example https://www.twitch.tv/shroud */
@@ -3933,27 +3969,7 @@ export interface components {
              * @example streamer
              * @enum {string}
              */
-            role: "streamer";
-            /** Format: date-time */
-            consentedAt: string | null;
-            consentVersion: number | null;
-        };
-        ViewerInfo: {
-            /** @example vwr_123 */
-            viewerId?: string;
-            streamerId?: string;
-            /** @example 87654321 */
-            twitchUserId?: string;
-            /** @example TestViewer */
-            displayName?: string;
-            /** @example https://ui-avatars.com/api/?name=Test */
-            avatarUrl?: string;
-            channelUrl?: string;
-            /**
-             * @example viewer
-             * @enum {string}
-             */
-            role: "viewer" | "streamer";
+            role: "streamer" | "viewer";
             /** Format: date-time */
             consentedAt: string | null;
             consentVersion: number | null;
@@ -3966,64 +3982,64 @@ export interface components {
         };
         FollowedChannel: {
             /** @example ch_1 */
-            id?: string;
+            id: string;
             /** @example shroud */
-            channelName?: string;
+            channelName: string;
             /** @example Shroud */
-            displayName?: string;
-            avatarUrl?: string;
-            isLive?: boolean;
+            displayName: string;
+            avatarUrl: string;
+            category: string;
+            isLive: boolean;
+            viewerCount: number | null;
+            /** Format: date-time */
+            streamStartedAt: string | null;
+            /** Format: date-time */
+            followedAt: string | null;
+            tags: string[];
+            /** Format: date-time */
+            lastWatched: string | null;
             /** @example 210 */
-            totalWatchMinutes?: number;
+            totalWatchMinutes: number;
             /** @example 12 */
-            messageCount?: number;
-            category?: string | null;
-            viewerCount?: number | null;
-            /** Format: date-time */
-            streamStartedAt?: string | null;
-            /** Format: date-time */
-            followedAt?: string | null;
-            tags?: string[];
-            /** Format: date-time */
-            lastWatched?: string | null;
-            isExternal?: boolean;
+            messageCount: number;
+            isExternal: boolean;
         };
         ViewerDailyStat: {
             /**
              * Format: date
              * @example 2025-01-01
              */
-            date?: string;
+            date: string;
             /**
              * Format: float
              * @example 2.5
              */
-            watchHours?: number;
+            watchHours: number;
             /** @example 10 */
-            messageCount?: number;
+            messageCount: number;
             /** @example 5 */
-            emoteCount?: number;
+            emoteCount: number;
         };
         TimeRange: {
             /**
              * Format: date
              * @example 2025-01-01
              */
-            startDate?: string;
+            startDate: string;
             /**
              * Format: date
              * @example 2025-01-31
              */
-            endDate?: string;
+            endDate: string;
             /** @example 31 */
-            days?: number;
+            days: number;
         };
         /** @description 觀眾頻道統計回應結構 */
         ViewerChannelStatsResponse: {
             dailyStats: components["schemas"]["ViewerDailyStat"][];
             timeRange: components["schemas"]["TimeRange"];
-            channel?: components["schemas"]["ChannelInfo"] | null;
-            summary?: components["schemas"]["ViewerStatsSummary"];
+            channel: components["schemas"]["ChannelInfo"];
+            summary: components["schemas"]["ViewerStatsSummary"];
         };
         MessageResponse: {
             message: string;
@@ -4187,23 +4203,51 @@ export interface components {
             coolingPeriodDays: number;
         };
         ChannelInfo: {
-            id?: string;
-            name?: string;
-            displayName?: string;
-            avatarUrl?: string;
-            isLive?: boolean;
-            totalWatchHours?: number;
-            totalMessages?: number;
-            lastWatched?: string;
+            id: string;
+            name: string;
+            displayName: string;
+            avatarUrl: string;
+            isLive: boolean;
+            totalWatchHours: number;
+            totalMessages: number;
+            /** @description 無資料時為空字串 */
+            lastWatched: string;
         };
         ViewerStatsSummary: {
-            totalWatchHours?: number;
-            totalMessages?: number;
-            totalEmotes?: number;
-            sessionCount?: number;
-            averageWatchMinutesPerDay?: number;
-            firstWatchDate?: string;
-            lastWatchDate?: string;
+            totalWatchHours: number;
+            totalMessages: number;
+            totalEmotes: number;
+            sessionCount: number;
+            averageWatchMinutesPerDay: number;
+            /** @description 無資料時為空字串 */
+            firstWatchDate: string;
+            /** @description 無資料時為空字串 */
+            lastWatchDate: string;
+        };
+        MessageStatsSummary: {
+            totalMessages: number;
+            avgMessagesPerStream: number;
+            /** Format: date */
+            mostActiveDate: string | null;
+            mostActiveDateCount: number;
+            /** Format: date */
+            lastMessageAt: string | null;
+        };
+        InteractionBreakdown: {
+            chatMessages: number;
+            subscriptions: number;
+            cheers: number;
+            giftSubs: number;
+            raids: number;
+            totalBits: number;
+        };
+        MessageDailyStat: {
+            /** Format: date */
+            date: string;
+            totalMessages: number;
+            chatMessages: number;
+            subscriptions: number;
+            cheers: number;
         };
         ViewerMessageStatsResponse: {
             channelId: string;
@@ -4211,29 +4255,9 @@ export interface components {
                 startDate: string;
                 endDate: string;
             };
-            summary: {
-                totalMessages?: number;
-                avgMessagesPerStream?: number;
-                mostActiveDate?: string | null;
-                mostActiveDateCount?: number;
-                /** Format: date-time */
-                lastMessageAt?: string | null;
-            };
-            interactionBreakdown: {
-                chatMessages?: number;
-                subscriptions?: number;
-                cheers?: number;
-                giftSubs?: number;
-                raids?: number;
-                totalBits?: number;
-            };
-            dailyBreakdown: {
-                date?: string;
-                totalMessages?: number;
-                chatMessages?: number;
-                subscriptions?: number;
-                cheers?: number;
-            }[];
+            summary: components["schemas"]["MessageStatsSummary"];
+            interactionBreakdown: components["schemas"]["InteractionBreakdown"];
+            dailyBreakdown: components["schemas"]["MessageDailyStat"][];
         };
         GameStats: {
             gameName: string;
@@ -4245,6 +4269,7 @@ export interface components {
         };
         ViewerTrendPoint: {
             sessionId?: string;
+            /** @description channel-detail 為完整 ISO 時間、公開 viewer-trends 僅 YYYY-MM-DD */
             date: string;
             title: string;
             avgViewers: number;
@@ -4258,10 +4283,19 @@ export interface components {
             viewers: number;
         };
         ChannelDetailResponse: {
-            channelStats: components["schemas"]["ViewerChannelStatsResponse"] | null;
+            channelStats: components["schemas"]["ViewerChannelStatsResponse"];
             messageStats: components["schemas"]["ViewerMessageStatsResponse"] | null;
             gameStats: components["schemas"]["GameStats"][] | null;
             viewerTrends: components["schemas"]["ViewerTrendPoint"][] | null;
+        };
+        LifetimeBadge: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            category: "watch-time" | "interaction" | "loyalty" | "streak";
+            /** Format: date-time */
+            unlockedAt?: string;
+            progress: number;
         };
         LifetimeStatsResponse: {
             channelId: string;
@@ -4269,53 +4303,45 @@ export interface components {
             channelDisplayName?: string;
             lifetimeStats: {
                 watchTime: {
-                    totalMinutes?: number;
-                    totalHours?: number;
-                    avgSessionMinutes?: number;
+                    totalMinutes: number;
+                    totalHours: number;
+                    avgSessionMinutes: number;
                     /** Format: date-time */
-                    firstWatchedAt?: string | null;
+                    firstWatchedAt: string | null;
                     /** Format: date-time */
-                    lastWatchedAt?: string | null;
+                    lastWatchedAt: string | null;
                 };
                 messages: {
-                    totalMessages?: number;
-                    chatMessages?: number;
-                    subscriptions?: number;
-                    cheers?: number;
-                    totalBits?: number;
+                    totalMessages: number;
+                    chatMessages: number;
+                    subscriptions: number;
+                    cheers: number;
+                    totalBits: number;
                 };
                 loyalty: {
-                    trackingDays?: number;
-                    longestStreakDays?: number;
-                    currentStreakDays?: number;
+                    trackingDays: number;
+                    longestStreakDays: number;
+                    currentStreakDays: number;
                 };
                 activity: {
-                    activeDaysLast30?: number;
-                    activeDaysLast90?: number;
-                    mostActiveMonth?: string | null;
-                    mostActiveMonthCount?: number;
+                    activeDaysLast30: number;
+                    activeDaysLast90: number;
+                    mostActiveMonth: string | null;
+                    mostActiveMonthCount: number;
                 };
                 rankings: {
-                    watchTimePercentile?: number;
-                    messagePercentile?: number;
+                    watchTimePercentile: number;
+                    messagePercentile: number;
                 };
             };
-            badges: {
-                id: string;
-                name: string;
-                /** @enum {string} */
-                category: "watch-time" | "interaction" | "loyalty" | "streak";
-                /** Format: date-time */
-                unlockedAt?: string;
-                progress: number;
-            }[];
+            badges: components["schemas"]["LifetimeBadge"][];
             radarScores: {
-                watchTime?: number;
-                interaction?: number;
-                loyalty?: number;
-                activity?: number;
-                contribution?: number;
-                community?: number;
+                watchTime: number;
+                interaction: number;
+                loyalty: number;
+                activity: number;
+                contribution: number;
+                community: number;
             };
         };
         StreamerSummary: {

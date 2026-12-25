@@ -29,6 +29,7 @@ function makeChannel(overrides: Partial<FollowedChannel> = {}): FollowedChannel 
     lastWatched: "2024-01-02T00:00:00.000Z",
     totalWatchMinutes: 0,
     messageCount: 0,
+    isExternal: false,
     ...overrides,
   };
 }

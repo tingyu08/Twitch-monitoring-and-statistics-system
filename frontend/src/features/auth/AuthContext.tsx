@@ -42,10 +42,9 @@ export function shouldInitializeAuth(isInitialized: boolean, isFetching: boolean
 }
 
 export function resolveViewerId(user: UserInfo | null) {
-  if (!user) return null;
-  if ("viewerId" in user && user.viewerId) return user.viewerId;
-  if ("streamerId" in user) return user.streamerId;
-  return null;
+  // WU：streamerId/viewerId 在合約上選填，缺席一律回 null
+  // （extension sync 只認 string | null）。
+  return user?.viewerId || user?.streamerId || null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

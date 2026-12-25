@@ -4,14 +4,18 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
 import { getConsentSettings, getDeletionStatus } from "@/lib/api/privacy";
-import type { ConsentSettingsResponse, DeletionStatusResponse } from "@/lib/api/privacy";
+import type {
+  ConsentSettingsResponse,
+  DeletionStatusResponse,
+  PrivacySettingsResponse,
+} from "@/lib/api/privacy";
 import type { DataSummary } from "../types";
 
 export interface PrivacyData {
   consentData: ConsentSettingsResponse | null;
   summary: DataSummary | null;
   deletionData: DeletionStatusResponse | null;
-  privacySettings: { pauseCollection: boolean; consentGivenAt: string | null } | null;
+  privacySettings: PrivacySettingsResponse | null;
 }
 
 /** 單一 privacyQuery 的結果來源，供各 hook 以 dataUpdatedAt/errorUpdatedAt 同步。 */

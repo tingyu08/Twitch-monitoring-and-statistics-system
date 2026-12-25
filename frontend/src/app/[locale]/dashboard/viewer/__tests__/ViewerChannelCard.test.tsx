@@ -35,6 +35,7 @@ describe("ViewerChannelCard", () => {
           lastWatched: "2026-03-15T00:00:00.000Z",
           totalWatchMinutes: 120,
           messageCount: 8,
+          isExternal: false,
         }}
         t={t}
         onOpen={onOpen}
@@ -66,6 +67,7 @@ describe("ViewerChannelCard", () => {
           lastWatched: null,
           totalWatchMinutes: 0,
           messageCount: 0,
+          isExternal: false,
         }}
         t={t}
         onOpen={onOpen}
@@ -98,6 +100,7 @@ describe("ViewerChannelCard", () => {
           lastWatched: "2026-03-15T00:00:00.000Z",
           totalWatchMinutes: 0,
           messageCount: 0,
+          isExternal: false,
         }}
         t={t}
         onOpen={onOpen}

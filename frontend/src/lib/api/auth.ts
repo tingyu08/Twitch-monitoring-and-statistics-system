@@ -1,39 +1,28 @@
 import { httpClient } from "./httpClient";
+import type { components } from "./openapi-types";
 
-export type UserRole = "streamer" | "viewer";
+/**
+ * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 慣例）。/api/auth/me 是單一形狀 AuthMeResponse：登入 JWT 一律 role
+ * streamer 且同時帶 streamerId/viewerId，原 StreamerInfo/ViewerInfo
+ * oneOf 不成立。twitchUserId/displayName 為 JWTPayload 必填；
+ * streamerId/viewerId/avatarUrl/channelUrl 選填（缺席時 JSON 省略）。
+ * StreamerInfo/ViewerInfo 保留前端名稱，以衍生窄化表達 UI 前提。
+ */
+type Schemas = components["schemas"];
 
-export interface StreamerInfo {
-  streamerId: string;
-  twitchUserId: string;
-  displayName: string;
-  avatarUrl: string;
-  channelUrl: string;
-  role: UserRole;
-  viewerId?: string; // 實況主現在同時也是觀眾
-  // WE/TYP-2：/api/auth/me 對 streamer 也必回這兩欄（無 viewer 身分時
-  // 為 null），先前只有 ViewerInfo 有宣告。
-  consentedAt?: string | null;
-  consentVersion?: number | null;
-}
-
-export interface ViewerInfo {
-  viewerId: string;
-  twitchUserId: string;
-  displayName: string;
-  avatarUrl: string;
-  role: UserRole;
-  consentedAt?: string | null;
-  consentVersion?: number | null;
-}
-
-export type UserInfo = StreamerInfo | ViewerInfo;
+export type UserInfo = Schemas["AuthMeResponse"];
+export type UserRole = UserInfo["role"];
+export type StreamerInfo = UserInfo & { role: "streamer" };
+export type ViewerInfo = UserInfo & { viewerId: string };
 
 /**
  * WJ（TYP-4）：/api/auth/me 回應的手寫型別守衛（frontend 無 zod）。
- * 只驗 UI 依賴的欄位、允許額外欄位：後端 getMeHandler 的欄位來自 JWT
- * claims，displayName/avatarUrl/channelUrl/twitchUserId 都可能缺席
- * （JSON 省略 undefined），要求必填會把合法 session 判成形狀不符登出；
- * 故這些欄位存在才驗型別，必填只有 role 與 viewerId/streamerId 其一。
+ * 只驗 UI 依賴的欄位、允許額外欄位。WU：合約上 twitchUserId/
+ * displayName 必填，但守衛刻意放寬、不隨產生型別收緊——守衛失敗
+ * 會被 AuthContext 當登出，舊快取/e2e mock 缺欄不該把合法 session
+ * 判成形狀不符；故欄位存在才驗型別，必填只有 role 與
+ * viewerId/streamerId 其一。
  */
 export function isUserInfo(data: unknown): data is UserInfo {
   if (!data || typeof data !== "object") return false;
@@ -93,7 +82,7 @@ export function isStreamer(user: UserInfo): user is StreamerInfo {
 }
 
 export function isViewer(user: UserInfo): user is ViewerInfo {
-  return user.role === "viewer" || (user.role === "streamer" && !!(user as StreamerInfo).viewerId);
+  return user.role === "viewer" || (user.role === "streamer" && !!user.viewerId);
 }
 
 export async function getMe(): Promise<UserInfo> {
@@ -150,7 +139,7 @@ export async function prepareLoginRedirect(): Promise<boolean> {
   }
 }
 
-export async function logout(): Promise<{ message: string }> {
+export async function logout(): Promise<Schemas["MessageResponse"]> {
   // 第 6 輪審查 AV：先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
   // extension sync；即使 postMessage 或後端登出失敗，也不能再送舊 token。
   authEpoch += 1;

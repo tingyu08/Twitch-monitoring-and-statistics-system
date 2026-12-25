@@ -95,7 +95,7 @@ paths:
       tags:
         - Auth
       summary: 取得當前登入用戶資訊
-      description: 返回當前 JWT Token 中的用戶資訊
+      description: 返回登入用戶資訊（身分來自 JWT，displayName/avatarUrl/channelUrl 與同意狀態以 DB 為準，查無列才退回 JWT claims）
       security:
         - cookieAuth: []
       responses:
@@ -104,9 +104,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/StreamerInfo"
-                  - $ref: "#/components/schemas/ViewerInfo"
+                $ref: "#/components/schemas/AuthMeResponse"
         "401":
           description: 未認證
           content:
@@ -129,11 +127,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: "Logged out successfully"
+                $ref: "#/components/schemas/MessageResponse"
 
   # ==================== Viewer APIs ====================
   /api/viewer/consent:
@@ -259,6 +253,12 @@ paths:
           description: 缺少 channelId 或參數格式錯誤
         "403":
           description: 無權限
+        "404":
+          description: 頻道不存在（channel 為 null 時回 404，故 200 的 channel 非 null）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   # ==================== UA 補齊其餘現行路由；VL 補前端在用端點 schema ====================
   /auth/twitch/exchange:
@@ -361,6 +361,24 @@ paths:
                 $ref: "#/components/schemas/ChannelDetailResponse"
         "401":
           description: 未認證
+        "404":
+          description: 頻道不存在（channelStats.channel 為 null）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: 主統計查詢失敗（故 200 的 channelStats 非 null）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: 查詢逾時
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/viewer/{viewerId}/channels/{channelId}/message-stats:
     get:
       tags: [Viewer]
@@ -920,6 +938,16 @@ paths:
       security:
         - cookieAuth: []
       parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: 每頁筆數（後端 parsePagination 夾在 1..100、預設 20）
       responses:
         "200":
           description: 成功
@@ -936,6 +964,16 @@ paths:
       security:
         - cookieAuth: []
       parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: 每頁筆數（後端 parsePagination 夾在 1..100、預設 20）
       responses:
         "200":
           description: 成功
@@ -1246,16 +1284,6 @@ paths:
           required: true
           schema:
             type: string
-        - name: page
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, default: 1 }
-          description: 頁碼
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1 }
-          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
@@ -1279,16 +1307,6 @@ paths:
           required: true
           schema:
             type: string
-        - name: page
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, default: 1 }
-          description: 頁碼
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1 }
-          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
@@ -1927,13 +1945,15 @@ components:
         details:
           description: 選填的結構化補充（陣列或物件）
 
-    # WQ：/api/auth/me 同一 handler 回兩種角色，欄位來自 JWT claims 與 DB
-    # snapshot；displayName/avatarUrl/channelUrl/twitchUserId 可能缺席
-    # （JSON 省略 undefined，WJ 守衛同理），故只 role/consentedAt/
-    # consentVersion 必填（後兩者可為 null）。
-    StreamerInfo:
+    # WU：/api/auth/me 單一形狀（原 StreamerInfo/ViewerInfo oneOf 不成立：
+    # 登入 JWT 一律 role streamer 且同時帶 streamerId/viewerId，真回應
+    # 同時符合兩分支）。twitchUserId/displayName 是 JWTPayload 必填欄位
+    # 且簽發處必帶；streamerId/viewerId/avatarUrl/channelUrl 在 payload
+    # 為選填、缺席時 JSON 省略。consentedAt/consentVersion 必回、可 null。
+    # 前端 WJ 守衛仍寬容（只擋全錯形狀），型別代表合約、守衛不收緊。
+    AuthMeResponse:
       type: object
-      required: [role, consentedAt, consentVersion]
+      required: [role, twitchUserId, displayName, consentedAt, consentVersion]
       properties:
         streamerId:
           type: string
@@ -1941,6 +1961,7 @@ components:
         viewerId:
           type: string
           description: 實況主同時也是觀眾時的 viewer id
+          example: "vwr_123"
         twitchUserId:
           type: string
           example: "12345678"
@@ -1955,40 +1976,8 @@ components:
           example: "https://www.twitch.tv/shroud"
         role:
           type: string
-          enum: [streamer]
+          enum: [streamer, viewer]
           example: "streamer"
-        consentedAt:
-          type: string
-          format: date-time
-          nullable: true
-        consentVersion:
-          type: integer
-          nullable: true
-
-    ViewerInfo:
-      type: object
-      required: [role, consentedAt, consentVersion]
-      properties:
-        viewerId:
-          type: string
-          example: "vwr_123"
-        streamerId:
-          type: string
-        twitchUserId:
-          type: string
-          example: "87654321"
-        displayName:
-          type: string
-          example: "TestViewer"
-        avatarUrl:
-          type: string
-          example: "https://ui-avatars.com/api/?name=Test"
-        channelUrl:
-          type: string
-        role:
-          type: string
-          enum: [viewer, streamer]
-          example: "viewer"
         consentedAt:
           type: string
           format: date-time
@@ -2009,8 +1998,12 @@ components:
         consentVersion:
           type: integer
 
+    # WU：後端兩條映射路徑（summary 列 / fallback）14 欄必回，
+    # category 後備 "Uncategorized" 非 null；原全選填+category nullable 為漂移。
     FollowedChannel:
       type: object
+      required:
+        [id, channelName, displayName, avatarUrl, category, isLive, viewerCount, streamStartedAt, followedAt, tags, lastWatched, totalWatchMinutes, messageCount, isExternal]
       properties:
         id:
           type: string
@@ -2023,17 +2016,10 @@ components:
           example: "Shroud"
         avatarUrl:
           type: string
-        isLive:
-          type: boolean
-        totalWatchMinutes:
-          type: integer
-          example: 210
-        messageCount:
-          type: integer
-          example: 12
         category:
           type: string
-          nullable: true
+        isLive:
+          type: boolean
         viewerCount:
           type: integer
           nullable: true
@@ -2053,11 +2039,18 @@ components:
           type: string
           format: date-time
           nullable: true
+        totalWatchMinutes:
+          type: integer
+          example: 210
+        messageCount:
+          type: integer
+          example: 12
         isExternal:
           type: boolean
 
     ViewerDailyStat:
       type: object
+      required: [date, watchHours, messageCount, emoteCount]
       properties:
         date:
           type: string
@@ -2076,6 +2069,7 @@ components:
 
     TimeRange:
       type: object
+      required: [startDate, endDate, days]
       properties:
         startDate:
           type: string
@@ -2089,9 +2083,12 @@ components:
           type: integer
           example: 31
 
+    # WU：channel 為 null 時 controller 回 404、summary 後端介面必填，
+    # 故 200 回應 channel/summary 必在且非 null（原 nullable/選填為漂移）。
     ViewerChannelStatsResponse:
       type: object
       description: 觀眾頻道統計回應結構
+      required: [dailyStats, timeRange, channel, summary]
       properties:
         dailyStats:
           type: array
@@ -2100,14 +2097,9 @@ components:
         timeRange:
           $ref: "#/components/schemas/TimeRange"
         channel:
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/ChannelInfo"
+          $ref: "#/components/schemas/ChannelInfo"
         summary:
           $ref: "#/components/schemas/ViewerStatsSummary"
-      required:
-        - dailyStats
-        - timeRange
     # ===== VL：前端/extension 在用端點的 request/response schema =====
     # request 對照 backend Zod schema；response 對照 controller 回傳與 frontend lib/api 型別。
     MessageResponse:
@@ -2349,6 +2341,7 @@ components:
         coolingPeriodDays: { type: integer }
     ChannelInfo:
       type: object
+      required: [id, name, displayName, avatarUrl, isLive, totalWatchHours, totalMessages, lastWatched]
       properties:
         id: { type: string }
         name: { type: string }
@@ -2357,17 +2350,49 @@ components:
         isLive: { type: boolean }
         totalWatchHours: { type: number }
         totalMessages: { type: integer }
-        lastWatched: { type: string }
+        lastWatched: { type: string, description: 無資料時為空字串 }
     ViewerStatsSummary:
       type: object
+      required: [totalWatchHours, totalMessages, totalEmotes, sessionCount, averageWatchMinutesPerDay, firstWatchDate, lastWatchDate]
       properties:
         totalWatchHours: { type: number }
         totalMessages: { type: integer }
         totalEmotes: { type: integer }
         sessionCount: { type: integer }
         averageWatchMinutesPerDay: { type: number }
-        firstWatchDate: { type: string }
-        lastWatchDate: { type: string }
+        firstWatchDate: { type: string, description: 無資料時為空字串 }
+        lastWatchDate: { type: string, description: 無資料時為空字串 }
+    # WU：前端有匯出名稱的巢狀形狀抽具名 schema 並補 required
+    # （後端 viewer-message-stats.service 組裝時全欄必回）。
+    # lastMessageAt/mostActiveDate 實際為 YYYY-MM-DD（原 date-time 為漂移）。
+    MessageStatsSummary:
+      type: object
+      required: [totalMessages, avgMessagesPerStream, mostActiveDate, mostActiveDateCount, lastMessageAt]
+      properties:
+        totalMessages: { type: integer }
+        avgMessagesPerStream: { type: number }
+        mostActiveDate: { type: string, format: date, nullable: true }
+        mostActiveDateCount: { type: integer }
+        lastMessageAt: { type: string, format: date, nullable: true }
+    InteractionBreakdown:
+      type: object
+      required: [chatMessages, subscriptions, cheers, giftSubs, raids, totalBits]
+      properties:
+        chatMessages: { type: integer }
+        subscriptions: { type: integer }
+        cheers: { type: integer }
+        giftSubs: { type: integer }
+        raids: { type: integer }
+        totalBits: { type: integer }
+    MessageDailyStat:
+      type: object
+      required: [date, totalMessages, chatMessages, subscriptions, cheers]
+      properties:
+        date: { type: string, format: date }
+        totalMessages: { type: integer }
+        chatMessages: { type: integer }
+        subscriptions: { type: integer }
+        cheers: { type: integer }
     ViewerMessageStatsResponse:
       type: object
       required: [channelId, timeRange, summary, interactionBreakdown, dailyBreakdown]
@@ -2380,32 +2405,13 @@ components:
             startDate: { type: string }
             endDate: { type: string }
         summary:
-          type: object
-          properties:
-            totalMessages: { type: integer }
-            avgMessagesPerStream: { type: number }
-            mostActiveDate: { type: string, nullable: true }
-            mostActiveDateCount: { type: integer }
-            lastMessageAt: { type: string, format: date-time, nullable: true }
+          $ref: "#/components/schemas/MessageStatsSummary"
         interactionBreakdown:
-          type: object
-          properties:
-            chatMessages: { type: integer }
-            subscriptions: { type: integer }
-            cheers: { type: integer }
-            giftSubs: { type: integer }
-            raids: { type: integer }
-            totalBits: { type: integer }
+          $ref: "#/components/schemas/InteractionBreakdown"
         dailyBreakdown:
           type: array
           items:
-            type: object
-            properties:
-              date: { type: string }
-              totalMessages: { type: integer }
-              chatMessages: { type: integer }
-              subscriptions: { type: integer }
-              cheers: { type: integer }
+            $ref: "#/components/schemas/MessageDailyStat"
     GameStats:
       type: object
       required: [gameName, totalHours, avgViewers, peakViewers, streamCount, percentage]
@@ -2421,7 +2427,7 @@ components:
       required: [date, title, avgViewers, peakViewers, durationHours, category]
       properties:
         sessionId: { type: string }
-        date: { type: string }
+        date: { type: string, description: channel-detail 為完整 ISO 時間、公開 viewer-trends 僅 YYYY-MM-DD }
         title: { type: string }
         avgViewers: { type: number }
         peakViewers: { type: number }
@@ -2433,14 +2439,14 @@ components:
       properties:
         timestamp: { type: string, format: date-time }
         viewers: { type: number }
+    # WU：channelStats 失敗回 503、channel 為 null 回 404，故 200 時
+    # channelStats 必在且非 null；其餘三欄子查詢失敗時為 null。
     ChannelDetailResponse:
       type: object
       required: [channelStats, messageStats, gameStats, viewerTrends]
       properties:
         channelStats:
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/ViewerChannelStatsResponse"
+          $ref: "#/components/schemas/ViewerChannelStatsResponse"
         messageStats:
           nullable: true
           allOf:
@@ -2455,6 +2461,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ViewerTrendPoint"
+    # WU：巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
+    # 一致），補 required；badges 抽具名 LifetimeBadge（前端別名 Badge）。
+    # channelDisplayName 僅空結構路徑回、正常路徑不回，維持選填。
+    LifetimeBadge:
+      type: object
+      required: [id, name, category, progress]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        category: { type: string, enum: [watch-time, interaction, loyalty, streak] }
+        unlockedAt: { type: string, format: date-time }
+        progress: { type: number }
     LifetimeStatsResponse:
       type: object
       required: [channelId, channelName, lifetimeStats, badges, radarScores]
@@ -2468,6 +2486,7 @@ components:
           properties:
             watchTime:
               type: object
+              required: [totalMinutes, totalHours, avgSessionMinutes, firstWatchedAt, lastWatchedAt]
               properties:
                 totalMinutes: { type: number }
                 totalHours: { type: number }
@@ -2476,6 +2495,7 @@ components:
                 lastWatchedAt: { type: string, format: date-time, nullable: true }
             messages:
               type: object
+              required: [totalMessages, chatMessages, subscriptions, cheers, totalBits]
               properties:
                 totalMessages: { type: integer }
                 chatMessages: { type: integer }
@@ -2484,12 +2504,14 @@ components:
                 totalBits: { type: integer }
             loyalty:
               type: object
+              required: [trackingDays, longestStreakDays, currentStreakDays]
               properties:
                 trackingDays: { type: integer }
                 longestStreakDays: { type: integer }
                 currentStreakDays: { type: integer }
             activity:
               type: object
+              required: [activeDaysLast30, activeDaysLast90, mostActiveMonth, mostActiveMonthCount]
               properties:
                 activeDaysLast30: { type: integer }
                 activeDaysLast90: { type: integer }
@@ -2497,22 +2519,17 @@ components:
                 mostActiveMonthCount: { type: integer }
             rankings:
               type: object
+              required: [watchTimePercentile, messagePercentile]
               properties:
                 watchTimePercentile: { type: number }
                 messagePercentile: { type: number }
         badges:
           type: array
           items:
-            type: object
-            required: [id, name, category, progress]
-            properties:
-              id: { type: string }
-              name: { type: string }
-              category: { type: string, enum: [watch-time, interaction, loyalty, streak] }
-              unlockedAt: { type: string, format: date-time }
-              progress: { type: number }
+            $ref: "#/components/schemas/LifetimeBadge"
         radarScores:
           type: object
+          required: [watchTime, interaction, loyalty, activity, contribution, community]
           properties:
             watchTime: { type: number }
             interaction: { type: number }

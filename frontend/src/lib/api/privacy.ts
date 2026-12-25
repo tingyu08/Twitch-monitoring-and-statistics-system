@@ -1,4 +1,5 @@
 import { httpClient } from "./httpClient";
+import type { components } from "./openapi-types";
 
 /**
  * 隱私端點回應型別（第 6 輪審查 VJ / TYP-3）。
@@ -8,73 +9,35 @@ import { httpClient } from "./httpClient";
  */
 
 /**
- * 後端 PRIVACY_COLLECT_FIELDS（privacy-consent.service.ts）的 10 個
- * collect* 開關。WE/TYP-2：settings 實際還含字串 consentVersion，
- * 先前標 Record<string, boolean> 是漂移。
+ * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 慣例），本檔只保留前端名稱別名與 WJ 守衛。ConsentSettings 是
+ * consentVersion 字串 + 10 個 collect* boolean（WE 拆分後形狀）。
  */
-export type ConsentCollectKey =
-  | "collectDailyWatchTime"
-  | "collectWatchTimeDistribution"
-  | "collectMonthlyAggregates"
-  | "collectChatMessages"
-  | "collectInteractions"
-  | "collectInteractionFrequency"
-  | "collectBadgeProgress"
-  | "collectFootprintData"
-  | "collectRankings"
-  | "collectRadarAnalysis";
+type Schemas = components["schemas"];
 
-export type ConsentSettings = Record<ConsentCollectKey, boolean> & {
-  consentVersion: string;
-};
+export type ConsentSettings = Schemas["ConsentSettings"];
+export type ConsentCollectKey = Extract<keyof ConsentSettings, `collect${string}`>;
 
 /** GET /api/viewer/pref/status */
-export interface ConsentSettingsResponse {
-  success: boolean;
-  settings: ConsentSettings;
-  hasConsent: boolean;
-  consentGivenAt: string | null;
-}
+export type ConsentSettingsResponse = Schemas["ConsentSettingsResponse"];
 
 /** GET /api/viewer/privacy/deletion-status（無待刪除請求時只有 hasPendingDeletion） */
-export interface DeletionStatusResponse {
-  hasPendingDeletion: boolean;
-  status?: string;
-  requestedAt?: string;
-  scheduledAt?: string;
-  remainingDays?: number;
-  canCancel?: boolean;
-}
+export type DeletionStatusResponse = Schemas["DeletionStatusResponse"];
 
-/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，WE/TYP-2 改必填） */
-export interface ExportJobCreateResponse {
-  success: boolean;
-  message: string;
-  jobId: string;
-  status: string;
-  expiresAt: string | null;
-}
+/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，WE/TYP-2） */
+export type ExportJobCreateResponse = Schemas["ExportJobCreateResponse"];
 
 /** GET /api/viewer/privacy/export/:jobId */
-export interface ExportJobStatusResponse {
-  success: boolean;
-  job: {
-    id: string;
-    status: string;
-    createdAt: string;
-    expiresAt: string | null;
-    errorMessage: string | null;
-    downloadReady: boolean;
-  };
-}
+export type ExportJobStatusResponse = Schemas["ExportJobStatusResponse"];
 
-/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，WE/TYP-2 改必填） */
-export interface DeleteAccountResponse {
-  success: boolean;
-  message: string;
-  scheduledAt: string;
-  coolingPeriodDays: number;
-}
+/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，WE/TYP-2） */
+export type DeleteAccountResponse = Schemas["DeleteAccountResponse"];
+
+/** GET /api/viewer/privacy/settings（viewerApi.getPrivacySettings） */
+export type PrivacySettingsResponse = Schemas["PrivacySettingsResponse"];
+
+/** GET /api/viewer/privacy/data-summary（viewerApi.getDataSummary） */
+export type DataSummaryResponse = Schemas["DataSummaryResponse"];
 
 /**
  * WJ（TYP-4）：隱私端點回應的手寫型別守衛（frontend 無 zod）。
