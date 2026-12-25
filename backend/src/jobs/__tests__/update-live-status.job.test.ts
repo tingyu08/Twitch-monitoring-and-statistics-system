@@ -117,7 +117,11 @@ import cron from "node-cron";
 import {
   affectsFollowedChannelsList,
   buildChangedChannelUpdateQuery,
+  getApiBatchSize,
+  hasStreamMetadataChanged,
   isHelixTransitionWithinGrace,
+  mergeChannelUpdates,
+  selectCheckUpdateCandidates,
   startUpdateLiveStatusJob,
   updateLiveStatusFn,
 } from "../update-live-status.job";
@@ -126,7 +130,11 @@ import { prisma, isConnectionReady, warmupConnection } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { runWithWriteGuard } from "../../utils/job-write-guard";
-import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import {
+  recordJobFailure,
+  recordJobSuccess,
+  shouldSkipForCircuitBreaker,
+} from "../../utils/job-circuit-breaker";
 import { memoryMonitor } from "../../utils/memory-monitor";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import {
@@ -859,5 +867,133 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
     expect(emittedFor("stream.offline", "ei5")).toHaveLength(0);
+  });
+});
+
+// ── WP：QUA-1 拆出的純函式 ────────────────────────────────────────────────
+
+describe("mergeChannelUpdates (review-r6-WP)", () => {
+  const startedAt = new Date("2026-12-25T00:00:00Z");
+
+  it("keeps changed first, live overwrites metadata but not isLive", () => {
+    const merged = mergeChannelUpdates(
+      [
+        { twitchId: "a", isLive: true, viewerCount: 1, title: "old", gameName: "g", startedAt },
+        { twitchId: "b", isLive: false, viewerCount: 0, title: "", gameName: "", startedAt: null },
+      ],
+      [{ twitchId: "a", viewerCount: 2, title: "new", gameName: "g2", startedAt }]
+    );
+    expect(merged.map((u) => u.twitchId)).toEqual(["a", "b"]);
+    expect(merged[0]).toEqual({
+      twitchId: "a",
+      isLive: true,
+      viewerCount: 2,
+      title: "new",
+      gameName: "g2",
+      startedAt,
+    });
+    expect(merged[1].isLive).toBe(false);
+  });
+
+  it("keeps isLive undefined for metadata-only updates (SQL NULL)", () => {
+    const merged = mergeChannelUpdates(
+      [],
+      [{ twitchId: "a", viewerCount: 1, title: "t", gameName: "g", startedAt }]
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].isLive).toBeUndefined();
+  });
+});
+
+describe("hasStreamMetadataChanged (review-r6-WP)", () => {
+  const startedAt = new Date("2026-12-25T00:00:00Z");
+  const channel = {
+    currentViewerCount: 10,
+    currentTitle: "t",
+    currentGameName: "g",
+    currentStreamStartedAt: startedAt,
+  };
+  const stream = { viewerCount: 10, title: "t", gameName: "g", startedAt };
+
+  it("is false when nothing changed", () => {
+    expect(hasStreamMetadataChanged(channel, stream)).toBe(false);
+  });
+
+  it.each([
+    ["viewerCount", { ...stream, viewerCount: 11 }],
+    ["title", { ...stream, title: "t2" }],
+    ["gameName", { ...stream, gameName: "g2" }],
+    ["startedAt", { ...stream, startedAt: new Date(startedAt.getTime() + 1000) }],
+  ])("detects %s change", (_label, changed) => {
+    expect(hasStreamMetadataChanged(channel, changed)).toBe(true);
+  });
+});
+
+describe("selectCheckUpdateCandidates (review-r6-WP)", () => {
+  const now = new Date("2026-12-25T01:00:00Z");
+  const row = (id: string, lastLiveCheckAt: Date | null) =>
+    ({
+      id,
+      twitchChannelId: id,
+      channelName: id,
+      isLive: false,
+      lastLiveCheckAt,
+      currentViewerCount: null,
+      currentTitle: null,
+      currentGameName: null,
+      currentStreamStartedAt: null,
+    }) as never;
+  const stale = new Date(now.getTime() - 10 * 60 * 1000);
+  const fresh = new Date(now.getTime() - 60 * 1000);
+
+  it("always includes first-check channels without consuming budget", () => {
+    const { candidates, budgetUsed } = selectCheckUpdateCandidates(
+      [row("first", null), row("stale", stale), row("fresh", fresh)],
+      now,
+      1,
+      0,
+      0
+    );
+    expect(candidates.map((c: { id: string }) => c.id)).toEqual(["first"]);
+    expect(budgetUsed).toBe(0);
+  });
+
+  it("caps stale channels by budget and reports usage", () => {
+    const { candidates, budgetUsed } = selectCheckUpdateCandidates(
+      [row("a", stale), row("b", stale), row("c", stale)],
+      now,
+      1,
+      0,
+      2
+    );
+    expect(candidates).toHaveLength(2);
+    expect(budgetUsed).toBe(2);
+  });
+});
+
+describe("getApiBatchSize (review-r6-WP)", () => {
+  it.each([
+    [1000, 100],
+    [1001, 80],
+    [2000, 80],
+    [2001, 60],
+  ])("scannedCount=%i -> %i", (scannedCount, expected) => {
+    expect(getApiBatchSize(scannedCount)).toBe(expected);
+  });
+});
+
+describe("updateLiveStatusFn circuit-breaker recording (review-r6-WP)", () => {
+  it("records neither success nor failure when no monitored channels", async () => {
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([]);
+    await updateLiveStatusFn();
+    expect(recordJobSuccess).not.toHaveBeenCalled();
+    expect(recordJobFailure).not.toHaveBeenCalled();
+  });
+
+  it("records failure when the counts query throws", async () => {
+    (prisma.channel.groupBy as jest.Mock).mockRejectedValue(new Error("db down"));
+    await updateLiveStatusFn();
+    expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", expect.any(Error));
+    expect(recordJobSuccess).not.toHaveBeenCalled();
   });
 });

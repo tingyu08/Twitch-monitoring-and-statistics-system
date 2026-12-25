@@ -71,6 +71,66 @@ type MonitoredChannelRow = {
   currentStreamStartedAt: Date | null;
 };
 
+type ChangedChannelUpdate = {
+  channelId: string;
+  channelName: string;
+  twitchId: string;
+  wasLive: boolean;
+  isLive: boolean;
+  firstCheck: boolean;
+  viewerCount: number;
+  title: string;
+  gameName: string;
+  startedAt: Date | null;
+};
+
+type LiveChannelUpdate = {
+  channelId: string;
+  twitchId: string;
+  viewerCount: number;
+  title: string;
+  gameName: string;
+  startedAt: Date | null;
+};
+
+type MergedChannelUpdate = {
+  twitchId: string;
+  isLive?: boolean;
+  viewerCount: number;
+  title: string;
+  gameName: string;
+  startedAt: Date | null;
+};
+
+type HelixStreamSnapshot = {
+  userId: string;
+  viewerCount: number;
+  title: string;
+  gameName: string;
+  startedAt: Date;
+};
+
+/** 本輪唯讀設定（WP：與可變狀態分開，避免 context 掩蓋資料流） */
+type LiveStatusRunConfig = {
+  now: Date;
+  adaptiveSlowPollGroups: number;
+  slowPollIndex: number;
+};
+
+/** 本輪可變狀態：只有 processLiveStatusBatch 修改，helper 返回即提交 */
+type LiveStatusRunState = {
+  checkUpdateBudget: number;
+  followedChannelsListDirty: boolean;
+  updateSuccessCount: number;
+  updateFailCount: number;
+  totalChangedUpdates: number;
+  liveCount: number;
+  offlineCount: number;
+  onlineChanges: number;
+  offlineChanges: number;
+  skippedBatchCount: number;
+};
+
 /**
  * channels_list（追蹤頻道列表）是否需要失效。
  * 只有開播/下播、標題、遊戲、開播時間（換場）變動才算；單純 viewerCount
@@ -99,6 +159,26 @@ export function affectsFollowedChannelsList(
   );
 }
 
+export function hasStreamMetadataChanged(
+  channel: Pick<
+    MonitoredChannelRow,
+    "currentViewerCount" | "currentTitle" | "currentGameName" | "currentStreamStartedAt"
+  >,
+  stream: {
+    viewerCount: number;
+    title: string;
+    gameName: string;
+    startedAt?: Date | null;
+  }
+): boolean {
+  return (
+    channel.currentViewerCount !== stream.viewerCount ||
+    channel.currentTitle !== stream.title ||
+    channel.currentGameName !== stream.gameName ||
+    channel.currentStreamStartedAt?.getTime() !== (stream.startedAt ?? null)?.getTime()
+  );
+}
+
 function getPollGroup(channelId: string, groups: number): number {
   let sum = 0;
   for (let i = 0; i < channelId.length; i++) {
@@ -113,6 +193,10 @@ function getAdaptiveSlowPollGroups(slowChannelCount: number): number {
     SLOW_POLL_GROUPS,
     Math.min(MAX_SLOW_POLL_GROUPS, dynamicGroups || SLOW_POLL_GROUPS)
   );
+}
+
+export function getApiBatchSize(scannedCount: number): number {
+  return scannedCount > 2000 ? 60 : scannedCount > 1000 ? 80 : BASE_API_BATCH_SIZE;
 }
 
 function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
@@ -174,12 +258,12 @@ function shouldEmitChannelUpdate(channelId: string, force: boolean, nowMs: numbe
   return true;
 }
 
-function selectChannelsForCheckUpdate(
-  channels: Array<{ id: string; twitchChannelId: string }>,
+function selectChannelsForCheckUpdate<T extends { id: string; twitchChannelId: string }>(
+  channels: T[],
   groups: number,
   currentIndex: number,
   maxItems: number = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE
-) {
+): T[] {
   const filtered = channels.filter(
     (channel) => getPollGroup(channel.twitchChannelId, groups) === currentIndex
   );
@@ -189,6 +273,37 @@ function selectChannelsForCheckUpdate(
   }
 
   return filtered.slice(0, maxItems);
+}
+
+/**
+ * 本批要寫 lastLiveCheckAt 的候選（WP 純函式）：首查頻道一律寫入
+ * （不受輪詢群組與預算限制，否則離線首查頻道停在 NULL、每輪強制查詢）；
+ * 其餘受慢速輪詢群組與本輪預算限制。只回傳用掉的預算，由呼叫端扣減，
+ * 且必須在寫 DB 前扣（寫入失敗不退預算）。
+ */
+export function selectCheckUpdateCandidates(
+  batch: MonitoredChannelRow[],
+  now: Date,
+  groups: number,
+  currentIndex: number,
+  budget: number
+): { candidates: MonitoredChannelRow[]; budgetUsed: number } {
+  const firstCheckChannels = batch.filter((c) => !c.lastLiveCheckAt);
+  const channelsNeedingCheckUpdate = batch.filter(
+    (c) =>
+      c.lastLiveCheckAt &&
+      now.getTime() - c.lastLiveCheckAt.getTime() > LAST_CHECK_UPDATE_INTERVAL_MS
+  );
+  const selectedCheckUpdates = selectChannelsForCheckUpdate(
+    channelsNeedingCheckUpdate,
+    groups,
+    currentIndex,
+    Math.max(0, budget)
+  );
+  return {
+    candidates: [...firstCheckChannels, ...selectedCheckUpdates],
+    budgetUsed: selectedCheckUpdates.length,
+  };
 }
 
 async function fetchMonitoredChannelBatch(cursorId?: string): Promise<MonitoredChannelRow[]> {
@@ -248,48 +363,17 @@ async function updateChannelsCheckTimeOnly(
 }
 
 /**
- * 場景 2: 更新有變化的頻道（狀態變更 + 元數據更新）
+ * 合併狀態變更與 metadata 更新（WP 純函式）。順序是 changed 在前、
+ * live 在後：Map 插入序決定寫入序，記憶體超限時先犧牲純 metadata；
+ * 後者覆寫 metadata，isLive 僅在 boolean 時覆寫——純 metadata 更新的
+ * isLive 必須保持 undefined（SQL 收到 NULL），填 true 會蓋掉期間
+ * EventSub 寫入的下播。
  */
-async function updateChannelsWithChanges(
-  changedUpdates: Array<{
-    channelId: string;
-    twitchId: string;
-    isLive?: boolean;
-    viewerCount: number;
-    title: string;
-    gameName: string;
-    startedAt: Date | null;
-  }>,
-  liveUpdates: Array<{
-    channelId: string;
-    twitchId: string;
-    viewerCount: number;
-    title: string;
-    gameName: string;
-    startedAt: Date | null;
-  }>,
-  checkUpdateCandidates: Array<{ id: string; twitchChannelId: string }>,
-  changedTwitchIds: Set<string>,
-  now: Date
-): Promise<{ successCount: number; failCount: number; succeededTwitchIds: Set<string> }> {
-  let successCount = 0;
-  let failCount = 0;
-  // 回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
-  // 批次失敗或記憶體超限跳過的頻道 DB 仍是舊狀態，下一輪會再偵測到同一個變化；
-  // 若此輪照樣推播，DB 持續寫不進去時就會每分鐘重複 toast。
-  const succeededTwitchIds = new Set<string>();
-
-  const mergedUpdatesByTwitchId = new Map<
-    string,
-    {
-      twitchId: string;
-      isLive?: boolean;
-      viewerCount: number;
-      title: string;
-      gameName: string;
-      startedAt: Date | null;
-    }
-  >();
+export function mergeChannelUpdates(
+  changedUpdates: Array<MergedChannelUpdate>,
+  liveUpdates: Array<Omit<MergedChannelUpdate, "isLive">>
+): MergedChannelUpdate[] {
+  const mergedUpdatesByTwitchId = new Map<string, MergedChannelUpdate>();
 
   for (const update of [...changedUpdates, ...liveUpdates]) {
     const nextIsLive =
@@ -321,7 +405,27 @@ async function updateChannelsWithChanges(
     }
   }
 
-  const combinedUpdates = Array.from(mergedUpdatesByTwitchId.values());
+  return Array.from(mergedUpdatesByTwitchId.values());
+}
+
+/**
+ * 場景 2: 更新有變化的頻道（狀態變更 + 元數據更新）
+ */
+async function updateChannelsWithChanges(
+  changedUpdates: ChangedChannelUpdate[],
+  liveUpdates: LiveChannelUpdate[],
+  checkUpdateCandidates: Array<{ id: string; twitchChannelId: string }>,
+  changedTwitchIds: Set<string>,
+  now: Date
+): Promise<{ successCount: number; failCount: number; succeededTwitchIds: Set<string> }> {
+  let successCount = 0;
+  let failCount = 0;
+  // 回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
+  // 批次失敗或記憶體超限跳過的頻道 DB 仍是舊狀態，下一輪會再偵測到同一個變化；
+  // 若此輪照樣推播，DB 持續寫不進去時就會每分鐘重複 toast。
+  const succeededTwitchIds = new Set<string>();
+
+  const combinedUpdates = mergeChannelUpdates(changedUpdates, liveUpdates);
   const TX_BATCH_SIZE = combinedUpdates.length > 800 ? 10 : combinedUpdates.length > 300 ? 12 : 15;
 
   for (let i = 0; i < combinedUpdates.length; i += TX_BATCH_SIZE) {
@@ -509,6 +613,326 @@ export function startUpdateLiveStatusJob(): ScheduledTask {
   });
 }
 
+async function fetchMonitoredCounts(): Promise<{
+  scannedCount: number;
+  slowChannelCount: number;
+}> {
+  // 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次資料庫往返）
+  const countRows = await retryDatabaseOperation(() =>
+    prisma.channel.groupBy({
+      by: ["isLive"],
+      where: {
+        twitchChannelId: { not: "" },
+        isMonitored: true,
+      },
+      _count: { id: true },
+    })
+  );
+  return {
+    scannedCount: countRows.reduce((sum, row) => sum + row._count.id, 0),
+    slowChannelCount: countRows.find((r) => !r.isLive)?._count.id ?? 0,
+  };
+}
+
+/**
+ * 分類本批頻道（WP）：同步執行，channel.update 在 DB 寫入前推播
+ * （寫入失敗也照推，與拆分前一致）；寬限期跳過的頻道只計數，
+ * 不推播、不設 dirty。計數與 dirty 由呼叫端在下一個 await 前提交。
+ */
+function classifyBatchChannels(
+  batch: MonitoredChannelRow[],
+  streamMap: Map<string, HelixStreamSnapshot>
+): {
+  changedUpdates: ChangedChannelUpdate[];
+  liveUpdates: LiveChannelUpdate[];
+  changedTwitchIds: Set<string>;
+  liveCount: number;
+  offlineCount: number;
+  followedChannelsListDirty: boolean;
+} {
+  const changedUpdates: ChangedChannelUpdate[] = [];
+  const liveUpdates: LiveChannelUpdate[] = [];
+  const changedTwitchIds = new Set<string>();
+  let liveCount = 0;
+  let offlineCount = 0;
+  let followedChannelsListDirty = false;
+
+  for (const channel of batch) {
+    const stream = streamMap.get(channel.twitchChannelId);
+    const isLive = !!stream;
+    const wasLive = channel.isLive;
+    // Helix 延遲寬限，跳過本輪的狀態轉換（不寫 DB、不推播），下一輪再判斷
+    if (isHelixTransitionWithinGrace(channel, stream, Date.now())) {
+      if (wasLive) {
+        liveCount++;
+      } else {
+        offlineCount++;
+      }
+      continue;
+    }
+    if (!followedChannelsListDirty && affectsFollowedChannelsList(channel, stream)) {
+      followedChannelsListDirty = true;
+    }
+
+    if (isLive) {
+      liveCount++;
+      const viewerCount = stream.viewerCount;
+      const title = stream.title;
+      const gameName = stream.gameName;
+      const startedAt = stream.startedAt ?? null;
+      const nowMs = Date.now();
+      const metadataChanged = hasStreamMetadataChanged(channel, stream);
+
+      if ((!wasLive || metadataChanged) && shouldEmitChannelUpdate(channel.id, !wasLive, nowMs)) {
+        webSocketGateway.broadcastStreamStatus("channel.update", {
+          channelId: channel.id,
+          channelName: channel.channelName,
+          twitchChannelId: channel.twitchChannelId,
+          title,
+          gameName,
+          viewerCount,
+          startedAt,
+        });
+      }
+
+      if (metadataChanged) {
+        liveUpdates.push({
+          channelId: channel.id,
+          twitchId: channel.twitchChannelId,
+          viewerCount,
+          title,
+          gameName,
+          startedAt,
+        });
+      }
+    } else {
+      offlineCount++;
+    }
+
+    if (wasLive !== isLive) {
+      changedUpdates.push({
+        channelId: channel.id,
+        channelName: channel.channelName,
+        twitchId: channel.twitchChannelId,
+        wasLive,
+        isLive,
+        firstCheck: !channel.lastLiveCheckAt,
+        viewerCount: isLive ? stream.viewerCount : 0,
+        title: isLive ? stream.title : "",
+        gameName: isLive ? stream.gameName : "",
+        startedAt: isLive ? stream.startedAt : null,
+      });
+      changedTwitchIds.add(channel.twitchChannelId);
+    }
+  }
+
+  return {
+    changedUpdates,
+    liveUpdates,
+    changedTwitchIds,
+    liveCount,
+    offlineCount,
+    followedChannelsListDirty,
+  };
+}
+
+/**
+ * 本批有開台/下播轉換時，推播前先清追蹤列表快取。原本整輪結束才清
+ * 一次，第一批推播與清除之間隔好幾秒，前端收到推播重拉列表會拿到
+ * 舊快取、狀態來回跳。整輪尾的清除保留給純標題/遊戲變動。
+ * 回傳 true 表示已清除（呼叫端才清 dirty）；無轉換或清除失敗回 false，
+ * 保留 dirty 讓整輪尾再試一次。失效失敗仍照常推播。
+ */
+async function invalidateCachesForBatchTransitions(
+  changedUpdates: ChangedChannelUpdate[],
+  succeededTwitchIds: Set<string>
+): Promise<boolean> {
+  const transitions = changedUpdates.filter(
+    (update) => succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive
+  );
+  if (transitions.length === 0) {
+    return false;
+  }
+  try {
+    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+    // 轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
+    for (const update of transitions) {
+      await cacheManager.invalidateTag(`channel:${update.channelId}`);
+    }
+    return true;
+  } catch (error) {
+    logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
+    return false;
+  }
+}
+
+/**
+ * 推播開/關台（WP）：只有 DB 寫入成功的頻道才推；防抖結果在此刻
+ * 才算（不可在分類階段預先算好）。同步執行，自己讀 Date.now()。
+ */
+function broadcastLiveTransitions(
+  changedUpdates: ChangedChannelUpdate[],
+  succeededTwitchIds: Set<string>
+): { onlineChanges: number; offlineChanges: number } {
+  let onlineChanges = 0;
+  let offlineChanges = 0;
+  if (changedUpdates.length === 0) {
+    return { onlineChanges, offlineChanges };
+  }
+  const nowMs = Date.now();
+  for (const update of changedUpdates) {
+    if (!succeededTwitchIds.has(update.twitchId)) {
+      continue;
+    }
+    if (!update.wasLive && update.isLive) {
+      // /EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
+      // 重置 offline 防抖與 EventSub 下播記錄（與 EventSub 共用 helper）
+      markStreamOnlineTransition(update.channelId);
+      // 首次發現（lastLiveCheckAt IS NULL）不是開台事件，
+      // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
+      if (update.firstCheck) {
+        continue;
+      }
+      // 防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
+      // 但帶 notify:false，前端照常套用開台狀態、不跳通知（與 EventSub 一致）。
+      const notify = shouldEmitStreamOnline(update.channelId, nowMs);
+      webSocketGateway.broadcastStreamStatus("stream.online", {
+        channelId: update.channelId,
+        channelName: update.channelName,
+        twitchChannelId: update.twitchId,
+        title: update.title,
+        gameName: update.gameName,
+        viewerCount: update.viewerCount,
+        startedAt: update.startedAt,
+        notify,
+      });
+      if (notify) {
+        onlineChanges++;
+      } else {
+        logger.debug(
+          "Jobs",
+          `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
+        );
+      }
+    } else if (update.wasLive && !update.isLive) {
+      // 首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
+      // 不是真的下播事件；只寫 DB，不推下播 toast。
+      if (update.firstCheck) {
+        continue;
+      }
+      if (shouldEmitStreamOffline(update.channelId, nowMs)) {
+        webSocketGateway.broadcastStreamStatus("stream.offline", {
+          channelId: update.channelId,
+          channelName: update.channelName,
+          twitchChannelId: update.twitchId,
+        });
+        offlineChanges++;
+      } else {
+        logger.debug(
+          "Jobs",
+          `stream.offline 防抖跳過: ${update.channelName} (距上次通知未滿 ${STREAM_OFFLINE_DEBOUNCE_MS / 1000}s)`
+        );
+      }
+    }
+  }
+  return { onlineChanges, offlineChanges };
+}
+
+/**
+ * 處理一批頻道（WP）：try/catch 包住整批（不只 Helix 查詢）——
+ * 無變化批次的檢查時間寫入失敗也只算跳過一批，不可衝到整輪層級
+ * 中止剩餘分頁或觸發 circuit breaker。helper 一返回就提交計數，
+ * 且在下一個 await 之前，拋錯時不丟已扣預算與已計數。
+ */
+async function processLiveStatusBatch(
+  batch: MonitoredChannelRow[],
+  twurpleHelixService: {
+    getStreamsByUserIdsStrict: (userIds: string[]) => Promise<HelixStreamSnapshot[]>;
+  },
+  config: LiveStatusRunConfig,
+  state: LiveStatusRunState,
+  cursorId: string | undefined
+): Promise<void> {
+  const twitchIds = batch.map((c) => c.twitchChannelId);
+  try {
+    const streams = await twurpleHelixService.getStreamsByUserIdsStrict(twitchIds);
+    const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
+
+    const classified = classifyBatchChannels(batch, streamMap);
+    state.liveCount += classified.liveCount;
+    state.offlineCount += classified.offlineCount;
+    if (classified.followedChannelsListDirty) {
+      state.followedChannelsListDirty = true;
+    }
+    const { changedUpdates, liveUpdates, changedTwitchIds } = classified;
+
+    const { candidates: checkUpdateCandidates, budgetUsed } = selectCheckUpdateCandidates(
+      batch,
+      config.now,
+      config.adaptiveSlowPollGroups,
+      config.slowPollIndex,
+      state.checkUpdateBudget
+    );
+    state.checkUpdateBudget = Math.max(0, state.checkUpdateBudget - budgetUsed);
+
+    // 只有 DB 寫入成功的頻道才推播 stream.online/offline。
+    let succeededTwitchIds = new Set<string>();
+    if (changedUpdates.length === 0 && liveUpdates.length === 0) {
+      await updateChannelsCheckTimeOnly(checkUpdateCandidates, config.now, batch.length);
+    } else {
+      const result = await updateChannelsWithChanges(
+        changedUpdates,
+        liveUpdates,
+        checkUpdateCandidates,
+        changedTwitchIds,
+        config.now
+      );
+      state.updateSuccessCount += result.successCount;
+      state.updateFailCount += result.failCount;
+      state.totalChangedUpdates += changedUpdates.length;
+      succeededTwitchIds = result.succeededTwitchIds;
+    }
+
+    if (await invalidateCachesForBatchTransitions(changedUpdates, succeededTwitchIds)) {
+      // 本批（含標題/遊戲）變動已被這次清除涵蓋；後續批次有新變動會再設 dirty。
+      state.followedChannelsListDirty = false;
+    }
+
+    const broadcast = broadcastLiveTransitions(changedUpdates, succeededTwitchIds);
+    state.onlineChanges += broadcast.onlineChanges;
+    state.offlineChanges += broadcast.offlineChanges;
+  } catch (err) {
+    // 查詢失敗：整批跳過，不寫狀態、不推播、不更新 lastLiveCheckAt，
+    // 下次執行再查。絕對不能把查不到的頻道當成離線。
+    state.skippedBatchCount++;
+    logger.error("Jobs", `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`, err);
+  }
+}
+
+function logRunSummary(state: LiveStatusRunState, processedCount: number, startTime: number): void {
+  if (state.updateFailCount > 0) {
+    logger.warn(
+      "Jobs",
+      `批次更新完成: 成功 ${state.updateSuccessCount}/${processedCount}, 失敗 ${state.updateFailCount}`
+    );
+  }
+
+  const duration = Date.now() - startTime;
+  const skippedNote =
+    state.skippedBatchCount > 0 ? `，${state.skippedBatchCount} 批查詢失敗已跳過` : "";
+  if (state.onlineChanges > 0 || state.offlineChanges > 0) {
+    logger.info(
+      "Jobs",
+      `直播狀態更新: ${state.onlineChanges} 個上線, ${state.offlineChanges} 個下線 (${state.liveCount} 直播中, ${state.offlineCount} 離線, DB寫入: ${state.totalChangedUpdates}/${processedCount}${skippedNote}) [${duration}ms]`
+    );
+  } else {
+    logger.debug(
+      "Jobs",
+      `✅ 直播狀態更新完成: 已檢查 ${processedCount} 個頻道, ${state.liveCount} 直播中, ${state.offlineCount} 離線, DB寫入: ${state.totalChangedUpdates}${skippedNote} [${duration}ms]`
+    );
+  }
+}
+
 export async function updateLiveStatusFn() {
   // 防止重複執行：如果上一次執行還沒完成，跳過此次執行
   if (isRunning) {
@@ -520,6 +944,7 @@ export async function updateLiveStatusFn() {
   const startTime = Date.now();
   logger.debug("Jobs", "🔄 開始執行直播狀態更新任務...");
 
+  // 熔斷略過在 try 外：不翻 isFirstRun、不記成功也不記失敗
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Jobs", "直播狀態更新任務暫停中（circuit breaker），跳過本輪");
     isRunning = false;
@@ -536,19 +961,7 @@ export async function updateLiveStatusFn() {
       return;
     }
 
-    // 1. 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次資料庫往返）
-    const countRows = await retryDatabaseOperation(() =>
-      prisma.channel.groupBy({
-        by: ["isLive"],
-        where: {
-          twitchChannelId: { not: "" },
-          isMonitored: true,
-        },
-        _count: { id: true },
-      })
-    );
-    const scannedCount = countRows.reduce((sum, row) => sum + row._count.id, 0);
-    const slowChannelCount = countRows.find((r) => !r.isLive)?._count.id ?? 0;
+    const { scannedCount, slowChannelCount } = await fetchMonitoredCounts();
 
     if (scannedCount === 0) {
       logger.warn("Jobs", "⚠️ 找不到受監控的頻道（isMonitored=true），請檢查頻道是否正確同步");
@@ -557,38 +970,39 @@ export async function updateLiveStatusFn() {
 
     logger.debug("Jobs", `📊 找到 ${scannedCount} 個受監控的頻道需要檢查`);
 
-    // 2. 初始化 API Client (使用單例模式或確保釋放)
-    // 這裡我們直接使用 twurpleHelixService 封裝好的方法，它已經處理了 ApiClient 的生命週期
-    // 但是這裡需要批量查詢，twurpleHelixService.getStreamsByUserIdsStrict 已經有實現
-    // 所以我們不需要在這裡手動初始化 ApiClient
+    // 使用 twurpleHelixService 封裝好的批量查詢，它已處理 ApiClient 生命週期。
     // 注意：必須用 Strict 版——寬容版失敗時回傳空陣列，會把開播中的頻道誤寫成
     // 離線並推播下播，還會讓 stream-status 誤信新鮮快照而結束 session
-
     const { twurpleHelixService } = await import("../services/twitch-helix.service");
 
-    // 3. 分批處理
-    const BATCH_SIZE = scannedCount > 2000 ? 60 : scannedCount > 1000 ? 80 : BASE_API_BATCH_SIZE;
+    const batchSize = getApiBatchSize(scannedCount);
     const now = new Date();
 
     const adaptiveSlowPollGroups = getAdaptiveSlowPollGroups(slowChannelCount);
     slowPollIndex = (slowPollIndex + 1) % adaptiveSlowPollGroups;
 
-    // 3. 分頁串流處理，避免累積全量頻道資料
-    let updateSuccessCount = 0;
-    let updateFailCount = 0;
-    let totalChangedUpdates = 0;
-    let liveCount = 0;
-    let offlineCount = 0;
+    const config: LiveStatusRunConfig = {
+      now,
+      adaptiveSlowPollGroups,
+      slowPollIndex,
+    };
+    // 整輪累積，結束時最多失效一次 channels_list（批次轉換時另先清一次）
+    const state: LiveStatusRunState = {
+      checkUpdateBudget: MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE,
+      followedChannelsListDirty: false,
+      updateSuccessCount: 0,
+      updateFailCount: 0,
+      totalChangedUpdates: 0,
+      liveCount: 0,
+      offlineCount: 0,
+      onlineChanges: 0,
+      offlineChanges: 0,
+      skippedBatchCount: 0,
+    };
     let processedCount = 0;
-    let onlineChanges = 0;
-    let offlineChanges = 0;
-    let skippedBatchCount = 0;
-    let checkUpdateBudget = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE;
-    // 整輪累積，結束時最多失效一次 channels_list
-    let followedChannelsListDirty = false;
-
     let cursorId: string | undefined;
 
+    // 分頁串流處理，避免累積全量頻道資料
     while (true) {
       const fetchedBatch = await fetchMonitoredChannelBatch(cursorId);
       if (fetchedBatch.length === 0) {
@@ -615,241 +1029,11 @@ export async function updateLiveStatusFn() {
 
       processedCount += channels.length;
 
-      for (let i = 0; i < channels.length; i += BATCH_SIZE) {
-        const batch = channels.slice(i, i + BATCH_SIZE);
-        const twitchIds = batch.map((c: { twitchChannelId: string }) => c.twitchChannelId);
+      for (let i = 0; i < channels.length; i += batchSize) {
+        const batch = channels.slice(i, i + batchSize);
+        await processLiveStatusBatch(batch, twurpleHelixService, config, state, cursorId);
 
-        const changedUpdates: {
-          channelId: string;
-          channelName: string;
-          twitchId: string;
-          wasLive: boolean;
-          isLive: boolean;
-          firstCheck: boolean;
-          viewerCount: number;
-          title: string;
-          gameName: string;
-          startedAt: Date | null;
-        }[] = [];
-        const liveUpdates: {
-          channelId: string;
-          twitchId: string;
-          viewerCount: number;
-          title: string;
-          gameName: string;
-          startedAt: Date | null;
-        }[] = [];
-        const changedTwitchIds = new Set<string>();
-
-        try {
-          const streams = await twurpleHelixService.getStreamsByUserIdsStrict(twitchIds);
-          const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
-
-          for (const channel of batch) {
-            const stream = streamMap.get(channel.twitchChannelId);
-            const isLive = !!stream;
-            const wasLive = channel.isLive;
-            // Helix 延遲寬限，跳過本輪的狀態轉換（不寫 DB、不推播），下一輪再判斷
-            if (isHelixTransitionWithinGrace(channel, stream, Date.now())) {
-              if (wasLive) {
-                liveCount++;
-              } else {
-                offlineCount++;
-              }
-              continue;
-            }
-            if (!followedChannelsListDirty && affectsFollowedChannelsList(channel, stream)) {
-              followedChannelsListDirty = true;
-            }
-
-            if (isLive) {
-              liveCount++;
-              const viewerCount = stream.viewerCount;
-              const title = stream.title;
-              const gameName = stream.gameName;
-              const startedAt = stream.startedAt ?? null;
-              const nowMs = Date.now();
-              const metadataChanged =
-                channel.currentViewerCount !== viewerCount ||
-                channel.currentTitle !== title ||
-                channel.currentGameName !== gameName ||
-                channel.currentStreamStartedAt?.getTime() !== startedAt?.getTime();
-
-              if (
-                (!wasLive || metadataChanged) &&
-                shouldEmitChannelUpdate(channel.id, !wasLive, nowMs)
-              ) {
-                webSocketGateway.broadcastStreamStatus("channel.update", {
-                  channelId: channel.id,
-                  channelName: channel.channelName,
-                  twitchChannelId: channel.twitchChannelId,
-                  title,
-                  gameName,
-                  viewerCount,
-                  startedAt,
-                });
-              }
-
-              if (metadataChanged) {
-                liveUpdates.push({
-                  channelId: channel.id,
-                  twitchId: channel.twitchChannelId,
-                  viewerCount,
-                  title,
-                  gameName,
-                  startedAt,
-                });
-              }
-            } else {
-              offlineCount++;
-            }
-
-            if (wasLive !== isLive) {
-              changedUpdates.push({
-                channelId: channel.id,
-                channelName: channel.channelName,
-                twitchId: channel.twitchChannelId,
-                wasLive,
-                isLive,
-                firstCheck: !channel.lastLiveCheckAt,
-                viewerCount: isLive ? stream.viewerCount : 0,
-                title: isLive ? stream.title : "",
-                gameName: isLive ? stream.gameName : "",
-                startedAt: isLive ? stream.startedAt : null,
-              });
-              changedTwitchIds.add(channel.twitchChannelId);
-            }
-          }
-
-          // 首查頻道一律寫入檢查時間（不受輪詢群組與預算限制），
-          // 否則離線的首查頻道會停在 NULL、每輪都被強制查詢。
-          const firstCheckChannels = batch.filter((c) => !c.lastLiveCheckAt);
-          const channelsNeedingCheckUpdate = batch.filter(
-            (c) =>
-              c.lastLiveCheckAt &&
-              now.getTime() - c.lastLiveCheckAt.getTime() > LAST_CHECK_UPDATE_INTERVAL_MS
-          );
-          const selectedCheckUpdates = selectChannelsForCheckUpdate(
-            channelsNeedingCheckUpdate,
-            adaptiveSlowPollGroups,
-            slowPollIndex,
-            Math.max(0, checkUpdateBudget)
-          );
-          checkUpdateBudget = Math.max(0, checkUpdateBudget - selectedCheckUpdates.length);
-          const checkUpdateCandidates = [...firstCheckChannels, ...selectedCheckUpdates];
-
-          // 只有 DB 寫入成功的頻道才推播 stream.online/offline。
-          let succeededTwitchIds = new Set<string>();
-          if (changedUpdates.length === 0 && liveUpdates.length === 0) {
-            await updateChannelsCheckTimeOnly(checkUpdateCandidates, now, batch.length);
-          } else {
-            const result = await updateChannelsWithChanges(
-              changedUpdates,
-              liveUpdates,
-              checkUpdateCandidates,
-              changedTwitchIds,
-              now
-            );
-            updateSuccessCount += result.successCount;
-            updateFailCount += result.failCount;
-            totalChangedUpdates += changedUpdates.length;
-            succeededTwitchIds = result.succeededTwitchIds;
-          }
-
-          // 本批有開台/下播轉換時，推播前先清追蹤列表
-          // 快取。原本整輪結束才清一次，第一批推播與清除之間隔好幾秒，
-          // 前端收到推播重拉列表會拿到舊快取、狀態來回跳。整輪尾的清除
-          // 保留給純標題/遊戲變動。
-          const batchHasLiveTransition = changedUpdates.some(
-            (update) => succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive
-          );
-          if (batchHasLiveTransition) {
-            try {
-              await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-              // 轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
-              for (const update of changedUpdates) {
-                if (succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive) {
-                  await cacheManager.invalidateTag(`channel:${update.channelId}`);
-                }
-              }
-              // 本批（含標題/遊戲）變動已被這次清除涵蓋；後續批次有新
-              // 變動會再設 dirty。清除失敗則保留 dirty，整輪尾再試一次。
-              followedChannelsListDirty = false;
-            } catch (error) {
-              logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
-            }
-          }
-
-          if (changedUpdates.length > 0) {
-            const nowMs = Date.now();
-            for (const update of changedUpdates) {
-              if (!succeededTwitchIds.has(update.twitchId)) {
-                continue;
-              }
-              if (!update.wasLive && update.isLive) {
-                // /EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
-                // 重置 offline 防抖與 EventSub 下播記錄（與 EventSub 共用 helper）
-                markStreamOnlineTransition(update.channelId);
-                // 首次發現（lastLiveCheckAt IS NULL）不是開台事件，
-                // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
-                if (update.firstCheck) {
-                  continue;
-                }
-                // 防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
-                // 但帶 notify:false，前端照常套用開台狀態、不跳通知（與 EventSub 一致）。
-                const notify = shouldEmitStreamOnline(update.channelId, nowMs);
-                webSocketGateway.broadcastStreamStatus("stream.online", {
-                  channelId: update.channelId,
-                  channelName: update.channelName,
-                  twitchChannelId: update.twitchId,
-                  title: update.title,
-                  gameName: update.gameName,
-                  viewerCount: update.viewerCount,
-                  startedAt: update.startedAt,
-                  notify,
-                });
-                if (notify) {
-                  onlineChanges++;
-                } else {
-                  logger.debug(
-                    "Jobs",
-                    `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
-                  );
-                }
-              } else if (update.wasLive && !update.isLive) {
-                // 首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
-                // 不是真的下播事件；只寫 DB，不推下播 toast。
-                if (update.firstCheck) {
-                  continue;
-                }
-                if (shouldEmitStreamOffline(update.channelId, nowMs)) {
-                  webSocketGateway.broadcastStreamStatus("stream.offline", {
-                    channelId: update.channelId,
-                    channelName: update.channelName,
-                    twitchChannelId: update.twitchId,
-                  });
-                  offlineChanges++;
-                } else {
-                  logger.debug(
-                    "Jobs",
-                    `stream.offline 防抖跳過: ${update.channelName} (距上次通知未滿 ${STREAM_OFFLINE_DEBOUNCE_MS / 1000}s)`
-                  );
-                }
-              }
-            }
-          }
-        } catch (err) {
-          // 查詢失敗：整批跳過，不寫狀態、不推播、不更新 lastLiveCheckAt，
-          // 下次執行再查。絕對不能把查不到的頻道當成離線。
-          skippedBatchCount++;
-          logger.error(
-            "Jobs",
-            `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`,
-            err
-          );
-        }
-
-        if (i + BATCH_SIZE < channels.length) {
+        if (i + batchSize < channels.length) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       }
@@ -862,7 +1046,7 @@ export async function updateLiveStatusFn() {
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
     // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
     // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
-    if (followedChannelsListDirty) {
+    if (state.followedChannelsListDirty) {
       try {
         await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
       } catch (error) {
@@ -875,29 +1059,7 @@ export async function updateLiveStatusFn() {
       return;
     }
 
-    // 記錄更新結果
-    if (updateFailCount > 0) {
-      logger.warn(
-        "Jobs",
-        `批次更新完成: 成功 ${updateSuccessCount}/${processedCount}, 失敗 ${updateFailCount}`
-      );
-    }
-
-    // 4. 輸出結果
-    const duration = Date.now() - startTime;
-    const skippedNote = skippedBatchCount > 0 ? `，${skippedBatchCount} 批查詢失敗已跳過` : "";
-    if (onlineChanges > 0 || offlineChanges > 0) {
-      logger.info(
-        "Jobs",
-        `直播狀態更新: ${onlineChanges} 個上線, ${offlineChanges} 個下線 (${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates}/${processedCount}${skippedNote}) [${duration}ms]`
-      );
-    } else {
-      logger.debug(
-        "Jobs",
-        `✅ 直播狀態更新完成: 已檢查 ${processedCount} 個頻道, ${liveCount} 直播中, ${offlineCount} 離線, DB寫入: ${totalChangedUpdates}${skippedNote} [${duration}ms]`
-      );
-    }
-
+    logRunSummary(state, processedCount, startTime);
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Jobs", "直播狀態更新任務執行失敗", error);
