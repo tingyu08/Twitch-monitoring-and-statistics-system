@@ -46,6 +46,11 @@ jest.mock("../logger", () => ({
 
 import { CacheManager, CacheKeys, CacheTTL, getAdaptiveTTL } from "../cache-manager";
 
+// YD：世代 adopt handler 在模組載入時註冊，須在任何 clearAllMocks 前存下
+const generationAdoptedHandler = (
+  jest.requireMock("../redis-client").setOnCacheGenerationAdopted as jest.Mock
+).mock.calls[0][0] as () => void;
+
 describe("CacheManager", () => {
   let cache: CacheManager;
 
@@ -1361,9 +1366,20 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== getAdaptiveTTL with enabled flag ==========
+  // ========== getAdaptiveTTL 啟用路徑（YD：取代空轉斷言） ==========
 
-  describe("getAdaptiveTTL with CACHE_ADAPTIVE_TTL_ENABLED=true", () => {
+  describe("getAdaptiveTTL with CACHE_ADAPTIVE_TTL_ENABLED=true (YD)", () => {
+    // 常數在模組載入時讀 env，須以隔離 registry 重載一次真測啟用路徑
+    let adaptiveTTL: typeof getAdaptiveTTL;
+    const envKeys = [
+      "CACHE_ADAPTIVE_TTL_ENABLED",
+      "CACHE_TTL_MEDIUM_PRESSURE_PERCENT",
+      "CACHE_TTL_HIGH_PRESSURE_PERCENT",
+      "CACHE_TTL_MEDIUM_FACTOR",
+      "CACHE_TTL_HIGH_FACTOR",
+      "CACHE_TTL_MIN_SECONDS",
+    ] as const;
+
     beforeAll(() => {
       process.env.CACHE_ADAPTIVE_TTL_ENABLED = "true";
       process.env.CACHE_TTL_MEDIUM_PRESSURE_PERCENT = "60";
@@ -1371,35 +1387,46 @@ describe("CacheManager", () => {
       process.env.CACHE_TTL_MEDIUM_FACTOR = "0.75";
       process.env.CACHE_TTL_HIGH_FACTOR = "0.5";
       process.env.CACHE_TTL_MIN_SECONDS = "15";
+      jest.isolateModules(() => {
+        /* eslint-disable @typescript-eslint/no-require-imports */
+        adaptiveTTL = require("../cache-manager").getAdaptiveTTL;
+        /* eslint-enable @typescript-eslint/no-require-imports */
+      });
+      for (const key of envKeys) delete process.env[key];
     });
 
-    afterAll(() => {
-      delete process.env.CACHE_ADAPTIVE_TTL_ENABLED;
-      delete process.env.CACHE_TTL_MEDIUM_PRESSURE_PERCENT;
-      delete process.env.CACHE_TTL_HIGH_PRESSURE_PERCENT;
-      delete process.env.CACHE_TTL_MEDIUM_FACTOR;
-      delete process.env.CACHE_TTL_HIGH_FACTOR;
-      delete process.env.CACHE_TTL_MIN_SECONDS;
+    const fakeManager = (memoryUsage: number, maxBytes = 1000) =>
+      ({
+        getStats: () => ({ memoryUsage }),
+        getMaxMemoryBytes: () => maxBytes,
+      }) as unknown as CacheManager;
+
+    it.each([
+      // [用量%, baseTTL, 期望]：門檻為嚴格大於，恰等於不進該級
+      [50, 300, 300],
+      [60, 300, 300],
+      [70, 300, 225],
+      [80, 300, 225],
+      [90, 300, 150],
+      [90, 20, 15], // 高壓縮短後不低於 min floor
+      [90, 10, 10], // base 低於 min 時 floor 以 base 為準，不反向拉長
+      [70, 10, 10],
+    ])("usage %i%% base %is -> %is", (percent, base, expected) => {
+      expect(adaptiveTTL(base, fakeManager(percent * 10))).toBe(expected);
     });
 
-    it("should return baseTTL unchanged when env is set at module load time (cached constants)", () => {
-      // Note: getAdaptiveTTL reads constants computed at module load time.
-      // Since the module was already loaded with CACHE_ADAPTIVE_TTL_ENABLED=false,
-      // the constants won't change. We test the function logic by examining output.
-      // This test verifies the function handles normal pressure (no eviction) correctly.
-      const result = getAdaptiveTTL(300, cache);
-      // Since module was loaded with disabled flag, returns baseTTL
-      expect(typeof result).toBe("number");
+    it("returns invalid baseTTL unchanged even under high pressure", () => {
+      expect(adaptiveTTL(0, fakeManager(900))).toBe(0);
+      expect(adaptiveTTL(-5, fakeManager(900))).toBe(-5);
+      expect(adaptiveTTL(Number.NaN, fakeManager(900))).toBeNaN();
+      expect(adaptiveTTL(Number.POSITIVE_INFINITY, fakeManager(900))).toBe(
+        Number.POSITIVE_INFINITY
+      );
     });
-  });
 
-  // ========== parsePositiveNumber / parseRatio via env ==========
-
-  describe("module-level env parsing (parsePositiveNumber / parseRatio)", () => {
-    it("should handle invalid CACHE_TTL_MIN_SECONDS gracefully", () => {
-      // These env vars were parsed at module load time; we can only verify the module loaded without crash
-      // and getAdaptiveTTL still returns a number
-      expect(typeof getAdaptiveTTL(100, cache)).toBe("number");
+    it("returns baseTTL when max memory is not positive", () => {
+      expect(adaptiveTTL(300, fakeManager(900, 0))).toBe(300);
+      expect(adaptiveTTL(300, fakeManager(900, -1))).toBe(300);
     });
   });
 
@@ -1585,6 +1612,141 @@ describe("CacheManager", () => {
       await expect(promise).resolves.toBe("stale-redis");
       expect(cache.get("redis:key")).toBeNull();
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
+    });
+  });
+  // ========== YD：XC 拆分殘餘缺口（降級/競態/世代/cleanup） ==========
+
+  describe("YD residual gaps", () => {
+    const redisMock = jest.requireMock("../redis-client");
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    function enableRedis() {
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+      redisMock.redisGetTagVersions.mockResolvedValue([0, 0]);
+      redisMock.redisAcquireLock.mockResolvedValue({ state: "acquired", lockKey: "lock:yd" });
+      redisMock.redisReleaseLock.mockResolvedValue(undefined);
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
+      redisMock.redisTagGetKeys.mockResolvedValue([]);
+      redisMock.redisTagDelete.mockResolvedValue(undefined);
+      redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
+      redisMock.redisDeleteKey.mockResolvedValue(undefined);
+      redisMock.redisDeleteKeys.mockResolvedValue(undefined);
+    }
+
+    afterEach(() => {
+      redisMock.isRedisReady.mockReturnValue(false);
+      jest.useRealTimers();
+    });
+
+    it("generation adopted clears L1 of every live manager", () => {
+      const other = new CacheManager(1);
+      cache.set("yd:gen:a", "a");
+      other.set("yd:gen:b", "b");
+
+      generationAdoptedHandler();
+
+      expect(cache.get("yd:gen:a")).toBeNull();
+      expect(other.get("yd:gen:b")).toBeNull();
+      other.clear();
+    });
+
+    it("cleanup interval removes expired entries without a get, keeps fresh ones", () => {
+      jest.useFakeTimers();
+      const timed = new CacheManager(1);
+      timed.set("yd:short", "s", 120);
+      timed.set("yd:long", "l", 3600);
+      expect(timed.getStats().itemCount).toBe(2);
+
+      jest.advanceTimersByTime(5 * 60 * 1000);
+
+      // 未經 get 的惰性過期，itemCount 下降只能來自 interval cleanup 掃 bucket
+      expect(timed.getStats().itemCount).toBe(1);
+      expect(timed.get("yd:long")).toBe("l");
+      timed.clear();
+    });
+
+    it("Redis unavailable (circuit open) fills L1 only with TTL capped at 30s", async () => {
+      jest.useFakeTimers();
+      enableRedis();
+      redisMock.redisGetTagVersions.mockResolvedValue("unavailable");
+      redisMock.redisAcquireLock.mockResolvedValue({ state: "unavailable", lockKey: null });
+
+      const value = await cache.getOrSetWithTags("yd:degraded", async () => "v", 300, [
+        "viewer:yd",
+      ]);
+
+      expect(value).toBe("v");
+      expect(cache.get("yd:degraded")).toBe("v");
+      expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(29 * 1000);
+      expect(cache.get("yd:degraded")).toBe("v");
+      jest.advanceTimersByTime(2 * 1000);
+      expect(cache.get("yd:degraded")).toBeNull();
+    });
+
+    it("invalidation during Lua write-back prevents L1 write and onFillCommitted", async () => {
+      enableRedis();
+      const lua = deferred<string>();
+      redisMock.redisSetJsonForFill.mockReturnValueOnce(lua.promise);
+      const onFillCommitted = jest.fn();
+
+      const promise = cache.getOrSetWithTags("yd:lua", async () => "v", 60, ["viewer:yd"], {
+        onFillCommitted,
+      });
+      // 等 fill 進到 Lua 往返
+      for (let i = 0; i < 20 && redisMock.redisSetJsonForFill.mock.calls.length === 0; i++) {
+        await Promise.resolve();
+      }
+      expect(redisMock.redisSetJsonForFill).toHaveBeenCalledTimes(1);
+      cache.delete("yd:lua");
+      lua.resolve("written");
+
+      await expect(promise).resolves.toBe("v");
+      expect(cache.get("yd:lua")).toBeNull();
+      expect(onFillCommitted).not.toHaveBeenCalled();
+    });
+
+    it("overlapping invalidateTag of same tag keeps fills blocked until both finish", async () => {
+      enableRedis();
+      const begin1 = deferred<void>();
+      const begin2 = deferred<void>();
+      redisMock.redisBumpTagVersion
+        .mockReturnValueOnce(begin1.promise)
+        .mockReturnValueOnce(begin2.promise)
+        .mockResolvedValue(undefined);
+
+      const first = cache.invalidateTag("viewer:yd");
+      const second = cache.invalidateTag("viewer:yd");
+      begin1.resolve();
+      await first;
+
+      // 第二次失效仍進行中：帶該 tag 的新 fill 不得寫入
+      const blocked = await cache.getOrSetWithTags("yd:overlap", async () => "stale", 60, [
+        "viewer:yd",
+      ]);
+      expect(blocked).toBe("stale");
+      expect(cache.get("yd:overlap")).toBeNull();
+
+      begin2.resolve();
+      await second;
+      const fresh = await cache.getOrSetWithTags("yd:overlap", async () => "fresh", 60, [
+        "viewer:yd",
+      ]);
+      expect(fresh).toBe("fresh");
+      expect(cache.get("yd:overlap")).toBe("fresh");
+    });
+
+    it("invalidateTags with no usable tags is a no-op", async () => {
+      await expect(cache.invalidateTags([])).resolves.toBe(0);
+      await expect(cache.invalidateTags([""])).resolves.toBe(0);
     });
   });
 });

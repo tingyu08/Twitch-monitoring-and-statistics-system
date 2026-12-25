@@ -756,4 +756,385 @@ describe("StreamStatusJob resilience", () => {
       expect(prisma.streamMetric.create).not.toHaveBeenCalled();
     });
   });
+  // ========== YD：XC 拆分殘餘缺口（排程/重入/逾時/狀態轉換） ==========
+
+  describe("YD residual gaps", () => {
+    const startedAt = new Date("2026-03-11T09:00:00.000Z");
+    const makeChannel = (overrides: Record<string, unknown> = {}) => ({
+      id: "c1",
+      streamerId: "s1",
+      twitchChannelId: "t1",
+      channelName: "demo",
+      isLive: false,
+      lastLiveCheckAt: null,
+      currentViewerCount: 0,
+      currentTitle: "",
+      currentGameName: "",
+      currentStreamStartedAt: null,
+      ...overrides,
+    });
+    const makeSession = (overrides: Record<string, unknown> = {}) => ({
+      id: "sess1",
+      channelId: "c1",
+      twitchStreamId: "111",
+      startedAt,
+      avgViewers: 10,
+      peakViewers: 10,
+      title: "T",
+      category: "G",
+      ...overrides,
+    });
+    const makeStream = (overrides: Record<string, unknown> = {}) => ({
+      id: "111",
+      userId: "t1",
+      userName: "demo",
+      title: "T",
+      gameName: "G",
+      viewerCount: 42,
+      startedAt,
+      ...overrides,
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      delete process.env.STREAM_STATUS_CONCURRENCY_LIMIT;
+    });
+
+    it("start is idempotent, cron callback runs execute, stop allows restart", async () => {
+      const cron = jest.requireMock("node-cron").default;
+      const randomSpy = jest.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const job = new StreamStatusJob();
+        const task = job.start();
+        expect(job.start()).toBe(task);
+        expect(cron.schedule).toHaveBeenCalledTimes(1);
+
+        const callback = cron.schedule.mock.calls[0][1] as () => Promise<void>;
+        await callback();
+        expect(prisma.channel.findMany).toHaveBeenCalledTimes(1);
+
+        job.stop();
+        expect(task.stop).toHaveBeenCalledTimes(1);
+        expect(task.destroy).toHaveBeenCalledTimes(1);
+        const restarted = job.start();
+        expect(restarted).not.toBe(task);
+        expect(cron.schedule).toHaveBeenCalledTimes(2);
+        job.stop();
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it("re-entrant execute returns zeros without running or recording", async () => {
+      let release!: (rows: unknown[]) => void;
+      (prisma.channel.findMany as jest.Mock).mockReturnValueOnce(
+        new Promise((res) => {
+          release = res;
+        })
+      );
+      const job = new StreamStatusJob();
+      const first = job.execute();
+      const second = await job.execute();
+
+      expect(second).toEqual({
+        checked: 0,
+        online: 0,
+        offline: 0,
+        newSessions: 0,
+        endedSessions: 0,
+        skipped: 0,
+        degraded: false,
+      });
+      expect(prisma.channel.findMany).toHaveBeenCalledTimes(1);
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("unknown");
+
+      release([]);
+      await expect(first).resolves.toMatchObject({ checked: 0 });
+    });
+
+    it("execute failure rethrows, records failure, and next run can proceed", async () => {
+      const { recordJobFailure } = jest.requireMock("../../utils/job-circuit-breaker");
+      (prisma.channel.findMany as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+      const job = new StreamStatusJob();
+
+      await expect(job.execute()).rejects.toThrow("db down");
+      expect(recordJobFailure).toHaveBeenCalledTimes(1);
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
+      expect(jobEntry("stream-status")?.lastFailed).toBe(1);
+
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+      await expect(job.execute()).resolves.toMatchObject({ checked: 0 });
+    });
+
+    it("timeout mid-run skips remaining channels but finishes the in-flight one", async () => {
+      process.env.STREAM_STATUS_CONCURRENCY_LIMIT = "1";
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:00.000Z") });
+      const fresh = (n: number) =>
+        makeChannel({
+          id: `c${n}`,
+          twitchChannelId: `t${n}`,
+          channelName: `demo${n}`,
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: 10,
+          currentTitle: "T",
+          currentGameName: "G",
+          currentStreamStartedAt: startedAt,
+        });
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([fresh(1), fresh(2)]);
+      (prisma.streamSession.create as jest.Mock).mockImplementation(async () => {
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        return { id: "sess-new" };
+      });
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.checked).toBe(2);
+      expect(result.online).toBe(1);
+      expect(prisma.streamSession.create).toHaveBeenCalledTimes(1);
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("partial");
+      expect(jobEntry("stream-status")?.lastFailed).toBe(0);
+    });
+
+    it("one channel throwing counts as failure while others still process", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({ isLive: true, currentStreamStartedAt: startedAt }),
+        makeChannel({ id: "c2", twitchChannelId: "t2", channelName: "demo2" }),
+      ]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([makeSession()]);
+      (prisma.channel.findUnique as jest.Mock).mockRejectedValueOnce(new Error("row locked"));
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.offline).toBe(1);
+      expect(result.endedSessions).toBe(0);
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(jobEntry("stream-status")?.lastFailed).toBe(1);
+      expect(jobEntry("stream-status")?.lastSucceeded).toBe(1);
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("partial");
+    });
+
+    it("partial batch failure is not degraded and failed channel session is kept", async () => {
+      const channels = Array.from({ length: 101 }, (_, i) =>
+        makeChannel({
+          id: `c${i + 1}`,
+          twitchChannelId: `t${i + 1}`,
+          channelName: `demo${i + 1}`,
+          isLive: i === 100,
+          currentStreamStartedAt: i === 100 ? startedAt : null,
+        })
+      );
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        makeSession({ id: "sess101", channelId: "c101" }),
+      ]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockImplementation(
+        async (batch: string[]) => {
+          if (batch.includes("t101")) throw new Error("helix down");
+          return [];
+        }
+      );
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.checked).toBe(101);
+      expect(result.skipped).toBe(1);
+      expect(result.degraded).toBe(false);
+      expect(result.offline).toBe(100);
+      expect(result.endedSessions).toBe(0);
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      expect(jobEntry("stream-status")?.lastFailed).toBe(1);
+      expect(jobEntry("stream-status")?.lastSucceeded).toBe(100);
+    });
+
+    it("aborted session creation for unmonitored channel writes nothing", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: 10,
+          currentTitle: "T",
+          currentGameName: "G",
+          currentStreamStartedAt: startedAt,
+        }),
+      ]);
+      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      expect(prisma.streamSession.update).not.toHaveBeenCalled();
+      expect(prisma.streamMetric.create).not.toHaveBeenCalled();
+      expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
+    });
+
+    it("selects streamerId and invalidates both channel and streamer tags", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: 10,
+          currentTitle: "T",
+          currentGameName: "G",
+          currentStreamStartedAt: startedAt,
+        }),
+      ]);
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.newSessions).toBe(1);
+      expect(prisma.channel.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ streamerId: true }),
+        })
+      );
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:c1");
+      expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:s1");
+    });
+
+    it("cache invalidation failure is swallowed and does not fail the run", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: 10,
+          currentTitle: "T",
+          currentGameName: "G",
+          currentStreamStartedAt: startedAt,
+        }),
+      ]);
+      (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.online).toBe(1);
+      expect(result.newSessions).toBe(1);
+    });
+
+    it.each([
+      ["future lastLiveCheckAt is stale", { lastLiveCheckAt: new Date(Date.now() + 60_000) }, true],
+      [
+        "fresh offline snapshot skips API",
+        { lastLiveCheckAt: new Date(), currentViewerCount: null },
+        false,
+      ],
+      [
+        "fresh live snapshot without viewerCount still queries API",
+        {
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: null,
+          currentStreamStartedAt: startedAt,
+        },
+        true,
+      ],
+    ])("%s", async (_name, overrides, expectApi) => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel(overrides)]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        makeStream(),
+      ]);
+
+      await new StreamStatusJob().execute();
+
+      if (expectApi) {
+        expect(unifiedTwitchService.getStreamsByUserIdsStrict).toHaveBeenCalledWith(["t1"]);
+      } else {
+        expect(unifiedTwitchService.getStreamsByUserIdsStrict).not.toHaveBeenCalled();
+      }
+    });
+
+    it("does not reopen an incompatible real-id session found by startedAt", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel()]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        makeStream({ id: "222" }),
+      ]);
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+        id: "sess-old",
+        twitchStreamId: "111",
+        peakViewers: 500,
+      });
+
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamSession.update).not.toHaveBeenCalled();
+      expect(prisma.streamSession.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ twitchStreamId: "222", peakViewers: 42 }),
+        })
+      );
+    });
+
+    it("synthetic stream id does not overwrite a real twitchStreamId on reopen", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({
+          isLive: true,
+          lastLiveCheckAt: new Date(),
+          currentViewerCount: 10,
+          currentTitle: "T",
+          currentGameName: "G",
+          currentStreamStartedAt: startedAt,
+        }),
+      ]);
+      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+        id: "sess-old",
+        twitchStreamId: "999",
+        peakViewers: 5,
+      });
+
+      await new StreamStatusJob().execute();
+
+      expect(prisma.streamSession.create).not.toHaveBeenCalled();
+      const updateArg = (prisma.streamSession.update as jest.Mock).mock.calls[0][0];
+      expect(updateArg.where).toEqual({ id: "sess-old" });
+      expect(updateArg.data).not.toHaveProperty("twitchStreamId");
+      expect(updateArg.data.endedAt).toBeNull();
+    });
+
+    it("recheck showing restarted stream keeps session and listener", async () => {
+      // 快照為舊場、重查 startedAt 已更新但與進行中 session 差在 60 秒
+      // 容忍內（同一場）：不得結束 session 或停監聽
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        makeChannel({
+          isLive: false,
+          currentStreamStartedAt: new Date(startedAt.getTime() - 60 * 60 * 1000),
+        }),
+      ]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([makeSession()]);
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
+        isLive: true,
+        currentStreamStartedAt: new Date(startedAt.getTime() + 30 * 1000),
+      });
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.online).toBe(1);
+      expect(result.endedSessions).toBe(0);
+      expect(result.offline).toBe(0);
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      const endCalls = (prisma.streamSession.updateMany as jest.Mock).mock.calls.filter(
+        ([arg]) => arg.data.endedAt
+      );
+      expect(endCalls).toHaveLength(0);
+    });
+
+    it("sampled metric is not written when session update hits no row", async () => {
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:00.000Z") });
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel()]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        makeSession({ title: "Old title" }),
+      ]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
+        makeStream(),
+      ]);
+      (prisma.streamSession.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      const result = await new StreamStatusJob().execute();
+
+      expect(result.online).toBe(1);
+      expect(prisma.streamSession.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "sess1", endedAt: null } })
+      );
+      expect(prisma.streamMetric.create).not.toHaveBeenCalled();
+    });
+  });
 });

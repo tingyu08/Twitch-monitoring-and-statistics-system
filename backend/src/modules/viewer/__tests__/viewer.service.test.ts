@@ -1937,4 +1937,103 @@ describe("viewer.service", () => {
       );
     });
   });
+  // ========== YD：XC 拆分殘餘缺口（summary persist 邊界） ==========
+
+  describe("YD summary persist gaps", () => {
+    const sourceRow = {
+      id: "c-new",
+      channelName: "new-channel",
+      isLive: 0,
+      hasActiveSession: 0,
+      currentViewerCount: 0,
+      currentStreamStartedAt: null,
+      currentGameName: null,
+      source: "internal",
+      displayName: "New",
+      avatarUrl: null,
+      totalWatchTimeMinutes: 40,
+      totalMessages: 3,
+      lastWatchedAt: null,
+      followedAt: null,
+    };
+    const existingRow = (channelId: string, updatedAt: Date) => ({
+      channelId,
+      channelName: channelId,
+      displayName: channelId,
+      avatarUrl: null,
+      category: null,
+      isLive: false,
+      viewerCount: 0,
+      streamStartedAt: null,
+      lastWatched: null,
+      totalWatchMin: 0,
+      messageCount: 0,
+      isExternal: false,
+      followedAt: null,
+      updatedAt,
+    });
+    // Prisma.Sql 的 values 可能巢狀包 Sql（Prisma.join），遞迴攤平取原始值
+    const flattenSqlValues = (value: unknown): unknown[] => {
+      if (value && typeof value === "object" && "values" in value) {
+        return ((value as { values: unknown[] }).values ?? []).flatMap(flattenSqlValues);
+      }
+      return [value];
+    };
+    const executedSql = () =>
+      prisma.$executeRaw.mock.calls.map(([sql]) => ({
+        text: (sql.strings as string[]).join(" "),
+        values: flattenSqlValues(sql),
+      }));
+
+    beforeEach(() => {
+      prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([sourceRow]);
+      prisma.$executeRaw.mockResolvedValue(1);
+    });
+
+    it("does not delete summary rows created after the snapshot", async () => {
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([
+        existingRow("ghost-old", new Date(Date.now() - 60_000)),
+        existingRow("ghost-new", new Date(Date.now() + 60_000)),
+      ]);
+
+      await getFollowedChannels("viewer-yd-snapshot");
+
+      const deletes = executedSql().filter((q) => q.text.includes("DELETE FROM"));
+      expect(deletes).toHaveLength(1);
+      expect(deletes[0].values).toContain("ghost-old");
+      expect(deletes[0].values).not.toContain("ghost-new");
+    });
+
+    it("skips all summary writes when viewer is ineligible inside the tx", async () => {
+      const { lockViewerEligible } = jest.requireMock("../../../utils/viewer-eligibility");
+      (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+
+      const result = await getFollowedChannels("viewer-yd-ineligible");
+
+      expect(result).toHaveLength(1);
+      // 只有 advisory lock 一句 $executeRaw，沒有任何 summary 寫入
+      const sql = executedSql();
+      expect(sql).toHaveLength(1);
+      expect(sql[0].text).toContain("pg_advisory_xact_lock");
+      expect(prisma.viewerChannelSummary.findMany).not.toHaveBeenCalled();
+      expect(prisma.viewerChannelLifetimeStats.findMany).not.toHaveBeenCalled();
+    });
+
+    it("clamps negative lifetime watch minutes to zero on insert", async () => {
+      prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
+      (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([
+        { channelId: "c-new", totalMessages: 7, totalWatchTimeMinutes: -25 },
+      ]);
+
+      await getFollowedChannels("viewer-yd-negative");
+
+      const inserts = executedSql().filter((q) => q.text.includes("INSERT INTO"));
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0].values).toContain(7);
+      expect(inserts[0].values).toContain(0);
+      expect(inserts[0].values).not.toContain(-25);
+      expect(inserts[0].values).not.toContain(40);
+    });
+  });
 });
