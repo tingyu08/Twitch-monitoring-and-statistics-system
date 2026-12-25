@@ -1,7 +1,7 @@
 "use client";
 
-// 第 6 輪審查 AAG：StreamSettingsEditor 與兩個模板對話框共用的
-// dialog panel。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
+// 第 6 輪審查 AAG 新增、AAN 搬至 components/ui 並套用至全部對話框的
+// 共用 dialog panel。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
 // 開啟時焦點進 panel（或 initialFocusRef）、關閉時焦點回到開啟者
 // （巢狀關閉後外層 Esc 才收得到事件）、Esc 關閉（輸入法組字中與
 // 長按 repeat 不關，避免丟草稿/連關兩層）、Tab 在 panel 內循環
@@ -15,6 +15,9 @@ interface DialogPanelProps {
   ariaLabel: string;
   onClose: () => void;
   className?: string;
+  // 破壞性確認（刪除帳號）用 alertdialog，語意不降級為一般 dialog。
+  role?: "dialog" | "alertdialog";
+  ariaDescribedBy?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
@@ -23,6 +26,8 @@ export function DialogPanel({
   ariaLabel,
   onClose,
   className,
+  role = "dialog",
+  ariaDescribedBy,
   initialFocusRef,
   children,
 }: DialogPanelProps) {
@@ -69,9 +74,10 @@ export function DialogPanel({
   return (
     <div
       ref={panelRef}
-      role="dialog"
+      role={role}
       aria-modal="true"
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       className={`outline-none ${className ?? ""}`}

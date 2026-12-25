@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 import { InteractionBreakdown } from "@/lib/api/viewer";
 
 interface InteractionDetailModalProps {
@@ -131,6 +132,9 @@ export function InteractionDetailModal({
   data,
 }: InteractionDetailModalProps) {
   const t = useTranslations();
+  // 原本 X 與 footer 關閉鈕都有 autoFocus，footer 後掛載實際取得焦點；
+  // 遷移 DialogPanel 後以 initialFocusRef 鎖定同一落點（AAN）。
+  const footerCloseRef = useRef<HTMLButtonElement>(null);
   const interactionTypes = getInteractionTypes(t);
   const typeInfo = interactionTypes[type];
 
@@ -144,13 +148,10 @@ export function InteractionDetailModal({
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={typeInfo.name}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
-        }}
+      <DialogPanel
+        ariaLabel={typeInfo.name}
+        onClose={onClose}
+        initialFocusRef={footerCloseRef}
         className="relative z-10 w-full max-w-md rounded-2xl bg-card border shadow-2xl p-6 mx-4"
       >
         {/* Header */}
@@ -168,7 +169,6 @@ export function InteractionDetailModal({
             </div>
           </div>
           <button
-            autoFocus
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-muted transition-colors"
             aria-label={t("stats.interactionModal.close")}
@@ -200,14 +200,14 @@ export function InteractionDetailModal({
         {/* Footer */}
         <div className="mt-6 pt-4 border-t">
           <button
-            autoFocus
+            ref={footerCloseRef}
             onClick={onClose}
             className="w-full py-3 px-4 rounded-xl bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
           >
             {t("stats.interactionModal.close")}
           </button>
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 }

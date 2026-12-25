@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { useLocale, useTranslations } from "next-intl";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 import { viewerApi, type HourlyViewerStat } from "@/lib/api/viewer";
 import { X } from "lucide-react";
 
@@ -32,7 +33,7 @@ export function StreamHourlyDialog({
   // 第 6 輪審查 CF：API 失敗改拋錯，這裡顯示錯誤與重試，而不是「無詳細分析資料」
   const [error, setError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const modalRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open || !channelId || (!sessionId && !date)) {
@@ -60,32 +61,23 @@ export function StreamHourlyDialog({
     };
   }, [open, channelId, date, sessionId, retryToken]);
 
-  // Handle overlay click to close
-  const handleOverlayClick = (e: React.MouseEvent) => {
-    if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-      onOpenChange(false);
-    }
-  };
-
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-      onClick={handleOverlayClick}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onOpenChange(false);
+      }}
     >
-      <div
-        ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("charts.hourlyAnalysis")}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onOpenChange(false);
-        }}
+      <DialogPanel
+        ariaLabel={t("charts.hourlyAnalysis")}
+        onClose={() => onOpenChange(false)}
+        initialFocusRef={closeButtonRef}
         className="relative w-full max-w-2xl bg-white dark:bg-[#1a1b26] rounded-2xl shadow-2xl p-6 border border-gray-200 dark:border-gray-800 animate-in zoom-in-95 duration-200"
       >
         <button
-          autoFocus
+          ref={closeButtonRef}
           aria-label={t("common.close")}
           onClick={() => onOpenChange(false)}
           className="absolute right-4 top-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
@@ -128,65 +120,76 @@ export function StreamHourlyDialog({
               </button>
             </div>
           ) : data.length > 0 ? (
-            <div className="h-[300px] w-full">
-              <SafeResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorViewers" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.5} />
-                      <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis
-                    dataKey="timestamp"
-                    tick={{ fill: "#9ca3af", fontSize: 11 }}
-                    tickMargin={10}
-                    tickFormatter={(timestamp) => {
-                      const date = new Date(timestamp);
-                      return `${date.getHours().toString().padStart(2, "0")}:00`;
-                    }}
-                  />
-                  <YAxis
-                    tick={{ fill: "#9ca3af", fontSize: 11 }}
-                    tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
-                    width={40}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#1f2937",
-                      borderColor: "#374151",
-                      color: "#fff",
-                      borderRadius: "8px",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
-                    }}
-                    cursor={{
-                      stroke: "#8b5cf6",
-                      strokeWidth: 1,
-                      strokeDasharray: "4 4",
-                    }}
-                    formatter={(value) => [
-                      ((value as number) ?? 0).toLocaleString(),
-                      t("charts.viewers"),
-                    ]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="viewers"
-                    stroke="#8b5cf6"
-                    strokeWidth={3}
-                    fillOpacity={1}
-                    fill="url(#colorViewers)"
-                  />
-                </AreaChart>
-              </SafeResponsiveContainer>
-            </div>
+            <HourlyAreaChart data={data} viewersLabel={t("charts.viewers")} />
           ) : (
             <div className="h-[300px] flex items-center justify-center text-gray-500 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10">
               {t("charts.noHourlyData")}
             </div>
           )}
         </div>
-      </div>
+      </DialogPanel>
+    </div>
+  );
+}
+
+// 第 6 輪審查 AAN：成功分支圖表抽出，主函式降至行數基準內、
+// 移除 eslint 上限表該列。JSX 與原分支逐字相同。
+function HourlyAreaChart({
+  data,
+  viewersLabel,
+}: {
+  data: HourlyViewerStat[];
+  viewersLabel: string;
+}) {
+  return (
+    <div className="h-[300px] w-full">
+      <SafeResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="colorViewers" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.5} />
+              <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <XAxis
+            dataKey="timestamp"
+            tick={{ fill: "#9ca3af", fontSize: 11 }}
+            tickMargin={10}
+            tickFormatter={(timestamp) => {
+              const date = new Date(timestamp);
+              return `${date.getHours().toString().padStart(2, "0")}:00`;
+            }}
+          />
+          <YAxis
+            tick={{ fill: "#9ca3af", fontSize: 11 }}
+            tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
+            width={40}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: "#1f2937",
+              borderColor: "#374151",
+              color: "#fff",
+              borderRadius: "8px",
+              boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
+            }}
+            cursor={{
+              stroke: "#8b5cf6",
+              strokeWidth: 1,
+              strokeDasharray: "4 4",
+            }}
+            formatter={(value) => [((value as number) ?? 0).toLocaleString(), viewersLabel]}
+          />
+          <Area
+            type="monotone"
+            dataKey="viewers"
+            stroke="#8b5cf6"
+            strokeWidth={3}
+            fillOpacity={1}
+            fill="url(#colorViewers)"
+          />
+        </AreaChart>
+      </SafeResponsiveContainer>
     </div>
   );
 }

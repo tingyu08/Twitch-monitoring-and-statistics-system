@@ -6,13 +6,13 @@
 // 的抓取順序相同。
 import { useTranslations } from "next-intl";
 import { X, Save, Loader2, AlertCircle, FolderOpen, Plus } from "lucide-react";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 import { useStreamSettingsForm } from "../hooks/useStreamSettingsForm";
 import { useStreamTemplates } from "../hooks/useStreamTemplates";
 import { useGameSearch } from "../hooks/useGameSearch";
 import { GameCategoryField } from "./GameCategoryField";
 import { TagsField } from "./TagsField";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
-import { DialogPanel } from "./DialogPanel";
 import { StreamTitleField } from "./StreamTitleField";
 import { ManageTemplatesDialog } from "./ManageTemplatesDialog";
 

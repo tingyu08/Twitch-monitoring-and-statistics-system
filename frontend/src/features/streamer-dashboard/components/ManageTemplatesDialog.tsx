@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { FolderOpen, Loader2, Trash2, X } from "lucide-react";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 import type { StreamTemplate } from "@/lib/api/streamer";
-import { DialogPanel } from "./DialogPanel";
 
 type Template = StreamTemplate;
 

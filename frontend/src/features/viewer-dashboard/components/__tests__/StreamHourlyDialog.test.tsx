@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
+import { useStreamDialogs } from "@/app/[locale]/dashboard/viewer/[channelId]/useStreamDialogs";
+import { DaySessionsDialog } from "../DaySessionsDialog";
 import { StreamHourlyDialog } from "../StreamHourlyDialog";
-import type { HourlyViewerStat } from "@/lib/api/viewer";
+import type { HourlyViewerStat, ViewerTrendPoint } from "@/lib/api/viewer";
 
 const mockGetHourly = jest.fn();
 
@@ -132,5 +136,189 @@ describe("StreamHourlyDialog", () => {
     expect(await screen.findByTestId("hourly-chart")).toHaveTextContent("77");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mockGetHourly).toHaveBeenCalledTimes(2);
+  });
+});
+
+// 第 6 輪審查 AAN：遷移 DialogPanel 後的 dialog 語意與鍵盤行為
+describe("StreamHourlyDialog dialog behavior (AAN)", () => {
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          opener
+        </button>
+        <StreamHourlyDialog
+          open={open}
+          onOpenChange={setOpen}
+          channelId="ch1"
+          date="2026-03-10T02:00:00.000Z"
+          sessionId="sess-a"
+          title="Stream"
+        />
+      </>
+    );
+  }
+
+  beforeEach(() => {
+    mockGetHourly.mockReset();
+    mockGetHourly.mockResolvedValue([{ timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 }]);
+  });
+
+  it("exposes dialog semantics and focuses the close button on open", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "opener" }));
+
+    const dialog = screen.getByRole("dialog", { name: "charts.hourlyAnalysis" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("button", { name: "common.close" })).toHaveFocus();
+    await screen.findByTestId("hourly-chart");
+  });
+
+  it("Escape closes and restores focus to the opener", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const opener = screen.getByRole("button", { name: "opener" });
+    await user.click(opener);
+    await screen.findByTestId("hourly-chart");
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("does not close on Escape repeat or while IME composing", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "opener" }));
+    const close = screen.getByRole("button", { name: "common.close" });
+    fireEvent.keyDown(close, { key: "Escape", repeat: true });
+    fireEvent.keyDown(close, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(async () => {});
+  });
+
+  it("traps Tab on the close button when it is the only focusable element", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "opener" }));
+    await screen.findByTestId("hourly-chart");
+    const close = screen.getByRole("button", { name: "common.close" });
+    expect(close).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(close).toHaveFocus();
+  });
+
+  it("closes on overlay click but not on clicks inside the panel", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+
+    const opener = screen.getByRole("button", { name: "opener" });
+    await user.click(opener);
+    await screen.findByTestId("hourly-chart");
+    await user.click(screen.getByTestId("hourly-chart"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    const overlay = container.querySelector(".fixed.inset-0");
+    expect(overlay).not.toBeNull();
+    await user.click(overlay as Element);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("traps Tab between close and retry in the error state", async () => {
+    const user = userEvent.setup();
+    mockGetHourly.mockReset();
+    mockGetHourly.mockRejectedValue(new Error("boom"));
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "opener" }));
+    await screen.findByRole("alert");
+    const close = screen.getByRole("button", { name: "common.close" });
+    const retry = screen.getByRole("button", { name: "common.retry" });
+
+    expect(close).toHaveFocus();
+    await user.tab();
+    expect(retry).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(retry).toHaveFocus();
+  });
+
+  // useStreamDialogs.handleSelectSession 同一 render 關 DaySessions、開
+  // StreamHourly：焦點須進 Hourly，關閉後回到最初的開啟者，不是已卸載的
+  // 場次按鈕。
+  it("keeps focus restore working across the DaySessions to hourly switch", async () => {
+    const user = userEvent.setup();
+    const sessions = [
+      {
+        date: "2026-03-10T02:00:00.000Z",
+        title: "Morning stream",
+        avgViewers: 100,
+        peakViewers: 200,
+        durationHours: 2.5,
+        category: null,
+        sessionId: "sess-a",
+      },
+      {
+        date: "2026-03-10T12:00:00.000Z",
+        title: "Evening stream",
+        avgViewers: 300,
+        peakViewers: 400,
+        durationHours: 3,
+        category: null,
+        sessionId: "sess-b",
+      },
+    ] as unknown as ViewerTrendPoint[];
+
+    function SwitchHarness() {
+      const dialogs = useStreamDialogs();
+      return (
+        <>
+          <button type="button" onClick={() => dialogs.handleDayClick(sessions, "2026-03-10")}>
+            opener
+          </button>
+          <DaySessionsDialog
+            open={dialogs.isDaySessionsOpen}
+            onOpenChange={dialogs.setIsDaySessionsOpen}
+            date={dialogs.daySessionsDate}
+            sessions={dialogs.daySessionsList}
+            onSelectSession={dialogs.handleSelectSession}
+          />
+          <StreamHourlyDialog
+            open={dialogs.isHourlyModalOpen}
+            onOpenChange={dialogs.setIsHourlyModalOpen}
+            channelId="ch1"
+            date={dialogs.selectedStream?.date || null}
+            sessionId={dialogs.selectedStream?.sessionId || null}
+            title={dialogs.selectedStream?.title || null}
+          />
+        </>
+      );
+    }
+
+    render(<SwitchHarness />);
+    const opener = screen.getByRole("button", { name: "opener" });
+    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: /Morning stream/ }));
+
+    expect(screen.getByRole("dialog", { name: "charts.hourlyAnalysis" })).toBeInTheDocument();
+    await screen.findByTestId("hourly-chart");
+    expect(screen.getByRole("button", { name: "common.close" })).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 });

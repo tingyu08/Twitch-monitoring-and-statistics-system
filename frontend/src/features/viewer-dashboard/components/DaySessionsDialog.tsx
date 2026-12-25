@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 import type { ViewerTrendPoint } from "@/lib/api/viewer";
 
 interface Props {
@@ -18,33 +19,25 @@ interface Props {
  */
 export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelectSession }: Props) {
   const t = useTranslations();
-  const modalRef = useRef<HTMLDivElement>(null);
-
-  const handleOverlayClick = (e: React.MouseEvent) => {
-    if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-      onOpenChange(false);
-    }
-  };
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   if (!open || !date) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-      onClick={handleOverlayClick}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onOpenChange(false);
+      }}
     >
-      <div
-        ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("charts.daySessionsTitle")}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onOpenChange(false);
-        }}
+      <DialogPanel
+        ariaLabel={t("charts.daySessionsTitle")}
+        onClose={() => onOpenChange(false)}
+        initialFocusRef={closeButtonRef}
         className="relative w-full max-w-lg bg-white dark:bg-[#1a1b26] rounded-2xl shadow-2xl p-6 border border-gray-200 dark:border-gray-800 animate-in zoom-in-95 duration-200"
       >
         <button
-          autoFocus
+          ref={closeButtonRef}
           aria-label={t("common.close")}
           onClick={() => onOpenChange(false)}
           className="absolute right-4 top-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
@@ -98,7 +91,7 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
             );
           })}
         </div>
-      </div>
+      </DialogPanel>
     </div>
   );
 }

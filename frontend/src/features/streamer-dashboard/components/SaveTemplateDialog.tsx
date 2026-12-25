@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { useTranslations } from "next-intl";
-import { DialogPanel } from "./DialogPanel";
+import { DialogPanel } from "@/components/ui/DialogPanel";
 
 interface SaveTemplateDialogProps {
   showSaveTemplateDialog: boolean;
