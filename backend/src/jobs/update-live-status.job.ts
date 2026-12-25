@@ -23,6 +23,7 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 import { recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
@@ -38,6 +39,20 @@ const LAST_CHECK_UPDATE_INTERVAL_MS = 5 * 60 * 1000; // 5 分鐘
 const UPDATE_LIVE_STATUS_CRON = process.env.UPDATE_LIVE_STATUS_CRON || "30 * * * * *";
 const CRON_JITTER_MAX_MS = readEnv("UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
+
+// YR：本 job 每分鐘觸發、沒有整輪逾時旗標，任一 await 永不返回時
+// isRunning 永久卡住、後續 cron 靜默略過。比照 stream-status YL
+// 定案：唯讀 await（warmupConnection、groupBy、findMany 分頁）加
+// withTimeout 讓該輪自己結束；寫入不可 race（write guard 串行下
+// 新輪第一次寫入照樣卡、舊輪復活可能以舊快照寫入並推播），卡住
+// 由看門狗記 JOB_STUCK failure 讓 health 看得見，但不強制釋放
+// isRunning，需人工重啟。150 秒約 2.5 個 cron 週期：正常輪應在
+// 1 分鐘內完成，Helix 全失敗（每批 15 秒）的大輪次可能合法超過，
+// 慢輪結束的 recordJobRun 會覆寫看門狗紀錄（processedCount=0
+// 不記錄的路徑除外）。UPDATE_LIVE_STATUS_CRON 調慢時須一併放大。
+// 殘餘：withTimeout 不取消底層查詢，被放棄的唯讀查詢仍占連線池
+// 連線，DB 持續卡住時每分鐘多占一條，根治在 DB 層 timeout 批次。
+const JOB_STUCK_MS = 150 * 1000;
 
 // 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）
 const SLOW_POLL_GROUPS = 5;
@@ -431,27 +446,33 @@ export function selectCheckUpdateCandidates(
 }
 
 async function fetchMonitoredChannelBatch(cursorId?: string): Promise<MonitoredChannelRow[]> {
+  // YR：唯讀查詢在 retry 內層加逾時（TimeoutError 不屬 transient、
+  // 不重試，也不留背景重試迴圈）；被放棄的讀取之後不會寫入。
   return retryDatabaseOperation(() =>
-    prisma.channel.findMany({
-      where: {
-        twitchChannelId: { not: "" },
-        isMonitored: true,
-        ...(cursorId ? { id: { gt: cursorId } } : {}),
-      },
-      select: {
-        id: true,
-        twitchChannelId: true,
-        channelName: true,
-        isLive: true,
-        lastLiveCheckAt: true,
-        currentViewerCount: true,
-        currentTitle: true,
-        currentGameName: true,
-        currentStreamStartedAt: true,
-      },
-      orderBy: { id: "asc" },
-      take: CHANNEL_QUERY_BATCH_SIZE,
-    })
+    withTimeout(
+      prisma.channel.findMany({
+        where: {
+          twitchChannelId: { not: "" },
+          isMonitored: true,
+          ...(cursorId ? { id: { gt: cursorId } } : {}),
+        },
+        select: {
+          id: true,
+          twitchChannelId: true,
+          channelName: true,
+          isLive: true,
+          lastLiveCheckAt: true,
+          currentViewerCount: true,
+          currentTitle: true,
+          currentGameName: true,
+          currentStreamStartedAt: true,
+        },
+        orderBy: { id: "asc" },
+        take: CHANNEL_QUERY_BATCH_SIZE,
+      }),
+      API_TIMEOUT_MS.LONG,
+      "fetchMonitoredChannelBatch timed out"
+    )
   ) as Promise<MonitoredChannelRow[]>;
 }
 
@@ -752,15 +773,20 @@ async function fetchMonitoredCounts(): Promise<{
   slowChannelCount: number;
 }> {
   // 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次資料庫往返）
+  // YR：唯讀查詢在 retry 內層加逾時（同 fetchMonitoredChannelBatch）
   const countRows = await retryDatabaseOperation(() =>
-    prisma.channel.groupBy({
-      by: ["isLive"],
-      where: {
-        twitchChannelId: { not: "" },
-        isMonitored: true,
-      },
-      _count: { id: true },
-    })
+    withTimeout(
+      prisma.channel.groupBy({
+        by: ["isLive"],
+        where: {
+          twitchChannelId: { not: "" },
+          isMonitored: true,
+        },
+        _count: { id: true },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "fetchMonitoredCounts timed out"
+    )
   );
   return {
     scannedCount: countRows.reduce((sum, row) => sum + row._count.id, 0),
@@ -1158,12 +1184,50 @@ export async function updateLiveStatusFn() {
     lastError: undefined,
   };
   let processedCount = 0;
+  // YR：看門狗 log 用的目前階段；failedCount 公式共用三處
+  // （看門狗/正常結尾/catch），closure 讀當下值。
+  let stage = "初始化";
+  const computeFailedCount = () =>
+    Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
+  // YR 看門狗（熔斷略過路徑不啟動）：只記 failure 讓卡住看得見，
+  // 不釋放 isRunning、不呼叫 recordJobFailure（理由見 JOB_STUCK_MS
+  // 註解）。succeeded 固定 0——recordJobRun 只有 failed>0 且
+  // succeeded=0 才判 failure、health 也只有 failure 才降整體；
+  // processedCount 是已排入數不是已完成數，拿它推 succeeded 既
+  // 高估又會變 partial。實際進度寫進 log。
+  const stuckHandle = setTimeout(() => {
+    logger.error(
+      "Jobs",
+      `直播狀態更新任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${stage}，` +
+        `已排入 ${processedCount} 個頻道、已寫入 ${state.updateSuccessCount} 個），` +
+        "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
+    );
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: 0,
+      failed: computeFailedCount() + 1,
+      skipped: state.memorySkippedCount,
+      incomplete: true,
+      error: Object.assign(new Error("update-live-status job stuck"), { code: "JOB_STUCK" }),
+    });
+  }, JOB_STUCK_MS);
   try {
     // 守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
     // 才檢查 isConnectionReady，等於 DB 明明通了還跳過本輪；且失敗時
     // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
-    if (!isConnectionReady() && !(await warmupConnection(1, 5000))) {
+    // YR：warmupConnection 的 ping 有逾時，但成功後 await 的
+    // checkSessionTimeZone 查詢沒有，且呼叫端共用 warmupPromise，
+    // 卡住會整輪跟著卡；外層再包 withTimeout。卡在時區檢查前
+    // isConnectionWarmed 已為 true，下一輪通常直接通過。
+    stage = "預熱資料庫連線";
+    if (
+      !isConnectionReady() &&
+      !(await withTimeout(
+        warmupConnection(1, 5000),
+        API_TIMEOUT_MS.LONG,
+        "warmupConnection timed out"
+      ))
+    ) {
       logger.warn("Jobs", "資料庫連線尚未就緒且預熱失敗，跳過本輪直播狀態更新");
       // WV（ERR-2）：整輪沒跑記 failure，不可停在舊 success。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
@@ -1174,6 +1238,7 @@ export async function updateLiveStatusFn() {
       return;
     }
 
+    stage = "讀取監控計數";
     const { scannedCount, slowChannelCount } = await fetchMonitoredCounts();
 
     if (scannedCount === 0) {
@@ -1207,6 +1272,7 @@ export async function updateLiveStatusFn() {
 
     // 分頁串流處理，避免累積全量頻道資料
     while (true) {
+      stage = "讀取頻道分頁";
       const fetchedBatch = await fetchMonitoredChannelBatch(cursorId);
       if (fetchedBatch.length === 0) {
         break;
@@ -1232,6 +1298,7 @@ export async function updateLiveStatusFn() {
 
       processedCount += channels.length;
 
+      stage = "處理頻道批次";
       for (let i = 0; i < channels.length; i += batchSize) {
         const batch = channels.slice(i, i + batchSize);
         await processLiveStatusBatch(batch, twurpleHelixService, config, state, cursorId);
@@ -1249,6 +1316,7 @@ export async function updateLiveStatusFn() {
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
     // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
     // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
+    stage = "清追蹤列表快取";
     await invalidateFollowedChannelsListIfDirty(state);
 
     if (processedCount === 0) {
@@ -1261,7 +1329,7 @@ export async function updateLiveStatusFn() {
     logRunSummary(state, processedCount, startTime);
     // WV（ERR-2）：succeeded 以 processed 扣掉寫入失敗/整批跳過/
     // 記憶體 break 未寫入者；記憶體跳過算 skipped 降 partial。
-    const failedCount = Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
+    const failedCount = computeFailedCount();
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
       succeeded: Math.max(0, processedCount - failedCount - state.memorySkippedCount),
       failed: failedCount,
@@ -1271,7 +1339,7 @@ export async function updateLiveStatusFn() {
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Jobs", "直播狀態更新任務執行失敗", error);
-    const failedCount = Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
+    const failedCount = computeFailedCount();
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
       succeeded: Math.max(0, processedCount - failedCount - state.memorySkippedCount),
       failed: failedCount + 1,
@@ -1284,7 +1352,8 @@ export async function updateLiveStatusFn() {
     // 熔斷狀態即時正確，清除失敗只 warn 不掩蓋原錯誤）。
     await invalidateFollowedChannelsListIfDirty(state);
   } finally {
-    // 確保解鎖，即使發生錯誤
+    // YR：清看門狗（所有 return 路徑都經 finally）；確保解鎖
+    clearTimeout(stuckHandle);
     isRunning = false;
   }
 }

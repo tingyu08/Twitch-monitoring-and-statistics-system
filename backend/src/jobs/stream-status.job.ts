@@ -40,12 +40,14 @@ const SAME_STREAM_STARTED_AT_TOLERANCE_MS = 60 * 1000;
 
 // 超時時間（毫秒）- 優化：增加到 4 分鐘以處理大量頻道（286+）
 const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
-// YL：逾時旗標只在逐頻道開頭檢查，任一 await 永不返回時 isRunning
-// 永久卡住、後續 cron 靜默回全 0。唯讀查詢另加 withTimeout 讓該輪
-// 自己結束；寫入不可 race（guard 內提早釋放或 guard 外舊資料後執行），
-// 卡住時由看門狗在逾時後 30 秒記 failure 讓 health 看得見，但不強制
-// 釋放 isRunning——write guard 串行下新輪第一次寫入照樣卡，且舊輪
-// 復活可能結束新輪場次/stopListening/覆寫 job-status，需人工重啟。
+// YL：任一 await 永不返回時 isRunning 永久卡住、後續 cron 靜默回
+// 全 0。唯讀查詢另加 withTimeout 讓該輪自己結束；寫入不可 race
+// （guard 內提早釋放或 guard 外舊資料後執行），卡住時由看門狗在
+// 逾時後 30 秒記 failure 讓 health 看得見，但不強制釋放
+// isRunning——write guard 串行下新輪第一次寫入照樣卡，且舊輪復活
+// 可能結束新輪場次/stopListening/覆寫 job-status，需人工重啟。
+// YR：逾時旗標另在 fetchStreamStatuses 批次間與重試前檢查，補抓
+// 截斷時整輪直接結算（見 doExecute），不再逐頻道空轉。
 const JOB_STUCK_MS = JOB_TIMEOUT_MS + 30 * 1000;
 
 // 降低 stream_metrics 寫入頻率（預設每 10 分鐘採樣一次）；
@@ -232,14 +234,18 @@ export class StreamStatusJob {
     }, JOB_TIMEOUT_MS);
     // YL 看門狗：只記 failure 讓卡住看得見，不釋放 isRunning（理由見
     // JOB_STUCK_MS 註解）；只是慢時本輪結束的 recordJobRun 會覆寫。
+    // YR：succeeded 固定 0——recordJobRun 只有 failed>0 且
+    // succeeded=0 才判 failure，health 也只有 failure 才降整體狀態；
+    // 帶已處理數會變 partial，卡住反而看不見。實際進度寫進 log。
     this.stuckHandle = setTimeout(() => {
       logger.error(
         "JOB",
-        `開播狀態任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${runStats.stage}），` +
+        `開播狀態任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${runStats.stage}，` +
+          `已處理 ${result.online + result.offline}/${result.checked} 個頻道），` +
           "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
       );
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
-        succeeded: result.online + result.offline,
+        succeeded: 0,
         failed: result.skipped + runStats.channelFailures + 1,
         incomplete: true,
         notFound: runStats.abortedUnmonitored,
@@ -357,11 +363,23 @@ export class StreamStatusJob {
 
     // 3. 批次查詢開播狀態（skipped/degraded/lastError 在此就地寫入）
     runStats.stage = "查詢開播狀態";
-    const { liveStreamMap, failedChannelIdSet } = await this.collectLiveStreams(
+    const { liveStreamMap, failedChannelIdSet, truncated } = await this.collectLiveStreams(
       channels,
       result,
-      runStats
+      runStats,
+      isTimedOut
     );
+
+    if (truncated) {
+      // YR：補抓中途逾時，未抓到的頻道不可進入離線判斷，已抓到的
+      // 也不再處理（YL 逾時語意：逐頻道檢查本來就會全數跳過），
+      // 直接結算並省掉 fetchActiveSessions（每 chunk 最多 30 秒，
+      // 會越過看門狗、拋錯還把 partial 變 failure）。每頻道恰一
+      // 出口：查詢失敗計 skipped，其餘全計 timeoutSkipped，
+      // warn 的已處理 = checked - skipped - timeoutSkipped = 0。
+      runStats.timeoutSkipped = result.checked - result.skipped;
+      return;
+    }
 
     // 4. 分批查詢所有 active sessions
     runStats.stage = "讀取進行中場次";
@@ -399,8 +417,13 @@ export class StreamStatusJob {
   private async collectLiveStreams(
     channels: MonitoredChannel[],
     result: StreamStatusResult,
-    runStats: StreamStatusRunStats
-  ): Promise<{ liveStreamMap: Map<string, LiveStreamInfo>; failedChannelIdSet: Set<string> }> {
+    runStats: StreamStatusRunStats,
+    isTimedOut: () => boolean
+  ): Promise<{
+    liveStreamMap: Map<string, LiveStreamInfo>;
+    failedChannelIdSet: Set<string>;
+    truncated: boolean;
+  }> {
     const now = new Date();
     const staleTwitchChannelIds: string[] = [];
     const liveStreamMap = new Map<string, LiveStreamInfo>();
@@ -419,8 +442,9 @@ export class StreamStatusJob {
     const {
       streams: liveStreams,
       failedChannelIds,
+      truncated,
       lastError: fetchError,
-    } = await this.fetchStreamStatuses(staleTwitchChannelIds);
+    } = await this.fetchStreamStatuses(staleTwitchChannelIds, isTimedOut);
     if (fetchError !== undefined) {
       runStats.lastError = fetchError;
     }
@@ -454,7 +478,7 @@ export class StreamStatusJob {
       `正在監控 ${channels.length} 個頻道，使用 ${channels.length - staleTwitchChannelIds.length} 個近期快照，補抓 ${staleTwitchChannelIds.length} 個頻道，發現 ${liveStreamMap.size} 個直播中`
     );
 
-    return { liveStreamMap, failedChannelIdSet };
+    return { liveStreamMap, failedChannelIdSet, truncated };
   }
 
   private async processChannelStatus(
@@ -700,8 +724,17 @@ export class StreamStatusJob {
    * 失敗的批次會原地重試一次（間隔約 1 秒，補網路錯誤與 5xx；Twurple 內部
    * 會處理 429 排隊）；重試仍失敗時，該批頻道會列入 failedChannelIds，
    * 由呼叫端跳過（保持原狀態），絕對不能當成離線處理。
+   *
+   * YR：批次間與重試前檢查逾時旗標——每批失敗約 31 秒（Helix 15 秒
+   * 逾時 + 1 秒 + 重試 15 秒），不檢查時約 8 個失敗批次就超 4 分鐘
+   * 逾時、逼近 4.5 分鐘看門狗。逾時後抓到的資料本來就不會被處理，
+   * 直接截斷（truncated）由 doExecute 結算；重試前已逾時者該批計
+   * failed（第一次查詢確實失敗、保留原錯誤），不計逾時跳過。
    */
-  private async fetchStreamStatuses(twitchChannelIds: string[]): Promise<{
+  private async fetchStreamStatuses(
+    twitchChannelIds: string[],
+    isTimedOut: () => boolean
+  ): Promise<{
     streams: Array<{
       id: string;
       userId: string;
@@ -712,10 +745,11 @@ export class StreamStatusJob {
       startedAt: Date;
     }>;
     failedChannelIds: string[];
+    truncated: boolean;
     lastError: unknown;
   }> {
     if (twitchChannelIds.length === 0) {
-      return { streams: [], failedChannelIds: [], lastError: undefined };
+      return { streams: [], failedChannelIds: [], truncated: false, lastError: undefined };
     }
 
     const allStreams: Array<{
@@ -728,10 +762,16 @@ export class StreamStatusJob {
       startedAt: Date;
     }> = [];
     const failedChannelIds: string[] = [];
+    let truncated = false;
     let lastError: unknown;
 
     // 分批查詢 (每批最多 100 個)
     for (let i = 0; i < twitchChannelIds.length; i += MAX_CHANNELS_PER_BATCH) {
+      // YR：批次間逾時檢查，剩餘批次不再抓（見上方說明）
+      if (isTimedOut()) {
+        truncated = true;
+        break;
+      }
       const batch = twitchChannelIds.slice(i, i + MAX_CHANNELS_PER_BATCH);
 
       try {
@@ -739,13 +779,25 @@ export class StreamStatusJob {
         allStreams.push(...streams);
       } catch (error) {
         logger.warn("JOB", `批次查詢失敗（${i}-${i + batch.length}），1 秒後重試一次`, error);
+        let retryAbandoned = false;
         try {
           await new Promise((resolve) => setTimeout(resolve, 1000));
+          // YR：等待期間已逾時就放棄重試，該批計 failed（見上方說明）
+          if (isTimedOut()) {
+            retryAbandoned = true;
+            throw error;
+          }
           const streams = await unifiedTwitchService.getStreamsByUserIdsStrict(batch);
           allStreams.push(...streams);
         } catch (retryError) {
           lastError = retryError;
-          logger.error("JOB", `批次查詢重試失敗，跳過 ${batch.length} 個頻道`, retryError);
+          logger.error(
+            "JOB",
+            retryAbandoned
+              ? `批次查詢失敗且已逾時，放棄重試，跳過 ${batch.length} 個頻道`
+              : `批次查詢重試失敗，跳過 ${batch.length} 個頻道`,
+            retryError
+          );
           failedChannelIds.push(...batch);
         }
       }
@@ -756,7 +808,7 @@ export class StreamStatusJob {
       }
     }
 
-    return { streams: allStreams, failedChannelIds, lastError };
+    return { streams: allStreams, failedChannelIds, truncated, lastError };
   }
 
   private hasFreshChannelStatus(channel: MonitoredChannel, now: Date): boolean {

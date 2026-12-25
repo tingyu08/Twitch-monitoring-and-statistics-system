@@ -1404,5 +1404,118 @@ describe("StreamStatusJob resilience", () => {
       expect(jobEntry("stream-status")?.lastOutcome).toBe("success");
       expect(loggerMock().error).not.toHaveBeenCalled();
     });
+
+    it("YR: timeout between fetch batches truncates and settles without processing", async () => {
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:00.000Z") });
+      // 201 個待補抓（lastLiveCheckAt=null）+ 1 個 fresh 離線；
+      // 最後一個待補抓帶進行中場次，截斷後不可被結束/停監聽
+      const stale = Array.from({ length: 201 }, (_, i) => ({
+        ...freshLive(),
+        id: `c${i + 1}`,
+        twitchChannelId: `t${i + 1}`,
+        channelName: `demo${i + 1}`,
+        isLive: i === 200,
+        lastLiveCheckAt: null,
+      }));
+      const fresh = {
+        ...freshLive(),
+        id: "c202",
+        twitchChannelId: "t202",
+        channelName: "demo202",
+        isLive: false,
+        currentStreamStartedAt: null,
+      };
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([...stale, fresh]);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockImplementation(async () => {
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        return [];
+      });
+
+      const result = await new StreamStatusJob().execute();
+
+      // 第一批抓完已逾時，剩餘兩批不再抓
+      expect(unifiedTwitchService.getStreamsByUserIdsStrict).toHaveBeenCalledTimes(1);
+      expect(result.checked).toBe(202);
+      expect(result.skipped).toBe(0);
+      expect(result.degraded).toBe(false);
+      expect(result.online).toBe(0);
+      expect(result.offline).toBe(0);
+      expect(result.endedSessions).toBe(0);
+      // 截斷直接結算：不查 active sessions、不停監聽
+      expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
+      expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
+      const warnText = (loggerMock().warn as jest.Mock).mock.calls.map((c) => c[1]).join("\n");
+      expect(warnText).toContain("已處理 0/202 個頻道");
+      expect(warnText).toContain("逾時跳過 202 個");
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("partial");
+      expect(jobEntry("stream-status")?.lastFailed).toBe(0);
+    });
+
+    it("YR: retry abandoned when timeout hits during the wait, batch counts failed", async () => {
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:00.000Z") });
+      const stale = Array.from({ length: 201 }, (_, i) => ({
+        ...freshLive(),
+        id: `c${i + 1}`,
+        twitchChannelId: `t${i + 1}`,
+        channelName: `demo${i + 1}`,
+        isLive: false,
+        lastLiveCheckAt: null,
+        currentStreamStartedAt: null,
+      }));
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue(stale);
+      (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockImplementation(async () => {
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        throw new Error("helix down");
+      });
+
+      const pending = new StreamStatusJob().execute();
+      await jest.advanceTimersByTimeAsync(1000);
+      const result = await pending;
+
+      // 第一次失敗期間已逾時：不重試、剩餘批次截斷
+      expect(unifiedTwitchService.getStreamsByUserIdsStrict).toHaveBeenCalledTimes(1);
+      expect(result.checked).toBe(201);
+      expect(result.skipped).toBe(100);
+      expect(result.degraded).toBe(false);
+      const warnText = (loggerMock().warn as jest.Mock).mock.calls.map((c) => c[1]).join("\n");
+      expect(warnText).toContain("已處理 0/201 個頻道");
+      expect(warnText).toContain("逾時跳過 101 個");
+      // failed>0 且 succeeded=0 -> failure（不是 partial）
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
+      expect(jobEntry("stream-status")?.lastFailed).toBe(100);
+    });
+
+    it("YR: watchdog records failure even after a channel already processed", async () => {
+      process.env.STREAM_STATUS_CONCURRENCY_LIMIT = "1";
+      jest.useFakeTimers({ now: new Date("2026-03-11T10:10:00.000Z") });
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+        freshLive(),
+        { ...freshLive(), id: "c2", twitchChannelId: "t2", channelName: "demo2" },
+      ]);
+      let release!: (v: { id: string }) => void;
+      (prisma.streamSession.create as jest.Mock)
+        .mockResolvedValueOnce({ id: "sess-1" })
+        .mockReturnValueOnce(
+          new Promise((res) => {
+            release = res;
+          })
+        );
+      const job = new StreamStatusJob();
+      const first = job.execute();
+      // 讓第一個頻道處理完、第二個卡在 create
+      await jest.advanceTimersByTimeAsync(0);
+      expect(prisma.streamSession.create).toHaveBeenCalledTimes(2);
+
+      jest.advanceTimersByTime(4.5 * 60 * 1000);
+      // 已處理 1 個仍須 failure（succeeded 固定 0），否則 health 不降級
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
+      expect(jobEntry("stream-status")?.lastSucceeded).toBe(0);
+      expect(jobEntry("stream-status")?.lastError?.code).toBe("JOB_STUCK");
+
+      release({ id: "sess-2" });
+      await expect(first).resolves.toMatchObject({ online: 2, newSessions: 2 });
+      expect(jobEntry("stream-status")?.lastOutcome).toBe("success");
+      delete process.env.STREAM_STATUS_CONCURRENCY_LIMIT;
+    });
   });
 });

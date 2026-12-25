@@ -21,7 +21,10 @@ export interface JobRunCounts {
   failed: number;
   /** 記憶體保護等主動跳過的項目數；>0 時整輪不算完整成功。 */
   skipped?: number;
-  /** 查無資料（帳號已刪除/封禁等）項目數；不算成功也不算失敗。 */
+  /**
+   * 查無資料項目數（帳號已刪除/封禁、處理途中被停用、token 已判定
+   * 失效等）；不算成功也不算失敗。
+   */
   notFound?: number;
   /** 逾時提前結束、清單截斷等未跑完的情況。 */
   incomplete?: boolean;
@@ -96,8 +99,8 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
     outcome = "failure";
   } else if (counts.failed > 0 || skipped > 0 || counts.incomplete) {
     // 部分失敗/跳過/未跑完：不可顯示為完整成功（ERR-2）。
-    // notFound 是帳號不存在的正常情況，不降級，否則一個被 ban
-    // 的頻道會讓 health 永遠黃燈。
+    // notFound 是帳號不存在、處理途中被停用或 token 已判定失效的
+    // 正常情況，不降級，否則一個被 ban 的頻道會讓 health 永遠黃燈。
     outcome = "partial";
   } else {
     outcome = "success";
