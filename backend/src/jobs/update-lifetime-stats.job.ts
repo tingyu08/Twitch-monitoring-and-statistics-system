@@ -15,6 +15,7 @@ import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.s
 import { queueViewerSummaryRefresh } from "../services/summary-refresh-queue.service";
 import "./summary-refresh-wiring";
 import { recordJobRun } from "../utils/job-status";
+import { retryDatabaseOperation } from "../utils/db-retry";
 
 const JOB_STATUS_NAME = "update-lifetime-stats";
 
@@ -33,6 +34,8 @@ const STALE_TARGET_LIMIT = 20000;
 
 // P0 Fix: 限制並行度，避免同時發送過多 DB 查詢
 const CONCURRENCY_LIMIT = 5;
+// 只管每日增量 cron：全量（fullUpdate）是離線腳本人工確認後執行，
+// 不受時限截斷（YG，見 runLifetimeStatsUpdate）。
 const MAX_RUNTIME_MS = readEnv("LIFETIME_UPDATE_MAX_RUNTIME_MS");
 
 // 第 6 輪審查 WS：完成檢查點。增量窗口原本固定回看 26 小時，漏跑一輪
@@ -356,9 +359,13 @@ async function processTargets(
       batch.map((target) =>
         limit(async () => {
           const [viewerId, channelId] = target.split("|");
-          await lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
-            preventDecreases: !state.fullUpdate,
-          });
+          const aggregate = () =>
+            lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
+              preventDecreases: !state.fullUpdate,
+            });
+          // YG：全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
+          // 冪等，可安全重試）；增量隔天會再選中，不加重試負擔。
+          await (state.fullUpdate ? retryDatabaseOperation(aggregate) : aggregate());
           state.affectedChannels.add(channelId);
           state.affectedViewers.add(viewerId);
         })
@@ -659,9 +666,9 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
       // 同步逐筆排入時持久化合併為至多兩次寫入，不設上限（超過上限的
       // 部分等於把洞開回來）。不擋檢查點推進、不設
       // rankingOrSummaryFailed：這是延後不是失敗，timedOut 已降 partial。
-      // 例外：fullUpdate 唯一呼叫端是離線腳本 recompute-lifetime-stats，
-      // 佇列 timer unref 且腳本結束後不保證執行（待辦只落檔案、伺服器
-      // 啟動未必讀），該路徑靠調高時限重跑，log 明示不可誤認已補完。
+      // YG：fullUpdate 不受時限（shouldStop 恆 false），此分支只有
+      // 增量模式會走到；離線腳本排佇列沒有消費者（timer unref、
+      // 腳本未 initRedis、檔案待辦伺服器不重讀），不再假裝已補完。
       const remaining = viewerArray.slice(i);
       for (const viewerId of remaining) {
         queueViewerSummaryRefresh(viewerId);
@@ -669,24 +676,31 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
       logger.warn(
         "CronJob",
         `摘要刷新達到執行時間上限，已處理 ${i}/${viewerArray.length}，` +
-          `其餘 ${remaining.length} 位已排入重試佇列` +
-          (state.fullUpdate
-            ? "（離線腳本結束後佇列不保證執行，請調高 LIFETIME_UPDATE_MAX_RUNTIME_MS 重跑）"
-            : "")
+          `其餘 ${remaining.length} 位已排入重試佇列`
       );
       break;
     }
 
     const batch = viewerArray.slice(i, i + BATCH_SIZE);
-    // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試
+    // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試。
+    // YG：全量模式先以暫時性錯誤重試吸收（比照配對），仍失敗不排
+    // 佇列——離線腳本的佇列沒有消費者，改以 incomplete 回報請重跑。
     const summaryResults = await Promise.allSettled(
-      batch.map((viewerId) => limit(() => refreshViewerChannelSummaryForViewer(viewerId)))
+      batch.map((viewerId) =>
+        limit(() =>
+          state.fullUpdate
+            ? retryDatabaseOperation(() => refreshViewerChannelSummaryForViewer(viewerId))
+            : refreshViewerChannelSummaryForViewer(viewerId)
+        )
+      )
     );
     let summaryFailed = 0;
     summaryResults.forEach((r, idx) => {
       if (r.status === "rejected") {
         summaryFailed += 1;
-        queueViewerSummaryRefresh(batch[idx]);
+        if (!state.fullUpdate) {
+          queueViewerSummaryRefresh(batch[idx]);
+        }
       }
     });
     if (summaryFailed > 0) {
@@ -697,7 +711,9 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
       }
       logger.warn(
         "CronJob",
-        `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
+        state.fullUpdate
+          ? `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，請重跑完整重算補齊`
+          : `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
       );
     }
 
@@ -752,10 +768,21 @@ function isRunIncomplete(state: LifetimeRunState): boolean {
   );
 }
 
-export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
+/**
+ * YG：回傳本輪結果供離線腳本對映 exit code（以前例外被吞、逾時也
+ * exit 0，操作者無從分辨是否補完）。cron 呼叫端忽略回傳值。
+ * incomplete 含配對失敗（isRunIncomplete 不含 pairFailed，不可直接用）。
+ */
+export interface LifetimeRunResult {
+  outcome: "completed" | "incomplete" | "failed" | "skipped";
+  processed: number;
+  pairFailed: number;
+}
+
+export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<LifetimeRunResult> => {
   if (lifetimeStatsState.isRunning) {
     logger.warn("CronJob", "Lifetime Stats 更新正在執行中，跳過...");
-    return;
+    return { outcome: "skipped", processed: 0, pairFailed: 0 };
   }
 
   lifetimeStatsState.isRunning = true;
@@ -764,7 +791,12 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
   const state: LifetimeRunState = {
     fullUpdate,
     startTime,
-    shouldStop: () => Date.now() - startTime > MAX_RUNTIME_MS,
+    // YG（YB 殘餘）：全量唯一呼叫端是人工確認的離線腳本，受時限
+    // 截斷後配對依 id 序重跑永遠輪不到尾端（增量又不下修偏高值），
+    // 摘要排佇列在腳本程序也沒有消費者。改為全量不受時限、跑到完；
+    // 每筆交易只鎖一位觀眾、並行度不變，拉長的只是總時長，中斷後
+    // 從頭重跑。時限只管每日增量 cron。
+    shouldStop: fullUpdate ? () => false : () => Date.now() - startTime > MAX_RUNTIME_MS,
     affectedChannels: new Set<string>(),
     affectedViewers: new Set<string>(),
     changedChannels: new Set<string>(),
@@ -817,6 +849,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     } else {
       logger.info("CronJob", `Lifetime Stats 更新完成，耗時 ${duration}ms`);
     }
+    return {
+      outcome: isRunIncomplete(state) || state.pairFailed > 0 ? "incomplete" : "completed",
+      processed: state.processed,
+      pairFailed: state.pairFailed,
+    };
   } catch (error) {
     logger.error("CronJob", "Lifetime Stats 更新失敗:", error);
     if (!fullUpdate) {
@@ -827,6 +864,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
         error,
       });
     }
+    return { outcome: "failed", processed: state.processed, pairFailed: state.pairFailed };
   } finally {
     lifetimeStatsState.isRunning = false;
   }

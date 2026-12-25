@@ -27,7 +27,9 @@ jest.mock("../../utils/esm-import", () => ({
   })),
 }));
 
+import { readFile, rename, writeFile } from "fs/promises";
 import { logger } from "../../utils/logger";
+import { isRedisEnabled, redisMergeFollowSyncState } from "../../utils/redis-client";
 
 type QueueModule = typeof import("../summary-refresh-queue.service");
 
@@ -94,5 +96,166 @@ describe("summary-refresh-queue handler 未註冊 (WI/ARC-7)", () => {
     // （flush 會清 timer 並把 live pending 寫回持久化，不執行刷新）
     await q.flushPendingFollowSyncMaintenance();
     expect(refreshLiveStatus).not.toHaveBeenCalled();
+  });
+});
+
+// YG（YB 殘餘）：YB 摘要逾時把剩餘觀眾同步逐筆排入佇列，前提是
+// persistMaintenanceState 合併寫入——首呼叫同步快照後在 await 讓出，
+// 其餘呼叫只設 queued 旗標、結束時重跑一次全量。拿掉 persisting 守衛
+// 會變 200 次 writeFile；拿掉 queued 重跑，最後一份只剩首位、其餘
+// 待辦沒落盤（程序此時被 kill 就全丟）。兩種變異都要紅。
+describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
+  const writeFileMock = () => writeFile as jest.Mock;
+  const renameMock = () => rename as jest.Mock;
+
+  function lastPersistedIds(): string[] {
+    const calls = writeFileMock().mock.calls;
+    const payload = JSON.parse(calls[calls.length - 1][1] as string) as {
+      pendingSummaryViewerIds: string[];
+    };
+    return payload.pendingSummaryViewerIds;
+  }
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("同步排 200 位只寫入至多 2 次且最後一份含全部待辦 (YG)", async () => {
+    const q = await loadFreshQueue();
+    q.registerSummaryRefreshHandlers({
+      refreshSummary: jest.fn().mockResolvedValue(undefined),
+      refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+    });
+    // 先載入維護狀態（伺服器長跑情境），隔離合併邏輯本身
+    await q.flushPendingFollowSyncMaintenance();
+    jest.clearAllMocks();
+
+    const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
+    for (const id of ids) {
+      q.queueViewerSummaryRefresh(id);
+    }
+    await settle();
+
+    expect(writeFileMock().mock.calls.length).toBeLessThanOrEqual(2);
+    expect(renameMock()).toHaveBeenCalledTimes(writeFileMock().mock.calls.length);
+    const persisted = lastPersistedIds();
+    expect(persisted).toHaveLength(200);
+    expect(new Set(persisted)).toEqual(new Set(ids));
+    expect(q.__followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.size).toBe(200);
+
+    await q.flushPendingFollowSyncMaintenance();
+  });
+
+  it("persist 已在進行中時同步排 200 位仍至多 2 次且全量落盤 (YG)", async () => {
+    const q = await loadFreshQueue();
+    q.registerSummaryRefreshHandlers({
+      refreshSummary: jest.fn().mockResolvedValue(undefined),
+      refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+    });
+    await q.flushPendingFollowSyncMaintenance();
+    jest.clearAllMocks();
+
+    // 讓第一筆 persist 卡在 writeFile（寫入進行中），先 settle 確認
+    // 已進入寫入，再同步排 200 位：寫完前不該有第二筆寫入啟動
+    // （persisting 旗標若在寫完前被放掉，這裡就會多出寫入）。
+    let releaseWrite!: () => void;
+    writeFileMock().mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        })
+    );
+    q.queueViewerSummaryRefresh("v-pre");
+    await settle();
+    expect(writeFileMock()).toHaveBeenCalledTimes(1);
+
+    const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
+    for (const id of ids) {
+      q.queueViewerSummaryRefresh(id);
+    }
+    await settle();
+    expect(writeFileMock()).toHaveBeenCalledTimes(1);
+
+    releaseWrite();
+    await settle();
+
+    expect(writeFileMock().mock.calls.length).toBeLessThanOrEqual(2);
+    const persisted = lastPersistedIds();
+    expect(persisted).toHaveLength(201);
+    expect(new Set(persisted)).toEqual(new Set(["v-pre", ...ids]));
+
+    await q.flushPendingFollowSyncMaintenance();
+  });
+
+  it("Redis 路徑同步排 200 位 merge 至多 2 次且最後一次含全部待辦 (YG)", async () => {
+    (isRedisEnabled as jest.Mock).mockReturnValue(true);
+    (redisMergeFollowSyncState as jest.Mock).mockResolvedValue({
+      pendingSummaryViewerIds: [],
+      updatedAt: Date.now(),
+    });
+    try {
+      const q = await loadFreshQueue();
+      q.registerSummaryRefreshHandlers({
+        refreshSummary: jest.fn().mockResolvedValue(undefined),
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      await q.flushPendingFollowSyncMaintenance();
+      jest.clearAllMocks();
+      // clearAllMocks 不清實作，但保險重設 merge 回傳
+      (redisMergeFollowSyncState as jest.Mock).mockResolvedValue({
+        pendingSummaryViewerIds: [],
+        updatedAt: Date.now(),
+      });
+
+      const ids = Array.from({ length: 200 }, (_, i) => `v${i}`);
+      for (const id of ids) {
+        q.queueViewerSummaryRefresh(id);
+      }
+      await settle();
+
+      const mergeMock = redisMergeFollowSyncState as jest.Mock;
+      expect(mergeMock.mock.calls.length).toBeLessThanOrEqual(2);
+      const lastMergeIds = (
+        mergeMock.mock.calls[mergeMock.mock.calls.length - 1][1] as Array<{
+          id: string;
+        }>
+      ).map((entry) => entry.id);
+      expect(lastMergeIds).toHaveLength(200);
+      expect(new Set(lastMergeIds)).toEqual(new Set(ids));
+      expect(writeFileMock().mock.calls.length).toBeLessThanOrEqual(2);
+      expect(new Set(lastPersistedIds())).toEqual(new Set(ids));
+
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      (isRedisEnabled as jest.Mock).mockReturnValue(false);
+    }
+  });
+
+  // 載入競態：維護狀態還在載入時排入新待辦，persist 不等載入就快照
+  // 會把檔案裡的舊待辦蓋掉。載入完成前不該有任何寫入，之後新舊
+  // 待辦一起落盤。
+  it("載入未完成時排入待辦不先寫入，載入後新舊待辦一起落盤 (YG)", async () => {
+    let releaseRead!: (raw: string) => void;
+    (readFile as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseRead = resolve;
+        })
+    );
+    const q = await loadFreshQueue();
+    q.registerSummaryRefreshHandlers({
+      refreshSummary: jest.fn().mockResolvedValue(undefined),
+      refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+    });
+
+    q.queueViewerSummaryRefresh("v-new");
+    await settle();
+    expect(writeFileMock()).not.toHaveBeenCalled();
+
+    releaseRead(JSON.stringify({ pendingSummaryViewerIds: ["v-old"] }));
+    await settle();
+
+    expect(writeFileMock().mock.calls.length).toBeLessThanOrEqual(2);
+    expect(new Set(lastPersistedIds())).toEqual(new Set(["v-new", "v-old"]));
+
+    await q.flushPendingFollowSyncMaintenance();
   });
 });

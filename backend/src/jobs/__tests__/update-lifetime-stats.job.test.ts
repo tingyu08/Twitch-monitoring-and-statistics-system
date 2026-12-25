@@ -80,7 +80,9 @@ function makeRows(count: number, prefix = "row") {
 }
 
 describe("update-lifetime-stats.job", () => {
-  let runLifetimeStatsUpdate: (fullUpdate?: boolean) => Promise<void>;
+  let runLifetimeStatsUpdate: (
+    fullUpdate?: boolean
+  ) => Promise<{ outcome: string; processed: number; pairFailed: number }>;
   let updateLifetimeStatsJob: () => void;
 
   beforeAll(() => {
@@ -122,7 +124,9 @@ describe("update-lifetime-stats.job", () => {
   });
 
   /** Run the job and drain all fake timers so setTimeouts don't stall tests */
-  async function run(fullUpdate = false): Promise<void> {
+  async function run(
+    fullUpdate = false
+  ): Promise<{ outcome: string; processed: number; pairFailed: number }> {
     const p = runLifetimeStatsUpdate(fullUpdate);
     await jest.runAllTimersAsync();
     return p;
@@ -160,7 +164,8 @@ describe("update-lifetime-stats.job", () => {
       const first = runLifetimeStatsUpdate(false);
 
       // Second call should detect isRunning=true and return immediately
-      await run(false);
+      // YG：回傳 skipped 供離線腳本對映 exit code
+      await expect(run(false)).resolves.toMatchObject({ outcome: "skipped" });
 
       // findMany was only called once (from the first, still-running call)
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(1);
@@ -990,7 +995,8 @@ describe("update-lifetime-stats.job", () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       upsert().mockRejectedValueOnce(new Error("DB down"));
 
-      await expect(run(false)).resolves.toBeUndefined();
+      // YG：不拋錯，但 outcome=incomplete（檢查點寫入失敗）
+      await expect(run(false)).resolves.toMatchObject({ outcome: "incomplete" });
 
       expect(logger.error).toHaveBeenCalledWith(
         "CronJob",
@@ -1523,21 +1529,169 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
     });
 
-    // fullUpdate（離線腳本）逾時同樣排入，但 log 明示佇列不保證
-    // 執行；不碰檢查點、不記 job-status。
-    it("full update timeout queues remainder with offline-script caveat (YB)", async () => {
+    // YG 改寫 YB：fullUpdate（離線腳本）不受時限，摘要跑到完、
+    // 不排沒有消費者的佇列；不碰檢查點、不記 job-status。
+    it("full update ignores runtime limit and refreshes all summaries (YG)", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(120));
       expireDuringRefresh();
 
-      await run(true);
+      const result = await run(true);
 
-      expect(refreshedIds()).toHaveLength(50);
-      expect(queuedIds()).toHaveLength(70);
-      expect(warnText()).toContain("其餘 70 位已排入重試佇列（離線腳本結束後佇列不保證執行");
+      expect(result).toMatchObject({ outcome: "completed", processed: 120, pairFailed: 0 });
+      expect(refreshedIds()).toHaveLength(120);
+      expect(queueMock()).not.toHaveBeenCalled();
+      expect(warnText()).not.toContain("達到執行時間上限");
       expect(findUnique()).not.toHaveBeenCalled();
       expect(upsert()).not.toHaveBeenCalled();
       expect(jobEntry("update-lifetime-stats")?.lastRunAt).toBeNull();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 全量不受時限 + outcome 回傳（review-r6-YG，YB 殘餘）
+  // -------------------------------------------------------------------------
+  describe("full update unlimited runtime and outcome (review-r6-YG)", () => {
+    const START = new Date("2026-12-25T02:00:00.000Z");
+    const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
+    const messageFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
+    const aggregateMock = () => lifetimeStatsAggregator.aggregateStats as jest.Mock;
+    const rankingMock = () => lifetimeStatsAggregator.updatePercentileRankings as jest.Mock;
+    const refreshMock = () => refreshViewerChannelSummaryForViewer as jest.Mock;
+    const queueMock = () => queueViewerSummaryRefresh as jest.Mock;
+    const warnText = () => (logger.warn as jest.Mock).mock.calls.map(([, m]) => m).join("\n");
+
+    function viewerRows(count: number, channelId = "ch1") {
+      return Array.from({ length: count }, (_, i) => ({
+        id: `r${i}`,
+        viewerId: `v${i}`,
+        channelId,
+      }));
+    }
+
+    // 主測試：第一次收集就跳過時限、滿頁 2000 列 + 第二頁 1 列 +
+    // 訊息聚合 1 列、頻道 >50。配對/排名/摘要全數處理才算完成；
+    // 只放寬排名/摘要（A 案）或任一階段仍受限都會在這裡紅。
+    it("processes all pairs, rankings and summaries past the limit (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany()
+        .mockImplementationOnce(async () => {
+          jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+          return makeRows(2000, "daily");
+        })
+        .mockResolvedValueOnce(makeRows(1, "daily2"));
+      messageFindMany().mockResolvedValueOnce(makeRows(1, "msg"));
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "completed", processed: 2002, pairFailed: 0 });
+      expect(aggregateMock()).toHaveBeenCalledTimes(2002);
+      expect(rankingMock()).toHaveBeenCalledTimes(2002);
+      expect(refreshMock()).toHaveBeenCalledTimes(2002);
+      expect(queueMock()).not.toHaveBeenCalled();
+      expect(warnText()).not.toContain("達到執行時間上限");
+      expect(warnText()).not.toContain("部分完成");
+    });
+
+    it("pair failure only is incomplete (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      aggregateMock().mockImplementation(async (viewerId: string) => {
+        if (viewerId === "v0") throw new Error("aggregate boom");
+      });
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "incomplete", processed: 10, pairFailed: 1 });
+      expect(queueMock()).not.toHaveBeenCalled();
+    });
+
+    it("ranking failure only is incomplete (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      rankingMock().mockRejectedValue(new Error("ranking boom"));
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "incomplete", pairFailed: 0 });
+      expect(refreshMock()).toHaveBeenCalledTimes(10);
+      expect(queueMock()).not.toHaveBeenCalled();
+    });
+
+    // 全量摘要失敗不排佇列（離線腳本佇列無消費者），以 incomplete
+    // 讓腳本 exit 1 並 log 請重跑；增量仍排佇列（既有測試覆蓋）。
+    it("summary failure is incomplete and does not queue (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      refreshMock().mockImplementation(async (viewerId: string) => {
+        if (viewerId === "v0") throw new Error("summary boom");
+      });
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "incomplete", pairFailed: 0 });
+      expect(queueMock()).not.toHaveBeenCalled();
+      expect(warnText()).toContain("請重跑完整重算補齊");
+    });
+
+    it("collection error is failed, not swallowed as completed (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockRejectedValueOnce(new Error("db down"));
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "failed", processed: 0 });
+    });
+
+    // 全量暫時性 DB 錯誤（P2028）重試吸收；增量不重試、隔天再選中。
+    it("retries transient pair errors in full update only (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      let v0Attempts = 0;
+      aggregateMock().mockImplementation(async (viewerId: string) => {
+        if (viewerId === "v0" && ++v0Attempts === 1) {
+          throw Object.assign(new Error("tx timeout"), { code: "P2028" });
+        }
+      });
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "completed", pairFailed: 0 });
+      expect(v0Attempts).toBe(2);
+    });
+
+    it("does not retry transient pair errors in incremental update (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      let v0Attempts = 0;
+      aggregateMock().mockImplementation(async (viewerId: string) => {
+        if (viewerId === "v0") {
+          v0Attempts += 1;
+          throw Object.assign(new Error("tx timeout"), { code: "P2028" });
+        }
+      });
+
+      const result = await run(false);
+
+      expect(result).toMatchObject({ outcome: "incomplete", pairFailed: 1 });
+      expect(v0Attempts).toBe(1);
+    });
+
+    it("retries transient summary errors in full update (YG)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+      let v0Attempts = 0;
+      refreshMock().mockImplementation(async (viewerId: string) => {
+        if (viewerId === "v0" && ++v0Attempts === 1) {
+          throw Object.assign(new Error("tx timeout"), { code: "P2028" });
+        }
+      });
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "completed" });
+      expect(v0Attempts).toBe(2);
+      expect(queueMock()).not.toHaveBeenCalled();
     });
   });
 });

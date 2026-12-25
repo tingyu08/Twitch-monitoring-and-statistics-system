@@ -178,6 +178,12 @@ async function persistMaintenanceState(): Promise<void> {
 
   maintenanceStatePersisting = true;
   try {
+    // YG：載入未完成就快照會漏掉檔案/Redis 裡的舊待辦，寫回後舊待辦
+    // 被蓋掉（此時被 kill 就遺失）。等載入完成再快照；載入路徑呼叫
+    // persist 都是 void 不 await，不會死鎖。
+    if (maintenanceStateLoading) {
+      await maintenanceStateLoading;
+    }
     const statePayload = {
       pendingSummaryViewerIds: Array.from(
         new Set([...pendingSummaryRefreshViewerIds, ...inFlightSummaryRefreshViewerIds])
