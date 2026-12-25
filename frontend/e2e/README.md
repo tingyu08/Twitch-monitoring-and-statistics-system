@@ -6,7 +6,7 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 
 | File | Coverage | Tests |
 | --- | --- | --- |
-| `auth.spec.ts` | Streamer login page, protected-route redirects | 4 |
+| `auth.spec.ts` | Login page, protected-route redirects | 4 |
 | `viewer-auth.spec.ts` | Viewer login and consent flow | 14 |
 | `dashboard-navigation.spec.ts` | Dashboard loading, profile, logout (mocked auth) | 3 |
 | `dashboard-charts.spec.ts` | Summary, time-series, heatmap, tooltips, errors | 6 |
@@ -22,9 +22,10 @@ this table when adding specs).
 
 CI split (`.github/workflows/ci.yml`):
 
-- Blocking `e2e` job: every spec in this directory (chromium; all use
-  `expect` auto-waiting, no `networkidle`). New specs are picked up
-  automatically; do not list files in ci.yml.
+- Blocking `e2e` job: every spec in this directory except
+  `cross-browser.spec.ts` (chromium; specs wait with `expect`
+  auto-waiting, with one `networkidle` wait left in `privacy.spec.ts`).
+  New specs are picked up automatically; do not list files in ci.yml.
 - Not in CI yet: `cross-browser` (still uses `networkidle` waits), excluded
   via `testIgnore` in `playwright.config.ts` when `CI` is set. Note that
   running `test:e2e:cross-browser` locally with `CI=true` finds no tests.
@@ -51,14 +52,21 @@ npm run test:e2e:debug
 
 ### View HTML report
 
+The configured reporters (`list` locally, `list` + `github` in CI) do not
+produce an HTML report. Generate one first, then view it:
+
 ```bash
+npx playwright test --reporter=html
 npm run test:e2e:report
 ```
 
 ### Run specific test file
 
+Use the path: a bare `auth.spec.ts` is a path regex and also matches
+`viewer-auth.spec.ts`.
+
 ```bash
-npx playwright test auth.spec.ts
+npx playwright test e2e/auth.spec.ts
 ```
 
 ### Run tests in headed mode (see browser)
@@ -71,35 +79,48 @@ npx playwright test --headed
 
 ### Mocked Authentication
 
-Tests use mocked authentication to avoid requiring real Twitch OAuth:
-
-- Cookies are set to simulate logged-in state
-- API endpoints are intercepted and return mock data
-- Tests focus on UI behavior and user flows
+Tests use mocked authentication to avoid requiring real Twitch OAuth.
+Login state comes only from the mocked `/api/auth/me` response (200 for a
+logged-in user, 401 otherwise); three specs also set a `twitch-session`
+cookie, which the app does not read.
 
 ### API Mocking
 
-All external API calls are mocked using Playwright's route interception:
+Specs mock the endpoints they assert on with Playwright's `page.route()`
+interception:
 
-- `/api/auth/me` - Returns test user data
-- `/api/streamer/summary` - Returns mock statistics
-- `/api/streamer/time-series` - Returns mock time series data
-- `/api/streamer/heatmap` - Returns mock heatmap data
+- Auth: `/api/auth/{me,logout}`
+- Streamer: `/api/streamer/dashboard` (first load);
+  `/api/streamer/me/{summary,time-series,heatmap,subscription-trend}`
+  (range changes and fallback paths; `cross-browser.spec.ts` mocks
+  `/api/streamer/me/**` as a wildcard)
+- Viewer: `/api/viewer/channels`, `/api/viewer/channel-detail/:channelId`,
+  `/api/viewer/:viewerId/channels/:channelId/lifetime-stats`,
+  `/api/viewer/dashboard-layout[/:channelId]`,
+  `/api/viewer/pref/{status,opt-all}`,
+  `/api/viewer/privacy/{data-summary,deletion-status,settings,export,export/:jobId,delete-account}`
+
+The `page.route()` calls in each spec are authoritative; update this list
+when adding mocks. Requests a spec does not mock go to the configured
+backend and may fail (CI points it at a fake host), so do not rely on
+them. `security-headers.spec.ts` mocks nothing and checks response
+headers directly.
 
 ### Test Coverage
 
-See the Test Files table above. All specs mock API calls; none need a real
-backend or Twitch OAuth.
+See the Test Files table above. No spec needs a real backend or Twitch
+OAuth.
 
 ## Configuration
 
-See `playwright.config.ts` in the root directory for configuration details:
+See `playwright.config.ts` in the `frontend/` directory for configuration
+details:
 
 - Base URL: `http://localhost:3000`
 - Projects: `chromium`, `firefox`, `webkit` (CI runs chromium; see CI split above)
 - Automatic dev server start
 - Screenshot on failure
-- Trace on first retry
+- Trace on first retry (local retries are 0, so pass `--trace on` locally)
 
 ## Best Practices
 
@@ -120,12 +141,14 @@ npm run test:e2e:ui
 ### Debug specific test
 
 ```bash
-npx playwright test --debug auth.spec.ts
+npx playwright test --debug e2e/auth.spec.ts
 ```
 
 ### View traces
 
-After a test failure, view the trace:
+Traces are recorded on first retry, which only happens in CI (local
+retries are 0): download the `playwright-traces-e2e` artifact, or run
+locally with `--trace on`. Then view a trace with:
 
 ```bash
 npx playwright show-trace trace.zip
@@ -167,6 +190,6 @@ The tests are configured to run in CI environments:
 
 ### Authentication issues
 
-- Verify cookie domain matches test environment
-- Check API mock responses match expected format
-- Ensure auth state is set in `beforeEach`
+- Check the `/api/auth/me` mock is registered before navigation and
+  returns the expected user shape (or 401 for logged-out cases)
+- Check other API mock responses match expected format
