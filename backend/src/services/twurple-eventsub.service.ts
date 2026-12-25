@@ -157,6 +157,36 @@ type ApiClientWithEventSub = {
   };
 };
 
+// 第 6 輪審查 VG：channel.cheer 需要實況主授權 bits:read。觀眾追蹤帶進來
+// 的外部頻道從未登入本站，訂閱必定 403；舊寫法仍每 60–90 分鐘重打一次
+// 無效 POST 並各印一筆 ERROR，呼叫量隨監控頻道數線性成長、還吃 app token
+// 額度。改以 DB 證據判定授權：頻道所屬 streamer 有 active 且 scopes 含
+// bits:read 的 token 才訂 cheer；實況主日後登入授權，30 分鐘 reconcile
+// 會補訂（見 runReconcile 頻道迴圈），不必等重啟。
+interface MonitoredChannelRow {
+  twitchChannelId: string;
+  channelName: string;
+  streamer?: { twitchTokens: Array<{ id: string }> } | null;
+}
+
+const MONITORED_CHANNEL_SELECT = {
+  twitchChannelId: true,
+  channelName: true,
+  streamer: {
+    select: {
+      twitchTokens: {
+        where: { status: "active", scopes: { contains: "bits:read" } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  },
+} as const;
+
+function hasCheerAuthorization(channel: MonitoredChannelRow): boolean {
+  return (channel.streamer?.twitchTokens.length ?? 0) > 0;
+}
+
 interface ChannelCheerEventInput {
   broadcasterId: string;
   broadcasterDisplayName: string;
@@ -430,18 +460,27 @@ class TwurpleEventSubService {
 
     middleware.onSubscriptionCreateFailure?.((subscription, error) => {
       const broadcasterId = broadcasterIdOf(subscription);
+      const statusCode =
+        (error as { statusCode?: number; status?: number })?.statusCode ??
+        (error as { status?: number })?.status;
+      const topic = topicOf(subscription);
+      // VG：cheer 403 是缺 bits:read 的常態（授權已撤銷但 DB token 尚未
+      // 更新等），降 debug 不印 stack，避免淹沒真正的建立失敗。
       // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
-      logger.error("TwurpleEventSub", `訂閱建立失敗：${hashLogId(broadcasterId)}`, error);
+      if (topic === "channel.cheer" && statusCode === 403) {
+        logger.debug(
+          "TwurpleEventSub",
+          `cheer 訂閱缺 bits:read 授權，略過：${hashLogId(broadcasterId)}`
+        );
+      } else {
+        logger.error("TwurpleEventSub", `訂閱建立失敗：${hashLogId(broadcasterId)}`, error);
+      }
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
       // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
       // 每輪重建迴圈。
       // 第 6 輪審查 JV：暫時性失敗（5xx/429/網路）排補訂，否則該 topic
       // 永遠不存在、cheer Bits 永久漏記。409 已存在與 403 缺 scope 不重試。
       if (!broadcasterId) return;
-      const statusCode =
-        (error as { statusCode?: number; status?: number })?.statusCode ??
-        (error as { status?: number })?.status;
-      const topic = topicOf(subscription);
       if (statusCode === 403) {
         // PY/QB：核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
         // channel.cheer 需 bits:read，外部頻道 403 是常態，不可標記整個
@@ -624,19 +663,32 @@ class TwurpleEventSubService {
       const channels = await this.withDbRetry(() =>
         prisma.channel.findMany({
           where: { isMonitored: true },
-          select: { twitchChannelId: true, channelName: true },
+          select: MONITORED_CHANNEL_SELECT,
         })
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
+      const channelById = new Map(channels.map((c) => [c.twitchChannelId, c]));
       // UR：先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
       await this.detectRemoteMissingSubscriptions(monitored);
-      for (const [twitchChannelId, topics] of Array.from(this.pendingTopicResubscribe)) {
+      for (const [twitchChannelId, pendingTopics] of Array.from(this.pendingTopicResubscribe)) {
         if (!monitored.has(twitchChannelId)) {
           this.pendingTopicResubscribe.delete(twitchChannelId);
+          this.cheerForbiddenAt.delete(twitchChannelId);
           continue;
         }
         // QB：撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
         if (this.isRevokedChannel(twitchChannelId)) continue;
+        const channel = channelById.get(twitchChannelId);
+        const cheerAuthorized = channel ? hasCheerAuthorization(channel) : false;
+        // VG：已無 bits:read 授權證據的 cheer pending 直接丟棄，不再
+        // 每小時重打必定 403 的訂閱；日後登入授權由下方頻道迴圈補訂。
+        const topics = new Set(pendingTopics);
+        if (!cheerAuthorized) topics.delete("channel.cheer");
+        if (topics.size === 0) {
+          this.pendingTopicResubscribe.delete(twitchChannelId);
+          this.cheerForbiddenAt.delete(twitchChannelId);
+          continue;
+        }
         // RL：cheer 403 後 1 小時內不重試（保留 pending）
         const cheerAt = this.cheerForbiddenAt.get(twitchChannelId);
         if (
@@ -653,20 +705,49 @@ class TwurpleEventSubService {
         this.pendingTopicResubscribe.delete(twitchChannelId);
         // RO：頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
         if (this.subscribedChannels.has(twitchChannelId)) {
-          await this.subscribeToChannel(twitchChannelId, undefined, topics);
+          await this.subscribeToChannel(twitchChannelId, undefined, topics, cheerAuthorized);
         } else {
-          const channelName = channels.find(
-            (c) => c.twitchChannelId === twitchChannelId
-          )?.channelName;
-          await this.subscribeToChannel(twitchChannelId, channelName);
+          await this.subscribeToChannel(
+            twitchChannelId,
+            channel?.channelName,
+            undefined,
+            cheerAuthorized
+          );
         }
       }
       for (const channel of channels) {
+        const cheerAuthorized = hasCheerAuthorization(channel);
         if (
           !this.subscribedChannels.has(channel.twitchChannelId) &&
           !this.isRevokedChannel(channel.twitchChannelId)
         ) {
-          await this.subscribeToChannel(channel.twitchChannelId, channel.channelName);
+          await this.subscribeToChannel(
+            channel.twitchChannelId,
+            channel.channelName,
+            undefined,
+            cheerAuthorized
+          );
+        } else if (
+          // VG：啟動時未授權、之後登入授權的頻道，核心 topic 已訂閱但
+          // 從未建立 cheer 物件；reconcile 在此補訂，不必等重啟。已有
+          // cheer 物件或 pending 者走既有補訂路徑，不在此重複建立。
+          cheerAuthorized &&
+          this.subscribedChannels.has(channel.twitchChannelId) &&
+          !this.isRevokedChannel(channel.twitchChannelId) &&
+          !this.pendingTopicResubscribe.get(channel.twitchChannelId)?.has("channel.cheer") &&
+          !(this.subscriptionObjects.get(channel.twitchChannelId) ?? []).some(
+            (entry) => entry.topic === "channel.cheer"
+          )
+        ) {
+          const cheerAt = this.cheerForbiddenAt.get(channel.twitchChannelId);
+          if (!cheerAt || Date.now() - cheerAt >= 60 * 60 * 1000) {
+            await this.subscribeToChannel(
+              channel.twitchChannelId,
+              channel.channelName,
+              new Set(["channel.cheer"]),
+              true
+            );
+          }
         }
       }
       // PY：撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
@@ -698,14 +779,19 @@ class TwurpleEventSubService {
       const channels = await this.withDbRetry(() =>
         prisma.channel.findMany({
           where: { isMonitored: true },
-          select: { twitchChannelId: true, channelName: true },
+          select: MONITORED_CHANNEL_SELECT,
         })
       );
 
       logger.info("TwurpleEventSub", `發現 ${channels.length} 個需要監控的頻道`);
 
       for (const channel of channels) {
-        await this.subscribeToChannel(channel.twitchChannelId, channel.channelName);
+        await this.subscribeToChannel(
+          channel.twitchChannelId,
+          channel.channelName,
+          undefined,
+          hasCheerAuthorization(channel)
+        );
       }
 
       logger.info("TwurpleEventSub", "所有監控頻道訂閱完成");
@@ -720,7 +806,10 @@ class TwurpleEventSubService {
   public async subscribeToChannel(
     twitchChannelId: string,
     channelName?: string,
-    onlyTopics?: Set<string>
+    onlyTopics?: Set<string>,
+    // VG：cheer 是否有 bits:read 授權證據。啟動/reconcile 一律傳 DB 判定；
+    // 未傳維持舊行為（明確指定 topic 的呼叫端自行負責）。
+    cheerAuthorized: boolean = true
   ): Promise<void> {
     if (!this.middleware) {
       logger.error("TwurpleEventSub", "Cannot subscribe: middleware not initialized");
@@ -792,6 +881,8 @@ class TwurpleEventSubService {
       const requestedTopics = onlyTopics
         ? new Set(onlyTopics)
         : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
+      // VG：無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
+      if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
       const aliveTopics = new Set(
         (this.subscriptionObjects.get(twitchChannelId) ?? [])
           .filter((entry) => {

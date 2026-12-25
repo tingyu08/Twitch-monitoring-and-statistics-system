@@ -344,9 +344,11 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       onChannelCheer: makeSubscriber("channel.cheer"),
     };
     service.isInitialized = true;
+    service.apiClient = null;
     service.subscribedChannels.clear();
     service.revokedChannels.clear();
     service.pendingTopicResubscribe.clear();
+    service.cheerForbiddenAt.clear();
     service.subscriptionObjects.clear();
     service.reconcilePromise = null;
     service.reconcileRerunRequested = false;
@@ -362,12 +364,15 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     service.subscribedChannels.clear();
     service.subscriptionObjects.clear();
     service.pendingTopicResubscribe.clear();
+    service.cheerForbiddenAt.clear();
     jest.useRealTimers();
   });
 
   // 第 6 輪審查 KA/QK：暫時性失敗與 409 排補訂（計數上限），403 核心 topic 標記撤銷保留 pending
   it("create failure 5xx/409 resubscribe topic, 403 marks revoked (JV/QK)", async () => {
-    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
     service.subscribedChannels.add("b1");
 
     createFailureHandler(
@@ -415,7 +420,9 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   // UR：漏收撤銷通知時，reconcile 比對遠端訂閱發現 cheer 遺失要補訂，
   // 並清 Twurple 舊快取避免 resume 死訂閱；遠端抓取失敗不可誤判全遺失
   it("resubscribes topic missing remotely and drops stale twurple cache (UR)", async () => {
-    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
     await service.subscribeToChannel("b1", "b1");
     for (const entry of service.subscriptionObjects.get("b1")) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
@@ -467,7 +474,9 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
   // UU：遠端列還在但狀態失效也要先刪壞列再補訂；建立未滿 10 分鐘不可誤判
   it("resubscribes remotely failed topic after deleting it, spares young entries (UU)", async () => {
-    db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
     await service.subscribeToChannel("b1", "b1");
     for (const entry of service.subscriptionObjects.get("b1")) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
@@ -595,6 +604,88 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
     expect(oldUpdate.stop).toHaveBeenCalledTimes(1);
     expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
+  });
+
+  // VG：無 bits:read 授權證據的外部頻道只訂核心 topic，不打必定 403 的
+  // cheer；有 active bits:read token 的頻道維持四個 topic（舊行為）
+  it("skips cheer for channels without bits:read authorization (VG)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "ext1", channelName: "ext1", streamer: null },
+      {
+        twitchChannelId: "own1",
+        channelName: "own1",
+        streamer: { twitchTokens: [{ id: "t1" }] },
+      },
+    ]);
+
+    await service.reconcileSubscriptions();
+
+    expect(created.filter((c) => c.channelId === "ext1").map((c) => c.topic)).toEqual([
+      "stream.online",
+      "stream.offline",
+      "channel.update",
+    ]);
+    expect(created.filter((c) => c.channelId === "own1").map((c) => c.topic)).toContain(
+      "channel.cheer"
+    );
+    // 查詢須帶授權判定：active token 且 scopes 含 bits:read
+    expect(db.channel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          streamer: expect.objectContaining({
+            select: expect.objectContaining({
+              twitchTokens: expect.objectContaining({
+                where: { status: "active", scopes: { contains: "bits:read" } },
+              }),
+            }),
+          }),
+        }),
+      })
+    );
+  });
+
+  // VG：啟動時未授權、之後登入授權，reconcile 補訂 cheer 不必等重啟；
+  // 已補訂後下一輪不重複建立
+  it("adds cheer on reconcile after streamer authorizes bits:read (VG)", async () => {
+    await service.subscribeToChannel("b1", "b1", undefined, false);
+    expect(created.map((c) => c.topic)).not.toContain("channel.cheer");
+    created = [];
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
+
+    await service.reconcileSubscriptions();
+    expect(created.map((c) => c.topic)).toEqual(["channel.cheer"]);
+
+    created = [];
+    await service.reconcileSubscriptions();
+    expect(created).toHaveLength(0);
+  });
+
+  // VG：cheer 403 降 debug 不印 ERROR；授權證據消失後 pending 直接丟棄，
+  // 不再每小時重打
+  it("logs cheer 403 at debug and drops pending without authorization (VG)", async () => {
+    const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
+    service.subscribedChannels.add("b1");
+    createFailureHandler(
+      { id: "channel.cheer.b1" },
+      Object.assign(new Error("forbidden"), { statusCode: 403 })
+    );
+    expect(logMock.error).not.toHaveBeenCalled();
+    expect(logMock.debug).toHaveBeenCalledWith(
+      "TwurpleEventSub",
+      expect.stringContaining("bits:read")
+    );
+    expect(service.pendingTopicResubscribe.get("b1")).toEqual(new Set(["channel.cheer"]));
+
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: null },
+    ]);
+    await service.reconcileSubscriptions();
+
+    expect(created).toHaveLength(0);
+    expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+    expect(service.cheerForbiddenAt.has("b1")).toBe(false);
   });
 });
 
