@@ -19,6 +19,10 @@ jest.mock("../../db/prisma", () => ({
     viewerChannelLifetimeStats: {
       findMany: jest.fn(),
     },
+    systemSetting: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+    },
   },
 }));
 
@@ -91,6 +95,12 @@ describe("update-lifetime-stats.job", () => {
     ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
     ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
+    // 第 6 輪審查 WS：預設檢查點在 24 小時前（正常日，不觸發 backfill 查詢）。
+    // 不可預設缺失：缺失會回看 4 天發 backfill 查詢，弄壞斷言 findMany 次數的測試。
+    ((prisma as any).systemSetting.findUnique as jest.Mock).mockResolvedValue({
+      value: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    });
+    ((prisma as any).systemSetting.upsert as jest.Mock).mockResolvedValue({});
 
     // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
     // as clearAllMocks resets call history but not implementations from jest.mock factory
@@ -639,6 +649,327 @@ describe("update-lifetime-stats.job", () => {
         expect.stringContaining("摘要刷新本批 1/2")
       );
       expect(logger.error).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 完成檢查點（review-r6-WS）
+  // -------------------------------------------------------------------------
+  describe("completion checkpoint (review-r6-WS)", () => {
+    const START = new Date("2026-12-25T02:00:00.000Z");
+    const HOUR = 60 * 60 * 1000;
+    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
+    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
+
+    function setCheckpoint(value: string | null) {
+      jest.setSystemTime(START);
+      findUnique().mockResolvedValue(value === null ? null : { value });
+    }
+
+    it("normal checkpoint (24h ago): no backfill query, advances to run start", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+
+      await run(false);
+
+      expect(dailyFindMany()).toHaveBeenCalledTimes(1);
+      expect(dailyFindMany().mock.calls[0][0].where.updatedAt).toEqual({
+        gte: new Date(START.getTime() - 26 * HOUR),
+      });
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(upsert()).toHaveBeenCalledWith({
+        where: { key: "lifetime_stats_processed_before" },
+        create: { key: "lifetime_stats_processed_before", value: START.toISOString() },
+        update: { value: START.toISOString() },
+      });
+    });
+
+    it("missed run (checkpoint 48h ago): backfills [checkpoint-1h, freshFrom)", async () => {
+      setCheckpoint(new Date(START.getTime() - 48 * HOUR).toISOString());
+      dailyFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockResolvedValueOnce([{ id: "2", viewerId: "v-old", channelId: "ch-old" }]); // backfill
+
+      await run(false);
+
+      expect(dailyFindMany()).toHaveBeenCalledTimes(2);
+      expect(dailyFindMany().mock.calls[1][0].where.updatedAt).toEqual({
+        gte: new Date(START.getTime() - 49 * HOUR),
+        lt: new Date(START.getTime() - 26 * HOUR),
+      });
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-old", "ch-old", {
+        preventDecreases: true,
+      });
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("missing checkpoint: looks back the full 4 days", async () => {
+      setCheckpoint(null);
+
+      await run(false);
+
+      expect(dailyFindMany().mock.calls[1][0].where.updatedAt).toEqual({
+        gte: new Date(START.getTime() - 4 * 24 * HOUR),
+        lt: new Date(START.getTime() - 26 * HOUR),
+      });
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["corrupt", "not-a-date"],
+      ["future", new Date(START.getTime() + HOUR).toISOString()],
+    ])("%s checkpoint: looks back 4 days and is overwritten on success", async (_label, value) => {
+      setCheckpoint(value);
+
+      await run(false);
+
+      expect(dailyFindMany().mock.calls[1][0].where.updatedAt.gte).toEqual(
+        new Date(START.getTime() - 4 * 24 * HOUR)
+      );
+      expect(upsert()).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { value: START.toISOString() } })
+      );
+    });
+
+    it("missing checkpoint + failed first run: next run still looks back 4 days", async () => {
+      setCheckpoint(null);
+      dailyFindMany()
+        .mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]) // run1 fresh
+        .mockResolvedValueOnce([]) // run1 backfill
+        .mockResolvedValueOnce([]) // run2 fresh
+        .mockResolvedValueOnce([]); // run2 backfill
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+        new Error("DB error")
+      );
+
+      await run(false);
+      expect(upsert()).not.toHaveBeenCalled();
+
+      jest.setSystemTime(new Date(START.getTime() + 24 * HOUR));
+      await run(false);
+
+      // 第二輪 backfill 起點仍是滿 4 天回看，沒有把第一輪失敗區間蓋掉
+      expect(dailyFindMany().mock.calls[3][0].where.updatedAt.gte).toEqual(
+        new Date(START.getTime() + 24 * HOUR - 4 * 24 * HOUR)
+      );
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("checkpoint older than 4 days: lookback capped, gap warned, still advances", async () => {
+      setCheckpoint(new Date(START.getTime() - 10 * 24 * HOUR).toISOString());
+
+      await run(false);
+
+      expect(dailyFindMany().mock.calls[1][0].where.updatedAt.gte).toEqual(
+        new Date(START.getTime() - 4 * 24 * HOUR)
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining(
+          `缺口 ${new Date(START.getTime() - 10 * 24 * HOUR - HOUR).toISOString()} ~ ` +
+            `${new Date(START.getTime() - 4 * 24 * HOUR).toISOString()}`
+        )
+      );
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("fresh pair failure blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+        new Error("DB error")
+      );
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("檢查點不推進（fresh 配對失敗 1 組）")
+      );
+    });
+
+    it("backfill pair failure blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 48 * HOUR).toISOString());
+      dailyFindMany()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "2", viewerId: "v-old", channelId: "ch-old" }]);
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+        new Error("DB error")
+      );
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("backfill 配對失敗 1 組")
+      );
+    });
+
+    it("fresh collection timeout (zero targets) blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockImplementationOnce(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+        return [];
+      });
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("fresh 收集逾時截斷")
+      );
+    });
+
+    it("fresh processing timeout blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+      });
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("fresh 處理逾時截斷")
+      );
+    });
+
+    it("backfill stops at the 40% budget and stale still runs", async () => {
+      setCheckpoint(new Date(START.getTime() - 48 * HOUR).toISOString());
+      dailyFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockImplementationOnce(async () => {
+          // 推過 backfill 的 40% 預算（8 分鐘），未過 stale 的 60%（12 分鐘）
+          jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
+          return [{ id: "2", viewerId: "v-old", channelId: "ch-old" }];
+        });
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+        { viewerId: "v-stale", channelId: "ch-stale" },
+      ]);
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalledWith(
+        "v-old",
+        "ch-old",
+        expect.anything()
+      );
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-stale", "ch-stale", {
+        preventDecreases: true,
+      });
+      expect(upsert()).not.toHaveBeenCalled();
+    });
+
+    it("changed-channel ranking failure blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockRejectedValueOnce(
+        new Error("ranking boom")
+      );
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("changed 頻道排名失敗 1 個")
+      );
+    });
+
+    it("changed-channel ranking timeout truncation blocks advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockImplementation(
+        async () => {
+          jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+        }
+      );
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("changed 頻道排名逾時截斷")
+      );
+    });
+
+    it("stale-only ranking failure does not block advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+        { viewerId: "v-stale", channelId: "ch-stale" },
+      ]);
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockRejectedValueOnce(
+        new Error("ranking boom")
+      );
+
+      await run(false);
+
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("stale collection error does not skip ranking or block advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+      ((prisma as any).$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("stale boom"));
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.updatePercentileRankings).toHaveBeenCalledWith("ch1");
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("summary refresh failure does not block advancement", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+      (refreshViewerChannelSummaryForViewer as jest.Mock).mockRejectedValueOnce(
+        new Error("summary boom")
+      );
+
+      await run(false);
+
+      expect(queueViewerSummaryRefresh).toHaveBeenCalledWith("v1");
+      expect(upsert()).toHaveBeenCalledTimes(1);
+    });
+
+    it("checkpoint read failure: fresh only, no backfill, no advancement", async () => {
+      jest.setSystemTime(START);
+      findUnique().mockRejectedValueOnce(new Error("DB down"));
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+      expect(dailyFindMany()).toHaveBeenCalledTimes(1);
+      expect(upsert()).not.toHaveBeenCalled();
+    });
+
+    it("checkpoint write failure does not fail the job", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      upsert().mockRejectedValueOnce(new Error("DB down"));
+
+      await expect(run(false)).resolves.toBeUndefined();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("檢查點寫入失敗"),
+        expect.any(Error)
+      );
+    });
+
+    it("full update does not touch the checkpoint", async () => {
+      jest.setSystemTime(START);
+
+      await run(true);
+
+      expect(findUnique()).not.toHaveBeenCalled();
+      expect(upsert()).not.toHaveBeenCalled();
     });
   });
 });
