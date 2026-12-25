@@ -419,6 +419,77 @@ describe("httpClient", () => {
     expect(res.status).toBe(401);
   });
 
+  // ABR（ABM 殘餘）：fetchWithRefresh 預設逾時，blob 下載卡住不再
+  // 讓按鈕永遠停用；同一 signal 貫穿首打與 refresh 後重打。
+  it("fetchWithRefresh adds a 60s timeout signal when caller passes none (ABR)", async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+    try {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+      mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+      mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
+
+      const init: RequestInit = { credentials: "include" };
+      const res = await fetchWithRefresh("/secure", init);
+
+      expect(res.status).toBe(200);
+      // 60 秒預設逾時只建一次（ensureSession 自身 10 秒另計）
+      expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      const firstSignal = (mockFetch.mock.calls[0][1] as RequestInit).signal;
+      const retrySignal = (mockFetch.mock.calls[2][1] as RequestInit).signal;
+      expect(firstSignal).toBeInstanceOf(AbortSignal);
+      expect(retrySignal).toBe(firstSignal);
+      // 不改動呼叫端的 init
+      expect(init).toEqual({ credentials: "include" });
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("fetchWithRefresh keeps caller signal as-is without adding timeout (ABR)", async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+    try {
+      const controller = new AbortController();
+      mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
+
+      await fetchWithRefresh("/secure", { signal: controller.signal });
+
+      expect(timeoutSpy).not.toHaveBeenCalledWith(60_000);
+      expect((mockFetch.mock.calls[0][1] as RequestInit).signal).toBe(controller.signal);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("fetchWithRefresh retry rejects when timeout expires during refresh (ABR)", async () => {
+    const controller = new AbortController();
+    const timeoutSpy = jest
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms: number) =>
+        ms === 60_000 ? controller.signal : new AbortController().signal
+      );
+    try {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+      // refresh 期間預算到期：ensureSession 不受此 signal 控制、
+      // 照常完成，重打帶已 abort 的 signal 立即 reject 不掛住
+      mockFetch.mockImplementationOnce(async () => {
+        controller.abort(new DOMException("timed out", "TimeoutError"));
+        return jsonResponse({ message: "refreshed" }, 200);
+      });
+      mockFetch.mockImplementationOnce(async (_input, init) => {
+        if ((init as RequestInit).signal?.aborted) {
+          throw (init as RequestInit).signal?.reason;
+        }
+        return jsonResponse({ ok: true }, 200);
+      });
+
+      await expect(fetchWithRefresh("/secure")).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
     mockFetch.mockImplementation(async (input) => {
       if (String(input).includes("/api/auth/refresh")) {

@@ -73,9 +73,10 @@ describe("revenue api", () => {
     const blob = new Blob(["csv"]);
     mockFetchWithRefresh.mockResolvedValueOnce({ ok: true, blob: async () => blob });
     await expect(exportRevenue("csv", 30)).resolves.toBe(blob);
+    // ABR：自帶 60 秒逾時 signal（逾時轉 RequestTimeoutError 用）
     expect(mockFetchWithRefresh).toHaveBeenCalledWith(
       "/api/streamer/revenue/export?format=csv&days=30",
-      { credentials: "include" }
+      { credentials: "include", signal: expect.any(AbortSignal) }
     );
 
     // VV（ERR-4）：失敗改丟帶 status/code 的 HttpClientError 供在地化
@@ -89,6 +90,78 @@ describe("revenue api", () => {
       name: "HttpClientError",
       status: 403,
       code: "TWITCH_REAUTH_REQUIRED",
+    });
+  });
+
+  // ABR（ABM 殘餘）：匯出逾時轉 RequestTimeoutError，toast 才對應
+  // timeout 文案而非 generic；fetch 與 blob 兩階段都要轉。
+  describe("exportRevenue timeout (ABR)", () => {
+    const withControlledSignal = async (run: (controller: AbortController) => Promise<void>) => {
+      const controller = new AbortController();
+      const timeoutSpy = jest.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+        expect(ms).toBe(60_000);
+        return controller.signal;
+      });
+      try {
+        await run(controller);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    };
+
+    it("converts a fetch-stage timeout to RequestTimeoutError", async () => {
+      await withControlledSignal(async (controller) => {
+        mockFetchWithRefresh.mockImplementationOnce(async () => {
+          controller.abort(new DOMException("timed out", "TimeoutError"));
+          throw controller.signal.reason;
+        });
+        await expect(exportRevenue("csv", 30)).rejects.toMatchObject({
+          name: "RequestTimeoutError",
+          code: "REQUEST_TIMEOUT",
+        });
+      });
+    });
+
+    it("converts a blob-stage timeout to RequestTimeoutError", async () => {
+      await withControlledSignal(async (controller) => {
+        mockFetchWithRefresh.mockResolvedValueOnce({
+          ok: true,
+          blob: async () => {
+            controller.abort(new DOMException("timed out", "TimeoutError"));
+            throw controller.signal.reason;
+          },
+        });
+        await expect(exportRevenue("pdf", 7)).rejects.toMatchObject({
+          name: "RequestTimeoutError",
+          code: "REQUEST_TIMEOUT",
+        });
+      });
+    });
+
+    it("does not mask an HTTP error response when the signal expires after it", async () => {
+      await withControlledSignal(async (controller) => {
+        mockFetchWithRefresh.mockResolvedValueOnce({
+          ok: false,
+          status: 504,
+          json: async () => {
+            controller.abort(new DOMException("timed out", "TimeoutError"));
+            return { error: "Query timeout", code: "QUERY_TIMEOUT" };
+          },
+          blob: async () => new Blob(["x"]),
+        });
+        await expect(exportRevenue("csv", 30)).rejects.toMatchObject({
+          name: "HttpClientError",
+          status: 504,
+          code: "QUERY_TIMEOUT",
+        });
+      });
+    });
+
+    it("rethrows non-timeout network errors unchanged", async () => {
+      await withControlledSignal(async () => {
+        mockFetchWithRefresh.mockRejectedValueOnce(new TypeError("fetch failed"));
+        await expect(exportRevenue("csv", 30)).rejects.toBeInstanceOf(TypeError);
+      });
     });
   });
 

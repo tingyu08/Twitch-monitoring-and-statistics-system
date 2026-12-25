@@ -961,6 +961,7 @@ describe("settings.dataManagement status message keys", () => {
     "exportFailed",
     "exportDownloadFailed",
     "exportUnavailable",
+    "exportSessionExpired",
     "exportStillProcessing",
     "deleteRequested",
     "deleteRequestFailed",

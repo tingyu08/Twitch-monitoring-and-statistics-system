@@ -369,6 +369,7 @@
       "exportFailed": "Export failed. Please try again later.",
       "exportDownloadFailed": "Download failed. Please try again later.",
       "exportUnavailable": "This export is no longer available. Please export again.",
+      "exportSessionExpired": "Your session has expired. Please log in again and retry.",
       "exportStillProcessing": "Export is still processing. Please try again later.",
       "deleteRequested": "Deletion request created. You can cancel it within 7 days.",
       "deleteRequestFailed": "Failed to request deletion. Please try again later.",

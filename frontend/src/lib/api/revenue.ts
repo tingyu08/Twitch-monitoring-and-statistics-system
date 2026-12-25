@@ -1,6 +1,12 @@
 import { getApiUrl } from "./getApiUrl";
 import type { components } from "./openapi-types";
-import { fetchWithRefresh, httpClient, HttpClientError, resolveErrorMessage } from "./httpClient";
+import {
+  fetchWithRefresh,
+  httpClient,
+  HttpClientError,
+  RequestTimeoutError,
+  resolveErrorMessage,
+} from "./httpClient";
 import { isRecord, isRecordArray, optionalBoolean, optionalNumber } from "./response-guards";
 
 /**
@@ -17,6 +23,8 @@ import { isRecord, isRecordArray, optionalBoolean, optionalNumber } from "./resp
  */
 const REVENUE_QUERY_TIMEOUT_MS = 30_000;
 const REVENUE_SYNC_TIMEOUT_MS = 70_000;
+// ABR：匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）
+const REVENUE_EXPORT_TIMEOUT_MS = 60_000;
 
 /** 收益 query key；同步成功後以 ["streamer", "revenue"] 前綴失效重抓。 */
 export const revenueKeys = {
@@ -131,24 +139,43 @@ export function syncRevenue(): Promise<unknown> {
   });
 }
 
-/** 匯出報表檔案（blob 下載，不走 httpClient 的 JSON 解析）。 */
+/**
+ * 匯出報表檔案（blob 下載，不走 httpClient 的 JSON 解析）。
+ * ABR：自帶逾時 signal 而不用 fetchWithRefresh 預設逾時——逾時
+ * reject 的 DOMException（數字 code 23、無 status）經
+ * useApiErrorMessage 會落 generic 而非 timeout 文案，須在此轉
+ * RequestTimeoutError；blob 在 fetchWithRefresh 回傳後才讀，
+ * 轉換要包住整段（含 res.blob()），不能只包 fetch 階段。
+ * 以 signal.aborted 判斷逾時、不看 error.name（讀 blob 中斷
+ * 各瀏覽器丟 TimeoutError/AbortError 不一）。
+ */
 export async function exportRevenue(format: "csv" | "pdf", days: number): Promise<Blob> {
-  const res = await fetchWithRefresh(
-    getApiUrl(`/api/streamer/revenue/export?format=${format}&days=${days}`),
-    { credentials: "include" }
-  );
-  if (!res.ok) {
-    // VV（ERR-4）：原丟 plain Error("Export failed") 遺失 status/code，
-    // 頁面 toast 只能顯示英文。改帶 HttpClientError 供在地化對應。
-    const data: unknown =
-      typeof res.json === "function" ? await res.json().catch(() => null) : null;
-    const code =
-      data && typeof data === "object" && typeof (data as { code?: unknown }).code === "string"
-        ? (data as { code: string }).code
-        : undefined;
-    throw new HttpClientError(resolveErrorMessage(data, res.status), res.status, undefined, {
-      code,
-    });
+  const signal = AbortSignal.timeout(REVENUE_EXPORT_TIMEOUT_MS);
+  try {
+    const res = await fetchWithRefresh(
+      getApiUrl(`/api/streamer/revenue/export?format=${format}&days=${days}`),
+      { credentials: "include", signal }
+    );
+    if (!res.ok) {
+      // VV（ERR-4）：原丟 plain Error("Export failed") 遺失 status/code，
+      // 頁面 toast 只能顯示英文。改帶 HttpClientError 供在地化對應。
+      const data: unknown =
+        typeof res.json === "function" ? await res.json().catch(() => null) : null;
+      const code =
+        data && typeof data === "object" && typeof (data as { code?: unknown }).code === "string"
+          ? (data as { code: string }).code
+          : undefined;
+      throw new HttpClientError(resolveErrorMessage(data, res.status), res.status, undefined, {
+        code,
+      });
+    }
+    return await res.blob();
+  } catch (error) {
+    // 已拿到 HTTP 錯誤回應（HttpClientError）不被逾時蓋掉：
+    // signal 可能在讀錯誤 body 期間到期，status/code 仍是真因。
+    if (signal.aborted && !(error instanceof HttpClientError)) {
+      throw new RequestTimeoutError();
+    }
+    throw error;
   }
-  return res.blob();
 }

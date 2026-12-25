@@ -262,11 +262,29 @@ export function __resetSessionRefreshForTesting(): void {
 }
 
 /**
+ * ABR（ABM 殘餘）：fetchWithRefresh 預設逾時。呼叫端多為 blob 下載
+ * （viewer 匯出 zip、收益匯出），後端收益 PDF 資料查詢上限 25 秒
+ * 再串流產生，60 秒涵蓋產生+傳輸（比照收益同步 70 秒量級）；
+ * 無逾時時請求卡住會讓下載按鈕永遠停用（ABM 防連點後更明顯）。
+ */
+export const FETCH_WITH_REFRESH_TIMEOUT_MS = 60_000;
+
+/**
  * 直接用 fetch 的呼叫端共用入口：401 時 refresh 一次再重試原請求一次。
  * body 必須可重送（字串 / FormData / undefined；目前呼叫端皆是 JSON 字串）。
+ *
+ * ABR：init 未帶 signal 時補預設逾時，同一 signal 貫穿首打、refresh
+ * 後重打與呼叫端後續 res.blob() 讀取（總預算 60 秒；ensureSession
+ * 自身 10 秒逾時不受此 signal 控制，refresh 期間到期會等它結束、
+ * 重打立即 reject，實際上限約 70 秒）。呼叫端自帶 signal 者原樣
+ * 使用、不另加逾時——自帶 signal 就要自負逾時（如 bootstrap 自帶
+ * 15 秒；只傳取消用 signal 的新呼叫端會失去預設逾時，須自行合併）。
  */
 export async function fetchWithRefresh(input: string, init: RequestInit = {}): Promise<Response> {
-  const response = await fetch(input, init);
+  const requestInit: RequestInit = init.signal
+    ? init
+    : { ...init, signal: AbortSignal.timeout(FETCH_WITH_REFRESH_TIMEOUT_MS) };
+  const response = await fetch(input, requestInit);
   if (response.status !== 401 || !isRefreshEligible(input)) {
     return response;
   }
@@ -294,7 +312,7 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
       }
     );
   }
-  return fetch(input, init);
+  return fetch(input, requestInit);
 }
 
 // AAJ（ZV 殘餘）：httpClient complexity 51 拆分。以下子函式皆為原

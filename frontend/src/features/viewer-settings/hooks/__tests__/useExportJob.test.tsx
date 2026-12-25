@@ -823,3 +823,187 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     expect(messages).toEqual([COMPLETED, null, COMPLETED, null]);
   });
 });
+
+// ABR（ABM 殘餘）：下載 401/403 文案分流、handleExport 防重入。
+describe("useExportJob download auth copy / export re-entry (ABR)", () => {
+  const create = () => createExportJob as jest.Mock;
+  const poll = () => getExportJobStatus as jest.Mock;
+  const download = () => fetchWithRefresh as jest.Mock;
+  const SESSION_EXPIRED = {
+    type: "error",
+    text: "settings.dataManagement.exportSessionExpired",
+  };
+  const advance = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const finish = (done: Promise<void>) =>
+    act(async () => {
+      await done;
+    });
+  const completedExport = async (result: { current: ReturnType<typeof useExportJob> }) => {
+    create().mockResolvedValue({ jobId: "job-1", status: "completed" });
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.handleExport();
+    });
+    await finish(done);
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    download().mockReset();
+    window.URL.createObjectURL = jest.fn(() => "blob:mock");
+    window.URL.revokeObjectURL = jest.fn();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("download 401 shows session-expired copy, keeps the job, retry can succeed", async () => {
+    download().mockResolvedValueOnce({ ok: false, status: 401, blob: jest.fn() });
+    const { result, messages } = setup();
+    await completedExport(result);
+
+    await act(async () => {
+      await result.current.handleDownload();
+    });
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([COMPLETED, null, SESSION_EXPIRED]);
+
+    // 重新登入後同 jobId 直接重試下載成功
+    download().mockResolvedValueOnce({ ok: true, blob: async () => new Blob(["x"]) });
+    await act(async () => {
+      await result.current.handleDownload();
+    });
+    expect(download()).toHaveBeenLastCalledWith("/api/viewer/privacy/export/job-1/download", {
+      credentials: "include",
+    });
+    expect(result.current.isDownloading).toBe(false);
+  });
+
+  it("download 403 clears the job with export-unavailable copy", async () => {
+    download().mockResolvedValueOnce({ ok: false, status: 403, blob: jest.fn() });
+    const { result, messages } = setup();
+    await completedExport(result);
+
+    await act(async () => {
+      await result.current.handleDownload();
+    });
+    expect(result.current.exportStatus).toEqual({ isExporting: false });
+    expect(messages).toEqual([COMPLETED, null, EXPORT_UNAVAILABLE]);
+  });
+
+  it.each([429, 503])(
+    "download %i (synthetic refresh failure) keeps download-failed copy and the job",
+    async (status) => {
+      download().mockResolvedValueOnce({ ok: false, status, blob: jest.fn() });
+      const { result, messages } = setup();
+      await completedExport(result);
+
+      await act(async () => {
+        await result.current.handleDownload();
+      });
+      expect(result.current.exportStatus).toEqual({
+        isExporting: false,
+        jobId: "job-1",
+        downloadReady: true,
+      });
+      expect(messages).toEqual([COMPLETED, null, DOWNLOAD_FAILED]);
+    }
+  );
+
+  it("export POST 401 shows session-expired copy instead of export-failed", async () => {
+    create().mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    const { result, messages } = setup();
+
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.handleExport();
+    });
+    await finish(done);
+    expect(result.current.exportStatus).toEqual({ isExporting: false });
+    expect(messages).toEqual([SESSION_EXPIRED]);
+  });
+
+  it("ignores repeated export calls in the same tick (single POST)", async () => {
+    let resolveCreate!: (value: unknown) => void;
+    create().mockImplementation(() => new Promise((resolve) => (resolveCreate = resolve)));
+    const { result, messages } = setup();
+
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.handleExport();
+      void result.current.handleExport();
+      void result.current.handleExport();
+    });
+    await advance(0); // mutateAsync 非同步啟動
+    expect(create()).toHaveBeenCalledTimes(1);
+
+    resolveCreate({ jobId: "job-1", status: "completed" });
+    await finish(first);
+    expect(messages).toEqual([COMPLETED]);
+
+    // 完成後可再匯出（ref 已放開）
+    create().mockResolvedValue({ jobId: "job-2", status: "completed" });
+    let second!: Promise<void>;
+    act(() => {
+      second = result.current.handleExport();
+    });
+    await finish(second);
+    expect(create()).toHaveBeenCalledTimes(2);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-2",
+      downloadReady: true,
+    });
+  });
+
+  it("ignores export calls while polling, allows retry after failure", async () => {
+    create().mockResolvedValue({ jobId: "job-1", status: "processing" });
+    poll().mockResolvedValue({ job: { status: "processing", downloadReady: false } });
+    const { result } = setup();
+
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.handleExport();
+    });
+    await advance(0); // POST 完成、進入輪詢
+    expect(result.current.exportStatus.isExporting).toBe(true);
+    act(() => {
+      void result.current.handleExport();
+    });
+    expect(create()).toHaveBeenCalledTimes(1);
+
+    poll().mockResolvedValue({ job: { status: "completed", downloadReady: true } });
+    await advance(2000);
+    await finish(first);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: true,
+    });
+
+    // POST 失敗後 ref 放開、可重試
+    create().mockRejectedValueOnce(new Error("boom"));
+    let failed!: Promise<void>;
+    act(() => {
+      failed = result.current.handleExport();
+    });
+    await finish(failed);
+    create().mockResolvedValue({ jobId: "job-3", status: "completed" });
+    let retry!: Promise<void>;
+    act(() => {
+      retry = result.current.handleExport();
+    });
+    await finish(retry);
+    expect(create()).toHaveBeenCalledTimes(3);
+    expect(result.current.exportStatus.jobId).toBe("job-3");
+  });
+});

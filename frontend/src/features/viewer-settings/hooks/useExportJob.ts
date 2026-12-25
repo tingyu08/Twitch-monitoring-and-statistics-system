@@ -98,6 +98,12 @@ export function useExportJob(setMessage: SetSettingsMessage) {
   // 取消點全拆——舊 timer 到期只清自己那則，不再需要取消。
   // 下載防重入：ref 同步擋同 tick 連點/舊 closure，state 停用按鈕。
   const downloadingRef = useRef(false);
+  // ABR：匯出建立防重入（hook 層防禦）。按鈕 disabled 靠 isExporting
+  // state，真人連點多半已被擋；同 tick 程式化呼叫/舊 closure 仍可
+  // 重入，兩次各 POST（後端 advisory lock 回同 job、不重複建）但
+  // 各自輪詢+送訊息競態。與 downloadingRef 互不干擾：下載 pending
+  // 期間仍可開始新匯出（ABM 晚回守衛靠 generation）。
+  const exportingRef = useRef(false);
   const [isDownloading, setIsDownloading] = useState(false);
   // 匯出世代：下載 pending 期間若開始新匯出，舊下載晚回的失敗
   // 不得清掉新匯出狀態或覆寫其訊息。
@@ -113,6 +119,18 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 請求資料匯出
   const handleExport = async () => {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    try {
+      await runExport();
+    } finally {
+      // ABR：runExport 尾端 setExportStatus(isExporting:false) 到 return
+      // 之間無 await，ref 在按鈕重新可按前放開；勿在該段插入 await。
+      exportingRef.current = false;
+    }
+  };
+
+  const runExport = async () => {
     exportGenerationRef.current += 1;
     setExportStatus({ isExporting: true });
     let tailMessage: SettingsMessage | null = null;
@@ -146,7 +164,17 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       // 建立 job（POST）失敗：尚無 jobId 可保留
       if (unmountedRef.current) return;
       setExportStatus({ isExporting: false });
-      tailMessage = { type: "error", text: t("settings.dataManagement.exportFailed") };
+      // ABR：401 是 refresh 也救不回的登入失效（httpClient 已試過
+      // refresh），「稍後再試」誤導，比照下載 401 用登入失效文案。
+      const status = (error as { status?: unknown } | null)?.status;
+      tailMessage = {
+        type: "error",
+        text: t(
+          status === 401
+            ? "settings.dataManagement.exportSessionExpired"
+            : "settings.dataManagement.exportFailed"
+        ),
+      };
       setMessage(tailMessage);
     }
     if (unmountedRef.current) return;
@@ -162,6 +190,12 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     const generation = exportGenerationRef.current;
     // 404/410：檔案已失效（後端遺失先標 expired 回 404、之後回 410，
     // 兩者使用者要做的都是重新匯出）合併一則；其餘失敗可重試下載。
+    // ABR：401（refresh unauthorized 回原 401、或重打仍 401）是登入
+    // 失效，「稍後再試」誤導，改登入失效文案且保留 job（另一分頁
+    // 同帳號重新登入後可直接重試；同分頁重登入後重新匯出，後端回
+    // 既有 completed job 無損失）。403 併入 exportUnavailable+清
+    // 狀態：角色不符到不了此端點（streamer 含 viewer 權限），只剩
+    // job 非本人（他分頁換帳號的短窗），動作同為重新匯出、不另開 key。
     let failureKey = "settings.dataManagement.exportDownloadFailed";
     let clearStatusOnFailure = false;
     setMessage(null); // 清掉舊失敗訊息
@@ -170,7 +204,9 @@ export function useExportJob(setMessage: SetSettingsMessage) {
         credentials: "include",
       });
       if (!res.ok) {
-        if (res.status === 404 || res.status === 410) {
+        if (res.status === 401) {
+          failureKey = "settings.dataManagement.exportSessionExpired";
+        } else if (res.status === 403 || res.status === 404 || res.status === 410) {
           failureKey = "settings.dataManagement.exportUnavailable";
           clearStatusOnFailure = true;
         }
