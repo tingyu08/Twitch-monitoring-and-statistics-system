@@ -2003,7 +2003,20 @@ components:
     FollowedChannel:
       type: object
       required:
-        [id, channelName, displayName, avatarUrl, category, isLive, viewerCount, streamStartedAt, followedAt, tags, lastWatched, totalWatchMinutes, messageCount, isExternal]
+        - id
+        - channelName
+        - displayName
+        - avatarUrl
+        - category
+        - isLive
+        - viewerCount
+        - streamStartedAt
+        - followedAt
+        - tags
+        - lastWatched
+        - totalWatchMinutes
+        - messageCount
+        - isExternal
       properties:
         id:
           type: string
@@ -2341,7 +2354,15 @@ components:
         coolingPeriodDays: { type: integer }
     ChannelInfo:
       type: object
-      required: [id, name, displayName, avatarUrl, isLive, totalWatchHours, totalMessages, lastWatched]
+      required:
+        - id
+        - name
+        - displayName
+        - avatarUrl
+        - isLive
+        - totalWatchHours
+        - totalMessages
+        - lastWatched
       properties:
         id: { type: string }
         name: { type: string }
@@ -2353,7 +2374,14 @@ components:
         lastWatched: { type: string, description: 無資料時為空字串 }
     ViewerStatsSummary:
       type: object
-      required: [totalWatchHours, totalMessages, totalEmotes, sessionCount, averageWatchMinutesPerDay, firstWatchDate, lastWatchDate]
+      required:
+        - totalWatchHours
+        - totalMessages
+        - totalEmotes
+        - sessionCount
+        - averageWatchMinutesPerDay
+        - firstWatchDate
+        - lastWatchDate
       properties:
         totalWatchHours: { type: number }
         totalMessages: { type: integer }
@@ -2367,7 +2395,12 @@ components:
     # lastMessageAt/mostActiveDate 實際為 YYYY-MM-DD（原 date-time 為漂移）。
     MessageStatsSummary:
       type: object
-      required: [totalMessages, avgMessagesPerStream, mostActiveDate, mostActiveDateCount, lastMessageAt]
+      required:
+        - totalMessages
+        - avgMessagesPerStream
+        - mostActiveDate
+        - mostActiveDateCount
+        - lastMessageAt
       properties:
         totalMessages: { type: integer }
         avgMessagesPerStream: { type: number }
@@ -2427,7 +2460,9 @@ components:
       required: [date, title, avgViewers, peakViewers, durationHours, category]
       properties:
         sessionId: { type: string }
-        date: { type: string, description: channel-detail 為完整 ISO 時間、公開 viewer-trends 僅 YYYY-MM-DD }
+        date:
+          type: string
+          description: channel-detail 為完整 ISO 時間、公開 viewer-trends 僅 YYYY-MM-DD
         title: { type: string }
         avgViewers: { type: number }
         peakViewers: { type: number }
@@ -2540,7 +2575,11 @@ components:
     StreamerSummary:
       type: object
       required:
-        [range, totalStreamHours, totalStreamSessions, avgStreamDurationMinutes, isEstimated]
+        - range
+        - totalStreamHours
+        - totalStreamSessions
+        - avgStreamDurationMinutes
+        - isEstimated
       properties:
         range: { type: string, enum: [7d, 30d, 90d] }
         totalStreamHours: { type: number }

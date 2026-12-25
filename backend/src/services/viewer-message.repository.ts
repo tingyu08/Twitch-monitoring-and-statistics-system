@@ -125,9 +125,7 @@ interface BufferedMessage {
 }
 
 type ViewerLookupResult =
-  | { kind: "found"; viewerId: string }
-  | { kind: "skip" }
-  | { kind: "unknown" };
+  { kind: "found"; viewerId: string } | { kind: "skip" } | { kind: "unknown" };
 
 // WH（PERF-3）：微批次 lookup 的單一 id 條目。epoch 在派送（呼叫 findMany）
 // 當下同步記錄、不可由各 waiter 進佇列時各自記：查詢進行中同意/失效後才
@@ -815,10 +813,7 @@ export class ViewerMessageRepository {
     }
     this.viewerLookupQueue.push(entry);
 
-    if (
-      this.shuttingDown ||
-      this.viewerLookupQueue.length >= VIEWER_LOOKUP_BATCH_IMMEDIATE_SIZE
-    ) {
+    if (this.shuttingDown || this.viewerLookupQueue.length >= VIEWER_LOOKUP_BATCH_IMMEDIATE_SIZE) {
       this.dispatchViewerLookupBatches();
     } else {
       this.scheduleViewerLookupDispatch();

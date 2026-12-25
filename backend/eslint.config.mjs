@@ -55,8 +55,7 @@ const errorCodeSelectors = [
       "Property[key.name='message'] > ObjectExpression" +
       ":has(> Property[key.name='error'])" +
       ":not(:has(> Property[key.name='code']))",
-    message:
-      "第 6 輪審查 WX：限流 message { error } 必須帶 code，請改用 rateLimitBody()。",
+    message: "第 6 輪審查 WX：限流 message { error } 必須帶 code，請改用 rateLimitBody()。",
   },
 ];
 

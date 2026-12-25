@@ -27,9 +27,7 @@ describe("useGameSearch (VX)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    (searchStreamGames as jest.Mock).mockResolvedValue([
-      { id: "1", name: "Game", boxArtUrl: "" },
-    ]);
+    (searchStreamGames as jest.Mock).mockResolvedValue([{ id: "1", name: "Game", boxArtUrl: "" }]);
   });
 
   afterEach(() => {

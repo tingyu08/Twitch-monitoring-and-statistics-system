@@ -282,7 +282,10 @@ describe("ViewerMessageStatsController unit", () => {
       select: { id: true },
     });
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({ error: "Channel not found", code: "CHANNEL_NOT_FOUND" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Channel not found",
+      code: "CHANNEL_NOT_FOUND",
+    });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 

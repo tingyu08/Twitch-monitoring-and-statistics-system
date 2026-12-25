@@ -445,9 +445,7 @@ function validateNullValue(
   const constrained = ["type", "properties", "allOf", "oneOf", "anyOf"].some(
     (key) => schema[key] !== undefined
   );
-  return constrained
-    ? [`${at}: 值為 ${value === null ? "null" : "undefined"}，schema 不允許`]
-    : [];
+  return constrained ? [`${at}: 值為 ${value === null ? "null" : "undefined"}，schema 不允許`] : [];
 }
 
 function assertKnownKeywords(schema: Record<string, YamlValue>, at: string): void {

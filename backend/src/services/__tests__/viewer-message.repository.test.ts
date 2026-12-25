@@ -2311,8 +2311,6 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await jest.advanceTimersByTimeAsync(300);
     await savePromise;
     await expect(drainPromise).resolves.toEqual({ dropped: 0 });
-    expect(flushBatch).toHaveBeenCalledWith([
-      expect.objectContaining({ viewerId: "viewer-1" }),
-    ]);
+    expect(flushBatch).toHaveBeenCalledWith([expect.objectContaining({ viewerId: "viewer-1" })]);
   });
 });

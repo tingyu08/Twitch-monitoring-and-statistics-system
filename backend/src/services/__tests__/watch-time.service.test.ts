@@ -140,7 +140,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:10:00.000Z"),
+    ]);
     (upsertSpy as jest.Mock).mockResolvedValue({});
 
     await expect(
@@ -204,7 +207,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
           endedAt: new Date("2026-02-26T12:00:00.000Z"),
         },
       ]);
-      mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
+      mockMessageSegments([
+        new Date("2026-02-26T10:00:00.000Z"),
+        new Date("2026-02-26T10:10:00.000Z"),
+      ]);
       await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
       return (txMock.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
@@ -410,7 +416,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("splits sessions when message gap exceeds post buffer", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T11:00:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T11:00:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -434,7 +443,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T09:20:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T09:05:00.000Z"), new Date("2026-02-26T09:06:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T09:05:00.000Z"),
+      new Date("2026-02-26T09:06:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -470,7 +482,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T09:20:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T09:00:00.000Z"), new Date("2026-02-26T09:40:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T09:00:00.000Z"),
+      new Date("2026-02-26T09:40:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -491,7 +506,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: null,
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T09:00:00.000Z"), new Date("2026-02-26T09:40:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T09:00:00.000Z"),
+      new Date("2026-02-26T09:40:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -522,7 +540,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T15:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T09:30:00.000Z"), new Date("2026-02-26T14:30:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T09:30:00.000Z"),
+      new Date("2026-02-26T14:30:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -544,7 +565,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-27T01:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-27T00:02:00.000Z"), new Date("2026-02-27T00:20:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-27T00:02:00.000Z"),
+      new Date("2026-02-27T00:20:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, nextDay, { allowOverwrite: true });
 
@@ -638,7 +662,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T20:45:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T20:30:00.000Z"), new Date("2026-02-26T20:40:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T20:30:00.000Z"),
+      new Date("2026-02-26T20:40:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -664,7 +691,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T22:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T20:58:00.000Z"), new Date("2026-02-26T21:06:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T20:58:00.000Z"),
+      new Date("2026-02-26T21:06:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -689,7 +719,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:12:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:12:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -703,7 +736,11 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("keeps segments contiguous without overlap at 14- and 15-minute gaps (BM N1)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:14:00.000Z"), new Date("2026-02-26T10:29:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:14:00.000Z"),
+      new Date("2026-02-26T10:29:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -729,7 +766,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:12:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:12:00.000Z"),
+    ]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -750,7 +790,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:10:00.000Z"),
+    ]);
 
     const txMock = setupTxMock();
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
@@ -795,7 +838,10 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:10:00.000Z"),
+    ]);
 
     setupTxMock(false);
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
@@ -835,8 +881,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（含未關閉場），
   // 兩邊秒數必須完全相等（浮點路徑相同，不用近似比對）。
   it("segment accumulation equals per-message accumulation on randomized cases (WH)", () => {
-    const { accumulateWatchTime, accumulateSegment, finalizeAccumulator } =
-      __watchTimeTestables;
+    const { accumulateWatchTime, accumulateSegment, finalizeAccumulator } = __watchTimeTestables;
     // 固定種子 LCG，失敗可重現
     let seed = 20261225;
     const rand = (): number => {
@@ -861,9 +906,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       const sessions = Array.from({ length: sessionCount }, (_, i) => {
         const startedAt = new Date(dayStart.getTime() + (i * 6 + rand() * 3) * 3600_000);
         const endedAt =
-          rand() < 0.25
-            ? null
-            : new Date(startedAt.getTime() + (1 + rand() * 4) * 3600_000);
+          rand() < 0.25 ? null : new Date(startedAt.getTime() + (1 + rand() * 4) * 3600_000);
         return { startedAt, endedAt };
       }).sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
 

@@ -155,13 +155,7 @@ function accumulateSegment(
   dayStart?: Date,
   dayEnd?: Date
 ): WatchTimeAccumulator {
-  const started = accumulateWatchTime(
-    accumulator,
-    segment.firstAt,
-    sessions,
-    dayStart,
-    dayEnd
-  );
+  const started = accumulateWatchTime(accumulator, segment.firstAt, sessions, dayStart, dayEnd);
   return {
     ...started,
     lastMessage: segment.lastAt,
@@ -505,13 +499,7 @@ export async function updateViewerWatchTime(
 
         for (const segment of segments) {
           totalMessages += segment.messageCount;
-          accumulator = accumulateSegment(
-            accumulator,
-            segment,
-            streamSessions,
-            dayStart,
-            dayEnd
-          );
+          accumulator = accumulateSegment(accumulator, segment, streamSessions, dayStart, dayEnd);
         }
 
         if (totalMessages === 0) {
