@@ -120,6 +120,28 @@ const errorHelperSelectors = [
 const cacheControlMessage =
   "第 6 輪審查 YC：NO_STORE Cache-Control 請 import lib/server/cache-control.ts 的 " +
   "NO_STORE_CACHE_CONTROL，不要再抄一份字面量。";
+// 第 6 輪審查 ABQ：next/dynamic 一律要寫 loading fallback（可為
+// () => null，fixed overlay/dialog 類明寫鎖意圖），避免 chunk 到達前
+// 容器高度 0 的 CLS、也防日後新增 dynamic 漏寫。兩條：完全沒給
+// options、給了 options 但無 loading 欄位（:has(> A > B) 兩層鏈
+// 不生效，改以 options 物件為錨）。守不到：dynamic 改名 import、
+// options 用 spread/computed key 組裝（後者無 loading 欄位仍會紅，
+// 屬刻意要求明寫）、引號 key "loading"（會誤紅，改無引號即可）。
+const dynamicLoadingMessage =
+  "第 6 輪審查 ABQ：next/dynamic 必須寫 loading fallback（高度對齊" +
+  "圖表首次 render 避免 CLS；fixed overlay/dialog 類明寫 () => null）。";
+const dynamicLoadingSelectors = [
+  {
+    selector: "CallExpression[callee.name='dynamic'][arguments.length=1]",
+    message: dynamicLoadingMessage,
+  },
+  {
+    selector:
+      "CallExpression[callee.name='dynamic'] > ObjectExpression" +
+      ":not(:has(> Property[key.name='loading']))",
+    message: dynamicLoadingMessage,
+  },
+];
 const cacheControlSelectors = [
   { selector: "Literal[value=/private/i][value=/no-store/i]", message: cacheControlMessage },
   {
@@ -265,6 +287,8 @@ const eslintConfig = [
         },
         // YC：src 全域 NO_STORE 副本守門（見上方說明）
         ...cacheControlSelectors,
+        // ABQ：dynamic loading fallback 守門（見上方說明）
+        ...dynamicLoadingSelectors,
       ],
     },
   },
@@ -284,6 +308,7 @@ const eslintConfig = [
         ...serverErrorCodeSelectors,
         ...errorHelperSelectors,
         ...cacheControlSelectors,
+        ...dynamicLoadingSelectors,
       ],
     },
   },

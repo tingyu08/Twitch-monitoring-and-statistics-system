@@ -215,6 +215,9 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     // Look for heatmap container using data-testid（dynamic chunk 冷編譯慢）
     const heatmapContainer = page.getByTestId("heatmap-chart");
     await expect(heatmapContainer).toBeVisible({ timeout: 30000 });
+    // ABQ：dynamic fallback 有固定高（320）後外層容器在 chunk 到達前
+    // 就可見，只斷言容器會假綠；補斷言真圖表（figure role=img）渲染。
+    await expect(heatmapContainer.getByRole("img")).toBeVisible({ timeout: 30000 });
 
     // HeatmapChart 使用 div 網格,不是 SVG - 檢查標題文字
     await expect(page.getByTestId("heatmap-title")).toBeVisible();
@@ -289,7 +292,11 @@ test.describe("Dashboard Charts and Data Visualization", () => {
 
     await page.goto("/dashboard/streamer");
 
-    await expect(page.locator('[aria-busy="true"]').first()).toBeVisible({ timeout: 10000 });
+    // ABQ：限定 summary 區，避免其他區的載入狀態滿足斷言、掩蓋
+    // summary skeleton 回歸
+    await expect(page.getByTestId("summary-section").locator('[aria-busy="true"]')).toBeVisible({
+      timeout: 10000,
+    });
     await expect(page.getByTestId("summary-section")).toBeVisible({ timeout: 15000 });
   });
 });

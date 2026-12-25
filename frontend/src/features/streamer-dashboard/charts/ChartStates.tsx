@@ -7,12 +7,16 @@ import { useTranslations } from "next-intl";
 
 interface ChartLoadingProps {
   message?: string;
+  // ABQ：dynamic chunk fallback 與資料載入狀態共用此元件，高度須對齊
+  // 圖表首次 render 的高度避免 CLS；預設 300 為多數圖表高度，
+  // 呼叫端以 className 覆寫（可含 theme-card 等卡片外觀）。
+  className?: string;
 }
 
-export function ChartLoading({ message }: ChartLoadingProps) {
+export function ChartLoading({ message, className = "h-[300px]" }: ChartLoadingProps) {
   const t = useTranslations("streamer.charts.states");
   return (
-    <div className="flex items-center justify-center h-[300px]">
+    <div className={`flex items-center justify-center ${className}`}>
       <div className="flex flex-col items-center gap-3">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
         <p className="text-sm text-gray-400">{message || t("loading")}</p>

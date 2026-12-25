@@ -12,26 +12,32 @@ import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
 import type { HttpClientError } from "@/lib/api/httpClient";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { RevenueExportMenu } from "./RevenueExportMenu";
+// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
+// ABQ：fallback 高 h-32（128）對齊三面板 chunk 到達後首次 render 的
+// 內部 py-12 spinner（query 掛載後才開始），不用最終高度的大 min-h
+// ——那會變成大佔位→128→最終高跳兩次；面板後無內容、CLS 本就有限，
+// 內部 128→最終高的既有跳動列殘餘。
 const SubscriptionStats = dynamic(
   () =>
     import("@/features/streamer-dashboard/charts/SubscriptionStats").then(
       (mod) => mod.SubscriptionStats
     ),
-  { ssr: false }
+  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
 );
 const BitsStats = dynamic(
   () => import("@/features/streamer-dashboard/charts/BitsStats").then((mod) => mod.BitsStats),
-  { ssr: false }
+  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
 );
 const RevenueOverview = dynamic(
   () =>
     import("@/features/streamer-dashboard/charts/RevenueOverview").then(
       (mod) => mod.RevenueOverview
     ),
-  { ssr: false }
+  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
 );
 
 const REVENUE_TABS = [

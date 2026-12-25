@@ -14,6 +14,23 @@ describe("ChartStates", () => {
       expect(screen.getByText("loading")).toBeInTheDocument();
     });
 
+    // ABQ：dynamic fallback 共用 ChartLoading，預設高 300、className 覆寫
+    it("預設高度 h-[300px] 且不帶 role/aria-busy", () => {
+      const { container } = render(<ChartLoading />);
+      const root = container.firstElementChild;
+      expect(root).toHaveClass("h-[300px]");
+      expect(root).not.toHaveAttribute("role");
+      expect(root).not.toHaveAttribute("aria-busy");
+    });
+
+    it("className 覆寫高度與卡片外觀", () => {
+      const { container } = render(<ChartLoading className="theme-card h-[352px]" />);
+      const root = container.firstElementChild;
+      expect(root).toHaveClass("theme-card");
+      expect(root).toHaveClass("h-[352px]");
+      expect(root).not.toHaveClass("h-[300px]");
+    });
+
     it("應該顯示旋轉載入動畫", () => {
       const { container } = render(<ChartLoading />);
       const spinner = container.querySelector(".animate-spin");

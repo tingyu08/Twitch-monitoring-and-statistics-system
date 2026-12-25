@@ -9,6 +9,15 @@ import { getDashboardLayout, DashboardLayout } from "@/lib/api/dashboard-layout"
 import { useAuthSession } from "@/features/auth/AuthContext";
 
 import { isViewer } from "@/lib/api/auth";
+// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
+
+// ABQ：footprint 載入文案用 common.loading（原硬編英文），高度對齊
+// FootprintDashboard 容器 min-h-[500px]（實際版面更高，殘餘）
+function FootprintLoading() {
+  const t = useTranslations();
+  return <ChartLoading message={t("common.loading")} className="theme-card min-h-[500px]" />;
+}
 
 const FootprintDashboard = dynamic(
   () =>
@@ -17,9 +26,7 @@ const FootprintDashboard = dynamic(
     ),
   {
     ssr: false,
-    loading: () => (
-      <div className="theme-card p-6 text-center theme-text-secondary">Loading dashboard...</div>
-    ),
+    loading: () => <FootprintLoading />,
   }
 );
 

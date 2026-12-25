@@ -17,6 +17,8 @@ import { useUiPreferences } from "@/features/streamer-dashboard/hooks/useUiPrefe
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
+// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 import { useStreamerBootstrap } from "./useStreamerBootstrap";
@@ -31,7 +33,10 @@ import {
 const GameStatsChart = dynamic(
   () =>
     import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
-  { ssr: false }
+  // ABQ：此處未傳 data，chunk 到達後首次 render 是元件內部
+  // ChartLoading（300），fallback 對齊 300 而非最終卡片高 352；
+  // 最終高由下方外層 min-h 預留，避免 300→352 推動下方帳號卡。
+  { ssr: false, loading: () => <ChartLoading /> }
 );
 
 export default function StreamerDashboard() {
@@ -138,7 +143,9 @@ export default function StreamerDashboard() {
         )}
 
         {/* Story 6.5: Category Performance */}
-        <div className="mb-8">
+        {/* ABQ：min-h 預留最終卡片高（p-6+標題 mb-6+圖 250+邊框 2=352），
+            載入中（300）到完成不推動下方內容；error/empty 亦 300 留白 52 */}
+        <div className="mb-8 min-h-[352px]">
           <GameStatsChart range={chartRange} />
         </div>
 
