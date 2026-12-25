@@ -240,7 +240,8 @@ export default function ViewerChannelStatsPage() {
   }));
 
   return (
-    <main className="theme-main-bg theme-text-primary">
+    <div className="theme-main-bg theme-text-primary">
+      {/* ZZ：外層改 div、內容區改 main，使麵包屑 header 成 banner 地標 */}
       {/* Header Bar */}
 
       <header className="border-b border-purple-300 dark:border-white/10 backdrop-blur-md bg-white/70 dark:bg-black/20 sticky top-0 z-40">
@@ -258,7 +259,7 @@ export default function ViewerChannelStatsPage() {
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 py-8">
+      <main className="max-w-7xl mx-auto px-4 py-8">
         {/* Channel Header */}
 
         <section className="mb-10 theme-header-card p-6">
@@ -564,7 +565,7 @@ export default function ViewerChannelStatsPage() {
         {/* 影片與剪輯列表 */}
 
         {channelId && <ChannelVideosSection channelId={channelId} />}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

@@ -156,6 +156,11 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getByText("TestViewer")).toBeInTheDocument();
     expect(screen.getByText("Twitch ID: t1")).toBeInTheDocument();
     expect(screen.getByText("settings.dataSummary.title")).toBeInTheDocument();
+    // ZZ：settings header 是頁面標題列（含 h1），維持在 main 內不換結構；
+    // 鎖住唯一 main 含 h1，避免日後誤改成 h1 落在 main 外
+    expect(screen.getByRole("main")).toContainElement(
+      screen.getByRole("heading", { level: 1, name: "settings.title" })
+    );
   });
 
   // 第 6 輪審查 EP：刪除提示 / 撤銷按鈕 / 確認視窗 / 同意日期不再寫死中文與 zh-TW

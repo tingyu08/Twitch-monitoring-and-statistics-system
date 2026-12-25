@@ -127,6 +127,10 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     renderPage();
     expect(await screen.findByText("12")).toBeInTheDocument();
+    // ZZ：唯一 main 含 h1，麵包屑 header 在 main 外
+    const main = screen.getByRole("main");
+    expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(main).not.toContainElement(screen.getByRole("button", { name: "nav.viewerDashboard" }));
 
     await user.click(screen.getByRole("radio", { name: "days7" }));
 
@@ -168,6 +172,8 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
     expect(await screen.findByText("generic")).toBeInTheDocument();
+    // ZZ：首載失敗分支唯一 main 含錯誤文字
+    expect(screen.getByRole("main")).toContainElement(screen.getByText("generic"));
     expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });

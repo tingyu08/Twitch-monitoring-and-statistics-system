@@ -99,7 +99,8 @@ export default function ViewerFootprintPage() {
   }
 
   return (
-    <main className="theme-main-bg theme-text-primary">
+    <div className="theme-main-bg theme-text-primary">
+      {/* ZZ：外層改 div、內容區改 main，使麵包屑 header 成 banner 地標 */}
       {/* Header Bar */}
       <header className="border-b border-purple-300 dark:border-white/10 backdrop-blur-md bg-white/70 dark:bg-black/20 sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-4 py-3 flex items-center gap-2 text-sm theme-text-secondary">
@@ -121,7 +122,7 @@ export default function ViewerFootprintPage() {
         </div>
       </header>
 
-      <div className="p-3 sm:p-4 lg:p-6 max-w-[1600px] mx-auto pb-20">
+      <main className="p-3 sm:p-4 lg:p-6 max-w-[1600px] mx-auto pb-20">
         {/* Page Header */}
         <section className="mb-6 sm:mb-8 theme-header-card p-4 sm:p-6">
           <h1 className="text-2xl sm:text-3xl theme-text-gradient mb-2 tracking-tight">
@@ -135,7 +136,7 @@ export default function ViewerFootprintPage() {
         </section>
 
         <FootprintDashboard stats={stats} channelId={channelId} initialLayout={layout} />
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

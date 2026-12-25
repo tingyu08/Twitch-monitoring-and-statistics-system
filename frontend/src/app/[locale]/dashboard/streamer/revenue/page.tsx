@@ -35,6 +35,7 @@ const RevenueOverview = dynamic(
 
 export default function RevenuePage() {
   const t = useTranslations("streamer.revenue");
+  const tStreamer = useTranslations("streamer");
   const tCommon = useTranslations("common");
   const params = useParams();
   const locale = (params?.locale as string) || "zh-TW";
@@ -112,13 +113,16 @@ export default function RevenuePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
+    <main className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
+      {/* ZZ：補 main 地標（原 div，版面不變） */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-4">
+            {/* ZZ：圖示返回連結補可讀名稱（沿用 streamer.backToDashboard） */}
             <Link
               href={`/${locale}/dashboard/streamer`}
+              aria-label={tStreamer("backToDashboard")}
               className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
             >
               <ArrowLeft className="w-5 h-5 text-gray-400" />
@@ -235,6 +239,6 @@ export default function RevenuePage() {
           {activeTab === "bits" && <BitsStats days={days} />}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

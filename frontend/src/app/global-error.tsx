@@ -31,7 +31,8 @@ export default function GlobalError({
   return (
     <html lang={isEn ? "en" : "zh-TW"}>
       <body className="min-h-screen flex items-center justify-center bg-gray-900">
-        <div className="text-center">
+        {/* ZZ：補 main 地標（原 div，版面不變） */}
+        <main className="text-center">
           <h1 className="text-6xl font-bold text-white mb-4">500</h1>
           <p className="text-xl text-gray-400 mb-8">{text.title}</p>
           {process.env.NODE_ENV === "development" && (
@@ -46,7 +47,7 @@ export default function GlobalError({
           >
             {text.retry}
           </button>
-        </div>
+        </main>
       </body>
     </html>
   );

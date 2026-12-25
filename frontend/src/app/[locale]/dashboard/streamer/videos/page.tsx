@@ -129,7 +129,8 @@ export default function VideosPage() {
   };
 
   return (
-    <div className="container px-4 py-8 mx-auto max-w-7xl animate-in fade-in zoom-in-95 duration-500">
+    <main className="container px-4 py-8 mx-auto max-w-7xl animate-in fade-in zoom-in-95 duration-500">
+      {/* ZZ：補 main 地標（原 div，版面不變） */}
       <div className="mb-6">
         <Link
           href="/dashboard/streamer"
@@ -352,6 +353,6 @@ export default function VideosPage() {
           {tv("next")}
         </button>
       </div>
-    </div>
+    </main>
   );
 }

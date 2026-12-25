@@ -98,5 +98,11 @@ describe("ViewerDashboardPage", () => {
       },
       { timeout: 3000 }
     );
+    // ZZ：唯一 main 含 h1，DashboardHeader 的 header 在 main 外（banner 地標）
+    const main = screen.getByRole("main");
+    expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
+    const header = document.querySelector("header");
+    expect(header).not.toBeNull();
+    expect(main).not.toContainElement(header as HTMLElement);
   });
 });

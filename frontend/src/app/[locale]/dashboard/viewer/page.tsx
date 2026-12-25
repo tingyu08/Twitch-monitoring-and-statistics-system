@@ -154,11 +154,12 @@ export default function ViewerDashboardPage() {
   const viewerUser = isViewer(user) ? user : null;
 
   return (
-    <main className="min-h-screen">
+    <div className="min-h-screen">
+      {/* ZZ：外層改 div、內容區改 main，使 DashboardHeader 成 banner 地標 */}
       {/* 使用新的響應式 Header */}
       <DashboardHeader variant="viewer" />
 
-      <div className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
+      <main className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
         <ViewerUserHeader
           t={t}
           viewerUser={viewerUser}
@@ -210,7 +211,7 @@ export default function ViewerDashboardPage() {
             />
           </>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

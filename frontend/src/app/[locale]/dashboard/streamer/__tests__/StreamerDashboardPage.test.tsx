@@ -220,6 +220,10 @@ describe("StreamerDashboardPage", () => {
     mockAuthLoading = true;
     render(<StreamerDashboard />);
     expect(document.querySelector(".animate-spin")).toBeTruthy();
+    // ZZ：載入分支也要有唯一 main 地標
+    expect(screen.getByRole("main")).toContainElement(
+      document.querySelector(".animate-spin") as HTMLElement
+    );
   });
 
   it("redirects missing users and role-mismatch users", () => {
@@ -231,6 +235,8 @@ describe("StreamerDashboardPage", () => {
       jest.runAllTimers();
     });
     expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+    // ZZ：錯誤分支唯一 main 且含真內容
+    expect(screen.getByRole("main")).toContainElement(screen.getByText("dashboardLoadFailed"));
     expect(mockPush).toHaveBeenCalledWith("/");
 
     mockAuthUser = { role: "viewer", viewerId: "viewer-1", displayName: "Viewer" };
@@ -248,6 +254,10 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(document.querySelector(".animate-spin")).toBeTruthy();
     });
+    // ZZ：偏好未載入分支唯一 main
+    expect(screen.getByRole("main")).toContainElement(
+      document.querySelector(".animate-spin") as HTMLElement
+    );
   });
 
   it("renders the happy path, handles bootstrap success, granularity changes, logout, and settings dialog", async () => {
@@ -257,6 +267,11 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
     });
+    // ZZ：主畫面唯一 main 含標題，header 與設定 modal 在 main 外
+    const main = screen.getByRole("main");
+    expect(main).toContainElement(screen.getByTestId("dashboard-title"));
+    expect(main).not.toContainElement(screen.getByTestId("streamer-header-stub"));
+    expect(main).not.toContainElement(screen.getByTestId("settings-closed"));
 
     // UH：bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
     expect(mockSetQueryData).toHaveBeenCalledWith(

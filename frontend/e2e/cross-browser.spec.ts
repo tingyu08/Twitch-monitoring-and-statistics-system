@@ -166,12 +166,17 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("實況主儀表板應該正確載入", async ({ page, browserName }) => {
       const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      // ZR：streamer 頁沒有 <main>，原本等 main 其實是等 error.tsx 的
-      // main（假綠）；改等 dashboard-container 與 summary 真資料。
+      // ZR：原本等 main 其實是等 error.tsx 的 main（假綠），改等
+      // dashboard-container 與 summary 真資料。ZZ 已補 main 地標，但載入
+      // 分支與 error.tsx 也有 main，仍須先等真資料再驗地標唯一。
       await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId("summary-section")).toContainText("120.5", {
         timeout: 10000,
       });
+      // ZZ：唯一 main 含標題、唯一 banner（DashboardHeader 在 main 外）
+      await expect(page.getByRole("main")).toHaveCount(1);
+      await expect(page.getByRole("main").getByTestId("dashboard-title")).toBeVisible();
+      await expect(page.getByRole("banner")).toHaveCount(1);
       expect(page.url()).toContain("/dashboard/streamer");
       expect(unexpected).toEqual([]);
       console.log(`[${browserName}] 實況主儀表板頁面載入成功 (Mocked)`);
@@ -182,6 +187,9 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.goto("/dashboard/viewer");
       // ZR：viewer 頁載入中/錯誤分支也有 <main>，改等真內容標題
       await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 15000 });
+      // ZZ：唯一 main、唯一 banner（DashboardHeader 在 main 外）
+      await expect(page.getByRole("main")).toHaveCount(1);
+      await expect(page.getByRole("banner")).toHaveCount(1);
       expect(page.url()).toContain("/dashboard/viewer");
       console.log(`[${browserName}] 觀眾儀表板頁面載入成功 (Mocked)`);
     });

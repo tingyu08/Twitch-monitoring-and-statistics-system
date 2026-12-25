@@ -25,6 +25,12 @@ describe("GlobalError", () => {
     expect(html).not.toContain("db password leaked in message");
     // VV（ERR-4）：無 NEXT_LOCALE cookie 時預設中文，不再純英文
     expect(html).toContain("發生錯誤，請稍後再試");
+    // ZZ：唯一 main 地標且含 h1 與重試按鈕
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const mains = doc.querySelectorAll("main");
+    expect(mains).toHaveLength(1);
+    expect(mains[0].querySelector("h1")?.textContent).toBe("500");
+    expect(mains[0].querySelector("button")).not.toBeNull();
   });
 
   it("shows the message in development", () => {

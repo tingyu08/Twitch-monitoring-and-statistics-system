@@ -115,6 +115,13 @@ test.describe("Viewer Footprint Dashboard", () => {
 
     // Check for channel name displayed (use exact match to avoid multiple elements)
     await expect(page.getByText("Shroud", { exact: true }).first()).toBeVisible();
+
+    // ZZ：唯一 main 含 h1、唯一 banner（麵包屑 header 在 main 外）
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toContainText(
+      "觀眾足跡總覽"
+    );
+    await expect(page.getByRole("banner")).toHaveCount(1);
   });
 
   test("should show reset button", async ({ page }) => {

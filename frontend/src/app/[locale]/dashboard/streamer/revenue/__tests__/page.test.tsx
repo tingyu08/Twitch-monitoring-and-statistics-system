@@ -143,6 +143,11 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
     expect(screen.getByText("87.5%")).toBeInTheDocument();
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(screen.getByTestId("pie-chart")).toBeInTheDocument();
+    // ZZ：唯一 main 含 h1；圖示返回連結要有可讀名稱
+    expect(screen.getByRole("main")).toContainElement(
+      screen.getByRole("heading", { level: 1, name: "title" })
+    );
+    expect(screen.getByRole("link", { name: "backToDashboard" })).toBeInTheDocument();
   });
 
   it("切到 subscriptions 顯示成長率與最新訂閱數，days 變更帶入請求", async () => {

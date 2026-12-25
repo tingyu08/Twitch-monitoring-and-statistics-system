@@ -214,27 +214,28 @@ export default function StreamerDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      // ZZ：補 main 地標（原 div，版面不變）
+      <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
-      </div>
+      </main>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4">
+      <main className="min-h-screen flex flex-col items-center justify-center p-4">
         <p className="text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
         <p className="text-purple-300 dark:text-purple-400/70 mb-4">{error}</p>
         <p className="text-purple-300/50 text-sm">{t("dashboardReturningHome")}</p>
-      </div>
+      </main>
     );
   }
 
   if (!isLoaded) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
-      </div>
+      </main>
     );
   }
 
@@ -243,7 +244,8 @@ export default function StreamerDashboard() {
       {/* Header Bar */}
       <DashboardHeader variant="streamer" />
 
-      <div className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
+      {/* ZZ：內容區改 main 地標；DashboardHeader 留在 main 外成 banner、modal 亦在外 */}
+      <main className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
         {/* User Header Section */}
         <section
           className="mb-6 sm:mb-8 md:mb-10 theme-header-card p-4 sm:p-6"
@@ -478,7 +480,7 @@ export default function StreamerDashboard() {
             <QuickActionsPanel onManageSettings={() => setIsSettingsOpen(true)} />
           </div>
         </div>
-      </div>
+      </main>
 
       {/* Stream Settings Editor */}
       <StreamSettingsEditor isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />

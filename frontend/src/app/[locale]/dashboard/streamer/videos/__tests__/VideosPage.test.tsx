@@ -43,6 +43,10 @@ describe("VideosPage error handling (EM/VB)", () => {
     render(<VideosPage />);
 
     expect(await screen.findByText("loadFailed")).toBeInTheDocument();
+    // ZZ：唯一 main 含 h1
+    expect(screen.getByRole("main")).toContainElement(
+      screen.getByRole("heading", { level: 1, name: "videosLibrary" })
+    );
     expect(screen.queryByText(/noVideos/)).not.toBeInTheDocument();
     expect(screen.queryByText("loadingVideos")).not.toBeInTheDocument();
 
