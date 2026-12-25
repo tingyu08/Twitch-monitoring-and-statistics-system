@@ -185,11 +185,14 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
   });
 });
 
-// 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema：
-// 錯誤回應一律 $ref components/responses 共用元件（111 個），形狀非
-// Error 的 4 處 inline 特殊（雙向鎖 schema）。稽核邏輯在
-// test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異測試
-// 鎖其本身不假綠）；本檔另鎖真文件數量下限與 YE 非 401 清單不被刪。
+// 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
+// YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
+// admin tokens）：錯誤回應一律 $ref components/responses 共用元件
+// （133 個，含 YV 新增 BadGateway 502），形狀非 Error 的 8 處 inline
+// 特殊（雙向鎖 schema；token 管理 400 兩形狀 anyOf、404 僅
+// AdminErrorResponse）。稽核邏輯在 test-helpers/openapi-error-audit.ts
+// （純函式，下方合成文件變異測試鎖其本身不假綠）；本檔另鎖真文件
+// 數量下限與 YE+YV 非 401 清單不被刪。
 const INLINE_EXCEPTIONS = {
   "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
   "get /api/admin/performance/health 503": {
@@ -207,6 +210,26 @@ const INLINE_EXCEPTIONS = {
   "get /api/streamer/revenue/export 400": {
     $ref: "#/components/schemas/RevenueExportErrorResponse",
   },
+  // YV：token 管理 400 兩形狀（驗證層 Error／handler 備援
+  // AdminErrorResponse），404 僅 AdminErrorResponse。
+  "post /api/admin/tokens/{tokenId}/validate 400": {
+    anyOf: [
+      { $ref: "#/components/schemas/Error" },
+      { $ref: "#/components/schemas/AdminErrorResponse" },
+    ],
+  },
+  "post /api/admin/tokens/{tokenId}/validate 404": {
+    $ref: "#/components/schemas/AdminErrorResponse",
+  },
+  "patch /api/admin/tokens/{tokenId}/status 400": {
+    anyOf: [
+      { $ref: "#/components/schemas/Error" },
+      { $ref: "#/components/schemas/AdminErrorResponse" },
+    ],
+  },
+  "patch /api/admin/tokens/{tokenId}/status 404": {
+    $ref: "#/components/schemas/AdminErrorResponse",
+  },
 };
 
 describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
@@ -215,15 +238,15 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
     expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
     const entries = listErrorResponses(doc);
-    expect(entries.length).toBeGreaterThanOrEqual(115);
+    expect(entries.length).toBeGreaterThanOrEqual(141);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(111);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(133);
     expect(Object.keys(doc.responses).sort()).toEqual(
       Object.values(ERROR_RESPONSE_COMPONENTS).sort()
     );
   });
 
-  it("YE handler 專屬非 401 狀態碼清單只增不減（42 個全受刪除保護）", () => {
+  it("YE+YV handler 專屬非 401 狀態碼清單只增不減（68 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -270,8 +293,35 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/client-error 429",
       "get /api/admin/performance/health 503",
       "post /api/admin/performance/reset 403",
+      // YV 補齊 26 筆
+      "post /api/streamer/settings 400",
+      "get /api/streamer/templates 403",
+      "post /api/streamer/templates 400",
+      "post /api/streamer/templates 403",
+      "put /api/streamer/templates/{id} 400",
+      "put /api/streamer/templates/{id} 403",
+      "put /api/streamer/templates/{id} 404",
+      "delete /api/streamer/templates/{id} 403",
+      "delete /api/streamer/templates/{id} 404",
+      "get /api/streamer/games/search 400",
+      "get /api/streamer/games/search 502",
+      "get /api/streamer/revenue/overview 403",
+      "get /api/streamer/revenue/subscriptions 400",
+      "get /api/streamer/revenue/subscriptions 403",
+      "get /api/streamer/revenue/subscriptions 504",
+      "get /api/streamer/revenue/bits 400",
+      "get /api/streamer/revenue/bits 403",
+      "get /api/streamer/revenue/bits 504",
+      "get /api/streamer/revenue/top-supporters 400",
+      "get /api/streamer/revenue/top-supporters 403",
+      "get /api/streamer/revenue/export 403",
+      "get /api/streamer/revenue/export 504",
+      "post /api/admin/tokens/{tokenId}/validate 400",
+      "post /api/admin/tokens/{tokenId}/validate 404",
+      "patch /api/admin/tokens/{tokenId}/status 400",
+      "patch /api/admin/tokens/{tokenId}/status 404",
     ];
-    expect(required).toHaveLength(42);
+    expect(required).toHaveLength(68);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");

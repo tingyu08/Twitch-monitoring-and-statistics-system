@@ -1590,7 +1590,7 @@ export interface paths {
         put?: never;
         /**
          * 更新頻道設定
-         * @description 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
          */
         post: {
             parameters: {
@@ -1614,6 +1614,7 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -1631,7 +1632,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 範本列表 */
+        /**
+         * 範本列表
+         * @description 錯誤回應：403 非實況主（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1651,10 +1655,14 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
-        /** 建立範本 */
+        /**
+         * 建立範本
+         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1677,7 +1685,9 @@ export interface paths {
                         "application/json": components["schemas"]["StreamTemplate"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         delete?: never;
@@ -1694,7 +1704,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** 更新範本 */
+        /**
+         * 更新範本
+         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+         */
         put: {
             parameters: {
                 query?: never;
@@ -1719,11 +1732,17 @@ export interface paths {
                         "application/json": components["schemas"]["StreamTemplate"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         post?: never;
-        /** 刪除範本 */
+        /**
+         * 刪除範本
+         * @description 錯誤回應：403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -1745,6 +1764,8 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         options?: never;
@@ -1759,7 +1780,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 搜尋遊戲分類（只需登入） */
+        /**
+         * 搜尋遊戲分類（只需登入）
+         * @description 錯誤回應：400 q 過長（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1781,7 +1805,9 @@ export interface paths {
                         "application/json": components["schemas"]["GameSearchResult"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                502: components["responses"]["BadGateway"];
             };
         };
         put?: never;
@@ -1801,7 +1827,7 @@ export interface paths {
         };
         /**
          * 營收總覽
-         * @description 錯誤回應：504 收益查詢逾時（QUERY_TIMEOUT）
+         * @description 錯誤回應：403 非實況主（FORBIDDEN）；504 收益查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -1822,6 +1848,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -1840,7 +1867,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 訂閱營收 */
+        /**
+         * 訂閱營收
+         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1862,7 +1892,10 @@ export interface paths {
                         "application/json": components["schemas"]["SubscriptionRevenuePoint"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                504: components["responses"]["GatewayTimeout"];
             };
         };
         put?: never;
@@ -1880,7 +1913,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Bits 營收 */
+        /**
+         * Bits 營收
+         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1902,7 +1938,10 @@ export interface paths {
                         "application/json": components["schemas"]["BitsRevenuePoint"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                504: components["responses"]["GatewayTimeout"];
             };
         };
         put?: never;
@@ -1920,7 +1959,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 主要支持者 */
+        /**
+         * 主要支持者
+         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1942,7 +1984,9 @@ export interface paths {
                         "application/json": components["schemas"]["TopSupporter"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1960,7 +2004,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天） */
+        /**
+         * 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
+         * @description 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 PDF 匯出查詢逾時（QUERY_TIMEOUT，僅 PDF 分支）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1995,6 +2042,8 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                504: components["responses"]["GatewayTimeout"];
             };
         };
         put?: never;
@@ -3075,7 +3124,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 驗證單一 token（管理員） */
+        /**
+         * 驗證單一 token（管理員）
+         * @description 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3096,7 +3148,25 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
+                /** @description 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
+                    };
+                };
                 401: components["responses"]["Unauthorized"];
+                /** @description token 不存在（AdminErrorResponse 形狀） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminErrorResponse"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -3118,7 +3188,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 更新 token 狀態（管理員） */
+        /**
+         * 更新 token 狀態（管理員）
+         * @description 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid、status 不合法或 reason 過長，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失或 status 不合法，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -3147,7 +3220,25 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
+                /** @description 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
+                    };
+                };
                 401: components["responses"]["Unauthorized"];
+                /** @description token 不存在（AdminErrorResponse 形狀） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminErrorResponse"];
+                    };
+                };
             };
         };
         trace?: never;
@@ -4332,6 +4423,21 @@ export interface components {
                  * @example {
                  *       "error": "Too many requests, please try again later.",
                  *       "code": "RATE_LIMITED"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 上游服務失敗 */
+        BadGateway: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "Game search unavailable",
+                 *       "code": "GAME_SEARCH_UNAVAILABLE"
                  *     }
                  */
                 "application/json": components["schemas"]["Error"];

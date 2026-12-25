@@ -5,7 +5,9 @@
  * content?: never，宣稱無 body 與實際不符）。YJ 根治：錯誤回應一律
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
  * 形狀非 Error 的明列特殊 inline（health 503、perf health 503、
- * reset 403、revenue export 400 的 suggestion）。500 不建
+ * reset 403、revenue export 400 的 suggestion；YV 再加 token 管理
+ * 400 兩形狀 anyOf 與 404 AdminErrorResponse，inline 共 8 處，
+ * 並補 BadGateway 502 元件供 games/search）。500 不建
  * InternalError 元件：admin {success,error,code}、health/detailed
  * {status,timestamp,...}、revenue PDF suggestion 形狀不一致，硬套
  * Error 會寫錯合約；日後有人文件化 500，本稽核會因對照表無 500 紅，
@@ -28,6 +30,7 @@ export const ERROR_RESPONSE_COMPONENTS: Record<string, string> = {
   "413": "PayloadTooLarge",
   "415": "UnsupportedMediaType",
   "429": "RateLimited",
+  "502": "BadGateway",
   "503": "ServiceUnavailable",
   "504": "GatewayTimeout",
   "507": "InsufficientStorage",

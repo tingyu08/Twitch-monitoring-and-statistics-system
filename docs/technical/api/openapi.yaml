@@ -25,12 +25,16 @@ info:
     ```
     共通規則（不逐操作重複文件化）：限流回 429（code `RATE_LIMITED`）；
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
-    與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）。
+    與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）；
+    共用解析層：JSON 損壞回 400（`INVALID_JSON`）、body 過大回 413
+    （`PAYLOAD_TOO_LARGE`）、驗 body 的操作收到非 JSON 內容回 415
+    （`UNSUPPORTED_MEDIA_TYPE`）。
     各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
     錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
     等，body 皆為 Error schema），專屬 code 與條件寫在各操作 description
     的「錯誤回應：」段；形狀非 Error 者（health 503、效能 health 503、
-    reset 403、營收匯出 400 的 suggestion）才 inline 特殊 schema。
+    reset 403、營收匯出 400 的 suggestion、token 管理 400 兩形狀與 404）
+    才 inline 特殊 schema。
     未預期錯誤回 500（code 多為 `INTERNAL_ERROR`，不逐操作文件化；
     admin 與 health/detailed 另有欄位，故不建 InternalError 共用元件）。
   version: 0.3.0
@@ -1041,7 +1045,7 @@ paths:
     post:
       tags: [Streamer]
       summary: 更新頻道設定
-      description: 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
       security:
         - cookieAuth: []
       requestBody:
@@ -1057,6 +1061,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1066,6 +1072,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 範本列表
+      description: 錯誤回應：403 非實況主（FORBIDDEN）
       security:
         - cookieAuth: []
       responses:
@@ -1079,9 +1086,12 @@ paths:
                   $ref: "#/components/schemas/StreamTemplate"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [Streamer]
       summary: 建立範本
+      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
       security:
         - cookieAuth: []
       requestBody:
@@ -1097,13 +1107,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/templates/{id}:
     put:
       tags: [Streamer]
       summary: 更新範本
+      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -1125,11 +1140,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamTemplate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
     delete:
       tags: [Streamer]
       summary: 刪除範本
+      description: 錯誤回應：403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -1147,11 +1169,16 @@ paths:
                 $ref: "#/components/schemas/SuccessResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/streamer/games/search:
     get:
       tags: [Streamer]
       summary: 搜尋遊戲分類（只需登入）
+      description: 錯誤回應：400 q 過長（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
       security:
         - cookieAuth: []
       parameters:
@@ -1169,14 +1196,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/GameSearchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/BadGateway"
 
   /api/streamer/revenue/overview:
     get:
       tags: [Streamer]
       summary: 營收總覽
-      description: 錯誤回應：504 收益查詢逾時（QUERY_TIMEOUT）
+      description: 錯誤回應：403 非實況主（FORBIDDEN）；504 收益查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       responses:
@@ -1188,6 +1219,8 @@ paths:
                 $ref: "#/components/schemas/RevenueOverview"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
 
@@ -1195,13 +1228,14 @@ paths:
     get:
       tags: [Streamer]
       summary: 訂閱營收
+      description: 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
         - name: days
           in: query
           required: false
-          schema: { type: integer, minimum: 1 }
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
           description: 回溯天數
       responses:
         "200":
@@ -1212,20 +1246,27 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SubscriptionRevenuePoint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
 
   /api/streamer/revenue/bits:
     get:
       tags: [Streamer]
       summary: Bits 營收
+      description: 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
         - name: days
           in: query
           required: false
-          schema: { type: integer, minimum: 1 }
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
           description: 回溯天數
       responses:
         "200":
@@ -1236,20 +1277,27 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/BitsRevenuePoint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
 
   /api/streamer/revenue/top-supporters:
     get:
       tags: [Streamer]
       summary: 主要支持者
+      description: 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
         - name: limit
           in: query
           required: false
-          schema: { type: integer, minimum: 1 }
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
           description: 回傳人數
       responses:
         "200":
@@ -1260,13 +1308,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/TopSupporter"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/revenue/export:
     get:
       tags: [Streamer]
       summary: 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
+      description: 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 PDF 匯出查詢逾時（QUERY_TIMEOUT，僅 PDF 分支）
       security:
         - cookieAuth: []
       parameters:
@@ -1307,6 +1360,10 @@ paths:
                 $ref: "#/components/schemas/RevenueExportErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
 
   /api/streamer/revenue/sync:
     post:
@@ -1851,6 +1908,7 @@ paths:
     post:
       tags: [Admin]
       summary: 驗證單一 token（管理員）
+      description: 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -1859,6 +1917,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -1866,13 +1925,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
+        "400":
+          description: 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/AdminErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: token 不存在（AdminErrorResponse 形狀）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminErrorResponse"
 
   /api/admin/tokens/{tokenId}/status:
     patch:
       tags: [Admin]
       summary: 更新 token 狀態（管理員）
+      description: 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid、status 不合法或 reason 過長，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失或 status 不合法，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -1881,6 +1955,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -1898,8 +1973,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
+        "400":
+          description: 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/AdminErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: token 不存在（AdminErrorResponse 形狀）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminErrorResponse"
 
   /api/monitoring/performance:
     get:
@@ -2045,8 +2134,10 @@ components:
 
   # YJ：共用錯誤回應。錯誤回應一律 $ref 此處（body 皆 Error），
   # 專屬 code/條件寫 operation description 的「錯誤回應：」段；
-  # 形狀非 Error 的 4 處才 inline（health 503、效能 health 503、
-  # reset 403、營收匯出 400）。500 形狀不一致不建 InternalError。
+  # 形狀非 Error 的 8 處才 inline（health 503、效能 health 503、
+  # reset 403、營收匯出 400、token 管理 400 兩形狀與 404 兩操作）。
+  # YV 補 BadGateway（502，games/search 上游失敗）。
+  # 500 形狀不一致不建 InternalError。
   responses:
     BadRequest:
       description: 請求參數不合法
@@ -2129,6 +2220,15 @@ components:
           example:
             error: "Too many requests, please try again later."
             code: "RATE_LIMITED"
+    BadGateway:
+      description: 上游服務失敗
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Game search unavailable"
+            code: "GAME_SEARCH_UNAVAILABLE"
     ServiceUnavailable:
       description: 服務暫時不可用（可重試）
       content:
