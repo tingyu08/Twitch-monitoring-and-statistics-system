@@ -9,10 +9,18 @@ import { getRedisClient } from "../utils/redis-client";
 import { isValidChannelId } from "../utils/channel-id";
 import { verifySocketToken } from "../modules/auth/jwt.utils";
 import { getViewerAuthSnapshotById } from "../modules/viewer/viewer-auth-snapshot.service";
+import { createRateLimitStore } from "../utils/rate-limit-store";
 import { prisma } from "../db/prisma";
 
 // 第 2 輪審查 H1：每條 socket 最多加入的 channel 房間數，防 room-flooding。
 const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
+
+// 第 6 輪審查 VH：socket token 60 秒內可重複使用，handshake 不經 Express
+// limiter；單一登入者反覆連線/斷線，每次都觸發不經快取的 DB tokenVersion
+// 再驗證，可打滿連線池。每位 viewer 同時連線與每分鐘 handshake 都設上限，
+// 兩項檢查都在查 DB 之前。
+const MAX_SOCKETS_PER_VIEWER = 10;
+const MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE = 30;
 
 // 第 6 輪審查 CG N1：join/leave-channel 的 channelId 可能是 DB uuid 或
 // Twitch 數字 ID，只接受 1..64 字元的英數與 -_，擋超長字串佔記憶體與灌 log。
@@ -94,6 +102,7 @@ export class WebSocketGateway {
     "WebSocket",
     "Socket handshake auth failed"
   );
+  private readonly handshakeStore = createRateLimitStore("rl:ws:handshake:");
   private readonly warnRevalidationFailed = createThrottledWarn(
     "WebSocket",
     "Socket token revalidation failed, disconnecting"
@@ -107,6 +116,7 @@ export class WebSocketGateway {
   // 不再接受 client 傳來的 viewerId。
   private registerAuthMiddleware(): void {
     if (!this.io) return;
+    this.handshakeStore.init?.({ windowMs: 60_000 } as never);
     this.io.use(async (socket, next) => {
       try {
         const token = socket.handshake.auth?.token;
@@ -116,6 +126,17 @@ export class WebSocketGateway {
         const payload = verifySocketToken(token);
         if (!payload) {
           return next(new Error("invalid socket token"));
+        }
+        // VH：同時連線數上限（本實例 viewer 房間大小；多實例時為每實例上限）
+        const connected =
+          this.io?.sockets.adapter.rooms.get(`viewer:${payload.viewerId}`)?.size ?? 0;
+        if (connected >= MAX_SOCKETS_PER_VIEWER) {
+          return next(new Error("too many socket connections"));
+        }
+        // VH：handshake 次數上限，擋連線/斷線循環打 DB（計數在查 DB 前）
+        const { totalHits } = await this.handshakeStore.increment(payload.viewerId);
+        if (totalHits > MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE) {
+          return next(new Error("too many socket handshakes"));
         }
         const viewer = await getViewerAuthSnapshotById(payload.viewerId);
         if (!viewer || payload.tokenVersion !== viewer.tokenVersion) {

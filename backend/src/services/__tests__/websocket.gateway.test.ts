@@ -2,6 +2,14 @@ jest.mock("../../db/prisma", () => ({
   prisma: { viewer: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 1 }) } },
 }));
 
+jest.mock("../../modules/auth/jwt.utils", () => ({
+  verifySocketToken: jest.fn(() => ({ viewerId: "v1", tokenVersion: 1 })),
+}));
+
+jest.mock("../../modules/viewer/viewer-auth-snapshot.service", () => ({
+  getViewerAuthSnapshotById: jest.fn().mockResolvedValue({ tokenVersion: 1 }),
+}));
+
 jest.mock("../../utils/logger", () => ({
   logger: {
     debug: jest.fn(),
@@ -13,6 +21,7 @@ jest.mock("../../utils/logger", () => ({
 
 import { logger } from "../../utils/logger";
 import { WebSocketGateway } from "../websocket.gateway";
+import { getViewerAuthSnapshotById } from "../../modules/viewer/viewer-auth-snapshot.service";
 
 describe("WebSocketGateway", () => {
   afterEach(() => {
@@ -586,5 +595,52 @@ describe("WebSocketGateway", () => {
     expect((gateway as any).io.engine.opts.maxHttpBufferSize).toBe(16 * 1024);
     await gateway.shutdown();
     server.close();
+  });
+
+  // 第 6 輪審查 VH：handshake 同時連線與次數上限，檢查在查 DB 之前
+  describe("handshake limits (VH)", () => {
+    function setupGateway(rooms = new Map<string, Set<string>>()) {
+      const gateway = new WebSocketGateway();
+      let middleware: ((socket: unknown, next: (err?: Error) => void) => Promise<void>) | null =
+        null;
+      (gateway as any).io = {
+        use: (fn: typeof middleware) => {
+          middleware = fn;
+        },
+        sockets: { adapter: { rooms } },
+      };
+      (gateway as any).registerAuthMiddleware();
+      const run = async () => {
+        const socket = { handshake: { auth: { token: "t" } }, data: {} as Record<string, unknown> };
+        let error: Error | undefined;
+        await middleware!(socket, (err?: Error) => {
+          error = err;
+        });
+        return { socket, error };
+      };
+      return { gateway, run };
+    }
+
+    it("rejects when viewer already has 10 sockets, without querying DB", async () => {
+      (getViewerAuthSnapshotById as jest.Mock).mockClear();
+      const rooms = new Map([
+        ["viewer:v1", new Set(Array.from({ length: 10 }, (_, i) => `s${i}`))],
+      ]);
+      const { run } = setupGateway(rooms);
+      const { error } = await run();
+      expect(error?.message).toBe("too many socket connections");
+      expect(getViewerAuthSnapshotById).not.toHaveBeenCalled();
+    });
+
+    it("rejects the 31st handshake within a minute, without querying DB", async () => {
+      const { run } = setupGateway();
+      for (let i = 0; i < 30; i += 1) {
+        expect((await run()).error).toBeUndefined();
+      }
+      (getViewerAuthSnapshotById as jest.Mock).mockClear();
+      const { error } = await run();
+      expect(error?.message).toBe("too many socket handshakes");
+      expect(getViewerAuthSnapshotById).not.toHaveBeenCalled();
+    });
   });
 });

@@ -13,13 +13,17 @@ jest.mock("@/lib/server/backend-url", () => ({
   resolveBackendOrigin: jest.fn(() => "https://backend.example"),
 }));
 
+import { createHmac } from "crypto";
 import { GET } from "../route";
 
-function makeRequest() {
+function makeRequest(headers: Record<string, string> = {}) {
   const url = new URL("https://app.example/auth/twitch/callback?code=abc&state=s1");
   return {
     url: url.toString(),
     nextUrl: url,
+    headers: {
+      get: (name: string) => headers[name.toLowerCase()] ?? null,
+    },
     cookies: {
       get: (name: string) => (name === "twitch_auth_state" ? { value: "s1" } : undefined),
     },
@@ -84,6 +88,27 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(fetchMock.mock.calls[0][1].signal).toBeDefined();
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
     expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange timed out");
+  });
+
+  // 第 6 輪審查 VH：設定共用密鑰時帶客戶端 IP 與 HMAC 簽章給後端限流
+  it("sends signed client IP headers when EXCHANGE_CLIENT_IP_SECRET is set", async () => {
+    const originalSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
+    process.env.EXCHANGE_CLIENT_IP_SECRET = "test-secret";
+    try {
+      mockFetchResponse(500, {});
+      await GET(makeRequest({ "x-forwarded-for": "198.51.100.23, 10.0.0.1" }));
+      const headers = (global.fetch as jest.Mock).mock.calls[0][1].headers;
+      expect(headers["x-exchange-client-ip"]).toBe("198.51.100.23");
+      expect(headers["x-exchange-client-ip-signature"]).toBe(
+        createHmac("sha256", "test-secret").update("198.51.100.23").digest("hex")
+      );
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.EXCHANGE_CLIENT_IP_SECRET;
+      } else {
+        process.env.EXCHANGE_CLIENT_IP_SECRET = originalSecret;
+      }
+    }
   });
 
   // 第 6 輪審查 DC：逾時可用 AUTH_EXCHANGE_TIMEOUT_MS 設定，無效值退回 75 秒預設

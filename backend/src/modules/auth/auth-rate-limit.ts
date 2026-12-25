@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "crypto";
+import { isIP } from "net";
 import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
@@ -71,11 +73,40 @@ export const logoutLimiter = rateLimit({
   store: createRateLimitStore("rl:auth:logout:"),
 });
 
+/**
+ * 第 6 輪審查 VH：exchange 由 Vercel callback server-to-server 呼叫，
+ * req.ip 是共用 egress IP；匿名者自填 state cookie 反覆打 callback，
+ * 就能耗盡共用額度讓正常登入吃 429。callback 以 server-only 共用密鑰
+ * EXCHANGE_CLIENT_IP_SECRET 對客戶端 IP 簽 HMAC 後以 header 傳入，
+ * 驗簽通過才以客戶端 IP 為 key；未設定密鑰或驗簽失敗退回 req.ip
+ * （直打後端/經 rewrite 的請求無法偽造他人 IP 桶）。
+ */
+export function getExchangeRateLimitKey(req: Request): string {
+  const secret = process.env.EXCHANGE_CLIENT_IP_SECRET;
+  const clientIp = req.headers?.["x-exchange-client-ip"];
+  const signature = req.headers?.["x-exchange-client-ip-signature"];
+  if (
+    secret &&
+    typeof clientIp === "string" &&
+    isIP(clientIp) &&
+    typeof signature === "string" &&
+    /^[0-9a-f]{64}$/.test(signature)
+  ) {
+    const expected = createHmac("sha256", secret).update(clientIp).digest();
+    if (timingSafeEqual(expected, Buffer.from(signature, "hex"))) {
+      return ipKeyGenerator(clientIp);
+    }
+  }
+  return ipKeyGenerator(req.ip ?? "");
+}
+
 // exchange 是 Vercel server-to-server 呼叫，來源可能是共用 egress IP；
 // 額度需容納正常登入量，但仍保留 IP 上限擋無效 code 灌流量。
+// VH：key 改 getExchangeRateLimitKey，設定共用密鑰後以客戶端 IP 計數。
 export const exchangeLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 1000 : 300,
+  keyGenerator: getExchangeRateLimitKey,
   message: {
     error: "Too many authentication attempts, please try again later.",
   },

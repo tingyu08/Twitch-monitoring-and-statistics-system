@@ -1,3 +1,5 @@
+import { createHmac } from "crypto";
+import { isIP } from "net";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
@@ -40,6 +42,30 @@ function sanitizeOAuthErrorDescription(value: string | null): string {
     return "";
   }
   return value.replace(OAUTH_LOG_CONTROL_CHARS, " ").slice(0, OAUTH_ERROR_DESCRIPTION_MAX_LENGTH);
+}
+
+/**
+ * 第 6 輪審查 VH：後端 exchange 限流原本以 Vercel 共用 egress IP 計數，
+ * 匿名者自填 state 反覆打 callback 可耗盡共用額度擋正常登入。設定
+ * server-only 共用密鑰 EXCHANGE_CLIENT_IP_SECRET（與後端相同）時，
+ * 把客戶端 IP 連同 HMAC 簽章傳給後端，後端驗簽後以客戶端 IP 計數。
+ * 未設定密鑰或取不到合法 IP 時不帶 header，後端退回 egress IP 計數。
+ */
+function exchangeClientIpHeaders(request: NextRequest): Record<string, string> {
+  const secret = process.env.EXCHANGE_CLIENT_IP_SECRET;
+  if (!secret) return {};
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const clientIp = (
+    forwardedFor?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    ""
+  ).trim();
+  if (!isIP(clientIp)) return {};
+  const signature = createHmac("sha256", secret).update(clientIp).digest("hex");
+  return {
+    "x-exchange-client-ip": clientIp,
+    "x-exchange-client-ip-signature": signature,
+  };
 }
 
 function withNoStore(response: NextResponse): NextResponse {
@@ -97,6 +123,7 @@ export async function GET(request: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...exchangeClientIpHeaders(request),
       },
       body: JSON.stringify({ code, redirectUri }),
       signal: AbortSignal.timeout(resolveExchangeTimeoutMs()),
