@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { InteractionBreakdown } from "@/lib/api/viewer";
 import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
 import { InteractionDetailModal, useInteractionDetailModal } from "./InteractionDetailModal";
@@ -15,6 +16,7 @@ interface InteractionBreakdownChartProps {
 export function InteractionBreakdownChart({ data, height = 350 }: InteractionBreakdownChartProps) {
   const t = useTranslations();
   const { isOpen, selectedType, openModal, closeModal } = useInteractionDetailModal();
+  const descId = useId();
 
   const chartData = [
     {
@@ -71,14 +73,30 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
   return (
     <>
       <div
-        className="rounded-xl border bg-card text-card-foreground shadow"
+        className="rounded-xl border bg-card text-card-foreground shadow relative"
         aria-label="Interaction Breakdown Chart"
       >
         <div className="p-6 flex flex-col space-y-1.5">
           <h3 className="font-semibold leading-none tracking-tight">
             {t("stats.interactionParams")}
           </h3>
-          <p className="text-sm text-muted-foreground">{t("stats.clickToView")}</p>
+          <p id={descId} className="text-sm text-muted-foreground">
+            {t("stats.clickToView")}
+          </p>
+        </div>
+        {/* AAS：扇區/Legend 點擊無鍵盤入口，補 sr-only 按鈕列（最多 5 類），
+            focus-within 時顯示；名稱只用類型名，說明以 describedby 指向既有文案 */}
+        <div
+          role="group"
+          aria-label={t("stats.interactionParams")}
+          aria-describedby={descId}
+          className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:z-10 focus-within:flex focus-within:gap-2"
+        >
+          {chartData.map((entry) => (
+            <button key={entry.id} type="button" onClick={() => openModal(entry.id)}>
+              {entry.name}
+            </button>
+          ))}
         </div>
         <div className="p-6 pt-0">
           <SafeResponsiveContainer height={height}>

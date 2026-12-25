@@ -321,4 +321,37 @@ describe("StreamHourlyDialog dialog behavior (AAN)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });
+
+  // AAS：重試鈕被 loading 分支移除後焦點拉回 panel 本身（不拉到 X，
+  // 長按 Enter repeat 不會誤關），Esc 仍可關。
+  it("pulls focus to the panel after retry removes the retry button", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<HourlyViewerStat[] | null>();
+    mockGetHourly.mockRejectedValueOnce(new Error("boom")).mockReturnValueOnce(pending.promise);
+    const onOpenChange = jest.fn();
+    render(
+      <StreamHourlyDialog
+        open
+        onOpenChange={onOpenChange}
+        channelId="ch1"
+        date="2026-03-10T02:00:00.000Z"
+        sessionId="sess-a"
+        title="Stream"
+      />
+    );
+    const retry = await screen.findByRole("button", { name: "common.retry" });
+    retry.focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "common.close" })).not.toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    await act(async () => {
+      pending.resolve([]);
+      await pending.promise;
+    });
+  });
 });

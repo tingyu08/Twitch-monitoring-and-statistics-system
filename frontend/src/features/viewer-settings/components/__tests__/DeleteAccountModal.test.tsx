@@ -115,8 +115,7 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(cancel).toHaveFocus();
   });
 
-  // 焦點在取消時；若焦點原在刪除鈕，disabled 後真瀏覽器焦點掉 body、
-  // Esc/Tab 進不了 panel（既有問題，jsdom 不模擬，列殘餘）。
+  // 焦點在取消時；焦點原在刪除鈕的 disabled 掉焦點由 AAS 守衛接（見下）。
   it("keeps Tab on cancel while deletion is in flight (confirm disabled, focus on cancel)", async () => {
     const user = userEvent.setup();
     render(<Harness deletionActionInFlight />);
@@ -139,6 +138,46 @@ describe("DeleteAccountModal (AAN)", () => {
     const overlay = container.querySelector(".fixed.inset-0");
     expect(overlay).not.toBeNull();
     fireEvent.click(overlay as Element);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  // AAS：焦點在刪除鈕送出後鈕 disabled，守衛拉回 panel 本身，
+  // Esc 仍可關、長按 Enter repeat 不誤觸取消也不重複刪除。
+  it("pulls focus to the panel when confirm becomes disabled in flight", async () => {
+    const user = userEvent.setup();
+    function InFlightHarness() {
+      const [inFlight, setInFlight] = useState(false);
+      const [confirmCount, setConfirmCount] = useState(0);
+      return (
+        <>
+          <span data-testid="confirm-count">{confirmCount}</span>
+          <DeleteAccountModal
+            showDeleteModal
+            deletionActionInFlight={inFlight}
+            onClose={jest.fn()}
+            onConfirmDelete={() => {
+              setConfirmCount((n) => n + 1);
+              setInFlight(true);
+            }}
+          />
+        </>
+      );
+    }
+    render(<InFlightHarness />);
+    const confirm = screen.getByRole("button", {
+      name: "settings.deleteModal.confirmButton",
+    });
+    confirm.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTestId("confirm-count")).toHaveTextContent("1");
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole("alertdialog")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "common.cancel" })).not.toHaveFocus();
+
+    // 長按 Enter 的 repeat 落在 panel，不重複刪除、不誤觸取消關閉
+    fireEvent.keyDown(document.activeElement as Element, { key: "Enter", repeat: true });
+    fireEvent.keyDown(document.activeElement as Element, { key: "Enter", repeat: true });
+    expect(screen.getByTestId("confirm-count")).toHaveTextContent("1");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 });

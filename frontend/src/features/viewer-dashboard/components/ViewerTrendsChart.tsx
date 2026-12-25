@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { LineChart, Line, XAxis, YAxis, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
@@ -65,6 +65,49 @@ function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   return result.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// 第 6 輪審查 AAS：圖表點擊無鍵盤入口，補 select（選日）+ 按鈕（開啟）
+// 兩個 tab stop（每天一顆按鈕在 365 天範圍會爆 tab stops）。sr-only
+// 不改視覺，focus-within 時顯示讓鍵盤焦點可見；文案沿用既有 key。
+// 不在 onChange 直接開啟（部分平台方向鍵即觸發 change）。
+function DayKeyboardEntry({
+  dailyData,
+  onSelect,
+  selectLabel,
+  openLabel,
+}: {
+  dailyData: DailyViewerTrendPoint[];
+  onSelect: (point: DailyViewerTrendPoint) => void;
+  selectLabel: string;
+  openLabel: string;
+}) {
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const selected =
+    dailyData.find((point) => point.date === selectedDate) ?? dailyData[dailyData.length - 1];
+  if (!selected) return null;
+  return (
+    <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:z-10 focus-within:flex focus-within:gap-2">
+      <select
+        aria-label={selectLabel}
+        value={selected.date}
+        onChange={(e) => setSelectedDate(e.target.value)}
+      >
+        {dailyData.map((point) => (
+          <option key={point.date} value={point.date}>
+            {point.date}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        aria-label={`${selected.date} ${openLabel}`}
+        onClick={() => onSelect(selected)}
+      >
+        {openLabel}
+      </button>
+    </div>
+  );
+}
+
 interface Props {
   data: ViewerTrendPoint[];
   loading?: boolean;
@@ -127,13 +170,21 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
   }
 
   return (
-    <div className="theme-card p-6">
+    <div className="theme-card p-6 relative">
       <h3 className="text-lg font-semibold theme-text-primary mb-4 flex items-center gap-2">
         {t("charts.viewerTrends")}
         <span className="text-xs font-normal theme-text-secondary bg-gray-100 dark:bg-white/10 px-2 py-0.5 rounded-full">
           {t("charts.clickForDetails")}
         </span>
       </h3>
+      {(onDayClick || onPointClick) && (
+        <DayKeyboardEntry
+          dailyData={dailyData}
+          onSelect={handleDaySelect}
+          selectLabel={t("charts.viewerTrends")}
+          openLabel={t("charts.clickForDetails")}
+        />
+      )}
       <div className="h-[300px]">
         <SafeResponsiveContainer width="100%" height="100%">
           <LineChart
