@@ -7,6 +7,13 @@ import { requireStreamer } from "./streamer.middleware";
 import { RATE_LIMITS } from "../../config/revenue.config";
 import { noCache } from "../../middlewares/cache-control.middleware";
 import type { AuthRequest } from "../auth/auth.middleware";
+import { validateRequest } from "../../middlewares/validate.middleware";
+import {
+  revenueDaysQuerySchema,
+  revenueExportQuerySchema,
+  revenueLimitQuerySchema,
+  syncRevenueSchema,
+} from "./revenue.schema";
 
 const router = Router();
 
@@ -50,20 +57,33 @@ router.use(noCache); // PS：營收為私人資料，全 router 不可進瀏覽�
 router.get("/overview", (req, res) => revenueController.getOverview(req, res));
 
 // GET /api/streamer/revenue/subscriptions?days=30 - 訂閱統計趨勢
-router.get("/subscriptions", (req, res) => revenueController.getSubscriptionStats(req, res));
+router.get("/subscriptions", validateRequest(revenueDaysQuerySchema), (req, res) =>
+  revenueController.getSubscriptionStats(req, res)
+);
 
 // GET /api/streamer/revenue/bits?days=30 - Bits 統計趨勢
-router.get("/bits", (req, res) => revenueController.getBitsStats(req, res));
+router.get("/bits", validateRequest(revenueDaysQuerySchema), (req, res) =>
+  revenueController.getBitsStats(req, res)
+);
 
 // GET /api/streamer/revenue/top-supporters?limit=10 - Top 贊助者
-router.get("/top-supporters", (req, res) => revenueController.getTopSupporters(req, res));
+router.get("/top-supporters", validateRequest(revenueLimitQuerySchema), (req, res) =>
+  revenueController.getTopSupporters(req, res)
+);
 
 // POST /api/streamer/revenue/sync - 手動同步訂閱
-router.post("/sync", syncLimiter, (req, res) => revenueController.syncSubscriptions(req, res));
+// ZK：驗證在 limiter 前，?dryRun 誤用回 400 不吃同步額度
+router.post("/sync", validateRequest(syncRevenueSchema), syncLimiter, (req, res) =>
+  revenueController.syncSubscriptions(req, res)
+);
 
 // GET /api/streamer/revenue/export?format=csv&days=30 - 匯出報表
-router.get("/export", noCache, exportLimiter, (req, res) =>
-  revenueController.exportReport(req, res)
+router.get(
+  "/export",
+  noCache,
+  validateRequest(revenueExportQuerySchema),
+  exportLimiter,
+  (req, res) => revenueController.exportReport(req, res)
 );
 
 export default router;

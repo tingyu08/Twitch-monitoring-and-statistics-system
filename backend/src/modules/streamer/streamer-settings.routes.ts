@@ -8,6 +8,7 @@ import {
   updateSettingsSchema,
   updateTemplateSchema,
   searchGamesSchema,
+  deleteTemplateSchema,
 } from "./streamer-settings.schema";
 
 const router = Router();
@@ -53,7 +54,7 @@ router.put("/templates/:id", requireAuth(), validateRequest(updateTemplateSchema
 );
 
 // DELETE /api/streamer/templates/:id - 刪除模板
-router.delete("/templates/:id", requireAuth(), (req, res) =>
+router.delete("/templates/:id", requireAuth(), validateRequest(deleteTemplateSchema), (req, res) =>
   streamerSettingsController.deleteTemplate(req, res)
 );
 

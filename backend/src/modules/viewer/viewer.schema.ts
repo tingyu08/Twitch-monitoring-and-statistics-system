@@ -43,6 +43,10 @@ export const consentSchema = {
 };
 
 // POST /api/viewer/listen-channels - 設定監聽頻道
+// 第 6 輪審查 ZK 刻意豁免 strict（與 heartbeat 同理）：channels 為唯一
+// 必填欄位，拼錯/放錯位置本就 400；此為分頁換頁自動同步，前端吞錯誤
+// 回 null 後還原去重 key 重送，未來版本多帶欄位若被 strict 擋下，監聽
+// 會無聲失效。內層 channel 物件同理不 strict（isLive 後端本就不採信）。
 export const listenChannelsSchema = {
   body: z.object({
     // 寬鬆上限（約 MAX_FOLLOWS = 2000，Twitch 追蹤上限）：合法 dashboard 不可能
@@ -150,16 +154,52 @@ export const cancelDeletionSchema = {
 };
 
 // POST /api/viewer/dashboard-layout - 儲存儀表板佈局
+// ZK：頂層 body 改 strict + query strict 空物件（channelId 放 query 或
+// 頂層拼錯欄位以前靜默剝掉）；layout item 維持非 strict，前端送出前
+// 已只留 9 欄、其餘 RGL 欄位剝掉不影響佈局語意，陣列元素一律不 strict。
 export const saveDashboardLayoutSchema = {
-  body: z.object({
+  query: z.strictObject({}),
+  body: z.strictObject({
     channelId: z.string().uuid(),
     layout: dashboardLayoutSchema, // 使用嚴格的 layout schema
   }),
 };
 
 // GET /api/viewer/dashboard-layout/:channelId - 取得佈局
+// ZK：GET 只驗 params（讀取端點不驗 body，否則帶未解析 body 變 415）。
 export const getDashboardLayoutSchema = {
   params: z.object({
     channelId: z.string().uuid(),
+  }),
+};
+
+// DELETE /api/viewer/dashboard-layout/:channelId - 重置佈局
+// ZK：與 GET 拆開，query+body strict 空物件，?confirm=false 不再
+// 靜默忽略照樣重置。
+export const deleteDashboardLayoutSchema = {
+  query: z.strictObject({}),
+  body: z.strictObject({}),
+  params: z.object({
+    channelId: z.string().uuid(),
+  }),
+};
+
+// 讀取端點 strict query（ZK）：handler 有讀 req.query 者一律 strict，
+// 誤拼參數以前靜默用預設範圍。schema 只宣告已知鍵為 optional string
+// 擋未知鍵與重複參數，值的驗證維持 handler 原有 BAD_REQUEST 語意。
+// GET /api/viewer/stats/:channelId、/channel-detail/:channelId
+export const channelStatsQuerySchema = {
+  query: z.strictObject({
+    days: z.string().optional(),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+  }),
+};
+
+// GET /api/viewer/:viewerId/channels/:channelId/message-stats
+export const messageStatsQuerySchema = {
+  query: z.strictObject({
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
   }),
 };

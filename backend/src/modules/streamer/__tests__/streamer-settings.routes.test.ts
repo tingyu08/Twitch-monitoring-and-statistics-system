@@ -5,6 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 import router from "../streamer-settings.routes";
 import {
   createTemplateSchema,
+  deleteTemplateSchema,
   updateSettingsSchema,
   updateTemplateSchema,
 } from "../streamer-settings.schema";
@@ -80,6 +81,8 @@ describe("streamer-settings.routes", () => {
     expect(validateRequest).toHaveBeenCalledWith(updateSettingsSchema);
     expect(validateRequest).toHaveBeenCalledWith(createTemplateSchema);
     expect(validateRequest).toHaveBeenCalledWith(updateTemplateSchema);
+    // ZK：templates DELETE 補 strict query/body 驗證
+    expect(validateRequest).toHaveBeenCalledWith(deleteTemplateSchema);
   });
 
   it("wires GET /settings", async () => {

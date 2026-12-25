@@ -137,3 +137,46 @@ describe("revenue.routes", () => {
     }
   });
 });
+
+// 第 6 輪審查 ZK：誤拼參數不再靜默用預設天數/格式，sync 誤用不執行
+describe("revenue.routes strict validation (ZK)", () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api/streamer/revenue", router);
+
+  beforeEach(() => {
+    (revenueController.getSubscriptionStats as jest.Mock).mockClear();
+    (revenueController.getTopSupporters as jest.Mock).mockClear();
+    (revenueController.syncSubscriptions as jest.Mock).mockClear();
+    (revenueController.exportReport as jest.Mock).mockClear();
+  });
+
+  it.each([
+    "/api/streamer/revenue/subscriptions?day=7",
+    "/api/streamer/revenue/bits?day=7",
+    "/api/streamer/revenue/top-supporters?limt=5",
+    "/api/streamer/revenue/export?day=7",
+    "/api/streamer/revenue/export?fromat=pdf&days=7",
+    "/api/streamer/revenue/export?days=7&days=30",
+  ])("GET %s rejects unknown/repeated query keys with 400", async (path) => {
+    const res = await request(app).get(path);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expect(revenueController.exportReport).not.toHaveBeenCalled();
+  });
+
+  it("POST /sync?dryRun=true and body { dryRun } reject without syncing", async () => {
+    const byQuery = await request(app).post("/api/streamer/revenue/sync?dryRun=true");
+    expect(byQuery.status).toBe(400);
+    const byBody = await request(app).post("/api/streamer/revenue/sync").send({ dryRun: true });
+    expect(byBody.status).toBe(400);
+    expect(revenueController.syncSubscriptions).not.toHaveBeenCalled();
+  });
+
+  it("valid export/sync requests still pass", async () => {
+    const exp = await request(app).get("/api/streamer/revenue/export?format=pdf&days=7");
+    expect(exp.status).toBe(200);
+    const sync = await request(app).post("/api/streamer/revenue/sync");
+    expect(sync.status).toBe(200);
+  });
+});

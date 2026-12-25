@@ -6,6 +6,11 @@
 import {
   acceptAllConsentSchema,
   cancelDeletionSchema,
+  channelStatsQuerySchema,
+  deleteDashboardLayoutSchema,
+  listenChannelsSchema,
+  messageStatsQuerySchema,
+  saveDashboardLayoutSchema,
   clearAllMessagesSchema,
   clearChannelMessagesSchema,
   consentSchema,
@@ -159,5 +164,61 @@ describe("strict query guard (ZG)", () => {
     expect(schema.query.safeParse({ enabled: "false" }).success).toBe(false);
     expect(schema.body.safeParse(validBody).success).toBe(true);
     expect(schema.body.safeParse({ ...validBody, zgUnknown: true }).success).toBe(false);
+  });
+});
+
+// 第 6 輪審查 ZK：dashboard-layout 頂層 strict、DELETE 拆 schema、
+// 讀取端點 strict query；listen-channels 刻意豁免（自動同步、前端吞錯重送）
+describe("dashboard-layout / read query strict (ZK)", () => {
+  const channelId = "7f3c2a10-1b2c-4d5e-8f90-123456789abc";
+  const item = { i: "a", x: 0, y: 0, w: 2, h: 2 };
+
+  it("saveDashboardLayout accepts { channelId, layout } and rejects unknown top-level/query", () => {
+    expect(saveDashboardLayoutSchema.body.safeParse({ channelId, layout: [item] }).success).toBe(
+      true
+    );
+    expect(
+      saveDashboardLayoutSchema.body.safeParse({ channelId, layout: [item], channelld: channelId })
+        .success
+    ).toBe(false);
+    expect(saveDashboardLayoutSchema.query.safeParse({}).success).toBe(true);
+    expect(saveDashboardLayoutSchema.query.safeParse({ channelId }).success).toBe(false);
+  });
+
+  it("layout items stay non-strict (extra RGL fields stripped, not rejected)", () => {
+    const result = saveDashboardLayoutSchema.body.safeParse({
+      channelId,
+      layout: [{ ...item, moved: false }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("deleteDashboardLayout rejects query/body misuse, keeps uuid params", () => {
+    expect(deleteDashboardLayoutSchema.query.safeParse({ confirm: "false" }).success).toBe(false);
+    expect(deleteDashboardLayoutSchema.body.safeParse({ confirm: false }).success).toBe(false);
+    expect(deleteDashboardLayoutSchema.params.safeParse({ channelId }).success).toBe(true);
+    expect(deleteDashboardLayoutSchema.params.safeParse({ channelId: "nope" }).success).toBe(false);
+  });
+
+  it("channelStats/messageStats query reject misspelled keys", () => {
+    expect(channelStatsQuerySchema.query.safeParse({ days: "7" }).success).toBe(true);
+    expect(channelStatsQuerySchema.query.safeParse({ day: "7" }).success).toBe(false);
+    expect(
+      channelStatsQuerySchema.query.safeParse({ startDate: "2026-01-01", endDate: "2026-01-31" })
+        .success
+    ).toBe(true);
+    expect(messageStatsQuerySchema.query.safeParse({ startdate: "2026-01-01" }).success).toBe(
+      false
+    );
+  });
+
+  it("listenChannels stays exempt: extra fields stripped, channels still required", () => {
+    expect(
+      listenChannelsSchema.body.safeParse({
+        channels: [{ channelName: "foo", isLive: true, priority: 10 }],
+        futureField: 1,
+      }).success
+    ).toBe(true);
+    expect(listenChannelsSchema.body.safeParse({ channel: [] }).success).toBe(false);
   });
 });

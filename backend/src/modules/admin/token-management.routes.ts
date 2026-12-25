@@ -54,31 +54,35 @@ router.get("/stats", async (_req: Request, res: Response) => {
  * POST /api/admin/tokens/validate-all
  * 手動觸發驗證所有 Token
  */
-router.post("/validate-all", async (_req: Request, res: Response) => {
-  try {
-    logger.info("Token Admin", "Manual token validation triggered");
+router.post(
+  "/validate-all",
+  validateRequest(schemas.validateAllTokensSchema),
+  async (_req: Request, res: Response) => {
+    try {
+      logger.info("Token Admin", "Manual token validation triggered");
 
-    // 執行驗證任務
-    const result = await validateTokensJob();
+      // 執行驗證任務
+      const result = await validateTokensJob();
 
-    res.json({
-      success: result.success,
-      data: {
-        duration: `${result.durationMs}ms`,
-        stats: result.stats,
-        errors: result.errors.slice(0, 10), // 只返回前 10 個錯誤
-        hasMoreErrors: result.errors.length > 10,
-      },
-    });
-  } catch (error) {
-    logger.error("Token Admin", "Manual validation failed", error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to run token validation",
-      code: "INTERNAL_ERROR",
-    });
+      res.json({
+        success: result.success,
+        data: {
+          duration: `${result.durationMs}ms`,
+          stats: result.stats,
+          errors: result.errors.slice(0, 10), // 只返回前 10 個錯誤
+          hasMoreErrors: result.errors.length > 10,
+        },
+      });
+    } catch (error) {
+      logger.error("Token Admin", "Manual validation failed", error);
+      res.status(500).json({
+        success: false,
+        error: "Failed to run token validation",
+        code: "INTERNAL_ERROR",
+      });
+    }
   }
-});
+);
 
 /**
  * POST /api/admin/tokens/recover-invalid
@@ -86,25 +90,29 @@ router.post("/validate-all", async (_req: Request, res: Response) => {
  * 對有 refreshToken 的 invalid token 逐筆試刷新，成功就改回 active。
  * 刷新失敗本來就是 INVALID，沒有風險。不放進每日排程，只手動觸發。
  */
-router.post("/recover-invalid", async (_req: Request, res: Response) => {
-  try {
-    logger.info("Token Admin", "Manual invalid-token recovery triggered");
+router.post(
+  "/recover-invalid",
+  validateRequest(schemas.recoverInvalidTokensSchema),
+  async (_req: Request, res: Response) => {
+    try {
+      logger.info("Token Admin", "Manual invalid-token recovery triggered");
 
-    const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
+      const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
 
-    res.json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    logger.error("Token Admin", "Failed to recover invalid tokens", error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to recover invalid tokens",
-      code: "INTERNAL_ERROR",
-    });
+      res.json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      logger.error("Token Admin", "Failed to recover invalid tokens", error);
+      res.status(500).json({
+        success: false,
+        error: "Failed to recover invalid tokens",
+        code: "INTERNAL_ERROR",
+      });
+    }
   }
-});
+);
 
 /**
  * POST /api/admin/tokens/:tokenId/validate

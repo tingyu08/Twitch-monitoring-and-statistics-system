@@ -28,6 +28,9 @@ describe("viewer.routes wiring", () => {
       const listenChannelsSchema = { name: "listenChannelsSchema" };
       const acceptAllConsentSchema = { name: "acceptAllConsentSchema" };
       const getDashboardLayoutSchema = { name: "getDashboardLayoutSchema" };
+      const deleteDashboardLayoutSchema = { name: "deleteDashboardLayoutSchema" };
+      const channelStatsQuerySchema = { name: "channelStatsQuerySchema" };
+      const messageStatsQuerySchema = { name: "messageStatsQuerySchema" };
 
       const validateRequest = jest.fn((schema: unknown) => ({ schema }));
       const noCache = { name: "noCache" };
@@ -114,6 +117,9 @@ describe("viewer.routes wiring", () => {
         cancelDeletionSchema,
         saveDashboardLayoutSchema,
         getDashboardLayoutSchema,
+        deleteDashboardLayoutSchema,
+        channelStatsQuerySchema,
+        messageStatsQuerySchema,
         listenChannelsSchema,
         acceptAllConsentSchema,
       }));
@@ -214,23 +220,34 @@ describe("viewer.routes wiring", () => {
         { schema: consentSchema },
         viewerController.consent
       );
+      // ZK：讀取端點 strict query，驗證在 noCache 後（400 帶 no-store）
       expect(get).toHaveBeenCalledWith(
         "/stats/:channelId",
         authMiddleware,
         noCache,
+        { schema: channelStatsQuerySchema },
         viewerController.getChannelStats
       );
       expect(get).toHaveBeenCalledWith(
         "/channel-detail/:channelId",
         authMiddleware,
         noCache,
+        { schema: channelStatsQuerySchema },
         viewerController.getChannelDetailAll
       );
       expect(get).toHaveBeenCalledWith(
         "/:viewerId/channels/:channelId/message-stats",
         authMiddleware,
         noCache,
+        { schema: messageStatsQuerySchema },
         messageStatsController.getMessageStats
+      );
+      // ZK：dashboard-layout DELETE 與 GET 拆 schema（query+body strict）
+      expect(del).toHaveBeenCalledWith(
+        "/dashboard-layout/:channelId",
+        authMiddleware,
+        { schema: deleteDashboardLayoutSchema },
+        layoutController.resetLayout
       );
       // 第 6 輪審查 CH N1：/channels 先過專屬 viewerChannelsLimiter
       expect(get).toHaveBeenCalledWith(

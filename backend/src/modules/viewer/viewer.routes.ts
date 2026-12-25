@@ -48,6 +48,7 @@ viewerApiRoutes.get(
   "/stats/:channelId",
   requireAuth(["viewer"]),
   noCache, // 個人資料不可 public 快取
+  validateRequest(schemas.channelStatsQuerySchema), // ZK：?day=7 不再靜默用 30 天
   controller.getChannelStats
 );
 
@@ -56,6 +57,7 @@ viewerApiRoutes.get(
   "/channel-detail/:channelId",
   requireAuth(["viewer"]),
   noCache, // 個人資料不可 public 快取（BFF 聚合端點）
+  validateRequest(schemas.channelStatsQuerySchema), // ZK
   controller.getChannelDetailAll
 );
 
@@ -64,6 +66,7 @@ viewerApiRoutes.get(
   "/:viewerId/channels/:channelId/message-stats",
   requireAuth(["viewer"]),
   noCache, // 個人資料不可 public 快取
+  validateRequest(schemas.messageStatsQuerySchema), // ZK：?startdate 誤拼不再靜默預設範圍
   messageStatsController.getMessageStats
 );
 
@@ -233,7 +236,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.delete(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
-  validateRequest(schemas.getDashboardLayoutSchema), // 與 GET 一致驗 uuid，非 uuid 不再假成功
+  validateRequest(schemas.deleteDashboardLayoutSchema), // ZK：uuid 驗證同 GET，另擋 query/body 誤用
   dashboardLayoutController.resetLayout
 );
 

@@ -72,19 +72,56 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
 
   // PM：PL 補的四支私人端點一併納入 noCache 防回歸
   it.each([
-    "/me/summary",
-    "/me/time-series",
-    "/me/heatmap",
-    "/me/subscription-trend",
-    "/me/game-stats",
-    "/me/videos",
-    "/me/clips",
+    "/me/summary?range=30d",
+    "/me/time-series?range=30d&granularity=day",
+    "/me/heatmap?range=30d",
+    "/me/subscription-trend?range=30d",
+    "/me/game-stats?range=30d",
+    "/me/videos?page=1&limit=20",
+    "/me/clips?page=1&limit=20",
   ])("%s responds with no-store and no private max-age", async (path) => {
-    const res = await request(app).get(`/api/streamer${path}?range=30d`);
+    const res = await request(app).get(`/api/streamer${path}`);
     expect(res.status).toBe(200);
     const cacheControl = res.headers["cache-control"];
     expect(cacheControl).toContain("no-store");
     expect(cacheControl).not.toMatch(/max-age=[1-9]/);
     expect(cacheControl).not.toContain("stale-while-revalidate");
+  });
+});
+
+// 第 6 輪審查 ZK：誤拼 query 參數不再靜默用預設範圍/頁面，直接 400
+describe("streamer.routes strict query (ZK)", () => {
+  let app: Express;
+  beforeEach(() => {
+    let streamerRoutes!: typeof StreamerRoutes;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      ({ streamerRoutes } = require("../streamer.routes"));
+    });
+    app = express();
+    app.use(express.json());
+    app.use("/api/streamer", streamerRoutes);
+  });
+
+  it.each([
+    "/me/summary?rang=7d",
+    "/me/time-series?range=7d&granularit=week",
+    "/me/videos?limt=5",
+    "/me/clips?page=1&range=30d",
+    "/me/summary?range=7d&range=30d",
+    "/chan1/game-stats?rang=7d",
+    "/chan1/viewer-trends?rang=7d",
+    "/chan1/stream-hourly?sessionid=x&date=2026-01-01",
+  ])("GET %s rejects unknown/repeated query keys with 400", async (path) => {
+    const res = await request(app).get(`/api/streamer${path}`);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("public videos/clips still accept frontend page/limit (exempt)", async () => {
+    const videos = await request(app).get("/api/streamer/chan1/videos?page=1&limit=6");
+    const clips = await request(app).get("/api/streamer/chan1/clips?page=1&limit=6");
+    expect(videos.status).toBe(200);
+    expect(clips.status).toBe(200);
   });
 });

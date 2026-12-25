@@ -24,6 +24,8 @@ import { dataExportQueue } from "../../utils/data-export-queue";
 import { getRedisCircuitBreakerStats } from "../../utils/redis-client";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
+import { validateRequest } from "../../middlewares/validate.middleware";
+import { failedQueuesSchema, resetPerformanceSchema } from "./performance.schema";
 
 const router = Router();
 
@@ -187,37 +189,41 @@ router.get("/queues", async (_req: Request, res: Response) => {
  * GET /api/admin/performance/queues/failed
  * 取得近期失敗佇列任務
  */
-router.get("/queues/failed", async (req: Request, res: Response) => {
-  try {
-    const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)); // JR：小數 limit 讓 BullMQ ZRANGE 500
-    const [revenue, exportJobs] = await Promise.all([
-      revenueSyncQueue.getDiagnostics(limit),
-      dataExportQueue.getDiagnostics(limit),
-    ]);
+router.get(
+  "/queues/failed",
+  validateRequest(failedQueuesSchema),
+  async (req: Request, res: Response) => {
+    try {
+      const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)); // JR：小數 limit 讓 BullMQ ZRANGE 500
+      const [revenue, exportJobs] = await Promise.all([
+        revenueSyncQueue.getDiagnostics(limit),
+        dataExportQueue.getDiagnostics(limit),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        revenueSync: revenue,
-        dataExport: exportJobs,
-        collectedAt: new Date().toISOString(),
-      },
-    });
-  } catch (error) {
-    performanceLogger.error("Failed to get failed queue jobs", error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to retrieve failed queue jobs",
-      code: "INTERNAL_ERROR",
-    });
+      res.json({
+        success: true,
+        data: {
+          revenueSync: revenue,
+          dataExport: exportJobs,
+          collectedAt: new Date().toISOString(),
+        },
+      });
+    } catch (error) {
+      performanceLogger.error("Failed to get failed queue jobs", error);
+      res.status(500).json({
+        success: false,
+        error: "Failed to retrieve failed queue jobs",
+        code: "INTERNAL_ERROR",
+      });
+    }
   }
-});
+);
 
 /**
  * POST /api/admin/performance/reset
  * 重置效能指標 (僅限開發環境)
  */
-router.post("/reset", (_req: Request, res: Response) => {
+router.post("/reset", validateRequest(resetPerformanceSchema), (_req: Request, res: Response) => {
   if (process.env.NODE_ENV === "production") {
     res.status(403).json({
       success: false,
@@ -334,8 +340,12 @@ monitoringCompatRouter.get("/slow-requests", (_req: Request, res: Response) => {
 monitoringCompatRouter.get("/health", (_req: Request, res: Response) => {
   res.redirect(302, "/api/admin/performance/health");
 });
-monitoringCompatRouter.post("/reset", (_req: Request, res: Response) => {
-  res.redirect(307, "/api/admin/performance/reset");
-});
+monitoringCompatRouter.post(
+  "/reset",
+  validateRequest(resetPerformanceSchema),
+  (_req: Request, res: Response) => {
+    res.redirect(307, "/api/admin/performance/reset");
+  }
+);
 
 export const monitoringCompatRoutes = monitoringCompatRouter;

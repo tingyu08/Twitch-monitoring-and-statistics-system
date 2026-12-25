@@ -1,5 +1,6 @@
 import {
   createTemplateSchema,
+  deleteTemplateSchema,
   updateSettingsSchema,
   updateTemplateSchema,
 } from "../streamer-settings.schema";
@@ -122,5 +123,30 @@ describe("streamer-settings.schema", () => {
     const parsed = updateSettingsSchema.body.parse({ gameId: "" });
     expect(parsed).toEqual({ gameId: "" });
     expect(updateSettingsSchema.body.safeParse({ gameId: "x".repeat(65) }).success).toBe(false);
+  });
+});
+
+// 第 6 輪審查 ZK：body strict + query strict 空物件，拼錯/放錯位置直接拒絕
+describe("strict body/query (ZK)", () => {
+  it("rejects misspelled settings/template fields instead of stripping them", () => {
+    expect(updateSettingsSchema.body.safeParse({ title: "T", gameid: "123" }).success).toBe(false);
+    expect(
+      createTemplateSchema.body.safeParse({ templateName: "T", title: "T", gamename: "G" }).success
+    ).toBe(false);
+    expect(updateTemplateSchema.body.safeParse({ titel: "T" }).success).toBe(false);
+  });
+
+  it("rejects any query parameter on settings/templates writes", () => {
+    for (const schema of [updateSettingsSchema, createTemplateSchema, updateTemplateSchema]) {
+      expect(schema.query.safeParse({}).success).toBe(true);
+      expect(schema.query.safeParse({ title: "T" }).success).toBe(false);
+    }
+  });
+
+  it("deleteTemplateSchema rejects query/body misuse", () => {
+    expect(deleteTemplateSchema.query.safeParse({}).success).toBe(true);
+    expect(deleteTemplateSchema.query.safeParse({ confirm: "false" }).success).toBe(false);
+    expect(deleteTemplateSchema.body.safeParse({}).success).toBe(true);
+    expect(deleteTemplateSchema.body.safeParse({ confirm: false }).success).toBe(false);
   });
 });
