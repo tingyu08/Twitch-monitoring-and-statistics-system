@@ -575,7 +575,7 @@
         "total": "Total {hours} stream hours",
         "peak": ", most active: {day} {hour}:00 ({hours} hrs)",
         "cellTooltip": "{day} {hour}:00 - {hours} hrs",
-        "cellAria": "{day} {hour}:00, steamed {hours} hrs",
+        "cellAria": "{day} {hour}:00, streamed {hours} hrs",
         "ariaLabel": "Heatmap: {summary}",
         "figcaption": "Heatmap showing stream time distribution by day and hour."
       },
@@ -628,6 +628,9 @@
         "noVideos": "No Videos",
         "noVideosDesc": "Ensure sync job is running",
         "noClips": "No Clips",
+        "vods": "VODs",
+        "clips": "Clips",
+        "noThumbnail": "No Thumbnail",
         "loadFailed": "Failed to load videos. Please try again.",
         "retry": "Retry",
         "previous": "Previous",

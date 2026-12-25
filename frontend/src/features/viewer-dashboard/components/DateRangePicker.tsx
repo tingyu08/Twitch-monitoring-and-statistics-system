@@ -108,36 +108,31 @@ export function DateRangePicker({
 
       {isOpen && (
         <div className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px]">
+          {/* ABH：舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
+              style 內，瀏覽器不認得整條丟棄，深色規則從未生效（僅 caption_label
+              淺色規則活著，深色月份標題 #111827 疊深底幾乎看不見）。改 v9 class
+              名＋.dark 後代選擇器，只修深色、淺色外觀不變（淺色紫 accent/36px
+              格子映射列殘餘待同意）。 */}
           <style>
             {`
-              .rdp {
-                --rdp-cell-size: 36px;
-                --rdp-accent-color: #9333ea;
-                --rdp-background-color: transparent;
-                margin: 0;
-              }
-              /* 淺色模式預設 */
-              .rdp { color: #4b5563; }
-              .rdp-button:hover:not([disabled]):not(.rdp-day_selected) { background-color: #f3f4f6; }
               .rdp-caption_label { color: #111827; font-weight: 600; }
-              .rdp-head_cell { color: #6b7280; font-weight: 500; }
-              .rdp-day_selected { color: white; }
 
-              /* 深色模式適配 */
-              :global(.dark) .rdp { color: #e5e7eb; }
-              :global(.dark) .rdp-button:hover:not([disabled]):not(.rdp-day_selected) { background-color: #374151; }
-              :global(.dark) .rdp-caption_label { color: #f3f4f6; }
-              :global(.dark) .rdp-head_cell { color: #9ca3af; }
-
-              .rdp-day_selected:not([disabled]) {
-                background-color: var(--rdp-accent-color) !important;
-                color: white !important;
+              /* 深色模式適配（.dark 在 html 上，後代選擇器有效） */
+              .dark .rdp-root {
+                --rdp-accent-color: #9333ea;
+                --rdp-accent-background-color: rgba(168, 85, 247, 0.2);
+                --rdp-today-color: #c084fc;
+                color: #e5e7eb;
               }
-              .rdp-day_range_middle {
-                background-color: rgba(147, 51, 234, 0.1) !important;
+              .dark .rdp-caption_label { color: #f3f4f6; }
+              .dark .rdp-weekday { color: #9ca3af; opacity: 1; }
+              .dark .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
+                background-color: #374151;
               }
-              :global(.dark) .rdp-day_range_middle {
-                background-color: rgba(168, 85, 247, 0.2) !important;
+              /* 只選起點時 v9 無 range_start（需 from+to），selected 只有外框，補紫底白字 */
+              .dark .rdp-selected:not(.rdp-range_middle) .rdp-day_button {
+                background-color: var(--rdp-accent-color);
+                color: white;
               }
             `}
           </style>

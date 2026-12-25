@@ -74,11 +74,11 @@ describe("ChannelVideosSection", () => {
     render(<ChannelVideosSection channelId="ch1" />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.clips" }));
     expect(await screen.findByText("streamer.pages.videos.noClips")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.vods" }));
     expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
@@ -108,7 +108,7 @@ describe("ChannelVideosSection", () => {
     render(<ChannelVideosSection channelId="ch1" />);
     expect(mockGetVideos).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.clips" }));
     expect(await screen.findByText("My Clip")).toBeInTheDocument();
     expect(mockGetClips).toHaveBeenCalledTimes(1);
 
@@ -120,7 +120,7 @@ describe("ChannelVideosSection", () => {
 
     // Switching back refetches VODs (the stale response was discarded, not cached).
     mockGetVideos.mockResolvedValueOnce({ data: [video] });
-    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.vods" }));
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
@@ -137,8 +137,8 @@ describe("ChannelVideosSection", () => {
     render(<ChannelVideosSection channelId="ch1" />);
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
-    fireEvent.click(screen.getByRole("button", { name: "VODs" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.clips" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.vods" }));
 
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(1);
@@ -184,8 +184,8 @@ describe("ChannelVideosSection", () => {
       "sizes",
       "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
     );
-    // null 縮圖顯示 No Thumbnail、不渲染 img
-    expect(links[1]).toHaveTextContent("No Thumbnail");
+    // null 縮圖顯示 noThumbnail 文案、不渲染 img
+    expect(links[1]).toHaveTextContent("streamer.pages.videos.noThumbnail");
     expect(screen.queryByRole("img", { name: "My VOD" })).not.toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledWith("ch1", 1, 6);
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
@@ -223,7 +223,7 @@ describe("ChannelVideosSection", () => {
     render(<ChannelVideosSection channelId="ch1" />);
     expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+    fireEvent.click(screen.getByRole("button", { name: "streamer.pages.videos.clips" }));
 
     const links = await screen.findAllByRole("link");
     expect(links).toHaveLength(2);
@@ -239,7 +239,7 @@ describe("ChannelVideosSection", () => {
       "src",
       "https://clips-media-assets2.twitch.tv/c1-%{width}.jpg"
     );
-    expect(links[1]).toHaveTextContent("No Thumbnail");
+    expect(links[1]).toHaveTextContent("streamer.pages.videos.noThumbnail");
     expect(mockGetClips).toHaveBeenCalledWith("ch1", 1, 6);
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
       "streamer.pages.videos.topClips"

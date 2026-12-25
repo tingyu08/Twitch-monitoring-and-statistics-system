@@ -98,6 +98,36 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
     expect(dayButton(container, lastAllowed)).not.toBeDisabled();
     expect(onRangeSelect).not.toHaveBeenCalled();
   });
+  // ABH：舊深色規則用 :global（一般 style 內瀏覽器整條丟棄）＋v8 class 名，
+  // 從未生效。逐條驗 selector 在真 DayPicker DOM 上命中（:global/v8 名/未來改名
+  // 都會紅），並驗深色月份標題 computed color 真的變亮。
+  it("applies dark-mode calendar styles with selectors that match the real DOM (ABH)", async () => {
+    const user = userEvent.setup();
+    document.documentElement.classList.add("dark");
+    try {
+      const { container } = render(<DateRangePicker onRangeSelect={jest.fn()} />);
+      await user.click(screen.getByRole("button", { name: "selectRange" }));
+      // 選起點讓 .rdp-selected 出現（selected 規則才有命中對象）
+      await user.click(dayButton(container, DAY_A));
+
+      const styleEl = container.querySelector("style");
+      if (!styleEl?.sheet) throw new Error("style element not rendered");
+      const selectors = Array.from(styleEl.sheet.cssRules).map(
+        (rule) => (rule as CSSStyleRule).selectorText
+      );
+      // :global 規則會被 CSS parser 丟棄、進不了 cssRules，條數不足即紅
+      expect(selectors.length).toBeGreaterThanOrEqual(6);
+      for (const selector of selectors) {
+        const probe = selector.replace(/:hover/g, "");
+        expect(document.querySelector(probe)).not.toBeNull();
+      }
+      const caption = container.querySelector(".rdp-caption_label");
+      if (!caption) throw new Error("caption label not rendered");
+      expect(getComputedStyle(caption).color).toBe("rgb(243, 244, 246)");
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+  });
 });
 
 describe("nextRange", () => {

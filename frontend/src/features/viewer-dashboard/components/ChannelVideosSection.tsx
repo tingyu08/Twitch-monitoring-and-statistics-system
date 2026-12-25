@@ -97,7 +97,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                 : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
             }`}
           >
-            VODs
+            {t("vods")}
           </button>
           <button
             onClick={() => setActiveTab("clips")}
@@ -107,7 +107,7 @@ export function ChannelVideosSection({ channelId }: Props) {
                 : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
             }`}
           >
-            Clips
+            {t("clips")}
           </button>
         </div>
       </div>
@@ -156,6 +156,7 @@ export function ChannelVideosSection({ channelId }: Props) {
 // 搬移、key 移到子元件上；兩卡 duration/日期/縮圖處理不同，不合併共用卡。
 // 必須同檔：image-hosts.test.ts 鎖定 import next/image 的檔案清單。
 function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: string }) {
+  const t = useTranslations("streamer.pages.videos");
   return (
     <a
       href={video.url}
@@ -174,7 +175,7 @@ function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: strin
           />
         ) : (
           <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
-            No Thumbnail
+            {t("noThumbnail")}
           </div>
         )}
         <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
@@ -198,6 +199,7 @@ function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: strin
 }
 
 function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string }) {
+  const t = useTranslations("streamer.pages.videos");
   return (
     <a
       href={clip.url}
@@ -216,7 +218,7 @@ function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string })
           />
         ) : (
           <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
-            No Thumbnail
+            {t("noThumbnail")}
           </div>
         )}
         <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">

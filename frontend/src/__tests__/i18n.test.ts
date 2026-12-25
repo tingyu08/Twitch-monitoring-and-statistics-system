@@ -19,6 +19,15 @@ describe("i18n messages", () => {
     expect(zhMessages.home.authErrors.accountStateChanged).toBeTruthy();
     expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
   });
+
+  // ABH：ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
+  it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.streamer.pages.videos.vods).toBeTruthy();
+      expect(messages.streamer.pages.videos.clips).toBeTruthy();
+      expect(messages.streamer.pages.videos.noThumbnail).toBeTruthy();
+    }
+  });
 });
 
 describe("i18n config", () => {
