@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { AccountType, type AccountTypeValue } from "../types/db-values";
 
 /**
  * 第 6 輪審查 EV：刪帳匿名化後 twitchUserId 的前綴（viewer 與 streamer 共用）。
@@ -38,9 +39,9 @@ export async function lockViewerEligible(
 export async function lockFollowOwnerEligible(
   tx: Prisma.TransactionClient,
   userId: string,
-  userType: "streamer" | "viewer"
+  userType: AccountTypeValue
 ): Promise<boolean> {
-  if (userType === "viewer") {
+  if (userType === AccountType.VIEWER) {
     return lockViewerEligible(tx, userId);
   }
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`

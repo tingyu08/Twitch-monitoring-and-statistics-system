@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { isTransientDbError } from "../utils/db-errors";
+import { DailyStatSource } from "../types/db-values";
 
 // 配置常數
 const PRE_MESSAGE_BUFFER_MIN = 5; // 第一則訊息前保守回推 5 分鐘
@@ -233,7 +234,7 @@ export async function updateViewerWatchTime(
           where: { viewerId, channelId, date: dayStart },
           select: { watchSeconds: true, source: true },
         });
-        if (prevDaily?.source === "extension") return;
+        if (prevDaily?.source === DailyStatSource.EXTENSION) return;
 
         // 取當天所有重疊的直播 session（不只第一場）。
         // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）

@@ -57,7 +57,8 @@ import {
   shouldEmitStreamOnline,
 } from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
-import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
+import { importTwurpleApi, importTwurpleEventSub } from "../utils/esm-import";
+import { TokenStatus } from "../types/db-values";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { CacheTags, WriteGuardKeys } from "../constants";
@@ -175,7 +176,7 @@ const MONITORED_CHANNEL_SELECT = {
   streamer: {
     select: {
       twitchTokens: {
-        where: { status: "active", scopes: { contains: "bits:read" } },
+        where: { status: TokenStatus.ACTIVE, scopes: { contains: "bits:read" } },
         select: { id: true },
         take: 1,
       },

@@ -11,6 +11,8 @@ import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
+import { isDataError } from "../../utils/db-errors";
+import { AccountType, ChannelSource, TokenStatus } from "../../types/db-values";
 // ARC-2 例外：登入後觸發追蹤同步，觸發函式與摘要刷新佇列同住 job 檔（ARC-7 抽佇列時一併處理）。
 // eslint-disable-next-line no-restricted-imports
 import { triggerFollowSyncForUser } from "../../jobs/sync-user-follows.job";
@@ -59,51 +61,45 @@ type ChatServiceModule = {
   twurpleChatService: { initialize: () => Promise<unknown> };
 };
 
-function isLockContentionError(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  const message = error.message.toLowerCase();
-  return (
-    message.includes("database is locked") ||
-    message.includes("busy") ||
-    message.includes("timeout") ||
-    message.includes("p2028") ||
-    message.includes("transaction not found")
-  );
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Promise<void> {
-  for (let attempt = 1; attempt <= CHANNEL_UPSERT_MAX_ATTEMPTS; attempt++) {
-    try {
-      const upserted = await retryDatabaseOperation(
-        () =>
-          // 補償重試最長約 30 秒，期間帳號可能已被刪除
-          // （甚至刪帳後重新登入建了新列），舊補償晚到會把頻道接回匿名
-          // streamer 列並永久監控。tx 內先 FOR SHARE 鎖 streamer 資格，
-          // 不合格直接跳過不重試（重試也只會再撞匿名列）。
-          prisma.$transaction(
-            async (tx) => {
-              const eligible = await lockFollowOwnerEligible(tx, payload.streamerId, "streamer");
-              if (!eligible) {
-                return false;
-              }
-              // 登入必須把頻道標回 platform 並重新啟用監控。
-              // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
-              // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
-              // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
-              // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
-              // 帳號刪除時頻道改為外部頻道（streamerId 設 null），
-              // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
-              await tx.$executeRaw(
-                Prisma.sql`
+  // VW（QUA-7）：外層手刻重試迴圈收斂到 retryDatabaseOperation。
+  // 語意：共 5 次嘗試、退避 2→4→8→16 秒、逐次 warn、最終 error 後吞掉
+  // （呼叫端 void，漏接會變 unhandledRejection）；資料錯誤（毒丸）不重試，
+  // 不再白等 30 秒。內層短重試用預設 isTransientDbError 以 error code 分類
+  // （舊 isLockContentionError 比對 SQLite 的 database is locked／busy 已移除；
+  // raw SQL 的 SQLSTATE 藏在 P2010 meta，手列 code 會漏）。
+  let attempt = 0;
+  try {
+    const upserted = await retryDatabaseOperation(
+      async () => {
+        attempt += 1;
+        return retryDatabaseOperation(
+          () =>
+            // 補償重試最長約 30 秒，期間帳號可能已被刪除
+            // （甚至刪帳後重新登入建了新列），舊補償晚到會把頻道接回匿名
+            // streamer 列並永久監控。tx 內先 FOR SHARE 鎖 streamer 資格，
+            // 不合格直接跳過不重試（重試也只會再撞匿名列）。
+            prisma.$transaction(
+              async (tx) => {
+                const eligible = await lockFollowOwnerEligible(
+                  tx,
+                  payload.streamerId,
+                  AccountType.STREAMER
+                );
+                if (!eligible) {
+                  return false;
+                }
+                // 登入必須把頻道標回 platform 並重新啟用監控。
+                // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
+                // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
+                // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
+                // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
+                // 帳號刪除時頻道改為外部頻道（streamerId 設 null），
+                // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
+                await tx.$executeRaw(
+                  Prisma.sql`
               INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
-              VALUES (${randomUUID()}::text, ${payload.twitchChannelId}::text, ${payload.channelName}::text, ${payload.channelUrl}::text, ${payload.streamerId}::text, ${"platform"}::text, ${true}::boolean, ${new Date()}::timestamptz)
+              VALUES (${randomUUID()}::text, ${payload.twitchChannelId}::text, ${payload.channelName}::text, ${payload.channelUrl}::text, ${payload.streamerId}::text, ${ChannelSource.PLATFORM}::text, ${true}::boolean, ${new Date()}::timestamptz)
               ON CONFLICT("twitchChannelId") DO UPDATE SET
                 "channelName" = excluded."channelName",
                 "channelUrl" = excluded."channelUrl",
@@ -120,48 +116,47 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
                   THEN channels."lastLiveCheckAt" ELSE NULL END,
                 "updatedAt" = excluded."updatedAt"
               `
-              );
-              return true;
-            },
-            { maxWait: 6000, timeout: 15000 }
-          ),
-        {
-          maxRetries: 1,
-          initialDelayMs: 300,
-          maxDelayMs: 1500,
-          shouldRetry: isLockContentionError,
-        }
-      );
-
-      if (!upserted) {
-        logger.info("Auth", "Channel upsert skipped: streamer no longer eligible");
-        return;
-      }
-      logger.info("Auth", `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`);
-      // 頻道接回後失效 streamer 快取，登入當下可能已
-      // 快取的零值 summary/time-series/game-stats 不要留到 TTL 到期。
-      await cacheManager.invalidateTag(`streamer:${payload.streamerId}`).catch((err) => {
-        logger.warn("Auth", "Failed to invalidate streamer cache after channel upsert:", err);
-      });
-      return;
-    } catch (error) {
-      if (attempt === CHANNEL_UPSERT_MAX_ATTEMPTS) {
-        logger.error(
-          "Auth",
-          `Channel upsert permanently failed after ${CHANNEL_UPSERT_MAX_ATTEMPTS} attempts`,
-          error
+                );
+                return true;
+              },
+              { maxWait: 6000, timeout: 15000 }
+            ),
+          {
+            maxRetries: 1,
+            initialDelayMs: 300,
+            maxDelayMs: 1500,
+          }
         );
-        return;
+      },
+      {
+        maxRetries: CHANNEL_UPSERT_MAX_ATTEMPTS - 1,
+        initialDelayMs: CHANNEL_UPSERT_BASE_DELAY_MS,
+        maxDelayMs: 30000,
+        backoffMultiplier: 2,
+        jitterMs: 0,
+        silent: true,
+        shouldRetry: (error) => !isDataError(error),
+        onRetry: (error, failedAttempt, delayMs) =>
+          logger.warn(
+            "Auth",
+            `Channel upsert attempt ${failedAttempt} failed, retrying in ${delayMs}ms`,
+            error
+          ),
       }
+    );
 
-      const delayMs = Math.min(CHANNEL_UPSERT_BASE_DELAY_MS * Math.pow(2, attempt - 1), 30000);
-      logger.warn(
-        "Auth",
-        `Channel upsert attempt ${attempt} failed, retrying in ${delayMs}ms`,
-        error
-      );
-      await sleep(delayMs);
+    if (!upserted) {
+      logger.info("Auth", "Channel upsert skipped: streamer no longer eligible");
+      return;
     }
+    logger.info("Auth", `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`);
+    // 頻道接回後失效 streamer 快取，登入當下可能已
+    // 快取的零值 summary/time-series/game-stats 不要留到 TTL 到期。
+    await cacheManager.invalidateTag(`streamer:${payload.streamerId}`).catch((err) => {
+      logger.warn("Auth", "Failed to invalidate streamer cache after channel upsert:", err);
+    });
+  } catch (error) {
+    logger.error("Auth", `Channel upsert permanently failed after ${attempt} attempts`, error);
   }
 }
 
@@ -434,13 +429,13 @@ async function completeStreamerLogin(
       // 建立新 token
       await tx.twitchToken.create({
         data: {
-          ownerType: "streamer",
+          ownerType: AccountType.STREAMER,
           streamerId: streamerRecord.id,
           viewerId: viewerRecord.id,
           accessToken: encryptedAccess,
           refreshToken: encryptedRefresh,
           expiresAt,
-          status: "active",
+          status: TokenStatus.ACTIVE,
           failureCount: 0,
           // 存 token 回應實際授權的 scope，不要手寫清單
           //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個

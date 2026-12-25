@@ -35,6 +35,7 @@ import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../u
 // eslint-disable-next-line no-restricted-imports
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
+import { AccountType, ChannelSource, TokenStatus, type AccountTypeValue } from "../types/db-values";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -693,7 +694,7 @@ export class SyncUserFollowsJob {
     Array<{
       id: string;
       twitchUserId: string;
-      userType: "streamer" | "viewer";
+      userType: AccountTypeValue;
       accessToken: string;
       refreshToken: string | null;
       expiresAt: Date | null;
@@ -703,7 +704,7 @@ export class SyncUserFollowsJob {
     const users: Array<{
       id: string;
       twitchUserId: string;
-      userType: "streamer" | "viewer";
+      userType: AccountTypeValue;
       accessToken: string;
       refreshToken: string | null;
       expiresAt: Date | null;
@@ -717,10 +718,10 @@ export class SyncUserFollowsJob {
       const streamerTokens = await this.withDbRetry(() =>
         prisma.twitchToken.findMany({
           where: {
-            ownerType: "streamer",
+            ownerType: AccountType.STREAMER,
             streamerId: { not: null },
             // 失效 token 不要每小時拿去打 Twitch
-            status: "active",
+            status: TokenStatus.ACTIVE,
             scopes: { contains: "user:read:follows" },
             ...(streamerCursorId ? { id: { gt: streamerCursorId } } : {}),
           },
@@ -739,12 +740,12 @@ export class SyncUserFollowsJob {
           // 優先使用 viewerId（因為前端查詢使用 viewerId）
           // 如果沒有 viewerId，則使用 streamerId
           const userId = token.viewerId || token.streamerId;
-          const userType = token.viewerId ? "viewer" : "streamer";
+          const userType = token.viewerId ? AccountType.VIEWER : AccountType.STREAMER;
 
           users.push({
             id: userId,
             twitchUserId: token.streamer.twitchUserId,
-            userType: userType as "streamer" | "viewer",
+            userType,
             accessToken: token.accessToken,
             refreshToken: token.refreshToken,
             expiresAt: token.expiresAt,
@@ -765,9 +766,9 @@ export class SyncUserFollowsJob {
       const viewerTokens = await this.withDbRetry(() =>
         prisma.twitchToken.findMany({
           where: {
-            ownerType: "viewer",
+            ownerType: AccountType.VIEWER,
             viewerId: { not: null },
-            status: "active",
+            status: TokenStatus.ACTIVE,
             scopes: { contains: "user:read:follows" },
             ...(viewerCursorId ? { id: { gt: viewerCursorId } } : {}),
           },
@@ -786,7 +787,7 @@ export class SyncUserFollowsJob {
           users.push({
             id: token.viewerId,
             twitchUserId: token.viewer.twitchUserId,
-            userType: "viewer",
+            userType: AccountType.VIEWER,
             accessToken: token.accessToken,
             refreshToken: token.refreshToken,
             expiresAt: token.expiresAt,
@@ -811,7 +812,7 @@ export class SyncUserFollowsJob {
   private async syncUserFollows(user: {
     id: string;
     twitchUserId: string;
-    userType: "streamer" | "viewer";
+    userType: AccountTypeValue;
     accessToken: string;
     refreshToken: string | null;
     expiresAt: Date | null;
@@ -860,7 +861,7 @@ export class SyncUserFollowsJob {
     const orphanedChannels = await this.withDbRetry(() =>
       prisma.channel.findMany({
         where: {
-          source: "external",
+          source: ChannelSource.EXTERNAL,
           isMonitored: true,
           userFollows: { none: {} },
         },
@@ -882,7 +883,7 @@ export class SyncUserFollowsJob {
         const result = await tx.channel.updateMany({
           where: {
             id: { in: orphanedIds },
-            source: "external",
+            source: ChannelSource.EXTERNAL,
             isMonitored: true,
             userFollows: { none: {} },
           },
@@ -998,7 +999,7 @@ export async function triggerFollowSyncForUser(
 
     const result = await syncFollowsForOwner({
       ownerId: viewerId,
-      ownerType: "viewer",
+      ownerType: AccountType.VIEWER,
       twitchUserId: viewer.twitchUserId,
       // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（OJ 順序）；
       // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）

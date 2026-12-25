@@ -30,7 +30,7 @@ jest.mock("../../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn(),
 }));
 
-jest.mock("../../../utils/dynamic-import", () => ({
+jest.mock("../../../utils/esm-import", () => ({
   importTwurpleApi: jest.fn(),
   importTwurpleAuth: jest.fn(),
 }));
@@ -86,7 +86,7 @@ import { prisma } from "../../../db/prisma";
 import { cacheManager } from "../../../utils/cache-manager";
 import { logger } from "../../../utils/logger";
 import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
-import { importTwurpleApi, importTwurpleAuth } from "../../../utils/dynamic-import";
+import { importTwurpleApi, importTwurpleAuth } from "../../../utils/esm-import";
 import { RevenueService } from "../revenue.service";
 import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { revokeRefreshedTokensAfterRowDeleted } from "../../../services/twitch-token-revocation";
@@ -319,9 +319,11 @@ describe("RevenueService", () => {
       .fn()
       .mockRejectedValueOnce(new Error("transient"))
       .mockResolvedValueOnce(undefined);
-    jest.spyOn(service as any, "sleep").mockResolvedValue(undefined);
-
-    await (service as any).runBitsDailyAggWithRetry("agg", op);
+    jest.useFakeTimers();
+    const pending = (service as any).runBitsDailyAggWithRetry("agg", op);
+    await jest.advanceTimersByTimeAsync(1000);
+    await pending;
+    jest.useRealTimers();
 
     expect(op).toHaveBeenCalledTimes(2);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -333,11 +335,13 @@ describe("RevenueService", () => {
 
   it("runBitsDailyAggWithRetry throws after max retries", async () => {
     const op = jest.fn().mockRejectedValue(new Error("still failing"));
-    jest.spyOn(service as any, "sleep").mockResolvedValue(undefined);
-
-    await expect((service as any).runBitsDailyAggWithRetry("agg", op)).rejects.toThrow(
-      "still failing"
-    );
+    jest.useFakeTimers();
+    const pending = (service as any).runBitsDailyAggWithRetry("agg", op);
+    const assertion = expect(pending).rejects.toThrow("still failing");
+    await jest.advanceTimersByTimeAsync(1000);
+    await assertion;
+    jest.useRealTimers();
+    expect(op).toHaveBeenCalledTimes(3);
   });
 
   // 第 6 輪審查 DM：重算要能走 (streamerId, cheeredDate) 索引，不可對欄位套 DATE()
@@ -639,14 +643,6 @@ describe("RevenueService", () => {
 
     expect((service as any).twurpleClients.has("old")).toBe(false);
     expect((service as any).twurpleClients.size).toBeLessThanOrEqual(1);
-  });
-
-  it("sleep waits for timer", async () => {
-    jest.useFakeTimers();
-    const p = (service as any).sleep(50);
-    jest.advanceTimersByTime(50);
-    await expect(p).resolves.toBeUndefined();
-    jest.useRealTimers();
   });
 
   it("refreshBitsDailyAgg executes raw SQL", async () => {

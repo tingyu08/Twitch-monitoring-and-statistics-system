@@ -188,4 +188,28 @@ describe("retryDatabaseOperation", () => {
 
     expect(op).toHaveBeenCalledTimes(1);
   });
+
+  // 第 6 輪審查 VW：onRetry 在每次確定重試、sleep 前呼叫，最後一次失敗不呼叫
+  it("calls onRetry with attempt and delay, not on final failure", async () => {
+    const onRetry = jest.fn();
+    const error = Object.assign(new Error("Can't reach database server"), { code: "P1001" });
+    const op = jest.fn().mockRejectedValue(error);
+
+    const promise = retryDatabaseOperation(op, {
+      maxRetries: 2,
+      initialDelayMs: 100,
+      backoffMultiplier: 2,
+      jitterMs: 0,
+      silent: true,
+      onRetry,
+    });
+    const assertion = expect(promise).rejects.toThrow("Can't reach database server");
+    await jest.advanceTimersByTimeAsync(1000);
+    await assertion;
+
+    expect(op).toHaveBeenCalledTimes(3);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenNthCalledWith(1, error, 1, 100);
+    expect(onRetry).toHaveBeenNthCalledWith(2, error, 2, 200);
+  });
 });

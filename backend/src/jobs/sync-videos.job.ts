@@ -13,6 +13,7 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 import { recordJobRun } from "../utils/job-status";
+import { AccountType } from "../types/db-values";
 
 /**
  * Sync Videos & Clips Job (記憶體優化版)
@@ -58,7 +59,7 @@ async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[
         twitchUserId: { not: "" },
         twitchTokens: {
           some: {
-            ownerType: "streamer",
+            ownerType: AccountType.STREAMER,
           },
         },
         ...(cursorId ? { id: { gt: cursorId } } : {}),

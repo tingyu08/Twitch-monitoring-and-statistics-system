@@ -11,6 +11,7 @@ import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { createThrottledWarn } from "../utils/throttled-warn";
 import { CacheKeys } from "../constants";
+import { MessageType, type MessageTypeValue } from "../types/db-values";
 
 // 可以接受 ParsedMessage 或 RawChatMessage
 type MessageInput = ParsedMessage | RawChatMessage;
@@ -85,7 +86,7 @@ interface BufferedMessage {
   channelId: string | null;
   channelName?: string;
   messageText: string;
-  messageType: string;
+  messageType: MessageTypeValue;
   timestamp: Date;
   badges: string | null;
   emotesUsed: string | null;
@@ -226,11 +227,11 @@ function buildIncrements(persistedBatch: FlushMessage[]): BatchIncrements {
     };
 
     agg.totalMessages += 1;
-    if (msg.messageType === "CHAT") agg.chatMessages += 1;
-    if (msg.messageType === "SUBSCRIPTION") agg.subscriptions += 1;
-    if (msg.messageType === "CHEER") agg.cheers += 1;
-    if (msg.messageType === "GIFT_SUBSCRIPTION") agg.giftSubs += 1;
-    if (msg.messageType === "RAID") agg.raids += 1;
+    if (msg.messageType === MessageType.CHAT) agg.chatMessages += 1;
+    if (msg.messageType === MessageType.SUBSCRIPTION) agg.subscriptions += 1;
+    if (msg.messageType === MessageType.CHEER) agg.cheers += 1;
+    if (msg.messageType === MessageType.GIFT_SUBSCRIPTION) agg.giftSubs += 1;
+    if (msg.messageType === MessageType.RAID) agg.raids += 1;
     if (msg.bitsAmount) agg.totalBits += msg.bitsAmount;
 
     messageAggIncrements.set(key, agg);
@@ -259,9 +260,9 @@ function buildIncrements(persistedBatch: FlushMessage[]): BatchIncrements {
     };
 
     lifetime.totalMessages += 1;
-    if (msg.messageType === "CHAT") lifetime.totalChatMessages += 1;
-    if (msg.messageType === "SUBSCRIPTION") lifetime.totalSubscriptions += 1;
-    if (msg.messageType === "CHEER") lifetime.totalCheers += 1;
+    if (msg.messageType === MessageType.CHAT) lifetime.totalChatMessages += 1;
+    if (msg.messageType === MessageType.SUBSCRIPTION) lifetime.totalSubscriptions += 1;
+    if (msg.messageType === MessageType.CHEER) lifetime.totalCheers += 1;
     if (msg.bitsAmount) lifetime.totalBits += msg.bitsAmount;
     lifetimeIncrements.set(lifetimeKey, lifetime);
   }

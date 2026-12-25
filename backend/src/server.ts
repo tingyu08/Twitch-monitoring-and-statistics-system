@@ -21,6 +21,7 @@ import {
   drainHeartbeatsForShutdown,
   stopAcceptingHeartbeats,
 } from "./modules/extension/extension.controller";
+import { TokenStatus } from "./types/db-values";
 
 const PORT = parseInt(process.env.PORT || "4000", 10);
 const JOB_START_RETRY_DELAY_MS = 5 * 60 * 1000;
@@ -194,7 +195,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
             const streamers = await (
               await import("./db/prisma")
             ).prisma.streamer.findMany({
-              where: { twitchTokens: { some: { status: "active" } } },
+              where: { twitchTokens: { some: { status: TokenStatus.ACTIVE } } },
               select: { id: true },
               take: 5,
             });

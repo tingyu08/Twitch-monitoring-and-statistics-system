@@ -48,7 +48,7 @@ jest.mock("../token-refresh", () => ({
     error instanceof jest.requireActual("../../utils/errors").RefreshTokenInvalidError,
 }));
 
-jest.mock("../../utils/dynamic-import", () => ({
+jest.mock("../../utils/esm-import", () => ({
   importTwurpleAuth: jest.fn(),
   importTwurpleChat: jest.fn(),
 }));
@@ -56,7 +56,7 @@ jest.mock("../../utils/dynamic-import", () => ({
 import { prisma } from "../../db/prisma";
 import { viewerMessageRepository } from "../../services/viewer-message.repository";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
-import { importTwurpleAuth, importTwurpleChat } from "../../utils/dynamic-import";
+import { importTwurpleAuth, importTwurpleChat } from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";

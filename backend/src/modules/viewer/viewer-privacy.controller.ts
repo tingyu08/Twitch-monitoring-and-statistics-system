@@ -25,6 +25,7 @@ import { viewerMessageRepository } from "../../services/viewer-message.repositor
 import { cacheManager } from "../../utils/cache-manager";
 import * as fs from "fs";
 import * as path from "path";
+import { ExportJobStatus } from "../../types/db-values";
 
 // Helper: 從 request 獲取 viewerId
 const getViewerFromRequest = async (req: Request) => {
@@ -182,7 +183,11 @@ const clearMessageData = async (
       if (exportJobs.length > 0) {
         await tx.exportJob.updateMany({
           where: { id: { in: exportJobs.map((j) => j.id) } },
-          data: { status: "expired", downloadPath: null, errorMessage: "資料已清除，請重新匯出" },
+          data: {
+            status: ExportJobStatus.EXPIRED,
+            downloadPath: null,
+            errorMessage: "資料已清除，請重新匯出",
+          },
         });
       }
 
@@ -381,7 +386,7 @@ export class ViewerPrivacyController {
         if (!queuedId) {
           await prisma.exportJob.update({
             where: { id: result.job.id },
-            data: { status: "failed", errorMessage: "Queue is full" },
+            data: { status: ExportJobStatus.FAILED, errorMessage: "Queue is full" },
           });
           sendError(res, 503, "SERVICE_UNAVAILABLE", "匯出系統繁忙，請稍後再試");
           return;
@@ -502,7 +507,7 @@ export class ViewerPrivacyController {
         await prisma.exportJob.updateMany({
           where: { id: job.id, viewerId: viewer.id },
           data: {
-            status: "expired",
+            status: ExportJobStatus.EXPIRED,
             downloadPath: null,
             errorMessage: "匯出檔案已遺失，請重新匯出",
           },

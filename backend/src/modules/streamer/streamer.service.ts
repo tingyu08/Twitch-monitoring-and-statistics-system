@@ -4,6 +4,7 @@ import { twurpleVideoService } from "../../services/twitch-video.service";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
 import { startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
+import { HourlyStatRange } from "../../types/db-values";
 
 export interface StreamerSummary {
   totalStreamHours: number;
@@ -91,8 +92,8 @@ export function resetHeatmapWarnThrottleForTests(): void {
 }
 
 function resolveRangeDays(range: string): number {
-  if (range === "7d") return 7;
-  if (range === "90d") return 90;
+  if (range === HourlyStatRange.DAYS_7) return 7;
+  if (range === HourlyStatRange.DAYS_90) return 90;
   return 30;
 }
 
@@ -647,12 +648,12 @@ function buildWeeklyTimeSeries(
  */
 export async function getStreamerHeatmap(
   streamerId: string,
-  range: string = "30d"
+  range: string = HourlyStatRange.DAYS_30
 ): Promise<HeatmapResponse> {
   const now = new Date();
   let days = 30;
-  if (range === "7d") days = 7;
-  if (range === "90d") days = 90;
+  if (range === HourlyStatRange.DAYS_7) days = 7;
+  if (range === HourlyStatRange.DAYS_90) days = 90;
 
   const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
@@ -804,8 +805,8 @@ export async function getStreamerGameStats(
     async () => {
       const now = new Date();
       let days = 30;
-      if (range === "7d") days = 7;
-      if (range === "90d") days = 90;
+      if (range === HourlyStatRange.DAYS_7) days = 7;
+      if (range === HourlyStatRange.DAYS_90) days = 90;
       const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
       const channel = await prisma.channel.findFirst({ where: { streamerId } });
@@ -836,8 +837,8 @@ export async function getChannelGameStats(
     async () => {
       const now = new Date();
       let days = 30;
-      if (range === "7d") days = 7;
-      if (range === "90d") days = 90;
+      if (range === HourlyStatRange.DAYS_7) days = 7;
+      if (range === HourlyStatRange.DAYS_90) days = 90;
       const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
       return getGameStatsByChannelId(channelId, cutoffDate);

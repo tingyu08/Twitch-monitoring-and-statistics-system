@@ -51,7 +51,7 @@ jest.mock("../../utils/db-retry", () => ({
   },
 }));
 
-jest.mock("../../utils/dynamic-import", () => ({
+jest.mock("../../utils/esm-import", () => ({
   importTwurpleApi: jest.fn(),
   importTwurpleEventSub: jest.fn(),
 }));
@@ -760,7 +760,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
 describe("TwurpleEventSubService initialize retry (KG)", () => {
   it("markAsReady 連續失敗後可重新 initialize，apply 只呼叫一次", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
-      "../../utils/dynamic-import"
+      "../../utils/esm-import"
     ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
     const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
       twurpleAuthService: Record<string, jest.Mock>;
@@ -816,7 +816,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
   // 否則兩個 app.post 全刪測試仍綠（匿名刪訂閱/無簽名大 body 防護失效無人知）
   it("guards webhook entry points and builds callbackUrlPrefix (UU)", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
-      "../../utils/dynamic-import"
+      "../../utils/esm-import"
     ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
     const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
       twurpleAuthService: Record<string, jest.Mock>;
@@ -888,7 +888,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
   // 應由 prefix error handler 回 400
   it("handles EventSub route errors with 400 instead of default handler (UX)", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
-      "../../utils/dynamic-import"
+      "../../utils/esm-import"
     ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
     const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
       twurpleAuthService: Record<string, jest.Mock>;

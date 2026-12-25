@@ -9,11 +9,13 @@ import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync-queue";
 import { retryDatabaseOperation } from "../utils/db-retry";
+import { withTimeout } from "../utils/timeout.utils";
 import {
   recordJobFailure,
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { AccountType, TokenStatus } from "../types/db-values";
 
 // 每個實況主的超時時間（毫秒）- 60 秒
 const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
@@ -25,20 +27,14 @@ const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
 export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<void> {
   const { streamerId } = data;
 
-  // 使用 Promise.race 實現超時保護
+  // VW（QUA-7）：統一 withTimeout，訊息維持 Timeout after 60s（測試斷言）
   const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
-  // 逾時 timer 存 handle，結束即清（比照 revenue.controller）
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
+    await withTimeout(
       syncPromise,
-      new Promise((_, reject) => {
-        timeoutHandle = setTimeout(
-          () => reject(new Error(`Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`)),
-          PER_STREAMER_TIMEOUT_MS
-        );
-      }),
-    ]);
+      PER_STREAMER_TIMEOUT_MS,
+      `Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`
+    );
   } catch (error) {
     // 逾時不取消背景同步，完成寫入後補清快取，
     // 否則期間重新填入的舊 subs/overview 留到 TTL 到期
@@ -47,8 +43,6 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
       () => {}
     );
     throw error;
-  } finally {
-    if (timeoutHandle) clearTimeout(timeoutHandle);
   }
 
   // cron sync 後先清舊快取再 prewarm，否則使用者看到
@@ -126,8 +120,8 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
         where: {
           twitchTokens: {
             some: {
-              ownerType: "streamer",
-              status: "active",
+              ownerType: AccountType.STREAMER,
+              status: TokenStatus.ACTIVE,
             },
           },
         },

@@ -13,6 +13,7 @@ import { once } from "events";
 import archiver from "archiver";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { ExportJobStatus, PrivacyAuditAction } from "../types/db-values";
 
 // 匯出檔案存放目錄
 const EXPORT_DIR = process.env.EXPORT_STORAGE_PATH || "./exports";
@@ -140,11 +141,11 @@ export class DataExportService {
     const reclaimed = await prisma.exportJob.updateMany({
       where: {
         viewerId,
-        status: "processing",
+        status: ExportJobStatus.PROCESSING,
         createdAt: { lt: staleThreshold },
       },
       data: {
-        status: "failed",
+        status: ExportJobStatus.FAILED,
         errorMessage: "匯出任務逾時（超過 2 小時未完成），已自動釋放",
       },
     });
@@ -163,7 +164,7 @@ export class DataExportService {
       const existingJob = await tx.exportJob.findFirst({
         where: {
           viewerId,
-          status: { in: ["processing", "completed"] },
+          status: { in: [ExportJobStatus.PROCESSING, ExportJobStatus.COMPLETED] },
           expiresAt: { gt: new Date() },
         },
         orderBy: { createdAt: "desc" },
@@ -171,7 +172,7 @@ export class DataExportService {
 
       if (existingJob) {
         const completedFileMissing =
-          existingJob.status === "completed" &&
+          existingJob.status === ExportJobStatus.COMPLETED &&
           (!existingJob.downloadPath || !(await pathExists(existingJob.downloadPath)));
         if (!completedFileMissing) {
           return {
@@ -186,7 +187,7 @@ export class DataExportService {
         await tx.exportJob.update({
           where: { id: existingJob.id },
           data: {
-            status: "expired",
+            status: ExportJobStatus.EXPIRED,
             downloadPath: null,
             errorMessage: "匯出檔案已遺失，請重新匯出",
           },
@@ -199,7 +200,7 @@ export class DataExportService {
       const job = await tx.exportJob.create({
         data: {
           viewerId,
-          status: "processing",
+          status: ExportJobStatus.PROCESSING,
           expiresAt,
         },
       });
@@ -228,7 +229,7 @@ export class DataExportService {
       return;
     }
 
-    if (job.status === "completed" || job.status === "expired") {
+    if (job.status === ExportJobStatus.COMPLETED || job.status === ExportJobStatus.EXPIRED) {
       return;
     }
 
@@ -247,8 +248,8 @@ export class DataExportService {
       // job 不被標回 completed（舊檔含已刪資料）
       const completed = await prisma.$transaction(async (tx) => {
         const updated = await tx.exportJob.updateMany({
-          where: { id: job.id, status: "processing" },
-          data: { status: "completed", downloadPath, errorMessage: null },
+          where: { id: job.id, status: ExportJobStatus.PROCESSING },
+          data: { status: ExportJobStatus.COMPLETED, downloadPath, errorMessage: null },
         });
         if (updated.count === 0) return false;
         // 第 6 輪審查 VT：expiresAt 建立 job 時必設定；null 代表資料異常，
@@ -257,7 +258,7 @@ export class DataExportService {
         await tx.privacyAuditLog.create({
           data: {
             viewerId: job.viewerId,
-            action: "data_exported",
+            action: PrivacyAuditAction.DATA_EXPORTED,
             details: JSON.stringify({
               jobId: job.id,
               expiresAt: job.expiresAt.toISOString(),
@@ -304,10 +305,10 @@ export class DataExportService {
       // 非最後一次嘗試只更新 errorMessage、維持 processing。
       try {
         await prisma.exportJob.updateMany({
-          where: { id: job.id, status: "processing" },
+          where: { id: job.id, status: ExportJobStatus.PROCESSING },
           data: isFinalAttempt
             ? {
-                status: "failed",
+                status: ExportJobStatus.FAILED,
                 downloadPath: null,
                 errorMessage: EXPORT_FAILED_USER_MESSAGE,
               }
@@ -879,7 +880,7 @@ export class DataExportService {
         where: { id: { in: expiredJobIds } },
         data: {
           downloadPath: null,
-          status: "expired",
+          status: ExportJobStatus.EXPIRED,
         },
       });
     }

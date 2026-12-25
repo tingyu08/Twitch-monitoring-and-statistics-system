@@ -39,14 +39,19 @@ jest.mock("../../../services/twitch-token-revocation", () => ({
 
 jest.mock("../../../utils/logger", () => ({
   logger: {
+    debug: jest.fn(),
     info: jest.fn(),
     warn: jest.fn(),
     error: jest.fn(),
   },
 }));
 
+// 第 6 輪審查 VW：用真實 retryDatabaseOperation（外層補償重試也走它），
+// 只包一層 jest.fn 供斷言 options；直通 mock 會讓外層重試消失。
 jest.mock("../../../utils/db-retry", () => ({
-  retryDatabaseOperation: jest.fn(),
+  retryDatabaseOperation: jest.fn(
+    jest.requireActual("../../../utils/db-retry").retryDatabaseOperation
+  ),
 }));
 
 jest.mock("../../../utils/crypto.utils", () => ({
@@ -190,9 +195,6 @@ describe("auth.service", () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     (lockViewerEligible as jest.Mock).mockResolvedValue(true);
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
-    (retryDatabaseOperation as jest.Mock).mockImplementation(async (fn: () => Promise<unknown>) =>
-      fn()
-    );
   });
 
   afterEach(() => {
@@ -406,8 +408,8 @@ describe("auth.service", () => {
       // 第 6 輪審查 LC：第一次 $executeRaw 是登入 advisory lock
       (prisma.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)
-        .mockRejectedValueOnce(new Error("database is locked"))
-        .mockRejectedValueOnce(new Error("busy"))
+        .mockRejectedValueOnce(new Error("channel upsert failed (1)"))
+        .mockRejectedValueOnce(new Error("channel upsert failed (2)"))
         .mockResolvedValueOnce(1);
 
       await handleStreamerTwitchCallback("oauth-code");
@@ -597,22 +599,43 @@ describe("auth.service", () => {
       expect(logger.warn).not.toHaveBeenCalledWith("Auth", expect.stringContaining("retrying"));
     });
 
-    it("passes lock-contention classifier to retry utility", async () => {
-      (retryDatabaseOperation as jest.Mock).mockImplementationOnce(
-        async (fn: () => Promise<unknown>, options: { shouldRetry: (e: unknown) => boolean }) => {
-          expect(options.shouldRetry(new Error("database is locked"))).toBe(true);
-          expect(options.shouldRetry(new Error("busy"))).toBe(true);
-          expect(options.shouldRetry(new Error("timeout"))).toBe(true);
-          expect(options.shouldRetry(new Error("P2028"))).toBe(true);
-          expect(options.shouldRetry(new Error("transaction not found"))).toBe(true);
-          expect(options.shouldRetry(new Error("other message"))).toBe(false);
-          expect(options.shouldRetry("non-error value")).toBe(false);
-          return fn();
-        }
+    // 第 6 輪審查 VW：內層短重試用預設 isTransientDbError（code 分類，
+    // 不再比對 SQLite 的 database is locked／busy）；外層補償重試
+    // 以 !isDataError 決定，資料錯誤只試一次不白等。
+    it("uses code-based retry classifiers, not SQLite messages", async () => {
+      await handleStreamerTwitchCallback("oauth-code");
+      await jest.runAllTimersAsync();
+
+      const calls = (retryDatabaseOperation as jest.Mock).mock.calls;
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      const outerOptions = calls[0][1] as { shouldRetry: (e: unknown) => boolean };
+      const innerOptions = calls[1][1] as { shouldRetry?: unknown };
+      expect(innerOptions.shouldRetry).toBeUndefined();
+      // 資料錯誤（P2002）不重試；死鎖（P2010 + SQLSTATE 40P01）重試
+      expect(outerOptions.shouldRetry(Object.assign(new Error("unique"), { code: "P2002" }))).toBe(
+        false
       );
+      expect(
+        outerOptions.shouldRetry(
+          Object.assign(new Error("deadlock"), { code: "P2010", meta: { code: "40P01" } })
+        )
+      ).toBe(true);
+    });
+
+    it("does not retry channel upsert on data errors", async () => {
+      (prisma.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
+        .mockRejectedValue(Object.assign(new Error("unique violation"), { code: "P2002" }));
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
+
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // advisory lock + 1 次 upsert
+      expect(logger.error).toHaveBeenCalledWith(
+        "Auth",
+        "Channel upsert permanently failed after 1 attempts",
+        expect.any(Error)
+      );
     });
 
     // Keep follow-sync and chat-reinit assertions in separate tests to avoid timer-order flakiness.

@@ -24,7 +24,7 @@ jest.mock("../../utils/db-retry", () => ({
   retryDatabaseOperation: (operation: () => Promise<unknown>) => operation(),
 }));
 
-jest.mock("../../utils/dynamic-import", () => ({
+jest.mock("../../utils/esm-import", () => ({
   importTwurpleApi: jest.fn(),
   importTwurpleEventSub: jest.fn(),
 }));

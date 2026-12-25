@@ -1,6 +1,6 @@
 import { twurpleAuthService } from "../twurple-auth.service";
 
-jest.mock("../../utils/dynamic-import", () => {
+jest.mock("../../utils/esm-import", () => {
   return {
     importTwurpleAuth: jest.fn().mockResolvedValue({
       AppTokenAuthProvider: jest.fn(),

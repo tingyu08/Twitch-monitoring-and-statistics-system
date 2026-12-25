@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TokenStatus } from "../../types/db-values";
 
 /**
  * Token Management API 路由的 Zod 驗證 schemas
@@ -10,7 +11,12 @@ export const updateTokenStatusSchema = {
     tokenId: z.string().uuid(),
   }),
   body: z.object({
-    status: z.enum(["active", "expired", "revoked", "invalid"]),
+    status: z.enum([
+      TokenStatus.ACTIVE,
+      TokenStatus.EXPIRED,
+      TokenStatus.REVOKED,
+      TokenStatus.INVALID,
+    ]),
     reason: z.string().max(500).optional(),
   }),
 };

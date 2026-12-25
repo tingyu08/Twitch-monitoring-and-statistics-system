@@ -12,7 +12,7 @@ import {
 } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
 import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
-import { TimeoutError } from "../../utils/timeout.utils";
+import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   SubscriptionLimitExceededError,
   TwitchPermissionDeniedError,
@@ -47,6 +47,10 @@ function parseIntParam(
   return parsed >= min && parsed <= max ? parsed : null;
 }
 
+// VW（QUA-7）：查詢逾時統一走 withTimeout，不再三處手刻 Promise.race。
+// 25 秒須短於反向代理請求逾時；訊息維持 QUERY_TIMEOUT 供 catch 判斷。
+const QUERY_TIMEOUT_MS = 25000;
+
 function sendQueryTimeout(res: Response) {
   return res.status(504).json({
     error: "Revenue query timeout - please try again later",
@@ -62,20 +66,11 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error("QUERY_TIMEOUT")), 25000);
-        timeoutId.unref?.();
-      });
-
-      const overview = await Promise.race([
+      const overview = await withTimeout(
         revenueService.getRevenueOverview(streamerId),
-        timeoutPromise,
-      ]).finally(() => {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-      });
+        QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT"
+      );
 
       return res.json(overview);
     } catch (error) {
@@ -108,20 +103,11 @@ export class RevenueController {
         return res.status(400).json({ error: "Invalid days parameter" });
       }
 
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error("QUERY_TIMEOUT")), 25000);
-        timeoutId.unref?.();
-      });
-
-      const stats = await Promise.race([
+      const stats = await withTimeout(
         revenueService.getSubscriptionStats(streamerId, days),
-        timeoutPromise,
-      ]).finally(() => {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-      });
+        QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT"
+      );
 
       return res.json(stats);
     } catch (error) {
@@ -154,20 +140,11 @@ export class RevenueController {
         return res.status(400).json({ error: "Invalid days parameter" });
       }
 
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error("QUERY_TIMEOUT")), 25000);
-        timeoutId.unref?.();
-      });
-
-      const stats = await Promise.race([
+      const stats = await withTimeout(
         revenueService.getBitsStats(streamerId, days),
-        timeoutPromise,
-      ]).finally(() => {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-      });
+        QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT"
+      );
 
       return res.json(stats);
     } catch (error) {
@@ -214,18 +191,10 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      // 使用 Promise.race 設定超時，須短於反向代理的請求逾時
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(
-          () => reject(new TimeoutError("SYNC_TIMEOUT", SYNC_TIMEOUT_MS)),
-          SYNC_TIMEOUT_MS
-        );
-      });
-
+      // 超時須短於反向代理的請求逾時（VW：統一 withTimeout）
       const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
       try {
-        await Promise.race([syncPromise, timeoutPromise]);
+        await withTimeout(syncPromise, SYNC_TIMEOUT_MS, "SYNC_TIMEOUT");
       } catch (error) {
         // 逾時回 504 後背景同步完成時再清一次快取，
         // 避免期間回填的舊值留到 TTL 到期
@@ -236,8 +205,6 @@ export class RevenueController {
           );
         }
         throw error;
-      } finally {
-        if (timeoutId) clearTimeout(timeoutId);
       }
 
       // 同步成功後清除所有相關快取（包含 overview、subscriptions、bits）

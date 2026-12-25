@@ -22,6 +22,7 @@ import {
   revokeRefreshedTokensAfterRowDeleted,
   type TokenOwnerRef,
 } from "./twitch-token-revocation";
+import { TokenStatus } from "../types/db-values";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -60,7 +61,7 @@ export async function refreshAndPersistToken(
     data: {
       accessToken: encryptToken(newTokenData.access_token),
       refreshToken: encryptToken(newTokenData.refresh_token),
-      status: "active",
+      status: TokenStatus.ACTIVE,
       failureCount: 0,
       expiresAt: new Date(Date.now() + newTokenData.expires_in * 1000),
       updatedAt: new Date(),

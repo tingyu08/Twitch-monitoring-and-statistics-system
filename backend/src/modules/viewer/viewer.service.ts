@@ -34,6 +34,7 @@ async function getOrSetWithOptionalTags<T>(
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import type { CacheSetOptions } from "../../utils/cache-manager";
 import { CacheKeys, CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
+import { ChannelSource, PrivacyAuditAction } from "../../types/db-values";
 
 // P2 Note: GroupByStatResult 保留供未來 groupBy 查詢使用
 // interface GroupByStatResult {
@@ -187,7 +188,7 @@ export async function recordConsent(viewerId: string, version: number = 1) {
     await tx.privacyAuditLog.create({
       data: {
         viewerId,
-        action: "consent_recorded",
+        action: PrivacyAuditAction.CONSENT_RECORDED,
         details: JSON.stringify({ consentVersion: version }),
       },
     });
@@ -1011,7 +1012,7 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
       lastWatched: toIsoStringOrNull(row.lastWatchedAt),
       totalWatchMinutes: row.totalWatchTimeMinutes ?? 0,
       messageCount: row.totalMessages ?? 0,
-      isExternal: row.source === "external",
+      isExternal: row.source === ChannelSource.EXTERNAL,
     };
   });
 }

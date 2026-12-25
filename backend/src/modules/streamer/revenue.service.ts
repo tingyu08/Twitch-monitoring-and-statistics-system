@@ -1,6 +1,6 @@
 import { prisma } from "../../db/prisma";
 import { revokeRefreshedTokensAfterRowDeleted } from "../../services/twitch-token-revocation";
-import { importTwurpleApi, importTwurpleAuth } from "../../utils/dynamic-import";
+import { importTwurpleApi, importTwurpleAuth } from "../../utils/esm-import";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
 import { logger, redactSecrets } from "../../utils/logger";
@@ -14,6 +14,7 @@ import {
   TwitchReauthRequiredError,
 } from "../../utils/errors";
 import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import { retryDatabaseOperation } from "../../utils/db-retry";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import {
   REVENUE_SHARE,
@@ -21,6 +22,7 @@ import {
   SUBSCRIPTION_SYNC,
   QUERY_LIMITS,
 } from "../../config/revenue.config";
+import { AccountType, TokenStatus } from "../../types/db-values";
 
 export interface SubscriptionStats {
   date: string;
@@ -133,50 +135,35 @@ export class RevenueService {
     return a > b ? a : b;
   }
 
-  private async sleep(ms: number): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
   // 以前丟 DB_QUERY_TIMEOUT 再被各 getter 吞成 [] / 全 0 並寫進快取，
   // controller 的 504永遠到不了。改丟 QUERY_TIMEOUT 且不吞，getOrSetWithTags
   // 的 factory reject 時不會寫快取。
   private async withQueryTimeout<T>(operation: () => Promise<T>, timeoutMs = 20000): Promise<T> {
-    let timer: NodeJS.Timeout | null = null;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(REVENUE_QUERY_TIMEOUT)), timeoutMs);
-    });
-
-    try {
-      return await Promise.race([operation(), timeoutPromise]);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
-    }
+    // VW（QUA-7）：內部統一 withTimeout；方法名保留（測試 spy）。
+    // 逾時丟 TimeoutError 但 message 仍為 QUERY_TIMEOUT，catch 以 message 判斷不變。
+    return withTimeout(operation(), timeoutMs, REVENUE_QUERY_TIMEOUT);
   }
 
   private async runBitsDailyAggWithRetry(
     operationName: string,
     operation: () => Promise<void>
   ): Promise<void> {
-    for (let attempt = 1; attempt <= BITS_DAILY_AGG_MAX_RETRIES; attempt += 1) {
-      try {
-        await operation();
-        return;
-      } catch (error) {
-        if (attempt >= BITS_DAILY_AGG_MAX_RETRIES) {
-          throw error;
-        }
-
-        const backoffMs = BITS_DAILY_AGG_RETRY_BASE_MS * 2 ** (attempt - 1);
+    // VW（QUA-7）：手刻重試迴圈收斂到 retryDatabaseOperation；
+    // 語意不變：共 3 次嘗試、所有錯誤都重試、退避 250→500ms、逐次 warn。
+    await retryDatabaseOperation(operation, {
+      maxRetries: BITS_DAILY_AGG_MAX_RETRIES - 1,
+      initialDelayMs: BITS_DAILY_AGG_RETRY_BASE_MS,
+      backoffMultiplier: 2,
+      jitterMs: 0,
+      silent: true,
+      shouldRetry: () => true,
+      onRetry: (error, attempt, delayMs) =>
         logger.warn(
           "RevenueService",
-          `${operationName} failed (attempt ${attempt}/${BITS_DAILY_AGG_MAX_RETRIES}), retrying in ${backoffMs}ms`,
+          `${operationName} failed (attempt ${attempt}/${BITS_DAILY_AGG_MAX_RETRIES}), retrying in ${delayMs}ms`,
           error
-        );
-        await this.sleep(backoffMs);
-      }
-    }
+        ),
+    });
   }
 
   private async withBitsDailyAggRefreshLock(
@@ -325,12 +312,6 @@ export class RevenueService {
   private readonly syncInFlight = new Map<string, Promise<void>>();
 
   async syncSubscriptionSnapshot(streamerId: string): Promise<void> {
-    let timeoutId: NodeJS.Timeout | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error("SYNC_OVERALL_TIMEOUT")), this.SYNC_TIMEOUT_MS);
-      timeoutId?.unref?.();
-    });
-
     let inner = this.syncInFlight.get(streamerId);
     if (!inner) {
       inner = this._syncSubscriptionSnapshotInner(streamerId).finally(() => {
@@ -341,11 +322,10 @@ export class RevenueService {
       this.syncInFlight.set(streamerId, inner);
     }
     try {
-      await Promise.race([inner, timeoutPromise]).finally(() => {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
-      });
+      // VW：統一 withTimeout；仍以 message 比對 SYNC_OVERALL_TIMEOUT，
+      // 不可用 instanceof TimeoutError——內層分頁逾時同為 TimeoutError，
+      // 誤判會提前釋放 in-flight 鎖。
+      await withTimeout(inner, this.SYNC_TIMEOUT_MS, "SYNC_OVERALL_TIMEOUT");
     } catch (error) {
       if (error instanceof Error && error.message === "SYNC_OVERALL_TIMEOUT") {
         // inner 可能永不 settle（Twurple 請求無逾時），逾時就釋放
@@ -372,7 +352,7 @@ export class RevenueService {
       where: { id: streamerId },
       include: {
         twitchTokens: {
-          where: { ownerType: "streamer", status: "active" },
+          where: { ownerType: AccountType.STREAMER, status: TokenStatus.ACTIVE },
           orderBy: { updatedAt: "desc" },
           take: 1,
         },

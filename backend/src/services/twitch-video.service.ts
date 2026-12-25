@@ -5,7 +5,7 @@ import { twurpleAuthService } from "./twurple-auth.service";
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
 import { retryDatabaseOperation } from "../utils/db-retry";
-import { importTwurpleApi } from "../utils/dynamic-import";
+import { importTwurpleApi } from "../utils/esm-import";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";

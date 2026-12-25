@@ -19,6 +19,7 @@ import { withTimeout } from "../utils/timeout.utils";
 import { revokeRefreshedTokensAfterRowDeleted } from "./twitch-token-revocation";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
+import { TokenStatus } from "../types/db-values";
 
 // ========== 類型定義 ==========
 
@@ -511,7 +512,7 @@ class TwurpleHelixService {
                 expiresAt: newTokenData.expiresIn
                   ? new Date(Date.now() + newTokenData.expiresIn * 1000)
                   : null,
-                status: "active",
+                status: TokenStatus.ACTIVE,
                 failureCount: 0,
                 lastValidatedAt: new Date(),
               },
@@ -550,7 +551,7 @@ class TwurpleHelixService {
         try {
           await prisma.twitchToken.update({
             where: { id: tokenInfo.tokenId },
-            data: { status: "invalid" },
+            data: { status: TokenStatus.INVALID },
           });
           logger.warn(
             "Twurple Helix",
@@ -585,7 +586,7 @@ class TwurpleHelixService {
         // auth 錯誤在此直接標 invalid
         if (isAuthError(error)) {
           await prisma.twitchToken
-            .updateMany({ where: { id: tokenInfo.tokenId }, data: { status: "invalid" } })
+            .updateMany({ where: { id: tokenInfo.tokenId }, data: { status: TokenStatus.INVALID } })
             .catch((): undefined => undefined);
         }
         throw error;

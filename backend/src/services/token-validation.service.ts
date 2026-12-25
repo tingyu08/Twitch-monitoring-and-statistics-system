@@ -12,16 +12,10 @@ import axios from "axios";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
+import { TokenStatus, type TokenStatusType } from "../types/db-values";
 
-// Token 狀態常量
-export const TokenStatus = {
-  ACTIVE: "active",
-  EXPIRED: "expired",
-  REVOKED: "revoked",
-  INVALID: "invalid",
-} as const;
-
-export type TokenStatusType = (typeof TokenStatus)[keyof typeof TokenStatus];
+// Token 狀態常量集中於 types/db-values（VW / TYP-5），此處 re-export 保持既有匯入不變
+export { TokenStatus, type TokenStatusType };
 
 interface ValidationResult {
   isValid: boolean;

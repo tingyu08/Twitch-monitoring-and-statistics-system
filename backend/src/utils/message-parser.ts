@@ -4,6 +4,7 @@
  * 解析 Twitch 聊天訊息為統一格式
  * 使用 Twurple (@twurple/chat)
  */
+import { MessageType, type MessageTypeValue } from "../types/db-values";
 
 // ========== 類型定義 ==========
 
@@ -11,7 +12,7 @@ export interface ParsedMessage {
   twitchUserId: string;
   displayName: string;
   messageText: string;
-  messageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "RAID" | "GIFT_SUBSCRIPTION";
+  messageType: MessageTypeValue;
   timestamp: Date;
   badges: Record<string, string> | null;
   emotes: string[] | null;
@@ -58,18 +59,18 @@ export class MessageParser {
    */
   private static normalizeMessageType(type: string): ParsedMessage["messageType"] {
     switch (type.toUpperCase()) {
-      case "CHAT":
-        return "CHAT";
-      case "SUBSCRIPTION":
-        return "SUBSCRIPTION";
-      case "CHEER":
-        return "CHEER";
-      case "RAID":
-        return "RAID";
-      case "GIFT_SUBSCRIPTION":
-        return "GIFT_SUBSCRIPTION";
+      case MessageType.CHAT:
+        return MessageType.CHAT;
+      case MessageType.SUBSCRIPTION:
+        return MessageType.SUBSCRIPTION;
+      case MessageType.CHEER:
+        return MessageType.CHEER;
+      case MessageType.RAID:
+        return MessageType.RAID;
+      case MessageType.GIFT_SUBSCRIPTION:
+        return MessageType.GIFT_SUBSCRIPTION;
       default:
-        return "CHAT";
+        return MessageType.CHAT;
     }
   }
 
@@ -88,7 +89,7 @@ export class MessageParser {
       twitchUserId: userId,
       displayName: displayName,
       messageText: message,
-      messageType: bits && bits > 0 ? "CHEER" : "CHAT",
+      messageType: bits && bits > 0 ? MessageType.CHEER : MessageType.CHAT,
       timestamp: new Date(),
       badges: badges || null,
       emotes: emotes || null,
@@ -104,7 +105,7 @@ export class MessageParser {
       twitchUserId: userId,
       displayName: displayName,
       messageText: message,
-      messageType: "SUBSCRIPTION",
+      messageType: MessageType.SUBSCRIPTION,
       timestamp: new Date(),
       badges: null,
       emotes: null,
@@ -125,7 +126,7 @@ export class MessageParser {
       twitchUserId: userId,
       displayName: displayName,
       messageText: "Gifted sub",
-      messageType: "GIFT_SUBSCRIPTION",
+      messageType: MessageType.GIFT_SUBSCRIPTION,
       timestamp: new Date(),
       badges: null,
       emotes: null,

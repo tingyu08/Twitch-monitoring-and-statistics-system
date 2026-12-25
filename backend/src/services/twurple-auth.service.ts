@@ -12,7 +12,7 @@
 
 import type { AppTokenAuthProvider } from "@twurple/auth";
 import { logger } from "../utils/logger";
-import { importTwurpleAuth } from "../utils/dynamic-import";
+import { importTwurpleAuth } from "../utils/esm-import";
 
 class TwurpleAuthService {
   private readonly clientId: string;

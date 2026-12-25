@@ -15,6 +15,9 @@ interface RetryOptions {
   shouldRetry?: (error: unknown) => boolean;
   // 熱路徑呼叫端自己節流 log 時關閉內建 warn
   silent?: boolean;
+  // VW：每次確定要重試、sleep 前呼叫（attempt 為剛失敗的嘗試序號，從 1 起），
+  // 讓呼叫端保留自己的逐次 warn，不必手刻重試迴圈。最後一次失敗不呼叫。
+  onRetry?: (error: unknown, attempt: number, delayMs: number) => void;
 }
 
 const DEFAULT_OPTIONS: Required<RetryOptions> = {
@@ -26,6 +29,7 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   // 以 error.code 分類，不比對訊息子字串（文案改版不影響重試判定）
   shouldRetry: isTransientDbError,
   silent: false,
+  onRetry: () => undefined,
 };
 
 /**
@@ -60,6 +64,8 @@ export async function retryDatabaseOperation<T>(
       // 記錄重試資訊（使用 debug 級別減少日誌噪音）
       const jitter = opts.jitterMs > 0 ? Math.floor(Math.random() * opts.jitterMs) : 0;
       const sleepMs = delay + jitter;
+
+      opts.onRetry(error, attempt + 1, sleepMs);
 
       logger.debug(
         "DB Retry",

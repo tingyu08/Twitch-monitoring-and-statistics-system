@@ -13,6 +13,7 @@ import {
   templateService,
 } from "./template.service";
 import type { UpdateChannelInfoDto } from "./streamer-settings.schema";
+import { AccountType, TokenStatus } from "../../types/db-values";
 
 export type { UpdateChannelInfoDto };
 
@@ -36,7 +37,7 @@ export class StreamerSettingsService {
         id: true,
         twitchUserId: true,
         twitchTokens: {
-          where: { ownerType: "streamer", status: "active" },
+          where: { ownerType: AccountType.STREAMER, status: TokenStatus.ACTIVE },
           orderBy: { updatedAt: "desc" },
           take: 1,
           select: {
@@ -116,7 +117,7 @@ export class StreamerSettingsService {
           // RB：updateMany，列已被登出/重登刪除時不拋 P2025 蓋掉 403
           await prisma.twitchToken.updateMany({
             where: { id: tokenRecord.id },
-            data: { status: "invalid", failureCount: 3 },
+            data: { status: TokenStatus.INVALID, failureCount: 3 },
           });
           // 第 6 輪審查 CP N2：refresh token 已死 → 需重新授權（403 + code）。
           throw new TwitchReauthRequiredError(

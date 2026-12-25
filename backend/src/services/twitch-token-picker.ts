@@ -13,6 +13,7 @@
  * `addUserForToken` and the channels to auto-join the owner's channel.
  */
 import { prisma } from "../db/prisma";
+import { AccountType, TokenStatus } from "../types/db-values";
 
 export async function pickActiveStreamerToken(options: {
   /**
@@ -39,8 +40,8 @@ export async function pickActiveStreamerToken(options: {
   return prisma.twitchToken.findFirst({
     where: {
       refreshToken: { not: null },
-      ownerType: "streamer",
-      status: "active",
+      ownerType: AccountType.STREAMER,
+      status: TokenStatus.ACTIVE,
       ...(streamerId ? { streamerId } : {}),
       ...(excludeIds && excludeIds.length > 0 ? { id: { notIn: excludeIds } } : {}),
     },

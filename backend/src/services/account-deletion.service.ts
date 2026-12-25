@@ -20,6 +20,13 @@ import { dataExportService } from "./data-export.service";
 import { cacheManager } from "../utils/cache-manager";
 import { CacheTags } from "../constants";
 import * as fs from "fs";
+import {
+  AccountType,
+  ChannelSource,
+  DataRetentionAction,
+  DeletionRequestStatus,
+  PrivacyAuditAction,
+} from "../types/db-values";
 
 // 冷靜期天數
 const COOLING_PERIOD_DAYS = 7;
@@ -96,7 +103,7 @@ export class AccountDeletionService {
     executionScheduledAt.setDate(executionScheduledAt.getDate() + COOLING_PERIOD_DAYS);
 
     const existingResult = (request: DeletionRequest): DeletionRequestResult =>
-      request.status === "pending"
+      request.status === DeletionRequestStatus.PENDING
         ? {
             success: false,
             message: "已有待處理的刪除請求",
@@ -117,7 +124,7 @@ export class AccountDeletionService {
       await tx.privacyAuditLog.create({
         data: {
           viewerId,
-          action: "deletion_requested",
+          action: PrivacyAuditAction.DELETION_REQUESTED,
           details: JSON.stringify({
             scheduledAt: executionScheduledAt.toISOString(),
             coolingPeriodDays: COOLING_PERIOD_DAYS,
@@ -127,7 +134,7 @@ export class AccountDeletionService {
       await tx.dataRetentionLog.create({
         data: {
           viewerId,
-          action: "user_delete",
+          action: DataRetentionAction.USER_DELETE,
           reason: "使用者請求刪除帳號",
         },
       });
@@ -145,9 +152,9 @@ export class AccountDeletionService {
     const reactivateCancelled = async (requestId: string): Promise<DeletionRequestResult> => {
       const reactivatedRequest = await prisma.$transaction(async (tx) => {
         const reactivated = await tx.deletionRequest.updateMany({
-          where: { id: requestId, status: "cancelled" },
+          where: { id: requestId, status: DeletionRequestStatus.CANCELLED },
           data: {
-            status: "pending",
+            status: DeletionRequestStatus.PENDING,
             requestedAt: new Date(),
             executionScheduledAt,
           },
@@ -163,7 +170,7 @@ export class AccountDeletionService {
     };
 
     if (viewer.deletionRequest) {
-      if (viewer.deletionRequest.status === "cancelled") {
+      if (viewer.deletionRequest.status === DeletionRequestStatus.CANCELLED) {
         return reactivateCancelled(viewer.deletionRequest.id);
       }
       return existingResult(viewer.deletionRequest);
@@ -172,7 +179,7 @@ export class AccountDeletionService {
     try {
       const deletionRequest = await prisma.$transaction(async (tx) => {
         const created = await tx.deletionRequest.create({
-          data: { viewerId, executionScheduledAt, status: "pending" },
+          data: { viewerId, executionScheduledAt, status: DeletionRequestStatus.PENDING },
         });
         await recordLogs(tx);
         return created;
@@ -182,7 +189,8 @@ export class AccountDeletionService {
       if (!isUniqueConstraintError(error)) throw error;
       const current = await prisma.deletionRequest.findUnique({ where: { viewerId } });
       if (!current) throw error;
-      if (current.status === "cancelled") return reactivateCancelled(current.id);
+      if (current.status === DeletionRequestStatus.CANCELLED)
+        return reactivateCancelled(current.id);
       return existingResult(current);
     }
   }
@@ -199,7 +207,7 @@ export class AccountDeletionService {
       return { success: false, message: "找不到刪除請求" };
     }
 
-    if (deletionRequest.status !== "pending") {
+    if (deletionRequest.status !== DeletionRequestStatus.PENDING) {
       return {
         success: false,
         message: `無法撤銷，刪除請求狀態為: ${deletionRequest.status}`,
@@ -211,8 +219,8 @@ export class AccountDeletionService {
     // 撤銷與稽核同交易
     const updated = await prisma.$transaction(async (tx) => {
       const cancelled = await tx.deletionRequest.updateMany({
-        where: { viewerId, status: "pending" },
-        data: { status: "cancelled" },
+        where: { viewerId, status: DeletionRequestStatus.PENDING },
+        data: { status: DeletionRequestStatus.CANCELLED },
       });
       if (cancelled.count === 0) return null;
       const row = await tx.deletionRequest.findUnique({ where: { viewerId } });
@@ -220,7 +228,7 @@ export class AccountDeletionService {
       await tx.privacyAuditLog.create({
         data: {
           viewerId,
-          action: "deletion_cancelled",
+          action: PrivacyAuditAction.DELETION_CANCELLED,
           details: JSON.stringify({
             cancelledAt: new Date().toISOString(),
             originalScheduledAt: deletionRequest.executionScheduledAt.toISOString(),
@@ -228,7 +236,7 @@ export class AccountDeletionService {
         },
       });
       await tx.dataRetentionLog.create({
-        data: { viewerId, action: "user_cancel", reason: "使用者撤銷刪除請求" },
+        data: { viewerId, action: DataRetentionAction.USER_CANCEL, reason: "使用者撤銷刪除請求" },
       });
       return row;
     });
@@ -300,13 +308,16 @@ export class AccountDeletionService {
         viewerId,
         executionScheduledAt: { lte: new Date() },
         OR: [
-          { status: "pending" },
+          { status: DeletionRequestStatus.PENDING },
           // 程序中斷殘留的 executing 逾 30 分鐘可重新 claim
-          { status: "executing", executionStartedAt: { lt: staleExecutingBefore } },
-          { status: "executing", executionStartedAt: null },
+          {
+            status: DeletionRequestStatus.EXECUTING,
+            executionStartedAt: { lt: staleExecutingBefore },
+          },
+          { status: DeletionRequestStatus.EXECUTING, executionStartedAt: null },
         ],
       },
-      data: { status: "executing", executionStartedAt: new Date() },
+      data: { status: DeletionRequestStatus.EXECUTING, executionStartedAt: new Date() },
     });
     if (claimedRequest.count === 0) {
       return { success: false, message: "刪除請求已撤銷或尚未到期" };
@@ -341,8 +352,8 @@ export class AccountDeletionService {
     } catch (error) {
       await prisma.deletionRequest
         .updateMany({
-          where: { viewerId, status: "executing" },
-          data: { status: "pending", executionStartedAt: null },
+          where: { viewerId, status: DeletionRequestStatus.EXECUTING },
+          data: { status: DeletionRequestStatus.PENDING, executionStartedAt: null },
         })
         .catch((): undefined => undefined);
       throw error;
@@ -458,7 +469,7 @@ export class AccountDeletionService {
             }
             await tx.channel.updateMany({
               where: { streamerId: streamer.id },
-              data: { streamerId: null, source: "external" },
+              data: { streamerId: null, source: ChannelSource.EXTERNAL },
             });
           }
 
@@ -521,10 +532,10 @@ export class AccountDeletionService {
             where: {
               OR: streamer
                 ? [
-                    { userId: viewerId, userType: "viewer" },
-                    { userId: streamer.id, userType: "streamer" },
+                    { userId: viewerId, userType: AccountType.VIEWER },
+                    { userId: streamer.id, userType: AccountType.STREAMER },
                   ]
-                : [{ userId: viewerId, userType: "viewer" }],
+                : [{ userId: viewerId, userType: AccountType.VIEWER }],
             },
           });
 
@@ -581,7 +592,7 @@ export class AccountDeletionService {
           await tx.privacyAuditLog.create({
             data: {
               viewerId,
-              action: "account_deleted",
+              action: PrivacyAuditAction.ACCOUNT_DELETED,
               details: JSON.stringify({
                 anonymizedUserId,
                 deletedMessages: preDeletedMessages + deletedMessages.count,
@@ -595,8 +606,8 @@ export class AccountDeletionService {
           // 7. 請求已在 tx 外 claim 為 executing，這裡標記 executed；
           // count=0 代表狀態被外部改動，throw 回滾。
           const claimed = await tx.deletionRequest.updateMany({
-            where: { viewerId, status: "executing" },
-            data: { status: "executed" },
+            where: { viewerId, status: DeletionRequestStatus.EXECUTING },
+            data: { status: DeletionRequestStatus.EXECUTED },
           });
           if (claimed.count === 0) {
             throw new DeletionRequestNotPendingError("刪除請求已撤銷或尚未到期");
@@ -632,8 +643,8 @@ export class AccountDeletionService {
       // tx 失敗還原 claim，隔天 cron 可重試
       await prisma.deletionRequest
         .updateMany({
-          where: { viewerId, status: "executing" },
-          data: { status: "pending", executionStartedAt: null },
+          where: { viewerId, status: DeletionRequestStatus.EXECUTING },
+          data: { status: DeletionRequestStatus.PENDING, executionStartedAt: null },
         })
         .catch((): undefined => undefined);
       if (error instanceof DeletionRequestNotPendingError) {
@@ -723,13 +734,13 @@ export class AccountDeletionService {
       where: {
         executionScheduledAt: { lte: now },
         OR: [
-          { status: "pending" },
+          { status: DeletionRequestStatus.PENDING },
           // 中斷殘留的 executing 逾時後重新執行
           {
-            status: "executing",
+            status: DeletionRequestStatus.EXECUTING,
             executionStartedAt: { lt: new Date(now.getTime() - 30 * 60 * 1000) },
           },
-          { status: "executing", executionStartedAt: null },
+          { status: DeletionRequestStatus.EXECUTING, executionStartedAt: null },
         ],
       },
     });

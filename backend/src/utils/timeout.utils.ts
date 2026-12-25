@@ -19,7 +19,7 @@
  * try {
  *   await withTimeout(slowOperation(), 5000);
  * } catch (error) {
- *   if (isTimeoutError(error)) {
+ *   if (error instanceof TimeoutError) {
  *     console.log('Operation timed out');
  *   }
  * }

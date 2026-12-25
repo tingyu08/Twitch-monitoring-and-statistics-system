@@ -25,13 +25,14 @@ import type {
   TwitchGiftSubInfo,
   TwitchRaidInfo,
 } from "../types/twurple-chat.types";
-import { importTwurpleAuth, importTwurpleChat } from "../utils/dynamic-import";
+import { importTwurpleAuth, importTwurpleChat } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 服務實作 ==========
 
 import { webSocketGateway } from "./websocket.gateway";
 import { distributedCoordinator } from "./distributed-coordinator";
+import { MessageType } from "../types/db-values";
 
 // ========== 熱度追蹤設定 ==========
 const HEAT_WINDOW_MS = 5000; // 5秒視窗
@@ -943,7 +944,7 @@ export class TwurpleChatService {
         username: user,
         displayName: msg.userInfo.displayName,
         messageText: text,
-        messageType: msg.bits && msg.bits > 0 ? "CHEER" : "CHAT",
+        messageType: msg.bits && msg.bits > 0 ? MessageType.CHEER : MessageType.CHAT,
         timestamp: msg.date,
         badges: this.extractBadges(msg),
         bitsAmount: msg.bits || null,
@@ -1058,7 +1059,7 @@ export class TwurpleChatService {
         username: user,
         displayName: subInfo.displayName || user,
         messageText: subInfo.message || "",
-        messageType: "SUBSCRIPTION",
+        messageType: MessageType.SUBSCRIPTION,
         timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
@@ -1098,7 +1099,7 @@ export class TwurpleChatService {
         // 受贈者不是此筆記錄的主體，不把其 displayName 存進贈送者的
         // messageText（受贈者刪帳也清不到）；改固定字串。
         messageText: "Gifted sub",
-        messageType: "GIFT_SUBSCRIPTION",
+        messageType: MessageType.GIFT_SUBSCRIPTION,
         timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,
@@ -1136,7 +1137,7 @@ export class TwurpleChatService {
         username: user,
         displayName: raidInfo.displayName || user,
         messageText: `Raid with ${viewerCount} viewers`,
-        messageType: "RAID",
+        messageType: MessageType.RAID,
         timestamp: msg?.date ?? new Date(),
         badges: null as Record<string, string> | null,
         bitsAmount: null as number | null,

@@ -48,7 +48,7 @@ jest.mock("../../services/twurple-auth.service", () => ({
   },
 }));
 
-jest.mock("../../utils/dynamic-import", () => ({
+jest.mock("../../utils/esm-import", () => ({
   importTwurpleApi: jest.fn().mockResolvedValue({
     ApiClient: jest.fn().mockImplementation(() => mockApiClient),
   }),
@@ -907,7 +907,7 @@ describe("TwurpleVideoService", () => {
       await service.syncVideos("user-1", "streamer-1");
       await service.syncVideos("user-1", "streamer-1");
 
-      const { importTwurpleApi } = jest.requireMock("../../utils/dynamic-import") as {
+      const { importTwurpleApi } = jest.requireMock("../../utils/esm-import") as {
         importTwurpleApi: jest.Mock;
       };
       // importTwurpleApi should only be called once even across two invocations

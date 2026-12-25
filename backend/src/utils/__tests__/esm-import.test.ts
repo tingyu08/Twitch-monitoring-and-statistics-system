@@ -60,6 +60,18 @@ describe("esm-import helpers", () => {
     expect(fakeImport).toHaveBeenCalledTimes(1);
   });
 
+  // 第 6 輪審查 VW：載入失敗不快取 rejected promise，下一次重新載入
+  it("does not cache a rejected import; next call retries", async () => {
+    const { mod, fakeImport } = await loadWithFakeImport();
+    fakeImport
+      .mockRejectedValueOnce(new Error("transient load failure"))
+      .mockResolvedValueOnce({ loadedFrom: "@twurple/api" });
+
+    await expect(mod.importTwurpleApi()).rejects.toThrow("transient load failure");
+    await expect(mod.importTwurpleApi()).resolves.toEqual({ loadedFrom: "@twurple/api" });
+    expect(fakeImport).toHaveBeenCalledTimes(2);
+  });
+
   it("throws for disallowed module names", async () => {
     const { mod, fakeImport } = await loadWithFakeImport();
 

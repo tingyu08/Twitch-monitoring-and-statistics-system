@@ -20,6 +20,7 @@ import {
 } from "../../utils/jwt.utils";
 import type { ExtensionAuthRequest } from "./extension.middleware";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
+import { DailyStatSource } from "../../types/db-values";
 
 interface HeartbeatBody {
   channelName: string;
@@ -444,7 +445,7 @@ async function flushEntries(
         const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
         dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
         if (
-          (row.source === "chat" || row.source === "message") &&
+          (row.source === DailyStatSource.CHAT || row.source === DailyStatSource.MESSAGE) &&
           aggregatedKeys.has(
             `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
           )

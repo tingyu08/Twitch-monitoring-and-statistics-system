@@ -31,6 +31,7 @@ import { hashLogId } from "../utils/log-hash";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
+import type { AccountTypeValue } from "../types/db-values";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -178,7 +179,7 @@ export interface SyncFollowsForOwnerResult {
 
 export interface SyncFollowsForOwnerOptions {
   ownerId: string;
-  ownerType: "streamer" | "viewer";
+  ownerType: AccountTypeValue;
   twitchUserId: string;
   /**
    * 抓取追蹤清單。必須是函式：核心先讀完 DB 既有追蹤才呼叫，
