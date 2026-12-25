@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
 
+// 第 6 輪審查 ABK：比照 cross-browser.spec.ts，dev 冷編譯（圖表 dynamic
+// chunk）可超過預設 60 秒；拉長的是等待上限，不是放寬斷言。
+test.setTimeout(120000);
+
 test.describe("Dashboard Charts and Data Visualization", () => {
   test.beforeEach(async ({ page, context }) => {
     // Mock authentication
@@ -178,91 +182,73 @@ test.describe("Dashboard Charts and Data Visualization", () => {
   });
 
   test("should display summary statistics cards", async ({ page }) => {
-    const authPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/auth/me") && response.status() === 200
-    );
-
-    // UH：summary 由 bootstrap BFF 預填，不再自抓 /api/streamer/me/summary
-    const summaryPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/streamer/dashboard") && response.status() === 200
-    );
-
+    // ABK：不先等 auth/me 與 bootstrap 的 waitForResponse——兩者在 goto
+    // 前就開始計 30 秒，本檔第一案冷編譯實測逾時；下方數值斷言已涵蓋
+    // 登入、bootstrap 預填（UH）與渲染完成，等待上限拉到 30 秒。
     await page.goto("/dashboard/streamer");
-    await authPromise;
-    await summaryPromise;
-    // VS：不用 networkidle，靠下方 expect 自動等待。
 
-    // Check for summary section using data-testid
-    await expect(page.getByTestId("summary-section")).toBeVisible({ timeout: 10000 });
+    const summarySection = page.getByTestId("summary-section");
+    await expect(summarySection).toBeVisible({ timeout: 30000 });
 
     // Check for actual data values in summary cards (120.5 小時, 45 場)
     // 使用更具體的 selector 避免與 heatmap 的標籤衝突
-    const summarySection = page.getByTestId("summary-section");
-    await expect(summarySection.getByText("120.5")).toBeVisible({ timeout: 5000 });
-    await expect(summarySection.getByText("45")).toBeVisible({ timeout: 5000 });
+    await expect(summarySection.getByText("120.5")).toBeVisible({ timeout: 10000 });
+    await expect(summarySection.getByText("45")).toBeVisible({ timeout: 10000 });
   });
 
   test("should render time series chart with animation", async ({ page }) => {
-    const authPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/auth/me") && response.status() === 200
-    );
+    // ABK：不先等 auth/me——waitForResponse 在 goto 前就開始計 30 秒，
+    // 冷編譯會吃掉額度；auth 沒過圖表不會出現，下方斷言已涵蓋。
     await page.goto("/dashboard/streamer");
-    await authPromise;
-    // VS：不用 networkidle，靠下方 expect 自動等待。
 
-    // Wait for timeseries chart using data-testid
+    // ABK：svg.recharts-surface.first() 在 Recharts 3 選到的是圖例圖示
+    // （portal 渲染、DOM 順序在主 svg 之前），不是主圖表。改斷言兩條
+    // 資料線真的渲染；dynamic chunk 冷編譯慢，等待上限 30 秒。
     const chartContainer = page.getByTestId("timeseries-chart");
-    await expect(chartContainer).toBeVisible({ timeout: 10000 });
-
-    // Check for Recharts SVG inside the container (選擇主圖表,排除圖例)
-    const chart = chartContainer.locator("svg.recharts-surface").first();
-    await expect(chart).toBeVisible();
+    await expect(chartContainer.locator(".recharts-line")).toHaveCount(2, { timeout: 30000 });
   });
 
   test("should render heatmap chart", async ({ page }) => {
-    const authPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/auth/me") && response.status() === 200
-    );
+    // ABK：同 summary 案，不先等 auth/me（冷編譯吃掉 waitForResponse 額度）。
     await page.goto("/dashboard/streamer");
-    await authPromise;
-    // VS：不用 networkidle，靠下方 expect 自動等待。
 
-    // Look for heatmap container using data-testid
+    // Look for heatmap container using data-testid（dynamic chunk 冷編譯慢）
     const heatmapContainer = page.getByTestId("heatmap-chart");
-    await expect(heatmapContainer).toBeVisible({ timeout: 10000 });
+    await expect(heatmapContainer).toBeVisible({ timeout: 30000 });
 
     // HeatmapChart 使用 div 網格,不是 SVG - 檢查標題文字
     await expect(page.getByTestId("heatmap-title")).toBeVisible();
   });
 
   test("should show tooltip on chart hover", async ({ page }) => {
-    const authPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/auth/me") && response.status() === 200
-    );
+    // ABK：同 render 案，不先等 auth/me（冷編譯吃掉 waitForResponse 額度）。
     await page.goto("/dashboard/streamer");
-    await authPromise;
-    // VS：不用 networkidle，靠下方 expect 自動等待。
 
-    // Find timeseries chart using data-testid
     const chartContainer = page.getByTestId("timeseries-chart");
-    await expect(chartContainer).toBeVisible({ timeout: 10000 });
+    // ABK：等兩條資料線渲染（dynamic chunk 冷編譯慢，上限 30 秒）。
+    // 舊版 svg.recharts-surface.first() 選到圖例圖示（Recharts 3 portal、
+    // DOM 順序在主 svg 之前），hover position {100,100} 從 14px 圖示
+    // 往下 100px 落到 heatmap 卡片，actionability 永遠被攔截。
+    await expect(chartContainer.locator(".recharts-line")).toHaveCount(2, { timeout: 30000 });
 
-    const chart = chartContainer.locator("svg.recharts-surface").first();
-    await expect(chart).toBeVisible();
+    // hover 主圖表 wrapper 中心（繪圖區），觸發 Recharts tooltip。
+    await chartContainer.locator(".recharts-wrapper").hover();
 
-    // Hover over chart area
-    await chart.hover({ position: { x: 100, y: 100 } });
-
-    // Tooltip should appear (Recharts creates tooltip div)
-    // 使用 first() 因為頁面有兩個圖表(timeseries + subscription trend)
-    const tooltip = page.locator(".recharts-tooltip-wrapper").first();
-    // VS：不用固定 waitForTimeout，expect 自動等待 tooltip 掛上。
-    await expect(tooltip).toBeAttached({ timeout: 10000 });
+    // ABK：限定在 timeseries 容器內，且要真的可見並帶資料文字；
+    // 舊版全頁 first() + toBeAttached 在未 hover 時也可能綠。
+    const tooltip = chartContainer.locator(".recharts-tooltip-wrapper");
+    await expect(tooltip).toBeVisible({ timeout: 10000 });
+    await expect(tooltip).toContainText("開台時數");
   });
 
   test("should handle API errors gracefully", async ({ page }) => {
-    // 第 6 輪審查 UJ：summary 已由 bootstrap BFF 預填、不再自抓舊 summary API，
-    // 覆寫舊路徑測不到錯誤狀態；改覆寫 bootstrap endpoint 回 500。
+    // 第 6 輪審查 UJ/ABK：bootstrap 成功時 summary 由 BFF 預填、不自抓；
+    // 但 bootstrap 失敗會降級（invalidateQueries）改由各 query 自行重抓，
+    // 只覆寫 bootstrap 時 summary 自抓仍被 beforeEach mock 成 200，
+    // 畫面正常渲染、永遠等不到 alert（ABK 實跑快照顯示 120.5）。
+    // 兩個覆寫都要：bootstrap 500 觸發降級，summary 500 讓自抓也失敗。
+    // 不覆寫全部 streamer 端點——要證明單區失敗、其他區照常（見下方
+    // timeseries-chart 斷言）。
     await page.route("**/api/streamer/dashboard**", async (route) => {
       await route.fulfill({
         status: 500,
@@ -270,19 +256,26 @@ test.describe("Dashboard Charts and Data Visualization", () => {
         body: JSON.stringify({ error: "Internal server error" }),
       });
     });
+    await page.route("**/api/streamer/me/summary**", async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Internal server error" }),
+      });
+    });
 
-    const authPromise = page.waitForResponse(
-      (response) => response.url().includes("/api/auth/me") && response.status() === 200
-    );
+    // ABK：不先等 auth/me（冷編譯吃掉 waitForResponse 額度），
+    // 下方 alert 斷言已涵蓋登入與載入完成。
     await page.goto("/dashboard/streamer");
-    await authPromise;
-    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // VK（TEST-3）：不只驗外層容器，要驗錯誤內容真的渲染（alert + 重試鈕）
     const summarySection = page.getByTestId("summary-section");
     await expect(summarySection).toBeVisible({ timeout: 10000 });
     await expect(summarySection.getByRole("alert")).toBeVisible({ timeout: 10000 });
     await expect(summarySection.getByRole("button", { name: /重試|Retry/ })).toBeVisible();
+    // ABK：其他區照常——timeseries 降級自抓成功，容器 div 只在有資料
+    // 且無錯誤時渲染（不需等 recharts chunk 載入，故用 toBeAttached）。
+    await expect(page.getByTestId("timeseries-chart")).toBeAttached({ timeout: 10000 });
   });
 
   test("should show loading state while fetching data", async ({ page }) => {
