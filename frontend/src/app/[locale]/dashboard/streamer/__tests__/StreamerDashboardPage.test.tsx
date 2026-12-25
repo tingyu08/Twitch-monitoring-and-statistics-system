@@ -18,6 +18,9 @@ const mockWarn = jest.fn();
 const mockTogglePreference = jest.fn();
 
 let mockAuthLoading = false;
+let mockAuthUnknown = false;
+let displayPreferencesProps: any = null;
+let subscriptionChartProps: any = null;
 let mockAuthUser: any = null;
 let mockUiPreferences: any;
 let mockTimeSeries: any;
@@ -48,7 +51,12 @@ jest.mock("@/lib/api/auth", () => ({
 }));
 
 jest.mock("@/features/auth/AuthContext", () => ({
-  useAuthSession: () => ({ logout: mockLogout, loading: mockAuthLoading, user: mockAuthUser }),
+  useAuthSession: () => ({
+    logout: mockLogout,
+    loading: mockAuthLoading,
+    user: mockAuthUser,
+    authUnknown: mockAuthUnknown,
+  }),
 }));
 
 jest.mock("@tanstack/react-query", () => ({
@@ -98,11 +106,14 @@ jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => (
 }));
 
 jest.mock("@/features/streamer-dashboard/components/DisplayPreferences", () => ({
-  DisplayPreferences: (props: any) => (
-    <button type="button" onClick={() => props.onToggle("showSummaryCards")}>
-      toggle-pref
-    </button>
-  ),
+  DisplayPreferences: (props: any) => {
+    displayPreferencesProps = props;
+    return (
+      <button type="button" onClick={() => props.onToggle("showSummaryCards")}>
+        toggle-pref
+      </button>
+    );
+  },
 }));
 
 jest.mock("@/features/streamer-dashboard/components/QuickActionsPanel", () => ({
@@ -149,7 +160,10 @@ jest.mock("@/features/streamer-dashboard/charts/HeatmapChart", () => ({
   HeatmapChart: ({ range }: any) => <div>{`heatmap:${range}`}</div>,
 }));
 jest.mock("@/features/streamer-dashboard/charts/SubscriptionTrendChart", () => ({
-  SubscriptionTrendChart: ({ range }: any) => <div>{`subs:${range}`}</div>,
+  SubscriptionTrendChart: (props: any) => {
+    subscriptionChartProps = props;
+    return <div>{`subs:${props.range}`}</div>;
+  },
 }));
 jest.mock("@/features/streamer-dashboard/charts/GameStatsChart", () => ({
   GameStatsChart: ({ range }: any) => <div>{`games:${range}`}</div>,
@@ -160,6 +174,9 @@ describe("StreamerDashboardPage", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockAuthLoading = false;
+    mockAuthUnknown = false;
+    displayPreferencesProps = null;
+    subscriptionChartProps = null;
     mockAuthUser = {
       role: "streamer",
       displayName: "Test Streamer",
@@ -281,6 +298,14 @@ describe("StreamerDashboardPage", () => {
     expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "summary", "30d"], {
       streamCount: 5,
     });
+    expect(mockSetQueryData).toHaveBeenCalledWith(
+      ["streamer", "heatmap", "30d"],
+      [{ dayOfWeek: 1, hour: 1, streamCount: 1 }]
+    );
+    expect(mockSetQueryData).toHaveBeenCalledWith(
+      ["streamer", "subscription-trend", "30d"],
+      [{ date: "2026-03-01", totalSubs: 1 }]
+    );
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByText("summary-enabled")).toBeInTheDocument();
@@ -289,6 +314,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByText("timeseries:day")).toBeInTheDocument();
     expect(screen.getByText("heatmap:30d")).toBeInTheDocument();
     expect(screen.getByText("subs:30d")).toBeInTheDocument();
+    expect(subscriptionChartProps.currentDataDays).toBe(30);
     expect(screen.getByText("games:30d")).toBeInTheDocument();
     expect(screen.getByText("accountInfo")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "https://twitch.tv/test" })).toHaveAttribute(
@@ -296,7 +322,32 @@ describe("StreamerDashboardPage", () => {
       "https://twitch.tv/test"
     );
 
+    // AAL 特徵：帳號資訊標籤與值同列配對、avatar 與 welcome 名稱
+    expect(screen.getByText("displayName").parentElement).toHaveTextContent("Test Streamer");
+    expect(screen.getByText("twitchId").parentElement).toHaveTextContent("123");
+    expect(screen.getByText("systemId").parentElement).toHaveTextContent("abc");
+    expect(screen.getByText("channelLink").parentElement).toHaveTextContent(
+      "https://twitch.tv/test"
+    );
+    expect(screen.getByTestId("user-avatar")).toHaveAttribute(
+      "src",
+      "https://example.com/streamer.png"
+    );
+    expect(screen.getByTestId("user-avatar")).toHaveAttribute("alt", "Profile");
+    expect(screen.getByText('welcome:{"name":"Test Streamer"}')).toBeInTheDocument();
+    // AAL 特徵：DisplayPreferences 收到 uiPrefs 與 compact、toggle 傳遞
+    expect(displayPreferencesProps.preferences).toEqual({
+      showSummaryCards: true,
+      showTimeSeriesChart: true,
+      showHeatmapChart: true,
+      showSubscriptionChart: true,
+    });
+    expect(displayPreferencesProps.compact).toBe(true);
+    await user.click(screen.getByRole("button", { name: "toggle-pref" }));
+    expect(mockTogglePreference).toHaveBeenCalledWith("showSummaryCards");
+
     fireEvent.change(screen.getByTestId("chart-granularity-select"), { target: { value: "week" } });
+    expect(screen.getByText("timeseries:week")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "range-7d" }));
     expect(screen.getByText("games:7d")).toBeInTheDocument();
 
@@ -307,6 +358,8 @@ describe("StreamerDashboardPage", () => {
     expect(streamSettingsEditorProps?.isOpen).toBe(true);
     await user.click(screen.getByRole("button", { name: "close-settings" }));
     expect(streamSettingsEditorProps?.isOpen).toBe(false);
+    // AAL 特徵：bootstrap 只抓一次（effect 依賴不含 chartRange 等）
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("covers bootstrap failure and chart state branches", async () => {
@@ -381,6 +434,7 @@ describe("StreamerDashboardPage", () => {
       expect(screen.getByText("allHidden")).toBeInTheDocument();
     });
     expect(screen.getByText('welcome:{"name":"Streamer"}')).toBeInTheDocument();
+    expect(screen.queryByTestId("user-avatar")).not.toBeInTheDocument();
   });
 
   it("covers preference fallback, bootstrap null summary, and remaining chart states", async () => {
@@ -521,6 +575,150 @@ describe("StreamerDashboardPage", () => {
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
+  // AAL 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入
+  it("does not redirect or show an error while auth is unknown", () => {
+    mockAuthUser = null;
+    mockAuthUnknown = true;
+    render(<StreamerDashboard />);
+    act(() => {
+      jest.runAllTimers();
+    });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.queryByText("dashboardLoadFailed")).not.toBeInTheDocument();
+    expect(document.querySelector(".animate-spin")).toBeTruthy();
+  });
+
+  // AAL 特徵：bootstrap 未完成且圖表無資料時顯示 loading，完成後才顯示空狀態
+  it("shows chart loading until bootstrap settles, then empty states", async () => {
+    let resolveBootstrap: ((value: unknown) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBootstrap = resolve;
+        })
+    );
+    // 時序已有快取資料：bootstrap 未完成也不得閃 loading
+    mockTimeSeries = { data: [{ x: 1 }], isLoading: false, error: null, refresh: jest.fn() };
+    mockHeatmap = { data: [], isLoading: false, error: null, refresh: jest.fn(), maxValue: 0 };
+    mockSubscriptionTrend = {
+      data: [],
+      isLoading: false,
+      error: null,
+      refresh: jest.fn(),
+      currentDataDays: 30,
+      minDataDays: 7,
+      isEstimated: false,
+    };
+
+    render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("loadingCharts")).toHaveLength(2);
+    expect(screen.getByText("timeseries:day")).toBeInTheDocument();
+    expect(screen.queryByText("noStreamData")).not.toBeInTheDocument();
+    expect(screen.getByText("summary-disabled")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveBootstrap?.({
+        ok: true,
+        json: async () => ({
+          summary: { streamCount: 1 },
+          timeSeries: { data: [] },
+          heatmap: [],
+          subscriptionTrend: [],
+        }),
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("noTimeData")).toBeInTheDocument();
+    });
+    expect(screen.getByText("noSubData")).toBeInTheDocument();
+    expect(screen.queryByText("loadingCharts")).not.toBeInTheDocument();
+    expect(screen.getByText("summary-enabled")).toBeInTheDocument();
+  });
+
+  // AAL 特徵：limited banner 只在 0 < current < min 時顯示
+  it("shows the data-limited banner only between zero and the minimum", async () => {
+    mockSubscriptionTrend = { ...mockSubscriptionTrend, currentDataDays: 7, minDataDays: 7 };
+    const { rerender } = render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByText("subs:30d")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("limited:7/7")).not.toBeInTheDocument();
+
+    mockSubscriptionTrend = { ...mockSubscriptionTrend, currentDataDays: 0 };
+    rerender(<StreamerDashboard />);
+    expect(screen.queryByText("limited:0/7")).not.toBeInTheDocument();
+
+    mockSubscriptionTrend = { ...mockSubscriptionTrend, currentDataDays: 6 };
+    rerender(<StreamerDashboard />);
+    expect(screen.getByText("limited:6/7")).toBeInTheDocument();
+  });
+
+  // AAL 特徵：圖表 error 的 retry 點擊呼叫各自的 refresh
+  it("wires chart error retry buttons to each query refresh", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    const timeRefresh = jest.fn();
+    const heatRefresh = jest.fn();
+    const subRefresh = jest.fn();
+    mockTimeSeries = { data: [], isLoading: false, error: "time-error", refresh: timeRefresh };
+    mockHeatmap = {
+      data: [],
+      isLoading: false,
+      error: "heatmap-error",
+      refresh: heatRefresh,
+      maxValue: 0,
+    };
+    mockSubscriptionTrend = {
+      data: [],
+      isLoading: false,
+      error: "sub-error",
+      refresh: subRefresh,
+      currentDataDays: 30,
+      minDataDays: 7,
+      isEstimated: false,
+    };
+
+    render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "time-error" })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "time-error" }));
+    expect(timeRefresh).toHaveBeenCalledTimes(1);
+    expect(heatRefresh).not.toHaveBeenCalled();
+    expect(subRefresh).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "heatmap-error" }));
+    expect(heatRefresh).toHaveBeenCalledTimes(1);
+    expect(subRefresh).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "sub-error" }));
+    expect(subRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  // AAL 特徵：granularity 狀態在頁面，隱藏再顯示時序區塊不重置
+  it("keeps granularity when the time series section is hidden and shown again", async () => {
+    const { rerender } = render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByTestId("chart-granularity-select")).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByTestId("chart-granularity-select"), { target: { value: "week" } });
+    expect(screen.getByText("timeseries:week")).toBeInTheDocument();
+
+    mockUiPreferences.preferences = {
+      ...mockUiPreferences.preferences,
+      showTimeSeriesChart: false,
+    };
+    rerender(<StreamerDashboard />);
+    expect(screen.queryByTestId("timeseries-section")).not.toBeInTheDocument();
+
+    mockUiPreferences.preferences = { ...mockUiPreferences.preferences, showTimeSeriesChart: true };
+    rerender(<StreamerDashboard />);
+    expect(screen.getByTestId("chart-granularity-select")).toHaveValue("week");
+    expect(screen.getByText("timeseries:week")).toBeInTheDocument();
+  });
+
   it("logs null userId when role mismatch user lacks viewerId", async () => {
     mockAuthUser = { role: "viewer", displayName: "Viewer Without Id" };
 
@@ -533,5 +731,7 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(mockWarn).toHaveBeenCalledWith("Dashboard role mismatch", { userId: null });
     });
+    // AAL 特徵：角色不符也要導回首頁（不能只靠前一案的 push 斷言）
+    expect(mockPush).toHaveBeenCalledWith("/");
   });
 });

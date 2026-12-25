@@ -132,11 +132,7 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// 逐批移除列後剩 14 檔 16 處，streamer/StreamSettingsEditor 上限下調至現值。
-// 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
-// 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
-const frozenComplexityCaps = [
-  ["src/app/\\[locale\\]/dashboard/streamer/page.tsx", 36, 359],
+// 逐批移除列後剩 16 檔 18 處，StreamSettingsEditor 上限下調至現值。
   ["src/app/api/streamer/dashboard/route.ts", 25, undefined],
   ["src/app/auth/twitch/callback/route.ts", 21, undefined],
   ["src/features/streamer-dashboard/charts/BitsStats.tsx", undefined, 161],

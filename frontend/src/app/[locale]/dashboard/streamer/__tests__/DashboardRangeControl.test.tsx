@@ -214,5 +214,13 @@ describe("StreamerDashboard - range controls", () => {
       expect(mockUseSubscriptionTrendData).toHaveBeenLastCalledWith("7d", true);
       expect(mockGameStatsChart).toHaveBeenLastCalledWith({ range: "7d" });
     });
+
+    // AAL 特徵：granularity 切換要進 timeSeries query 參數
+    fireEvent.change(screen.getByTestId("chart-granularity-select"), {
+      target: { value: "week" },
+    });
+    await waitFor(() => {
+      expect(mockUseTimeSeriesData).toHaveBeenLastCalledWith("7d", "week", true);
+    });
   });
 });

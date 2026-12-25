@@ -1,64 +1,32 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import Image from "next/image";
-import { isStreamer, type StreamerInfo } from "@/lib/api/auth";
-import { useAuthSession } from "@/features/auth/AuthContext";
+
 import { StreamSummaryCards } from "@/features/streamer-dashboard/components/StreamSummaryCards";
 import { DisplayPreferences } from "@/features/streamer-dashboard/components/DisplayPreferences";
-// 第 6 輪審查 BL：直接從 ChartStates 引入，不經 charts barrel——barrel 會把所有
-// 圖表元件（含 recharts）拉進頁面 chunk，抵銷下方 dynamic import 的拆分。
-import {
-  ChartLoading,
-  ChartError,
-  ChartEmpty,
-  ChartDataLimitedBanner,
-} from "@/features/streamer-dashboard/charts/ChartStates";
 import {
   useTimeSeriesData,
   useHeatmapData,
   useSubscriptionTrendData,
-  streamerDashboardKeys,
   type ChartRange,
   type ChartGranularity,
 } from "@/features/streamer-dashboard/hooks/useChartData";
 import { useUiPreferences } from "@/features/streamer-dashboard/hooks/useUiPreferences";
-import { authLogger } from "@/lib/logger";
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
-import { useQueryClient } from "@tanstack/react-query";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
-import type {
-  HeatmapResponse,
-  SubscriptionTrendResponse,
-  TimeSeriesResponse,
-  StreamerSummary,
-} from "@/lib/api/streamer";
 
-const TimeSeriesChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/TimeSeriesChart").then(
-      (mod) => mod.TimeSeriesChart
-    ),
-  { ssr: false }
-);
-
-const HeatmapChart = dynamic(
-  () => import("@/features/streamer-dashboard/charts/HeatmapChart").then((mod) => mod.HeatmapChart),
-  { ssr: false }
-);
-
-const SubscriptionTrendChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/SubscriptionTrendChart").then(
-      (mod) => mod.SubscriptionTrendChart
-    ),
-  { ssr: false }
-);
+import { useStreamerAuthGate } from "./useStreamerAuthGate";
+import { useStreamerBootstrap } from "./useStreamerBootstrap";
+import { StreamerProfileHeader } from "./StreamerProfileHeader";
+import { StreamerAccountCard } from "./StreamerAccountCard";
+import {
+  StreamerHeatmapSection,
+  StreamerSubscriptionSection,
+  StreamerTimeSeriesSection,
+} from "./StreamerChartSections";
 
 const GameStatsChart = dynamic(
   () =>
@@ -66,45 +34,11 @@ const GameStatsChart = dynamic(
   { ssr: false }
 );
 
-// 第 6 輪審查 DB：首次載入 bootstrap 的逾時上限
-const BOOTSTRAP_TIMEOUT_MS = 15_000;
-
-// AAG：自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，
-// 粒度專屬文案待產品補 key 後再換。
-function GranularitySelect({
-  granularity,
-  onChange,
-}: {
-  granularity: ChartGranularity;
-  onChange: (value: ChartGranularity) => void;
-}) {
-  const t = useTranslations("streamer");
-  return (
-    <div className="flex flex-wrap gap-2">
-      <select
-        id="chart-granularity"
-        name="chart-granularity"
-        aria-label={t("scheduleAnalysis")}
-        value={granularity}
-        onChange={(e) => onChange(e.target.value as ChartGranularity)}
-        className="px-3 py-1.5 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-lg text-sm theme-text-primary"
-        data-testid="chart-granularity-select"
-      >
-        <option value="day">{t("byDay")}</option>
-        <option value="week">{t("byWeek")}</option>
-      </select>
-    </div>
-  );
-}
-
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
-  const [user, setUser] = useState<StreamerInfo | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const router = useRouter();
-  const { logout, user: authUser, loading: authLoading, authUnknown } = useAuthSession();
-  const queryClient = useQueryClient();
+  const { preferences, togglePreference, isLoaded, visibleCount } = useUiPreferences();
+  const { user, loading, error, logout } = useStreamerAuthGate(t);
+  const bootstrapLoaded = useStreamerBootstrap(user);
 
   const [chartRange, setChartRange] = useState<ChartRange>("30d");
   const [granularity, setGranularity] = useState<ChartGranularity>("day");
@@ -112,15 +46,11 @@ export default function StreamerDashboard() {
   // Epic 4 state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  const [bootstrapLoaded, setBootstrapLoaded] = useState(false);
   const canFetch = !!user && bootstrapLoaded;
 
   const timeSeries = useTimeSeriesData(chartRange, granularity, canFetch);
   const heatmap = useHeatmapData(chartRange, canFetch);
   const subscriptionTrend = useSubscriptionTrendData(chartRange, canFetch);
-
-  const { preferences, togglePreference, showAll, resetToDefault, isLoaded, visibleCount } =
-    useUiPreferences();
 
   const visibleSectionCount = useMemo(() => {
     if (typeof visibleCount === "number") return visibleCount;
@@ -143,102 +73,6 @@ export default function StreamerDashboard() {
       },
     [preferences]
   );
-
-  useEffect(() => {
-    if (authLoading) {
-      setLoading(true);
-      return;
-    }
-
-    if (!authUser) {
-      if (authUnknown) return;
-      setError(t("dashboardFetchFailed"));
-      setLoading(false);
-      setTimeout(() => router.push("/"), 1500);
-      return;
-    }
-
-    if (isStreamer(authUser)) {
-      setUser(authUser as StreamerInfo);
-      setError("");
-      setLoading(false);
-      return;
-    }
-
-    authLogger.warn("Dashboard role mismatch", {
-      userId: "viewerId" in authUser ? authUser.viewerId : null,
-    });
-    setError(t("dashboardNotStreamer"));
-    setLoading(false);
-    setTimeout(() => router.push("/"), 1500);
-  }, [authLoading, authUser, authUnknown, router, t]);
-
-  useEffect(() => {
-    if (!user) return;
-
-    let cancelled = false;
-    const bootstrapChartRange: ChartRange = "30d";
-    const bootstrapGranularity: ChartGranularity = "day";
-    const bootstrapSubsRange: ChartRange = "30d";
-
-    const fetchBootstrap = async () => {
-      setBootstrapLoaded(false);
-      try {
-        // 第 6 輪審查 DB：首次載入加逾時（route handler 上游 10 秒 + 緩衝），
-        // 逾時走下方 catch 的降級路徑，由各圖表 query 自行重抓，不卡住整頁。
-        const response = await fetchWithRefresh(`/api/streamer/dashboard`, {
-          credentials: "include",
-          signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
-        });
-
-        if (!response.ok) {
-          throw new Error(`Dashboard bootstrap failed: ${response.status}`);
-        }
-
-        const data: {
-          summary: StreamerSummary;
-          timeSeries: TimeSeriesResponse;
-          heatmap: HeatmapResponse;
-          subscriptionTrend: SubscriptionTrendResponse;
-        } = await response.json();
-
-        if (cancelled) return;
-
-        // 第 6 輪審查 UH：setQueryData 預填寫入新鮮時間戳，staleTime
-        // 30 秒內各 hook 掛載不重抓（取代 SWR bootstrapSeededAt 補丁）；
-        // summary 一併預填，不再由 StreamSummaryCards 自抓重複請求。
-        if (data.summary) {
-          queryClient.setQueryData(
-            streamerDashboardKeys.summary(bootstrapChartRange),
-            data.summary
-          );
-        }
-        queryClient.setQueryData(
-          streamerDashboardKeys.timeSeries(bootstrapChartRange, bootstrapGranularity),
-          data.timeSeries.data
-        );
-        queryClient.setQueryData(streamerDashboardKeys.heatmap(bootstrapChartRange), data.heatmap);
-        queryClient.setQueryData(
-          streamerDashboardKeys.subscriptionTrend(bootstrapSubsRange),
-          data.subscriptionTrend
-        );
-        setBootstrapLoaded(true);
-      } catch (err) {
-        authLogger.warn("Dashboard bootstrap failed", err);
-        if (!cancelled) {
-          setBootstrapLoaded(true);
-          // 降級：標記失效讓已啟用的各 query 自行重抓（含 summary）。
-          void queryClient.invalidateQueries({ queryKey: ["streamer"] });
-        }
-      }
-    };
-
-    void fetchBootstrap();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user, queryClient]);
 
   if (loading) {
     return (
@@ -274,51 +108,7 @@ export default function StreamerDashboard() {
 
       {/* ZZ：內容區改 main 地標；DashboardHeader 留在 main 外成 banner、modal 亦在外 */}
       <main className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
-        {/* User Header Section */}
-        <section
-          className="mb-6 sm:mb-8 md:mb-10 theme-header-card p-4 sm:p-6"
-          data-testid="dashboard-header"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
-            <div className="flex items-center gap-3 sm:gap-5">
-              {user?.avatarUrl && (
-                <Image
-                  src={user.avatarUrl}
-                  alt="Profile"
-                  width={80}
-                  height={80}
-                  className="w-14 h-14 sm:w-16 sm:h-16 md:w-20 md:h-20 rounded-full border-2 sm:border-4 border-purple-500/50 object-cover ring-2 sm:ring-4 ring-purple-500/20"
-                  data-testid="user-avatar"
-                />
-              )}
-              <div>
-                <h1
-                  className="text-xl sm:text-2xl md:text-3xl theme-text-gradient"
-                  data-testid="dashboard-title"
-                >
-                  {t("title")}
-                </h1>
-                <p
-                  className="text-sm sm:text-base theme-text-secondary mt-0.5 sm:mt-1"
-                  data-testid="user-greeting"
-                >
-                  {t("welcome", { name: user?.displayName || "Streamer" })}
-                </p>
-              </div>
-            </div>
-
-            <div className="hidden md:flex items-center gap-3">
-              <button
-                type="button"
-                onClick={logout}
-                className="px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-sm text-red-300 transition-colors border border-red-500/20"
-                data-testid="logout-button"
-              >
-                {t("logout")}
-              </button>
-            </div>
-          </div>
-        </section>
+        <StreamerProfileHeader t={t} user={user} onLogout={logout} />
 
         <div className="mb-6 flex justify-end">
           <DisplayPreferences preferences={uiPrefs} onToggle={togglePreference} compact />
@@ -337,116 +127,34 @@ export default function StreamerDashboard() {
 
         {/* Story 1.3: 時間與頻率圖表 */}
         {uiPrefs.showTimeSeriesChart && (
-          <div className="mb-8" data-testid="timeseries-section">
-            <div className="theme-card p-4 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-                <h2
-                  className="text-lg sm:text-xl font-semibold theme-text-gradient"
-                  data-testid="timeseries-title"
-                >
-                  {t("scheduleAnalysis")}
-                </h2>
-                <GranularitySelect granularity={granularity} onChange={setGranularity} />
-              </div>
-
-              {timeSeries.isLoading || (!bootstrapLoaded && timeSeries.data.length === 0) ? (
-                <ChartLoading message={t("loadingCharts")} />
-              ) : timeSeries.error ? (
-                <ChartError error={timeSeries.error} onRetry={timeSeries.refresh} />
-              ) : timeSeries.data.length === 0 ? (
-                <ChartEmpty
-                  emoji="📊"
-                  title={t("noStreamData")}
-                  description={t("noStreamDataDesc", {
-                    range: chartRange,
-                  })}
-                  hint={t("tryOtherRange")}
-                />
-              ) : (
-                <div data-testid="timeseries-chart">
-                  <TimeSeriesChart data={timeSeries.data} granularity={granularity} />
-                </div>
-              )}
-            </div>
-          </div>
+          <StreamerTimeSeriesSection
+            t={t}
+            chartRange={chartRange}
+            granularity={granularity}
+            onGranularityChange={setGranularity}
+            bootstrapLoaded={bootstrapLoaded}
+            timeSeries={timeSeries}
+          />
         )}
 
         {/* Story 1.3: 熱力圖 */}
         {uiPrefs.showHeatmapChart && (
-          <div className="mb-8" data-testid="heatmap-section">
-            <div className="theme-card p-4 sm:p-6">
-              <h2
-                className="text-lg sm:text-xl font-semibold theme-text-gradient mb-6"
-                data-testid="heatmap-title"
-              >
-                {t("timeDistribution")}
-              </h2>
-              {heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0) ? (
-                <ChartLoading message={t("loadingCharts")} />
-              ) : heatmap.error ? (
-                <ChartError error={heatmap.error} onRetry={heatmap.refresh} />
-              ) : heatmap.data.length === 0 ? (
-                <ChartEmpty
-                  emoji="🔥"
-                  title={t("noTimeData")}
-                  description={t("noStreamDataDesc", {
-                    range: chartRange,
-                  })}
-                  hint={t("tryOtherRange")}
-                />
-              ) : (
-                <div data-testid="heatmap-chart">
-                  <HeatmapChart
-                    data={heatmap.data}
-                    maxValue={heatmap.maxValue}
-                    range={chartRange}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
+          <StreamerHeatmapSection
+            t={t}
+            chartRange={chartRange}
+            bootstrapLoaded={bootstrapLoaded}
+            heatmap={heatmap}
+          />
         )}
 
         {/* Story 1.4: 訂閱趨勢 */}
         {uiPrefs.showSubscriptionChart && (
-          <div className="mb-8" data-testid="subscription-section">
-            <div className="theme-card p-4 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-                <h2 className="text-lg sm:text-xl font-semibold theme-text-gradient">
-                  {t("subTrends")}
-                </h2>
-              </div>
-
-              {subscriptionTrend.currentDataDays < subscriptionTrend.minDataDays &&
-                subscriptionTrend.currentDataDays > 0 && (
-                  <ChartDataLimitedBanner
-                    currentDays={subscriptionTrend.currentDataDays}
-                    minDays={subscriptionTrend.minDataDays}
-                  />
-                )}
-
-              {subscriptionTrend.isLoading ||
-              (!bootstrapLoaded && subscriptionTrend.data.length === 0) ? (
-                <ChartLoading message={t("loadingCharts")} />
-              ) : subscriptionTrend.error ? (
-                <ChartError error={subscriptionTrend.error} onRetry={subscriptionTrend.refresh} />
-              ) : subscriptionTrend.data.length === 0 ? (
-                <ChartEmpty
-                  emoji="📈"
-                  title={t("noSubData")}
-                  description={t("noSubDataDesc")}
-                  hint={t("subDataHint")}
-                />
-              ) : (
-                <SubscriptionTrendChart
-                  data={subscriptionTrend.data}
-                  isEstimated={subscriptionTrend.isEstimated}
-                  currentDataDays={subscriptionTrend.currentDataDays}
-                  range={chartRange}
-                />
-              )}
-            </div>
-          </div>
+          <StreamerSubscriptionSection
+            t={t}
+            chartRange={chartRange}
+            bootstrapLoaded={bootstrapLoaded}
+            subscriptionTrend={subscriptionTrend}
+          />
         )}
 
         {/* Story 6.5: Category Performance */}
@@ -461,35 +169,7 @@ export default function StreamerDashboard() {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* 基本資料卡片 */}
-          <div className="theme-card p-6 h-full">
-            <h2 className="text-xl font-semibold mb-4 theme-text-gradient">{t("accountInfo")}</h2>
-            <div className="space-y-3">
-              <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
-                <span className="theme-text-secondary">{t("displayName")}</span>
-                <span className="theme-text-primary">{user?.displayName}</span>
-              </div>
-              <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
-                <span className="theme-text-secondary">{t("twitchId")}</span>
-                <span className="text-xs font-mono theme-text-muted">{user?.twitchUserId}</span>
-              </div>
-              <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
-                <span className="theme-text-secondary">{t("systemId")}</span>
-                <span className="text-xs font-mono theme-text-muted">{user?.streamerId}</span>
-              </div>
-              <div className="flex justify-between border-b border-purple-100 dark:border-white/10 pb-2">
-                <span className="theme-text-secondary">{t("channelLink")}</span>
-                <a
-                  href={user?.channelUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-purple-600 dark:text-purple-400 hover:text-purple-500 dark:hover:text-purple-300 text-sm truncate max-w-[200px]"
-                >
-                  {user?.channelUrl}
-                </a>
-              </div>
-            </div>
-          </div>
+          <StreamerAccountCard t={t} user={user} />
 
           {/* Quick Actions Panel */}
           <div className="h-full">
