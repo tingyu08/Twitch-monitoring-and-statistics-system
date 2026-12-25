@@ -2,6 +2,8 @@ import Image from "next/image";
 
 import type { ViewerChannelStats } from "@/lib/api/viewer";
 
+import { buildAvatarUrl } from "../viewerDashboard.helpers";
+
 // 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變；
 // section 地標標籤留在頁面，只拆其內部（避開平行地標批次的衝突面）。
 export function ChannelProfileHeader({
@@ -17,8 +19,9 @@ export function ChannelProfileHeader({
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
       <div className="flex items-center gap-6">
         <div className="relative">
+          {/* AAV：後端無頭像回 ""，直接用會渲染空 src 破圖，走 ui-avatars fallback */}
           <Image
-            src={channel.avatarUrl}
+            src={buildAvatarUrl(channel)}
             alt={channel.displayName}
             width={80}
             height={80}

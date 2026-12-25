@@ -333,4 +333,35 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
     expect(await screen.findByText("VOD 3")).toBeInTheDocument();
     expect(screen.queryByText("loadingVideos")).not.toBeInTheDocument();
   });
+
+  // 第 6 輪審查 AAV：thumbnailUrl 為 null 時不得渲染 src="" 的 Image
+  // （Next 不 throw、dev console.error + 破圖），卡片連結/標題/badge 保留。
+  it("renders no img for null thumbnails but keeps card link, title and badge (AAV)", async () => {
+    mockGetStreamerVideos.mockResolvedValue({
+      data: [makeVideo({ thumbnailUrl: null })],
+      totalPages: 1,
+    });
+    mockGetStreamerClips.mockResolvedValue({
+      data: [makeClip({ thumbnailUrl: null })],
+      totalPages: 1,
+    });
+    render(<VideosPage />);
+
+    expect(await screen.findByText("First VOD")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("1h2m3s")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /First VOD/ })).toHaveAttribute(
+      "href",
+      "https://www.twitch.tv/videos/1"
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "topClips" }));
+    expect(await screen.findByText("Great Clip")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("30s")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Great Clip/ })).toHaveAttribute(
+      "href",
+      "https://clips.twitch.tv/clip1"
+    );
+  });
 });

@@ -42,12 +42,15 @@ export function VideoCards({
         >
           <a href={v.url} target="_blank" rel="noopener noreferrer" className="block">
             <div className="aspect-video relative bg-black">
-              <Image
-                src={v.thumbnailUrl || ""}
-                alt={v.title}
-                fill
-                className="object-cover group-hover:scale-105 transition-transform duration-500"
-              />
+              {/* AAV：thumbnailUrl 可為 null，空 src 會破圖，無縮圖只留黑底與 badge */}
+              {v.thumbnailUrl && (
+                <Image
+                  src={v.thumbnailUrl}
+                  alt={v.title}
+                  fill
+                  className="object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+              )}
               <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
                 {v.duration}
               </div>

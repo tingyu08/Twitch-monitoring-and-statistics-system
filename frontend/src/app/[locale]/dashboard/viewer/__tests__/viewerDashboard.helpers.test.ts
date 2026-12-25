@@ -45,6 +45,12 @@ describe("viewerDashboard.helpers", () => {
     it("builds ui-avatars fallback when avatarUrl is empty", () => {
       expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain("Alpha%20Beta");
     });
+
+    // 第 6 輪審查 AAV：ui-avatars 無 format/size 時可能回 image/svg+xml，
+    // Next optimizer 預設拒 SVG；fallback 必須指定 format=png。
+    it("requests png from ui-avatars fallback (AAV)", () => {
+      expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain("format=png");
+    });
   });
 
   describe("formatStreamDuration", () => {

@@ -477,6 +477,21 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     expect(mockPush).not.toHaveBeenCalledWith("/");
   });
 
+  // 第 6 輪審查 AAV：後端無頭像回 avatarUrl=""，header 不得渲染空 src，
+  // 須走 ui-avatars fallback（與 ViewerChannelCard 同一 buildAvatarUrl）。
+  it("falls back to ui-avatars when channel avatarUrl is empty (AAV)", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (detail) => {
+        detail.channelStats.channel.avatarUrl = "";
+      })
+    );
+    const { container } = renderPage();
+    await screen.findByText("12");
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toContain("https://ui-avatars.com/api/?name=Chan");
+    expect(img?.getAttribute("src")).toContain("format=png");
+  });
+
   it("redirects unauthenticated users to home", async () => {
     (useAuthSession as jest.Mock).mockReturnValue({ user: null, loading: false });
     mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));

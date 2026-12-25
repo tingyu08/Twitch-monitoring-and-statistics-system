@@ -1,5 +1,6 @@
 import createNextIntlPlugin from "next-intl/plugin";
 import csp from "./csp.js";
+import imageHosts from "./image-hosts.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -82,24 +83,10 @@ const nextConfig = {
       },
     ];
   },
+  // 第 6 輪審查 AAV：白名單本體在 image-hosts.js（盤點與測試見該檔），
+  // 此處只接線，勿內嵌清單或另加 domains（測試鎖住此形狀）。
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "static-cdn.jtvnw.net",
-        pathname: "/**",
-      },
-      {
-        protocol: "https",
-        hostname: "ui-avatars.com",
-        pathname: "/**",
-      },
-      {
-        protocol: "https",
-        hostname: "vod-secure.twitch.tv",
-        pathname: "/**",
-      },
-    ],
+    remotePatterns: imageHosts.remotePatterns,
   },
   webpack: (config) => {
     config.infrastructureLogging = {

@@ -37,12 +37,15 @@ export function ClipCards({
         >
           <a href={c.url} target="_blank" rel="noopener noreferrer" className="block">
             <div className="aspect-video relative bg-black">
-              <Image
-                src={c.thumbnailUrl || ""}
-                alt={c.title}
-                fill
-                className="object-cover group-hover:scale-105 transition-transform duration-500"
-              />
+              {/* AAV：thumbnailUrl 可為 null，空 src 會破圖，無縮圖只留黑底與 badge */}
+              {c.thumbnailUrl && (
+                <Image
+                  src={c.thumbnailUrl}
+                  alt={c.title}
+                  fill
+                  className="object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+              )}
               <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
                 {Math.round(c.duration)}s
               </div>

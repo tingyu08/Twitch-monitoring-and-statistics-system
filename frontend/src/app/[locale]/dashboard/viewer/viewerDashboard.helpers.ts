@@ -1,9 +1,15 @@
 import type { FollowedChannel } from "@/lib/api/viewer";
 
-export function buildAvatarUrl(channel: FollowedChannel): string {
+// 第 6 輪審查 AAV：參數放寬為 Pick，ChannelProfileHeader 的
+// channel（非 FollowedChannel）也能共用同一 fallback；format=png
+// 不可省，ui-avatars 無 format/size 時可能回 image/svg+xml，
+// Next optimizer 預設拒 SVG（後端同款帶 size=150 實測回 png）。
+export function buildAvatarUrl(
+  channel: Pick<FollowedChannel, "avatarUrl" | "displayName">
+): string {
   return (
     channel.avatarUrl ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(channel.displayName)}&background=6366f1&color=fff`
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(channel.displayName)}&background=6366f1&color=fff&format=png`
   );
 }
 
