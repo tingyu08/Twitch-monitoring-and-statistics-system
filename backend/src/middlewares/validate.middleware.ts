@@ -19,21 +19,24 @@ export const validateRequest =
     try {
       // 驗證 body
       if (schema.body) {
-        // 第 6 輪審查 VF：全域只有 express.json 解析 body，非 JSON 的
-        // body（如 curl -d 預設 urlencoded）不會被解析、req.body 為空，
-        // strict 空物件 schema 會誤放行——opt-all 帶 enabled=false、
-        // 清全部訊息帶 channelId 這類誤用就繞過檢查。有 body 內容但
-        // Content-Type 不是 JSON 時直接 415，不當成空 body。
+        // 第 6 輪審查 VF／ZC：全域只有 express.json（預設 type 只認
+        // application/json）解析 body，非 JSON 的 body（如 curl -d 預設
+        // urlencoded、application/vnd.api+json 等 +json 型別）不會被
+        // 解析、req.body 為 undefined，strict 空物件 schema 會誤放行
+        // ——opt-all 帶 enabled=false、清全部訊息帶 channelId 這類誤用
+        // 就繞過檢查（ZC 實測 +json 確實不解析）。判準直接看解析結果：
+        // 有 body 內容卻沒被解析就 415，不另寫一份 Content-Type 比對
+        // 與 parser 的 type-is 規則對齊（怪異 subtype、壞參數都會漂移）。
+        // 無 body、Content-Length 0、chunked 空 body（parser 給 {}）
+        // 不受影響；合法 client 只送 application/json，OpenAPI 的
+        // requestBody 也只宣告 application/json。
         const headers = req.headers ?? {};
         const contentLength = Number(headers["content-length"] ?? 0);
         const hasBody =
           (Number.isFinite(contentLength) && contentLength > 0) ||
           headers["transfer-encoding"] !== undefined;
-        if (hasBody) {
-          const contentType = (headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-          if (contentType !== "application/json" && !contentType.endsWith("+json")) {
-            return sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported Media Type");
-          }
+        if (hasBody && req.body === undefined) {
+          return sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported Media Type");
         }
         req.body = await schema.body.parseAsync(req.body ?? {});
       }

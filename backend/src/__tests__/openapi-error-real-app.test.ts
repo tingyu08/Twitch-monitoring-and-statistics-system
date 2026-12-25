@@ -83,6 +83,19 @@ describe("client-error 錯誤回應符合 openapi schema（YJ）", () => {
     expectResponseMatchesSchema(doc, "post", "/api/client-error", 413, res.body);
   });
 
+  // 第 6 輪審查 ZC：+json 不被 express.json 解析，有 body 卻未解析回
+  // 415（與 text/plain 同路），不得當空 body 進 schema 驗證。須排在
+  // 429 測試之前，否則 client-error 額度已用完。
+  it("Content-Type 為 +json 回 415 UNSUPPORTED_MEDIA_TYPE（ZC）", async () => {
+    const res = await request(app)
+      .post("/api/client-error")
+      .set("Content-Type", "application/vnd.api+json")
+      .send(JSON.stringify({ boundary: "global", message: "boom" }));
+    expect(res.status).toBe(415);
+    expect(res.body.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+    expectResponseMatchesSchema(doc, "post", "/api/client-error", 415, res.body);
+  });
+
   it("超過每 key 20 次/分回 429 RATE_LIMITED", async () => {
     let res = await request(app)
       .post("/api/client-error")
@@ -132,6 +145,32 @@ describe("stream-hourly / pref 400 符合 openapi schema（YJ）", () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("VALIDATION_ERROR");
     expectResponseMatchesSchema(doc, "post", "/api/viewer/pref/opt-all", 400, res.body);
+  });
+});
+
+// 第 6 輪審查 ZC：strict 空物件端點帶 +json body 以前被當空 body
+// 放行——DELETE privacy/messages 帶 channelId 會刪全部（不可逆）、
+// opt-all 帶 enabled=false 會全同意。真 app 鎖定回 415 不進 handler
+// （415 屬 info 共通規則、不逐操作文件化，故不驗 response schema）。
+describe("+json body 不得繞過 strict 空物件 schema（ZC）", () => {
+  it("DELETE privacy/messages 帶 +json channelId 回 415，不刪全部", async () => {
+    const res = await request(app)
+      .delete("/api/viewer/privacy/messages")
+      .set("Cookie", streamerCookie)
+      .set("Content-Type", "application/vnd.api+json")
+      .send(JSON.stringify({ channelId: "00000000-0000-4000-8000-000000000000" }));
+    expect(res.status).toBe(415);
+    expect(res.body.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  it("opt-all 帶 +json enabled=false 回 415，不全同意", async () => {
+    const res = await request(app)
+      .post("/api/viewer/pref/opt-all")
+      .set("Cookie", streamerCookie)
+      .set("Content-Type", "application/vnd.api+json")
+      .send(JSON.stringify({ enabled: false }));
+    expect(res.status).toBe(415);
+    expect(res.body.code).toBe("UNSUPPORTED_MEDIA_TYPE");
   });
 });
 

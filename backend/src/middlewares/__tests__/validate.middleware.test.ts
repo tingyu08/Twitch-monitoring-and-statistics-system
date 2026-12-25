@@ -228,4 +228,59 @@ describe("validateRequest non-JSON body (VF)", () => {
     const res = await request(buildApp()).post("/opt-all").send({ enabled: false });
     expect(res.status).toBe(400);
   });
+
+  // 第 6 輪審查 ZC：express.json 預設不解析 +json，舊版 validate 放行
+  // endsWith("+json") 讓 body 被當空物件、strict schema 誤放行。有 body
+  // 卻未被解析一律 415，不分 top-level 與 subtype 寫法。
+  it.each([
+    "application/vnd.api+json",
+    "application/ld+json",
+    "text/foo+json",
+    "application/(x)+json",
+  ])("returns 415 for unparsed %s body instead of treating it as empty", async (contentType) => {
+    const res = await request(buildApp())
+      .post("/opt-all")
+      .set("Content-Type", contentType)
+      .send('{"enabled":false}');
+    expect(res.status).toBe(415);
+    expect(res.body.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  it("returns 415 for a malformed +json body (never parsed, never 400)", async () => {
+    const res = await request(buildApp())
+      .post("/opt-all")
+      .set("Content-Type", "application/vnd.api+json")
+      .send("{bad");
+    expect(res.status).toBe(415);
+  });
+
+  // chunked 空 body：parser 給 {}（ZC 實測），不得誤擋無 body 的 POST；
+  // chunked 帶 +json 內容則未解析、回 415。用真 http 送 chunked。
+  it("accepts chunked empty JSON body but rejects chunked +json body", async () => {
+    const http = await import("http");
+    const server = buildApp().listen(0);
+    const { port } = server.address() as { port: number };
+    const raw = (headers: Record<string, string>, chunks: string[]) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request({ port, path: "/opt-all", method: "POST", headers }, (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        });
+        req.on("error", reject);
+        chunks.forEach((chunk) => req.write(chunk));
+        req.end();
+      });
+    try {
+      await expect(
+        raw({ "Transfer-Encoding": "chunked", "Content-Type": "application/json" }, [])
+      ).resolves.toBe(200);
+      await expect(
+        raw({ "Transfer-Encoding": "chunked", "Content-Type": "application/vnd.api+json" }, [
+          '{"enabled":false}',
+        ])
+      ).resolves.toBe(415);
+    } finally {
+      server.close();
+    }
+  });
 });
