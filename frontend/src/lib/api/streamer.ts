@@ -249,10 +249,20 @@ export async function getStreamerClips(page = 1, limit = 20): Promise<ClipRespon
 /**
  * 頻道設定 / 模板（第 6 輪審查 VQ / ARC-6：StreamSettingsEditor 改
  * useQuery/useMutation，抓取集中在這裡）。URL 經 getApiUrl 與遷移前
- * 一致；設定讀寫會打 Twitch API（後端單次上限 10 秒、可能重試），
- * 逾時給 30 秒，避免 httpClient 預設 15 秒先斷。
+ * 一致。
+ *
+ * ABW：設定讀寫逾時 90 秒。後端 streamer-settings 最壞路徑：
+ * Helix 10 秒＋401 後 refresh 重試（TWITCH_OAUTH_TIMEOUT_MS 20 秒
+ * ×3 attempts＋退避約 61.2 秒）＋重送 10 秒＝81.2 秒，留約 9 秒
+ * 給 DB。原 30 秒會在 OAuth 端點慢但最終成功時假失敗，且前端
+ * abort 不取消後端——使用者重試會拿舊 refresh 再刷一次，輪替
+ * 模式下單純 400 標 INVALID 回 reauth，把 token 弄壞。後端
+ * TWITCH_OAUTH_* 調高時須同步此值。search（app token、Helix
+ * 10 秒＋401 重試 10 秒）與 templates（只碰 DB）維持 30 秒，
+ * 避免 httpClient 預設 15 秒先斷。
  */
-const STREAM_SETTINGS_TIMEOUT_MS = 30_000;
+const STREAM_SETTINGS_TIMEOUT_MS = 90_000;
+const STREAM_EDITOR_AUX_TIMEOUT_MS = 30_000;
 
 export function getStreamSettings(signal?: AbortSignal): Promise<ChannelSettings> {
   return httpClient<ChannelSettings>(getApiUrl("/api/streamer/settings"), {
@@ -276,14 +286,14 @@ export function searchStreamGames(
 ): Promise<GameSearchResult[]> {
   return httpClient<GameSearchResult[]>(
     getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
-    { signal, timeout: STREAM_SETTINGS_TIMEOUT_MS, validate: isGameSearchResultArray }
+    { signal, timeout: STREAM_EDITOR_AUX_TIMEOUT_MS, validate: isGameSearchResultArray }
   );
 }
 
 export function getStreamTemplates(signal?: AbortSignal): Promise<StreamTemplate[]> {
   return httpClient<StreamTemplate[]>(getApiUrl("/api/streamer/templates"), {
     signal,
-    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+    timeout: STREAM_EDITOR_AUX_TIMEOUT_MS,
     validate: isStreamTemplateArray,
   });
 }
@@ -292,13 +302,13 @@ export function createStreamTemplate(payload: CreateStreamTemplatePayload): Prom
   return httpClient(getApiUrl("/api/streamer/templates"), {
     method: "POST",
     body: JSON.stringify(payload),
-    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+    timeout: STREAM_EDITOR_AUX_TIMEOUT_MS,
   });
 }
 
 export function deleteStreamTemplate(id: string): Promise<unknown> {
   return httpClient(getApiUrl(`/api/streamer/templates/${id}`), {
     method: "DELETE",
-    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+    timeout: STREAM_EDITOR_AUX_TIMEOUT_MS,
   });
 }

@@ -6,11 +6,18 @@ import {
   getStreamerGameStats,
   getStreamerVideos,
   getStreamerClips,
+  getStreamSettings,
+  saveStreamSettings,
+  searchStreamGames,
+  getStreamTemplates,
+  createStreamTemplate,
+  deleteStreamTemplate,
 } from "../streamer";
 import { httpClient } from "../httpClient";
 
 // Mock httpClient
 jest.mock("../httpClient");
+jest.mock("../getApiUrl", () => ({ getApiUrl: (path: string) => path }));
 const mockHttpClient = httpClient as jest.MockedFunction<typeof httpClient>;
 
 describe("streamer.ts", () => {
@@ -379,6 +386,44 @@ describe("streamer.ts", () => {
       mockHttpClient.mockRejectedValueOnce(error);
 
       await expect(getStreamerClips()).rejects.toThrow("Clips fetch failed");
+    });
+  });
+
+  // ABW：設定讀寫後端最壞 Helix 10s＋refresh 重試約 61.2s＋重送
+  // 10s＝81.2s，前端逾時放寬 90s；search（app token）與 templates
+  // （只碰 DB）維持 30s。數字寫字面值鎖住分流。
+  describe("stream settings timeouts (ABW)", () => {
+    it("getStreamSettings uses 90s timeout and passes signal", async () => {
+      mockHttpClient.mockResolvedValueOnce({});
+      const signal = new AbortController().signal;
+      await getStreamSettings(signal);
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/settings", {
+        signal,
+        timeout: 90_000,
+        validate: expect.any(Function),
+      });
+    });
+
+    it("saveStreamSettings uses 90s timeout", async () => {
+      mockHttpClient.mockResolvedValueOnce({});
+      await saveStreamSettings({ title: "t", tags: [] });
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/settings", {
+        method: "POST",
+        body: JSON.stringify({ title: "t", tags: [] }),
+        timeout: 90_000,
+      });
+    });
+
+    it("search and templates keep 30s timeout", async () => {
+      mockHttpClient.mockResolvedValue([]);
+      await searchStreamGames("game");
+      await getStreamTemplates();
+      await createStreamTemplate({ name: "n", tags: [] } as never);
+      await deleteStreamTemplate("tpl-1");
+      const timeouts = mockHttpClient.mock.calls.map(
+        (call) => (call[1] as { timeout?: number }).timeout
+      );
+      expect(timeouts).toEqual([30_000, 30_000, 30_000, 30_000]);
     });
   });
 });

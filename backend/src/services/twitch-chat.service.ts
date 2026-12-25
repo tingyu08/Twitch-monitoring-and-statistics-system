@@ -113,6 +113,13 @@ export class TwurpleChatService {
   private currentTokenId: string | null = null;
   // onAuthenticationFailure 可能連續觸發多次，只處理第一次。
   private handlingAuthFailure = false;
+  // ABW：addUserForToken 逾時（withTimeout 不取消底層，第一次
+  // 請求可能已輪替 refresh 且晚到成功 onRefresh 落庫）的歧義
+  // 記錄。實例層跨 initialize 存活（登入後 30 秒的 initialize
+  // 可能早於 5 分鐘背景重試，區域集合會被清空誤標）；disconnect
+  // 不清——晚到回應不因斷線消失。CHAT_RETRY_DELAY_MS 內同 token
+  // 的 auth 錯誤不當失效證據（比照 ABS），期滿後單純 auth 照標。
+  private lastAmbiguousInit: { tokenId: string; at: number } | null = null;
 
   constructor() {
     // P1 Memory: Start periodic cleanup to prevent unbounded Map growth
@@ -379,7 +386,13 @@ export class TwurpleChatService {
           await this.initializeInternal(tokenRecord);
           return; // 成功則直接返回
         } catch (error) {
-          if (isAuthError(error)) {
+          // ABW：逾時歧義期間的 auth 錯誤可能是自己第一次請求
+          // 輪替掉舊 refresh 的結果（列上仍舊值，AAR 守衛擋不住），
+          // 不標 INVALID、走既有退避重試；下一圈 pick 重讀列，
+          // 晚到 onRefresh 已落庫就拿到新 pair。auth 錯誤不刷新
+          // 歧義時刻，否則永不收斂。
+          const ambiguousAuth = this.isAmbiguousAuthFailure(tokenRecord.id, error);
+          if (isAuthError(error) && !ambiguousAuth) {
             // auth 失敗的 token 標 INVALID，下次不再先挑到它；換下一筆再試。
             const outcome = await this.markTokenInvalid(
               tokenRecord.id,
@@ -393,35 +406,98 @@ export class TwurpleChatService {
             continue;
           }
 
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          const isRetryable = isRetryableInitError(error);
-
-          if (isRetryable && timeoutAttempts < maxRetries - 1) {
+          if (
+            await this.handleInitFailureTail(
+              tokenRecord.id,
+              error,
+              ambiguousAuth,
+              timeoutAttempts,
+              maxRetries,
+              retryDelayMs
+            )
+          ) {
             timeoutAttempts += 1;
-            const delay = retryDelayMs * timeoutAttempts; // 指數退避：5s, 10s
-            logger.warn(
-              "Twurple Chat",
-              `初始化失敗 (${errorMessage.substring(0, 50)}...)，重試 ${timeoutAttempts}/${maxRetries}，等待 ${delay / 1000}s`
-            );
-            await new Promise((resolve) => setTimeout(resolve, delay));
             continue;
           }
-
-          // 最後一次嘗試失敗或非可重試錯誤：排背景重試，不再無限期停擺。
-          // ZN：不設 isConnected=false——addUserForToken 等換 client
-          // 前的失敗時舊 client 仍連著，假紅會讓健康檢查放掉所有
-          // 分散式鎖卻仍在監聽；真的換了 client 時重建路徑已設
-          // false，斷線由 onDisconnect 設。currentTokenId 同理
-          // 只在換上新 client 時才換（見 initializeInternal），
-          // 否則重試會被「已連線且新 token active」守衛擋下永不重建。
-          logger.error("Twurple Chat", "連接 Twitch Chat 失敗", error);
-          this.scheduleRetry();
           return;
         }
       }
     } finally {
       this.initializing = false;
     }
+  }
+
+  // ABW：initialize catch 尾段抽出（complexity 上限）。回 true
+  // 表示已退避等待、呼叫端 continue 重選；false 表示已收尾
+  // （排背景重試），呼叫端 return。timeoutAttempts 由呼叫端遞增。
+  private async handleInitFailureTail(
+    tokenId: string,
+    error: unknown,
+    ambiguousAuth: boolean,
+    timeoutAttempts: number,
+    maxRetries: number,
+    retryDelayMs: number
+  ): Promise<boolean> {
+    this.noteInitTimeout(tokenId, error);
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    const isRetryable = ambiguousAuth || isRetryableInitError(error);
+
+    if (isRetryable && timeoutAttempts < maxRetries - 1) {
+      const attempt = timeoutAttempts + 1;
+      const delay = retryDelayMs * attempt; // 指數退避：5s, 10s
+      // ABW：歧義 auth 的 message 可能帶 refresh 明文，不印
+      logger.warn(
+        "Twurple Chat",
+        ambiguousAuth
+          ? `初始化失敗 (歧義 auth)，重試 ${attempt}/${maxRetries}，等待 ${delay / 1000}s`
+          : `初始化失敗 (${errorMessage.substring(0, 50)}...)，重試 ${attempt}/${maxRetries}，等待 ${delay / 1000}s`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      return true;
+    }
+
+    // 最後一次嘗試失敗或非可重試錯誤：排背景重試，不再無限期停擺。
+    // ZN：不設 isConnected=false——addUserForToken 等換 client
+    // 前的失敗時舊 client 仍連著，假紅會讓健康檢查放掉所有
+    // 分散式鎖卻仍在監聽；真的換了 client 時重建路徑已設
+    // false，斷線由 onDisconnect 設。currentTokenId 同理
+    // 只在換上新 client 時才換（見 initializeInternal），
+    // 否則重試會被「已連線且新 token active」守衛擋下永不重建。
+    // ABW：歧義 auth 的原始 Error 可能帶 token 端點 URL
+    // （refresh 明文），收尾只記分類（比照 DK）。
+    logger.error(
+      "Twurple Chat",
+      "連接 Twitch Chat 失敗",
+      ambiguousAuth ? describeTwitchError(error) : error
+    );
+    this.scheduleRetry();
+    return false;
+  }
+
+  // ABW：只有 TimeoutError 算歧義——initializeInternal 唯一丟
+  // 它的是 addUserForToken 的 withTimeout，底層未取消可能晚到
+  // 成功；Connect Timeout/ECONNRESET 等已結束（連線階段未送達
+  // 或 pair 已輪替遺失即真失效），其後 auth 照標 INVALID。
+  private noteInitTimeout(tokenId: string, error: unknown): void {
+    if (error instanceof TimeoutError) {
+      this.lastAmbiguousInit = { tokenId, at: Date.now() };
+    }
+  }
+
+  private isAmbiguousAuthFailure(tokenId: string, error: unknown): boolean {
+    const ambiguous = this.lastAmbiguousInit;
+    if (!isAuthError(error) || !ambiguous || ambiguous.tokenId !== tokenId) {
+      return false;
+    }
+    if (Date.now() - ambiguous.at >= CHAT_RETRY_DELAY_MS) {
+      return false;
+    }
+    logger.warn(
+      "Twurple Chat",
+      `Token ${tokenId} 逾時歧義期間 auth 失敗，不標 INVALID 待晚到刷新落庫`,
+      describeTwitchError(error)
+    );
+    return true;
   }
 
   /**

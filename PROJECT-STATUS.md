@@ -30,7 +30,10 @@
   `maxDuration`；後端慢路徑約 81 秒再加 DB，可超過 75 秒）、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
-  可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認。
+  可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
+  設定讀寫前端逾時 90 秒（ABW，後端最壞約 81.2 秒）同樣待確認
+  Vercel rewrite 與 VPS 反向代理是否容許，先被切斷時效果打折
+  但不比原 30 秒差。
 - 近期 migration 是否已在 VPS 套用待確認（repo 無法證明，以部署 log 的
   `pending migrations:` 或 `prisma migrate status` 為準；未套用部署會中止）：
   `20261225010000_drop_redundant_indexes`、

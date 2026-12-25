@@ -2247,6 +2247,182 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
+  // ABW：addUserForToken 逾時（底層未取消、可能已輪替 refresh 且
+  // 晚到成功）後同 token 重試拿 auth 400，不可當失效證據標 INVALID
+  // （比照 ABS 歧義降級）；走既有退避重試，晚到 onRefresh 落庫後
+  // 下一圈 pick 拿到新 pair 即可成功。
+  it("does not mark INVALID on auth error after addUserForToken timeout, retries (ABW)", async () => {
+    jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
+    const service = new TwurpleChatService();
+    const authError = Object.assign(new Error("invalid token dec:r1"), {
+      name: "InvalidTokenError",
+      statusCode: 400,
+    });
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
+      .mockRejectedValueOnce(authError)
+      .mockResolvedValueOnce(undefined);
+
+    await service.initialize(3, 1);
+
+    expect(initSpy).toHaveBeenCalledTimes(3);
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    // 歧義 warn 只帶 tokenId 與錯誤分類，不帶 refresh 明文/原始 Error
+    const warnCalls = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+    expect(warnCalls).toContain("token-1");
+    expect(warnCalls).not.toContain("dec:r1");
+    await service.disconnect();
+  });
+
+  // ABW：歧義 auth 用完重試額度走既有收尾（排背景重試），不標
+  // INVALID、不誤印「請先登入」；收尾 error 只記分類不記原始 Error。
+  it("ambiguous auth exhausting retries schedules retry without marking (ABW)", async () => {
+    jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
+    const service = new TwurpleChatService();
+    const authError = () =>
+      Object.assign(new Error("invalid token dec:r1"), {
+        name: "InvalidTokenError",
+        statusCode: 400,
+      });
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
+      .mockRejectedValueOnce(authError())
+      .mockRejectedValueOnce(authError());
+
+    await service.initialize(3, 1);
+
+    expect(initSpy).toHaveBeenCalledTimes(3);
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    expect((service as any).retryTimer).not.toBeNull();
+    const warnCalls = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+    expect(warnCalls).not.toContain("請先登入");
+    expect(logger.error).toHaveBeenCalledWith("Twurple Chat", "連接 Twitch Chat 失敗", {
+      name: "InvalidTokenError",
+      statusCode: 400,
+    });
+    expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain("dec:r1");
+    await service.disconnect();
+  });
+
+  // ABW：歧義記錄在實例層跨 initialize 存活（登入後 30 秒的
+  // initialize 可能早於 5 分鐘背景重試），auth 錯誤不刷新記錄，
+  // 滿 CHAT_RETRY_DELAY_MS 後單純 auth 錯誤照標 INVALID 收斂。
+  it("ambiguous record survives across initialize and expires after 5 minutes (ABW)", async () => {
+    const service = new TwurpleChatService();
+    let now = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const authError = () =>
+      Object.assign(new Error("invalid token"), { name: "InvalidTokenError", statusCode: 400 });
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
+      .mockRejectedValueOnce(authError())
+      .mockRejectedValueOnce(authError())
+      .mockRejectedValueOnce(authError());
+    try {
+      await service.initialize(1, 1); // 逾時、無重試額度，記錄歧義
+      await service.initialize(1, 1); // 立刻再來：歧義 auth 不標
+      expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+
+      now += 4 * 60 * 1000;
+      await service.initialize(1, 1); // 4 分鐘：仍歧義（auth 不刷新 at）
+      expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+
+      now += 2 * 60 * 1000;
+      // 標記後排除 token-1 再挑：mock 不看 exclude，給 null 收尾
+      (prisma.twitchToken.findFirst as jest.Mock)
+        .mockResolvedValueOnce({
+          id: "token-1",
+          accessToken: "a1",
+          refreshToken: "r1",
+          expiresAt: new Date(now + 3600_000),
+          updatedAt: new Date(now),
+          streamer: { displayName: "Owner", channels: [] },
+        })
+        .mockResolvedValueOnce(null);
+      await service.initialize(1, 1); // 滿 5 分鐘：單純 auth 照標
+      expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+        where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
+        data: { status: "invalid", failureCount: undefined },
+      });
+      expect(initSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      nowSpy.mockRestore();
+      await service.disconnect();
+    }
+  });
+
+  // ABW：Connect Timeout 屬連線階段、請求未送達，不算歧義；
+  // 其後 auth 錯誤照標 INVALID（歧義範圍只限 TimeoutError）。
+  it("marks INVALID on auth error after Connect Timeout (ABW)", async () => {
+    jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
+    const service = new TwurpleChatService();
+    const authError = Object.assign(new Error("invalid token"), {
+      name: "InvalidTokenError",
+      statusCode: 400,
+    });
+    jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new Error("Connect Timeout"))
+      .mockRejectedValueOnce(authError)
+      .mockResolvedValueOnce(undefined);
+
+    await service.initialize(3, 1);
+
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
+    });
+    await service.disconnect();
+  });
+
+  // ABW：歧義記錄認 tokenId——token-1 逾時後換到 token-2 的
+  // auth 錯誤照標 token-2，不被 token-1 的歧義遮蔽。
+  it("ambiguous record does not shield a different token (ABW)", async () => {
+    jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
+    const service = new TwurpleChatService();
+    (prisma.twitchToken.findFirst as jest.Mock)
+      .mockResolvedValueOnce({
+        id: "token-1",
+        accessToken: "a1",
+        refreshToken: "r1",
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+        streamer: { displayName: "A", channels: [] },
+      })
+      .mockResolvedValueOnce({
+        id: "token-2",
+        accessToken: "a2",
+        refreshToken: "r2",
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+        streamer: { displayName: "B", channels: [] },
+      });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r2",
+    });
+    const authError = Object.assign(new Error("invalid token"), {
+      name: "InvalidTokenError",
+      statusCode: 400,
+    });
+    jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
+      .mockRejectedValueOnce(authError)
+      .mockResolvedValueOnce(undefined);
+
+    await service.initialize(3, 1);
+
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "token-2", refreshToken: "r2", status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
+    });
+    await service.disconnect();
+  });
+
   it("schedules a background retry when no token is available, cleared by disconnect", async () => {
     jest.useFakeTimers();
     try {
