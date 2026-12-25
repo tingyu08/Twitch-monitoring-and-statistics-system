@@ -10,9 +10,108 @@ import {
   getTopSupporters,
   revenueKeys,
   revenueQueryOptions,
+  type TopSupporter,
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { summarizeBits } from "./revenueAggregates";
+import { summarizeBits, type BitsSummary } from "./revenueAggregates";
+
+// 第 6 輪審查 AAW：摘要卡與贊助者排行抽同檔子元件（JSX 逐字搬移、
+// 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
+function BitsSummaryCards({ totalBits, totalRevenue, totalEvents }: BitsSummary) {
+  const t = useTranslations("streamer.revenue");
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-orange-500/20 rounded-lg">
+            <Zap className="w-5 h-5 text-orange-400" />
+          </div>
+          <div>
+            <p className="text-sm text-gray-400">{t("totalBits")}</p>
+            <p className="text-2xl font-bold text-white">{totalBits.toLocaleString()}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-green-500/20 rounded-lg">
+            <TrendingUp className="w-5 h-5 text-green-400" />
+          </div>
+          <div>
+            <p className="text-sm text-gray-400">{t("estRevenue")}</p>
+            <p className="text-2xl font-bold text-white">${totalRevenue.toFixed(2)}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-blue-500/20 rounded-lg">
+            <Trophy className="w-5 h-5 text-blue-400" />
+          </div>
+          <div>
+            <p className="text-sm text-gray-400">{t("cheerEvents")}</p>
+            <p className="text-2xl font-bold text-white">{totalEvents}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
+  const t = useTranslations("streamer.revenue");
+
+  return (
+    <div className="bg-gray-800/50 rounded-xl p-6 border border-gray-700/50">
+      <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+        <Trophy className="w-5 h-5 text-yellow-400" />
+        {t("topSupporters")}
+      </h3>
+      {supporters.length > 0 ? (
+        <div className="space-y-3">
+          {supporters.map((supporter, index) => (
+            <div
+              key={supporter.userName}
+              className="flex items-center justify-between p-3 bg-gray-900/50 rounded-lg"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold ${
+                    index === 0
+                      ? "bg-yellow-500 text-black"
+                      : index === 1
+                        ? "bg-gray-400 text-black"
+                        : index === 2
+                          ? "bg-orange-600 text-white"
+                          : "bg-gray-600 text-white"
+                  }`}
+                >
+                  {index + 1}
+                </span>
+                <span className="text-white font-medium">{supporter.userName}</span>
+              </div>
+              <div className="text-right">
+                <p className="text-orange-400 font-semibold">
+                  {supporter.totalBits.toLocaleString()} Bits
+                </p>
+                <p className="text-xs text-gray-500">
+                  {supporter.eventCount} {t("cheers")}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="h-[200px] flex items-center justify-center text-gray-500">
+          {t("noSupporters")}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface BitsStatsProps {
   days?: number;
@@ -42,7 +141,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
       ? apiErrorMessage(bitsQuery.error ?? supportersQuery.error)
       : null;
 
-  const { totalBits, totalRevenue, totalEvents } = summarizeBits(data);
+  const summary = summarizeBits(data);
 
   if (loading) {
     return (
@@ -64,43 +163,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   return (
     <div className="space-y-6">
       {/* 摘要卡片 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-orange-500/20 rounded-lg">
-              <Zap className="w-5 h-5 text-orange-400" />
-            </div>
-            <div>
-              <p className="text-sm text-gray-400">{t("totalBits")}</p>
-              <p className="text-2xl font-bold text-white">{totalBits.toLocaleString()}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-green-500/20 rounded-lg">
-              <TrendingUp className="w-5 h-5 text-green-400" />
-            </div>
-            <div>
-              <p className="text-sm text-gray-400">{t("estRevenue")}</p>
-              <p className="text-2xl font-bold text-white">${totalRevenue.toFixed(2)}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-500/20 rounded-lg">
-              <Trophy className="w-5 h-5 text-blue-400" />
-            </div>
-            <div>
-              <p className="text-sm text-gray-400">{t("cheerEvents")}</p>
-              <p className="text-2xl font-bold text-white">{totalEvents}</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      <BitsSummaryCards {...summary} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 每日 Bits 柱狀圖 */}
@@ -139,51 +202,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
         </div>
 
         {/* Top 贊助者排行榜 */}
-        <div className="bg-gray-800/50 rounded-xl p-6 border border-gray-700/50">
-          <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-yellow-400" />
-            {t("topSupporters")}
-          </h3>
-          {topSupporters.length > 0 ? (
-            <div className="space-y-3">
-              {topSupporters.map((supporter, index) => (
-                <div
-                  key={supporter.userName}
-                  className="flex items-center justify-between p-3 bg-gray-900/50 rounded-lg"
-                >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold ${
-                        index === 0
-                          ? "bg-yellow-500 text-black"
-                          : index === 1
-                            ? "bg-gray-400 text-black"
-                            : index === 2
-                              ? "bg-orange-600 text-white"
-                              : "bg-gray-600 text-white"
-                      }`}
-                    >
-                      {index + 1}
-                    </span>
-                    <span className="text-white font-medium">{supporter.userName}</span>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-orange-400 font-semibold">
-                      {supporter.totalBits.toLocaleString()} Bits
-                    </p>
-                    <p className="text-xs text-gray-500">
-                      {supporter.eventCount} {t("cheers")}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="h-[200px] flex items-center justify-center text-gray-500">
-              {t("noSupporters")}
-            </div>
-          )}
-        </div>
+        <TopSupportersCard supporters={topSupporters} />
       </div>
 
       {/* 注意事項 */}

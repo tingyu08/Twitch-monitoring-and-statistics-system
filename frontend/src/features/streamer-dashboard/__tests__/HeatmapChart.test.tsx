@@ -1,6 +1,37 @@
 import { render, screen } from "@testing-library/react";
 import { HeatmapChart } from "../charts/HeatmapChart";
 import type { HeatmapCell } from "@/lib/api/streamer";
+import zhMessages from "../../../../messages/zh-TW.json";
+
+// 第 6 輪審查 AAW：翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
+// 缺插值直接 throw。原本全域 mock 只回 key，摘要/tooltip 斷言全是空斷言
+// （只驗含 "ariaLabel"、168 格 title 全中），拆分搬移的程式等於沒鎖。
+const mockMessages = zhMessages as Record<string, unknown>;
+
+jest.mock("next-intl", () => ({
+  useTranslations: (namespace?: string) => {
+    let current: unknown = mockMessages;
+    for (const part of (namespace ?? "").split(".").filter(Boolean)) {
+      current = (current as Record<string, unknown> | undefined)?.[part];
+      if (current == null) throw new Error(`unknown i18n namespace: ${namespace}`);
+    }
+    return (key: string, values?: Record<string, string | number>) => {
+      let node: unknown = current;
+      for (const part of key.split(".")) {
+        node = (node as Record<string, unknown> | undefined)?.[part];
+        if (node == null) throw new Error(`unknown i18n key: ${namespace}.${key}`);
+      }
+      if (typeof node !== "string") {
+        throw new Error(`i18n key is not a string: ${namespace}.${key}`);
+      }
+      return node.replace(/\{(\w+)\}/g, (_match, name: string) => {
+        const value = values?.[name];
+        if (value === undefined) throw new Error(`missing i18n value ${name} for ${key}`);
+        return String(value);
+      });
+    };
+  },
+}));
 
 describe("HeatmapChart", () => {
   const mockData: HeatmapCell[] = [
@@ -10,22 +41,42 @@ describe("HeatmapChart", () => {
     { dayOfWeek: 0, hour: 14, value: 1.0 }, // 週日 14:00
   ];
 
+  // 列順序為 Mon..Sat, Sun（dayOfWeek 1..6, 0），每列 24 格
+  const ROW_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const EMPTY_COLOR = "rgb(31, 41, 55)"; // #1f2937
+
+  const cellsByPosition = () =>
+    screen.getAllByRole("gridcell").map((cell, idx) => ({
+      dayOfWeek: ROW_ORDER[Math.floor(idx / 24)],
+      hour: idx % 24,
+      color: (cell as HTMLElement).style.backgroundColor,
+      title: cell.getAttribute("title"),
+    }));
+
+  const cellAt = (dayOfWeek: number, hour: number) =>
+    cellsByPosition().find((c) => c.dayOfWeek === dayOfWeek && c.hour === hour);
+
+  beforeEach(() => {
+    // repo/CI 未固定 TZ：驗特定格子的案先把本地偏移釘成 UTC
+    jest.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(0);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it("should render without crashing", () => {
     render(<HeatmapChart data={mockData} />);
 
-    expect(screen.getByText("title")).toBeInTheDocument();
+    expect(screen.getByText("開台時段熱力圖 (小時數)")).toBeInTheDocument();
   });
 
   it("should render all day labels", () => {
     render(<HeatmapChart data={mockData} />);
 
-    expect(screen.getByText("days.mon")).toBeInTheDocument();
-    expect(screen.getByText("days.tue")).toBeInTheDocument();
-    expect(screen.getByText("days.wed")).toBeInTheDocument();
-    expect(screen.getByText("days.thu")).toBeInTheDocument();
-    expect(screen.getByText("days.fri")).toBeInTheDocument();
-    expect(screen.getByText("days.sat")).toBeInTheDocument();
-    expect(screen.getByText("days.sun")).toBeInTheDocument();
+    for (const day of ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]) {
+      expect(screen.getByText(day)).toBeInTheDocument();
+    }
   });
 
   it("should render hour labels (0-23)", () => {
@@ -70,27 +121,24 @@ describe("HeatmapChart", () => {
   it("should render 7 rows (days) x 24 columns (hours) of cells", () => {
     render(<HeatmapChart data={mockData} />);
 
-    // Each cell has a title attribute
-    const cells = document.querySelectorAll("[title]");
-    // 7 days x 24 hours = 168 cells
-    expect(cells.length).toBe(168);
+    expect(screen.getAllByRole("gridcell")).toHaveLength(168);
   });
 
   it("should render with empty data", () => {
     render(<HeatmapChart data={[]} />);
 
-    expect(screen.getByText("title")).toBeInTheDocument();
-    // Should still render all 168 cells (with 0 values)
-    const cells = document.querySelectorAll("[title]");
-    expect(cells.length).toBe(168);
+    expect(screen.getByText("開台時段熱力圖 (小時數)")).toBeInTheDocument();
+    expect(screen.getAllByRole("gridcell")).toHaveLength(168);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe("開台時段熱力圖：無資料");
   });
 
-  it("should apply correct tooltip to cells with data", () => {
+  it("applies exact tooltip and aria-label values to cells", () => {
     render(<HeatmapChart data={mockData} />);
 
-    // Check that cells have correct title attributes
-    const cellWithData = document.querySelector('[title="cellTooltip"]');
-    expect(cellWithData).toBeInTheDocument();
+    expect(cellAt(1, 20)?.title).toBe("週一 20:00 - 3.5 小時");
+    expect(cellAt(3, 10)?.title).toBe("週三 10:00 - 0.0 小時");
+    const cell = screen.getByTitle("週五 19:00 - 4.5 小時");
+    expect(cell.getAttribute("aria-label")).toBe("週五 19:00，開台 4.5 小時");
   });
 
   it("should have hover styling on cells", () => {
@@ -107,16 +155,82 @@ describe("HeatmapChart", () => {
     expect(container).toBeInTheDocument();
   });
 
-  it("should apply different colors based on value", () => {
+  // AAW：只用 7d 測顏色是假綠（倍率 1，誤傳 BASE bins 也綠），
+  // 用 30d bins [0, 0.8, 1.6, 2.4, 3.2, 4] 鎖邊界（<= 落該級），
+  // 同一份資料 rerender 7d 驗顏色跟著 range 變。
+  it("colors cells by the range-scaled bins, including boundaries and above-max", () => {
+    const data: HeatmapCell[] = [
+      { dayOfWeek: 1, hour: 0, value: 0.8 }, // 30d: <=0.8 第一級
+      { dayOfWeek: 1, hour: 1, value: 0.81 }, // 30d: <=1.6 第二級
+      { dayOfWeek: 1, hour: 2, value: 4 }, // 30d: <=4 第五級
+      { dayOfWeek: 1, hour: 3, value: 4.1 }, // 30d: 超過最後一級
+    ];
+    const { rerender } = render(<HeatmapChart data={data} range="30d" />);
+
+    expect(cellAt(1, 0)?.color).toBe("rgb(43, 79, 120)"); // #2b4f78
+    expect(cellAt(1, 1)?.color).toBe("rgb(50, 102, 154)"); // #32669a
+    expect(cellAt(1, 2)?.color).toBe("rgb(74, 175, 255)"); // #4aafff
+    expect(cellAt(1, 3)?.color).toBe("rgb(102, 190, 255)"); // #66beff
+    expect(cellAt(1, 4)?.color).toBe(EMPTY_COLOR);
+
+    rerender(<HeatmapChart data={data} range="7d" />);
+
+    // 7d bins [0, 0.2, 0.4, 0.6, 0.8, 1]：0.8 落第四級、0.81 落第五級
+    expect(cellAt(1, 0)?.color).toBe("rgb(66, 150, 223)"); // #4296df
+    expect(cellAt(1, 1)?.color).toBe("rgb(74, 175, 255)"); // #4aafff
+  });
+
+  it("defaults to the 30d range when range is omitted", () => {
+    render(<HeatmapChart data={[{ dayOfWeek: 1, hour: 0, value: 0.8 }]} />);
+
+    expect(cellAt(1, 0)?.color).toBe("rgb(43, 79, 120)"); // 30d 第一級，非 7d 第四級
+    expect(screen.getByText("3.2")).toBeInTheDocument();
+  });
+
+  it("summarizes total hours and the peak slot in the aria-label", () => {
     render(<HeatmapChart data={mockData} />);
 
-    // Get cells and check they have different background colors
-    const cells = document.querySelectorAll('[style*="background-color"]');
-    expect(cells.length).toBeGreaterThan(0);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "開台時段熱力圖：總計 11.0 開台小時，最活躍時段為 週五 19:00 (4.5 小時)"
+    );
+  });
+
+  // peak 用單格原值、不是同格累加後的值；格子顯示的則是累加值
+  it("peaks on the largest single cell, not the accumulated slot", () => {
+    render(
+      <HeatmapChart
+        data={[
+          { dayOfWeek: 1, hour: 20, value: 2 },
+          { dayOfWeek: 1, hour: 20, value: 2 },
+          { dayOfWeek: 2, hour: 5, value: 3 },
+        ]}
+      />
+    );
+
+    expect(cellAt(1, 20)?.title).toBe("週一 20:00 - 4.0 小時");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "開台時段熱力圖：總計 7.0 開台小時，最活躍時段為 週二 5:00 (3.0 小時)"
+    );
+  });
+
+  it("keeps the first cell as peak on ties", () => {
+    render(
+      <HeatmapChart
+        data={[
+          { dayOfWeek: 1, hour: 20, value: 3 },
+          { dayOfWeek: 2, hour: 5, value: 3 },
+        ]}
+      />
+    );
+
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain(
+      "最活躍時段為 週一 20:00 (3.0 小時)"
+    );
   });
 
   it("handles previous-day timezone shifts and sunday peak summaries", () => {
-    const offsetSpy = jest.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
+    // UTC-5：週日 04:00 UTC -> 週六 23:00 本地；週一 02:00 -> 週日 21:00
+    jest.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
 
     render(
       <HeatmapChart
@@ -127,31 +241,16 @@ describe("HeatmapChart", () => {
       />
     );
 
-    const figure = screen.getByRole("img");
-    expect(figure.getAttribute("aria-label")).toContain("ariaLabel");
-
-    offsetSpy.mockRestore();
+    expect(cellAt(6, 23)?.title).toBe("週六 23:00 - 5.0 小時");
+    expect(cellAt(0, 21)?.title).toBe("週日 21:00 - 1.0 小時");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "開台時段熱力圖：總計 6.0 開台小時，最活躍時段為 週六 23:00 (5.0 小時)"
+    );
   });
 
   // 第 6 輪審查 BM：半小時時區要先 round 再 wrap 跨日，否則 x.5 進位到 24 會丟格
   describe("half-hour timezone offsets", () => {
-    const EMPTY_COLOR = "rgb(31, 41, 55)"; // #1f2937
-    // 列順序為 Mon..Sat, Sun（dayOfWeek 1..6, 0），每列 24 格
-    const ROW_ORDER = [1, 2, 3, 4, 5, 6, 0];
-
-    const coloredCells = () =>
-      screen
-        .getAllByRole("gridcell")
-        .map((cell, idx) => ({
-          dayOfWeek: ROW_ORDER[Math.floor(idx / 24)],
-          hour: idx % 24,
-          color: (cell as HTMLElement).style.backgroundColor,
-        }))
-        .filter((cell) => cell.color !== EMPTY_COLOR);
-
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
+    const coloredCells = () => cellsByPosition().filter((cell) => cell.color !== EMPTY_COLOR);
 
     it("wraps 23.5 to the next day hour 0 instead of dropping it (UTC+5:30)", () => {
       jest.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-330);
@@ -184,12 +283,16 @@ describe("HeatmapChart", () => {
   it("uses an empty peak suffix when all heatmap values are zero", () => {
     render(<HeatmapChart data={[{ dayOfWeek: 1, hour: 10, value: 0 }]} />);
 
-    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("ariaLabel");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "開台時段熱力圖：總計 0.0 開台小時"
+    );
   });
 
   it("uses the sunday index when sunday has the peak activity", () => {
     render(<HeatmapChart data={[{ dayOfWeek: 0, hour: 10, value: 5 }]} />);
 
-    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("ariaLabel");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "開台時段熱力圖：總計 5.0 開台小時，最活躍時段為 週日 10:00 (5.0 小時)"
+    );
   });
 });

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React from "react";
 import type { HeatmapCell } from "@/lib/api/streamer";
@@ -30,6 +30,70 @@ const formatBinLabel = (value: number) => {
   return value.toFixed(1);
 };
 
+// 第 6 輪審查 AAW：時區轉換/級距顏色/摘要統計抽模組層純函式（不收 t、
+// 由元件組文案，比照 revenueAggregates 慣例），主函式降至 150 行基準以下。
+function toLocalCells(data: HeatmapCell[]): HeatmapCell[] {
+  // 取得本地時區偏移 (小時)，例如 TW 為 +8
+  const offsetHours = -(new Date().getTimezoneOffset() / 60);
+
+  return data.map((cell) => {
+    // 第 6 輪審查 BM：先四捨五入再處理跨日。半小時時區（如印度 +5.5）
+    // 若先 wrap 再 round，18 + 5.5 = 23.5 會 round 成 24，落在不存在的
+    // 第 24 格而整格消失。dayOfWeek 為 0(Sun) - 6(Sat)。
+    const shiftedHour = Math.round(cell.hour + offsetHours);
+    const dayShift = Math.floor(shiftedHour / 24);
+    const newHour = shiftedHour - dayShift * 24;
+    const newDay = (((cell.dayOfWeek + dayShift) % 7) + 7) % 7;
+
+    return {
+      ...cell,
+      hour: newHour,
+      dayOfWeek: newDay,
+    };
+  });
+}
+
+function getBinColor(hours: number, legendBins: number[]): string {
+  if (hours <= 0) return BIN_COLORS[0];
+
+  for (let idx = 1; idx < legendBins.length; idx += 1) {
+    if (hours <= legendBins[idx]) {
+      return BIN_COLORS[idx];
+    }
+  }
+
+  return BIN_COLORS[BIN_COLORS.length - 1];
+}
+
+interface HeatmapSummary {
+  totalHours: number;
+  peak: { day: number; hour: number; value: number } | null;
+}
+
+/** 空資料回 null；peak 為單格最大值（非同格累加），全零時 peak 為 null。 */
+function summarizeHeatmap(localData: HeatmapCell[]): HeatmapSummary | null {
+  if (!localData || localData.length === 0) return null;
+  const totalHours = localData.reduce((sum, d) => sum + d.value, 0);
+  // 找出最活躍的時段
+  let maxHourData = { day: 0, hour: 0, value: 0 };
+  localData.forEach((cell) => {
+    if (cell.value > maxHourData.value) {
+      maxHourData = {
+        day: cell.dayOfWeek,
+        hour: cell.hour,
+        value: cell.value,
+      };
+    }
+  });
+  return {
+    totalHours,
+    peak:
+      maxHourData.value > 0
+        ? { day: maxHourData.day, hour: maxHourData.hour, value: maxHourData.value }
+        : null,
+  };
+}
+
 export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChartProps) {
   const t = useTranslations("streamer.charts.heatmap");
 
@@ -44,26 +108,7 @@ export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChart
   ];
 
   // 處理時區轉換 (UTC -> 本地時間)
-  const localData = React.useMemo(() => {
-    // 取得本地時區偏移 (小時)，例如 TW 為 +8
-    const offsetHours = -(new Date().getTimezoneOffset() / 60);
-
-    return data.map((cell) => {
-      // 第 6 輪審查 BM：先四捨五入再處理跨日。半小時時區（如印度 +5.5）
-      // 若先 wrap 再 round，18 + 5.5 = 23.5 會 round 成 24，落在不存在的
-      // 第 24 格而整格消失。dayOfWeek 為 0(Sun) - 6(Sat)。
-      const shiftedHour = Math.round(cell.hour + offsetHours);
-      const dayShift = Math.floor(shiftedHour / 24);
-      const newHour = shiftedHour - dayShift * 24;
-      const newDay = (((cell.dayOfWeek + dayShift) % 7) + 7) % 7;
-
-      return {
-        ...cell,
-        hour: newHour,
-        dayOfWeek: newDay,
-      };
-    });
-  }, [data]);
+  const localData = React.useMemo(() => toLocalCells(data), [data]);
 
   const dataMap = new Map<string, number>();
   localData.forEach((cell) => {
@@ -92,42 +137,21 @@ export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChart
     [legendBins]
   );
 
-  const getColor = (hours: number) => {
-    if (hours <= 0) return BIN_COLORS[0];
-
-    for (let idx = 1; idx < legendBins.length; idx += 1) {
-      if (hours <= legendBins[idx]) {
-        return BIN_COLORS[idx];
-      }
-    }
-
-    return BIN_COLORS[BIN_COLORS.length - 1];
-  };
+  // 固定絕對級距，不再依資料自動縮放（顏色查表見 getBinColor）
+  const getColor = (hours: number) => getBinColor(hours, legendBins);
 
   // 為螢幕閱讀器生成資料摘要
   const generateDataSummary = () => {
-    if (!localData || localData.length === 0) return t("noData");
-    const totalHours = localData.reduce((sum, d) => sum + d.value, 0);
-    // 找出最活躍的時段
-    let maxHourData = { day: 0, hour: 0, value: 0 };
-    localData.forEach((cell) => {
-      if (cell.value > maxHourData.value) {
-        maxHourData = {
-          day: cell.dayOfWeek,
-          hour: cell.hour,
-          value: cell.value,
-        };
-      }
-    });
-    const peakInfo =
-      maxHourData.value > 0
-        ? t("peak", {
-            day: DAYS[maxHourData.day === 0 ? 6 : maxHourData.day - 1],
-            hour: maxHourData.hour,
-            hours: maxHourData.value.toFixed(1),
-          })
-        : "";
-    return t("total", { hours: totalHours.toFixed(1) }) + peakInfo;
+    const summary = summarizeHeatmap(localData);
+    if (!summary) return t("noData");
+    const peakInfo = summary.peak
+      ? t("peak", {
+          day: DAYS[summary.peak.day === 0 ? 6 : summary.peak.day - 1],
+          hour: summary.peak.hour,
+          hours: summary.peak.value.toFixed(1),
+        })
+      : "";
+    return t("total", { hours: summary.totalHours.toFixed(1) }) + peakInfo;
   };
 
   return (
