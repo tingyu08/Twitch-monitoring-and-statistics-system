@@ -1,6 +1,14 @@
 /**
- * 第 6 輪審查 WA/WM（ARC-5）：後端環境變數集中宣告與驗證。
- * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等，
+ * 第 6 輪審查 WA/WM/XX（ARC-5）：後端環境變數集中宣告與驗證。
+ * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等；
+ * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
+ * 殘餘數值與 4 個字串 identity/path，總計 114 個）。
+ * 刻意不進 schema（XX 盤點結論，殘餘清單由 env-example-coverage
+ * 測試守護）：NODE_ENV（framework 變數，strict enum 會擋 staging 等
+ * 合法部署）、secrets（只驗存在/格式，env.ts 已有 production 檢查，
+ * 字串直通無增益）、cron 表達式（schema 只 import zod 驗不了 cron
+ * 語法，改由 jobs/index 啟動預檢）、redirect URI/admin 白名單
+ * （空值語意已安全處理）、scripts 專用變數。
  * 分級原則不變：非法值現在會弄壞功能才嚴格，有明確 fallback 的寬鬆，
  * 今天能正常運作的值不因遷移被擋（大小寫布林、LOG_LEVEL 大寫等照舊）。
  *
@@ -138,7 +146,12 @@ const POSITIVE_HINT = "必須是 > 0 的數字";
 
 const FIELDS = {
   // ── 伺服器與 WebSocket ──────────────────────────────────────────────
-  PORT: strict(numericField(4000, { min: 0, max: 65535 }), "必須是 0–65535 的數字"),
+  // XX：加整數限制——4000.5 以前 parseInt 截成 4000，改 readEnv 後
+  // listen 會 throw，須在 validateEnv 就擋下。
+  PORT: strict(
+    numericField(4000, { min: 0, max: 65535 }).pipe(z.number().int("必須是整數")),
+    "必須是 0–65535 的整數"
+  ),
   CHANNEL_UPDATE_DEBOUNCE_MS: strict(
     numericField(800, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT
@@ -488,6 +501,100 @@ const FIELDS = {
     "只能是 shared/job/eventsub",
     "job"
   ),
+
+  // ── XX 第三批：stream-status / sync-user-follows 殘餘 ──────────────
+  // jitter 比照 WM：非法退預設仍保有錯峰，0=關閉合法。
+  STREAM_STATUS_CRON_JITTER_MAX_MS: lenient(
+    numericField(5000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    5000
+  ),
+  SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS: lenient(
+    numericField(5000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    5000
+  ),
+  // NaN 會讓 ageMs > NaN 永遠 false、陳舊狀態永遠算新鮮，且原本無
+  // fallback，嚴格（同 STREAM_TRANSITION_GRACE_MS）；0=永遠不新鮮合法。
+  STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS: strict(
+    numericField(2 * 60 * 1000, { min: 0 }),
+    NON_NEGATIVE_HINT
+  ),
+  // 預設依 NODE_ENV（production=2、其餘=4），未設/非法回 undefined
+  // 由呼叫端套用；floor 與現行 worker 數一致（2.9 本來就只有 2 個）。
+  STREAM_STATUS_CONCURRENCY_LIMIT: lenient(
+    optionalNumericField({ min: 1 }).transform((value) =>
+      value === undefined ? undefined : Math.floor(value)
+    ),
+    "必須是 >= 1 的數字",
+    undefined,
+    "依環境決定的預設（production=2、其餘=4）"
+  ),
+
+  // ── XX：摘要刷新佇列（NaN/0 會讓 timer 忙碌迴圈、批次永不刷新或
+  // 無限迴圈、p-limit throw，嚴格；MAX_ATTEMPTS 原本有 fallback 寬鬆）──
+  SUMMARY_REFRESH_DEBOUNCE_MS: strict(
+    numericField(30000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT
+  ),
+  LIVE_STATUS_REFRESH_DEBOUNCE_MS: strict(
+    numericField(20000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT
+  ),
+  // min 1+floor：0/負數會讓 for (i += batchSize) 無限迴圈卡死 process。
+  SUMMARY_REFRESH_BATCH_SIZE: strict(
+    numericField(50, { min: 1 }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字"
+  ),
+  // min 0：0 今天經呼叫端 Math.max(1, …) 夾成 1 合法；floor 擋 2.5
+  // 讓 p-limit 在 id 移入 inFlight 後才 throw。
+  SUMMARY_REFRESH_CONCURRENCY: strict(
+    numericField(4, { min: 0 }).transform((value) => Math.floor(value)),
+    NON_NEGATIVE_HINT
+  ),
+  SUMMARY_REFRESH_MAX_ATTEMPTS: lenient(
+    numericField(3, { min: 1 }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字",
+    3
+  ),
+
+  // ── XX：viewer 訊息緩衝 / watch-time ────────────────────────────────
+  // 原本 parseInt 且 <50 退 3000，寬鬆保留；"100abc" 以前 parseInt=100，
+  // 現在退預設並警告。
+  VIEWER_MESSAGE_BUFFER_MAX: lenient(
+    numericField(3000, { min: 50 }).transform((value) => Math.floor(value)),
+    "必須是 >= 50 的數字",
+    3000
+  ),
+  // 會經 room 進 SQL LIMIT ::integer，超過 int4 每輪補撈都失敗，設上限。
+  WATCH_TIME_PENDING_MAX: lenient(
+    numericField(5000, { min: 1, max: 2147483647 }).transform((value) => Math.floor(value)),
+    "必須是 1–2147483647 的數字",
+    5000
+  ),
+  // 原本 parseInt（"60000ms" 可用）且 DB 有 ON CONFLICT 第二層去重，
+  // 寬鬆退預設；呼叫端 Math.max(60000, …) 下限保留。
+  VIEWER_MESSAGE_DEDUP_TTL_MS: lenient(
+    numericField(15 * 60 * 1000, { min: 0 }),
+    NON_NEGATIVE_HINT,
+    15 * 60 * 1000
+  ),
+  // 只收 true/false（現行 === "true" 語意）；debug 旗標打錯退 false
+  // 並警告，不擋啟動、也不放寬大小寫改變 TRUE 的現行語意。
+  WATCH_TIME_DEBUG_LOGS: lenient(booleanField(), BOOLEAN_HINT, false),
+  // 0=每輪採樣是合法用法（stream-status 有 <=1 分支），只擋負數/非數字。
+  STREAM_METRIC_SAMPLE_MINUTES: lenient(numericField(10, { min: 0 }), NON_NEGATIVE_HINT, 10),
+
+  // ── XX：字串 identity/path（格式不驗，比照 REDIS_URL；純空白視同
+  // 未設是唯一語意差異）────────────────────────────────────────────────
+  EVENTSUB_CALLBACK_URL: strict(z.string().optional(), "字串"),
+  EXPORT_STORAGE_PATH: strict(
+    z.union([z.undefined(), z.string()]).transform((value) => value ?? "./exports"),
+    "字串"
+  ),
+  // 預設（cwd/tmp/...）與隨機產生分別留在呼叫端，未設回 undefined。
+  FOLLOW_SYNC_STATE_PATH: strict(z.string().optional(), "字串"),
+  INSTANCE_ID: strict(z.string().optional(), "字串"),
 } as const;
 
 export type EnvKey = keyof typeof FIELDS;

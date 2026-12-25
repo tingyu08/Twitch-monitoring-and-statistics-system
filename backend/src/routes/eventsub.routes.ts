@@ -36,7 +36,7 @@ router.get(
     res.json({
       ...status,
       enabled: readEnv("EVENTSUB_ENABLED"),
-      callbackUrl: process.env.EVENTSUB_CALLBACK_URL,
+      callbackUrl: readEnv("EVENTSUB_CALLBACK_URL"),
     });
   }
 );

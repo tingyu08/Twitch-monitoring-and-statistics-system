@@ -24,14 +24,13 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
+import { readEnv } from "../config/env-schema";
 
 // 採樣間隔與結束上限門檻共用同一常數（services 不得 import jobs，
-// stream-status job 改 import 這裡）。非法值（NaN）退預設 10：舊 JS
-// 路徑 NaN 只是永不觸發上限，帶進 bulk SQL 會讓停用交易整筆失敗。
-const parsedSampleMinutes = Number(process.env.STREAM_METRIC_SAMPLE_MINUTES || 10);
-export const METRIC_SAMPLE_MINUTES = Number.isFinite(parsedSampleMinutes)
-  ? parsedSampleMinutes
-  : 10;
+// stream-status job 改 import 這裡）。XX：非法值（NaN/負數）由
+// env-schema 寬鬆退預設 10 並警告：舊 JS 路徑 NaN 只是永不觸發上限，
+// 帶進 bulk SQL 會讓停用交易整筆失敗。0=每輪採樣合法，保留。
+export const METRIC_SAMPLE_MINUTES = readEnv("STREAM_METRIC_SAMPLE_MINUTES");
 
 /** 結束時間與最後一筆 metric 相差超過此值，視為中斷，endedAt 拉回 lastMetric。 */
 export const SESSION_END_CAP_MS = Math.max(30, 3 * METRIC_SAMPLE_MINUTES) * 60 * 1000;

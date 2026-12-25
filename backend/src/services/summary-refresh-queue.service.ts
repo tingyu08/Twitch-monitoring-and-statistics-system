@@ -20,6 +20,7 @@ import { logger } from "../utils/logger";
 import { cacheManager } from "../utils/cache-manager";
 import { importPLimit } from "../utils/esm-import";
 import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
+import { readEnv } from "../config/env-schema";
 
 export interface SummaryRefreshHandlers {
   refreshSummary: (viewerId: string) => Promise<void>;
@@ -47,25 +48,20 @@ export function registerSummaryRefreshHandlers(next: SummaryRefreshHandlers): vo
   }
 }
 
-const SUMMARY_REFRESH_DEBOUNCE_MS = Number(process.env.SUMMARY_REFRESH_DEBOUNCE_MS || 30000);
-const SUMMARY_REFRESH_BATCH_SIZE = Number(process.env.SUMMARY_REFRESH_BATCH_SIZE || 50);
-const SUMMARY_REFRESH_CONCURRENCY = Number(process.env.SUMMARY_REFRESH_CONCURRENCY || 4);
-const LIVE_STATUS_REFRESH_DEBOUNCE_MS = Number(
-  process.env.LIVE_STATUS_REFRESH_DEBOUNCE_MS || 20000
-);
+const SUMMARY_REFRESH_DEBOUNCE_MS = readEnv("SUMMARY_REFRESH_DEBOUNCE_MS");
+const SUMMARY_REFRESH_BATCH_SIZE = readEnv("SUMMARY_REFRESH_BATCH_SIZE");
+const SUMMARY_REFRESH_CONCURRENCY = readEnv("SUMMARY_REFRESH_CONCURRENCY");
+const LIVE_STATUS_REFRESH_DEBOUNCE_MS = readEnv("LIVE_STATUS_REFRESH_DEBOUNCE_MS");
 // 部署重建容器會丟棄容器內 tmp；正式環境以 FOLLOW_SYNC_STATE_PATH
 // 指向 volume 掛載路徑（見 deploy/vps/README.md），未設才用 cwd/tmp
 const FOLLOW_SYNC_MAINTENANCE_STATE_PATH =
-  process.env.FOLLOW_SYNC_STATE_PATH ||
+  readEnv("FOLLOW_SYNC_STATE_PATH") ??
   path.join(process.cwd(), "tmp", "follow-sync-maintenance-state.json");
 const FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY = "jobs:follow-sync:maintenance-state";
 const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 
 // 單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
-const SUMMARY_REFRESH_MAX_ATTEMPTS = Math.max(
-  1,
-  Number(process.env.SUMMARY_REFRESH_MAX_ATTEMPTS || 3) || 3
-);
+const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 
 const pendingSummaryRefreshViewerIds = new Set<string>();
 // 已從 pending 取出、正在刷新的 viewer。持久化時與 pending

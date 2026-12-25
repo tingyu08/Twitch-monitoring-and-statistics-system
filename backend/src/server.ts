@@ -22,8 +22,9 @@ import {
   stopAcceptingHeartbeats,
 } from "./modules/extension/heartbeat-ingest.service";
 import { TokenStatus } from "./types/db-values";
+import { readEnv } from "./config/env-schema";
 
-const PORT = parseInt(process.env.PORT || "4000", 10);
+const PORT = readEnv("PORT"); // XX：不再直讀，env-schema 統一驗證
 const JOB_START_RETRY_DELAY_MS = 5 * 60 * 1000;
 const JOB_START_MAX_RETRIES = 12;
 
@@ -258,9 +259,9 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       }, twitchInitDelay);
 
       // 4. 延遲初始化 EventSub（如果啟用）
-      const eventsubEnabled = process.env.EVENTSUB_ENABLED === "true";
+      const eventsubEnabled = readEnv("EVENTSUB_ENABLED");
       const eventsubSecret = process.env.EVENTSUB_SECRET;
-      const eventsubCallbackUrl = process.env.EVENTSUB_CALLBACK_URL;
+      const eventsubCallbackUrl = readEnv("EVENTSUB_CALLBACK_URL");
 
       if (eventsubEnabled && eventsubSecret && eventsubCallbackUrl) {
         // 生產環境：進一步延遲（15 秒），開發環境：10 秒

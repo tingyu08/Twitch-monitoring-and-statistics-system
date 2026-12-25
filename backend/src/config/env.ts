@@ -17,6 +17,18 @@ for (const warning of validateEnv()) {
   console.warn(warning);
 }
 
+// XX：NODE_ENV 刻意不進 env-schema（framework 變數，staging 等值今天
+// 合法、視為非 production），但打錯字（如 "prodution"）會悄悄關掉
+// production 防護，只警告不擋啟動。
+{
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv && !["development", "production", "test"].includes(nodeEnv)) {
+    console.warn(
+      "[backend/env] NODE_ENV 不是 development/production/test，將視為非 production 環境。"
+    );
+  }
+}
+
 // WM：VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 由 crypto.utils 直讀（格式錯誤
 // 只當未設定、刻意不影響現行金鑰），不進 env-schema 以免防退化測試要求
 // readEnv 呼叫端；在此補格式警告，避免舊密文解密失敗才發現設錯。
@@ -174,7 +186,7 @@ const eventsubSecret = process.env.EVENTSUB_SECRET;
 if (
   isProduction &&
   readEnv("EVENTSUB_ENABLED") &&
-  (!eventsubSecret || !process.env.EVENTSUB_CALLBACK_URL)
+  (!eventsubSecret || !readEnv("EVENTSUB_CALLBACK_URL"))
 ) {
   console.warn(
     "[backend/env] EVENTSUB_ENABLED=true 但 EVENTSUB_SECRET 或 EVENTSUB_CALLBACK_URL 未設定，EventSub 將不會啟用。"

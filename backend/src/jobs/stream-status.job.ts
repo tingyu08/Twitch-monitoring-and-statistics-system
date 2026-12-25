@@ -28,10 +28,7 @@ import { recordJobRun } from "../utils/job-status";
 
 // 每 5 分鐘執行（第 0 秒觸發）
 const STREAM_STATUS_CRON = process.env.STREAM_STATUS_CRON || "20 */5 * * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.STREAM_STATUS_CRON_JITTER_MAX_MS || "5000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("STREAM_STATUS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "stream-status";
 
 // Twitch API 單次查詢最大頻道數
@@ -48,9 +45,7 @@ const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const STREAM_STATUS_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "eventsub";
 const STREAM_TRANSITION_GRACE_MS = readEnv("STREAM_TRANSITION_GRACE_MS"); // 同 update-live-status
-const RECENT_CHANNEL_STATUS_MAX_AGE_MS = Number(
-  process.env.STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS || 2 * 60 * 1000
-);
+const RECENT_CHANNEL_STATUS_MAX_AGE_MS = readEnv("STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS");
 
 // 避免循環依賴和類型錯誤，定義本地介面
 interface MonitoredChannel {
@@ -327,9 +322,9 @@ export class StreamStatusJob {
 
     // 5. 處理每個頻道的狀態變化（並行處理，限制並發數）
     // 優化：並發上限可調，預設提升以降低排程延遲
-    const envLimit = Number(process.env.STREAM_STATUS_CONCURRENCY_LIMIT);
+    const envLimit = readEnv("STREAM_STATUS_CONCURRENCY_LIMIT");
     const defaultLimit = process.env.NODE_ENV === "production" ? 2 : 4;
-    const CONCURRENCY_LIMIT = Number.isFinite(envLimit) && envLimit > 0 ? envLimit : defaultLimit;
+    const CONCURRENCY_LIMIT = envLimit ?? defaultLimit;
 
     const ctx: ChannelProcessContext = {
       result,

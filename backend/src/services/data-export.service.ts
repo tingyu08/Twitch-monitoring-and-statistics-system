@@ -17,7 +17,7 @@ import { logger } from "../utils/logger";
 import { ExportJobStatus, PrivacyAuditAction } from "../types/db-values";
 
 // 匯出檔案存放目錄
-const EXPORT_DIR = process.env.EXPORT_STORAGE_PATH || "./exports";
+const EXPORT_DIR = readEnv("EXPORT_STORAGE_PATH");
 // 匯出檔案有效期（小時）
 const EXPORT_EXPIRY_HOURS = readEnv("EXPORT_EXPIRY_HOURS");
 // processing 卡住多久才算逾時可回收。正常匯出幾分鐘

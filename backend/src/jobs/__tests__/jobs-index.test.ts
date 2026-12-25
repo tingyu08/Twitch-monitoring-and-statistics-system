@@ -390,4 +390,13 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     delete process.env.CHANNEL_STATS_CRON;
     delete process.env.SYNC_SUBSCRIPTIONS_CRON;
   });
+
+  it("XX：純空白 cron 值也在預檢擋下，不等 cron.schedule 在階段 2/3 throw", () => {
+    process.env.CHANNEL_STATS_CRON = "  ";
+    const m = loadJobs();
+    m.cronValidate.mockReturnValue(false);
+    expect(() => m.startAllJobs()).toThrow("CHANNEL_STATS_CRON");
+    expect(m.cronValidate).toHaveBeenCalledWith("  ");
+    delete process.env.CHANNEL_STATS_CRON;
+  });
 });

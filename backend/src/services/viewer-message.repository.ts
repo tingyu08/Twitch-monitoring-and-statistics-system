@@ -12,6 +12,7 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { withTimeout } from "../utils/timeout.utils";
 import { createThrottledWarn } from "../utils/throttled-warn";
 import { CacheKeys } from "../constants";
+import { readEnv } from "../config/env-schema";
 import { MessageType, type MessageTypeValue } from "../types/db-values";
 
 // 可以接受 ParsedMessage 或 RawChatMessage
@@ -20,19 +21,8 @@ type MessageInput = ParsedMessage | RawChatMessage;
 // 批次寫入配置
 const MESSAGE_BATCH_SIZE = 50;
 const MESSAGE_BATCH_FLUSH_MS = 5000;
-const DEFAULT_MESSAGE_BUFFER_MAX_SIZE = 3000;
-const MESSAGE_BATCH_MAX_SIZE = (() => {
-  const parsed = Number.parseInt(
-    process.env.VIEWER_MESSAGE_BUFFER_MAX || String(DEFAULT_MESSAGE_BUFFER_MAX_SIZE),
-    10
-  );
-
-  if (!Number.isFinite(parsed) || parsed < MESSAGE_BATCH_SIZE) {
-    return DEFAULT_MESSAGE_BUFFER_MAX_SIZE;
-  }
-
-  return parsed;
-})();
+// XX：<50/非法退 3000 的 fallback 移至 env-schema（寬鬆+警告）。
+const MESSAGE_BATCH_MAX_SIZE = readEnv("VIEWER_MESSAGE_BUFFER_MAX");
 const MESSAGE_BATCH_SOFT_THRESHOLD = Math.max(
   MESSAGE_BATCH_SIZE,
   Math.floor(MESSAGE_BATCH_MAX_SIZE * 0.8)
@@ -82,14 +72,7 @@ const WATCH_TIME_RECALC_CONCURRENCY = 4;
 // 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了把最舊的
 // target 移出記憶體——WN 起待辦在 DB 表裡，移出只是延後，之後補撈
 // 回來重算，不再遺失（最需要持久化的暴增時刻不能反而刪 DB 列）。
-const DEFAULT_WATCH_TIME_PENDING_MAX = 5000;
-export const WATCH_TIME_PENDING_MAX = (() => {
-  const parsed = Number.parseInt(
-    process.env.WATCH_TIME_PENDING_MAX || String(DEFAULT_WATCH_TIME_PENDING_MAX),
-    10
-  );
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_WATCH_TIME_PENDING_MAX;
-})();
+export const WATCH_TIME_PENDING_MAX = readEnv("WATCH_TIME_PENDING_MAX");
 // WN（ARC-11，方案 C-3）：補撈只取建立已超過 debounce 窗口的待辦——
 // 新待辦已由 post-commit enqueue 進記憶體，撈回來只是重複；超過窗口
 // 還在表裡的才是崩潰遺留、overflow 延後或 commit 成功但連線斷掉、
@@ -99,10 +82,7 @@ const WATCH_TIME_QUEUE_REFILL_MIN_AGE_MS = WATCH_TIME_RECALC_DEBOUNCE_MS;
 // data-retention 清掉，更舊的待辦重算時沒有 GREATEST 保護，會把
 // 保留的時數往下覆寫。過期列由 data-retention 一併清理。
 const WATCH_TIME_QUEUE_MAX_AGE_DAYS = 6;
-const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
-  process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
-  10
-);
+const MESSAGE_DEDUP_TTL_MS = readEnv("VIEWER_MESSAGE_DEDUP_TTL_MS");
 const MESSAGE_FINGERPRINT_MAX_SIZE = 50_000;
 
 interface BufferedMessage {

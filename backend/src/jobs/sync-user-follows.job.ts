@@ -21,6 +21,7 @@ import { scheduleSummaryRefresh } from "../services/summary-refresh-queue.servic
 import { endOpenSessionsForDisabledChannels } from "../services/stream-session.service";
 import "./summary-refresh-wiring";
 import { hashLogId } from "../utils/log-hash";
+import { readEnv } from "../config/env-schema";
 import { logger } from "../utils/logger";
 import { stopCronTask } from "../utils/cron-task";
 import { decryptToken } from "../utils/crypto.utils";
@@ -45,10 +46,7 @@ const SYNC_FOLLOWS_CRON = process.env.SYNC_FOLLOWS_CRON || "50 * * * *";
 // 並發控制：同時最多處理 5 個使用者
 const CONCURRENCY_LIMIT = 5;
 const TOKEN_QUERY_BATCH_SIZE = 200;
-const DB_JITTER_MAX_MS = Number.parseInt(
-  process.env.SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS || "5000",
-  10
-);
+const DB_JITTER_MAX_MS = readEnv("SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-user-follows";
 // WI（VY 殘餘接線）：摘要強制刷新間隔。用 23.5 小時而非 24：cron 每小時
 // 一輪且帶 0-5 秒 jitter，24 小時門檻可能差幾秒拖到第 25 小時才 force。

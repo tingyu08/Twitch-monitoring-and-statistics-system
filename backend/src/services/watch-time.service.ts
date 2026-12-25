@@ -11,12 +11,13 @@ import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { isTransientDbError } from "../utils/db-errors";
 import { DailyStatSource } from "../types/db-values";
+import { readEnv } from "../config/env-schema";
 
 // 配置常數
 const PRE_MESSAGE_BUFFER_MIN = 5; // 第一則訊息前保守回推 5 分鐘
 const POST_MESSAGE_BUFFER_MIN = 10; // 最後一則訊息後保守延伸 10 分鐘
 const MESSAGE_DRIVEN_SOURCE = "message";
-const WATCH_TIME_DEBUG_LOGS = process.env.WATCH_TIME_DEBUG_LOGS === "true";
+const WATCH_TIME_DEBUG_LOGS = readEnv("WATCH_TIME_DEBUG_LOGS");
 
 interface StreamSessionBounds {
   startedAt: Date;

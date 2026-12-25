@@ -7,7 +7,7 @@
 
 import { ENV_SCHEMA_KEYS, readEnv, validateEnv, type EnvKey } from "../env-schema";
 
-describe("env-schema defaults (WA/WM)", () => {
+describe("env-schema defaults (WA/WM/XX)", () => {
   // 未設時的預設值，逐一對照 WA 遷移前的現行行為。
   const DEFAULTS: Record<EnvKey, unknown> = {
     PORT: 4000,
@@ -110,6 +110,26 @@ describe("env-schema defaults (WA/WM)", () => {
     BACKEND_INSTANCE_COUNT: 1,
     JSON_BODY_LIMIT: "1mb",
     SESSION_WRITE_AUTHORITY: "job",
+    // ── XX 第三批 ──
+    STREAM_STATUS_CRON_JITTER_MAX_MS: 5000,
+    SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS: 5000,
+    STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS: 2 * 60 * 1000,
+    // 未設回 undefined，NODE_ENV 預設由 stream-status job 套用。
+    STREAM_STATUS_CONCURRENCY_LIMIT: undefined,
+    SUMMARY_REFRESH_DEBOUNCE_MS: 30000,
+    LIVE_STATUS_REFRESH_DEBOUNCE_MS: 20000,
+    SUMMARY_REFRESH_BATCH_SIZE: 50,
+    SUMMARY_REFRESH_CONCURRENCY: 4,
+    SUMMARY_REFRESH_MAX_ATTEMPTS: 3,
+    VIEWER_MESSAGE_BUFFER_MAX: 3000,
+    WATCH_TIME_PENDING_MAX: 5000,
+    VIEWER_MESSAGE_DEDUP_TTL_MS: 15 * 60 * 1000,
+    WATCH_TIME_DEBUG_LOGS: false,
+    STREAM_METRIC_SAMPLE_MINUTES: 10,
+    EVENTSUB_CALLBACK_URL: undefined,
+    EXPORT_STORAGE_PATH: "./exports",
+    FOLLOW_SYNC_STATE_PATH: undefined,
+    INSTANCE_ID: undefined,
   };
 
   it("covers every declared key in the defaults table", () => {
@@ -338,5 +358,109 @@ describe("env-schema WM 第二批", () => {
     expect(warnings.join("\n")).toContain("LOG_LEVEL");
     expect(warnings.join("\n")).not.toContain("verbose");
     expect(warnings.join("\n")).not.toContain("預設值 undefined");
+  });
+});
+
+describe("env-schema XX 第三批", () => {
+  it("strict fields reject values that would break timers/queues/freshness", () => {
+    // debounce 負數/帶單位：setTimeout 會變 ~1ms 忙碌迴圈
+    expect(() =>
+      readEnv("SUMMARY_REFRESH_DEBOUNCE_MS", { SUMMARY_REFRESH_DEBOUNCE_MS: "-1" })
+    ).toThrow("SUMMARY_REFRESH_DEBOUNCE_MS");
+    expect(() =>
+      readEnv("LIVE_STATUS_REFRESH_DEBOUNCE_MS", { LIVE_STATUS_REFRESH_DEBOUNCE_MS: "20s" })
+    ).toThrow();
+    // batch 0/負數：for (i += batchSize) 無限迴圈；0.5 不足 min 1
+    expect(() =>
+      readEnv("SUMMARY_REFRESH_BATCH_SIZE", { SUMMARY_REFRESH_BATCH_SIZE: "0" })
+    ).toThrow();
+    expect(() =>
+      readEnv("SUMMARY_REFRESH_BATCH_SIZE", { SUMMARY_REFRESH_BATCH_SIZE: "0.5" })
+    ).toThrow();
+    expect(readEnv("SUMMARY_REFRESH_BATCH_SIZE", { SUMMARY_REFRESH_BATCH_SIZE: "1.9" })).toBe(1);
+    // concurrency 0 合法（呼叫端夾成 1）、小數 floor、負數擋下
+    expect(readEnv("SUMMARY_REFRESH_CONCURRENCY", { SUMMARY_REFRESH_CONCURRENCY: "0" })).toBe(0);
+    expect(readEnv("SUMMARY_REFRESH_CONCURRENCY", { SUMMARY_REFRESH_CONCURRENCY: "2.5" })).toBe(2);
+    expect(() =>
+      readEnv("SUMMARY_REFRESH_CONCURRENCY", { SUMMARY_REFRESH_CONCURRENCY: "-1" })
+    ).toThrow();
+    // recent max age NaN 會讓陳舊狀態永遠算新鮮；0 合法（永遠不新鮮）
+    expect(() =>
+      readEnv("STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS", {
+        STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS: "abc",
+      })
+    ).toThrow();
+    expect(
+      readEnv("STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS", {
+        STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS: "0",
+      })
+    ).toBe(0);
+    // PORT 小數：以前 parseInt 截斷，現在 validateEnv 就擋
+    expect(() => readEnv("PORT", { PORT: "4000.5" })).toThrow("PORT");
+  });
+
+  it("lenient fields keep previous fallback semantics", () => {
+    // jitter 非法退預設、0=關閉
+    expect(
+      readEnv("STREAM_STATUS_CRON_JITTER_MAX_MS", { STREAM_STATUS_CRON_JITTER_MAX_MS: "abc" })
+    ).toBe(5000);
+    expect(
+      readEnv("SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS", { SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS: "0" })
+    ).toBe(0);
+    // concurrency limit 未設/非法 undefined（呼叫端套 NODE_ENV 預設）、floor
+    expect(
+      readEnv("STREAM_STATUS_CONCURRENCY_LIMIT", { STREAM_STATUS_CONCURRENCY_LIMIT: "0.5" })
+    ).toBeUndefined();
+    expect(
+      readEnv("STREAM_STATUS_CONCURRENCY_LIMIT", { STREAM_STATUS_CONCURRENCY_LIMIT: "2.9" })
+    ).toBe(2);
+    // max attempts 0 退 3（與舊 Number||3 一致）、負數退 3
+    expect(readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS", { SUMMARY_REFRESH_MAX_ATTEMPTS: "0" })).toBe(3);
+    expect(readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS", { SUMMARY_REFRESH_MAX_ATTEMPTS: "-2" })).toBe(3);
+    // buffer <50 退 3000（舊 parseInt fallback）、"100abc" 不再部分解析
+    expect(readEnv("VIEWER_MESSAGE_BUFFER_MAX", { VIEWER_MESSAGE_BUFFER_MAX: "40" })).toBe(3000);
+    expect(readEnv("VIEWER_MESSAGE_BUFFER_MAX", { VIEWER_MESSAGE_BUFFER_MAX: "100abc" })).toBe(
+      3000
+    );
+    expect(readEnv("VIEWER_MESSAGE_BUFFER_MAX", { VIEWER_MESSAGE_BUFFER_MAX: "100" })).toBe(100);
+    // pending max 超 int4 退預設（會進 LIMIT ::integer）
+    expect(readEnv("WATCH_TIME_PENDING_MAX", { WATCH_TIME_PENDING_MAX: "2147483648" })).toBe(5000);
+    expect(readEnv("WATCH_TIME_PENDING_MAX", { WATCH_TIME_PENDING_MAX: "0" })).toBe(5000);
+    // dedup TTL 帶單位退預設（舊 parseInt 會部分解析，DB 去重為第二層）
+    expect(readEnv("VIEWER_MESSAGE_DEDUP_TTL_MS", { VIEWER_MESSAGE_DEDUP_TTL_MS: "60000ms" })).toBe(
+      15 * 60 * 1000
+    );
+    // debug logs 只收 true/false，TRUE 退 false（現行語意）並警告
+    expect(readEnv("WATCH_TIME_DEBUG_LOGS", { WATCH_TIME_DEBUG_LOGS: "true" })).toBe(true);
+    expect(readEnv("WATCH_TIME_DEBUG_LOGS", { WATCH_TIME_DEBUG_LOGS: "TRUE" })).toBe(false);
+    // sample minutes 0=每輪採樣合法保留、負數退 10
+    expect(readEnv("STREAM_METRIC_SAMPLE_MINUTES", { STREAM_METRIC_SAMPLE_MINUTES: "0" })).toBe(0);
+    expect(readEnv("STREAM_METRIC_SAMPLE_MINUTES", { STREAM_METRIC_SAMPLE_MINUTES: "-5" })).toBe(
+      10
+    );
+  });
+
+  it("string identity/path fields pass through, blank means unset", () => {
+    expect(readEnv("EXPORT_STORAGE_PATH", { EXPORT_STORAGE_PATH: "/data/exports" })).toBe(
+      "/data/exports"
+    );
+    expect(readEnv("EXPORT_STORAGE_PATH", { EXPORT_STORAGE_PATH: "  " })).toBe("./exports");
+    expect(readEnv("INSTANCE_ID", { INSTANCE_ID: "  " })).toBeUndefined();
+    expect(readEnv("EVENTSUB_CALLBACK_URL", { EVENTSUB_CALLBACK_URL: "https://example.com" })).toBe(
+      "https://example.com"
+    );
+    expect(readEnv("FOLLOW_SYNC_STATE_PATH", { FOLLOW_SYNC_STATE_PATH: "/data/state.json" })).toBe(
+      "/data/state.json"
+    );
+  });
+
+  it("validateEnv warns (not throws) for XX lenient fallbacks", () => {
+    const warnings = validateEnv({
+      WATCH_TIME_DEBUG_LOGS: "TRUE",
+      VIEWER_MESSAGE_BUFFER_MAX: "40",
+    });
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join("\n")).toContain("WATCH_TIME_DEBUG_LOGS");
+    expect(warnings.join("\n")).toContain("VIEWER_MESSAGE_BUFFER_MAX");
   });
 });
