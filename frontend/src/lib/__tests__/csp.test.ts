@@ -1,8 +1,14 @@
 /**
  * 第 6 輪審查 UB：CSP 純函式測試（e2e 只看得到 dev header，production 字串在此驗）。
  */
-const { buildCsp, buildSecurityHeaders } = require("../../../csp.js") as {
+const { buildCsp, buildReportOnlyCsp, buildSecurityHeaders } = require("../../../csp.js") as {
   buildCsp: (opts: { isDev?: boolean; backendUrl?: string | null; gaId?: string | null }) => string;
+  buildReportOnlyCsp: (opts: {
+    nonce: string;
+    isDev?: boolean;
+    backendUrl?: string | null;
+    gaId?: string | null;
+  }) => string;
   buildSecurityHeaders: (opts?: {
     isDev?: boolean;
     backendUrl?: string | null;
@@ -63,6 +69,67 @@ describe("buildCsp (UB)", () => {
   });
 });
 
+// 第 6 輪審查 WR（SEC-1）：nonce + strict-dynamic 的 Report-Only 版
+describe("buildReportOnlyCsp (WR)", () => {
+  const nonce = "dGVzdC1ub25jZS0xMjM0NTY3OA==";
+
+  it("script-src 為 nonce + strict-dynamic、無 unsafe-inline，style 維持 unsafe-inline", () => {
+    const csp = buildReportOnlyCsp({ nonce, backendUrl: "https://api.example.com" });
+    const d = directives(csp);
+    expect(d.get("script-src")).toEqual(["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"]);
+    // style 不上 nonce（sonner inline <style> 不支援），維持 unsafe-inline
+    expect(d.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(d.get("script-src-attr")).toEqual(["'none'"]);
+    expect(d.get("media-src")).toEqual(["'none'"]);
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).not.toContain("google");
+  });
+
+  it("除 script-src 外與強制版指令一致（GA 開/關、dev 皆然）", () => {
+    for (const opts of [
+      {},
+      { gaId: "G-TEST" },
+      { isDev: true },
+      { backendUrl: "https://api.example.com", gaId: "G-TEST" },
+    ]) {
+      const enforced = directives(buildCsp(opts));
+      const reportOnly = directives(buildReportOnlyCsp({ nonce, ...opts }));
+      expect([...reportOnly.keys()]).toEqual([...enforced.keys()]);
+      for (const [name, values] of enforced) {
+        if (name !== "script-src") {
+          expect(reportOnly.get(name)).toEqual(values);
+        }
+      }
+    }
+  });
+
+  it("有 GA 時 script-src 不放 host（strict-dynamic + nonce 信任），connect/img 照放", () => {
+    const d = directives(buildReportOnlyCsp({ nonce, gaId: "G-TEST" }));
+    expect(d.get("script-src")).not.toContain("https://www.googletagmanager.com");
+    expect(d.get("connect-src")).toContain("https://*.google-analytics.com");
+    expect(d.get("img-src")).toContain("https://*.googletagmanager.com");
+  });
+
+  it("dev：script-src 含 unsafe-eval（HMR 需要）", () => {
+    const d = directives(buildReportOnlyCsp({ nonce, isDev: true }));
+    expect(d.get("script-src")).toContain("'unsafe-eval'");
+    expect(d.get("script-src")).toContain(`'nonce-${nonce}'`);
+  });
+
+  it("script-src 排在 script-src-attr 之前（Next 以前綴比對找 nonce 指令）", () => {
+    const csp = buildReportOnlyCsp({ nonce });
+    expect(csp.indexOf("script-src ")).toBeLessThan(csp.indexOf("script-src-attr"));
+  });
+
+  it("非法 nonce throw（太短、含 header injection 字元、非字串）", () => {
+    expect(() => buildReportOnlyCsp({ nonce: "short" })).toThrow();
+    expect(() => buildReportOnlyCsp({ nonce: "AAAAAAAAAAAAAAAAAAAAAA\r\nX-Evil: 1" })).toThrow();
+    expect(() => buildReportOnlyCsp({ nonce: "AAAAAAAAAAAAAAAAAAAAA'" })).toThrow();
+    // @ts-expect-error 故意傳非字串驗 runtime 防護
+    expect(() => buildReportOnlyCsp({ nonce: undefined })).toThrow();
+  });
+});
+
 // 第 6 輪審查 VR（SEC-8）：next.config 全站標頭清單
 describe("buildSecurityHeaders (VR)", () => {
   it("含 nosniff / Referrer-Policy / Permissions-Policy 與既有標頭", () => {
@@ -79,6 +146,8 @@ describe("buildSecurityHeaders (VR)", () => {
     for (const feature of ["camera", "microphone", "geolocation", "payment", "usb"]) {
       expect(permissions).toContain(`${feature}=()`);
     }
+    // WR：Report-Only 由 proxy 每請求產生，不在靜態清單
+    expect(byKey.has("Content-Security-Policy-Report-Only")).toBe(false);
     // 標頭 key 不重複（重複時 Next 只送一份，會默默蓋掉）
     expect(new Set(headers.map((h) => h.key)).size).toBe(headers.length);
   });

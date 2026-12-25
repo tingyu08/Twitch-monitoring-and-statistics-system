@@ -29,6 +29,8 @@ const nextConfig = {
   // NEXT_PUBLIC_BACKEND_URL（Socket.IO 直連用，改 env 需重新 build 才生效）。
   // 第 6 輪審查 VR（SEC-8）：nosniff / Referrer-Policy / Permissions-Policy
   // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
+  // 第 6 輪審查 WR（SEC-1）：nonce 版 CSP 以 Report-Only 由 src/proxy.ts
+  // 每請求送出，此處強制版保留不變（切換條件見 csp.js 檔頭）。
   async headers() {
     return [
       {

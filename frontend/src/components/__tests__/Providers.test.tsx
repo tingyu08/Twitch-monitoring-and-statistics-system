@@ -44,4 +44,17 @@ describe("Providers", () => {
       expect.objectContaining({ client: expect.objectContaining({ id: "query-client" }) })
     );
   });
+
+  // WR（SEC-1）：layout 傳入的 CSP nonce 轉給 next-themes inline script
+  it("passes nonce through to ThemeProvider", () => {
+    render(
+      <Providers nonce="dGVzdC1ub25jZS0xMjM0NTY3OA==">
+        <span>child content</span>
+      </Providers>
+    );
+
+    expect(mockThemeProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ nonce: "dGVzdC1ub25jZS0xMjM0NTY3OA==" })
+    );
+  });
 });

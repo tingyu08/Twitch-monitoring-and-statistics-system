@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import { headers } from "next/headers";
 import { ConsentBannerClient } from "@/components/ConsentBannerClient";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
@@ -32,7 +33,11 @@ export const metadata = {
 
 import { Toaster } from "@/components/ui/sonner";
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // WR（SEC-1）：proxy 每請求產生的 CSP nonce，傳給 next-themes/GA 的
+  // inline script（Report-Only 先行，見 frontend/csp.js）。讀 headers()
+  // 使 root layout 動態化；[locale] 本已全動態，代價已付。
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="zh-Hant"
@@ -45,14 +50,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <meta name="theme-color" content="#0e0e10" />
       </head>
       <body className={`theme-transition font-sans`}>
-        <Providers>
+        <Providers nonce={nonce}>
           {children}
           <Toaster />
           <Suspense fallback={null}>
             <ConsentBannerClient />
           </Suspense>
         </Providers>
-        {process.env.NEXT_PUBLIC_GA_ID && <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />}
+        {process.env.NEXT_PUBLIC_GA_ID && (
+          <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} nonce={nonce} />
+        )}
       </body>
     </html>
   );

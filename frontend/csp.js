@@ -1,15 +1,41 @@
 // 第 6 輪審查 UB（code review 缺點：CSP）：前端原本只有 frame-ancestors。
 // 靜態 CSP（無 nonce）：Next/next-themes/GA init 與 sonner 需要 inline script/style，
 // 故保留 'unsafe-inline'；主要效果是限制外部腳本、連線、iframe、object、base。
-// 第 6 輪審查 WB（SEC-1）：評估 nonce + strict-dynamic——2026-12-25 next build
-// 實測 [locale] 全路由已是 ƒ 動態（next-intl getMessages 讀 header），nonce 的
-// 動態化代價其實已付；但出錯即全站白屏、e2e 只跑 dev 驗不到 production CSP、
-// GA 是否啟用待使用者決策，故本批不直接上 nonce，先以 script-src-attr 'none'
-// 擋 inline event handler 注入（<img onerror> 型）、media-src 'none' 收緊。
-// 殘餘風險：'unsafe-inline' 仍允許 <script> 注入（目前無注入點，屬縱深防禦）。
-// 重評/上 nonce 觸發條件：GA 定案、出現 dangerouslySetInnerHTML 或使用者 HTML、
-// 或有 production e2e 可驗 CSP；屆時先 Report-Only 再切換。分路由 nonce 不做：
-// CSP 於文件載入時固定，軟導航進 dashboard 會沿用首頁寬鬆政策而不生效。
+// 第 6 輪審查 WB（SEC-1）：先以 script-src-attr 'none' 擋 inline event handler
+// 注入（<img onerror> 型）、media-src 'none' 收緊，當時未上 nonce。
+// 第 6 輪審查 WR（SEC-1）：nonce + strict-dynamic 以 Report-Only 先行。
+// proxy.ts 每請求產生 nonce，buildReportOnlyCsp 產生與強制版相同、僅
+// script-src 換成 'self' 'nonce-…' 'strict-dynamic' 的政策，經
+// Content-Security-Policy-Report-Only 送出（不擋、只報告）；既有強制 CSP
+// （next.config headers() 靜態版）保留不變。Next 會從 request 的
+// content-security-policy-report-only header 讀 nonce 套到自己的 inline
+// script（Next 16 get-script-nonce-from-header，強制版 header 優先，
+// 故 proxy 必須清掉外來 content-security-policy request header），
+// next-themes/GA 則由 layout 讀 x-nonce 以 nonce prop 接上。
+// style-src 維持 'unsafe-inline' 不上 nonce：sonner 載入時自行插入 <style>
+// 且不支援 nonce、DateRangePicker 有 inline <style>、SSR style="" 屬性
+// nonce 也蓋不住；在 style-src 加 nonce 反而會讓 'unsafe-inline' 被忽略
+// 而破版。script 才是 XSS 主向量，本批只收 script。
+// 殘餘風險：強制版 'unsafe-inline' 仍允許 <script> 注入（目前無注入點，
+// 屬縱深防禦），Report-Only 階段不提供實際防護。
+// 無報告收集端點：違規只進瀏覽器 console（securitypolicyviolation 事件），
+// 線上使用者違規看不到；既有 POST /api/client-error 的 JSON schema 與
+// 限流桶不適合收 CSP 報告，要收集須另開路徑與限流（後續批次/使用者決策）。
+// 切換為強制執行的條件（全部成立才切，由使用者/後續批次執行，不要直接強制）：
+// 1. production build（部署實際用的打包器）啟動後，首頁、/en、dashboard、
+//    /auth/error、404 頁的 HTML script nonce 與 Report-Only header 一致、
+//    每請求不同（curl/檢視原始碼驗，DevTools Elements 會隱藏 nonce 值）。
+// 2. 真瀏覽器走過首頁、dashboard、切換主題與語言、登入失敗頁，監聽
+//    securitypolicyviolation（disposition === "report"）script 類違規為零；
+//    先故意觸發一次違規確認監聽有效。console 訊息不可作判準（無
+//    report-uri 時瀏覽器另有提示訊息）。
+// 3. GA 開與關各 build 一次驗證（NEXT_PUBLIC_GA_ID 於 build 時寫死）；
+//    GA 未定案只能以「關」狀態切換，日後開啟須重驗。
+// 4. 切換方式：proxy 改送強制 Content-Security-Policy（nonce 版），
+//    next.config 靜態版保留作 proxy 覆蓋不到路徑（如含點網址）的底線，
+//    不可移除；切換前先決定是否加報告收集端點。
+// 分路由 nonce 不做：CSP 於文件載入時固定，軟導航進 dashboard 會沿用
+// 首頁政策而不生效。
 // 外部來源盤點：GA（有 NEXT_PUBLIC_GA_ID 才載入）、Socket.IO 直連後端 origin
 // （NEXT_PUBLIC_BACKEND_URL，https+wss）；圖片走 next/image 同源代理、字型 next/font
 // 自託管、無 iframe/worker，故不放行 Twitch CDN 等網域。
@@ -22,13 +48,25 @@ function originOf(url) {
   }
 }
 
-function buildCsp({ isDev = false, backendUrl = null, gaId = null } = {}) {
+// WR：nonce 進 header 前驗格式（base64 字元集 + 最短長度 22，約 128 bits），
+// 防誤傳固定短字串或 header injection；proxy 產生的是 16 bytes base64（24 字元）。
+const NONCE_PATTERN = /^[A-Za-z0-9+/=_-]{22,}$/;
+
+function buildDirectives({ isDev = false, backendUrl = null, gaId = null, nonce = null } = {}) {
   const backendOrigin = originOf(backendUrl);
-  const scriptSrc = ["'self'", "'unsafe-inline'"];
+  // WR：Report-Only（nonce）版 script-src 用 strict-dynamic，host allowlist
+  // 與 'self' 在支援的瀏覽器會被忽略（'self' 保留作語意標示）；GA script
+  // 帶 nonce 載入、子資源由 strict-dynamic 信任，故不放 googletagmanager host。
+  // 不加 'unsafe-inline' fallback：Next 16 支援的瀏覽器都認得 nonce。
+  const scriptSrc = nonce
+    ? ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"]
+    : ["'self'", "'unsafe-inline'"];
   const imgSrc = ["'self'", "data:"];
   const connectSrc = ["'self'"];
   if (gaId) {
-    scriptSrc.push("https://www.googletagmanager.com");
+    if (!nonce) {
+      scriptSrc.push("https://www.googletagmanager.com");
+    }
     imgSrc.push("https://*.google-analytics.com", "https://*.googletagmanager.com");
     connectSrc.push(
       "https://*.google-analytics.com",
@@ -51,8 +89,10 @@ function buildCsp({ isDev = false, backendUrl = null, gaId = null } = {}) {
       "ws://127.0.0.1:4000"
     );
   }
-  const directives = [
+  return [
     ["default-src", ["'self'"]],
+    // 注意順序：Next 以 startsWith('script-src') 前綴比對找 nonce 所在指令，
+    // script-src 必須排在 script-src-attr 之前（測試鎖住）。
     ["script-src", scriptSrc],
     // WB（SEC-1）：inline event handler 全擋（React 用 addEventListener，
     // Next/next-themes/sonner/GA 用 <script>/<style> 元素，不受影響）
@@ -70,13 +110,29 @@ function buildCsp({ isDev = false, backendUrl = null, gaId = null } = {}) {
     ["form-action", ["'self'"]],
     ["frame-ancestors", ["'none'"]],
   ];
+}
+
+function serialize(directives) {
   return directives.map(([name, values]) => `${name} ${values.join(" ")}`).join("; ");
+}
+
+function buildCsp(options = {}) {
+  return serialize(buildDirectives(options));
+}
+
+// WR（SEC-1）：Report-Only 版，與強制版共用指令產生、僅 script-src 不同。
+function buildReportOnlyCsp({ nonce, ...options } = {}) {
+  if (typeof nonce !== "string" || !NONCE_PATTERN.test(nonce)) {
+    throw new Error("buildReportOnlyCsp: nonce 格式不合法（需 base64 字元集、至少 22 字元）");
+  }
+  return serialize(buildDirectives({ ...options, nonce }));
 }
 
 // 第 6 輪審查 VR（SEC-8）：全站安全標頭集中在此純函式，next.config 與
 // 測試共用同一份，避免標頭寫在 config 裡測不到。Permissions-Policy 只
 // 關本站用不到的功能（相機/麥克風/定位/付款/USB 全站無使用點）；
 // clipboard、fullscreen 等預設 self 的功能不動，避免擋正常操作。
+// Report-Only 標頭不在此清單：nonce 每請求不同，由 proxy.ts 產生送出。
 function buildSecurityHeaders(options = {}) {
   return [
     { key: "X-Frame-Options", value: "DENY" },
@@ -90,4 +146,4 @@ function buildSecurityHeaders(options = {}) {
   ];
 }
 
-module.exports = { buildCsp, buildSecurityHeaders };
+module.exports = { buildCsp, buildReportOnlyCsp, buildSecurityHeaders };
