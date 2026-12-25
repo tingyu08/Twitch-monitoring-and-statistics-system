@@ -204,16 +204,20 @@ export async function recordConsent(viewerId: string, version: number = 1) {
   return updated;
 }
 
-/**
- * 獲取觀看者對特定頻道的統計數據（帶快取）
- */
-export async function getChannelStats(
+interface ChannelStatsRange {
+  queryStartDate: Date;
+  queryEndDate: Date;
+  actualDays: number;
+  cacheKey: string;
+}
+
+function resolveChannelStatsRange(
   viewerId: string,
   channelId: string,
-  days: number = 30,
+  days: number,
   customStartDate?: Date,
   customEndDate?: Date
-): Promise<ViewerChannelStatsResponse> {
+): ChannelStatsRange {
   // 複製一份再算，避免改到呼叫端傳進來的 Date 物件
   const queryEndDate = new Date(customEndDate || new Date());
   // 預設起日從 queryEndDate 往回推（不要用「現在」的年月
@@ -260,149 +264,190 @@ export async function getChannelStats(
         .slice(0, 10)}:${queryEndDate.toISOString().slice(0, 10)}`
     : `viewer:${viewerId}:channel:${channelId}:stats:${actualDays}d`;
 
+  return { queryStartDate, queryEndDate, actualDays, cacheKey };
+}
+
+type DailyStatAggregate = Map<
+  string,
+  { watchSeconds: number; messageCount: number; emoteCount: number }
+>;
+
+function aggregateStatsByDate(
+  stats: Array<{ date: Date; watchSeconds: number; messageCount: number; emoteCount: number }>
+): DailyStatAggregate {
+  const statsMap: DailyStatAggregate = new Map();
+  for (const stat of stats) {
+    const dateKey = stat.date.toISOString().split("T")[0];
+    const existing = statsMap.get(dateKey) || {
+      watchSeconds: 0,
+      messageCount: 0,
+      emoteCount: 0,
+    };
+    statsMap.set(dateKey, {
+      watchSeconds: existing.watchSeconds + stat.watchSeconds,
+      messageCount: existing.messageCount + stat.messageCount,
+      emoteCount: existing.emoteCount + stat.emoteCount,
+    });
+  }
+  return statsMap;
+}
+
+function buildDailySeries(
+  statsMap: DailyStatAggregate,
+  queryStartDate: Date,
+  queryEndDate: Date
+): ViewerDailyStat[] {
+  // 填補從 queryStartDate 到 queryEndDate 之間所有日期
+  const dailyStats: ViewerDailyStat[] = [];
+  // 1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
+  // setHours/setDate；伺服器 TZ 不是 UTC 時起點會被拉到前一天、
+  // 整串錯位一天。
+  const cursor = new Date(queryStartDate);
+  cursor.setUTCHours(0, 0, 0, 0);
+  const end = new Date(queryEndDate);
+  end.setUTCHours(23, 59, 59, 999);
+  while (cursor <= end) {
+    const dateKey = cursor.toISOString().split("T")[0];
+    const existing = statsMap.get(dateKey);
+    dailyStats.push({
+      date: dateKey,
+      watchHours: Math.round((((existing?.watchSeconds ?? 0) as number) / 3600) * 10) / 10,
+      messageCount: existing?.messageCount ?? 0,
+      emoteCount: existing?.emoteCount ?? 0,
+    });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dailyStats;
+}
+
+function buildStatsSummary(
+  statsMap: DailyStatAggregate,
+  dailyStats: ViewerDailyStat[],
+  totalMessages: number
+): ViewerChannelStatsSummary {
+  // 摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
+  // 每日陣列推算：首次/最後觀看日永遠是範圍起訖、總時數是逐日四捨五入後
+  // 累加（誤差累積）、未滿 3 分鐘（四捨五入成 0.0h）的觀看日不計次。
+  let totalWatchSeconds = 0;
+  let totalEmotes = 0;
+  let sessionCount = 0;
+  let firstWatchDate = "";
+  let lastWatchDate = "";
+  for (const [dateKey, s] of statsMap) {
+    totalWatchSeconds += s.watchSeconds;
+    totalEmotes += s.emoteCount;
+    if (s.watchSeconds > 0) {
+      sessionCount += 1;
+      // statsMap 依 date asc 插入，第一個/最後一個即最早/最晚
+      if (!firstWatchDate) firstWatchDate = dateKey;
+      lastWatchDate = dateKey;
+    }
+  }
+  return {
+    totalWatchHours: Math.round((totalWatchSeconds / 3600) * 10) / 10,
+    totalMessages,
+    totalEmotes,
+    sessionCount,
+    averageWatchMinutesPerDay:
+      dailyStats.length > 0 ? Math.round(totalWatchSeconds / 60 / dailyStats.length) : 0,
+    firstWatchDate,
+    lastWatchDate,
+  };
+}
+
+async function loadChannelStats(
+  viewerId: string,
+  channelId: string,
+  range: ChannelStatsRange
+): Promise<ViewerChannelStatsResponse> {
+  const { queryStartDate, queryEndDate, actualDays } = range;
+  // 1. 併發查詢: 統計數據 + 頻道資訊
+  const [stats, channelInfo] = await Promise.all([
+    prisma.viewerChannelDailyStat.findMany({
+      where: {
+        viewerId,
+        channelId,
+        date: {
+          gte: queryStartDate,
+          lte: queryEndDate,
+        },
+      },
+      orderBy: {
+        date: "asc",
+      },
+    }),
+    prisma.channel.findUnique({
+      where: { id: channelId },
+      include: {
+        streamer: {
+          select: {
+            displayName: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  // 轉換為前端友好的格式，並填補缺失日期（確保圖表完整顯示所有天）
+  const statsMap = aggregateStatsByDate(stats);
+  const dailyStats = buildDailySeries(statsMap, queryStartDate, queryEndDate);
+
+  // 構建頻道基本資訊（逐日四捨五入累加，與摘要的原始秒數算法不同，不可合併）
+  const totalWatchHours = dailyStats.reduce(
+    (sum: number, s: { watchHours: number }) => sum + s.watchHours,
+    0
+  );
+  const totalMessages = dailyStats.reduce(
+    (sum: number, s: { messageCount: number }) => sum + s.messageCount,
+    0
+  );
+  const summary = buildStatsSummary(statsMap, dailyStats, totalMessages);
+
+  // 如果找不到頻道，使用 fallback（明確 null，shouldCache 據此不寫快取）
+  const channelDisplay: ViewerChannelInfo | null = channelInfo
+    ? {
+        id: channelInfo.id,
+        name: channelInfo.channelName,
+        displayName: channelInfo.streamer?.displayName || channelInfo.channelName,
+        avatarUrl: channelInfo.streamer?.avatarUrl || "",
+        isLive: channelInfo.isLive,
+        totalWatchHours,
+        totalMessages,
+        lastWatched:
+          stats.length > 0 ? stats[stats.length - 1].date.toISOString().split("T")[0] : "",
+      }
+    : null;
+
+  return {
+    dailyStats,
+    timeRange: {
+      startDate: queryStartDate.toISOString().split("T")[0],
+      endDate: queryEndDate.toISOString().split("T")[0],
+      days: actualDays,
+    },
+    channel: channelDisplay,
+    summary,
+  };
+}
+
+/**
+ * 獲取觀看者對特定頻道的統計數據（帶快取）
+ */
+export async function getChannelStats(
+  viewerId: string,
+  channelId: string,
+  days: number = 30,
+  customStartDate?: Date,
+  customEndDate?: Date
+): Promise<ViewerChannelStatsResponse> {
+  const range = resolveChannelStatsRange(viewerId, channelId, days, customStartDate, customEndDate);
+
   // 使用適應性 TTL 快取
   const ttl = getAdaptiveTTL(CacheTTL.SHORT, cacheManager);
   return getOrSetWithOptionalTags(
-    cacheKey,
-    async () => {
-      // 1. 併發查詢: 統計數據 + 頻道資訊
-      const [stats, channelInfo] = await Promise.all([
-        prisma.viewerChannelDailyStat.findMany({
-          where: {
-            viewerId,
-            channelId,
-            date: {
-              gte: queryStartDate,
-              lte: queryEndDate,
-            },
-          },
-          orderBy: {
-            date: "asc",
-          },
-        }),
-        prisma.channel.findUnique({
-          where: { id: channelId },
-          include: {
-            streamer: {
-              select: {
-                displayName: true,
-                avatarUrl: true,
-              },
-            },
-          },
-        }),
-      ]);
-
-      // 轉換為前端友好的格式，並填補缺失日期（確保圖表完整顯示所有天）
-      const statsMap = new Map<
-        string,
-        { watchSeconds: number; messageCount: number; emoteCount: number }
-      >();
-      for (const stat of stats) {
-        const dateKey = stat.date.toISOString().split("T")[0];
-        const existing = statsMap.get(dateKey) || {
-          watchSeconds: 0,
-          messageCount: 0,
-          emoteCount: 0,
-        };
-        statsMap.set(dateKey, {
-          watchSeconds: existing.watchSeconds + stat.watchSeconds,
-          messageCount: existing.messageCount + stat.messageCount,
-          emoteCount: existing.emoteCount + stat.emoteCount,
-        });
-      }
-
-      // 填補從 queryStartDate 到 queryEndDate 之間所有日期
-      const dailyStats: Array<{
-        date: string;
-        watchHours: number;
-        messageCount: number;
-        emoteCount: number;
-      }> = [];
-      // 1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
-      // setHours/setDate；伺服器 TZ 不是 UTC 時起點會被拉到前一天、
-      // 整串錯位一天。
-      const cursor = new Date(queryStartDate);
-      cursor.setUTCHours(0, 0, 0, 0);
-      const end = new Date(queryEndDate);
-      end.setUTCHours(23, 59, 59, 999);
-      while (cursor <= end) {
-        const dateKey = cursor.toISOString().split("T")[0];
-        const existing = statsMap.get(dateKey);
-        dailyStats.push({
-          date: dateKey,
-          watchHours: Math.round((((existing?.watchSeconds ?? 0) as number) / 3600) * 10) / 10,
-          messageCount: existing?.messageCount ?? 0,
-          emoteCount: existing?.emoteCount ?? 0,
-        });
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
-      }
-
-      // 構建頻道基本資訊
-      const totalWatchHours = dailyStats.reduce(
-        (sum: number, s: { watchHours: number }) => sum + s.watchHours,
-        0
-      );
-      const totalMessages = dailyStats.reduce(
-        (sum: number, s: { messageCount: number }) => sum + s.messageCount,
-        0
-      );
-
-      // 摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
-      // 每日陣列推算：首次/最後觀看日永遠是範圍起訖、總時數是逐日四捨五入後
-      // 累加（誤差累積）、未滿 3 分鐘（四捨五入成 0.0h）的觀看日不計次。
-      let totalWatchSeconds = 0;
-      let totalEmotes = 0;
-      let sessionCount = 0;
-      let firstWatchDate = "";
-      let lastWatchDate = "";
-      for (const [dateKey, s] of statsMap) {
-        totalWatchSeconds += s.watchSeconds;
-        totalEmotes += s.emoteCount;
-        if (s.watchSeconds > 0) {
-          sessionCount += 1;
-          // statsMap 依 date asc 插入，第一個/最後一個即最早/最晚
-          if (!firstWatchDate) firstWatchDate = dateKey;
-          lastWatchDate = dateKey;
-        }
-      }
-      const summary: ViewerChannelStatsSummary = {
-        totalWatchHours: Math.round((totalWatchSeconds / 3600) * 10) / 10,
-        totalMessages,
-        totalEmotes,
-        sessionCount,
-        averageWatchMinutesPerDay:
-          dailyStats.length > 0 ? Math.round(totalWatchSeconds / 60 / dailyStats.length) : 0,
-        firstWatchDate,
-        lastWatchDate,
-      };
-
-      // 如果找不到頻道，使用 fallback
-      const channelDisplay: ViewerChannelInfo | null = channelInfo
-        ? {
-            id: channelInfo.id,
-            name: channelInfo.channelName,
-            displayName: channelInfo.streamer?.displayName || channelInfo.channelName,
-            avatarUrl: channelInfo.streamer?.avatarUrl || "",
-            isLive: channelInfo.isLive,
-            totalWatchHours,
-            totalMessages,
-            lastWatched:
-              stats.length > 0 ? stats[stats.length - 1].date.toISOString().split("T")[0] : "",
-          }
-        : null;
-
-      return {
-        dailyStats,
-        timeRange: {
-          startDate: queryStartDate.toISOString().split("T")[0],
-          endDate: queryEndDate.toISOString().split("T")[0],
-          days: actualDays,
-        },
-        channel: channelDisplay,
-        summary,
-      };
-    },
+    range.cacheKey,
+    () => loadChannelStats(viewerId, channelId, range),
     ttl,
     [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_STATS],
     // 頻道不存在（channel === null）時不寫快取與 tag，
@@ -471,6 +516,41 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
   );
 }
 
+function compareFollowedThenName(a: FollowedChannel, b: FollowedChannel): number {
+  const aFollowed = a.followedAt ? new Date(a.followedAt).getTime() : 0;
+  const bFollowed = b.followedAt ? new Date(b.followedAt).getTime() : 0;
+  if (aFollowed !== bFollowed) {
+    return bFollowed - aFollowed;
+  }
+  const displayCompare = a.displayName.localeCompare(b.displayName, "zh-Hant");
+  if (displayCompare !== 0) {
+    return displayCompare;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function compareLiveChannels(a: FollowedChannel, b: FollowedChannel): number {
+  const aStarted = a.streamStartedAt ? new Date(a.streamStartedAt).getTime() : 0;
+  const bStarted = b.streamStartedAt ? new Date(b.streamStartedAt).getTime() : 0;
+  if (aStarted !== bStarted) {
+    return bStarted - aStarted;
+  }
+  return compareFollowedThenName(a, b);
+}
+
+function compareOfflineChannels(a: FollowedChannel, b: FollowedChannel): number {
+  const aLast = a.lastWatched ? new Date(a.lastWatched).getTime() : null;
+  const bLast = b.lastWatched ? new Date(b.lastWatched).getTime() : null;
+
+  // 兩邊都有 lastWatched 直接回差值：相等回 0 維持輸入順序，
+  // 不可落到 followedAt 比較（XC 辯論確認的既有語意）
+  if (aLast !== null && bLast !== null) return bLast - aLast;
+  if (aLast !== null && bLast === null) return -1;
+  if (aLast === null && bLast !== null) return 1;
+
+  return compareFollowedThenName(a, b);
+}
+
 function sortFollowedChannels(channels: FollowedChannel[]): FollowedChannel[] {
   return [...channels].sort((a, b) => {
     if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
@@ -480,46 +560,7 @@ function sortFollowedChannels(channels: FollowedChannel[]): FollowedChannel[] {
       return messageDiff;
     }
 
-    if (a.isLive && b.isLive) {
-      const aStarted = a.streamStartedAt ? new Date(a.streamStartedAt).getTime() : 0;
-      const bStarted = b.streamStartedAt ? new Date(b.streamStartedAt).getTime() : 0;
-      if (aStarted !== bStarted) {
-        return bStarted - aStarted;
-      }
-
-      const aFollowed = a.followedAt ? new Date(a.followedAt).getTime() : 0;
-      const bFollowed = b.followedAt ? new Date(b.followedAt).getTime() : 0;
-      if (aFollowed !== bFollowed) {
-        return bFollowed - aFollowed;
-      }
-
-      const displayCompare = a.displayName.localeCompare(b.displayName, "zh-Hant");
-      if (displayCompare !== 0) {
-        return displayCompare;
-      }
-
-      return a.id.localeCompare(b.id);
-    }
-
-    const aLast = a.lastWatched ? new Date(a.lastWatched).getTime() : null;
-    const bLast = b.lastWatched ? new Date(b.lastWatched).getTime() : null;
-
-    if (aLast !== null && bLast !== null) return bLast - aLast;
-    if (aLast !== null && bLast === null) return -1;
-    if (aLast === null && bLast !== null) return 1;
-
-    const aFollowed = a.followedAt ? new Date(a.followedAt).getTime() : 0;
-    const bFollowed = b.followedAt ? new Date(b.followedAt).getTime() : 0;
-    if (aFollowed !== bFollowed) {
-      return bFollowed - aFollowed;
-    }
-
-    const displayCompare = a.displayName.localeCompare(b.displayName, "zh-Hant");
-    if (displayCompare !== 0) {
-      return displayCompare;
-    }
-
-    return a.id.localeCompare(b.id);
+    return a.isLive && b.isLive ? compareLiveChannels(a, b) : compareOfflineChannels(a, b);
   });
 }
 
@@ -670,6 +711,245 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   }
 }
 
+interface ExistingSummaryRow {
+  channelId: string;
+  channelName: string;
+  displayName: string;
+  avatarUrl: string;
+  category: string | null;
+  isLive: boolean;
+  viewerCount: number | null;
+  streamStartedAt: Date | null;
+  lastWatched: Date | null;
+  totalWatchMin: number;
+  messageCount: number;
+  isExternal: boolean;
+  followedAt: Date | null;
+  updatedAt: Date | null;
+}
+
+function buildNextSummaryRows(rows: FollowedChannelResult[]): Map<string, PersistableSummaryRow> {
+  const nextRows = new Map<string, PersistableSummaryRow>();
+  for (const row of rows) {
+    // 複製新物件：computed 之後還要回給使用者，不可就地改
+    nextRows.set(row.id, {
+      channelId: row.id,
+      channelName: row.channelName,
+      displayName: row.displayName,
+      avatarUrl: row.avatarUrl,
+      category: row.category,
+      isLive: row.isLive,
+      viewerCount: row.viewerCount,
+      streamStartedAt: row.streamStartedAt,
+      lastWatched: row.lastWatched,
+      totalWatchMin: row.totalWatchMinutes,
+      messageCount: row.messageCount,
+      isExternal: row.isExternal,
+      followedAt: row.followedAt,
+    });
+  }
+  return nextRows;
+}
+
+async function applyLifetimeCounts(
+  tx: Prisma.TransactionClient,
+  viewerId: string,
+  nextRows: Map<string, PersistableSummaryRow>
+): Promise<void> {
+  // 鎖後重讀 lifetime messageCount，避免清除訊息
+  // 後把鎖前算出的舊值寫回 summary
+  const lifetimeRows = await tx.viewerChannelLifetimeStats.findMany({
+    where: { viewerId },
+    select: { channelId: true, totalMessages: true, totalWatchTimeMinutes: true },
+  });
+  const lifetimeByChannel = new Map(lifetimeRows.map((r) => [r.channelId, r]));
+  for (const row of nextRows.values()) {
+    const lt = lifetimeByChannel.get(row.channelId);
+    row.messageCount = lt?.totalMessages ?? 0;
+    if (lt && Number.isFinite(lt.totalWatchTimeMinutes))
+      row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
+  }
+}
+
+function planSummaryWrites(
+  existingRows: ExistingSummaryRow[],
+  nextRows: Map<string, PersistableSummaryRow>,
+  snapshotAt: Date
+): { deletes: string[]; inserts: PersistableSummaryRow[]; updates: PersistableSummaryRow[] } {
+  const existingByChannelId = new Map(existingRows.map((row) => [row.channelId, row]));
+  const deletes: string[] = [];
+  const inserts: PersistableSummaryRow[] = [];
+  const updates: PersistableSummaryRow[] = [];
+
+  for (const existing of existingRows) {
+    if (
+      !nextRows.has(existing.channelId) &&
+      (!existing.updatedAt || existing.updatedAt < snapshotAt)
+    ) {
+      deletes.push(existing.channelId); // TB
+    }
+  }
+
+  for (const nextRow of nextRows.values()) {
+    const existing = existingByChannelId.get(nextRow.channelId);
+    if (!existing) {
+      inserts.push(nextRow);
+      continue;
+    }
+    if (hasSummaryRowChanges(existing, nextRow)) {
+      updates.push(nextRow);
+    }
+  }
+  return { deletes, inserts, updates };
+}
+
+async function executeSummaryDeletes(
+  tx: Prisma.TransactionClient,
+  viewerId: string,
+  deletes: string[]
+): Promise<void> {
+  for (let i = 0; i < deletes.length; i += IN_QUERY_CHUNK_SIZE) {
+    const deleteChunk = deletes.slice(i, i + IN_QUERY_CHUNK_SIZE);
+    await tx.$executeRaw(Prisma.sql`
+    DELETE FROM viewer_channel_summary
+    WHERE "viewerId" = ${viewerId}
+      AND "channelId" IN (${Prisma.join(deleteChunk)})
+  `);
+  }
+}
+
+async function executeSummaryInserts(
+  tx: Prisma.TransactionClient,
+  viewerId: string,
+  inserts: PersistableSummaryRow[]
+): Promise<void> {
+  for (let i = 0; i < inserts.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
+    const insertChunk = inserts.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
+    const values = insertChunk.map(
+      (row) =>
+        Prisma.sql`(
+      ${viewerId}::text,
+      ${row.channelId}::text,
+      ${row.channelName}::text,
+      ${row.displayName}::text,
+      ${row.avatarUrl}::text,
+      ${row.category}::text,
+      ${row.isLive}::boolean,
+      ${row.viewerCount}::integer,
+      ${row.streamStartedAt}::timestamptz,
+      ${row.lastWatched}::timestamptz,
+      ${row.totalWatchMin}::integer,
+      ${row.messageCount}::integer,
+      ${row.isExternal}::boolean,
+      ${row.followedAt}::timestamptz,
+      CURRENT_TIMESTAMP
+    )`
+    );
+
+    await tx.$executeRaw(Prisma.sql`
+    INSERT INTO viewer_channel_summary (
+      "viewerId",
+      "channelId",
+      "channelName",
+      "displayName",
+      "avatarUrl",
+      category,
+      "isLive",
+      "viewerCount",
+      "streamStartedAt",
+      "lastWatched",
+      "totalWatchMin",
+      "messageCount",
+      "isExternal",
+      "followedAt",
+      "updatedAt"
+    )
+    VALUES ${Prisma.join(values)}
+    -- 並發刷新（getFollowedChannels）可能在 findMany 之後
+    -- 搶先插入同一 (viewerId, channelId)，改 upsert 避免撞主鍵整批失敗。
+    ON CONFLICT ("viewerId", "channelId") DO UPDATE SET
+      "channelName" = EXCLUDED."channelName",
+      "displayName" = EXCLUDED."displayName",
+      "avatarUrl" = EXCLUDED."avatarUrl",
+      category = EXCLUDED.category,
+      "isLive" = EXCLUDED."isLive",
+      "viewerCount" = EXCLUDED."viewerCount",
+      "streamStartedAt" = EXCLUDED."streamStartedAt",
+      "lastWatched" = EXCLUDED."lastWatched",
+      "totalWatchMin" = EXCLUDED."totalWatchMin",
+      "messageCount" = EXCLUDED."messageCount",
+      "isExternal" = EXCLUDED."isExternal",
+      "followedAt" = EXCLUDED."followedAt",
+      "updatedAt" = EXCLUDED."updatedAt"
+  `);
+  }
+}
+
+async function executeSummaryUpdates(
+  tx: Prisma.TransactionClient,
+  viewerId: string,
+  updates: PersistableSummaryRow[]
+): Promise<void> {
+  for (let i = 0; i < updates.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
+    const updateChunk = updates.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
+    const values = updateChunk.map(
+      (row) =>
+        Prisma.sql`(
+      ${row.channelId}::text,
+      ${row.channelName}::text,
+      ${row.displayName}::text,
+      ${row.avatarUrl}::text,
+      ${row.category}::text,
+      ${row.isLive}::boolean,
+      ${row.viewerCount}::integer,
+      ${row.streamStartedAt}::timestamptz,
+      ${row.lastWatched}::timestamptz,
+      ${row.totalWatchMin}::integer,
+      ${row.messageCount}::integer,
+      ${row.isExternal}::boolean,
+      ${row.followedAt}::timestamptz
+    )`
+    );
+
+    await tx.$executeRaw(Prisma.sql`
+    WITH updates(
+      "channelId",
+      "channelName",
+      "displayName",
+      "avatarUrl",
+      category,
+      "isLive",
+      "viewerCount",
+      "streamStartedAt",
+      "lastWatched",
+      "totalWatchMin",
+      "messageCount",
+      "isExternal",
+      "followedAt"
+    ) AS (
+      VALUES ${Prisma.join(values)}
+    )
+    UPDATE viewer_channel_summary
+    SET
+      "channelName" = (SELECT updates."channelName" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "displayName" = (SELECT updates."displayName" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "avatarUrl" = (SELECT updates."avatarUrl" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      category = (SELECT updates.category FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "isLive" = (SELECT updates."isLive" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "viewerCount" = (SELECT updates."viewerCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "streamStartedAt" = (SELECT updates."streamStartedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "lastWatched" = (SELECT updates."lastWatched" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "totalWatchMin" = (SELECT updates."totalWatchMin" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "messageCount" = (SELECT updates."messageCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "isExternal" = (SELECT updates."isExternal" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "followedAt" = (SELECT updates."followedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
+      "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "viewerId" = ${viewerId}
+      AND "channelId" IN (SELECT "channelId" FROM updates)
+  `);
+  }
+}
+
 async function persistSummaryRows(
   viewerId: string,
   rows: FollowedChannelResult[],
@@ -685,24 +965,7 @@ async function persistSummaryRows(
       return;
     }
 
-    const nextRows = new Map<string, PersistableSummaryRow>();
-    for (const row of rows) {
-      nextRows.set(row.id, {
-        channelId: row.id,
-        channelName: row.channelName,
-        displayName: row.displayName,
-        avatarUrl: row.avatarUrl,
-        category: row.category,
-        isLive: row.isLive,
-        viewerCount: row.viewerCount,
-        streamStartedAt: row.streamStartedAt,
-        lastWatched: row.lastWatched,
-        totalWatchMin: row.totalWatchMinutes,
-        messageCount: row.messageCount,
-        isExternal: row.isExternal,
-        followedAt: row.followedAt,
-      });
-    }
+    const nextRows = buildNextSummaryRows(rows);
 
     await prisma.$transaction(
       async (tx) => {
@@ -711,19 +974,7 @@ async function persistSummaryRows(
         if (!eligible) {
           return;
         }
-        // 鎖後重讀 lifetime messageCount，避免清除訊息
-        // 後把鎖前算出的舊值寫回 summary
-        const lifetimeRows = await tx.viewerChannelLifetimeStats.findMany({
-          where: { viewerId },
-          select: { channelId: true, totalMessages: true, totalWatchTimeMinutes: true },
-        });
-        const lifetimeByChannel = new Map(lifetimeRows.map((r) => [r.channelId, r]));
-        for (const row of nextRows.values()) {
-          const lt = lifetimeByChannel.get(row.channelId);
-          row.messageCount = lt?.totalMessages ?? 0;
-          if (lt && Number.isFinite(lt.totalWatchTimeMinutes))
-            row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
-        }
+        await applyLifetimeCounts(tx, viewerId, nextRows);
         const existingRows = await tx.viewerChannelSummary.findMany({
           where: { viewerId },
           select: {
@@ -744,165 +995,14 @@ async function persistSummaryRows(
           },
         });
 
-        const existingByChannelId = new Map(existingRows.map((row) => [row.channelId, row]));
-        const deletes: string[] = [];
-        const inserts: PersistableSummaryRow[] = [];
-        const updates: PersistableSummaryRow[] = [];
-
-        for (const existing of existingRows) {
-          if (
-            !nextRows.has(existing.channelId) &&
-            (!existing.updatedAt || existing.updatedAt < snapshotAt)
-          ) {
-            deletes.push(existing.channelId); // TB
-          }
-        }
-
-        for (const nextRow of nextRows.values()) {
-          const existing = existingByChannelId.get(nextRow.channelId);
-
-          if (!existing) {
-            inserts.push(nextRow);
-            continue;
-          }
-
-          if (hasSummaryRowChanges(existing, nextRow)) {
-            updates.push(nextRow);
-          }
-        }
+        const { deletes, inserts, updates } = planSummaryWrites(existingRows, nextRows, snapshotAt);
 
         // 寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
         // 刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
         // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
-
-        for (let i = 0; i < deletes.length; i += IN_QUERY_CHUNK_SIZE) {
-          const deleteChunk = deletes.slice(i, i + IN_QUERY_CHUNK_SIZE);
-          await tx.$executeRaw(Prisma.sql`
-        DELETE FROM viewer_channel_summary
-        WHERE "viewerId" = ${viewerId}
-          AND "channelId" IN (${Prisma.join(deleteChunk)})
-      `);
-        }
-
-        for (let i = 0; i < inserts.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
-          const insertChunk = inserts.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
-          const values = insertChunk.map(
-            (row) =>
-              Prisma.sql`(
-          ${viewerId}::text,
-          ${row.channelId}::text,
-          ${row.channelName}::text,
-          ${row.displayName}::text,
-          ${row.avatarUrl}::text,
-          ${row.category}::text,
-          ${row.isLive}::boolean,
-          ${row.viewerCount}::integer,
-          ${row.streamStartedAt}::timestamptz,
-          ${row.lastWatched}::timestamptz,
-          ${row.totalWatchMin}::integer,
-          ${row.messageCount}::integer,
-          ${row.isExternal}::boolean,
-          ${row.followedAt}::timestamptz,
-          CURRENT_TIMESTAMP
-        )`
-          );
-
-          await tx.$executeRaw(Prisma.sql`
-        INSERT INTO viewer_channel_summary (
-          "viewerId",
-          "channelId",
-          "channelName",
-          "displayName",
-          "avatarUrl",
-          category,
-          "isLive",
-          "viewerCount",
-          "streamStartedAt",
-          "lastWatched",
-          "totalWatchMin",
-          "messageCount",
-          "isExternal",
-          "followedAt",
-          "updatedAt"
-        )
-        VALUES ${Prisma.join(values)}
-        -- 並發刷新（getFollowedChannels）可能在 findMany 之後
-        -- 搶先插入同一 (viewerId, channelId)，改 upsert 避免撞主鍵整批失敗。
-        ON CONFLICT ("viewerId", "channelId") DO UPDATE SET
-          "channelName" = EXCLUDED."channelName",
-          "displayName" = EXCLUDED."displayName",
-          "avatarUrl" = EXCLUDED."avatarUrl",
-          category = EXCLUDED.category,
-          "isLive" = EXCLUDED."isLive",
-          "viewerCount" = EXCLUDED."viewerCount",
-          "streamStartedAt" = EXCLUDED."streamStartedAt",
-          "lastWatched" = EXCLUDED."lastWatched",
-          "totalWatchMin" = EXCLUDED."totalWatchMin",
-          "messageCount" = EXCLUDED."messageCount",
-          "isExternal" = EXCLUDED."isExternal",
-          "followedAt" = EXCLUDED."followedAt",
-          "updatedAt" = EXCLUDED."updatedAt"
-      `);
-        }
-
-        for (let i = 0; i < updates.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
-          const updateChunk = updates.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
-          const values = updateChunk.map(
-            (row) =>
-              Prisma.sql`(
-          ${row.channelId}::text,
-          ${row.channelName}::text,
-          ${row.displayName}::text,
-          ${row.avatarUrl}::text,
-          ${row.category}::text,
-          ${row.isLive}::boolean,
-          ${row.viewerCount}::integer,
-          ${row.streamStartedAt}::timestamptz,
-          ${row.lastWatched}::timestamptz,
-          ${row.totalWatchMin}::integer,
-          ${row.messageCount}::integer,
-          ${row.isExternal}::boolean,
-          ${row.followedAt}::timestamptz
-        )`
-          );
-
-          await tx.$executeRaw(Prisma.sql`
-        WITH updates(
-          "channelId",
-          "channelName",
-          "displayName",
-          "avatarUrl",
-          category,
-          "isLive",
-          "viewerCount",
-          "streamStartedAt",
-          "lastWatched",
-          "totalWatchMin",
-          "messageCount",
-          "isExternal",
-          "followedAt"
-        ) AS (
-          VALUES ${Prisma.join(values)}
-        )
-        UPDATE viewer_channel_summary
-        SET
-          "channelName" = (SELECT updates."channelName" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "displayName" = (SELECT updates."displayName" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "avatarUrl" = (SELECT updates."avatarUrl" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          category = (SELECT updates.category FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "isLive" = (SELECT updates."isLive" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "viewerCount" = (SELECT updates."viewerCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "streamStartedAt" = (SELECT updates."streamStartedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "lastWatched" = (SELECT updates."lastWatched" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "totalWatchMin" = (SELECT updates."totalWatchMin" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "messageCount" = (SELECT updates."messageCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "isExternal" = (SELECT updates."isExternal" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "followedAt" = (SELECT updates."followedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "updatedAt" = CURRENT_TIMESTAMP
-        WHERE "viewerId" = ${viewerId}
-          AND "channelId" IN (SELECT "channelId" FROM updates)
-      `);
-        }
+        await executeSummaryDeletes(tx, viewerId, deletes);
+        await executeSummaryInserts(tx, viewerId, inserts);
+        await executeSummaryUpdates(tx, viewerId, updates);
       },
       { maxWait: 6000, timeout: 15000 }
     );

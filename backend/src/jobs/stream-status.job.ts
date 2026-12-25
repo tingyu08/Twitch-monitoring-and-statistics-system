@@ -95,6 +95,27 @@ interface StreamStatusRunStats {
   lastError: unknown;
 }
 
+interface LiveStreamInfo {
+  id: string;
+  userId: string;
+  userName: string;
+  title: string;
+  gameName: string;
+  viewerCount: number;
+  startedAt: Date;
+}
+
+/** XC 拆分：逐頻道處理共用狀態，result/runStats 一律就地修改（並行計數）。 */
+interface ChannelProcessContext {
+  result: StreamStatusResult;
+  runStats: StreamStatusRunStats;
+  isTimedOut: () => boolean;
+  sampleThisRun: boolean;
+  liveStreamMap: Map<string, LiveStreamInfo>;
+  activeSessionMap: Map<string, ActiveStreamSession>;
+  failedChannelIdSet: Set<string>;
+}
+
 export class StreamStatusJob {
   private isRunning = false;
   private timeoutHandle: NodeJS.Timeout | null = null;
@@ -292,21 +313,52 @@ export class StreamStatusJob {
       return;
     }
 
-    // 3. 批次查詢開播狀態
+    // 3. 批次查詢開播狀態（skipped/degraded/lastError 在此就地寫入）
+    const { liveStreamMap, failedChannelIdSet } = await this.collectLiveStreams(
+      channels,
+      result,
+      runStats
+    );
+
+    // 4. 分批查詢所有 active sessions
+    const channelIds = channels.map((c) => c.id);
+    const activeSessions = await this.fetchActiveSessions(channelIds);
+    const activeSessionMap = new Map(activeSessions.map((s) => [s.channelId, s]));
+
+    // 5. 處理每個頻道的狀態變化（並行處理，限制並發數）
+    // 優化：並發上限可調，預設提升以降低排程延遲
+    const envLimit = Number(process.env.STREAM_STATUS_CONCURRENCY_LIMIT);
+    const defaultLimit = process.env.NODE_ENV === "production" ? 2 : 4;
+    const CONCURRENCY_LIMIT = Number.isFinite(envLimit) && envLimit > 0 ? envLimit : defaultLimit;
+
+    const ctx: ChannelProcessContext = {
+      result,
+      runStats,
+      isTimedOut,
+      sampleThisRun,
+      liveStreamMap,
+      activeSessionMap,
+      failedChannelIdSet,
+    };
+    const tasks = channels.map((channel) => () => this.processChannelStatus(channel, ctx));
+
+    // 執行並發控制
+    await this.runWithConcurrency(tasks, CONCURRENCY_LIMIT);
+
+    // 6. 執行後觸發 GC（如果記憶體使用較高）
+    if (memoryMonitor.isNearLimit() && global.gc) {
+      global.gc();
+    }
+  }
+
+  private async collectLiveStreams(
+    channels: MonitoredChannel[],
+    result: StreamStatusResult,
+    runStats: StreamStatusRunStats
+  ): Promise<{ liveStreamMap: Map<string, LiveStreamInfo>; failedChannelIdSet: Set<string> }> {
     const now = new Date();
     const staleTwitchChannelIds: string[] = [];
-    const liveStreamMap = new Map<
-      string,
-      {
-        id: string;
-        userId: string;
-        userName: string;
-        title: string;
-        gameName: string;
-        viewerCount: number;
-        startedAt: Date;
-      }
-    >();
+    const liveStreamMap = new Map<string, LiveStreamInfo>();
 
     for (const channel of channels) {
       if (this.hasFreshChannelStatus(channel, now)) {
@@ -316,7 +368,6 @@ export class StreamStatusJob {
         }
         continue;
       }
-
       staleTwitchChannelIds.push(channel.twitchChannelId);
     }
 
@@ -357,142 +408,161 @@ export class StreamStatusJob {
       `正在監控 ${channels.length} 個頻道，使用 ${channels.length - staleTwitchChannelIds.length} 個近期快照，補抓 ${staleTwitchChannelIds.length} 個頻道，發現 ${liveStreamMap.size} 個直播中`
     );
 
-    // 4. 分批查詢所有 active sessions
-    const channelIds = channels.map((c) => c.id);
-    const activeSessions = await this.fetchActiveSessions(channelIds);
-    const activeSessionMap = new Map(activeSessions.map((s) => [s.channelId, s]));
+    return { liveStreamMap, failedChannelIdSet };
+  }
 
-    // 5. 處理每個頻道的狀態變化（並行處理，限制並發數）
-    // 優化：並發上限可調，預設提升以降低排程延遲
-    const envLimit = Number(process.env.STREAM_STATUS_CONCURRENCY_LIMIT);
-    const defaultLimit = process.env.NODE_ENV === "production" ? 2 : 4;
-    const CONCURRENCY_LIMIT = Number.isFinite(envLimit) && envLimit > 0 ? envLimit : defaultLimit;
-
-    // 將任務分組進行並行處理
-    const tasks = channels.map((channel) => async () => {
-      // 查詢失敗的頻道：跳過整個 task（連 stopListening 也不能跑），保持原狀態
-      if (failedChannelIdSet.has(channel.twitchChannelId)) {
-        return;
-      }
-
-      // 檢查是否已超時
-      if (isTimedOut()) {
-        runStats.timeoutSkipped++;
-        return;
-      }
-
-      const stream = liveStreamMap.get(channel.twitchChannelId);
-      const isLive = !!stream;
-      const activeSession = activeSessionMap.get(channel.id);
-
-      try {
-        // viewerCount=null 時 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
-        // 且 startedAt 在寬限內，不可誤判下播/stopListening。舊場以新 startedAt 結束。
-        const pendingStartedAt = channel.currentStreamStartedAt;
-        if (
-          !isLive &&
-          channel.isLive &&
-          pendingStartedAt &&
-          Date.now() - pendingStartedAt.getTime() >= 0 &&
-          Date.now() - pendingStartedAt.getTime() < STREAM_TRANSITION_GRACE_MS
-        ) {
-          if (
-            activeSession &&
-            STREAM_STATUS_WRITES_SESSION &&
-            this.isDifferentStream(activeSession, {
-              id: `channel:${channel.id}:${pendingStartedAt.toISOString()}`,
-              startedAt: pendingStartedAt,
-            })
-          ) {
-            await this.endStreamSession(activeSession, pendingStartedAt, channel);
-            result.endedSessions++;
-          }
-          result.online++;
-          return;
-        }
-        if (isLive && stream && !activeSession) {
-          // 新開播：建立 session
-          if (STREAM_STATUS_WRITES_SESSION) {
-            await this.createStreamSession(channel, stream);
-            result.newSessions++;
-          }
-          result.online++;
-        } else if (
-          isLive &&
-          stream &&
-          activeSession &&
-          STREAM_STATUS_WRITES_SESSION &&
-          this.isDifferentStream(activeSession, stream)
-        ) {
-          // 兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
-          // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
-          // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
-          await this.endStreamSession(activeSession, stream.startedAt, channel);
-          result.endedSessions++;
-          await this.createStreamSession(channel, stream);
-          result.newSessions++;
-          result.online++;
-        } else if (isLive && stream && activeSession) {
-          // 持續開播：更新 session 資訊 (直接使用 activeSession 物件，不需再查詢)
-          await this.updateStreamSession(activeSession, stream, sampleThisRun);
-          result.online++;
-        } else if (!isLive && activeSession) {
-          // 快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
-          // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
-          // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
-          const current = await prisma.channel.findUnique({
-            where: { id: channel.id },
-            select: { isLive: true, currentStreamStartedAt: true },
-          });
-          const restartedAt = current?.currentStreamStartedAt ?? null;
-          const changedSinceSnapshot =
-            !!current?.isLive &&
-            (!channel.isLive ||
-              (restartedAt?.getTime() ?? null) !==
-                (channel.currentStreamStartedAt?.getTime() ?? null));
-          if (changedSinceSnapshot) {
-            if (
-              restartedAt &&
-              STREAM_STATUS_WRITES_SESSION &&
-              this.isDifferentStream(activeSession, {
-                id: `channel:${channel.id}:${restartedAt.toISOString()}`,
-                startedAt: restartedAt,
-              })
-            ) {
-              await this.endStreamSession(activeSession, restartedAt, channel);
-              result.endedSessions++;
-            }
-            result.online++;
-            return;
-          }
-          // 已下播：結束 session (直接使用 activeSession 物件)
-          if (STREAM_STATUS_WRITES_SESSION) {
-            await this.endStreamSession(activeSession, undefined, channel);
-          }
-          // 釋放 listener slot
-          await chatListenerManager.stopListening(channel.channelName);
-          if (STREAM_STATUS_WRITES_SESSION) {
-            result.endedSessions++;
-          }
-          result.offline++;
-        } else {
-          // 未開播且無進行中 session
-          result.offline++;
-        }
-      } catch (err) {
-        runStats.channelFailures++;
-        runStats.lastError = err;
-        logger.error("JOB", `處理頻道狀態失敗：${channel.channelName}`, err);
-      }
-    });
-
-    // 執行並發控制
-    await this.runWithConcurrency(tasks, CONCURRENCY_LIMIT);
-
-    // 6. 執行後觸發 GC（如果記憶體使用較高）
-    if (memoryMonitor.isNearLimit() && global.gc) {
-      global.gc();
+  private async processChannelStatus(
+    channel: MonitoredChannel,
+    ctx: ChannelProcessContext
+  ): Promise<void> {
+    const { result, runStats } = ctx;
+    // 查詢失敗的頻道：跳過整個 task（連 stopListening 也不能跑），保持原狀態
+    if (ctx.failedChannelIdSet.has(channel.twitchChannelId)) {
+      return;
     }
+
+    // 檢查是否已超時（failed 檢查在前，否則 timeoutSkipped 多算）
+    if (ctx.isTimedOut()) {
+      runStats.timeoutSkipped++;
+      return;
+    }
+
+    const stream = ctx.liveStreamMap.get(channel.twitchChannelId);
+    const activeSession = ctx.activeSessionMap.get(channel.id);
+
+    try {
+      if (await this.handlePendingTransition(channel, stream, activeSession, result)) {
+        return;
+      }
+      if (stream) {
+        await this.handleLiveChannel(channel, stream, activeSession, ctx);
+      } else if (activeSession) {
+        await this.handleOfflineSession(channel, activeSession, result);
+      } else {
+        // 未開播且無進行中 session
+        result.offline++;
+      }
+    } catch (err) {
+      runStats.channelFailures++;
+      runStats.lastError = err;
+      logger.error("JOB", `處理頻道狀態失敗：${channel.channelName}`, err);
+    }
+  }
+
+  /** 寬限期內的待確認開播；回 true 表示本頻道已處理完。 */
+  private async handlePendingTransition(
+    channel: MonitoredChannel,
+    stream: LiveStreamInfo | undefined,
+    activeSession: ActiveStreamSession | undefined,
+    result: StreamStatusResult
+  ): Promise<boolean> {
+    // viewerCount=null 時 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
+    // 且 startedAt 在寬限內，不可誤判下播/stopListening。舊場以新 startedAt 結束。
+    const pendingStartedAt = channel.currentStreamStartedAt;
+    if (
+      stream ||
+      !channel.isLive ||
+      !pendingStartedAt ||
+      Date.now() - pendingStartedAt.getTime() < 0 ||
+      Date.now() - pendingStartedAt.getTime() >= STREAM_TRANSITION_GRACE_MS
+    ) {
+      return false;
+    }
+    if (
+      activeSession &&
+      STREAM_STATUS_WRITES_SESSION &&
+      this.isDifferentStream(activeSession, {
+        id: `channel:${channel.id}:${pendingStartedAt.toISOString()}`,
+        startedAt: pendingStartedAt,
+      })
+    ) {
+      await this.endStreamSession(activeSession, pendingStartedAt, channel);
+      result.endedSessions++;
+    }
+    result.online++;
+    return true;
+  }
+
+  private async handleLiveChannel(
+    channel: MonitoredChannel,
+    stream: LiveStreamInfo,
+    activeSession: ActiveStreamSession | undefined,
+    ctx: ChannelProcessContext
+  ): Promise<void> {
+    const { result } = ctx;
+    if (!activeSession) {
+      // 新開播：建立 session
+      if (STREAM_STATUS_WRITES_SESSION) {
+        await this.createStreamSession(channel, stream);
+        result.newSessions++;
+      }
+      result.online++;
+    } else if (STREAM_STATUS_WRITES_SESSION && this.isDifferentStream(activeSession, stream)) {
+      // 兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
+      // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
+      // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
+      await this.endStreamSession(activeSession, stream.startedAt, channel);
+      result.endedSessions++;
+      await this.createStreamSession(channel, stream);
+      result.newSessions++;
+      result.online++;
+    } else {
+      // 持續開播：更新 session 資訊 (直接使用 activeSession 物件，不需再查詢)
+      await this.updateStreamSession(activeSession, stream, ctx.sampleThisRun);
+      result.online++;
+    }
+  }
+
+  private hasRestartedSinceSnapshot(
+    channel: MonitoredChannel,
+    current: { isLive: boolean; currentStreamStartedAt: Date | null } | null
+  ): boolean {
+    const restartedAt = current?.currentStreamStartedAt ?? null;
+    return (
+      !!current?.isLive &&
+      (!channel.isLive ||
+        (restartedAt?.getTime() ?? null) !== (channel.currentStreamStartedAt?.getTime() ?? null))
+    );
+  }
+
+  private async handleOfflineSession(
+    channel: MonitoredChannel,
+    activeSession: ActiveStreamSession,
+    result: StreamStatusResult
+  ): Promise<void> {
+    // 快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
+    // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
+    // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
+    const current = await prisma.channel.findUnique({
+      where: { id: channel.id },
+      select: { isLive: true, currentStreamStartedAt: true },
+    });
+    if (this.hasRestartedSinceSnapshot(channel, current)) {
+      const restartedAt = current?.currentStreamStartedAt ?? null;
+      if (
+        restartedAt &&
+        STREAM_STATUS_WRITES_SESSION &&
+        this.isDifferentStream(activeSession, {
+          id: `channel:${channel.id}:${restartedAt.toISOString()}`,
+          startedAt: restartedAt,
+        })
+      ) {
+        await this.endStreamSession(activeSession, restartedAt, channel);
+        result.endedSessions++;
+      }
+      result.online++;
+      return;
+    }
+    // 已下播：結束 session (直接使用 activeSession 物件)
+    if (STREAM_STATUS_WRITES_SESSION) {
+      await this.endStreamSession(activeSession, undefined, channel);
+    }
+    // 釋放 listener slot
+    await chatListenerManager.stopListening(channel.channelName);
+    if (STREAM_STATUS_WRITES_SESSION) {
+      result.endedSessions++;
+    }
+    result.offline++;
   }
 
   /**

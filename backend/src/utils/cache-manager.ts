@@ -338,74 +338,11 @@ export class CacheManager {
       return value;
     }
 
-    // 帶 tag 的 fill 寫回 Redis 前原子比對 tag version。
-    // 期間任何實例 invalidateTag 都會 INCR version，舊值不寫 Redis、
-    // 不寫 L1（只回傳給本次呼叫者）；version 未知（讀取失敗）同樣
-    // fail-closed 只寫 L1。Redis 命中回填 L1（localOnly 且有 version）
-    // 則重讀 version 比對，失效空窗讀到的舊值不回填。
-    if (tags.length > 0 && this.redisEnabled && token.tagVersions) {
-      if (options.localOnly) {
-        const current = await redisGetTagVersions(tags);
-        if (
-          !current ||
-          current === "unavailable" ||
-          current.some((version, i) => version !== token.tagVersions?.[i])
-        ) {
-          return value;
-        }
-        // await 期間世代 adopt 的 clearLocal 會把 token
-        // 標失效（世代 bump 不 INCR tag version，比對仍通過），不重查
-        // 就會把舊值寫回剛清完的 L1 活到 TTL。與 Lua 分支對齊重查。
-        if (token.invalidated) {
-          return value;
-        }
-      } else {
-        const written = await redisSetJsonForFill(key, value, ttlSeconds, tags, token.tagVersions);
-        if (written === "conflict") {
-          return value;
-        }
-        if (written === "error") {
-          // Redis 能讀不能寫時重讀 version，相符短 TTL 只寫 L1
-          const current = await redisGetTagVersions(tags);
-          if (
-            !token.invalidated &&
-            Array.isArray(current) &&
-            current.every((version, i) => version === token.tagVersions?.[i])
-          ) {
-            this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
-              ...options,
-              localOnly: true,
-            });
-          }
-          return value;
-        }
-        // Lua 往返期間本機失效可能已發生：Redis 值會被該次失效的
-        // tag 索引刪除涵蓋，L1 就不要再寫入舊值。
-        if (token.invalidated) {
-          return value;
-        }
-        this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
-        options.onFillCommitted?.(value);
-        return value;
-      }
-    } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
-      if (token.tagVersionsUnavailable) {
-        // 熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
-        // 避免所有請求打 DB；殘留上限 30 秒（恢復不保證清 L1）
-        this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
-          ...options,
-          localOnly: true,
-        });
-        return value;
-      }
-      // version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
-      // 否則巢狀 fill 讀到他實例失效中的舊值會在 L1 留滿 TTL（隱私）
-      return value;
-    }
-
-    // Redis 命中回填時 tag version 未知（讀取失敗）屬 fail-open，
-    // 失效空窗舊值會不比對就回填 L1；fail-closed 只回傳值。
-    if (options.redisBackfill && tags.length > 0 && this.redisEnabled && !token.tagVersions) {
+    // XC 拆分：帶 tag 且 Redis 啟用時整段交給 commitTaggedFill，檢查與
+    // setInternal 在同一 helper 內相鄰執行；其餘路徑維持本函式內同步寫入，
+    // 不多加 await 微任務空窗（空窗內 delete/set 會被舊 fill 蓋回）。
+    if (tags.length > 0 && this.redisEnabled) {
+      await this.commitTaggedFill(key, token, value, ttlSeconds, tags, options);
       return value;
     }
     this.setInternal(key, value, ttlSeconds, tags, options);
@@ -413,6 +350,103 @@ export class CacheManager {
       options.onFillCommitted?.(value);
     }
     return value;
+  }
+
+  // 帶 tag 的 fill 寫回 Redis 前原子比對 tag version。
+  // 期間任何實例 invalidateTag 都會 INCR version，舊值不寫 Redis、
+  // 不寫 L1（只回傳給本次呼叫者）；version 未知（讀取失敗）同樣
+  // fail-closed 只寫 L1。Redis 命中回填 L1（localOnly 且有 version）
+  // 則重讀 version 比對，失效空窗讀到的舊值不回填。
+  private async commitTaggedFill<T>(
+    key: string,
+    token: FillToken,
+    value: T,
+    ttlSeconds: number,
+    tags: string[],
+    options: CacheSetOptions
+  ): Promise<void> {
+    if (options.localOnly) {
+      if (!token.tagVersions) {
+        // Redis 命中回填時 tag version 未知（讀取失敗）屬 fail-open，
+        // 失效空窗舊值會不比對就回填 L1；fail-closed 只回傳值。
+        if (!options.redisBackfill) {
+          this.setInternal(key, value, ttlSeconds, tags, options);
+        }
+        return;
+      }
+      const current = await redisGetTagVersions(tags);
+      if (
+        !current ||
+        current === "unavailable" ||
+        current.some((version, i) => version !== token.tagVersions?.[i])
+      ) {
+        return;
+      }
+      // await 期間世代 adopt 的 clearLocal 會把 token
+      // 標失效（世代 bump 不 INCR tag version，比對仍通過），不重查
+      // 就會把舊值寫回剛清完的 L1 活到 TTL。與 Lua 分支對齊重查。
+      if (token.invalidated) {
+        return;
+      }
+      this.setInternal(key, value, ttlSeconds, tags, options);
+      return;
+    }
+    if (!token.tagVersions) {
+      if (token.tagVersionsUnavailable) {
+        // 熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
+        // 避免所有請求打 DB；殘留上限 30 秒（恢復不保證清 L1）
+        this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
+          ...options,
+          localOnly: true,
+        });
+      }
+      // version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
+      // 否則巢狀 fill 讀到他實例失效中的舊值會在 L1 留滿 TTL（隱私）
+      return;
+    }
+    await this.commitVersionedFill(key, token, value, ttlSeconds, tags, options);
+  }
+
+  private async commitVersionedFill<T>(
+    key: string,
+    token: FillToken,
+    value: T,
+    ttlSeconds: number,
+    tags: string[],
+    options: CacheSetOptions
+  ): Promise<void> {
+    const written = await redisSetJsonForFill(
+      key,
+      value,
+      ttlSeconds,
+      tags,
+      token.tagVersions ?? []
+    );
+    if (written === "conflict") {
+      return;
+    }
+    if (written === "error") {
+      // Redis 能讀不能寫時重讀 version，相符短 TTL 只寫 L1
+      const current = await redisGetTagVersions(tags);
+      if (
+        !token.invalidated &&
+        Array.isArray(current) &&
+        current.every((version, i) => version === token.tagVersions?.[i])
+      ) {
+        this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
+          ...options,
+          localOnly: true,
+        });
+      }
+      return;
+    }
+    // Lua 往返期間本機失效可能已發生：Redis 值會被該次失效的
+    // tag 索引刪除涵蓋，L1 就不要再寫入舊值。
+    if (token.invalidated) {
+      return;
+    }
+    this.setInternal(key, value, ttlSeconds, tags, { ...options, localOnly: true });
+    options.onFillCommitted?.(value);
   }
 
   private removeLocal(key: string): void {
@@ -1049,58 +1083,76 @@ export class CacheManager {
     }
 
     if (Array.isArray(value)) {
-      const sampled = value.slice(0, ESTIMATE_MAX_ITEMS);
-      const sampledSize = sampled.reduce(
-        (acc, item) => acc + this.estimateSizeInternal(item, depth + 1, seen),
-        32
-      );
-      if (value.length <= ESTIMATE_MAX_ITEMS) {
-        return sampledSize;
-      }
-
-      const avg =
-        sampled.length > 0 ? Math.max(Math.floor((sampledSize - 32) / sampled.length), 8) : 16;
-      return sampledSize + (value.length - sampled.length) * avg;
+      return this.estimateArraySize(value, depth, seen);
     }
-
     if (value instanceof Map) {
-      let size = 80;
-      let counted = 0;
-      for (const [key, mapValue] of value.entries()) {
-        if (counted >= ESTIMATE_MAX_ITEMS) {
-          size += (value.size - counted) * 64;
-          break;
-        }
-        size += this.estimateSizeInternal(key, depth + 1, seen);
-        size += this.estimateSizeInternal(mapValue, depth + 1, seen);
-        counted += 1;
-      }
-      return size;
+      return this.estimateMapSize(value, depth, seen);
     }
-
     if (value instanceof Set) {
-      let size = 64;
-      let counted = 0;
-      for (const setValue of value.values()) {
-        if (counted >= ESTIMATE_MAX_ITEMS) {
-          size += (value.size - counted) * 48;
-          break;
-        }
-        size += this.estimateSizeInternal(setValue, depth + 1, seen);
-        counted += 1;
-      }
-      return size;
+      return this.estimateSetSize(value, depth, seen);
     }
+    return this.estimateObjectSize(value as Record<string, unknown>, depth, seen);
+  }
 
-    const entries = Object.entries(value as Record<string, unknown>);
+  private estimateArraySize(value: unknown[], depth: number, seen: WeakSet<object>): number {
+    const sampled = value.slice(0, ESTIMATE_MAX_ITEMS);
+    const sampledSize = sampled.reduce<number>(
+      (acc, item) => acc + this.estimateSizeInternal(item, depth + 1, seen),
+      32
+    );
+    if (value.length <= ESTIMATE_MAX_ITEMS) {
+      return sampledSize;
+    }
+    const avg =
+      sampled.length > 0 ? Math.max(Math.floor((sampledSize - 32) / sampled.length), 8) : 16;
+    return sampledSize + (value.length - sampled.length) * avg;
+  }
+
+  private estimateMapSize(
+    value: Map<unknown, unknown>,
+    depth: number,
+    seen: WeakSet<object>
+  ): number {
+    let size = 80;
+    let counted = 0;
+    for (const [key, mapValue] of value.entries()) {
+      if (counted >= ESTIMATE_MAX_ITEMS) {
+        size += (value.size - counted) * 64;
+        break;
+      }
+      size += this.estimateSizeInternal(key, depth + 1, seen);
+      size += this.estimateSizeInternal(mapValue, depth + 1, seen);
+      counted += 1;
+    }
+    return size;
+  }
+
+  private estimateSetSize(value: Set<unknown>, depth: number, seen: WeakSet<object>): number {
     let size = 64;
+    let counted = 0;
+    for (const setValue of value.values()) {
+      if (counted >= ESTIMATE_MAX_ITEMS) {
+        size += (value.size - counted) * 48;
+        break;
+      }
+      size += this.estimateSizeInternal(setValue, depth + 1, seen);
+      counted += 1;
+    }
+    return size;
+  }
 
+  private estimateObjectSize(
+    value: Record<string, unknown>,
+    depth: number,
+    seen: WeakSet<object>
+  ): number {
+    const entries = Object.entries(value);
+    let size = 64;
     const sampledEntries = entries.slice(0, ESTIMATE_MAX_ITEMS);
     for (const [key, nestedValue] of sampledEntries) {
       size += 40 + key.length * 2;
       size += this.estimateSizeInternal(nestedValue, depth + 1, seen);
     }
-
     if (entries.length > ESTIMATE_MAX_ITEMS) {
       const sampledAvg =
         sampledEntries.length > 0
@@ -1108,7 +1160,6 @@ export class CacheManager {
           : 24;
       size += (entries.length - sampledEntries.length) * sampledAvg;
     }
-
     return size;
   }
 
