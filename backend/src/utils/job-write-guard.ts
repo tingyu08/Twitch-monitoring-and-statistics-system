@@ -81,7 +81,7 @@ export async function runWithWriteGuard<T>(
     return runWithGlobalGuard(jobName, operation, gapMs);
   }
 
-  let releaseCurrent: (() => void) | null = null;
+  let releaseCurrent!: () => void;
   const previous = writeTailsByKey.get(guardKey) || Promise.resolve();
 
   let ourTail!: Promise<void>;
@@ -103,7 +103,7 @@ export async function runWithWriteGuard<T>(
   } finally {
     const now = Date.now();
     lastWriteCompletedAtByKey.set(guardKey, now);
-    releaseCurrent?.();
+    releaseCurrent();
     if (writeTailsByKey.get(guardKey) === ourTail) {
       writeTailsByKey.delete(guardKey);
     }
@@ -128,7 +128,7 @@ async function runWithGlobalGuard<T>(
   operation: () => Promise<T>,
   gapMs: number
 ): Promise<T> {
-  let releaseCurrent: (() => void) | null = null;
+  let releaseCurrent!: () => void;
   const previous = writeTail;
 
   writeTail = new Promise<void>((resolve) => {
@@ -146,7 +146,7 @@ async function runWithGlobalGuard<T>(
     return await operation();
   } finally {
     lastWriteCompletedAt = Date.now();
-    releaseCurrent?.();
+    releaseCurrent();
     logger.debug("JobWriteGuard", `已釋放全域寫入槽位：${jobName}`);
   }
 }

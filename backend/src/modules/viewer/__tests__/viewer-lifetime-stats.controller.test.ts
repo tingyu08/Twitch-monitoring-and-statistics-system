@@ -157,7 +157,7 @@ describe("ViewerLifetimeStatsController", () => {
         },
       };
       mockedViewerLifetimeStatsService.getStats.mockResolvedValue(
-        mockResult as Awaited<ReturnType<typeof viewerLifetimeStatsService.getStats>>
+        mockResult as unknown as Awaited<ReturnType<typeof viewerLifetimeStatsService.getStats>>
       );
 
       const req = makeReq({

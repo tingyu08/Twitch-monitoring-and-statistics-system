@@ -57,7 +57,7 @@ backend/src/
   實際路由的一致性由 `backend/src/__tests__/openapi-routes.test.ts` 守住。
 - 請求驗證用 Zod schema（`modules/*/*.schema.ts`）+ validation middleware；
   OpenAPI 的 request schema 對照這些 Zod schema 手寫。
-- 後端 TypeScript 未開 `strict`（`backend/tsconfig.json`），前端為 strict。
+- 前後端 TypeScript 皆開 `strict`（後端 `backend/tsconfig.json` 第 6 輪審查 VT 開啟）。
 
 ## 4. 部署拓樸
 

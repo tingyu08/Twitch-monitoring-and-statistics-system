@@ -7,7 +7,7 @@ describe("viewer.routes /listen-channels", () => {
 
   const setupApp = ({ withUser = true }: { withUser?: boolean } = {}) => {
     const requestListen = jest.fn();
-    const getChannels = jest.fn(() => []);
+    const getChannels = jest.fn((): { channelName: string }[] => []);
     const userFollowFindMany = jest.fn();
     const logError = jest.fn();
 

@@ -1084,14 +1084,15 @@ describe("DataExportService", () => {
 
       let errorHandler: ((error: Error) => void) | null = null;
       const archive = {
-        on: jest.fn((event: string, handler: (error: Error) => void) => {
-          if (event === "error") errorHandler = handler;
-          return archive;
-        }),
+        on: jest.fn(),
         pipe: jest.fn(),
         directory: jest.fn(),
         finalize: jest.fn(() => errorHandler?.(new Error("archive failed"))),
       };
+      archive.on.mockImplementation((event: string, handler: (error: Error) => void) => {
+        if (event === "error") errorHandler = handler;
+        return archive;
+      });
 
       (archiver as unknown as jest.Mock).mockReturnValue(archive);
 

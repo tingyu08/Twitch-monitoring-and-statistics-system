@@ -534,7 +534,7 @@ npm test -- --coverage
 
 - 遵循 ESLint 規則
 - 使用 Prettier 格式化
-- TypeScript：前端 `strict: true`；後端 `strict: false`（`noImplicitAny: true`），尚未開啟完整 strict
+- TypeScript：前後端皆 `strict: true`（後端第 6 輪審查 VT 開啟完整 strict）
 - 功能模組化組織
 
 ### Git Commit 規範

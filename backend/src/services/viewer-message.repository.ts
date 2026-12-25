@@ -473,7 +473,8 @@ export class ViewerMessageRepository {
     this.pendingWatchTimeTargets.clear();
     this.watchTimeInFlightCount = targets.length;
 
-    const promise = (async (): Promise<number> => {
+    let promise!: Promise<number>;
+    promise = (async (): Promise<number> => {
       let failed = 0;
       let nextIndex = 0;
       const thrownErrorCodes: string[] = [];

@@ -219,13 +219,14 @@ export class MemoryQueue<T = unknown> {
   }
 
   private async persistOverflowJob(job: QueueJob<T>): Promise<void> {
-    if (!this.overflowFilePath) {
+    const overflowFilePath = this.overflowFilePath;
+    if (!overflowFilePath) {
       return;
     }
 
     await this.withOverflowFileLock(async () => {
       try {
-        await mkdir(path.dirname(this.overflowFilePath), { recursive: true });
+        await mkdir(path.dirname(overflowFilePath), { recursive: true });
         const serialized = JSON.stringify({
           id: job.id,
           data: job.data,
@@ -233,7 +234,7 @@ export class MemoryQueue<T = unknown> {
           retries: job.retries,
           createdAt: job.createdAt.toISOString(),
         });
-        await appendFile(this.overflowFilePath, `${serialized}\n`, "utf8");
+        await appendFile(overflowFilePath, `${serialized}\n`, "utf8");
         this.overflowPersisted += 1;
         logger.warn("MemoryQueue", `Queue full, persisted overflow job ${job.id}`);
       } catch (error) {
@@ -353,7 +354,8 @@ export class MemoryQueue<T = unknown> {
   }
 
   private async recoverOverflowJobs(): Promise<void> {
-    if (!this.overflowFilePath || this.overflowRecovering) {
+    const overflowFilePath = this.overflowFilePath;
+    if (!overflowFilePath || this.overflowRecovering) {
       return;
     }
 
@@ -366,7 +368,7 @@ export class MemoryQueue<T = unknown> {
     try {
       await this.withOverflowFileLock(async () => {
         try {
-          await stat(this.overflowFilePath);
+          await stat(overflowFilePath);
         } catch (error) {
           const nodeError = error as NodeJS.ErrnoException;
           if (nodeError.code === "ENOENT") {
@@ -375,8 +377,8 @@ export class MemoryQueue<T = unknown> {
           throw error;
         }
 
-        const tempPath = `${this.overflowFilePath}.tmp`;
-        const readStream = createReadStream(this.overflowFilePath, { encoding: "utf8" });
+        const tempPath = `${overflowFilePath}.tmp`;
+        const readStream = createReadStream(overflowFilePath, { encoding: "utf8" });
         const writeStream = createWriteStream(tempPath, { encoding: "utf8" });
         const lineReader = createInterface({ input: readStream, crlfDelay: Infinity });
 
@@ -430,7 +432,7 @@ export class MemoryQueue<T = unknown> {
           lineReader.close();
         }
 
-        await rename(tempPath, this.overflowFilePath);
+        await rename(tempPath, overflowFilePath);
       });
 
       if (this.processor && this.queue.length > 0) {

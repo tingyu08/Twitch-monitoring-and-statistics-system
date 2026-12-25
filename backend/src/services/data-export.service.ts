@@ -251,6 +251,9 @@ export class DataExportService {
           data: { status: "completed", downloadPath, errorMessage: null },
         });
         if (updated.count === 0) return false;
+        // 第 6 輪審查 VT：expiresAt 建立 job 時必設定；null 代表資料異常，
+        // 明確 throw 讓交易回滾走既有 failed 路徑，不可默默變成永不過期
+        if (!job.expiresAt) throw new Error("ExportJob.expiresAt 不可為 null");
         await tx.privacyAuditLog.create({
           data: {
             viewerId: job.viewerId,

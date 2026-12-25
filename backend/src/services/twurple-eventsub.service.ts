@@ -41,8 +41,8 @@ interface StreamSessionResult {
   startedAt: Date;
   endedAt: Date | null;
   durationSeconds: number | null;
-  title: string;
-  category: string;
+  title: string | null;
+  category: string | null;
 }
 import { twurpleAuthService } from "./twurple-auth.service";
 import { webSocketGateway } from "./websocket.gateway";

@@ -286,11 +286,12 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       let captured: Record<string, unknown> = {};
       const res = {
         status: jest.fn().mockReturnThis(),
-        json: jest.fn((payload: Record<string, unknown>) => {
-          captured = payload;
-          return res;
-        }),
+        json: jest.fn(),
       };
+      res.json.mockImplementation((payload: Record<string, unknown>) => {
+        captured = payload;
+        return res;
+      });
       return { res: res as unknown as Response, body: () => captured };
     }
 

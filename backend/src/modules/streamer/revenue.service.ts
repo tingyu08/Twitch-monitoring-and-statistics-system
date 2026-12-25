@@ -185,7 +185,7 @@ export class RevenueService {
   ): Promise<void> {
     const previous = this.bitsDailyAggRefreshLocks.get(lockKey) || Promise.resolve();
 
-    let releaseCurrent: (() => void) | null = null;
+    let releaseCurrent!: () => void;
     const current = new Promise<void>((resolve) => {
       releaseCurrent = resolve;
     });
@@ -197,7 +197,7 @@ export class RevenueService {
     try {
       await operation();
     } finally {
-      releaseCurrent?.();
+      releaseCurrent();
       if (this.bitsDailyAggRefreshLocks.get(lockKey) === current) {
         this.bitsDailyAggRefreshLocks.delete(lockKey);
       }

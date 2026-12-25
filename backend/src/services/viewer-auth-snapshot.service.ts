@@ -11,7 +11,7 @@ export interface ViewerAuthSnapshot {
   twitchUserId: string;
   tokenVersion: number;
   consentedAt: Date | null;
-  consentVersion: number;
+  consentVersion: number | null;
   isAnonymized: boolean;
   collectionPaused: boolean;
 }

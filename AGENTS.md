@@ -62,7 +62,7 @@ Formatting and Style (Repo-wide)
 - Avoid non-ASCII in new files unless the file already contains it.
 
 TypeScript Guidelines
-- Backend TS is not `strict`, but `noImplicitAny` is true. Avoid `any`.
+- Backend TS is `strict` (full strict since review round 6 VT). Avoid `any`.
 - Frontend TS is `strict`. Avoid `any` and keep types explicit for public APIs.
 - Use `type` imports when importing types (e.g. `import type { Foo }`).
 - Prefer `unknown` over `any` for untyped external inputs.

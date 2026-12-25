@@ -61,7 +61,7 @@ const heartbeatViewerLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) =>
-    (req as ExtensionAuthRequest).extensionUser?.viewerId ?? ipKeyGenerator(req.ip),
+    (req as ExtensionAuthRequest).extensionUser?.viewerId ?? ipKeyGenerator(req.ip ?? ""),
   store: createRateLimitStore("rl:ext:hb:"),
 });
 

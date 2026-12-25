@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import rateLimit from "express-rate-limit";
 import { revenueController } from "./revenue.controller";
 import { requireAuth } from "../auth/auth.middleware";
@@ -14,11 +14,7 @@ const router = Router();
  * 注意：由於所有路由都經過 requireAuth 和 requireStreamer，
  * 正常情況下 streamerId 一定存在，不會 fallback 到 IP
  */
-const getStreamerKey = (
-  req: Parameters<typeof rateLimit>[0] extends { keyGenerator?: (req: infer R) => string }
-    ? R
-    : never
-) => {
+const getStreamerKey = (req: Request) => {
   const authReq = req as AuthRequest;
   // 認證後的請求一定有 streamerId，不需要 fallback 到 IP
   return authReq.user?.streamerId || "unknown";

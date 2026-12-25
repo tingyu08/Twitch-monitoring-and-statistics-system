@@ -408,6 +408,12 @@ export class TwurpleChatService {
     }
 
     // 解密 Token
+    // 第 6 輪審查 VT：呼叫端與 pickActiveStreamerToken 都已保證 refreshToken
+    // 非 null，跨函式後 TS 看不到；明確 throw（非 auth 錯誤，走背景重試），
+    // 不可用空字串代替，否則 Twurple 會把 token 標成 INVALID
+    if (!tokenRecord.refreshToken) {
+      throw new Error("聊天 bot token 缺少 refresh token");
+    }
     const accessToken = decryptToken(tokenRecord.accessToken);
     const refreshToken = decryptToken(tokenRecord.refreshToken);
 

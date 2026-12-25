@@ -83,7 +83,7 @@ export class DataRetentionJob {
     let totalMerged = 0;
 
     while (from.getTime() < end.getTime()) {
-      const to = new Date(Math.min(from.getTime() + DAY_MS, end.getTime()));
+      const to: Date = new Date(Math.min(from.getTime() + DAY_MS, end.getTime()));
       const windowStart = from;
 
       while (true) {
