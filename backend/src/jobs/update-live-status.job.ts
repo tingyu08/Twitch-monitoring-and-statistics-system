@@ -64,28 +64,47 @@ const channelUpdateLastEmittedAt = new Map<string, number>();
 // 空清單、慢速組未命中等沒真掃描也翻，且首輪只掃一個慢速輪詢組，
 // 其他組停機期間開台的頻道後幾輪仍補發通知。以 startedAt 判定與
 // 掃描成功與否、分組、adaptive 組數變動都無關；啟動後才開台的場次
-// 即使晚幾輪才被掃到也照常通知。代價：部署前幾分鐘才開台、慢速
-// 輪詢還沒掃到的頻道也會被抑制，符合「不補發」意圖。
+// 即使晚幾輪才被掃到也照常通知（XP 另加年齡上限，見下）。代價：
+// 部署前幾分鐘才開台、慢速輪詢還沒掃到的頻道也會被抑制，符合
+// 「不補發」意圖。
 export const MODULE_LOADED_AT_MS = Date.now();
 
 // XM：下播重啟抑制（XG 殘餘）。Helix 沒有下播時間，停機期間已下播、
 // DB 仍 isLive=true 的頻道，首掃會一次爆下播 toast。判定：前一場
 // currentStreamStartedAt 不晚於模組載入（重啟前場次），且本程序還沒
-// 從 Helix 看到該頻道在線（liveObservedSinceLoad 無此 id），視為停機
-// 期間下播，只寫 DB/清快取不推 toast。純 startedAt 規則不行：首掃
-// 確認在線的頻道數小時後真下播也會被誤殺；純 lastLiveCheckAt 也不行：
-// 寬限跳過的頻道仍會被寫檢查時間（沒看到在線也變新），且 EventSub
-// online 不寫該欄。Set 不刪除不 prune，上限為監控頻道數（同
-// channelUpdateLastEmittedAt 量級）。殘餘：真下播在載入後、首掃前
-// （生產 jobs 延遲 60 秒啟動＋cron 對齊/jitter，約 1-2 分鐘）會被
-// 抑制，與 XG 對稱；程序內長時間中斷（DB 斷線/熔斷數小時）恢復後
-// 期間下播仍爆 toast，需 observation epoch 同改 XG，另開批次；
-// Helix 延遲把停機末段已下播誤報在線者會進 Set、稍後補 toast，
-// 數量少接受；不 broadcast 時前端頁面靠 refetch（前景連線約 60 秒）
-// 才更新下播狀態，送 notify:false 須先改前端（SocketProvider 目前
-// 不看 notify 一律 toast），列後續選項。EventSub 真下播走自己路徑，
-// 不經此抑制。
-const liveObservedSinceLoad = new Set<string>();
+// 從 Helix 看到該頻道在線，視為停機期間下播，只寫 DB/清快取不推
+// toast。純 startedAt 規則不行：首掃確認在線的頻道數小時後真下播
+// 也會被誤殺；純 lastLiveCheckAt 也不行：寬限跳過的頻道仍會被寫
+// 檢查時間（沒看到在線也變新），且 EventSub online 不寫該欄。
+//
+// XP：程序內長時間中斷（DB 斷線/熔斷/Helix 全失敗/記憶體守衛/程序
+// 凍結數小時）恢復後，中斷期間開台/下播同理分批爆 toast。辯論否決
+// 全域 observation epoch：成功觀察定義無正確全域版本——嚴格零失敗
+// 在持續部分失敗（每輪一批失敗）下永不成立，epoch 每輪前移到 now
+// 會讓健康批次開台永久靜音；寬鬆定義又漏掉失敗子集；Set 清一次在
+// 記憶體守衛下被同輪 classify 加回而漏抑制、每次清又誤殺部分恢復
+// 期間的真下播。改逐頻道觀察時間：開台看 startedAt 年齡、下播看
+// 最後在線觀察間隔，觀察是否中斷本來就是逐頻道的事，部分失敗、
+// 空清單、單輪超久、時鐘倒退都不需特判。門檻分開定：開台 30 分鐘
+// （慢速組一圈 5-12 分鐘、adaptive 組數抖動與開台寫入失敗等下一圈
+// 重試可達約 22 輪，再加 Helix 收錄延遲；15/20 分鐘會誤殺健康慢速
+// 組），下播 15 分鐘（live 頻道每輪必掃，正常間隔 1-2 分鐘；熔斷
+// 一次暫停 5 分鐘加觸發前失敗輪次約 9 分鐘不觸發，連兩次才抑制）。
+// 兩門檻都以每分鐘 cron 為前提，UPDATE_LIVE_STATUS_CRON 調慢時須
+// 一併放大，否則慢速組開台會被誤殺。殘餘（接受）：長中斷恢復時
+// 30 分鐘內開台者仍補發（分散在一圈慢速組內）、15 分鐘內下播者
+// 同輪補發、恢復前幾分鐘真下播被抑制（Helix 無下播時間無法分辨，
+// 與 XM 載入後首掃前下播被抑制對稱）；Helix 延遲誤報在線者會更新
+// 觀察時間、稍後補 toast，數量少接受；不 broadcast 時前端靠
+// refetch（前景連線約 60 秒）才更新下播狀態，送 notify:false 須先
+// 改前端（SocketProvider 目前不看 notify 一律 toast），列後續選項。
+// EventSub 真事件走自己路徑，不經此抑制；抑制不 seed 共用防抖。
+export const STREAM_ONLINE_STALE_MS = 30 * 60 * 1000;
+export const STREAM_OFFLINE_OBSERVATION_GAP_MS = 15 * 60 * 1000;
+// XP：逐頻道最後一次從 Helix 看到在線的時刻（XM 的 Set 改時間戳）。
+// 不刪除不 prune，上限為曾在線的監控頻道數（同
+// channelUpdateLastEmittedAt 量級）。
+const lastObservedLiveAt = new Map<string, number>();
 
 type MonitoredChannelRow = {
   id: string;
@@ -249,11 +268,30 @@ export function isStreamStartedBeforeModuleLoad(
   return startedAtMs !== undefined && startedAtMs <= cutoffMs;
 }
 
+/**
+ * XP：開台是否屬過期補發——重啟前已開台（XG），或偵測時年齡已超過
+ * STREAM_ONLINE_STALE_MS（程序內長中斷期間開台、或寫入失敗/慢速組
+ * 延遲過久才偵測到）。邊界嚴格大於：剛好 30 分鐘照常通知。
+ * null/Invalid/未來時間不抑制（比照 XG：上游欄位壞掉或時鐘 skew 時
+ * 多一則 toast 好過靜音）。
+ */
+export function shouldSuppressStaleOnline(
+  startedAt: Date | null | undefined,
+  nowMs: number
+): boolean {
+  const startedAtMs = startedAt?.getTime();
+  if (startedAtMs === undefined || !Number.isFinite(startedAtMs)) {
+    return false;
+  }
+  return startedAtMs <= MODULE_LOADED_AT_MS || nowMs - startedAtMs > STREAM_ONLINE_STALE_MS;
+}
+
 function shouldEmitStreamOnline(channelId: string, nowMs: number, startedAt: Date | null): boolean {
-  // XG：重啟前已開台的場次不通知，且不 seed 防抖 Map——同一場再被
-  // 偵測到時 startedAt 判定本來就會再擋，seed 只會誤擋防抖窗口內
-  // 真的重開台與 EventSub 真事件（使用者從沒收過這個頻道的通知）。
-  if (isStreamStartedBeforeModuleLoad(startedAt)) {
+  // XG/XP：重啟前已開台或年齡過期的場次不通知，且不 seed 防抖
+  // Map——同一場再被偵測到時 startedAt 判定本來就會再擋，seed 只會
+  // 誤擋防抖窗口內真的重開台與 EventSub 真事件（使用者從沒收過
+  // 這個頻道的通知）。
+  if (shouldSuppressStaleOnline(startedAt, nowMs)) {
     return false;
   }
   // 防抖本體與 EventSub 共用
@@ -261,18 +299,38 @@ function shouldEmitStreamOnline(channelId: string, nowMs: number, startedAt: Dat
 }
 
 /**
- * XM：下播是否屬重啟前場次、且本程序未曾從 Helix 看到在線。
- * previousStartedAt null/Invalid 不抑制（比照 XG：所有寫 isLive=true
- * 的路徑都同時寫 startedAt，null 是資料異常，多一則 toast 好過靜音）；
- * 載入後開台的場次即使 Helix 從未回傳（EventSub 寫入）也不抑制。
+ * XM/XP：下播是否屬停機/長中斷期間的補發。Helix 無下播時間，以
+ * 「最後一次證實在線的時刻」推估：最後在線觀察（lastObservedLiveAt）
+ * 與前一場開台時間（previousStartedAt，EventSub 寫入、Helix 從未
+ * 看到時是唯一證據）取較新者，距今超過
+ * STREAM_OFFLINE_OBSERVATION_GAP_MS 才抑制（邊界嚴格大於）。
+ * 例外維持 XM 原語意：從未觀察到在線且前一場在載入前開台，一律
+ * 抑制（重啟後首掃，不看距載入多久）。兩種證據都沒有（null/Invalid
+ * 且未觀察）不抑制：資料異常多一則 toast 好過靜音。時鐘倒退時
+ * 間隔為負、不抑制，下次觀察覆寫即修復。
  */
-export function shouldSuppressRestartOffline(
+export function shouldSuppressStaleOffline(
   channelId: string,
-  previousStartedAt: Date | null | undefined
+  previousStartedAt: Date | null | undefined,
+  nowMs: number = Date.now()
 ): boolean {
-  return (
-    isStreamStartedBeforeModuleLoad(previousStartedAt) && !liveObservedSinceLoad.has(channelId)
-  );
+  const observedAtMs = lastObservedLiveAt.get(channelId);
+  const startedAtMs = previousStartedAt?.getTime();
+  const startedMs =
+    startedAtMs !== undefined && Number.isFinite(startedAtMs) ? startedAtMs : undefined;
+  if (observedAtMs === undefined && startedMs === undefined) {
+    return false;
+  }
+  if (observedAtMs === undefined && startedMs !== undefined && startedMs <= MODULE_LOADED_AT_MS) {
+    return true;
+  }
+  const lastProvenLiveAtMs = Math.max(observedAtMs ?? -Infinity, startedMs ?? -Infinity);
+  return nowMs - lastProvenLiveAtMs > STREAM_OFFLINE_OBSERVATION_GAP_MS;
+}
+
+/** XP：測試隔離用（比照 resetJobStatusForTests 等前例） */
+export function resetLastObservedLiveAtForTests(): void {
+  lastObservedLiveAt.clear();
 }
 
 /**
@@ -714,10 +772,13 @@ async function fetchMonitoredCounts(): Promise<{
  * 分類本批頻道（WP）：同步執行，channel.update 在 DB 寫入前推播
  * （寫入失敗也照推，與拆分前一致）；寬限期跳過的頻道只計數，
  * 不推播、不設 dirty。計數與 dirty 由呼叫端在下一個 await 前提交。
+ * fetchedAtMs 是送出 Helix 請求前的時刻（XP 在線觀察時間戳用它，
+ * 不用回應後時間：請求期間程序凍結時，舊資料不可標成新觀察）。
  */
 function classifyBatchChannels(
   batch: MonitoredChannelRow[],
-  streamMap: Map<string, HelixStreamSnapshot>
+  streamMap: Map<string, HelixStreamSnapshot>,
+  fetchedAtMs: number
 ): {
   changedUpdates: ChangedChannelUpdate[];
   liveUpdates: LiveChannelUpdate[];
@@ -751,13 +812,13 @@ function classifyBatchChannels(
     }
 
     if (isLive) {
-      // XM：看到在線就記，放在 metadataChanged 判斷外（資料全沒變的
-      // 頻道正是最需要此記錄者）、DB 寫入前（寫入失敗也算已證實重啟
-      // 後在線，之後下播是真的）；不以 stream.startedAt 過濾——DB 仍
-      // 是舊場、Helix 已是載入後新場且寫入失敗時，新場下播不可被舊場
-      // 的 previousStartedAt 誤殺。寬限跳過者上方已 continue，不會記
-      // （那可能是 EventSub 下播後的 Helix 舊資料）。
-      liveObservedSinceLoad.add(channel.id);
+      // XM/XP：看到在線就記觀察時刻，放在 metadataChanged 判斷外
+      // （資料全沒變的頻道正是最需要此記錄者）、DB 寫入前（寫入
+      // 失敗也算已證實在線，之後下播是真的）；不以 stream.startedAt
+      // 過濾——DB 仍是舊場、Helix 已是新場且寫入失敗時，新場下播
+      // 不可被舊場的 previousStartedAt 誤殺。寬限跳過者上方已
+      // continue，不會記（那可能是 EventSub 下播後的 Helix 舊資料）。
+      lastObservedLiveAt.set(channel.id, fetchedAtMs);
       liveCount++;
       const viewerCount = stream.viewerCount;
       const title = stream.title;
@@ -915,7 +976,9 @@ function broadcastLiveTransitions(
           "Jobs",
           isStreamStartedBeforeModuleLoad(update.startedAt)
             ? `stream.online 重啟前已開台（只推狀態不通知）: ${update.channelName}`
-            : `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
+            : shouldSuppressStaleOnline(update.startedAt, nowMs)
+              ? `stream.online 開台已逾 ${STREAM_ONLINE_STALE_MS / 60000} 分鐘（只推狀態不通知）: ${update.channelName}`
+              : `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
         );
       }
     } else if (update.wasLive && !update.isLive) {
@@ -924,14 +987,15 @@ function broadcastLiveTransitions(
       if (update.firstCheck) {
         continue;
       }
-      // XM：重啟前場次首掃下播只更新狀態不通知，且不呼叫防抖——
-      // 防抖記錄語意是「已推播」，seed 會讓 shared/eventsub 模式下
-      // 稍後到的 EventSub 真下播被誤擋。不 broadcast 比照防抖/firstCheck
-      // （前端 stream.offline 不看 notify，送 notify:false 仍會 toast）。
-      if (shouldSuppressRestartOffline(update.channelId, update.previousStartedAt)) {
+      // XM/XP：重啟前場次首掃或觀察間隔過久的下播只更新狀態不
+      // 通知，且不呼叫防抖——防抖記錄語意是「已推播」，seed 會讓
+      // shared/eventsub 模式下稍後到的 EventSub 真下播被誤擋。
+      // 不 broadcast 比照防抖/firstCheck（前端 stream.offline 不看
+      // notify，送 notify:false 仍會 toast）。
+      if (shouldSuppressStaleOffline(update.channelId, update.previousStartedAt, nowMs)) {
         logger.debug(
           "Jobs",
-          `stream.offline 重啟前場次首掃下播（只更新狀態不通知）: ${update.channelName}`
+          `stream.offline 停機/中斷期間下播（只更新狀態不通知）: ${update.channelName}`
         );
         continue;
       }
@@ -970,10 +1034,12 @@ async function processLiveStatusBatch(
 ): Promise<void> {
   const twitchIds = batch.map((c) => c.twitchChannelId);
   try {
+    // XP：觀察時間戳取請求前時刻，請求期間凍結不可把舊資料標成新觀察
+    const fetchedAtMs = Date.now();
     const streams = await twurpleHelixService.getStreamsByUserIdsStrict(twitchIds);
     const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
 
-    const classified = classifyBatchChannels(batch, streamMap);
+    const classified = classifyBatchChannels(batch, streamMap, fetchedAtMs);
     state.liveCount += classified.liveCount;
     state.offlineCount += classified.offlineCount;
     if (classified.followedChannelsListDirty) {

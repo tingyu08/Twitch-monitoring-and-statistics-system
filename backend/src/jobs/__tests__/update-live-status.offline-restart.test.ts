@@ -4,12 +4,12 @@
  * XG 以 startedAt 抑制重啟前已開台的 stream.online；下播無下播時間，
  * 停機期間已下播、DB 仍 isLive=true 者首掃會爆下播 toast。共識方案：
  * 前一場 currentStreamStartedAt <= 模組載入時間，且本程序未曾從 Helix
- * 看到該頻道在線（liveObservedSinceLoad），才抑制；看到在線（不論
+ * 看到該頻道在線（lastObservedLiveAt），才抑制；看到在線（不論
  * metadata 是否變動、DB 寫入是否成功、場次是否載入後才開）之後的
- * 下播一律照常通知。抑制不 seed 共用防抖、不 broadcast（前端
+ * 下播在觀察間隔 15 分鐘內照常通知（XP 延長間隔抑制見 observation-gap 檔）。抑制不 seed 共用防抖、不 broadcast（前端
  * stream.offline 不看 notify），DB 寫入與快取失效照常。
  *
- * 本檔保證全新模組（Jest 每檔獨立 module registry）；liveObservedSinceLoad
+ * 本檔保證全新模組（Jest 每檔獨立 module registry）；lastObservedLiveAt
  * 是模組狀態且無 reset，故每個 it 用不重用的 channel id。startedAt
  * 一律相對 MODULE_LOADED_AT_MS 構造；寬限期（3 分鐘）相關案例以
  * jest.spyOn(Date, "now") 固定時間，不靠真實時序。
@@ -105,7 +105,7 @@ jest.mock("@prisma/client", () => ({
 // ── Imports (after jest.mock)
 import {
   MODULE_LOADED_AT_MS,
-  shouldSuppressRestartOffline,
+  shouldSuppressStaleOffline,
   updateLiveStatusFn,
 } from "../update-live-status.job";
 import { isConnectionReady, prisma } from "../../db/prisma";
@@ -178,18 +178,16 @@ beforeEach(() => {
 });
 
 describe("updateLiveStatusFn offline restart suppression (review-r6-XM)", () => {
-  it("shouldSuppressRestartOffline 邊界：<= 載入抑制，載入後/null/Invalid 不抑制", () => {
+  it("shouldSuppressStaleOffline 邊界：<= 載入抑制，載入後/null/Invalid 不抑制", () => {
     // 等號案例整合測試會先被 3 分鐘寬限擋下，故邊界以純函式鎖定
-    expect(shouldSuppressRestartOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS - 1))).toBe(
-      true
-    );
-    expect(shouldSuppressRestartOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS))).toBe(true);
-    expect(shouldSuppressRestartOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS + 1))).toBe(
+    expect(shouldSuppressStaleOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS - 1))).toBe(true);
+    expect(shouldSuppressStaleOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS))).toBe(true);
+    expect(shouldSuppressStaleOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS + 1))).toBe(
       false
     );
-    expect(shouldSuppressRestartOffline("xm-boundary", null)).toBe(false);
-    expect(shouldSuppressRestartOffline("xm-boundary", undefined)).toBe(false);
-    expect(shouldSuppressRestartOffline("xm-boundary", new Date(Number.NaN))).toBe(false);
+    expect(shouldSuppressStaleOffline("xm-boundary", null)).toBe(false);
+    expect(shouldSuppressStaleOffline("xm-boundary", undefined)).toBe(false);
+    expect(shouldSuppressStaleOffline("xm-boundary", new Date(Number.NaN))).toBe(false);
   });
 
   it("首掃多個重啟前場次全下播：只寫 DB/清快取，不推 toast、不 seed 防抖", async () => {
@@ -246,7 +244,7 @@ describe("updateLiveStatusFn offline restart suppression (review-r6-XM)", () => 
   it("首掃在線且資料全沒變，之後真下播照常通知", async () => {
     const id = "xm-unchanged";
     // metadata 全相同：無 liveUpdates、檢查時間也可能被節流，
-    // 抑制與否只能靠 liveObservedSinceLoad
+    // 抑制與否只能靠 lastObservedLiveAt
     await runOnce([row(id)], [stream(id)]);
     await runOnce([row(id)], []);
     expect(emittedFor("stream.offline", id)).toHaveLength(1);
