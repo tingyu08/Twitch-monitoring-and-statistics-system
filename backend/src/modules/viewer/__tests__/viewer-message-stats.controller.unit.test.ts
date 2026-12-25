@@ -1,7 +1,10 @@
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
+// ZX：部分 mock——channelExists 用真實作打 prisma mock，findUnique 參數/順序
+// 斷言搬移前後不變；只 mock getViewerMessageStats（快取聚合另有 service 測試）
 jest.mock("../viewer-message-stats.service", () => ({
+  ...jest.requireActual("../viewer-message-stats.service"),
   getViewerMessageStats: jest.fn(),
 }));
 
@@ -14,6 +17,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { prisma } from "../../../db/prisma";
+import { logger } from "../../../utils/logger";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
 import { ViewerMessageStatsController } from "../viewer-message-stats.controller";
 
@@ -286,6 +290,46 @@ describe("ViewerMessageStatsController unit", () => {
       error: "Channel not found",
       code: "CHANNEL_NOT_FOUND",
     });
+    expect(getViewerMessageStats).not.toHaveBeenCalled();
+  });
+
+  // ZX：存在檢查必須在 stats（快取）之前，且成功路徑真的有查頻道
+  it("checks channel existence before calling the stats service", async () => {
+    (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(prisma.channel.findUnique).toHaveBeenCalledWith({
+      where: { id: "channel1" },
+      select: { id: true },
+    });
+    expect((prisma.channel.findUnique as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      (getViewerMessageStats as jest.Mock).mock.invocationCallOrder[0]
+    );
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+  });
+
+  // ZX：存在檢查 throw 回 500 且不呼叫 stats（驗 logger 同一 error 防假綠）
+  it("returns 500 and skips stats when the channel lookup throws", async () => {
+    const dbError = new Error("db down");
+    (prisma.channel.findUnique as jest.Mock).mockRejectedValueOnce(dbError);
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Internal Server Error",
+      code: "INTERNAL_ERROR",
+    });
+    expect(logger.error).toHaveBeenCalledWith("ViewerMessageStats", "Error getting stats", dbError);
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 

@@ -95,6 +95,14 @@ function resolveMessageStatsRange(
   return { startDate, endDate };
 }
 
+/**
+ * 頻道存在檢查（第 6 輪審查 ZX 自 controller 移入，查詢逐字不變）。
+ * 必須在 getViewerMessageStats 的快取外呼叫：每次請求都查，頻道刪除
+ * 後立即 404，不回快取裡的假零資料（JS）。不併入 getViewerMessageStats
+ * 回 null——channel-detail 內部呼叫端語意不同。
+ */
+export { channelExists } from "../../services/channel-lookup.service";
+
 export async function getViewerMessageStats(
   viewerId: string,
   channelId: string,

@@ -4,7 +4,11 @@
  */
 
 jest.mock("../../../db/prisma", () => ({
-  prisma: { $transaction: jest.fn() },
+  prisma: {
+    $transaction: jest.fn(),
+    viewerChannelMessage: { count: jest.fn(), groupBy: jest.fn(), findFirst: jest.fn() },
+    viewerChannelMessageDailyAgg: { count: jest.fn() },
+  },
 }));
 
 jest.mock("../../../services/privacy-consent.service", () => ({
@@ -18,6 +22,7 @@ import { prisma } from "../../../db/prisma";
 import { privacyConsentService } from "../../../services/privacy-consent.service";
 import {
   acceptAllConsentWithAudit,
+  getViewerDataSummary,
   updateCollectionPausedWithAudit,
   updateConsentWithAudit,
 } from "../viewer-privacy.service";
@@ -116,5 +121,83 @@ describe("viewer-privacy.service", () => {
     expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: "collection_paused" }),
     });
+  });
+});
+
+describe("getViewerDataSummary（ZX）", () => {
+  const msgCount = prisma.viewerChannelMessage.count as jest.Mock;
+  const aggCount = prisma.viewerChannelMessageDailyAgg.count as jest.Mock;
+  const groupBy = prisma.viewerChannelMessage.groupBy as jest.Mock;
+  const findFirst = prisma.viewerChannelMessage.findFirst as jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    msgCount.mockReset().mockResolvedValue(100);
+    aggCount.mockReset().mockResolvedValue(10);
+    groupBy.mockReset().mockResolvedValue([{ channelId: "c1" }, { channelId: "c2" }]);
+    findFirst.mockReset().mockImplementation(async (args: { orderBy: { timestamp: string } }) => ({
+      timestamp:
+        args.orderBy.timestamp === "asc"
+          ? new Date("2025-01-02T03:04:05.000Z")
+          : new Date("2026-06-07T08:09:10.000Z"),
+    }));
+  });
+
+  it("五支循序查詢參數精確、回傳 response shape（Date 不轉 ISO）", async () => {
+    const result = await getViewerDataSummary("viewer-1");
+
+    expect(result).toEqual({
+      totalMessages: 100,
+      totalAggregations: 10,
+      channelCount: 2,
+      dateRange: {
+        oldest: new Date("2025-01-02T03:04:05.000Z"),
+        newest: new Date("2026-06-07T08:09:10.000Z"),
+      },
+    });
+    expect(msgCount).toHaveBeenCalledWith({ where: { viewerId: "viewer-1" } });
+    expect(aggCount).toHaveBeenCalledWith({ where: { viewerId: "viewer-1" } });
+    expect(groupBy).toHaveBeenCalledWith({
+      by: ["channelId"],
+      where: { viewerId: "viewer-1" },
+    });
+    expect(findFirst).toHaveBeenNthCalledWith(1, {
+      where: { viewerId: "viewer-1" },
+      orderBy: { timestamp: "asc" },
+      select: { timestamp: true },
+    });
+    expect(findFirst).toHaveBeenNthCalledWith(2, {
+      where: { viewerId: "viewer-1" },
+      orderBy: { timestamp: "desc" },
+      select: { timestamp: true },
+    });
+    // 不偷加 tx（privacy-full 的 $transaction 同物件 mock 抓不到，這裡鎖）
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("空資料 dateRange 兩欄為 null 不消失", async () => {
+    msgCount.mockResolvedValue(0);
+    aggCount.mockResolvedValue(0);
+    groupBy.mockResolvedValue([]);
+    findFirst.mockResolvedValue(null);
+
+    await expect(getViewerDataSummary("viewer-1")).resolves.toEqual({
+      totalMessages: 0,
+      totalAggregations: 0,
+      channelCount: 0,
+      dateRange: { oldest: null, newest: null },
+    });
+  });
+
+  // 循序短路：第 n 支失敗後面的不發出（Promise.all 化會紅）
+  it.each([1, 2, 3, 4])("第 %i 支查詢失敗時短路且原樣 throw", async (failAt) => {
+    const dbError = new Error(`fail-${failAt}`);
+    [msgCount, aggCount, groupBy, findFirst][failAt - 1].mockReset().mockRejectedValue(dbError);
+
+    await expect(getViewerDataSummary("viewer-1")).rejects.toBe(dbError);
+    const issued = [msgCount, aggCount, groupBy, findFirst].map((m) => m.mock.calls.length);
+    expect(issued[failAt - 1]).toBe(1);
+    expect(issued.slice(failAt)).toEqual(issued.slice(failAt).map(() => 0));
+    if (failAt < 4) expect(findFirst).not.toHaveBeenCalled();
   });
 });

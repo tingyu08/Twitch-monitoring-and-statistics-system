@@ -2,11 +2,10 @@ import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import { getViewerMessageStats } from "./viewer-message-stats.service";
+import { channelExists, getViewerMessageStats } from "./viewer-message-stats.service";
 import { getSingleStringValue } from "../../utils/request-values";
 import { parseStatsDate } from "../../utils/iso-date";
 import { MAX_STATS_RANGE_DAYS } from "../../constants";
-import { channelExists } from "../../services/channel-lookup.service";
 
 // 第 6 輪審查 WZ：日期格式/範圍驗證自 getMessageStats 抽出（純搬移，
 // 檢查順序與錯誤訊息不變）；回錯誤訊息，合法回 null。
@@ -63,8 +62,7 @@ export class ViewerMessageStatsController {
         return sendError(res, 400, "BAD_REQUEST", dateRangeError);
       }
 
-      // JS：頻道不存在回 404，不回 200 假零資料並寫快取
-      // ZT：存在檢查移至 channel-lookup.service，controller 不直查 DB。
+      // JS：頻道不存在回 404，不回 200 假零資料並寫快取（ZX：查詢移 service）
       if (!(await channelExists(channelId))) {
         return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }

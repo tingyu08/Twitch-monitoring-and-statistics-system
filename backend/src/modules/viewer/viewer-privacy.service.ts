@@ -1,8 +1,9 @@
 /**
- * Viewer Privacy Service（WG / ARC-1）
- * 同意設定/接受/暫停收集的「設定＋稽核同 tx」交易，自
- * viewer-privacy.controller 移出。不併入 privacyConsentService：
+ * Viewer Privacy Service（WG / ZX，ARC-1）
+ * 同意設定/接受/暫停收集的「設定＋稽核同 tx」交易與資料統計查詢，
+ * 自 viewer-privacy.controller 移出。不併入 privacyConsentService：
  * 既有測試整支 mock 它，新方法會是 undefined。IP/UA 由 controller 傳入。
+ * exportJob 狀態轉移歸 dataExportService（領域寫入者集中處），不在此。
  */
 
 import { Prisma } from "@prisma/client";
@@ -90,4 +91,58 @@ export async function updateCollectionPausedWithAudit(
       },
     });
   });
+}
+
+export interface ViewerDataSummary {
+  totalMessages: number;
+  totalAggregations: number;
+  channelCount: number;
+  dateRange: {
+    oldest: Date | null;
+    newest: Date | null;
+  };
+}
+
+/**
+ * 資料統計（第 6 輪審查 ZX 自 viewer-privacy.controller 移入）。
+ * 五支查詢維持循序逐字搬移：第一支失敗後面的不發出（短路與連線池
+ * 壓力為現行行為），不改 Promise.all、不加 tx（快照一致性與平行化
+ * 列殘餘）。回傳即 response shape（先例 getViewerMessageStats），
+ * 日期不轉 ISO、|| null 照搬（空資料欄位不可從 JSON 消失）。
+ */
+export async function getViewerDataSummary(viewerId: string): Promise<ViewerDataSummary> {
+  const messageCount = await prisma.viewerChannelMessage.count({
+    where: { viewerId },
+  });
+
+  const aggCount = await prisma.viewerChannelMessageDailyAgg.count({
+    where: { viewerId },
+  });
+
+  const channelCount = await prisma.viewerChannelMessage.groupBy({
+    by: ["channelId"],
+    where: { viewerId },
+  });
+
+  const oldestMessage = await prisma.viewerChannelMessage.findFirst({
+    where: { viewerId },
+    orderBy: { timestamp: "asc" },
+    select: { timestamp: true },
+  });
+
+  const newestMessage = await prisma.viewerChannelMessage.findFirst({
+    where: { viewerId },
+    orderBy: { timestamp: "desc" },
+    select: { timestamp: true },
+  });
+
+  return {
+    totalMessages: messageCount,
+    totalAggregations: aggCount,
+    channelCount: channelCount.length,
+    dateRange: {
+      oldest: oldestMessage?.timestamp || null,
+      newest: newestMessage?.timestamp || null,
+    },
+  };
 }

@@ -813,6 +813,39 @@ export class DataExportService {
   }
 
   /**
+   * 入列失敗（佇列滿或連線錯誤）時把匯出標 failed，不能留 processing
+   * 讓使用者一直等（第 6 輪審查 ZX 自 viewer-privacy.controller 移入，
+   * 寫入逐字不變）。刻意維持 update 而非 updateMany：列被並行刪掉時
+   * 丟 P2025 由呼叫端回 500；也無狀態條件（殘餘：可能蓋掉並行寫入的
+   * expired/completed，入列失敗時 job 停在 processing 直到逾時回收）。
+   * errorMessage 維持 "Queue is full"（連線錯誤亦同，會經
+   * getExportStatus 回給使用者；改文案屬行為變更，列殘餘）。
+   */
+  async markExportJobEnqueueFailed(jobId: string): Promise<void> {
+    await prisma.exportJob.update({
+      where: { id: jobId },
+      data: { status: ExportJobStatus.FAILED, errorMessage: "Queue is full" },
+    });
+  }
+
+  /**
+   * 下載時檔案已遺失：標 expired 並清 downloadPath（ZX 自
+   * viewer-privacy.controller 移入，寫入逐字不變）。updateMany 帶
+   * 擁有者條件，刪帳 tx 並行刪列時 count=0 不丟 P2025；物件參數
+   * 防 jobId/viewerId 兩個 string 傳反（傳反也只會 count=0 靜默）。
+   */
+  async markExportJobFileMissing(input: { jobId: string; viewerId: string }): Promise<void> {
+    await prisma.exportJob.updateMany({
+      where: { id: input.jobId, viewerId: input.viewerId },
+      data: {
+        status: ExportJobStatus.EXPIRED,
+        downloadPath: null,
+        errorMessage: "匯出檔案已遺失，請重新匯出",
+      },
+    });
+  }
+
+  /**
    * 獲取匯出任務狀態
    */
   async getExportJob(jobId: string): Promise<ExportJob | null> {

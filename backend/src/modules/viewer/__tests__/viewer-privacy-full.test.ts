@@ -29,6 +29,9 @@ jest.mock("../../../services/data-export.service", () => ({
     createExportJob: jest.fn(),
     getExportJob: jest.fn(),
     processExportJob: jest.fn(),
+    // ZX：exportJob 狀態轉移移入 dataExportService，prisma 參數鎖在該 service 測試
+    markExportJobEnqueueFailed: jest.fn(),
+    markExportJobFileMissing: jest.fn(),
   },
 }));
 
@@ -439,6 +442,9 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.jobId).toBe("job-1");
+      // ZX：入列成功不得標 failed；add 參數（jobId + 優先級 5）鎖定
+      expect(dataExportQueue.add).toHaveBeenCalledWith({ exportJobId: "job-1" }, 5);
+      expect(dataExportService.markExportJobEnqueueFailed).not.toHaveBeenCalled();
     });
 
     it("returns immediate result when not queued (queued=false)", async () => {
@@ -452,6 +458,9 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).post("/api/viewer/privacy/export");
       expect(res.status).toBe(200);
       expect(res.body.jobId).toBe("job-2");
+      // ZX：queued=false 不入列、不標 failed
+      expect(dataExportQueue.add).not.toHaveBeenCalled();
+      expect(dataExportService.markExportJobEnqueueFailed).not.toHaveBeenCalled();
     });
 
     it("returns 400 when service returns failure", async () => {
@@ -482,10 +491,53 @@ describe("ViewerPrivacyController – full coverage", () => {
         job: { id: "job-3", status: "pending" },
       });
       (dataExportQueue.add as jest.Mock).mockResolvedValue(null);
-      (mockPrisma.exportJob.update as jest.Mock).mockResolvedValue({});
+      (dataExportService.markExportJobEnqueueFailed as jest.Mock).mockResolvedValue(undefined);
 
       const res = await request(app).post("/api/viewer/privacy/export");
       expect(res.status).toBe(503);
+      expect(res.body).toEqual({
+        error: "匯出系統繁忙，請稍後再試",
+        code: "SERVICE_UNAVAILABLE",
+      });
+      expect(dataExportQueue.add).toHaveBeenCalledWith({ exportJobId: "job-3" }, 5);
+      // ZX：controller 精確傳 jobId；prisma where/data 全文鎖在 data-export.service 測試
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledTimes(1);
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith("job-3");
+    });
+
+    // ZX：add throw（連線錯誤）走 catch→null，與佇列滿同樣標 failed 回 503
+    it("returns 503 and marks failed when queue add throws", async () => {
+      (dataExportService.createExportJob as jest.Mock).mockResolvedValue({
+        success: true,
+        queued: true,
+        job: { id: "job-3b", status: "processing" },
+      });
+      const queueError = new Error("redis down");
+      (dataExportQueue.add as jest.Mock).mockRejectedValue(queueError);
+      (dataExportService.markExportJobEnqueueFailed as jest.Mock).mockResolvedValue(undefined);
+
+      const res = await request(app).post("/api/viewer/privacy/export");
+      expect(res.status).toBe(503);
+      expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "匯出任務入列失敗", queueError);
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith("job-3b");
+    });
+
+    // ZX：標 failed 本身失敗（service throw，如列已被刪 P2025）回 500 不是 503；
+    // 只看 500 是假綠（mock 漏方法 TypeError 也 500），故驗 logger 收到同一 error 與 body
+    it("returns 500 when marking the export job failed throws", async () => {
+      (dataExportService.createExportJob as jest.Mock).mockResolvedValue({
+        success: true,
+        queued: true,
+        job: { id: "job-3c", status: "processing" },
+      });
+      (dataExportQueue.add as jest.Mock).mockResolvedValue(null);
+      const markError = new Error("record not found");
+      (dataExportService.markExportJobEnqueueFailed as jest.Mock).mockRejectedValue(markError);
+
+      const res = await request(app).post("/api/viewer/privacy/export");
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: "請求資料匯出失敗", code: "INTERNAL_ERROR" });
+      expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "請求資料匯出失敗:", markError);
     });
 
     it("returns 401 when viewer not found", async () => {
@@ -615,10 +667,52 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).get("/api/viewer/privacy/export/job-nodisk/download");
       expect(res.status).toBe(404);
       // PU：updateMany 帶擁有者條件，刪帳並行刪列不丟 P2025
-      expect(mockPrisma.exportJob.updateMany).toHaveBeenCalledWith({
-        where: { id: "job-nodisk", viewerId: MOCK_VIEWER.id },
-        data: expect.objectContaining({ status: "expired", downloadPath: null }),
+      // ZX：controller 精確傳 {jobId, viewerId}；prisma data 全文鎖在 data-export.service 測試
+      expect(dataExportService.markExportJobFileMissing).toHaveBeenCalledTimes(1);
+      expect(dataExportService.markExportJobFileMissing).toHaveBeenCalledWith({
+        jobId: "job-nodisk",
+        viewerId: MOCK_VIEWER.id,
       });
+      expect(res.body).toEqual({
+        error: "匯出檔案不存在，請重新匯出",
+        code: "NOT_FOUND",
+      });
+    });
+
+    // ZX：標 expired count=0（列已被刪帳並行刪掉，service 正常 resolve）仍回 404
+    it("returns 404 when marking the missing file updates zero rows", async () => {
+      (dataExportService.getExportJob as jest.Mock).mockResolvedValue({
+        id: "job-gone",
+        viewerId: MOCK_VIEWER.id,
+        status: "completed",
+        downloadPath: "/tmp/gone.zip",
+        expiresAt: new Date(Date.now() + 86400000),
+      });
+      (fs.existsSync as jest.Mock).mockReturnValue(false);
+      (dataExportService.markExportJobFileMissing as jest.Mock).mockResolvedValue(undefined);
+
+      const res = await request(app).get("/api/viewer/privacy/export/job-gone/download");
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe("NOT_FOUND");
+    });
+
+    // ZX：標 expired throw 回 500（驗 logger 同一 error 防假綠）
+    it("returns 500 when marking the missing file throws", async () => {
+      (dataExportService.getExportJob as jest.Mock).mockResolvedValue({
+        id: "job-markerr",
+        viewerId: MOCK_VIEWER.id,
+        status: "completed",
+        downloadPath: "/tmp/markerr.zip",
+        expiresAt: new Date(Date.now() + 86400000),
+      });
+      (fs.existsSync as jest.Mock).mockReturnValue(false);
+      const markError = new Error("db down");
+      (dataExportService.markExportJobFileMissing as jest.Mock).mockRejectedValue(markError);
+
+      const res = await request(app).get("/api/viewer/privacy/export/job-markerr/download");
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: "下載匯出檔案失敗", code: "INTERNAL_ERROR" });
+      expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "下載匯出檔案失敗:", markError);
     });
 
     it("returns 500 on service throw", async () => {
@@ -965,6 +1059,8 @@ describe("ViewerPrivacyController – full coverage", () => {
       // The important thing is we reached the download path (not 400/401/404)
       expect(res.status).not.toBe(400);
       expect(res.status).not.toBe(401);
+      // ZX：檔案存在不得標 expired
+      expect(dataExportService.markExportJobFileMissing).not.toHaveBeenCalled();
     });
   });
 
@@ -1032,6 +1128,14 @@ describe("ViewerPrivacyController – full coverage", () => {
   // getDataSummary  GET /privacy/data-summary
   // ============================================================
   describe("GET /api/viewer/privacy/data-summary", () => {
+    // ZX：五支查詢 mockReset，避免 Once/rejected 殘留漏到下一例（clearAllMocks 不清實作）
+    beforeEach(() => {
+      (mockPrisma.viewerChannelMessage.count as jest.Mock).mockReset();
+      (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockReset();
+      (mockPrisma.viewerChannelMessage.groupBy as jest.Mock).mockReset();
+      (mockPrisma.viewerChannelMessage.findFirst as jest.Mock).mockReset();
+    });
+
     it("returns data summary with date range (happy path)", async () => {
       (mockPrisma.viewerChannelMessage.count as jest.Mock).mockResolvedValue(100);
       (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockResolvedValue(10);
@@ -1039,15 +1143,44 @@ describe("ViewerPrivacyController – full coverage", () => {
         { channelId: "c1" },
         { channelId: "c2" },
       ]);
-      const ts = new Date();
-      (mockPrisma.viewerChannelMessage.findFirst as jest.Mock)
-        .mockResolvedValueOnce({ timestamp: ts }) // oldest
-        .mockResolvedValueOnce({ timestamp: ts }); // newest
+      // ZX：oldest/newest 用不同時間且依 orderBy 回值，asc/desc 寫反會紅
+      const oldest = new Date("2025-01-02T03:04:05.000Z");
+      const newest = new Date("2026-06-07T08:09:10.000Z");
+      (mockPrisma.viewerChannelMessage.findFirst as jest.Mock).mockImplementation(
+        async (args: { orderBy: { timestamp: string } }) => ({
+          timestamp: args.orderBy.timestamp === "asc" ? oldest : newest,
+        })
+      );
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(200);
-      expect(res.body.totalMessages).toBe(100);
-      expect(res.body.channelCount).toBe(2);
+      expect(res.body).toEqual({
+        totalMessages: 100,
+        totalAggregations: 10,
+        channelCount: 2,
+        dateRange: { oldest: oldest.toISOString(), newest: newest.toISOString() },
+      });
+      // ZX：五支查詢參數精確鎖定（經真 service；service 測試另鎖短路與 throw）
+      expect(mockPrisma.viewerChannelMessage.count).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+      });
+      expect(mockPrisma.viewerChannelMessageDailyAgg.count).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+      });
+      expect(mockPrisma.viewerChannelMessage.groupBy).toHaveBeenCalledWith({
+        by: ["channelId"],
+        where: { viewerId: MOCK_VIEWER.id },
+      });
+      expect(mockPrisma.viewerChannelMessage.findFirst).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+        orderBy: { timestamp: "asc" },
+        select: { timestamp: true },
+      });
+      expect(mockPrisma.viewerChannelMessage.findFirst).toHaveBeenCalledWith({
+        where: { viewerId: MOCK_VIEWER.id },
+        orderBy: { timestamp: "desc" },
+        select: { timestamp: true },
+      });
     });
 
     it("handles null oldest/newest messages", async () => {
@@ -1058,19 +1191,53 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(200);
-      expect(res.body.dateRange.oldest).toBeNull();
+      // ZX：空資料 dateRange 兩欄仍存在且為 null（|| null 不可漏，OpenAPI required）
+      expect(res.body).toEqual({
+        totalMessages: 0,
+        totalAggregations: 0,
+        channelCount: 0,
+        dateRange: { oldest: null, newest: null },
+      });
     });
 
     it("returns 401 when viewer not found", async () => {
       mockViewerNotFound();
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(401);
+      expect(mockPrisma.viewerChannelMessage.count).not.toHaveBeenCalled();
     });
 
     it("returns 500 on db error", async () => {
-      (mockPrisma.viewerChannelMessage.count as jest.Mock).mockRejectedValue(new Error("fail"));
+      const dbError = new Error("fail");
+      (mockPrisma.viewerChannelMessage.count as jest.Mock).mockRejectedValue(dbError);
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: "獲取資料統計失敗", code: "INTERNAL_ERROR" });
+      expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "獲取資料統計失敗:", dbError);
+    });
+
+    // ZX：五支循序查詢短路——第 n 支失敗，後面的不得發出（Promise.all 化會紅；
+    // invocationCallOrder 證明不了循序）。findFirst 兩支以 Once 區分 asc/desc。
+    it.each([1, 2, 3, 4])("stops issuing later queries when query %i fails", async (failAt) => {
+      const dbError = new Error(`fail-${failAt}`);
+      const msgCount = mockPrisma.viewerChannelMessage.count as jest.Mock;
+      const aggCount = mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock;
+      const groupBy = mockPrisma.viewerChannelMessage.groupBy as jest.Mock;
+      const findFirst = mockPrisma.viewerChannelMessage.findFirst as jest.Mock;
+      msgCount.mockResolvedValue(1);
+      aggCount.mockResolvedValue(1);
+      groupBy.mockResolvedValue([]);
+      findFirst.mockResolvedValue(null);
+      [msgCount, aggCount, groupBy, findFirst][failAt - 1].mockReset().mockRejectedValue(dbError);
+
+      const res = await request(app).get("/api/viewer/privacy/data-summary");
+      expect(res.status).toBe(500);
+      expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "獲取資料統計失敗:", dbError);
+      const issued = [msgCount, aggCount, groupBy, findFirst].map((m) => m.mock.calls.length);
+      // 失敗支被呼叫一次，其後皆 0；findFirst 在 failAt=4 時只發 asc 一支
+      expect(issued.slice(failAt)).toEqual(issued.slice(failAt).map(() => 0));
+      expect(issued[failAt - 1]).toBe(1);
+      if (failAt < 4) expect(findFirst).not.toHaveBeenCalled();
     });
   });
 });

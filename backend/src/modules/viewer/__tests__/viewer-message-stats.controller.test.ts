@@ -23,7 +23,7 @@ jest.mock("../../../utils/logger", () => ({
 import request from "supertest";
 import express from "express";
 import { viewerApiRoutes } from "../viewer.routes";
-import { getViewerMessageStats } from "../viewer-message-stats.service";
+import { channelExists, getViewerMessageStats } from "../viewer-message-stats.service";
 
 const app = express();
 app.use(express.json());
@@ -53,6 +53,8 @@ const mockResult = {
 describe("ViewerMessageStatsController", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // ZX：整支 automock，channelExists 預設回 undefined 會讓成功路徑變 404
+    (channelExists as jest.Mock).mockResolvedValue(true);
   });
 
   describe("GET /:viewerId/channels/:channelId/message-stats", () => {
@@ -95,6 +97,7 @@ describe("ViewerMessageStatsController", () => {
 
       expect(res.status).toBe(403);
       expect(res.body.error).toBe("Forbidden");
+      expect(channelExists).not.toHaveBeenCalled();
       expect(getViewerMessageStats).not.toHaveBeenCalled();
     });
 

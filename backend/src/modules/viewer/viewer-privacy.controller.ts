@@ -6,10 +6,6 @@
  */
 
 import { Request, Response } from "express";
-// ZT 殘餘：本檔尚有 7 處 prisma 直查（exportJob 更新、訊息統計），
-// 非 stats 範圍，待後續批次移 service；新增直查不得靠此 disable 掩蓋。
-// eslint-disable-next-line no-restricted-imports
-import { prisma } from "../../db/prisma";
 import {
   privacyConsentService,
   PRIVACY_COLLECT_FIELDS,
@@ -26,10 +22,10 @@ import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapsho
 import { viewerMessageRepository } from "../../services/viewer-message.repository";
 import * as fs from "fs";
 import * as path from "path";
-import { ExportJobStatus } from "../../types/db-values";
 import { clearMessageData } from "../../services/message-clear.service";
 import {
   acceptAllConsentWithAudit,
+  getViewerDataSummary,
   updateCollectionPausedWithAudit,
   updateConsentWithAudit,
 } from "./viewer-privacy.service";
@@ -191,7 +187,7 @@ export class ViewerPrivacyController {
 
       if (result.queued) {
         // 入列連線錯誤會 throw（與 backlog 滿回 null 區分），
-        // 兩者都要把匯出標 failed，不能留 pending 讓使用者一直等。
+        // 兩者都要把匯出標 failed，不能留 processing 讓使用者一直等。
         const queuedId = await dataExportQueue
           .add({ exportJobId: result.job.id }, 5)
           .catch((error: unknown): null => {
@@ -199,10 +195,7 @@ export class ViewerPrivacyController {
             return null;
           });
         if (!queuedId) {
-          await prisma.exportJob.update({
-            where: { id: result.job.id },
-            data: { status: ExportJobStatus.FAILED, errorMessage: "Queue is full" },
-          });
+          await dataExportService.markExportJobEnqueueFailed(result.job.id);
           sendError(res, 503, "SERVICE_UNAVAILABLE", "匯出系統繁忙，請稍後再試");
           return;
         }
@@ -318,15 +311,8 @@ export class ViewerPrivacyController {
 
       // 檢查檔案是否存在
       if (!fs.existsSync(job.downloadPath)) {
-        // updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500
-        await prisma.exportJob.updateMany({
-          where: { id: job.id, viewerId: viewer.id },
-          data: {
-            status: ExportJobStatus.EXPIRED,
-            downloadPath: null,
-            errorMessage: "匯出檔案已遺失，請重新匯出",
-          },
-        });
+        // updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500（ZX：移 service）
+        await dataExportService.markExportJobFileMissing({ jobId: job.id, viewerId: viewer.id });
         sendError(res, 404, "NOT_FOUND", "匯出檔案不存在，請重新匯出");
         return;
       }
@@ -613,40 +599,8 @@ export class ViewerPrivacyController {
         return;
       }
 
-      const messageCount = await prisma.viewerChannelMessage.count({
-        where: { viewerId: viewer.id },
-      });
-
-      const aggCount = await prisma.viewerChannelMessageDailyAgg.count({
-        where: { viewerId: viewer.id },
-      });
-
-      const channelCount = await prisma.viewerChannelMessage.groupBy({
-        by: ["channelId"],
-        where: { viewerId: viewer.id },
-      });
-
-      const oldestMessage = await prisma.viewerChannelMessage.findFirst({
-        where: { viewerId: viewer.id },
-        orderBy: { timestamp: "asc" },
-        select: { timestamp: true },
-      });
-
-      const newestMessage = await prisma.viewerChannelMessage.findFirst({
-        where: { viewerId: viewer.id },
-        orderBy: { timestamp: "desc" },
-        select: { timestamp: true },
-      });
-
-      res.json({
-        totalMessages: messageCount,
-        totalAggregations: aggCount,
-        channelCount: channelCount.length,
-        dateRange: {
-          oldest: oldestMessage?.timestamp || null,
-          newest: newestMessage?.timestamp || null,
-        },
-      });
+      // ZX：五支循序查詢移入 service，controller 只做 HTTP 層
+      res.json(await getViewerDataSummary(viewer.id));
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取資料統計失敗:", error);
       sendError(res, 500, "INTERNAL_ERROR", "獲取資料統計失敗");

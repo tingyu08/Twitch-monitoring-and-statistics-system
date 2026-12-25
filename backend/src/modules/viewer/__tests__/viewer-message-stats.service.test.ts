@@ -6,6 +6,9 @@ jest.mock("../../../db/prisma", () => ({
     streamSession: {
       findMany: jest.fn(),
     },
+    channel: {
+      findUnique: jest.fn(),
+    },
   },
 }));
 
@@ -21,12 +24,13 @@ jest.mock("../../../utils/logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
 
-import { getViewerMessageStats } from "../viewer-message-stats.service";
+import { channelExists, getViewerMessageStats } from "../viewer-message-stats.service";
 import { prisma as prismaClient } from "../../../db/prisma";
 
 const prisma = prismaClient as unknown as {
   viewerChannelMessageDailyAgg: { findMany: jest.Mock };
   streamSession: { findMany: jest.Mock };
+  channel: { findUnique: jest.Mock };
 };
 
 function makeAgg(
@@ -316,5 +320,35 @@ describe("getViewerMessageStats", () => {
       expect(cacheKey).toContain("channel:channel1");
       expect(cacheKey).toContain("msgstats");
     });
+  });
+});
+
+// ZX：自 controller 移入的存在檢查，查詢逐字鎖定
+describe("channelExists", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("頻道存在回 true，查詢只 select id", async () => {
+    prisma.channel.findUnique.mockResolvedValue({ id: "channel1" });
+
+    await expect(channelExists("channel1")).resolves.toBe(true);
+    expect(prisma.channel.findUnique).toHaveBeenCalledWith({
+      where: { id: "channel1" },
+      select: { id: true },
+    });
+  });
+
+  it("頻道不存在回 false", async () => {
+    prisma.channel.findUnique.mockResolvedValue(null);
+
+    await expect(channelExists("missing")).resolves.toBe(false);
+  });
+
+  it("查詢 throw 原樣傳播（不吞成 false 變 404）", async () => {
+    const dbError = new Error("db down");
+    prisma.channel.findUnique.mockRejectedValue(dbError);
+
+    await expect(channelExists("channel1")).rejects.toBe(dbError);
   });
 });
