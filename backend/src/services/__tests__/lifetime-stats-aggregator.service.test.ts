@@ -518,14 +518,14 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(result).toBeNull();
   });
 
-  it("updatePercentileRankings executes ranking SQL when enough rows", async () => {
-    (prisma.viewerChannelLifetimeStats.count as jest.Mock)
-      .mockResolvedValueOnce(2)
-      .mockResolvedValueOnce(2);
+  // YN：視窗閘門已刪除，呼叫即重算，不先 count 猜頻道有沒有變
+  // （全量跑超過視窗時早期頻道會被靜默略過、重跑也不收斂）。
+  it("updatePercentileRankings executes ranking SQL without a window gate (YN)", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(2);
 
     await service.updatePercentileRankings(channelId);
 
+    expect(prisma.viewerChannelLifetimeStats.count).not.toHaveBeenCalled();
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
     const queryText = sqlArg.strings.join(" ");
@@ -539,7 +539,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(queryText).toContain(
       'target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"'
     );
-    // recentCutoff 只用來判斷要不要重算，不再當 UPDATE 範圍
+    // YN：無視窗 cutoff，SQL 不帶日期參數
     expect(sqlArg.values).not.toContainEqual(expect.any(Date));
     // 第 6 輪審查 BM：同分同名次，PERCENT_RANK 的 ORDER BY 不得帶 id tie-breaker
     expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes")');
@@ -550,9 +550,6 @@ describe("LifetimeStatsAggregatorService", () => {
   // 第 6 輪審查 UZ：全頻道 UPDATE 與 flush 死鎖（40P01）時重跑，不停舊值到隔天
   it("updatePercentileRankings retries the ranking UPDATE on deadlock (UZ)", async () => {
     jest.useRealTimers();
-    (prisma.viewerChannelLifetimeStats.count as jest.Mock)
-      .mockResolvedValueOnce(2)
-      .mockResolvedValueOnce(2);
     const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
     (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(deadlock).mockResolvedValueOnce(2);
 
@@ -561,24 +558,23 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
-  it("updatePercentileRankings skips SQL when less than 2 rows", async () => {
-    (prisma.viewerChannelLifetimeStats.count as jest.Mock)
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(0);
+  // YN：空頻道 UPDATE 影響 0 列即正常返回，不需 count 先行判斷。
+  it("updatePercentileRankings resolves when UPDATE changes 0 rows (YN)", async () => {
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(0);
 
-    await service.updatePercentileRankings(channelId);
+    await expect(service.updatePercentileRankings(channelId)).resolves.toBeUndefined();
 
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
-    expect(prisma.viewerChannelLifetimeStats.count).toHaveBeenCalledTimes(2);
+    expect(prisma.viewerChannelLifetimeStats.count).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
-  it("updatePercentileRankings returns early when no stats rows", async () => {
-    (prisma.viewerChannelLifetimeStats.count as jest.Mock).mockResolvedValueOnce(0);
+  // YN：只剩一層 retry——非暫時性錯誤執行一次就拋，不巢狀重試。
+  it("updatePercentileRankings does not retry non-transient errors (YN)", async () => {
+    (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("syntax error"));
 
-    await service.updatePercentileRankings(channelId);
+    await expect(service.updatePercentileRankings(channelId)).rejects.toThrow("syntax error");
 
-    expect(prisma.viewerChannelLifetimeStats.count).toHaveBeenCalledTimes(1);
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
   it("aggregateStats logs and rethrows when calculateStats fails", async () => {

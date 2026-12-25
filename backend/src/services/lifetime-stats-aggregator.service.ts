@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { readEnv } from "../config/env-schema";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
 import { lockViewerEligible } from "../utils/viewer-eligibility";
@@ -218,10 +217,6 @@ function buildActivityLifetimeStats(
 }
 
 export class LifetimeStatsAggregatorService {
-  private readonly percentileRecomputeWindowHours = Math.max(
-    1,
-    readEnv("LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS")
-  );
   /**
    * 計算並更新特定觀眾在特定頻道的全時段統計
    */
@@ -637,28 +632,15 @@ export class LifetimeStatsAggregatorService {
    * 使用批量 SQL 寫入，降低逐筆 UPDATE 造成的寫入鎖競爭
    */
   public async updatePercentileRankings(channelId: string): Promise<void> {
-    const statsCount = await prisma.viewerChannelLifetimeStats.count({
-      where: { channelId },
-    });
-
-    if (statsCount === 0) return;
-
-    const recentCutoff = new Date(
-      Date.now() - this.percentileRecomputeWindowHours * 60 * 60 * 1000
-    );
-    const recentChangeCount = await prisma.viewerChannelLifetimeStats.count({
-      where: {
-        channelId,
-        updatedAt: {
-          gte: recentCutoff,
-        },
-      },
-    });
-
-    if (recentChangeCount === 0) {
-      return;
-    }
-
+    // YN（YG 殘餘，與 Claude 辯論定案）：刪除「視窗內有列更新才重算」
+    // 閘門。呼叫端（job）只對本輪 aggregate 成功返回的頻道呼叫，本就
+    // 知道哪些頻道變了；閘門用 updatedAt 再猜一次只會猜錯：全量配對
+    // 階段超過視窗（預設 24h）時早期頻道的列全早於 cutoff，排名靜默
+    // 略過且 outcome 仍 completed，重跑也一樣略過、永遠不收斂；收集
+    // 後才刪帳的競態下母體少一列、其餘列 updatedAt 沒動，正該重算卻
+    // 被略過。空頻道 UPDATE 影響 0 列，不需先 count，每頻道少兩次
+    // 查詢，順帶消除 count 未包重試、暫時性失敗要整輪重跑的問題
+    // （只剩下方已包 retry 的冪等 UPDATE，job 層不另包避免巢狀）。
     // 有人變動時整個頻道的排名都可能位移，舊寫法只寫回
     // 近期變動的列（JOIN changed），其他人的百分位會永遠停在舊值。改為全頻道
     // 重算，但只寫值真的有變的列（IS DISTINCT FROM），避免無謂的整表 UPDATE。
@@ -667,7 +649,7 @@ export class LifetimeStatsAggregatorService {
     // 全頻道 UPDATE 的上鎖順序由查詢計畫決定，與依
     // viewerId 排序的訊息/心跳 flush 可能互等死鎖（40P01）；flush 端會
     // 自動重排，本句冪等可重跑，包 retry 避免排名停舊值到隔天。
-    await retryDatabaseOperation(() =>
+    const changedRows = await retryDatabaseOperation(() =>
       prisma.$executeRaw(Prisma.sql`
       WITH base AS (
         SELECT id, "totalWatchTimeMinutes", "totalMessages"
@@ -697,7 +679,7 @@ export class LifetimeStatsAggregatorService {
 
     logger.info(
       "LifetimeStats",
-      `Updated rankings for channel ${channelId} (${recentChangeCount}/${statsCount} recent records)`
+      `Updated rankings for channel ${channelId} (${changedRows} rows changed)`
     );
   }
 }

@@ -480,10 +480,9 @@ const FIELDS = {
   // 呼叫端 Math.max(1, …) 夾下限（0 夾成 1 合法）；要擋的是 NaN 穿透
   // Math.max 讓 slice(0, NaN) 為空、到期刪除一筆都不執行。
   ACCOUNT_DELETION_EXECUTION_CONCURRENCY: strict(numericField(4, { min: 0 }), NON_NEGATIVE_HINT),
-  LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS: strict(
-    numericField(24, { min: 0 }),
-    NON_NEGATIVE_HINT
-  ),
+  // YN：LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS 已隨排名視窗閘門
+  // 一併刪除（見 aggregator updatePercentileRankings）；正式環境殘留
+  // 該變數無害，validateEnv 只檢查已宣告的 key。
   // NaN 會讓多實例 cron 警告靜默失效，嚴格。
   BACKEND_INSTANCE_COUNT: strict(numericField(1, { min: 0 }), NON_NEGATIVE_HINT),
   // bytes 解析："abc"→null 等於無上限、"1m"→1 byte 幾乎全 413（實測），

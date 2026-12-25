@@ -320,7 +320,9 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(byViewer.get(VIEWER_ID)!.messagePercentile).toBeCloseTo(100 / 3);
       expect(byViewer.get("viewer-pct-high")!.messagePercentile).toBeCloseTo(100);
 
-      // 全部列都超過重算視窗（24h）時不重算：手改值後呼叫，百分位停在舊值
+      // YN：視窗閘門已刪除——全部列 updatedAt 都在 2 天前、手改 low
+      // 為 9999 後呼叫照樣重算（全量跑超過視窗時早期頻道不再被靜默
+      // 略過）：low 變最高 100，high 240 退到 2/3。
       await pg.exec(
         `UPDATE viewer_channel_lifetime_stats
           SET "updatedAt" = CURRENT_TIMESTAMP - INTERVAL '2 days',
@@ -335,12 +337,29 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
         [CHANNEL_ID]
       );
       await aggregator.updatePercentileRankings(CHANNEL_ID);
-      const stale = await pg.query<{ watchTimePercentile: number }>(
-        `SELECT "watchTimePercentile" FROM viewer_channel_lifetime_stats
-        WHERE "viewerId" = 'viewer-pct-low' AND "channelId" = $1`,
+      const recomputed = await pg.query<{ viewerId: string; watchTimePercentile: number }>(
+        `SELECT "viewerId", "watchTimePercentile" FROM viewer_channel_lifetime_stats
+        WHERE "channelId" = $1`,
         [CHANNEL_ID]
       );
-      expect(stale[0].watchTimePercentile).toBeCloseTo(0);
+      const recomputedByViewer = new Map(recomputed.map((r) => [r.viewerId, r]));
+      expect(recomputedByViewer.get("viewer-pct-low")!.watchTimePercentile).toBeCloseTo(100);
+      expect(recomputedByViewer.get("viewer-pct-high")!.watchTimePercentile).toBeCloseTo(200 / 3);
+
+      // YN 刪帳競態：母體少一列、其餘列 updatedAt 沒動也要重算
+      // （刪 tie 後 high 240 在 120/240/9999 中為 50）。
+      await pg.exec(
+        `DELETE FROM viewer_channel_lifetime_stats
+        WHERE "viewerId" = 'viewer-pct-tie' AND "channelId" = $1`,
+        [CHANNEL_ID]
+      );
+      await aggregator.updatePercentileRankings(CHANNEL_ID);
+      const afterDelete = await pg.query<{ watchTimePercentile: number }>(
+        `SELECT "watchTimePercentile" FROM viewer_channel_lifetime_stats
+        WHERE "viewerId" = 'viewer-pct-high' AND "channelId" = $1`,
+        [CHANNEL_ID]
+      );
+      expect(afterDelete[0].watchTimePercentile).toBeCloseTo(50);
     });
   });
 

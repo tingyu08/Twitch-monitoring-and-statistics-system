@@ -403,6 +403,19 @@ async function processTargets(
 
 async function runFullUpdate(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
   const targets = new Set<string>();
+  // YN（YG 殘餘量化，與 Claude 辯論定案保留字串 Set）：processedPairs
+  // 跨 flush/跨 daily 與 message 兩來源去重，整輪保留。實測（Node
+  // --expose-gc、50 萬筆）約 325B/配對（雙 UUID 字串 73 字元＋Set
+  // 條目）：10 萬組約 32MB、50 萬組約 155MB、100 萬組約 310MB；
+  // affectedViewers 同樣整輪保留、約 141B/觀眾。配對數隨註冊用戶
+  // 成長（Viewer 列只在登入時建立），不隨聊天室人數；目前量級遠低
+  // 於風險門檻，不改 hash Set（碰撞=靜默略過配對）或 SQL 串流
+  // （效能未驗證）。若未來全量 OOM，腳本以 node
+  // --max-old-space-size=<MB> 加大 heap 重跑（docker exec 與 server
+  // 共用容器記憶體上限）；屆時再做按 viewer 分頁的續跑游標，
+  // 去重只需一頁記憶體。進度 log 的已處理數即 processedPairs 大小，
+  // 不另設門檻 warn（跑到一半看到也無從處置、heap 用盡 Node 直接
+  // abort 不會靜默出錯）。
   const processedPairs = new Set<string>();
   const flushTargets = async (): Promise<void> => {
     if (targets.size === 0 || state.shouldStop()) {

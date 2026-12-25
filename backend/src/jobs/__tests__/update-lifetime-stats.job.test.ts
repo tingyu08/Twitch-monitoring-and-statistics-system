@@ -1693,5 +1693,58 @@ describe("update-lifetime-stats.job", () => {
       expect(v0Attempts).toBe(2);
       expect(queueMock()).not.toHaveBeenCalled();
     });
+
+    // YN（YG 殘餘）：排名 UPDATE 已在 aggregator 內包 retry（UZ），
+    // job 層不另包——巢狀最壞 16 次嘗試/頻道。暫時性排名失敗只
+    // 呼叫一次、以 incomplete 回報（全量 exit 1 重跑、增量擋檢查點）。
+    it.each([true, false])(
+      "does not nest-retry ranking failures at job layer, full=%s (YN)",
+      async (full) => {
+        jest.setSystemTime(START);
+        dailyFindMany().mockResolvedValueOnce(viewerRows(10));
+        rankingMock().mockRejectedValue(
+          Object.assign(new Error("deadlock detected"), { code: "40P01" })
+        );
+
+        const result = await run(full);
+
+        expect(result).toMatchObject({ outcome: "incomplete", pairFailed: 0 });
+        expect(rankingMock()).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    // YN：processedPairs 跨 flush/跨來源去重（此前無覆蓋：flush 測試
+    // 全不重複、去重測試跑增量）。daily 三頁各 2000 觸發 flush
+    // （滿 5000 清空 targets），第 4 頁混入第 1、2 頁已 flush 的
+    // 配對，message 頁混入第 2 頁配對＋1 組新配對；重複組必須取自
+    // 已 flush 區間，否則 targets 自己就去重、測不到 processedPairs。
+    it("deduplicates pairs across flushes and sources in full update (YN)", async () => {
+      jest.setSystemTime(START);
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          id: `r${from + i}`,
+          viewerId: `v${from + i}`,
+          channelId: "ch1",
+        }));
+      dailyFindMany()
+        .mockResolvedValueOnce(page(0, 2000))
+        .mockResolvedValueOnce(page(2000, 2000))
+        .mockResolvedValueOnce(page(4000, 2000))
+        .mockResolvedValueOnce([
+          { id: "dup1", viewerId: "v0", channelId: "ch1" },
+          { id: "dup2", viewerId: "v2500", channelId: "ch1" },
+        ]);
+      messageFindMany().mockResolvedValueOnce([
+        { id: "dup3", viewerId: "v2500", channelId: "ch1" },
+        { id: "new1", viewerId: "v9999", channelId: "ch1" },
+      ]);
+
+      const result = await run(true);
+
+      expect(result).toMatchObject({ outcome: "completed", processed: 6001, pairFailed: 0 });
+      expect(aggregateMock()).toHaveBeenCalledTimes(6001);
+      const aggregatedViewers = aggregateMock().mock.calls.map(([viewerId]) => viewerId);
+      expect(new Set(aggregatedViewers).size).toBe(6001);
+    });
   });
 });
