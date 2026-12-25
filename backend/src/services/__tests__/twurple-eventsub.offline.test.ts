@@ -6,8 +6,14 @@ jest.mock("../../db/prisma", () => ({
     $executeRaw: jest.fn(),
     $transaction: jest.fn(),
     channel: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
-    streamSession: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
-    streamMetric: { aggregate: jest.fn() },
+    streamSession: {
+      findFirst: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
+    streamMetric: { aggregate: jest.fn(), findFirst: jest.fn() },
   },
 }));
 
@@ -80,14 +86,25 @@ const service = twurpleEventSubService as unknown as {
 const db = prisma as unknown as {
   $transaction: jest.Mock;
   channel: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
-  streamSession: { findFirst: jest.Mock; update: jest.Mock; create: jest.Mock };
-  streamMetric: { aggregate: jest.Mock };
+  streamSession: {
+    findFirst: jest.Mock;
+    update: jest.Mock;
+    updateMany: jest.Mock;
+    findUnique: jest.Mock;
+    create: jest.Mock;
+  };
+  streamMetric: { aggregate: jest.Mock; findFirst: jest.Mock };
 };
 
 describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
+    db.channel.findUnique.mockResolvedValue({
+      id: "c1",
+      channelName: "demo",
+      isMonitored: true,
+      currentStreamStartedAt: new Date(Date.now() - 3600 * 1000),
+    });
     db.streamSession.findFirst.mockResolvedValue({
       id: "s1",
       channelId: "c1",
@@ -95,12 +112,15 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
       endedAt: null,
     });
     db.streamSession.update.mockImplementation((args: unknown) => args);
+    // WL：結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
+    db.streamSession.updateMany.mockResolvedValue({ count: 1 });
+    db.streamMetric.findFirst.mockResolvedValue(null);
     db.channel.update.mockImplementation((args: unknown) => args);
     // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
     db.$transaction.mockImplementation((arg: unknown) =>
       typeof arg === "function"
         ? (arg as (tx: unknown) => Promise<unknown>)(db)
-        : Promise.resolve([])
+        : Promise.all(arg as Promise<unknown>[])
     );
     db.channel.updateMany.mockResolvedValue({ count: 1 });
   });
@@ -113,8 +133,8 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
     expect(db.streamMetric.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { streamSessionId: "s1" } })
     );
-    expect(db.streamSession.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
+    expect(db.streamSession.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", endedAt: null },
       data: {
         endedAt: expect.any(Date),
         durationSeconds: expect.any(Number),
@@ -129,8 +149,8 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
 
     await service.handleStreamOffline("t1");
 
-    expect(db.streamSession.update).toHaveBeenCalledTimes(1);
-    expect(db.streamSession.update.mock.calls[0][0].data).not.toHaveProperty("avgViewers");
+    expect(db.streamSession.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.streamSession.updateMany.mock.calls[0][0].data).not.toHaveProperty("avgViewers");
     expect(db.$transaction).toHaveBeenCalledTimes(1);
   });
 });
@@ -139,14 +159,22 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
   beforeEach(() => {
     jest.clearAllMocks();
     resetStreamTransitionTracker();
-    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
+    db.channel.findUnique.mockResolvedValue({
+      id: "c1",
+      channelName: "demo",
+      isMonitored: true,
+      currentStreamStartedAt: new Date(Date.now() - 3600 * 1000),
+    });
     db.streamSession.update.mockImplementation((args: unknown) => args);
+    // WL：結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
+    db.streamSession.updateMany.mockResolvedValue({ count: 1 });
+    db.streamMetric.findFirst.mockResolvedValue(null);
     db.channel.update.mockImplementation((args: unknown) => args);
     // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
     db.$transaction.mockImplementation((arg: unknown) =>
       typeof arg === "function"
         ? (arg as (tx: unknown) => Promise<unknown>)(db)
-        : Promise.resolve([])
+        : Promise.all(arg as Promise<unknown>[])
     );
     db.channel.updateMany.mockResolvedValue({ count: 1 });
     db.streamMetric.aggregate.mockResolvedValue({ _avg: { viewerCount: null } });
@@ -349,7 +377,12 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
     // 沒有 open session、DB 沒變：不清
     (cacheManager.invalidateTag as jest.Mock).mockClear();
-    db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: true });
+    db.channel.findUnique.mockResolvedValue({
+      id: "c1",
+      channelName: "demo",
+      isMonitored: true,
+      currentStreamStartedAt: new Date(Date.now() - 3600 * 1000),
+    });
     db.streamSession.findFirst.mockResolvedValue(null);
     await service.handleStreamOffline("t1");
     expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
@@ -367,5 +400,52 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     await service.handleStreamOffline("t1");
 
     expect(broadcasts("stream.offline")).toHaveLength(1);
+  });
+
+  // 第 6 輪審查 WL（ARC-3）：孤兒場次（channel 目前場次與 session 不符）
+  // 套 lastMetric 上限，中斷數天的時長不灌大
+  it("caps an orphaned session at the last metric (WL)", async () => {
+    const startedAt = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    const lastMetricAt = new Date(startedAt.getTime() + 55 * 60 * 1000);
+    db.channel.findUnique.mockResolvedValue({
+      id: "c1",
+      channelName: "demo",
+      isMonitored: true,
+      currentStreamStartedAt: null,
+    });
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt,
+      endedAt: null,
+    });
+    db.streamMetric.findFirst.mockResolvedValue({ timestamp: lastMetricAt });
+
+    await service.handleStreamOffline("t1");
+
+    expect(db.streamSession.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", endedAt: null },
+      data: { endedAt: lastMetricAt, durationSeconds: 55 * 60 },
+    });
+    expect(broadcasts("stream.offline")[0][1]).toEqual(
+      expect.objectContaining({ durationSeconds: 55 * 60 })
+    );
+  });
+
+  // WL：同場即時 offline 信任事件時刻，metrics 停採也不低估、不查 lastMetric
+  it("trusts the event time for the current stream even if metrics stalled (WL)", async () => {
+    db.streamSession.findFirst.mockResolvedValue({
+      id: "s1",
+      channelId: "c1",
+      startedAt: new Date(Date.now() - 3600 * 1000),
+      endedAt: null,
+    });
+
+    await service.handleStreamOffline("t1");
+
+    expect(db.streamMetric.findFirst).not.toHaveBeenCalled();
+    const data = db.streamSession.updateMany.mock.calls[0][0].data;
+    expect(data.durationSeconds).toBeGreaterThanOrEqual(3595);
+    expect(data.durationSeconds).toBeLessThanOrEqual(3605);
   });
 });

@@ -13,7 +13,7 @@ import { logger } from "../utils/logger";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
-import { computeFinalAvgViewers, finalAvgViewersData } from "../services/stream-session-avg";
+import { endStreamSession, METRIC_SAMPLE_MINUTES } from "../services/stream-session.service";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { readEnv } from "../config/env-schema";
 import { WriteGuardKeys } from "../constants";
@@ -41,8 +41,8 @@ const SAME_STREAM_STARTED_AT_TOLERANCE_MS = 60 * 1000;
 // 超時時間（毫秒）- 優化：增加到 4 分鐘以處理大量頻道（286+）
 const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 
-// 降低 stream_metrics 寫入頻率（預設每 10 分鐘採樣一次）
-const METRIC_SAMPLE_MINUTES = Number(process.env.STREAM_METRIC_SAMPLE_MINUTES || 10);
+// 降低 stream_metrics 寫入頻率（預設每 10 分鐘採樣一次）；
+// METRIC_SAMPLE_MINUTES 與結束場次上限門檻共用 stream-session.service 常數
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const STREAM_STATUS_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "eventsub";
 const STREAM_TRANSITION_GRACE_MS = readEnv("STREAM_TRANSITION_GRACE_MS"); // 同 update-live-status
@@ -862,47 +862,19 @@ export class StreamStatusJob {
     endedAtOverride?: Date,
     channel?: { id: string; streamerId?: string | null }
   ): Promise<void> {
-    // 重開台切分時以新場次 startedAt 結束舊 session；
-    // 不得早於舊 session 的 startedAt（避免負時長）。
-    let endedAt = endedAtOverride
-      ? new Date(Math.max(endedAtOverride.getTime(), activeSession.startedAt.getTime()))
-      : new Date();
-    // 長時間中斷後以最後一筆 metric 為結束，不灌大時長
-    const lastMetric = await prisma.streamMetric.findFirst({
-      where: { streamSessionId: activeSession.id },
-      orderBy: { timestamp: "desc" },
-      select: { timestamp: true },
-    });
-    if (
-      lastMetric &&
-      endedAt.getTime() - lastMetric.timestamp.getTime() >
-        Math.max(30, 3 * METRIC_SAMPLE_MINUTES) * 60 * 1000
-    ) {
-      endedAt = new Date(
-        Math.max(lastMetric.timestamp.getTime(), activeSession.startedAt.getTime())
+    // 結束語意（上限/真平均/條件寫入）集中 stream-session.service（WL）；
+    // 重開台切分以新場次 startedAt 結束舊 session 由 endedAtOverride 傳入。
+    // 閘門不可重入，由呼叫端（此處）持有。
+    const result = await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, () =>
+      endStreamSession({ session: activeSession, endedAtOverride })
+    );
+
+    if (result.ended) {
+      logger.info(
+        "JOB",
+        `下播: Session ${activeSession.id} (${Math.floor(result.durationSeconds / 60)} 分鐘)`
       );
     }
-    const durationSeconds = Math.floor(
-      (endedAt.getTime() - activeSession.startedAt.getTime()) / 1000
-    );
-
-    await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
-      // 直播中 avgViewers 是 EMA 近似，結束時用 metrics 真平均寫回
-      const finalAvg = await computeFinalAvgViewers(activeSession.id);
-      await prisma.streamSession.update({
-        where: { id: activeSession.id },
-        data: {
-          endedAt,
-          durationSeconds,
-          ...finalAvgViewersData(finalAvg),
-        },
-      });
-    });
-
-    logger.info(
-      "JOB",
-      `下播: Session ${activeSession.id} (${Math.floor(durationSeconds / 60)} 分鐘)`
-    );
     if (channel) {
       await this.invalidateSessionCaches(channel.id, channel.streamerId);
     }

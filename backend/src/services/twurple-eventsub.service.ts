@@ -5,7 +5,8 @@
  * 功能：
  * - stream.online: 頻道開台即時通知
  * - stream.offline: 頻道關台即時通知
- * - channel.update: 頻道資訊變更通知
+ * - channel.update: 頻道資訊變更通知（僅 shared/eventsub 模式訂閱；
+ *   預設 job 模式 handler 直接 return，不訂以省 cost quota，WL）
  *
  * 需要配置：
  * - EVENTSUB_SECRET: Webhook 驗證密鑰
@@ -46,7 +47,7 @@ interface StreamSessionResult {
 }
 import { twurpleAuthService } from "./twurple-auth.service";
 import { webSocketGateway } from "./websocket.gateway";
-import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-avg";
+import { endStreamSession } from "./stream-session.service";
 import { prisma } from "../db/prisma";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
@@ -612,6 +613,28 @@ class TwurpleEventSubService {
     const dropTwitch = (
       this.middleware as { _dropTwitchSubscription?: (id: string) => void } | null
     )?._dropTwitchSubscription;
+    // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
+    // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
+    // stop，避免下方遺失比對把它排入 pending 補訂。
+    if (!EVENTSUB_WRITES_SESSION) {
+      for (const [remoteId, remoteSub] of Array.from(remoteById)) {
+        if (!remoteId.startsWith("channel.update.")) continue;
+        const twitchChannelId = remoteId.split(".").pop() ?? "";
+        if (!monitored.has(twitchChannelId)) continue;
+        try {
+          await apiClient.eventSub.deleteSubscription(remoteSub.id);
+          remoteById.delete(remoteId);
+          this.stopSubscriptions(twitchChannelId, new Set(["channel.update"]));
+          dropTwitch?.call(this.middleware, remoteId);
+          logger.info(
+            "TwurpleEventSub",
+            `job 模式刪除既有 channel.update 訂閱：${hashLogId(twitchChannelId)}`
+          );
+        } catch {
+          // 刪除失敗下輪 reconcile 再試，不擋本輪其他比對
+        }
+      }
+    }
     for (const twitchChannelId of monitored) {
       if (!this.subscribedChannels.has(twitchChannelId)) continue;
       const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
@@ -885,6 +908,19 @@ class TwurpleEventSubService {
         : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
       // 無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
       if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
+      // WL（ARC-3）：job 模式 handleChannelUpdate 直接 return，訂
+      // channel.update 純浪費 Twitch cost quota。連 onlyTopics/pending
+      // 補訂一併擋，legacy 殘留不重建無用訂閱；遠端既有訂閱由
+      // detectRemoteMissingSubscriptions 清理。
+      if (!EVENTSUB_WRITES_SESSION) {
+        requestedTopics.delete("channel.update");
+        requestedTopics.delete("channel.update.v2");
+      }
+      // 過濾後為空（如只要求 channel.update）直接 return：落到下方
+      // effectiveTopics 空集合路徑會誤標已訂閱，之後不再補訂核心 topic。
+      if (requestedTopics.size === 0) {
+        return;
+      }
       const aliveTopics = new Set(
         (this.subscriptionObjects.get(twitchChannelId) ?? [])
           .filter((entry) => {
@@ -1183,7 +1219,8 @@ class TwurpleEventSubService {
         updated = result.count > 0;
       } else {
         await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
-          // 使用重試機制找到進行中的 session
+          // 使用重試機制找到進行中的 session；查詢與寫入同在閘門內，
+          // shared 模式下 job 不會同時切到新場（閘門不可重入，service 不取）
           const openSession = await retryDatabaseOperation<StreamSessionResult | null>(() =>
             prisma.streamSession.findFirst({
               where: {
@@ -1198,32 +1235,25 @@ class TwurpleEventSubService {
             return;
           }
 
-          // 計算時長
-          const endedAt = new Date();
-          durationSeconds = Math.floor(
-            (endedAt.getTime() - openSession.startedAt.getTime()) / 1000
+          // 結束語意集中 stream-session.service（WL）。offline 是即時
+          // 事件：channel 目前場次與 session 同場（startedAt 差 60 秒內）
+          // 時信任事件時刻，不因 metrics 停採低估；不符/null 代表孤兒
+          // 場次，套 lastMetric 上限防灌大。endedAt 先固定，重試不漂移；
+          // 前次重試其實已 commit 時 service 回既有值，照常算 updated。
+          const eventAt = new Date();
+          const sameStream =
+            channel.currentStreamStartedAt != null &&
+            Math.abs(channel.currentStreamStartedAt.getTime() - openSession.startedAt.getTime()) <=
+              60_000;
+          const result = await retryDatabaseOperation(() =>
+            endStreamSession({
+              session: openSession,
+              endedAtOverride: eventAt,
+              trustRequestedEndedAt: sameStream,
+              resetChannelLive: true,
+            })
           );
-          // 結束時用 stream_metrics 真平均取代直播中的 EMA 近似
-          const finalAvg = await computeFinalAvgViewers(openSession.id);
-
-          // 使用重試機制更新 session 和頻道狀態（使用 transaction）
-          await retryDatabaseOperation(() =>
-            prisma.$transaction([
-              prisma.streamSession.update({
-                where: { id: openSession.id },
-                data: { endedAt, durationSeconds, ...finalAvgViewersData(finalAvg) },
-              }),
-              prisma.channel.update({
-                where: { id: channel.id },
-                data: {
-                  isLive: false,
-                  currentViewerCount: 0,
-                  currentStreamStartedAt: null,
-                },
-              }),
-            ])
-          );
-
+          durationSeconds = result.durationSeconds;
           updated = true;
         });
       }

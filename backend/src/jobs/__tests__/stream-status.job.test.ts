@@ -359,8 +359,9 @@ describe("StreamStatusJob resilience", () => {
     expect(prisma.streamMetric.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { streamSessionId: "s1" } })
     );
-    expect(prisma.streamSession.update).toHaveBeenCalledWith({
-      where: { id: "s1" },
+    // WL：結束走 stream-session.service 條件寫入 endedAt IS NULL
+    expect(prisma.streamSession.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", endedAt: null },
       data: {
         endedAt: expect.any(Date),
         durationSeconds: expect.any(Number),
@@ -400,7 +401,7 @@ describe("StreamStatusJob resilience", () => {
 
     await job.execute();
 
-    const endCall = (prisma.streamSession.update as jest.Mock).mock.calls.find(
+    const endCall = (prisma.streamSession.updateMany as jest.Mock).mock.calls.find(
       ([arg]) => arg.where.id === "s1" && arg.data.endedAt
     );
     expect(endCall).toBeDefined();
@@ -441,7 +442,7 @@ describe("StreamStatusJob resilience", () => {
       startedAt,
     });
     const endCalls = () =>
-      (prisma.streamSession.update as jest.Mock).mock.calls.filter(
+      (prisma.streamSession.updateMany as jest.Mock).mock.calls.filter(
         ([arg]) => arg.where.id === "s1" && arg.data.endedAt
       );
 
@@ -659,9 +660,9 @@ describe("StreamStatusJob resilience", () => {
 
       const result = await new IsolatedJob().execute();
 
-      const isolatedEndCalls = (isolatedPrisma.streamSession.update as jest.Mock).mock.calls.filter(
-        ([arg]) => arg.data.endedAt
-      );
+      const isolatedEndCalls = (
+        isolatedPrisma.streamSession.updateMany as jest.Mock
+      ).mock.calls.filter(([arg]) => arg.data.endedAt);
       expect(isolatedEndCalls).toHaveLength(0);
       expect(isolatedPrisma.streamSession.create).not.toHaveBeenCalled();
       expect(result).toEqual(

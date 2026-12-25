@@ -581,7 +581,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     const oldOnline = created.find((c) => c.topic === "stream.online")!.sub;
     const oldOffline = created.find((c) => c.topic === "stream.offline")!.sub;
-    expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
+    expect(service.subscriptionObjects.get("b1")).toHaveLength(3); // WL job 模式不訂 channel.update
 
     await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
 
@@ -591,23 +591,63 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       topic: string;
       subscription: Stoppable;
     }>;
-    expect(entries).toHaveLength(4);
+    expect(entries).toHaveLength(3);
     expect(entries.filter((e) => e.topic === "stream.online")).toHaveLength(1);
     expect(entries.some((e) => e.subscription === oldOnline)).toBe(false);
   });
 
-  it("treats a channel.update.v2 revoke as the channel.update object", async () => {
+  // WL（ARC-3）：job 模式不訂 channel.update，連 onlyTopics 明確指定也擋；
+  // 過濾後為空不可誤標已訂閱。v2 revoke 對應物件的測試在 eventsub 模式檔。
+  it("does not subscribe channel.update in job mode (WL)", async () => {
     await service.subscribeToChannel("b1", "b1");
-    const oldUpdate = created.find((c) => c.topic === "channel.update")!.sub;
+    expect(created.map((c) => c.topic)).toEqual([
+      "stream.online",
+      "stream.offline",
+      "channel.cheer",
+    ]);
 
-    await service.subscribeToChannel("b1", undefined, new Set(["channel.update.v2"]));
+    created = [];
+    await service.subscribeToChannel("b2", undefined, new Set(["channel.update.v2"]));
+    expect(created).toHaveLength(0);
+    expect(service.subscribedChannels.has("b2")).toBe(false);
+  });
 
-    expect(oldUpdate.stop).toHaveBeenCalledTimes(1);
-    expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
+  // WL：job 模式 reconcile 主動刪遠端既有 channel.update 訂閱釋放 quota
+  it("deletes remote channel.update subscriptions in job mode (WL)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const deleteSubscription = jest.fn().mockResolvedValue(undefined);
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockResolvedValue([
+            {
+              id: "remote-channel.update.v2",
+              type: "channel.update",
+              status: "enabled",
+              condition: {},
+              _transport: { method: "webhook", callback: `${prefix}channel.update.v2.b1` },
+            },
+          ]),
+        })),
+        deleteSubscription,
+      },
+    };
+    try {
+      await service.reconcileSubscriptions();
+      expect(deleteSubscription).toHaveBeenCalledWith("remote-channel.update.v2");
+      expect(created.map((c) => c.topic)).not.toContain("channel.update");
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
   });
 
   // VG：無 bits:read 授權證據的外部頻道只訂核心 topic，不打必定 403 的
-  // cheer；有 active bits:read token 的頻道維持四個 topic（舊行為）
+  // cheer；有 active bits:read token 的頻道多訂 cheer（WL job 模式不訂 channel.update）
   it("skips cheer for channels without bits:read authorization (VG)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "ext1", channelName: "ext1", streamer: null },
@@ -623,7 +663,6 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created.filter((c) => c.channelId === "ext1").map((c) => c.topic)).toEqual([
       "stream.online",
       "stream.offline",
-      "channel.update",
     ]);
     expect(created.filter((c) => c.channelId === "own1").map((c) => c.topic)).toContain(
       "channel.cheer"

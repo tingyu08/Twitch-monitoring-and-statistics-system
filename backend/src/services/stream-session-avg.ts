@@ -4,7 +4,7 @@
  * 第 6 輪審查 BM：直播中 stream_sessions.avgViewers 以 EMA 近似（避免每輪
  * 聚合 stream_metrics），但 EMA 偏重近期樣本，不是整場平均。session 結束時
  * 改用 stream_metrics 的 AVG(viewerCount) 寫回真平均。所有結束 session 的路徑
- *（stream-status job、EventSub webhook、Twurple EventSub）都要走這裡。
+ * 統一走 stream-session.service（WL），由它呼叫這裡。
  */
 
 import { prisma } from "../db/prisma";
