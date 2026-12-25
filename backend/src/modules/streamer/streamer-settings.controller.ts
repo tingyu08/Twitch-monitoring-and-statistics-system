@@ -2,7 +2,7 @@ import type { Response } from "express";
 import { streamerSettingsService } from "./streamer-settings.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
+import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
 
 // 第 6 輪審查 CP N2：Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
@@ -135,7 +135,7 @@ export class StreamerSettingsController {
       );
       return res.json(updatedTemplate);
     } catch (error) {
-      if (error instanceof Error && error.message.includes("Template not found")) {
+      if (error instanceof NotFoundError) {
         return res.status(404).json({ error: error.message });
       }
       logger.error("StreamerSettings", "Update template error:", error);
@@ -157,7 +157,7 @@ export class StreamerSettingsController {
       await streamerSettingsService.deleteTemplate(streamerId, templateId);
       return res.json({ success: true });
     } catch (error) {
-      if (error instanceof Error && error.message.includes("Template not found")) {
+      if (error instanceof NotFoundError) {
         return res.status(404).json({ error: error.message });
       }
       logger.error("StreamerSettings", "Delete template error:", error);

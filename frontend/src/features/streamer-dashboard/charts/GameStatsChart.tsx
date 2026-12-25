@@ -57,8 +57,11 @@ export function GameStatsChart({
   const displayData = externalData || internalData;
 
   if (isLoading) return <ChartLoading />;
+  // VK（ERR-6）：錯誤不可顯示成「暫無遊戲統計」（那是空資料文案）
   if (error && !externalData)
-    return <ChartError error={t("noGameStats")} onRetry={() => setRetryKey((k) => k + 1)} />;
+    return (
+      <ChartError error={t("gameStatsLoadFailed")} onRetry={() => setRetryKey((k) => k + 1)} />
+    );
   if (displayData.length === 0) return <ChartEmpty description={t("noGameStatsDesc")} />;
 
   // Take top 5

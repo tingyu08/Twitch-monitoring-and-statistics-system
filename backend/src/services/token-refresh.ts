@@ -8,8 +8,8 @@
  * now, and it writes `expiresAt = now + expires_in`.
  *
  * Error semantics (from `TwitchOAuthClient.refreshAccessToken`):
- * - 400/401 from Twitch -> "Refresh token is invalid or expired...": the
- *   refresh token itself is dead, the user must re-authenticate.
+ * - 400/401 from Twitch -> RefreshTokenInvalidError: the refresh token
+ *   itself is dead, the user must re-authenticate.
  * - anything else -> "Failed to refresh access token": transient, the DB
  *   row must be left untouched.
  */
@@ -17,6 +17,7 @@ import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../modules/auth/twitch-oauth.client";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
+import { RefreshTokenInvalidError } from "../utils/errors";
 import {
   revokeRefreshedTokensAfterRowDeleted,
   type TokenOwnerRef,
@@ -25,8 +26,9 @@ import {
 const twitchClient = new TwitchOAuthClient();
 
 /** True when the error means the refresh token itself is dead. */
+// 第 6 輪審查 VK（ERR-5）：以型別判斷，不再比對錯誤文案子字串。
 export function isRefreshTokenInvalidError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("Refresh token is invalid or expired");
+  return error instanceof RefreshTokenInvalidError;
 }
 
 /**

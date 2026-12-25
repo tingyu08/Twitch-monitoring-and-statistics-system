@@ -3,7 +3,7 @@ import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
-import { BadRequestError, TwitchReauthRequiredError } from "../../utils/errors";
+import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../utils/errors";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
 import { twurpleAuthService } from "../../services/twurple-auth.service";
 import { describeTwitchError } from "../../utils/twitch-auth-error";
@@ -331,7 +331,7 @@ export class StreamerSettingsService {
   async updateTemplate(streamerId: string, templateId: string, data: UpdateTemplateDto) {
     const updated = await templateService.update(templateId, streamerId, data);
     if (!updated) {
-      throw new Error("Template not found or permission denied");
+      throw new NotFoundError("Template not found or permission denied", "TEMPLATE_NOT_FOUND");
     }
 
     return updated;
@@ -343,7 +343,7 @@ export class StreamerSettingsService {
   async deleteTemplate(streamerId: string, templateId: string) {
     const deleted = await templateService.delete(templateId, streamerId);
     if (!deleted) {
-      throw new Error("Template not found or permission denied");
+      throw new NotFoundError("Template not found or permission denied", "TEMPLATE_NOT_FOUND");
     }
 
     return true;

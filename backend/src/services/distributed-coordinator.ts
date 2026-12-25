@@ -54,6 +54,9 @@ export class DistributedListenerCoordinator {
   private stopping = false;
   private isStarted = false;
   private lastCleanupAt = 0;
+  // VK（ERR-6）：取鎖 DB 錯誤節流 warn 狀態
+  private lastAcquireLockErrorLogAt = 0;
+  private suppressedAcquireLockErrors = 0;
 
   constructor() {
     this.instanceId = INSTANCE_ID;
@@ -336,7 +339,24 @@ export class DistributedListenerCoordinator {
         RETURNING id
       `;
       return rows.length > 0 ? "acquired" : "held";
-    } catch {
+    } catch (error) {
+      // VK（ERR-6）：取鎖錯誤原本完全無 log，DB 故障時只看到頻道沒被
+      // 監聽卻查不到原因；節流 warn（60 秒最多一則，附抑制筆數）
+      const nowMs = Date.now();
+      if (nowMs - this.lastAcquireLockErrorLogAt >= LOCK_TIMEOUT_MS) {
+        logger.warn(
+          "DistributedCoordinator",
+          `Failed to acquire lock for channel ${channelId}` +
+            (this.suppressedAcquireLockErrors > 0
+              ? ` (${this.suppressedAcquireLockErrors} similar errors suppressed)`
+              : ""),
+          error
+        );
+        this.lastAcquireLockErrorLogAt = nowMs;
+        this.suppressedAcquireLockErrors = 0;
+      } else {
+        this.suppressedAcquireLockErrors++;
+      }
       return "error";
     }
   }

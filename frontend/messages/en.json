@@ -204,6 +204,8 @@
     "subtitle": "Explore your interaction history and achievements on {channel}",
     "yourFootprint": "Your {channel} Footprint",
     "resetLayout": "Reset Layout",
+    "saveLayoutError": "Failed to save layout; it may revert after refresh",
+    "resetLayoutError": "Failed to reset layout, please retry",
     "confirmReset": "Are you sure you want to reset the dashboard layout?",
     "trackingDays": "Tracking Days",
     "hours": "Hours",
@@ -444,6 +446,7 @@
       "templateLimitReached": "Template limit reached (max 50). Delete an existing template first.",
       "templateDeleteSuccess": "Template deleted",
       "templateDeleteError": "Failed to delete template",
+      "templateLoadError": "Failed to load templates",
       "templateLoaded": "Template loaded",
       "deleteTemplateConfirm": "Are you sure you want to delete this template?",
       "noTemplates": "No saved templates"
@@ -597,7 +600,8 @@
       "gameSelection": "Popular Games",
       "totalHours": "Total Hours",
       "noGameStats": "No Game Statistics",
-      "noGameStatsDesc": "No game statistics available for the selected range"
+      "noGameStatsDesc": "No game statistics available for the selected range",
+      "gameStatsLoadFailed": "Failed to load game statistics, please retry"
     },
     "pages": {
       "videos": {

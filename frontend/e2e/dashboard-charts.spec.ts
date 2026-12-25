@@ -278,10 +278,11 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     await authPromise;
     await page.waitForLoadState("networkidle");
 
-    // StreamSummaryCards will show error state
-    // Look for summary section even with error
+    // VK（TEST-3）：不只驗外層容器，要驗錯誤內容真的渲染（alert + 重試鈕）
     const summarySection = page.getByTestId("summary-section");
     await expect(summarySection).toBeVisible({ timeout: 10000 });
+    await expect(summarySection.getByRole("alert")).toBeVisible({ timeout: 10000 });
+    await expect(summarySection.getByRole("button", { name: /重試|Retry/ })).toBeVisible();
   });
 
   test("should show loading state while fetching data", async ({ page }) => {

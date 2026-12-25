@@ -40,6 +40,7 @@ jest.mock("../../utils/logger", () => ({
 
 import { prisma } from "../../db/prisma";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../token-refresh";
+import { RefreshTokenInvalidError } from "../../utils/errors";
 
 const mockRefreshAccessToken = jest.fn();
 
@@ -102,12 +103,14 @@ describe("refreshAndPersistToken (H2)", () => {
 });
 
 describe("isRefreshTokenInvalidError (H2)", () => {
-  it("is true only for the invalid-refresh-token message", () => {
+  it("is true only for RefreshTokenInvalidError, not matching message text (VK)", () => {
+    expect(isRefreshTokenInvalidError(new RefreshTokenInvalidError())).toBe(true);
+    // 同文案的一般 Error 不算：判斷靠型別、不靠子字串
     expect(
       isRefreshTokenInvalidError(
         new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
       )
-    ).toBe(true);
+    ).toBe(false);
     expect(isRefreshTokenInvalidError(new Error("Failed to refresh access token"))).toBe(false);
     expect(isRefreshTokenInvalidError(new Error("socket hang up"))).toBe(false);
     expect(isRefreshTokenInvalidError(null)).toBe(false);

@@ -23,7 +23,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { logger } from "../../../utils/logger";
-import { BadRequestError, TwitchReauthRequiredError } from "../../../utils/errors";
+import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../../utils/errors";
 import { streamerSettingsController } from "../streamer-settings.controller";
 import { streamerSettingsService } from "../streamer-settings.service";
 
@@ -390,7 +390,7 @@ describe("StreamerSettingsController", () => {
 
     it("returns 404 when template is not found", async () => {
       (streamerSettingsService.updateTemplate as jest.Mock).mockRejectedValue(
-        new Error("Template not found or permission denied")
+        new NotFoundError("Template not found or permission denied", "TEMPLATE_NOT_FOUND")
       );
       const req = makeReq({ params: { id: "tpl-404" }, body: { templateName: "Missing" } });
       const res = makeRes();
@@ -444,7 +444,7 @@ describe("StreamerSettingsController", () => {
 
     it("returns 404 when template is not found", async () => {
       (streamerSettingsService.deleteTemplate as jest.Mock).mockRejectedValue(
-        new Error("Template not found or permission denied")
+        new NotFoundError("Template not found or permission denied", "TEMPLATE_NOT_FOUND")
       );
       const req = makeReq({ params: { id: "tpl-404" } });
       const res = makeRes();

@@ -113,9 +113,8 @@ test.describe("跨瀏覽器兼容性測試", () => {
     });
     test("Flexbox 佈局應該正常運作", async ({ page, browserName }) => {
       await page.goto("/");
-      const flexElements = await page.locator('[class*="flex"]').count();
-      console.log(`[${browserName}] 發現 ${flexElements} 個 flex 佈局元素`);
-      expect(flexElements).toBeGreaterThanOrEqual(0);
+      // VK（TEST-3）：恆真斷言改真斷言；poll 等 React 渲染完成
+      await expect.poll(() => page.locator('[class*="flex"]').count()).toBeGreaterThan(0);
     });
 
     test("Grid 佈局應該正常運作", async ({ page, browserName }) => {
@@ -126,18 +125,14 @@ test.describe("跨瀏覽器兼容性測試", () => {
         route.fulfill({ status: 200, body: "{}" })
       );
       await page.goto("/dashboard/streamer");
-      const gridElements = await page.locator('[class*="grid"]').count();
-      console.log(`[${browserName}] 發現 ${gridElements} 個 grid 佈局元素`);
-      expect(gridElements).toBeGreaterThanOrEqual(0);
+      await expect.poll(() => page.locator('[class*="grid"]').count()).toBeGreaterThan(0);
     });
 
     test("動畫效果應該正常運作", async ({ page, browserName }) => {
       await page.goto("/");
-      const animatedElements = await page
-        .locator('[class*="transition"], [class*="animate"]')
-        .count();
-      console.log(`[${browserName}] 發現 ${animatedElements} 個動畫元素`);
-      expect(animatedElements).toBeGreaterThanOrEqual(0);
+      await expect
+        .poll(() => page.locator('[class*="transition"], [class*="animate"]').count())
+        .toBeGreaterThan(0);
     });
   });
 
@@ -161,11 +156,8 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401 }));
       await page.goto("/");
       const clickableElements = page.locator("button, a").first();
-      if ((await clickableElements.count()) > 0) {
-        const isVisible = await clickableElements.isVisible();
-        console.log(`[${browserName}] 可點擊元素存在且可見: ${isVisible}`);
-        expect(isVisible).toBe(true);
-      }
+      await expect(clickableElements).toBeVisible();
+      console.log(`[${browserName}] 可點擊元素存在且可見`);
     });
   });
 
@@ -194,22 +186,20 @@ test.describe("跨瀏覽器兼容性測試", () => {
       );
       await page.goto("/dashboard/streamer");
       await page.waitForLoadState("networkidle");
-      const ariaElements = await page.locator("[aria-label], [aria-labelledby], [role]").count();
-      console.log(`[${browserName}] 發現 ${ariaElements} 個 ARIA 標記元素`);
-      expect(ariaElements).toBeGreaterThanOrEqual(0);
+      await expect
+        .poll(() => page.locator("[aria-label], [aria-labelledby], [role]").count())
+        .toBeGreaterThan(0);
     });
 
     test("圖片應該有 alt 文字", async ({ page, browserName }) => {
       await page.goto("/");
       const images = page.locator("img");
       const imageCount = await images.count();
-      if (imageCount > 0) {
-        for (let i = 0; i < Math.min(imageCount, 5); i++) {
-          const hasAlt = await images.nth(i).getAttribute("alt");
-          console.log(`[${browserName}] 圖片 ${i + 1} alt: ${hasAlt ?? "(無)"}`);
-        }
+      // VK（TEST-3）：每張圖都必須有 alt 屬性（裝飾圖可為空字串），缺 alt 即失敗
+      for (let i = 0; i < imageCount; i++) {
+        expect(await images.nth(i).getAttribute("alt")).not.toBeNull();
       }
-      console.log(`[${browserName}] 發現 ${imageCount} 個圖片`);
+      console.log(`[${browserName}] 發現 ${imageCount} 個圖片，皆有 alt`);
     });
   });
 

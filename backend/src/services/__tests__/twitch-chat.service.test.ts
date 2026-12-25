@@ -43,8 +43,9 @@ jest.mock("../../utils/crypto.utils", () => ({
 // UU：驗證失敗先 refresh 的分支需可控 mock，否則 findUnique 恆 null 只測到舊路徑
 jest.mock("../token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
+  // VK（ERR-5）：照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
-    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+    error instanceof jest.requireActual("../../utils/errors").RefreshTokenInvalidError,
 }));
 
 jest.mock("../../utils/dynamic-import", () => ({
@@ -60,6 +61,7 @@ import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
 import { refreshAndPersistToken } from "../token-refresh";
+import { RefreshTokenInvalidError } from "../../utils/errors";
 import { TimeoutError } from "../../utils/timeout.utils";
 
 // 第 6 輪審查 CI：未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
@@ -2055,7 +2057,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     it("refresh token definitively invalid marks INVALID", async () => {
       (refreshAndPersistToken as jest.Mock).mockRejectedValue(
-        new Error("Refresh token is invalid or expired")
+        new RefreshTokenInvalidError("Refresh token is invalid or expired")
       );
       const { service, fire } = await setup();
       await fire();

@@ -12,6 +12,11 @@ import {
 } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
 import { TimeoutError } from "../../utils/timeout.utils";
+import {
+  SubscriptionLimitExceededError,
+  TwitchPermissionDeniedError,
+  TwitchReauthRequiredError,
+} from "../../utils/errors";
 
 /**
  * 從已驗證的請求中提取 streamerId
@@ -211,7 +216,10 @@ export class RevenueController {
       // 使用 Promise.race 設定超時（Zeabur 免費層有 30 秒限制）
       let timeoutId: NodeJS.Timeout | undefined;
       const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error("SYNC_TIMEOUT")), SYNC_TIMEOUT_MS);
+        timeoutId = setTimeout(
+          () => reject(new TimeoutError("SYNC_TIMEOUT", SYNC_TIMEOUT_MS)),
+          SYNC_TIMEOUT_MS
+        );
       });
 
       const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
@@ -220,7 +228,7 @@ export class RevenueController {
       } catch (error) {
         // 第 6 輪審查 KI：逾時回 504 後背景同步完成時再清一次快取，
         // 避免期間回填的舊值留到 TTL 到期
-        if ((error as Error).message?.startsWith("SYNC_TIMEOUT")) {
+        if (error instanceof TimeoutError) {
           void syncPromise.then(
             () => cacheManager.deleteRevenueCache(streamerId),
             (): void => undefined
@@ -243,9 +251,9 @@ export class RevenueController {
       const err = error as Error;
 
       // 更友善的錯誤訊息
-      // OZ：service 的 SYNC_TIMEOUT 帶後綴說明，精確比對會落到 500
+      // VK（ERR-5）：以型別判斷，不再比對 SYNC_TIMEOUT 等文案子字串。
       // PB：分頁/addUserForToken 的 TimeoutError 同屬同步逾時，回 504
-      if (err instanceof TimeoutError || err.message?.startsWith("SYNC_TIMEOUT")) {
+      if (err instanceof TimeoutError) {
         // 第 5 輪審查 AR：504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
           cacheManager.deleteRevenueCache(getStreamerId(req));
@@ -259,11 +267,7 @@ export class RevenueController {
         });
       }
 
-      if (
-        err.message?.includes("no valid token") ||
-        err.message?.includes("No refresh token") ||
-        err.message?.includes("re-login")
-      ) {
+      if (err instanceof TwitchReauthRequiredError) {
         // 第 6 輪審查 BK N6：Twitch 授權失效不是本站 session 失效，回 401 會讓
         // 前端 fetchWithRefresh 誤以為 app session 過期去刷新 / 登出；改回 403
         // 並帶穩定 code 讓前端辨識。
@@ -274,8 +278,7 @@ export class RevenueController {
         });
       }
 
-      // 第 6 輪審查 TO：service 已把真 403 轉 Permission denied；includes("403") 會誤判含 403 的 Twitch ID
-      if (err.message?.includes("Permission")) {
+      if (err instanceof TwitchPermissionDeniedError) {
         return res.status(403).json({
           error: "Permission denied",
           details:
@@ -283,10 +286,10 @@ export class RevenueController {
         });
       }
 
-      if (err.message?.includes("SUBSCRIPTION_LIMIT_EXCEEDED")) {
+      if (err instanceof SubscriptionLimitExceededError) {
         return res.status(507).json({
           error: "Subscription limit exceeded",
-          details: err.message.replace("SUBSCRIPTION_LIMIT_EXCEEDED: ", ""),
+          details: err.details,
         });
       }
 

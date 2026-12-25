@@ -49,9 +49,61 @@ export class ForbiddenError extends AppError {
  * 與 app session 的 401 區分。
  */
 export class TwitchReauthRequiredError extends ForbiddenError {
-  constructor(message = "Twitch authorization expired. Please re-authenticate.") {
+  // VK（ERR-5）：佇列以 retryable === false 判斷不可重試（見
+  // non-retryable-error.ts）。原本以 NonRetryableError 丟出的路徑傳
+  // false 維持不重試；原本一般 Error 的路徑不傳，行為不變。
+  public readonly retryable?: boolean;
+
+  constructor(
+    message = "Twitch authorization expired. Please re-authenticate.",
+    retryable?: boolean
+  ) {
     super(message, "TWITCH_REAUTH_REQUIRED");
     this.name = "TwitchReauthRequiredError";
+    this.retryable = retryable;
+  }
+}
+
+/**
+ * 403 - Twitch refresh token 本身已失效（400/401），需重新授權。
+ * 第 6 輪審查 VK（ERR-5）：取代以錯誤文案子字串判斷 token 是否已死，
+ * 改文案不再改變行為。訊息維持原文，log 與既有斷言不受影響。
+ */
+export class RefreshTokenInvalidError extends AppError {
+  constructor(message = "Refresh token is invalid or expired. User needs to re-authenticate.") {
+    super(message, 403, "REFRESH_TOKEN_INVALID");
+    this.name = "RefreshTokenInvalidError";
+  }
+}
+
+/**
+ * 403 - 頻道未達 Affiliate/Partner，Twitch 拒絕訂閱資料存取。
+ * 第 6 輪審查 VK（ERR-5）：取代 controller 以 "Permission" 子字串判斷；
+ * retryable=false 維持原本 NonRetryableError 的佇列不重試行為。
+ */
+export class TwitchPermissionDeniedError extends ForbiddenError {
+  public readonly retryable = false;
+
+  constructor(message = "Permission denied - requires Affiliate/Partner status") {
+    super(message, "TWITCH_PERMISSION_DENIED");
+    this.name = "TwitchPermissionDeniedError";
+  }
+}
+
+/**
+ * 507 - 訂閱者數量超過同步上限。
+ * 第 6 輪審查 VK（ERR-5）：取代以 "SUBSCRIPTION_LIMIT_EXCEEDED" 前綴
+ * 子字串判斷；details 供 controller 回應，retryable=false 維持原本
+ * NonRetryableError 的佇列不重試行為。
+ */
+export class SubscriptionLimitExceededError extends AppError {
+  public readonly retryable = false;
+  public readonly details: string;
+
+  constructor(message: string, details?: string) {
+    super(message, 507, "SUBSCRIPTION_LIMIT_EXCEEDED");
+    this.name = "SubscriptionLimitExceededError";
+    this.details = details ?? message.replace("SUBSCRIPTION_LIMIT_EXCEEDED: ", "");
   }
 }
 

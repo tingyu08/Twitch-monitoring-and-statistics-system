@@ -204,6 +204,8 @@
     "subtitle": "探索你在 {channel} 的互動歷程與成就",
     "yourFootprint": "你的 {channel} 足跡",
     "resetLayout": "重置佈局",
+    "saveLayoutError": "佈局儲存失敗，重新整理後可能恢復舊佈局",
+    "resetLayoutError": "重置佈局失敗，請重試",
     "confirmReset": "確定要重置儀表板佈局嗎？",
     "trackingDays": "追蹤天數",
     "hours": "小時",
@@ -435,6 +437,7 @@
       "templateLimitReached": "模板數量已達上限（最多 50 個），請先刪除既有模板。",
       "templateDeleteSuccess": "模板已刪除",
       "templateDeleteError": "刪除模板失敗",
+      "templateLoadError": "載入模板失敗",
       "templateLoaded": "模板已載入",
       "deleteTemplateConfirm": "確定要刪除此模板嗎？",
       "noTemplates": "尚無儲存的模板"
@@ -588,7 +591,8 @@
       "gameSelection": "熱門遊戲",
       "totalHours": "總時數",
       "noGameStats": "暫無遊戲統計",
-      "noGameStatsDesc": "選定範圍內沒有遊戲統計資料"
+      "noGameStatsDesc": "選定範圍內沒有遊戲統計資料",
+      "gameStatsLoadFailed": "遊戲統計載入失敗，請重試"
     },
     "pages": {
       "videos": {

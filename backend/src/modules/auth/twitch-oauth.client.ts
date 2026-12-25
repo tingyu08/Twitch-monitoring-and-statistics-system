@@ -1,6 +1,7 @@
 import axios from "axios";
 import { env } from "../../config/env";
 import { TimeoutError } from "../../utils/timeout.utils";
+import { RefreshTokenInvalidError } from "../../utils/errors";
 
 const OAUTH_REQUEST_TIMEOUT_MS = Number(process.env.TWITCH_OAUTH_TIMEOUT_MS || 20000);
 const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(
@@ -199,11 +200,11 @@ export class TwitchOAuthClient {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
         if (status === 400) {
-          throw new Error("Refresh token is invalid or expired. User needs to re-authenticate.");
+          throw new RefreshTokenInvalidError();
         }
         /* istanbul ignore next - same re-auth path as 400, retained for clarity */
         if (status === 401) {
-          throw new Error("Refresh token is invalid or expired. User needs to re-authenticate.");
+          throw new RefreshTokenInvalidError();
         }
       }
       throw new Error("Failed to refresh access token");

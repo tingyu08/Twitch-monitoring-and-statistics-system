@@ -193,6 +193,18 @@ describe("DistributedListenerCoordinator", () => {
 
       expect(acquired).toBe(false);
       expect(coordinator.getAcquiredChannels()).toEqual([]);
+      // VK（ERR-6）：取鎖錯誤要有節流 warn，不可完全無 log
+      expect(logger.warn).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        expect.stringContaining("Failed to acquire lock for channel alpha"),
+        expect.any(Error)
+      );
+
+      // 60 秒內第二次錯誤被節流抑制，不再 warn
+      (logger.warn as jest.Mock).mockClear();
+      mockedPrisma.$queryRaw.mockRejectedValueOnce(new Error("db timeout again"));
+      await coordinator.tryAcquireChannel("alpha");
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it("handles tryAcquireChannel errors when acquireLock throws", async () => {

@@ -24,6 +24,11 @@ jest.mock("lodash.debounce", () => {
   };
 });
 
+const mockToastError = jest.fn();
+jest.mock("sonner", () => ({
+  toast: { error: (...args: unknown[]) => mockToastError(...args) },
+}));
+
 jest.mock("@/lib/api/dashboard-layout", () => ({
   saveDashboardLayout: jest.fn(),
   resetDashboardLayout: jest.fn(),
@@ -291,7 +296,7 @@ describe("FootprintDashboard", () => {
     expect(mockSaveDashboardLayout).toHaveBeenCalledTimes(1);
   });
 
-  it("logs save failures", async () => {
+  it("logs save failures and toasts (VK ERR-6)", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSaveDashboardLayout.mockRejectedValueOnce(new Error("save failed"));
 
@@ -305,6 +310,9 @@ describe("FootprintDashboard", () => {
 
     await waitFor(() => {
       expect(errorSpy).toHaveBeenCalledWith("Failed to save layout", expect.any(Error));
+    });
+    expect(mockToastError).toHaveBeenCalledWith("footprint.saveLayoutError", {
+      id: "footprint-save-error",
     });
   });
 
@@ -328,6 +336,7 @@ describe("FootprintDashboard", () => {
     await waitFor(() => {
       expect(errorSpy).toHaveBeenCalledWith("Failed to reset layout", expect.any(Error));
     });
+    expect(mockToastError).toHaveBeenCalledWith("footprint.resetLayoutError");
   });
 
   it("flushes pending debounced saves on unmount", () => {

@@ -91,6 +91,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const [showManageTemplatesDialog, setShowManageTemplatesDialog] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
+  // VK（ERR-6）：模板載入失敗不可吞掉假裝沒有模板
+  const [templatesLoadFailed, setTemplatesLoadFailed] = useState(false);
   const [templateActionLoading, setTemplateActionLoading] = useState(false);
 
   // Fetch current settings
@@ -230,16 +232,19 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       const res = await fetchWithRefresh(getApiUrl("/api/streamer/templates"), {
         credentials: "include",
       });
-      if (res.ok) {
-        const data = await res.json();
-        setTemplates(data);
-      }
+      if (!res.ok) throw new Error(`Failed to load templates: ${res.status}`);
+      const data = await res.json();
+      setTemplates(data);
+      setTemplatesLoadFailed(false);
     } catch {
-      // Ignore errors for templates
+      // VK（ERR-6）：失敗要讓使用者知道並可在模板管理裡重試，
+      // 不能靜默顯示「尚無儲存的模板」
+      setTemplatesLoadFailed(true);
+      toast.error(t("templateLoadError"));
     } finally {
       setLoadingTemplates(false);
     }
-  }, []);
+  }, [t]);
 
   // Fetch templates when dialog opens
   useEffect(() => {
@@ -696,6 +701,16 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               {loadingTemplates ? (
                 <div className="flex justify-center py-8">
                   <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+                </div>
+              ) : templatesLoadFailed && templates.length === 0 ? (
+                <div className="text-center py-8" role="alert">
+                  <p className="text-red-400 mb-4">{t("templateLoadError")}</p>
+                  <button
+                    onClick={() => void fetchTemplates()}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
+                  >
+                    {tCommon("retry")}
+                  </button>
                 </div>
               ) : templates.length === 0 ? (
                 <p className="text-center text-gray-500 py-8">{t("noTemplates")}</p>

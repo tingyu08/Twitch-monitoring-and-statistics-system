@@ -504,6 +504,10 @@ describe("StreamSettingsEditor", () => {
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
+    // VK（ERR-6）：模板載入失敗要 toast，不可靜默吞掉
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith("templateLoadError");
+    });
     await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
     await user.type(screen.getByPlaceholderText("gameCategoryPlaceholder"), "xy");
     await waitFor(() => {

@@ -7,7 +7,12 @@ import { logger, redactSecrets } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
-import { NonRetryableError } from "../../utils/non-retryable-error";
+import { isNonRetryableError } from "../../utils/non-retryable-error";
+import {
+  SubscriptionLimitExceededError,
+  TwitchPermissionDeniedError,
+  TwitchReauthRequiredError,
+} from "../../utils/errors";
 import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   REVENUE_SHARE,
@@ -375,7 +380,7 @@ export class RevenueService {
     });
 
     if (!streamer || streamer.twitchTokens.length === 0) {
-      throw new NonRetryableError("Streamer not found or no valid token");
+      throw new TwitchReauthRequiredError("Streamer not found or no valid token", false);
     }
 
     const tokenData = streamer.twitchTokens[0];
@@ -484,7 +489,7 @@ export class RevenueService {
       const refreshToken = tokenData.refreshToken ? decryptToken(tokenData.refreshToken) : null;
 
       if (!refreshToken) {
-        throw new Error("No refresh token available for revenue sync");
+        throw new TwitchReauthRequiredError("No refresh token available for revenue sync");
       }
 
       const authProvider = new RefreshingAuthProvider({
@@ -558,11 +563,13 @@ export class RevenueService {
           apiError.statusCode === 401 ||
           apiError.statusCode === 403
         ) {
-          throw new NonRetryableError(
-            apiError.statusCode === 403
-              ? "Permission denied - requires Affiliate/Partner status"
-              : "Token invalid or missing required scope - please re-login"
-          );
+          // VK（ERR-5）：型別化錯誤取代文案子字串判斷，retryable 維持不重試
+          throw apiError.statusCode === 403
+            ? new TwitchPermissionDeniedError()
+            : new TwitchReauthRequiredError(
+                "Token invalid or missing required scope - please re-login",
+                false
+              );
         }
         if (error instanceof TimeoutError) throw error;
         throw new Error(
@@ -635,7 +642,7 @@ export class RevenueService {
 
           if (result.total >= SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS) {
             logger.error("RevenueService", `訂閱者數量超過 ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS}`);
-            throw new NonRetryableError(
+            throw new SubscriptionLimitExceededError(
               `SUBSCRIPTION_LIMIT_EXCEEDED: Channel has more than ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS} subscribers. Please contact support for enterprise solutions.`
             );
           }
@@ -671,18 +678,21 @@ export class RevenueService {
         // 第 5 輪審查 AR：401 多半是缺 scope 或 token 失效，不要誤報成
         // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
         // 是聊天 bot / follow sync 在用的）。
-        throw new NonRetryableError(
-          apiError.statusCode === 403
-            ? "Permission denied - requires Affiliate/Partner status"
-            : apiError.statusCode === 401
-              ? "Token invalid or missing required scope - please re-login"
-              : "Token refresh failed - please re-login"
-        );
+        throw apiError.statusCode === 403
+          ? new TwitchPermissionDeniedError()
+          : new TwitchReauthRequiredError(
+              apiError.statusCode === 401
+                ? "Token invalid or missing required scope - please re-login"
+                : "Token refresh failed - please re-login",
+              false
+            );
       }
       // RR：其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
       this.twurpleClients.delete(broadcasterId);
       if (error instanceof TimeoutError) throw error;
-      if (error instanceof NonRetryableError) throw error;
+      // VK（ERR-5）：型別化錯誤帶 retryable=false，與 NonRetryableError
+      // 一樣原樣拋出，不可被下方遮罩包裝成一般 Error 而遺失型別
+      if (isNonRetryableError(error)) throw error;
       if (error instanceof Error) {
         throw new Error(redactSecrets(error.message));
       }

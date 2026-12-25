@@ -37,8 +37,9 @@ jest.mock("../../utils/crypto.utils", () => ({
 // 由 token-refresh.test.ts 覆蓋）。isRefreshTokenInvalidError 照真的邏輯寫。
 jest.mock("../token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
+  // VK（ERR-5）：照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
-    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+    error instanceof jest.requireActual("../../utils/errors").RefreshTokenInvalidError,
 }));
 
 import axios from "axios";
@@ -47,6 +48,7 @@ import { logger } from "../../utils/logger";
 import { decryptToken } from "../../utils/crypto.utils";
 import { tokenValidationService, TokenStatus } from "../token-validation.service";
 import { refreshAndPersistToken } from "../token-refresh";
+import { RefreshTokenInvalidError } from "../../utils/errors";
 
 const mockedRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
 
@@ -419,9 +421,7 @@ describe("validateAndUpdateToken", () => {
       status: 401,
       data: { message: "Invalid access token" },
     });
-    mockedRefreshAndPersistToken.mockRejectedValue(
-      new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
-    );
+    mockedRefreshAndPersistToken.mockRejectedValue(new RefreshTokenInvalidError());
     mockedUpdate.mockResolvedValue({});
 
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
@@ -1007,9 +1007,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     ]);
     mockedRefreshAndPersistToken
       .mockResolvedValueOnce({ accessToken: "new-a1", expiresIn: 14400 })
-      .mockRejectedValueOnce(
-        new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
-      )
+      .mockRejectedValueOnce(new RefreshTokenInvalidError())
       .mockRejectedValueOnce(new Error("Failed to refresh access token"));
 
     const result = await tokenValidationService.recoverInvalidTokensWithRefresh();

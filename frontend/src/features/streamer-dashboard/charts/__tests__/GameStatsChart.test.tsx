@@ -106,6 +106,10 @@ describe("GameStatsChart", () => {
     await waitFor(() => {
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
     });
+    // VK（ERR-6）：錯誤顯示載入失敗文案，不是「暫無遊戲統計」
+    expect(screen.getByText("gameStatsLoadFailed")).toBeInTheDocument();
+    expect(screen.queryByText("noGameStats")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "retry" }));
 

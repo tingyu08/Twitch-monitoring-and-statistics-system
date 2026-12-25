@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 // RK：v2 預設匯出不認 v1 props，legacy 才相容 isDraggable 等
 import GridLayout, { Layout } from "react-grid-layout/legacy";
@@ -228,9 +229,12 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
           await saveDashboardLayout(channelId, cleanLayout);
         } catch (err) {
           console.error("Failed to save layout", err);
+          // VK（ERR-6）：只有 console 使用者看不到，補 toast；
+          // 固定 id 讓 sonner 合併連續失敗，不洗版
+          toast.error(t("footprint.saveLayoutError"), { id: "footprint-save-error" });
         }
       }, 2000),
-    [channelId]
+    [channelId, t]
   );
 
   // Cancel debounce on unmount
@@ -277,6 +281,8 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         setLayout(DEFAULT_LAYOUT);
       } catch (err) {
         console.error("Failed to reset layout", err);
+        // VK（ERR-6）：重置失敗補 toast，不要讓使用者以為已重置
+        toast.error(t("footprint.resetLayoutError"));
       }
     }
   };

@@ -437,11 +437,13 @@ describe("RevenueController", () => {
       );
     });
 
-    // 第 6 輪審查 OZ：service 的 SYNC_TIMEOUT 帶後綴也要回 504
-    it("returns 504 when service throws SYNC_TIMEOUT with suffix (OZ)", async () => {
+    // 第 6 輪審查 VK（ERR-5）：service 逾時丟 TimeoutError（訊息帶後綴）也要回 504
+    it("returns 504 when service throws TimeoutError with SYNC_TIMEOUT message", async () => {
+      const { TimeoutError } = await import("../../../utils/timeout.utils");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error(
-          "SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved 100 subscriptions before timeout."
+        new TimeoutError(
+          "SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved 100 subscriptions before timeout.",
+          60000
         )
       );
       const req = makeReq();
@@ -521,8 +523,9 @@ describe("RevenueController", () => {
 
     // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
     it("returns 403 TWITCH_REAUTH_REQUIRED when token is invalid", async () => {
+      const { TwitchReauthRequiredError } = await import("../../../utils/errors");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("no valid token")
+        new TwitchReauthRequiredError("Streamer not found or no valid token", false)
       );
 
       const req = makeReq();
@@ -550,8 +553,9 @@ describe("RevenueController", () => {
     });
 
     it("returns 403 when permission is denied", async () => {
+      const { TwitchPermissionDeniedError } = await import("../../../utils/errors");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("Permission denied: missing scope")
+        new TwitchPermissionDeniedError()
       );
 
       const req = makeReq();
@@ -565,8 +569,9 @@ describe("RevenueController", () => {
     });
 
     it("returns 507 for subscription limit errors", async () => {
+      const { SubscriptionLimitExceededError } = await import("../../../utils/errors");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("SUBSCRIPTION_LIMIT_EXCEEDED: hard limit")
+        new SubscriptionLimitExceededError("SUBSCRIPTION_LIMIT_EXCEEDED: hard limit")
       );
 
       const req = makeReq();

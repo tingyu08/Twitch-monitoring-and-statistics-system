@@ -15,8 +15,9 @@ jest.mock("../../../db/prisma", () => ({
 // twurpleAuthService 的 app provider。兩個都在此 mock。
 jest.mock("../../../services/token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
+  // VK（ERR-5）：照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
-    error instanceof Error && error.message.includes("Refresh token is invalid or expired"),
+    error instanceof jest.requireActual("../../../utils/errors").RefreshTokenInvalidError,
 }));
 
 jest.mock("../../../services/twurple-auth.service", () => ({
@@ -59,7 +60,11 @@ import { decryptToken } from "../../../utils/crypto.utils";
 import { refreshAndPersistToken } from "../../../services/token-refresh";
 import { twurpleAuthService } from "../../../services/twurple-auth.service";
 import { logger } from "../../../utils/logger";
-import { BadRequestError, TwitchReauthRequiredError } from "../../../utils/errors";
+import {
+  BadRequestError,
+  RefreshTokenInvalidError,
+  TwitchReauthRequiredError,
+} from "../../../utils/errors";
 import { StreamerSettingsService } from "../streamer-settings.service";
 import { templateService } from "../template.service";
 
@@ -304,9 +309,7 @@ describe("StreamerSettingsService", () => {
 
     it("marks token INVALID with failureCount=MAX when the refresh token is dead (H2)", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
-      mockRefreshAndPersistToken.mockRejectedValue(
-        new Error("Refresh token is invalid or expired. User needs to re-authenticate.")
-      );
+      mockRefreshAndPersistToken.mockRejectedValue(new RefreshTokenInvalidError());
 
       const promise = service.getChannelInfo("streamer-1");
       await expect(promise).rejects.toThrow(

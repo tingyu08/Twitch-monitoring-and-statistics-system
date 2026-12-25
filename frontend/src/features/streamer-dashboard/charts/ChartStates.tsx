@@ -29,7 +29,7 @@ interface ChartErrorProps {
 export function ChartError({ error, onRetry }: ChartErrorProps) {
   const t = useTranslations("streamer.charts.states");
   return (
-    <div className="flex flex-col items-center justify-center h-[300px] px-4">
+    <div className="flex flex-col items-center justify-center h-[300px] px-4" role="alert">
       <div className="text-5xl mb-4">⚠️</div>
       <p className="text-base sm:text-lg font-medium text-red-400 mb-2">{t("errorTitle")}</p>
       <p className="text-xs sm:text-sm text-gray-400 text-center mb-4">{error}</p>

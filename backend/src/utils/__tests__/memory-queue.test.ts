@@ -318,56 +318,72 @@ describe("MemoryQueue basic operations", () => {
 
   // 第 6 輪審查 BQ：processor 收到 retries/maxRetries，呼叫端據此判斷最後一次嘗試。
   it("passes the retry count to the processor on each attempt", async () => {
-    const queue = new MemoryQueue<string>({
-      concurrency: 1,
-      maxQueueSize: 10,
-      maxRetries: 2,
-      retryDelayMs: 5,
-    });
+    // VK（TEST-3）：fake timers 取代真實輪詢等待，重試次數精確比對
+    jest.useFakeTimers();
+    try {
+      const queue = new MemoryQueue<string>({
+        concurrency: 1,
+        maxQueueSize: 10,
+        maxRetries: 2,
+        retryDelayMs: 5,
+      });
 
-    const contexts: Array<{ retries: number; maxRetries: number }> = [];
-    queue.process(async (_data, context) => {
-      contexts.push({ ...context });
-      throw new Error("processing error");
-    });
+      const contexts: Array<{ retries: number; maxRetries: number }> = [];
+      queue.process(async (_data, context) => {
+        contexts.push({ ...context });
+        throw new Error("processing error");
+      });
 
-    queue.add("failing-job");
+      queue.add("failing-job");
+      // 退避 5ms、10ms；推進足夠虛擬時間跑完 3 次嘗試
+      await jest.advanceTimersByTimeAsync(100);
 
-    const deadline = Date.now() + 2000;
-    while (contexts.length < 3 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(contexts).toEqual([
+        { retries: 0, maxRetries: 2 },
+        { retries: 1, maxRetries: 2 },
+        { retries: 2, maxRetries: 2 },
+      ]);
+    } finally {
+      jest.useRealTimers();
     }
-
-    expect(contexts).toEqual([
-      { retries: 0, maxRetries: 2 },
-      { retries: 1, maxRetries: 2 },
-      { retries: 2, maxRetries: 2 },
-    ]);
   });
 
   it("should respect concurrency limit", async () => {
-    const queue = new MemoryQueue<string>({
-      concurrency: 2,
-      maxQueueSize: 20,
-      maxRetries: 0,
-    });
+    // VK（TEST-3）：fake timers 取代真實等 200ms；6 個 job、每批 2 個、
+    // 每個 30ms，虛擬時間 90ms 後應全部完成且同時執行數恰為上限 2
+    jest.useFakeTimers();
+    try {
+      const queue = new MemoryQueue<string>({
+        concurrency: 2,
+        maxQueueSize: 20,
+        maxRetries: 0,
+      });
 
-    let concurrent = 0;
-    let maxConcurrent = 0;
+      let concurrent = 0;
+      let maxConcurrent = 0;
+      let completed = 0;
 
-    queue.process(async () => {
-      concurrent++;
-      maxConcurrent = Math.max(maxConcurrent, concurrent);
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      concurrent--;
-    });
+      queue.process(async () => {
+        concurrent++;
+        maxConcurrent = Math.max(maxConcurrent, concurrent);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        concurrent--;
+        completed++;
+      });
 
-    for (let i = 0; i < 6; i++) {
-      queue.add(`job${i}`);
+      for (let i = 0; i < 6; i++) {
+        queue.add(`job${i}`);
+      }
+
+      await jest.advanceTimersByTimeAsync(89);
+      expect(completed).toBeLessThan(6);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(completed).toBe(6);
+      expect(maxConcurrent).toBe(2);
+      expect(queue.getStatus().processing).toBe(0);
+    } finally {
+      jest.useRealTimers();
     }
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(maxConcurrent).toBeLessThanOrEqual(2);
   });
 
   it("should insert higher priority jobs before lower priority ones", () => {
