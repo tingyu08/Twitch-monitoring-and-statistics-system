@@ -25,23 +25,13 @@
 | `@twurple/chat` | Twitch 聊天室監聽       |
 | `@twurple/eventsub-http` | EventSub Webhook（EventSubMiddleware） |
 
-### 輔助服務：DecAPI
-
-**DecAPI** (decapi.me) 僅用於特定功能：
-
-| 功能              | 為什麼使用 DecAPI？                        |
-| ----------------- | ------------------------------------------ |
-| `getFollowage()`  | 查詢追蹤時長，無需額外 OAuth scope         |
-| `getAccountAge()` | 回傳人類可讀格式（如 "2 years, 3 months"） |
-
 ### 通用 HTTP：Axios
 
 **Axios** 用於非 Twitch 的 HTTP 請求：
 
 | 用途        | 說明                           |
 | ----------- | ------------------------------ |
-| DecAPI 呼叫 | 呼叫 decapi.me 服務            |
-| 第三方整合  | Discord、Streamlabs 等未來需求 |
+| Twitch OAuth／token 驗證 | `twitch-oauth.client.ts`、`token-validation.service.ts` 的直接 HTTP 呼叫 |
 
 ---
 
@@ -61,7 +51,6 @@
    │      │
    │      └── 否 → 使用 Axios ✅
    │              • 第三方 API
-   │              • DecAPI
    │              • 其他 HTTP 請求
 ```
 
@@ -71,7 +60,6 @@
 | ------------- | ---------------------- | ---------------- |
 | 獲取用戶資訊  | `@twurple/api`         | Twitch Helix API |
 | 監聽聊天訊息  | `@twurple/chat`        | Twitch IRC       |
-| 查詢追蹤時長  | `DecAPI`               | 無需額外權限     |
 | 整合 Discord  | `Axios`                | 非 Twitch API    |
 | EventSub 訂閱 | `@twurple/eventsub-http` | Twitch 事件      |
 
@@ -85,8 +73,7 @@ backend/src/services/
 ├── twitch-helix.service.ts      # Helix API (使用 @twurple/api)
 ├── twitch-chat.service.ts       # 聊天監聽 (使用 @twurple/chat)
 ├── twurple-eventsub.service.ts  # EventSub Webhook (使用 @twurple/eventsub-http)
-├── unified-twitch.service.ts    # 統一服務層
-└── decapi.service.ts            # DecAPI 獨特功能
+└── unified-twitch.service.ts    # 統一服務層
 ```
 
 ### 服務職責
@@ -98,7 +85,6 @@ backend/src/services/
 | `twitch-chat.service.ts`    | 聊天室連接、訊息監聽、事件處理 |
 | `twurple-eventsub.service.ts` | EventSub 訂閱與 webhook 事件處理 |
 | `unified-twitch.service.ts` | 整合所有服務，提供高階 API     |
-| `decapi.service.ts`         | followage、accountAge          |
 
 ---
 

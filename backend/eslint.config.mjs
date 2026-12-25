@@ -30,7 +30,8 @@ export default [
     },
     rules: {
       ...tseslint.configs.recommended.rules,
-      "@typescript-eslint/no-explicit-any": "warn",
+      // 第 6 輪審查 VJ（TYP-3）：正式碼不准 any（測試檔在下方豁免）
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         {
@@ -39,6 +40,11 @@ export default [
         },
       ],
       "@typescript-eslint/no-non-null-assertion": "warn",
+      // 第 6 輪審查 VJ（QUA-6）：複雜度與函式長度門檻。既有超標檔案列在
+      // 下方豁免清單（修好就從清單移除）；新檔案/新函式必須合規，
+      // 且 lint 以 --max-warnings 鎖住現有 warning 總數不准再漲。
+      complexity: ["warn", 20],
+      "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
       // 第 6 輪審查 DP：info/warn/error log 不得帶使用者識別碼明文（GDPR：刪帳清不到 log）。
       // 只記事件、降為 debug，或用 utils/log-hash 的 hashLogId() 包起來。
       // 第 6 輪審查 DT：一併禁止 displayName/userName/username（一般登入使用者的顯示名稱）。
@@ -82,6 +88,44 @@ export default [
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
+      complexity: "off",
+      "max-lines-per-function": "off",
+    },
+  },
+  {
+    // 第 6 輪審查 VJ（QUA-6）：complexity>20 或函式>150 行的既有檔案豁免清單
+    // （2026-12-25 量測共 25 檔 44 處）。拆分修好後必須把該檔從清單移除，
+    // 不可新增豁免；清單外的新程式碼一律受門檻約束。
+    files: [
+      "src/jobs/stream-status.job.ts",
+      "src/jobs/sync-user-follows.job.ts",
+      "src/jobs/sync-videos.job.ts",
+      "src/jobs/update-lifetime-stats.job.ts",
+      "src/jobs/update-live-status.job.ts",
+      "src/modules/auth/auth.controller.ts",
+      "src/modules/auth/auth.routes.ts",
+      "src/modules/auth/auth.service.ts",
+      "src/modules/extension/extension.controller.ts",
+      "src/modules/streamer/revenue.controller.ts",
+      "src/modules/streamer/revenue.service.ts",
+      "src/modules/viewer/viewer-message-stats.controller.ts",
+      "src/modules/viewer/viewer-message-stats.service.ts",
+      "src/modules/viewer/viewer.controller.ts",
+      "src/modules/viewer/viewer.service.ts",
+      "src/services/account-deletion.service.ts",
+      "src/services/chat-listener-manager.ts",
+      "src/services/distributed-coordinator.ts",
+      "src/services/follow-sync.service.ts",
+      "src/services/lifetime-stats-aggregator.service.ts",
+      "src/services/twitch-chat.service.ts",
+      "src/services/twitch-token-revocation.ts",
+      "src/services/twurple-eventsub.service.ts",
+      "src/services/watch-time.service.ts",
+      "src/utils/cache-manager.ts",
+    ],
+    rules: {
+      complexity: "off",
+      "max-lines-per-function": "off",
     },
   },
   {

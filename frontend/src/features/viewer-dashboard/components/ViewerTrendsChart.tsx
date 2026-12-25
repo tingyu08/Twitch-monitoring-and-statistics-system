@@ -87,18 +87,19 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
     }
   };
 
-  const handleChartClick = (e: any) => {
+  const handleChartClick = (e: unknown) => {
     // RK：recharts 3 無 activePayload，改用 activeTooltipIndex
-    const rawIdx = e?.activeTooltipIndex;
+    const rawIdx = (e as { activeTooltipIndex?: unknown } | null)?.activeTooltipIndex;
     if (rawIdx === null || rawIdx === undefined) return;
     const idx = Number(rawIdx);
     if (!Number.isInteger(idx) || !dailyData[idx]) return;
     handleDaySelect(dailyData[idx]);
   };
 
-  const handleDotClick = (_e: any, payload: any) => {
-    if (payload?.payload) {
-      handleDaySelect(payload.payload as DailyViewerTrendPoint);
+  const handleDotClick = (_e: unknown, payload: unknown) => {
+    const point = (payload as { payload?: DailyViewerTrendPoint } | null)?.payload;
+    if (point) {
+      handleDaySelect(point);
     }
   };
 

@@ -4,7 +4,6 @@
  * 統一封裝所有 Twitch 相關服務（使用 Twurple）：
  * - @twurple/chat (聊天監聽)
  * - @twurple/api (Helix API)
- * - DecAPI (快速查詢)
  *
  * 提供高階 API 給業務層使用
  */
@@ -12,8 +11,6 @@
 import { twurpleChatService } from "./twitch-chat.service";
 import { twurpleHelixService } from "./twitch-helix.service";
 import type { TwitchChannelSnapshot } from "./twitch-helix.service";
-import { decApiService } from "./decapi.service";
-import { twurpleAuthService } from "./twurple-auth.service";
 import { autoJoinLiveChannelsJob } from "../jobs/auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 
@@ -29,18 +26,6 @@ export interface ChannelInfo {
   streamTitle?: string;
   viewerCount?: number;
   followerCount: number;
-}
-
-export interface UserFollowInfo {
-  isFollowing: boolean;
-  followedAt?: string;
-  followDuration?: string;
-}
-
-export interface ViewerChannelRelation {
-  channel: ChannelInfo;
-  followInfo: UserFollowInfo;
-  viewerAccountAge?: string;
 }
 
 // ========== 服務實作 ==========
@@ -337,53 +322,6 @@ export class UnifiedTwitchService {
     return results;
   }
 
-  // ========== 追蹤資訊 ==========
-
-  /**
-   * 獲取用戶對頻道的追蹤資訊
-   */
-  async getUserFollowInfo(channelLogin: string, userLogin: string): Promise<UserFollowInfo> {
-    try {
-      const followage = await decApiService.getFollowage(channelLogin, userLogin);
-      return {
-        isFollowing: followage.isFollowing,
-        followedAt: followage.followedAt,
-        followDuration: followage.duration,
-      };
-    } catch (error) {
-      // 第 6 輪審查 CU：不記錄觀眾 login（個資），只留頻道
-      logger.error("Twitch Service", `獲取追蹤資訊失敗: channel=${channelLogin}`, error);
-      return { isFollowing: false };
-    }
-  }
-
-  /**
-   * 獲取觀眾與頻道的完整關係資訊
-   */
-  async getViewerChannelRelation(
-    channelLogin: string,
-    viewerLogin: string
-  ): Promise<ViewerChannelRelation | null> {
-    try {
-      const [channel, followInfo, accountAge] = await Promise.all([
-        this.getChannelInfo(channelLogin),
-        this.getUserFollowInfo(channelLogin, viewerLogin),
-        decApiService.getAccountAge(viewerLogin),
-      ]);
-
-      if (!channel) return null;
-
-      return {
-        channel,
-        followInfo,
-        viewerAccountAge: accountAge?.age,
-      };
-    } catch (error) {
-      logger.error("Twitch Service", `獲取觀眾頻道關係失敗`, error);
-      return null;
-    }
-  }
-
   // ========== 直播狀態 ==========
 
   /**
@@ -393,20 +331,6 @@ export class UnifiedTwitchService {
    */
   async getStreamsByUserIdsStrict(userIds: string[]) {
     return twurpleHelixService.getStreamsByUserIdsStrict(userIds);
-  }
-
-  // ========== 服務狀態 ==========
-
-  /**
-   * 獲取所有服務的狀態
-   */
-  getServicesStatus() {
-    return {
-      chat: twurpleChatService.getStatus(),
-      helix: twurpleHelixService.getStatus(),
-      auth: twurpleAuthService.getStatus(),
-      decapi: decApiService.getCacheStats(),
-    };
   }
 }
 

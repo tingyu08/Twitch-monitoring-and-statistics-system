@@ -9,7 +9,6 @@
 
 import { prisma } from "../db/prisma";
 import axios from "axios";
-import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
@@ -468,41 +467,6 @@ class TokenValidationService {
     logger.info("Token Validation", `Token ${tokenId} marked as ${status}`, {
       reason,
     });
-  }
-
-  /**
-   * 通過 Twitch User ID 標記 Token 狀態
-   */
-  async markTokenStatusByTwitchUserId(
-    twitchUserId: string,
-    ownerType: "streamer" | "viewer",
-    status: TokenStatusType,
-    reason?: string
-  ): Promise<void> {
-    const whereClause =
-      ownerType === "streamer"
-        ? {
-            ownerType: "streamer",
-            streamer: { twitchUserId },
-          }
-        : {
-            ownerType: "viewer",
-            viewer: { twitchUserId },
-          };
-
-    const token = await prisma.twitchToken.findFirst({
-      where: whereClause,
-    });
-
-    if (token) {
-      await this.markTokenStatus(token.id, status, reason);
-    } else {
-      // 第 6 輪審查 DP：關聯改用 hashLogId 短 hash，不記 twitchUserId 明文
-      logger.warn(
-        "Token Validation",
-        `No token found for ${ownerType} (user=${hashLogId(twitchUserId)})`
-      );
-    }
   }
 
   /**

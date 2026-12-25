@@ -54,8 +54,7 @@ export const validateRequest =
 
       // 驗證 params
       if (schema.params) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        req.params = (await schema.params.parseAsync(req.params)) as any;
+        req.params = (await schema.params.parseAsync(req.params)) as typeof req.params;
       }
 
       next();

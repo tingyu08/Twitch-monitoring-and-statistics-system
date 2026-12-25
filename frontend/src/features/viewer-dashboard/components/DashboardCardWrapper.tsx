@@ -1,5 +1,6 @@
 import React, { ReactNode } from "react";
 import { cn } from "@/lib/utils/cn";
+import type { DashboardLayoutItem } from "@/lib/api/dashboard-layout";
 
 interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
@@ -10,7 +11,7 @@ interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement>
   onMouseDown?: React.MouseEventHandler;
   onMouseUp?: React.MouseEventHandler;
   onTouchEnd?: React.TouchEventHandler;
-  "data-grid"?: any; // RGL uses this
+  "data-grid"?: DashboardLayoutItem; // RGL uses this
 }
 
 export const DashboardCardWrapper = React.forwardRef<HTMLDivElement, DashboardCardWrapperProps>(

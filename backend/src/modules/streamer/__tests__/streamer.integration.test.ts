@@ -451,86 +451,11 @@ describe("Streamer Integration Tests", () => {
     });
   });
 
-  describe("POST /api/streamer/me/sync-subscriptions", () => {
-    // streamer.routes.ts builds syncSubscriptionsLimiter (RATE_LIMITS.SYNC: 3 per 5 min, keyed by
-    // streamerId) once at module load, so every test here shares its counter for
-    // "test-streamer-123". Reset that key before each test (express-rate-limit exposes
-    // resetKey on the middleware) so each test starts from a fresh quota.
-    beforeEach(async () => {
-      const layer = (streamerRoutes as any).stack.find(
-        (l: any) => l.route?.path === "/me/sync-subscriptions"
-      );
-      const limiter = layer.route.stack
-        .map((s: any) => s.handle)
-        .find((h: any) => typeof h.resetKey === "function");
-      await limiter.resetKey("test-streamer-123");
-    });
-
-    it("應該成功同步訂閱資料", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockResolvedValue(undefined);
-
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(200);
-
-      expect(response.body).toEqual({ message: "Subscription data synced successfully" });
-      expect(subscriptionSyncService.syncSubscriptionSnapshot).toHaveBeenCalledWith(
-        "test-streamer-123"
-      );
-    });
-
-    it("應該處理找不到頻道的錯誤", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("No channel found for streamer ID: test-streamer-123")
-      );
-
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(404);
-
-      expect(response.body).toHaveProperty("error");
-      expect(response.body.error).toBe("Channel not found");
-    });
-
-    it("應該處理找不到 Token 的錯誤", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("No Twitch token found for streamer ID: test-streamer-123")
-      );
-
-      // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(403);
-
-      expect(response.body).toHaveProperty("error");
-      expect(response.body.error).toContain("Twitch token not found");
-      expect(response.body.code).toBe("TWITCH_REAUTH_REQUIRED");
-    });
-
-    it("應該處理 Twitch API 未授權錯誤", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("Unauthorized: Token may be expired or invalid")
-      );
-
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(403);
-
-      expect(response.body).toHaveProperty("error");
-      expect(response.body.error).toContain("Unable to access subscription data");
-    });
-
-    it("應該處理 Twitch API 權限錯誤", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("Forbidden: Broadcaster ID does not match token user or missing scope")
-      );
-
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(403);
-
-      expect(response.body).toHaveProperty("error");
-    });
-
-    it("應該處理一般服務層錯誤", async () => {
-      (subscriptionSyncService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
-        new Error("Unexpected error")
-      );
-
-      const response = await request(app).post("/api/streamer/me/sync-subscriptions").expect(500);
-
-      expect(response.body).toHaveProperty("error");
-      expect(response.body.error).toBe("Failed to sync subscription data");
+  // 第 6 輪審查 VJ（ARC-4）：舊手動同步端點已移除（前端用 /revenue/sync，
+  // cron 用 revenueService），打舊路徑應 404，不可再有第二份同步實作。
+  describe("POST /api/streamer/me/sync-subscriptions (removed)", () => {
+    it("回 404", async () => {
+      await request(app).post("/api/streamer/me/sync-subscriptions").expect(404);
     });
   });
 });

@@ -115,7 +115,6 @@
               │   • Helix API           │
               │   • Chat (IRC)          │
               │   • EventSub Webhook    │
-              │   • DecAPI (Followage)  │
               └─────────────────────────┘
 ```
 

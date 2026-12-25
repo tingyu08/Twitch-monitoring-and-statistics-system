@@ -1,7 +1,23 @@
 import { httpClient } from "./httpClient";
 
-// React Grid Layout Type
-export type DashboardLayout = any[];
+// React Grid Layout 項目（第 6 輪審查 VJ / TYP-3：不再用 any[]，
+// 後端 dashboard-layout 存的就是這個形狀）
+export interface DashboardLayoutItem {
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minW?: number;
+  maxW?: number;
+  minH?: number;
+  maxH?: number;
+  static?: boolean;
+  isDraggable?: boolean;
+  isResizable?: boolean;
+}
+
+export type DashboardLayout = DashboardLayoutItem[];
 
 export const getDashboardLayout = async (channelId: string): Promise<DashboardLayout | null> => {
   const data = await httpClient<{ layout: DashboardLayout }>(

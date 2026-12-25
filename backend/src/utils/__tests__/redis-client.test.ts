@@ -69,8 +69,8 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
   });
 
   // All operations gracefully return null/0/[] when no Redis
-  it("redisGetJson returns null", async () => {
-    expect(await rc.redisGetJson("key")).toBeNull();
+  it("redisGetJsonRaw returns null", async () => {
+    expect(await rc.redisGetJsonRaw("key")).toBeNull();
   });
 
   it("redisSetJson is a no-op", async () => {
@@ -188,15 +188,15 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(opts?.port).toBe(6379);
   });
 
-  it("redisGetJson returns parsed value", async () => {
-    const result = await rc.redisGetJson<{ data: string }>("mykey");
+  it("redisGetJsonRaw returns parsed value", async () => {
+    const result = await rc.redisGetJsonRaw<{ data: string }>("mykey");
     expect(result).toEqual({ data: "test" });
   });
 
-  it("redisGetJson returns null for missing key", async () => {
+  it("redisGetJsonRaw returns null for missing key", async () => {
     const client = rc.getRedisClient() as any;
     client.get.mockResolvedValueOnce(null);
-    const result = await rc.redisGetJson("missing");
+    const result = await rc.redisGetJsonRaw("missing");
     expect(result).toBeNull();
   });
 
@@ -421,13 +421,6 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await rc.redisSetJson("k", { v: 2 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
 
-    await rc.redisSetJsonRaw("state", { a: 1 }, 60);
-    expect(client.set).toHaveBeenLastCalledWith(
-      "bmad:cache:raw:state",
-      expect.any(String),
-      "EX",
-      60
-    );
     await rc.redisGetJsonRaw("state");
     expect(client.get).toHaveBeenLastCalledWith("bmad:cache:raw:state");
   });
@@ -551,8 +544,8 @@ describe("redis-client – error handling paths", () => {
     delete process.env.REDIS_URL;
   });
 
-  it("redisGetJson returns null on error and marks failure", async () => {
-    const result = await rc.redisGetJson("key");
+  it("redisGetJsonRaw returns null on error and marks failure", async () => {
+    const result = await rc.redisGetJsonRaw("key");
     expect(result).toBeNull();
   });
 
@@ -562,7 +555,7 @@ describe("redis-client – error handling paths", () => {
     const warn = logger.warn as jest.Mock;
     warn.mockClear();
     const key = "viewer:v-secret-1:channel:c-secret-2:stats:7d";
-    await rc.redisGetJson(key);
+    await rc.redisGetJsonRaw(key);
     await rc.redisSetJson(key, {}, 60);
     await rc.redisDeleteKey(key);
     await rc.redisTagAddKeys("viewer:v-secret-1", [key], 60);
@@ -655,8 +648,8 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
 
   it("circuit opens after failure threshold", async () => {
     // Trigger failures to open circuit
-    await rc.redisGetJson("k1"); // fail 1
-    await rc.redisGetJson("k2"); // fail 2 -> circuit opens
+    await rc.redisGetJsonRaw("k1"); // fail 1
+    await rc.redisGetJsonRaw("k2"); // fail 2 -> circuit opens
 
     const stats = rc.getRedisCircuitBreakerStats();
     expect(stats.open).toBe(true);
@@ -666,8 +659,8 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
 
   // 第 6 輪審查 JG（JB/JE regression）：half-open probe 飛行中失效被跳過要 bump 世代
   it("invalidation skipped during half-open probe bumps generation (JB)", async () => {
-    await rc.redisGetJson("k1");
-    await rc.redisGetJson("k2"); // circuit opens
+    await rc.redisGetJsonRaw("k1");
+    await rc.redisGetJsonRaw("k2"); // circuit opens
     expect(rc.getRedisCircuitBreakerStats().state).toBe("open");
 
     // open 狀態失效不重複 bump
@@ -678,7 +671,7 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     // 過熔斷窗，probe 飛行中（get 永不結束）
     await new Promise((r) => setTimeout(r, 150));
     mockInstance.get.mockImplementationOnce(() => new Promise(() => undefined));
-    void rc.redisGetJson("probe");
+    void rc.redisGetJsonRaw("probe");
     await Promise.resolve();
 
     await rc.redisDeleteKey("k1");
@@ -697,8 +690,8 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     jest.useFakeTimers();
 
     // Open the circuit
-    await rc.redisGetJson("k1");
-    await rc.redisGetJson("k2");
+    await rc.redisGetJsonRaw("k1");
+    await rc.redisGetJsonRaw("k2");
 
     // Advance past circuit breaker window
     jest.advanceTimersByTime(200);
@@ -855,11 +848,11 @@ describe("redis-client – generation adopt gate", () => {
     const rc = await import("../redis-client");
     await rc.initRedis();
     // adopt 失敗：讀取不打 Redis、回 null（get 只被 adopt 用過一次）
-    await expect(rc.redisGetJson("k")).resolves.toBeNull();
+    await expect(rc.redisGetJsonRaw("k")).resolves.toBeNull();
     expect(mockGateInstance.get).not.toHaveBeenCalled();
     // 上一次讀取觸發節流重試 adopt（第二次 INCR 成功）後恢復
     await new Promise((r) => setImmediate(r));
-    await expect(rc.redisGetJson("k")).resolves.toEqual({ data: "test" });
+    await expect(rc.redisGetJsonRaw("k")).resolves.toEqual({ data: "test" });
     delete process.env.REDIS_URL;
     delete process.env.REDIS_CIRCUIT_BREAKER_MS;
   });

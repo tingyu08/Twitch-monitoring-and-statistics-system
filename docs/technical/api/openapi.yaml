@@ -684,17 +684,6 @@ paths:
           description: 成功
         "401":
           description: 未認證
-  /api/streamer/me/sync-subscriptions:
-    post:
-      tags: [Streamer]
-      summary: 同步訂閱者資料
-      security:
-        - cookieAuth: []
-      responses:
-        "200":
-          description: 成功
-        "401":
-          description: 未認證
   /api/streamer/settings:
     get:
       tags: [Streamer]

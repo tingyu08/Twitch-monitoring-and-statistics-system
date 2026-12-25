@@ -1,10 +1,9 @@
 import type { Request, Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { getStreamerSummary, getStreamerTimeSeries, getStreamerHeatmap } from "./streamer.service";
-import { getSubscriptionTrend, syncSubscriptionSnapshot } from "./subscription-sync.service";
+import { getSubscriptionTrend } from "./subscription-sync.service";
 import { streamerLogger } from "../../utils/logger";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
-import { TimeoutError } from "../../utils/timeout.utils";
 
 export async function getSummaryHandler(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -153,54 +152,5 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
   } catch (error) {
     streamerLogger.error("Get Subscription Trend Error:", error);
     res.status(500).json({ error: "Internal Server Error" });
-  }
-}
-
-/**
- * 手動同步訂閱數據
- * POST /api/streamer/me/sync-subscriptions
- */
-export async function syncSubscriptionsHandler(req: AuthRequest, res: Response): Promise<void> {
-  try {
-    const streamerId = req.user?.streamerId;
-
-    if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
-      return;
-    }
-
-    await syncSubscriptionSnapshot(streamerId);
-    res.json({ message: "Subscription data synced successfully" });
-  } catch (error) {
-    streamerLogger.error("Sync Subscriptions Error:", error);
-
-    // 檢查是否是特定的錯誤類型
-    if (error instanceof Error) {
-      if (error.message.includes("No channel found")) {
-        res.status(404).json({ error: "Channel not found" });
-        return;
-      }
-      if (error.message.includes("No Twitch token found")) {
-        // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + code，避免與 app session 401 混淆。
-        res.status(403).json({
-          error: "Twitch token not found. Please re-authenticate.",
-          code: "TWITCH_REAUTH_REQUIRED",
-        });
-        return;
-      }
-      // PD/PE：Twitch API 逾時回 504，與 revenue 同步端點一致
-      if (error instanceof TimeoutError) {
-        res.status(504).json({ error: "Sync timeout - try again later" });
-        return;
-      }
-      if (error.message.includes("Unauthorized") || error.message.includes("Forbidden")) {
-        res.status(403).json({
-          error: "Unable to access subscription data. Please check permissions.",
-        });
-        return;
-      }
-    }
-
-    res.status(500).json({ error: "Failed to sync subscription data" });
   }
 }

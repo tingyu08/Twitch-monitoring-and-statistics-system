@@ -1341,7 +1341,6 @@ class TwurpleEventSubService {
 
   /**
    * 處理 Bits 贊助事件
-   * eslint-disable-next-line @typescript-eslint/no-explicit-any
    */
   private async handleChannelCheer(event: ChannelCheerEventInput): Promise<void> {
     // VB：cheeredAt 在收到事件時取值，退避補寫不記錯日期

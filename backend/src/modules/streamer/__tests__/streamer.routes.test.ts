@@ -1,9 +1,6 @@
 /**
- * Tests for the /me/sync-subscriptions limiter (Round 3 review, stage P, L5).
- *
- * The limiter is the real express-rate-limit (Redis is absent in tests, so
- * it falls back to the in-memory store); only the sub-routers, controllers
- * and auth middleware are mocked.
+ * streamer.routes 路由層測試：sub-routers、controllers 與 auth middleware
+ * 都 mock，只驗路由接線本身（目前是 /me/* 私人統計的 Cache-Control）。
  */
 import express from "express";
 import request from "supertest";
@@ -42,9 +39,6 @@ jest.mock("../streamer.controller", () => ({
   getTimeSeriesHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getHeatmapHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
   getSubscriptionTrendHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
-  syncSubscriptionsHandler: jest.fn((_req: Request, res: Response) =>
-    res.status(200).json({ message: "Subscription data synced successfully" })
-  ),
 }));
 
 jest.mock("../streamer-stats.controller", () => ({
@@ -61,57 +55,6 @@ jest.mock("../streamer-stats.controller", () => ({
 // 第 6 輪審查 DA：cache-control middleware 不 mock，下方直接驗證 /me/* 的實際 header。
 
 import type { streamerRoutes as StreamerRoutes } from "../streamer.routes";
-import { RATE_LIMITS } from "../../../config/revenue.config";
-
-describe("streamer.routes /me/sync-subscriptions limiter (L5)", () => {
-  let app: Express;
-
-  // syncSubscriptionsLimiter is created once at module load in streamer.routes.ts and
-  // (without Redis) uses express-rate-limit's in-memory store, so its counters would
-  // leak between tests. Reload the routes module in an isolated registry for each test
-  // so every test gets a fresh limiter and an empty store.
-  beforeEach(() => {
-    let streamerRoutes!: typeof StreamerRoutes;
-    jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      ({ streamerRoutes } = require("../streamer.routes"));
-    });
-    app = express();
-    app.use(express.json());
-    app.use("/api/streamer", streamerRoutes);
-  });
-
-  it("allows RATE_LIMITS.SYNC.max requests per window and rejects the next with 429", async () => {
-    expect(RATE_LIMITS.SYNC.max).toBe(3);
-
-    for (let i = 0; i < RATE_LIMITS.SYNC.max; i++) {
-      const res = await request(app).post("/api/streamer/me/sync-subscriptions");
-      expect(res.status).toBe(200);
-    }
-
-    const limited = await request(app).post("/api/streamer/me/sync-subscriptions");
-    expect(limited.status).toBe(429);
-  });
-
-  it("counts each streamer separately", async () => {
-    for (let i = 0; i < RATE_LIMITS.SYNC.max; i++) {
-      const res = await request(app)
-        .post("/api/streamer/me/sync-subscriptions")
-        .set("x-test-streamer-id", "streamer-1");
-      expect(res.status).toBe(200);
-    }
-    const limited = await request(app)
-      .post("/api/streamer/me/sync-subscriptions")
-      .set("x-test-streamer-id", "streamer-1");
-    expect(limited.status).toBe(429);
-
-    // 另一位 streamer 的計數是獨立的，不受影響。
-    const other = await request(app)
-      .post("/api/streamer/me/sync-subscriptions")
-      .set("x-test-streamer-id", "streamer-2");
-    expect(other.status).toBe(200);
-  });
-});
 
 // 第 6 輪審查 DA：實況主私人統計不可進瀏覽器快取（同一台電腦換帳號會讀到上一位的回應）
 describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {

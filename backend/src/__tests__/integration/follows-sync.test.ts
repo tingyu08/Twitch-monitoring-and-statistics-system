@@ -110,7 +110,6 @@ jest.mock("../../utils/esm-import", () => ({
 jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
   redisGetJsonRaw: jest.fn(),
-  redisSetJsonRaw: jest.fn(),
   redisMergeFollowSyncState: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("../../utils/cache-manager", () => ({

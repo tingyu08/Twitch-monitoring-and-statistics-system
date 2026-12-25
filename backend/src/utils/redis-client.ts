@@ -395,22 +395,6 @@ function cacheKey(key: string): string {
   return `${CACHE_PREFIX}g${cacheGeneration}:${key}`;
 }
 
-export async function redisGetJson<T>(key: string): Promise<T | null> {
-  const client = getHealthyRedisClient();
-  if (!client) return null;
-
-  try {
-    const data = await client.get(cacheKey(key));
-    markRedisSuccess();
-    return data ? (JSON.parse(data) as T) : null;
-  } catch (error) {
-    redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
-    logger.warn("Redis", `Redis get failed for key=${redactCacheKeyForLog(key)}`, error);
-    return null;
-  }
-}
-
 // MW：回填本機時帶回 Redis 剩餘 TTL，避免本機再給滿 TTL 變 2 倍舊
 export async function redisGetJsonWithTtl<T>(
   key: string
@@ -464,27 +448,6 @@ export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
     redisLastFailureReason = error instanceof Error ? error.message : String(error);
     markRedisFailure();
     return null;
-  }
-}
-
-export async function redisSetJsonRaw(
-  key: string,
-  value: unknown,
-  ttlSeconds: number
-): Promise<void> {
-  const client = getHealthyRedisClient();
-  if (!client) return;
-  try {
-    await client.set(
-      `${CACHE_PREFIX}raw:${key}`,
-      JSON.stringify(value),
-      "EX",
-      Math.max(1, ttlSeconds)
-    );
-    markRedisSuccess();
-  } catch (error) {
-    redisLastFailureReason = error instanceof Error ? error.message : String(error);
-    markRedisFailure();
   }
 }
 

@@ -1,12 +1,4 @@
 import { prisma } from "../../db/prisma";
-import { TwitchOAuthClient } from "../auth/twitch-oauth.client";
-import { streamerLogger } from "../../utils/logger";
-import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
-import { decryptToken } from "../../utils/crypto.utils";
-import { pickActiveStreamerToken } from "../../services/twitch-token-picker";
-import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
-
-const twitchClient = new TwitchOAuthClient();
 
 export interface SubscriptionDataPoint {
   date: string; // ISO date string (YYYY-MM-DD)
@@ -23,108 +15,6 @@ export interface SubscriptionTrendResponse {
   minDataDays: number;
   currentDataDays: number;
   availableDays: number;
-}
-
-/**
- * 同步實況主訂閱數據快照
- * 獲取當前訂閱數並儲存到 ChannelDailyStat
- * @param streamerId - 實況主 ID
- */
-export async function syncSubscriptionSnapshot(streamerId: string): Promise<void> {
-  try {
-    // 1. 取得實況主的頻道
-    const channel = await prisma.channel.findFirst({
-      where: { streamerId },
-      include: { streamer: true },
-    });
-
-    if (!channel) {
-      throw new Error(`No channel found for streamer ID: ${streamerId}`);
-    }
-
-    // 2. 取得實況主的 Twitch access token
-    // 第 3 輪審查 L5：只挑 active 的 token，取最新一筆；錯誤訊息維持
-    // "No Twitch token found"（streamer.controller.ts 靠這個字串對應 401）。
-    const token = await pickActiveStreamerToken({ streamerId });
-
-    if (!token) {
-      throw new Error(`No Twitch token found for streamer ID: ${streamerId}`);
-    }
-
-    // 3. 呼叫 Twitch API 獲取訂閱數
-    // 第 6 輪審查 DW O2：解密失敗不再退回「原值當明文」——那會把密文當 Bearer 送去
-    // Twitch，只換來 401 且看不出真正原因（金鑰錯/缺）。改拋明確的設定錯誤。
-    let accessToken: string;
-    try {
-      accessToken = decryptToken(token.accessToken);
-    } catch {
-      throw new Error(
-        "Twitch token decryption failed; check VIEWER_TOKEN_ENCRYPTION_KEY configuration"
-      );
-    }
-    const { total: currentSubsTotal } = await twitchClient.getBroadcasterSubscriptions(
-      channel.twitchChannelId,
-      accessToken
-    );
-
-    // 4. 取得今天的日期 (YYYY-MM-DD)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // 5. 取得昨天的 ChannelDailyStat 以計算 delta
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    const yesterdayStats = await prisma.channelDailyStat.findUnique({
-      where: {
-        channelId_date: {
-          channelId: channel.id,
-          date: yesterday,
-        },
-      },
-    });
-
-    // 第 6 輪審查 BM：昨天 subsTotal=0 是合法快照，不能用 truthy 判斷，
-    // 否則 0 -> N 的 delta 會被寫成 null。只有沒有昨天資料（或欄位為 null）時才是 null。
-    const subsDelta =
-      yesterdayStats?.subsTotal != null ? currentSubsTotal - yesterdayStats.subsTotal : null;
-
-    // 6. Upsert 今天的 ChannelDailyStat
-    // 第 6 輪審查 KD：tx 內資格鎖，刪帳 commit 後晚到寫入不回寫個資
-    await prisma.$transaction(async (tx) => {
-      if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
-      await tx.channelDailyStat.upsert({
-        where: {
-          channelId_date: {
-            channelId: channel.id,
-            date: today,
-          },
-        },
-        update: {
-          subsTotal: currentSubsTotal,
-          subsDelta,
-          updatedAt: new Date(),
-        },
-        create: {
-          channelId: channel.id,
-          date: today,
-          streamSeconds: 0,
-          streamCount: 0,
-          subsTotal: currentSubsTotal,
-          subsDelta,
-        },
-      });
-    });
-
-    streamerLogger.info(`Subscription snapshot synced for streamer ${hashLogId(streamerId)}`, {
-      subsTotal: currentSubsTotal,
-      subsDelta,
-      date: today.toISOString().split("T")[0],
-    });
-  } catch (error) {
-    streamerLogger.error("Failed to sync subscription snapshot:", error);
-    throw error;
-  }
 }
 
 /**
@@ -201,8 +91,8 @@ export async function getSubscriptionTrend(
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
 
-  // 第 6 輪審查 BU：舊的手動同步路徑（POST /me/sync-subscriptions）仍寫
-  // channel_daily_stats；沒有任何 snapshot 時退回讀舊表，不破壞既有資料。
+  // 第 6 輪審查 BU/VJ：舊手動同步端點已移除，但 channel_daily_stats 可能留有
+  // 歷史訂閱列；沒有任何 snapshot 時退回讀舊表，不破壞既有資料。
   if (dataPoints.length === 0) {
     const stats = await prisma.channelDailyStat.findMany({
       where: {

@@ -43,7 +43,7 @@ export function SubscriptionTrendChart({
   const showEstimateBadge = range === "90d" && currentDataDays > 0 && currentDataDays < 90;
 
   // Recharts Legend onClick payload 結構: { value, id, type, color, payload, dataKey }
-  const handleLegendClick = useCallback((e: any) => {
+  const handleLegendClick = useCallback((e: { dataKey?: unknown }) => {
     const key = e?.dataKey;
     if (!key || typeof key !== "string") return;
     setVisibleLines((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -97,7 +97,7 @@ export function SubscriptionTrendChart({
             wrapperStyle={{ color: "#D1D5DB", paddingTop: "12px" }}
             iconType="line"
             onClick={handleLegendClick}
-            formatter={(value: string, entry: any) => {
+            formatter={(value: string, entry: { payload?: { dataKey?: string } }) => {
               // value matches Line name
               const dataKey = entry?.payload?.dataKey;
               const isHidden = dataKey ? !visibleLines[dataKey] : false;

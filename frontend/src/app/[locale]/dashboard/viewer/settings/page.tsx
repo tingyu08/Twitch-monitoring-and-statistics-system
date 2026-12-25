@@ -8,6 +8,13 @@ import { useAuthSession } from "@/features/auth/AuthContext";
 import { isViewer } from "@/lib/api/auth";
 import { viewerApi } from "@/lib/api/viewer";
 import { fetchWithRefresh, httpClient } from "@/lib/api/httpClient";
+import type {
+  ConsentSettingsResponse,
+  DeleteAccountResponse,
+  DeletionStatusResponse,
+  ExportJobCreateResponse,
+  ExportJobStatusResponse,
+} from "@/lib/api/privacy";
 
 // 隱私設定類別定義 (Simplified for i18n)
 // 第 3 輪審查 H1：只有 collectDailyWatchTime 與 collectChatMessages 真的有
@@ -139,9 +146,9 @@ export default function ViewerSettingsPage() {
     try {
       // Parallel fetch of settings, summary, and deletion status
       const [consentData, summary, deletionData, privacySettings] = await Promise.all([
-        httpClient<any>("/api/viewer/pref/status").catch(() => null),
+        httpClient<ConsentSettingsResponse>("/api/viewer/pref/status").catch(() => null),
         viewerApi.getDataSummary().catch(() => null),
-        httpClient<any>("/api/viewer/privacy/deletion-status").catch(() => null),
+        httpClient<DeletionStatusResponse>("/api/viewer/privacy/deletion-status").catch(() => null),
         // Promise.resolve：測試裡 viewerApi 是全 mock，getPrivacySettings
         // 沒設返回值時是 undefined，直接 .catch 會拋 TypeError。
         Promise.resolve(viewerApi.getPrivacySettings()).catch(() => null),
@@ -240,7 +247,7 @@ export default function ViewerSettingsPage() {
   const handleExport = async () => {
     setExportStatus({ isExporting: true });
     try {
-      const data = await httpClient<any>("/api/viewer/privacy/export", {
+      const data = await httpClient<ExportJobCreateResponse>("/api/viewer/privacy/export", {
         method: "POST",
       });
 
@@ -262,9 +269,11 @@ export default function ViewerSettingsPage() {
           await new Promise((resolve) => setTimeout(resolve, nextDelayMs));
           if (unmountedRef.current) return;
           nextDelayMs = EXPORT_POLL_INTERVAL_MS;
-          let statusData: any;
+          let statusData: ExportJobStatusResponse;
           try {
-            statusData = await httpClient<any>(`/api/viewer/privacy/export/${data.jobId}`);
+            statusData = await httpClient<ExportJobStatusResponse>(
+              `/api/viewer/privacy/export/${data.jobId}`
+            );
           } catch (pollError) {
             if (unmountedRef.current) return;
             const { status, retryAfterMs } = (pollError ?? {}) as {
@@ -298,7 +307,7 @@ export default function ViewerSettingsPage() {
           }
           if (unmountedRef.current) return;
           consecutiveFailures = 0;
-          const job = statusData?.job ?? statusData ?? {};
+          const job: Partial<ExportJobStatusResponse["job"]> = statusData?.job ?? {};
           if (job.downloadReady || job.status === "completed") {
             setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
             setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
@@ -358,9 +367,9 @@ export default function ViewerSettingsPage() {
   // 第 6 輪審查 LM：以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
   // 連點或他分頁已操作時 400 不再讓橫幅與實際狀態相反）
   const refreshDeletionStatus = async () => {
-    const deletionData = await httpClient<any>("/api/viewer/privacy/deletion-status").catch(
-      () => null
-    );
+    const deletionData = await httpClient<DeletionStatusResponse>(
+      "/api/viewer/privacy/deletion-status"
+    ).catch(() => null);
     if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
       setDeletionStatus(deletionData);
       setDeletionStatusError(false);
@@ -375,7 +384,7 @@ export default function ViewerSettingsPage() {
     if (deletionActionInFlight) return;
     setDeletionActionInFlight(true);
     try {
-      await httpClient<any>("/api/viewer/privacy/delete-account", {
+      await httpClient<DeleteAccountResponse>("/api/viewer/privacy/delete-account", {
         method: "POST",
       });
       setShowDeleteModal(false);

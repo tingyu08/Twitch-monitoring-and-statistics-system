@@ -49,7 +49,7 @@ function setupAuthMiddleware(): AuthMiddleware {
     to: jest.fn(),
     emit: jest.fn(),
     adapter: jest.fn(),
-    sockets: { sockets: new Map() },
+    sockets: { sockets: new Map(), adapter: { rooms: new Map() } },
     close: jest.fn().mockResolvedValue(undefined),
   };
   (Server as unknown as jest.Mock).mockReturnValue(io);

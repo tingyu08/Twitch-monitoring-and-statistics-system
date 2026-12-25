@@ -52,7 +52,6 @@ const mockedRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
 
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 const mockedFindUnique = prisma.twitchToken.findUnique as jest.Mock;
-const mockedFindFirst = prisma.twitchToken.findFirst as jest.Mock;
 const mockedFindMany = prisma.twitchToken.findMany as jest.Mock;
 const mockedUpdate = prisma.twitchToken.update as jest.Mock;
 const mockedUpdateMany = prisma.twitchToken.updateMany as jest.Mock;
@@ -885,65 +884,6 @@ describe("markTokenStatus", () => {
         failureCount: undefined,
       },
     });
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// markTokenStatusByTwitchUserId
-// ─────────────────────────────────────────────────────────────────────────────
-describe("markTokenStatusByTwitchUserId", () => {
-  it("finds token and calls markTokenStatus when token exists (streamer)", async () => {
-    const token = makeToken({ id: "found-token" });
-    mockedFindFirst.mockResolvedValue(token);
-    mockedUpdate.mockResolvedValue({});
-
-    await tokenValidationService.markTokenStatusByTwitchUserId(
-      "twitch-123",
-      "streamer",
-      TokenStatus.REVOKED,
-      "revoke reason"
-    );
-
-    expect(mockedFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ ownerType: "streamer" }),
-      })
-    );
-    expect(mockedUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "found-token" } })
-    );
-  });
-
-  it("finds token by viewer when ownerType is viewer", async () => {
-    const token = makeToken({ id: "viewer-token", ownerType: "viewer" });
-    mockedFindFirst.mockResolvedValue(token);
-    mockedUpdate.mockResolvedValue({});
-
-    await tokenValidationService.markTokenStatusByTwitchUserId(
-      "twitch-456",
-      "viewer",
-      TokenStatus.EXPIRED
-    );
-
-    expect(mockedFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ ownerType: "viewer" }),
-      })
-    );
-    expect(mockedUpdate).toHaveBeenCalled();
-  });
-
-  it("logs warn and does not call markTokenStatus when token not found", async () => {
-    mockedFindFirst.mockResolvedValue(null);
-
-    await tokenValidationService.markTokenStatusByTwitchUserId(
-      "unknown-twitch-id",
-      "streamer",
-      TokenStatus.REVOKED
-    );
-
-    expect(mockedUpdate).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalled();
   });
 });
 

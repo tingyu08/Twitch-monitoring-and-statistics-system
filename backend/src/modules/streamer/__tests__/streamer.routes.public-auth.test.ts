@@ -60,7 +60,6 @@ jest.mock("../streamer.controller", () => {
     getTimeSeriesHandler: jest.fn(ok("meTimeSeries")),
     getHeatmapHandler: jest.fn(ok("meHeatmap")),
     getSubscriptionTrendHandler: jest.fn(ok("meSubscriptionTrend")),
-    syncSubscriptionsHandler: jest.fn(ok("meSync")),
   };
 });
 

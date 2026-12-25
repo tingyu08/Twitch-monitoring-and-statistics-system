@@ -23,25 +23,3 @@ export const requireStreamer = (req: AuthRequest, res: Response, next: NextFunct
 
   next();
 };
-
-/**
- * 要求請求者必須是 Streamer（異步版本）
- * 適用於需要進行資料庫查詢的驗證場景
- */
-export const requireStreamerAsync = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  const streamerId = req.user?.streamerId;
-
-  if (!streamerId) {
-    res.status(403).json({ error: "Not a streamer" });
-    return;
-  }
-
-  // 如果需要額外的資料庫驗證，可以在這裡添加
-  // 例如：檢查 streamer 是否被停用
-
-  next();
-};

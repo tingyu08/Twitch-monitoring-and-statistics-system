@@ -22,8 +22,8 @@ export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDispl
   const isLocked = !badge.unlockedAt || badge.progress < 100;
 
   // Use translations for name and description
-  const badgeName = t(`badgeItems.${badge.id}.name` as any);
-  const badgeDesc = t(`badgeItems.${badge.id}.desc` as any);
+  const badgeName = t(`badgeItems.${badge.id}.name`);
+  const badgeDesc = t(`badgeItems.${badge.id}.desc`);
 
   // Determine tooltip position based on available space
   const handleMouseEnter = () => {

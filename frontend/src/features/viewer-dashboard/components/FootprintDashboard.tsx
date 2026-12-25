@@ -281,8 +281,21 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     }
   };
 
-  // Cast GridLayout to any to bypass incorrect type definitions in this environment
-  const GridLayoutAny = GridLayout as any;
+  // legacy GridLayout 的型別定義與實際 props 不符，明確標出本元件用到的 props
+  const GridLayoutAny = GridLayout as unknown as React.ComponentType<{
+    className?: string;
+    layout: DashboardGridItem[];
+    cols: number;
+    rowHeight: number;
+    width: number;
+    isDraggable: boolean;
+    isResizable: boolean;
+    onLayoutChange: (newLayout: unknown) => void;
+    draggableHandle: string;
+    margin: [number, number];
+    compactType: string;
+    children: React.ReactNode;
+  }>;
 
   return (
     <div className="space-y-4">

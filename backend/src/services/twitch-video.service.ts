@@ -11,8 +11,7 @@ import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { withTimeout } from "../utils/timeout.utils";
 
-// 第 6 輪審查 NT：client 為 any，withTimeout 泛型推不出型別，
-// 明確標 Helix 回應形狀避免 unknown
+// 第 6 輪審查 NT：明確標 Helix 回應形狀，withTimeout 泛型才推得出型別
 interface HelixPageResponse {
   data?: unknown;
   pagination?: { cursor?: string };
@@ -41,16 +40,36 @@ interface ViewerClipsResponse {
   }>;
 }
 
-export class TwurpleVideoService {
-  // ApiClient 透過動態導入，使用 unknown 類型
-  private apiClient: unknown = null;
+// 第 6 輪審查 VJ（TYP-3）：ApiClient 透過動態導入拿不到型別，
+// 明確標出本服務實際用到的三個入口，不再回 any。
+interface VideoApiClient {
+  callApi(options: {
+    type: string;
+    url: string;
+    query: Record<string, string>;
+  }): Promise<HelixPageResponse>;
+  videos: {
+    getVideosByUser(
+      userId: string,
+      options: { limit: number; type: string }
+    ): Promise<ViewerVideosResponse>;
+  };
+  clips: {
+    getClipsForBroadcaster(
+      broadcasterId: string,
+      options: { limit: number }
+    ): Promise<ViewerClipsResponse>;
+  };
+}
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async getClient(): Promise<any> {
+export class TwurpleVideoService {
+  private apiClient: VideoApiClient | null = null;
+
+  private async getClient(): Promise<VideoApiClient> {
     if (!this.apiClient) {
       const { ApiClient } = await importTwurpleApi();
       const authProvider = await twurpleAuthService.getAppAuthProvider();
-      this.apiClient = new ApiClient({ authProvider });
+      this.apiClient = new ApiClient({ authProvider }) as unknown as VideoApiClient;
     }
     return this.apiClient;
   }

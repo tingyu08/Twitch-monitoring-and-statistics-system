@@ -46,14 +46,13 @@ const adapter = new PrismaPg({ connectionString: databaseUrl, ...resolvePoolConf
 // 不是連線字串的 `options=-c TimeZone=UTC`（會被 PgBouncer 拒絕或靜默忽略）。
 // warmupConnection 會檢查 session 時區，不是 UTC 時寫 error log（見 checkSessionTimeZone）。
 
-const prismaOptions = {
+const prismaOptions: ConstructorParameters<typeof PrismaClient>[0] = {
   adapter,
   transactionOptions: { maxWait: 6000 },
   log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const basePrisma = global.prisma || new PrismaClient(prismaOptions as any);
+const basePrisma = global.prisma || new PrismaClient(prismaOptions);
 
 const SLOW_QUERY_THRESHOLD_MS = Number(process.env.SLOW_QUERY_THRESHOLD_MS || 1000);
 export const prisma = setupSlowQueryLogger(basePrisma, SLOW_QUERY_THRESHOLD_MS);

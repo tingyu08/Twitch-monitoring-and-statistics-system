@@ -21,20 +21,6 @@ jest.mock("../twitch-helix.service", () => ({
   },
 }));
 
-jest.mock("../decapi.service", () => ({
-  decApiService: {
-    getFollowage: jest.fn(),
-    getAccountAge: jest.fn(),
-    getCacheStats: jest.fn().mockReturnValue({ hits: 1 }),
-  },
-}));
-
-jest.mock("../twurple-auth.service", () => ({
-  twurpleAuthService: {
-    getStatus: jest.fn().mockReturnValue({ status: "healthy" }),
-  },
-}));
-
 jest.mock("../../jobs/auto-join-live-channels.job", () => ({
   autoJoinLiveChannelsJob: {
     start: jest.fn(),
@@ -52,7 +38,6 @@ jest.mock("../../utils/logger", () => ({
 
 import { autoJoinLiveChannelsJob } from "../../jobs/auto-join-live-channels.job";
 import { logger } from "../../utils/logger";
-import { decApiService } from "../decapi.service";
 import { twurpleChatService } from "../twitch-chat.service";
 import { twurpleHelixService } from "../twitch-helix.service";
 import { UnifiedTwitchService } from "../unified-twitch.service";
@@ -449,98 +434,15 @@ describe("UnifiedTwitchService", () => {
     });
   });
 
-  describe("follow and relation", () => {
-    it("maps followage payload and handles provider errors", async () => {
-      (decApiService.getFollowage as jest.Mock)
-        .mockResolvedValueOnce({ isFollowing: true, followedAt: "2024-01-01", duration: "1y" })
-        .mockRejectedValueOnce(new Error("decapi down"));
-
-      const ok = await service.getUserFollowInfo("channel", "viewer");
-      const fallback = await service.getUserFollowInfo("channel", "viewer");
-
-      expect(ok).toEqual({ isFollowing: true, followedAt: "2024-01-01", followDuration: "1y" });
-      expect(fallback).toEqual({ isFollowing: false });
-      // 第 6 輪審查 CU：失敗 log 不帶觀眾 login
-      const errorArgs = (logger.error as jest.Mock).mock.calls.flat();
-      expect(errorArgs.some((arg) => String(arg).includes("viewer"))).toBe(false);
-    });
-
-    it("returns null when channel is not available", async () => {
-      jest.spyOn(service, "getChannelInfo").mockResolvedValue(null);
-      jest.spyOn(service, "getUserFollowInfo").mockResolvedValue({ isFollowing: true });
-      (decApiService.getAccountAge as jest.Mock).mockResolvedValue({ age: "5 years" });
-
-      const result = await service.getViewerChannelRelation("channel", "viewer");
-
-      expect(result).toBeNull();
-    });
-
-    it("returns full relation with account age mapping on success", async () => {
-      jest.spyOn(service, "getChannelInfo").mockResolvedValue({
-        id: "c1",
-        login: "channel",
-        displayName: "Channel",
-        avatarUrl: "avatar",
-        isLive: true,
-        followerCount: 123,
-      });
-      jest.spyOn(service, "getUserFollowInfo").mockResolvedValue({
-        isFollowing: true,
-        followedAt: "2020-01-01",
-        followDuration: "6 years",
-      });
-      (decApiService.getAccountAge as jest.Mock).mockResolvedValue({ age: "8 years" });
-
-      const result = await service.getViewerChannelRelation("channel", "viewer");
-
-      expect(result).toEqual({
-        channel: {
-          id: "c1",
-          login: "channel",
-          displayName: "Channel",
-          avatarUrl: "avatar",
-          isLive: true,
-          followerCount: 123,
-        },
-        followInfo: {
-          isFollowing: true,
-          followedAt: "2020-01-01",
-          followDuration: "6 years",
-        },
-        viewerAccountAge: "8 years",
-      });
-    });
-
-    it("returns null when relation aggregation throws", async () => {
-      jest.spyOn(service, "getChannelInfo").mockRejectedValue(new Error("channel crash"));
-
-      const result = await service.getViewerChannelRelation("channel", "viewer");
-
-      expect(result).toBeNull();
-      expect(logger.error).toHaveBeenCalledWith(
-        "Twitch Service",
-        "獲取觀眾頻道關係失敗",
-        expect.any(Error)
-      );
-    });
-  });
-
   describe("chat and live status", () => {
-    it("passes through stream batch provider and services status", async () => {
+    it("passes through stream batch provider", async () => {
       (twurpleHelixService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
         { userId: "10" },
       ]);
 
       const streams = await service.getStreamsByUserIdsStrict(["10"]);
-      const status = service.getServicesStatus();
 
       expect(streams).toEqual([{ userId: "10" }]);
-      expect(status).toEqual({
-        chat: { connected: true },
-        helix: { status: "healthy" },
-        auth: { status: "healthy" },
-        decapi: { hits: 1 },
-      });
     });
 
     it("periodic cleanup removes expired cache entries", async () => {

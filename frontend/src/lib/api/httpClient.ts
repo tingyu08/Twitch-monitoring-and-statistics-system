@@ -21,18 +21,18 @@ const API_BASE_URL = resolveApiBaseUrl();
 
 // 開發環境日誌記錄器
 const apiLogger = {
-  info: (...args: any[]) => {
+  info: (...args: unknown[]) => {
     if (process.env.NODE_ENV === "development") {
       console.log("[API]", ...args);
     }
   },
-  warn: (...args: any[]) => {
+  warn: (...args: unknown[]) => {
     /* istanbul ignore next */
     if (process.env.NODE_ENV === "development") {
       console.warn("[API]", ...args);
     }
   },
-  error: (...args: any[]) => {
+  error: (...args: unknown[]) => {
     if (process.env.NODE_ENV === "development") {
       console.error("[API]", ...args);
     }
@@ -222,7 +222,10 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
 /**
  * 發送 API 請求
  */
-export async function httpClient<T = any>(endpoint: string, options?: RequestOptions): Promise<T> {
+export async function httpClient<T = unknown>(
+  endpoint: string,
+  options?: RequestOptions
+): Promise<T> {
   const requestOptions = {
     ...options,
     timeout: options?.timeout ?? 15000,
@@ -320,7 +323,7 @@ export async function httpClient<T = any>(endpoint: string, options?: RequestOpt
     const shouldSilence =
       (error instanceof HttpClientError ||
         (error instanceof Error && error.name === "HttpClientError")) &&
-      silentStatuses.includes((error as any).status);
+      silentStatuses.includes((error as HttpClientError).status);
 
     if (!shouldSilence) {
       apiLogger.error("API Request Error:", error);
