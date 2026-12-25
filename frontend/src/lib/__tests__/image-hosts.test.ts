@@ -150,7 +150,7 @@ describe("image-hosts remotePatterns (AAV)", () => {
     walk(srcDir);
     expect(found.sort()).toEqual(
       [
-        "app/[locale]/dashboard/streamer/page.tsx",
+        "app/[locale]/dashboard/streamer/StreamerProfileHeader.tsx",
         "app/[locale]/dashboard/streamer/videos/ClipCards.tsx",
         "app/[locale]/dashboard/streamer/videos/VideoCards.tsx",
         "app/[locale]/dashboard/viewer/ViewerChannelCard.tsx",
