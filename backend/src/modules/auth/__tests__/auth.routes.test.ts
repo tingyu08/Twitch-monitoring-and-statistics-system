@@ -471,6 +471,53 @@ describe("auth.routes", () => {
     expect(getFollowedChannelsMock).not.toHaveBeenCalled();
   });
 
+  // AAF：profile 兩查詢各包 SHORT，任一卡死 5 秒回 500（不退回 JWT、
+  // 不查 snapshot/不預熱）；兩方向各一支，漏包任一支都會紅。
+  it.each([
+    ["streamer", "resolveMeProfile streamer lookup timed out"],
+    ["channel", "resolveMeProfile channel lookup timed out"],
+  ])("getMeHandler %s 查詢卡死 SHORT 逾時回 500（AAF）", async (which, message) => {
+    jest.useFakeTimers();
+    try {
+      const req = {
+        user: {
+          role: "streamer",
+          streamerId: "streamer-1",
+          viewerId: "viewer-1",
+          twitchUserId: "tw-1",
+          displayName: "JwtName",
+        },
+      } as any;
+      const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+      if (which === "streamer") {
+        prismaMock.streamer.findUnique.mockImplementationOnce(() => new Promise(() => undefined));
+        prismaMock.channel.findFirst.mockResolvedValue({ channelName: "db_login" });
+      } else {
+        prismaMock.streamer.findUnique.mockResolvedValue({
+          displayName: "DbName",
+          avatarUrl: null,
+        });
+        prismaMock.channel.findFirst.mockImplementationOnce(() => new Promise(() => undefined));
+      }
+
+      const pending = routesModule.getMeHandler(req, res);
+      await jest.advanceTimersByTimeAsync(5_000);
+      await pending;
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledTimes(1);
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        "AuthAPI",
+        "GET /me failed",
+        expect.objectContaining({ name: "TimeoutError", message, timeoutMs: 5_000 })
+      );
+      expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
+      expect(getFollowedChannelsMock).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("getMeHandler streamer 與 channel 查詢並行、snapshot 等 profile 完成（ZY）", async () => {
     const req = {
       user: {

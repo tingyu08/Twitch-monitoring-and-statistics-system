@@ -1,5 +1,6 @@
 import { prisma } from "../../db/prisma";
 import type { JWTPayload } from "../../utils/jwt.utils";
+import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
 
 /**
  * 第 6 輪審查 ZY：GET /me 的顯示資料解析自 auth.routes 移入 service
@@ -25,16 +26,31 @@ export async function resolveMeProfile(
   // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
   // channelUrl 欄位本身也會是舊值）。
   if (user?.streamerId) {
+    // AAF（AAA 殘餘）：兩支純讀各包 SHORT 有界逾時（PK／twitchChannelId
+    // unique 索引點查），維持並行總界 5 秒而非循序 10 秒——鏈上
+    // requireAuth 與 consent snapshot 各已 SHORT，循序會再加 5 秒貼爆
+    // 前端 httpClient 15 秒；不比照 ZW health 循序省一條被放棄連線，
+    // ZY 亦鎖並行。throw 由 getMeHandler 既有 catch 回 500，不退回
+    // JWT 舊顯示值假裝正常。逾時每次最多放棄 2 條池連線且無同
+    // 使用者去重（殘餘）；背景預熱不在此界內。
     const [streamerRecord, ownChannel] = await Promise.all([
-      prisma.streamer.findUnique({
-        where: { id: user.streamerId },
-        select: { displayName: true, avatarUrl: true },
-      }),
+      withTimeout(
+        prisma.streamer.findUnique({
+          where: { id: user.streamerId },
+          select: { displayName: true, avatarUrl: true },
+        }),
+        API_TIMEOUT_MS.SHORT,
+        "resolveMeProfile streamer lookup timed out"
+      ),
       user.twitchUserId
-        ? prisma.channel.findFirst({
-            where: { streamerId: user.streamerId, twitchChannelId: user.twitchUserId },
-            select: { channelName: true },
-          })
+        ? withTimeout(
+            prisma.channel.findFirst({
+              where: { streamerId: user.streamerId, twitchChannelId: user.twitchUserId },
+              select: { channelName: true },
+            }),
+            API_TIMEOUT_MS.SHORT,
+            "resolveMeProfile channel lookup timed out"
+          )
         : Promise.resolve(null),
     ]);
     if (streamerRecord) {

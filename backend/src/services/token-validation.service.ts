@@ -14,7 +14,7 @@ import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
-import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
+import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
 
 // Token 狀態常量集中於 types/db-values（VW / TYP-5），此處 re-export 保持既有匯入不變
 export { TokenStatus, type TokenStatusType };
@@ -68,9 +68,21 @@ class TokenValidationService {
   ): Promise<void> {
     const workerCount = Math.max(1, Math.min(this.getValidationConcurrencyLimit(), batch.length));
     let nextIndex = 0;
+    // AAF：首查逾時（TimeoutError）代表 DB 語句被放棄但仍占池連線，
+    // 逐筆 catch 繼續會讓每個 worker 反覆放棄查詢吃光池子（比照
+    // auto-join YY 遇 TimeoutError 中止整輪），且全卡時 job 會以
+    // success:true 結束假裝完成。改設旗標停拿新 token、等其他
+    // worker 收尾後才拋出——不可在 worker 內直接 rethrow，否則
+    // Promise.all 立刻 reject 釋放 currentRunPromise，其他 worker
+    // 還在背景寫入與新輪重疊。能逸出 validateAndUpdateToken 的
+    // TimeoutError 只有首查包裝（validateToken 與 refresh 分支都
+    // 自行吞錯）；55P03／池逾時／解密錯誤不留被放棄連線，照舊
+    // 計 errored 繼續。代價：單一死連線中止當天驗證，health 記
+    // failure、管理員可手動重跑。
+    let dbTimeout: TimeoutError | undefined;
 
     const workers = Array.from({ length: workerCount }, async () => {
-      while (true) {
+      while (!dbTimeout) {
         const currentIndex = nextIndex;
         nextIndex += 1;
 
@@ -84,6 +96,10 @@ class TokenValidationService {
           const result = await this.validateAndUpdateToken(token.id);
           onResult(result, token);
         } catch (error) {
+          if (error instanceof TimeoutError) {
+            dbTimeout ??= error;
+            return;
+          }
           onError(`Token ${token.id}: ${error instanceof Error ? error.message : "Unknown error"}`);
         }
 
@@ -94,6 +110,9 @@ class TokenValidationService {
     });
 
     await Promise.all(workers);
+    if (dbTimeout) {
+      throw dbTimeout;
+    }
   }
 
   /**
@@ -182,9 +201,21 @@ class TokenValidationService {
    * 驗證並更新資料庫中的 Token 狀態
    */
   async validateAndUpdateToken(tokenId: string): Promise<ValidationResult> {
-    const token = await prisma.twitchToken.findUnique({
-      where: { id: tokenId },
-    });
+    // AAF：首查純讀包 LONG（非 SHORT）——本方法與批次 job 共用，
+    // AAA stats 用 SHORT 的前提是與 job 無共用尺寸；SHORT 在表級
+    // 鎖等待時每 worker 約 5 秒放棄一條、連線要到 lock_timeout
+    // 20 秒才釋放，3 workers 可占滿池 10 條。LONG 大於
+    // lock_timeout，等鎖時 DB 先回 55P03 釋放連線（同表 PK 查詢
+    // isTokenActive 等既有 LONG 先例）。單顆 admin 逾時 throw 回
+    // 500，不假裝 notFound／invalid；批次由
+    // validateBatchWithConcurrency 旗標中止整批。
+    const token = await withTimeout(
+      prisma.twitchToken.findUnique({
+        where: { id: tokenId },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "validateAndUpdateToken token lookup timed out"
+    );
 
     if (!token) {
       return {
@@ -325,21 +356,31 @@ class TokenValidationService {
     let cursorId: string | undefined;
 
     while (true) {
-      const batch = await prisma.twitchToken.findMany({
-        where: {
-          status: TokenStatus.ACTIVE,
-          // 第 6 輪審查 GY：keyset 分頁，游標列被刪（重新登入）不會回空提早結束
-          ...(cursorId ? { id: { gt: cursorId } } : {}),
-        },
-        select: {
-          id: true,
-          ownerType: true,
-          streamerId: true,
-          viewerId: true,
-        },
-        orderBy: { id: "asc" },
-        take: this.TOKEN_SCAN_BATCH_SIZE,
-      });
+      // AAF：分頁純讀單獨包 LONG（整體含逐筆寫入不包外層）。無前端
+      // latency 壓力，誤逾時代價是整批每日 job 失敗，遠大於 admin
+      // 查詢重試；比照 sync-user-follows 同表分頁 LONG。throw 冒泡
+      // job catch 記 failure 並釋放 currentRunPromise，不再卡住
+      // 永不結束；已完成批次寫入保留、下次重掃（touch interval
+      // skip 近期已驗證）。第 2 頁以後 throw 時前頁 worker 已收尾。
+      const batch = await withTimeout(
+        prisma.twitchToken.findMany({
+          where: {
+            status: TokenStatus.ACTIVE,
+            // 第 6 輪審查 GY：keyset 分頁，游標列被刪（重新登入）不會回空提早結束
+            ...(cursorId ? { id: { gt: cursorId } } : {}),
+          },
+          select: {
+            id: true,
+            ownerType: true,
+            streamerId: true,
+            viewerId: true,
+          },
+          orderBy: { id: "asc" },
+          take: this.TOKEN_SCAN_BATCH_SIZE,
+        }),
+        API_TIMEOUT_MS.LONG,
+        "validateAllActiveTokens page lookup timed out"
+      );
 
       if (batch.length === 0) {
         break;
@@ -411,15 +452,23 @@ class TokenValidationService {
     stillInvalid: number;
     skipped: number;
   }> {
-    const tokens = await prisma.twitchToken.findMany({
-      where: {
-        status: TokenStatus.INVALID,
-        refreshToken: { not: null },
-      },
-      select: { id: true, refreshToken: true },
-      orderBy: { id: "asc" },
-      take: this.TOKEN_SCAN_BATCH_SIZE,
-    });
+    // AAF：開頭純讀包 SHORT（整體含逐筆 refresh 寫入不包外層）。
+    // admin 手動單次查詢、不在迴圈內、逾時 throw 時尚無任何寫入，
+    // 路由回 500 重試安全，比照 needs-refresh SHORT，不必比照
+    // validate-all 分頁 LONG。
+    const tokens = await withTimeout(
+      prisma.twitchToken.findMany({
+        where: {
+          status: TokenStatus.INVALID,
+          refreshToken: { not: null },
+        },
+        select: { id: true, refreshToken: true },
+        orderBy: { id: "asc" },
+        take: this.TOKEN_SCAN_BATCH_SIZE,
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "recoverInvalidTokensWithRefresh lookup timed out"
+    );
 
     let recovered = 0;
     let stillInvalid = 0;
@@ -450,6 +499,20 @@ class TokenValidationService {
    * 標記 Token 為特定狀態
    */
   async markTokenStatus(tokenId: string, status: TokenStatusType, reason?: string): Promise<void> {
+    // AAF：刻意不包外層逾時。withTimeout 不取消語句，被放棄的
+    // update 之後仍可能 commit；此處值由管理員指定，晚到的
+    // active 可能蓋掉後來設的 revoked（「重試冪等」只在同 status
+    // 下成立），且 reason 只在 update 成功後寫 log、不存 DB，晚到
+    // 生效會缺稽核紀錄。與 twitch-chat markTokenInvalid 包 LONG
+    // 不同：那支卡住擋 initializing 且固定寫 INVALID、晚到無害；
+    // 與 checkLogout LONG 也不同：那是寫入前的讀取，放棄保證無
+    // 副作用。等鎖由 lock_timeout 20 秒封頂回 55P03；語句執行
+    // 本身無上限是 pool-config 不設 statement_timeout 的取捨，
+    // 日後要設上限應在交易內 SET LOCAL statement_timeout 讓 DB
+    // 真的取消。validateAndUpdateToken 內三處寫入與
+    // refreshAndPersistToken 的 owner 查詢（吞錯設 owner=null，
+    // 包逾時會讓 DB 卡死時照樣旋轉 refresh token）同理不動，
+    // validate 路徑不宣稱完全有界。
     await prisma.twitchToken.update({
       where: { id: tokenId },
       data: {

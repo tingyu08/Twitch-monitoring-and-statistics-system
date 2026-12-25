@@ -467,6 +467,38 @@ describe("validateAndUpdateToken", () => {
     expect(result.status).toBe(TokenStatus.ACTIVE);
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
+  // AAF：首查卡死 LONG 逾時 throw（單顆路由回 500，不假裝
+  // notFound/invalid）；逾時後查詢才回來也不得繼續驗證/寫入，
+  // 分辨「只包讀取」與「包住整支函式」。
+  it("throws TimeoutError (LONG) when token lookup hangs and does not continue after late resolve (AAF)", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveLookup: (value: unknown) => void = () => undefined;
+      mockedFindUnique.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLookup = resolve;
+          })
+      );
+      const pending = tokenValidationService.validateAndUpdateToken("token-1");
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "validateAndUpdateToken token lookup timed out",
+        timeoutMs: 30_000,
+      });
+      await jest.advanceTimersByTimeAsync(30_000);
+      await assertion;
+
+      resolveLookup(makeToken());
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+      expect(mockedUpdate).not.toHaveBeenCalled();
+      expect(mockedUpdateMany).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -562,6 +594,128 @@ describe("validateAllActiveTokens", () => {
     expect(result.errored).toBe(1);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors[0]).toContain("t-err");
+  });
+
+  // AAF：分頁 findMany 卡死 LONG 逾時 throw 整批（job 記 failure
+  // 釋放守衛），不進 workers、不回空統計假裝完成。
+  it("throws TimeoutError (LONG) when page lookup hangs (AAF)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockedFindMany.mockImplementationOnce(() => new Promise(() => undefined));
+      const pending = tokenValidationService.validateAllActiveTokens();
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "validateAllActiveTokens page lookup timed out",
+        timeoutMs: 30_000,
+      });
+      await jest.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      expect(mockedFindUnique).not.toHaveBeenCalled();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // AAF：只包分頁讀取、不包整支——axios 驗證花 40 秒（> LONG）
+  // 仍正常完成，分辨整支包 LONG 的假綠。
+  it("does not time out the whole run when validation itself takes over LONG (AAF)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockedFindMany
+        .mockResolvedValueOnce([
+          { id: "t1", ownerType: "streamer", streamerId: "s1", viewerId: null },
+        ])
+        .mockResolvedValueOnce([]);
+      mockedFindUnique.mockResolvedValueOnce(makeToken({ id: "t1" }));
+      mockedAxios.get.mockImplementationOnce(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  status: 200,
+                  data: { expires_in: 100, client_id: "c", login: "l", scopes: [], user_id: "u" },
+                }),
+              40_000
+            )
+          )
+      );
+      mockedUpdate.mockResolvedValue({});
+
+      const pending = tokenValidationService.validateAllActiveTokens();
+      // 40 秒 axios + worker 間 delay（預設 100ms）一併推進
+      await jest.advanceTimersByTimeAsync(41_000);
+      const result = await pending;
+
+      expect(result.total).toBe(1);
+      expect(result.valid).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // AAF：批次首查逾時設旗標中止——等其他 worker 收尾後才 throw，
+  // 不再拿新 token；直接 rethrow 會在 30 秒就 reject（t2 未收尾）。
+  it("aborts batch on lookup TimeoutError after other workers finish (AAF)", async () => {
+    jest.useFakeTimers();
+    const originalConcurrency = process.env.TOKEN_VALIDATION_CONCURRENCY;
+    process.env.TOKEN_VALIDATION_CONCURRENCY = "2";
+    try {
+      mockedFindMany.mockResolvedValueOnce([
+        { id: "t1", ownerType: "streamer", streamerId: "s1", viewerId: null },
+        { id: "t2", ownerType: "streamer", streamerId: "s2", viewerId: null },
+        { id: "t3", ownerType: "streamer", streamerId: "s3", viewerId: null },
+      ]);
+      // t1 首查卡死（30 秒逾時）；t2 首查正常、axios 40 秒才回
+      mockedFindUnique
+        .mockImplementationOnce(() => new Promise(() => undefined))
+        .mockResolvedValueOnce(makeToken({ id: "t2" }));
+      mockedAxios.get.mockImplementationOnce(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  status: 200,
+                  data: { expires_in: 100, client_id: "c", login: "l", scopes: [], user_id: "u" },
+                }),
+              40_000
+            )
+          )
+      );
+      mockedUpdate.mockResolvedValue({});
+
+      let settled = false;
+      const pending = tokenValidationService.validateAllActiveTokens();
+      void pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        timeoutMs: 30_000,
+      });
+
+      await jest.advanceTimersByTimeAsync(30_000);
+      // t1 已逾時但 t2 未收尾，整批不得先 reject 釋放守衛
+      expect(settled).toBe(false);
+
+      // t2 axios 40 秒完成 + worker delay 一併推進
+      await jest.advanceTimersByTimeAsync(11_000);
+      await assertion;
+      // t2 寫入有執行、t3 從未被查詢（旗標停拿新 token）
+      expect(mockedUpdate).toHaveBeenCalledTimes(1);
+      expect(mockedFindUnique).toHaveBeenCalledTimes(2);
+      expect(mockedFindMany).toHaveBeenCalledTimes(1);
+    } finally {
+      process.env.TOKEN_VALIDATION_CONCURRENCY = originalConcurrency;
+      jest.useRealTimers();
+    }
   });
 
   it("uses positive TOKEN_VALIDATION_CONCURRENCY from env", async () => {
@@ -1079,5 +1233,35 @@ describe("recoverInvalidTokensWithRefresh", () => {
 
     expect(result).toEqual({ total: 0, recovered: 0, stillInvalid: 0, skipped: 0 });
     expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
+  });
+
+  // AAF：開頭 findMany 卡死 SHORT 逾時 throw（路由 500、尚無寫入）；
+  // 逾時後才回來也不得在背景旋轉 refresh token。
+  it("throws TimeoutError (SHORT) when lookup hangs and does not refresh after late resolve (AAF)", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveLookup: (value: unknown) => void = () => undefined;
+      mockedFindMany.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLookup = resolve;
+          })
+      );
+      const pending = tokenValidationService.recoverInvalidTokensWithRefresh();
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "recoverInvalidTokensWithRefresh lookup timed out",
+        timeoutMs: 5_000,
+      });
+      await jest.advanceTimersByTimeAsync(5_000);
+      await assertion;
+
+      resolveLookup([{ id: "t1", refreshToken: "enc-r1" }]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
