@@ -10,6 +10,7 @@ import { prisma } from "../../db/prisma";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { logger } from "../../utils/logger";
+import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { isDataError } from "../../utils/db-errors";
 import { AccountType, ChannelSource, TokenStatus } from "../../types/db-values";
@@ -362,6 +363,8 @@ async function completeStreamerLogin(
 }> {
   // 2. 取得 Twitch 使用者資訊
   const user = await fetchTwitchUser(tokenData.access_token);
+  // ABA：登入頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
+  warnUnknownImageHost("avatar", user.profile_image_url);
   loginTokenState.twitchUserId = user.id;
 
   const channelLogin = user.login ?? user.display_name ?? `twitch-${user.id}`;

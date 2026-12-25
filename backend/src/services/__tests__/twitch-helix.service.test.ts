@@ -1,6 +1,7 @@
 import { twurpleHelixService } from "../twitch-helix.service";
 import * as esmImportUtils from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
+import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { prisma } from "../../db/prisma";
 import { encryptToken } from "../../utils/crypto.utils";
 import { revokeRefreshedTokensAfterRowDeleted } from "../twitch-token-revocation";
@@ -28,6 +29,7 @@ const mockHelixApiClientInstance = {
   streams: mockStreamsApi,
 };
 
+jest.mock("../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
 jest.mock("../../utils/esm-import", () => ({
   importTwurpleApi: jest.fn(),
   importTwurpleAuth: jest.fn(),
@@ -140,6 +142,8 @@ describe("TwurpleHelixService", () => {
         offlineImageUrl: "offline",
         createdAt: creationDate,
       });
+      // ABA 接線：頭像攝入點要檢查 host 是否在前端白名單
+      expect(warnUnknownImageHost).toHaveBeenCalledWith("avatar", "profile");
     });
 
     it("returns null when getUserByLogin does not find user", async () => {

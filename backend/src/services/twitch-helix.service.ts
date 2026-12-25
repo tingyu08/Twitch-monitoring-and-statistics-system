@@ -13,6 +13,7 @@ import type { ApiClient, HelixStream } from "@twurple/api";
 import { prisma } from "../db/prisma";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
+import { warnUnknownImageHost } from "../utils/image-host-warn";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
 import { createRefreshingAuthProvider } from "./twitch-auth-provider";
@@ -110,6 +111,8 @@ type HelixUserLike = {
 };
 
 function toTwitchUser(user: HelixUserLike): TwitchUser {
+  // ABA：頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
+  warnUnknownImageHost("avatar", user.profilePictureUrl);
   return {
     id: user.id,
     login: user.name,
@@ -215,17 +218,7 @@ class TwurpleHelixService {
       );
       if (!user) return null;
 
-      return {
-        id: user.id,
-        login: user.name,
-        displayName: user.displayName,
-        type: user.type,
-        broadcasterType: user.broadcasterType,
-        description: user.description,
-        profileImageUrl: user.profilePictureUrl,
-        offlineImageUrl: user.offlinePlaceholderUrl,
-        createdAt: user.creationDate,
-      };
+      return toTwitchUser(user);
     } catch (error) {
       logger.error("Twurple Helix", `獲取用戶失敗: ${login}`, error);
       return null;
@@ -245,17 +238,7 @@ class TwurpleHelixService {
       );
       if (!user) return null;
 
-      return {
-        id: user.id,
-        login: user.name,
-        displayName: user.displayName,
-        type: user.type,
-        broadcasterType: user.broadcasterType,
-        description: user.description,
-        profileImageUrl: user.profilePictureUrl,
-        offlineImageUrl: user.offlinePlaceholderUrl,
-        createdAt: user.creationDate,
-      };
+      return toTwitchUser(user);
     } catch (error) {
       logger.error("Twurple Helix", `透過 ID 獲取用戶失敗: ${id}`, error);
       return null;

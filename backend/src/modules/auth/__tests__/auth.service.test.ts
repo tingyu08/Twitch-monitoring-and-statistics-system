@@ -5,6 +5,7 @@ import {
 } from "../auth.service";
 import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
+import { warnUnknownImageHost } from "../../../utils/image-host-warn";
 import { retryDatabaseOperation } from "../../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../../services/follow-sync.service";
 import {
@@ -19,6 +20,7 @@ import { cacheManager } from "../../../utils/cache-manager";
 import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
 import { LoginAccountStateError } from "../auth.service";
 
+jest.mock("../../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
 jest.mock("../../../config/env", () => ({
   env: {
     twitchRedirectUri: "https://default.example.com/callback",
@@ -143,21 +145,21 @@ describe("auth.service", () => {
     id: "tu-1",
     login: "channel_login",
     display_name: "Channel Display",
-    profile_image_url: "https://cdn.example.com/avatar.png",
+    profile_image_url: "https://static-cdn.jtvnw.net/avatar.png",
   };
 
   const streamerRecord = {
     id: "streamer-1",
     twitchUserId: "tu-1",
     displayName: "Channel Display",
-    avatarUrl: "https://cdn.example.com/avatar.png",
+    avatarUrl: "https://static-cdn.jtvnw.net/avatar.png",
   };
 
   const viewerRecord = {
     id: "viewer-1",
     twitchUserId: "tu-1",
     displayName: "Channel Display",
-    avatarUrl: "https://cdn.example.com/avatar.png",
+    avatarUrl: "https://static-cdn.jtvnw.net/avatar.png",
     consentedAt: new Date("2024-01-02T03:04:05.000Z"),
     consentVersion: 1,
     tokenVersion: 7,
@@ -212,7 +214,7 @@ describe("auth.service", () => {
           id: "streamer-1",
           twitchUserId: "tu-1",
           displayName: "Channel Display",
-          avatarUrl: "https://cdn.example.com/avatar.png",
+          avatarUrl: "https://static-cdn.jtvnw.net/avatar.png",
           channelUrl: "https://www.twitch.tv/channel_login",
         },
         accessToken: "signed-access",
@@ -223,6 +225,11 @@ describe("auth.service", () => {
         redirectUri: "https://default.example.com/callback",
       });
       expect(fetchTwitchUser).toHaveBeenCalledWith("access-token");
+      // ABA 接線：登入頭像攝入點要檢查 host 是否在前端白名單
+      expect(warnUnknownImageHost).toHaveBeenCalledWith(
+        "avatar",
+        "https://static-cdn.jtvnw.net/avatar.png"
+      );
       expect(signAccessToken).toHaveBeenCalledWith(
         expect.objectContaining({
           streamerId: "streamer-1",

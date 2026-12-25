@@ -10,12 +10,30 @@ import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { withTimeout } from "../utils/timeout.utils";
+import { warnUnknownImageHost, type ImageHostKind } from "../utils/image-host-warn";
 
 // 明確標 Helix 回應形狀，withTimeout 泛型才推得出型別
 interface HelixPageResponse {
   data?: unknown;
   pagination?: { cursor?: string };
 }
+// ABA：縮圖尺寸替換集中一處，順便對不在前端白名單的 host 記 warn。
+// streamer 版空值回 null；viewer 版維持原行為（空字串照舊、null 照樣丟錯）。
+function replaceThumbnailSize(kind: ImageHostKind, url: string): string {
+  const normalized = url
+    .replace("%{width}", "320")
+    .replace("%{height}", "180")
+    .replace("{width}", "320")
+    .replace("{height}", "180");
+  warnUnknownImageHost(kind, normalized);
+  return normalized;
+}
+
+function normalizeThumbnail(kind: ImageHostKind, url?: string | null): string | null {
+  if (!url) return null;
+  return replaceThumbnailSize(kind, url);
+}
+
 interface ViewerVideosResponse {
   data: Array<{
     id: string;
@@ -372,15 +390,6 @@ export class TwurpleVideoService {
       const fetchedIds: string[] = [];
       let completedFetch = false;
 
-      const normalizeThumbnail = (url?: string | null) => {
-        if (!url) return null;
-        return url
-          .replace("%{width}", "320")
-          .replace("%{height}", "180")
-          .replace("{width}", "320")
-          .replace("{height}", "180");
-      };
-
       while (page < MAX_PAGES) {
         fetchedPages++;
         // Twurple 無請求逾時，Helix 不回應會卡住
@@ -428,7 +437,7 @@ export class TwurpleVideoService {
             title: video.title,
             description: video.description,
             url: video.url,
-            thumbnailUrl: normalizeThumbnail(video.thumbnail_url),
+            thumbnailUrl: normalizeThumbnail("videoThumbnail", video.thumbnail_url),
             viewCount: video.view_count,
             duration: video.duration,
             language: video.language,
@@ -560,11 +569,7 @@ export class TwurpleVideoService {
           twitchVideoId: video.id,
           title: video.title,
           url: video.url,
-          thumbnailUrl: video.thumbnailUrl
-            .replace("%{width}", "320")
-            .replace("%{height}", "180")
-            .replace("{width}", "320")
-            .replace("{height}", "180"),
+          thumbnailUrl: replaceThumbnailSize("videoThumbnail", video.thumbnailUrl),
           viewCount: video.views,
           duration: video.duration,
           publishedAt: video.publishDate,
@@ -662,15 +667,6 @@ export class TwurpleVideoService {
       const fetchedIds: string[] = [];
       let completedFetch = false;
 
-      const normalizeThumbnail = (url?: string | null) => {
-        if (!url) return null;
-        return url
-          .replace("%{width}", "320")
-          .replace("%{height}", "180")
-          .replace("{width}", "320")
-          .replace("{height}", "180");
-      };
-
       while (page < MAX_PAGES) {
         fetchedPages++;
         // 同 videos，clips 分頁 Helix 呼叫包逾時
@@ -720,7 +716,7 @@ export class TwurpleVideoService {
             title: clip.title,
             url: clip.url,
             embedUrl: clip.embed_url,
-            thumbnailUrl: normalizeThumbnail(clip.thumbnail_url),
+            thumbnailUrl: normalizeThumbnail("clipThumbnail", clip.thumbnail_url),
             viewCount: clip.view_count,
             duration: clip.duration,
             createdAt: new Date(clip.created_at),
@@ -829,11 +825,7 @@ export class TwurpleVideoService {
           creatorName: null as string | null,
           title: clip.title,
           url: clip.url,
-          thumbnailUrl: clip.thumbnailUrl
-            .replace("%{width}", "320")
-            .replace("%{height}", "180")
-            .replace("{width}", "320")
-            .replace("{height}", "180"),
+          thumbnailUrl: replaceThumbnailSize("clipThumbnail", clip.thumbnailUrl),
           viewCount: clip.views,
           duration: clip.duration,
           createdAt: clip.creationDate,

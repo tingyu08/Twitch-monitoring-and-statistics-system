@@ -19,6 +19,9 @@
 //
 // Twitch 各 host 路徑含不可預測 id 段，pathname 維持 /**（收緊會重演
 // 本次靜默壞圖）；hostname 精確比對已是最小範圍，不用萬用字元。
+// 後端 backend/src/utils/image-host-warn.ts 有扣掉 ui-avatars 的鏡像清單，
+// 同步時對不在白名單的圖片 host 記 warn；改這裡要同步改後端（一致性測試
+// 在 backend/src/utils/__tests__/image-host-warn.test.ts，會觸發後端部署）。
 // ui-avatars 只有 /api/ 一條路徑，收緊為精確 pathname；不可加
 // search: ""，那會擋掉所有帶 query 的 fallback 網址。
 const remotePatterns = [

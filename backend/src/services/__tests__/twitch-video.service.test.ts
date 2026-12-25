@@ -8,6 +8,7 @@ const mockApiClient = {
   clips: { getClipsForBroadcaster: mockGetClipsForBroadcaster },
 };
 
+jest.mock("../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
 jest.mock("../../db/prisma", () => ({
   prisma: {
     video: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
@@ -74,6 +75,7 @@ jest.mock("../../constants", () => ({
 
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
+import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { TwurpleVideoService, twurpleVideoService } from "../twitch-video.service";
 
 // Helper to build a fake raw video response entry
@@ -244,6 +246,11 @@ describe("TwurpleVideoService", () => {
 
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       expect(logger.error).not.toHaveBeenCalled();
+      // ABA 接線：VOD 縮圖攝入點要檢查 host（尺寸替換後的值）
+      expect(warnUnknownImageHost).toHaveBeenCalledWith(
+        "videoThumbnail",
+        "https://thumb/320x180.jpg"
+      );
     });
 
     // 第 6 輪審查 DF：直播中同步的 VOD 之後再同步時要更新 duration（與 url/publishedAt）
@@ -268,6 +275,11 @@ describe("TwurpleVideoService", () => {
 
       await service.syncClips("user-1", "streamer-1");
 
+      // ABA 接線：剪輯縮圖攝入點要檢查 host
+      expect(warnUnknownImageHost).toHaveBeenCalledWith(
+        "clipThumbnail",
+        expect.stringContaining("https://thumb/")
+      );
       expect(prisma.clip.deleteMany).toHaveBeenCalledWith({
         where: {
           streamerId: "streamer-1",
@@ -561,6 +573,11 @@ describe("TwurpleVideoService", () => {
       const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
       const joined = sqlArg.values.join(" ");
       expect(joined).toContain("https://thumb/320x180.jpg");
+      // ABA 接線：viewer VOD 縮圖攝入點要檢查 host
+      expect(warnUnknownImageHost).toHaveBeenCalledWith(
+        "videoThumbnail",
+        "https://thumb/320x180.jpg"
+      );
     });
 
     it("logs and rethrows errors so the job counts failure (VU ERR-2)", async () => {
@@ -737,6 +754,11 @@ describe("TwurpleVideoService", () => {
 
       await service.syncViewerClips("channel-1", "twitch-user-1");
 
+      // ABA 接線：viewer 剪輯縮圖攝入點要檢查 host
+      expect(warnUnknownImageHost).toHaveBeenCalledWith(
+        "clipThumbnail",
+        expect.stringContaining("https://thumb/")
+      );
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
       const joined = sqlArg.values.join(" ");

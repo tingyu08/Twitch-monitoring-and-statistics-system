@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
+import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
 import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../utils/errors";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
@@ -298,11 +299,13 @@ export class StreamerSettingsService {
       }
 
       const data = await response.json();
-      return (data.data || []).map((game: { id: string; name: string; box_art_url: string }) => ({
-        id: game.id,
-        name: game.name,
-        boxArtUrl: game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "",
-      }));
+      return (data.data || []).map((game: { id: string; name: string; box_art_url: string }) => {
+        const boxArtUrl =
+          game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "";
+        // ABA：box art host 不在前端白名單時記 warn（只加 log、行為不變）
+        warnUnknownImageHost("boxArt", boxArtUrl);
+        return { id: game.id, name: game.name, boxArtUrl };
+      });
     } catch (error) {
       // 第 6 輪審查 DK：getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
       // （client_secret 明文），只記 name/statusCode。

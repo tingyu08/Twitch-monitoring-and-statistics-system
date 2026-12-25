@@ -1,3 +1,4 @@
+jest.mock("../../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
 jest.mock("../../../db/prisma", () => ({
   prisma: {
     streamer: {
@@ -60,6 +61,7 @@ import { decryptToken } from "../../../utils/crypto.utils";
 import { refreshAndPersistToken } from "../../../services/token-refresh";
 import { twurpleAuthService } from "../../../services/twurple-auth.service";
 import { logger } from "../../../utils/logger";
+import { warnUnknownImageHost } from "../../../utils/image-host-warn";
 import {
   BadRequestError,
   RefreshTokenInvalidError,
@@ -489,6 +491,8 @@ describe("StreamerSettingsService", () => {
       const result = await service.searchGames("elden ring");
 
       expect(result).toEqual([{ id: "1", name: "Elden Ring", boxArtUrl: "https://img/52x72.jpg" }]);
+      // ABA 接線：box art 攝入點要檢查 host 是否在前端白名單
+      expect(warnUnknownImageHost).toHaveBeenCalledWith("boxArt", "https://img/52x72.jpg");
       expect(mockGetAppAccessToken).toHaveBeenCalledTimes(2);
       expect(mockGetAppAccessToken).toHaveBeenNthCalledWith(2, true);
       expect(fetchMock).toHaveBeenCalledTimes(2);
