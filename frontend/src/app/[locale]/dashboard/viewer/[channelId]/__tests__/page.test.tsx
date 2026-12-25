@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -40,39 +40,105 @@ jest.mock("@/lib/api/viewer", () => ({
   viewerApi: { getChannelDetailAll: jest.fn() },
 }));
 
-// 圖表與子區塊與本測試無關
+// 第 6 輪審查 AAE：拆分前特徵測試。圖表與子區塊改渲染標記並可觸發
+// callback，鎖住頁面傳入的 props 與點日開對話框的分支，拆分後須全綠。
 jest.mock("@/features/viewer-dashboard/components/MessageStatsSummary", () => ({
-  MessageStatsSummary: () => null,
+  MessageStatsSummary: () => <div data-testid="message-stats-summary" />,
 }));
 jest.mock("@/features/viewer-dashboard/components/MessageTrendChart", () => ({
-  MessageTrendChart: () => null,
+  MessageTrendChart: ({ data }: { data: unknown[] }) => (
+    <div data-testid="message-trend-chart" data-len={data.length} />
+  ),
 }));
 jest.mock("@/features/viewer-dashboard/components/InteractionBreakdownChart", () => ({
-  InteractionBreakdownChart: () => null,
+  InteractionBreakdownChart: () => <div data-testid="interaction-chart" />,
 }));
 jest.mock("@/features/streamer-dashboard/charts/GameStatsChart", () => ({
-  GameStatsChart: () => null,
+  GameStatsChart: ({ data, loading }: { data: unknown[]; loading: boolean }) => (
+    <div data-testid="game-stats-chart" data-len={data.length} data-loading={String(loading)} />
+  ),
 }));
 jest.mock("@/features/viewer-dashboard/components/ChannelVideosSection", () => ({
-  ChannelVideosSection: () => null,
+  ChannelVideosSection: ({ channelId }: { channelId: string }) => (
+    <div data-testid="channel-videos" data-channel-id={channelId} />
+  ),
 }));
 jest.mock("@/features/viewer-dashboard/components/ViewerTrendsChart", () => ({
-  ViewerTrendsChart: () => null,
+  ViewerTrendsChart: ({
+    data,
+    loading,
+    onDayClick,
+  }: {
+    data: unknown[];
+    loading: boolean;
+    onDayClick: (sessions: unknown[], date: string) => void;
+  }) => {
+    const sessionA = { date: "2026-12-20", sessionId: "s1", title: "Stream One" };
+    const sessionB = { date: "2026-12-20", sessionId: "s2", title: "Stream Two" };
+    return (
+      <div data-testid="viewer-trends-chart" data-len={data.length} data-loading={String(loading)}>
+        <button type="button" onClick={() => onDayClick([sessionA], "2026-12-20")}>
+          trend-single
+        </button>
+        <button type="button" onClick={() => onDayClick([sessionA, sessionB], "2026-12-20")}>
+          trend-multi
+        </button>
+      </div>
+    );
+  },
 }));
 jest.mock("@/features/viewer-dashboard/components/StreamHourlyDialog", () => ({
-  StreamHourlyDialog: () => null,
+  StreamHourlyDialog: (props: {
+    open: boolean;
+    channelId: string;
+    date: string | null;
+    sessionId: string | null;
+    title: string | null;
+  }) => (
+    <div
+      data-testid="stream-hourly-dialog"
+      data-open={String(props.open)}
+      data-channel-id={props.channelId}
+      data-date={props.date ?? ""}
+      data-session-id={props.sessionId ?? ""}
+      data-title={props.title ?? ""}
+    />
+  ),
 }));
 jest.mock("@/features/viewer-dashboard/components/DaySessionsDialog", () => ({
-  DaySessionsDialog: () => null,
+  DaySessionsDialog: (props: {
+    open: boolean;
+    date: string | null;
+    sessions: { sessionId: string }[];
+    onSelectSession: (session: { sessionId: string }) => void;
+  }) => (
+    <div
+      data-testid="day-sessions-dialog"
+      data-open={String(props.open)}
+      data-date={props.date ?? ""}
+    >
+      {props.sessions.map((session) => (
+        <button
+          key={session.sessionId}
+          type="button"
+          onClick={() => props.onSelectSession(session)}
+        >
+          {`pick-${session.sessionId}`}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 jest.mock("@/features/viewer-dashboard/components/WatchTimeTrendChart", () => ({
-  WatchTimeTrendChart: () => null,
+  WatchTimeTrendChart: ({ data }: { data: unknown }) => (
+    <div data-testid="watch-trend-chart" data-points={JSON.stringify(data)} />
+  ),
 }));
 
 const mockGetChannelDetailAll = viewerApi.getChannelDetailAll as jest.Mock;
 
-function makeDetail(totalWatchHours: number) {
-  return {
+function makeDetail(totalWatchHours: number, patch?: (detail: any) => void) {
+  const detail: any = {
     channelStats: {
       channel: {
         id: "ch1",
@@ -84,11 +150,11 @@ function makeDetail(totalWatchHours: number) {
       dailyStats: [],
       summary: {
         totalWatchHours,
-        sessionCount: 1,
-        totalMessages: 0,
-        totalEmotes: 0,
-        averageWatchMinutesPerDay: 0,
-        firstWatchDate: null,
+        sessionCount: 3,
+        totalMessages: 45,
+        totalEmotes: 6,
+        averageWatchMinutesPerDay: 78,
+        firstWatchDate: "2025-03-04T05:06:07Z",
         lastWatchDate: null,
       },
     },
@@ -96,6 +162,8 @@ function makeDetail(totalWatchHours: number) {
     gameStats: null,
     viewerTrends: null,
   };
+  patch?.(detail);
+  return detail;
 }
 
 function renderPage() {
@@ -132,9 +200,20 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
     expect(main).not.toContainElement(screen.getByRole("button", { name: "nav.viewerDashboard" }));
 
+    // AAE：退回過程不得閃整頁錯誤（拿掉 revertingAfterError 的變異須轉紅）
+    let sawFullPageError = false;
+    const observer = new MutationObserver(() => {
+      if (document.body.textContent?.includes("channel.backToDashboard")) {
+        sawFullPageError = true;
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
     await user.click(screen.getByRole("radio", { name: "days7" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
+    observer.disconnect();
+    expect(sawFullPageError).toBe(false);
     // 頁面保留、資料仍是上一個範圍、選擇器可用且退回 30 天
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.queryByText("channel.backToDashboard")).not.toBeInTheDocument();
@@ -163,6 +242,14 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.queryByText("channel.backToDashboard")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "days30" })).toHaveAttribute("aria-checked", "true");
+    // AAE：背景重抓失敗不得觸發退回/行內錯誤（拿掉 result guard 的變異須轉紅）；
+    // 先等錯誤 effect 有機會跑完再斷言，避免在 effect 前就通過的假綠
+    expect(mockGetChannelDetailAll.mock.calls.length).toBeGreaterThan(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("12")).toBeInTheDocument();
   });
 
   it("shows the full-page error when the first load fails", async () => {
@@ -176,5 +263,225 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(screen.getByRole("main")).toContainElement(screen.getByText("generic"));
     expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+});
+
+describe("ViewerChannelStatsPage characterization (AAE)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: { viewerId: "v1", role: "viewer" },
+      loading: false,
+    });
+  });
+
+  it("renders summary cards, dates, header and navigation targets", async () => {
+    const user = userEvent.setup();
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (d) => {
+        d.channelStats.channel.isLive = true;
+        d.channelStats.summary.lastWatchDate = "2026-12-01T10:00:00Z";
+        d.channelStats.dailyStats = [
+          { date: "2026-12-20", watchHours: 2, messageCount: 3, emoteCount: 4 },
+        ];
+      })
+    );
+
+    renderPage();
+
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    // AAE：值須與對應標籤同卡（兩卡值對調的變異須轉紅）
+    const cardOf = (value: string) => screen.getByText(value).parentElement;
+    expect(cardOf("12")).toHaveTextContent("stats.totalWatchHours");
+    expect(cardOf("3")).toHaveTextContent("stats.watchCount");
+    expect(cardOf("45")).toHaveTextContent("stats.totalMessages");
+    expect(cardOf("6")).toHaveTextContent("stats.emotes");
+    expect(cardOf("78")).toHaveTextContent("stats.dailyAvgMinutes");
+    // first/lastWatchDate 只取日期部分且不可互用
+    expect(cardOf("2025-03-04")).toHaveTextContent("stats.firstWatch");
+    expect(cardOf("2026-12-01")).toHaveTextContent("stats.lastWatch");
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByText("@chan")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /channel.goToWatch/ })).toHaveAttribute(
+      "href",
+      "https://twitch.tv/chan"
+    );
+    // chartData 日期 slice(5)
+    const watchChart = await screen.findByTestId("watch-trend-chart");
+    expect(watchChart.getAttribute("data-points")).toContain('"date":"12-20"');
+    expect(screen.getByText(/stats.pastDays/)).toBeInTheDocument();
+    // 無 messageStats/gameStats/viewerTrends 時對應區塊不渲染，videos 帶 channelId
+    expect(screen.queryByTestId("message-stats-summary")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("game-stats-chart")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("viewer-trends-chart")).not.toBeInTheDocument();
+    expect(screen.getByTestId("channel-videos")).toHaveAttribute("data-channel-id", "ch1");
+
+    await user.click(screen.getByRole("button", { name: /channel.viewFootprint/ }));
+    expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer/footprint/ch1");
+    await user.click(screen.getByRole("button", { name: "nav.viewerDashboard" }));
+    expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer");
+  });
+
+  it("hides LIVE badge when offline and shows all-data heading for all range", async () => {
+    const user = userEvent.setup();
+    mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
+
+    renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(screen.queryByText("LIVE")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "all" }));
+    expect(await screen.findByText(/stats.allData/)).toBeInTheDocument();
+  });
+
+  it("renders chat/game/trends sections and opens hourly dialog directly for a single session", async () => {
+    const user = userEvent.setup();
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (d) => {
+        d.messageStats = {
+          summary: {},
+          dailyBreakdown: [{ date: "2026-12-20" }],
+          interactionBreakdown: [],
+        };
+        d.gameStats = [{ gameName: "Game" }];
+        d.viewerTrends = [{ date: "2026-12-20", sessionId: "s1", title: "Stream One" }];
+      })
+    );
+
+    renderPage();
+    expect(await screen.findByTestId("message-stats-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("message-trend-chart")).toHaveAttribute("data-len", "1");
+    expect(screen.getByTestId("interaction-chart")).toBeInTheDocument();
+    expect(await screen.findByTestId("game-stats-chart")).toHaveAttribute("data-len", "1");
+    expect(await screen.findByTestId("viewer-trends-chart")).toHaveAttribute("data-len", "1");
+    expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "false");
+    expect(screen.getByTestId("day-sessions-dialog")).toHaveAttribute("data-open", "false");
+
+    await user.click(screen.getByRole("button", { name: "trend-single" }));
+
+    const hourly = screen.getByTestId("stream-hourly-dialog");
+    expect(hourly).toHaveAttribute("data-open", "true");
+    expect(hourly).toHaveAttribute("data-channel-id", "ch1");
+    expect(hourly).toHaveAttribute("data-date", "2026-12-20");
+    expect(hourly).toHaveAttribute("data-session-id", "s1");
+    expect(hourly).toHaveAttribute("data-title", "Stream One");
+    expect(screen.getByTestId("day-sessions-dialog")).toHaveAttribute("data-open", "false");
+  });
+
+  it("opens day sessions list for multiple sessions, then hourly dialog on pick", async () => {
+    const user = userEvent.setup();
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (d) => {
+        d.viewerTrends = [{ date: "2026-12-20", sessionId: "s1", title: "Stream One" }];
+      })
+    );
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "trend-multi" }));
+
+    const dayDialog = screen.getByTestId("day-sessions-dialog");
+    expect(dayDialog).toHaveAttribute("data-open", "true");
+    expect(dayDialog).toHaveAttribute("data-date", "2026-12-20");
+    expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "false");
+
+    await user.click(screen.getByRole("button", { name: "pick-s2" }));
+
+    expect(screen.getByTestId("day-sessions-dialog")).toHaveAttribute("data-open", "false");
+    const hourly = screen.getByTestId("stream-hourly-dialog");
+    expect(hourly).toHaveAttribute("data-open", "true");
+    expect(hourly).toHaveAttribute("data-session-id", "s2");
+    expect(hourly).toHaveAttribute("data-title", "Stream Two");
+  });
+
+  it("does not render game section for empty gameStats", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (d) => {
+        d.gameStats = [];
+      })
+    );
+
+    renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(screen.queryByText("streamer.charts.gameSelection")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("game-stats-chart")).not.toBeInTheDocument();
+  });
+
+  it("shows '-' for null first/last watch dates", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (d) => {
+        d.channelStats.summary.firstWatchDate = null;
+      })
+    );
+    renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(screen.getAllByText("-")).toHaveLength(2);
+  });
+
+  it("keeps hourly dialog open across auth loading, range revert and viewerTrends null", async () => {
+    const user = userEvent.setup();
+    const withTrends = makeDetail(12, (d) => {
+      d.viewerTrends = [{ date: "2026-12-20", sessionId: "s1", title: "Stream One" }];
+    });
+    mockGetChannelDetailAll.mockImplementation((_id: string, days: number) =>
+      days === 7 ? Promise.reject(new Error("boom")) : Promise.resolve(withTrends)
+    );
+    const { rerender, queryClient } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "trend-single" }));
+    expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
+
+    // auth 背景重抓閃 spinner（早退卸載子樹）後對話框仍開著：狀態須住頁面層
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: { viewerId: "v1", role: "viewer" },
+      loading: true,
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+    expect(screen.queryByTestId("stream-hourly-dialog")).not.toBeInTheDocument();
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: { viewerId: "v1", role: "viewer" },
+      loading: false,
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
+
+    // 換範圍失敗退回後對話框仍開著
+    await user.click(screen.getByRole("radio", { name: "days7" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
+
+    // 輪詢回 viewerTrends:null（部分失敗）後對話框仍掛載且開著
+    mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
+    await queryClient.refetchQueries();
+    await waitFor(() =>
+      expect(screen.queryByTestId("viewer-trends-chart")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
+  });
+
+  it("does not redirect while auth is unknown, and shows noData when detail is null", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: false,
+      authUnknown: true,
+    });
+    mockGetChannelDetailAll.mockResolvedValue(null);
+    renderPage();
+    expect(await screen.findByText("channel.noData")).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalledWith("/");
+  });
+
+  it("redirects unauthenticated users to home", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({ user: null, loading: false });
+    mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
+
+    renderPage();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
   });
 });
