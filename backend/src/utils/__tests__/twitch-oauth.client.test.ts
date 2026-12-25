@@ -1,7 +1,11 @@
 import axios from "axios";
 import { TwitchOAuthClient, exchangeCodeForToken, fetchTwitchUser } from "../twitch-oauth.client";
+import { logger } from "../logger";
 
 jest.mock("axios");
+jest.mock("../logger", () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 
 describe("TwitchOAuthClient", () => {
@@ -266,11 +270,107 @@ describe("TwitchOAuthClient", () => {
     });
 
     it("maps other axios errors to generic refresh failure", async () => {
-      mockedAxios.post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } });
+      // ABS：500 會重試，三次都排滿才算真的走到 generic（舊版只排一次，
+      // 重試拿到 undefined 靠 TypeError 落到 generic，是假綠）
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } });
 
       await expect(client.refreshAccessToken("refresh")).rejects.toThrow(
         "Failed to refresh access token"
       );
+      expect(mockedAxios.post).toHaveBeenCalledTimes(3);
+    });
+
+    // 第 6 輪審查 ABS：歧義嘗試（逾時/5xx，Twitch 可能已處理並輪替、
+    // 回應遺失）之後重試拿到的 400/401 不是 refresh 失效的證據——
+    // 可能是自己第一次請求輪替掉的。降為暫時失敗不標 INVALID，
+    // 下個週期單純 400 才收斂標記。重試本身保留：沿用/未處理/
+    // 有寬限期時當場救回。
+    it("does not treat 400 after a timeout as invalid refresh (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({
+          isAxiosError: true,
+          code: "ECONNABORTED",
+          message: "timeout of 20000ms exceeded",
+        })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } });
+
+      await expect(client.refreshAccessToken("refresh-ambiguous")).rejects.toThrow(
+        "Failed to refresh access token"
+      );
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      // warn 只帶首次歧義錯誤的 code，不帶 token
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Twitch OAuth",
+        expect.stringContaining("ECONNABORTED")
+      );
+      expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).not.toContain(
+        "refresh-ambiguous"
+      );
+    });
+
+    it("does not treat 401 after a 500 as invalid refresh (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 401 } });
+
+      await expect(client.refreshAccessToken("refresh")).rejects.toThrow(
+        "Failed to refresh access token"
+      );
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(logger.warn).toHaveBeenCalledWith("Twitch OAuth", expect.stringContaining("500"));
+    });
+
+    it("still recovers when a retry after 500 succeeds (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
+        .mockResolvedValueOnce({
+          data: { access_token: "at-after-500", refresh_token: "rt2", expires_in: 3600 },
+        });
+
+      const res = await client.refreshAccessToken("refresh");
+      expect(res.access_token).toBe("at-after-500");
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    // 送出前錯誤（DNS）與 429（明確被拒）保證 Twitch 未處理，
+    // 之後的 400 是真失效證據，照標 INVALID。
+    it("treats 400 after a pre-send DNS error as invalid refresh (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, code: "ENOTFOUND", message: "dns" })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } });
+
+      await expect(client.refreshAccessToken("bad-refresh")).rejects.toThrow(
+        "Refresh token is invalid or expired. User needs to re-authenticate."
+      );
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    it("treats 400 after a 429 as invalid refresh (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } });
+
+      await expect(client.refreshAccessToken("bad-refresh")).rejects.toThrow(
+        "Refresh token is invalid or expired. User needs to re-authenticate."
+      );
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    // ABS：ECONNREFUSED 發生在 connect 階段、保證未送達，是最安全的
+    // 重試對象，補進可重試清單（JL 的 isPreSendOAuthError 本就含它）。
+    it("retries refresh on ECONNREFUSED (ABS)", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, code: "ECONNREFUSED", message: "refused" })
+        .mockResolvedValueOnce({
+          data: { access_token: "at-after-refused", refresh_token: "rt2", expires_in: 3600 },
+        });
+
+      const res = await client.refreshAccessToken("refresh");
+      expect(res.access_token).toBe("at-after-refused");
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
     });
   });
 });

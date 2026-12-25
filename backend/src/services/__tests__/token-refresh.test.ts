@@ -41,6 +41,7 @@ jest.mock("../../utils/logger", () => ({
 import { prisma } from "../../db/prisma";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../token-refresh";
 import { RefreshTokenInvalidError, TokenRevokedError } from "../../utils/errors";
+import { logger } from "../../utils/logger";
 
 const mockRefreshAccessToken = jest.fn();
 
@@ -232,6 +233,47 @@ describe("refreshAndPersistToken (H2)", () => {
       streamerId: "s1",
       viewerId: "v1",
     });
+  });
+
+  // 第 6 輪審查 ABS：Twitch refresh 沿用/輪替未實測，成功 log 附
+  // refreshReused 布林供日後確認；只記布林，絕不記新舊 token 明文。
+  // 比對對象是實際送出的明文（dec:enc-refresh），不是參數密文。
+  it("logs refreshReused=false when Twitch rotates the refresh token (ABS)", async () => {
+    await refreshAndPersistToken("token-1", "enc-refresh");
+    expect(logger.info).toHaveBeenCalledWith(
+      "Token Refresh",
+      expect.stringContaining("refreshReused=false")
+    );
+    const logged = JSON.stringify((logger.info as jest.Mock).mock.calls);
+    expect(logged).not.toContain("dec:enc-refresh");
+    expect(logged).not.toContain("new-refresh");
+  });
+
+  it("logs refreshReused=true when Twitch reuses the refresh token (ABS)", async () => {
+    mockRefreshAccessToken.mockResolvedValue({
+      access_token: "new-access",
+      refresh_token: "dec:enc-refresh",
+      expires_in: 14400,
+    });
+    await refreshAndPersistToken("token-1", "enc-refresh");
+    expect(logger.info).toHaveBeenCalledWith(
+      "Token Refresh",
+      expect.stringContaining("refreshReused=true")
+    );
+    expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("dec:enc-refresh");
+  });
+
+  it("logs refreshReused=unknown when the response has no refresh token (ABS)", async () => {
+    mockRefreshAccessToken.mockResolvedValue({
+      access_token: "new-access",
+      refresh_token: "",
+      expires_in: 14400,
+    });
+    await refreshAndPersistToken("token-1", "enc-refresh");
+    expect(logger.info).toHaveBeenCalledWith(
+      "Token Refresh",
+      expect.stringContaining("refreshReused=unknown")
+    );
   });
 
   it("does not touch the DB when the refresh call fails", async () => {

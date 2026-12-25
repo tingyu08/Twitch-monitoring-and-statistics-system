@@ -96,6 +96,19 @@ export async function refreshAndPersistToken(
   // superseded：別路徑 pair 已落庫且正在用，本次 access 有效未撤，
   // 正常回傳（AAR，見 token-persistence 檔頭）。
 
-  logger.info("Token Refresh", `Token ${tokenId} refreshed successfully`);
+  // ABS：Twitch refresh 沿用同值或輪替未實測，搭既有 info 行記布林
+  // 供日後確認（出現一次 false 即確認輪替；連續 true 只代表目前
+  // 沿用、不可據此拆 AAR 守衛）。只記布林不記 token 值；比對實際
+  // 送出的明文 refreshToken（AAR 可能已改用列上值），不是參數密文。
+  // 新值缺失記 unknown，記 false 會變成輪替的假證據。工廠 onRefresh
+  // 不加：callback 不帶實際送出的舊值、並行時比對會誤判，本路徑
+  // 每日 validate job 樣本足夠。確認後更新 token-persistence 檔頭
+  // 註解並移除此欄位。
+  const nextRefreshToken = newTokenData.refresh_token;
+  const refreshReused = nextRefreshToken ? nextRefreshToken === refreshToken : "unknown";
+  logger.info(
+    "Token Refresh",
+    `Token ${tokenId} refreshed successfully refreshReused=${refreshReused}`
+  );
   return { accessToken: newTokenData.access_token, expiresIn: newTokenData.expires_in };
 }

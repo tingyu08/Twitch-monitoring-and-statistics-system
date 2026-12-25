@@ -3,6 +3,7 @@ import { env } from "../config/env";
 import { readEnv } from "../config/env-schema";
 import { TimeoutError } from "./timeout.utils";
 import { RefreshTokenInvalidError } from "./errors";
+import { logger } from "./logger";
 
 const OAUTH_REQUEST_TIMEOUT_MS = readEnv("TWITCH_OAUTH_TIMEOUT_MS");
 const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(
@@ -23,7 +24,12 @@ function isRetryableOAuthError(error: unknown): boolean {
   }
 
   const code = error.code || "";
-  if (["ECONNABORTED", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "ENOTFOUND"].includes(code)) {
+  // ABS：ECONNREFUSED 發生在 connect 階段、保證未送達，補進可重試清單
+  if (
+    ["ECONNABORTED", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND"].includes(
+      code
+    )
+  ) {
     return true;
   }
 
@@ -43,6 +49,31 @@ async function wait(ms: number): Promise<void> {
 function isPreSendOAuthError(error: unknown): boolean {
   if (!axios.isAxiosError(error) || error.response) return false;
   return ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(error.code || "");
+}
+
+/**
+ * 第 6 輪審查 ABS：歧義錯誤＝Twitch 可能已處理請求（並輪替 refresh
+ * token）但回應遺失：5xx，或無 response 且非送出前錯誤（逾時、
+ * ECONNRESET 等）。429 是明確被拒、送出前錯誤保證未送達，兩者
+ * 都不歧義。refresh 重試保留（沿用/未處理/輪替有寬限期時當場
+ * 救回；不重試救不回已輪替遺失的 pair、只白白失敗一次），但
+ * 歧義嘗試之後重試拿到的 400/401 不是 refresh 失效的證據——
+ * 可能是自己第一次請求輪替掉的，AAR 世代守衛也擋不住（列上
+ * 仍是舊值、新 pair 從未落庫）。該情況降為暫時失敗不標 INVALID，
+ * 下個週期單純 400 才收斂標記。
+ */
+function isAmbiguousOAuthError(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  if (error.response) return error.response.status >= 500;
+  return !isPreSendOAuthError(error);
+}
+
+function describeOAuthError(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (error.response) return `status=${error.response.status}`;
+    return `code=${error.code || "unknown"}`;
+  }
+  return "unknown";
 }
 
 async function withOAuthRetry<T>(
@@ -184,27 +215,43 @@ export class TwitchOAuthClient {
     refresh_token: string;
     expires_in: number;
   }> {
+    // ABS：記首次歧義嘗試（見 isAmbiguousOAuthError）。用物件而非
+    // let，closure 內賦值才不會被 TS 窄化成 null。
+    const state: { ambiguous: string | null } = { ambiguous: null };
     try {
-      const response = await withOAuthRetry(() =>
-        axios.post(this.tokenUrl, null, {
-          params: {
-            client_id: this.clientId,
-            client_secret: this.clientSecret,
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-          },
-          timeout: OAUTH_REQUEST_TIMEOUT_MS,
-        })
-      );
+      const response = await withOAuthRetry(async () => {
+        try {
+          return await axios.post(this.tokenUrl, null, {
+            params: {
+              client_id: this.clientId,
+              client_secret: this.clientSecret,
+              grant_type: "refresh_token",
+              refresh_token: refreshToken,
+            },
+            timeout: OAUTH_REQUEST_TIMEOUT_MS,
+          });
+        } catch (error: unknown) {
+          if (state.ambiguous === null && isAmbiguousOAuthError(error)) {
+            state.ambiguous = describeOAuthError(error);
+          }
+          throw error;
+        }
+      });
       return response.data;
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
-        if (status === 400) {
-          throw new RefreshTokenInvalidError();
-        }
-        /* istanbul ignore next - same re-auth path as 400, retained for clarity */
-        if (status === 401) {
+        if (status === 400 || status === 401) {
+          if (state.ambiguous !== null) {
+            // ABS：歧義嘗試後的 400/401 不當失效證據（可能是自己
+            // 第一次請求已輪替），降為暫時失敗；warn 只帶 status/
+            // code，也是日後確認輪替行為的旁證，不帶 token。
+            logger.warn(
+              "Twitch OAuth",
+              `refresh 歧義嘗試後收到 ${status}，不當失效證據（首次歧義錯誤：${state.ambiguous}）`
+            );
+            throw new Error("Failed to refresh access token");
+          }
           throw new RefreshTokenInvalidError();
         }
       }
