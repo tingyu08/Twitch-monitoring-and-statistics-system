@@ -53,9 +53,15 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     const response = (await GET(makeRequest())) as unknown as { status: number };
 
     expect(response.status).toBe(500);
+    // ABL：四支全失敗，未選中的三支併入同一筆 log
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: 500,
       message: "Request failed: 500",
+      additionalFailures: [
+        { upstream: "time-series", status: 500, message: "Request failed: 500" },
+        { upstream: "heatmap", status: 500, message: "Request failed: 500" },
+        { upstream: "subscription-trend", status: 500, message: "Request failed: 500" },
+      ],
     });
     const logged = JSON.stringify(errorSpy.mock.calls);
     expect(logged).not.toContain("secret-access-token");
@@ -71,6 +77,11 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: null,
       message: "fetch failed",
+      additionalFailures: [
+        { upstream: "time-series", status: null, message: "fetch failed" },
+        { upstream: "heatmap", status: null, message: "fetch failed" },
+        { upstream: "subscription-trend", status: null, message: "fetch failed" },
+      ],
     });
   });
 
@@ -137,6 +148,23 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: "timeout",
       message: "The operation was aborted due to timeout",
+      additionalFailures: [
+        {
+          upstream: "time-series",
+          status: "timeout",
+          message: "The operation was aborted due to timeout",
+        },
+        {
+          upstream: "heatmap",
+          status: "timeout",
+          message: "The operation was aborted due to timeout",
+        },
+        {
+          upstream: "subscription-trend",
+          status: "timeout",
+          message: "The operation was aborted due to timeout",
+        },
+      ],
     });
   });
 
@@ -476,6 +504,7 @@ describe("GET /api/streamer/dashboard characterization (ABG)", () => {
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: 503,
       message: "Request failed: 503",
+      additionalFailures: [{ upstream: "heatmap", status: 500, message: "Request failed: 500" }],
     });
   });
 
@@ -553,5 +582,90 @@ describe("GET /api/streamer/dashboard characterization (ABG)", () => {
       code: "BAD_GATEWAY",
     });
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
+
+// 第 6 輪審查 ABL：多上游同時失敗時，未被選中的失敗也要留 log
+describe("GET /api/streamer/dashboard ABL multi-failure logging", () => {
+  let errorSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function mockByPath(outcomes: Record<string, { status: number } | { reject: unknown }>) {
+    global.fetch = jest.fn((url: string) => {
+      const key = Object.keys(outcomes).find((k) => url.includes(k));
+      const outcome = key ? outcomes[key] : { status: 200 };
+      if ("reject" in outcome) {
+        return Promise.reject(outcome.reject);
+      }
+      return Promise.resolve({
+        ok: outcome.status >= 200 && outcome.status < 300,
+        status: outcome.status,
+        headers: { get: () => null },
+        json: async () => ({}),
+      });
+    }) as never;
+  }
+
+  it("logs unchosen failures alongside the chosen 401", async () => {
+    mockByPath({
+      summary: { status: 401 },
+      heatmap: { status: 500 },
+      "subscription-trend": {
+        reject: Object.assign(new Error("timed out"), { name: "TimeoutError" }),
+      },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number };
+
+    expect(response.status).toBe(401);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: 401,
+      message: "Request failed: 401",
+      additionalFailures: [
+        { upstream: "heatmap", status: 500, message: "Request failed: 500" },
+        { upstream: "subscription-trend", status: "timeout", message: "timed out" },
+      ],
+    });
+    const logged = JSON.stringify(errorSpy.mock.calls);
+    expect(logged).not.toContain("secret-access-token");
+  });
+
+  it("keeps the single-failure log shape without additionalFailures", async () => {
+    mockByPath({ summary: { status: 500 } });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number };
+
+    expect(response.status).toBe(500);
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: 500,
+      message: "Request failed: 500",
+    });
+  });
+
+  // ABL：兩支上游共用同一 Error 實例時，排除選中者須比對 entry 而非 reason
+  it("logs the other failure even when both share one Error instance", async () => {
+    const shared = new Error("fetch failed");
+    mockByPath({
+      summary: { reject: shared },
+      heatmap: { reject: shared },
+    });
+
+    const response = (await GET(makeRequest())) as unknown as { status: number };
+
+    expect(response.status).toBe(500);
+    expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
+      status: null,
+      message: "fetch failed",
+      additionalFailures: [{ upstream: "heatmap", status: null, message: "fetch failed" }],
+    });
   });
 });

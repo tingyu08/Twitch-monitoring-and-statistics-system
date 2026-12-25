@@ -28,8 +28,27 @@ function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
+// ABL：四支上游名稱，log 標明是哪支失敗（順序與 allSettled 呼叫一致）
+const UPSTREAM_NAMES = ["summary", "time-series", "heatmap", "subscription-trend"] as const;
+
+type AdditionalFailure = { upstream: (typeof UPSTREAM_NAMES)[number]; reason: unknown };
+
+// ABL：log 用的失敗摘要；只記 status/message，不記 cookie/body（BX）
+function describeFailure(reason: unknown): { status: number | "timeout" | null; message: string } {
+  const status = (reason as UpstreamError | null)?.status;
+  return {
+    status: status ?? (isTimeoutError(reason) ? "timeout" : null),
+    message: reason instanceof Error ? reason.message : String(reason),
+  };
+}
+
 // 第 6 輪審查 ABG：catch 錯誤映射抽出，GET complexity 25 降回基準內，行為逐字不變
-function upstreamErrorResponse(error: unknown): NextResponse<ApiErrorBody> {
+// ABL：多上游同時失敗時，未被選中的失敗併入同一筆 log 的 additionalFailures，
+// 不再無痕；單失敗（或非上游 throw）log 形狀不變。
+function upstreamErrorResponse(
+  error: unknown,
+  additionalFailures: AdditionalFailure[] = []
+): NextResponse<ApiErrorBody> {
   const upstream = error as UpstreamError | null;
   const upstreamStatus = upstream?.status;
   const timedOut = isTimeoutError(error);
@@ -38,10 +57,16 @@ function upstreamErrorResponse(error: unknown): NextResponse<ApiErrorBody> {
     : upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
       ? upstreamStatus
       : 500;
-  // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
   console.error("[Streamer Dashboard] Upstream request failed", {
-    status: upstreamStatus ?? (timedOut ? "timeout" : null),
-    message: error instanceof Error ? error.message : String(error),
+    ...describeFailure(error),
+    ...(additionalFailures.length > 0
+      ? {
+          additionalFailures: additionalFailures.map((failure) => ({
+            upstream: failure.upstream,
+            ...describeFailure(failure.reason),
+          })),
+        }
+      : {}),
   });
   const ERROR_BY_STATUS: Record<typeof passthroughStatus, { error: string; code: KnownErrorCode }> =
     {
@@ -127,8 +152,10 @@ export async function GET(request: Request) {
       fetchJson(`/api/streamer/me/subscription-trend?range=${subsRange}`),
     ]);
 
-    const failures = results.filter(
-      (result): result is PromiseRejectedResult => result.status === "rejected"
+    const failures = results.flatMap((result, index) =>
+      result.status === "rejected"
+        ? [{ upstream: UPSTREAM_NAMES[index], reason: result.reason }]
+        : []
     );
     if (failures.length > 0) {
       // 多個上游錯誤同時發生時，401 優先（前端要先 refresh），其次 429、403。
@@ -139,7 +166,13 @@ export async function GET(request: Request) {
             failures.find((failure) => (failure.reason as UpstreamError | null)?.status === status)
           )
           .find(Boolean) ?? failures[0];
-      throw chosen.reason;
+      // ABL：直接回傳而非 throw，未選中失敗以 entry 比對排除選中者
+      //（reason 共用同一 Error 實例時用 reason 比對會誤濾其他失敗），
+      // 一併進 log；回應選擇與 body 不變。
+      return upstreamErrorResponse(
+        chosen.reason,
+        failures.filter((failure) => failure !== chosen)
+      );
     }
 
     const [summary, timeSeries, heatmap, subscriptionTrend] = results.map(

@@ -442,8 +442,10 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
 
     expect(response.location).toBe("https://app.example/?authError=server_error");
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    // ABL：log 改標失敗階段，不再誤標建 redirect URL 失敗
     expect(console.error).toHaveBeenCalledWith(
-      "[Auth Callback] Error building redirect URL:",
+      "[Auth Callback] Unexpected error during token exchange",
+      { stage: "exchange_request" },
       failure
     );
   });
@@ -498,5 +500,218 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
 
     expect(response.location).toBe("https://app.example/?authError=server_error");
     expect((NextResponse.redirect as jest.Mock).mock.calls).toHaveLength(2);
+  });
+});
+
+// 第 6 輪審查 ABL：ABG 殘餘五項（缺 token、失敗不清 state、log 誤標、env 未驗證）
+describe("GET /auth/twitch/callback ABL residuals", () => {
+  const originalTimeout = process.env.AUTH_EXCHANGE_TIMEOUT_MS;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    if (originalTimeout === undefined) {
+      delete process.env.AUTH_EXCHANGE_TIMEOUT_MS;
+    } else {
+      process.env.AUTH_EXCHANGE_TIMEOUT_MS = originalTimeout;
+    }
+    jest.restoreAllMocks();
+  });
+
+  type RedirectResponse = {
+    location: string;
+    headers: Map<string, string>;
+    cookies: { set: jest.Mock; delete: jest.Mock };
+  };
+
+  // ABL-1：後端回 200 但缺 token，不可寫 undefined cookie 導 dashboard
+  it.each([
+    ["empty object", {}],
+    ["only accessToken", { accessToken: "secret-at-value" }],
+    ["only refreshToken", { refreshToken: "secret-rt-value" }],
+    ["empty strings", { accessToken: "", refreshToken: "" }],
+    ["non-string tokens", { accessToken: 123, refreshToken: null }],
+    ["null body", null],
+  ])("redirects with server_error and sets no auth cookies for %s", async (_label, body) => {
+    mockFetchResponse(200, body);
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_error");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(response.cookies.set).not.toHaveBeenCalled();
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    const logged = JSON.stringify((console.error as jest.Mock).mock.calls);
+    expect(logged).toContain("missing tokens");
+    expect(logged).not.toContain("secret-at-value");
+    expect(logged).not.toContain("secret-rt-value");
+  });
+
+  // ABL-2：交換階段失敗也要清 state cookie，同一 state 不可重用
+  it.each([
+    ["generic exchange failure", () => mockFetchResponse(500, {})],
+    ["invalid grant", () => mockFetchResponse(400, { code: "INVALID_GRANT" })],
+    ["account state changed", () => mockFetchResponse(409, { code: "ACCOUNT_STATE_CHANGED" })],
+    [
+      "exchange timeout",
+      () =>
+        (global.fetch = jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error("timed out"), { name: "TimeoutError" })
+          ) as never),
+    ],
+    [
+      "fetch reject",
+      () => (global.fetch = jest.fn().mockRejectedValue(new Error("refused")) as never),
+    ],
+    [
+      "server config",
+      () => {
+        (resolveBackendOrigin as jest.Mock).mockReturnValueOnce(null);
+        global.fetch = jest.fn() as never;
+      },
+    ],
+  ])("clears the state cookie on %s", async (_label, setup) => {
+    setup();
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    expect(response.cookies.set).not.toHaveBeenCalled();
+  });
+
+  // ABL-3：連不上後端的 log 不可誤標為建 redirect URL 失敗，須標失敗階段
+  it("logs the failing stage when the exchange fetch rejects", async () => {
+    const failure = new Error("connection refused");
+    global.fetch = jest.fn().mockRejectedValue(failure) as never;
+
+    const response = (await GET(makeRequest())) as unknown as RedirectResponse;
+
+    expect(response.location).toBe("https://app.example/?authError=server_error");
+    expect(console.error).toHaveBeenCalledWith(
+      "[Auth Callback] Unexpected error during token exchange",
+      { stage: "exchange_request" },
+      failure
+    );
+  });
+
+  it("logs the parse stage when the success body is not JSON", async () => {
+    const failure = new SyntaxError("not json");
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: jest.fn().mockRejectedValue(failure),
+    }) as never;
+
+    await GET(makeRequest());
+
+    expect(console.error).toHaveBeenCalledWith(
+      "[Auth Callback] Unexpected error during token exchange",
+      { stage: "parse_exchange_response" },
+      failure
+    );
+  });
+
+  // ABL-5：AUTH_EXCHANGE_TIMEOUT_MS 須為合理範圍整數，非法退回預設並 warn
+  it.each([
+    ["1.5", 75_000, true],
+    ["1500.5", 75_000, true],
+    ["999", 75_000, true],
+    ["1000", 1_000, false],
+    ["300000", 300_000, false],
+    ["300001", 75_000, true],
+    ["2147483648", 75_000, true],
+    ["abc", 75_000, true],
+    ["", 75_000, false],
+    ["   ", 75_000, false],
+  ])("AUTH_EXCHANGE_TIMEOUT_MS=%s uses %d ms (warn=%s)", async (value, expected, warns) => {
+    process.env.AUTH_EXCHANGE_TIMEOUT_MS = value;
+    const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
+    mockFetchResponse(500, {});
+
+    await GET(makeRequest());
+
+    expect(timeoutSpy).toHaveBeenCalledWith(expected);
+    if (warns) {
+      expect(console.warn).toHaveBeenCalledWith(
+        "[Auth Callback] Invalid AUTH_EXCHANGE_TIMEOUT_MS, using default 75000ms"
+      );
+    } else {
+      expect(console.warn).not.toHaveBeenCalledWith(
+        "[Auth Callback] Invalid AUTH_EXCHANGE_TIMEOUT_MS, using default 75000ms"
+      );
+    }
+  });
+
+  it("does not warn when AUTH_EXCHANGE_TIMEOUT_MS is unset", async () => {
+    delete process.env.AUTH_EXCHANGE_TIMEOUT_MS;
+    mockFetchResponse(500, {});
+
+    await GET(makeRequest());
+
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+// 第 6 輪審查 ABL：state 相符才清 cookie，mismatch 不清（避免弄死另一分頁登入）
+describe("GET /auth/twitch/callback ABL state clearing scope", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    global.fetch = jest.fn() as never;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function makeScopedRequest(params: Record<string, string>, cookieValue: string | null) {
+    const url = new URL("https://app.example/auth/twitch/callback");
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value);
+    }
+    return {
+      url: url.toString(),
+      nextUrl: url,
+      headers: { get: () => null },
+      cookies: {
+        get: (name: string) =>
+          name === "twitch_auth_state" && cookieValue !== null ? { value: cookieValue } : undefined,
+      },
+    } as never;
+  }
+
+  type RedirectResponse = {
+    location: string;
+    cookies: { set: jest.Mock; delete: jest.Mock };
+  };
+
+  it.each([
+    ["Twitch error with matching state", { error: "access_denied", state: "s1" }, "s1", true],
+    ["Twitch error with mismatched state", { error: "access_denied", state: "other" }, "s1", false],
+    ["Twitch error without state", { error: "access_denied" }, "s1", false],
+    ["no_code with matching state", { state: "s1" }, "s1", true],
+    ["no_code with mismatched state", { state: "other" }, "s1", false],
+    ["state_mismatch", { code: "abc", state: "other" }, "s1", false],
+    ["state_mismatch without cookie", { code: "abc", state: "s1" }, null, false],
+  ])("%s clears state cookie: %s", async (_label, params, cookieValue, clears) => {
+    const response = (await GET(
+      makeScopedRequest(params, cookieValue)
+    )) as unknown as RedirectResponse;
+
+    if (clears) {
+      expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+      expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    } else {
+      expect(response.cookies.delete).not.toHaveBeenCalled();
+    }
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

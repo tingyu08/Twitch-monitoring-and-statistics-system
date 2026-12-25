@@ -11,12 +11,30 @@ import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 // 合計約 81 秒再加 DB 寫入（登入交易最壞再加約 21 秒），可超過預設 75 秒。
 // 不調高預設：可救回的窗口極窄，且調高前須先確認 Vercel 函式上限與 VPS
 // 反向代理逾時（皆未確認，見 PROJECT-STATUS.md 待使用者事項）。
-// 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整（無效值退回預設）。
+// 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整，須為 1000..300000 的整數
+//（第 6 輪審查 ABL：小數會讓 AbortSignal.timeout 同步丟 RangeError、
+// 過大值超 timer 上限溢位、把秒當毫秒的極小值會讓交換必逾時；
+// 非法值記 warn 退回預設，未設或純空白視同未設、不 warn）。
 const DEFAULT_EXCHANGE_TIMEOUT_MS = 75_000;
+const MIN_EXCHANGE_TIMEOUT_MS = 1_000;
+const MAX_EXCHANGE_TIMEOUT_MS = 300_000;
 
 function resolveExchangeTimeoutMs(): number {
-  const configured = Number(process.env.AUTH_EXCHANGE_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXCHANGE_TIMEOUT_MS;
+  const raw = process.env.AUTH_EXCHANGE_TIMEOUT_MS;
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_EXCHANGE_TIMEOUT_MS;
+  }
+  const configured = Number(raw);
+  if (
+    Number.isInteger(configured) &&
+    configured >= MIN_EXCHANGE_TIMEOUT_MS &&
+    configured <= MAX_EXCHANGE_TIMEOUT_MS
+  ) {
+    return configured;
+  }
+  // 比照後端 env-schema：警告不印原始值
+  console.warn("[Auth Callback] Invalid AUTH_EXCHANGE_TIMEOUT_MS, using default 75000ms");
+  return DEFAULT_EXCHANGE_TIMEOUT_MS;
 }
 
 // 第 6 輪審查 EA：error / error_description 是未驗證的 query，原樣寫 log 可注入 CR/LF
@@ -71,9 +89,35 @@ function exchangeClientIpHeaders(request: NextRequest): Record<string, string> {
   };
 }
 
-function withNoStore(response: NextResponse): NextResponse {
+// 第 6 輪審查 ABL：終局 redirect 統一帶 no-store；clearState 為真時一併清
+// twitch_auth_state，避免同一 state 在 5 分鐘有效期內被重用。只在 callback
+// 的 state 與 cookie 相符（該登入流程的終局）時清：mismatch 時清掉會連帶
+// 弄死另一分頁進行中的登入（其 state 已覆寫 cookie），且無安全收益。
+function finalizeRedirect(response: NextResponse, clearState: boolean): NextResponse {
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
+  if (clearState) {
+    response.cookies.delete("twitch_auth_state");
+  }
   return response;
+}
+
+// 第 6 輪審查 ABL：後端回 200 但缺 token 時不可把 undefined 寫進 cookie
+// 導向 dashboard；只記有無、不記 token 值。
+function parseExchangeTokens(body: unknown): { accessToken: string; refreshToken: string } | null {
+  const record =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
+  const accessToken = record?.accessToken;
+  const refreshToken = record?.refreshToken;
+  const hasAccessToken = typeof accessToken === "string" && accessToken !== "";
+  const hasRefreshToken = typeof refreshToken === "string" && refreshToken !== "";
+  if (!hasAccessToken || !hasRefreshToken) {
+    console.error("[Auth Callback] Token exchange response missing tokens", {
+      hasAccessToken,
+      hasRefreshToken,
+    });
+    return null;
+  }
+  return { accessToken: accessToken as string, refreshToken: refreshToken as string };
 }
 
 // 第 6 輪審查 ABG：交換失敗分流抽出，GET complexity 21 降回基準內，行為逐字不變
@@ -87,23 +131,31 @@ async function exchangeFailureRedirect(
   // （登入與刪帳競態），專屬提示重新登入，不落通用 exchange_failed
   // 「登入逾時或失敗」。兩分支都明寫 status，status 與 code 雙重吻合
   // 才分流（409 帶 INVALID_GRANT、400 帶 ACCOUNT_STATE_CHANGED 皆不分流）。
+  // ABL：進到這裡 state 已驗證相符，終局 redirect 一律清 state cookie。
   if (exchangeResponse.status === 400 || exchangeResponse.status === 409) {
     const body = (await exchangeResponse.json().catch(() => null)) as {
       code?: unknown;
     } | null;
     if (exchangeResponse.status === 400 && body?.code === "INVALID_GRANT") {
       console.warn("[Auth Callback] Authorization code invalid or expired");
-      return withNoStore(NextResponse.redirect(new URL("/?authError=invalid_grant", request.url)));
+      return finalizeRedirect(
+        NextResponse.redirect(new URL("/?authError=invalid_grant", request.url)),
+        true
+      );
     }
     if (exchangeResponse.status === 409 && body?.code === "ACCOUNT_STATE_CHANGED") {
       console.warn("[Auth Callback] Account state changed during login");
-      return withNoStore(
-        NextResponse.redirect(new URL("/?authError=account_state_changed", request.url))
+      return finalizeRedirect(
+        NextResponse.redirect(new URL("/?authError=account_state_changed", request.url)),
+        true
       );
     }
   }
   console.error("[Auth Callback] Token exchange failed", exchangeResponse.status);
-  return withNoStore(NextResponse.redirect(new URL("/?authError=exchange_failed", request.url)));
+  return finalizeRedirect(
+    NextResponse.redirect(new URL("/?authError=exchange_failed", request.url)),
+    true
+  );
 }
 
 /**
@@ -116,6 +168,10 @@ export async function GET(request: NextRequest) {
   const error = searchParams.get("error");
   const state = searchParams.get("state"); // 必須傳遞 state 用於 CSRF 驗證
   const errorDescription = searchParams.get("error_description");
+  const storedState = request.cookies.get("twitch_auth_state")?.value;
+  // ABL：state 相符代表這是該登入流程的終局，redirect 時清 state cookie；
+  // 不相符不清，避免弄死另一分頁進行中的登入。
+  const stateMatches = Boolean(state) && state === storedState;
 
   // 1. 處理 Twitch 回傳的錯誤
   if (error) {
@@ -125,26 +181,42 @@ export async function GET(request: NextRequest) {
     console.error(`[Auth Callback] Twitch Error: ${reason} - ${description}`);
     const errorRedirect = new URL("/", request.url);
     errorRedirect.searchParams.set("authError", reason);
-    return withNoStore(NextResponse.redirect(errorRedirect));
+    return finalizeRedirect(NextResponse.redirect(errorRedirect), stateMatches);
   }
 
   // 2. 如果沒有 code，視為異常請求
   if (!code) {
     console.error("[Auth Callback] No authorization code received");
-    return withNoStore(NextResponse.redirect(new URL("/?authError=no_code", request.url)));
+    return finalizeRedirect(
+      NextResponse.redirect(new URL("/?authError=no_code", request.url)),
+      stateMatches
+    );
   }
 
-  const storedState = request.cookies.get("twitch_auth_state")?.value;
   if (!state || !storedState || state !== storedState) {
     console.error("[Auth Callback] CSRF State Mismatch");
-    return withNoStore(NextResponse.redirect(new URL("/?authError=state_mismatch", request.url)));
+    return finalizeRedirect(
+      NextResponse.redirect(new URL("/?authError=state_mismatch", request.url)),
+      false
+    );
   }
 
+  // ABL：catch 的 log 標失敗階段，連不上後端（請求未送達）與讀 body 中斷
+  // （後端可能已完成登入、code 已消耗）處置不同，不可都誤標建 redirect 失敗。
+  let stage:
+    | "resolve_backend_origin"
+    | "exchange_request"
+    | "exchange_failure_redirect"
+    | "parse_exchange_response"
+    | "build_success_redirect" = "resolve_backend_origin";
   try {
     const backendDataUrl = resolveBackendOrigin();
     if (!backendDataUrl) {
       console.error("[Auth Callback] Backend URL is not configured");
-      return withNoStore(NextResponse.redirect(new URL("/?authError=server_config", request.url)));
+      return finalizeRedirect(
+        NextResponse.redirect(new URL("/?authError=server_config", request.url)),
+        true
+      );
     }
 
     // 必須傳遞 redirect_uri，因為 Twitch 要求交換 token 時的 redirect_uri
@@ -152,6 +224,7 @@ export async function GET(request: NextRequest) {
     const origin = request.nextUrl.origin;
     const redirectUri = `${origin}/auth/twitch/callback`;
 
+    stage = "exchange_request";
     const exchangeResponse = await fetch(`${backendDataUrl}/auth/twitch/exchange`, {
       method: "POST",
       headers: {
@@ -163,22 +236,28 @@ export async function GET(request: NextRequest) {
     });
 
     if (!exchangeResponse.ok) {
+      stage = "exchange_failure_redirect";
       // 第 6 輪審查 ABG：await 不可省，helper 內 throw（如 redirect 建構失敗）
       // 須落入下方 catch 的 server_error，不 await 會繞過 catch 直接拋出 handler
       return await exchangeFailureRedirect(request, exchangeResponse);
     }
 
-    const { accessToken, refreshToken } = (await exchangeResponse.json()) as {
-      accessToken: string;
-      refreshToken: string;
-    };
+    stage = "parse_exchange_response";
+    const tokens = parseExchangeTokens(await exchangeResponse.json());
+    if (!tokens) {
+      return finalizeRedirect(
+        NextResponse.redirect(new URL("/?authError=server_error", request.url)),
+        true
+      );
+    }
 
+    stage = "build_success_redirect";
     const isProd = process.env.NODE_ENV === "production";
     const response = NextResponse.redirect(new URL("/dashboard/viewer", request.url));
 
     // 使用 "lax" 而非 "none" 以避免 third-party cookie 阻擋問題
     // 因為前端和 API routes 在同一個域名下，不需要 cross-site cookie
-    response.cookies.set("auth_token", accessToken, {
+    response.cookies.set("auth_token", tokens.accessToken, {
       httpOnly: true,
       secure: isProd,
       sameSite: "lax",
@@ -186,7 +265,7 @@ export async function GET(request: NextRequest) {
       maxAge: 60 * 60,
     });
 
-    response.cookies.set("refresh_token", refreshToken, {
+    response.cookies.set("refresh_token", tokens.refreshToken, {
       httpOnly: true,
       secure: isProd,
       sameSite: "lax",
@@ -194,17 +273,20 @@ export async function GET(request: NextRequest) {
       maxAge: 7 * 24 * 60 * 60,
     });
 
-    response.cookies.delete("twitch_auth_state");
-    return withNoStore(response);
+    return finalizeRedirect(response, true);
   } catch (err) {
     // 第 6 輪審查 DB：交換逾時視為交換失敗，導回首頁顯示對應提示
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
       console.error("[Auth Callback] Token exchange timed out");
-      return withNoStore(
-        NextResponse.redirect(new URL("/?authError=exchange_failed", request.url))
+      return finalizeRedirect(
+        NextResponse.redirect(new URL("/?authError=exchange_failed", request.url)),
+        true
       );
     }
-    console.error("[Auth Callback] Error building redirect URL:", err);
-    return withNoStore(NextResponse.redirect(new URL("/?authError=server_error", request.url)));
+    console.error("[Auth Callback] Unexpected error during token exchange", { stage }, err);
+    return finalizeRedirect(
+      NextResponse.redirect(new URL("/?authError=server_error", request.url)),
+      true
+    );
   }
 }
