@@ -28,7 +28,7 @@ import type { Request, Response } from "express";
 import { prisma } from "../../../db/prisma";
 import { AccountDeletionService } from "../../../services/account-deletion.service";
 import { createPgTestDb, describePg, TEST_POSTGRES_URL } from "../../../../test-helpers/pg-test-db";
-import { ViewerMessageRepository } from "../viewer-message.repository";
+import { ViewerMessageRepository } from "../../../services/viewer-message.repository";
 import { ViewerPrivacyController } from "../viewer-privacy.controller";
 import {
   getFollowedChannels,

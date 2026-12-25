@@ -51,11 +51,11 @@ jest.mock("../../utils/crypto.utils", () => ({
   encryptToken: jest.fn(),
 }));
 
-jest.mock("../../modules/viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../services/viewer-auth-snapshot.service", () => ({
   refreshViewerAuthSnapshot: jest.fn(),
 }));
 
-jest.mock("../../modules/viewer/viewer-message.repository", () => ({
+jest.mock("../../services/viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
@@ -81,8 +81,8 @@ import * as fs from "fs";
 import { prisma } from "../../db/prisma";
 import { hashLogId } from "../../utils/log-hash";
 import { logger } from "../../utils/logger";
-import { refreshViewerAuthSnapshot } from "../../modules/viewer/viewer-auth-snapshot.service";
-import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
+import { refreshViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
+import { viewerMessageRepository } from "../../services/viewer-message.repository";
 import { AccountDeletionService } from "../account-deletion.service";
 import { dataExportService } from "../data-export.service";
 import { cacheManager } from "../../utils/cache-manager";

@@ -11,6 +11,8 @@
 import { twurpleChatService } from "./twitch-chat.service";
 import { twurpleHelixService } from "./twitch-helix.service";
 import type { TwitchChannelSnapshot } from "./twitch-helix.service";
+// ARC-2 例外：initialize() 啟動 auto-join 排程屬啟動編排，搬到 server 會改 initialize 語意。
+// eslint-disable-next-line no-restricted-imports
 import { autoJoinLiveChannelsJob } from "../jobs/auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 

@@ -140,7 +140,7 @@ describe("auth.routes", () => {
       logger: loggerMock,
     }));
 
-    jest.doMock("../../viewer/viewer-auth-snapshot.service", () => ({
+    jest.doMock("../../../services/viewer-auth-snapshot.service", () => ({
       getViewerAuthSnapshotById: snapshotServiceMock.getViewerAuthSnapshotById,
       invalidateViewerAuthSnapshot: snapshotServiceMock.invalidateViewerAuthSnapshot,
       refreshViewerAuthSnapshot: snapshotServiceMock.refreshViewerAuthSnapshot,

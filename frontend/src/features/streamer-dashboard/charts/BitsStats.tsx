@@ -1,25 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, Zap, Trophy, TrendingUp } from "lucide-react";
-import { getApiUrl } from "@/lib/api/getApiUrl";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
-
-interface BitsData {
-  date: string;
-  totalBits: number;
-  estimatedRevenue: number;
-  eventCount: number;
-}
-
-interface TopSupporter {
-  userName: string;
-  totalBits: number;
-  eventCount: number;
-}
+import {
+  getRevenueBits,
+  getTopSupporters,
+  revenueKeys,
+  revenueQueryOptions,
+} from "@/lib/api/revenue";
 
 interface BitsStatsProps {
   days?: number;
@@ -27,67 +18,22 @@ interface BitsStatsProps {
 
 export function BitsStats({ days = 30 }: BitsStatsProps) {
   const t = useTranslations("streamer.revenue");
-  const [data, setData] = useState<BitsData[]>([]);
-  const [topSupporters, setTopSupporters] = useState<TopSupporter[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // P1 Fix: 使用 AbortController 來處理清理和避免競態條件
-    const abortController = new AbortController();
-
-    const fetchData = async () => {
-      setLoading(true);
-      // 第 6 輪審查 BO N3：重新抓取（days 變更）時先清掉上一次的錯誤，
-      // 否則成功後仍卡在錯誤畫面（比照 RevenueOverview）。
-      setError(null);
-      try {
-        // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const [bitsRes, supportersRes] = await Promise.all([
-          fetchWithRefresh(getApiUrl(`/api/streamer/revenue/bits?days=${days}`), {
-            credentials: "include",
-            signal: abortController.signal,
-          }),
-          fetchWithRefresh(getApiUrl(`/api/streamer/revenue/top-supporters?limit=5`), {
-            credentials: "include",
-            signal: abortController.signal,
-          }),
-        ]);
-
-        if (!bitsRes.ok || !supportersRes.ok) throw new Error("Failed to fetch");
-
-        const [bitsJson, supportersJson] = await Promise.all([
-          bitsRes.json(),
-          supportersRes.json(),
-        ]);
-
-        // P1 Fix: 只在未被取消時更新狀態
-        if (!abortController.signal.aborted) {
-          setData(bitsJson);
-          setTopSupporters(supportersJson);
-        }
-      } catch (err) {
-        // P1 Fix: 忽略取消的請求錯誤
-        if (err instanceof Error && err.name === "AbortError") {
-          return;
-        }
-        if (!abortController.signal.aborted) {
-          setError("Failed to load bits data");
-        }
-      } finally {
-        if (!abortController.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchData();
-
-    // P1 Fix: cleanup function
-    return () => {
-      abortController.abort();
-    };
-  }, [days]);
+  const bitsQuery = useQuery({
+    queryKey: revenueKeys.bits(days),
+    queryFn: ({ signal }) => getRevenueBits(days, signal),
+    ...revenueQueryOptions,
+  });
+  const supportersQuery = useQuery({
+    // key 帶 days：遷移前 days 變更時兩支請求一起重抓，任一失敗顯示
+    // 錯誤；不帶 days 時 supporters 的舊錯誤會卡住換區間後的畫面。
+    queryKey: [...revenueKeys.topSupporters(5), days],
+    queryFn: ({ signal }) => getTopSupporters(5, signal),
+    ...revenueQueryOptions,
+  });
+  const data = bitsQuery.data ?? [];
+  const topSupporters = supportersQuery.data ?? [];
+  const loading = bitsQuery.isPending || supportersQuery.isPending;
+  const error = bitsQuery.isError || supportersQuery.isError ? "Failed to load bits data" : null;
 
   // 計算總計
   const totalBits = data.reduce((sum, d) => sum + d.totalBits, 0);

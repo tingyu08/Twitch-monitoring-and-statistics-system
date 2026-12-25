@@ -1,7 +1,7 @@
 import axios from "axios";
-import { env } from "../../config/env";
-import { TimeoutError } from "../../utils/timeout.utils";
-import { RefreshTokenInvalidError } from "../../utils/errors";
+import { env } from "../config/env";
+import { TimeoutError } from "./timeout.utils";
+import { RefreshTokenInvalidError } from "./errors";
 
 const OAUTH_REQUEST_TIMEOUT_MS = Number(process.env.TWITCH_OAUTH_TIMEOUT_MS || 20000);
 const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(

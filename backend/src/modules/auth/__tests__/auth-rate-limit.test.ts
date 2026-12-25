@@ -8,7 +8,7 @@ jest.mock("../../../utils/rate-limit-store", () => ({
   createRateLimitStore: jest.fn(() => undefined),
 }));
 
-jest.mock("../jwt.utils", () => ({
+jest.mock("../../../utils/jwt.utils", () => ({
   verifyTokenForRateLimitKey: jest.fn(),
 }));
 
@@ -19,7 +19,7 @@ import {
   getExchangeRateLimitKey,
   getRefreshRateLimitKey,
 } from "../auth-rate-limit";
-import { verifyTokenForRateLimitKey } from "../jwt.utils";
+import { verifyTokenForRateLimitKey } from "../../../utils/jwt.utils";
 
 function makeReq(cookies: Record<string, string>, ip = "203.0.113.10"): Request {
   return { cookies, ip } as unknown as Request;

@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-jest.mock("../../../db/prisma", () => ({
+jest.mock("../../db/prisma", () => ({
   prisma: {
     viewer: {
       findUnique: jest.fn(),
@@ -16,14 +16,14 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-jest.mock("../../../services/websocket.gateway", () => ({
+jest.mock("../websocket.gateway", () => ({
   webSocketGateway: {
     emitViewerStats: jest.fn(),
     emitViewerStatsBatch: jest.fn(),
   },
 }));
 
-jest.mock("../../../utils/cache-manager", () => ({
+jest.mock("../../utils/cache-manager", () => ({
   CacheTTL: { SHORT: 30, LONG: 600 },
   cacheManager: {
     get: jest.fn().mockReturnValue(null),
@@ -34,7 +34,7 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-jest.mock("../../../utils/logger", () => ({
+jest.mock("../../utils/logger", () => ({
   logger: {
     debug: jest.fn(),
     info: jest.fn(),
@@ -43,16 +43,16 @@ jest.mock("../../../utils/logger", () => ({
   },
 }));
 
-jest.mock("../../../services/watch-time.service", () => ({
+jest.mock("../watch-time.service", () => ({
   // 第 6 輪審查 BU：回傳 true = 成功，false = 失敗（以前回 void）
   updateViewerWatchTime: jest.fn().mockResolvedValue(true),
 }));
 
-import { prisma } from "../../../db/prisma";
-import { webSocketGateway } from "../../../services/websocket.gateway";
-import { cacheManager } from "../../../utils/cache-manager";
-import { logger } from "../../../utils/logger";
-import { updateViewerWatchTime } from "../../../services/watch-time.service";
+import { prisma } from "../../db/prisma";
+import { webSocketGateway } from "../websocket.gateway";
+import { cacheManager } from "../../utils/cache-manager";
+import { logger } from "../../utils/logger";
+import { updateViewerWatchTime } from "../watch-time.service";
 import { ViewerMessageRepository, WATCH_TIME_PENDING_MAX } from "../viewer-message.repository";
 
 describe("ViewerMessageRepository flush batch emits", () => {

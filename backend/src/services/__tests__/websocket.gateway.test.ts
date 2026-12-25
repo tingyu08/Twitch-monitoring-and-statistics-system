@@ -2,11 +2,11 @@ jest.mock("../../db/prisma", () => ({
   prisma: { viewer: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 1 }) } },
 }));
 
-jest.mock("../../modules/auth/jwt.utils", () => ({
+jest.mock("../../utils/jwt.utils", () => ({
   verifySocketToken: jest.fn(() => ({ viewerId: "v1", tokenVersion: 1 })),
 }));
 
-jest.mock("../../modules/viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn().mockResolvedValue({ tokenVersion: 1 }),
 }));
 
@@ -21,7 +21,7 @@ jest.mock("../../utils/logger", () => ({
 
 import { logger } from "../../utils/logger";
 import { WebSocketGateway } from "../websocket.gateway";
-import { getViewerAuthSnapshotById } from "../../modules/viewer/viewer-auth-snapshot.service";
+import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 
 describe("WebSocketGateway", () => {
   afterEach(() => {

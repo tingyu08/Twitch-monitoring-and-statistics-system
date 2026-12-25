@@ -7,10 +7,10 @@ import {
   authMiddleware,
   __authMiddlewareTestables,
 } from "../auth.middleware";
-import * as JwtUtils from "../jwt.utils";
+import * as JwtUtils from "../../../utils/jwt.utils";
 
-jest.mock("../jwt.utils");
-jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../../utils/jwt.utils");
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerTokenVersion: jest.fn(),
 }));
 jest.mock("../../../db/prisma", () => ({
@@ -25,7 +25,7 @@ jest.mock("../../../utils/logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-import { getViewerTokenVersion } from "../../viewer/viewer-auth-snapshot.service";
+import { getViewerTokenVersion } from "../../../services/viewer-auth-snapshot.service";
 import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 

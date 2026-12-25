@@ -1,14 +1,21 @@
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
-import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
-import { signAccessToken, signRefreshToken, type JWTPayload } from "./jwt.utils";
+import {
+  exchangeCodeForToken,
+  fetchTwitchUser,
+  TWITCH_LOGIN_SCOPES,
+} from "../../utils/twitch-oauth.client";
+import { signAccessToken, signRefreshToken, type JWTPayload } from "../../utils/jwt.utils";
 import { prisma } from "../../db/prisma";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
+// ARC-2 例外：登入後觸發追蹤同步，觸發函式與摘要刷新佇列同住 job 檔（ARC-7 抽佇列時一併處理）。
+// eslint-disable-next-line no-restricted-imports
 import { triggerFollowSyncForUser } from "../../jobs/sync-user-follows.job";
 import { cacheManager } from "../../utils/cache-manager";
+import { CacheKeys } from "../../constants";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 
@@ -355,7 +362,7 @@ async function completeStreamerLogin(
 
   // 訊息入口對未註冊者寫 null sentinel（起 10 分鐘）並直接丟棄訊息；
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。
-  // 直接刪 key（格式見 viewer-message.repository 的 CacheKeys.viewerLookup），
+  // 直接刪 key（格式集中在 constants.CacheKeys.viewerLookup），
   // 不 import repository 以免循環依賴。
   // lookup 失效移到 tx commit 後（見下方），
   // consentedAt 補寫前刪會讓並行訊息把 null sentinel 寫回存活 10 分鐘
@@ -447,7 +454,7 @@ async function completeStreamerLogin(
 
   loginTokenState.persisted = true;
 
-  cacheManager.delete(`lookup:viewer:${user.id}`);
+  cacheManager.delete(CacheKeys.viewerLookup(user.id));
 
   // /LB：commit 後背景撤銷被取代的舊 token，不擋登入。
   // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能

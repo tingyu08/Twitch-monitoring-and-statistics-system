@@ -7,8 +7,8 @@ import { logger } from "../utils/logger";
 import { createThrottledWarn } from "../utils/throttled-warn";
 import { getRedisClient } from "../utils/redis-client";
 import { isValidChannelId } from "../utils/channel-id";
-import { verifySocketToken } from "../modules/auth/jwt.utils";
-import { getViewerAuthSnapshotById } from "../modules/viewer/viewer-auth-snapshot.service";
+import { verifySocketToken } from "../utils/jwt.utils";
+import { getViewerAuthSnapshotById } from "../services/viewer-auth-snapshot.service";
 import { createRateLimitStore } from "../utils/rate-limit-store";
 import { prisma } from "../db/prisma";
 

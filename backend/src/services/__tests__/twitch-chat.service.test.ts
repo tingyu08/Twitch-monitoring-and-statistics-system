@@ -29,7 +29,7 @@ jest.mock("../websocket.gateway", () => ({
   },
 }));
 
-jest.mock("../../modules/viewer/viewer-message.repository", () => ({
+jest.mock("../../services/viewer-message.repository", () => ({
   viewerMessageRepository: {
     saveMessage: jest.fn(),
   },
@@ -54,7 +54,7 @@ jest.mock("../../utils/dynamic-import", () => ({
 }));
 
 import { prisma } from "../../db/prisma";
-import { viewerMessageRepository } from "../../modules/viewer/viewer-message.repository";
+import { viewerMessageRepository } from "../../services/viewer-message.repository";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { importTwurpleAuth, importTwurpleChat } from "../../utils/dynamic-import";
 import { logger } from "../../utils/logger";

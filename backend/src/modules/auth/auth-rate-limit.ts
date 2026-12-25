@@ -3,7 +3,7 @@ import { isIP } from "net";
 import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
-import { verifyTokenForRateLimitKey } from "./jwt.utils";
+import { verifyTokenForRateLimitKey } from "../../utils/jwt.utils";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const isDev = process.env.NODE_ENV === "development";

@@ -27,12 +27,12 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-jest.mock("../../auth/jwt.utils", () => ({
+jest.mock("../../../utils/jwt.utils", () => ({
   signExtensionToken: jest.fn(),
   verifyAccessToken: jest.fn(),
 }));
 
-jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
 }));
 

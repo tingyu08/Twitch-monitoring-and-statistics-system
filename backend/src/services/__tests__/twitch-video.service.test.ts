@@ -58,7 +58,7 @@ jest.mock("../../utils/db-retry", () => ({
   retryDatabaseOperation: jest.fn((fn) => fn()),
 }));
 
-jest.mock("../../jobs/job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn((_key: string, fn: () => unknown) => fn()),
 }));
 

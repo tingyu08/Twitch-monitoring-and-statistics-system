@@ -14,7 +14,7 @@
  *   row must be left untouched.
  */
 import { prisma } from "../db/prisma";
-import { TwitchOAuthClient } from "../modules/auth/twitch-oauth.client";
+import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
 import { RefreshTokenInvalidError } from "../utils/errors";

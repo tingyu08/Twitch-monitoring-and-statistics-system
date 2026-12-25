@@ -35,7 +35,7 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-jest.mock("../job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn(async (_key: string, op: () => Promise<unknown>) => op()),
 }));
 
@@ -61,7 +61,7 @@ import { prisma } from "../../db/prisma";
 import { accountDeletionService } from "../../services/account-deletion.service";
 import { dataExportService } from "../../services/data-export.service";
 import { logger } from "../../utils/logger";
-import { runWithWriteGuard } from "../job-write-guard";
+import { runWithWriteGuard } from "../../utils/job-write-guard";
 import { DataRetentionJob } from "../data-retention.job";
 
 type FakeSql = { text: string; values: unknown[] };

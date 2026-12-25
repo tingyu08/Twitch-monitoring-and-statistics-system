@@ -7,14 +7,18 @@ import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { isViewer } from "@/lib/api/auth";
 import { viewerApi } from "@/lib/api/viewer";
-import { fetchWithRefresh, httpClient } from "@/lib/api/httpClient";
-import type {
-  ConsentSettingsResponse,
-  DeleteAccountResponse,
-  DeletionStatusResponse,
-  ExportJobCreateResponse,
-  ExportJobStatusResponse,
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { fetchWithRefresh } from "@/lib/api/httpClient";
+import {
+  cancelDeletion,
+  createExportJob,
+  deleteAccount,
+  getConsentSettings,
+  getDeletionStatus,
+  getExportJobStatus,
+  updateConsentSetting,
 } from "@/lib/api/privacy";
+import type { ExportJobStatusResponse } from "@/lib/api/privacy";
 
 // 隱私設定類別定義 (Simplified for i18n)
 // 只有 collectDailyWatchTime 與 collectChatMessages 真的有
@@ -83,7 +87,6 @@ export default function ViewerSettingsPage() {
   // States merged from PrivacySettingsPage
   const [settings, setSettings] = useState<PrivacySettings>({});
   const [dataSummary, setDataSummary] = useState<DataSummary | null>(null);
-  const [privacyLoading, setPrivacyLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   // pauseCollection 是目前唯一全面生效的開關（所有寫入路徑
   // 都有強制執行），但之前設定頁沒有 UI；補上。
@@ -134,62 +137,93 @@ export default function ViewerSettingsPage() {
     }
   }, [loading, user, authUnknown, router]);
 
-  // 載入設定
-  useEffect(() => {
-    if (user && !loading) {
-      loadPrivacyData();
-    }
-  }, [user, loading]);
-
-  const loadPrivacyData = async () => {
-    setPrivacyLoading(true);
-    try {
+  // 載入設定（第 6 輪審查 VQ / ARC-6：改 useQuery；整批 Promise.all
+  // 與各項失敗各自 catch 的語意保持遷移前行為，retry:false 不自動重試，
+  // staleTime 0 每次掛載重抓）。
+  const privacyQuery = useQuery({
+    queryKey: [
+      "viewer",
+      "privacy-data",
+      (user as { viewerId?: string; twitchUserId?: string } | null)?.viewerId ??
+        (user as { twitchUserId?: string } | null)?.twitchUserId ??
+        "anonymous",
+    ] as const,
+    queryFn: async ({ signal }) => {
       // Parallel fetch of settings, summary, and deletion status
       const [consentData, summary, deletionData, privacySettings] = await Promise.all([
-        httpClient<ConsentSettingsResponse>("/api/viewer/pref/status").catch(() => null),
+        getConsentSettings(signal).catch(() => null),
         viewerApi.getDataSummary().catch(() => null),
-        httpClient<DeletionStatusResponse>("/api/viewer/privacy/deletion-status").catch(() => null),
+        getDeletionStatus(signal).catch(() => null),
         // Promise.resolve：測試裡 viewerApi 是全 mock，getPrivacySettings
         // 沒設返回值時是 undefined，直接 .catch 會拋 TypeError。
         Promise.resolve(viewerApi.getPrivacySettings()).catch(() => null),
       ]);
+      return { consentData, summary, deletionData, privacySettings };
+    },
+    enabled: !!user && !loading,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  const privacyLoading = privacyQuery.isPending || privacyQuery.isFetching;
 
-      // 只有拿到 settings 物件才算載入成功。
-      if (consentData && consentData.settings && typeof consentData.settings === "object") {
-        setSettings(consentData.settings);
-        setConsentLoaded(true);
-        setConsentLoadError(false);
-      } else {
-        setConsentLoadError(true);
-      }
-      // getPrivacySettings 失敗回 null（不 throw），要明確判斷。
-      if (privacySettings && typeof privacySettings.pauseCollection === "boolean") {
-        setPauseCollection(privacySettings.pauseCollection);
-        setPauseLoaded(true);
-        setPauseLoadError(false);
-      } else {
-        setPauseLoadError(true);
-      }
-      if (summary) {
-        setDataSummary(summary);
-      }
-      if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
-        setDeletionStatus(deletionData);
-        setDeletionStatusError(false);
-      } else {
-        setDeletionStatusError(true);
-      }
-    } catch (error) {
-      console.error("Failed to load privacy data:", error);
-      // 整批失敗時兩項狀態都視為未載入。
-      setPauseLoadError(true);
-      setDeletionStatusError(true);
-      // 整批失敗時同意設定也視為未載入。
+  const privacyData = privacyQuery.data;
+  const privacyDataUpdatedAt = privacyQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (!privacyData) return;
+    const { consentData, summary, deletionData, privacySettings } = privacyData;
+    // 只有拿到 settings 物件才算載入成功。
+    if (consentData && consentData.settings && typeof consentData.settings === "object") {
+      setSettings(consentData.settings);
+      setConsentLoaded(true);
+      setConsentLoadError(false);
+    } else {
       setConsentLoadError(true);
-    } finally {
-      setPrivacyLoading(false);
     }
-  };
+    // getPrivacySettings 失敗回 null（不 throw），要明確判斷。
+    if (privacySettings && typeof privacySettings.pauseCollection === "boolean") {
+      setPauseCollection(privacySettings.pauseCollection);
+      setPauseLoaded(true);
+      setPauseLoadError(false);
+    } else {
+      setPauseLoadError(true);
+    }
+    if (summary) {
+      setDataSummary(summary);
+    }
+    if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
+      setDeletionStatus(deletionData);
+      setDeletionStatusError(false);
+    } else {
+      setDeletionStatusError(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacyDataUpdatedAt]);
+
+  // 整批載入拋錯（例如呼叫端同步 throw）：三項都視為未載入。
+  const privacyErrorUpdatedAt = privacyQuery.errorUpdatedAt;
+  useEffect(() => {
+    if (!privacyQuery.isError) return;
+    console.error("Failed to load privacy data:", privacyQuery.error);
+    setPauseLoadError(true);
+    setDeletionStatusError(true);
+    setConsentLoadError(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacyErrorUpdatedAt]);
+
+  // 切換/匯出/刪帳改 useMutation（retry 預設 0，不自動重送 POST/PATCH）。
+  const toggleConsentMutation = useMutation({
+    mutationFn: ({ key, value }: { key: string; value: boolean }) =>
+      updateConsentSetting(key, value),
+  });
+  const pauseCollectionMutation = useMutation({
+    mutationFn: (value: boolean) => viewerApi.updatePrivacySettings(value),
+  });
+  const exportJobMutation = useMutation({ mutationFn: createExportJob });
+  const deleteAccountMutation = useMutation({ mutationFn: deleteAccount });
+  const cancelDeletionMutation = useMutation({ mutationFn: cancelDeletion });
 
   // 切換設定
   const handleToggle = async (key: string) => {
@@ -201,10 +235,7 @@ export default function ViewerSettingsPage() {
 
     setIsSaving(true);
     try {
-      await httpClient("/api/viewer/pref/status", {
-        method: "PATCH",
-        body: JSON.stringify({ [key]: newValue }),
-      });
+      await toggleConsentMutation.mutateAsync({ key, value: newValue });
 
       setMessage({ type: "success", text: t("settings.dataManagement.settingsSaved") });
     } catch (error) {
@@ -226,7 +257,7 @@ export default function ViewerSettingsPage() {
 
     setPauseSaving(true);
     try {
-      const result = await viewerApi.updatePrivacySettings(newValue);
+      const result = await pauseCollectionMutation.mutateAsync(newValue);
       // API 失敗回 null，不檢查會誤報已儲存，
       // 使用者以為停止收集、後端其實還在收。
       if (!result || result.success !== true) {
@@ -247,9 +278,7 @@ export default function ViewerSettingsPage() {
   const handleExport = async () => {
     setExportStatus({ isExporting: true });
     try {
-      const data = await httpClient<ExportJobCreateResponse>("/api/viewer/privacy/export", {
-        method: "POST",
-      });
+      const data = await exportJobMutation.mutateAsync();
 
       if (data.status === "completed") {
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
@@ -271,9 +300,7 @@ export default function ViewerSettingsPage() {
           nextDelayMs = EXPORT_POLL_INTERVAL_MS;
           let statusData: ExportJobStatusResponse;
           try {
-            statusData = await httpClient<ExportJobStatusResponse>(
-              `/api/viewer/privacy/export/${data.jobId}`
-            );
+            statusData = await getExportJobStatus(data.jobId as string);
           } catch (pollError) {
             if (unmountedRef.current) return;
             const { status, retryAfterMs } = (pollError ?? {}) as {
@@ -367,9 +394,7 @@ export default function ViewerSettingsPage() {
   // 以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
   // 連點或他分頁已操作時 400 不再讓橫幅與實際狀態相反）
   const refreshDeletionStatus = async () => {
-    const deletionData = await httpClient<DeletionStatusResponse>(
-      "/api/viewer/privacy/deletion-status"
-    ).catch(() => null);
+    const deletionData = await getDeletionStatus().catch(() => null);
     if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
       setDeletionStatus(deletionData);
       setDeletionStatusError(false);
@@ -384,9 +409,7 @@ export default function ViewerSettingsPage() {
     if (deletionActionInFlight) return;
     setDeletionActionInFlight(true);
     try {
-      await httpClient<DeleteAccountResponse>("/api/viewer/privacy/delete-account", {
-        method: "POST",
-      });
+      await deleteAccountMutation.mutateAsync();
       setShowDeleteModal(false);
       setMessage({
         type: "success",
@@ -406,9 +429,7 @@ export default function ViewerSettingsPage() {
     if (deletionActionInFlight) return;
     setDeletionActionInFlight(true);
     try {
-      await httpClient("/api/viewer/privacy/cancel-deletion", {
-        method: "POST",
-      });
+      await cancelDeletionMutation.mutateAsync();
       setMessage({ type: "success", text: t("settings.dataManagement.deletionCancelled") });
     } catch (error) {
       setMessage({ type: "error", text: t("settings.dataManagement.cancelDeletionFailed") });

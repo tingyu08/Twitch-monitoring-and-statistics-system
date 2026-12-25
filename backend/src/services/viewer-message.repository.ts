@@ -1,15 +1,16 @@
 import { Prisma } from "@prisma/client";
 import crypto from "crypto";
-import { prisma } from "../../db/prisma";
-import { ParsedMessage, RawChatMessage, MessageParser } from "../../utils/message-parser";
-import { logger } from "../../utils/logger";
-import { webSocketGateway } from "../../services/websocket.gateway";
-import { updateViewerWatchTime } from "../../services/watch-time.service";
-import { cacheManager, CacheTTL } from "../../utils/cache-manager";
-import { errorCodeOf, isTransientDbError } from "../../utils/db-errors";
-import { lockViewerWrites } from "../../utils/viewer-write-lock";
-import { retryDatabaseOperation } from "../../utils/db-retry";
-import { createThrottledWarn } from "../../utils/throttled-warn";
+import { prisma } from "../db/prisma";
+import { ParsedMessage, RawChatMessage, MessageParser } from "../utils/message-parser";
+import { logger } from "../utils/logger";
+import { webSocketGateway } from "./websocket.gateway";
+import { updateViewerWatchTime } from "./watch-time.service";
+import { cacheManager, CacheTTL } from "../utils/cache-manager";
+import { errorCodeOf, isTransientDbError } from "../utils/db-errors";
+import { lockViewerWrites } from "../utils/viewer-write-lock";
+import { retryDatabaseOperation } from "../utils/db-retry";
+import { createThrottledWarn } from "../utils/throttled-warn";
+import { CacheKeys } from "../constants";
 
 // 可以接受 ParsedMessage 或 RawChatMessage
 type MessageInput = ParsedMessage | RawChatMessage;
@@ -298,11 +299,7 @@ const warnUnknownChannelFlush = createThrottledWarn(
   "略過訊息：找不到對應的頻道（flush 解析）"
 );
 
-// P1 Memory: Cache key generators for viewer/channel lookup
-const CacheKeys = {
-  viewerLookup: (twitchUserId: string) => `lookup:viewer:${twitchUserId}`,
-  channelLookup: (channelName: string) => `lookup:channel:${channelName.toLowerCase()}`,
-};
+// lookup 快取 key 格式集中在 constants.CacheKeys，失效端共用同一份。
 
 let cachedDedupKey: { secret: string; key: Buffer } | null = null;
 function getMessageDedupKey(): Buffer {

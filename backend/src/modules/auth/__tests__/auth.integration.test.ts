@@ -1,7 +1,7 @@
 import request from "supertest";
 import express from "express";
 import cookieParser from "cookie-parser";
-import { signAccessToken } from "../jwt.utils";
+import { signAccessToken } from "../../../utils/jwt.utils";
 import { requireAuth, getMeHandler } from "../auth.routes";
 
 // US：getMeHandler 以 DB 為準查 streamer/channel 顯示值；此整合測試

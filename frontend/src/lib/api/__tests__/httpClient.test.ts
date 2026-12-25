@@ -364,6 +364,58 @@ describe("httpClient", () => {
     errorSpy.mockRestore();
   });
 
+  // 第 6 輪審查 VQ（ARC-6）：呼叫端 signal 要與內部 timeout 合併，
+  // 以前被覆蓋，React Query 取消完全沒作用。
+  it("aborts the fetch when the caller signal aborts, rethrowing AbortError", async () => {
+    const caller = new AbortController();
+    mockFetch.mockImplementationOnce((_, init) => {
+      return new Promise((_, reject) => {
+        const signal = init?.signal as AbortSignal;
+        signal.addEventListener("abort", () => {
+          const abortError = new Error("Aborted");
+          abortError.name = "AbortError";
+          reject(abortError);
+        });
+      }) as Promise<Response>;
+    });
+
+    const request = httpClient("/slow", { signal: caller.signal, timeout: 60_000 });
+    caller.abort();
+
+    // 呼叫端取消原樣拋 AbortError，不換成逾時訊息（React Query 據此認取消）
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("rejects immediately when the caller signal is already aborted", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    mockFetch.mockImplementationOnce((_, init) => {
+      const signal = init?.signal as AbortSignal;
+      if (signal.aborted) {
+        const abortError = new Error("Aborted");
+        abortError.name = "AbortError";
+        return Promise.reject(abortError);
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    await expect(httpClient("/slow", { signal: caller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("exposes backend error code/details/statusText on HttpClientError", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ error: "Re-auth required", code: "TWITCH_REAUTH_REQUIRED", details: "x" }, 403)
+    );
+
+    await expect(httpClient("/test")).rejects.toMatchObject({
+      status: 403,
+      code: "TWITCH_REAUTH_REQUIRED",
+      details: "x",
+    });
+  });
+
   it("rethrows network failures and logs errors in development", async () => {
     process.env = { ...process.env, NODE_ENV: "development" };
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);

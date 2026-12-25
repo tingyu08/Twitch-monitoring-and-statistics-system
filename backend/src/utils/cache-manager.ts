@@ -9,6 +9,7 @@
 
 import { randomUUID } from "crypto";
 import { redactCacheKeyForLog } from "./log-hash";
+import { VIEWER_LOOKUP_KEY_PREFIX } from "../constants";
 import { logger } from "./logger";
 import {
   isRedisReady,
@@ -473,7 +474,7 @@ export class CacheManager {
 
   // 只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
   private deleteLocalOnly(key: string): void {
-    if (key.startsWith("lookup:viewer:")) {
+    if (key.startsWith(VIEWER_LOOKUP_KEY_PREFIX)) {
       this.keyEpochs.set(key, { epoch: ++this.epochSeq, updatedAt: Date.now() });
     }
     this.invalidateFillsForKey(key);

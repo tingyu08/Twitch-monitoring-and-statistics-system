@@ -1,4 +1,4 @@
-import { logger } from "../utils/logger";
+import { logger } from "./logger";
 
 // 預設不加間隔：同 key 串行已保證不並發寫同一資源，固定等待只會讓
 // 開關台等即時寫入排隊。大量刪除（bulkDelete）例外，保留節流避免

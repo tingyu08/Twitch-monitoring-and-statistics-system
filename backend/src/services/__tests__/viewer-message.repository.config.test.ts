@@ -1,4 +1,4 @@
-jest.mock("../../../db/prisma", () => ({
+jest.mock("../../db/prisma", () => ({
   prisma: {
     viewerChannelMessage: {
       createMany: jest.fn(),
@@ -7,14 +7,14 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-jest.mock("../../../services/websocket.gateway", () => ({
+jest.mock("../websocket.gateway", () => ({
   webSocketGateway: {
     emitViewerStats: jest.fn(),
     emitViewerStatsBatch: jest.fn(),
   },
 }));
 
-jest.mock("../../../utils/cache-manager", () => ({
+jest.mock("../../utils/cache-manager", () => ({
   CacheTTL: { SHORT: 30, LONG: 600 },
   cacheManager: {
     get: jest.fn().mockReturnValue(null),
@@ -23,7 +23,7 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-jest.mock("../../../utils/logger", () => ({
+jest.mock("../../utils/logger", () => ({
   logger: {
     debug: jest.fn(),
     info: jest.fn(),

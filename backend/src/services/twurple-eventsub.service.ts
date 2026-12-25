@@ -58,7 +58,7 @@ import {
 } from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/dynamic-import";
-import { runWithWriteGuard } from "../jobs/job-write-guard";
+import { runWithWriteGuard } from "../utils/job-write-guard";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";

@@ -6,6 +6,20 @@
  */
 
 // ---------------------------------------------------------------------------
+// Cache Keys — 訊息入口 lookup 快取。寫入端（viewer-message.repository）與
+// 失效端（auth.service 登入、viewer.service 同意）必須共用同一份格式，
+// 以前三處手抄 `lookup:viewer:` 字串，改一處漏一處就會讓 sentinel 失效
+// 邏輯默默壞掉；cache-manager 也靠前綴判斷要不要記 key 世代。
+// ---------------------------------------------------------------------------
+
+export const VIEWER_LOOKUP_KEY_PREFIX = "lookup:viewer:";
+
+export const CacheKeys = {
+  viewerLookup: (twitchUserId: string) => `${VIEWER_LOOKUP_KEY_PREFIX}${twitchUserId}`,
+  channelLookup: (channelName: string) => `lookup:channel:${channelName.toLowerCase()}`,
+} as const;
+
+// ---------------------------------------------------------------------------
 // Cache Tags — used with getOrSetWithTags / invalidateByTag
 // ---------------------------------------------------------------------------
 

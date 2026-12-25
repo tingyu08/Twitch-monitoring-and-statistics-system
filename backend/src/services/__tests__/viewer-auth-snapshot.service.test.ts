@@ -1,14 +1,14 @@
 const mockGetOrSetWithTags = jest.fn();
 const mockDelete = jest.fn();
 
-jest.mock("../../../utils/cache-manager", () => ({
+jest.mock("../../utils/cache-manager", () => ({
   cacheManager: {
     getOrSetWithTags: (...args: unknown[]) => mockGetOrSetWithTags(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
   },
 }));
 
-jest.mock("../../../db/prisma", () => ({
+jest.mock("../../db/prisma", () => ({
   prisma: {
     viewer: { findUnique: jest.fn() },
   },
@@ -23,7 +23,7 @@ import {
   refreshViewerAuthSnapshot,
   ViewerAuthSnapshot,
 } from "../viewer-auth-snapshot.service";
-import { prisma } from "../../../db/prisma";
+import { prisma } from "../../db/prisma";
 
 const mockFindUnique = prisma.viewer.findUnique as jest.Mock;
 

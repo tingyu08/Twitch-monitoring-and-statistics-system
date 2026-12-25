@@ -3,7 +3,7 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { viewerApiRoutes } from "../viewer.routes";
 import { getChannelStats, getFollowedChannels } from "../viewer.service";
-import type { UserRole } from "../../auth/jwt.utils";
+import type { UserRole } from "../../../utils/jwt.utils";
 
 // Mock service
 jest.mock("../viewer.service", () => ({

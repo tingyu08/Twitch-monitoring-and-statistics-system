@@ -13,6 +13,8 @@ import {
   TokenStatus,
   type TokenStatusType,
 } from "../../services/token-validation.service";
+// ARC-2 例外：admin 路由直接觸發/查詢 token 驗證 job，屬管理端編排入口。
+// eslint-disable-next-line no-restricted-imports
 import {
   validateTokensJob,
   getLastRunResult,

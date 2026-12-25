@@ -11,7 +11,7 @@ import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { logger } from "../utils/logger";
 import { memoryMonitor } from "../utils/memory-monitor";
-import { runWithWriteGuard } from "./job-write-guard";
+import { runWithWriteGuard } from "../utils/job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { computeFinalAvgViewers, finalAvgViewersData } from "../services/stream-session-avg";
 import { getSessionWriteAuthority } from "../config/session-write-authority";

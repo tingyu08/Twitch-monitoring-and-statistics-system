@@ -3,7 +3,7 @@ import * as StreamerController from "../streamer.controller";
 import * as StreamerService from "../streamer.service";
 import * as SubService from "../subscription-sync.service";
 import type { AuthRequest } from "../../auth/auth.middleware";
-import type { JWTPayload } from "../../auth/jwt.utils";
+import type { JWTPayload } from "../../../utils/jwt.utils";
 
 jest.mock("../streamer.service");
 jest.mock("../subscription-sync.service");

@@ -7,8 +7,12 @@ import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 import { retryDatabaseOperation } from "../../../utils/db-retry";
 import { triggerFollowSyncForUser } from "../../../jobs/sync-user-follows.job";
-import { exchangeCodeForToken, fetchTwitchUser, TWITCH_LOGIN_SCOPES } from "../twitch-oauth.client";
-import { signAccessToken, signRefreshToken } from "../jwt.utils";
+import {
+  exchangeCodeForToken,
+  fetchTwitchUser,
+  TWITCH_LOGIN_SCOPES,
+} from "../../../utils/twitch-oauth.client";
+import { signAccessToken, signRefreshToken } from "../../../utils/jwt.utils";
 import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { cacheManager } from "../../../utils/cache-manager";
@@ -58,14 +62,14 @@ jest.mock("../../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn(),
 }));
 
-jest.mock("../jwt.utils", () => ({
+jest.mock("../../../utils/jwt.utils", () => ({
   signAccessToken: jest.fn(() => "signed-access"),
   signRefreshToken: jest.fn(() => "signed-refresh"),
 }));
 
-jest.mock("../twitch-oauth.client", () => ({
+jest.mock("../../../utils/twitch-oauth.client", () => ({
   // auth.service.ts:1,230,263 also uses this constant; use the real list.
-  TWITCH_LOGIN_SCOPES: jest.requireActual("../twitch-oauth.client").TWITCH_LOGIN_SCOPES,
+  TWITCH_LOGIN_SCOPES: jest.requireActual("../../../utils/twitch-oauth.client").TWITCH_LOGIN_SCOPES,
   exchangeCodeForToken: jest.fn(),
   fetchTwitchUser: jest.fn(),
 }));

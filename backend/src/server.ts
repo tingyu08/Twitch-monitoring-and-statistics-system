@@ -14,7 +14,7 @@ import { twurpleEventSubService } from "./services/twurple-eventsub.service";
 import { logger } from "./utils/logger";
 import { memoryMonitor } from "./utils/memory-monitor";
 import { markStartupFailure, markStartupSuccess } from "./utils/startup-state";
-import { viewerMessageRepository } from "./modules/viewer/viewer-message.repository";
+import { viewerMessageRepository } from "./services/viewer-message.repository";
 import { revenueSyncQueue } from "./utils/revenue-sync-queue";
 import { dataExportQueue } from "./utils/data-export-queue";
 import {

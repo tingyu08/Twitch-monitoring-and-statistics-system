@@ -1,3 +1,4 @@
+import { getApiUrl } from "./getApiUrl";
 import { httpClient } from "./httpClient";
 
 /**
@@ -201,4 +202,98 @@ export interface ClipResponse {
  */
 export async function getStreamerClips(page = 1, limit = 20): Promise<ClipResponse> {
   return httpClient<ClipResponse>(`/api/streamer/me/clips?page=${page}&limit=${limit}`);
+}
+
+/**
+ * 頻道設定 / 模板（第 6 輪審查 VQ / ARC-6：StreamSettingsEditor 改
+ * useQuery/useMutation，抓取集中在這裡）。URL 經 getApiUrl 與遷移前
+ * 一致；設定讀寫會打 Twitch API（後端單次上限 10 秒、可能重試），
+ * 逾時給 30 秒，避免 httpClient 預設 15 秒先斷。
+ */
+const STREAM_SETTINGS_TIMEOUT_MS = 30_000;
+
+export interface ChannelSettings {
+  title: string;
+  gameId: string;
+  gameName: string;
+  tags: string[];
+  language: string;
+}
+
+export interface GameSearchResult {
+  id: string;
+  name: string;
+  boxArtUrl: string;
+}
+
+export interface StreamTemplate {
+  id: string;
+  templateName: string;
+  title: string;
+  // DB 欄位可為 null（舊模板可能只存了 gameId）。
+  gameId: string | null;
+  gameName: string | null;
+  tags: string[];
+  language: string;
+}
+
+export interface SaveStreamSettingsPayload {
+  title?: string;
+  gameId?: string;
+  tags: string[];
+}
+
+export interface CreateStreamTemplatePayload {
+  templateName: string;
+  title: string;
+  gameId?: string;
+  gameName?: string;
+  tags: string[];
+}
+
+export function getStreamSettings(signal?: AbortSignal): Promise<ChannelSettings> {
+  return httpClient<ChannelSettings>(getApiUrl("/api/streamer/settings"), {
+    signal,
+    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+  });
+}
+
+export function saveStreamSettings(payload: SaveStreamSettingsPayload): Promise<unknown> {
+  return httpClient(getApiUrl("/api/streamer/settings"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+  });
+}
+
+export function searchStreamGames(
+  query: string,
+  signal?: AbortSignal
+): Promise<GameSearchResult[]> {
+  return httpClient<GameSearchResult[]>(
+    getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
+    { signal, timeout: STREAM_SETTINGS_TIMEOUT_MS }
+  );
+}
+
+export function getStreamTemplates(signal?: AbortSignal): Promise<StreamTemplate[]> {
+  return httpClient<StreamTemplate[]>(getApiUrl("/api/streamer/templates"), {
+    signal,
+    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+  });
+}
+
+export function createStreamTemplate(payload: CreateStreamTemplatePayload): Promise<unknown> {
+  return httpClient(getApiUrl("/api/streamer/templates"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+  });
+}
+
+export function deleteStreamTemplate(id: string): Promise<unknown> {
+  return httpClient(getApiUrl(`/api/streamer/templates/${id}`), {
+    method: "DELETE",
+    timeout: STREAM_SETTINGS_TIMEOUT_MS,
+  });
 }

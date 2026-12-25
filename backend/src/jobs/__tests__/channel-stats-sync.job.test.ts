@@ -35,7 +35,7 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-jest.mock("../job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn(async (_key: string, op: () => Promise<unknown>) => op()),
 }));
 

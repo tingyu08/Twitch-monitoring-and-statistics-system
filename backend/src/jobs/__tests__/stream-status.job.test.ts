@@ -53,7 +53,7 @@ jest.mock("../../utils/memory-monitor", () => ({
   },
 }));
 
-jest.mock("../job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn(async (_k: string, op: () => Promise<unknown>) => op()),
 }));
 jest.mock("../../services/chat-listener-manager", () => ({

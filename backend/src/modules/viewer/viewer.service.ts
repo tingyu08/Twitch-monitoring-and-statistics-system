@@ -4,7 +4,7 @@ import { logger } from "../../utils/logger";
 import { lockViewerEligible } from "../../utils/viewer-eligibility";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { hashLogId } from "../../utils/log-hash";
-import { invalidateViewerAuthSnapshot } from "./viewer-auth-snapshot.service";
+import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
 
 async function getOrSetWithOptionalTags<T>(
   key: string,
@@ -33,7 +33,7 @@ async function getOrSetWithOptionalTags<T>(
 }
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import type { CacheSetOptions } from "../../utils/cache-manager";
-import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
+import { CacheKeys, CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 
 // P2 Note: GroupByStatResult 保留供未來 groupBy 查詢使用
 // interface GroupByStatResult {
@@ -196,10 +196,10 @@ export async function recordConsent(viewerId: string, version: number = 1) {
   // getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
   invalidateViewerAuthSnapshot(viewerId, updated.twitchUserId);
   // 未同意者的訊息 lookup sentinel 拉長到 10 分鐘，同意後
-  // 要立刻失效，否則同意後 10 分鐘內的訊息都被丟掉。直接刪 key（格式見
-  // viewer-message.repository 的 CacheKeys.viewerLookup），與 auth.service 相同，
+  // 要立刻失效，否則同意後 10 分鐘內的訊息都被丟掉。直接刪 key（格式集中在
+  // constants.CacheKeys.viewerLookup），與 auth.service 相同，
   // 不 import repository 以免拉進訊息管線的依賴。
-  cacheManager.delete(`lookup:viewer:${updated.twitchUserId}`);
+  cacheManager.delete(CacheKeys.viewerLookup(updated.twitchUserId));
   return updated;
 }
 

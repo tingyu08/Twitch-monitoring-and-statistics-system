@@ -12,7 +12,7 @@ import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
-import { runWithWriteGuard } from "./job-write-guard";
+import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import { ANONYMIZED_USER_ID_PREFIX } from "../utils/viewer-eligibility";

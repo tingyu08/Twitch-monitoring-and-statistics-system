@@ -17,9 +17,9 @@ import {
   EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken,
   verifyAccessToken,
-} from "../auth/jwt.utils";
+} from "../../utils/jwt.utils";
 import type { ExtensionAuthRequest } from "./extension.middleware";
-import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.service";
+import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 
 interface HeartbeatBody {
   channelName: string;

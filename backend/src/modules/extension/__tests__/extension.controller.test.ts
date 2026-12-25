@@ -30,15 +30,15 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-jest.mock("../../auth/jwt.utils", () => ({
+jest.mock("../../../utils/jwt.utils", () => ({
   // The controller also imports this constant (extension.controller.ts:20,826); use the real value.
-  EXTENSION_TOKEN_EXPIRES_IN_SECONDS:
-    jest.requireActual("../../auth/jwt.utils").EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
+  EXTENSION_TOKEN_EXPIRES_IN_SECONDS: jest.requireActual("../../../utils/jwt.utils")
+    .EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken: jest.fn(),
   verifyAccessToken: jest.fn(),
 }));
 
-jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
 }));
 
@@ -65,8 +65,8 @@ import {
   _resetHeartbeatStateForTesting,
 } from "../extension.controller";
 import { prisma } from "../../../db/prisma";
-import { signExtensionToken, verifyAccessToken } from "../../auth/jwt.utils";
-import { getViewerAuthSnapshotById } from "../../viewer/viewer-auth-snapshot.service";
+import { signExtensionToken, verifyAccessToken } from "../../../utils/jwt.utils";
+import { getViewerAuthSnapshotById } from "../../../services/viewer-auth-snapshot.service";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 

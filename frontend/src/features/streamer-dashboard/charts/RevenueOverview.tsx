@@ -1,83 +1,25 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, DollarSign, Users, Zap, TrendingUp, AlertCircle } from "lucide-react";
-import { getApiUrl } from "@/lib/api/getApiUrl";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
-
-interface RevenueOverviewData {
-  subscriptions: {
-    current: number;
-    estimatedMonthlyRevenue: number;
-    tier1: number;
-    tier2: number;
-    tier3: number;
-  };
-  bits: {
-    totalBits: number;
-    estimatedRevenue: number;
-    eventCount: number;
-  };
-  totalEstimatedRevenue: number;
-  // 第 6 輪審查 BU：後端查詢逾時時回最後一次成功的舊值並標 stale: true
-  stale?: boolean;
-}
+import { getRevenueOverview, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
 export function RevenueOverview() {
   const t = useTranslations("streamer.revenue");
-  const [data, setData] = useState<RevenueOverviewData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // 使用 AbortController 來處理清理和避免競態條件
-    const abortController = new AbortController();
-
-    const fetchData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const res = await fetchWithRefresh(getApiUrl("/api/streamer/revenue/overview"), {
-          credentials: "include",
-          signal: abortController.signal,
-        });
-
-        if (!res.ok) throw new Error("Failed to fetch");
-
-        const json = await res.json();
-
-        // 只在未被取消時更新狀態
-        if (!abortController.signal.aborted) {
-          setData(json);
-        }
-      } catch (err) {
-        // 忽略取消的請求錯誤
-        if (err instanceof Error && err.name === "AbortError") {
-          return;
-        }
-        if (!abortController.signal.aborted) {
-          setError("Failed to load revenue overview");
-        }
-      } finally {
-        if (!abortController.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchData();
-
-    // cleanup function
-    return () => {
-      abortController.abort();
-    };
-  }, []);
+  // 第 6 輪審查 VQ（ARC-6）：改 useQuery，錯誤文案/不重試保持遷移前行為。
+  const overviewQuery = useQuery({
+    queryKey: revenueKeys.overview,
+    queryFn: ({ signal }) => getRevenueOverview(signal),
+    ...revenueQueryOptions,
+  });
+  const data = overviewQuery.data ?? null;
+  const loading = overviewQuery.isPending;
+  const error = overviewQuery.isError ? "Failed to load revenue overview" : null;
 
   if (loading) {
     return (

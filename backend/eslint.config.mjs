@@ -128,6 +128,88 @@ export default [
       "max-lines-per-function": "off",
     },
   },
+  // 第 6 輪審查 VQ（ARC-2）：鎖依賴方向。下層（utils/config/db/types/
+  // constants）不准 import 上層；services 不准 import modules/jobs；
+  // modules 不准 import jobs；jobs 不准 import modules。modules→services、
+  // jobs→services 為允許方向。既有 6 處啟動/觸發編排例外在 import 處
+  // 以 eslint-disable-next-line 逐行標明理由，不得新增未標明的跨層 import。
+  // 測試檔豁免（mock 路徑與被測模組同層引用屬正常）。
+  {
+    files: [
+      "src/utils/**/*.ts",
+      "src/config/**/*.ts",
+      "src/db/**/*.ts",
+      "src/types/**/*.ts",
+      "src/constants.ts",
+    ],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/modules/**", "**/services/**", "**/jobs/**"],
+              message:
+                "ARC-2：下層（utils/config/db/types/constants）不得 import modules/services/jobs。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/services/**/*.ts"],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/modules/**", "**/jobs/**"],
+              message:
+                "ARC-2：services 不得 import modules/jobs，請把共用邏輯下移到 utils 或 services。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/modules/**/*.ts"],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/jobs/**"],
+              message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/jobs/**/*.ts"],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/modules/**"],
+              message: "ARC-2：jobs 不得 import modules，請把共用邏輯下移到 services/utils。",
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     ignores: ["dist/**", "node_modules/**", "coverage/**", "**/*.js", "prisma/migrations/**"],
   },

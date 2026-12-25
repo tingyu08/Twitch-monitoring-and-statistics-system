@@ -1,9 +1,9 @@
 import { AuthController, clearAuthCookies, AUTH_COOKIE_OPTIONS } from "../auth.controller";
 import { Request, Response } from "express";
-import { TwitchOAuthClient } from "../twitch-oauth.client";
+import { TwitchOAuthClient } from "../../../utils/twitch-oauth.client";
 import * as AuthService from "../auth.service";
-import * as JwtUtils from "../jwt.utils";
-import * as ViewerAuthSnapshotService from "../../viewer/viewer-auth-snapshot.service";
+import * as JwtUtils from "../../../utils/jwt.utils";
+import * as ViewerAuthSnapshotService from "../../../services/viewer-auth-snapshot.service";
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../../../config/env";
@@ -43,14 +43,14 @@ jest.mock("../../../utils/crypto.utils", () => ({
 }));
 
 jest.mock("../auth.service");
-jest.mock("../jwt.utils");
+jest.mock("../../../utils/jwt.utils");
 // Only randomBytes is stubbed; the rest stays real because the "actual jwt utils" refresh test
 // loads the real jsonwebtoken, which needs crypto.createSecretKey/createHmac.
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomBytes: jest.fn(),
 }));
-jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
   invalidateViewerAuthSnapshot: jest.fn(),
 }));
@@ -800,7 +800,7 @@ describe("AuthController", () => {
     });
 
     it("should re-sign a real decoded refresh token (with iat/exp) using actual jwt utils", async () => {
-      const actualJwt = jest.requireActual<typeof JwtUtils>("../jwt.utils");
+      const actualJwt = jest.requireActual<typeof JwtUtils>("../../../utils/jwt.utils");
       const oldRefresh = actualJwt.signRefreshToken({
         viewerId: "viewer-1",
         twitchUserId: "twitch-1",

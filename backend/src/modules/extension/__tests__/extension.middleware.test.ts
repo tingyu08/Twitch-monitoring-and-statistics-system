@@ -2,15 +2,15 @@ import type { NextFunction, Response } from "express";
 
 import type { ExtensionAuthRequest } from "../extension.middleware";
 import { extensionAuthMiddleware } from "../extension.middleware";
-import { verifyExtensionToken } from "../../auth/jwt.utils";
-import { getViewerAuthSnapshotById } from "../../viewer/viewer-auth-snapshot.service";
+import { verifyExtensionToken } from "../../../utils/jwt.utils";
+import { getViewerAuthSnapshotById } from "../../../services/viewer-auth-snapshot.service";
 import { logger } from "../../../utils/logger";
 
-jest.mock("../../auth/jwt.utils", () => ({
+jest.mock("../../../utils/jwt.utils", () => ({
   verifyExtensionToken: jest.fn(),
 }));
 
-jest.mock("../../viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
 }));
 

@@ -1,8 +1,13 @@
 import type { Request, Response, NextFunction } from "express";
-import { verifyAccessToken, verifyRefreshToken, type JWTPayload, type UserRole } from "./jwt.utils";
+import {
+  verifyAccessToken,
+  verifyRefreshToken,
+  type JWTPayload,
+  type UserRole,
+} from "../../utils/jwt.utils";
 import { env } from "../../config/env";
 import { prisma } from "../../db/prisma";
-import { getViewerTokenVersion } from "../viewer/viewer-auth-snapshot.service";
+import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 
 // 擴展 Express Request 類型以包含 user 資訊

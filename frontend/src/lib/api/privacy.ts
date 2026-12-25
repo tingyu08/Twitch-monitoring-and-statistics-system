@@ -1,3 +1,5 @@
+import { httpClient } from "./httpClient";
+
 /**
  * 隱私端點回應型別（第 6 輪審查 VJ / TYP-3）。
  *
@@ -50,4 +52,45 @@ export interface DeleteAccountResponse {
   success: boolean;
   message: string;
   scheduledAt?: string;
+}
+
+/**
+ * 隱私端點呼叫（第 6 輪審查 VQ / ARC-6：設定頁改 useQuery/useMutation，
+ * 抓取集中在這裡）。呼叫形狀與遷移前頁面內 httpClient 相同。
+ */
+export function getConsentSettings(signal?: AbortSignal): Promise<ConsentSettingsResponse> {
+  return httpClient<ConsentSettingsResponse>("/api/viewer/pref/status", { signal });
+}
+
+export function updateConsentSetting(key: string, value: boolean): Promise<unknown> {
+  return httpClient("/api/viewer/pref/status", {
+    method: "PATCH",
+    body: JSON.stringify({ [key]: value }),
+  });
+}
+
+export function getDeletionStatus(signal?: AbortSignal): Promise<DeletionStatusResponse> {
+  return httpClient<DeletionStatusResponse>("/api/viewer/privacy/deletion-status", { signal });
+}
+
+export function createExportJob(): Promise<ExportJobCreateResponse> {
+  return httpClient<ExportJobCreateResponse>("/api/viewer/privacy/export", {
+    method: "POST",
+  });
+}
+
+export function getExportJobStatus(jobId: string): Promise<ExportJobStatusResponse> {
+  return httpClient<ExportJobStatusResponse>(`/api/viewer/privacy/export/${jobId}`);
+}
+
+export function deleteAccount(): Promise<DeleteAccountResponse> {
+  return httpClient<DeleteAccountResponse>("/api/viewer/privacy/delete-account", {
+    method: "POST",
+  });
+}
+
+export function cancelDeletion(): Promise<unknown> {
+  return httpClient("/api/viewer/privacy/cancel-deletion", {
+    method: "POST",
+  });
 }

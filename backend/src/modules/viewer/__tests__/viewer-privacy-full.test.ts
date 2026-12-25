@@ -87,12 +87,12 @@ jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-jest.mock("../viewer-auth-snapshot.service", () => ({
+jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotByTwitchUserId: jest.fn(),
   invalidateViewerAuthSnapshot: jest.fn(),
 }));
 
-jest.mock("../viewer-message.repository", () => ({
+jest.mock("../../../services/viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
@@ -170,8 +170,8 @@ import { dataExportQueue } from "../../../utils/data-export-queue";
 import {
   getViewerAuthSnapshotByTwitchUserId,
   invalidateViewerAuthSnapshot,
-} from "../viewer-auth-snapshot.service";
-import { viewerMessageRepository } from "../viewer-message.repository";
+} from "../../../services/viewer-auth-snapshot.service";
+import { viewerMessageRepository } from "../../../services/viewer-message.repository";
 import { logger } from "../../../utils/logger";
 import { cacheManager } from "../../../utils/cache-manager";
 import * as fs from "fs";

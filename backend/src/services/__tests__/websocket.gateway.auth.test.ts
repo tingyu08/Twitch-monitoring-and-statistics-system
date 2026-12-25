@@ -22,18 +22,18 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-jest.mock("../../modules/auth/jwt.utils", () => ({
+jest.mock("../../utils/jwt.utils", () => ({
   verifySocketToken: jest.fn(),
 }));
 
-jest.mock("../../modules/viewer/viewer-auth-snapshot.service", () => ({
+jest.mock("../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
 }));
 
 import { Server } from "socket.io";
 
-import { verifySocketToken } from "../../modules/auth/jwt.utils";
-import { getViewerAuthSnapshotById } from "../../modules/viewer/viewer-auth-snapshot.service";
+import { verifySocketToken } from "../../utils/jwt.utils";
+import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 import { WebSocketGateway } from "../websocket.gateway";
 

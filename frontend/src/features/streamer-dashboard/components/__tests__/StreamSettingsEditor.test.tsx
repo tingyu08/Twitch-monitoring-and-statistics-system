@@ -1,4 +1,17 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+// 第 6 輪審查 VQ（ARC-6）：元件改 useQuery/useMutation，render 需
+// QueryClientProvider（每次 render 新 client，避免快取跨測試外洩；
+// rerender 沿用同一 client，驗證關閉再打開的重抓行為）。
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 import userEvent from "@testing-library/user-event";
 import { __resetSessionRefreshForTesting } from "@/lib/api/httpClient";
 import { StreamSettingsEditor } from "../StreamSettingsEditor";
@@ -471,9 +484,12 @@ describe("StreamSettingsEditor", () => {
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateCreateSuccess");
     });
+    // 建立成功後 invalidate 模板 query 重抓（resolveTemplates 已指向
+    // 重抓的 resolver），resolve 後才結束載入狀態。
+    resolveTemplates?.(createJsonResponse([]));
 
     await user.click(screen.getByTitle("manageTemplates"));
-    expect(screen.getByText("noTemplates")).toBeInTheDocument();
+    expect(await screen.findByText("noTemplates")).toBeInTheDocument();
   });
 
   it("covers template fetch failure and game search failure branches", async () => {

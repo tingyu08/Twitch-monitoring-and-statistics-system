@@ -61,6 +61,12 @@ jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => mockQueryClient,
 }));
 
+// StreamSettingsEditor 改 useQuery 後需要 QueryClientProvider；本測試
+// 主題是儀表板區間/偏好，編輯器 mock 掉（比照 StreamerDashboardPage.test）。
+jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () => ({
+  StreamSettingsEditor: () => null,
+}));
+
 jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => ({
   StreamSummaryCards: ({
     selectedRange,

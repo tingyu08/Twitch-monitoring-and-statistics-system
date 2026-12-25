@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
-import { runWithWriteGuard } from "./job-write-guard";
+import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 
 const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";

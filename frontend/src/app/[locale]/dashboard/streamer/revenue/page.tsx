@@ -1,14 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, Download, RefreshCw, Loader2, ChevronDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { getApiUrl } from "@/lib/api/getApiUrl";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
+import type { HttpClientError } from "@/lib/api/httpClient";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
@@ -39,89 +40,48 @@ export default function RevenuePage() {
 
   const [activeTab, setActiveTab] = useState<"overview" | "subscriptions" | "bits">("overview");
   const [days, setDays] = useState(30);
-  const [syncing, setSyncing] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0); // 用於觸發資料重新獲取
+  const queryClient = useQueryClient();
 
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-      const res = await fetchWithRefresh(getApiUrl("/api/streamer/revenue/sync"), {
-        method: "POST",
-        credentials: "include",
-      });
-
-      if (!res.ok) {
-        const contentType = res.headers.get("content-type") || "";
-        let errorData: Record<string, unknown> = {};
-        let errorText: string | undefined;
-
-        if (contentType.includes("application/json")) {
-          errorData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        } else {
-          errorText = await res.text().catch(() => undefined);
-        }
-
-        // 開發環境中輸出詳細錯誤資訊
-        console.error("Sync failed:", {
-          status: res.status,
-          contentType,
-          error: errorData.error,
-          details: errorData.details,
-          stack: errorData.stack,
-          errorText,
-        });
-        const errorString = typeof errorData.error === "string" ? errorData.error : undefined;
-
-        // 根據不同錯誤顯示不同訊息
-        if (res.status === 504 || errorString?.includes("timeout")) {
-          toast.error(t("syncTimeout") || "Sync timeout - please try again");
-        } else if (res.status === 507) {
-          // 訂閱數量超限錯誤
-          toast.error(
-            t("subscriptionLimitExceeded") ||
-              "Channel has too many subscribers. Please contact support for enterprise solutions."
-          );
-        } else if (errorData.code === "TWITCH_REAUTH_REQUIRED" || res.status === 401) {
-          // 第 6 輪審查 BK N6：後端 Twitch 授權失效改回 403 + code，必須在
-          // 一般 403（權限不足）分支之前判斷。
-          toast.error(t("syncAuthError") || "Please re-login to sync");
-        } else if (res.status === 403) {
-          toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
-        } else {
-          // 顯示詳細錯誤（開發環境）
-          const detail = (errorData.details as string | undefined) || errorText;
-          const detailMsg = detail ? `: ${detail}` : "";
-          toast.error(`${t("syncError")}${detailMsg}`);
-        }
-        return;
-      }
-
+  // 第 6 輪審查 VQ（ARC-6）：同步/匯出改 useMutation；同步成功失效
+  // revenue query 重抓，取代舊 refreshKey 重掛元件。錯誤分流（504/
+  // 507/授權失效/403/details）與遷移前一致，改讀 HttpClientError。
+  const syncMutation = useMutation({
+    mutationFn: syncRevenue,
+    onSuccess: () => {
       toast.success(t("syncSuccess"));
-      // 使用狀態更新觸發資料重新獲取，避免整頁重新載入
-      setRefreshKey((prev) => prev + 1);
-    } catch (error) {
-      console.error("Sync error:", error);
-      toast.error(t("syncError"));
-    } finally {
-      setSyncing(false);
-    }
-  };
+      void queryClient.invalidateQueries({ queryKey: revenueKeys.all });
+    },
+    onError: (error) => {
+      const { status, code, details } = (error ?? {}) as Partial<HttpClientError>;
+      const errorString = error instanceof Error ? error.message : undefined;
+      console.error("Sync failed:", { status, code, error: errorString, details });
+      if (status === 504 || errorString?.includes("timeout")) {
+        toast.error(t("syncTimeout") || "Sync timeout - please try again");
+      } else if (status === 507) {
+        // 訂閱數量超限錯誤
+        toast.error(
+          t("subscriptionLimitExceeded") ||
+            "Channel has too many subscribers. Please contact support for enterprise solutions."
+        );
+      } else if (code === "TWITCH_REAUTH_REQUIRED" || status === 401) {
+        // 後端 Twitch 授權失效回 403 + code，必須在一般 403 分支之前判斷。
+        toast.error(t("syncAuthError") || "Please re-login to sync");
+      } else if (status === 403) {
+        toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
+      } else {
+        const detail = typeof details === "string" ? details : undefined;
+        const detailMsg = detail ? `: ${detail}` : "";
+        toast.error(`${t("syncError")}${detailMsg}`);
+      }
+    },
+  });
+  const syncing = syncMutation.isPending;
+  const handleSync = () => syncMutation.mutate();
 
-  const handleExport = async (format: "csv" | "pdf" = "csv") => {
-    setExporting(true);
-    setShowExportMenu(false);
-    try {
-      // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-      const res = await fetchWithRefresh(
-        getApiUrl(`/api/streamer/revenue/export?format=${format}&days=${days}`),
-        { credentials: "include" }
-      );
-      if (!res.ok) throw new Error("Export failed");
-
-      const blob = await res.blob();
+  const exportMutation = useMutation({
+    mutationFn: (format: "csv" | "pdf") => exportRevenue(format, days),
+    onSuccess: (blob, format) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -130,15 +90,18 @@ export default function RevenuePage() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-
       toast.success(t("exportSuccess"));
-    } catch (error) {
+    },
+    onError: (error) => {
       console.error("Export error:", error);
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
       toast.error(`${t("exportError")}: ${errorMessage}`);
-    } finally {
-      setExporting(false);
-    }
+    },
+  });
+  const exporting = exportMutation.isPending;
+  const handleExport = (format: "csv" | "pdf" = "csv") => {
+    setShowExportMenu(false);
+    exportMutation.mutate(format);
   };
 
   return (
@@ -260,11 +223,9 @@ export default function RevenuePage() {
 
         {/* 內容區域 */}
         <div className="bg-gray-800/30 rounded-2xl p-6 border border-gray-700/50">
-          {activeTab === "overview" && <RevenueOverview key={`overview-${refreshKey}`} />}
-          {activeTab === "subscriptions" && (
-            <SubscriptionStats key={`subs-${refreshKey}`} days={days} />
-          )}
-          {activeTab === "bits" && <BitsStats key={`bits-${refreshKey}`} days={days} />}
+          {activeTab === "overview" && <RevenueOverview />}
+          {activeTab === "subscriptions" && <SubscriptionStats days={days} />}
+          {activeTab === "bits" && <BitsStats days={days} />}
         </div>
       </div>
     </div>

@@ -4,8 +4,8 @@
  */
 
 import { Request, Response, NextFunction } from "express";
-import { verifyExtensionToken, type ExtensionJWTPayload } from "../auth/jwt.utils";
-import { getViewerAuthSnapshotById } from "../viewer/viewer-auth-snapshot.service";
+import { verifyExtensionToken, type ExtensionJWTPayload } from "../../utils/jwt.utils";
+import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 
 // Extend Express Request to include extension user

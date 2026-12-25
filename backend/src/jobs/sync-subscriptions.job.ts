@@ -1,6 +1,8 @@
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
+// ARC-2 例外：訂閱同步核心在 modules/streamer/revenue.service，整份搬移屬大搬家，暫留。
+// eslint-disable-next-line no-restricted-imports
 import { revenueService } from "../modules/streamer/revenue.service";
 import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";

@@ -6,7 +6,7 @@ import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { cacheManager } from "../utils/cache-manager";
 import { memoryMonitor } from "../utils/memory-monitor";
-import { runWithWriteGuard } from "./job-write-guard";
+import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import {
   STREAM_OFFLINE_DEBOUNCE_MS,

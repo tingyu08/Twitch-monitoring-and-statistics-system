@@ -85,7 +85,8 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     // 下一次請求會真的重查，而不是拿到被快取的 []
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       {
-        snapshotDate: "2026-12-01T00:00:00.000Z",
+        // Prisma DateTime 實際回 Date（VP TYP-7 型別改 Date 後 mock 同步）
+        snapshotDate: new Date("2026-12-01T00:00:00.000Z"),
         tier1Count: 1,
         tier2Count: 0,
         tier3Count: 0,

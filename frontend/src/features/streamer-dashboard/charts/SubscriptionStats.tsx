@@ -1,21 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-react";
-import { getApiUrl } from "@/lib/api/getApiUrl";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
-
-interface SubscriptionData {
-  date: string;
-  tier1Count: number;
-  tier2Count: number;
-  tier3Count: number;
-  totalSubscribers: number;
-  estimatedRevenue: number;
-}
+import { getRevenueSubscriptions, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 
 interface SubscriptionStatsProps {
   days?: number;
@@ -23,57 +13,15 @@ interface SubscriptionStatsProps {
 
 export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   const t = useTranslations("streamer.revenue");
-  const [data, setData] = useState<SubscriptionData[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // P1 Fix: 使用 AbortController 來處理清理和避免競態條件
-    const abortController = new AbortController();
-
-    const fetchData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        // 開發環境直接連接後端以避免 Next.js rewrites 延遲
-        const res = await fetchWithRefresh(
-          getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`),
-          {
-            credentials: "include",
-            signal: abortController.signal,
-          }
-        );
-
-        if (!res.ok) throw new Error("Failed to fetch");
-
-        const json = await res.json();
-
-        // P1 Fix: 只在未被取消時更新狀態
-        if (!abortController.signal.aborted) {
-          setData(json);
-        }
-      } catch (err) {
-        // P1 Fix: 忽略取消的請求錯誤
-        if (err instanceof Error && err.name === "AbortError") {
-          return;
-        }
-        if (!abortController.signal.aborted) {
-          setError("Failed to load subscription data");
-        }
-      } finally {
-        if (!abortController.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchData();
-
-    // P1 Fix: cleanup function
-    return () => {
-      abortController.abort();
-    };
-  }, [days]);
+  // 第 6 輪審查 VQ（ARC-6）：改 useQuery，錯誤文案/不重試保持遷移前行為。
+  const subscriptionsQuery = useQuery({
+    queryKey: revenueKeys.subscriptions(days),
+    queryFn: ({ signal }) => getRevenueSubscriptions(days, signal),
+    ...revenueQueryOptions,
+  });
+  const data = subscriptionsQuery.data ?? [];
+  const loading = subscriptionsQuery.isPending;
+  const error = subscriptionsQuery.isError ? "Failed to load subscription data" : null;
 
   // 計算摘要統計
   const latestData = data[data.length - 1];

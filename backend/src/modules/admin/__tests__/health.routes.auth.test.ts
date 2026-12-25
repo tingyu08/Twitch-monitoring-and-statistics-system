@@ -60,7 +60,7 @@ import request from "supertest";
 import express from "express";
 import cookieParser from "cookie-parser";
 import { healthRoutes } from "../health.routes";
-import { signAccessToken } from "../../auth/jwt.utils";
+import { signAccessToken } from "../../../utils/jwt.utils";
 
 const app = express();
 app.use(express.json());

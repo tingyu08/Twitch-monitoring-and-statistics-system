@@ -37,7 +37,7 @@ jest.mock("../websocket.gateway", () => ({
   webSocketGateway: { broadcastStreamStatus: jest.fn() },
 }));
 
-jest.mock("../../jobs/job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn((_key: string, fn: () => Promise<unknown>) => fn()),
 }));
 

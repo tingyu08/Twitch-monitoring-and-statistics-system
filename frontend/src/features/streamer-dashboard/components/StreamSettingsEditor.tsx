@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   X,
   Save,
@@ -16,47 +17,24 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getApiUrl } from "@/lib/api/getApiUrl";
-import { fetchWithRefresh } from "@/lib/api/httpClient";
+import {
+  createStreamTemplate,
+  deleteStreamTemplate,
+  getStreamSettings,
+  getStreamTemplates,
+  saveStreamSettings,
+  searchStreamGames,
+} from "@/lib/api/streamer";
+import type { GameSearchResult, StreamTemplate } from "@/lib/api/streamer";
+import type { HttpClientError } from "@/lib/api/httpClient";
 
-interface ChannelSettings {
-  title: string;
-  gameId: string;
-  gameName: string;
-  tags: string[];
-  language: string;
-}
-
-interface Game {
-  id: string;
-  name: string;
-  boxArtUrl: string;
-}
-
-interface Template {
-  id: string;
-  templateName: string;
-  title: string;
-  // DB 欄位可為 null（舊模板可能只存了 gameId）。
-  gameId: string | null;
-  gameName: string | null;
-  tags: string[];
-  language: string;
-}
+type Game = GameSearchResult;
+type Template = StreamTemplate;
 
 // 後端 Twitch 授權失效回 403 + code TWITCH_REAUTH_REQUIRED。
-async function isTwitchReauthRequired(res: Response): Promise<boolean> {
-  if (res.status !== 403) return false;
-  try {
-    const body: unknown = await res.json();
-    return (
-      typeof body === "object" &&
-      body !== null &&
-      (body as { code?: unknown }).code === "TWITCH_REAUTH_REQUIRED"
-    );
-  } catch {
-    return false;
-  }
+function isTwitchReauthRequired(error: unknown): boolean {
+  const { status, code } = (error ?? {}) as Partial<HttpClientError>;
+  return status === 403 && code === "TWITCH_REAUTH_REQUIRED";
 }
 
 interface StreamSettingsEditorProps {
@@ -64,137 +42,146 @@ interface StreamSettingsEditorProps {
   onClose: () => void;
 }
 
+const SETTINGS_QUERY_KEY = ["streamer", "settings"] as const;
+const TEMPLATES_QUERY_KEY = ["streamer", "templates"] as const;
+
 export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorProps) {
   const t = useTranslations("streamer.settingsEditor");
   const tCommon = useTranslations("common");
-
-  const [settings, setSettings] = useState<ChannelSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   // Form state
   const [title, setTitle] = useState("");
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
-
-  // Game search
   const [gameQuery, setGameQuery] = useState("");
-  const [gameResults, setGameResults] = useState<Game[]>([]);
-  const [searchingGames, setSearchingGames] = useState(false);
-  const [gameSearchFailed, setGameSearchFailed] = useState(false);
 
-  // Templates state
-  const [templates, setTemplates] = useState<Template[]>([]);
+  // Templates dialog state
   const [showSaveTemplateDialog, setShowSaveTemplateDialog] = useState(false);
   const [showManageTemplatesDialog, setShowManageTemplatesDialog] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-  // 模板載入失敗不可吞掉假裝沒有模板
-  const [templatesLoadFailed, setTemplatesLoadFailed] = useState(false);
-  const [templateActionLoading, setTemplateActionLoading] = useState(false);
 
-  // Fetch current settings
+  // 第 6 輪審查 VQ（ARC-6）：設定/模板改 useQuery。staleTime 0 +
+  // enabled=isOpen：每次打開都重抓（遷移前行為），retry:false 失敗
+  // 直接顯示錯誤不自動重試。
+  const settingsQuery = useQuery({
+    queryKey: SETTINGS_QUERY_KEY,
+    queryFn: ({ signal }) => getStreamSettings(signal),
+    enabled: isOpen,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const templatesQuery = useQuery({
+    queryKey: TEMPLATES_QUERY_KEY,
+    queryFn: ({ signal }) => getStreamTemplates(signal),
+    enabled: isOpen,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+  const settings = settingsQuery.data ?? null;
+  const loading = settingsQuery.isPending || settingsQuery.isFetching;
+  // 載入錯誤文案與遷移前一致：授權失效顯示重新登入提示，其餘
+  // 「loadError (Error <status>: <statusText>)」，網路等非 HTTP 錯誤
+  // 用 err.message，沒有就 Unknown error。
+  const error = settingsQuery.isError
+    ? isTwitchReauthRequired(settingsQuery.error)
+      ? t("reauthRequired")
+      : `${t("loadError")} (${
+          (settingsQuery.error as Partial<HttpClientError>)?.status
+            ? `Error ${(settingsQuery.error as HttpClientError).status}: ${
+                (settingsQuery.error as HttpClientError).statusText ?? ""
+              }`.trimEnd()
+            : (settingsQuery.error as Error)?.message || "Unknown error"
+        })`
+    : null;
+
+  const templates = templatesQuery.data ?? [];
+  const loadingTemplates = templatesQuery.isFetching;
+  // 模板載入失敗不可吞掉假裝沒有模板
+  const templatesLoadFailed = templatesQuery.isError;
+
+  // 打開時重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
   useEffect(() => {
     if (!isOpen) return;
+    setTitle("");
+    setSelectedGame(null);
+    setGameQuery(""); // 清殘字避免未選分類鎖住儲存
+    setTags([]);
+    setTagInput(""); // 清殘字
+  }, [isOpen]);
 
-    let cancelled = false;
-    const fetchSettings = async () => {
-      setLoading(true);
-      setError(null);
-      // 重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
-      setSettings(null);
-      setTitle("");
-      setSelectedGame(null);
-      setGameQuery(""); // 清殘字避免 SF 未選分類鎖住儲存
-      setTags([]);
-      setTagInput(""); // 清殘字
-      try {
-        // 使用 getApiUrl 取得完整後端 URL
-        const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
-          credentials: "include",
-        });
-        if (!res.ok) {
-          // Twitch 授權失效（403 + TWITCH_REAUTH_REQUIRED）
-          // 顯示重新登入提示，而不是泛用載入錯誤。
-          if (await isTwitchReauthRequired(res)) {
-            if (!cancelled) setError(t("reauthRequired"));
-            return;
-          }
-          throw new Error(`Error ${res.status}: ${res.statusText}`);
-        }
-        const data = await res.json();
-        if (cancelled) return;
-        setSettings(data);
-        setTitle(data.title || "");
-        setSelectedGame(
-          data.gameId ? { id: data.gameId, name: data.gameName, boxArtUrl: "" } : null
-        );
-        setTags(data.tags || []);
-      } catch (err) {
-        if (cancelled) return;
-        console.error("Failed to load settings:", err);
-        setError(`${t("loadError")} (${(err as Error).message || "Unknown error"})`);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    fetchSettings();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, t]);
-
-  // Search games
-  const searchSeqRef = useRef(0);
-  const searchGames = useCallback(async (query: string) => {
-    // 序號防舊回應蓋掉新結果（刪字後清單又跑出來）
-    const seq = ++searchSeqRef.current;
-    if (query.length < 2) {
-      setGameResults([]);
-      setSearchingGames(false);
-      return;
-    }
-
-    setSearchingGames(true);
-    setGameSearchFailed(false);
-    try {
-      // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetchWithRefresh(
-        getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
-        {
-          credentials: "include",
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (seq === searchSeqRef.current) setGameResults(data);
-      } else if (seq === searchSeqRef.current) {
-        // /LZ：上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
-        setGameSearchFailed(true);
-        setGameResults([]);
-      }
-    } catch {
-      if (seq === searchSeqRef.current) {
-        setGameSearchFailed(true);
-        setGameResults([]);
-      }
-    } finally {
-      if (seq === searchSeqRef.current) setSearchingGames(false);
-    }
-  }, []);
-
-  // Debounce game search
+  // 設定載入完成後填入表單（dataUpdatedAt 變化才套用，使用者編輯中
+  // 不會被同一份資料覆蓋）。
+  const settingsData = settingsQuery.data;
+  const settingsUpdatedAt = settingsQuery.dataUpdatedAt;
   useEffect(() => {
-    const timer = setTimeout(() => {
-      // 空字串也要呼叫，遞增序號並清空清單，
-      // 否則舊回應會把清單帶回來
-      searchGames(gameQuery);
-    }, 300);
+    if (!isOpen || !settingsData) return;
+    setTitle(settingsData.title || "");
+    setSelectedGame(
+      settingsData.gameId
+        ? { id: settingsData.gameId, name: settingsData.gameName, boxArtUrl: "" }
+        : null
+    );
+    setTags(settingsData.tags || []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, settingsUpdatedAt]);
+
+  // 設定載入失敗留 console.error（遷移前行為）
+  const settingsErrorUpdatedAt = settingsQuery.errorUpdatedAt;
+  useEffect(() => {
+    if (settingsQuery.isError) {
+      console.error("Failed to load settings:", settingsQuery.error);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsErrorUpdatedAt]);
+
+  // 模板載入失敗要讓使用者知道並可在模板管理裡重試，不能靜默顯示
+  // 「尚無儲存的模板」；每次失敗（errorUpdatedAt 變化）toast 一次。
+  const templatesErrorUpdatedAt = templatesQuery.errorUpdatedAt;
+  const toastedTemplatesErrorAtRef = useRef(0);
+  useEffect(() => {
+    if (
+      templatesQuery.isError &&
+      templatesErrorUpdatedAt > 0 &&
+      toastedTemplatesErrorAtRef.current !== templatesErrorUpdatedAt
+    ) {
+      toastedTemplatesErrorAtRef.current = templatesErrorUpdatedAt;
+      toast.error(t("templateLoadError"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templatesErrorUpdatedAt]);
+
+  // 遊戲搜尋：300ms debounce 後以 query key 抓取，舊回應不會蓋掉
+  // 新結果（key 不同）；刪到 <2 字停用查詢、清單清空。
+  const [debouncedGameQuery, setDebouncedGameQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedGameQuery(gameQuery), 300);
     return () => clearTimeout(timer);
-  }, [gameQuery, searchGames]);
+  }, [gameQuery]);
+
+  const gameSearchQuery = useQuery({
+    queryKey: ["streamer", "games", "search", debouncedGameQuery] as const,
+    queryFn: ({ signal }) => searchStreamGames(debouncedGameQuery, signal),
+    enabled: isOpen && debouncedGameQuery.length >= 2,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const gameResults =
+    debouncedGameQuery.length >= 2 && debouncedGameQuery === gameQuery
+      ? (gameSearchQuery.data ?? [])
+      : [];
+  const searchingGames = gameSearchQuery.isFetching && debouncedGameQuery === gameQuery;
+  // 上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
+  const gameSearchFailed =
+    gameSearchQuery.isError && debouncedGameQuery === gameQuery && debouncedGameQuery.length >= 2;
 
   // Handle tag input
   const handleTagKeyDown = (e: React.KeyboardEvent) => {
@@ -225,105 +212,63 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     setTags(tags.filter((tag) => tag !== tagToRemove));
   };
 
-  const fetchTemplates = useCallback(async () => {
-    setLoadingTemplates(true);
-    try {
-      // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetchWithRefresh(getApiUrl("/api/streamer/templates"), {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error(`Failed to load templates: ${res.status}`);
-      const data = await res.json();
-      setTemplates(data);
-      setTemplatesLoadFailed(false);
-    } catch {
-      // 失敗要讓使用者知道並可在模板管理裡重試，
-      // 不能靜默顯示「尚無儲存的模板」
-      setTemplatesLoadFailed(true);
-      toast.error(t("templateLoadError"));
-    } finally {
-      setLoadingTemplates(false);
-    }
-  }, [t]);
+  const fetchTemplates = () => templatesQuery.refetch();
 
-  // Fetch templates when dialog opens
-  useEffect(() => {
-    if (isOpen) {
-      fetchTemplates();
-    }
-  }, [isOpen, fetchTemplates]);
-
-  const handleCreateTemplate = async () => {
-    setTemplateActionLoading(true);
-    try {
-      // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetchWithRefresh(getApiUrl("/api/streamer/templates"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          templateName: newTemplateName,
-          // 後端 schema 會 trim；空白標題已在 UI 擋下。
-          title: title.trim(),
-          gameId: selectedGame?.id,
-          // 一併存 gameName，載入模板時才能顯示分類名稱。
-          gameName: selectedGame?.name,
-          tags,
-        }),
-      });
-
-      if (!res.ok) {
-        // 後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
-        if (res.status === 400) {
-          const body: unknown = await res.json().catch(() => null);
-          if (
-            typeof body === "object" &&
-            body !== null &&
-            (body as { code?: unknown }).code === "TEMPLATE_LIMIT_REACHED"
-          ) {
-            toast.error(t("templateLimitReached"));
-            return;
-          }
-        }
-        throw new Error("Failed to create template");
-      }
-
+  const createTemplateMutation = useMutation({
+    mutationFn: createStreamTemplate,
+    onSuccess: () => {
       toast.success(t("templateCreateSuccess"));
       setShowSaveTemplateDialog(false);
       setNewTemplateName("");
-      fetchTemplates();
-    } catch {
+      void queryClient.invalidateQueries({ queryKey: TEMPLATES_QUERY_KEY });
+    },
+    onError: (mutationError) => {
+      // 後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
+      const { status, code } = (mutationError ?? {}) as Partial<HttpClientError>;
+      if (status === 400 && code === "TEMPLATE_LIMIT_REACHED") {
+        toast.error(t("templateLimitReached"));
+        return;
+      }
       toast.error(t("templateCreateError"));
-    } finally {
-      setTemplateActionLoading(false);
-    }
+    },
+  });
+
+  const handleCreateTemplate = () => {
+    createTemplateMutation.mutate({
+      templateName: newTemplateName,
+      // 後端 schema 會 trim；空白標題已在 UI 擋下。
+      title: title.trim(),
+      gameId: selectedGame?.id,
+      // 一併存 gameName，載入模板時才能顯示分類名稱。
+      gameName: selectedGame?.name,
+      tags,
+    });
   };
 
-  const handleDeleteTemplate = async (id: string) => {
-    if (!confirm(t("deleteTemplateConfirm"))) return;
-
-    setTemplateActionLoading(true);
-    try {
-      // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetchWithRefresh(getApiUrl(`/api/streamer/templates/${id}`), {
-        method: "DELETE",
-        credentials: "include",
-      });
-
-      if (!res.ok) throw new Error("Failed to delete");
-
+  const deleteTemplateMutation = useMutation({
+    mutationFn: deleteStreamTemplate,
+    onSuccess: (_data, id) => {
       toast.success(t("templateDeleteSuccess"));
-      setTemplates(templates.filter((tpl) => tpl.id !== id));
-    } catch {
+      queryClient.setQueryData<Template[]>(TEMPLATES_QUERY_KEY, (old) =>
+        (old ?? []).filter((tpl) => tpl.id !== id)
+      );
+    },
+    onError: () => {
       toast.error(t("templateDeleteError"));
-    } finally {
-      setTemplateActionLoading(false);
-    }
+    },
+  });
+
+  const handleDeleteTemplate = (id: string) => {
+    if (!confirm(t("deleteTemplateConfirm"))) return;
+    deleteTemplateMutation.mutate(id);
   };
+
+  const templateActionLoading =
+    createTemplateMutation.isPending || deleteTemplateMutation.isPending;
 
   const loadTemplate = (template: Template) => {
-    // settings 載入中套用範本會被 fetchSettings 回來後
-    // 的頻道現值覆蓋，卻已跳「已套用」提示，儲存送出的是原設定。
+    // settings 載入中套用範本會被載入完成的頻道現值覆蓋，
+    // 卻已跳「已套用」提示，儲存送出的是原設定。
     if (loading) return;
     setTitle(template.title);
     // 只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
@@ -339,7 +284,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     }
     setGameQuery("");
     setTags(template.tags || []);
-    setTagInput(""); // TT
+    setTagInput("");
     setShowManageTemplatesDialog(false);
     toast.success(t("templateLoaded"));
   };
@@ -356,41 +301,33 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const isTagPending = tagInput.trim().length > 0; // 打了標籤未按 Enter 不可儲存
 
   // Save settings
-  const handleSave = async () => {
-    if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
-    setSaving(true);
-    try {
-      // 使用 getApiUrl 取得完整後端 URL
-      const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          // 未變更或空白時不送（undefined 會被 JSON 省略）。
-          title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
-          // 原本有分類、現在清空時送 ""，後端轉給 Twitch
-          // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
-          gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
-          tags,
-        }),
-      });
-
-      if (!res.ok) {
-        // Twitch 授權失效時提示重新登入。
-        if (await isTwitchReauthRequired(res)) {
-          toast.error(t("reauthRequired"));
-          return;
-        }
-        throw new Error("Failed to save");
-      }
-
+  const saveMutation = useMutation({
+    mutationFn: saveStreamSettings,
+    onSuccess: () => {
       toast.success(t("saveSuccess"));
       onClose();
-    } catch {
+    },
+    onError: (mutationError) => {
+      // Twitch 授權失效時提示重新登入。
+      if (isTwitchReauthRequired(mutationError)) {
+        toast.error(t("reauthRequired"));
+        return;
+      }
       toast.error(t("saveError"));
-    } finally {
-      setSaving(false);
-    }
+    },
+  });
+  const saving = saveMutation.isPending;
+
+  const handleSave = () => {
+    if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
+    saveMutation.mutate({
+      // 未變更或空白時不送（undefined 會被 JSON 省略）。
+      title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
+      // 原本有分類、現在清空時送 ""，後端轉給 Twitch
+      // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
+      gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
+      tags,
+    });
   };
 
   if (!isOpen) return null;
@@ -525,7 +462,6 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                         onClick={() => {
                           setSelectedGame(game);
                           setGameQuery("");
-                          setGameResults([]);
                         }}
                         className="w-full flex items-center gap-3 p-3 hover:bg-gray-700 transition-colors text-left"
                       >

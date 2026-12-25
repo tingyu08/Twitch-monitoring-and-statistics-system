@@ -69,7 +69,7 @@ jest.mock("../../utils/memory-monitor", () => ({
   },
 }));
 
-jest.mock("../job-write-guard", () => ({
+jest.mock("../../utils/job-write-guard", () => ({
   runWithWriteGuard: jest.fn((_key: string, fn: () => unknown) => fn()),
 }));
 
@@ -125,7 +125,7 @@ import { cacheManager } from "../../utils/cache-manager";
 import { prisma, isConnectionReady, warmupConnection } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
-import { runWithWriteGuard } from "../job-write-guard";
+import { runWithWriteGuard } from "../../utils/job-write-guard";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { memoryMonitor } from "../../utils/memory-monitor";
 import { webSocketGateway } from "../../services/websocket.gateway";

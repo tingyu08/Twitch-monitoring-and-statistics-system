@@ -49,12 +49,26 @@ export class HttpClientError extends Error {
   status: number;
   /** 第 6 輪審查 CH N1：429 時後端 Retry-After 換算的毫秒數（無或無法解析為 undefined） */
   retryAfterMs?: number;
+  /** 後端錯誤 body 的 code（如 TWITCH_REAUTH_REQUIRED），呼叫端據此分流訊息。 */
+  code?: string;
+  /** 後端錯誤 body 的 details（形狀依端點而定）。 */
+  details?: unknown;
+  /** HTTP statusText，保留給需要顯示「Error 500: ...」的既有畫面。 */
+  statusText?: string;
 
-  constructor(message: string, status: number, retryAfterMs?: number) {
+  constructor(
+    message: string,
+    status: number,
+    retryAfterMs?: number,
+    extra?: { code?: string; details?: unknown; statusText?: string }
+  ) {
     super(message);
     this.name = "HttpClientError";
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.code = extra?.code;
+    this.details = extra?.details;
+    this.statusText = extra?.statusText;
   }
 }
 
@@ -261,6 +275,11 @@ export async function httpClient<T = unknown>(
     credentials: requestOptions.credentials || "include",
   };
 
+  // 呼叫端 signal（React Query 取消/卸載）必須與內部 timeout 合併，
+  // 以前直接覆蓋成 timeout controller，呼叫端 abort 完全沒作用。
+  const callerSignal = fetchOptions.signal ?? undefined;
+  let lastAttemptTimedOut = false;
+
   try {
     apiLogger.info(`${config.method || "GET"} ${url}`);
 
@@ -268,17 +287,32 @@ export async function httpClient<T = unknown>(
     // QH：讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
     const attempt = async (): Promise<{ response: Response; data: unknown }> => {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeout);
+      lastAttemptTimedOut = false;
+      const timeoutId = setTimeout(() => {
+        lastAttemptTimedOut = true;
+        controller.abort();
+      }, timeout);
+      const onCallerAbort = () => controller.abort(callerSignal?.reason);
+      if (callerSignal) {
+        if (callerSignal.aborted) {
+          controller.abort(callerSignal.reason);
+        } else {
+          callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+        }
+      }
       try {
         const response = await fetch(url, { ...config, signal: controller.signal });
-        const contentType = response.headers.get("content-type");
+        const contentType = response.headers?.get("content-type");
         const data =
-          contentType && contentType.includes("application/json")
+          contentType?.includes("application/json") ||
+          // 真實 Response 必有 headers；缺 headers 只會是測試 mock，讀 json
+          (!response.headers && typeof response.json === "function")
             ? await response.json()
             : await response.text();
         return { response, data };
       } finally {
         clearTimeout(timeoutId);
+        callerSignal?.removeEventListener("abort", onCallerAbort);
       }
     };
 
@@ -305,16 +339,30 @@ export async function httpClient<T = unknown>(
       }
 
       const errorMessage = resolveErrorMessage(data, response.status);
+      const errorBody =
+        data && typeof data === "object"
+          ? (data as { code?: unknown; details?: unknown })
+          : undefined;
 
       throw new HttpClientError(
         errorMessage,
         response.status,
-        parseRetryAfterMs(response.headers.get("retry-after"))
+        parseRetryAfterMs(response.headers?.get("retry-after") ?? null),
+        {
+          code: typeof errorBody?.code === "string" ? errorBody.code : undefined,
+          details: errorBody?.details,
+          statusText: response.statusText || undefined,
+        }
       );
     }
 
     return data as T;
   } catch (error) {
+    // 呼叫端主動取消（非 timeout）：原樣拋出 AbortError，讓 React Query
+    // 認得是取消而不是請求失敗；只有內部 timeout 才換逾時訊息。
+    if (callerSignal?.aborted && !lastAttemptTimedOut) {
+      throw error;
+    }
     // 處理超時錯誤
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("Request timed out. Server may be starting up, please try again.");

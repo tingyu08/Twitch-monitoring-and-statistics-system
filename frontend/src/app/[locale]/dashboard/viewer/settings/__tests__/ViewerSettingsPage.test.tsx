@@ -1,4 +1,16 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+// 第 6 輪審查 VQ（ARC-6）：頁面改 useQuery/useMutation，render 需
+// QueryClientProvider（每次 render 新 client，避免快取跨測試外洩）。
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 import userEvent from "@testing-library/user-event";
 import ViewerSettingsPage from "../page";
 import { fetchWithRefresh, httpClient } from "@/lib/api/httpClient";

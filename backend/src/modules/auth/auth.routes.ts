@@ -11,7 +11,7 @@ import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revoca
 import {
   getViewerAuthSnapshotById,
   refreshViewerAuthSnapshot,
-} from "../viewer/viewer-auth-snapshot.service";
+} from "../../services/viewer-auth-snapshot.service";
 import { exchangeLimiter, logoutLimiter, refreshLimiter } from "./auth-rate-limit";
 import { exchangeBodySchema } from "./auth.schema";
 import { validateRequest } from "../../middlewares/validate.middleware";

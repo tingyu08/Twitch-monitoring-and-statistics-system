@@ -11,7 +11,7 @@ import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
 import { TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
-import { viewerMessageRepository } from "../modules/viewer/viewer-message.repository";
+import { viewerMessageRepository } from "../services/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";

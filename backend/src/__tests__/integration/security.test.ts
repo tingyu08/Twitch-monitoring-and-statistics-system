@@ -8,7 +8,7 @@ import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import cors from "cors";
 import { requireAuth } from "../../modules/auth/auth.middleware";
-import { signAccessToken } from "../../modules/auth/jwt.utils";
+import { signAccessToken } from "../../utils/jwt.utils";
 
 // Create test app with security middleware
 const app = express();

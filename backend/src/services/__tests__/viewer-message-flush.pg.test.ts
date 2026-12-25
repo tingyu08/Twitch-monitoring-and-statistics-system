@@ -7,15 +7,15 @@
  * flushPendingMessages / rebuildDailyMessageAggs。
  */
 
-jest.mock("../../../db/prisma", () =>
+jest.mock("../../db/prisma", () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("../../../../test-helpers/pg-test-db").mockPrismaModule("flush_pg")
+  require("../../../test-helpers/pg-test-db").mockPrismaModule("flush_pg")
 );
 
-import { prisma } from "../../../db/prisma";
-import { rebuildDailyMessageAggs } from "../../../jobs/aggregate-daily-messages.job";
-import type { ParsedMessage } from "../../../utils/message-parser";
-import { createPgTestDb, describePg } from "../../../../test-helpers/pg-test-db";
+import { prisma } from "../../db/prisma";
+import { rebuildDailyMessageAggs } from "../../jobs/aggregate-daily-messages.job";
+import type { ParsedMessage } from "../../utils/message-parser";
+import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
 import { ViewerMessageRepository } from "../viewer-message.repository";
 
 const pg = createPgTestDb("flush_pg");

@@ -2,20 +2,20 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import axios from "axios";
 import { handleStreamerTwitchCallback, LoginAccountStateError } from "./auth.service";
-import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "./twitch-oauth.client";
+import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "../../utils/twitch-oauth.client";
 import {
   SOCKET_TOKEN_EXPIRES_IN_SECONDS,
   signAccessToken,
   signRefreshToken,
   signSocketToken,
   verifyRefreshToken,
-} from "./jwt.utils";
+} from "../../utils/jwt.utils";
 import { env } from "../../config/env";
 import { authLogger } from "../../utils/logger";
 import {
   getViewerAuthSnapshotById,
   invalidateViewerAuthSnapshot,
-} from "../viewer/viewer-auth-snapshot.service";
+} from "../../services/viewer-auth-snapshot.service";
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 

@@ -17,7 +17,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import { eventSubRoutes } from "../eventsub.routes";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
-import { signAccessToken } from "../../modules/auth/jwt.utils";
+import { signAccessToken } from "../../utils/jwt.utils";
 
 describe("EventSub Routes", () => {
   beforeEach(() => {
