@@ -239,4 +239,59 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     });
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  // XW：AbortSignal.timeout 的 DOMException 自帶數字 code 23，
+  // 504 不可把 upstream.code 透傳出去（PASSTHROUGH 守門鎖定）
+  it("maps timeout DOMException code 23 to GATEWAY_TIMEOUT, not code 23", async () => {
+    global.fetch = jest.fn().mockRejectedValue(
+      Object.assign(new Error("The operation was aborted due to timeout"), {
+        name: "TimeoutError",
+        code: 23,
+      })
+    ) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(504);
+    expect(response.body).toEqual({ error: "Upstream timeout", code: "GATEWAY_TIMEOUT" });
+  });
+
+  // XW：Retry-After 只在 429 轉送，403 即使上游有帶也不轉
+  it("forwards Retry-After on upstream 429", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === "retry-after" ? "30" : null) },
+      json: async () => ({ error: SECRET_BODY, code: "RATE_LIMITED" }),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(429);
+    expect(response.body).toEqual({ error: "Too many requests", code: "RATE_LIMITED" });
+    expect(response.headers["Retry-After"]).toBe("30");
+    expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+  });
+
+  it("does not forward Retry-After on upstream 403", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: { get: (name: string) => (name === "retry-after" ? "30" : null) },
+      json: async () => ({ error: SECRET_BODY, code: "FORBIDDEN" }),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as {
+      status: number;
+      headers: Record<string, string>;
+    };
+
+    expect(response.status).toBe(403);
+    expect(response.headers["Retry-After"]).toBeUndefined();
+    expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+  });
 });

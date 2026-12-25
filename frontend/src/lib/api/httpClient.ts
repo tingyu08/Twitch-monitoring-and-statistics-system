@@ -3,6 +3,8 @@
  * 處理認證標頭、錯誤處理和請求日誌
  */
 
+import type { components } from "./openapi-types";
+
 // 瀏覽器端使用同網域 /api，由 Next.js rewrite 轉發
 // 伺服器端才使用完整後端 URL
 export function resolveApiBaseUrl(isBrowser = typeof window !== "undefined"): string {
@@ -261,12 +263,14 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
     return response;
   }
   if (refreshed === "transient" || refreshed === "rateLimited") {
-    // VV（ERR-4）：合成 body 帶 code，直接讀 body 的呼叫端也能對應翻譯
+    // VV（ERR-4）：合成 body 帶 code，直接讀 body 的呼叫端也能對應翻譯。
+    // XW：client 不能用 server 的 errorResponse helper，以 satisfies
+    // OpenAPI Error schema 鎖 { error, code } 形狀（code 不可 undefined）。
     return new Response(
       JSON.stringify({
         error: "Session refresh temporarily unavailable",
         code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE",
-      }),
+      } satisfies components["schemas"]["Error"]),
       {
         status: refreshed === "rateLimited" ? 429 : 503,
         headers: {

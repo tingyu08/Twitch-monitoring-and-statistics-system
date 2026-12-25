@@ -1,17 +1,26 @@
 import { NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
+import {
+  errorResponse,
+  parseUpstreamErrorCode,
+  type KnownErrorCode,
+  type UpstreamErrorCode,
+} from "@/lib/server/error-response";
 
 // 第 6 輪審查 DB：上游 fetch 沒有逾時，後端卡住時整頁圖表一直轉圈；逾時回 504
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
-type UpstreamError = Error & { status?: number; retryAfter?: string | null; code?: string };
+type UpstreamError = Error & {
+  status?: number;
+  retryAfter?: string | null;
+  code?: UpstreamErrorCode;
+};
 
 // XI（ERR-3）：上游 code 只在原樣透傳 status（401/403/429）時轉送，
-// 且須符合 SCREAMING_SNAKE 形狀；映射成 500 的上游錯誤一律 INTERNAL_ERROR，
-// 不讓 status 與 code 自相矛盾，也不轉送上游 error 原文。
-const UPSTREAM_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+// 且須經 parseUpstreamErrorCode 驗證 SCREAMING_SNAKE 形狀（XW）；
+// 映射成 500 的上游錯誤一律 INTERNAL_ERROR，不讓 status 與 code
+// 自相矛盾，也不轉送上游 error 原文。
 const PASSTHROUGH_STATUSES = [401, 429, 403];
 
 function isTimeoutError(error: unknown): boolean {
@@ -22,13 +31,7 @@ export async function GET(request: Request) {
   const backendOrigin = resolveBackendOrigin();
   if (!backendOrigin) {
     console.error("[Streamer Dashboard] Backend URL is not configured");
-    return NextResponse.json(
-      { error: "Backend URL is not configured", code: "BAD_GATEWAY" },
-      {
-        status: 502,
-        headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
-      }
-    );
+    return errorResponse(502, "BAD_GATEWAY", "Backend URL is not configured");
   }
 
   try {
@@ -46,13 +49,7 @@ export async function GET(request: Request) {
       !validRanges.includes(subsRange) ||
       !["day", "week"].includes(granularity)
     ) {
-      return NextResponse.json(
-        { error: "Invalid range or granularity parameter", code: "BAD_REQUEST" },
-        {
-          status: 400,
-          headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
-        }
-      );
+      return errorResponse(400, "BAD_REQUEST", "Invalid range or granularity parameter");
     }
 
     const cookie = request.headers.get("cookie") || "";
@@ -77,8 +74,8 @@ export async function GET(request: Request) {
           // 只取 code 欄位；解析失敗（HTML/壞 JSON/逾時）不改變 status，
           // 401 仍須觸發前端 refresh，不能因讀 body 失敗變 500/504。
           const upstreamBody: unknown = await response.json().catch(() => null);
-          const upstreamCode = (upstreamBody as { code?: unknown } | null)?.code;
-          if (typeof upstreamCode === "string" && UPSTREAM_CODE_PATTERN.test(upstreamCode)) {
+          const upstreamCode = parseUpstreamErrorCode(upstreamBody);
+          if (upstreamCode) {
             error.code = upstreamCode;
           }
         }
@@ -133,23 +130,20 @@ export async function GET(request: Request) {
     const upstream = error as UpstreamError | null;
     const upstreamStatus = upstream?.status;
     const timedOut = isTimeoutError(error);
-    const passthroughStatus = timedOut
+    const passthroughStatus: 401 | 403 | 429 | 500 | 504 = timedOut
       ? 504
       : upstreamStatus === 401 || upstreamStatus === 429 || upstreamStatus === 403
         ? upstreamStatus
         : 500;
-    const headers: Record<string, string> = {
-      "Cache-Control": NO_STORE_CACHE_CONTROL,
-    };
-    if (passthroughStatus === 429 && upstream?.retryAfter) {
-      headers["Retry-After"] = upstream.retryAfter;
-    }
     // 第 6 輪審查 BX：上游失敗留 server log；只記 status/message，不記 cookie/body
     console.error("[Streamer Dashboard] Upstream request failed", {
       status: upstreamStatus ?? (timedOut ? "timeout" : null),
       message: error instanceof Error ? error.message : String(error),
     });
-    const ERROR_BY_STATUS: Record<number, { error: string; code: string }> = {
+    const ERROR_BY_STATUS: Record<
+      typeof passthroughStatus,
+      { error: string; code: KnownErrorCode }
+    > = {
       401: { error: "Unauthorized", code: "UNAUTHORIZED" },
       429: { error: "Too many requests", code: "RATE_LIMITED" },
       403: { error: "Forbidden", code: "FORBIDDEN" },
@@ -157,18 +151,13 @@ export async function GET(request: Request) {
       500: { error: "Dashboard bootstrap failed", code: "INTERNAL_ERROR" },
     };
     const mapped = ERROR_BY_STATUS[passthroughStatus];
-    return NextResponse.json(
-      {
-        error: mapped.error,
-        // 透傳 status 才用上游 code（如 AUTH_TOKEN_INVALIDATED 區分失效原因）
-        code: PASSTHROUGH_STATUSES.includes(passthroughStatus)
-          ? (upstream?.code ?? mapped.code)
-          : mapped.code,
-      },
-      {
-        status: passthroughStatus,
-        headers,
-      }
-    );
+    // 透傳 status 才用上游 code（如 AUTH_TOKEN_INVALIDATED 區分失效原因）
+    const code = PASSTHROUGH_STATUSES.includes(passthroughStatus)
+      ? (upstream?.code ?? mapped.code)
+      : mapped.code;
+    return errorResponse(passthroughStatus, code, mapped.error, {
+      // Retry-After 只在 429 轉送（403 即使上游有帶也不轉）
+      retryAfter: passthroughStatus === 429 ? upstream?.retryAfter : null,
+    });
   }
 }

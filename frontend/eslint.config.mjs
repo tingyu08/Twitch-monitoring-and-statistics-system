@@ -21,13 +21,22 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 //    .json(物件或三元, { status: 400 以上字面量或含之三元 }) 卻完全沒有
 //    error/code 欄位也報錯（XI 前 logout 502 只回 { message } 的形狀）；
 //    第一引數限物件／三元，避免誤擋 json(body, { status: 502 })。
-// 引號 key（{ "error": ... }）與一般 key 同等對待（CI 未跑 format:check，
-// 不能靠 Prettier 去引號）；{ ...base, error } 即使 base 帶 code 也報錯，
+// 引號 key（{ "error": ... }）與一般 key 同等對待（不靠 Prettier
+// format:check 去引號，lint 在未格式化時也要守得住）；{ ...base, error } 即使 base 帶 code 也報錯，
 // 請明寫 code。測試檔豁免：mock 上游壞 body { error } 無 code 是測
 // fallback 的合理情境（dashboard route 測試即如此），e2e 同理不在範圍。
 // 殘餘（lint 管不到，勿假設已守）：computed key、code: undefined、
 // 變數 status 配 { message }、src 層先組變數再傳入 .json()、
 // new NextResponse(字串) 純文字回應、原樣轉送上游 body 的執行期形狀。
+// 第 6 輪審查 XW（XN 殘餘根治）：型別化 helper lib/server/error-response.ts
+// 的 errorResponse(status, code, message)——code 限登記表字面量或經
+// parseUpstreamErrorCode 驗證的品牌型別，computed key/code:undefined/
+// 變數 status 配 {message} 在型別層就擋下。第 3 層守門：server 層禁止
+// .json()/new (Next)Response() 直接帶 error 欄位物件，強制走 helper
+// （helper 本身豁免第 3 層、仍受第 2 層守）。httpClient 合成 Response
+// 在 client bundle 不能 import next/server，不遷移、維持第 1 層守門。
+// 仍管不到：computed key 手寫、new NextResponse(字串) 純文字、
+// 原樣轉送上游 body 的執行期形狀。
 const errorCodeProp = (name) =>
   `Property[computed=false]:matches([key.name='${name}'], [key.value='${name}'])`;
 const missingErrorCode = `:has(> ${errorCodeProp("error")}):not(:has(> ${errorCodeProp("code")}))`;
@@ -35,6 +44,66 @@ const errorCodeMessage =
   "第 6 輪審查 XN：錯誤回應 { error } 必須帶 code（SCREAMING_SNAKE，" +
   "如 BAD_REQUEST/UNAUTHORIZED/INTERNAL_ERROR/BAD_GATEWAY），見 XI 統一格式。";
 const errorCodeTestFiles = ["**/__tests__/**", "**/*.test.{ts,tsx}"];
+// XN 第 2 層 server 寬守門（helper 豁免第 3 層時仍套這組，見下方區塊）
+const serverErrorCodeSelectors = [
+  {
+    selector:
+      `ObjectExpression${missingErrorCode}` +
+      ":not(CallExpression[callee.object.name='console'] *)",
+    message: errorCodeMessage,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='json']" +
+      "[arguments.0.type=/^(Object|Conditional)Expression$/]" +
+      ":has(Property[key.name='status'] Literal[value>=400])" +
+      ":not(:has(Property[computed=false]" +
+      ":matches([key.name=/^(error|code)$/], [key.value=/^(error|code)$/])))",
+    message:
+      "第 6 輪審查 XN：錯誤 status 的 JSON 回應必須是 { error, code }，" +
+      "不可只回 { message }（見 XI 統一格式）。",
+  },
+];
+// XW 第 3 層：server 層錯誤回應一律走 errorResponse() 型別化 helper。
+// 主規則看 status：.json() 的 init status 只能是 <400 字面量——錯誤
+// status（字面量 >=400）與變數/三元 status 都擋，涵蓋 XN 殘餘的
+// 「變數 status 配 { message }」與「先組 body 變數再傳入」。
+// 輔助規則看 body 最上層 error 欄位：抓忘了寫 status、回 200 的錯誤
+// 物件；只看最上層（直接子節點），成功回應內嵌 { failures: [{ error }] }
+// 這類部分失敗形狀不誤擋。new (Next)Response 則看後代（server 層的
+// 合成回應多半是 JSON.stringify({ error, code }) 包裝）。
+// 仍守不到：init 用變數/spread 傳入、computed key、三元 body 配
+// <400 字面量 status、new NextResponse(字串) 純文字、原樣轉送上游 body。
+const errorHelperMessage =
+  "第 6 輪審查 XW：server 層錯誤回應請改用 lib/server/error-response.ts 的 " +
+  "errorResponse(status, code, message)，不要手寫錯誤回應。";
+const statusProp =
+  "Property[computed=false]:matches([key.name='status'], [key.value='status'])" +
+  ":matches([value.type!='Literal'], [value.value>=400])";
+const errorHelperSelectors = [
+  {
+    // 注意 esquery 的 :has(> A > B) 兩層子節點鏈不生效（實測），
+    // 改以直接子節點 ObjectExpression 為錨再 :has 其 status 欄位；
+    // body 本身帶 status 欄位（如健康檢查 { status: "ok" }）因值是
+    // 字串字面量不命中，帶變數/>=400 數值的 status 資料欄位會誤擋，
+    // 屆時改欄位名或走 helper，不要關規則。
+    selector:
+      "CallExpression[callee.property.name='json']" + ` > ObjectExpression:has(> ${statusProp})`,
+    message: errorHelperMessage,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='json']" +
+      ` > ObjectExpression:has(> ${errorCodeProp("error")})`,
+    message: errorHelperMessage,
+  },
+  {
+    selector:
+      "NewExpression[callee.name=/^(Next)?Response$/]" +
+      ` ObjectExpression:has(> ${errorCodeProp("error")})`,
+    message: errorHelperMessage,
+  },
+];
 
 const eslintConfig = [
   ...nextCoreWebVitals,
@@ -137,8 +206,8 @@ const eslintConfig = [
     },
   },
   {
-    // XN 第 2 層：server 層寬守門（見上方說明）。flat config 同名規則
-    // 整條取代，故須放在第 1 層之後；第一條已涵蓋第 1 層兩條。
+    // XN 第 2 層 + XW 第 3 層：server 層寬守門（見上方說明）。flat config
+    // 同名規則整條取代，故須放在第 1 層之後；第 2 層第一條已涵蓋第 1 層。
     files: [
       "src/**/route.{ts,tsx}",
       "src/app/api/**/*.{ts,tsx}",
@@ -147,26 +216,15 @@ const eslintConfig = [
     ],
     ignores: errorCodeTestFiles,
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            `ObjectExpression${missingErrorCode}` +
-            ":not(CallExpression[callee.object.name='console'] *)",
-          message: errorCodeMessage,
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name='json']" +
-            "[arguments.0.type=/^(Object|Conditional)Expression$/]" +
-            ":has(Property[key.name='status'] Literal[value>=400])" +
-            ":not(:has(Property[computed=false]" +
-            ":matches([key.name=/^(error|code)$/], [key.value=/^(error|code)$/])))",
-          message:
-            "第 6 輪審查 XN：錯誤 status 的 JSON 回應必須是 { error, code }，" +
-            "不可只回 { message }（見 XI 統一格式）。",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...serverErrorCodeSelectors, ...errorHelperSelectors],
+    },
+  },
+  {
+    // XW：errorResponse helper 本身是唯一可手寫 { error, code } 的地方，
+    // 豁免第 3 層、保留第 2 層（flat config 後者整條取代，須放最後）。
+    files: ["src/lib/server/error-response.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...serverErrorCodeSelectors],
     },
   },
 ];

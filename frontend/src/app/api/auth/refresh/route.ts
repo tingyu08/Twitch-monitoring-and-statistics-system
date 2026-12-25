@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
+import { errorResponse } from "@/lib/server/error-response";
 
 // 強制動態渲染
 export const dynamic = "force-dynamic";
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
 /**
  * Session refresh 轉送（第 4 輪審查 AD）。
@@ -15,19 +15,13 @@ const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 export async function POST(request: NextRequest) {
   const refreshToken = request.cookies.get("refresh_token")?.value;
   if (!refreshToken) {
-    return NextResponse.json(
-      { error: "Missing refresh token", code: "AUTH_REFRESH_TOKEN_MISSING" },
-      { status: 401, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
-    );
+    return errorResponse(401, "AUTH_REFRESH_TOKEN_MISSING", "Missing refresh token");
   }
 
   const backendOrigin = resolveBackendOrigin();
   if (!backendOrigin) {
     console.error("[Auth Refresh] Backend URL is not configured");
-    return NextResponse.json(
-      { error: "Backend URL is not configured", code: "BAD_GATEWAY" },
-      { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
-    );
+    return errorResponse(502, "BAD_GATEWAY", "Backend URL is not configured");
   }
 
   const controller = new AbortController();
@@ -70,10 +64,7 @@ export async function POST(request: NextRequest) {
     console.error("[Auth Refresh] Upstream request failed", {
       message: error instanceof Error ? error.message : String(error),
     });
-    return NextResponse.json(
-      { error: "Failed to refresh token", code: "BAD_GATEWAY" },
-      { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
-    );
+    return errorResponse(502, "BAD_GATEWAY", "Failed to refresh token");
   } finally {
     clearTimeout(timeoutId);
   }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
+import { errorResponse } from "@/lib/server/error-response";
 
 export const dynamic = "force-dynamic";
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
 // 第 6 輪審查 DA：縱深防禦。私人統計端點已改 no-store，但部署前已被瀏覽器以
 // private max-age 存下的回應（或未來誤設快取的端點）仍可能讓同機下一位使用者讀到；
@@ -58,18 +58,17 @@ export async function POST(request: NextRequest) {
     clearTimeout(timeoutId);
   }
 
-  const response = NextResponse.json(
-    backendRevoked
-      ? { message: "Logged out successfully" }
-      : // XI（ERR-3）：502 失敗統一 { error, code }，前端只看 status、不讀 message
-        { error: "Backend logout failed; will retry", code: "BAD_GATEWAY" },
-    {
-      status: backendRevoked ? 200 : 502,
-      headers: backendRevoked
-        ? { "Cache-Control": NO_STORE_CACHE_CONTROL, "Clear-Site-Data": CLEAR_SITE_DATA }
-        : { "Cache-Control": NO_STORE_CACHE_CONTROL },
-    }
-  );
+  // XI（ERR-3）：502 失敗統一 { error, code }（XW 改走 errorResponse），
+  // 前端只看 status、不讀 message；成功維持 { message }。
+  const response = backendRevoked
+    ? NextResponse.json(
+        { message: "Logged out successfully" },
+        {
+          status: 200,
+          headers: { "Cache-Control": NO_STORE_CACHE_CONTROL, "Clear-Site-Data": CLEAR_SITE_DATA },
+        }
+      )
+    : errorResponse(502, "BAD_GATEWAY", "Backend logout failed; will retry");
 
   response.cookies.set("auth_token", "", {
     expires: new Date(0),
