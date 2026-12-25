@@ -122,8 +122,9 @@ export const authMiddleware = requireAuth;
  *   簽發、早已過期的 token。
  * - refresh token 的比對照 refresh controller 的嚴格做法：undefined 視為不符。
  *   嚴格比對下，舊的已失效 refresh token 不能拿來亂 bump 別人的 tokenVersion。
- * - token 有 viewerId 但 DB 查無（帳號已刪或匿名化）視為不符，否則 logoutHandler
- *   的 prisma.viewer.update 會丟 P2025 變 500。
+ * - token 有 viewerId 但 DB 查無（帳號已刪或匿名化）視為不符，否則登出交易
+ *   （logout.service 的版本條件 updateMany）count=0 仍回 200 清 cookie，
+ *   streamer token 卻不會被刪，登出形同未撤銷。
  * - req.user 放 refresh payload 時 tokenType 會是 "refresh"，logoutHandler 不檢查
  *   它，沒問題。
  */

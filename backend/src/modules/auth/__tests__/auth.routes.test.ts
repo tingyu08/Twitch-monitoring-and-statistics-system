@@ -26,6 +26,7 @@ describe("auth.routes", () => {
 
   let clearAuthCookiesMock: jest.Mock;
   let revokeMock: jest.Mock;
+  let disconnectViewerSocketsMock: jest.Mock;
   let prismaMock: {
     viewer: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock };
     streamer: { findUnique: jest.Mock };
@@ -101,6 +102,7 @@ describe("auth.routes", () => {
       ),
     };
     revokeMock = jest.fn().mockResolvedValue(undefined);
+    disconnectViewerSocketsMock = jest.fn();
     getFollowedChannelsMock = jest.fn();
     loggerMock = {
       info: jest.fn(),
@@ -129,6 +131,11 @@ describe("auth.routes", () => {
 
     jest.doMock("../../../services/twitch-token-revocation", () => ({
       revokeTwitchTokensBestEffort: revokeMock,
+    }));
+
+    // ZS：gateway 必須 mock，否則真實例 io 為 null 直接返回，漏斷 socket 也假綠
+    jest.doMock("../../../services/websocket.gateway", () => ({
+      webSocketGateway: { disconnectViewerSockets: disconnectViewerSocketsMock },
     }));
 
     jest.doMock("../../../db/prisma", () => ({
@@ -607,6 +614,112 @@ describe("auth.routes", () => {
 
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+  });
+
+  // ZS：登出交易移 service 前先鎖順序——snapshot/disconnect 在回應前、revoke 在回應後
+  it("logoutHandler orders snapshot/disconnect before response and revoke after it (ZS)", async () => {
+    const req = {
+      user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-4", tokenVersion: 3 },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-1", refreshToken: null }]);
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(disconnectViewerSocketsMock).toHaveBeenCalledWith("viewer-4");
+    const order = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
+    expect(order(snapshotServiceMock.refreshViewerAuthSnapshot)).toBeLessThan(
+      order(disconnectViewerSocketsMock)
+    );
+    expect(order(disconnectViewerSocketsMock)).toBeLessThan(order(clearAuthCookiesMock));
+    expect(order(clearAuthCookiesMock)).toBeLessThan(order(res.json));
+    expect(order(res.json)).toBeLessThan(order(revokeMock));
+    expect(revokeMock).toHaveBeenCalledWith(["enc-1"]);
+  });
+
+  it("logoutHandler still returns 200 and warns when disconnecting sockets throws (ZS)", async () => {
+    const req = {
+      user: { role: "viewer", viewerId: "viewer-4", tokenVersion: 3 },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    const disconnectError = new Error("gateway down");
+    disconnectViewerSocketsMock.mockImplementationOnce(() => {
+      throw disconnectError;
+    });
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(loggerMock.warn).toHaveBeenCalledWith(
+      "AuthAPI",
+      "Failed to disconnect viewer sockets on logout:",
+      disconnectError
+    );
+    expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+  });
+
+  // ZS：count=0（已撤銷/已重新登入）仍清 cookie、仍呼叫 revoke([])，但不斷 socket
+  it("logoutHandler clears cookies and revokes empty list when tokenVersion already changed (ZS)", async () => {
+    const req = {
+      user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.viewer.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(disconnectViewerSocketsMock).not.toHaveBeenCalled();
+    expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
+    expect(revokeMock).toHaveBeenCalledWith([]);
+    expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
+  });
+
+  // ZS：tx callback 跑完才 reject（commit 失敗）——已收集的 token 不可撤銷、不清 cookie
+  it("logoutHandler returns 500 without side effects when commit fails after callback (ZS)", async () => {
+    const req = {
+      user: { role: "viewer", viewerId: "viewer-7", tokenVersion: 3 },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-7", refreshToken: null }]);
+    const commitError = new Error("commit failed");
+    prismaMock.$transaction.mockImplementationOnce(
+      async (callback: (tx: unknown) => Promise<unknown>) => {
+        await callback(prismaMock);
+        throw commitError;
+      }
+    );
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ error: "Logout failed", code: "INTERNAL_ERROR" });
+    expect(loggerMock.error).toHaveBeenCalledWith(
+      "AuthAPI",
+      "Logout transaction failed",
+      commitError
+    );
+    expect(clearAuthCookiesMock).not.toHaveBeenCalled();
+    expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
+    expect(disconnectViewerSocketsMock).not.toHaveBeenCalled();
+    expect(revokeMock).not.toHaveBeenCalled();
+  });
+
+  // ZS/TY：有 viewerId 但缺 tokenVersion——tx 仍開、零刪除（含 streamer token）、仍回 200
+  it("logoutHandler deletes nothing when viewerId present but tokenVersion missing (ZS)", async () => {
+    const req = {
+      user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-9" },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+
+    await routesModule.logoutHandler(req, res);
+
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+    expect(prismaMock.viewer.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled();
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+    expect(clearAuthCookiesMock).toHaveBeenCalledWith(res);
+    expect(revokeMock).toHaveBeenCalledWith([]);
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 });

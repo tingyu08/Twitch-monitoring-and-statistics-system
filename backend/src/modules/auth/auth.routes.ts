@@ -1,7 +1,7 @@
 import { sendError } from "../../utils/error-response";
 import { Router } from "express";
-import { Prisma } from "@prisma/client";
 import { AuthController, clearAuthCookies } from "./auth.controller";
+import { runLogoutTransaction } from "./logout.service";
 import { requireAuth, resolveLogoutUser, type AuthRequest } from "./auth.middleware";
 import type { Response } from "express";
 import { prisma } from "../../db/prisma";
@@ -9,7 +9,6 @@ import { getFollowedChannels } from "../viewer/viewer.service";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
-import { deleteRefreshTokenFamilies } from "../../services/refresh-token-family.service";
 import {
   getViewerAuthSnapshotById,
   refreshViewerAuthSnapshot,
@@ -144,76 +143,18 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
 
 export async function logoutHandler(req: AuthRequest, res: Response): Promise<void> {
   const viewerId = req.user?.viewerId;
-  const streamerId = req.user?.streamerId;
-  let encryptedTokens: string[] = [];
-  let updatedTwitchUserId: string | null = null;
+  let encryptedTokens: string[];
+  let updatedTwitchUserId: string | null;
 
   try {
-    // 第 6 輪審查 AY：token 列刪除與 tokenVersion 遞增必須同一個 tx。
-    // 全有全無下，proxy 重試拿到 401（tokenVersion 已不符）就代表後端
-    // 已撤銷；tx 失敗回 500 且不先清 cookie，refresh cookie 還能重試。
-    // token 刪除不依 role 分支，viewerId/streamerId 任一命中都刪。
-    await prisma.$transaction(async (tx) => {
-      // 第 6 輪審查 GA：鎖順序比照刪帳/登入 tx（viewer 列先、token 後），
-      // 原順序相反，登出與刪帳/登入交錯會死鎖（刪帳被中止延後一天）
-      if (viewerId) {
-        const expectedVersion = (req.user as { tokenVersion?: number } | undefined)?.tokenVersion;
-        // TY：resolveLogoutUser 保證有 viewerId 的 token 必帶 tokenVersion
-        // （無版本視為不符），舊 fallback 分支正式環境到不了、且無條件遞增
-        // 會誤撤銷重新登入的新 token，移除；防禦性缺版本時不刪 token 直接返回
-        if (typeof expectedVersion !== "number") {
-          return;
-        }
-        // TI：版本條件原子遞增；count=0 代表已撤銷/已重新登入，不刪新 token
-        const updated = await tx.viewer.updateMany({
-          where: { id: viewerId, tokenVersion: expectedVersion },
-          data: { tokenVersion: { increment: 1 } },
-        });
-        if (updated.count === 0) {
-          return;
-        }
-        const viewer = await tx.viewer.findUnique({
-          where: { id: viewerId },
-          select: { twitchUserId: true },
-        });
-        updatedTwitchUserId = viewer?.twitchUserId ?? null;
-        // WF（SEC-2）：bump 成功才刪 family；count=0 已在上方 return，
-        // 不可刪掉重新登入新 session 的 family。
-        await deleteRefreshTokenFamilies(tx, viewerId);
-      }
-
-      if (viewerId && streamerId) {
-        const rows = await tx.$queryRaw<
-          Array<{ accessToken: string; refreshToken: string | null }>
-        >(
-          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
-        );
-        encryptedTokens = rows.flatMap((row) => [
-          row.accessToken,
-          ...(row.refreshToken ? [row.refreshToken] : []),
-        ]);
-      } else if (viewerId) {
-        const rows = await tx.$queryRaw<
-          Array<{ accessToken: string; refreshToken: string | null }>
-        >(
-          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
-        );
-        encryptedTokens = rows.flatMap((row) => [
-          row.accessToken,
-          ...(row.refreshToken ? [row.refreshToken] : []),
-        ]);
-      } else if (streamerId) {
-        const rows = await tx.$queryRaw<
-          Array<{ accessToken: string; refreshToken: string | null }>
-        >(
-          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
-        );
-        encryptedTokens = rows.flatMap((row) => [
-          row.accessToken,
-          ...(row.refreshToken ? [row.refreshToken] : []),
-        ]);
-      }
-    });
+    // ZS：登出交易（tokenVersion 遞增、刪 refresh family、刪 twitch_tokens）
+    // 在 logout.service；handler 只做 HTTP 層。tx 失敗回 500 且不先清
+    // cookie，refresh cookie 還能重試（AY）。
+    ({ encryptedTokens, updatedTwitchUserId } = await runLogoutTransaction({
+      viewerId,
+      streamerId: req.user?.streamerId,
+      tokenVersion: req.user?.tokenVersion,
+    }));
   } catch (error) {
     logger.error("AuthAPI", "Logout transaction failed", error);
     sendError(res, 500, "INTERNAL_ERROR", "Logout failed");
