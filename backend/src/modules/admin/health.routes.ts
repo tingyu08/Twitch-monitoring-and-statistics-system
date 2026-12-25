@@ -15,6 +15,8 @@ import { getFailedStartupComponents, isStartupDegraded } from "../../utils/start
 import { requireAdmin, requireAuth } from "../auth/auth.middleware";
 import { noCache } from "../../middlewares/cache-control.middleware";
 import { getPendingMigrations } from "../../utils/migration-guard";
+import { getJobStatusSnapshot } from "../../utils/job-status";
+import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 
 const healthRoutes = Router();
 
@@ -191,11 +193,25 @@ healthRoutes.get(
       // 4. 系統資訊
       const memUsage = process.memoryUsage();
 
+      // VU（ERR-2）：背景 job 最近一次結果。以前 job 失敗算成功，
+      // Twitch 全掛時快照仍顯示正常；現在 failure 降 degraded。
+      // partial 只反映在 components.jobs.status，不降整體——否則
+      // 一個頻道逾時就讓 health 黃燈到下一輪（sync-videos 6 小時）。
+      // unknown（重啟後尚未跑過）同理不降整體，但如實顯示。
+      const jobRuns = getJobStatusSnapshot();
+      const jobsStatus = jobRuns.some((job) => job.lastOutcome === "failure")
+        ? "degraded"
+        : jobRuns.some((job) => job.lastOutcome === "partial")
+          ? "partial"
+          : jobRuns.some((job) => job.lastOutcome === "unknown")
+            ? "unknown"
+            : "healthy";
+
       // 決定整體狀態
       let overallStatus: "healthy" | "degraded" | "unhealthy" = "healthy";
       if (dbStatus === "unhealthy" || listenerHealth.status === "unhealthy") {
         overallStatus = "unhealthy";
-      } else if (listenerHealth.status === "degraded") {
+      } else if (listenerHealth.status === "degraded" || jobsStatus === "degraded") {
         overallStatus = "degraded";
       }
 
@@ -231,6 +247,14 @@ healthRoutes.get(
             status: isStartupDegraded() ? "degraded" : "healthy",
             failedComponents: getFailedStartupComponents(),
           },
+          // VU（ERR-2）：job 最近一次結果與熔斷器狀態。
+          // lastError 只含 name/code/statusCode，不含 message（可能
+          // 帶 DB 主機或 client_secret，見 job-status.ts）。
+          jobs: {
+            status: jobsStatus,
+            runs: jobRuns,
+            circuitBreaker: getJobCircuitBreakerSnapshot(),
+          },
         },
         system: {
           uptime: process.uptime(),
@@ -246,10 +270,14 @@ healthRoutes.get(
         },
       });
     } catch (err) {
+      // VU（ERR-3）：不回傳 err.message（Prisma/Twurple 訊息可能帶
+      // 主機或 secret），與基本健康檢查同一原則；細節只寫 log。
+      logger.error("Health", "詳細健康檢查失敗", err);
       res.status(500).json({
         status: "error",
         timestamp: new Date().toISOString(),
-        error: err instanceof Error ? err.message : "Unknown error",
+        error: "Internal Server Error",
+        code: "INTERNAL_ERROR",
       });
     }
   }

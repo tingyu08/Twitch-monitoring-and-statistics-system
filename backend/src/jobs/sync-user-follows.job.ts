@@ -28,6 +28,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 import { importPLimit } from "../utils/esm-import";
 import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
 // ARC-2 例外：摘要刷新實作在 modules/viewer/viewer.service（與 viewer 查詢共用快取），暫留。
@@ -658,6 +659,13 @@ export class SyncUserFollowsJob {
           `耗時 ${result.executionTimeMs}ms`
       );
 
+      // VU（ERR-2）：業務成敗記 job-status（以前 usersFailed>0 也只記
+      // 熔斷器 success，health 看不到）；熔斷器呼叫維持不變。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.usersProcessed,
+        failed: result.usersFailed,
+        incomplete: result.usersTruncated > 0,
+      });
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
 
       return result;
@@ -666,6 +674,12 @@ export class SyncUserFollowsJob {
       logger.error("Jobs", "❌ Sync User Follows Job 執行失敗", error);
       recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
       result.usersFailed += 1;
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.usersProcessed,
+        failed: result.usersFailed,
+        incomplete: result.usersTruncated > 0,
+        error,
+      });
       return result;
     } finally {
       this.isRunning = false;

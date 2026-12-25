@@ -97,6 +97,32 @@ export interface UserTokenInfo {
 const MAX_FOLLOWS = 2000;
 
 /** 將 Twurple 的直播物件轉成內部 TwitchStream 格式 */
+type HelixUserLike = {
+  id: string;
+  name: string;
+  displayName: string;
+  type: string;
+  broadcasterType: string;
+  description: string;
+  profilePictureUrl: string;
+  offlinePlaceholderUrl: string;
+  creationDate: Date;
+};
+
+function toTwitchUser(user: HelixUserLike): TwitchUser {
+  return {
+    id: user.id,
+    login: user.name,
+    displayName: user.displayName,
+    type: user.type,
+    broadcasterType: user.broadcasterType,
+    description: user.description,
+    profileImageUrl: user.profilePictureUrl,
+    offlineImageUrl: user.offlinePlaceholderUrl,
+    createdAt: user.creationDate,
+  };
+}
+
 function toTwitchStream(stream: HelixStream): TwitchStream {
   return {
     id: stream.id,
@@ -228,7 +254,30 @@ class TwurpleHelixService {
   }
 
   /**
-   * 批量獲取用戶資訊（最多 100 個）
+   * 批量獲取用戶資訊（嚴格版）：任一批失敗即 throw。
+   * VU（ERR-2）：需要區分「帳號不存在」與「Twitch API 故障」的呼叫端
+   * （channel-stats-sync 經 getChannelSnapshotsByIds）必須用這個版本，
+   * 否則 API 全掛會被誤判成所有頻道查無資料。
+   */
+  async getUsersByIdsStrict(ids: string[]): Promise<TwitchUser[]> {
+    if (ids.length === 0) return [];
+    const api = await this.getApiClient();
+    const users: TwitchUser[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = await withTimeout(
+        api.users.getUsersByIds(ids.slice(i, i + 100)),
+        15000,
+        "Helix getUsersByIds timed out"
+      );
+      users.push(...batch.map(toTwitchUser));
+    }
+    return users;
+  }
+
+  /**
+   * 批量獲取用戶資訊（寬容版）：單批失敗保留其餘批次、全失敗回空陣列。
+   * 僅供不需要區分「失敗」與「不存在」的呼叫端（如 follow-sync）；
+   * 會據此判定成敗的呼叫端改用 getUsersByIdsStrict。
    */
   async getUsersByIds(ids: string[]): Promise<TwitchUser[]> {
     if (ids.length === 0) return [];
@@ -259,17 +308,7 @@ class TwurpleHelixService {
         );
       }
 
-      return users.map((user) => ({
-        id: user.id,
-        login: user.name,
-        displayName: user.displayName,
-        type: user.type,
-        broadcasterType: user.broadcasterType,
-        description: user.description,
-        profileImageUrl: user.profilePictureUrl,
-        offlineImageUrl: user.offlinePlaceholderUrl,
-        createdAt: user.creationDate,
-      }));
+      return users.map(toTwitchUser);
     } catch (error) {
       logger.error("Twurple Helix", "批量獲取用戶失敗", error);
       return [];
@@ -677,37 +716,34 @@ class TwurpleHelixService {
     const normalizedIds = Array.from(new Set(userIds.filter((id) => id.length > 0)));
     const snapshotsByUserId = new Map<string, TwitchChannelSnapshot>();
 
-    try {
-      for (let i = 0; i < normalizedIds.length; i += 100) {
-        const chunk = normalizedIds.slice(i, i + 100);
-        const [users, streams] = await Promise.all([
-          this.getUsersByIds(chunk),
-          this.getStreamsByUserIds(chunk),
-        ]);
+    // VU（ERR-2）：users 用嚴格版往外丟錯，讓呼叫端把 API 故障計 failed，
+    // 不再與「帳號不存在」混為一談；streams 僅供 isLive 顯示，維持寬容版。
+    for (let i = 0; i < normalizedIds.length; i += 100) {
+      const chunk = normalizedIds.slice(i, i + 100);
+      const [users, streams] = await Promise.all([
+        this.getUsersByIdsStrict(chunk),
+        this.getStreamsByUserIds(chunk),
+      ]);
 
-        const streamByUserId = new Map(streams.map((stream) => [stream.userId, stream]));
+      const streamByUserId = new Map(streams.map((stream) => [stream.userId, stream]));
 
-        for (const user of users) {
-          const stream = streamByUserId.get(user.id);
-          snapshotsByUserId.set(user.id, {
-            broadcasterId: user.id,
-            broadcasterLogin: user.login,
-            broadcasterName: user.displayName,
-            profileImageUrl: user.profileImageUrl,
-            gameName: stream?.gameName,
-            title: stream?.title,
-            isLive: stream?.type === "live",
-          });
-        }
+      for (const user of users) {
+        const stream = streamByUserId.get(user.id);
+        snapshotsByUserId.set(user.id, {
+          broadcasterId: user.id,
+          broadcasterLogin: user.login,
+          broadcasterName: user.displayName,
+          profileImageUrl: user.profileImageUrl,
+          gameName: stream?.gameName,
+          title: stream?.title,
+          isLive: stream?.type === "live",
+        });
       }
-
-      return normalizedIds
-        .map((id) => snapshotsByUserId.get(id))
-        .filter((snapshot): snapshot is TwitchChannelSnapshot => Boolean(snapshot));
-    } catch (error) {
-      logger.error("Twurple Helix", "批量獲取頻道快照失敗", error);
-      return [];
     }
+
+    return normalizedIds
+      .map((id) => snapshotsByUserId.get(id))
+      .filter((snapshot): snapshot is TwitchChannelSnapshot => Boolean(snapshot));
   }
 
   // ========== 健康檢查 ==========

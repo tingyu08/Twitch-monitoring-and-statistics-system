@@ -563,10 +563,12 @@ describe("TwurpleVideoService", () => {
       expect(joined).toContain("https://thumb/320x180.jpg");
     });
 
-    it("catches errors and calls logger.error", async () => {
+    it("logs and rethrows errors so the job counts failure (VU ERR-2)", async () => {
       mockGetVideosByUser.mockRejectedValueOnce(new Error("SDK failure"));
 
-      await service.syncViewerVideos("channel-1", "twitch-user-1");
+      await expect(service.syncViewerVideos("channel-1", "twitch-user-1")).rejects.toThrow(
+        "SDK failure"
+      );
 
       expect(logger.error).toHaveBeenCalledWith(
         "TwitchVideo",
@@ -869,10 +871,12 @@ describe("TwurpleVideoService", () => {
       );
     });
 
-    it("catches errors and calls logger.error", async () => {
+    it("logs and rethrows errors so the job counts failure (VU ERR-2)", async () => {
       mockGetClipsForBroadcaster.mockRejectedValueOnce(new Error("SDK clips failure"));
 
-      await service.syncViewerClips("channel-1", "twitch-user-1");
+      await expect(service.syncViewerClips("channel-1", "twitch-user-1")).rejects.toThrow(
+        "SDK clips failure"
+      );
 
       expect(logger.error).toHaveBeenCalledWith(
         "TwitchVideo",

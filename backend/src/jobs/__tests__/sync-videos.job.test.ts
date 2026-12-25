@@ -70,6 +70,7 @@ import { retryDatabaseOperation } from "../../utils/db-retry";
 // review-r4-AB: import 不再啟動 cron，呼叫工廠函式才註冊 handler
 import { resolveSyncVideosMaxMemoryMB, startSyncVideosJob } from "../sync-videos.job";
 import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
 
 startSyncVideosJob();
 
@@ -107,6 +108,7 @@ describe("syncVideosJob", () => {
   beforeEach(() => {
     // resetAllMocks clears mockResolvedValueOnce queues to prevent test pollution
     jest.resetAllMocks();
+    resetJobStatusForTests();
     jest.useFakeTimers();
 
     // Default: empty results so handler exits quickly
@@ -218,7 +220,7 @@ describe("syncVideosJob", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "Jobs",
-      expect.stringContaining("同步失敗"),
+      expect.stringContaining("同步影片失敗"),
       expect.any(Error)
     );
     // s2 should still be processed despite s1 failing
@@ -264,10 +266,61 @@ describe("syncVideosJob", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "Jobs",
-      expect.stringContaining("同步觀眾內容失敗"),
+      expect.stringContaining("同步觀眾影片失敗"),
       expect.any(Error)
     );
     expect(twurpleVideoService.syncViewerVideos).toHaveBeenCalledWith("c2", "ch-twitch-c2");
+  });
+
+  // VU（ERR-2）：影片失敗時剪輯仍要同步，該頻道計 failed 不算成功
+  it("still syncs clips when viewer videos fail and counts the channel as failed", async () => {
+    const channels = [makeChannel("c1")];
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(channels);
+    (twurpleVideoService.syncViewerVideos as jest.Mock).mockRejectedValueOnce(
+      new Error("videos down")
+    );
+
+    await run();
+
+    expect(twurpleVideoService.syncViewerClips).toHaveBeenCalledWith("c1", "ch-twitch-c1");
+    const entry = getJobStatusSnapshot().find((j) => j.jobName === "sync-videos");
+    expect(entry?.lastOutcome).toBe("failure");
+    expect(entry?.lastFailed).toBe(1);
+    expect(entry?.lastSucceeded).toBe(0);
+  });
+
+  it("still syncs clips when streamer videos fail", async () => {
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s1")]);
+    (twurpleVideoService.syncVideos as jest.Mock).mockRejectedValueOnce(new Error("videos down"));
+
+    await run();
+
+    expect(twurpleVideoService.syncClips).toHaveBeenCalledWith("twitch-s1", "s1");
+    const entry = getJobStatusSnapshot().find((j) => j.jobName === "sync-videos");
+    expect(entry?.lastFailed).toBe(1);
+  });
+
+  // VU（ERR-2）：記憶體保護整輪跳過不可顯示成功
+  it("records partial when memory guard skips all batches", async () => {
+    const realUsage = process.memoryUsage();
+    const usageSpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
+      ...realUsage,
+      heapUsed: 20000 * 1024 * 1024, // 超過測試門檻 9999MB
+    });
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s1")]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([makeChannel("c1")]);
+
+    try {
+      await run();
+    } finally {
+      usageSpy.mockRestore();
+    }
+
+    expect(twurpleVideoService.syncVideos).not.toHaveBeenCalled();
+    expect(twurpleVideoService.syncViewerVideos).not.toHaveBeenCalled();
+    const entry = getJobStatusSnapshot().find((j) => j.jobName === "sync-videos");
+    expect(entry?.lastOutcome).toBe("partial");
+    expect(entry?.lastSkipped).toBe(2);
   });
 
   // ── Pagination ─────────────────────────────────────────────────────────

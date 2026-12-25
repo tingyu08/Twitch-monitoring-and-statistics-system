@@ -17,6 +17,7 @@ import { accountDeletionService } from "../../services/account-deletion.service"
 import { dataExportService } from "../../services/data-export.service";
 import { dataExportQueue } from "../../utils/data-export-queue";
 import { logger } from "../../utils/logger";
+import { sendError } from "../../utils/error-response";
 import { getSingleStringValue } from "../../utils/request-values";
 import { getViewerAuthSnapshotByTwitchUserId } from "../../services/viewer-auth-snapshot.service";
 import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
@@ -215,7 +216,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -229,7 +230,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取隱私同意設定失敗:", error);
-      res.status(500).json({ error: "獲取隱私同意設定失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "獲取隱私同意設定失敗");
     }
   }
 
@@ -242,7 +243,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -256,9 +257,7 @@ export class ViewerPrivacyController {
       const invalidFields = Object.keys(settings).filter((key) => !validFields.includes(key));
 
       if (invalidFields.length > 0) {
-        res.status(400).json({
-          error: `無效的欄位: ${invalidFields.join(", ")}`,
-        });
+        sendError(res, 400, "BAD_REQUEST", `無效的欄位: ${invalidFields.join(", ")}`);
         return;
       }
 
@@ -291,7 +290,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "更新隱私同意設定失敗:", error);
-      res.status(500).json({ error: "更新隱私同意設定失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "更新隱私同意設定失敗");
     }
   }
 
@@ -304,7 +303,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -339,7 +338,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "接受隱私同意失敗:", error);
-      res.status(500).json({ error: "接受隱私同意失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "接受隱私同意失敗");
     }
   }
 
@@ -354,19 +353,19 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       const result = await dataExportService.createExportJob(viewer.id);
 
       if (!result.success) {
-        res.status(400).json({ error: result.message });
+        sendError(res, 400, "BAD_REQUEST", result.message);
         return;
       }
 
       if (!result.job?.id) {
-        res.status(500).json({ error: "匯出任務建立失敗" });
+        sendError(res, 500, "INTERNAL_ERROR", "匯出任務建立失敗");
         return;
       }
 
@@ -384,7 +383,7 @@ export class ViewerPrivacyController {
             where: { id: result.job.id },
             data: { status: "failed", errorMessage: "Queue is full" },
           });
-          res.status(503).json({ error: "匯出系統繁忙，請稍後再試" });
+          sendError(res, 503, "SERVICE_UNAVAILABLE", "匯出系統繁忙，請稍後再試");
           return;
         }
       }
@@ -398,7 +397,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "請求資料匯出失敗:", error);
-      res.status(500).json({ error: "請求資料匯出失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "請求資料匯出失敗");
     }
   }
 
@@ -412,25 +411,25 @@ export class ViewerPrivacyController {
       const jobId = getSingleStringValue(req.params.jobId);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       if (!jobId) {
-        res.status(400).json({ error: "jobId 為必填" });
+        sendError(res, 400, "BAD_REQUEST", "jobId 為必填");
         return;
       }
 
       const job = await dataExportService.getExportJob(jobId);
 
       if (!job) {
-        res.status(404).json({ error: "找不到匯出任務" });
+        sendError(res, 404, "NOT_FOUND", "找不到匯出任務");
         return;
       }
 
       // 確認是該觀眾的任務
       if (job.viewerId !== viewer.id) {
-        res.status(403).json({ error: "無權存取此匯出任務" });
+        sendError(res, 403, "FORBIDDEN", "無權存取此匯出任務");
         return;
       }
 
@@ -447,7 +446,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取匯出狀態失敗:", error);
-      res.status(500).json({ error: "獲取匯出狀態失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "獲取匯出狀態失敗");
     }
   }
 
@@ -461,39 +460,39 @@ export class ViewerPrivacyController {
       const jobId = getSingleStringValue(req.params.jobId);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       if (!jobId) {
-        res.status(400).json({ error: "jobId 為必填" });
+        sendError(res, 400, "BAD_REQUEST", "jobId 為必填");
         return;
       }
 
       const job = await dataExportService.getExportJob(jobId);
 
       if (!job) {
-        res.status(404).json({ error: "找不到匯出任務" });
+        sendError(res, 404, "NOT_FOUND", "找不到匯出任務");
         return;
       }
 
       if (job.viewerId !== viewer.id) {
-        res.status(403).json({ error: "無權存取此匯出任務" });
+        sendError(res, 403, "FORBIDDEN", "無權存取此匯出任務");
         return;
       }
 
       if (job.status === "expired") {
-        res.status(410).json({ error: "匯出檔案已過期" });
+        sendError(res, 410, "GONE", "匯出檔案已過期");
         return;
       }
       if (job.status !== "completed" || !job.downloadPath) {
-        res.status(400).json({ error: "匯出尚未完成或檔案不存在" });
+        sendError(res, 400, "BAD_REQUEST", "匯出尚未完成或檔案不存在");
         return;
       }
 
       // 檢查檔案是否過期
       if (job.expiresAt && new Date() > job.expiresAt) {
-        res.status(410).json({ error: "匯出檔案已過期" });
+        sendError(res, 410, "GONE", "匯出檔案已過期");
         return;
       }
 
@@ -508,7 +507,7 @@ export class ViewerPrivacyController {
             errorMessage: "匯出檔案已遺失，請重新匯出",
           },
         });
-        res.status(404).json({ error: "匯出檔案不存在，請重新匯出" });
+        sendError(res, 404, "NOT_FOUND", "匯出檔案不存在，請重新匯出");
         return;
       }
 
@@ -517,12 +516,12 @@ export class ViewerPrivacyController {
       // existsSync 後檔案被並行刪除時回一致的 {error} 格式，不走預設錯誤處理
       res.download(job.downloadPath, fileName, (err) => {
         if (err && !res.headersSent) {
-          res.status(404).json({ error: "匯出檔案不存在，請重新匯出" });
+          sendError(res, 404, "NOT_FOUND", "匯出檔案不存在，請重新匯出");
         }
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "下載匯出檔案失敗:", error);
-      res.status(500).json({ error: "下載匯出檔案失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "下載匯出檔案失敗");
     }
   }
 
@@ -537,15 +536,15 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       const result = await accountDeletionService.requestDeletion(viewer.id);
 
       if (!result.success) {
-        res.status(400).json({
-          error: result.message,
+        // VU（ERR-3）：scheduledAt 移入 details，統一 { error, code, details? }
+        sendError(res, 400, "BAD_REQUEST", result.message, {
           scheduledAt: result.scheduledAt,
         });
         return;
@@ -559,7 +558,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "請求刪除帳號失敗:", error);
-      res.status(500).json({ error: "請求刪除帳號失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "請求刪除帳號失敗");
     }
   }
 
@@ -572,14 +571,14 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       const result = await accountDeletionService.cancelDeletion(viewer.id);
 
       if (!result.success) {
-        res.status(400).json({ error: result.message });
+        sendError(res, 400, "BAD_REQUEST", result.message);
         return;
       }
 
@@ -589,7 +588,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "撤銷刪除請求失敗:", error);
-      res.status(500).json({ error: "撤銷刪除請求失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "撤銷刪除請求失敗");
     }
   }
 
@@ -602,7 +601,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -631,7 +630,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取刪除狀態失敗:", error);
-      res.status(500).json({ error: "獲取刪除狀態失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "獲取刪除狀態失敗");
     }
   }
 
@@ -646,14 +645,14 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       const { pauseCollection } = req.body;
 
       if (typeof pauseCollection !== "boolean") {
-        res.status(400).json({ error: "pauseCollection 必須是布林值" });
+        sendError(res, 400, "BAD_REQUEST", "pauseCollection 必須是布林值");
         return;
       }
 
@@ -688,7 +687,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "更新隱私設定失敗:", error);
-      res.status(500).json({ error: "更新隱私設定失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "更新隱私設定失敗");
     }
   }
 
@@ -701,7 +700,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -711,7 +710,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取隱私設定失敗:", error);
-      res.status(500).json({ error: "獲取隱私設定失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "獲取隱私設定失敗");
     }
   }
 
@@ -724,7 +723,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -749,7 +748,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "清除訊息資料失敗:", error);
-      res.status(500).json({ error: "清除訊息資料失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "清除訊息資料失敗");
     }
   }
 
@@ -763,12 +762,12 @@ export class ViewerPrivacyController {
       const channelId = getSingleStringValue(req.params.channelId);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
       if (!channelId) {
-        res.status(400).json({ error: "channelId 為必填" });
+        sendError(res, 400, "BAD_REQUEST", "channelId 為必填");
         return;
       }
 
@@ -793,7 +792,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "清除頻道訊息資料失敗:", error);
-      res.status(500).json({ error: "清除頻道訊息資料失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "清除頻道訊息資料失敗");
     }
   }
 
@@ -806,7 +805,7 @@ export class ViewerPrivacyController {
       const viewer = await getViewerFromRequest(req);
 
       if (!viewer) {
-        res.status(401).json({ error: "未授權" });
+        sendError(res, 401, "UNAUTHORIZED", "未授權");
         return;
       }
 
@@ -846,7 +845,7 @@ export class ViewerPrivacyController {
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取資料統計失敗:", error);
-      res.status(500).json({ error: "獲取資料統計失敗" });
+      sendError(res, 500, "INTERNAL_ERROR", "獲取資料統計失敗");
     }
   }
 }

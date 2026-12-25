@@ -11,6 +11,7 @@ import {
   verifyRefreshToken,
 } from "../../utils/jwt.utils";
 import { env } from "../../config/env";
+import { sendError } from "../../utils/error-response";
 import { authLogger } from "../../utils/logger";
 import {
   getViewerAuthSnapshotById,
@@ -145,7 +146,7 @@ export class AuthController {
       res.redirect(authUrl);
     } catch (error) {
       authLogger.error("Login Redirect Error:", error);
-      res.status(500).json({ message: "Internal Server Error" });
+      sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };
 
@@ -175,13 +176,13 @@ export class AuthController {
       const storedState = req.cookies[STREAMER_STATE_COOKIE];
       if (!state || !storedState || state !== storedState) {
         authLogger.error("CSRF State Mismatch");
-        return res.status(403).json({ message: "Invalid state parameter (CSRF detected)" });
+        return sendError(res, 403, "AUTH_STATE_INVALID", "Invalid state parameter (CSRF detected)");
       }
 
       res.clearCookie(STREAMER_STATE_COOKIE);
 
       if (!code) {
-        return res.status(400).json({ message: "Authorization code missing" });
+        return sendError(res, 400, "AUTH_CODE_MISSING", "Authorization code missing");
       }
 
       authLogger.info("Auth", "Starting OAuth callback processing...");
@@ -220,19 +221,24 @@ export class AuthController {
 
     try {
       if (!code) {
-        return res.status(400).json({ message: "Authorization code missing" });
+        return sendError(res, 400, "AUTH_CODE_MISSING", "Authorization code missing");
       }
 
       const storedState = req.cookies?.[STREAMER_STATE_COOKIE] as string | undefined;
       if (storedState) {
         if (!state || state !== storedState) {
-          return res.status(403).json({ message: "Invalid state parameter (CSRF detected)" });
+          return sendError(
+            res,
+            403,
+            "AUTH_STATE_INVALID",
+            "Invalid state parameter (CSRF detected)"
+          );
         }
         res.clearCookie(STREAMER_STATE_COOKIE);
       }
 
       if (!isAllowedRedirectUri(redirectUri)) {
-        return res.status(400).json({ message: "Invalid redirectUri" });
+        return sendError(res, 400, "AUTH_REDIRECT_URI_INVALID", "Invalid redirectUri");
       }
 
       // 使用前端傳來的 redirectUri（因為 Twitch 要求必須與授權時相同）
@@ -279,42 +285,42 @@ export class AuthController {
 
       if (isInvalidGrant) {
         authLogger.warn("Twitch Exchange Invalid Grant", logContext);
-        return res.status(400).json({
-          message: "Authorization code is invalid or expired",
-          code: "INVALID_GRANT",
-        });
+        // INVALID_GRANT 不可改名：前端 callback route 靠它分流
+        return sendError(res, 400, "INVALID_GRANT", "Authorization code is invalid or expired");
       }
 
       // 第 6 輪審查 FA：登入與刪帳競態，帳號狀態在登入途中改變。
       // 不是伺服器錯誤，回 409 讓前端提示重新登入（重新授權會建新列）。
       if (error instanceof LoginAccountStateError) {
         authLogger.warn("Twitch Exchange Account State Changed", logContext);
-        return res.status(409).json({
-          message: "Account state changed during login, please sign in again",
-          code: error.code,
-        });
+        return sendError(
+          res,
+          409,
+          error.code,
+          "Account state changed during login, please sign in again"
+        );
       }
 
       authLogger.error("Twitch Exchange Error", logContext);
 
       if (isTimeout) {
-        return res.status(504).json({ message: "Token exchange timeout, please retry" });
+        return sendError(res, 504, "AUTH_EXCHANGE_TIMEOUT", "Token exchange timeout, please retry");
       }
 
-      return res.status(500).json({ message: "Token exchange failed" });
+      return sendError(res, 500, "AUTH_EXCHANGE_FAILED", "Token exchange failed");
     }
   };
 
   public refresh = async (req: Request, res: Response) => {
     const refreshToken = req.cookies?.refresh_token;
     if (!refreshToken) {
-      return res.status(401).json({ error: "Missing refresh token" });
+      return sendError(res, 401, "AUTH_REFRESH_TOKEN_MISSING", "Missing refresh token");
     }
 
     try {
       const payload = verifyRefreshToken(refreshToken);
       if (!payload) {
-        return res.status(401).json({ error: "Invalid refresh token" });
+        return sendError(res, 401, "AUTH_REFRESH_TOKEN_INVALID", "Invalid refresh token");
       }
 
       // P0 Security Fix: Validate tokenVersion to prevent use of invalidated tokens
@@ -323,14 +329,14 @@ export class AuthController {
         const viewer = await getViewerAuthSnapshotById(payload.viewerId);
 
         if (!viewer) {
-          return res.status(401).json({ error: "User not found" });
+          return sendError(res, 401, "AUTH_USER_NOT_FOUND", "User not found");
         }
 
         // If tokenVersion in JWT doesn't match DB, token has been invalidated (user logged out)
         if (payload.tokenVersion !== viewer.tokenVersion) {
           invalidateViewerAuthSnapshot(payload.viewerId, viewer.twitchUserId);
           clearAuthCookies(res);
-          return res.status(401).json({ error: "Token has been invalidated" });
+          return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
         }
       }
 
@@ -346,7 +352,7 @@ export class AuthController {
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
       const errorName = error instanceof Error ? error.name : "UnknownError";
       authLogger.error("Token Refresh Error", { errorName, errorMessage });
-      return res.status(500).json({ error: "Failed to refresh token" });
+      return sendError(res, 500, "AUTH_REFRESH_FAILED", "Failed to refresh token");
     }
   };
 
@@ -359,17 +365,17 @@ export class AuthController {
     try {
       const viewerId = (req as { user?: { viewerId?: string } }).user?.viewerId;
       if (!viewerId) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       }
 
       const viewer = await getViewerAuthSnapshotById(viewerId);
       if (!viewer) {
-        return res.status(401).json({ error: "Viewer not found" });
+        return sendError(res, 401, "AUTH_USER_NOT_FOUND", "Viewer not found");
       }
 
       const tokenVersion = (req as { user?: { tokenVersion?: number } }).user?.tokenVersion;
       if (tokenVersion !== viewer.tokenVersion) {
-        return res.status(401).json({ error: "Token has been invalidated" });
+        return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
       }
 
       const socketToken = signSocketToken(viewerId, viewer.tokenVersion);
@@ -380,7 +386,7 @@ export class AuthController {
       });
     } catch (error) {
       authLogger.error("Socket Token Error", error);
-      return res.status(500).json({ error: "Failed to issue socket token" });
+      return sendError(res, 500, "AUTH_SOCKET_TOKEN_FAILED", "Failed to issue socket token");
     }
   };
 }

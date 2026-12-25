@@ -21,6 +21,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 
 // P1 Fix: 每小時第 10 分鐘執行（錯開 syncUserFollowsJob 的整點執行）
 const CHANNEL_STATS_CRON = process.env.CHANNEL_STATS_CRON || "35 * * * *";
@@ -37,6 +38,8 @@ const JOB_CIRCUIT_BREAKER_NAME = "channel-stats-sync";
 export interface ChannelStatsSyncResult {
   synced: number;
   failed: number;
+  /** VU（ERR-2）：Twitch 查無此帳號（已刪除/封禁）；不算成功也不算失敗。 */
+  notFound: number;
   dailyStatsUpdated: number;
 }
 
@@ -134,7 +137,7 @@ export class ChannelStatsSyncJob {
   async execute(): Promise<ChannelStatsSyncResult> {
     if (this.isRunning) {
       logger.warn("ChannelStatsSync", "頻道統計同步任務已在執行中，略過本次觸發");
-      return { synced: 0, failed: 0, dailyStatsUpdated: 0 };
+      return { synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 };
     }
 
     this.isRunning = true;
@@ -143,14 +146,16 @@ export class ChannelStatsSyncJob {
     if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
       logger.warn("ChannelStatsSync", "頻道統計同步任務暫停中（circuit breaker），跳過本輪");
       this.isRunning = false;
-      return { synced: 0, failed: 0, dailyStatsUpdated: 0 };
+      return { synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 };
     }
 
     const result: ChannelStatsSyncResult = {
       synced: 0,
       failed: 0,
+      notFound: 0,
       dailyStatsUpdated: 0,
     };
+    let lastError: unknown;
 
     try {
       // Get all channels
@@ -168,33 +173,57 @@ export class ChannelStatsSyncJob {
 
       if (channels.length === 0) {
         logger.info("ChannelStatsSync", "目前沒有需要同步的頻道");
+        // VU（ERR-2）：空清單也要記錄，否則 health 一直顯示上次的失敗
+        recordJobRun(JOB_CIRCUIT_BREAKER_NAME, { succeeded: 0, failed: 0 });
         return result;
       }
 
       // P0 Fix: 使用批次處理同步頻道統計
       for (let i = 0; i < channels.length; i += BATCH_SIZE) {
         const batch = channels.slice(i, i + BATCH_SIZE);
-        const channelInfoByTwitchId = await unifiedTwitchService.getChannelInfoByIds(
-          batch.map((channel) => channel.twitchChannelId)
-        );
+        // VU（ERR-2）：每批獨立 try/catch。getChannelInfoByIds 現在會在
+        // Twitch API 故障時 throw（helix 嚴格版）；一批失敗整批計 failed
+        // 並繼續下一批，不中止整輪、也不跳過只依賴 DB 的 updateDailyStats。
+        let channelInfoByTwitchId: Awaited<
+          ReturnType<typeof unifiedTwitchService.getChannelInfoByIds>
+        >;
+        try {
+          channelInfoByTwitchId = await unifiedTwitchService.getChannelInfoByIds(
+            batch.map((channel) => channel.twitchChannelId)
+          );
+        } catch (error) {
+          lastError = error;
+          logger.error(
+            "ChannelStatsSync",
+            `批次取得頻道資訊失敗（${batch.length} 個頻道計入失敗）`,
+            error
+          );
+          result.failed += batch.length;
+          if (i + BATCH_SIZE < channels.length) {
+            await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
+          }
+          continue;
+        }
 
         const batchResults = await Promise.all(
           batch.map(async (channel) => {
             try {
-              await this.syncChannelStats(
+              const outcome = await this.syncChannelStats(
                 channel,
                 channelInfoByTwitchId.get(channel.twitchChannelId) || null
               );
-              return { ok: true as const };
+              return { outcome };
             } catch (error) {
+              lastError = error;
               logger.error("ChannelStatsSync", `同步頻道失敗：${channel.channelName}`, error);
-              return { ok: false as const };
+              return { outcome: "failed" as const };
             }
           })
         );
 
-        result.synced += batchResults.filter((r) => r.ok).length;
-        result.failed += batchResults.filter((r) => !r.ok).length;
+        result.synced += batchResults.filter((r) => r.outcome === "synced").length;
+        result.notFound += batchResults.filter((r) => r.outcome === "notFound").length;
+        result.failed += batchResults.filter((r) => r.outcome === "failed").length;
 
         // P0 Fix: 批次間延遲，避免壓垮資料庫和 API
         if (i + BATCH_SIZE < channels.length) {
@@ -208,16 +237,34 @@ export class ChannelStatsSyncJob {
       // 優化日誌：避免 "failed" 關鍵字導致日誌顯示為紅色
       const summary =
         result.failed > 0
-          ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`
-          : `頻道統計同步完成：成功 ${result.synced} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`;
+          ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、查無 ${result.notFound} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`
+          : `頻道統計同步完成：成功 ${result.synced} 個、查無 ${result.notFound} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`;
 
-      logger.info("ChannelStatsSync", summary);
+      if (result.failed > 0) {
+        logger.warn("ChannelStatsSync", summary);
+      } else {
+        logger.info("ChannelStatsSync", summary);
+      }
 
+      // VU（ERR-2）：業務成敗記 job-status；熔斷器只代表 transient DB
+      // 連線，呼叫方式維持不變。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.synced,
+        failed: result.failed,
+        notFound: result.notFound,
+        error: lastError,
+      });
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
 
       return result;
     } catch (error) {
       logger.error("ChannelStatsSync", "頻道統計同步任務執行失敗", error);
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.synced,
+        failed: result.failed + 1,
+        notFound: result.notFound,
+        error,
+      });
       recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
       throw error;
     } finally {
@@ -249,13 +296,16 @@ export class ChannelStatsSyncJob {
       streamTitle?: string;
       currentGame?: string;
     } | null
-  ): Promise<void> {
+  ): Promise<"synced" | "notFound"> {
     if (!channelInfo) {
+      // VU（ERR-2）：API 故障已在批次層 throw 計 failed；走到這裡的
+      // null 是帳號不存在（刪除/封禁）。不算 synced（以前假成功），
+      // 也不算 failed（否則被 ban 的頻道讓 health 永遠黃燈），另列 notFound。
       logger.warn(
         "ChannelStatsSync",
         `無法取得頻道資訊：ID=${channel.twitchChannelId}（${channel.channelName}）`
       );
-      return;
+      return "notFound";
     }
 
     // 如果頻道名稱有變更，更新資料庫
@@ -312,6 +362,7 @@ export class ChannelStatsSyncJob {
     }
 
     // Session title/category 寫入已收斂至 stream-status/EventSub 權威路徑。
+    return "synced";
   }
 
   /**

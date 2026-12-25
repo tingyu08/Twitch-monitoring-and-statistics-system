@@ -253,7 +253,7 @@ describe("ViewerPrivacyController – clearChannelMessages missing channelId (li
 
     await ctrl.clearChannelMessages(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "channelId 為必填" });
+    expect(res.json).toHaveBeenCalledWith({ error: "channelId 為必填", code: "BAD_REQUEST" });
   });
 });
 
@@ -277,7 +277,7 @@ describe("ViewerPrivacyController – getExportStatus missing jobId (lines 258-2
 
     await ctrl.getExportStatus(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "jobId 為必填" });
+    expect(res.json).toHaveBeenCalledWith({ error: "jobId 為必填", code: "BAD_REQUEST" });
   });
 });
 
@@ -301,7 +301,7 @@ describe("ViewerPrivacyController – downloadExport missing jobId (lines 307-30
 
     await ctrl.downloadExport(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "jobId 為必填" });
+    expect(res.json).toHaveBeenCalledWith({ error: "jobId 為必填", code: "BAD_REQUEST" });
   });
 });
 

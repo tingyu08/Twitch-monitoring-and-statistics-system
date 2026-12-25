@@ -25,6 +25,25 @@ import { getApiRateLimitKey } from "./modules/auth/auth-rate-limit";
 import { env } from "./config/env";
 import { logger } from "./utils/logger";
 import { AppError } from "./utils/errors";
+import { sendError } from "./utils/error-response";
+
+// VU（ERR-3）：Twurple EventSub 在 server 啟動後 10–15 秒才把
+// /api/eventsub 路由掛上 app（server.ts 延遲初始化），排在建構時
+// 註冊的 middleware 之後。JSON body 跳過與 JSON 404 都必須放行
+// 此前綴，否則 webhook 全被攔下。共用同一常數避免兩處漂移。
+const EVENTSUB_PATH_PREFIX = "/api/eventsub";
+
+// VU（ERR-3）：exposed 4xx 的 code 由狀態文字轉 SCREAMING_SNAKE
+//（如 I'm a Teapot → IM_A_TEAPOT）。抽出函式避免 error handler
+// 複雜度超標。
+function errorCodeFromStatusText(statusText: string): string {
+  const code = statusText
+    .toUpperCase()
+    .replace(/['’]/g, "")
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return code || "BAD_REQUEST";
+}
 
 // Rate limiting 設定
 const isDev = process.env.NODE_ENV === "development";
@@ -118,7 +137,7 @@ class App {
     // （舊版 /eventsub/callback 已刪，只需跳過 Twurple 的 /api/eventsub，
     // 否則全域解析器先吃掉 body，Twurple 無法驗簽。）
     this.express.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith("/api/eventsub")) {
+      if (req.path.startsWith(EVENTSUB_PATH_PREFIX)) {
         next();
       } else {
         express.json({ limit: JSON_BODY_LIMIT })(req, res, next);
@@ -182,6 +201,17 @@ class App {
       res.send("Streamer Backend is running!");
     });
 
+    // VU（ERR-3）：JSON 404。以前未知路徑走 Express 預設 HTML 404，
+    // API 客戶端拿到無法解析的內容。/api/eventsub 必須 next() 放行：
+    // Twurple 路由是啟動後才掛上的，排在此 handler 之後（見上方常數）。
+    this.express.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith(EVENTSUB_PATH_PREFIX)) {
+        next();
+        return;
+      }
+      sendError(res, 404, "NOT_FOUND", "Not Found");
+    });
+
     // Global error handler (must be registered last)
     this.express.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
       const error = err instanceof Error ? err : new Error("Unknown error");
@@ -195,25 +225,26 @@ class App {
         type?: unknown;
       };
       if (err instanceof URIError) {
-        return res.status(400).json({ error: "Bad Request" });
+        return sendError(res, 400, "BAD_REQUEST", "Bad Request");
       }
       const rawStatus = errorProps.status ?? errorProps.statusCode;
       const status = typeof rawStatus === "number" ? rawStatus : NaN;
       if (Number.isInteger(status) && status >= 400 && status < 500 && errorProps.expose === true) {
         if (status === 400 && errorProps.type === "entity.parse.failed") {
-          return res.status(400).json({ error: "Invalid JSON" });
+          return sendError(res, 400, "INVALID_JSON", "Invalid JSON");
         }
         if (status === 413) {
-          return res.status(413).json({ error: "Payload too large" });
+          return sendError(res, 413, "PAYLOAD_TOO_LARGE", "Payload too large");
         }
         // 其他 4xx 只回標準狀態文字，不帶 err.message。
-        return res.status(status).json({ error: STATUS_CODES[status] ?? "Bad Request" });
+        const statusText = STATUS_CODES[status] ?? "Bad Request";
+        return sendError(res, status, errorCodeFromStatusText(statusText), statusText);
       }
 
       // AppError 子類是可預期的業務錯誤（isOperational），
       // 若經 next(err) 進到這裡，4xx 應保留原狀態碼與 code，不要變 500。
       if (err instanceof AppError && err.statusCode >= 400 && err.statusCode < 500) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendError(res, err.statusCode, err.code, err.message);
       }
 
       // production log 不記原始 path（含 viewerId/channelId 與
@@ -225,12 +256,13 @@ class App {
       if (process.env.NODE_ENV === "development") {
         return res.status(500).json({
           error: "Internal Server Error",
+          code: "INTERNAL_ERROR",
           message: error.message,
           stack: error.stack,
         });
       }
 
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     });
   }
 }

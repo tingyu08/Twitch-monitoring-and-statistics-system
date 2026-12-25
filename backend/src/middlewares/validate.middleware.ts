@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { ZodError, ZodTypeAny } from "zod";
 
 import { logger } from "../utils/logger";
+import { sendError } from "../utils/error-response";
 
 export interface ValidationTarget {
   body?: ZodTypeAny;
@@ -31,7 +32,7 @@ export const validateRequest =
         if (hasBody) {
           const contentType = (headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
           if (contentType !== "application/json" && !contentType.endsWith("+json")) {
-            return res.status(415).json({ error: "Unsupported Media Type" });
+            return sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported Media Type");
           }
         }
         req.body = await schema.body.parseAsync(req.body ?? {});
@@ -60,20 +61,22 @@ export const validateRequest =
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        return res.status(400).json({
-          error: "Validation Error",
-          details: error.issues.map((err) => ({
+        // VU（ERR-3）：統一 { error, code, details }，一處涵蓋所有驗證端點
+        return sendError(
+          res,
+          400,
+          "VALIDATION_ERROR",
+          "Validation Error",
+          error.issues.map((err) => ({
             path: err.path.join("."),
             message: err.message,
-          })),
-        });
+          }))
+        );
       }
 
       // 其他錯誤（第 6 輪審查 BQ：以前靜默回 500，現在記錄原始錯誤；
       // 回應維持固定訊息，不洩漏細節）
       logger.error("Validation", "請求驗證時發生非預期錯誤", error);
-      return res.status(500).json({
-        error: "Internal Server Error",
-      });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };

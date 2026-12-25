@@ -1872,10 +1872,17 @@ components:
   schemas:
     Error:
       type: object
+      # VU（ERR-3）：統一錯誤格式 { error, code, details? }。
+      # code/details 在全端點遷移完成前為選填（部分舊端點只回 error）。
       properties:
         error:
           type: string
           example: "Unauthorized"
+        code:
+          type: string
+          example: "UNAUTHORIZED"
+        details:
+          description: 選填的結構化補充（陣列或物件）
 
     StreamerInfo:
       type: object

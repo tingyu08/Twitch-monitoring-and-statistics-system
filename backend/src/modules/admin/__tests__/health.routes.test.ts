@@ -61,6 +61,7 @@ import request from "supertest";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { healthRoutes, resetHealthCacheForTests } from "../health.routes";
+import { recordJobRun, resetJobStatusForTests } from "../../../utils/job-status";
 import { prisma } from "../../../db/prisma";
 import { chatListenerManager } from "../../../services/chat-listener-manager";
 import {
@@ -411,13 +412,37 @@ describe("health.routes", () => {
       expect(res.body.status).toBe("error");
     });
 
-    it("returns Unknown error when detailed route throws non-Error", async () => {
+    it("does not leak error message when detailed route throws (VU ERR-3)", async () => {
       (chatListenerManager.getStats as jest.Mock).mockImplementation(() => {
-        throw "boom";
+        throw new Error("db.internal:5432 secret");
       });
       const res = await request(app).get("/api/health/detailed");
       expect(res.status).toBe(500);
-      expect(res.body.error).toBe("Unknown error");
+      expect(res.body.error).toBe("Internal Server Error");
+      expect(res.body.code).toBe("INTERNAL_ERROR");
+      expect(JSON.stringify(res.body)).not.toContain("db.internal");
+    });
+
+    it("includes job status in detailed components (VU ERR-2)", async () => {
+      resetJobStatusForTests();
+      recordJobRun("sync-videos", { succeeded: 0, failed: 3 });
+      const res = await request(app).get("/api/health/detailed");
+      expect(res.status).toBe(200);
+      // job failure 降整體 degraded
+      expect(res.body.status).toBe("degraded");
+      expect(res.body.components.jobs.status).toBe("degraded");
+      const run = res.body.components.jobs.runs.find(
+        (j: { jobName: string }) => j.jobName === "sync-videos"
+      );
+      expect(run.lastOutcome).toBe("failure");
+      expect(run.lastFailed).toBe(3);
+      // 未跑過的 job 顯示 unknown，不假裝 healthy
+      const unknown = res.body.components.jobs.runs.find(
+        (j: { jobName: string }) => j.jobName === "channel-stats-sync"
+      );
+      expect(unknown.lastOutcome).toBe("unknown");
+      expect(Array.isArray(res.body.components.jobs.circuitBreaker)).toBe(true);
+      resetJobStatusForTests();
     });
   });
 

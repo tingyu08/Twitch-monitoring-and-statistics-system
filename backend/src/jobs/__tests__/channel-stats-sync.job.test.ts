@@ -76,6 +76,7 @@ import cron from "node-cron";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { cacheManager } from "../../utils/cache-manager";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -102,6 +103,7 @@ describe("ChannelStatsSyncJob", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     job = new ChannelStatsSyncJob();
     // Default: no active sessions for daily stats
     setupEmptyDailyStats();
@@ -138,7 +140,7 @@ describe("ChannelStatsSyncJob", () => {
       await firstCall;
 
       // Assert
-      expect(secondResult).toEqual({ synced: 0, failed: 0, dailyStatsUpdated: 0 });
+      expect(secondResult).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
     });
   });
 
@@ -146,19 +148,19 @@ describe("ChannelStatsSyncJob", () => {
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(true);
     const result = await job.execute();
 
-    expect(result).toEqual({ synced: 0, failed: 0, dailyStatsUpdated: 0 });
+    expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
   });
 
   // ── Empty channels ────────────────────────────────────────────────────
 
   describe("when no monitored channels exist", () => {
-    it("should return { synced: 0, failed: 0, dailyStatsUpdated: 0 } without calling Twitch API", async () => {
+    it("should return zeros without calling Twitch API", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
 
       const result = await job.execute();
 
-      expect(result).toEqual({ synced: 0, failed: 0, dailyStatsUpdated: 0 });
+      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
       expect(unifiedTwitchService.getChannelInfoByIds).not.toHaveBeenCalled();
     });
   });
@@ -196,28 +198,40 @@ describe("ChannelStatsSyncJob", () => {
 
       const result = await job.execute();
 
-      // syncChannelStats with null channelInfo returns early without throwing
-      expect(result.synced).toBe(1);
+      // VU（ERR-2）：查無帳號不算 synced（以前假成功）也不算 failed，另列 notFound
+      expect(result.synced).toBe(0);
       expect(result.failed).toBe(0);
+      expect(result.notFound).toBe(1);
     });
   });
 
   // ── Failed sync ───────────────────────────────────────────────────────
 
   describe("when syncChannelStats throws", () => {
-    it("should increment failed count and not throw the outer execute", async () => {
+    it("counts whole batch as failed when Twitch API is down and still updates daily stats (VU ERR-2)", async () => {
       const channels = [
         makeChannel({ id: "ch1", channelName: "streamer1", twitchChannelId: "twitch-1" }),
+        makeChannel({ id: "ch2", channelName: "streamer2", twitchChannelId: "twitch-2" }),
       ];
       (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
 
-      // getChannelInfoByIds throws per-batch
+      // Twitch 全掛：getChannelInfoByIds throw（helix 嚴格版）
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockRejectedValue(
         new Error("Twitch API error")
       );
 
-      // When getChannelInfoByIds rejects, the outer try/catch in execute re-throws
-      await expect(job.execute()).rejects.toThrow("Twitch API error");
+      // 一批失敗不中止整輪：整批計 failed、每日統計照跑、不 throw
+      const result = await job.execute();
+      expect(result.synced).toBe(0);
+      expect(result.failed).toBe(2);
+      expect(result.notFound).toBe(0);
+      expect(prisma.streamSession.findMany).toHaveBeenCalled();
+
+      const entry = getJobStatusSnapshot().find((j) => j.jobName === "channel-stats-sync");
+      expect(entry?.lastOutcome).toBe("failure");
+      expect(entry?.lastFailed).toBe(2);
+      // 不存錯誤 message
+      expect(JSON.stringify(entry)).not.toContain("Twitch API error");
     });
 
     it("should increment failed count when individual channel sync throws inside batch", async () => {
@@ -535,7 +549,7 @@ describe("ChannelStatsSyncJob", () => {
       // After error, isRunning should be false so next call can proceed
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
       const result = await job.execute();
-      expect(result).toEqual({ synced: 0, failed: 0, dailyStatsUpdated: 0 });
+      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
     });
   });
 

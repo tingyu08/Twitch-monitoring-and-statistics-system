@@ -920,13 +920,14 @@ describe("TwurpleHelixService", () => {
       expect(result[0].broadcasterId).toBe("1");
     });
 
-    it("returns empty array on snapshots exception", async () => {
-      jest.spyOn(twurpleHelixService, "getUsersByIds").mockRejectedValueOnce(new Error("boom"));
+    it("rethrows on snapshots exception so callers count failure (VU ERR-2)", async () => {
+      jest
+        .spyOn(twurpleHelixService, "getUsersByIdsStrict")
+        .mockRejectedValueOnce(new Error("boom"));
 
-      const result = await twurpleHelixService.getChannelSnapshotsByIds(["1", "2"]);
-
-      expect(result).toEqual([]);
-      expect(logger.error).toHaveBeenCalled();
+      await expect(twurpleHelixService.getChannelSnapshotsByIds(["1", "2"])).rejects.toThrow(
+        "boom"
+      );
     });
   });
 

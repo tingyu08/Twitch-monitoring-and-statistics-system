@@ -640,6 +640,8 @@ export class TwurpleVideoService {
       );
     } catch (error) {
       logger.error("TwitchVideo", `Failed to sync viewer videos for channel ${channelId}`, error);
+      // VU（ERR-2）：往外丟讓 job 統計失敗，不再假成功（同 syncVideos）
+      throw error;
     }
   }
 
@@ -909,6 +911,8 @@ export class TwurpleVideoService {
       );
     } catch (error) {
       logger.error("TwitchVideo", `Failed to sync viewer clips for channel ${channelId}`, error);
+      // VU（ERR-2）：往外丟讓 job 統計失敗，不再假成功（同 syncClips）
+      throw error;
     }
   }
 }

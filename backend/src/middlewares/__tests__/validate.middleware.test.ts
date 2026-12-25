@@ -44,7 +44,11 @@ describe("validateRequest", () => {
     await validateRequest(schema)(req, res, next);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: "Validation Error", details: expect.any(Array) })
+      expect.objectContaining({
+        error: "Validation Error",
+        code: "VALIDATION_ERROR",
+        details: expect.any(Array),
+      })
     );
     expect(next).not.toHaveBeenCalled();
   });
@@ -122,7 +126,10 @@ describe("validateRequest", () => {
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: "Internal Server Error" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Internal Server Error",
+      code: "INTERNAL_ERROR",
+    });
     expect(next).not.toHaveBeenCalled();
     // 第 6 輪審查 BQ：非 ZodError 不再靜默，記錄原始錯誤。
     expect(logger.error).toHaveBeenCalledWith(

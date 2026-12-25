@@ -157,7 +157,10 @@ describe("AuthController", () => {
       await controller.login(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
-      expect(jsonMock).toHaveBeenCalledWith({ message: "Internal Server Error" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Internal Server Error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     it("should create AuthController with default TwitchOAuthClient when no client passed", () => {
@@ -178,7 +181,8 @@ describe("AuthController", () => {
 
       expect(statusMock).toHaveBeenCalledWith(403);
       expect(jsonMock).toHaveBeenCalledWith({
-        message: "Invalid state parameter (CSRF detected)",
+        error: "Invalid state parameter (CSRF detected)",
+        code: "AUTH_STATE_INVALID",
       });
     });
 
@@ -207,7 +211,10 @@ describe("AuthController", () => {
       await controller.twitchCallback(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(400);
-      expect(jsonMock).toHaveBeenCalledWith({ message: "Authorization code missing" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Authorization code missing",
+        code: "AUTH_CODE_MISSING",
+      });
     });
 
     it("should succeed login and set auth cookies, then redirect to dashboard", async () => {
@@ -342,7 +349,10 @@ describe("AuthController", () => {
       await controller.exchange(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(400);
-      expect(jsonMock).toHaveBeenCalledWith({ message: "Authorization code missing" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Authorization code missing",
+        code: "AUTH_CODE_MISSING",
+      });
     });
 
     it("should return 403 when state cookie exists but state param is missing", async () => {
@@ -353,7 +363,8 @@ describe("AuthController", () => {
 
       expect(statusMock).toHaveBeenCalledWith(403);
       expect(jsonMock).toHaveBeenCalledWith({
-        message: "Invalid state parameter (CSRF detected)",
+        error: "Invalid state parameter (CSRF detected)",
+        code: "AUTH_STATE_INVALID",
       });
     });
 
@@ -387,7 +398,10 @@ describe("AuthController", () => {
       await controller.exchange(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(400);
-      expect(jsonMock).toHaveBeenCalledWith({ message: "Invalid redirectUri" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Invalid redirectUri",
+        code: "AUTH_REDIRECT_URI_INVALID",
+      });
     });
 
     it("should pass redirectUri to handleStreamerTwitchCallback when valid", async () => {
@@ -441,7 +455,10 @@ describe("AuthController", () => {
       await controller.exchange(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
-      expect(jsonMock).toHaveBeenCalledWith({ message: "Token exchange failed" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Token exchange failed",
+        code: "AUTH_EXCHANGE_FAILED",
+      });
     });
 
     // 第 6 輪審查 CN：Twitch 回 code 無效/過期/已用不是伺服器錯誤。
@@ -581,7 +598,8 @@ describe("AuthController", () => {
 
       expect(statusMock).toHaveBeenCalledWith(504);
       expect(jsonMock).toHaveBeenCalledWith({
-        message: "Token exchange timeout, please retry",
+        error: "Token exchange timeout, please retry",
+        code: "AUTH_EXCHANGE_TIMEOUT",
       });
     });
 
@@ -658,7 +676,10 @@ describe("AuthController", () => {
       mockReq.cookies = {};
       await controller.refresh(mockReq as Request, mockRes as Response);
       expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Missing refresh token" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Missing refresh token",
+        code: "AUTH_REFRESH_TOKEN_MISSING",
+      });
     });
 
     it("should return 401 when refresh token is invalid", async () => {
@@ -666,7 +687,10 @@ describe("AuthController", () => {
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(null);
       await controller.refresh(mockReq as Request, mockRes as Response);
       expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Invalid refresh token" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Invalid refresh token",
+        code: "AUTH_REFRESH_TOKEN_INVALID",
+      });
     });
 
     it("should return 401 when viewer not found in DB", async () => {
@@ -681,7 +705,10 @@ describe("AuthController", () => {
       await controller.refresh(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "User not found" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "User not found",
+        code: "AUTH_USER_NOT_FOUND",
+      });
     });
 
     it("should return 401 and clear cookies when tokenVersion is mismatched (invalidated token)", async () => {
@@ -707,7 +734,10 @@ describe("AuthController", () => {
         "twitch-1"
       );
       expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Token has been invalidated",
+        code: "AUTH_TOKEN_INVALIDATED",
+      });
       // Cookies should be cleared
       expect(cookieMock).toHaveBeenCalledWith("auth_token", "deleted", expect.any(Object));
       expect(cookieMock).toHaveBeenCalledWith("refresh_token", "deleted", expect.any(Object));
@@ -850,7 +880,10 @@ describe("AuthController", () => {
       await controller.refresh(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Failed to refresh token" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Failed to refresh token",
+        code: "AUTH_REFRESH_FAILED",
+      });
       expect(cookieMock).not.toHaveBeenCalled();
       expect(authLogger.error).toHaveBeenCalledWith(
         "Token Refresh Error",
@@ -872,7 +905,10 @@ describe("AuthController", () => {
       await controller.refresh(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
-      expect(jsonMock).toHaveBeenCalledWith({ error: "Failed to refresh token" });
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Failed to refresh token",
+        code: "AUTH_REFRESH_FAILED",
+      });
       expect(JwtUtils.signAccessToken).not.toHaveBeenCalled();
     });
   });
