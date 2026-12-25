@@ -726,6 +726,14 @@ export class AccountDeletionService {
     // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
     await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId: ctx.viewerId } });
 
+    // WN（ARC-11，方案 C-3）：watch-time 重算待辦同理要刪，否則
+    // 補撈會反覆排已刪帳者的重算（資格檢查會擋下並刪列，但待辦
+    // 本身留著等於保留頻道關聯）。用 raw SQL 免新 model 的 client
+    // 依賴；本 tx 第一條仍是 UPDATE viewers，不影響鎖序 invariant。
+    await tx.$executeRaw(
+      Prisma.sql`DELETE FROM watch_time_recalc_queue WHERE "viewerId" = ${ctx.viewerId}::text`
+    );
+
     // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
     //（檔案在 commit 後才 unlink）。9：tx 內 DELETE …
     // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——

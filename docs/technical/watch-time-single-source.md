@@ -2,6 +2,9 @@
 
 狀態：**方案文件 + 每日唯讀對帳防護**。本階段不做資料模型大改、不改任何寫入
 語意；文末 6 項決策未經使用者拍板前，後續階段不得自行決定。
+（WN 更新：C-1、C-3 已完成，見 §4；C-2 受控入口已存在
+`backend/src/scripts/recompute-lifetime-stats.ts`，§1/§2「無任何入口」
+的敘述已過時。B 階段仍待 §5 決策。）
 
 範圍：觀眾觀看時數（viewer watch time）。`channel_daily_stats.streamSeconds` 與
 `stream_sessions` 是「開台時數」，不在本題。
@@ -81,13 +84,24 @@
 1. **C-1 chat 上修同步**：chat 推算寫入後（不只下修）同 tx 以 SUM(daily)
    重算 lifetime/summary，比照 SX 下修路徑；或改標 dirty 交每日 job
    （二選一，實作時依寫入量評估）。附測試。
+   **已完成（WN）**：下修維持精確覆寫，其餘無條件只升不降同步
+   （`UPDATE ... FROM (SELECT FLOOR(SUM/60)) WHERE col < minutes`），
+   不牴觸 §5-2；足跡當天起含估算值，第一筆心跳取代估算時可能
+   當天下降，屬 §5-1 未決事項。
 2. **C-2 全量重算入口**：為 `runLifetimeStatsUpdate(true)` 加受控入口
    （管理腳本，需明確參數），並在對帳告警持續偏高時手動執行；
    是否自動允許下降屬決策 §5-2，未拍板前維持手動。
+   （入口已存在：`backend/src/scripts/recompute-lifetime-stats.ts`，
+   需 `--confirm-full-recompute` 旗標。）
 3. **C-3 重算佇列持久化**：chat 重算待辦落 DB（或啟動時掃描
    「有訊息、時數 0、source='chat'、已關閉日」補排；UM：須排除
    collectDailyWatchTime=false 等重算資格不符者，其 0 秒列永遠不會被重算，
    不排除會反覆重掃），解不一致 4。
+   **已完成（WN）**：採落 DB（`watch_time_recalc_queue` 表，migration
+   待 VPS 先套用再部署）；flush 交易內 INSERT、重算交易內 DELETE
+   （同持 per-viewer advisory lock，不需 generation guard），記憶體
+   佇列每輪補撈超過 60 秒且 7 天內的待辦；overflow 只延後不遺失，
+   關機沒排完的待辦重啟續跑、不計 dropped。
 4. **B-1 schema 拆欄**：daily 新增 measured/estimated 欄 + 回填 migration
    （依 `source` 分類）；寫入端雙寫，讀取仍用 `watchSeconds`。
 5. **B-2 合併規則上線**：依 §5-1 決策由 measured/estimated 導出

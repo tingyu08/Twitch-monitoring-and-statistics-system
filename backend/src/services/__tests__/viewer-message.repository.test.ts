@@ -103,11 +103,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { id: "channel-1", channelName: "demo" },
     ]);
-    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { messageDedupKey: "k1" },
-      { messageDedupKey: "k2" },
-      { messageDedupKey: "k3" },
-    ]);
+    // WN（ARC-11，方案 C-3）：prisma.$queryRaw 只剩 watch-time 待辦
+    // 補撈在用，預設表裡沒有待辦；個別測試自行覆寫回傳列。
+    (prisma.$queryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args);
+      if (sqlText.includes("watch_time_recalc_queue")) {
+        return [];
+      }
+      return [{ messageDedupKey: "k1" }, { messageDedupKey: "k2" }, { messageDedupKey: "k3" }];
+    });
     txQueryRaw.mockImplementation(async (...args: unknown[]) => {
       const sqlText = JSON.stringify(args);
       if (sqlText.includes("FROM viewers")) {
@@ -185,9 +189,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // 第 2 輪審查 M6：INSERT 移進 tx；第 6 輪 OA 加清除標記查詢，
     // tx.$queryRaw 共 3 次（資格檢查 + 清除標記 + INSERT）。
     // 第 6 輪審查 KT：tx.$executeRaw 含 advisory lock + 3 個 upsert；
-    // UW 後 2 個 viewer 的鎖合併為單一語句，共 4 次。
+    // UW 後 2 個 viewer 的鎖合併為單一語句；WN 加 watch-time 重算
+    // 待辦 INSERT，共 5 次。
     expect(txQueryRaw).toHaveBeenCalledTimes(3);
-    expect(txExecuteRaw).toHaveBeenCalledTimes(4);
+    expect(txExecuteRaw).toHaveBeenCalledTimes(5);
+    const queueInsert = txExecuteRaw.mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .find((text: string) => text.includes("INSERT INTO watch_time_recalc_queue"));
+    expect(queueInsert).toContain("ON CONFLICT DO NOTHING");
 
     expect(webSocketGateway.emitViewerStatsBatch).toHaveBeenCalledWith(
       "v1",
@@ -1329,8 +1338,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 BU：updateViewerWatchTime 吞錯回 false，failed / dropped 要真的算進去
-  it("drainForShutdown counts recalcs that report failure as dropped (BU)", async () => {
+  // 第 6 輪審查 BU：updateViewerWatchTime 吞錯回 false，failed 要真的算進去。
+  // WN（ARC-11，方案 C-3）：待辦已落 DB，關機排水失敗的 target 留在
+  // 表裡重啟補撈，不再計入 dropped（正常部署不該因此 exit 1）。
+  it("drainForShutdown does not count failed recalcs as dropped (BU/WN)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
     (repo as any).enqueueWatchTimeTargets([
@@ -1340,7 +1351,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     const result = await repo.drainForShutdown(5000);
 
-    expect(result).toEqual({ dropped: 1 });
+    expect(result).toEqual({ dropped: 0 });
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
   });
 
@@ -1362,7 +1373,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     const result = await repo.drainForShutdown(5000);
 
-    expect(result).toEqual({ dropped: 3 });
+    // WN：失敗待辦留在 DB 重啟續跑，不計 dropped
+    expect(result).toEqual({ dropped: 0 });
     const calls = (logger.error as jest.Mock).mock.calls.filter(([cat]) => cat === "ViewerMessage");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual([
@@ -1469,6 +1481,99 @@ describe("ViewerMessageRepository flush batch emits", () => {
     (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
   });
 
+  // WN（ARC-11，方案 C-3）：每輪 flush 先補撈 DB 待辦（崩潰遺留），
+  // 已在記憶體的跳過；補撈查詢限 createdAt 超過 debounce 且 7 天內。
+  it("refills persisted watch-time targets from DB before flushing (WN)", async () => {
+    const repo = new ViewerMessageRepository();
+    const date = new Date("2026-02-26T00:00:00.000Z");
+    (repo as any).enqueueWatchTimeTargets([{ viewerId: "v1", channelId: "c", date }]);
+    (prisma.$queryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args);
+      if (sqlText.includes("watch_time_recalc_queue")) {
+        return [
+          { viewerId: "v1", channelId: "c", date: "2026-02-26" },
+          { viewerId: "v2", channelId: "c", date: "2026-02-25" },
+        ];
+      }
+      return [];
+    });
+
+    await (repo as any).flushPendingWatchTimeTargets();
+
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
+    expect(updateViewerWatchTime).toHaveBeenCalledWith(
+      "v2",
+      "c",
+      new Date("2026-02-25T00:00:00.000Z"),
+      { allowOverwrite: true }
+    );
+    const refillSql = (prisma.$queryRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .find((text: string) => text.includes("watch_time_recalc_queue"));
+    expect(refillSql).toContain("createdAt");
+    expect(refillSql).toContain("ORDER BY");
+  });
+
+  // WN：補撈失敗不擋記憶體 target，下一輪再撈（timer 重排）
+  it("keeps flushing memory targets when refill fails and reschedules (WN)", async () => {
+    const repo = new ViewerMessageRepository();
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+    ]);
+    (prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+
+    await (repo as any).flushPendingWatchTimeTargets();
+
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+    expect((repo as any).watchTimeRefillNeeded).toBe(true);
+    expect((repo as any).watchTimeFlushTimer).not.toBeNull();
+    clearTimeout((repo as any).watchTimeFlushTimer);
+    (repo as any).watchTimeFlushTimer = null;
+  });
+
+  // WN：resume 只排 timer，timer 到期補撈並重算遺留待辦
+  it("resumePersistedWatchTimeTargets schedules refill on the debounce timer (WN)", async () => {
+    const repo = new ViewerMessageRepository();
+    (prisma.$queryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+      const sqlText = JSON.stringify(args);
+      if (sqlText.includes("watch_time_recalc_queue")) {
+        return [{ viewerId: "v9", channelId: "c", date: "2026-02-26" }];
+      }
+      return [];
+    });
+
+    repo.resumePersistedWatchTimeTargets();
+    expect(updateViewerWatchTime).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(updateViewerWatchTime).toHaveBeenCalledWith(
+      "v9",
+      "c",
+      new Date("2026-02-26T00:00:00.000Z"),
+      { allowOverwrite: true }
+    );
+  });
+
+  // WN：attempts 超限放棄時刪 DB 待辦，補撈才不會無限重排毒性 target
+  it("deletes persisted target after attempts exhausted (WN)", async () => {
+    const repo = new ViewerMessageRepository();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z"), attempts: 3 },
+    ]);
+
+    await (repo as any).flushPendingWatchTimeTargets();
+    // deletePersistedWatchTimeTarget 是 fire-and-forget，等 microtask
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const deleteSql = (prisma.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .find((text: string) => text.includes("DELETE FROM watch_time_recalc_queue"));
+    expect(deleteSql).toBeDefined();
+    expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+  });
+
   it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
@@ -1504,6 +1609,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
 
     const flush = (repo as any).flushPendingWatchTimeTargets() as Promise<number>;
+    // WN：flush 先 await 補撈查詢才 claim，多等幾個 microtask
+    await Promise.resolve();
+    await Promise.resolve();
     await Promise.resolve();
     expect(active).toBe(4);
     expect((repo as any).watchTimeInFlightCount).toBe(10);
@@ -1913,8 +2021,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(ok).toBe(true);
     // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime），
-    // 加上第 6 輪審查 KT 的 1 個 viewer advisory lock。
-    expect(txExecuteRaw).toHaveBeenCalledTimes(4);
+    // 加上第 6 輪審查 KT 的 1 個 viewer advisory lock 與 WN 的
+    // watch-time 重算待辦 INSERT。
+    expect(txExecuteRaw).toHaveBeenCalledTimes(5);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:vf1");
   });
 

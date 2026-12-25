@@ -420,7 +420,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 95, summary: 95 });
     });
 
-    it("上修：daily 更新為新推算值", async () => {
+    it("上修：daily 更新為新推算值，lifetime/summary 同步只升（WN C-1）", async () => {
       await insertMessage("watch-msg-4", 12, 0);
       const ok = await updateViewerWatchTime(WATCH_VIEWER, WATCH_CHANNEL, day, {
         allowOverwrite: true,
@@ -428,6 +428,8 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(ok).toBe(true);
       // 多一段 11:55-12:10 = 900 秒
       expect((await dailyWatch()).watchSeconds).toBe(3000);
+      // WN：上修同 tx 同步，不等每日 job。(3000 + 3600) / 60 = 110
+      expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 110, summary: 110 });
     });
 
     it("extension 實測列不被訊息推算覆寫", async () => {
@@ -443,7 +445,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await dailyWatch()).toEqual({ watchSeconds: 5000, source: "extension" });
     });
 
-    it("清除標記當天走 GREATEST：推算較低也不下修，lifetime 不同步", async () => {
+    it("清除標記當天走 GREATEST：推算較低也不下修，lifetime 只升同步（WN C-1）", async () => {
       await pg.exec(
         `UPDATE viewer_channel_daily_stats SET source = 'message', "watchSeconds" = 7200
         WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,
@@ -461,7 +463,10 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       });
       expect(ok).toBe(true);
       expect((await dailyWatch()).watchSeconds).toBe(7200);
-      expect(await lifetimeAndSummaryMinutes()).toEqual(before);
+      // WN：清除標記日不精確覆寫，但只升同步讓 lifetime 跟上 daily
+      // 保留值。before 為 110，(7200 + 3600) / 60 = 180。
+      expect(before).toEqual({ lifetime: 110, summary: 110 });
+      expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 180, summary: 180 });
     });
 
     // WH（PERF-8）：window function 分段的真 SQL 語意。密集留言（每 9 分鐘

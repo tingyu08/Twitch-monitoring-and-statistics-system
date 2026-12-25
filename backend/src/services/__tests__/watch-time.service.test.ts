@@ -187,7 +187,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   // VE（#679）：下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
   // 非 extension 且新秒數較小時，lifetime 與摘要都要以 daily 總和重算；
-  // 有清除標記時不得下修（GREATEST 保留）。
+  // 有清除標記時不得下修（GREATEST 保留），WN 起改為只升不降同步。
   it("syncs lifetime and summary down when recalculation lowers daily (VE)", async () => {
     const setupDownward = async (clearMarker: boolean) => {
       const txMock = setupTxMock();
@@ -220,9 +220,66 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).toContain("FLOOR(SUM(");
     expect(sqlText).toContain("/ 60)::integer FROM viewer_channel_daily_stats");
 
+    // WN（ARC-11，方案 C-1）：清除標記時不精確覆寫下修，但做只升
+    // 不降同步（col < minutes 才寫），讓 lifetime 跟上 daily 保留值。
     const clearSqlText = await setupDownward(true);
-    expect(clearSqlText).not.toContain("viewer_channel_lifetime_stats");
-    expect(clearSqlText).not.toContain("viewer_channel_summary");
+    expect(clearSqlText).toContain("viewer_channel_lifetime_stats");
+    expect(clearSqlText).toContain("viewer_channel_summary");
+    expect(clearSqlText).toContain("< e.minutes");
+    expect(clearSqlText).not.toContain("= COALESCE((");
+  });
+
+  // WN（ARC-11，方案 C-1/C-3）：上修（與 prevDaily 不存在）同 tx
+  // 只升同步 lifetime/summary，不等每日 job；重算待辦同 tx 刪除。
+  it("syncs lifetime and summary up on upward recalculation and deletes queue row (WN)", async () => {
+    const setupUpward = async (prevWatchSeconds: number | null) => {
+      const txMock = setupTxMock();
+      if (prevWatchSeconds !== null) {
+        txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+          watchSeconds: prevWatchSeconds,
+          source: "message",
+        });
+      }
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        {
+          startedAt: new Date("2026-02-26T09:00:00.000Z"),
+          endedAt: new Date("2026-02-26T12:00:00.000Z"),
+        },
+      ]);
+      mockMessageSegments([
+        new Date("2026-02-26T10:00:00.000Z"),
+        new Date("2026-02-26T10:10:00.000Z"),
+      ]);
+      await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+      return (txMock.$executeRaw as jest.Mock).mock.calls
+        .map((args: unknown[]) => JSON.stringify(args))
+        .join(" ");
+    };
+
+    for (const prev of [60, null]) {
+      const sqlText = await setupUpward(prev);
+      // 只升同步：兩表都以 daily 總和為準、col < minutes 才寫
+      expect(sqlText).toContain("UPDATE viewer_channel_lifetime_stats t");
+      expect(sqlText).toContain("UPDATE viewer_channel_summary t");
+      expect(sqlText).toContain("FLOOR(SUM(");
+      expect(sqlText).toContain("< e.minutes");
+      expect(sqlText).not.toContain("= COALESCE((");
+      // C-3：待辦同 tx 刪除
+      expect(sqlText).toContain("DELETE FROM watch_time_recalc_queue");
+    }
+  });
+
+  // WN（C-3）：不合資格提早 return 前也要刪待辦，否則補撈無限重排
+  it("deletes queue row even when viewer is ineligible (WN)", async () => {
+    const txMock = setupTxMock(false);
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).resolves.toBe(true);
+    const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .join(" ");
+    expect(sqlText).toContain("DELETE FROM watch_time_recalc_queue");
+    expect(sqlText).not.toContain("INSERT INTO viewer_channel_daily_stats");
   });
 
   // UO：同日第二場 session 尚未建立（stream-status 每 5 分鐘）但

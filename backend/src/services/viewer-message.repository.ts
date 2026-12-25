@@ -68,17 +68,20 @@ const VIEWER_LOOKUP_BATCH_TIMEOUT_MS = 10_000;
 // 所以這就是同一 target 的最小重算間隔），讀取量約降為 1/12；代價是觀看時數
 // 最多晚約 1 分鐘更新，而這個值本身就以分鐘為粒度、儀表板也不是秒級刷新。
 // 關機 drainForShutdown 會直接 flush pending targets、不等
-// timer，但仍受關機期限限制——期限內沒算完的 target 會被丟棄並計入 dropped（
-// 訊息本身已落地，只是該觀眾當天的觀看時數要等下一則訊息才會再重算）。60 秒內
-// 累積的 target 變多，所以 flush 改為限並行（WATCH_TIME_RECALC_CONCURRENCY）。
+// timer，但仍受關機期限限制。WN（ARC-11，方案 C-3）：target 同時落 DB
+// 待辦表 watch_time_recalc_queue（flush 交易內 INSERT、重算交易內
+// DELETE），期限內沒算完的不再丟棄、重啟後補撈續跑，也不計入 dropped。
+// 60 秒內累積的 target 變多，所以 flush 改為限並行
+//（WATCH_TIME_RECALC_CONCURRENCY）。
 const WATCH_TIME_RECALC_DEBOUNCE_MS = 60_000;
 // 每個 target 是 2 次讀 + 1 個小 transaction；4 條並行在預設連線池內，
 // 不會把聊天批次寫入的連線吃光，又能讓關機排水快約 4 倍。
 const WATCH_TIME_RECALC_CONCURRENCY = 4;
 // 同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
 // flush 結束才排下一輪），但 pending 佇列本身（不同 viewer×channel×日）沒有上限；
-// 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了丟最舊的 target——
-// 訊息已落地，被丟的配對下一則訊息就會重新入列重算，只是時數晚一點更新。
+// 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了把最舊的
+// target 移出記憶體——WN 起待辦在 DB 表裡，移出只是延後，之後補撈
+// 回來重算，不再遺失（最需要持久化的暴增時刻不能反而刪 DB 列）。
 const DEFAULT_WATCH_TIME_PENDING_MAX = 5000;
 export const WATCH_TIME_PENDING_MAX = (() => {
   const parsed = Number.parseInt(
@@ -87,6 +90,15 @@ export const WATCH_TIME_PENDING_MAX = (() => {
   );
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_WATCH_TIME_PENDING_MAX;
 })();
+// WN（ARC-11，方案 C-3）：補撈只取建立已超過 debounce 窗口的待辦——
+// 新待辦已由 post-commit enqueue 進記憶體，撈回來只是重複；超過窗口
+// 還在表裡的才是崩潰遺留、overflow 延後或 commit 成功但連線斷掉、
+// 重排批次被去重擋下而沒進記憶體的待辦。
+const WATCH_TIME_QUEUE_REFILL_MIN_AGE_MS = WATCH_TIME_RECALC_DEBOUNCE_MS;
+// 待辦只載入 7 天內（date >= 今天 UTC - 6 天）：清除標記 7 天後被
+// data-retention 清掉，更舊的待辦重算時沒有 GREATEST 保護，會把
+// 保留的時數往下覆寫。過期列由 data-retention 一併清理。
+const WATCH_TIME_QUEUE_MAX_AGE_DAYS = 6;
 const MESSAGE_DEDUP_TTL_MS = Number.parseInt(
   process.env.VIEWER_MESSAGE_DEDUP_TTL_MS || String(15 * 60 * 1000),
   10
@@ -383,7 +395,10 @@ export class ViewerMessageRepository {
   private lastUnauthorizedViewerLogAt = 0;
   private watchTimeFlushTimer: NodeJS.Timeout | null = null;
   private pendingWatchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
-  // pending 佇列滿時丟最舊的節流 WARN 計數。
+  // WN：DB 待辦表可能還有沒撈進記憶體的列（補撈撈滿一頁或補撈失敗），
+  // 本輪 flush 結束後要再排下一輪補撈，不能只看 pending 是否為空。
+  private watchTimeRefillNeeded = false;
+  // pending 佇列滿時延後最舊的節流 WARN 計數。
   private watchTimePendingDropCount = 0;
   private lastWatchTimePendingWarnAt = 0;
   private recentMessageFingerprints = new Map<string, number>();
@@ -502,26 +517,108 @@ export class ViewerMessageRepository {
     this.watchTimeFlushTimer.unref?.();
   }
 
+  /**
+   * WN（ARC-11，方案 C-3）：啟動時呼叫，只排 timer 不碰 DB——timer
+   * 到期的 flush 會先補撈 DB 待辦表裡崩潰/部署遺留的 target 再重算。
+   * 由 server.ts 啟動流程呼叫，避免 constructor 副作用影響測試。
+   */
+  resumePersistedWatchTimeTargets(): void {
+    this.watchTimeRefillNeeded = true;
+    this.scheduleWatchTimeFlush();
+  }
+
+  // WN：從 DB 待辦表補撈不在記憶體的舊 target（崩潰遺留、overflow
+  // 延後、commit 成功但連線斷掉沒進記憶體者）。補撈不能只在啟動做，
+  // 每輪 flush 前都撈。撈滿一頁或撈失敗時標記 watchTimeRefillNeeded，
+  // 本輪結束再排下一輪。待辦表穩態只有最近一輪的 target，全表掃描
+  // 成本低，不另建索引。
+  private async refillWatchTimeTargetsFromDb(): Promise<void> {
+    const room = WATCH_TIME_PENDING_MAX - this.pendingWatchTimeTargets.size;
+    if (room <= 0) {
+      this.watchTimeRefillNeeded = true;
+      return;
+    }
+    const now = new Date();
+    const createdBefore = new Date(now.getTime() - WATCH_TIME_QUEUE_REFILL_MIN_AGE_MS);
+    const minDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    minDate.setUTCDate(minDate.getUTCDate() - WATCH_TIME_QUEUE_MAX_AGE_DAYS);
+    try {
+      const rows = await prisma.$queryRaw<
+        Array<{ viewerId: string; channelId: string; date: string }>
+      >(Prisma.sql`
+        SELECT "viewerId", "channelId", date::text AS date
+        FROM watch_time_recalc_queue
+        WHERE "createdAt" < ${createdBefore}::timestamptz
+          AND date >= ${minDate.toISOString().slice(0, 10)}::date
+        ORDER BY "createdAt" ASC
+        LIMIT ${room}::integer
+      `);
+      let added = 0;
+      for (const row of rows) {
+        const date = new Date(`${row.date}T00:00:00.000Z`);
+        const key = `${row.viewerId}:${row.channelId}:${date.getTime()}`;
+        if (!this.pendingWatchTimeTargets.has(key)) {
+          this.pendingWatchTimeTargets.set(key, {
+            viewerId: row.viewerId,
+            channelId: row.channelId,
+            date,
+          });
+          added += 1;
+        }
+      }
+      this.watchTimeRefillNeeded = rows.length >= room;
+      if (added > 0) {
+        logger.info("ViewerMessage", `Watch-time 待辦補撈 ${added} 筆（DB 持久化佇列）`);
+      }
+    } catch (error) {
+      this.watchTimeRefillNeeded = true;
+      logger.warn("ViewerMessage", "Watch-time 待辦補撈失敗，下一輪再試", error);
+    }
+  }
+
+  // WN：重算次數超限放棄時盡力刪 DB 待辦，否則補撈會無限重排毒性
+  // target。刪除失敗（DB 斷線）就留著重啟續跑；刪完再查一次 pending，
+  // 期間有新訊息 enqueue 的話把待辦補回去（殘餘競態窗口極小：新訊息
+  // 的 flush INSERT 在 delete 之後時本來就會留下新列）。
+  private async deletePersistedWatchTimeTarget(
+    target: WatchTimeRecalculationTarget
+  ): Promise<void> {
+    const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
+    try {
+      await prisma.$executeRaw(Prisma.sql`
+        DELETE FROM watch_time_recalc_queue
+        WHERE "viewerId" = ${target.viewerId}::text
+          AND "channelId" = ${target.channelId}::text
+          AND date = ${target.date.toISOString().slice(0, 10)}::date
+      `);
+      if (this.pendingWatchTimeTargets.has(key)) {
+        await prisma.$executeRaw(Prisma.sql`
+          INSERT INTO watch_time_recalc_queue ("viewerId", "channelId", date)
+          VALUES (${target.viewerId}::text, ${target.channelId}::text, ${target.date
+            .toISOString()
+            .slice(0, 10)}::date)
+          ON CONFLICT DO NOTHING
+        `);
+      }
+    } catch (error) {
+      logger.warn("ViewerMessage", "Watch-time 待辦刪除失敗，留待重啟續跑", error);
+    }
+  }
+
   private flushPendingWatchTimeTargets(): Promise<number> {
     if (this.watchTimeFlushPromise) {
       return this.watchTimeFlushPromise;
     }
-    if (this.pendingWatchTimeTargets.size === 0) {
-      return Promise.resolve(0);
-    }
-
-    const targets = Array.from(this.pendingWatchTimeTargets.values());
-    this.pendingWatchTimeTargets.clear();
-    this.watchTimeInFlightCount = targets.length;
 
     let promise!: Promise<number>;
     promise = (async (): Promise<number> => {
       let failed = 0;
       let nextIndex = 0;
       const thrownErrorCodes: string[] = [];
+      let targets: WatchTimeRecalculationTarget[] = [];
       // - updateViewerWatchTime 會吞錯，改看回傳值才是真實的 failed 計數。
-      // - 限並行排水（WATCH_TIME_RECALC_CONCURRENCY），減少關機期限內丟掉的 target；
-      //   watchTimeInFlightCount 逐筆遞減，逾時時 dropped 只算真的沒做完的。
+      // - 限並行排水（WATCH_TIME_RECALC_CONCURRENCY）；
+      //   watchTimeInFlightCount 逐筆遞減，關機逾時時算延後筆數。
       // - 訊息批次 commit 時就失效過 viewer tag，但觀看時數最多 60 秒後才重算，
       //   中間被重新填入的快取會帶舊時數；重算成功後再失效一次。
       const worker = async (): Promise<void> => {
@@ -555,17 +652,32 @@ export class ViewerMessageRepository {
               ? (target.transientAttempts ?? 0) + 1
               : target.transientAttempts;
             const withinLimit = transientFailure ? (transientAttempts ?? 0) <= 30 : attempts <= 3;
+            const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
             if (withinLimit && !this.shuttingDown) {
-              const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
               if (!this.pendingWatchTimeTargets.has(key)) {
                 this.pendingWatchTimeTargets.set(key, { ...target, attempts, transientAttempts });
               }
+            } else if (!withinLimit && !this.pendingWatchTimeTargets.has(key)) {
+              // WN：attempts 只留記憶體（暫時性失敗通常是 DB 不可用，
+              // 持久化計數的 UPDATE 也會失敗；超限刪列後下一則訊息重建
+              // 計數照樣歸零）。超限放棄且沒有更新的 pending 時盡力刪
+              // DB 待辦；關機中 withinLimit 的失敗不刪，留待重啟續跑。
+              void this.deletePersistedWatchTimeTarget(target);
             }
           }
           this.watchTimeInFlightCount = Math.max(0, this.watchTimeInFlightCount - 1);
         }
       };
       try {
+        // WN：每輪先補撈 DB 待辦再 claim 記憶體佇列。關機中不補撈
+        //（drain 只排記憶體，沒排完的待辦留在 DB 重啟續跑）；補撈
+        // await 期間開始關機時，撈進來的 target 由本輪或 drain 處理。
+        if (!this.shuttingDown) {
+          await this.refillWatchTimeTargetsFromDb();
+        }
+        targets = Array.from(this.pendingWatchTimeTargets.values());
+        this.pendingWatchTimeTargets.clear();
+        this.watchTimeInFlightCount = targets.length;
         const workerCount = Math.min(WATCH_TIME_RECALC_CONCURRENCY, targets.length);
         await Promise.all(Array.from({ length: workerCount }, () => worker()));
         if (thrownErrorCodes.length > 0) {
@@ -587,7 +699,10 @@ export class ViewerMessageRepository {
         if (this.watchTimeFlushPromise === promise) {
           this.watchTimeFlushPromise = null;
         }
-        if (!this.shuttingDown && this.pendingWatchTimeTargets.size > 0) {
+        if (
+          !this.shuttingDown &&
+          (this.pendingWatchTimeTargets.size > 0 || this.watchTimeRefillNeeded)
+        ) {
           this.scheduleWatchTimeFlush();
         }
       }
@@ -618,7 +733,7 @@ export class ViewerMessageRepository {
     if (now - this.lastWatchTimePendingWarnAt >= BUFFER_OVERFLOW_WARN_INTERVAL_MS) {
       logger.warn(
         "ViewerMessage",
-        `Watch-time 重算佇列已達上限 ${WATCH_TIME_PENDING_MAX}：最近 ${BUFFER_OVERFLOW_WARN_INTERVAL_MS / 1000} 秒內丟棄了 ${this.watchTimePendingDropCount} 筆最舊 target`
+        `Watch-time 重算佇列已達上限 ${WATCH_TIME_PENDING_MAX}：最近 ${BUFFER_OVERFLOW_WARN_INTERVAL_MS / 1000} 秒內延後了 ${this.watchTimePendingDropCount} 筆最舊 target（待辦在 DB，之後補撈）`
       );
       this.lastWatchTimePendingWarnAt = now;
       this.watchTimePendingDropCount = 0;
@@ -1120,8 +1235,10 @@ export class ViewerMessageRepository {
     this.messageBuffer = [];
     this.retryBuffer = [];
 
-    // 訊息 flush 會產生 watch-time targets，必須在訊息
-    // drain 後再排乾；debounce timer 是 unref，不處理會在關機時直接遺失。
+    // 訊息 flush 會產生 watch-time targets，訊息 drain 後在期限內
+    // 盡量排乾。WN：target 已落 DB 待辦表，沒排完/失敗的留在表裡
+    // 重啟補撈續跑，不再計入 dropped（正常部署不該因此 exit 1），
+    // 只記延後筆數。
     while (
       Date.now() < deadline &&
       (this.pendingWatchTimeTargets.size > 0 || this.watchTimeFlushPromise)
@@ -1134,14 +1251,17 @@ export class ViewerMessageRepository {
           setTimeout(() => resolve({ timedOut: true }), remainingMs)
         ),
       ]);
-      if ("failed" in result) {
-        dropped += result.failed;
-      } else {
+      if (!("failed" in result)) {
         break;
       }
     }
-    if (this.pendingWatchTimeTargets.size > 0 || this.watchTimeFlushPromise) {
-      dropped += this.pendingWatchTimeTargets.size + this.watchTimeInFlightCount;
+    const deferredWatchTimeTargets =
+      this.pendingWatchTimeTargets.size + this.watchTimeInFlightCount;
+    if (deferredWatchTimeTargets > 0) {
+      logger.info(
+        "ViewerMessage",
+        `關機排水：${deferredWatchTimeTargets} 筆 watch-time 重算待辦延後至重啟後補撈`
+      );
       this.pendingWatchTimeTargets.clear();
     }
 
@@ -1432,6 +1552,29 @@ export class ViewerMessageRepository {
       (a, b) => a.viewerId.localeCompare(b.viewerId) || a.channelId.localeCompare(b.channelId)
     );
     await this.upsertLifetimeStats(tx, lifetimeRows);
+
+    // WN（ARC-11，方案 C-3）：重算待辦與訊息同 tx 落 DB，崩潰/部署
+    // 不遺失。ON CONFLICT DO NOTHING：已有待辦時不更新 createdAt，
+    // 補撈的年齡判斷才成立；重算 tx 刪除待辦與本 INSERT 同持
+    // per-viewer advisory lock 序列化，不需 generation guard。
+    // 排序與其他 upsert 一致，避免鎖序死結。date 以 UTC 字串 ::date
+    // 傳入，不依賴 session TimeZone。持久化失敗不降級：tx 內一條
+    // 語句失敗整個交易作廢，整批依既有路徑重排（缺表時靠 deploy
+    // 入口的 migration 檢查擋下，見 migration 檔頭）。
+    const queueRows = Array.from(watchTimeTargets.values()).sort(byViewerChannelDate);
+    if (queueRows.length > 0) {
+      const queueValues = queueRows.map(
+        (target) =>
+          Prisma.sql`(${target.viewerId}::text, ${target.channelId}::text, ${target.date
+            .toISOString()
+            .slice(0, 10)}::date)`
+      );
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO watch_time_recalc_queue ("viewerId", "channelId", date)
+        VALUES ${Prisma.join(queueValues)}
+        ON CONFLICT DO NOTHING
+      `);
+    }
 
     return {
       persistedBatch,

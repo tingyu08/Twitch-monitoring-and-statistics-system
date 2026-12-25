@@ -180,6 +180,10 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
         return;
       }
 
+      // WN（ARC-11，方案 C-3）：排程補撈 DB 裡崩潰/部署遺留的
+      // watch-time 重算待辦（只排 timer，flush 時才查 DB）。
+      viewerMessageRepository.resumePersistedWatchTimeTargets();
+
       // 0.1 啟動後預熱活躍觀眾快取，降低首批請求延遲
       scheduleStartupTimeout(
         async () => {

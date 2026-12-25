@@ -33,6 +33,7 @@ const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: 
 const mockMemoryIsOverLimit = jest.fn();
 const mockMemoryStart = jest.fn();
 const mockDrainMessages = jest.fn();
+const mockResumeWatchTimeTargets = jest.fn();
 const mockRevenueQueueShutdown = jest.fn();
 const mockDataExportQueueShutdown = jest.fn();
 const mockDrainHeartbeats = jest.fn();
@@ -95,6 +96,8 @@ jest.mock("../utils/memory-monitor", () => ({
 jest.mock("../services/viewer-message.repository", () => ({
   viewerMessageRepository: {
     drainForShutdown: (...args: unknown[]) => mockDrainMessages(...args),
+    // WN（ARC-11，方案 C-3）：啟動補撈 watch-time 重算待辦
+    resumePersistedWatchTimeTargets: (...args: unknown[]) => mockResumeWatchTimeTargets(...args),
   },
 }));
 jest.mock("../utils/revenue-sync-queue", () => ({

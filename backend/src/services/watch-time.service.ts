@@ -255,6 +255,20 @@ export async function updateViewerWatchTime(
           )
         FOR SHARE
       `);
+        // WN（ARC-11，方案 C-3）：重算待辦在同 tx 刪除。位置關鍵：
+        // 必須在 FOR SHARE 之後（刪帳 tx 先 UPDATE viewers 再刪待辦，
+        // 放前面會互等死鎖），且在所有提早 return 之前（不合資格、
+        // extension 日、無訊息都不會再重算，留著會被補撈無限重排）。
+        // flush 與重算同持 per-viewer advisory lock 序列化：重算取得
+        // 鎖之前 commit 的訊息一定被本次讀到，之後的 flush 會再 INSERT
+        // 新待辦，所以不需要 generation guard；tx rollback 時待辦保留。
+        // date 以 UTC 字串 ::date 傳入，不依賴 session TimeZone。
+        await tx.$executeRaw(Prisma.sql`
+        DELETE FROM watch_time_recalc_queue
+        WHERE "viewerId" = ${viewerId}::text
+          AND "channelId" = ${channelId}::text
+          AND date = ${dayStart.toISOString().slice(0, 10)}::date
+      `);
         if (eligible.length === 0) return;
 
         // 當日列已是 extension 實測時，下方 upsert 的
@@ -414,19 +428,48 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
-        // 訊息路徑下修 daily 時同步下修 lifetime 與摘要
-        // prevDaily 為 extension 已在上方提早 return，不必再查 source
-        if (!clearMarker && prevDaily && totalWatchSecondsRounded < prevDaily.watchSeconds) {
-          for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
-            const col = table.endsWith("lifetime_stats")
-              ? "totalWatchTimeMinutes"
-              : "totalWatchMin";
+        // 訊息路徑同步 lifetime 與摘要（prevDaily 為 extension 已在
+        // 上方提早 return，不必再查 source）：
+        // - 下修（SX）：無清除標記且新秒數較低時，以 daily 總和精確
+        //   覆寫，lifetime/summary 跟著降。
+        // - 其餘（WN，ARC-11 方案 C-1）：無條件只升不降同步。以前上修
+        //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
+        //   （三者 GREATEST）差約一天。只升不降不牴觸 UL 決策 §5-2
+        //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
+        //   時，順帶治癒既有落後（如清除流程刪掉 lifetime 列、flush
+        //   以 0 分重建後，清除標記日走 GREATEST 不算上修的情境）。
+        //   col < minutes 條件讓無變化時不寫入；列不存在時 UPDATE
+        //   0 列不建列（建列是 flush/follow-sync 的事）。足跡當天起
+        //   含估算值，第一筆心跳取代估算時可能當天下降，屬決策 §5-1。
+        const isDownwardRevision =
+          !clearMarker && prevDaily && totalWatchSecondsRounded < prevDaily.watchSeconds;
+        for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
+          const isLifetime = table.endsWith("lifetime_stats");
+          const col = isLifetime ? "totalWatchTimeMinutes" : "totalWatchMin";
+          if (isDownwardRevision) {
             await tx.$executeRaw(Prisma.sql`
             UPDATE ${Prisma.raw(table)} SET ${Prisma.raw(`"${col}"`)} = COALESCE((
               SELECT FLOOR(SUM("watchSeconds") / 60)::integer FROM viewer_channel_daily_stats
               WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
             ), 0)
             WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+          `);
+          } else {
+            // lifetime 一併更新 updatedAt（同心跳路徑），summary 不動。
+            const touchUpdatedAt = isLifetime
+              ? Prisma.sql`, "updatedAt" = CURRENT_TIMESTAMP`
+              : Prisma.empty;
+            await tx.$executeRaw(Prisma.sql`
+            UPDATE ${Prisma.raw(table)} t
+            SET ${Prisma.raw(`"${col}"`)} = e.minutes${touchUpdatedAt}
+            FROM (
+              SELECT FLOOR(SUM("watchSeconds") / 60)::integer AS minutes
+              FROM viewer_channel_daily_stats
+              WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+            ) e
+            WHERE t."viewerId" = ${viewerId}::text
+              AND t."channelId" = ${channelId}::text
+              AND t.${Prisma.raw(`"${col}"`)} < e.minutes
           `);
           }
         }

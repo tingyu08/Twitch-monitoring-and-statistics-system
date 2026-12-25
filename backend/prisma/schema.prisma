@@ -60,6 +60,7 @@ model Viewer {
   privacyConsent  ViewerPrivacyConsent?
   messageClearMarkers ViewerMessageClearMarker[]
   refreshTokenFamilies RefreshTokenFamily[]
+  watchTimeRecalcQueue WatchTimeRecalcQueue[]
   deletionRequest DeletionRequest?
   exportJobs      ExportJob[]
 
@@ -128,6 +129,7 @@ model Channel {
   viewerLifetimeStats      ViewerChannelLifetimeStats[]
   extensionHeartbeatDedups ExtensionHeartbeatDedup[]
   viewerChannelSummaries   ViewerChannelSummary[]
+  watchTimeRecalcQueue     WatchTimeRecalcQueue[]
   channelHourlyStats       ChannelHourlyStat[]
   viewerDashboardLayouts   ViewerDashboardLayout[]
   userFollows              UserFollow[] // Story 3.6: 追蹤此頻道的用戶
@@ -218,6 +220,25 @@ model ViewerChannelDailyStat {
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
   @@index([date]) // 第 4 輪審查 Z：lifetime stale 檢查以 date 查特定日
   @@map("viewer_channel_daily_stats")
+}
+
+// 第 6 輪審查 WN（ARC-11，方案 C-3）：chat 觀看時數重算待辦落 DB。
+// 以前待辦只在 viewer-message.repository 的記憶體佇列，部署/崩潰即遺失，
+// 當天停在 0 秒或舊估算。訊息 flush 交易內 INSERT 待辦（ON CONFLICT
+// DO NOTHING）、重算交易內 DELETE（兩邊同持 per-viewer advisory lock
+// 序列化，不需 generation guard）；記憶體佇列仍負責 debounce 與限並行，
+// 每輪先從本表補撈不在記憶體的舊待辦。只載入 7 天內的 date：清除標記
+// 7 天後被清掉，更舊的待辦重算會把 GREATEST 保留的時數往下覆寫。
+model WatchTimeRecalcQueue {
+  viewerId  String
+  channelId String
+  date      DateTime @db.Date // UTC 日（daily 以 UTC 日切分）
+  createdAt DateTime @default(now()) @db.Timestamptz
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  viewer    Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@id([viewerId, channelId, date])
+  @@map("watch_time_recalc_queue")
 }
 
 model ViewerChannelMessage {

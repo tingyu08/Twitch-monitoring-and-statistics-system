@@ -106,6 +106,10 @@ function mockExecuteRaw(downsampleResults: Array<number | Error>, messageDeleted
     if (query.text.includes("refresh_token_families")) {
       return 0;
     }
+    // WN（ARC-11）：watch-time 重算待辦過期清理，同上
+    if (query.text.includes("watch_time_recalc_queue")) {
+      return 0;
+    }
     const next = queue.shift() ?? 0;
     if (next instanceof Error) {
       throw next;

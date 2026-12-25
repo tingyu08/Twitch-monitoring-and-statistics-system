@@ -290,6 +290,20 @@ export class DataRetentionJob {
           where: { clearedAt: { lt: sevenDaysAgo } },
         });
         logger.info("DataRetention", `清理了 ${deleted.count} 筆過期清除標記`);
+
+        // WN（ARC-11，方案 C-3）：watch-time 重算待辦超過 7 天界線
+        // 一併清理。補撈只載入 date >= 今天(UTC)-6 天的列（更舊的
+        // 重算沒有清除標記 GREATEST 保護），過期列不刪會永久留存。
+        const now = new Date();
+        const minDate = new Date(
+          Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+        );
+        minDate.setUTCDate(minDate.getUTCDate() - 6);
+        const deletedQueue = await prisma.$executeRaw(Prisma.sql`
+          DELETE FROM watch_time_recalc_queue
+          WHERE date < ${minDate.toISOString().slice(0, 10)}::date
+        `);
+        logger.info("DataRetention", `清理了 ${deletedQueue} 筆過期 watch-time 重算待辦`);
       });
 
       // WF（SEC-2）：refresh family 過期清理。不再回來登入的人
