@@ -36,12 +36,13 @@ export interface ViewerMessageStatsResult {
   }>;
 }
 
-export async function getViewerMessageStats(
-  viewerId: string,
-  channelId: string,
+// 第 6 輪審查 WZ：日期範圍正規化自 getViewerMessageStats 抽出（純搬移，
+// fallback/截斷/floor-ceil 順序不變；now 留在 helper 內，endDate 原地
+// setTime 不會改到呼叫端物件）。
+function resolveMessageStatsRange(
   startDateStr?: string,
   endDateStr?: string
-): Promise<ViewerMessageStatsResult> {
+): { startDate: Date; endDate: Date } {
   const now = new Date();
   // 第 6 輪審查 EX：內部呼叫端（channel-detail）傳完整 ISO datetime，
   // 不能在 service 層只收純日期；但年份超出支援範圍的值要 fallback，
@@ -91,6 +92,16 @@ export async function getViewerMessageStats(
   if (startDate > endDate) {
     startDate = new Date(endDate.getTime());
   }
+  return { startDate, endDate };
+}
+
+export async function getViewerMessageStats(
+  viewerId: string,
+  channelId: string,
+  startDateStr?: string,
+  endDateStr?: string
+): Promise<ViewerMessageStatsResult> {
+  const { startDate, endDate } = resolveMessageStatsRange(startDateStr, endDateStr);
 
   const startKey = startDate.toISOString().split("T")[0];
   const endKey = endDate.toISOString().split("T")[0];

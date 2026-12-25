@@ -13,6 +13,48 @@ import { parseStatsDate } from "../../utils/iso-date";
 // BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
 const BFF_SLOW_QUERY_THRESHOLD_MS = readEnv("BFF_SLOW_QUERY_THRESHOLD_MS");
 
+// 第 6 輪審查 WZ：channel-detail 查詢參數解析自 getChannelDetailAll
+// 抽出（純搬移）。自訂範圍下 days 仍解析回傳但不驗證（原行為：
+// days=abc 加合法日期可通過，service 收到 NaN 的 days）；錯誤訊息
+// 與檢查順序不變。不呼叫 Date.now()、不碰 res。
+type ChannelDetailRangeParams =
+  | { error: string }
+  | { error: null; days: number; customStart: Date | undefined; customEnd: Date | undefined };
+
+function parseChannelDetailRangeParams(req: AuthRequest): ChannelDetailRangeParams {
+  // 解析查詢參數：，自訂範圍必須傳 startDate/endDate，
+  // 只傳 days 會把過去範圍顯示成最近 N 天。
+  const daysRaw = getStringWithDefault(req.query.days, "30");
+  const days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
+  const startDateQuery = getSingleStringValue(req.query.startDate);
+  const endDateQuery = getSingleStringValue(req.query.endDate);
+  let customStart: Date | undefined;
+  let customEnd: Date | undefined;
+  if (startDateQuery || endDateQuery) {
+    if (!startDateQuery || !endDateQuery) {
+      return { error: "startDate and endDate are both required" };
+    }
+    // 格式 + 年份範圍驗證（0000/9999 年送進 PostgreSQL
+    // 會報錯，先前 BFF 會以 200 + 子結果全 null 掩蓋參數錯誤）。
+    const parsedStart = parseStatsDate(startDateQuery);
+    const parsedEnd = parseStatsDate(endDateQuery);
+    if (!parsedStart || !parsedEnd) {
+      return { error: "Invalid date format. Use YYYY-MM-DD" };
+    }
+    customStart = parsedStart;
+    customEnd = parsedEnd;
+    if (customStart > customEnd) {
+      return { error: "startDate must be before endDate" };
+    }
+    if ((customEnd.getTime() - customStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
+      return { error: "Date range must not exceed 365 days" };
+    }
+  } else if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
+    return { error: "days must be between 1 and 365" };
+  }
+  return { error: null, days, customStart, customEnd };
+}
+
 export class ViewerController {
   private readonly BFF_TIMEOUT_MS = 10000;
   public consent = async (req: AuthRequest, res: Response) => {
@@ -150,36 +192,11 @@ export class ViewerController {
       return res.status(400).json({ error: "Channel ID is required" });
     }
 
-    // 解析查詢參數：，自訂範圍必須傳 startDate/endDate，
-    // 只傳 days 會把過去範圍顯示成最近 N 天。
-    const daysRaw = getStringWithDefault(req.query.days, "30");
-    const days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
-    const startDateQuery = getSingleStringValue(req.query.startDate);
-    const endDateQuery = getSingleStringValue(req.query.endDate);
-    let customStart: Date | undefined;
-    let customEnd: Date | undefined;
-    if (startDateQuery || endDateQuery) {
-      if (!startDateQuery || !endDateQuery) {
-        return res.status(400).json({ error: "startDate and endDate are both required" });
-      }
-      // 格式 + 年份範圍驗證（0000/9999 年送進 PostgreSQL
-      // 會報錯，先前 BFF 會以 200 + 子結果全 null 掩蓋參數錯誤）。
-      const parsedStart = parseStatsDate(startDateQuery);
-      const parsedEnd = parseStatsDate(endDateQuery);
-      if (!parsedStart || !parsedEnd) {
-        return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
-      }
-      customStart = parsedStart;
-      customEnd = parsedEnd;
-      if (customStart > customEnd) {
-        return res.status(400).json({ error: "startDate must be before endDate" });
-      }
-      if ((customEnd.getTime() - customStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
-        return res.status(400).json({ error: "Date range must not exceed 365 days" });
-      }
-    } else if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
-      return res.status(400).json({ error: "days must be between 1 and 365" });
+    const rangeParams = parseChannelDetailRangeParams(req);
+    if (rangeParams.error !== null) {
+      return res.status(400).json({ error: rangeParams.error });
     }
+    const { days, customStart, customEnd } = rangeParams;
 
     const viewerId = req.user.viewerId;
 

@@ -64,6 +64,53 @@ export interface TokenOwnerRef {
   twitchUserId?: string | null;
 }
 
+// 第 6 輪審查 WZ：擁有者反查與現存 token 值收集自
+// revokeRefreshedTokensAfterRowDeleted 抽出（純搬移）。兩者都必須在
+// 呼叫端原 try 內 await：查詢/解密失敗要拋回原 catch 只撤 access，
+// 不可逐列 catch 跳過解密失敗（可能誤撤新登入列仍在用的 refresh）。
+async function resolveTokenOwnerIds(
+  owner: TokenOwnerRef | null
+): Promise<{ streamerId: string | null; viewerId: string | null }> {
+  let streamerId = owner?.streamerId ?? null;
+  let viewerId = owner?.viewerId ?? null;
+  if (!streamerId && !viewerId && owner?.twitchUserId) {
+    const [streamer, viewer] = await Promise.all([
+      prisma.streamer.findUnique({
+        where: { twitchUserId: owner.twitchUserId },
+        select: { id: true },
+      }),
+      prisma.viewer.findUnique({
+        where: { twitchUserId: owner.twitchUserId },
+        select: { id: true },
+      }),
+    ]);
+    streamerId = streamer?.id ?? null;
+    viewerId = viewer?.id ?? null;
+  }
+  return { streamerId, viewerId };
+}
+
+async function collectExistingTokenValues(
+  streamerId: string | null,
+  viewerId: string | null
+): Promise<Set<string>> {
+  const rows = await prisma.twitchToken.findMany({
+    where: {
+      OR: [...(streamerId ? [{ streamerId }] : []), ...(viewerId ? [{ viewerId }] : [])],
+    },
+    select: { accessToken: true, refreshToken: true },
+  });
+  const existingValues = new Set<string>();
+  for (const row of rows) {
+    for (const encrypted of [row.accessToken, row.refreshToken]) {
+      if (typeof encrypted !== "string") continue;
+      // 解密失敗無法確認與候選不同值，保守只撤 access
+      existingValues.add(decryptToken(encrypted));
+    }
+  }
+  return existingValues;
+}
+
 /**
  * 第 6 輪審查 UZ：刷新寫回 count=0（列已被重新登入換掉/登出/刪帳）時
  * 撤銷新 token 前，先查擁有者現存的 token 列濾掉同值（LB 情境：Twitch
@@ -82,40 +129,12 @@ export async function revokeRefreshedTokensAfterRowDeleted(
     (value): value is string => typeof value === "string" && value.length > 0
   );
   try {
-    let streamerId = owner?.streamerId ?? null;
-    let viewerId = owner?.viewerId ?? null;
-    if (!streamerId && !viewerId && owner?.twitchUserId) {
-      const [streamer, viewer] = await Promise.all([
-        prisma.streamer.findUnique({
-          where: { twitchUserId: owner.twitchUserId },
-          select: { id: true },
-        }),
-        prisma.viewer.findUnique({
-          where: { twitchUserId: owner.twitchUserId },
-          select: { id: true },
-        }),
-      ]);
-      streamerId = streamer?.id ?? null;
-      viewerId = viewer?.id ?? null;
-    }
+    const { streamerId, viewerId } = await resolveTokenOwnerIds(owner);
     if (!streamerId && !viewerId) {
       await revokePlainTokensBestEffort(accessToken);
       return;
     }
-    const rows = await prisma.twitchToken.findMany({
-      where: {
-        OR: [...(streamerId ? [{ streamerId }] : []), ...(viewerId ? [{ viewerId }] : [])],
-      },
-      select: { accessToken: true, refreshToken: true },
-    });
-    const existingValues = new Set<string>();
-    for (const row of rows) {
-      for (const encrypted of [row.accessToken, row.refreshToken]) {
-        if (typeof encrypted !== "string") continue;
-        // 解密失敗無法確認與候選不同值，保守只撤 access
-        existingValues.add(decryptToken(encrypted));
-      }
-    }
+    const existingValues = await collectExistingTokenValues(streamerId, viewerId);
     const toRevoke = candidates.filter((value) => !existingValues.has(value));
     if (toRevoke.length > 0) {
       await revokeTwitchTokensBestEffort(toRevoke.map((value) => encryptToken(value)));

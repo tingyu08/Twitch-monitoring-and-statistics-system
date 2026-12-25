@@ -412,6 +412,65 @@ export class DistributedListenerCoordinator {
     tick();
   }
 
+  // 第 6 輪審查 WZ：鎖續約/遺失處理自 performHeartbeat 抽出（純搬移）。
+  // 回 true 表示原迴圈內 if (stopping) return 的中止：呼叫端須提前
+  // return 跳過 cleanup（不可事後改判 this.stopping，重搶期間才變
+  // stopping 的最後一個頻道原行為是放鎖後 cleanup 照跑）。
+  // 例外往外拋回 performHeartbeat 原 catch，記 log 後繼續 cleanup。
+  private async renewChannelLocks(now: Date): Promise<boolean> {
+    const snapshot = new Map(
+      Array.from(this.acquiredChannels).map((ch) => [ch, this.acquireGenerations.get(ch) ?? 0])
+    );
+    if (snapshot.size > 0) {
+      const renewed = await prisma.channelListenerLock.updateMany({
+        where: {
+          instanceId: this.instanceId,
+          channelId: { in: Array.from(snapshot.keys()) },
+        },
+        data: { lastHeartbeat: now },
+      });
+      if (renewed.count < snapshot.size) {
+        const owned = await prisma.channelListenerLock.findMany({
+          where: { instanceId: this.instanceId },
+          select: { channelId: true },
+        });
+        const ownedSet = new Set(owned.map((r) => r.channelId));
+        for (const [ch, gen] of snapshot) {
+          if (ownedSet.has(ch)) continue;
+          if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
+          if (this.stopping) return true;
+          // 先重搶一次（鎖被清掉但沒人接手時可搶回）
+          const reacquired = await this.acquireLock(ch);
+          if (reacquired === "error") continue; // DB 錯誤保留，下一輪再判
+          if (reacquired === "acquired") {
+            // 重搶期間被 release/stop 就放掉剛建的鎖，不留孤兒
+            if (
+              this.stopping ||
+              !this.acquiredChannels.has(ch) ||
+              (this.acquireGenerations.get(ch) ?? 0) !== gen
+            ) {
+              await this.releaseLock(ch);
+              continue;
+            }
+            this.acquireGenerations.set(ch, ++this.generationCounter);
+            continue;
+          }
+          if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
+          this.acquiredChannels.delete(ch);
+          this.acquireGenerations.delete(ch);
+          logger.warn("DistributedCoordinator", `Channel lock lost: ${ch}`);
+          // fire-and-forget，不 await，避免與序列化 op 互等
+          try {
+            this.onLockLost?.(ch);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   /**
    * 執行心跳
    */
@@ -437,56 +496,7 @@ export class DistributedListenerCoordinator {
         logger.error("DistributedCoordinator", "Instance heartbeat failed", error);
       }
       try {
-        const snapshot = new Map(
-          Array.from(this.acquiredChannels).map((ch) => [ch, this.acquireGenerations.get(ch) ?? 0])
-        );
-        if (snapshot.size > 0) {
-          const renewed = await prisma.channelListenerLock.updateMany({
-            where: {
-              instanceId: this.instanceId,
-              channelId: { in: Array.from(snapshot.keys()) },
-            },
-            data: { lastHeartbeat: now },
-          });
-          if (renewed.count < snapshot.size) {
-            const owned = await prisma.channelListenerLock.findMany({
-              where: { instanceId: this.instanceId },
-              select: { channelId: true },
-            });
-            const ownedSet = new Set(owned.map((r) => r.channelId));
-            for (const [ch, gen] of snapshot) {
-              if (ownedSet.has(ch)) continue;
-              if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
-              if (this.stopping) return;
-              // 先重搶一次（鎖被清掉但沒人接手時可搶回）
-              const reacquired = await this.acquireLock(ch);
-              if (reacquired === "error") continue; // DB 錯誤保留，下一輪再判
-              if (reacquired === "acquired") {
-                // 重搶期間被 release/stop 就放掉剛建的鎖，不留孤兒
-                if (
-                  this.stopping ||
-                  !this.acquiredChannels.has(ch) ||
-                  (this.acquireGenerations.get(ch) ?? 0) !== gen
-                ) {
-                  await this.releaseLock(ch);
-                  continue;
-                }
-                this.acquireGenerations.set(ch, ++this.generationCounter);
-                continue;
-              }
-              if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
-              this.acquiredChannels.delete(ch);
-              this.acquireGenerations.delete(ch);
-              logger.warn("DistributedCoordinator", `Channel lock lost: ${ch}`);
-              // fire-and-forget，不 await，避免與序列化 op 互等
-              try {
-                this.onLockLost?.(ch);
-              } catch {
-                /* ignore */
-              }
-            }
-          }
-        }
+        if (await this.renewChannelLocks(now)) return;
       } catch (error) {
         logger.error("DistributedCoordinator", "Lock heartbeat failed", error);
       }

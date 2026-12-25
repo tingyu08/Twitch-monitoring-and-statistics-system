@@ -97,7 +97,10 @@ export default [
     // （2026-12-25 量測共 25 檔 44 處；WO 批次 account-deletion.service.ts、
     // extension.controller.ts、revenue.controller.ts 拆分後實測合規，已移除；
     // WT 批次逐檔實測 update-live-status.job.ts（WP 拆分後）合規，已移除，
-    // 其餘 21 檔共 34 處仍超標）。
+    // 其餘 21 檔共 34 處仍超標；WZ 批次拆分 viewer-message-stats.controller.ts、
+    // viewer-message-stats.service.ts、viewer.controller.ts、
+    // distributed-coordinator.ts、twitch-token-revocation.ts 後實測合規，
+    // 已移除，其餘 16 檔共 29 處仍超標）。
     // 拆分修好後必須把該檔從清單移除，
     // 不可新增豁免；清單外的新程式碼一律受門檻約束。緊急情況可用單行
     // disable 註解（指定規則並寫理由），不得把檔案加進本清單。
@@ -110,16 +113,11 @@ export default [
       "src/modules/auth/auth.routes.ts",
       "src/modules/auth/auth.service.ts",
       "src/modules/streamer/revenue.service.ts",
-      "src/modules/viewer/viewer-message-stats.controller.ts",
-      "src/modules/viewer/viewer-message-stats.service.ts",
-      "src/modules/viewer/viewer.controller.ts",
       "src/modules/viewer/viewer.service.ts",
       "src/services/chat-listener-manager.ts",
-      "src/services/distributed-coordinator.ts",
       "src/services/follow-sync.service.ts",
       "src/services/lifetime-stats-aggregator.service.ts",
       "src/services/twitch-chat.service.ts",
-      "src/services/twitch-token-revocation.ts",
       "src/services/twurple-eventsub.service.ts",
       "src/services/watch-time.service.ts",
       "src/utils/cache-manager.ts",

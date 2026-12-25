@@ -974,7 +974,24 @@ export async function updateLiveStatusFn() {
   }
 
   // WV（ERR-2）：state/processedCount 提到 try 外，外層 catch 也能記錄。
-  let state: LiveStatusRunState | null = null;
+  // WZ：state 直接以零值初始化（原 null 只在下方賦值前拋錯時出現，
+  // 此時 processedCount 必為 0，catch 計算結果與零值 state 相同），
+  // catch 不再需要 null 分支。
+  const state: LiveStatusRunState = {
+    checkUpdateBudget: MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE,
+    followedChannelsListDirty: false,
+    updateSuccessCount: 0,
+    updateFailCount: 0,
+    totalChangedUpdates: 0,
+    liveCount: 0,
+    offlineCount: 0,
+    onlineChanges: 0,
+    offlineChanges: 0,
+    skippedBatchCount: 0,
+    skippedChannelCount: 0,
+    memorySkippedCount: 0,
+    lastError: undefined,
+  };
   let processedCount = 0;
   try {
     // 守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
@@ -1021,21 +1038,6 @@ export async function updateLiveStatusFn() {
       slowPollIndex,
     };
     // 整輪累積，結束時最多失效一次 channels_list（批次轉換時另先清一次）
-    state = {
-      checkUpdateBudget: MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE,
-      followedChannelsListDirty: false,
-      updateSuccessCount: 0,
-      updateFailCount: 0,
-      totalChangedUpdates: 0,
-      liveCount: 0,
-      offlineCount: 0,
-      onlineChanges: 0,
-      offlineChanges: 0,
-      skippedBatchCount: 0,
-      skippedChannelCount: 0,
-      memorySkippedCount: 0,
-      lastError: undefined,
-    };
     let cursorId: string | undefined;
 
     // 分頁串流處理，避免累積全量頻道資料
@@ -1110,13 +1112,11 @@ export async function updateLiveStatusFn() {
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Jobs", "直播狀態更新任務執行失敗", error);
-    const failedCount = state
-      ? Math.min(processedCount, state.updateFailCount + state.skippedChannelCount)
-      : 0;
+    const failedCount = Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
-      succeeded: state ? Math.max(0, processedCount - failedCount - state.memorySkippedCount) : 0,
+      succeeded: Math.max(0, processedCount - failedCount - state.memorySkippedCount),
       failed: failedCount + 1,
-      skipped: state?.memorySkippedCount ?? 0,
+      skipped: state.memorySkippedCount,
       error,
     });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
