@@ -165,7 +165,7 @@ type ApiClientWithEventSub = {
 // 無效 POST 並各印一筆 ERROR，呼叫量隨監控頻道數線性成長、還吃 app token
 // 額度。改以 DB 證據判定授權：頻道所屬 streamer 有 active 且 scopes 含
 // bits:read 的 token 才訂 cheer；實況主日後登入授權，30 分鐘 reconcile
-// 會補訂（見 runReconcile 頻道迴圈），不必等重啟。
+// 會補訂（見 processMonitoredChannelSubscriptions），不必等重啟。
 interface MonitoredChannelRow {
   twitchChannelId: string;
   channelName: string;
@@ -198,6 +198,59 @@ interface ChannelCheerEventInput {
   bits: number;
   message?: string;
   isAnonymous: boolean;
+}
+
+// XF：訂閱建立用的事件/middleware 型別（原定義在 subscribeToChannel 內）。
+// cheer 事件與 ChannelCheerEventInput 欄位相同，直接沿用。
+interface StreamOnlineEvent {
+  broadcasterDisplayName: string;
+  broadcasterId: string;
+  startDate: Date;
+}
+interface StreamOfflineEvent {
+  broadcasterDisplayName: string;
+  broadcasterId: string;
+}
+interface ChannelUpdateEvent {
+  broadcasterDisplayName: string;
+  broadcasterId: string;
+  streamTitle: string;
+  categoryName: string;
+}
+type EventSubListenerMiddleware = {
+  onStreamOnline: (
+    channelId: string,
+    callback: (event: StreamOnlineEvent) => Promise<void>
+  ) => Promise<{ stop: () => void } | void>;
+  onStreamOffline: (
+    channelId: string,
+    callback: (event: StreamOfflineEvent) => Promise<void>
+  ) => Promise<{ stop: () => void } | void>;
+  onChannelUpdate: (
+    channelId: string,
+    callback: (event: ChannelUpdateEvent) => Promise<void>
+  ) => Promise<{ stop: () => void } | void>;
+  onChannelCheer: (
+    channelId: string,
+    callback: (event: ChannelCheerEventInput) => Promise<void>
+  ) => Promise<{ stop: () => void } | void>;
+};
+
+// XF：遠端訂閱以 callback 後綴（即 Twurple subscription id，
+// topic.channelId；channel.update 的 id 是 channel.update.v2.<channelId>）
+// 索引，只收本服務 callback 前綴、且後綴不含路徑分隔的列。
+function indexRemoteSubscriptions(
+  remote: EventSubSubscription[],
+  callbackUrlPrefix: string
+): Map<string, EventSubSubscription> {
+  const remoteById = new Map<string, EventSubSubscription>();
+  for (const sub of remote) {
+    const callback = sub._transport?.callback ?? sub.transport?.callback;
+    if (!callback?.startsWith(callbackUrlPrefix)) continue;
+    const id = callback.slice(callbackUrlPrefix.length);
+    if (!id.includes("/")) remoteById.set(id, sub);
+  }
+  return remoteById;
 }
 
 class TwurpleEventSubService {
@@ -258,6 +311,36 @@ class TwurpleEventSubService {
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
+  }
+
+  // XF：pending topic 一律就地加進既有 Set（reconcile 快照持有原 Set
+  // 參照，換新 Set 會漏讀 await 期間新增的 topic）。單數參數避免
+  // string 誤傳被當 Iterable 逐字元加入。
+  private addPendingTopic(twitchChannelId: string, topic: string): void {
+    const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
+    topics.add(topic);
+    this.pendingTopicResubscribe.set(twitchChannelId, topics);
+  }
+
+  // XF：已有排程就不再排，同一波撤銷/建立失敗合併成一次 reconcile。
+  private scheduleRevokeReconcile(): void {
+    if (this.revokeReconcileTimer) return;
+    this.revokeReconcileTimer = setTimeout(() => {
+      this.revokeReconcileTimer = null;
+      void this.reconcileSubscriptions();
+    }, 60_000);
+    this.revokeReconcileTimer.unref?.();
+  }
+
+  // XF：清 Twurple _twitchSubscriptions 舊快取（不清的話重訂會 resume
+  // 死訂閱不打 API）。以 method 呼叫保住 middleware 的 this；
+  // 例外不吞，兩處呼叫端語意不同（job 刪除路徑拋錯跳過 log、
+  // 遺失補訂路徑自行 try/catch 後仍排 pending）。
+  private dropTwurpleSubscription(remoteId: string): void {
+    const middleware = this.middleware as {
+      _dropTwitchSubscription?: (id: string) => void;
+    } | null;
+    middleware?._dropTwitchSubscription?.(remoteId);
   }
 
   /**
@@ -442,19 +525,8 @@ class TwurpleEventSubService {
       if (retryable) {
         this.revokedChannels.delete(broadcasterId);
         const topic = topicOf(subscription);
-        if (topic) {
-          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
-          topics.add(topic);
-          this.pendingTopicResubscribe.set(broadcasterId, topics);
-        }
-        // 已有排程就不再排，同一波撤銷合併成一次 reconcile。
-        if (!this.revokeReconcileTimer) {
-          this.revokeReconcileTimer = setTimeout(() => {
-            this.revokeReconcileTimer = null;
-            void this.reconcileSubscriptions();
-          }, 60_000);
-          this.revokeReconcileTimer.unref?.();
-        }
+        if (topic) this.addPendingTopic(broadcasterId, topic);
+        this.scheduleRevokeReconcile();
       } else {
         this.revokedChannels.set(broadcasterId, Date.now());
         this.subscribedChannels.delete(broadcasterId);
@@ -490,16 +562,12 @@ class TwurpleEventSubService {
         // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
         if (topic === "channel.cheer") {
           this.cheerForbiddenAt.set(broadcasterId, Date.now());
-          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
-          topics.add(topic);
-          this.pendingTopicResubscribe.set(broadcasterId, topics);
+          this.addPendingTopic(broadcasterId, topic);
         } else if (topic) {
           this.revokedChannels.set(broadcasterId, Date.now());
           // 同時放進 pending，標記過期後 reconcile 才會補訂該 topic
           // （頻道已在 subscribedChannels，否則兩個迴圈都跳過）
-          const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
-          topics.add(topic);
-          this.pendingTopicResubscribe.set(broadcasterId, topics);
+          this.addPendingTopic(broadcasterId, topic);
         }
         return;
       }
@@ -518,9 +586,7 @@ class TwurpleEventSubService {
       const prev = this.createFailureRetries.get(retryKey);
       const attempts = prev && Date.now() - prev.lastAt < 24 * 60 * 60 * 1000 ? prev.count + 1 : 1;
       this.createFailureRetries.set(retryKey, { count: attempts, lastAt: Date.now() });
-      const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
-      topics.add(topic);
-      this.pendingTopicResubscribe.set(broadcasterId, topics);
+      this.addPendingTopic(broadcasterId, topic);
       // 達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
       // 未達上限才排 60 秒快速補訂
       if (attempts > 5) {
@@ -530,13 +596,7 @@ class TwurpleEventSubService {
         );
         return;
       }
-      if (!this.revokeReconcileTimer) {
-        this.revokeReconcileTimer = setTimeout(() => {
-          this.revokeReconcileTimer = null;
-          void this.reconcileSubscriptions();
-        }, 60_000);
-        this.revokeReconcileTimer.unref?.();
-      }
+      this.scheduleRevokeReconcile();
     });
   }
 
@@ -580,14 +640,37 @@ class TwurpleEventSubService {
   private async detectRemoteMissingSubscriptions(monitored: Set<string>): Promise<void> {
     if (!this.apiClient || !this.callbackUrlPrefix) return;
     const apiClient = this.apiClient as ApiClientWithEventSub;
-    let remote: EventSubSubscription[];
+    const remote = await this.fetchRemoteSubscriptions(apiClient);
+    // 抓取失敗（null）跳過本輪比對；遠端回空陣列是「全部遺失」，
+    // 不可與失敗混為一談。
+    if (remote === null) return;
+    const remoteById = indexRemoteSubscriptions(remote, this.callbackUrlPrefix);
+    // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
+    // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
+    // stop，避免下方遺失比對把它排入 pending 補訂。
+    if (!EVENTSUB_WRITES_SESSION) {
+      await this.deleteJobModeChannelUpdateSubscriptions(apiClient, remoteById, monitored);
+    }
+    for (const twitchChannelId of monitored) {
+      if (!this.subscribedChannels.has(twitchChannelId)) continue;
+      await this.queueMissingRemoteTopics(twitchChannelId, apiClient, remoteById);
+    }
+  }
+
+  // XF：分頁抓遠端訂閱，30 秒逾時。失敗回 null（呼叫端跳過本輪比對，
+  // 不可當全部遺失）。
+  private async fetchRemoteSubscriptions(
+    apiClient: ApiClientWithEventSub
+  ): Promise<EventSubSubscription[] | null> {
     try {
       const fetchAll = apiClient.eventSub.getSubscriptionsPaginated
         ? apiClient.eventSub.getSubscriptionsPaginated().getAll()
         : apiClient.eventSub.getSubscriptions().then((r) => r.data);
       let timer: NodeJS.Timeout | undefined;
       try {
-        remote = await Promise.race([
+        // return await 不可省：少了 await，finally 會立刻清掉 timer
+        // 使逾時失效，catch 也接不到 rejection。
+        return await Promise.race([
           fetchAll,
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error("getSubscriptions timed out")), 30_000);
@@ -599,87 +682,84 @@ class TwurpleEventSubService {
       }
     } catch (error) {
       logger.warn("TwurpleEventSub", "遠端訂閱比對抓取失敗，跳過本輪", error);
-      return;
+      return null;
     }
-    // callback 後綴即 Twurple subscription id（topic.channelId；
-    // channel.update 的 id 是 channel.update.v2.<channelId>）
-    const remoteById = new Map<string, EventSubSubscription>();
-    for (const sub of remote) {
-      const callback = sub._transport?.callback ?? sub.transport?.callback;
-      if (!callback?.startsWith(this.callbackUrlPrefix)) continue;
-      const id = callback.slice(this.callbackUrlPrefix.length);
-      if (!id.includes("/")) remoteById.set(id, sub);
+  }
+
+  // XF：job 模式刪除遠端既有 channel.update 訂閱（WL）。刪除成功才
+  // 從 remoteById 移除並 stop 本地物件；失敗下輪 reconcile 再試，
+  // 不擋本輪其他比對。
+  private async deleteJobModeChannelUpdateSubscriptions(
+    apiClient: ApiClientWithEventSub,
+    remoteById: Map<string, EventSubSubscription>,
+    monitored: Set<string>
+  ): Promise<void> {
+    for (const [remoteId, remoteSub] of Array.from(remoteById)) {
+      if (!remoteId.startsWith("channel.update.")) continue;
+      const twitchChannelId = remoteId.split(".").pop() ?? "";
+      if (!monitored.has(twitchChannelId)) continue;
+      try {
+        await apiClient.eventSub.deleteSubscription(remoteSub.id);
+        remoteById.delete(remoteId);
+        this.stopSubscriptions(twitchChannelId, new Set(["channel.update"]));
+        this.dropTwurpleSubscription(remoteId);
+        logger.info(
+          "TwurpleEventSub",
+          `job 模式刪除既有 channel.update 訂閱：${hashLogId(twitchChannelId)}`
+        );
+      } catch {
+        // 刪除失敗下輪 reconcile 再試，不擋本輪其他比對
+      }
     }
-    const dropTwitch = (
-      this.middleware as { _dropTwitchSubscription?: (id: string) => void } | null
-    )?._dropTwitchSubscription;
-    // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
-    // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
-    // stop，避免下方遺失比對把它排入 pending 補訂。
-    if (!EVENTSUB_WRITES_SESSION) {
-      for (const [remoteId, remoteSub] of Array.from(remoteById)) {
-        if (!remoteId.startsWith("channel.update.")) continue;
-        const twitchChannelId = remoteId.split(".").pop() ?? "";
-        if (!monitored.has(twitchChannelId)) continue;
+  }
+
+  // XF：單一頻道本機認為存活、但遠端缺少或狀態非 enabled/pending 的
+  // topic，移除本機物件、清 Twurple 舊快取，排入 pending 補訂。
+  private async queueMissingRemoteTopics(
+    twitchChannelId: string,
+    apiClient: ApiClientWithEventSub,
+    remoteById: Map<string, EventSubSubscription>
+  ): Promise<void> {
+    const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
+    for (const entry of [...entries]) {
+      const sub = entry.subscription as { _twitchSubscriptionData?: unknown };
+      if (sub._twitchSubscriptionData === undefined) continue;
+      if (Date.now() - entry.createdAt < 10 * 60 * 1000) continue;
+      const remoteId =
+        entry.topic === "channel.update"
+          ? `channel.update.v2.${twitchChannelId}`
+          : `${entry.topic}.${twitchChannelId}`;
+      const remoteSub = remoteById.get(remoteId);
+      if (
+        remoteSub &&
+        (remoteSub.status === "enabled" ||
+          remoteSub.status === "webhook_callback_verification_pending")
+      ) {
+        continue;
+      }
+      // 遠端還留著壞狀態的列時先刪，否則重建會 409
+      if (remoteSub) {
         try {
           await apiClient.eventSub.deleteSubscription(remoteSub.id);
-          remoteById.delete(remoteId);
-          this.stopSubscriptions(twitchChannelId, new Set(["channel.update"]));
-          dropTwitch?.call(this.middleware, remoteId);
-          logger.info(
-            "TwurpleEventSub",
-            `job 模式刪除既有 channel.update 訂閱：${hashLogId(twitchChannelId)}`
-          );
         } catch {
-          // 刪除失敗下輪 reconcile 再試，不擋本輪其他比對
+          // 已被 Twitch 清掉（404）等情況忽略，補訂流程會再處理
         }
       }
-    }
-    for (const twitchChannelId of monitored) {
-      if (!this.subscribedChannels.has(twitchChannelId)) continue;
-      const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
-      for (const entry of [...entries]) {
-        const sub = entry.subscription as { _twitchSubscriptionData?: unknown };
-        if (sub._twitchSubscriptionData === undefined) continue;
-        if (Date.now() - entry.createdAt < 10 * 60 * 1000) continue;
-        const remoteId =
-          entry.topic === "channel.update"
-            ? `channel.update.v2.${twitchChannelId}`
-            : `${entry.topic}.${twitchChannelId}`;
-        const remoteSub = remoteById.get(remoteId);
-        if (
-          remoteSub &&
-          (remoteSub.status === "enabled" ||
-            remoteSub.status === "webhook_callback_verification_pending")
-        ) {
-          continue;
-        }
-        // 遠端還留著壞狀態的列時先刪，否則重建會 409
-        if (remoteSub) {
-          try {
-            await apiClient.eventSub.deleteSubscription(remoteSub.id);
-          } catch {
-            // 已被 Twitch 清掉（404）等情況忽略，補訂流程會再處理
-          }
-        }
-        logger.warn(
-          "TwurpleEventSub",
-          `遠端訂閱遺失或失效，排補訂：${entry.topic} ${hashLogId(twitchChannelId)}`
-        );
-        const kept = (this.subscriptionObjects.get(twitchChannelId) ?? []).filter(
-          (e) => e !== entry
-        );
-        if (kept.length > 0) this.subscriptionObjects.set(twitchChannelId, kept);
-        else this.subscriptionObjects.delete(twitchChannelId);
-        try {
-          dropTwitch?.call(this.middleware, remoteId);
-        } catch {
-          // 私有 API 不存在或改版時忽略；補訂 409 仍有既有重試路徑
-        }
-        const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
-        topics.add(entry.topic);
-        this.pendingTopicResubscribe.set(twitchChannelId, topics);
+      logger.warn(
+        "TwurpleEventSub",
+        `遠端訂閱遺失或失效，排補訂：${entry.topic} ${hashLogId(twitchChannelId)}`
+      );
+      // 重讀 Map 再 filter：同頻道多個 topic 遺失時，用迴圈前的
+      // entries 會把先移除的 entry 寫回、被誤判存活永不補訂。
+      const kept = (this.subscriptionObjects.get(twitchChannelId) ?? []).filter((e) => e !== entry);
+      if (kept.length > 0) this.subscriptionObjects.set(twitchChannelId, kept);
+      else this.subscriptionObjects.delete(twitchChannelId);
+      try {
+        this.dropTwurpleSubscription(remoteId);
+      } catch {
+        // 私有 API 不存在或改版時忽略；補訂 409 仍有既有重試路徑
       }
+      this.addPendingTopic(twitchChannelId, entry.topic);
     }
   }
 
@@ -695,86 +775,8 @@ class TwurpleEventSubService {
       const channelById = new Map(channels.map((c) => [c.twitchChannelId, c]));
       // 先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
       await this.detectRemoteMissingSubscriptions(monitored);
-      for (const [twitchChannelId, pendingTopics] of Array.from(this.pendingTopicResubscribe)) {
-        if (!monitored.has(twitchChannelId)) {
-          this.pendingTopicResubscribe.delete(twitchChannelId);
-          this.cheerForbiddenAt.delete(twitchChannelId);
-          continue;
-        }
-        // 撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
-        if (this.isRevokedChannel(twitchChannelId)) continue;
-        const channel = channelById.get(twitchChannelId);
-        const cheerAuthorized = channel ? hasCheerAuthorization(channel) : false;
-        // 已無 bits:read 授權證據的 cheer pending 直接丟棄，不再
-        // 每小時重打必定 403 的訂閱；日後登入授權由下方頻道迴圈補訂。
-        const topics = new Set(pendingTopics);
-        if (!cheerAuthorized) topics.delete("channel.cheer");
-        if (topics.size === 0) {
-          this.pendingTopicResubscribe.delete(twitchChannelId);
-          this.cheerForbiddenAt.delete(twitchChannelId);
-          continue;
-        }
-        // cheer 403 後 1 小時內不重試（保留 pending）
-        const cheerAt = this.cheerForbiddenAt.get(twitchChannelId);
-        if (
-          cheerAt &&
-          Date.now() - cheerAt < 60 * 60 * 1000 &&
-          topics.size === 1 &&
-          topics.has("channel.cheer")
-        ) {
-          continue;
-        }
-        if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
-          this.cheerForbiddenAt.delete(twitchChannelId);
-        }
-        this.pendingTopicResubscribe.delete(twitchChannelId);
-        // 頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
-        if (this.subscribedChannels.has(twitchChannelId)) {
-          await this.subscribeToChannel(twitchChannelId, undefined, topics, cheerAuthorized);
-        } else {
-          await this.subscribeToChannel(
-            twitchChannelId,
-            channel?.channelName,
-            undefined,
-            cheerAuthorized
-          );
-        }
-      }
-      for (const channel of channels) {
-        const cheerAuthorized = hasCheerAuthorization(channel);
-        if (
-          !this.subscribedChannels.has(channel.twitchChannelId) &&
-          !this.isRevokedChannel(channel.twitchChannelId)
-        ) {
-          await this.subscribeToChannel(
-            channel.twitchChannelId,
-            channel.channelName,
-            undefined,
-            cheerAuthorized
-          );
-        } else if (
-          // 啟動時未授權、之後登入授權的頻道，核心 topic 已訂閱但
-          // 從未建立 cheer 物件；reconcile 在此補訂，不必等重啟。已有
-          // cheer 物件或 pending 者走既有補訂路徑，不在此重複建立。
-          cheerAuthorized &&
-          this.subscribedChannels.has(channel.twitchChannelId) &&
-          !this.isRevokedChannel(channel.twitchChannelId) &&
-          !this.pendingTopicResubscribe.get(channel.twitchChannelId)?.has("channel.cheer") &&
-          !(this.subscriptionObjects.get(channel.twitchChannelId) ?? []).some(
-            (entry) => entry.topic === "channel.cheer"
-          )
-        ) {
-          const cheerAt = this.cheerForbiddenAt.get(channel.twitchChannelId);
-          if (!cheerAt || Date.now() - cheerAt >= 60 * 60 * 1000) {
-            await this.subscribeToChannel(
-              channel.twitchChannelId,
-              channel.channelName,
-              new Set(["channel.cheer"]),
-              true
-            );
-          }
-        }
-      }
+      await this.processPendingTopicResubscribes(monitored, channelById);
+      await this.processMonitoredChannelSubscriptions(channels);
       // 撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
       // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度
       for (const twitchChannelId of new Set([
@@ -787,6 +789,100 @@ class TwurpleEventSubService {
       }
     } catch (error) {
       logger.error("TwurpleEventSub", "訂閱 reconcile 失敗", error);
+    }
+  }
+
+  // XF：pending topic 補訂迴圈（原 runReconcile 前段，整段搬移）。
+  private async processPendingTopicResubscribes(
+    monitored: Set<string>,
+    channelById: Map<string, MonitoredChannelRow>
+  ): Promise<void> {
+    for (const [twitchChannelId, pendingTopics] of Array.from(this.pendingTopicResubscribe)) {
+      if (!monitored.has(twitchChannelId)) {
+        this.pendingTopicResubscribe.delete(twitchChannelId);
+        this.cheerForbiddenAt.delete(twitchChannelId);
+        continue;
+      }
+      // 撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
+      if (this.isRevokedChannel(twitchChannelId)) continue;
+      const channel = channelById.get(twitchChannelId);
+      const cheerAuthorized = channel ? hasCheerAuthorization(channel) : false;
+      // 已無 bits:read 授權證據的 cheer pending 直接丟棄，不再
+      // 每小時重打必定 403 的訂閱；日後登入授權由
+      // processMonitoredChannelSubscriptions 補訂。
+      const topics = new Set(pendingTopics);
+      if (!cheerAuthorized) topics.delete("channel.cheer");
+      if (topics.size === 0) {
+        this.pendingTopicResubscribe.delete(twitchChannelId);
+        this.cheerForbiddenAt.delete(twitchChannelId);
+        continue;
+      }
+      // cheer 403 後 1 小時內不重試（保留 pending）
+      const cheerAt = this.cheerForbiddenAt.get(twitchChannelId);
+      if (
+        cheerAt &&
+        Date.now() - cheerAt < 60 * 60 * 1000 &&
+        topics.size === 1 &&
+        topics.has("channel.cheer")
+      ) {
+        continue;
+      }
+      if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
+        this.cheerForbiddenAt.delete(twitchChannelId);
+      }
+      this.pendingTopicResubscribe.delete(twitchChannelId);
+      // 頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
+      if (this.subscribedChannels.has(twitchChannelId)) {
+        await this.subscribeToChannel(twitchChannelId, undefined, topics, cheerAuthorized);
+      } else {
+        await this.subscribeToChannel(
+          twitchChannelId,
+          channel?.channelName,
+          undefined,
+          cheerAuthorized
+        );
+      }
+    }
+  }
+
+  // XF：監控頻道訂閱迴圈（原 runReconcile 後段，整段搬移）。
+  private async processMonitoredChannelSubscriptions(
+    channels: MonitoredChannelRow[]
+  ): Promise<void> {
+    for (const channel of channels) {
+      const cheerAuthorized = hasCheerAuthorization(channel);
+      if (
+        !this.subscribedChannels.has(channel.twitchChannelId) &&
+        !this.isRevokedChannel(channel.twitchChannelId)
+      ) {
+        await this.subscribeToChannel(
+          channel.twitchChannelId,
+          channel.channelName,
+          undefined,
+          cheerAuthorized
+        );
+      } else if (
+        // 啟動時未授權、之後登入授權的頻道，核心 topic 已訂閱但
+        // 從未建立 cheer 物件；reconcile 在此補訂，不必等重啟。已有
+        // cheer 物件或 pending 者走既有補訂路徑，不在此重複建立。
+        cheerAuthorized &&
+        this.subscribedChannels.has(channel.twitchChannelId) &&
+        !this.isRevokedChannel(channel.twitchChannelId) &&
+        !this.pendingTopicResubscribe.get(channel.twitchChannelId)?.has("channel.cheer") &&
+        !(this.subscriptionObjects.get(channel.twitchChannelId) ?? []).some(
+          (entry) => entry.topic === "channel.cheer"
+        )
+      ) {
+        const cheerAt = this.cheerForbiddenAt.get(channel.twitchChannelId);
+        if (!cheerAt || Date.now() - cheerAt >= 60 * 60 * 1000) {
+          await this.subscribeToChannel(
+            channel.twitchChannelId,
+            channel.channelName,
+            new Set(["channel.cheer"]),
+            true
+          );
+        }
+      }
     }
   }
 
@@ -853,89 +949,16 @@ class TwurpleEventSubService {
     const displayName = channelName || twitchChannelId;
 
     try {
-      // EventSub 事件類型定義
-      interface StreamOnlineEvent {
-        broadcasterDisplayName: string;
-        broadcasterId: string;
-        startDate: Date;
-      }
-      interface StreamOfflineEvent {
-        broadcasterDisplayName: string;
-        broadcasterId: string;
-      }
-      interface ChannelUpdateEvent {
-        broadcasterDisplayName: string;
-        broadcasterId: string;
-        streamTitle: string;
-        categoryName: string;
-      }
-      interface ChannelCheerEvent {
-        broadcasterId: string;
-        broadcasterDisplayName: string;
-        userId?: string;
-        userDisplayName?: string;
-        bits: number;
-        message?: string;
-        isAnonymous: boolean;
-      }
-
-      type Middleware = {
-        onStreamOnline: (
-          channelId: string,
-          callback: (event: StreamOnlineEvent) => Promise<void>
-        ) => Promise<{ stop: () => void } | void>;
-        onStreamOffline: (
-          channelId: string,
-          callback: (event: StreamOfflineEvent) => Promise<void>
-        ) => Promise<{ stop: () => void } | void>;
-        onChannelUpdate: (
-          channelId: string,
-          callback: (event: ChannelUpdateEvent) => Promise<void>
-        ) => Promise<{ stop: () => void } | void>;
-        onChannelCheer: (
-          channelId: string,
-          callback: (event: ChannelCheerEvent) => Promise<void>
-        ) => Promise<{ stop: () => void } | void>;
-      };
-
-      const middleware = this.middleware as Middleware;
-
-      // Twitch 端還活著的訂閱（物件有 _twitchSubscriptionData）不要
-      // stop 後重建——Twurple stop 的刪除是非同步未 await，與建立並行
-      // 會 409 後被刪除完成蓋掉、永久漏訂。只重建確定失效的 topic。
-      const requestedTopics = onlyTopics
-        ? new Set(onlyTopics)
-        : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
-      // 無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
-      if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
-      // WL（ARC-3）：job 模式 handleChannelUpdate 直接 return，訂
-      // channel.update 純浪費 Twitch cost quota。連 onlyTopics/pending
-      // 補訂一併擋，legacy 殘留不重建無用訂閱；遠端既有訂閱由
-      // detectRemoteMissingSubscriptions 清理。
-      if (!EVENTSUB_WRITES_SESSION) {
-        requestedTopics.delete("channel.update");
-        requestedTopics.delete("channel.update.v2");
-      }
+      const requestedTopics = this.buildRequestedTopics(onlyTopics, cheerAuthorized);
       // 過濾後為空（如只要求 channel.update）直接 return：落到下方
       // effectiveTopics 空集合路徑會誤標已訂閱，之後不再補訂核心 topic。
       if (requestedTopics.size === 0) {
         return;
       }
-      const aliveTopics = new Set(
-        (this.subscriptionObjects.get(twitchChannelId) ?? [])
-          .filter((entry) => {
-            const sub = entry.subscription as {
-              _twitchSubscriptionData?: unknown;
-              verified?: boolean;
-            };
-            if (sub._twitchSubscriptionData === undefined) return false;
-            // challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
-            if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000)
-              return false;
-            return true;
-          })
-          .map((entry) => entry.topic)
-      );
+      // Twitch 端還活著的訂閱（物件有 _twitchSubscriptionData）不要
+      // stop 後重建——Twurple stop 的刪除是非同步未 await，與建立並行
+      // 會 409 後被刪除完成蓋掉、永久漏訂。只重建確定失效的 topic。
+      const aliveTopics = this.computeAliveTopics(twitchChannelId);
       const effectiveTopics = new Set(
         Array.from(requestedTopics).filter(
           (topic) =>
@@ -948,7 +971,7 @@ class TwurpleEventSubService {
         return;
       }
       // 後續建立判斷改看 effectiveTopics；onlyTopics 賦值保留給 catch
-      // 把 effectiveTopics 放回 pending（913 前拋錯時 catch 用原參數）。
+      // 把 effectiveTopics 放回 pending（此賦值前拋錯時 catch 用原參數）。
       // 此後 onlyTopics 必為非空 Set，條件直接看 effectiveTopics。
       onlyTopics = effectiveTopics;
 
@@ -956,68 +979,7 @@ class TwurpleEventSubService {
       // 重複訂閱與 subscriptionObjects 只增不減。
       this.stopSubscriptions(twitchChannelId, effectiveTopics);
 
-      // 訂閱 stream.online 事件
-      if (effectiveTopics.has("stream.online"))
-        this.rememberSubscription(
-          twitchChannelId,
-          "stream.online",
-          await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
-            // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
-            logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
-            await this.handleStreamOnline(event.broadcasterId, {
-              displayName: event.broadcasterDisplayName,
-              startedAt: event.startDate,
-            });
-          })
-        );
-
-      // 訂閱 stream.offline 事件
-      if (effectiveTopics.has("stream.offline"))
-        this.rememberSubscription(
-          twitchChannelId,
-          "stream.offline",
-          await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
-            // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
-            logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
-            await this.handleStreamOffline(event.broadcasterId);
-          })
-        );
-
-      // 訂閱 channel.update 事件
-      if (effectiveTopics.has("channel.update") || effectiveTopics.has("channel.update.v2"))
-        this.rememberSubscription(
-          twitchChannelId,
-          "channel.update",
-          await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
-            // 顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
-            logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
-            await this.handleChannelUpdate(event.broadcasterId, {
-              title: event.streamTitle,
-              category: event.categoryName,
-            });
-          })
-        );
-
-      // 訂閱 channel.cheer 事件 (Bits 贊助)
-      // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
-      try {
-        if (effectiveTopics.has("channel.cheer"))
-          this.rememberSubscription(
-            twitchChannelId,
-            "channel.cheer",
-            await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
-              // 不在正式 log 記觀眾名稱與頻道（個人行為明細）。
-              logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
-              await this.handleChannelCheer(event);
-            })
-          );
-      } catch {
-        // bits:read 權限可能不足，忽略此錯誤
-        logger.debug(
-          "TwurpleEventSub",
-          `Skipped cheer subscription for ${displayName} (likely no bits:read permission)`
-        );
-      }
+      await this.createTopicSubscriptions(twitchChannelId, displayName, effectiveTopics);
 
       this.subscribedChannels.add(twitchChannelId);
       // logger.info("TwurpleEventSub", `✅ Subscribed to: ${displayName}`);
@@ -1030,10 +992,125 @@ class TwurpleEventSubService {
       );
       // 補訂同步拋錯時把 onlyTopics 放回 pending，避免永久漏訂
       if (onlyTopics && onlyTopics.size > 0) {
-        const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
-        for (const topic of onlyTopics) topics.add(topic);
-        this.pendingTopicResubscribe.set(twitchChannelId, topics);
+        for (const topic of onlyTopics) this.addPendingTopic(twitchChannelId, topic);
       }
+    }
+  }
+
+  // XF：本次要訂的 topic（未指定為全部四個），套用 cheer 授權與
+  // job 模式過濾。
+  private buildRequestedTopics(
+    onlyTopics: Set<string> | undefined,
+    cheerAuthorized: boolean
+  ): Set<string> {
+    const requestedTopics = onlyTopics
+      ? new Set(onlyTopics)
+      : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
+    // 無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
+    if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
+    // WL（ARC-3）：job 模式 handleChannelUpdate 直接 return，訂
+    // channel.update 純浪費 Twitch cost quota。連 onlyTopics/pending
+    // 補訂一併擋，legacy 殘留不重建無用訂閱；遠端既有訂閱由
+    // detectRemoteMissingSubscriptions 清理。
+    if (!EVENTSUB_WRITES_SESSION) {
+      requestedTopics.delete("channel.update");
+      requestedTopics.delete("channel.update.v2");
+    }
+    return requestedTopics;
+  }
+
+  // XF：Twitch 端還活著的 topic（物件有 _twitchSubscriptionData）。
+  private computeAliveTopics(twitchChannelId: string): Set<string> {
+    return new Set(
+      (this.subscriptionObjects.get(twitchChannelId) ?? [])
+        .filter((entry) => {
+          const sub = entry.subscription as {
+            _twitchSubscriptionData?: unknown;
+            verified?: boolean;
+          };
+          if (sub._twitchSubscriptionData === undefined) return false;
+          // challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
+          if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000) return false;
+          return true;
+        })
+        .map((entry) => entry.topic)
+    );
+  }
+
+  // XF：逐 topic 建立訂閱（online→offline→update→cheer，sequential
+  // await）。cheer 缺 bits:read 的失敗內層吞掉；其他 topic 拋錯由
+  // subscribeToChannel 的 catch 放回 pending。
+  private async createTopicSubscriptions(
+    twitchChannelId: string,
+    displayName: string,
+    effectiveTopics: Set<string>
+  ): Promise<void> {
+    const middleware = this.middleware as EventSubListenerMiddleware;
+
+    // 訂閱 stream.online 事件
+    if (effectiveTopics.has("stream.online"))
+      this.rememberSubscription(
+        twitchChannelId,
+        "stream.online",
+        await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
+          // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+          logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
+          await this.handleStreamOnline(event.broadcasterId, {
+            displayName: event.broadcasterDisplayName,
+            startedAt: event.startDate,
+          });
+        })
+      );
+
+    // 訂閱 stream.offline 事件
+    if (effectiveTopics.has("stream.offline"))
+      this.rememberSubscription(
+        twitchChannelId,
+        "stream.offline",
+        await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
+          // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+          logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
+          await this.handleStreamOffline(event.broadcasterId);
+        })
+      );
+
+    // 訂閱 channel.update 事件
+    if (effectiveTopics.has("channel.update") || effectiveTopics.has("channel.update.v2"))
+      this.rememberSubscription(
+        twitchChannelId,
+        "channel.update",
+        await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
+          // 顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
+          logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
+          await this.handleChannelUpdate(event.broadcasterId, {
+            title: event.streamTitle,
+            category: event.categoryName,
+          });
+        })
+      );
+
+    // 訂閱 channel.cheer 事件 (Bits 贊助)
+    // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
+    try {
+      if (effectiveTopics.has("channel.cheer"))
+        this.rememberSubscription(
+          twitchChannelId,
+          "channel.cheer",
+          await middleware.onChannelCheer(
+            twitchChannelId,
+            async (event: ChannelCheerEventInput) => {
+              // 不在正式 log 記觀眾名稱與頻道（個人行為明細）。
+              logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
+              await this.handleChannelCheer(event);
+            }
+          )
+        );
+    } catch {
+      // bits:read 權限可能不足，忽略此錯誤
+      logger.debug(
+        "TwurpleEventSub",
+        `Skipped cheer subscription for ${displayName} (likely no bits:read permission)`
+      );
     }
   }
 

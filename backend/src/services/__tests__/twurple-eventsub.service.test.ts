@@ -725,6 +725,149 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
     expect(service.cheerForbiddenAt.has("b1")).toBe(false);
   });
+
+  // XF 拆分前補覆蓋：遠端回空陣列（非抓取失敗）且 entry 已逾 10 分鐘，
+  // 同頻道多個 topic 遺失要全部補訂，移除 entry 不可把先移除的寫回
+  it("resubscribes all topics when remote list is empty (XF)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.createdAt = Date.now() - 11 * 60 * 1000;
+      entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+    }
+    service.callbackUrlPrefix = "https://example.com/api/eventsub/event/";
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockResolvedValue([]),
+        })),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      expect(created.map((c) => c.topic).sort()).toEqual([
+        "channel.cheer",
+        "stream.offline",
+        "stream.online",
+      ]);
+      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // XF：遠端抓取失敗只跳過比對，本輪仍要訂閱新監控頻道
+  it("still subscribes new channels when remote fetch fails (XF)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
+    service.callbackUrlPrefix = "https://example.com/api/eventsub/event/";
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockRejectedValue(new Error("helix 503")),
+        })),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    try {
+      await service.reconcileSubscriptions();
+      expect(created.map((c) => c.topic).sort()).toEqual([
+        "channel.cheer",
+        "stream.offline",
+        "stream.online",
+      ]);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // XF：核心 topic 建立拋錯，pending 放回全部 effective topic 且不標已訂閱
+  it("queues all effective topics when a core subscription throws (XF)", async () => {
+    service.middleware.onStreamOffline = jest.fn().mockRejectedValue(new Error("boom"));
+    await service.subscribeToChannel("b1", "b1");
+    expect(service.subscribedChannels.has("b1")).toBe(false);
+    expect(service.pendingTopicResubscribe.get("b1")).toEqual(
+      new Set(["stream.online", "stream.offline", "channel.cheer"])
+    );
+  });
+
+  // XF：cheer 建立拋錯被內層吞掉，仍標已訂閱且不排 pending
+  it("marks subscribed when only cheer subscription throws (XF)", async () => {
+    service.middleware.onChannelCheer = jest.fn().mockRejectedValue(new Error("no bits:read"));
+    await service.subscribeToChannel("b1", "b1");
+    expect(service.subscribedChannels.has("b1")).toBe(true);
+    expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+  });
+
+  // XF：requested topic 全都還活著（effective 為空）標已訂閱、不重建
+  it("marks subscribed without recreating when topics are alive (XF)", async () => {
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+    }
+    service.subscribedChannels.delete("b1");
+    created = [];
+    await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
+    expect(created).toHaveLength(0);
+    expect(service.subscribedChannels.has("b1")).toBe(true);
+  });
+
+  // XF：建立失敗快速補訂達上限（>5）不再排 timer，pending 保留低頻重試
+  it("stops fast retry scheduling after create failure cap (XF)", () => {
+    for (let i = 0; i < 5; i++) {
+      createFailureHandler(
+        { id: "stream.online.b9" },
+        Object.assign(new Error("boom"), { statusCode: 503 })
+      );
+      expect(service.revokeReconcileTimer).not.toBeNull();
+      clearTimeout(service.revokeReconcileTimer);
+      service.revokeReconcileTimer = null;
+    }
+    createFailureHandler(
+      { id: "stream.online.b9" },
+      Object.assign(new Error("boom"), { statusCode: 503 })
+    );
+    expect(service.revokeReconcileTimer).toBeNull();
+    expect(service.pendingTopicResubscribe.get("b9")).toEqual(new Set(["stream.online"]));
+  });
+
+  // XF：未監控頻道的 pending/cheerForbidden 清理，訂閱物件 stop 並移除
+  it("cleans pending and unsubscribes unmonitored channels (XF)", async () => {
+    db.channel.findMany.mockResolvedValue([]);
+    service.pendingTopicResubscribe.set("b1", new Set(["channel.cheer"]));
+    service.cheerForbiddenAt.set("b1", Date.now());
+    service.subscribedChannels.add("b1");
+    const stop = jest.fn();
+    service.subscriptionObjects.set("b1", [
+      { topic: "stream.online", createdAt: Date.now(), subscription: { stop } },
+    ]);
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsForUserPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockResolvedValue([]),
+        })),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    try {
+      await service.reconcileSubscriptions();
+      expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+      expect(service.cheerForbiddenAt.has("b1")).toBe(false);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(service.subscriptionObjects.has("b1")).toBe(false);
+      expect(service.subscribedChannels.has("b1")).toBe(false);
+    } finally {
+      service.apiClient = null;
+    }
+  });
 });
 
 // 第 6 輪審查 DJ N3：取消訂閱時 404 忽略，其他 status 記 WARN（type/status）並計數

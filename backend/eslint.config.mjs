@@ -132,8 +132,8 @@ export default [
     // XC 批次拆分 cache-manager.ts、sync-videos.job.ts、
     // stream-status.job.ts、viewer.service.ts 後實測合規，
     // 已移除，其餘 7 檔仍超標（XC 逐檔以 --rule 覆寫實測共 15 處警告）；
-    // XH 批次拆分 watch-time.service.ts（WN 後實測 2 處）後實測合規，
-    // 已移除，其餘 6 檔仍超標（XH 逐檔以 --rule 覆寫實測共 14 處警告）。
+    // XH/XF 批次拆分 watch-time.service.ts 與 twurple-eventsub.service.ts
+    // 後實測合規，已移除，其餘 5 檔仍超標（逐檔實測共 9 處警告）。
     // 拆分修好後必須把該檔從清單移除，
     // 不可新增豁免；清單外的新程式碼一律受門檻約束。緊急情況可用單行
     // disable 註解（指定規則並寫理由），不得把檔案加進本清單。
@@ -143,7 +143,6 @@ export default [
       "src/modules/streamer/revenue.service.ts",
       "src/services/follow-sync.service.ts",
       "src/services/twitch-chat.service.ts",
-      "src/services/twurple-eventsub.service.ts",
     ],
     rules: {
       complexity: "off",
