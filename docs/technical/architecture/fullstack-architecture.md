@@ -73,7 +73,8 @@ backend/src/
   token 刷新落庫統一經 `services/token-persistence.ts`。
 - 依賴方向（ARC-2）由 backend eslint `no-restricted-imports` 強制：
   utils 不得 import modules/services/jobs，services 不得 import
-  modules/jobs，jobs 不得 import modules。
+  modules/jobs，jobs 不得 import modules；controller 只做 HTTP 層，
+  不得 import `db/prisma` 直查（ZT，viewer-privacy 殘餘逐行標明）。
 - 前後端 TypeScript 皆開 `strict`（後端 `backend/tsconfig.json` 第 6 輪審查 VT 開啟）。
 
 ## 4. 部署拓樸

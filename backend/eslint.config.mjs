@@ -36,6 +36,14 @@ const logPiiSelectors = [
   },
 ];
 
+// 第 6 輪審查 ZT：modules 不得 import jobs 的 pattern 抽常數，
+// controller 專屬區塊（另禁 db/prisma）必須重列，否則 flat config
+// 同名規則整條取代會悄悄關掉 jobs 防線。
+const modulesJobsImportPattern = {
+  group: ["**/jobs/**"],
+  message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
+};
+
 // 第 6 輪審查 WX（ERR-3）：JSON 錯誤回應必須帶 code（{ error, code,
 // details? }，見 utils/error-response.ts）。純 { error } 請改 sendError，
 // 限流 message 請用 rateLimitBody；需額外欄位的形狀（admin success
@@ -172,13 +180,26 @@ export default [
     files: ["src/modules/**/*.ts"],
     ignores: ["src/**/__tests__/**"],
     rules: {
+      "no-restricted-imports": ["error", { patterns: [modulesJobsImportPattern] }],
+    },
+  },
+  {
+    // 第 6 輪審查 ZT：controller 只做 HTTP 層，不得直查 DB
+    // （stats controller 已全數移 service；viewer-privacy 尚有 7 處
+    // 直查，以逐行 disable 標明殘餘待後續批次）。同名規則整條取代，
+    // 必須重列 modulesJobsImportPattern。
+    files: ["src/modules/**/*.controller.ts"],
+    ignores: ["src/**/__tests__/**"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
+            modulesJobsImportPattern,
             {
-              group: ["**/jobs/**"],
-              message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
+              group: ["**/db/prisma"],
+              message:
+                "ZT：controller 不得直查 DB，請把查詢移入 service（頻道存在檢查用 services/channel-lookup.service）。",
             },
           ],
         },

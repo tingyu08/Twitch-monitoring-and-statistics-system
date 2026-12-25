@@ -6,6 +6,9 @@
  */
 
 import { Request, Response } from "express";
+// ZT 殘餘：本檔尚有 7 處 prisma 直查（exportJob 更新、訊息統計），
+// 非 stats 範圍，待後續批次移 service；新增直查不得靠此 disable 掩蓋。
+// eslint-disable-next-line no-restricted-imports
 import { prisma } from "../../db/prisma";
 import {
   privacyConsentService,

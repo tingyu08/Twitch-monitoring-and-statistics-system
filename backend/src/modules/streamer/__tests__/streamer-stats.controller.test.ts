@@ -92,7 +92,8 @@ jest.mock("../../../utils/cache-manager", () => ({
     getOrSetWithTags: jest.fn().mockImplementation((_key, fn) => fn()),
     getStats: jest.fn().mockReturnValue({}),
   },
-  CacheTTL: { MEDIUM: 300, VERY_LONG: 1800 },
+  // ZT：補 SHORT 讓 TTL 等級可斷言（MEDIUM/VERY_LONG/SHORT 對調要紅）
+  CacheTTL: { SHORT: 30, MEDIUM: 300, VERY_LONG: 1800 },
   getAdaptiveTTL: jest.fn().mockReturnValue(300),
 }));
 
@@ -122,7 +123,7 @@ import {
   getPublicStreamHourlyHandler,
 } from "../streamer-stats.controller";
 import { prisma } from "../../../db/prisma";
-import { cacheManager } from "../../../utils/cache-manager";
+import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../../utils/cache-manager";
 import {
   getChannelGameStats,
   getStreamerGameStats,
@@ -482,6 +483,47 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
+    // 第 6 輪審查 ZT：空清單才查頻道存在（不存在 404、存在回空 envelope），
+    // 非空不查頻道——移 service 前先鎖查詢順序/次數。
+    it("returns 404 for empty videos when channel does not exist", async () => {
+      (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
+      const req = { params: { streamerId: "ghost" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ghost");
+      const res = mockRes();
+      await getPublicVideosHandler(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
+    });
+
+    it("returns empty envelope for empty videos when channel exists", async () => {
+      (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValue([]);
+      const req = { params: { streamerId: "ch1" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+      const res = mockRes();
+      await getPublicVideosHandler(req, res);
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({
+        data: [],
+        total: 0,
+        page: 1,
+        limit: 6,
+        totalPages: 1,
+      });
+    });
+
+    it("does not query channel when videos are non-empty", async () => {
+      (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValue([{ id: "v1" }]);
+      const req = { params: { streamerId: "ch1" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+      const res = mockRes();
+      await getPublicVideosHandler(req, res);
+      expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+    });
+
     it("returns 500 on error", async () => {
       (prisma.viewerChannelVideo.findMany as jest.Mock).mockRejectedValue(new Error("fail"));
       const req = { params: { streamerId: "ch1" } } as unknown as Request;
@@ -529,6 +571,46 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicClipsHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    // 第 6 輪審查 ZT：同 videos，空清單才查頻道存在。
+    it("returns 404 for empty clips when channel does not exist", async () => {
+      (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
+      const req = { params: { streamerId: "ghost" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ghost");
+      const res = mockRes();
+      await getPublicClipsHandler(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
+    });
+
+    it("returns empty envelope for empty clips when channel exists", async () => {
+      (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValue([]);
+      const req = { params: { streamerId: "ch1" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+      const res = mockRes();
+      await getPublicClipsHandler(req, res);
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({
+        data: [],
+        total: 0,
+        page: 1,
+        limit: 6,
+        totalPages: 1,
+      });
+    });
+
+    it("does not query channel when clips are non-empty", async () => {
+      (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValue([{ id: "c1" }]);
+      const req = { params: { streamerId: "ch1" } } as unknown as Request;
+      (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+      const res = mockRes();
+      await getPublicClipsHandler(req, res);
+      expect(prisma.channel.findUnique).not.toHaveBeenCalled();
     });
 
     it("returns 500 on error", async () => {
@@ -682,6 +764,32 @@ describe("streamer-stats.controller", () => {
         durationHours: 0,
       });
     });
+  });
+
+  // 第 6 輪審查 ZT：date 格式 YYYY-MM-DD（非完整 ISO）、快取 tags 精確值與
+  // TTL 等級（MEDIUM）——移 service 前鎖定，tags 對調/TTL 對調要紅。
+  it("formats trend date as YYYY-MM-DD with exact cache tags and MEDIUM ttl", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "sess-1",
+        startedAt: new Date("2026-01-02T10:00:00Z"),
+        title: "Stream",
+        category: "Gaming",
+        avgViewers: 100,
+        peakViewers: 150,
+        durationSeconds: 3600,
+      },
+    ]);
+    const req = { params: { streamerId: "ch1" }, query: { range: "30d" } } as unknown as Request;
+    (getSingleStringValue as jest.Mock).mockReturnValue("ch1");
+    (getStringWithDefault as jest.Mock).mockReturnValue("30d");
+    const res = mockRes();
+    await getPublicViewerTrendsHandler(req, res);
+    const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ date: string }>;
+    expect(data[0].date).toBe("2026-01-02");
+    const call = (cacheManager.getOrSetWithTags as jest.Mock).mock.calls[0];
+    expect(call[3]).toEqual(["channel:ch1", "streamer:public:viewer_trends"]);
+    expect(getAdaptiveTTL).toHaveBeenCalledWith(CacheTTL.MEDIUM, cacheManager);
   });
 
   // ====================================================
@@ -973,6 +1081,79 @@ describe("streamer-stats.controller", () => {
         expect(res.status).not.toHaveBeenCalled();
         expect(res.json).toHaveBeenCalledWith([]);
         expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
+      });
+
+      // 第 6 輪審查 ZT：date 分支競態——match 查到場次後 meta/metrics 查無
+      // （場次被刪）回 200 []，不是 404，且不查頻道。移 service 時
+      // ?? [] 拿掉會變 404，此測試鎖定。
+      it("returns [] when matched session disappears before meta query", async () => {
+        (prisma.streamSession.findFirst as jest.Mock)
+          .mockResolvedValueOnce({ id: "s9" })
+          .mockResolvedValueOnce(null);
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith([]);
+        expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+      });
+
+      it("returns [] when matched session disappears before metrics query", async () => {
+        (prisma.streamSession.findFirst as jest.Mock)
+          .mockResolvedValueOnce({ id: "s9" })
+          .mockResolvedValueOnce({ endedAt: new Date("2026-01-01T19:00:00Z") })
+          .mockResolvedValueOnce(null);
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.status).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith([]);
+        expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+      });
+
+      // 第 6 輪審查 ZT：進行中場次走 :live 鍵 + SHORT TTL、已結束走 VERY_LONG，
+      // tags 精確值——TTL 等級對調要紅。
+      it("uses live cache key with SHORT ttl for an ongoing session", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+          id: "sLive",
+          startedAt: new Date("2026-01-01T18:00:00Z"),
+          endedAt: null,
+          durationSeconds: null,
+          avgViewers: null,
+          peakViewers: null,
+          metrics: [{ timestamp: new Date("2026-01-01T18:00:00Z"), viewerCount: 42 }],
+        });
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { sessionId: "sLive" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        const call = (cacheManager.getOrSetWithTags as jest.Mock).mock.calls[0];
+        expect(call[0]).toBe("channel:ch1:streamhourly:session:sLive:live");
+        expect(call[3]).toEqual(["channel:ch1", "streamer:public:stream_hourly"]);
+        expect(getAdaptiveTTL).toHaveBeenCalledWith(CacheTTL.SHORT, cacheManager);
+        expect(res.json).toHaveBeenCalledWith([
+          { timestamp: "2026-01-01T18:00:00.000Z", viewers: 42 },
+        ]);
+      });
+
+      it("uses VERY_LONG ttl for an ended session", async () => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(session);
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { sessionId: "s9" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(getAdaptiveTTL).toHaveBeenCalledWith(CacheTTL.VERY_LONG, cacheManager);
+        expect(getAdaptiveTTL).not.toHaveBeenCalledWith(CacheTTL.SHORT, cacheManager);
       });
 
       it("sessionId 404 results are not written to cache", async () => {
