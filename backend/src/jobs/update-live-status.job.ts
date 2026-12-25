@@ -118,7 +118,7 @@ type LiveStatusRunConfig = {
   slowPollIndex: number;
 };
 
-/** 本輪可變狀態：只有 processLiveStatusBatch 修改，helper 返回即提交 */
+/** 本輪可變狀態：processLiveStatusBatch 修改，invalidateFollowedChannelsListIfDirty 清 dirty */
 type LiveStatusRunState = {
   checkUpdateBudget: number;
   followedChannelsListDirty: boolean;
@@ -783,6 +783,24 @@ async function invalidateCachesForBatchTransitions(
 }
 
 /**
+ * 整輪尾／外層 catch 共用的追蹤列表快取清除（XE）：dirty 才清，
+ * await 前先清旗標，一個 dirty 至多嘗試一次（尾清後若記錄拋錯進
+ * catch 不會再清）；失敗只 warn 不拋，不掩蓋原錯誤。與批次轉換清除
+ * 不同，那邊失敗須保留 dirty 讓整輪尾再試，故不共用。
+ */
+async function invalidateFollowedChannelsListIfDirty(state: LiveStatusRunState): Promise<void> {
+  if (!state.followedChannelsListDirty) {
+    return;
+  }
+  state.followedChannelsListDirty = false;
+  try {
+    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+  } catch (error) {
+    logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
+  }
+}
+
+/**
  * 推播開/關台（WP）：只有 DB 寫入成功的頻道才推；防抖結果在此刻
  * 才算（不可在分類階段預先算好）。同步執行，自己讀 Date.now()。
  */
@@ -1084,13 +1102,7 @@ export async function updateLiveStatusFn() {
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
     // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
     // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
-    if (state.followedChannelsListDirty) {
-      try {
-        await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-      } catch (error) {
-        logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
-      }
-    }
+    await invalidateFollowedChannelsListIfDirty(state);
 
     if (processedCount === 0) {
       // WV（ERR-2）：慢速輪詢未命中不記錄，否則每分鐘 0/0 success
@@ -1120,6 +1132,10 @@ export async function updateLiveStatusFn() {
       error,
     });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
+    // XE：第 1 頁僅遊戲變動設 dirty、第 2 頁查詢失敗時整輪尾清除被
+    // 跳過，列表舊到 TTL；失敗路徑在記錄後仍清（先記錄讓 health/
+    // 熔斷狀態即時正確，清除失敗只 warn 不掩蓋原錯誤）。
+    await invalidateFollowedChannelsListIfDirty(state);
   } finally {
     // 確保解鎖，即使發生錯誤
     isRunning = false;

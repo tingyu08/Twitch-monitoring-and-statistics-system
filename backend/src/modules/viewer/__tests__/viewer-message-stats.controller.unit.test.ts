@@ -152,8 +152,8 @@ describe("ViewerMessageStatsController unit", () => {
   });
 
   // 第 6 輪審查 XB：start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
-  // 雙邊案例同時經過 effective 與 parsed 兩段檢查；單邊案例是唯一能
-  // 殺「刪掉 effective 段」的測試（parsed 段在單邊時不執行）。
+  // XE 後只剩 effective 一段檢查（雙邊時 effective 即 parsed），
+  // 雙邊與單邊案例共同鎖定該段的兩個條件。
   it.each([
     [{ startDate: "2026-02-01", endDate: "2026-01-01" }, "startDate must be before endDate"],
     [{ startDate: "2025-01-01", endDate: "2026-01-02" }, "Date range must not exceed 365 days"],

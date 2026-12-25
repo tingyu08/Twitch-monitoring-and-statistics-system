@@ -1156,6 +1156,8 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
     expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
     expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", pageError);
     expect(recordJobSuccess).not.toHaveBeenCalled();
+    // XE：本輪無變動、dirty 為 false，外層 catch 不可無條件清快取
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
   });
 
   it("整頁被慢速輪詢過濾時 continue 到下一頁（XB）", async () => {
@@ -1317,5 +1319,80 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
     // 批1遊戲變動設 dirty（無轉換不清）、批2無變動不可覆寫 dirty → 整輪尾清一次
     const gameThenNone = await runDirtyScenario("xb-dirty-c", "game", "none");
     expect(gameThenNone.viewerInvalidations).toBe(1);
+  });
+
+  // XE：第 1 頁變動後第 2 頁查詢失敗進外層 catch，dirty 清除不可被跳過
+  describe("page-2 failure still invalidates dirty list cache (XE)", () => {
+    async function runPage2Failure(
+      prefix: string,
+      firstKind: "game" | "transition"
+    ): Promise<{ pageError: Error & { code: string }; tags: string[] }> {
+      const rows = Array.from({ length: 500 }, (_, i) =>
+        xbRow(`${prefix}-${String(i).padStart(3, "0")}`)
+      );
+      const streams = new Map(rows.map((r) => [r.twitchChannelId, xbStream(r.twitchChannelId)]));
+      if (firstKind === "game") {
+        streams.set(
+          rows[0].twitchChannelId,
+          xbStream(rows[0].twitchChannelId, { gameName: "Other" })
+        );
+      } else {
+        streams.delete(rows[0].twitchChannelId);
+      }
+      const pageError = Object.assign(new Error("page2 down"), { code: "PAGE2_DOWN" });
+      (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+        { isLive: true, _count: { id: 501 } },
+      ]);
+      (prisma.channel.findMany as jest.Mock)
+        .mockResolvedValueOnce(rows)
+        .mockRejectedValueOnce(pageError);
+      mockGetStreamsByUserIdsStrict.mockReset();
+      mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
+        ids.map((id) => streams.get(id)).filter(Boolean)
+      );
+
+      await updateLiveStatusFn();
+
+      const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0] as string);
+      return { pageError, tags };
+    }
+
+    it("遊戲變動設 dirty 後第 2 頁失敗：catch 仍清 viewer:channels 恰一次", async () => {
+      const { pageError, tags } = await runPage2Failure("xe-page2-game", "game");
+
+      expect(tags).toEqual(["viewer:channels"]);
+      expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-live-status")?.lastSucceeded).toBe(500);
+      expect(jobEntry("update-live-status")?.lastFailed).toBe(1);
+      expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
+      expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", pageError);
+      expect(recordJobSuccess).not.toHaveBeenCalled();
+    });
+
+    it("下播轉換已於批次清 dirty 後第 2 頁失敗：catch 不再清第二次", async () => {
+      const { tags } = await runPage2Failure("xe-page2-off", "transition");
+
+      expect(tags).toEqual(["viewer:channels", "channel:xe-page2-off-000"]);
+      expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
+    });
+
+    it("catch 清除本身失敗只 warn，不掩蓋原錯誤也不拋", async () => {
+      (cacheManager.invalidateTag as jest.Mock).mockRejectedValue(new Error("redis down"));
+
+      const { pageError, tags } = await runPage2Failure("xe-page2-redis", "game");
+
+      expect(tags).toEqual(["viewer:channels"]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Jobs",
+        "失效追蹤頻道列表快取失敗",
+        expect.any(Error)
+      );
+      expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-live-status")?.lastSucceeded).toBe(500);
+      expect(jobEntry("update-live-status")?.lastFailed).toBe(1);
+      expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
+      expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", pageError);
+    });
   });
 });
