@@ -68,6 +68,25 @@ const channelUpdateLastEmittedAt = new Map<string, number>();
 // 輪詢還沒掃到的頻道也會被抑制，符合「不補發」意圖。
 export const MODULE_LOADED_AT_MS = Date.now();
 
+// XM：下播重啟抑制（XG 殘餘）。Helix 沒有下播時間，停機期間已下播、
+// DB 仍 isLive=true 的頻道，首掃會一次爆下播 toast。判定：前一場
+// currentStreamStartedAt 不晚於模組載入（重啟前場次），且本程序還沒
+// 從 Helix 看到該頻道在線（liveObservedSinceLoad 無此 id），視為停機
+// 期間下播，只寫 DB/清快取不推 toast。純 startedAt 規則不行：首掃
+// 確認在線的頻道數小時後真下播也會被誤殺；純 lastLiveCheckAt 也不行：
+// 寬限跳過的頻道仍會被寫檢查時間（沒看到在線也變新），且 EventSub
+// online 不寫該欄。Set 不刪除不 prune，上限為監控頻道數（同
+// channelUpdateLastEmittedAt 量級）。殘餘：真下播在載入後、首掃前
+// （生產 jobs 延遲 60 秒啟動＋cron 對齊/jitter，約 1-2 分鐘）會被
+// 抑制，與 XG 對稱；程序內長時間中斷（DB 斷線/熔斷數小時）恢復後
+// 期間下播仍爆 toast，需 observation epoch 同改 XG，另開批次；
+// Helix 延遲把停機末段已下播誤報在線者會進 Set、稍後補 toast，
+// 數量少接受；不 broadcast 時前端頁面靠 refetch（前景連線約 60 秒）
+// 才更新下播狀態，送 notify:false 須先改前端（SocketProvider 目前
+// 不看 notify 一律 toast），列後續選項。EventSub 真下播走自己路徑，
+// 不經此抑制。
+const liveObservedSinceLoad = new Set<string>();
+
 type MonitoredChannelRow = {
   id: string;
   twitchChannelId: string;
@@ -87,6 +106,8 @@ type ChangedChannelUpdate = {
   wasLive: boolean;
   isLive: boolean;
   firstCheck: boolean;
+  /** XM：轉換前 DB 的 currentStreamStartedAt（下播時 startedAt 為 null，前一場開台時間靠此欄） */
+  previousStartedAt: Date | null;
   viewerCount: number;
   title: string;
   gameName: string;
@@ -237,6 +258,21 @@ function shouldEmitStreamOnline(channelId: string, nowMs: number, startedAt: Dat
   }
   // 防抖本體與 EventSub 共用
   return shouldEmitSharedStreamOnline(channelId, nowMs);
+}
+
+/**
+ * XM：下播是否屬重啟前場次、且本程序未曾從 Helix 看到在線。
+ * previousStartedAt null/Invalid 不抑制（比照 XG：所有寫 isLive=true
+ * 的路徑都同時寫 startedAt，null 是資料異常，多一則 toast 好過靜音）；
+ * 載入後開台的場次即使 Helix 從未回傳（EventSub 寫入）也不抑制。
+ */
+export function shouldSuppressRestartOffline(
+  channelId: string,
+  previousStartedAt: Date | null | undefined
+): boolean {
+  return (
+    isStreamStartedBeforeModuleLoad(previousStartedAt) && !liveObservedSinceLoad.has(channelId)
+  );
 }
 
 /**
@@ -715,6 +751,13 @@ function classifyBatchChannels(
     }
 
     if (isLive) {
+      // XM：看到在線就記，放在 metadataChanged 判斷外（資料全沒變的
+      // 頻道正是最需要此記錄者）、DB 寫入前（寫入失敗也算已證實重啟
+      // 後在線，之後下播是真的）；不以 stream.startedAt 過濾——DB 仍
+      // 是舊場、Helix 已是載入後新場且寫入失敗時，新場下播不可被舊場
+      // 的 previousStartedAt 誤殺。寬限跳過者上方已 continue，不會記
+      // （那可能是 EventSub 下播後的 Helix 舊資料）。
+      liveObservedSinceLoad.add(channel.id);
       liveCount++;
       const viewerCount = stream.viewerCount;
       const title = stream.title;
@@ -757,6 +800,7 @@ function classifyBatchChannels(
         wasLive,
         isLive,
         firstCheck: !channel.lastLiveCheckAt,
+        previousStartedAt: channel.currentStreamStartedAt,
         viewerCount: isLive ? stream.viewerCount : 0,
         title: isLive ? stream.title : "",
         gameName: isLive ? stream.gameName : "",
@@ -878,6 +922,17 @@ function broadcastLiveTransitions(
       // 首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
       // 不是真的下播事件；只寫 DB，不推下播 toast。
       if (update.firstCheck) {
+        continue;
+      }
+      // XM：重啟前場次首掃下播只更新狀態不通知，且不呼叫防抖——
+      // 防抖記錄語意是「已推播」，seed 會讓 shared/eventsub 模式下
+      // 稍後到的 EventSub 真下播被誤擋。不 broadcast 比照防抖/firstCheck
+      // （前端 stream.offline 不看 notify，送 notify:false 仍會 toast）。
+      if (shouldSuppressRestartOffline(update.channelId, update.previousStartedAt)) {
+        logger.debug(
+          "Jobs",
+          `stream.offline 重啟前場次首掃下播（只更新狀態不通知）: ${update.channelName}`
+        );
         continue;
       }
       if (shouldEmitStreamOffline(update.channelId, nowMs)) {

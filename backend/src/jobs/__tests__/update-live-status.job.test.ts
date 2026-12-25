@@ -490,6 +490,12 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
   // 第 6 輪審查 FF：開關台轉換要在推播前清快取，不是整輪結束才清
   it("invalidates before broadcasting a live transition (FF)", async () => {
     resetStreamTransitionTracker();
+    // XM：先暖身一輪看到 ff1 在線，否則首掃下播被重啟抑制、不推播
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("ff1")]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([stream("ff1")]);
+    await updateLiveStatusFn();
+    (webSocketGateway.broadcastStreamStatus as jest.Mock).mockClear();
+    (cacheManager.invalidateTag as jest.Mock).mockClear();
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("ff1")]);
     mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
 
@@ -591,6 +597,8 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("does not push stream.offline when the DB write fails, and pushes once it succeeds", async () => {
+    // XM：先暖身看到在線，否則擋下推播的是重啟抑制而非寫入失敗
+    await runOnce([channelRow("off1", true)], [stream("off1")]);
     (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("write failed"));
     await runOnce([channelRow("off1", true)], []);
     expect(emittedFor("stream.offline", "off1")).toHaveLength(0);
@@ -618,6 +626,10 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("does not push when the update is skipped due to memory limit", async () => {
+    // XM：先暖身看到在線，避免重啟抑制假綠（本案例要驗記憶體跳過）
+    await runOnce([channelRow("mem1", true)], [stream("mem1")]);
+    (prisma.$executeRaw as jest.Mock).mockClear();
+    broadcast().mockClear();
     (memoryMonitor.isOverLimit as jest.Mock).mockReturnValue(true);
     await runOnce([channelRow("mem1", true)], []);
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
@@ -630,8 +642,19 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
   it("still pushes when the unchanged-channel check-time updateMany fails", async () => {
     // 第 6 輪審查 CZ：狀態批次寫成功後，未變化頻道檢查時間 updateMany 丟錯不可吞掉推播
-    (prisma.channel.updateMany as jest.Mock).mockRejectedValue(new Error("check-time failed"));
     const staleCheck = new Date(Date.now() - 60 * 60 * 1000);
+    // XM：迴圈前一輪暖身全部 id 看到在線（慢速組輪替多一輪不影響跑滿一圈），
+    // 否則 ckoff 首掃下播被重啟抑制；寫入失敗 mock 須在暖身後才設
+    await runOnce(
+      [
+        ...[0, 1, 2, 3, 4].map((i) => channelRow(`ckoff${i}`, true)),
+        { ...channelRow("ckstay", true), lastLiveCheckAt: staleCheck },
+      ],
+      [...[0, 1, 2, 3, 4].map((i) => stream(`ckoff${i}`)), stream("ckstay")]
+    );
+    broadcast().mockClear();
+    (prisma.channel.updateMany as jest.Mock).mockClear();
+    (prisma.channel.updateMany as jest.Mock).mockRejectedValue(new Error("check-time failed"));
     // 檢查時間候選受慢速輪詢分組限制，跑滿一圈確保 updateMany 至少被觸發一次
     const SLOW_POLL_ROUND = 5;
     for (let i = 0; i < SLOW_POLL_ROUND; i++) {
@@ -725,6 +748,8 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("debounces repeated stream.offline for the same channel", async () => {
+    // XM：先暖身看到在線，否則第一次下播被重啟抑制、驗不到防抖
+    await runOnce([channelRow("off2", true)], [stream("off2")]);
     await runOnce([channelRow("off2", true)], []);
     await runOnce([channelRow("off2", true)], []);
     expect(emittedFor("stream.offline", "off2")).toHaveLength(1);
@@ -732,6 +757,8 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
   it("does not swallow a real offline after a successful online write (review-r6-DD)", async () => {
     // 第 6 輪審查 DD：關台 → 開台（寫入成功）→ 再關台，即使在 offline 窗口內也要推第二次
+    // XM：先暖身看到在線，否則第一次關台被重啟抑制
+    await runOnce([channelRow("flip1", true)], [stream("flip1")]);
     await runOnce([channelRow("flip1", true)], []);
     expect(emittedFor("stream.offline", "flip1")).toHaveLength(1);
 
@@ -907,6 +934,15 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
   });
 
   it("shares the offline debounce with EventSub so Helix does not push offline twice", async () => {
+    // XM：先暖身看到在線，否則擋下推播的是重啟抑制而非共用防抖（假綠）；
+    // EventSub 下播記錄須在暖身後才寫
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([row("ei5", true, oldStart)]);
+    mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([
+      { userId: "tw-ei5", viewerCount: 100, title: "Title", gameName: "Game", startedAt: oldStart },
+    ]);
+    await updateLiveStatusFn();
+    broadcast().mockClear();
+    (prisma.$executeRaw as jest.Mock).mockClear();
     recordEventSubStreamOffline("ei5");
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([row("ei5", true, oldStart)]);
     mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([]);
