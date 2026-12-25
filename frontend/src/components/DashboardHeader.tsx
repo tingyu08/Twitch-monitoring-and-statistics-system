@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
-import { ThemeToggle, ThemeToggleSimple } from "@/features/theme";
+import { ThemeToggle } from "@/features/theme";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 import { Menu, X, User, Settings, LogOut, LayoutDashboard } from "lucide-react";
 
@@ -17,7 +17,7 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
-  const { user, logout } = useAuthSession();
+  const { logout } = useAuthSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const currentLocale = locale;

@@ -39,4 +39,43 @@ describe("DisplayPreferences internal preferences", () => {
     expect(mockTogglePreference).toHaveBeenCalledWith("showSummaryCards");
     expect(screen.getByText("(2/4)")).toBeInTheDocument();
   });
+
+  // AAU：鎖住現況——preferences/onToggle 各自獨立 fallback，不成對要求。
+  // 只給 preferences 時點擊寫入 internal 狀態、畫面不變（列殘餘）。
+  it("uses internal toggle when only controlled preferences are given", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <DisplayPreferences
+        compact
+        preferences={{
+          showSummaryCards: true,
+          showTimeSeriesChart: true,
+          showHeatmapChart: true,
+          showSubscriptionChart: true,
+        }}
+      />
+    );
+
+    expect(screen.getByText("(4/4)")).toBeInTheDocument();
+    await user.click(screen.getByTestId("display-preferences-button"));
+    await user.click(screen.getByLabelText("summaryCards"));
+
+    expect(mockTogglePreference).toHaveBeenCalledWith("showSummaryCards");
+    expect(screen.getByText("(4/4)")).toBeInTheDocument();
+  });
+
+  it("uses internal preferences when only onToggle is given", async () => {
+    const onToggle = jest.fn();
+    const user = userEvent.setup();
+
+    render(<DisplayPreferences compact onToggle={onToggle} />);
+
+    expect(screen.getByText("(2/4)")).toBeInTheDocument();
+    await user.click(screen.getByTestId("display-preferences-button"));
+    await user.click(screen.getByLabelText("summaryCards"));
+
+    expect(onToggle).toHaveBeenCalledWith("showSummaryCards");
+    expect(mockTogglePreference).not.toHaveBeenCalled();
+  });
 });

@@ -27,9 +27,6 @@ jest.mock("@/features/theme", () => ({
   ThemeToggle: function ThemeToggle() {
     return <div>ThemeToggle</div>;
   },
-  ThemeToggleSimple: function ThemeToggleSimple() {
-    return <div>ThemeToggleSimple</div>;
-  },
 }));
 
 jest.mock(
