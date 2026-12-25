@@ -278,13 +278,15 @@ export class RevenueController {
         return sendError(res, 507, err.code, "Subscription limit exceeded", err.details);
       }
 
-      // 開發環境提供詳細錯誤訊息以便除錯
-      return res.status(500).json({
-        error: "Failed to sync subscriptions",
-        code: "INTERNAL_ERROR",
-        details: process.env.NODE_ENV === "development" ? err.message : undefined,
-        stack: process.env.NODE_ENV === "development" ? err.stack : undefined,
-      });
+      // ZP：500 形狀收斂為 Error（details 僅 development 帶訊息；
+      // stack 已進 log、前端不讀，不再回傳，與 OpenAPI 合約一致）。
+      return sendError(
+        res,
+        500,
+        "INTERNAL_ERROR",
+        "Failed to sync subscriptions",
+        process.env.NODE_ENV === "development" ? err.message : undefined
+      );
     }
   }
 
@@ -352,6 +354,16 @@ export class RevenueController {
             return sendQueryTimeout(res);
           }
           logger.error("RevenueController", "PDF generation failed:", pdfError);
+          // ZP：渲染中途失敗時 PDF header 已設定（Express json 不覆寫
+          // 既有 Content-Type，JSON 會帶 application/pdf + attachment
+          // 送出）；未送出先清 header，已送出（部分 PDF 已串流、狀態碼
+          // 改不了）直接 destroy 讓客戶端看到截斷而非假成功。
+          if (res.headersSent) {
+            res.destroy(pdfError as Error);
+            return;
+          }
+          res.removeHeader("Content-Type");
+          res.removeHeader("Content-Disposition");
           // 降級策略：如果 PDF 生成失敗，建議使用 CSV
           return res.status(500).json({
             error: "PDF generation failed",
@@ -447,6 +459,27 @@ export class RevenueController {
     // 直接 pipe 到 response
     doc.pipe(res);
 
+    try {
+      this.renderPdf(doc, overview, subscriptionStats, bitsStats, days);
+    } catch (error) {
+      // ZP：渲染中途拋錯先斷開 pipe 並銷毀 doc，避免緩衝中的 PDF
+      // bytes 在外層 catch 回 JSON 500 後才 flush 進同一 response。
+      doc.unpipe(res);
+      // @types/pdfkit 的 PDFDocument 只宣告 ReadableStream 舊介面，
+      // runtime 是 stream.Readable、destroy 存在。
+      (doc as unknown as { destroy: () => void }).destroy();
+      throw error;
+    }
+    doc.end();
+  }
+
+  private renderPdf(
+    doc: InstanceType<typeof PDFDocument>,
+    overview: Awaited<ReturnType<typeof revenueService.getRevenueOverview>>,
+    subscriptionStats: Awaited<ReturnType<typeof revenueService.getSubscriptionStats>>,
+    bitsStats: Awaited<ReturnType<typeof revenueService.getBitsStats>>,
+    days: number
+  ): void {
     // 標題
     doc.fontSize(20).font("Helvetica-Bold").text("TWITCH REVENUE REPORT", { align: "center" });
     doc.moveDown(0.5);
@@ -583,9 +616,6 @@ export class RevenueController {
     doc.fontSize(9).font("Helvetica-Oblique");
     doc.text("Note: Revenue estimates are based on standard 50% revenue share.");
     doc.text("Actual earnings may vary based on your contract with Twitch.");
-
-    // 結束文件
-    doc.end();
   }
 }
 

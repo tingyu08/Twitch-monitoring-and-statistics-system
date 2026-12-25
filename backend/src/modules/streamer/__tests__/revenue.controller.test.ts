@@ -106,6 +106,8 @@ function makeRes() {
     status: jest.fn(),
     json: jest.fn(),
     setHeader: jest.fn(),
+    removeHeader: jest.fn(),
+    headersSent: false,
     send: jest.fn(),
     write: jest.fn(),
     end: jest.fn(),
@@ -647,6 +649,7 @@ describe("RevenueController", () => {
           details: "boom",
         })
       );
+      expect((res.json as jest.Mock).mock.calls[0][0]).not.toHaveProperty("stack");
       process.env.NODE_ENV = prevNodeEnv;
     });
 
@@ -660,13 +663,11 @@ describe("RevenueController", () => {
       await revenueController.syncSubscriptions(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          error: "Failed to sync subscriptions",
-          code: "INTERNAL_ERROR",
-          details: undefined,
-        })
-      );
+      // ZP：走 sendError，形狀恰為 Error（無 details/stack 鍵）
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to sync subscriptions",
+        code: "INTERNAL_ERROR",
+      });
       process.env.NODE_ENV = prevNodeEnv;
     });
 
@@ -841,6 +842,9 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ error: "PDF generation failed", code: "INTERNAL_ERROR" })
       );
+      // ZP：回 JSON 前清掉可能已設定的 PDF header
+      expect(res.removeHeader).toHaveBeenCalledWith("Content-Type");
+      expect(res.removeHeader).toHaveBeenCalledWith("Content-Disposition");
     });
 
     it("includes pdf error details in development", async () => {

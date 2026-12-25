@@ -8,15 +8,22 @@
  * reset 403、revenue export 400 的 Error/suggestion anyOf（ZO）；
  * YV 再加 token 管理
  * 404 AdminErrorResponse（400 兩形狀 anyOf 已於 ZI 隨不可達 handler
- * 備援分支刪除而改 $ref BadRequest），inline 共 6 處，
- * 並補 BadGateway 502 元件供 games/search）。500 不建
- * InternalError 元件：admin {success,error,code}、health/detailed
- * {status,timestamp,...}、revenue PDF suggestion 形狀不一致，硬套
- * Error 會寫錯合約；日後有人文件化 500，本稽核會因對照表無 500 紅，
- * 逼他先決定形狀。專屬錯誤說明（code/條件）寫在 operation
- * description 的「錯誤回應：」段，本稽核鎖段內狀態碼與文件化一致。
+ * 備援分支刪除而改 $ref BadRequest），並補 BadGateway 502 元件供
+ * games/search）。
  *
- * 純函式設計供合成文件變異測試：數量下限與元件集合恰 13 只在真文件
+ * ZP（DOC-4）補 500：86 操作全文件化（全域 middleware/handler 使
+ * 每個操作都可達 500，不留豁免清單）。一般操作 $ref InternalError
+ * （Error 形狀）；admin 12 操作 handler 手寫 {success:false,...}
+ * envelope、驗證/全域層仍 Error 形狀，$ref AdminInternalError
+ * （anyOf 兩形狀，操作表如下雙向鎖）；health/detailed
+ * {status,timestamp,...} 與 revenue export suggestion 形狀 inline
+ * 特殊（inline 共 8 處）。專屬錯誤說明（code/條件）寫在 operation
+ * description 的「錯誤回應：」段，本稽核鎖段內狀態碼與文件化一致；
+ * 500 比照 401 豁免逐操作說明（info 共通規則），但專屬 code 三
+ * 操作必須在段內寫出 500 與 code、表外操作不得提 500（雙向鎖，
+ * 否則全操作都有 500 後「提到須文件化」對 500 失去作用）。
+ *
+ * 純函式設計供合成文件變異測試：數量下限與元件集合恰 15 只在真文件
  * 測試斷言，不進本函式，否則小型合成文件永遠紅、變異失去意義。
  */
 import type { OpenApiDoc, YamlValue } from "./openapi-schema";
@@ -34,8 +41,42 @@ export const ERROR_RESPONSE_COMPONENTS: Record<string, string> = {
   "429": "RateLimited",
   "502": "BadGateway",
   "503": "ServiceUnavailable",
+  "500": "InternalError",
   "504": "GatewayTimeout",
   "507": "InsufficientStorage",
+};
+
+/**
+ * ZP：500 用 AdminInternalError 變體元件的操作（handler 手寫
+ * success envelope 的 admin 12 操作；last-validation 無 try/catch
+ * 走全域 Error 形狀，不在此表）。表內操作 500 必須 $ref 變體、
+ * 表外操作不得用變體，表列不存在的操作也紅（清單腐爛防線）。
+ */
+export const ADMIN_INTERNAL_ERROR_OPERATIONS: ReadonlySet<string> = new Set([
+  "get /api/admin/performance/stats",
+  "get /api/admin/performance/slow",
+  "get /api/admin/performance/queues",
+  "get /api/admin/performance/queues/failed",
+  "get /api/admin/performance/health",
+  "post /api/admin/performance/reset",
+  "get /api/admin/tokens/stats",
+  "get /api/admin/tokens/needs-refresh",
+  "post /api/admin/tokens/validate-all",
+  "post /api/admin/tokens/recover-invalid",
+  "post /api/admin/tokens/{tokenId}/validate",
+  "patch /api/admin/tokens/{tokenId}/status",
+]);
+
+/**
+ * ZP：500 專屬 code 操作（其餘操作 500 code 為 INTERNAL_ERROR，
+ * info 共通規則記載、description 不逐操作重複）。原始碼
+ * sendError(res, 500, code) 集合由 openapi-routes.test.ts 掃描鎖定
+ * 與此表一致，新增專屬 code 須同步兩處。
+ */
+export const SPECIAL_INTERNAL_ERROR_CODES: Record<string, string> = {
+  "post /auth/twitch/exchange": "AUTH_EXCHANGE_FAILED",
+  "post /api/auth/refresh": "AUTH_REFRESH_FAILED",
+  "post /api/auth/socket-token": "AUTH_SOCKET_TOKEN_FAILED",
 };
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
@@ -129,8 +170,21 @@ function auditComponentContents(doc: OpenApiDoc, errors: string[]): void {
       errors.push(`${at}: 缺 description`);
     }
     const schema = inlineSchema(component);
-    if (canonical(schema) !== canonical({ $ref: "#/components/schemas/Error" })) {
-      errors.push(`${at}: content 必須恰為 application/json Error schema`);
+    // ZP：AdminInternalError 是唯一非純 Error 的共用元件（anyOf
+    // admin envelope 與 Error），內容恰鎖此形狀。
+    const expectedSchema =
+      name === "AdminInternalError"
+        ? {
+            anyOf: [
+              { $ref: "#/components/schemas/AdminErrorResponse" },
+              { $ref: "#/components/schemas/Error" },
+            ],
+          }
+        : { $ref: "#/components/schemas/Error" };
+    if (canonical(schema) !== canonical(expectedSchema)) {
+      errors.push(
+        `${at}: content 必須恰為 application/json Error schema（AdminInternalError 除外）`
+      );
     }
     const extra = Object.keys(component).filter((k) => k !== "description" && k !== "content");
     if (extra.length > 0) errors.push(`${at}: 多餘欄位 ${extra.join(",")}`);
@@ -141,6 +195,7 @@ function auditErrorEntry(
   doc: OpenApiDoc,
   entry: { method: string; pathName: string; status: string; response: RecordValue | undefined },
   exceptions: InlineExceptions,
+  adminOperations: ReadonlySet<string>,
   errors: string[]
 ): void {
   const { method, pathName, status, response } = entry;
@@ -156,7 +211,10 @@ function auditErrorEntry(
     }
     return;
   }
-  const expected = ERROR_RESPONSE_COMPONENTS[status];
+  const expected =
+    status === "500" && adminOperations.has(`${method} ${pathName}`)
+      ? "AdminInternalError"
+      : ERROR_RESPONSE_COMPONENTS[status];
   if (!expected) {
     errors.push(`${at}: 狀態碼無共用元件（先決定形狀、建元件再文件化）`);
     return;
@@ -204,11 +262,14 @@ function auditDescriptionSegment(
   method: string,
   pathName: string,
   op: RecordValue,
+  specialCodes: Record<string, string>,
   errors: string[]
 ): void {
   const entries = responseEntries(op).filter((e) => /^[45]\d\d$/.test(e.status));
+  // ZP：500 比照 401 豁免逐操作說明（info 共通規則）；專屬 code
+  // 操作另由下方雙向鎖要求段內寫出 500 與 code。
   const refStatuses = entries
-    .filter((e) => e.status !== "401" && e.response && "$ref" in e.response)
+    .filter((e) => e.status !== "401" && e.status !== "500" && e.response && "$ref" in e.response)
     .map((e) => e.status);
   const description = typeof op.description === "string" ? op.description : "";
   const marker = "錯誤回應：";
@@ -227,6 +288,14 @@ function auditDescriptionSegment(
       errors.push(`${at}: 「錯誤回應：」段提到未文件化的 ${status}`);
     }
   }
+  const specialCode = specialCodes[`${method} ${pathName}`];
+  if (specialCode) {
+    if (!mentioned.has("500") || !segment.includes(specialCode)) {
+      errors.push(`${at}: 專屬 500 code ${specialCode} 必須寫在「錯誤回應：」段`);
+    }
+  } else if (mentioned.has("500")) {
+    errors.push(`${at}: 「錯誤回應：」段提 500 但不在專屬 code 表（一般 500 走 info 共通規則）`);
+  }
 }
 
 function auditComponentUsage(doc: OpenApiDoc, errors: string[]): void {
@@ -238,7 +307,10 @@ function auditComponentUsage(doc: OpenApiDoc, errors: string[]): void {
   for (const name of Object.keys(doc.responses)) {
     if (!used.has(name)) errors.push(`components/responses/${name}: 無任何操作引用（死元件）`);
   }
-  const expectedNames = new Set(Object.values(ERROR_RESPONSE_COMPONENTS));
+  const expectedNames = new Set([
+    ...Object.values(ERROR_RESPONSE_COMPONENTS),
+    "AdminInternalError",
+  ]);
   for (const name of Object.keys(doc.responses)) {
     if (!expectedNames.has(name)) {
       errors.push(`components/responses/${name}: 不在狀態碼對照表（先加表再建元件）`);
@@ -252,19 +324,27 @@ function auditComponentUsage(doc: OpenApiDoc, errors: string[]): void {
  */
 export function auditErrorResponses(
   doc: OpenApiDoc,
-  options: { inlineExceptions: InlineExceptions }
+  options: {
+    inlineExceptions: InlineExceptions;
+    /** 合成文件變異測試可注入小表；真文件用預設全表。 */
+    adminInternalErrorOperations?: ReadonlySet<string>;
+    specialInternalErrorCodes?: Record<string, string>;
+  }
 ): string[] {
+  const adminOperations = options.adminInternalErrorOperations ?? ADMIN_INTERNAL_ERROR_OPERATIONS;
+  const specialCodes = options.specialInternalErrorCodes ?? SPECIAL_INTERNAL_ERROR_CODES;
   const errors: string[] = [];
   auditComponentContents(doc, errors);
   for (const { method, pathName, op } of operations(doc)) {
     auditOperationShape(method, pathName, op, errors);
-    auditDescriptionSegment(method, pathName, op, errors);
+    auditDescriptionSegment(method, pathName, op, specialCodes, errors);
     for (const { status, response } of responseEntries(op)) {
       if (/^[45]\d\d$/.test(status)) {
         auditErrorEntry(
           doc,
           { method, pathName, status, response },
           options.inlineExceptions,
+          adminOperations,
           errors
         );
       }
@@ -277,6 +357,26 @@ export function auditErrorResponses(
   );
   for (const key of Object.keys(options.inlineExceptions)) {
     if (!documented.has(key)) errors.push(`inline 特殊清單 ${key}: 操作不存在或未文件化`);
+  }
+  // ZP 完整性鎖：每個操作必須文件化 500（全域層使全部可達，
+  // 不留豁免）；變體表與專屬 code 表列不存在的操作也紅。
+  const operationKeys = new Set<string>();
+  for (const { method, pathName, op } of operations(doc)) {
+    operationKeys.add(`${method} ${pathName}`);
+    const statuses = new Set(responseEntries(op).map((e) => e.status));
+    if (!statuses.has("500")) {
+      errors.push(`${method.toUpperCase()} ${pathName}: 未文件化 500（ZP 全操作必列）`);
+    }
+  }
+  for (const key of adminOperations) {
+    if (!operationKeys.has(key)) {
+      errors.push(`AdminInternalError 操作表 ${key}: 操作不存在（清單腐爛）`);
+    }
+  }
+  for (const key of Object.keys(specialCodes)) {
+    if (!operationKeys.has(key)) {
+      errors.push(`專屬 500 code 表 ${key}: 操作不存在（清單腐爛）`);
+    }
   }
   return errors;
 }

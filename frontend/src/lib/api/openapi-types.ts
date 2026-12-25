@@ -31,6 +31,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -75,6 +76,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -115,6 +117,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -157,6 +160,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -208,6 +212,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -247,6 +252,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -306,6 +312,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -327,7 +334,7 @@ export interface paths {
         put?: never;
         /**
          * 交換 OAuth code，以 JSON 回傳 accessToken/refreshToken（不設登入 cookie）
-         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）、code 無效或過期（INVALID_GRANT）、redirectUri 不合法（AUTH_REDIRECT_URI_INVALID）；403 state 不符（AUTH_STATE_INVALID）；409 登入途中帳號狀態改變，需重新登入（ACCOUNT_STATE_CHANGED）；504 Twitch 逾時，可重試（AUTH_EXCHANGE_TIMEOUT）
+         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）、code 無效或過期（INVALID_GRANT）、redirectUri 不合法（AUTH_REDIRECT_URI_INVALID）；403 state 不符（AUTH_STATE_INVALID）；409 登入途中帳號狀態改變，需重新登入（ACCOUNT_STATE_CHANGED）；500 交換失敗（AUTH_EXCHANGE_FAILED）；504 Twitch 逾時，可重試（AUTH_EXCHANGE_TIMEOUT）
          */
         post: {
             parameters: {
@@ -358,6 +365,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 403: components["responses"]["Forbidden"];
                 409: components["responses"]["Conflict"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -376,7 +384,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 核發 Socket.IO 連線 token */
+        /**
+         * 核發 Socket.IO 連線 token
+         * @description 錯誤回應：500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -396,6 +407,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -413,7 +425,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 以 refresh cookie 換發 access token */
+        /**
+         * 以 refresh cookie 換發 access token
+         * @description 錯誤回應：500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -433,6 +448,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -483,6 +499,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
                 503: components["responses"]["ServiceUnavailable"];
                 504: components["responses"]["GatewayTimeout"];
             };
@@ -536,6 +553,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -582,6 +600,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -634,6 +653,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -684,6 +704,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -725,6 +746,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -755,6 +777,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         options?: never;
@@ -789,6 +812,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -835,6 +859,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         trace?: never;
@@ -872,6 +897,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -907,6 +933,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         /**
@@ -939,6 +966,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         post?: never;
@@ -975,6 +1003,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1012,6 +1041,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1056,6 +1086,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         options?: never;
@@ -1099,6 +1130,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         options?: never;
@@ -1143,6 +1175,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
                 503: components["responses"]["ServiceUnavailable"];
             };
         };
@@ -1187,6 +1220,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1233,6 +1267,7 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
                 410: components["responses"]["Gone"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1280,6 +1315,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -1321,6 +1357,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -1364,6 +1401,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1411,6 +1449,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1456,6 +1495,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1501,6 +1541,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1546,6 +1587,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1593,6 +1635,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1640,6 +1683,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1682,6 +1726,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1714,6 +1759,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -1753,6 +1799,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -1785,6 +1832,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -1833,6 +1881,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         post?: never;
@@ -1864,6 +1913,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         options?: never;
@@ -1905,6 +1955,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
                 502: components["responses"]["BadGateway"];
             };
         };
@@ -1947,6 +1998,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -1993,6 +2045,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -2039,6 +2092,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -2085,6 +2139,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -2142,6 +2197,15 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description 匯出失敗（PDF 失敗帶 suggestion，其餘為一般錯誤形狀） */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"] | components["schemas"]["RevenueExportErrorResponse"];
+                    };
+                };
                 504: components["responses"]["GatewayTimeout"];
             };
         };
@@ -2187,6 +2251,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                500: components["responses"]["InternalError"];
                 504: components["responses"]["GatewayTimeout"];
                 507: components["responses"]["InsufficientStorage"];
             };
@@ -2230,6 +2295,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2273,6 +2339,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2319,6 +2386,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2365,6 +2433,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2413,6 +2482,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2458,6 +2528,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["BadRequest"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2497,6 +2568,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -2549,6 +2621,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
                 503: components["responses"]["ServiceUnavailable"];
             };
         };
@@ -2584,6 +2657,7 @@ export interface paths {
                         "application/json": components["schemas"]["HealthResponse"];
                     };
                 };
+                500: components["responses"]["InternalError"];
                 /** @description 資料庫不通或有未套用 migration */
                 503: {
                     headers: {
@@ -2629,6 +2703,7 @@ export interface paths {
                         "application/json": components["schemas"]["PingResponse"];
                     };
                 };
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2687,6 +2762,7 @@ export interface paths {
                 413: components["responses"]["PayloadTooLarge"];
                 415: components["responses"]["UnsupportedMediaType"];
                 429: components["responses"]["RateLimited"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -2722,6 +2798,15 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description 詳細健康檢查失敗（handler 形狀）或未預期錯誤（Error 形狀） */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DetailedHealthErrorResponse"] | components["schemas"]["Error"];
+                    };
+                };
             };
         };
         put?: never;
@@ -2759,6 +2844,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2796,6 +2882,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -2833,6 +2920,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -2870,6 +2958,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -2907,6 +2996,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -2951,6 +3041,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -2988,6 +3079,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
                 /** @description degraded（延遲超標或記憶體 critical，body 形狀同 200），或 requireAuth 基礎設施例外（Error 形狀，SERVICE_UNAVAILABLE） */
                 503: {
                     headers: {
@@ -3049,6 +3141,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
                     };
                 };
+                500: components["responses"]["AdminInternalError"];
             };
         };
         delete?: never;
@@ -3084,6 +3177,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -3121,6 +3215,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3158,6 +3253,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         put?: never;
@@ -3201,6 +3297,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         delete?: never;
@@ -3242,6 +3339,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["AdminInternalError"];
             };
         };
         delete?: never;
@@ -3294,6 +3392,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminErrorResponse"];
                     };
                 };
+                500: components["responses"]["AdminInternalError"];
             };
         };
         delete?: never;
@@ -3358,6 +3457,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminErrorResponse"];
                     };
                 };
+                500: components["responses"]["AdminInternalError"];
             };
         };
         trace?: never;
@@ -3388,6 +3488,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3424,6 +3525,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3460,6 +3562,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3496,6 +3599,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3532,6 +3636,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3574,6 +3679,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         delete?: never;
@@ -3609,6 +3715,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3645,6 +3752,7 @@ export interface paths {
                         "text/plain": string;
                     };
                 };
+                500: components["responses"]["InternalError"];
             };
         };
         put?: never;
@@ -3671,7 +3779,7 @@ export interface components {
             error: string;
             /** @example BAD_REQUEST */
             code: string;
-            /** @description 僅 PDF 超過天數上限分支帶（建議改用 CSV 或縮小範圍） */
+            /** @description PDF 超過天數上限（400）與 PDF 生成失敗（500）分支帶（建議改用 CSV 或縮小範圍） */
             suggestion: string;
         };
         AuthMeResponse: {
@@ -4312,6 +4420,15 @@ export interface components {
             code: "SERVICE_UNAVAILABLE";
             cached?: boolean;
         };
+        DetailedHealthErrorResponse: {
+            /** @enum {string} */
+            status: "error";
+            /** Format: date-time */
+            timestamp: string;
+            error: string;
+            /** @enum {string} */
+            code: "INTERNAL_ERROR";
+        };
         DetailedHealthResponse: {
             status: string;
             /** Format: date-time */
@@ -4609,6 +4726,37 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 未預期錯誤 */
+        InternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "Internal Server Error",
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 未預期錯誤（admin handler 的 success envelope，或驗證/全域層的 Error 形狀） */
+        AdminInternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "success": false,
+                 *       "error": "Failed to get token stats",
+                 *       "code": "INTERNAL_ERROR"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminErrorResponse"] | components["schemas"]["Error"];
             };
         };
     };

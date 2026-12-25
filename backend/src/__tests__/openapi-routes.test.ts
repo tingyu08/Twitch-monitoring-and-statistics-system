@@ -188,13 +188,16 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
 // 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
 // YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
-// （187 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504、ZO 新增
-// strict 驗證 400 九筆），形狀非單一 Error 的 6 處 inline
-// 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，400 已
-// 於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest；revenue export
-// 400 為 Error/RevenueExportErrorResponse anyOf 兩形狀，ZO）。稽核邏輯在 test-helpers/openapi-error-audit.ts
-// （純函式，下方合成文件變異測試鎖其本身不假綠）；本檔另鎖真文件
-// 數量下限與 YE+YV 非 401 清單不被刪。
+// （271 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504、
+// ZO 新增 strict 驗證 400 九筆、ZP 新增 86 操作 500：72
+// InternalError + 12 AdminInternalError），形狀非 Error 的 8 處
+// inline 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，
+// 400 已於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest；
+// revenue export 400 為 anyOf 兩形狀（ZO），ZP 加 health/detailed
+// 與 revenue export 500）。稽核邏輯在
+// test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異
+// 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、YE+YV 非 401
+// 清單不被刪與原始碼 500 形狀集合（ZP）。
 const INLINE_EXCEPTIONS = {
   "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
   "get /api/admin/performance/health 503": {
@@ -225,6 +228,22 @@ const INLINE_EXCEPTIONS = {
   "patch /api/admin/tokens/{tokenId}/status 404": {
     $ref: "#/components/schemas/AdminErrorResponse",
   },
+  // ZP：health/detailed handler 形狀與 Error anyOf；revenue export
+  // 500 為 Error/RevenueExportErrorResponse anyOf（PDF 失敗帶
+  // suggestion、CSV 一般形狀；與 ZO 400 同形，suggestion 必填
+  // 使同帶 details 兩分支皆紅）。
+  "get /api/health/detailed 500": {
+    anyOf: [
+      { $ref: "#/components/schemas/DetailedHealthErrorResponse" },
+      { $ref: "#/components/schemas/Error" },
+    ],
+  },
+  "get /api/streamer/revenue/export 500": {
+    anyOf: [
+      { $ref: "#/components/schemas/Error" },
+      { $ref: "#/components/schemas/RevenueExportErrorResponse" },
+    ],
+  },
 };
 
 describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
@@ -233,11 +252,14 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
     expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
     const entries = listErrorResponses(doc);
-    expect(entries.length).toBeGreaterThanOrEqual(193);
+    expect(entries.length).toBeGreaterThanOrEqual(279);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(187);
+    // ZP：86 操作全有 500（72 InternalError + 12 AdminInternalError
+    // + 2 inline），完整性由稽核逐操作鎖，此處鎖數量不被整批刪。
+    expect(entries.filter((e) => e.status === "500").length).toBeGreaterThanOrEqual(86);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(271);
     expect(Object.keys(doc.responses).sort()).toEqual(
-      Object.values(ERROR_RESPONSE_COMPONENTS).sort()
+      [...Object.values(ERROR_RESPONSE_COMPONENTS), "AdminInternalError"].sort()
     );
   });
 
@@ -472,6 +494,56 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   });
 });
 
+// ZP：原始碼 500 形狀集合鎖。文件化形狀（InternalError /
+// AdminInternalError / 2 inline）只涵蓋下列來源；新增專屬 code 或
+// 手寫形狀未同步文件與稽核表（SPECIAL_INTERNAL_ERROR_CODES /
+// ADMIN_INTERNAL_ERROR_OPERATIONS）即紅。
+describe("原始碼 500 回應形狀集合（ZP）", () => {
+  function sourceFiles(dir: string): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFiles(full);
+      return entry.name.endsWith(".ts") ? [full] : [];
+    });
+  }
+
+  it("sendError 500 code 集合恰為 INTERNAL_ERROR + 三個 auth 專屬 code", () => {
+    const codes = new Set<string>();
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/sendError\(\s*res,\s*500,\s*"([A-Z_]+)"/g)) {
+        codes.add(m[1]);
+      }
+    }
+    expect([...codes].sort()).toEqual([
+      "AUTH_EXCHANGE_FAILED",
+      "AUTH_REFRESH_FAILED",
+      "AUTH_SOCKET_TOKEN_FAILED",
+      "INTERNAL_ERROR",
+    ]);
+  });
+
+  it("手寫 res.status(500).json 檔案與次數恰為已文件化特殊形狀", () => {
+    const counts: Record<string, number> = {};
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      const n = [...src.matchAll(/res\.status\(500\)\.json\(/g)].length;
+      if (n > 0) counts[path.relative(BACKEND_ROOT, file)] = n;
+    }
+    expect(counts).toEqual({
+      // app.ts 全域 handler development 分支（message/stack，info 明記）
+      "src/app.ts": 1,
+      // health/detailed handler 形狀（inline anyOf）
+      "src/modules/admin/health.routes.ts": 1,
+      // admin success envelope（AdminInternalError；stats 兩處）
+      "src/modules/admin/performance.routes.ts": 7,
+      "src/modules/admin/token-management.routes.ts": 6,
+      // revenue export PDF suggestion 形狀（RevenueExportErrorResponse）
+      "src/modules/streamer/revenue.controller.ts": 1,
+    });
+  });
+});
+
 // YJ 變異自測：合成文件逐一破壞，稽核與 responseSchema 必須紅。
 describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
   const errorContent = {
@@ -488,6 +560,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
               "200": { description: "ok", content: errorContent },
               "400": { $ref: "#/components/responses/BadRequest" },
               "401": { $ref: "#/components/responses/Unauthorized" },
+              "500": { $ref: "#/components/responses/InternalError" },
             },
           },
         },
@@ -496,6 +569,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
       responses: {
         BadRequest: { description: "請求參數不合法", content: errorContent },
         Unauthorized: { description: "登入憑證缺少、無效或已失效", content: errorContent },
+        InternalError: { description: "未預期錯誤", content: errorContent },
       },
     } as unknown as OpenApiDoc;
   }
@@ -503,7 +577,20 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
     paths: Record<string, Record<string, Record<string, unknown>>>;
     responses: Record<string, unknown>;
   };
-  const audit = (doc: OpenApiDoc) => auditErrorResponses(doc, { inlineExceptions: {} });
+  // ZP：合成文件只有 /x 一操作，變體/專屬 code 表注入空表，
+  // 否則真文件全表會因操作不存在（清單腐爛）全紅、變異失去意義。
+  const audit = (
+    doc: OpenApiDoc,
+    tables: {
+      adminInternalErrorOperations?: ReadonlySet<string>;
+      specialInternalErrorCodes?: Record<string, string>;
+    } = {}
+  ) =>
+    auditErrorResponses(doc, {
+      inlineExceptions: {},
+      adminInternalErrorOperations: tables.adminInternalErrorOperations ?? new Set(),
+      specialInternalErrorCodes: tables.specialInternalErrorCodes ?? {},
+    });
   const responsesOf = (doc: MutableDoc) => doc.paths["/x"].get.responses as Record<string, unknown>;
 
   it("合成基準文件通過稽核且 responseSchema 解析 $ref", () => {
@@ -588,6 +675,79 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
     const doc = syntheticDoc();
     mutate(doc as unknown as MutableDoc);
     expect(audit(doc).length).toBeGreaterThan(0);
+  });
+
+  // ZP 變異：比對錯誤訊息而非只看長度——刪 500 時 InternalError
+  // 同時變死元件，只看 length 會被死元件規則假綠掩蓋完整性鎖失效。
+  it("變異：刪掉 500 觸發完整性鎖訊息", () => {
+    const doc = syntheticDoc();
+    delete responsesOf(doc as unknown as MutableDoc)["500"];
+    expect(audit(doc).join("\n")).toMatch(/未文件化 500/);
+  });
+
+  it("變異：500 指向錯誤元件（BadRequest）會紅", () => {
+    const doc = syntheticDoc();
+    responsesOf(doc as unknown as MutableDoc)["500"] = {
+      $ref: "#/components/responses/BadRequest",
+    };
+    expect(audit(doc).join("\n")).toMatch(/\$ref 應為 responses\/InternalError/);
+  });
+
+  it("變異：表外操作用 AdminInternalError 變體會紅", () => {
+    const doc = syntheticDoc() as unknown as MutableDoc;
+    responsesOf(doc)["500"] = { $ref: "#/components/responses/AdminInternalError" };
+    (doc.responses as Record<string, unknown>).AdminInternalError = {
+      description: "未預期錯誤",
+      content: {
+        "application/json": {
+          schema: {
+            anyOf: [
+              { $ref: "#/components/schemas/AdminErrorResponse" },
+              { $ref: "#/components/schemas/Error" },
+            ],
+          },
+        },
+      },
+    };
+    expect(audit(doc as unknown as OpenApiDoc).join("\n")).toMatch(
+      /\$ref 應為 responses\/InternalError/
+    );
+  });
+
+  it("變異：AdminInternalError 元件內容被改成純 Error 會紅", () => {
+    const doc = syntheticDoc() as unknown as MutableDoc;
+    (doc.responses as Record<string, unknown>).AdminInternalError = {
+      description: "未預期錯誤",
+      content: errorContent,
+    };
+    expect(
+      audit(doc as unknown as OpenApiDoc, {
+        adminInternalErrorOperations: new Set(["get /x"]),
+      }).join("\n")
+    ).toMatch(/AdminInternalError: content/);
+  });
+
+  it("變異：專屬 code 表操作 description 缺 500/code 會紅", () => {
+    const doc = syntheticDoc();
+    expect(
+      audit(doc, { specialInternalErrorCodes: { "get /x": "AUTH_EXCHANGE_FAILED" } }).join("\n")
+    ).toMatch(/專屬 500 code AUTH_EXCHANGE_FAILED/);
+  });
+
+  it("變異：表外操作 description 提 500 會紅", () => {
+    const doc = syntheticDoc() as unknown as MutableDoc;
+    doc.paths["/x"].get.description = "錯誤回應：400 參數不合法（BAD_REQUEST）；500 未預期錯誤";
+    expect(audit(doc as unknown as OpenApiDoc).join("\n")).toMatch(/不在專屬 code 表/);
+  });
+
+  it("變異：變體/專屬 code 表列不存在操作會紅（清單腐爛）", () => {
+    const doc = syntheticDoc();
+    const errors = audit(doc, {
+      adminInternalErrorOperations: new Set(["get /nope"]),
+      specialInternalErrorCodes: { "get /nope": "X_FAILED" },
+    }).join("\n");
+    expect(errors).toMatch(/AdminInternalError 操作表 get \/nope/);
+    expect(errors).toMatch(/專屬 500 code 表 get \/nope/);
   });
 
   it("變異：responseSchema 對 sibling/不存在/跨區 $ref throw", () => {

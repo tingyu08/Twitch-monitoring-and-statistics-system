@@ -29,14 +29,21 @@ info:
     共用解析層：JSON 損壞回 400（`INVALID_JSON`）、body 過大回 413
     （`PAYLOAD_TOO_LARGE`）、驗 body 的操作收到非 application/json 內容回 415
     （`UNSUPPORTED_MEDIA_TYPE`）。
-    各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
-    錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
-    等，body 皆為 Error schema），專屬 code 與條件寫在各操作 description
-    的「錯誤回應：」段；形狀非單一 Error 者（health 503、效能 health 503、
-    reset 403、營收匯出 400 的 Error/RevenueExportErrorResponse anyOf、
-    token 管理 404）才 inline 特殊 schema。
-    未預期錯誤回 500（code 多為 `INTERNAL_ERROR`，不逐操作文件化；
-    admin 與 health/detailed 另有欄位，故不建 InternalError 共用元件）。
+    各操作 responses 列 handler 專屬狀態碼、主要認證錯誤與 500：
+    未預期錯誤一律回 500 且逐操作文件化（全域 middleware/handler 使
+    每個操作都可達 500，不留豁免），code 多為 `INTERNAL_ERROR`
+    （exchange/refresh/socket-token 有專屬 code，寫在各自 description
+    「錯誤回應：」段），形狀多為 Error schema（InternalError 元件）；
+    admin 12 操作 handler 另有 success envelope（AdminInternalError
+    元件 anyOf 兩形狀）、health/detailed 與營收匯出形狀不同，
+    分別 inline 特殊 schema。development 環境全域 handler 另帶
+    message/stack 除錯欄位，schema 為 production 合約。
+    其餘錯誤回應一律 $ref 共用 components/responses（BadRequest、
+    Unauthorized 等，body 皆為 Error schema），專屬 code 與條件寫在
+    各操作 description 的「錯誤回應：」段；形狀非 Error 者
+    （health 503、效能 health 503、reset 403、營收匯出 400 anyOf/
+    500 suggestion、token 管理 404、health/detailed 500）
+    才 inline 特殊 schema。
   version: 0.3.0
   contact:
     name: API Support
@@ -77,6 +84,8 @@ paths:
       responses:
         "302":
           description: 重導向至 Twitch
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /auth/twitch/callback:
     get:
@@ -104,6 +113,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/auth/me:
     get:
@@ -122,6 +133,8 @@ paths:
                 $ref: "#/components/schemas/AuthMeResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/auth/logout:
     post:
@@ -141,6 +154,8 @@ paths:
                 $ref: "#/components/schemas/MessageResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
   # ==================== Viewer APIs ====================
   /api/viewer/consent:
     post:
@@ -181,6 +196,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/channels:
     get:
@@ -203,6 +220,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/stats/{channelId}:
     get:
@@ -266,12 +285,14 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
   # ==================== UA 補齊其餘現行路由；VL 補前端在用端點 schema ====================
   /auth/twitch/exchange:
     post:
       tags: [Auth]
       summary: 交換 OAuth code，以 JSON 回傳 accessToken/refreshToken（不設登入 cookie）
-      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）、code 無效或過期（INVALID_GRANT）、redirectUri 不合法（AUTH_REDIRECT_URI_INVALID）；403 state 不符（AUTH_STATE_INVALID）；409 登入途中帳號狀態改變，需重新登入（ACCOUNT_STATE_CHANGED）；504 Twitch 逾時，可重試（AUTH_EXCHANGE_TIMEOUT）
+      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）、code 無效或過期（INVALID_GRANT）、redirectUri 不合法（AUTH_REDIRECT_URI_INVALID）；403 state 不符（AUTH_STATE_INVALID）；409 登入途中帳號狀態改變，需重新登入（ACCOUNT_STATE_CHANGED）；500 交換失敗（AUTH_EXCHANGE_FAILED）；504 Twitch 逾時，可重試（AUTH_EXCHANGE_TIMEOUT）
       requestBody:
         required: true
         content:
@@ -306,11 +327,14 @@ paths:
           $ref: "#/components/responses/Conflict"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/auth/socket-token:
     post:
       tags: [Auth]
       summary: 核發 Socket.IO 連線 token
+      description: 錯誤回應：500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
       security:
         - cookieAuth: []
       responses:
@@ -322,11 +346,14 @@ paths:
                 $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/auth/refresh:
     post:
       tags: [Auth]
       summary: 以 refresh cookie 換發 access token
+      description: 錯誤回應：500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
       security:
         - refreshCookieAuth: []
       responses:
@@ -338,6 +365,8 @@ paths:
                 $ref: "#/components/schemas/MessageResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/channel-detail/{channelId}:
     get:
@@ -386,6 +415,8 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/{viewerId}/channels/{channelId}/message-stats:
     get:
@@ -430,6 +461,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats:
     get:
@@ -464,6 +497,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/listen-channels:
     post:
@@ -500,6 +535,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/dashboard-layout:
     post:
@@ -536,6 +573,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/dashboard-layout/{channelId}:
     get:
@@ -562,6 +601,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [Viewer]
       summary: 刪除頻道儀表板版面
@@ -586,6 +627,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/pref/status:
     get:
@@ -602,6 +645,8 @@ paths:
                 $ref: "#/components/schemas/ConsentSettingsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
     patch:
       tags: [Viewer]
       summary: 更新收集偏好（collect* 欄位，至少一個；暫停收集走 PUT /api/viewer/privacy/settings）
@@ -638,6 +683,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/pref/opt-all:
     post:
@@ -657,6 +704,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/settings:
     get:
@@ -673,6 +722,8 @@ paths:
                 $ref: "#/components/schemas/PrivacySettingsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
     put:
       tags: [Viewer]
       summary: 更新隱私設定
@@ -700,6 +751,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/data-summary:
     get:
@@ -716,6 +769,8 @@ paths:
                 $ref: "#/components/schemas/DataSummaryResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/deletion-status:
     get:
@@ -732,6 +787,8 @@ paths:
                 $ref: "#/components/schemas/DeletionStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/messages:
     delete:
@@ -751,6 +808,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/messages/{channelId}:
     delete:
@@ -777,6 +836,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/export:
     post:
@@ -806,6 +867,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/export/{jobId}:
     get:
@@ -836,6 +899,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/export/{jobId}/download:
     get:
@@ -869,6 +934,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "410":
           $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/delete-account:
     post:
@@ -896,6 +963,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/viewer/privacy/cancel-deletion:
     post:
@@ -915,6 +984,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/summary:
     get:
@@ -942,6 +1013,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/time-series:
     get:
@@ -974,6 +1047,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/heatmap:
     get:
@@ -1001,6 +1076,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/subscription-trend:
     get:
@@ -1028,6 +1105,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/game-stats:
     get:
@@ -1057,6 +1136,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/videos:
     get:
@@ -1089,6 +1170,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/me/clips:
     get:
@@ -1121,6 +1204,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/settings:
     get:
@@ -1142,6 +1227,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       tags: [Streamer]
       summary: 更新頻道設定
@@ -1167,6 +1254,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/templates:
     get:
@@ -1188,6 +1277,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       tags: [Streamer]
       summary: 建立範本
@@ -1213,6 +1304,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/templates/{id}:
     put:
@@ -1248,6 +1341,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [Streamer]
       summary: 刪除範本
@@ -1275,6 +1370,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/games/search:
     get:
@@ -1304,6 +1401,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/revenue/overview:
     get:
@@ -1325,6 +1424,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/revenue/subscriptions:
     get:
@@ -1356,6 +1457,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/revenue/bits:
     get:
@@ -1387,6 +1490,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/revenue/top-supporters:
     get:
@@ -1418,6 +1523,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/revenue/export:
     get:
@@ -1470,6 +1577,14 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "504":
           $ref: "#/components/responses/GatewayTimeout"
+        "500":
+          description: 匯出失敗（PDF 失敗帶 suggestion，其餘為一般錯誤形狀）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/RevenueExportErrorResponse"
 
   /api/streamer/revenue/sync:
     post:
@@ -1495,6 +1610,8 @@ paths:
           $ref: "#/components/responses/GatewayTimeout"
         "507":
           $ref: "#/components/responses/InsufficientStorage"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/videos:
     get:
@@ -1518,6 +1635,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/clips:
     get:
@@ -1541,6 +1660,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/game-stats:
     get:
@@ -1571,6 +1692,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/viewer-trends:
     get:
@@ -1601,6 +1724,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/stream-hourly:
     get:
@@ -1638,6 +1763,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/streamer/{streamerId}/summary:
     get:
@@ -1664,6 +1791,8 @@ paths:
                 $ref: "#/components/schemas/StreamerSummary"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/extension/auth-token:
     post:
@@ -1680,6 +1809,8 @@ paths:
                 $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/extension/heartbeat:
     post:
@@ -1717,6 +1848,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/health:
     get:
@@ -1735,6 +1868,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthUnhealthyResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/health/ping:
     get:
@@ -1747,6 +1882,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PingResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/client-error:
     post:
@@ -1788,6 +1925,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/health/detailed:
     get:
@@ -1804,6 +1943,14 @@ paths:
                 $ref: "#/components/schemas/DetailedHealthResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          description: 詳細健康檢查失敗（handler 形狀）或未預期錯誤（Error 形狀）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/DetailedHealthErrorResponse"
+                  - $ref: "#/components/schemas/Error"
 
   /api/health/listeners:
     get:
@@ -1820,6 +1967,8 @@ paths:
                 $ref: "#/components/schemas/ListenersResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/health/distributed:
     get:
@@ -1836,6 +1985,8 @@ paths:
                 $ref: "#/components/schemas/DistributedHealthResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/admin/performance/stats:
     get:
@@ -1852,6 +2003,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/performance/slow:
     get:
@@ -1868,6 +2021,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/performance/queues:
     get:
@@ -1884,6 +2039,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/performance/queues/failed:
     get:
@@ -1909,6 +2066,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/performance/health:
     get:
@@ -1933,6 +2092,8 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/PerformanceHealthResponse"
                   - $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/performance/reset:
     post:
@@ -1960,6 +2121,8 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/Error"
                   - $ref: "#/components/schemas/AdminErrorResponse"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/stats:
     get:
@@ -1976,6 +2139,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/last-validation:
     get:
@@ -1992,6 +2157,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/admin/tokens/needs-refresh:
     get:
@@ -2008,6 +2175,8 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/validate-all:
     post:
@@ -2027,6 +2196,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/recover-invalid:
     post:
@@ -2046,6 +2217,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/{tokenId}/validate:
     post:
@@ -2078,6 +2251,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminErrorResponse"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/admin/tokens/{tokenId}/status:
     patch:
@@ -2121,6 +2296,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminErrorResponse"
+        "500":
+          $ref: "#/components/responses/AdminInternalError"
 
   /api/monitoring/performance:
     get:
@@ -2137,6 +2314,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/monitoring/cache:
     get:
@@ -2153,6 +2332,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/monitoring/memory:
     get:
@@ -2169,6 +2350,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/monitoring/slow-requests:
     get:
@@ -2185,6 +2368,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/monitoring/health:
     get:
@@ -2201,6 +2386,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/monitoring/reset:
     post:
@@ -2220,6 +2407,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /eventsub/status:
     get:
@@ -2236,6 +2425,8 @@ paths:
                 $ref: "#/components/schemas/EventSubStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /:
     get:
@@ -2248,6 +2439,8 @@ paths:
             text/plain:
               schema:
                 type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
 
 components:
   securitySchemes:
@@ -2267,12 +2460,14 @@ components:
       bearerFormat: JWT
       description: Extension 專用 JWT（POST /api/extension/auth-token 核發）
 
-  # YJ：共用錯誤回應。錯誤回應一律 $ref 此處（body 皆 Error），
-  # 專屬 code/條件寫 operation description 的「錯誤回應：」段；
-  # 形狀非單一 Error 的 6 處才 inline（health 503、效能 health 503、
-  # reset 403、營收匯出 400 anyOf、token 管理 404 兩操作）。
+  # YJ：共用錯誤回應。錯誤回應一律 $ref 此處，專屬 code/條件寫
+  # operation description 的「錯誤回應：」段；形狀非 Error 的 8 處
+  # 才 inline（health 503、效能 health 503、reset 403、營收匯出
+  # 400/500、token 管理 404 兩操作、health/detailed 500）。
   # YV 補 BadGateway（502，games/search 上游失敗）。
-  # 500 形狀不一致不建 InternalError。
+  # ZP 補 500：InternalError（Error 形狀，72 操作）與
+  # AdminInternalError（admin 12 操作 handler 的 success envelope
+  # 與驗證/全域層 Error 形狀 anyOf），86 操作全文件化 500。
   responses:
     BadRequest:
       description: 請求參數不合法
@@ -2391,6 +2586,27 @@ components:
           example:
             error: "Insufficient storage"
             code: "SUBSCRIPTION_LIMIT_EXCEEDED"
+    InternalError:
+      description: 未預期錯誤
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Internal Server Error"
+            code: "INTERNAL_ERROR"
+    AdminInternalError:
+      description: 未預期錯誤（admin handler 的 success envelope，或驗證/全域層的 Error 形狀）
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - $ref: "#/components/schemas/AdminErrorResponse"
+              - $ref: "#/components/schemas/Error"
+          example:
+            success: false
+            error: "Failed to get token stats"
+            code: "INTERNAL_ERROR"
 
   schemas:
     Error:
@@ -2408,12 +2624,13 @@ components:
         details:
           description: 選填的結構化補充（字串、陣列或物件；如驗證錯誤清單、sync 說明字串）
 
-    # YJ/ZO：營收匯出 400 兩形狀 anyOf。PDF 超過天數上限分支帶
-    # suggestion（本 schema，suggestion 必填使分支只代表該分支）；
-    # 其餘分支（BAD_REQUEST 純 {error, code}、未知參數
-    # VALIDATION_ERROR 帶 details）走 Error。不把 suggestion 加進
-    # Error（其他端點誤帶時要抓得到），也不用 allOf 繼承（嚴格
-    # validator 會互斥）；suggestion 與 details 同帶兩分支皆不符。
+    # YJ/ZO/ZP：營收匯出 400 anyOf 兩形狀、500 共用本 schema。
+    # PDF 超過天數上限分支帶 suggestion（suggestion 必填使 400 分支
+    # 只代表該分支）；其餘分支（BAD_REQUEST 純 {error, code}、未知
+    # 參數 VALIDATION_ERROR 帶 details）走 Error。不把 suggestion
+    # 加進 Error（其他端點誤帶時要抓得到），也不用 allOf 繼承
+    # （嚴格 validator 會互斥）；suggestion 與 details 同帶 400
+    # 兩分支皆不符。
     RevenueExportErrorResponse:
       type: object
       required: [error, code, suggestion]
@@ -2425,7 +2642,7 @@ components:
           example: "BAD_REQUEST"
         suggestion:
           type: string
-          description: 僅 PDF 超過天數上限分支帶（建議改用 CSV 或縮小範圍）
+          description: PDF 超過天數上限（400）與 PDF 生成失敗（500）分支帶（建議改用 CSV 或縮小範圍）
 
     # WU：/api/auth/me 單一形狀（原 StreamerInfo/ViewerInfo oneOf 不成立：
     # 登入 JWT 一律 role streamer 且同時帶 streamerId/viewerId，真回應
@@ -3432,6 +3649,17 @@ components:
         error: { type: string }
         code: { type: string, enum: [SERVICE_UNAVAILABLE] }
         cached: { type: boolean }
+    DetailedHealthErrorResponse:
+      type: object
+      # ZP：GET /api/health/detailed handler catch 形狀（與 200 的
+      # status/timestamp 對稱）；驗證/全域層 500 仍為 Error 形狀，
+      # 操作處以 anyOf 並列。
+      required: [status, timestamp, error, code]
+      properties:
+        status: { type: string, enum: [error] }
+        timestamp: { type: string, format: date-time }
+        error: { type: string }
+        code: { type: string, enum: [INTERNAL_ERROR] }
     DetailedHealthResponse:
       type: object
       required: [status, timestamp, components, system]
