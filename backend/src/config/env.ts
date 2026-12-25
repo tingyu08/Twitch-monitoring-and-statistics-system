@@ -17,6 +17,20 @@ for (const warning of validateEnv()) {
   console.warn(warning);
 }
 
+// WM：VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 由 crypto.utils 直讀（格式錯誤
+// 只當未設定、刻意不影響現行金鑰），不進 env-schema 以免防退化測試要求
+// readEnv 呼叫端；在此補格式警告，避免舊密文解密失敗才發現設錯。
+// 只警告不 throw，行為與 crypto.utils 一致；不印原始值。
+{
+  const previousKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+  if (previousKey && Buffer.from(previousKey, "base64").length !== 32) {
+    console.warn(
+      "[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 格式無效（須為 32 bytes base64），" +
+        "將被視為未設定，舊金鑰密文無法解密。"
+    );
+  }
+}
+
 // 輔助函數：獲取必要的環境變數（生產環境強制，開發環境可選）
 function getRequiredEnv(key: string, defaultValue?: string): string {
   const value = process.env[key];

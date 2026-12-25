@@ -3,6 +3,7 @@
  */
 
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { startMessageAggregationJob } from "./aggregate-daily-messages.job";
 import { updateLifetimeStatsJob } from "./update-lifetime-stats.job";
@@ -84,15 +85,15 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
  * 啟動時檢查宣告的實例數與分散式模式，設定矛盾就大聲警告。
  */
 function warnIfMultiInstanceCron(): void {
-  const declared = Number(process.env.BACKEND_INSTANCE_COUNT || 1);
-  if (Number.isFinite(declared) && declared > 1) {
+  const declared = readEnv("BACKEND_INSTANCE_COUNT");
+  if (declared > 1) {
     logger.error(
       "Jobs",
       `BACKEND_INSTANCE_COUNT=${declared}：cron job 無跨實例 leader lock，` +
         "多實例會重複執行排程。後端目前僅支援單實例部署。"
     );
   }
-  if (process.env.ENABLE_DISTRIBUTED_MODE === "true") {
+  if (readEnv("ENABLE_DISTRIBUTED_MODE")) {
     logger.warn(
       "Jobs",
       "ENABLE_DISTRIBUTED_MODE=true 只協調聊天監聽，不涵蓋 cron；" +
@@ -101,7 +102,36 @@ function warnIfMultiInstanceCron(): void {
   }
 }
 
+/**
+ * WM：cron 表達式預檢。階段 2/3 的 job 在 setTimeout（5/10 分鐘）裡註冊，
+ * 非法表達式要到那時才 throw，遠超過部署觀察期；startAllJobs 開頭先驗
+ * 使用者實際設的值（未設用各 job 內建預設、已知合法），非法聚合 throw。
+ * 清單靜態列出（防退化測試禁止動態 key 讀取），新增 cron env
+ * 必須同步加進來。cron 字串本身不進 env-schema（只 import zod 的設計）。
+ */
+function validateCronExpressions(): void {
+  const configured: Array<[string, string | undefined]> = [
+    ["AGGREGATE_DAILY_MESSAGES_CRON", process.env.AGGREGATE_DAILY_MESSAGES_CRON],
+    ["CHECK_LIVE_CRON", process.env.CHECK_LIVE_CRON],
+    ["CHANNEL_STATS_CRON", process.env.CHANNEL_STATS_CRON],
+    ["CLEANUP_HEARTBEAT_DEDUP_CRON", process.env.CLEANUP_HEARTBEAT_DEDUP_CRON],
+    ["DATA_RETENTION_CRON_EXPRESSION", process.env.DATA_RETENTION_CRON_EXPRESSION],
+    ["STREAM_STATUS_CRON", process.env.STREAM_STATUS_CRON],
+    ["SYNC_SUBSCRIPTIONS_CRON", process.env.SYNC_SUBSCRIPTIONS_CRON],
+    ["SYNC_FOLLOWS_CRON", process.env.SYNC_FOLLOWS_CRON],
+    ["UPDATE_LIVE_STATUS_CRON", process.env.UPDATE_LIVE_STATUS_CRON],
+    ["WATCH_TIME_RECONCILIATION_CRON", process.env.WATCH_TIME_RECONCILIATION_CRON],
+  ];
+  const invalid = configured
+    .filter(([, value]) => value !== undefined && value.trim() !== "" && !cron.validate(value))
+    .map(([name]) => name);
+  if (invalid.length > 0) {
+    throw new Error(`[backend/env] cron 表達式無效，請修正後重新啟動：${invalid.join(", ")}`);
+  }
+}
+
 export function startAllJobs(): void {
+  validateCronExpressions();
   warnIfMultiInstanceCron();
   logger.info("Jobs", "正在啟動定時任務（分階段啟動以降低記憶體壓力）...");
   initializeFollowSyncMaintenance();

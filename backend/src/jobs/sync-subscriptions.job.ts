@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 // ARC-2 例外：訂閱同步核心在 modules/streamer/revenue.service，整份搬移屬大搬家，暫留。
@@ -64,10 +65,7 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
  * - 優先級排序
  */
 const SYNC_SUBSCRIPTIONS_CRON = process.env.SYNC_SUBSCRIPTIONS_CRON || "20 0 * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS || "8000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 
 let retryScheduled = false;

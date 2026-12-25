@@ -1,4 +1,5 @@
 import type { RedisOptions } from "ioredis";
+import { readEnv } from "../config/env-schema";
 import {
   BullMQQueueAdapter,
   createQueueAdapter,
@@ -28,7 +29,7 @@ const config: QueueAdapterConfig<DataExportJobData> = {
   removeOnComplete: 50,
   removeOnFail: 100,
   memoryMaxQueueSize: 100,
-  maxQueuedJobs: Number(process.env.EXPORT_QUEUE_MAX_WAITING || 200),
+  maxQueuedJobs: readEnv("EXPORT_QUEUE_MAX_WAITING"),
   buildJobId: (data) => `export-${data.exportJobId}-${Date.now()}`,
 };
 

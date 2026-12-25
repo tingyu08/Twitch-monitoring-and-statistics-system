@@ -1,4 +1,5 @@
 import { logger } from "./logger";
+import { readEnv } from "../config/env-schema";
 import { isTransientDbError } from "./db-errors";
 
 type JobCircuitState = {
@@ -15,16 +16,10 @@ export type JobCircuitSnapshot = {
 
 const states = new Map<string, JobCircuitState>();
 
-// PO：env 非數字/非正數時退回預設，NaN 會讓熔斷永遠不觸發
-function parsePositiveIntEnv(raw: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(raw || "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-const DEFAULT_FAILURE_THRESHOLD = parsePositiveIntEnv(
-  process.env.JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD,
-  3
-);
-const DEFAULT_PAUSE_MS = parsePositiveIntEnv(process.env.JOB_CIRCUIT_BREAKER_PAUSE_MS, 300000);
+// PO/WM：env 非數字/非正數時退回預設（env-schema 寬鬆分級），
+// NaN 會讓熔斷永遠不觸發。
+const DEFAULT_FAILURE_THRESHOLD = readEnv("JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD");
+const DEFAULT_PAUSE_MS = readEnv("JOB_CIRCUIT_BREAKER_PAUSE_MS");
 
 function getState(jobName: string): JobCircuitState {
   const state = states.get(jobName);

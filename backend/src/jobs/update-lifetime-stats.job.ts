@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
@@ -28,7 +29,7 @@ const STALE_TARGET_LIMIT = 20000;
 
 // P0 Fix: 限制並行度，避免同時發送過多 DB 查詢
 const CONCURRENCY_LIMIT = 5;
-const MAX_RUNTIME_MS = Number(process.env.LIFETIME_UPDATE_MAX_RUNTIME_MS || 20 * 60 * 1000);
+const MAX_RUNTIME_MS = readEnv("LIFETIME_UPDATE_MAX_RUNTIME_MS");
 
 // P2 Fix: 防止重疊執行（封裝為 object，避免模組級可變原始值）
 const lifetimeStatsState = { isRunning: false };

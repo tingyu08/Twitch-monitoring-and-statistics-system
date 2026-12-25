@@ -36,10 +36,7 @@ const LAST_CHECK_UPDATE_INTERVAL_MS = 5 * 60 * 1000; // 5 分鐘
 // 每分鐘第 30 秒執行（不是每 30 秒）。
 // 目的：錯開多數整分鐘觸發的 job，降低同秒 DB/Twitch API 峰值競爭。
 const UPDATE_LIVE_STATUS_CRON = process.env.UPDATE_LIVE_STATUS_CRON || "30 * * * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS || "3000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 
 // 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）
@@ -49,7 +46,7 @@ const TARGET_SLOW_CHANNELS_PER_CYCLE = 250;
 const MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE = 300;
 const BASE_API_BATCH_SIZE = 100;
 const CHANNEL_QUERY_BATCH_SIZE = 500;
-const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(process.env.CHANNEL_UPDATE_MIN_INTERVAL_MS || 15000);
+const CHANNEL_UPDATE_MIN_INTERVAL_MS = readEnv("CHANNEL_UPDATE_MIN_INTERVAL_MS");
 // STREAM_ONLINE/OFFLINE_DEBOUNCE_MS 與 shouldEmit* 已搬到
 // utils/stream-transition-tracker，EventSub 推播前也走同一套防抖。
 // Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：

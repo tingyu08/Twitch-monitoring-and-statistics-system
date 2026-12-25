@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { readEnv } from "../../config/env-schema";
 import { recordConsent, getChannelStats, getFollowedChannels } from "./viewer.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
@@ -10,7 +11,7 @@ import { getViewerMessageStats } from "./viewer-message-stats.service";
 import { parseStatsDate } from "../../utils/iso-date";
 
 // BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
-const BFF_SLOW_QUERY_THRESHOLD_MS = Number(process.env.BFF_SLOW_QUERY_THRESHOLD_MS || 2000);
+const BFF_SLOW_QUERY_THRESHOLD_MS = readEnv("BFF_SLOW_QUERY_THRESHOLD_MS");
 
 export class ViewerController {
   private readonly BFF_TIMEOUT_MS = 10000;

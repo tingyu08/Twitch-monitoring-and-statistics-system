@@ -23,10 +23,7 @@ const EXPORT_EXPIRY_HOURS = readEnv("EXPORT_EXPIRY_HOURS");
 // processing 卡住多久才算逾時可回收。正常匯出幾分鐘
 // 就完成，2 小時很安全；memory-adapter 模式下重啟後沒有 worker 會再碰
 // 舊 job，靠這個在建立新匯出時釋放位置。
-const STALE_PROCESSING_JOB_TTL_MS = parseInt(
-  process.env.EXPORT_STALE_PROCESSING_JOB_TTL_MS || String(2 * 60 * 60 * 1000),
-  10
-);
+const STALE_PROCESSING_JOB_TTL_MS = readEnv("EXPORT_STALE_PROCESSING_JOB_TTL_MS");
 // errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
 const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
 const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";

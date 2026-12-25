@@ -45,6 +45,7 @@
  */
 
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
@@ -60,10 +61,7 @@ import {
 const LAST_CLOSED_DAY_KEY = "message_agg_last_closed_day";
 const LEGACY_LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
 const AGGREGATE_DAILY_MESSAGES_CRON = process.env.AGGREGATE_DAILY_MESSAGES_CRON || "15 * * * *";
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS || "3000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
 
 /** 某日結束後要再等這麼久才視為已關閉（避免 replace 跟延遲 flush 競態） */

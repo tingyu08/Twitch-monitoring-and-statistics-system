@@ -78,7 +78,7 @@ const authLimiter = rateLimit({
   store: createRateLimitStore("rl:auth:"),
 });
 
-const JSON_BODY_LIMIT = process.env.JSON_BODY_LIMIT || "1mb";
+const JSON_BODY_LIMIT = readEnv("JSON_BODY_LIMIT");
 
 class App {
   public express: express.Application;

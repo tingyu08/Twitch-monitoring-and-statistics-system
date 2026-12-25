@@ -9,6 +9,7 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { readEnv } from "../../config/env-schema";
 import { createHash, randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
@@ -40,7 +41,7 @@ export interface PendingHeartbeat {
 }
 
 const CHANNEL_ID_CACHE_TTL_MS = 5 * 60 * 1000;
-const CHANNEL_ID_CACHE_MAX_SIZE = Number(process.env.CHANNEL_ID_CACHE_MAX_SIZE || 5000);
+const CHANNEL_ID_CACHE_MAX_SIZE = readEnv("CHANNEL_ID_CACHE_MAX_SIZE");
 const channelIdCache = new Map<string, { channelId: string; expiresAt: number }>();
 
 /**
@@ -69,13 +70,11 @@ export function evictChannelIdCache(): void {
 }
 
 const heartbeatDedupCache = new Map<string, number>();
-const HEARTBEAT_FLUSH_INTERVAL_MS = Number(process.env.HEARTBEAT_FLUSH_INTERVAL_MS || 5000);
-const HEARTBEAT_FLUSH_BATCH_SIZE = Number(process.env.HEARTBEAT_FLUSH_BATCH_SIZE || 200);
-const HEARTBEAT_DEDUP_TTL_MS = Number(process.env.HEARTBEAT_DEDUP_TTL_MS || 5 * 60 * 1000);
-const HEARTBEAT_DEDUP_MAX_CACHE_SIZE = Number(process.env.HEARTBEAT_DEDUP_MAX_CACHE_SIZE || 20000);
-const HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS = Number(
-  process.env.HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS || 60000
-);
+const HEARTBEAT_FLUSH_INTERVAL_MS = readEnv("HEARTBEAT_FLUSH_INTERVAL_MS");
+const HEARTBEAT_FLUSH_BATCH_SIZE = readEnv("HEARTBEAT_FLUSH_BATCH_SIZE");
+const HEARTBEAT_DEDUP_TTL_MS = readEnv("HEARTBEAT_DEDUP_TTL_MS");
+const HEARTBEAT_DEDUP_MAX_CACHE_SIZE = readEnv("HEARTBEAT_DEDUP_MAX_CACHE_SIZE");
+const HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS = readEnv("HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS");
 const heartbeatBuffer = new Map<string, PendingHeartbeat>();
 let heartbeatFlushTimer: NodeJS.Timeout | null = null;
 let isHeartbeatFlushing = false;
@@ -102,10 +101,8 @@ const HEARTBEAT_FUTURE_SLACK_MS = 60 * 1000;
 const HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS = 10 * 1000;
 const HEARTBEAT_SKEW_MAX_MS = 24 * 60 * 60 * 1000;
 const HEARTBEAT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
-const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = Number(
-  process.env.HEARTBEAT_DAILY_VIEWER_CAP_SECONDS || 90000
-);
-const HEARTBEAT_BUFFER_MAX_SIZE = Number(process.env.HEARTBEAT_BUFFER_MAX_SIZE || 5000);
+const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = readEnv("HEARTBEAT_DAILY_VIEWER_CAP_SECONDS");
+const HEARTBEAT_BUFFER_MAX_SIZE = readEnv("HEARTBEAT_BUFFER_MAX_SIZE");
 // 連續失敗這麼多次後，二分拆批重試以隔離毒丸（見 attemptFlushWithBisect）。
 const HEARTBEAT_FLUSH_POISON_BISECT_AFTER = 5;
 // advisory lock 見 utils/viewer-write-lock（KT 起與訊息 flush、lifetime

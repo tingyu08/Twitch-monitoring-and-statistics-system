@@ -2,6 +2,7 @@
  * Simple logger utility for backend
  * Provides environment-aware logging with consistent formatting
  */
+import { readEnv } from "../config/env-schema";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 type LogFormat = "text" | "json";
@@ -29,11 +30,6 @@ function parseLogLevel(value?: string): LogLevel | null {
   }
 
   return null;
-}
-
-function parseLogFormat(value?: string): LogFormat {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === "json" ? "json" : "text";
 }
 
 // 第 6 輪審查 DK：Twurple 的 HttpStatusCodeError message/stack 會帶完整請求 URL，
@@ -155,16 +151,17 @@ export class Logger {
 
   constructor() {
     this.isDevelopment = process.env.NODE_ENV !== "production";
-    this.defaultMinLevel =
-      parseLogLevel(process.env.LOG_LEVEL) || (this.isDevelopment ? "debug" : "info");
-    this.categoryLevels = this.parseCategoryLevels(process.env.LOG_LEVEL_OVERRIDES || "");
+    // WM：LOG_LEVEL 寬鬆正規化（trim+小寫、非法退 undefined），
+    // dev/prod 預設仍在此套用；格式/覆寫/靜音同走 readEnv。
+    this.defaultMinLevel = readEnv("LOG_LEVEL") || (this.isDevelopment ? "debug" : "info");
+    this.categoryLevels = this.parseCategoryLevels(readEnv("LOG_LEVEL_OVERRIDES") || "");
     this.mutedCategories = new Set(
-      (process.env.LOG_MUTE_CATEGORIES || "")
+      (readEnv("LOG_MUTE_CATEGORIES") || "")
         .split(",")
         .map((category) => category.trim().toUpperCase())
         .filter((category) => category.length > 0)
     );
-    this.logFormat = parseLogFormat(process.env.LOG_FORMAT);
+    this.logFormat = readEnv("LOG_FORMAT");
   }
 
   private parseCategoryLevels(raw: string): Map<string, LogLevel> {

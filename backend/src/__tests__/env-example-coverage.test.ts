@@ -85,9 +85,10 @@ describe("env example coverage (DOC-5)", () => {
 
 // WA（ARC-5）防退化：已集中宣告的變數不得再被直接讀取，
 // schema 的每個 key 都要有人讀，動態 key 讀取只允許 env.ts 本身。
-describe("env schema migration guard (WA)", () => {
-  // 本批不能改的檔案，仍直接讀 PORT/EVENTSUB_ENABLED/ENABLE_DISTRIBUTED_MODE。
-  const DIRECT_READ_ALLOWLIST = new Set(["server.ts", path.join("jobs", "index.ts")]);
+describe("env schema migration guard (WA/WM)", () => {
+  // server.ts 仍直接讀 PORT/EVENTSUB_ENABLED（WM 已把 jobs/index 的
+  // ENABLE_DISTRIBUTED_MODE/BACKEND_INSTANCE_COUNT 改走 readEnv，移出白名單）。
+  const DIRECT_READ_ALLOWLIST = new Set(["server.ts"]);
 
   function backendSourceFiles(): string[] {
     return collectSourceFiles(path.join(BACKEND_ROOT, "src")).filter(

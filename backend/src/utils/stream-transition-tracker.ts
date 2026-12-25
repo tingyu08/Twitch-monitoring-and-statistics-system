@@ -6,6 +6,7 @@
  * 這裡集中記錄「任一來源最後一次推 stream.online / stream.offline 的時間」，
  * 以及「EventSub 最後一次下播的時間」，讓輪詢 job 能判斷 Helix 資料是否過時。
  */
+import { readEnv } from "../config/env-schema";
 
 const MAX_ENTRIES_BEFORE_PRUNE = 10000;
 // EventSub 下播記錄只在寬限窗口內有用，超過一小時一律可清
@@ -29,14 +30,10 @@ function pruneEventSubOffline(nowMs: number): void {
 
 // 第 6 輪審查 EJ：防抖窗口與 shouldEmit* 從 update-live-status 搬來，EventSub 推播前也要過。
 // stream.online 防抖：同一頻道在此窗口內不重複發送通知，避免假 offline/online 造成重複 toast
-export const STREAM_ONLINE_DEBOUNCE_MS = Number(
-  process.env.STREAM_ONLINE_DEBOUNCE_MS || 10 * 60 * 1000 // 預設 10 分鐘
-);
+export const STREAM_ONLINE_DEBOUNCE_MS = readEnv("STREAM_ONLINE_DEBOUNCE_MS"); // 預設 10 分鐘
 // 第 6 輪審查 CZ/DD：stream.offline 短防抖；開台寫入成功時會重置（見 markStreamOnlineTransition），
 // 窗口只擋「沒有新的開台寫入卻重複關台」。
-export const STREAM_OFFLINE_DEBOUNCE_MS = Number(
-  process.env.STREAM_OFFLINE_DEBOUNCE_MS || 3 * 60 * 1000 // 預設 3 分鐘
-);
+export const STREAM_OFFLINE_DEBOUNCE_MS = readEnv("STREAM_OFFLINE_DEBOUNCE_MS"); // 預設 3 分鐘
 
 /**
  * 第 6 輪審查 EJ：任一來源推 stream.online 前呼叫；窗口內已有任一來源推過就回傳 false。

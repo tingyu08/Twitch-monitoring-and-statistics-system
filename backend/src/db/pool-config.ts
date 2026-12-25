@@ -10,6 +10,7 @@
  * 判斷是否啟用逾時，NaN/0 會悄悄關掉逾時（回到無限排隊），負數會讓
  * setTimeout 約 1ms 觸發（每個請求立刻逾時）。非正整數一律回退預設。
  */
+import { readEnv } from "../config/env-schema";
 export interface PoolConfig {
   max: number;
   connectionTimeoutMillis: number;
@@ -24,22 +25,12 @@ export const POOL_DEFAULTS: PoolConfig = {
   idleTimeoutMillis: 30000,
 };
 
-function parsePositiveInt(value: string | undefined, fallback: number): number {
-  if (value === undefined) return fallback;
-  const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) return fallback;
-  const parsed = Number(trimmed);
-  return parsed > 0 ? parsed : fallback;
-}
-
 export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
   return {
-    max: parsePositiveInt(env.DB_POOL_MAX, POOL_DEFAULTS.max),
+    // WM：正整數驗證與寬鬆退預設在 env-schema，source 沿用注入的 env。
+    max: readEnv("DB_POOL_MAX", env),
     // SA：夾在 maxWait(6s) 以下，env 設大也不能關掉 RV 防護
-    connectionTimeoutMillis: Math.min(
-      parsePositiveInt(env.DB_POOL_TIMEOUT_MS, POOL_DEFAULTS.connectionTimeoutMillis),
-      5000
-    ),
+    connectionTimeoutMillis: Math.min(readEnv("DB_POOL_TIMEOUT_MS", env), 5000),
     idleTimeoutMillis: POOL_DEFAULTS.idleTimeoutMillis,
   };
 }

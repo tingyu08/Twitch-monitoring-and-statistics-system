@@ -6,6 +6,7 @@
  */
 
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
@@ -29,10 +30,7 @@ const CHANNEL_STATS_CRON = process.env.CHANNEL_STATS_CRON || "35 * * * *";
 // P0 Fix: 加入批次處理配置
 const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 500; // 每批次間隔 500ms
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.CHANNEL_STATS_CRON_JITTER_MAX_MS || "5000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("CHANNEL_STATS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "channel-stats-sync";
 
 export interface ChannelStatsSyncResult {

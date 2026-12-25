@@ -15,6 +15,7 @@ import type { TwitchChannelSnapshot } from "./twitch-helix.service";
 // eslint-disable-next-line no-restricted-imports
 import { autoJoinLiveChannelsJob } from "../jobs/auto-join-live-channels.job";
 import { logger } from "../utils/logger";
+import { readEnv } from "../config/env-schema";
 
 // ========== 類型定義 ==========
 
@@ -39,10 +40,8 @@ export class UnifiedTwitchService {
   >();
   private channelInfoByIdPending = new Map<string, Promise<ChannelInfo | null>>();
   private cacheCleanupTimer: NodeJS.Timeout | null = null;
-  private readonly channelInfoByIdTtlMs = Number(process.env.CHANNEL_INFO_BY_ID_TTL_MS || 30000);
-  private readonly channelInfoByIdMaxEntries = Number(
-    process.env.CHANNEL_INFO_BY_ID_MAX_ENTRIES || 2000
-  );
+  private readonly channelInfoByIdTtlMs = readEnv("CHANNEL_INFO_BY_ID_TTL_MS");
+  private readonly channelInfoByIdMaxEntries = readEnv("CHANNEL_INFO_BY_ID_MAX_ENTRIES");
   private readonly channelInfoByIdCleanupIntervalMs = 60000;
   private lastChannelInfoCleanupAt = 0;
 

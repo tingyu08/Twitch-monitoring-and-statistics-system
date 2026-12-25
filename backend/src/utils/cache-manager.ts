@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from "crypto";
+import { readEnv } from "../config/env-schema";
 import { redactCacheKeyForLog } from "./log-hash";
 import { VIEWER_LOOKUP_KEY_PREFIX } from "../constants";
 import { logger } from "./logger";
@@ -58,8 +59,7 @@ const ENTRY_OVERHEAD_BYTES = 300;
 // /JQ：大量、只以完整 key 刪除的 lookup sentinel 不建
 // prefix 索引；deletePattern 對 "lookup:" 前綴本就會索引未命中而全掃。
 const UNINDEXED_KEY_PREFIX = "lookup:";
-const CACHE_CLEAR_REDIS_NAMESPACE =
-  (process.env.CACHE_CLEAR_REDIS_NAMESPACE || "false").toLowerCase() === "true";
+const CACHE_CLEAR_REDIS_NAMESPACE = readEnv("CACHE_CLEAR_REDIS_NAMESPACE");
 
 export interface CacheSetOptions {
   /** 只使用本機快取，不讀寫 Redis。auth snapshot/tokenVersion 使用，避免舊值經 Redis 復活。 */
@@ -1164,56 +1164,14 @@ export const CacheTTL = {
   VERY_LONG: 1800, // 30 分鐘 - 很少變動的資料（從 3600 秒降低）
 };
 
-const DEFAULT_CACHE_TTL_MEDIUM_PRESSURE_PERCENT = 60;
-const DEFAULT_CACHE_TTL_HIGH_PRESSURE_PERCENT = 80;
-const DEFAULT_CACHE_TTL_MEDIUM_FACTOR = 0.75;
-const DEFAULT_CACHE_TTL_HIGH_FACTOR = 0.5;
-const DEFAULT_CACHE_TTL_MIN_SECONDS = 15;
-
-function parsePositiveNumber(value: string | undefined, fallback: number): number {
-  if (!value) return fallback;
-  const parsed = Number.parseFloat(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    logger.warn("CacheManager", `Invalid numeric env value '${value}', fallback to ${fallback}`);
-    return fallback;
-  }
-  return parsed;
-}
-
-function parseRatio(value: string | undefined, fallback: number): number {
-  const parsed = parsePositiveNumber(value, fallback);
-  if (parsed > 1) {
-    logger.warn(
-      "CacheManager",
-      `Invalid ratio env value '${value}', expected 0-1, fallback to ${fallback}`
-    );
-    return fallback;
-  }
-  return parsed;
-}
-
-const CACHE_TTL_MEDIUM_PRESSURE_PERCENT = parsePositiveNumber(
-  process.env.CACHE_TTL_MEDIUM_PRESSURE_PERCENT,
-  DEFAULT_CACHE_TTL_MEDIUM_PRESSURE_PERCENT
-);
-const CACHE_TTL_HIGH_PRESSURE_PERCENT = parsePositiveNumber(
-  process.env.CACHE_TTL_HIGH_PRESSURE_PERCENT,
-  DEFAULT_CACHE_TTL_HIGH_PRESSURE_PERCENT
-);
-const CACHE_TTL_MEDIUM_FACTOR = parseRatio(
-  process.env.CACHE_TTL_MEDIUM_FACTOR,
-  DEFAULT_CACHE_TTL_MEDIUM_FACTOR
-);
-const CACHE_TTL_HIGH_FACTOR = parseRatio(
-  process.env.CACHE_TTL_HIGH_FACTOR,
-  DEFAULT_CACHE_TTL_HIGH_FACTOR
-);
-const CACHE_TTL_MIN_SECONDS = parsePositiveNumber(
-  process.env.CACHE_TTL_MIN_SECONDS,
-  DEFAULT_CACHE_TTL_MIN_SECONDS
-);
-const CACHE_ADAPTIVE_TTL_ENABLED =
-  (process.env.CACHE_ADAPTIVE_TTL_ENABLED || "false").toLowerCase() === "true";
+// WM：CACHE_TTL_* 與布林改走 env-schema 寬鬆分級（非法退預設，
+// 警告由 validateEnv 啟動時統一印出，不再在此逐一 warn）。
+const CACHE_TTL_MEDIUM_PRESSURE_PERCENT = readEnv("CACHE_TTL_MEDIUM_PRESSURE_PERCENT");
+const CACHE_TTL_HIGH_PRESSURE_PERCENT = readEnv("CACHE_TTL_HIGH_PRESSURE_PERCENT");
+const CACHE_TTL_MEDIUM_FACTOR = readEnv("CACHE_TTL_MEDIUM_FACTOR");
+const CACHE_TTL_HIGH_FACTOR = readEnv("CACHE_TTL_HIGH_FACTOR");
+const CACHE_TTL_MIN_SECONDS = readEnv("CACHE_TTL_MIN_SECONDS");
+const CACHE_ADAPTIVE_TTL_ENABLED = readEnv("CACHE_ADAPTIVE_TTL_ENABLED");
 
 /**
  * 根據快取壓力動態調整 TTL

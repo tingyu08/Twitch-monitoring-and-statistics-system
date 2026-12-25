@@ -7,7 +7,7 @@
 
 import { ENV_SCHEMA_KEYS, readEnv, validateEnv, type EnvKey } from "../env-schema";
 
-describe("env-schema defaults (WA)", () => {
+describe("env-schema defaults (WA/WM)", () => {
   // 未設時的預設值，逐一對照 WA 遷移前的現行行為。
   const DEFAULTS: Record<EnvKey, unknown> = {
     PORT: 4000,
@@ -57,6 +57,59 @@ describe("env-schema defaults (WA)", () => {
     DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE: 3000,
     STREAM_METRIC_RAW_RETENTION_DAYS: 30,
     STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE: 2000,
+    // ── WM 第二批 ──
+    HEARTBEAT_FLUSH_INTERVAL_MS: 5000,
+    HEARTBEAT_FLUSH_BATCH_SIZE: 200,
+    HEARTBEAT_DEDUP_TTL_MS: 5 * 60 * 1000,
+    HEARTBEAT_DEDUP_MAX_CACHE_SIZE: 20000,
+    HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS: 60000,
+    HEARTBEAT_DAILY_VIEWER_CAP_SECONDS: 90000,
+    HEARTBEAT_BUFFER_MAX_SIZE: 5000,
+    CHANNEL_ID_CACHE_MAX_SIZE: 5000,
+    HEARTBEAT_DEDUP_RETENTION_DAYS: 14,
+    HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE: 2000,
+    REVENUE_MEMORY_QUEUE_MAX_SIZE: 500,
+    REVENUE_QUEUE_MAX_WAITING: 500,
+    EXPORT_QUEUE_MAX_WAITING: 200,
+    QUEUE_SYNC_OVERFLOW_PRIORITY: 10,
+    AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS: 3000,
+    CHANNEL_STATS_CRON_JITTER_MAX_MS: 5000,
+    SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS: 8000,
+    SYNC_VIDEOS_CRON_JITTER_MAX_MS: 8000,
+    UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS: 3000,
+    // 未設回 undefined，dev/prod 預設由 logger 套用。
+    LOG_LEVEL: undefined,
+    LOG_FORMAT: "text",
+    LOG_LEVEL_OVERRIDES: undefined,
+    LOG_MUTE_CATEGORIES: undefined,
+    CACHE_TTL_MEDIUM_PRESSURE_PERCENT: 60,
+    CACHE_TTL_HIGH_PRESSURE_PERCENT: 80,
+    CACHE_TTL_MEDIUM_FACTOR: 0.75,
+    CACHE_TTL_HIGH_FACTOR: 0.5,
+    CACHE_TTL_MIN_SECONDS: 15,
+    CACHE_ADAPTIVE_TTL_ENABLED: false,
+    CACHE_CLEAR_REDIS_NAMESPACE: false,
+    TOKEN_VALIDATION_DELAY_MS: 100,
+    TOKENS_NEEDING_REFRESH_LIMIT: 500,
+    TOKEN_VALIDATION_CONCURRENCY: undefined,
+    ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS: 72,
+    JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD: 3,
+    JOB_CIRCUIT_BREAKER_PAUSE_MS: 300000,
+    DB_POOL_MAX: 10,
+    DB_POOL_TIMEOUT_MS: 4000,
+    CHANNEL_UPDATE_MIN_INTERVAL_MS: 15000,
+    STREAM_ONLINE_DEBOUNCE_MS: 10 * 60 * 1000,
+    STREAM_OFFLINE_DEBOUNCE_MS: 3 * 60 * 1000,
+    CHANNEL_INFO_BY_ID_TTL_MS: 30000,
+    CHANNEL_INFO_BY_ID_MAX_ENTRIES: 2000,
+    EXPORT_STALE_PROCESSING_JOB_TTL_MS: 2 * 60 * 60 * 1000,
+    BFF_SLOW_QUERY_THRESHOLD_MS: 2000,
+    LIFETIME_UPDATE_MAX_RUNTIME_MS: 20 * 60 * 1000,
+    ACCOUNT_DELETION_EXECUTION_CONCURRENCY: 4,
+    LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS: 24,
+    BACKEND_INSTANCE_COUNT: 1,
+    JSON_BODY_LIMIT: "1mb",
+    SESSION_WRITE_AUTHORITY: "job",
   };
 
   it("covers every declared key in the defaults table", () => {
@@ -176,5 +229,114 @@ describe("env-schema lenient fallbacks (WA)", () => {
     expect(warnings.join("\n")).toContain("JOB_WRITE_GAP_MS");
     expect(warnings.join("\n")).toContain("MEMORY_HEAP_WARNING_RATIO");
     expect(warnings.join("\n")).not.toContain("abc");
+  });
+});
+
+describe("env-schema WM 第二批", () => {
+  it("strict heartbeat/queue bounds reject NaN-producing and zero values", () => {
+    expect(() =>
+      readEnv("HEARTBEAT_BUFFER_MAX_SIZE", { HEARTBEAT_BUFFER_MAX_SIZE: "abc" })
+    ).toThrow("HEARTBEAT_BUFFER_MAX_SIZE");
+    expect(() =>
+      readEnv("HEARTBEAT_BUFFER_MAX_SIZE", { HEARTBEAT_BUFFER_MAX_SIZE: "0" })
+    ).toThrow();
+    expect(() =>
+      readEnv("HEARTBEAT_FLUSH_BATCH_SIZE", { HEARTBEAT_FLUSH_BATCH_SIZE: "0.5" })
+    ).toThrow();
+    expect(() =>
+      readEnv("HEARTBEAT_FLUSH_INTERVAL_MS", { HEARTBEAT_FLUSH_INTERVAL_MS: "999999999" })
+    ).toThrow();
+    expect(() =>
+      readEnv("HEARTBEAT_DAILY_VIEWER_CAP_SECONDS", { HEARTBEAT_DAILY_VIEWER_CAP_SECONDS: "1.5" })
+    ).toThrow();
+    expect(() =>
+      readEnv("HEARTBEAT_DAILY_VIEWER_CAP_SECONDS", {
+        HEARTBEAT_DAILY_VIEWER_CAP_SECONDS: "2147483648",
+      })
+    ).toThrow();
+    expect(() => readEnv("EXPORT_QUEUE_MAX_WAITING", { EXPORT_QUEUE_MAX_WAITING: "0" })).toThrow();
+    expect(() =>
+      readEnv("EXPORT_STALE_PROCESSING_JOB_TTL_MS", { EXPORT_STALE_PROCESSING_JOB_TTL_MS: "2h" })
+    ).toThrow();
+    // 0 合法（呼叫端 clamp 或關閉語意）不誤擋
+    expect(
+      readEnv("ACCOUNT_DELETION_EXECUTION_CONCURRENCY", {
+        ACCOUNT_DELETION_EXECUTION_CONCURRENCY: "0",
+      })
+    ).toBe(0);
+    expect(readEnv("BACKEND_INSTANCE_COUNT", { BACKEND_INSTANCE_COUNT: "2" })).toBe(2);
+  });
+
+  it("JSON_BODY_LIMIT rejects values bytes would misparse", () => {
+    expect(readEnv("JSON_BODY_LIMIT", { JSON_BODY_LIMIT: "2mb" })).toBe("2mb");
+    expect(readEnv("JSON_BODY_LIMIT", { JSON_BODY_LIMIT: "512kb" })).toBe("512kb");
+    expect(readEnv("JSON_BODY_LIMIT", { JSON_BODY_LIMIT: "1048576" })).toBe("1048576");
+    for (const bad of ["abc", "1m", " 1mb", "1mb ", "-1mb"]) {
+      expect(() => readEnv("JSON_BODY_LIMIT", { JSON_BODY_LIMIT: bad })).toThrow("JSON_BODY_LIMIT");
+    }
+  });
+
+  it("lenient fields keep previous fallback semantics", () => {
+    // jitter 非法退預設（錯峰仍在），0=關閉合法
+    expect(
+      readEnv("CHANNEL_STATS_CRON_JITTER_MAX_MS", { CHANNEL_STATS_CRON_JITTER_MAX_MS: "abc" })
+    ).toBe(5000);
+    expect(
+      readEnv("CHANNEL_STATS_CRON_JITTER_MAX_MS", { CHANNEL_STATS_CRON_JITTER_MAX_MS: "0" })
+    ).toBe(0);
+    // cache 百分比 >100 合法（關閉該級）、factor =1 合法、>1 退預設
+    expect(
+      readEnv("CACHE_TTL_MEDIUM_PRESSURE_PERCENT", { CACHE_TTL_MEDIUM_PRESSURE_PERCENT: "150" })
+    ).toBe(150);
+    expect(readEnv("CACHE_TTL_MEDIUM_FACTOR", { CACHE_TTL_MEDIUM_FACTOR: "1" })).toBe(1);
+    expect(readEnv("CACHE_TTL_MEDIUM_FACTOR", { CACHE_TTL_MEDIUM_FACTOR: "1.5" })).toBe(0.75);
+    // 大小寫布林：TRUE 照舊可用，yes 退 false（不 fail-fast）
+    expect(readEnv("CACHE_ADAPTIVE_TTL_ENABLED", { CACHE_ADAPTIVE_TTL_ENABLED: "TRUE" })).toBe(
+      true
+    );
+    expect(readEnv("CACHE_ADAPTIVE_TTL_ENABLED", { CACHE_ADAPTIVE_TTL_ENABLED: "yes" })).toBe(
+      false
+    );
+    expect(readEnv("CACHE_ADAPTIVE_TTL_ENABLED", { CACHE_ADAPTIVE_TTL_ENABLED: " true " })).toBe(
+      false
+    );
+    // LOG_LEVEL 大寫/空白照舊、非法退 undefined；LOG_FORMAT 同理退 text
+    expect(readEnv("LOG_LEVEL", { LOG_LEVEL: " WARN " })).toBe("warn");
+    expect(readEnv("LOG_LEVEL", { LOG_LEVEL: "verbose" })).toBeUndefined();
+    expect(readEnv("LOG_FORMAT", { LOG_FORMAT: "JSON" })).toBe("json");
+    expect(readEnv("LOG_FORMAT", { LOG_FORMAT: "yaml" })).toBe("text");
+    // SESSION_WRITE_AUTHORITY 只轉小寫不 trim（現行語意）
+    expect(readEnv("SESSION_WRITE_AUTHORITY", { SESSION_WRITE_AUTHORITY: "SHARED" })).toBe(
+      "shared"
+    );
+    expect(readEnv("SESSION_WRITE_AUTHORITY", { SESSION_WRITE_AUTHORITY: " shared " })).toBe("job");
+    // DB_POOL 正整數：1.5 退預設不 floor
+    expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "1.5" })).toBe(10);
+    expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "20" })).toBe(20);
+    // retention 有限數字直通（0/負數語意由呼叫端 ||14 與 clamp 處理）
+    expect(readEnv("HEARTBEAT_DEDUP_RETENTION_DAYS", { HEARTBEAT_DEDUP_RETENTION_DAYS: "0" })).toBe(
+      0
+    );
+    expect(
+      readEnv("HEARTBEAT_DEDUP_RETENTION_DAYS", { HEARTBEAT_DEDUP_RETENTION_DAYS: "-5" })
+    ).toBe(-5);
+    expect(
+      readEnv("HEARTBEAT_DEDUP_RETENTION_DAYS", { HEARTBEAT_DEDUP_RETENTION_DAYS: "abc" })
+    ).toBe(14);
+    // TOKEN_VALIDATION_CONCURRENCY 未設/非法 undefined、合法 floor
+    expect(
+      readEnv("TOKEN_VALIDATION_CONCURRENCY", { TOKEN_VALIDATION_CONCURRENCY: "undefined" })
+    ).toBeUndefined();
+    expect(readEnv("TOKEN_VALIDATION_CONCURRENCY", { TOKEN_VALIDATION_CONCURRENCY: "2.9" })).toBe(
+      2
+    );
+  });
+
+  it("validateEnv warns (not throws) for WM lenient fallbacks with labels", () => {
+    const warnings = validateEnv({ LOG_LEVEL: "verbose", CACHE_ADAPTIVE_TTL_ENABLED: "yes" });
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join("\n")).toContain("LOG_LEVEL");
+    expect(warnings.join("\n")).not.toContain("verbose");
+    expect(warnings.join("\n")).not.toContain("預設值 undefined");
   });
 });

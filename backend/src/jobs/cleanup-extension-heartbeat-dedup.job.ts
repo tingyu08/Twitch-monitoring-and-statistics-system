@@ -2,6 +2,7 @@ import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 
 import { Prisma } from "@prisma/client";
+import { readEnv } from "../config/env-schema";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -12,13 +13,11 @@ const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON ||
 // 第 6 輪審查 VZ：保留天數要有下限。設 0/負數會刪光 dedup 列，24h 內
 // 重送失去 DB 去重與區間裁剪、重複計時；非數字變 Invalid Date 讓清理
 // 永遠失敗。下限 2 天涵蓋 pending 24h 重試窗加時鐘誤差。
-const HEARTBEAT_DEDUP_RETENTION_DAYS = Math.max(
-  2,
-  Number(process.env.HEARTBEAT_DEDUP_RETENTION_DAYS) || 14
-);
+// WM：readEnv 寬鬆退 14；`|| 14` 保留「0 視為未設」語意，clamp 保留下限 2。
+const HEARTBEAT_DEDUP_RETENTION_DAYS = Math.max(2, readEnv("HEARTBEAT_DEDUP_RETENTION_DAYS") || 14);
 const HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE = Math.max(
   1,
-  Number(process.env.HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE) || 2000
+  readEnv("HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE")
 );
 
 export class CleanupExtensionHeartbeatDedupJob {

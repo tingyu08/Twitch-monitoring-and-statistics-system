@@ -6,6 +6,7 @@
  */
 
 import { prisma } from "../db/prisma";
+import { readEnv } from "../config/env-schema";
 import { Prisma } from "@prisma/client";
 import type { DeletionRequest } from "@prisma/client";
 import { randomUUID } from "crypto";
@@ -30,10 +31,7 @@ import {
 
 // 冷靜期天數
 const COOLING_PERIOD_DAYS = 7;
-const EXPIRED_DELETION_CONCURRENCY = Math.max(
-  1,
-  Number(process.env.ACCOUNT_DELETION_EXECUTION_CONCURRENCY || 4)
-);
+const EXPIRED_DELETION_CONCURRENCY = Math.max(1, readEnv("ACCOUNT_DELETION_EXECUTION_CONCURRENCY"));
 
 class DeletionRequestNotPendingError extends Error {}
 

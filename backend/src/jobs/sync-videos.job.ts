@@ -36,10 +36,7 @@ export function resolveSyncVideosMaxMemoryMB(): number {
 }
 const MAX_MEMORY_MB = resolveSyncVideosMaxMemoryMB();
 const ENTITY_QUERY_BATCH_SIZE = 200;
-const CRON_JITTER_MAX_MS = Number.parseInt(
-  process.env.SYNC_VIDEOS_CRON_JITTER_MAX_MS || "8000",
-  10
-);
+const CRON_JITTER_MAX_MS = readEnv("SYNC_VIDEOS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-videos";
 let isRunning = false;
 

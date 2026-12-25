@@ -19,7 +19,7 @@ function mockMakeTask() {
 
 jest.mock("node-cron", () => ({
   __esModule: true,
-  default: { schedule: jest.fn(() => mockMakeTask()) },
+  default: { schedule: jest.fn(() => mockMakeTask()), validate: jest.fn(() => true) },
 }));
 
 jest.mock("../aggregate-daily-messages.job", () => ({
@@ -78,6 +78,7 @@ interface Loaded {
   startAllJobs: () => void;
   stopAllJobs: () => void;
   cronSchedule: MockFn;
+  cronValidate: MockFn;
   logger: { info: MockFn; warn: MockFn; error: MockFn };
   // 階段 1
   streamStatusStart: MockFn;
@@ -108,6 +109,7 @@ function loadJobs(): Loaded {
     startAllJobs: index.startAllJobs,
     stopAllJobs: index.stopAllJobs,
     cronSchedule: require("node-cron").default.schedule,
+    cronValidate: require("node-cron").default.validate,
     logger: require("../../utils/logger").logger,
     streamStatusStart: require("../stream-status.job").streamStatusJob.start,
     updateLiveStatusStart: require("../update-live-status.job").startUpdateLiveStatusJob,
@@ -373,5 +375,17 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     m2.startAllJobs();
     expect(m2.logger.error).not.toHaveBeenCalled();
     m2.stopAllJobs();
+  });
+
+  it("WM：非法 cron 表達式在 startAllJobs 開頭聚合 throw，不等階段 2/3", () => {
+    process.env.CHANNEL_STATS_CRON = "not-a-cron";
+    process.env.SYNC_SUBSCRIPTIONS_CRON = "also-bad";
+    const m = loadJobs();
+    m.cronValidate.mockReturnValue(false);
+    expect(() => m.startAllJobs()).toThrow("CHANNEL_STATS_CRON");
+    expect(() => m.startAllJobs()).toThrow("SYNC_SUBSCRIPTIONS_CRON");
+    expect(m.streamStatusStart).not.toHaveBeenCalled();
+    delete process.env.CHANNEL_STATS_CRON;
+    delete process.env.SYNC_SUBSCRIPTIONS_CRON;
   });
 });

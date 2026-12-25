@@ -9,6 +9,7 @@
  */
 
 import { logger } from "./logger";
+import { readEnv } from "../config/env-schema";
 import { isNonRetryableError } from "./non-retryable-error";
 import { appendFile, mkdir, open, rename, stat, unlink } from "fs/promises";
 import { appendFileSync, createReadStream, createWriteStream, mkdirSync } from "fs";
@@ -48,7 +49,7 @@ const OVERFLOW_LOCK_WAIT_MS = 25;
 const OVERFLOW_LOCK_MAX_WAIT_MS = 250;
 const OVERFLOW_LOCK_MAX_ATTEMPTS = 120;
 const OVERFLOW_LOCK_STALE_MS = 2 * 60 * 1000;
-const SYNC_OVERFLOW_PRIORITY_THRESHOLD = Number(process.env.QUEUE_SYNC_OVERFLOW_PRIORITY || 10);
+const SYNC_OVERFLOW_PRIORITY_THRESHOLD = readEnv("QUEUE_SYNC_OVERFLOW_PRIORITY");
 
 export class MemoryQueue<T = unknown> {
   private queue: QueueJob<T>[] = [];

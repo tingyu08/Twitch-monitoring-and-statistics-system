@@ -8,6 +8,7 @@
  */
 
 import { prisma } from "../db/prisma";
+import { readEnv } from "../config/env-schema";
 import axios from "axios";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
@@ -46,23 +47,14 @@ class TokenValidationService {
   private readonly MAX_FAILURE_COUNT = 3;
   private readonly TOKEN_SCAN_BATCH_SIZE = 200;
   private readonly DEFAULT_VALIDATION_CONCURRENCY = process.env.NODE_ENV === "production" ? 3 : 5;
-  private readonly TOKEN_VALIDATION_DELAY_MS = Number.parseInt(
-    process.env.TOKEN_VALIDATION_DELAY_MS || "100",
-    10
-  );
-  private readonly TOKENS_NEEDING_REFRESH_LIMIT = Number.parseInt(
-    process.env.TOKENS_NEEDING_REFRESH_LIMIT || "500",
-    10
-  );
+  private readonly TOKEN_VALIDATION_DELAY_MS = readEnv("TOKEN_VALIDATION_DELAY_MS");
+  private readonly TOKENS_NEEDING_REFRESH_LIMIT = readEnv("TOKENS_NEEDING_REFRESH_LIMIT");
   private readonly ACTIVE_TOKEN_TOUCH_INTERVAL_MS =
-    Number.parseInt(process.env.ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS || "72", 10) * 60 * 60 * 1000;
+    readEnv("ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS") * 60 * 60 * 1000;
 
   private getValidationConcurrencyLimit(): number {
-    const parsed = Number.parseInt(process.env.TOKEN_VALIDATION_CONCURRENCY || "", 10);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return parsed;
-    }
-    return this.DEFAULT_VALIDATION_CONCURRENCY;
+    // WM：每次呼叫讀的時機不變；未設/非法回 undefined，套 prod/dev 預設。
+    return readEnv("TOKEN_VALIDATION_CONCURRENCY") ?? this.DEFAULT_VALIDATION_CONCURRENCY;
   }
 
   private async validateBatchWithConcurrency(

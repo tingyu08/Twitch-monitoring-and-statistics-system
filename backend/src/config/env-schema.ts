@@ -1,5 +1,8 @@
 /**
- * 第 6 輪審查 WA（ARC-5）：後端環境變數集中宣告與驗證（第一批）。
+ * 第 6 輪審查 WA/WM（ARC-5）：後端環境變數集中宣告與驗證。
+ * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等，
+ * 分級原則不變：非法值現在會弄壞功能才嚴格，有明確 fallback 的寬鬆，
+ * 今天能正常運作的值不因遷移被擋（大小寫布林、LOG_LEVEL 大寫等照舊）。
  *
  * 設計（與 Claude 辯論共識）：
  * - 本模組只 import zod，import 時不載 dotenv、不 throw，避免 utils/db
@@ -25,16 +28,27 @@ interface Field<T> {
   schema: z.ZodType<T>;
   /** 預期格式說明，驗證失敗時附在錯誤訊息裡。 */
   hint: string;
-  /** 有值代表寬鬆欄位：非法時退回此預設（與未設時的預設相同）。 */
+  /**
+   * 有此屬性代表寬鬆欄位：非法時退回此預設（與未設時的預設相同）。
+   * 預設本身可能是 undefined（依環境決定，如 LOG_LEVEL），
+   * 所以判斷要用 `"lenientFallback" in field`，不能比對 undefined。
+   */
   lenientFallback?: T;
+  /** 警告訊息裡的預設說明；未給就印 lenientFallback 的值。 */
+  fallbackLabel?: string;
 }
 
 function strict<T>(schema: z.ZodType<T>, hint: string): Field<T> {
   return { schema, hint };
 }
 
-function lenient<T>(schema: z.ZodType<T>, hint: string, fallback: T): Field<T> {
-  return { schema, hint, lenientFallback: fallback };
+function lenient<T>(
+  schema: z.ZodType<T>,
+  hint: string,
+  fallback: T,
+  fallbackLabel?: string
+): Field<T> {
+  return { schema, hint, lenientFallback: fallback, fallbackLabel };
 }
 
 interface NumericOptions {
@@ -80,6 +94,42 @@ function optionalNumericField(options: NumericOptions = {}): z.ZodType<number | 
  */
 function booleanField(): z.ZodType<boolean> {
   return z.union([z.undefined(), z.enum(["true", "false"])]).transform((value) => value === "true");
+}
+
+/**
+ * 大小寫不敏感布林（WM）：cache-manager 原本以 toLowerCase() === "true"
+ * 判斷，"TRUE" 合法、" true "（帶空白）與 yes/1 為 false。只轉小寫不 trim，
+ * 保留帶空白為「認不得」的現行語意；認不得的值由寬鬆分級退回 false 並警告，
+ * 不默默改變、也不 fail-fast。
+ */
+function caseInsensitiveBooleanField(): z.ZodType<boolean> {
+  return z
+    .union([
+      z.undefined(),
+      z
+        .string()
+        .transform((value) => value.toLowerCase())
+        .pipe(z.enum(["true", "false"])),
+    ])
+    .transform((value) => value === "true");
+}
+
+/**
+ * 正規化後 enum（WM）：LOG_LEVEL/LOG_FORMAT 原本 trim+toLowerCase 後比對，
+ * SESSION_WRITE_AUTHORITY 只 toLowerCase。trim 旗標保留各自現行語意；
+ * 未設回 undefined，預設由呼叫端或外層 transform 套用。
+ */
+function normalizedEnumField<const T extends readonly [string, ...string[]]>(
+  values: T,
+  options: { trim: boolean }
+): z.ZodType<T[number] | undefined> {
+  return z.union([
+    z.undefined(),
+    z
+      .string()
+      .transform((value) => (options.trim ? value.trim() : value).toLowerCase())
+      .pipe(z.enum(values)),
+  ]);
 }
 
 const BOOLEAN_HINT = "只能是 true 或 false";
@@ -240,6 +290,204 @@ const FIELDS = {
     "必須是 >= 1 的數字",
     2000
   ),
+  // ── WM 第二批：Heartbeat（NaN 會讓背壓/去重/上限靜默失效，嚴格）────
+  // flush 退避最多乘 32（heartbeat-ingest），上限須留乘數空間，
+  // 否則 setTimeout 溢位成 ~1ms 忙碌迴圈。
+  HEARTBEAT_FLUSH_INTERVAL_MS: strict(
+    numericField(5000, { positive: true, max: Math.floor(TIMER_MAX_MS / 32) }),
+    POSITIVE_HINT
+  ),
+  // min 1：0.5 會讓 slice(0, 0.5) 為空、被當成功以 0ms 重排永不寫入。
+  HEARTBEAT_FLUSH_BATCH_SIZE: strict(numericField(200, { min: 1 }), "必須是 >= 1 的數字"),
+  HEARTBEAT_DEDUP_TTL_MS: strict(numericField(5 * 60 * 1000, { min: 0 }), NON_NEGATIVE_HINT),
+  HEARTBEAT_DEDUP_MAX_CACHE_SIZE: strict(numericField(20000, { min: 0 }), NON_NEGATIVE_HINT),
+  HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS: strict(
+    numericField(60000, { positive: true, max: TIMER_MAX_MS }),
+    POSITIVE_HINT
+  ),
+  // 會進 SQL ::integer，超出 int4 範圍會讓 flush 連續失敗被當毒丸丟棄。
+  HEARTBEAT_DAILY_VIEWER_CAP_SECONDS: strict(
+    numericField(90000).pipe(z.number().int("必須是整數").min(1).max(2147483647)),
+    "必須是 1–2147483647 的整數"
+  ),
+  // min 1：0 不是無上限而是全部拒收（503 背壓），NaN 則背壓永遠不觸發。
+  HEARTBEAT_BUFFER_MAX_SIZE: strict(numericField(5000, { min: 1 }), "必須是 >= 1 的數字"),
+  CHANNEL_ID_CACHE_MAX_SIZE: strict(numericField(5000, { min: 0 }), NON_NEGATIVE_HINT),
+  // 清理 job 原本 Math.max(2, Number(x) || 14)：0 視為未設退 14、負數夾 2、
+  // 非數字退 14。schema 只驗有限數字並寬鬆退 14，`|| 14` 與 clamp 留呼叫端，
+  // 完整保留現行語意（測試鎖住 "0"→14、"-5"→2）。
+  HEARTBEAT_DEDUP_RETENTION_DAYS: lenient(numericField(14), "必須是數字", 14),
+  HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE: lenient(
+    numericField(2000, { min: 1 }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字",
+    2000
+  ),
+
+  // ── WM：佇列上限（0=全部拒收、NaN=上限失效，嚴格 min 1）────────────
+  REVENUE_MEMORY_QUEUE_MAX_SIZE: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
+  REVENUE_QUEUE_MAX_WAITING: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
+  EXPORT_QUEUE_MAX_WAITING: strict(numericField(200, { min: 1 }), "必須是 >= 1 的數字"),
+  // 正式環境無 overflowFilePath、屬死變數，比照 MEMORY_GC_TRIGGER_MB 寬鬆。
+  QUEUE_SYNC_OVERFLOW_PRIORITY: lenient(numericField(10), "必須是數字", 10),
+
+  // ── WM：cron jitter（原本 parseInt，NaN 靜默關閉錯峰；寬鬆退預設
+  // 仍保有錯峰，比 fail-fast 合理。0=關閉合法）────────────────────────
+  AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS: lenient(
+    numericField(3000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    3000
+  ),
+  CHANNEL_STATS_CRON_JITTER_MAX_MS: lenient(
+    numericField(5000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    5000
+  ),
+  SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS: lenient(
+    numericField(8000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    8000
+  ),
+  SYNC_VIDEOS_CRON_JITTER_MAX_MS: lenient(
+    numericField(8000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    8000
+  ),
+  UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS: lenient(
+    numericField(3000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    3000
+  ),
+
+  // ── WM：logger（原本 trim+小寫、非法退預設，寬鬆保留）────────────────
+  LOG_LEVEL: lenient(
+    normalizedEnumField(["debug", "info", "warn", "error"], { trim: true }),
+    "只能是 debug/info/warn/error",
+    undefined,
+    "依環境決定的預設（development=debug、production=info）"
+  ),
+  LOG_FORMAT: lenient(
+    normalizedEnumField(["text", "json"], { trim: true }).transform((value) => value ?? "text"),
+    "只能是 text 或 json",
+    "text"
+  ),
+  // 解析（分類覆寫/靜音清單）留 logger，字串直通比照 SLOW_QUERY_LOG_IGNORE。
+  LOG_LEVEL_OVERRIDES: strict(z.string().optional(), "逗號分隔字串"),
+  LOG_MUTE_CATEGORIES: strict(z.string().optional(), "逗號分隔字串"),
+
+  // ── WM：cache（原本 parsePositiveNumber/parseRatio 退預設+warn，寬鬆；
+  // parseFloat 部分解析如 "60%" 現在退預設並警告）──────────────────────
+  // 百分比不設上限 100：超過 100 等於關閉該壓力級，今天合法。
+  CACHE_TTL_MEDIUM_PRESSURE_PERCENT: lenient(
+    numericField(60, { positive: true }),
+    POSITIVE_HINT,
+    60
+  ),
+  CACHE_TTL_HIGH_PRESSURE_PERCENT: lenient(numericField(80, { positive: true }), POSITIVE_HINT, 80),
+  CACHE_TTL_MEDIUM_FACTOR: lenient(
+    numericField(0.75).pipe(z.number().gt(0, "必須 > 0").max(1, "必須 <= 1")),
+    "必須是 0–1 之間的數字（不含 0、含 1）",
+    0.75
+  ),
+  CACHE_TTL_HIGH_FACTOR: lenient(
+    numericField(0.5).pipe(z.number().gt(0, "必須 > 0").max(1, "必須 <= 1")),
+    "必須是 0–1 之間的數字（不含 0、含 1）",
+    0.5
+  ),
+  CACHE_TTL_MIN_SECONDS: lenient(numericField(15, { positive: true }), POSITIVE_HINT, 15),
+  CACHE_ADAPTIVE_TTL_ENABLED: lenient(caseInsensitiveBooleanField(), BOOLEAN_HINT, false),
+  CACHE_CLEAR_REDIS_NAMESPACE: lenient(caseInsensitiveBooleanField(), BOOLEAN_HINT, false),
+
+  // ── WM：token 驗證 ──────────────────────────────────────────────────
+  TOKEN_VALIDATION_DELAY_MS: lenient(
+    numericField(100, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    100
+  ),
+  // 使用端原本就有 finite>0 退 500 的防護，寬鬆並取整（進 Prisma take）。
+  TOKENS_NEEDING_REFRESH_LIMIT: lenient(
+    numericField(500, { min: 1 }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字",
+    500
+  ),
+  // 預設依 NODE_ENV（production=3、其餘=5），未設/非法回 undefined 由呼叫端套。
+  TOKEN_VALIDATION_CONCURRENCY: lenient(
+    optionalNumericField({ min: 1 }).transform((value) =>
+      value === undefined ? undefined : Math.floor(value)
+    ),
+    "必須是 >= 1 的數字",
+    undefined,
+    "依環境決定的預設（production=3、其餘=5）"
+  ),
+  // 0 今天代表每次驗證都寫 DB（合法用法），只擋非數字/負數，寬鬆退 72。
+  ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS: lenient(numericField(72, { min: 0 }), NON_NEGATIVE_HINT, 72),
+
+  // ── WM：job 熔斷（原本 parsePositiveIntEnv 退預設，寬鬆；min 1+floor
+  // 擋 0.5 這種原本 parseInt 會變 0 再退預設的值）──────────────────────
+  JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD: lenient(
+    numericField(3, { min: 1 }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字",
+    3
+  ),
+  JOB_CIRCUIT_BREAKER_PAUSE_MS: lenient(
+    numericField(300000, { min: 1, max: TIMER_MAX_MS }).transform((value) => Math.floor(value)),
+    "必須是 >= 1 的數字",
+    300000
+  ),
+
+  // ── WM：DB 連線池（原本只收正整數、非法退預設，寬鬆；1.5 退預設
+  // 不 floor，timeout 的 5000 上限 clamp 留 pool-config）────────────────
+  DB_POOL_MAX: lenient(
+    numericField(10).pipe(z.number().int("必須是整數").positive("必須大於 0")),
+    "必須是正整數",
+    10
+  ),
+  DB_POOL_TIMEOUT_MS: lenient(
+    numericField(4000).pipe(z.number().int("必須是整數").positive("必須大於 0")),
+    "必須是正整數",
+    4000
+  ),
+
+  // ── WM：其他 ────────────────────────────────────────────────────────
+  CHANNEL_UPDATE_MIN_INTERVAL_MS: strict(numericField(15000, { min: 0 }), NON_NEGATIVE_HINT),
+  STREAM_ONLINE_DEBOUNCE_MS: strict(numericField(10 * 60 * 1000, { min: 0 }), NON_NEGATIVE_HINT),
+  STREAM_OFFLINE_DEBOUNCE_MS: strict(numericField(3 * 60 * 1000, { min: 0 }), NON_NEGATIVE_HINT),
+  CHANNEL_INFO_BY_ID_TTL_MS: strict(numericField(30000, { min: 0 }), NON_NEGATIVE_HINT),
+  CHANNEL_INFO_BY_ID_MAX_ENTRIES: strict(numericField(2000, { min: 0 }), NON_NEGATIVE_HINT),
+  // parseInt 現況："2h" 會變 2ms、刪掉產生中的匯出目錄，必須嚴格。
+  EXPORT_STALE_PROCESSING_JOB_TTL_MS: strict(
+    numericField(2 * 60 * 60 * 1000, { positive: true }),
+    POSITIVE_HINT
+  ),
+  BFF_SLOW_QUERY_THRESHOLD_MS: strict(numericField(2000, { min: 0 }), NON_NEGATIVE_HINT),
+  LIFETIME_UPDATE_MAX_RUNTIME_MS: strict(
+    numericField(20 * 60 * 1000, { positive: true }),
+    POSITIVE_HINT
+  ),
+  // 呼叫端 Math.max(1, …) 夾下限（0 夾成 1 合法）；要擋的是 NaN 穿透
+  // Math.max 讓 slice(0, NaN) 為空、到期刪除一筆都不執行。
+  ACCOUNT_DELETION_EXECUTION_CONCURRENCY: strict(numericField(4, { min: 0 }), NON_NEGATIVE_HINT),
+  LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS: strict(
+    numericField(24, { min: 0 }),
+    NON_NEGATIVE_HINT
+  ),
+  // NaN 會讓多實例 cron 警告靜默失效，嚴格。
+  BACKEND_INSTANCE_COUNT: strict(numericField(1, { min: 0 }), NON_NEGATIVE_HINT),
+  // bytes 解析："abc"→null 等於無上限、"1m"→1 byte 幾乎全 413（實測），
+  // 嚴格限制數字+選填單位；前後空白 bytes 也會誤解析，一併擋下。
+  JSON_BODY_LIMIT: strict(
+    z
+      .union([z.undefined(), z.string().regex(/^\d+(\.\d+)?\s*(b|kb|mb|gb|tb)?$/i, "格式錯誤")])
+      .transform((value) => value ?? "1mb"),
+    "必須是數字加選填單位 b/kb/mb/gb/tb（如 1mb）"
+  ),
+  // 原本只 toLowerCase、打錯字靜默退 job；寬鬆退 job 並警告。
+  SESSION_WRITE_AUTHORITY: lenient(
+    normalizedEnumField(["shared", "job", "eventsub"], { trim: false }).transform(
+      (value) => value ?? "job"
+    ),
+    "只能是 shared/job/eventsub",
+    "job"
+  ),
 } as const;
 
 export type EnvKey = keyof typeof FIELDS;
@@ -275,8 +523,8 @@ export function readEnv<K extends EnvKey>(
   if (result.success) {
     return result.data;
   }
-  if (field.lenientFallback !== undefined) {
-    return field.lenientFallback;
+  if ("lenientFallback" in field) {
+    return field.lenientFallback as EnvValue<K>;
   }
   throw new Error(`[backend/env] ${formatIssue(key, field, result.error)}，請修正後重新啟動。`);
 }
@@ -295,10 +543,9 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): string[] {
     if (result.success) {
       continue;
     }
-    if (field.lenientFallback !== undefined) {
-      warnings.push(
-        `[backend/env] ${formatIssue(key, field, result.error)}，已退回預設值 ${String(field.lenientFallback)}。`
-      );
+    if ("lenientFallback" in field) {
+      const label = field.fallbackLabel ?? `預設值 ${String(field.lenientFallback)}`;
+      warnings.push(`[backend/env] ${formatIssue(key, field, result.error)}，已退回${label}。`);
     } else {
       errors.push(formatIssue(key, field, result.error));
     }

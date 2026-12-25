@@ -1,4 +1,5 @@
 import type { RedisOptions } from "ioredis";
+import { readEnv } from "../config/env-schema";
 import type { RevenueSyncJobData } from "./memory-queue";
 import {
   BullMQQueueAdapter,
@@ -21,8 +22,8 @@ const config: QueueAdapterConfig<RevenueSyncJobData> = {
   removeOnFail: { count: 100, age: 86400 },
   // 記憶體佇列只是 Redis 不可用時的 fallback，上限放寬到與 BullMQ 路徑同級，
   // 否則第 51 位之後的實況主每天被跳過。
-  memoryMaxQueueSize: Number(process.env.REVENUE_MEMORY_QUEUE_MAX_SIZE || 500),
-  maxQueuedJobs: Number(process.env.REVENUE_QUEUE_MAX_WAITING || 500),
+  memoryMaxQueueSize: readEnv("REVENUE_MEMORY_QUEUE_MAX_SIZE"),
+  maxQueuedJobs: readEnv("REVENUE_QUEUE_MAX_WAITING"),
   // 同一實況主同一小時只入列一次（jobId 去重）
   buildJobId: (data) => `revenue:${data.streamerId}:${new Date().toISOString().slice(0, 13)}`,
   dedupeByJobId: true,

@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { readEnv } from "../config/env-schema";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
 import { lockViewerEligible } from "../utils/viewer-eligibility";
@@ -111,7 +112,7 @@ export function getActiveDaysWindowStarts(now: Date = new Date()): {
 export class LifetimeStatsAggregatorService {
   private readonly percentileRecomputeWindowHours = Math.max(
     1,
-    Number(process.env.LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS || 24)
+    readEnv("LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS")
   );
   /**
    * 計算並更新特定觀眾在特定頻道的全時段統計
