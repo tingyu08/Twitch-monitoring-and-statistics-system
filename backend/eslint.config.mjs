@@ -42,7 +42,7 @@ export default [
       "@typescript-eslint/no-non-null-assertion": "warn",
       // 第 6 輪審查 VJ（QUA-6）：複雜度與函式長度門檻。既有超標檔案列在
       // 下方豁免清單（修好就從清單移除）；新檔案/新函式必須合規，
-      // 且 lint 以 --max-warnings 鎖住現有 warning 總數不准再漲。
+      // 且 lint 以 --max-warnings=0 鎖住（WT 起），新 warning 直接紅燈。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
       // 第 6 輪審查 DP：info/warn/error log 不得帶使用者識別碼明文（GDPR：刪帳清不到 log）。
@@ -95,15 +95,17 @@ export default [
   {
     // 第 6 輪審查 VJ（QUA-6）：complexity>20 或函式>150 行的既有檔案豁免清單
     // （2026-12-25 量測共 25 檔 44 處；WO 批次 account-deletion.service.ts、
-    // extension.controller.ts、revenue.controller.ts 拆分後實測合規，已移除，剩 22 檔）。
+    // extension.controller.ts、revenue.controller.ts 拆分後實測合規，已移除；
+    // WT 批次逐檔實測 update-live-status.job.ts（WP 拆分後）合規，已移除，
+    // 其餘 21 檔共 34 處仍超標）。
     // 拆分修好後必須把該檔從清單移除，
-    // 不可新增豁免；清單外的新程式碼一律受門檻約束。
+    // 不可新增豁免；清單外的新程式碼一律受門檻約束。緊急情況可用單行
+    // disable 註解（指定規則並寫理由），不得把檔案加進本清單。
     files: [
       "src/jobs/stream-status.job.ts",
       "src/jobs/sync-user-follows.job.ts",
       "src/jobs/sync-videos.job.ts",
       "src/jobs/update-lifetime-stats.job.ts",
-      "src/jobs/update-live-status.job.ts",
       "src/modules/auth/auth.controller.ts",
       "src/modules/auth/auth.routes.ts",
       "src/modules/auth/auth.service.ts",

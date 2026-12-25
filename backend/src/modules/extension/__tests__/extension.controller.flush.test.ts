@@ -331,6 +331,54 @@ describe("extension.controller flush – low cache limits", () => {
     );
   });
 
+  // 第 6 輪審查 WT：並行防護靠 heartbeatFlushPromise（舊 isHeartbeatFlushing
+  // 旗標 r5-AH 起已無人讀、WT 移除）。flush 進行中再呼叫必須回傳同一個
+  // promise 且不重跑 transaction；buffer 需有新心跳，否則空 buffer 早退
+  // 會讓刪掉 guard 也測不出來。
+  it("concurrent flush returns the in-flight promise without re-running transaction (WT)", async () => {
+    (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-conc" });
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-conc" },
+        body: {
+          channelName: "concchannel",
+          duration: 30,
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
+        },
+      }),
+      makeRes()
+    );
+
+    let resolveTx!: (value: unknown[]) => void;
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      () =>
+        new Promise<unknown[]>((resolve) => {
+          resolveTx = resolve;
+        })
+    );
+
+    const first = flushHeartbeatBuffer();
+    // flush 進行中再進一筆心跳，確保第二次呼叫不是空 buffer 早退
+    await postHeartbeatHandler(
+      makeReq({
+        extensionUser: { viewerId: "viewer-conc" },
+        body: {
+          channelName: "concchannel",
+          duration: 30,
+          timestamp: new Date(Date.now() - 30_000).toISOString(),
+        },
+      }),
+      makeRes()
+    );
+    const second = flushHeartbeatBuffer();
+
+    expect(second).toBe(first);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+
+    resolveTx([]);
+    await first;
+  });
+
   it("covers empty-buffer early return (line 154)", async () => {
     // Buffer is empty – flushHeartbeatBuffer returns immediately
     await flushHeartbeatBuffer();

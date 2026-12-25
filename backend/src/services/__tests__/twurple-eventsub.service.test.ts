@@ -84,7 +84,6 @@ jest.mock("../../utils/cache-manager", () => ({
   },
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const service = twurpleEventSubService as any;
 
 // 第 6 輪審查 CU：cheer 成功記錄不得以 info 帶出觀眾名稱與頻道

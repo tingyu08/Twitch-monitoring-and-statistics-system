@@ -77,7 +77,6 @@ const HEARTBEAT_DEDUP_MAX_CACHE_SIZE = readEnv("HEARTBEAT_DEDUP_MAX_CACHE_SIZE")
 const HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS = readEnv("HEARTBEAT_DEDUP_CLEANUP_INTERVAL_MS");
 const heartbeatBuffer = new Map<string, PendingHeartbeat>();
 let heartbeatFlushTimer: NodeJS.Timeout | null = null;
-let isHeartbeatFlushing = false;
 let heartbeatFlushPromise: Promise<PendingHeartbeat[]> | null = null;
 let heartbeatInFlightCount = 0;
 let heartbeatAccepting = true;
@@ -857,7 +856,6 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     return [];
   }
 
-  isHeartbeatFlushing = true;
   let cleanSuccess = false;
   let entries: Array<[string, PendingHeartbeat]> = [];
   try {
@@ -929,7 +927,6 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     }
     return written;
   } finally {
-    isHeartbeatFlushing = false;
     heartbeatInFlightCount = 0;
     if (heartbeatAccepting && heartbeatBuffer.size > 0) {
       scheduleHeartbeatFlush(cleanSuccess);
@@ -1073,7 +1070,6 @@ export function _resetHeartbeatStateForTesting(): void {
   heartbeatBuffer.clear();
   heartbeatDedupCache.clear();
   channelIdCache.clear();
-  isHeartbeatFlushing = false;
   heartbeatFlushPromise = null;
   heartbeatInFlightCount = 0;
   heartbeatAccepting = true;

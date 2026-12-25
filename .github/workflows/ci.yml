@@ -110,10 +110,12 @@ jobs:
       # annotation 則任何人都能從 API 讀到
       # 第 6 輪審查 UJ：覆蓋率 ratchet 門檻（只升不降）。門檻寫在這裡而非
       # backend/jest.config.js，避免改 backend/ 觸發部署判定。
-      # 2026-12-25 本機實測（pg 測試本機 skip、CI 會跑，覆蓋率只會更高）：
-      # statements 89.35 / branches 82.89 / functions 89.45 / lines 90.08；
+      # 2026-12-25 WT 批次本機實測（pg/redis 測試本機 skip、CI 會跑，
+      # 覆蓋率只會更高）：statements 91.47 / branches 84.11 /
+      # functions 91.91 / lines 92.31；
       # 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3。
       # deploy 依賴本 job，餘裕留足；覆蓋率提升後同步調高，不要調低求綠。
+      # 平行批次合併後須重跑 lint 並重量覆蓋率，數字更高就同步調高。
       - name: Test
         working-directory: backend
         env:
@@ -122,7 +124,7 @@ jobs:
           TEST_REDIS_URL: redis://127.0.0.1:6379
         run: >-
           npm test -- --coverage
-          --coverageThreshold='{"global":{"statements":87,"branches":79,"functions":87,"lines":88}}'
+          --coverageThreshold='{"global":{"statements":89,"branches":81,"functions":89,"lines":90}}'
           --reporters=default --reporters=github-actions
 
   frontend:
