@@ -285,13 +285,30 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
   return fetch(input, init);
 }
 
-/**
- * 發送 API 請求
- */
-export async function httpClient<T = unknown>(
-  endpoint: string,
-  options?: RequestOptions<T>
-): Promise<T> {
+// AAJ（ZV 殘餘）：httpClient complexity 51 拆分。以下子函式皆為原
+// httpClient 逐字搬移、行為不變；attempt 留在 httpClient 閉包內共用
+// lastAttemptTimedOut，不搬模組函式配 mutable state。ensureSession /
+// fetchWithRefresh complexity 本就 <=10，不拆（避免動 refresh 狀態語意）。
+
+interface AttemptResult {
+  response: Response;
+  data: unknown;
+  /** body 不是合法 JSON（宣稱 JSON 但解析失敗，或成功回應非 JSON）。 */
+  invalidBody: boolean;
+  contentType: string | null;
+}
+
+interface BuiltRequest<T> {
+  url: string;
+  config: RequestInit;
+  callerSignal: AbortSignal | undefined;
+  timeout: number;
+  skipAuth: boolean;
+  silentStatuses: number[];
+  validate: RequestOptions<T>["validate"];
+}
+
+function buildRequest<T>(endpoint: string, options?: RequestOptions<T>): BuiltRequest<T> {
   const requestOptions = {
     ...options,
     timeout: options?.timeout ?? 15000,
@@ -331,163 +348,203 @@ export async function httpClient<T = unknown>(
   // 呼叫端 signal（React Query 取消/卸載）必須與內部 timeout 合併，
   // 以前直接覆蓋成 timeout controller，呼叫端 abort 完全沒作用。
   const callerSignal = fetchOptions.signal ?? undefined;
+
+  return { url, config, callerSignal, timeout, skipAuth, silentStatuses, validate };
+}
+
+async function parseResponseBody(response: Response): Promise<AttemptResult> {
+  const contentType = response.headers?.get("content-type") ?? null;
+  // WJ（TYP-4）：解析失敗不在這裡丟。401 帶壞 body 仍要先 refresh、
+  // !ok 帶壞 body 仍要照 status 丟 HttpClientError；成功回應的
+  // 非 JSON/壞 JSON 在 refresh 與 !ok 處理之後才判 INVALID_RESPONSE。
+  let data: unknown;
+  let invalidBody = false;
+  if (response.status === 204 || response.status === 205) {
+    // 無 body，不讀（宣稱 JSON 的 204 讀 json 只會 SyntaxError）
+    data = undefined;
+  } else if (
+    isJsonContentType(contentType) ||
+    // 真實 Response 必有 headers；缺 headers 只會是測試 mock，讀 json
+    (!response.headers && typeof response.json === "function")
+  ) {
+    try {
+      data = await response.json();
+    } catch (error) {
+      // 只吞 JSON 解析失敗；AbortError/斷線 TypeError 必須原樣拋出。
+      // Safari 可能丟 DOMException，用 name 判斷不用 instanceof。
+      if (error instanceof Error && error.name === "SyntaxError") {
+        invalidBody = true;
+      } else {
+        throw error;
+      }
+    }
+  } else {
+    data = await response.text();
+    // 成功回應非 JSON（HTML 冒充 T）或 204/205 以外空 body 都無效；
+    // 錯誤回應的 text 保留給 resolveErrorMessage fallback。
+    if (response.ok && response.status !== 204 && response.status !== 205) {
+      invalidBody = true;
+    }
+  }
+  return { response, data, invalidBody, contentType };
+}
+
+async function refreshAfter401(
+  result: AttemptResult,
+  url: string,
+  skipAuth: boolean,
+  attempt: () => Promise<AttemptResult>
+): Promise<AttemptResult> {
+  if (result.response.status !== 401 || skipAuth || !isRefreshEligible(url)) {
+    return result;
+  }
+  const refreshed = await ensureSession();
+  if (refreshed === "ok") {
+    return attempt();
+  }
+  if (refreshed === "transient" || refreshed === "rateLimited") {
+    throw new HttpClientError(
+      refreshed === "rateLimited"
+        ? resolveErrorMessage(null, 429)
+        : "Session refresh temporarily unavailable",
+      refreshed === "rateLimited" ? 429 : 503,
+      lastRefreshRetryAfterMs,
+      // VV（ERR-4）：合成錯誤也要帶 code，UI 才能對應翻譯而非 generic
+      { code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE" }
+    );
+  }
+  return result;
+}
+
+function throwIfErrorResponse({ response, data }: AttemptResult, url: string): void {
+  if (response.ok) {
+    return;
+  }
+  // 處理 401 未授權錯誤
+  if (response.status === 401) {
+    apiLogger.warn("Unauthorized access request to:", url);
+  }
+
+  const errorMessage = resolveErrorMessage(data, response.status);
+  const errorBody =
+    data && typeof data === "object" ? (data as { code?: unknown; details?: unknown }) : undefined;
+
+  throw new HttpClientError(
+    errorMessage,
+    response.status,
+    parseRetryAfterMs(response.headers?.get("retry-after") ?? null),
+    {
+      code: typeof errorBody?.code === "string" ? errorBody.code : undefined,
+      details: errorBody?.details,
+      statusText: response.statusText || undefined,
+    }
+  );
+}
+
+function finalizeResult<T>(
+  { response, data, invalidBody, contentType }: AttemptResult,
+  validate: RequestOptions<T>["validate"]
+): T {
+  // WJ（TYP-4）：成功回應非 JSON/壞 JSON 合成 502（上游回應無效）。
+  // 以前 HTML 字串冒充 T，getMe 的 `"user" in response` 對字串丟
+  // TypeError、AuthContext 當暫時性不登出；用實際 200 會被判確定性
+  // 錯誤而登出，違反 RV/RY。details 只放原始 status/content-type，
+  // 不放 body 內容（可能是整頁 HTML）。
+  if (invalidBody) {
+    throw new HttpClientError("Invalid response from server", 502, undefined, {
+      code: "INVALID_RESPONSE",
+      details: { status: response.status, contentType },
+      statusText: response.statusText || undefined,
+    });
+  }
+
+  // 204/205 無 body 回 undefined；有 validate 時仍要過守衛，
+  // 不能用 undefined 冒充 T。
+  const result = response.status === 204 || response.status === 205 ? undefined : data;
+  if (validate && !validate(result)) {
+    throw new HttpClientError("Invalid response from server", response.status, undefined, {
+      code: "INVALID_RESPONSE",
+      details: { status: response.status, contentType },
+      statusText: response.statusText || undefined,
+    });
+  }
+
+  return result as T;
+}
+
+function toThrownError(
+  error: unknown,
+  callerSignal: AbortSignal | undefined,
+  lastAttemptTimedOut: boolean,
+  silentStatuses: number[]
+): unknown {
+  // 呼叫端主動取消（非 timeout）：原樣拋出 AbortError，讓 React Query
+  // 認得是取消而不是請求失敗；只有內部 timeout 才換逾時訊息。
+  if (callerSignal?.aborted && !lastAttemptTimedOut) {
+    return error;
+  }
+  // 處理超時錯誤
+  if (error instanceof Error && error.name === "AbortError") {
+    return new RequestTimeoutError();
+  }
+
+  const shouldSilence =
+    (error instanceof HttpClientError ||
+      (error instanceof Error && error.name === "HttpClientError")) &&
+    silentStatuses.includes((error as HttpClientError).status);
+
+  if (!shouldSilence) {
+    apiLogger.error("API Request Error:", error);
+  }
+
+  return error;
+}
+
+/**
+ * 發送 API 請求
+ */
+export async function httpClient<T = unknown>(
+  endpoint: string,
+  options?: RequestOptions<T>
+): Promise<T> {
+  const { url, config, callerSignal, timeout, skipAuth, silentStatuses, validate } = buildRequest(
+    endpoint,
+    options
+  );
   let lastAttemptTimedOut = false;
+
+  // 每次嘗試各自建 AbortController/timeout，重試不沿用已 abort 的 signal
+  // QH：讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
+  const attempt = async (): Promise<AttemptResult> => {
+    const controller = new AbortController();
+    lastAttemptTimedOut = false;
+    const timeoutId = setTimeout(() => {
+      lastAttemptTimedOut = true;
+      controller.abort();
+    }, timeout);
+    const onCallerAbort = () => controller.abort(callerSignal?.reason);
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort(callerSignal.reason);
+      } else {
+        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+    try {
+      const response = await fetch(url, { ...config, signal: controller.signal });
+      return await parseResponseBody(response);
+    } finally {
+      clearTimeout(timeoutId);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    }
+  };
 
   try {
     apiLogger.info(`${config.method || "GET"} ${url}`);
-
-    // 每次嘗試各自建 AbortController/timeout，重試不沿用已 abort 的 signal
-    // QH：讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
-    const attempt = async (): Promise<{
-      response: Response;
-      data: unknown;
-      /** body 不是合法 JSON（宣稱 JSON 但解析失敗，或成功回應非 JSON）。 */
-      invalidBody: boolean;
-      contentType: string | null;
-    }> => {
-      const controller = new AbortController();
-      lastAttemptTimedOut = false;
-      const timeoutId = setTimeout(() => {
-        lastAttemptTimedOut = true;
-        controller.abort();
-      }, timeout);
-      const onCallerAbort = () => controller.abort(callerSignal?.reason);
-      if (callerSignal) {
-        if (callerSignal.aborted) {
-          controller.abort(callerSignal.reason);
-        } else {
-          callerSignal.addEventListener("abort", onCallerAbort, { once: true });
-        }
-      }
-      try {
-        const response = await fetch(url, { ...config, signal: controller.signal });
-        const contentType = response.headers?.get("content-type") ?? null;
-        // WJ（TYP-4）：解析失敗不在這裡丟。401 帶壞 body 仍要先 refresh、
-        // !ok 帶壞 body 仍要照 status 丟 HttpClientError；成功回應的
-        // 非 JSON/壞 JSON 在 refresh 與 !ok 處理之後才判 INVALID_RESPONSE。
-        let data: unknown;
-        let invalidBody = false;
-        if (response.status === 204 || response.status === 205) {
-          // 無 body，不讀（宣稱 JSON 的 204 讀 json 只會 SyntaxError）
-          data = undefined;
-        } else if (
-          isJsonContentType(contentType) ||
-          // 真實 Response 必有 headers；缺 headers 只會是測試 mock，讀 json
-          (!response.headers && typeof response.json === "function")
-        ) {
-          try {
-            data = await response.json();
-          } catch (error) {
-            // 只吞 JSON 解析失敗；AbortError/斷線 TypeError 必須原樣拋出。
-            // Safari 可能丟 DOMException，用 name 判斷不用 instanceof。
-            if (error instanceof Error && error.name === "SyntaxError") {
-              invalidBody = true;
-            } else {
-              throw error;
-            }
-          }
-        } else {
-          data = await response.text();
-          // 成功回應非 JSON（HTML 冒充 T）或 204/205 以外空 body 都無效；
-          // 錯誤回應的 text 保留給 resolveErrorMessage fallback。
-          if (response.ok && response.status !== 204 && response.status !== 205) {
-            invalidBody = true;
-          }
-        }
-        return { response, data, invalidBody, contentType };
-      } finally {
-        clearTimeout(timeoutId);
-        callerSignal?.removeEventListener("abort", onCallerAbort);
-      }
-    };
-
-    let { response, data, invalidBody, contentType } = await attempt();
-    if (response.status === 401 && !skipAuth && isRefreshEligible(url)) {
-      const refreshed = await ensureSession();
-      if (refreshed === "ok") {
-        ({ response, data, invalidBody, contentType } = await attempt());
-      } else if (refreshed === "transient" || refreshed === "rateLimited") {
-        throw new HttpClientError(
-          refreshed === "rateLimited"
-            ? resolveErrorMessage(null, 429)
-            : "Session refresh temporarily unavailable",
-          refreshed === "rateLimited" ? 429 : 503,
-          lastRefreshRetryAfterMs,
-          // VV（ERR-4）：合成錯誤也要帶 code，UI 才能對應翻譯而非 generic
-          { code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE" }
-        );
-      }
-    }
-
-    if (!response.ok) {
-      // 處理 401 未授權錯誤
-      if (response.status === 401) {
-        apiLogger.warn("Unauthorized access request to:", url);
-      }
-
-      const errorMessage = resolveErrorMessage(data, response.status);
-      const errorBody =
-        data && typeof data === "object"
-          ? (data as { code?: unknown; details?: unknown })
-          : undefined;
-
-      throw new HttpClientError(
-        errorMessage,
-        response.status,
-        parseRetryAfterMs(response.headers?.get("retry-after") ?? null),
-        {
-          code: typeof errorBody?.code === "string" ? errorBody.code : undefined,
-          details: errorBody?.details,
-          statusText: response.statusText || undefined,
-        }
-      );
-    }
-
-    // WJ（TYP-4）：成功回應非 JSON/壞 JSON 合成 502（上游回應無效）。
-    // 以前 HTML 字串冒充 T，getMe 的 `"user" in response` 對字串丟
-    // TypeError、AuthContext 當暫時性不登出；用實際 200 會被判確定性
-    // 錯誤而登出，違反 RV/RY。details 只放原始 status/content-type，
-    // 不放 body 內容（可能是整頁 HTML）。
-    if (invalidBody) {
-      throw new HttpClientError("Invalid response from server", 502, undefined, {
-        code: "INVALID_RESPONSE",
-        details: { status: response.status, contentType },
-        statusText: response.statusText || undefined,
-      });
-    }
-
-    // 204/205 無 body 回 undefined；有 validate 時仍要過守衛，
-    // 不能用 undefined 冒充 T。
-    const result = response.status === 204 || response.status === 205 ? undefined : data;
-    if (validate && !validate(result)) {
-      throw new HttpClientError("Invalid response from server", response.status, undefined, {
-        code: "INVALID_RESPONSE",
-        details: { status: response.status, contentType },
-        statusText: response.statusText || undefined,
-      });
-    }
-
-    return result as T;
+    const result = await refreshAfter401(await attempt(), url, skipAuth, attempt);
+    throwIfErrorResponse(result, url);
+    return finalizeResult(result, validate);
   } catch (error) {
-    // 呼叫端主動取消（非 timeout）：原樣拋出 AbortError，讓 React Query
-    // 認得是取消而不是請求失敗；只有內部 timeout 才換逾時訊息。
-    if (callerSignal?.aborted && !lastAttemptTimedOut) {
-      throw error;
-    }
-    // 處理超時錯誤
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new RequestTimeoutError();
-    }
-
-    const shouldSilence =
-      (error instanceof HttpClientError ||
-        (error instanceof Error && error.name === "HttpClientError")) &&
-      silentStatuses.includes((error as HttpClientError).status);
-
-    if (!shouldSilence) {
-      apiLogger.error("API Request Error:", error);
-    }
-
-    throw error;
+    throw toThrownError(error, callerSignal, lastAttemptTimedOut, silentStatuses);
   }
 }

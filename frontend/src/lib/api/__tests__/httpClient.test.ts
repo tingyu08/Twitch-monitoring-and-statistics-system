@@ -71,6 +71,8 @@ describe("httpClient", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // AAJ：clearAllMocks 不清 Once 佇列與併發測試留下的 mockImplementation
+    mockFetch.mockReset();
     __resetSessionRefreshForTesting();
     window.localStorage.removeItem("logout_pending");
     jest.useRealTimers();
@@ -519,14 +521,18 @@ describe("httpClient", () => {
   });
 
   it("exposes backend error code/details/statusText on HttpClientError", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ error: "Re-auth required", code: "TWITCH_REAUTH_REQUIRED", details: "x" }, 403)
+    const response = jsonResponse(
+      { error: "Re-auth required", code: "TWITCH_REAUTH_REQUIRED", details: "x" },
+      403
     );
+    (response as { statusText?: string }).statusText = "Forbidden";
+    mockFetch.mockResolvedValueOnce(response);
 
     await expect(httpClient("/test")).rejects.toMatchObject({
       status: 403,
       code: "TWITCH_REAUTH_REQUIRED",
       details: "x",
+      statusText: "Forbidden",
     });
   });
 
@@ -556,6 +562,309 @@ describe("httpClient", () => {
 
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  // AAJ 特徵測試：拆分 httpClient 前先鎖既有語意（舊碼跑綠再拆）
+  it("does not refresh on 401 when skipAuth is set (AAJ)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+
+    await expect(httpClient("/secure", { skipAuth: true })).rejects.toMatchObject({ status: 401 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws localized 429 with RATE_LIMITED when refresh is rate limited (AAJ)", async () => {
+    window.history.pushState({}, "", "/dashboard/viewer");
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+    const refresh = jsonResponse({ error: "Too many" }, 429);
+    refresh.headers.set("Retry-After", "7");
+    mockFetch.mockResolvedValueOnce(refresh);
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfterMs: 7_000,
+      message: "請求過於頻繁，請稍後再試。",
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    window.history.pushState({}, "", "/");
+  });
+
+  it("preserves the original 401 error when refresh is unauthorized (AAJ)", async () => {
+    const original = jsonResponse(
+      { error: "Original unauthorized", code: "ORIGINAL_CODE", details: { a: 1 } },
+      401
+    );
+    (original as { statusText?: string }).statusText = "Unauthorized";
+    mockFetch.mockResolvedValueOnce(original);
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Missing refresh token" }, 401));
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({
+      status: 401,
+      message: "Original unauthorized",
+      code: "ORIGINAL_CODE",
+      details: { a: 1 },
+      statusText: "Unauthorized",
+    });
+  });
+
+  it("does not loop when the retry after refresh is still 401 (AAJ)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "First", code: "FIRST" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Second", code: "SECOND" }, 401));
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({ status: 401, code: "SECOND" });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("parses +json content types as JSON (AAJ)", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ id: 1 }, 200, "application/problem+json; charset=utf-8")
+    );
+
+    await expect(httpClient("/problem")).resolves.toEqual({ id: 1 });
+  });
+
+  it("rethrows non-SyntaxError body read failures unchanged (AAJ)", async () => {
+    const disconnect = new TypeError("network disconnected");
+    const response = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => {
+        throw disconnect;
+      },
+      text: async () => "",
+    } as unknown as Response;
+    mockFetch.mockResolvedValueOnce(response);
+
+    await expect(httpClient("/dropped")).rejects.toBe(disconnect);
+  });
+
+  it("does not call validate on error or non-JSON success responses (AAJ)", async () => {
+    let validateCalls = 0;
+    const validate = (data: unknown): data is { id: number } => {
+      validateCalls++;
+      return true;
+    };
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Not found" }, 404));
+    await expect(httpClient<{ id: number }>("/missing", { validate })).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(validateCalls).toBe(0);
+
+    // 非 JSON 成功先合成 502，validate 不可先跑（否則變實際 status 200）
+    mockFetch.mockResolvedValueOnce(textResponse("<html>challenge</html>", 200, "text/html"));
+    await expect(httpClient<{ id: number }>("/html", { validate })).rejects.toMatchObject({
+      status: 502,
+      code: "INVALID_RESPONSE",
+    });
+    expect(validateCalls).toBe(0);
+  });
+
+  it("returns undefined for 204/205 without reading the body (AAJ)", async () => {
+    for (const status of [204, 205]) {
+      const json = jest.fn(async () => ({ id: 1 }));
+      const text = jest.fn(async () => "body");
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status,
+        headers: new Headers({ "content-type": "application/json" }),
+        json,
+        text,
+      } as unknown as Response);
+
+      await expect(httpClient(`/empty-${status}`)).resolves.toBeUndefined();
+      expect(json).not.toHaveBeenCalled();
+      expect(text).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not leak internal options into the fetch init (AAJ)", async () => {
+    const caller = new AbortController();
+    mockFetch.mockResolvedValueOnce(jsonResponse({ id: 1 }));
+
+    await httpClient("/ok", {
+      method: "POST",
+      body: "{}",
+      signal: caller.signal,
+      timeout: 5_000,
+      skipAuth: true,
+      silentStatuses: [404],
+      validate: (data): data is { id: number } => true,
+    });
+
+    const init = mockFetch.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(init).not.toHaveProperty("timeout");
+    expect(init).not.toHaveProperty("skipAuth");
+    expect(init).not.toHaveProperty("silentStatuses");
+    expect(init).not.toHaveProperty("validate");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.signal).not.toBe(caller.signal);
+  });
+
+  it("times out while reading a stalled body (AAJ)", async () => {
+    jest.useFakeTimers();
+    mockFetch.mockImplementationOnce((_, init) => {
+      const signal = init?.signal as AbortSignal;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: () =>
+          new Promise((_, reject) => {
+            const onAbort = () => {
+              const abortError = new Error("Aborted");
+              abortError.name = "AbortError";
+              reject(abortError);
+            };
+            // 真實 body 讀取在 signal 已 abort 時立即 reject
+            if (signal.aborted) {
+              onAbort();
+            } else {
+              signal.addEventListener("abort", onAbort);
+            }
+          }),
+        text: async () => "",
+      } as unknown as Response);
+    });
+
+    const request = httpClient("/stalled-body", { timeout: 10 });
+    // 先讓 fetch resolve、body 讀取開始，逾時才必須靠 attempt 的 timer
+    // 在讀取途中觸發（漏 await parseResponseBody 會先清 timer 而掛死）
+    for (let i = 0; i < 5; i++) {
+      await Promise.resolve();
+    }
+    jest.advanceTimersByTime(20);
+
+    await expect(request).rejects.toMatchObject({
+      name: "RequestTimeoutError",
+      code: "REQUEST_TIMEOUT",
+    });
+  });
+
+  it("still reports timeout when the caller aborts after the timeout fired (AAJ)", async () => {
+    jest.useFakeTimers();
+    const caller = new AbortController();
+    mockFetch.mockImplementationOnce((_, init) => {
+      return new Promise((_, reject) => {
+        const signal = init?.signal as AbortSignal;
+        signal.addEventListener("abort", () => {
+          const abortError = new Error("Aborted");
+          abortError.name = "AbortError";
+          reject(abortError);
+        });
+      }) as Promise<Response>;
+    });
+
+    const request = httpClient("/slow", { signal: caller.signal, timeout: 10 });
+    jest.advanceTimersByTime(20);
+    caller.abort();
+
+    await expect(request).rejects.toMatchObject({ name: "RequestTimeoutError" });
+  });
+
+  it("maps a bare AbortError to RequestTimeoutError (AAJ)", async () => {
+    const abortError = new Error("Aborted");
+    abortError.name = "AbortError";
+    mockFetch.mockRejectedValueOnce(abortError);
+
+    await expect(httpClient("/aborted")).rejects.toMatchObject({
+      name: "RequestTimeoutError",
+      code: "REQUEST_TIMEOUT",
+    });
+  });
+
+  it("internal timeout still fires when a caller signal is present (AAJ)", async () => {
+    jest.useFakeTimers();
+    const caller = new AbortController();
+    mockFetch.mockImplementationOnce((_, init) => {
+      return new Promise((_, reject) => {
+        const signal = init?.signal as AbortSignal;
+        signal.addEventListener("abort", () => {
+          const abortError = new Error("Aborted");
+          abortError.name = "AbortError";
+          reject(abortError);
+        });
+      }) as Promise<Response>;
+    });
+
+    const request = httpClient("/slow", { signal: caller.signal, timeout: 10 });
+    jest.advanceTimersByTime(20);
+
+    await expect(request).rejects.toMatchObject({ name: "RequestTimeoutError" });
+    expect(caller.signal.aborted).toBe(false);
+  });
+
+  it("logs synthetic refresh 503 unless silenced (AAJ)", async () => {
+    process.env = { ...process.env, NODE_ENV: "development" };
+    const infoSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
+    await expect(httpClient("/secure")).rejects.toMatchObject({ status: 503 });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    __resetSessionRefreshForTesting();
+    errorSpy.mockClear();
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
+    await expect(httpClient("/secure", { silentStatuses: [503] })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    infoSpy.mockRestore();
+    errorSpy.mockRestore();
+  });
+
+  it("caller abort during refresh rethrows the synthetic 503 without logging (AAJ)", async () => {
+    process.env = { ...process.env, NODE_ENV: "development" };
+    const infoSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const caller = new AbortController();
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+    mockFetch.mockImplementationOnce(async () => {
+      caller.abort();
+      return jsonResponse({ error: "bad gateway" }, 502);
+    });
+
+    await expect(httpClient("/secure", { signal: caller.signal })).rejects.toMatchObject({
+      status: 503,
+      code: "SESSION_REFRESH_UNAVAILABLE",
+    });
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    infoSpy.mockRestore();
+    errorSpy.mockRestore();
+  });
+
+  it("logs info once and reuses config on the refresh retry (AAJ)", async () => {
+    process.env = { ...process.env, NODE_ENV: "development" };
+    const infoSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
+
+    await expect(
+      httpClient("/secure", { method: "POST", body: JSON.stringify({ a: 1 }) })
+    ).resolves.toEqual({ ok: true });
+
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+    expect(infoSpy).toHaveBeenCalledWith("[API]", "POST /secure");
+    expect(warnSpy).not.toHaveBeenCalled();
+    const firstInit = mockFetch.mock.calls[0]?.[1] as RequestInit;
+    const retryInit = mockFetch.mock.calls[2]?.[1] as RequestInit;
+    expect(retryInit.method).toBe(firstInit.method);
+    expect(retryInit.body).toBe(firstInit.body);
+    expect(retryInit.headers).toBe(firstInit.headers);
+    expect(retryInit.signal).not.toBe(firstInit.signal);
+
+    infoSpy.mockRestore();
+    warnSpy.mockRestore();
   });
 
   it("resolves backend API base URL by environment priority", () => {

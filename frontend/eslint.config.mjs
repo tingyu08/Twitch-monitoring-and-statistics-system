@@ -132,8 +132,9 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// AAE 拆 viewer/[channelId]、AAG 拆 DashboardHeader 後各移除一列，
-// 剩 21 檔 24 處，streamer/revenue/StreamSettingsEditor 上限下調至現值。
+// AAE 拆 viewer/[channelId]、AAG 拆 DashboardHeader、AAJ 拆 httpClient
+// 後各移除一列，剩 20 檔 23 處，streamer/revenue/
+// StreamSettingsEditor 上限下調至現值。
 // 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
 // 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
 const frozenComplexityCaps = [
@@ -157,7 +158,6 @@ const frozenComplexityCaps = [
   ["src/hooks/useExtensionSync.ts", undefined, 177],
   ["src/hooks/useViewer.ts", 29, undefined],
   ["src/hooks/useWebSocket.ts", undefined, 302],
-  ["src/lib/api/httpClient.ts", 51, undefined],
 ].map(([file, complexityCap, linesCap]) => ({
   files: [file],
   rules: {
