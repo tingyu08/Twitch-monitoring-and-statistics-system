@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 // RK：v2 預設匯出不認 v1 props，legacy 才相容 isDraggable 等
-import GridLayout, { Layout } from "react-grid-layout/legacy";
+import GridLayout from "react-grid-layout/legacy";
 import debounce from "lodash.debounce";
 import { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 import {
@@ -150,17 +150,25 @@ function normalizeLayoutItems(items: unknown[]): DashboardGridItem[] {
   return normalized;
 }
 
-export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) => {
-  const t = useTranslations();
-  // Ensure initialLayout is compatible or fallback to default
-  const [layout, setLayout] = useState<DashboardGridItem[]>(() => {
-    if (initialLayout && Array.isArray(initialLayout) && initialLayout.length > 0) {
-      // Cast the initial layout to Layout[] after validation if needed,
-      // or ensure DashboardLayout type is effectively Layout[]
-      return initialLayout as unknown as DashboardGridItem[];
-    }
-    return DEFAULT_LAYOUT;
-  });
+// legacy GridLayout 的型別定義與實際 props 不符，明確標出本元件用到的 props
+const GridLayoutAny = GridLayout as unknown as React.ComponentType<{
+  className?: string;
+  layout: DashboardGridItem[];
+  cols: number;
+  rowHeight: number;
+  width: number;
+  isDraggable: boolean;
+  isResizable: boolean;
+  onLayoutChange: (newLayout: unknown) => void;
+  draggableHandle: string;
+  margin: [number, number];
+  compactType: string;
+  children: React.ReactNode;
+}>;
+
+// AAY：由 FootprintDashboard 抽出（行為不變）。以 id 找容器元素，
+// id 由主元件 JSX 的 dashboard-container 提供，兩處須同步。
+function useDashboardViewport(): ViewportState {
   const [viewport, setViewport] = useState<ViewportState>({
     width: 1200,
     isDraggable: true,
@@ -208,6 +216,44 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
       resizeObserver.disconnect();
     };
   }, [updateViewport]);
+  return viewport;
+}
+
+// AAY：由 FootprintDashboard 抽出（JSX 逐字搬移，視覺不變）。
+function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onReset: () => void }) {
+  const t = useTranslations();
+  return (
+    <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 px-1">
+      <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+        <span className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
+          {t("footprint.yourFootprint", {
+            channel: channelLabel,
+          })}
+        </span>
+      </h2>
+
+      <button
+        onClick={onReset}
+        className="text-xs text-slate-500 hover:text-white transition-colors px-3 py-1.5 rounded-full border border-slate-700 hover:bg-slate-800 self-start sm:self-auto"
+      >
+        {t("footprint.resetLayout")}
+      </button>
+    </div>
+  );
+}
+
+export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) => {
+  const t = useTranslations();
+  // Ensure initialLayout is compatible or fallback to default
+  const [layout, setLayout] = useState<DashboardGridItem[]>(() => {
+    if (initialLayout && Array.isArray(initialLayout) && initialLayout.length > 0) {
+      // Cast the initial layout to Layout[] after validation if needed,
+      // or ensure DashboardLayout type is effectively Layout[]
+      return initialLayout as unknown as DashboardGridItem[];
+    }
+    return DEFAULT_LAYOUT;
+  });
+  const viewport = useDashboardViewport();
 
   // Debounced save
   const saveLayout = useMemo(
@@ -287,40 +333,12 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     }
   };
 
-  // legacy GridLayout 的型別定義與實際 props 不符，明確標出本元件用到的 props
-  const GridLayoutAny = GridLayout as unknown as React.ComponentType<{
-    className?: string;
-    layout: DashboardGridItem[];
-    cols: number;
-    rowHeight: number;
-    width: number;
-    isDraggable: boolean;
-    isResizable: boolean;
-    onLayoutChange: (newLayout: unknown) => void;
-    draggableHandle: string;
-    margin: [number, number];
-    compactType: string;
-    children: React.ReactNode;
-  }>;
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 px-1">
-        <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-          <span className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
-            {t("footprint.yourFootprint", {
-              channel: stats.channelDisplayName || stats.channelName,
-            })}
-          </span>
-        </h2>
-
-        <button
-          onClick={handleReset}
-          className="text-xs text-slate-500 hover:text-white transition-colors px-3 py-1.5 rounded-full border border-slate-700 hover:bg-slate-800 self-start sm:self-auto"
-        >
-          {t("footprint.resetLayout")}
-        </button>
-      </div>
+      <FootprintHeader
+        channelLabel={stats.channelDisplayName || stats.channelName}
+        onReset={handleReset}
+      />
 
       <div id="dashboard-container" className="w-full relative min-h-[500px]">
         <GridLayoutAny

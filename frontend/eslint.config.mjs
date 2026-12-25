@@ -132,13 +132,14 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// 逐批移除列後剩 8 檔 9 處，StreamSettingsEditor 上限下調至現值。
+// 逐批移除列後剩 7 檔 8 處，StreamSettingsEditor 上限下調至現值。
+// 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
+// 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
 const frozenComplexityCaps = [
   ["src/features/streamer-dashboard/components/StreamSettingsEditor.tsx", undefined, 206],
   ["src/features/viewer-dashboard/components/BadgeDisplay.tsx", 21, undefined],
   ["src/features/viewer-dashboard/components/ChannelVideosSection.tsx", undefined, 197],
   ["src/features/viewer-dashboard/components/DateRangePicker.tsx", 26, 182],
-  ["src/features/viewer-dashboard/components/FootprintDashboard.tsx", undefined, 201],
   ["src/features/viewer-settings/hooks/useExportJob.ts", 23, undefined],
   ["src/hooks/useExtensionSync.ts", undefined, 177],
   ["src/hooks/useViewer.ts", 29, undefined],
