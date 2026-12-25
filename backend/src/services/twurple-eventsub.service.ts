@@ -363,6 +363,30 @@ class TwurpleEventSubService {
     return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
   }
 
+  // YZ：啟動 subscribeToMonitoredChannels 與 runReconcile 共用的
+  // 監控頻道查詢原本無逾時——語句執行中卡死（無 statement_timeout）
+  // 時啟動永遠到不了 isInitialized／reconcile timer，reconcile 的
+  // reconcilePromise 也永不清除、之後每輪全被防重入擋下。唯讀查詢
+  // 在 retry 內層包 30 秒逾時（比照 YL/YR）：TimeoutError 非
+  // transient，逾時不重試、直接拋給兩呼叫端既有 catch（啟動照常
+  // 完成、60 秒後補訂；reconcile 本輪放棄、下輪再來）。等鎖者由
+  // lock_timeout 20 秒先回 55P03 並經 retry（共 5 次嘗試，約
+  // 106 秒）——那是等鎖的既有上限，不在此另截。被放棄查詢仍占
+  // 一條池連線直到 DB／網路自行結束。逾時訊息用 "timed out"
+  // 不含 "timeout"：測試的 db-retry mock 以 /timeout/i 判重試。
+  private async fetchMonitoredChannels() {
+    return this.withDbRetry(() =>
+      withTimeout(
+        prisma.channel.findMany({
+          where: { isMonitored: true },
+          select: MONITORED_CHANNEL_SELECT,
+        }),
+        API_TIMEOUT_MS.LONG,
+        "fetchMonitoredChannels timed out"
+      )
+    );
+  }
+
   // XF：pending topic 一律就地加進既有 Set（reconcile 快照持有原 Set
   // 參照，換新 Set 會漏讀 await 期間新增的 topic）。單數參數避免
   // string 誤傳被當 Iterable 逐字元加入。
@@ -484,7 +508,17 @@ class TwurpleEventSubService {
 
       // 6. 標記為就緒 (開始接收事件)
       // markAsReady 打網路，暫時失敗要退避重試；
-      // isInitialized 只在全部步驟成功後才設，失敗可重新 initialize
+      // isInitialized 只在全部步驟成功後才設，失敗可重新 initialize。
+      // YZ 記錄（刻意不包短逾時 race）：底層
+      // _resumeExistingSubscriptions 抓遠端訂閱列表，Twurple
+      // ApiClient 無 app 層請求逾時，靠 undici headers/body 約
+      // 300 秒切斷（見 twitch-helix.service 註解）；5 attempt 全卡
+      // 約 26 分鐘起才 throw、觸發 server 5 分鐘後重試（取 token、
+      // 分頁多頁更久）。不可用 30 秒 race 修：同一 ApiClient 的
+      // rate limiter 在 batch 執行中把後續請求排隊等整批完成，
+      // 重試請求只會排在卡住者後面、反而延後恢復；被放棄者晚到
+      // 成功還可能對已訂閱頻道以舊快照重跑 start。期間 jobs／
+      // Twitch timer 已先排程不受影響，只有 EventSub 訂閱延後。
       let markAsReadyError: unknown;
       for (let attempt = 1; attempt <= 5; attempt += 1) {
         try {
@@ -1029,20 +1063,7 @@ class TwurpleEventSubService {
     // YM：遠端逾時熔斷以每輪 reconcile 為單位重置
     this.remoteTimeoutsThisReconcile = 0;
     try {
-      // YY：唯讀查詢在 retry 內層加逾時。YM 的逾時+熔斷只涵蓋
-      // 遠端呼叫；此查詢卡住會永久占住 reconcilePromise（或啟動
-      // 訂閱流程），且無 job-status 可看。TimeoutError 非
-      // transient 不重試。
-      const channels = await this.withDbRetry(() =>
-        withTimeout(
-          prisma.channel.findMany({
-            where: { isMonitored: true },
-            select: MONITORED_CHANNEL_SELECT,
-          }),
-          API_TIMEOUT_MS.LONG,
-          "eventsub monitored channels query timed out"
-        )
-      );
+      const channels = await this.fetchMonitoredChannels();
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
       const channelById = new Map(channels.map((c) => [c.twitchChannelId, c]));
       // 先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
@@ -1210,20 +1231,7 @@ class TwurpleEventSubService {
 
     try {
       // 獲取所有需要監控的頻道
-      // YY：唯讀查詢在 retry 內層加逾時。YM 的逾時+熔斷只涵蓋
-      // 遠端呼叫；此查詢卡住會永久占住 reconcilePromise（或啟動
-      // 訂閱流程），且無 job-status 可看。TimeoutError 非
-      // transient 不重試。
-      const channels = await this.withDbRetry(() =>
-        withTimeout(
-          prisma.channel.findMany({
-            where: { isMonitored: true },
-            select: MONITORED_CHANNEL_SELECT,
-          }),
-          API_TIMEOUT_MS.LONG,
-          "eventsub monitored channels query timed out"
-        )
-      );
+      const channels = await this.fetchMonitoredChannels();
 
       logger.info("TwurpleEventSub", `發現 ${channels.length} 個需要監控的頻道`);
 
@@ -1239,6 +1247,12 @@ class TwurpleEventSubService {
       logger.info("TwurpleEventSub", "所有監控頻道訂閱完成");
     } catch (error) {
       logger.error("TwurpleEventSub", "頻道訂閱發生錯誤", error);
+      // YZ：啟動訂閱失敗（尤其 fetchMonitoredChannels 逾時）時
+      // initialize 仍算成功、health 不降級，原本要等 reconcile
+      // 週期（預設 30 分鐘）才補訂；開關台有輪詢備援、cheer 沒有，
+      // 期間 Bits 會永久漏記。排 60 秒後 reconcile 補訂（屆時
+      // isInitialized 已 true，不會空轉）。
+      this.scheduleRevokeReconcile();
     }
   }
 

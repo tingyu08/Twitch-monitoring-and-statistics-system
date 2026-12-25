@@ -45,7 +45,17 @@ const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 // （guard 內提早釋放或 guard 外舊資料後執行），卡住時由看門狗在
 // 逾時後 30 秒記 failure 讓 health 看得見，但不強制釋放
 // isRunning——write guard 串行下新輪第一次寫入照樣卡，且舊輪復活
-// 可能結束新輪場次/stopListening/覆寫 job-status，需人工重啟。
+// 可能結束新輪場次/stopListening/覆寫 job-status。
+// YZ（YU 後）：等鎖寫入不再永久卡——lock_timeout 預設 20 秒
+// （DB_LOCK_TIMEOUT_MS）讓 DB 以 55P03 回錯、guard 釋放，本 job
+// 寫入無重試，單次取鎖約 20 秒（lock_timeout 每次取鎖分開計時，
+// 多列語句逐列等鎖可累加；同輪 worker 共用 stream-session guard
+// 串行、shared/eventsub 模式 EventSub 持同 guard 跑重試、
+// JOB_WRITE_GUARD_MODE=global 等其他 job，等 guard 的時間另計，
+// 可超過看門狗 30 秒餘裕）。需人工處理的範圍縮小為：語句執行中
+// 卡死（刻意未設 statement_timeout，見 pool-config）、非 DB
+// await 永不返回、lock_timeout 未生效（env 設 0 且 role 無預設，
+// 或 PgBouncer 忽略 startup 參數）。
 // YR：逾時旗標另在 fetchStreamStatuses 批次間與重試前檢查，補抓
 // 截斷時整輪直接結算（見 doExecute），不再逐頻道空轉。
 const JOB_STUCK_MS = JOB_TIMEOUT_MS + 30 * 1000;
@@ -242,7 +252,8 @@ export class StreamStatusJob {
         "JOB",
         `開播狀態任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${runStats.stage}，` +
           `已處理 ${result.online + result.offline}/${result.checked} 個頻道），` +
-          "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
+          "不強制釋放以免與舊輪並行寫入；先查 pg_stat_activity／pg_blocking_pids " +
+          "是否等鎖（等鎖者 lock_timeout 會自行回錯），處理後仍不結束再重啟後端"
       );
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
         succeeded: 0,

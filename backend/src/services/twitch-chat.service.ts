@@ -10,7 +10,7 @@
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 import { hashLogId } from "../utils/log-hash";
-import { TimeoutError, withTimeout } from "../utils/timeout.utils";
+import { TimeoutError, withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 import { viewerMessageRepository } from "../services/viewer-message.repository";
 import { prisma } from "../db/prisma";
 import { decryptToken } from "../utils/crypto.utils";
@@ -250,11 +250,19 @@ export class TwurpleChatService {
   // ... (保留 initialize method)
 
   // XS：initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
+  // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死（無
+  // statement_timeout）時 initializing 永遠 true、重登入與背景
+  // 重試全空轉。逾時比照既有 DB 錯誤往外拋（此路徑不排重試、
+  // 沿用舊連線不 quit；initializing 由 initialize 的 finally 清）。
   private async isTokenActive(tokenId: string): Promise<boolean> {
-    const current = await prisma.twitchToken.findUnique({
-      where: { id: tokenId },
-      select: { status: true },
-    });
+    const current = await withTimeout(
+      prisma.twitchToken.findUnique({
+        where: { id: tokenId },
+        select: { status: true },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "isTokenActive timed out"
+    );
     return current?.status === TokenStatus.ACTIVE;
   }
 
@@ -328,11 +336,19 @@ export class TwurpleChatService {
       while (true) {
         let tokenRecord: Awaited<ReturnType<typeof pickActiveStreamerToken>>;
         try {
-          tokenRecord = await pickActiveStreamerToken({
-            streamerId: botStreamerId,
-            excludeIds: triedTokenIds,
-            devAllowAnyOwner,
-          });
+          // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死時
+          // initializing 永遠 true、unified initialize 與 auto-join
+          // 排程全擋住。逾時走下方既有 catch：記 log、排 5 分鐘
+          // 背景重試，initializing 由 finally 清。
+          tokenRecord = await withTimeout(
+            pickActiveStreamerToken({
+              streamerId: botStreamerId,
+              excludeIds: triedTokenIds,
+              devAllowAnyOwner,
+            }),
+            API_TIMEOUT_MS.LONG,
+            "pickActiveStreamerToken timed out"
+          );
         } catch (error) {
           // 查 token 時 DB 出錯：記 log、排背景重試，不要把錯誤丟回啟動流程。
           logger.error("Twurple Chat", "查詢聊天 bot token 失敗", error);

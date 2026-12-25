@@ -171,6 +171,21 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       }
 
       // 0.05 嘗試連線 Redis（連不上則自動 fallback 到 In-Memory 模式）
+      // YZ 記錄：initRedis 大致有界（ioredis 預設 connectTimeout
+      // 10 秒、已設 commandTimeout 2 秒，首次連線錯誤即 reject、
+      // 背景續連），例外是 Redis 卡在 LOADING：ready check 重試
+      // 間隔有 cap、總時限沒有，connect() 不返回時下方 jobs／
+      // Twitch／EventSub 排程全不啟動，公開 health 的 degraded
+      // 仍是 false（/detailed 的 twitchChat／listenerManager 會
+      // 顯示 unhealthy，EventSub 卡住則兩邊都看不到）。不在此
+      // race proceed-before-ready：那會改快取世代語意，另批評估。
+      // 啟動看門狗（慢就先 markStartupFailure）同樣延後另批：
+      // 本批後非分散式模式已知主要卡點都有出口（warmup／時區
+      // 檢查、EventSub 監控查詢、chat token 查詢皆有逾時；
+      // markAsReady 靠 undici 約 300 秒／請求切斷、最後 throw
+      // 標 failure），殘餘為分散式協調器 DB 查詢、unified
+      // initialize 其餘 await、autoJoin job 的 findMany（YY 掃描
+      // 其他 job 中，不在本批動）、markTokenInvalid 寫入。
       const { initRedis } = await import("./utils/redis-client");
       await initRedis();
 

@@ -3,6 +3,7 @@
  * The classifier is shared by the heartbeat bisect and the cheer flush.
  */
 import { isDataError, isInfrastructureError, isTransientDbError, errorCodeOf } from "../db-errors";
+import { TimeoutError } from "../timeout.utils";
 
 function prismaError(code: string, meta?: Record<string, unknown>) {
   return Object.assign(new Error(`Prisma error ${code}`), { code, meta });
@@ -90,6 +91,14 @@ describe("isTransientDbError", () => {
 
   it("does not match plain errors", () => {
     expect(isTransientDbError(new Error("tx boom"))).toBe(false);
+  });
+
+  // YZ：唯讀查詢 withTimeout 的 TimeoutError 放在 retry 內層時
+  // 不可被判 transient，否則卡住的查詢會被重試數次、各等滿逾時。
+  it("does not match withTimeout TimeoutError (YZ)", () => {
+    expect(isTransientDbError(new TimeoutError("fetchMonitoredChannels timed out", 30000))).toBe(
+      false
+    );
   });
 
   // YU：lock_timeout 55P03 該句確定未寫入，transient（不消耗丟棄

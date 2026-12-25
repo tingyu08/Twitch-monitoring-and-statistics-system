@@ -2149,6 +2149,66 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     }
   });
 
+  // YZ：啟動訂閱的監控頻道查詢永不返回時，30 秒逾時讓 initialize
+  // 照常完成（isInitialized／reconcile timer 建立），並排 60 秒後
+  // reconcile 補訂，不等 30 分鐘週期（cheer 無輪詢備援）。
+  it("監控頻道查詢永不返回時 initialize 逾時完成並排 60 秒補訂（YZ）", async () => {
+    const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
+      "../../utils/esm-import"
+    ) as { importTwurpleApi: jest.Mock; importTwurpleEventSub: jest.Mock };
+    const { twurpleAuthService } = jest.requireMock("../twurple-auth.service") as {
+      twurpleAuthService: Record<string, jest.Mock>;
+    };
+    twurpleAuthService.getAppAuthProvider = jest.fn().mockResolvedValue({});
+    importTwurpleApi.mockResolvedValue({ ApiClient: class {} });
+    importTwurpleEventSub.mockResolvedValue({
+      EventSubMiddleware: jest.fn().mockImplementation(() => ({
+        apply: jest.fn().mockResolvedValue(undefined),
+        markAsReady: jest.fn().mockResolvedValue(undefined),
+        onRevoke: jest.fn(),
+        onSubscriptionCreateFailure: jest.fn(),
+      })),
+    });
+    (prisma.channel.findMany as jest.Mock)
+      .mockReset()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValue([]);
+
+    service.isInitialized = false;
+    service.middleware = null;
+    service.middlewareApplied = false;
+    if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+    service.reconcileTimer = null;
+    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+    service.revokeReconcileTimer = null;
+
+    const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
+    jest.useFakeTimers();
+    try {
+      const initializing = service.initialize({ post: jest.fn(), use: jest.fn() }, config);
+      await jest.advanceTimersByTimeAsync(30_000);
+      await initializing;
+      expect(service.getStatus().initialized).toBe(true);
+      expect(service.reconcileTimer).not.toBeNull();
+      expect(service.revokeReconcileTimer).not.toBeNull();
+      expect(prisma.channel.findMany).toHaveBeenCalledTimes(1);
+
+      // 60 秒後補訂 reconcile 真的再查一次，跑完 reconcilePromise 清除
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
+      expect(service.reconcilePromise).toBeNull();
+    } finally {
+      jest.useRealTimers();
+      if (service.reconcileTimer) clearInterval(service.reconcileTimer);
+      service.reconcileTimer = null;
+      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+      service.revokeReconcileTimer = null;
+      service.isInitialized = false;
+      service.middleware = null;
+      service.middlewareApplied = false;
+    }
+  });
+
   // UU：TQ webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
   // 否則兩個 app.post 全刪測試仍綠（匿名刪訂閱/無簽名大 body 防護失效無人知）
   it("guards webhook entry points and builds callbackUrlPrefix (UU)", async () => {

@@ -449,6 +449,33 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
+  // YZ：pickActiveStreamerToken 永不返回時 30 秒逾時走既有 catch
+  // （記 log、排背景重試），initializing 清除，不永久卡住。
+  it("token 查詢永不返回時 initialize 逾時排重試（YZ）", async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TwurpleChatService();
+      (prisma.twitchToken.findFirst as jest.Mock).mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+
+      const initializing = service.initialize();
+      await jest.advanceTimersByTimeAsync(30_000);
+      await initializing;
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "Twurple Chat",
+        "查詢聊天 bot token 失敗",
+        expect.anything()
+      );
+      expect((service as any).initializing).toBe(false);
+      expect((service as any).retryTimer).not.toBeNull();
+      await service.disconnect();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("warns and exits when twitch credentials are missing", async () => {
     const service = new TwurpleChatService();
     process.env.TWITCH_CLIENT_ID = "";
@@ -1639,10 +1666,18 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initialize logs error after exhausting retryable attempts", async () => {
     const service = new TwurpleChatService();
-    const timeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((cb: TimerHandler) => {
-      if (typeof cb === "function") cb();
-      return 0 as unknown as NodeJS.Timeout;
-    });
+    // YZ：只立即觸發短退避延遲；token 查詢的 30 秒 withTimeout
+    // timer 若也立即觸發，查詢會先逾時、走不到 initializeInternal。
+    const realSetTimeout = global.setTimeout;
+    const timeoutSpy = jest
+      .spyOn(global, "setTimeout")
+      .mockImplementation((cb: TimerHandler, delay?: number) => {
+        if (delay !== undefined && delay >= 1000) {
+          return realSetTimeout(cb as () => void, delay);
+        }
+        if (typeof cb === "function") cb();
+        return 0 as unknown as NodeJS.Timeout;
+      });
     // Restore in finally: if an assertion fails, a leaked immediate-invoke setTimeout spy
     // would break every later test in this file.
     try {

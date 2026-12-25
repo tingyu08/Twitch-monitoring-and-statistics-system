@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { setupSlowQueryLogger } from "./slow-query-logger";
 import { resolvePoolConfig } from "./pool-config";
 import { logger } from "../utils/logger";
+import { withTimeout } from "../utils/timeout.utils";
 import { readEnv, validateEnv } from "../config/env-schema";
 
 // WA（ARC-5）：deploy 換版前的一次性檢查容器只 require 本模組，
@@ -149,7 +150,32 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
           registerShutdownHooks();
           logger.info("Prisma", `連線預熱成功 (第 ${attempt} 次嘗試)`);
           // 第 3 輪審查 L7：啟動時檢查 session 時區（best-effort，見上）。
-          await checkSessionTimeZone();
+          // YZ：此查詢原本無逾時，卡住時 warmupPromise 永不清除——
+          // server 背景 init（Redis、jobs、Twitch、EventSub 排程）全擋在
+          // 後面，keep-alive ping 失敗把 isConnectionWarmed 翻回 false
+          // 後，update-live-status 每輪又接到同一個卡死的 promise。
+          // DB 層 timeout 救不了：SELECT current_setting 不取表鎖
+          // （lock_timeout 無效）、非交易（idle_in_transaction 無效）、
+          // statement_timeout 刻意未設（見 pool-config）、池取得逾時
+          // 只管取連線不管已取得後回應停滯。故呼叫點包 5 秒逾時
+          // （ping 剛成功、查詢本身 trivial，5 秒已是病態上限；固定值
+          // 不隨 timeoutMs 放大）。包整個函式而非內層查詢：被放棄的
+          // 檢查晚到仍會記非 UTC 的 error log。就地 catch 不可省——
+          // 漏接會被外層當 ping 失敗重試、甚至回 false，改掉 best-effort
+          // 語意（哨兵失敗不擋預熱，擋了只會讓 update-live-status
+          // 停擺；fail-fast 不採）。逾時記 warn：production 預設
+          // info 等級，debug 看不到。被放棄查詢仍占一條池連線直到
+          // DB／網路自行結束，晚到 rejection 由 Promise.race 的
+          // handler 接住、不會 unhandled。
+          try {
+            await withTimeout(checkSessionTimeZone(), 5000, "checkSessionTimeZone timed out");
+          } catch (error) {
+            logger.warn(
+              "Prisma",
+              "檢查 session TimeZone 逾時，跳過檢查（連線本身已預熱成功）",
+              error
+            );
+          }
           return true;
         }
       } catch (error) {

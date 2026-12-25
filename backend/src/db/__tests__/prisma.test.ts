@@ -166,6 +166,46 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     expect(error).toHaveBeenCalledWith("Prisma", expect.stringContaining("America/New_York"));
   });
 
+  it("時區查詢永不返回時 warmup 5 秒逾時跳過、不重試，晚到非 UTC 仍記 error（YZ）", async () => {
+    // YZ：checkSessionTimeZone 原本無逾時，卡住時 warmupPromise
+    // 永不清除，keep-alive ping 失敗翻回未就緒後每輪 warmup 都接
+    // 同一個卡死的 promise。逾時須就地 catch：漏接會被當 ping
+    // 失敗重試（maxRetries=2 時 queryRaw 會超過 2 次）甚至回 false。
+    let resolveTimeZone!: (rows: Array<{ timezone: string }>) => void;
+    mockPrismaClient.$queryRaw.mockResolvedValueOnce([{ ping: 1 }]).mockImplementationOnce(
+      () =>
+        new Promise<Array<{ timezone: string }>>((resolve) => {
+          resolveTimeZone = resolve;
+        })
+    );
+    const { mod, error } = loadPrismaModule("postgresql://u:p@localhost:5432/db");
+
+    jest.useFakeTimers();
+    const warmedPromise = mod.warmupConnection(2, 1000);
+    await jest.advanceTimersByTimeAsync(5000);
+    await expect(warmedPromise).resolves.toBe(true);
+    expect(mod.isConnectionReady()).toBe(true);
+    expect(mockPrismaClient.$queryRaw).toHaveBeenCalledTimes(2);
+
+    // 被放棄的檢查晚到完成：非 UTC 仍要記 error log（包整個函式
+    // 而非內層查詢的理由），且不影響已回傳的預熱結果。
+    resolveTimeZone([{ timezone: "America/New_York" }]);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(error).toHaveBeenCalledWith("Prisma", expect.stringContaining("America/New_York"));
+
+    // keep-alive ping 失敗把就緒翻回 false 後，下一次 warmup 必須
+    // 發出新的 ping，而不是接到先前卡死的 promise。
+    mockPrismaClient.$queryRaw.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(mod.isConnectionReady()).toBe(false);
+
+    mockPrismaClient.$queryRaw
+      .mockResolvedValueOnce([{ ping: 1 }])
+      .mockResolvedValueOnce([{ timezone: "UTC" }]);
+    await expect(mod.warmupConnection(1, 1000)).resolves.toBe(true);
+    expect(mod.isConnectionReady()).toBe(true);
+  });
+
   it("warmupConnection does not log a TimeZone error when the session is UTC", async () => {
     mockPrismaClient.$queryRaw
       .mockResolvedValueOnce([{ ping: 1 }])

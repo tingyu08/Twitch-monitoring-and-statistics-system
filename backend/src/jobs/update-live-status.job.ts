@@ -46,12 +46,25 @@ const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // withTimeout 讓該輪自己結束；寫入不可 race（write guard 串行下
 // 新輪第一次寫入照樣卡、舊輪復活可能以舊快照寫入並推播），卡住
 // 由看門狗記 JOB_STUCK failure 讓 health 看得見，但不強制釋放
-// isRunning，需人工重啟。150 秒約 2.5 個 cron 週期：正常輪應在
+// isRunning。150 秒約 2.5 個 cron 週期：正常輪應在
 // 1 分鐘內完成，Helix 全失敗（每批 15 秒）的大輪次可能合法超過，
 // 慢輪結束的 recordJobRun 會覆寫看門狗紀錄（processedCount=0
 // 不記錄的路徑除外）。UPDATE_LIVE_STATUS_CRON 調慢時須一併放大。
-// 殘餘：withTimeout 不取消底層查詢，被放棄的唯讀查詢仍占連線池
-// 連線，DB 持續卡住時每分鐘多占一條，根治在 DB 層 timeout 批次。
+// YZ（YU 後）：等鎖不再永久卡，但也不是 20 秒就結束——
+// lock_timeout 預設 20 秒（DB_LOCK_TIMEOUT_MS，每次取鎖分開計時、
+// 多列語句可累加）以 55P03 回錯，55P03 是 transient，guard 內
+// retryDatabaseOperation 共 4 次嘗試，每個寫入子批約 84 秒才放棄
+// 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道、子批 15）
+// 約 11 分鐘，看門狗仍會觸發，但鎖不釋放也會自行結束、不需重啟。
+// 唯讀等鎖同理：55P03 先於 30 秒 withTimeout 回來並重試，約 84 秒。
+// 需人工處理的範圍縮小為：語句執行中卡死（刻意未設
+// statement_timeout，見 pool-config）、非 DB await 永不返回、
+// lock_timeout 未生效（env 設 0 且 role 無預設，或 PgBouncer
+// 忽略 startup 參數）。
+// 殘餘：withTimeout 不取消底層查詢；等鎖者被 DB 回錯後釋放連線，
+// 執行中卡死者仍占連線池連線（本 job 每分鐘至多多占一條，
+// /api/health、keep-alive 等其他放棄查詢者也會占），池滿後取得
+// 連線逾時（4 秒）同樣會被重試放大。
 const JOB_STUCK_MS = 150 * 1000;
 
 // 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）
@@ -1200,7 +1213,8 @@ export async function updateLiveStatusFn() {
       "Jobs",
       `直播狀態更新任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${stage}，` +
         `已排入 ${processedCount} 個頻道、已寫入 ${state.updateSuccessCount} 個），` +
-        "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
+        "不強制釋放以免與舊輪並行寫入；先查 pg_stat_activity／pg_blocking_pids " +
+        "是否等鎖（等鎖子批約 84 秒自行放棄），處理後仍不結束再重啟後端"
     );
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
       succeeded: 0,
@@ -1215,10 +1229,10 @@ export async function updateLiveStatusFn() {
     // 才檢查 isConnectionReady，等於 DB 明明通了還跳過本輪；且失敗時
     // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
-    // YR：warmupConnection 的 ping 有逾時，但成功後 await 的
-    // checkSessionTimeZone 查詢沒有，且呼叫端共用 warmupPromise，
-    // 卡住會整輪跟著卡；外層再包 withTimeout。卡在時區檢查前
-    // isConnectionWarmed 已為 true，下一輪通常直接通過。
+    // YR/YZ：warmupConnection 內 ping 與 checkSessionTimeZone 都
+    // 已有逾時（YZ 在 prisma.ts 源頭包 5 秒），外層 withTimeout
+    // 保留作防禦（共用 warmupPromise、未來 warmup 內部新增 await
+    // 未加逾時時整輪不跟著卡）。
     stage = "預熱資料庫連線";
     if (
       !isConnectionReady() &&
