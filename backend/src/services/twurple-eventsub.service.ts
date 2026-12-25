@@ -910,15 +910,17 @@ class TwurpleEventSubService {
         this.subscribedChannels.add(twitchChannelId);
         return;
       }
-      // 後續建立判斷改看 effectiveTopics
+      // 後續建立判斷改看 effectiveTopics；onlyTopics 賦值保留給 catch
+      // 把 effectiveTopics 放回 pending（913 前拋錯時 catch 用原參數）。
+      // 此後 onlyTopics 必為非空 Set，條件直接看 effectiveTopics。
       onlyTopics = effectiveTopics;
 
       // 重訂前先 stop 並移除同 topic 的舊物件，避免 Twurple
       // 重複訂閱與 subscriptionObjects 只增不減。
-      this.stopSubscriptions(twitchChannelId, onlyTopics);
+      this.stopSubscriptions(twitchChannelId, effectiveTopics);
 
       // 訂閱 stream.online 事件
-      if (!onlyTopics || onlyTopics.has("stream.online"))
+      if (effectiveTopics.has("stream.online"))
         this.rememberSubscription(
           twitchChannelId,
           "stream.online",
@@ -933,7 +935,7 @@ class TwurpleEventSubService {
         );
 
       // 訂閱 stream.offline 事件
-      if (!onlyTopics || onlyTopics.has("stream.offline"))
+      if (effectiveTopics.has("stream.offline"))
         this.rememberSubscription(
           twitchChannelId,
           "stream.offline",
@@ -945,7 +947,7 @@ class TwurpleEventSubService {
         );
 
       // 訂閱 channel.update 事件
-      if (!onlyTopics || onlyTopics.has("channel.update") || onlyTopics.has("channel.update.v2"))
+      if (effectiveTopics.has("channel.update") || effectiveTopics.has("channel.update.v2"))
         this.rememberSubscription(
           twitchChannelId,
           "channel.update",
@@ -962,7 +964,7 @@ class TwurpleEventSubService {
       // 訂閱 channel.cheer 事件 (Bits 贊助)
       // 注意：需要 bits:read 權限，僅對有授權的實況主頻道有效
       try {
-        if (!onlyTopics || onlyTopics.has("channel.cheer"))
+        if (effectiveTopics.has("channel.cheer"))
           this.rememberSubscription(
             twitchChannelId,
             "channel.cheer",

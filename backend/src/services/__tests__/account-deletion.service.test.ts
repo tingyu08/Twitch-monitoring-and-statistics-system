@@ -447,6 +447,29 @@ describe("AccountDeletionService", () => {
 
       const result = await service.executeAnonymization(viewerId);
 
+      // WC 拆分護航：viewer UPDATE 必須是主 tx 第一條語句（M6 invariant，
+      // 與寫入端 FOR SHARE 互斥）。$queryRaw/$executeRaw 排除：預刪標記
+      // tx 也走同一個 mock，會先於主 tx 被呼叫。
+      const viewerUpdateOrder = (tx.viewer.update as jest.Mock).mock.invocationCallOrder[0];
+      const otherTxMocks = [
+        tx.streamer.update,
+        tx.channel.findMany,
+        tx.channel.updateMany,
+        tx.cheerEvent.deleteMany,
+        tx.cheerEvent.updateMany,
+        tx.clip.deleteMany,
+        tx.clip.updateMany,
+        tx.viewerChannelMessage.deleteMany,
+        tx.userFollow.deleteMany,
+        tx.viewerDashboardLayout.deleteMany,
+        tx.viewerPrivacyConsent.delete,
+        tx.privacyAuditLog.create,
+        tx.deletionRequest.updateMany,
+      ];
+      for (const mock of otherTxMocks) {
+        expect(viewerUpdateOrder).toBeLessThan((mock as jest.Mock).mock.invocationCallOrder[0]);
+      }
+
       expect(tx.viewer.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: viewerId },
