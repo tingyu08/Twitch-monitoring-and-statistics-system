@@ -12,6 +12,7 @@ import {
   type ViewerTrendPoint,
 } from "@/lib/api/viewer";
 import {
+  CHANNELS_CONNECTED_POLL_INTERVAL_MS,
   CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS,
   CHANNELS_POLL_INTERVAL_MS,
   mergeFollowedChannels,
@@ -389,6 +390,73 @@ describe("viewer hooks", () => {
       const interval = getRefetchInterval(queryClient);
       expect(interval).toBeGreaterThan(CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS - 5_000);
       expect(interval).toBeLessThanOrEqual(CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS);
+    });
+
+    // 第 6 輪審查 WB（PERF-1）：socket 連線時輪詢放寬 60 秒
+    it("polls every 60 seconds while socket is connected (WB)", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
+      const { result } = renderHook(() => useChannels({ socketConnected: true }), {
+        wrapper: createWrapper(queryClient),
+      });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeLessThanOrEqual(CHANNELS_CONNECTED_POLL_INTERVAL_MS);
+      expect(interval).toBeGreaterThan(CHANNELS_CONNECTED_POLL_INTERVAL_MS - 1000);
+    });
+
+    // WB：連線中已過 30 秒才斷線，剩餘時間以 20 秒重算 → 約 1 秒後抓，
+    // 不等滿 60 秒
+    it("reschedules promptly when socket disconnects after 30s (WB)", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
+      const { result, rerender } = renderHook(
+        ({ socketConnected }: { socketConnected: boolean }) => useChannels({ socketConnected }),
+        { wrapper: createWrapper(queryClient), initialProps: { socketConnected: true } }
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      const realNow = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(realNow + 30_000);
+      rerender({ socketConnected: false });
+      expect(getRefetchInterval(queryClient)).toBeLessThanOrEqual(1000);
+    });
+
+    // WB：連線中只過 5 秒就斷線，剩餘約 15 秒（20 秒節奏）
+    it("keeps 20s cadence remainder when socket disconnects after 5s (WB)", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
+      const { result, rerender } = renderHook(
+        ({ socketConnected }: { socketConnected: boolean }) => useChannels({ socketConnected }),
+        { wrapper: createWrapper(queryClient), initialProps: { socketConnected: true } }
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      const realNow = Date.now();
+      jest.spyOn(Date, "now").mockReturnValue(realNow + 5_000);
+      rerender({ socketConnected: false });
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeLessThanOrEqual(15_000);
+      expect(interval).toBeGreaterThan(14_000);
+    });
+
+    // WB：連線中遇 429 仍依 Retry-After 退避，不被 60 秒輪詢蓋掉
+    it("still backs off by Retry-After while connected (WB)", async () => {
+      const queryClient = createQueryClient(false);
+      mockedViewerApi.getFollowedChannels
+        .mockResolvedValueOnce([createChannel()])
+        .mockRejectedValueOnce(new HttpClientError("rate limited", 429, 90_000));
+      const { result } = renderHook(() => useChannels({ socketConnected: true }), {
+        wrapper: createWrapper(queryClient),
+      });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      await act(async () => {
+        await result.current.refetch();
+      });
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(HttpClientError));
+      const interval = getRefetchInterval(queryClient);
+      expect(interval).toBeGreaterThan(CHANNELS_CONNECTED_POLL_INTERVAL_MS);
+      expect(interval).toBeLessThanOrEqual(90_000);
     });
 
     it("keeps 20-second polling and retries for non-429 errors", async () => {

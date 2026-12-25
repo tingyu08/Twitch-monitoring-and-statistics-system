@@ -34,6 +34,16 @@ describe("buildCsp (UB)", () => {
     expect(d.get("base-uri")).toEqual(["'self'"]);
   });
 
+  // 第 6 輪審查 WB（SEC-1）：nonce 未上之前先擋 inline event handler 與 media；
+  // 有無 GA、dev/production 都要有（dev HMR 也不用 inline handler）
+  it("WB：script-src-attr/media-src 全擋，各變體一致", () => {
+    for (const opts of [{}, { gaId: "G-TEST" }, { isDev: true }]) {
+      const d = directives(buildCsp(opts));
+      expect(d.get("script-src-attr")).toEqual(["'none'"]);
+      expect(d.get("media-src")).toEqual(["'none'"]);
+    }
+  });
+
   it("有 GA ID 才放行 Google 網域", () => {
     const d = directives(buildCsp({ gaId: "G-TEST" }));
     expect(d.get("script-src")).toContain("https://www.googletagmanager.com");

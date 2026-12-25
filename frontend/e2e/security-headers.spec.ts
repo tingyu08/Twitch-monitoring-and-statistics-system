@@ -15,6 +15,9 @@ test.describe("Security headers", () => {
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("frame-src 'none'");
       expect(csp).toContain("base-uri 'self'");
+      // WB（SEC-1）：inline event handler 與 media 全擋
+      expect(csp).toContain("script-src-attr 'none'");
+      expect(csp).toContain("media-src 'none'");
     });
   }
 });

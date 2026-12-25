@@ -25,6 +25,8 @@ jest.mock("../../../db/prisma", () => ({
     privacyAuditLog: { create: jest.fn() },
     viewerChannelDailyStat: {
       findMany: jest.fn(),
+      // WB（PERF-1）：daily 加總改 groupBy + 獨立快取
+      groupBy: jest.fn(),
     },
     viewerChannelSummary: {
       findMany: jest.fn(),
@@ -80,7 +82,7 @@ type PrismaMock = {
   $queryRaw: jest.Mock;
   $executeRaw: jest.Mock;
   viewer: { update: jest.Mock };
-  viewerChannelDailyStat: { findMany: jest.Mock };
+  viewerChannelDailyStat: { findMany: jest.Mock; groupBy: jest.Mock };
   viewerChannelSummary: { findMany: jest.Mock };
   viewerChannelLifetimeStats: { findMany: jest.Mock };
   channel: { findUnique: jest.Mock };
@@ -115,6 +117,7 @@ describe("viewer.service", () => {
     jest.clearAllMocks();
     resetSummarySyncThrottleForTests();
     (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
+    prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([]);
     cache.getOrSetWithTags = jest.fn(async (_key: string, factory: () => Promise<unknown>) =>
       factory()
     );
@@ -1491,7 +1494,7 @@ describe("viewer.service", () => {
       expect(queryText).toContain('l."totalWatchTimeMinutes"');
     });
 
-    it("fetchSummaryRows still merges daily_stats via GREATEST (第 6 輪審查 DZ)", async () => {
+    it("fetchSummaryRows still merges daily_stats via GREATEST (第 6 輪審查 DZ/WB)", async () => {
       prisma.$queryRaw.mockResolvedValueOnce([]);
       prisma.$queryRaw.mockResolvedValueOnce([]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
@@ -1499,9 +1502,64 @@ describe("viewer.service", () => {
 
       await getFollowedChannels("viewer-dz-merge");
 
+      // WB：daily 加總改走 groupBy 獨立快取，清單 SQL 不再嵌全歷史 SUM，
+      // 但 GREATEST 合併語意不變
+      expect(prisma.viewerChannelDailyStat.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          by: ["channelId"],
+          where: { viewerId: "viewer-dz-merge", watchSeconds: { gt: 0 } },
+        })
+      );
       const summarySql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
-      expect(summarySql).toContain("FROM viewer_channel_daily_stats");
+      expect(summarySql).not.toContain("SUM(");
       expect(summarySql).toMatch(/GREATEST\([\s\S]*"dailyWatchMin"[\s\S]*vcs\."totalWatchMin"/);
+    });
+
+    // 第 6 輪審查 WB（PERF-1）：daily 加總快取只掛 viewer tag，
+    // VIEWER_CHANNELS 被直播狀態變動清掉時不重跑全歷史加總
+    it("daily watch aggregate cache is tagged only with viewer (第 6 輪審查 WB)", async () => {
+      prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([
+        {
+          channelId: "wb-ch",
+          _sum: { watchSeconds: 3661 },
+          _max: { date: new Date("2026-02-01T00:00:00.000Z") },
+        },
+      ]);
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          viewerId: "viewer-wb",
+          channelId: "wb-ch",
+          twitchChannelId: "tw-wb",
+          channelName: "wb-ch",
+          displayName: "WB",
+          avatarUrl: "avatar",
+          category: null,
+          isLive: false,
+          viewerCount: 0,
+          streamStartedAt: null,
+          lastWatched: null,
+          totalWatchMin: 61,
+          messageCount: 0,
+          isExternal: false,
+          followedAt: null,
+          updatedAt: new Date(),
+        },
+      ]);
+      prisma.$executeRaw.mockResolvedValue(0);
+
+      await getFollowedChannels("viewer-wb");
+
+      const cacheCalls = (cache.getOrSetWithTags as jest.Mock).mock.calls;
+      const aggregateCall = cacheCalls.find((c) => c[0] === "viewer:viewer-wb:daily_watch");
+      expect(aggregateCall).toBeDefined();
+      expect(aggregateCall[3]).toEqual(["viewer:viewer-wb"]);
+      expect(aggregateCall[3]).not.toContain("viewer:channels");
+      // 加總以 VALUES 餵回清單查詢：3661 秒 FLOOR 為 61 分鐘
+      const summaryQuery = prisma.$queryRaw.mock.calls[0][0];
+      expect(summaryQuery.strings.join(" ")).toContain("daily_watch(");
+      expect(summaryQuery.values).toContain("wb-ch");
+      expect(summaryQuery.values).toContain(61);
+      expect(summaryQuery.values).toContain("2026-02-01T00:00:00.000Z");
     });
 
     // 第 6 輪審查 VC：已有 summary 的觀眾新觀看/留言頻道只在來源表，

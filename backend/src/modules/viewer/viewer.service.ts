@@ -549,17 +549,72 @@ function mapSummaryRowsToFollowedChannels(rows: ViewerChannelSummaryRow[]): Foll
   }));
 }
 
+interface DailyWatchAggregateRow {
+  channelId: string;
+  dailyWatchMin: number;
+  // ISO 字串（JSON 快取 L1/Redis 型別一致）；null = 無正秒數列
+  dailyLastWatched: string | null;
+}
+
+/**
+ * 第 6 輪審查 WB（PERF-1）：daily 全歷史加總拆成獨立快取，只掛 viewer tag。
+ * 原本加總嵌在清單查詢裡，清單快取被 VIEWER_CHANNELS tag 清掉（開關台/
+ * 換遊戲/換場）就重跑全歷史 SUM；拆開後直播狀態變動不再觸發加總，
+ * 只在 viewer 資料變動（extension 上報、訊息 flush、隱私清除、刪帳皆清
+ * viewer tag）或 TTL 到期時重算。少數寫入路徑（如 watch-time 心跳）
+ * 本來就不清 tag、靠清單 TTL 兜底；加總快取同 TTL，最壞陳舊由約
+ * 3 分鐘變約 6 分鐘，時數計算語意不變（UL 單一來源仍待決策）。
+ * 不用「只算近期頻道」過濾：lifetime 不保證 ≥ daily 加總（chat 上修
+ * daily 不同步 lifetime、心跳逐日 floor），跳過舊頻道會讓顯示倒退；
+ * 且無 (viewerId, updatedAt) 索引，找近期頻道與全加總同成本。
+ * watchSeconds > 0 過濾與原 SQL 的 MAX(date) FILTER 等價，SUM 排除
+ * 0 秒列不影響總和（寫入端皆 clamp ≥ 0）。
+ */
+async function getDailyWatchAggregate(viewerId: string): Promise<DailyWatchAggregateRow[]> {
+  const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
+  return getOrSetWithOptionalTags(
+    `viewer:${viewerId}:daily_watch`,
+    async () => {
+      const rows = await prisma.viewerChannelDailyStat.groupBy({
+        by: ["channelId"],
+        where: { viewerId, watchSeconds: { gt: 0 } },
+        _sum: { watchSeconds: true },
+        _max: { date: true },
+      });
+      return rows.map((row) => ({
+        channelId: row.channelId,
+        // 與 Int 欄位一致 FLOOR 取整分鐘，避免四捨五入偏高 1 分鐘
+        dailyWatchMin: Math.floor((row._sum.watchSeconds ?? 0) / 60),
+        dailyLastWatched: row._max.date ? row._max.date.toISOString() : null,
+      }));
+    },
+    ttl,
+    [`viewer:${viewerId}`]
+  );
+}
+
 async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryRow[]> {
   try {
+    const dailyWatch = await getDailyWatchAggregate(viewerId);
+    // WB：加總結果以 VALUES 餵回原查詢，GREATEST/來源聯集語意不動；
+    // 空陣列用 WHERE false 的型別化空集合
+    const dailyWatchCte =
+      dailyWatch.length > 0
+        ? Prisma.sql`daily_watch("channelId", "dailyWatchMin", "dailyLastWatched") AS (
+            VALUES ${Prisma.join(
+              dailyWatch.map(
+                (row) =>
+                  Prisma.sql`(${row.channelId}::text, ${row.dailyWatchMin}::int, ${row.dailyLastWatched}::timestamp)`
+              )
+            )}
+          )`
+        : Prisma.sql`daily_watch AS (
+            SELECT NULL::text AS "channelId", 0 AS "dailyWatchMin",
+                   NULL::timestamp AS "dailyLastWatched"
+            WHERE false
+          )`;
     return await prisma.$queryRaw<ViewerChannelSummaryRow[]>(Prisma.sql`
-      WITH daily_watch AS (
-        -- 與 Int 欄位一致改 FLOOR 取整分鐘，避免 float 四捨五入偏高 1 分鐘
-        SELECT "viewerId", "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin",
-               MAX(date) FILTER (WHERE "watchSeconds" > 0) AS "dailyLastWatched"
-        FROM viewer_channel_daily_stats
-        WHERE "viewerId" = ${viewerId}
-        GROUP BY "viewerId", "channelId"
-      ),
+      WITH ${dailyWatchCte},
       follow_rows AS (
         SELECT "channelId", "followedAt"
         FROM user_follows

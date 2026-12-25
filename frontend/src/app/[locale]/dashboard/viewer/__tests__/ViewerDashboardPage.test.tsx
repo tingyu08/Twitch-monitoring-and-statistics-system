@@ -12,6 +12,7 @@ const mockSetListenChannels = jest.fn();
 const mockJoinChannel = jest.fn();
 const mockLeaveChannel = jest.fn();
 const mockLogout = jest.fn();
+const mockUseChannels = jest.fn();
 
 const socketHandlers = new Map<string, (...args: any[]) => void>();
 
@@ -52,12 +53,15 @@ jest.mock("@/lib/api/viewer", () => ({
 }));
 
 jest.mock("@/hooks/useViewer", () => ({
-  useChannels: () => ({
-    data: mockChannels,
-    isLoading: mockChannelsLoading,
-    error: mockChannelsError,
-    refetch: mockRefetchChannels,
-  }),
+  useChannels: (options?: { socketConnected?: boolean }) => {
+    mockUseChannels(options);
+    return {
+      data: mockChannels,
+      isLoading: mockChannelsLoading,
+      error: mockChannelsError,
+      refetch: mockRefetchChannels,
+    };
+  },
 }));
 
 jest.mock("@/lib/socket", () => ({
@@ -129,6 +133,13 @@ describe("ViewerDashboardPage", () => {
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
+  });
+
+  // 第 6 輪審查 WB（PERF-1）：socket 連線狀態要傳給 useChannels 調整輪詢
+  it("passes socketConnected to useChannels (WB)", () => {
+    mockSocketConnected = true;
+    render(<ViewerDashboardPage />);
+    expect(mockUseChannels).toHaveBeenCalledWith({ socketConnected: true });
   });
 
   it("shows a spinner while auth or channels are loading", () => {

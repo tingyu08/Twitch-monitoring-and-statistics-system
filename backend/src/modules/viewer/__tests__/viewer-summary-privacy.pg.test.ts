@@ -25,7 +25,9 @@ jest.mock("../../../db/prisma", () =>
 import { Client } from "pg";
 import type { Request, Response } from "express";
 
+import { CacheTags } from "../../../constants";
 import { prisma } from "../../../db/prisma";
+import { cacheManager } from "../../../utils/cache-manager";
 import { AccountDeletionService } from "../../../services/account-deletion.service";
 import { createPgTestDb, describePg, TEST_POSTGRES_URL } from "../../../../test-helpers/pg-test-db";
 import { ViewerMessageRepository } from "../../../services/viewer-message.repository";
@@ -257,6 +259,40 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       // daily 3720 秒 FLOOR 取整 62 分
       expect(byId.get(CH_C)).toMatchObject({ totalWatchMinutes: 62 });
       // 背景 scheduleSummaryStatsSync 是 fire-and-forget，等它落地避免 teardown 競態
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    // 第 6 輪審查 WB（PERF-1）：daily 加總獨立快取只掛 viewer tag；
+    // 舊頻道 daily 加總大於 lifetime 時顯示不倒退（不可只算近期頻道）
+    it("daily 加總快取：清 VIEWER_CHANNELS 不重算，清 viewer tag 才重算（WB）", async () => {
+      const viewer = "viewer-summary-daily-cache";
+      await insertViewer(viewer);
+      await insertLifetime(viewer, CH_A, 10, 1, 30);
+      // 30 天前的 daily 合計 7260 秒 = 121 分，遠大於 lifetime 10 分
+      await pg.exec(
+        `INSERT INTO viewer_channel_daily_stats
+           (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
+         VALUES ('daily-cache-a', $1, $2, $3::timestamp, 7260, 'extension',
+                 CURRENT_TIMESTAMP - INTERVAL '30 days')`,
+        [viewer, CH_A, `${dayKey(30)} 00:00:00`]
+      );
+
+      const first = await getFollowedChannels(viewer);
+      expect(first.find((c) => c.id === CH_A)).toMatchObject({ totalWatchMinutes: 121 });
+
+      // DB 直接改 daily（模擬未清 viewer tag 的寫入）：只清 VIEWER_CHANNELS
+      // 時清單重建但加總走快取，仍顯示舊值
+      await pg.exec(
+        `UPDATE viewer_channel_daily_stats SET "watchSeconds" = 7320 WHERE id = 'daily-cache-a'`
+      );
+      await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+      const second = await getFollowedChannels(viewer);
+      expect(second.find((c) => c.id === CH_A)).toMatchObject({ totalWatchMinutes: 121 });
+
+      // 清 viewer tag 後加總重算：7320 秒 = 122 分
+      await cacheManager.invalidateTag(`viewer:${viewer}`);
+      const third = await getFollowedChannels(viewer);
+      expect(third.find((c) => c.id === CH_A)).toMatchObject({ totalWatchMinutes: 122 });
       await new Promise((resolve) => setTimeout(resolve, 100));
     });
 

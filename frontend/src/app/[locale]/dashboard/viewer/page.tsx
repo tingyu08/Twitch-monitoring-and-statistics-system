@@ -34,20 +34,21 @@ export default function ViewerDashboardPage() {
   const { user, loading: authLoading, authUnknown, logout } = useAuthSession();
   const queryClient = useQueryClient();
 
+  const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
+
   // P1 優化：使用 React Query 管理頻道資料，自動處理快取和去重
+  // WB（PERF-1）：socket 連線時清單輪詢放寬 60 秒，斷線維持 20 秒
   const {
     data: channels = [],
     isLoading: loading,
     error: queryError,
     refetch: refetchChannels,
-  } = useChannels();
+  } = useChannels({ socketConnected });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const lastNotifiedChannelsRef = useRef<string>("");
   const joinedChannelIdsRef = useRef<Set<string>>(new Set());
-
-  const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
 
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化

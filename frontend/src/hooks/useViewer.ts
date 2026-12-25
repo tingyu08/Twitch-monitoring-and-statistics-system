@@ -96,6 +96,13 @@ export function mergeFollowedChannels(
 
 const CHANNELS_QUERY_KEY = ["viewer", "channels"] as const;
 export const CHANNELS_POLL_INTERVAL_MS = 20 * 1000;
+/**
+ * 第 6 輪審查 WB（PERF-1）：socket 連線時開台/關台/觀眾數/留言增量已有推播，
+ * 整份清單輪詢放寬到 60 秒（後端清單快取 180 秒，20 秒重抓多半拿同一份）；
+ * 不再更長：socket 每連線只有 50 個頻道房間，房間外頻道只能靠輪詢，
+ * totalWatchMinutes 也只靠輪詢更新。斷線維持 20 秒。
+ */
+export const CHANNELS_CONNECTED_POLL_INTERVAL_MS = 60 * 1000;
 /** 429 沒帶（或讀不到）Retry-After 時的退避時間 */
 export const CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS = 60 * 1000;
 const MIN_BACKOFF_TICK_MS = 1000;
@@ -130,12 +137,15 @@ function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | n
  * P1 Optimization: 使用 refetchInterval 自動更新觀眾數
  * 取代原本的 WebSocket channel.update 和 stats-update 事件
  *
- * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復 20 秒輪詢；
+ * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復輪詢（連線 60 秒／斷線 20 秒）；
  * 退避期間頁面的可見性 / socket 重連手動 refetch 也不打網路（直接沿用 429 錯誤），
  * 429 也不走 React Query 重試，避免在限流中繼續加量。
  */
-export function useChannels() {
+export function useChannels({ socketConnected = false }: { socketConnected?: boolean } = {}) {
   const queryClient = useQueryClient();
+  const pollIntervalMs = socketConnected
+    ? CHANNELS_CONNECTED_POLL_INTERVAL_MS
+    : CHANNELS_POLL_INTERVAL_MS;
 
   return useQuery<FollowedChannel[], Error>({
     queryKey: CHANNELS_QUERY_KEY,
@@ -165,12 +175,14 @@ export function useChannels() {
       if (until !== null) {
         return Math.max(until - Date.now(), MIN_BACKOFF_TICK_MS);
       }
-      // 以實際抓取時間為錨，socket 更新重設計時器也不延後下一次輪詢
+      // 以實際抓取時間為錨，socket 更新重設計時器也不延後下一次輪詢；
+      // WB：錨點間隔用當前連線狀態，斷線時剩餘時間以 20 秒重算，
+      // 已超過就約 1 秒後抓，不會等滿連線時的 60 秒
       if (lastChannelsFetchStartedAt === 0) {
-        return CHANNELS_POLL_INTERVAL_MS;
+        return pollIntervalMs;
       }
-      const remaining = lastChannelsFetchStartedAt + CHANNELS_POLL_INTERVAL_MS - Date.now();
-      return Math.min(Math.max(remaining, MIN_BACKOFF_TICK_MS), CHANNELS_POLL_INTERVAL_MS);
+      const remaining = lastChannelsFetchStartedAt + pollIntervalMs - Date.now();
+      return Math.min(Math.max(remaining, MIN_BACKOFF_TICK_MS), pollIntervalMs);
     },
     // 與全域預設 retry: 1 相同，但 429 不重試
     retry: (failureCount, error) =>
