@@ -188,7 +188,7 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
 // 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
 // YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
-// （177 個，含 YV 新增 BadGateway 502），形狀非 Error 的 6 處 inline
+// （178 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504），形狀非 Error 的 6 處 inline
 // 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，400 已
 // 於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest）。稽核邏輯在 test-helpers/openapi-error-audit.ts
 // （純函式，下方合成文件變異測試鎖其本身不假綠）；本檔另鎖真文件
@@ -226,15 +226,15 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
     expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
     const entries = listErrorResponses(doc);
-    expect(entries.length).toBeGreaterThanOrEqual(183);
+    expect(entries.length).toBeGreaterThanOrEqual(184);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(177);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(178);
     expect(Object.keys(doc.responses).sort()).toEqual(
       Object.values(ERROR_RESPONSE_COMPONENTS).sort()
     );
   });
 
-  it("YE+YV+ZD handler 專屬非 401 狀態碼清單只增不減（110 個全受刪除保護）", () => {
+  it("YE+YV+ZD+ZM handler 專屬非 401 狀態碼清單只增不減（111 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -302,6 +302,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/revenue/bits 504",
       "get /api/streamer/revenue/top-supporters 400",
       "get /api/streamer/revenue/top-supporters 403",
+      "get /api/streamer/revenue/top-supporters 504", // ZM
       "get /api/streamer/revenue/export 403",
       "get /api/streamer/revenue/export 504",
       "post /api/admin/tokens/{tokenId}/validate 400",
@@ -352,7 +353,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/{streamerId}/viewer-trends 404",
       "get /api/streamer/{streamerId}/summary 400",
     ];
-    expect(required).toHaveLength(110);
+    expect(required).toHaveLength(111);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");

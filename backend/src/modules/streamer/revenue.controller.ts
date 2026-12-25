@@ -173,9 +173,24 @@ export class RevenueController {
       if (limit === null) {
         return sendError(res, 400, "BAD_REQUEST", "Invalid limit parameter");
       }
-      const supporters = await revenueService.getTopSupporters(streamerId, limit);
+      // ZM：比照 overview/subscriptions/bits 加外層 25 秒上限（同一
+      // 代理假設、前端 client 給 30 秒）。service 內不另加 20 秒：
+      // 單條全歷史聚合查詢，內層逾時會讓快取 factory reject、晚到
+      // 結果不寫快取且重試疊加查詢；只包外層時底層繼續跑、完成後
+      // 寫快取（期間 tag 失效則丟棄），重試可命中。查詢若真卡死，
+      // 同 key 請求併入同一 pending、各等 25 秒回 504，直到查詢
+      // 結束或 tag 失效才解除（不比無上限現況差）。
+      const supporters = await withTimeout(
+        revenueService.getTopSupporters(streamerId, limit),
+        QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT"
+      );
       return res.json(supporters);
     } catch (error) {
+      if ((error as Error).message === "QUERY_TIMEOUT") {
+        logger.warn("RevenueController", "Top supporters query timeout");
+        return sendQueryTimeout(res);
+      }
       logger.error("RevenueController", "Get top supporters error:", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Failed to get top supporters");
     }
@@ -306,7 +321,7 @@ export class RevenueController {
       }
 
       if (format === "csv") {
-        // 使用 streaming CSV export 避免記憶體累積
+        // 資料全到齊才寫出（非邊查邊串流，見 streamCsvExport）
         return await this.streamCsvExport(res, streamerId, days);
       } else {
         // PDF 格式 - 使用 streaming 直接 pipe 到 response
@@ -348,17 +363,35 @@ export class RevenueController {
         }
       }
     } catch (error) {
+      // ZM：CSV 資料查詢逾時回 504（與 PDF 一致），不再籠統 500。
+      // PDF 分支有自己的 catch 並 return，能到這裡的 QUERY_TIMEOUT
+      // 只來自 CSV 資料段，且必在寫 header 之前，可乾淨回 JSON。
+      if ((error as Error).message === "QUERY_TIMEOUT") {
+        logger.warn("RevenueController", "Revenue CSV export query timeout");
+        return sendQueryTimeout(res);
+      }
       logger.error("RevenueController", "Export report error:", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Failed to export report");
     }
   }
 
   /**
-   * Streaming CSV Export - 分批讀取資料庫並串流寫入
-   * 優化記憶體使用，避免一次載入所有資料
+   * CSV Export - 資料全到齊才寫出（訂閱快照分批讀、最多約 365 列，
+   * 全部載入記憶體無虞；非邊查邊串流，查詢失敗或逾時不會留下
+   * 200 殘缺 CSV）
    */
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
-    const { bitsByDate: bitsMap, subsByDate } = await getRevenueCsvExportData(streamerId, days);
+    // ZM：只包資料段加外層 25 秒上限（與 PDF/其他收益查詢同一
+    // 假設），寫入迴圈不包——資料到齊計時器即清除，逾時必發生在
+    // setHeader 之前。逾時不取消底層查詢、CSV 無快取可寫，但
+    // getRevenueCsvExportData 有同範圍 in-flight 去重，逾時後
+    // 重試併入同一查詢而非從零疊加（跨實例/不同天數仍各自跑，
+    // 靠匯出限流兜底；重試耗匯出額度）。
+    const { bitsByDate: bitsMap, subsByDate } = await withTimeout(
+      getRevenueCsvExportData(streamerId, days),
+      QUERY_TIMEOUT_MS,
+      "QUERY_TIMEOUT"
+    );
 
     // 資料到齊才寫出；訂閱與 bits 的日期合併後按日期排序
     // （以前只有 bits 的日期被接在檔案最後，沒有排序）。

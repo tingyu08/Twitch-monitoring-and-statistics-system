@@ -25,14 +25,40 @@ export interface RevenueCsvExportData {
   subsByDate: Map<string, RevenueCsvSubscriptionRow[]>;
 }
 
-export async function getRevenueCsvExportData(
+// ZM：同 streamer 同起始日 in-flight 去重（比照 syncInFlight）。
+// controller 外層 25 秒逾時不取消底層查詢；無去重時穩定超過
+// 25 秒的匯出每次重試都從零開始、永遠 504，且被放棄的查詢
+// 疊加佔連線池（匯出限流 10 次/15 分、池 max 10）。併入同一
+// promise 後重試等的是同一查詢的剩餘時間。查詢只有下界，
+// 起始日相同結果相同（跨 UTC 午夜同起始日亦然）。回傳的 Map
+// 由併入者共用、只讀。跨實例不去重，靠匯出限流兜底。
+const csvExportInFlight = new Map<string, Promise<RevenueCsvExportData>>();
+
+export function getRevenueCsvExportData(
   streamerId: string,
   days: number
 ): Promise<RevenueCsvExportData> {
-  const BATCH_SIZE = 50;
-
   // N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
   const startDateOnly = startOfUtcDay(addUtcDays(new Date(), -(days - 1)));
+  const key = `${streamerId}:${startDateOnly.toISOString()}`;
+
+  let inner = csvExportInFlight.get(key);
+  if (!inner) {
+    inner = loadRevenueCsvExportData(streamerId, startDateOnly).finally(() => {
+      if (csvExportInFlight.get(key) === inner) {
+        csvExportInFlight.delete(key);
+      }
+    });
+    csvExportInFlight.set(key, inner);
+  }
+  return inner;
+}
+
+async function loadRevenueCsvExportData(
+  streamerId: string,
+  startDateOnly: Date
+): Promise<RevenueCsvExportData> {
+  const BATCH_SIZE = 50;
 
   // 先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
   // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。

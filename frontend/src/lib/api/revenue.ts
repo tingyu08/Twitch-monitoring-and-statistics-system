@@ -9,9 +9,10 @@ import { fetchWithRefresh, httpClient, HttpClientError, resolveErrorMessage } fr
  * 現在集中在這裡，元件改用 useQuery/useMutation。URL 仍經 getApiUrl
  * （開發環境直連後端、生產走相對路徑），與遷移前一致。
  *
- * 逾時：後端收益查詢逾時是 25 秒回 504 QUERY_TIMEOUT，httpClient 預設
- * 15 秒會先斷線、把 504 誤報成一般失敗，所以查詢給 30 秒；同步後端
- * 整體上限 60 秒，給 70 秒。
+ * 逾時：後端收益查詢（含 top-supporters）25 秒回 504 QUERY_TIMEOUT，
+ * httpClient 預設 15 秒會先斷線、把 504 誤報成一般失敗，所以查詢
+ * 給 30 秒；同步 controller 預設 25 秒回 504（env 可調、service
+ * 內層 60 秒），給 70 秒涵蓋調高情境。
  */
 const REVENUE_QUERY_TIMEOUT_MS = 30_000;
 const REVENUE_SYNC_TIMEOUT_MS = 70_000;

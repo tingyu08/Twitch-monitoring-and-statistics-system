@@ -2056,7 +2056,7 @@ export interface paths {
         };
         /**
          * 主要支持者
-         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）
+         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -2082,6 +2082,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                504: components["responses"]["GatewayTimeout"];
             };
         };
         put?: never;
@@ -2101,7 +2102,7 @@ export interface paths {
         };
         /**
          * 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
-         * @description 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 PDF 匯出查詢逾時（QUERY_TIMEOUT，僅 PDF 分支）
+         * @description 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 匯出資料查詢逾時（QUERY_TIMEOUT，CSV/PDF 皆然）
          */
         get: {
             parameters: {

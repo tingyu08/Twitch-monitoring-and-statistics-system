@@ -402,6 +402,42 @@ describe("RevenueController", () => {
         expect.objectContaining({ error: "Failed to get top supporters", code: "INTERNAL_ERROR" })
       );
     });
+
+    // ZM：外層 25 秒上限（service 內無逾時）。24,999ms 不回應、
+    // 25,000ms 回 504；晚到 resolve/reject 不得二次回應。拿掉外層
+    // 或改長 QUERY_TIMEOUT_MS 本測試即紅（不等 jest 逾時）。
+    it.each(["resolve", "reject"] as const)(
+      "returns 504 at exactly 25s when top supporters query hangs (late %s ignored)",
+      async (late) => {
+        jest.useFakeTimers();
+        try {
+          let settle!: (v: never) => void;
+          const deferred = new Promise<never>((resolve, reject) => {
+            settle = late === "resolve" ? resolve : reject;
+          });
+          (revenueService.getTopSupporters as jest.Mock).mockReturnValue(deferred);
+          const req = makeReq();
+          const res = makeRes();
+
+          const p = revenueController.getTopSupporters(req, res);
+          await jest.advanceTimersByTimeAsync(24_999);
+          expect(res.status).not.toHaveBeenCalled();
+          expect(res.json).not.toHaveBeenCalled();
+          await jest.advanceTimersByTimeAsync(1);
+          expect(res.status).toHaveBeenCalledWith(504);
+          expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "QUERY_TIMEOUT" }));
+          await p;
+          expect(jest.getTimerCount()).toBe(0);
+
+          settle((late === "resolve" ? [] : new Error("late failure")) as never);
+          await jest.advanceTimersByTimeAsync(0);
+          expect(res.json).toHaveBeenCalledTimes(1);
+        } finally {
+          jest.useRealTimers();
+          (revenueService.getTopSupporters as jest.Mock).mockReset();
+        }
+      }
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -999,6 +1035,97 @@ describe("RevenueController", () => {
         code: "INTERNAL_ERROR",
       });
       expect(res.write).not.toHaveBeenCalled();
+    });
+
+    // ZM：CSV 資料段外層 25 秒上限，逾時回 504 而非 500，且必在
+    // 寫 header 前（不寫任何 byte）。三案：bits 查詢卡住晚到
+    // resolve/reject、bits 已回但訂閱批次卡住（只包 bits 的錯誤
+    // 實作會紅）。findMany 必須明確 mock，否則晚到 resolve 會在
+    // findMany 丟 TypeError、實際只測到 reject（假綠）。
+    it.each(["bits-resolve", "bits-reject", "subs-hang"] as const)(
+      "exportReport returns 504 at exactly 25s when csv data query hangs (%s)",
+      async (scenario) => {
+        jest.useFakeTimers();
+        let settle!: (v: never) => void;
+        const deferred = new Promise<never>((resolve, reject) => {
+          settle = scenario === "bits-reject" ? reject : resolve;
+        });
+        const findMany = jest.fn().mockResolvedValue([]);
+        (prisma as any).subscriptionSnapshot = { findMany };
+        if (scenario === "subs-hang") {
+          (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+          findMany.mockReturnValue(deferred);
+        } else {
+          (prisma.$queryRaw as jest.Mock).mockReturnValue(deferred);
+        }
+        try {
+          const req = makeReq({ query: { format: "csv", days: "30" } });
+          const res = makeRes();
+
+          const p = revenueController.exportReport(req, res);
+          await jest.advanceTimersByTimeAsync(24_999);
+          expect(res.status).not.toHaveBeenCalled();
+          expect(res.write).not.toHaveBeenCalled();
+          await jest.advanceTimersByTimeAsync(1);
+          expect(res.status).toHaveBeenCalledWith(504);
+          expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "QUERY_TIMEOUT" }));
+          await p;
+          expect(jest.getTimerCount()).toBe(0);
+
+          settle((scenario === "bits-reject" ? new Error("late failure") : []) as never);
+          await jest.advanceTimersByTimeAsync(0);
+          expect(res.json).toHaveBeenCalledTimes(1);
+          expect(res.setHeader).not.toHaveBeenCalled();
+          expect(res.write).not.toHaveBeenCalled();
+          expect(res.end).not.toHaveBeenCalled();
+        } finally {
+          jest.useRealTimers();
+          (prisma.$queryRaw as jest.Mock).mockReset();
+          findMany.mockReset();
+        }
+      }
+    );
+
+    // ZM：同 streamer 同天數併發匯出共用同一 in-flight 查詢
+    // （逾時重試不疊加）；不同天數不共用；完成後下一次重新查。
+    it("dedupes concurrent csv exports for same streamer and range (ZM)", async () => {
+      const resolvers: Array<(v: never[]) => void> = [];
+      (prisma.$queryRaw as jest.Mock).mockImplementation(
+        () => new Promise<never[]>((resolve) => resolvers.push(resolve))
+      );
+      (prisma as any).subscriptionSnapshot = { findMany: jest.fn().mockResolvedValue([]) };
+      try {
+        const res1 = makeRes();
+        const res2 = makeRes();
+        const p1 = revenueController.exportReport(
+          makeReq({ query: { format: "csv", days: "30" } }),
+          res1
+        );
+        const p2 = revenueController.exportReport(
+          makeReq({ query: { format: "csv", days: "30" } }),
+          res2
+        );
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+        resolvers[0]([]);
+        await Promise.all([p1, p2]);
+        expect(res1.end).toHaveBeenCalledTimes(1);
+        expect(res2.end).toHaveBeenCalledTimes(1);
+
+        const p3 = revenueController.exportReport(
+          makeReq({ query: { format: "csv", days: "30" } }),
+          makeRes()
+        );
+        const p4 = revenueController.exportReport(
+          makeReq({ query: { format: "csv", days: "14" } }),
+          makeRes()
+        );
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+        resolvers[1]([]);
+        resolvers[2]([]);
+        await Promise.all([p3, p4]);
+      } finally {
+        (prisma.$queryRaw as jest.Mock).mockReset();
+      }
     });
   });
 

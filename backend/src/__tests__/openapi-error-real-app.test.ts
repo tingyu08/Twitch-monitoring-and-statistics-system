@@ -404,6 +404,8 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
   it.each([
     ["getSubscriptionStats", "/api/streamer/revenue/subscriptions"],
     ["getBitsStats", "/api/streamer/revenue/bits"],
+    // ZM：top-supporters 新增外層逾時與 504 文件化
+    ["getTopSupporters", "/api/streamer/revenue/top-supporters"],
   ] as const)("GET %s 查詢逾時回 504 QUERY_TIMEOUT", async (methodName, url) => {
     const { revenueService } = loadModule<typeof import("../modules/streamer/revenue.service")>(
       "../modules/streamer/revenue.service"
@@ -426,6 +428,24 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     jest.spyOn(revenueService, "getRevenueOverview").mockRejectedValue(new Error("QUERY_TIMEOUT"));
     const res = await request(app)
       .get("/api/streamer/revenue/export?format=pdf&days=30")
+      .set("Cookie", streamerCookie);
+    expect(res.status).toBe(504);
+    expect(res.body.code).toBe("QUERY_TIMEOUT");
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/revenue/export", 504, res.body);
+  });
+
+  // ZM：CSV 分支資料查詢逾時同回 504（spy 匯出 service 邊界，
+  // controller 外層 catch 分支真跑；streamer-1 匯出計入限流
+  // 本檔共 5 次、低於 10 次/15 分上限）
+  it("export CSV 分支查詢逾時回 504 QUERY_TIMEOUT", async () => {
+    const exportService = loadModule<typeof import("../modules/streamer/revenue-export.service")>(
+      "../modules/streamer/revenue-export.service"
+    );
+    jest
+      .spyOn(exportService, "getRevenueCsvExportData")
+      .mockRejectedValue(new Error("QUERY_TIMEOUT"));
+    const res = await request(app)
+      .get("/api/streamer/revenue/export?format=csv&days=30")
       .set("Cookie", streamerCookie);
     expect(res.status).toBe(504);
     expect(res.body.code).toBe("QUERY_TIMEOUT");

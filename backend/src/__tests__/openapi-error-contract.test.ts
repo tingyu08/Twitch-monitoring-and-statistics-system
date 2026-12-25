@@ -10,7 +10,7 @@
  * 一律同時斷言 status 與 code（Error.code 只是任意字串，只過 schema
  * 幾乎沒有意義）。其餘端點的狀態碼文件化由 openapi-routes.test.ts
  * 靜態鎖定；無 body schema 已由 YJ 以 components/responses 共用
- * 元件根治（ZI 後 177 個 $ref + 6 個 inline 特殊，稽核在
+ * 元件根治（ZM 後 178 個 $ref + 6 個 inline 特殊，稽核在
  * test-helpers/openapi-error-audit.ts，401 全掃與非 401 真回應在
  * openapi-unauthorized-scan / openapi-error-real-app 兩檔）。
  */
