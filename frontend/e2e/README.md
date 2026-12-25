@@ -14,19 +14,20 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 | `viewer-footprint.spec.ts` | Viewer footprint dashboard | 5 |
 | `privacy.spec.ts` | Viewer privacy settings | 4 |
 | `display-preferences.spec.ts` | Display preferences | 7 |
-| `security-headers.spec.ts` | Security response headers | 1 |
+| `security-headers.spec.ts` | Security response headers | 3 |
 | `cross-browser.spec.ts` | Cross-browser rendering smoke checks | 15 |
 
-Total: **10 spec files, 63 tests** (counts are `test(` occurrences; update
+Total: **10 spec files, 65 tests** (counts are `test(` occurrences; update
 this table when adding specs).
 
 CI split (`.github/workflows/ci.yml`):
 
-- Blocking `e2e` job: `security-headers`, `privacy`, `auth`, `viewer-auth`,
-  `viewer-footprint`, `viewer-stats`, `display-preferences`,
-  `dashboard-navigation`, `dashboard-charts` (chromium; all use
-  `expect` auto-waiting, no `networkidle`).
-- Not in CI yet: `cross-browser` (still uses `networkidle` waits).
+- Blocking `e2e` job: every spec in this directory (chromium; all use
+  `expect` auto-waiting, no `networkidle`). New specs are picked up
+  automatically; do not list files in ci.yml.
+- Not in CI yet: `cross-browser` (still uses `networkidle` waits), excluded
+  via `testIgnore` in `playwright.config.ts` when `CI` is set. Note that
+  running `test:e2e:cross-browser` locally with `CI=true` finds no tests.
 
 ## Running Tests
 

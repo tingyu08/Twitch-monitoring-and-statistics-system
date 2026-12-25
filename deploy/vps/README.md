@@ -7,6 +7,11 @@
   本身不含部署邏輯。
 - `__tests__/deploy_entry.test.sh`：用假 `docker` 跑入口腳本的 shell 測試（CI 的 `deploy-scripts` job 會跑）
   （`sh deploy/vps/__tests__/deploy_entry.test.sh`）。
+- `release_tar.sh`：release tar 清單的唯一來源（tar 輸出到 stdout，含 REVISION、
+  排除 `backend/exports`）。ci.yml 的 Deploy step 與 `docker-build` job 共用；
+  清單變更要同步 ci.yml「Detect backend changes」的 diff 路徑。
+- `image_smoke.cjs`：`docker-build` job 在映像內跑的 smoke test（stdin 餵入，
+  不進映像），驗 prune 後相依與 ESM 動態載入。
 
 ## 安全模型（第 6 輪審查 CA）
 
@@ -54,7 +59,7 @@ CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署�
 
 **此行為需要人工把新版 `deploy_entry.sh` 安裝到 VPS 才會生效**（步驟同上）。
 
-CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的三支 shell 測試（deploy_entry、latest-main 守衛、部署決策），但只驗 repo 內的
+CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的四支 shell 測試（deploy_entry、latest-main 守衛、部署決策、release tar），但只驗 repo 內的
 版本，不會驗證 VPS 上已安裝的那份。
 
 ## 部署前檢查清單（第 6 輪審查 CN）

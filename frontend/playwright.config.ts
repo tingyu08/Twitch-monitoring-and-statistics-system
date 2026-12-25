@@ -8,6 +8,11 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
+  // 第 6 輪審查 WY：CI 跑 e2e/ 下全部 spec，唯獨 cross-browser 仍用
+  // networkidle、暫不納入。以前 ci.yml 逐一列 9 支檔名，新增 spec 不會跑
+  // 也沒提示、改名會無聲消失；改在這裡排除，ci.yml 不再列檔名。
+  // 注意：本機設 CI=true 時 test:e2e:cross-browser 也會找不到測試。
+  testIgnore: process.env.CI ? /cross-browser\.spec\.ts$/ : undefined,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

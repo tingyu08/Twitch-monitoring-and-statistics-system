@@ -1,4 +1,4 @@
-export default {
+const jestConfig = {
   testEnvironment: "jsdom",
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json"],
   transform: {
@@ -35,3 +35,5 @@ export default {
     global: { statements: 77, branches: 73, functions: 74, lines: 78 },
   },
 };
+
+export default jestConfig;

@@ -220,7 +220,7 @@
 
 ## 🧪 測試覆蓋
 
-測試套件涵蓋後端、前端、extension 與 Playwright E2E。CI 的阻擋 `e2e` job 跑 9 支 mock 型 spec 的 chromium 專案（清單見 [`frontend/e2e/README.md`](./frontend/e2e/README.md)）；cross-browser spec 未納入 CI，在本機跑。實際數量以 CI 結果為準，不在此寫死。
+測試套件涵蓋後端、前端、extension 與 Playwright E2E。CI 的阻擋 `e2e` job 跑 `frontend/e2e/` 下全部 mock 型 spec 的 chromium 專案（清單見 [`frontend/e2e/README.md`](./frontend/e2e/README.md)）；cross-browser spec 由 `playwright.config.ts` 在 CI 排除，在本機跑。實際數量以 CI 結果為準，不在此寫死。
 
 ---
 

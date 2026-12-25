@@ -1,9 +1,21 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 
-export default [
+// 第 6 輪審查 WY：lint 範圍由 src 擴大到整個 frontend（e2e、scripts、
+// playwright.config.ts、csp.js 與各 config 以前都沒被 lint）。package.json
+// 的 --max-warnings=14 是 ratchet：既有 14 個 warning（img、location.assign、
+// exhaustive-deps），超過就修新 warning、不要調高；修掉舊的同步調低。
+const eslintConfig = [
   ...nextCoreWebVitals,
   {
-    ignores: ["public/sw.js", "public/workbox-*.js", "public/swe-worker-*.js"],
+    ignores: [
+      "public/sw.js",
+      "public/workbox-*.js",
+      "public/swe-worker-*.js",
+      "coverage/**",
+      "playwright-report/**",
+      "test-results/**",
+      ".next/**",
+    ],
   },
   {
     files: ["**/*.{ts,tsx,js,jsx}"],
@@ -29,3 +41,5 @@ export default [
     },
   },
 ];
+
+export default eslintConfig;

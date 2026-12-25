@@ -108,6 +108,10 @@ jobs:
         run: npm run lint
       # github-actions reporter 把失敗的測試寫成 annotation：公開 repo 的 log 要登入才看得到，
       # annotation 則任何人都能從 API 讀到
+      # 第 6 輪審查 WY：no-skipped-tests reporter 讓任何 skipped/todo test
+      # 都變紅。pg/redis 整合測試靠 TEST_POSTGRES_URL/TEST_REDIS_URL 啟用，
+      # 變數名打錯或 env 被刪會靜默 skip 全綠；本機不掛此 reporter，
+      # 無 PostgreSQL/Redis 時照常 skip。
       # 第 6 輪審查 UJ：覆蓋率 ratchet 門檻（只升不降）。門檻寫在這裡而非
       # backend/jest.config.js，避免改 backend/ 觸發部署判定。
       # 2026-12-25 WT 批次本機實測（pg/redis 測試本機 skip、CI 會跑，
@@ -126,6 +130,7 @@ jobs:
           npm test -- --coverage
           --coverageThreshold='{"global":{"statements":89,"branches":81,"functions":89,"lines":90}}'
           --reporters=default --reporters=github-actions
+          --reporters=../scripts/no-skipped-tests-reporter.cjs
 
   frontend:
     runs-on: ubuntu-latest
@@ -147,6 +152,12 @@ jobs:
       - name: Typecheck
         working-directory: frontend
         run: npx tsc --noEmit
+      # 第 6 輪審查 WY：e2e 與 playwright.config.ts 不在主 tsconfig 內，
+      # 用獨立 tsconfig.e2e.json 檢查（types 只留 node，漏 import
+      # expect/test 才抓得到）。
+      - name: Typecheck e2e
+        working-directory: frontend
+        run: npx tsc --noEmit -p tsconfig.e2e.json
       # 第 6 輪審查 WW：OpenAPI 型別漂移防線。openapi.yaml 改了沒重產、
       # 或手改產生檔就變紅。放 Typecheck 後：tsc 先驗已提交的那份，
       # 產生器才覆寫工作區，漏提交不會被產生器補出來假綠。
@@ -169,7 +180,11 @@ jobs:
       # collectCoverageFrom 與 coverageThreshold ratchet 門檻（只升不降）。
       - name: Test
         working-directory: frontend
-        run: npm test -- --coverage --reporters=default --reporters=github-actions
+        # 第 6 輪審查 WY：同 backend，CI 不准有 skipped/todo test
+        run: >-
+          npm test -- --coverage
+          --reporters=default --reporters=github-actions
+          --reporters=../scripts/no-skipped-tests-reporter.cjs
       # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
       # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
       # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。
@@ -204,6 +219,9 @@ jobs:
   # expect 自動等待（不再 networkidle），一併移入本阻擋 job，
   # e2e-extended 非阻擋 job 移除。cross-browser 仍用 networkidle，
   # 暫不納入 CI。
+  # 第 6 輪審查 WY：不再逐一列 spec 檔名（新增 spec 不會跑、改名無聲
+  # 消失），改由 playwright.config.ts 在 CI 時 testIgnore cross-browser，
+  # 這裡跑 e2e/ 下其餘全部。
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -229,13 +247,7 @@ jobs:
           NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
-        run: >-
-          npx playwright test --project=chromium
-          e2e/security-headers.spec.ts e2e/privacy.spec.ts
-          e2e/auth.spec.ts e2e/viewer-auth.spec.ts
-          e2e/viewer-footprint.spec.ts e2e/viewer-stats.spec.ts
-          e2e/display-preferences.spec.ts
-          e2e/dashboard-navigation.spec.ts e2e/dashboard-charts.spec.ts
+        run: npx playwright test --project=chromium
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -289,12 +301,52 @@ jobs:
       # shell 邏輯用假 curl 測結論組合，沒過同樣不部署。
       - name: Test deploy changes detection
         run: sh deploy/vps/__tests__/ci_deploy_changes.test.sh
+      # 第 6 輪審查 WY：release tar 清單（Deploy 與 docker-build 共用）
+      - name: Test release tar
+        run: sh deploy/vps/__tests__/release_tar.test.sh
+
+  # 第 6 輪審查 WY：CI 以前從未建置 Docker 映像，Dockerfile 壞（或
+  # dependabot 的 base image PR）要到 VPS 部署才發現。用與 Deploy 完全
+  # 相同的 release tar 解開建置（直接 docker build . 會假綠：VPS 只收到
+  # tar 清單內的檔案），不推送、不用 cache（乾淨 build 才抓得到 base
+  # image/apt/npm 的問題），並在映像內跑 smoke test 驗 prune 後相依。
+  # 每次都跑且納入 deploy needs：paths filter 讓 job 被 skip 時 deploy
+  # 也會被 skip（needs skipped 時預設 if success() 不成立）。
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image from release tar
+        run: |
+          sh deploy/vps/release_tar.sh > "$RUNNER_TEMP/release.tar"
+          mkdir "$RUNNER_TEMP/release"
+          tar -xf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          # --pull 拿最新 node:22（與 VPS build 行為一致）；失敗重跑一次
+          # 比照 frontend next build，第二次沿用已完成的 layer，
+          # 真的建置錯誤第二次仍會紅。
+          docker build --pull -t twitch-ci . || docker build --pull -t twitch-ci .
+      # smoke 不重跑：假 env 只為通過 env.ts 驗證，--network none 連不到
+      # 任何 DB；腳本由 stdin 餵入，不進映像。見 deploy/vps/image_smoke.cjs。
+      - name: Image smoke test
+        run: |
+          docker run --rm -i --network none \
+            -e DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/ci \
+            -e FRONTEND_URL=https://ci.example.invalid \
+            -e TWITCH_CLIENT_ID=ci \
+            -e TWITCH_CLIENT_SECRET=ci-secret \
+            -e APP_JWT_SECRET=ci-jwt-secret-at-least-32-characters \
+            -e VIEWER_TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            twitch-ci node - < deploy/vps/image_smoke.cjs
 
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     # 第 6 輪審查 UT：部署守衛（latest-main、deploy_entry）的 shell 測試沒過就不部署，
     # 否則改壞守衛的提交仍會用壞守衛上線、重跑舊 run 可能靜默降版。
-    needs: [backend, deploy-scripts, audit]
+    # 第 6 輪審查 WY：docker-build 也納入，映像建不起來或 smoke 失敗
+    # 就不送上 VPS（入口先 build 再換版，舊容器雖不受影響，但白佔部署鎖）。
+    needs: [backend, deploy-scripts, audit, docker-build]
     runs-on: ubuntu-latest
     # 第 6 輪審查 CM：VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
     # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
@@ -417,7 +469,6 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           echo "$VPS_HOST $VPS_HOST_KEY" > ~/.ssh/known_hosts
-          echo "$GITHUB_SHA" > REVISION
           # VD：印 repo 版入口 sha256 前 12 碼，與 VPS 部署 log 的入口 sha 比對，
           # 不一致表示入口腳本未人工重裝（CI 無法驗證 VPS 上那份）
           echo "repo 入口腳本 sha256:$(sha256sum deploy/vps/deploy_entry.sh | cut -c1-12)"
@@ -425,9 +476,9 @@ jobs:
           # deploy/vps/deploy_entry.sh），只能從 stdin 送 tar。第 6 輪審查 CA：入口只把 tar
           # 當建置來源解開，不執行其中任何腳本、不自我更新，所以不再送 deploy/vps/；
           # 修改 deploy_entry.sh 不會經由這裡生效，需人工到 VPS 重新安裝。
-          # backend/exports 是觀眾個資匯出檔，不送上去
-          git archive --format=tar --add-file=REVISION HEAD \
-              Dockerfile .dockerignore backend \
-              package.json package-lock.json frontend/package.json extension/package.json \
-              ':(exclude)backend/exports' \
-            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 ubuntu@"$VPS_HOST"
+          # release tar 清單唯一來源是 deploy/vps/release_tar.sh（與
+          # docker-build job 共用，含 REVISION 與 backend/exports 排除）。
+          # 先寫檔再 ssh：未指定 shell: 的 step 沒有 pipefail，
+          # 直接 pipe 會吞掉 tar 產生失敗、送出截斷的 tar。
+          sh deploy/vps/release_tar.sh > "$RUNNER_TEMP/release.tar"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 ubuntu@"$VPS_HOST" < "$RUNNER_TEMP/release.tar"
