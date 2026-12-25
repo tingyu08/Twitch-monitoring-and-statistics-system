@@ -3,13 +3,18 @@
  * （與 401 全掃分檔，限流額度分開）。涵蓋 callback 400/403、
  * client-error 400/413/415/429（413 由全域 error handler 產生，
  * 必須真 app）、stream-hourly 400、pref/opt-all 400、revenue
- * export 400 三分支（PDF 超限帶 suggestion，RevenueExportErrorResponse）。
+ * export 400 各分支（PDF 超限帶 suggestion、未知參數帶 details，
+ * ZO 改 Error/RevenueExportErrorResponse anyOf 兩形狀）。
  * YV 再加 settings/templates/games、revenue 五 GET、admin tokens
  * 新文件化 26 筆的真回應（403 用不帶 streamerId 的合法 token、
  * 404/502/504 在 service 邊界 spy，其餘 handler 真跑）。
  * ZD 再加 viewer 23、streamer/me 12、公開 streamer 7 共 42 筆
  * （viewer token 帶 viewerId 不帶 tokenVersion 不查 DB；404/503
  * 在 prisma/service 邊界 spy，轉換與組裝走真程式）。
+ * ZO 再加 strict 驗證新文件化 400 九筆（me videos/clips、templates
+ * DELETE、revenue sync、queues/failed、performance/monitoring
+ * reset、tokens 批次兩操作）真回應；未知參數在 handler/limiter
+ * 前被擋，不吃額度、不執行操作。
  * token 不帶 viewerId 時 requireAuth 不查 DB（auth.middleware），
  * 故不需 DB；Redis 三變數清空避免本機 .env 建 BullMQ 連線。
  */
@@ -23,6 +28,7 @@ import {
 } from "../../test-helpers/openapi-schema";
 import { signAccessToken } from "../utils/jwt.utils";
 
+process.env.ENABLE_MONITORING = "true"; // ZO：monitoring/reset 條件掛載，建構時讀
 process.env.REDIS_URL = "";
 process.env.REDIS_URI = "";
 process.env.REDIS_CONNECTION_STRING = "";
@@ -180,15 +186,13 @@ describe("+json body 不得繞過 strict 空物件 schema（ZC）", () => {
 // 第 6 輪審查 ZG：consent/pref/privacy 改狀態端點補 strict query——
 // 參數放錯到 query 以前靜默忽略照樣執行（opt-all?enabled=false 全同意、
 // delete-account?confirm=false 照排刪帳、cancel-deletion 原本連 body
-// 都不驗）。真 app 鎖定回 400 VALIDATION_ERROR 不進 handler；export/
-// delete-account/cancel-deletion/privacy-messages/privacy-settings 的
-// 400 未文件化（交接 ZD），改以 Error schema 驗真回應形狀，不用
-// expectResponseMatchesSchema（無文件化 400 會 throw）。handler 自己
-// 也會回 400 BAD_REQUEST，故必須斷言 code。
+// 都不驗）。真 app 鎖定回 400 VALIDATION_ERROR 不進 handler（400 已
+// 於 ZD 文件化，ZO 改回 expectResponseMatchesSchema 驗真回應）。
+// handler 自己也會回 400 BAD_REQUEST，故必須斷言 code。
 describe("誤用 query 不得靜默忽略（ZG）", () => {
-  const expectValidationError = (body: unknown) => {
+  const expectValidationError = (method: string, pathName: string, body: unknown) => {
     expect(body).toMatchObject({ code: "VALIDATION_ERROR" });
-    expect(validateAgainstSchema(doc, { $ref: "#/components/schemas/Error" }, body)).toEqual([]);
+    expectResponseMatchesSchema(doc, method, pathName, 400, body);
   };
 
   it("opt-all?enabled=false 回 400，不全同意", async () => {
@@ -206,7 +210,7 @@ describe("誤用 query 不得靜默忽略（ZG）", () => {
       .set("Cookie", streamerCookie)
       .send({ consented: true });
     expect(res.status).toBe(400);
-    expectValidationError(res.body);
+    expectValidationError("post", "/api/viewer/consent", res.body);
   });
 
   it("pref/status?collectChatMessages=false 配合法 body 回 400，不假撤回", async () => {
@@ -225,20 +229,32 @@ describe("誤用 query 不得靜默忽略（ZG）", () => {
       .set("Cookie", streamerCookie)
       .send({ pauseCollection: true });
     expect(res.status).toBe(400);
-    expectValidationError(res.body);
+    expectValidationError("put", "/api/viewer/privacy/settings", res.body);
   });
 
   it.each([
-    ["/api/viewer/privacy/export?format=pdf", undefined],
-    ["/api/viewer/privacy/delete-account?confirm=false", undefined],
-    ["/api/viewer/privacy/cancel-deletion?confirm=false", undefined],
-    ["/api/viewer/privacy/cancel-deletion", { confirm: false }],
-  ])("POST %s 回 400 VALIDATION_ERROR，不進 handler", async (url, body) => {
+    ["/api/viewer/privacy/export?format=pdf", "/api/viewer/privacy/export", undefined],
+    [
+      "/api/viewer/privacy/delete-account?confirm=false",
+      "/api/viewer/privacy/delete-account",
+      undefined,
+    ],
+    [
+      "/api/viewer/privacy/cancel-deletion?confirm=false",
+      "/api/viewer/privacy/cancel-deletion",
+      undefined,
+    ],
+    [
+      "/api/viewer/privacy/cancel-deletion",
+      "/api/viewer/privacy/cancel-deletion",
+      { confirm: false },
+    ],
+  ])("POST %s 回 400 VALIDATION_ERROR，不進 handler", async (url, pathName, body) => {
     let req = request(app).post(url).set("Cookie", streamerCookie);
     if (body) req = req.send(body);
     const res = await req;
     expect(res.status).toBe(400);
-    expectValidationError(res.body);
+    expectValidationError("post", pathName, res.body);
   });
 
   it.each([
@@ -253,7 +269,7 @@ describe("誤用 query 不得靜默忽略（ZG）", () => {
       if (body) req = req.send(body);
       const res = await req;
       expect(res.status).toBe(400);
-      expectValidationError(res.body);
+      expectValidationError("delete", "/api/viewer/privacy/messages/{channelId}", res.body);
     }
   );
 
@@ -267,7 +283,7 @@ describe("誤用 query 不得靜默忽略（ZG）", () => {
   });
 });
 
-describe("revenue export 400 三分支符合 RevenueExportErrorResponse（YJ）", () => {
+describe("revenue export 400 各分支符合 anyOf 兩形狀（YJ/ZO）", () => {
   it.each([
     ["format=xml", false],
     ["format=csv&days=9999", false],
@@ -280,6 +296,42 @@ describe("revenue export 400 三分支符合 RevenueExportErrorResponse（YJ）"
     expect(res.body.code).toBe("BAD_REQUEST");
     expect("suggestion" in res.body).toBe(hasSuggestion);
     expectResponseMatchesSchema(doc, "get", "/api/streamer/revenue/export", 400, res.body);
+  });
+
+  // ZO：strict query 未知參數回 VALIDATION_ERROR 帶 details，
+  // 舊 RevenueExportErrorResponse 單形狀容不下 details，改 anyOf。
+  it("export?fromat=pdf 未知參數回 400 VALIDATION_ERROR 帶 details", async () => {
+    const res = await request(app)
+      .get("/api/streamer/revenue/export?fromat=pdf")
+      .set("Cookie", streamerCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expect(Array.isArray(res.body.details)).toBe(true);
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/revenue/export", 400, res.body);
+  });
+
+  it("變異自測：anyOf 兩形狀皆過，suggestion+details 同帶與缺 code 都紅（ZO）", () => {
+    const schema = responseSchema(doc, "get", "/api/streamer/revenue/export", 400);
+    expect(
+      validateAgainstSchema(doc, schema, { error: "x", code: "BAD_REQUEST", suggestion: "y" })
+    ).toEqual([]);
+    expect(
+      validateAgainstSchema(doc, schema, {
+        error: "x",
+        code: "VALIDATION_ERROR",
+        details: [{ path: "", message: "Unrecognized key" }],
+      })
+    ).toEqual([]);
+    expect(validateAgainstSchema(doc, schema, { error: "x", code: "BAD_REQUEST" })).toEqual([]);
+    expect(
+      validateAgainstSchema(doc, schema, {
+        error: "x",
+        code: "BAD_REQUEST",
+        suggestion: "y",
+        details: [],
+      }).length
+    ).toBeGreaterThan(0);
+    expect(validateAgainstSchema(doc, schema, { error: "x" }).length).toBeGreaterThan(0);
   });
 });
 
@@ -913,4 +965,86 @@ describe("公開 streamer 錯誤回應符合 openapi schema（ZD）", () => {
     expect(res.body.code).toBe("CHANNEL_NOT_FOUND");
     expectResponseMatchesSchema(doc, "get", pathName, 404, res.body);
   });
+});
+
+// ZO：strict 驗證新文件化 400 九筆真回應（admin 白名單 cookie；
+// monitoring/reset 靠檔首 ENABLE_MONITORING 掛載）。
+describe("ZO 新文件化 400 真回應符合 openapi schema", () => {
+  const originalAllowlist = process.env.ADMIN_TWITCH_USER_IDS;
+  const adminCookie = `auth_token=${signAccessToken({
+    streamerId: "streamer-1",
+    twitchUserId: "999",
+    displayName: "Admin",
+    role: "streamer",
+  })}`;
+
+  beforeEach(() => {
+    process.env.ADMIN_TWITCH_USER_IDS = "999";
+  });
+
+  afterEach(() => {
+    if (originalAllowlist === undefined) {
+      delete process.env.ADMIN_TWITCH_USER_IDS;
+    } else {
+      process.env.ADMIN_TWITCH_USER_IDS = originalAllowlist;
+    }
+  });
+
+  it.each([
+    ["get", "/api/streamer/me/videos?limt=5", "/api/streamer/me/videos", streamerCookie, undefined],
+    ["get", "/api/streamer/me/clips?limt=5", "/api/streamer/me/clips", streamerCookie, undefined],
+    [
+      "delete",
+      "/api/streamer/templates/tpl-1?confirm=false",
+      "/api/streamer/templates/{id}",
+      streamerCookie,
+      undefined,
+    ],
+    [
+      "post",
+      "/api/streamer/revenue/sync?dryRun=true",
+      "/api/streamer/revenue/sync",
+      streamerCookie,
+      undefined,
+    ],
+    [
+      "get",
+      "/api/admin/performance/queues/failed?limt=5",
+      "/api/admin/performance/queues/failed",
+      adminCookie,
+      undefined,
+    ],
+    [
+      "post",
+      "/api/admin/performance/reset?dryRun=true",
+      "/api/admin/performance/reset",
+      adminCookie,
+      undefined,
+    ],
+    [
+      "post",
+      "/api/admin/tokens/validate-all?dryRun=true",
+      "/api/admin/tokens/validate-all",
+      adminCookie,
+      undefined,
+    ],
+    [
+      "post",
+      "/api/admin/tokens/recover-invalid",
+      "/api/admin/tokens/recover-invalid",
+      adminCookie,
+      { dryRun: true },
+    ],
+    ["post", "/api/monitoring/reset?dryRun=true", "/api/monitoring/reset", adminCookie, undefined],
+  ] as const)(
+    "%s %s 未知參數回 400 VALIDATION_ERROR",
+    async (method, url, pathName, cookie, body) => {
+      let req = request(app)[method](url).set("Cookie", cookie);
+      if (body) req = req.send(body);
+      const res = await req;
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_ERROR");
+      expectResponseMatchesSchema(doc, method, pathName, 400, res.body);
+    }
+  );
 });

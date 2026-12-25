@@ -188,9 +188,11 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
 // 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
 // YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
-// （178 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504），形狀非 Error 的 6 處 inline
+// （187 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504、ZO 新增
+// strict 驗證 400 九筆），形狀非單一 Error 的 6 處 inline
 // 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，400 已
-// 於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest）。稽核邏輯在 test-helpers/openapi-error-audit.ts
+// 於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest；revenue export
+// 400 為 Error/RevenueExportErrorResponse anyOf 兩形狀，ZO）。稽核邏輯在 test-helpers/openapi-error-audit.ts
 // （純函式，下方合成文件變異測試鎖其本身不假綠）；本檔另鎖真文件
 // 數量下限與 YE+YV 非 401 清單不被刪。
 const INLINE_EXCEPTIONS = {
@@ -207,8 +209,13 @@ const INLINE_EXCEPTIONS = {
       { $ref: "#/components/schemas/AdminErrorResponse" },
     ],
   },
+  // ZO：未知參數 VALIDATION_ERROR 帶 details 走 Error，PDF 超限
+  // suggestion 走 RevenueExportErrorResponse，anyOf 兩形狀。
   "get /api/streamer/revenue/export 400": {
-    $ref: "#/components/schemas/RevenueExportErrorResponse",
+    anyOf: [
+      { $ref: "#/components/schemas/Error" },
+      { $ref: "#/components/schemas/RevenueExportErrorResponse" },
+    ],
   },
   // YV/ZI：token 管理 404 僅 AdminErrorResponse（400 為驗證層
   // Error 形狀，走共用 BadRequest，不再 inline）。
@@ -226,15 +233,15 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
     expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
     const entries = listErrorResponses(doc);
-    expect(entries.length).toBeGreaterThanOrEqual(184);
+    expect(entries.length).toBeGreaterThanOrEqual(193);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(178);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(187);
     expect(Object.keys(doc.responses).sort()).toEqual(
       Object.values(ERROR_RESPONSE_COMPONENTS).sort()
     );
   });
 
-  it("YE+YV+ZD+ZM handler 專屬非 401 狀態碼清單只增不減（111 個全受刪除保護）", () => {
+  it("YE+YV+ZD+ZM+ZO handler 專屬非 401 狀態碼清單只增不減（120 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -352,12 +359,105 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/{streamerId}/viewer-trends 400",
       "get /api/streamer/{streamerId}/viewer-trends 404",
       "get /api/streamer/{streamerId}/summary 400",
+      // ZO 補齊 strict 驗證 400 九筆（ZK 交接）
+      "get /api/streamer/me/videos 400",
+      "get /api/streamer/me/clips 400",
+      "delete /api/streamer/templates/{id} 400",
+      "post /api/streamer/revenue/sync 400",
+      "get /api/admin/performance/queues/failed 400",
+      "post /api/admin/performance/reset 400",
+      "post /api/admin/tokens/validate-all 400",
+      "post /api/admin/tokens/recover-invalid 400",
+      "post /api/monitoring/reset 400",
     ];
-    expect(required).toHaveLength(111);
+    expect(required).toHaveLength(120);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");
       expect(responseSchema(doc, method, pathName, Number(status))).toBeTruthy();
+    }
+  });
+
+  // ZO：strict query/body 操作的「錯誤回應：」段必須明說未知/任何參數
+  // 回 VALIDATION_ERROR。auditDescriptionSegment 只比對狀態碼數字，
+  // 刪掉 VALIDATION_ERROR 或未知參數措辭照樣綠，故另鎖文字；刻意
+  // 豁免 strict 者（listen-channels/heartbeat/client-error/exchange
+  // 非 strict、公開 videos/clips、只驗 params 的讀取端點）反向斷言
+  // 不得宣稱未知參數會被擋。
+  it("strict 操作 400 說明含 VALIDATION_ERROR 與未知/任何參數，豁免者不宣稱（ZO）", () => {
+    const segmentOf = (method: string, pathName: string): string => {
+      const op = doc.paths[pathName]?.[method] as Record<string, unknown> | undefined;
+      const description = typeof op?.description === "string" ? op.description : "";
+      const at = description.lastIndexOf("錯誤回應：");
+      return at >= 0 ? description.slice(at) : "";
+    };
+    const strictOps: Array<[string, string]> = [
+      ["post", "/api/viewer/consent"],
+      ["get", "/api/viewer/stats/{channelId}"],
+      ["get", "/api/viewer/channel-detail/{channelId}"],
+      ["get", "/api/viewer/{viewerId}/channels/{channelId}/message-stats"],
+      ["post", "/api/viewer/dashboard-layout"],
+      ["delete", "/api/viewer/dashboard-layout/{channelId}"],
+      ["patch", "/api/viewer/pref/status"],
+      ["post", "/api/viewer/pref/opt-all"],
+      ["put", "/api/viewer/privacy/settings"],
+      ["delete", "/api/viewer/privacy/messages"],
+      ["delete", "/api/viewer/privacy/messages/{channelId}"],
+      ["post", "/api/viewer/privacy/export"],
+      ["post", "/api/viewer/privacy/delete-account"],
+      ["post", "/api/viewer/privacy/cancel-deletion"],
+      ["get", "/api/streamer/me/summary"],
+      ["get", "/api/streamer/me/time-series"],
+      ["get", "/api/streamer/me/heatmap"],
+      ["get", "/api/streamer/me/subscription-trend"],
+      ["get", "/api/streamer/me/game-stats"],
+      ["get", "/api/streamer/me/videos"],
+      ["get", "/api/streamer/me/clips"],
+      ["post", "/api/streamer/settings"],
+      ["post", "/api/streamer/templates"],
+      ["put", "/api/streamer/templates/{id}"],
+      ["delete", "/api/streamer/templates/{id}"],
+      ["get", "/api/streamer/games/search"],
+      ["get", "/api/streamer/revenue/subscriptions"],
+      ["get", "/api/streamer/revenue/bits"],
+      ["get", "/api/streamer/revenue/top-supporters"],
+      ["get", "/api/streamer/revenue/export"],
+      ["post", "/api/streamer/revenue/sync"],
+      ["get", "/api/streamer/{streamerId}/game-stats"],
+      ["get", "/api/streamer/{streamerId}/viewer-trends"],
+      ["get", "/api/streamer/{streamerId}/stream-hourly"],
+      ["get", "/api/streamer/{streamerId}/summary"],
+      ["get", "/api/admin/performance/queues/failed"],
+      ["post", "/api/admin/performance/reset"],
+      ["post", "/api/admin/tokens/validate-all"],
+      ["post", "/api/admin/tokens/recover-invalid"],
+      ["post", "/api/admin/tokens/{tokenId}/validate"],
+      ["patch", "/api/admin/tokens/{tokenId}/status"],
+      ["post", "/api/monitoring/reset"],
+    ];
+    expect(strictOps).toHaveLength(42);
+    for (const [method, pathName] of strictOps) {
+      const segment = segmentOf(method, pathName);
+      expect(segment).toContain("400");
+      expect(segment).toContain("VALIDATION_ERROR");
+      expect(segment.includes("未知") || segment.includes("任何")).toBe(true);
+    }
+    const exemptOps: Array<[string, string]> = [
+      ["post", "/api/viewer/listen-channels"],
+      ["post", "/api/extension/heartbeat"],
+      ["post", "/api/client-error"],
+      ["post", "/auth/twitch/exchange"],
+      ["get", "/api/streamer/{streamerId}/videos"],
+      ["get", "/api/streamer/{streamerId}/clips"],
+      ["get", "/api/viewer/dashboard-layout/{channelId}"],
+      ["get", "/api/viewer/privacy/export/{jobId}"],
+      ["get", "/api/viewer/privacy/export/{jobId}/download"],
+      ["get", "/api/viewer/{viewerId}/channels/{channelId}/lifetime-stats"],
+    ];
+    for (const [method, pathName] of exemptOps) {
+      const segment = segmentOf(method, pathName);
+      expect(segment).not.toContain("未知");
+      expect(segment).not.toContain("任何 query");
     }
   });
 

@@ -176,7 +176,7 @@ export interface paths {
         put?: never;
         /**
          * 記錄用戶同意
-         * @description 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法（VALIDATION_ERROR）或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
+         * @description 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
          */
         post: {
             parameters: {
@@ -272,7 +272,7 @@ export interface paths {
          *     - 使用 `days` 參數查詢過去 N 天的資料
          *     - 或使用 `startDate` + `endDate` 指定精確日期範圍
          *     - 兩種方式二選一，若同時提供則優先使用 startDate/endDate
-         *     錯誤回應：400 channelId 或日期參數不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND，故 200 的 channel 非 null）
+         *     錯誤回應：400 channelId 或日期參數不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND，故 200 的 channel 非 null）
          */
         get: {
             parameters: {
@@ -450,7 +450,7 @@ export interface paths {
         };
         /**
          * 觀眾對單一頻道的詳細統計
-         * @description 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
+         * @description 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -504,7 +504,7 @@ export interface paths {
         };
         /**
          * 訊息統計（限本人）
-         * @description 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -653,7 +653,7 @@ export interface paths {
         put?: never;
         /**
          * 儲存儀表板版面
-         * @description 錯誤回應：400 channelId 或 layout 欄位不合法（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 或 layout 欄位不合法、任何 query 參數或頂層未知 body 欄位（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
          */
         post: {
             parameters: {
@@ -731,7 +731,7 @@ export interface paths {
         post?: never;
         /**
          * 刪除頻道儀表板版面
-         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）、非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）
          */
         delete: {
             parameters: {
@@ -798,7 +798,7 @@ export interface paths {
         head?: never;
         /**
          * 更新收集偏好（collect* 欄位，至少一個；暫停收集走 PUT /api/viewer/privacy/settings）
-         * @description 錯誤回應：400 未知欄位或未提供任何欄位（VALIDATION_ERROR）
+         * @description 錯誤回應：400 任何 query 參數、未知 body 欄位或未提供任何欄位（VALIDATION_ERROR）
          */
         patch: {
             parameters: {
@@ -849,8 +849,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 body 欄位）
-         * @description 錯誤回應：400 帶有 body 欄位（VALIDATION_ERROR）
+         * 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 query/body 欄位）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）
          */
         post: {
             parameters: {
@@ -911,7 +911,7 @@ export interface paths {
         };
         /**
          * 更新隱私設定
-         * @description 錯誤回應：400 pauseCollection 缺少或型別不合法、或帶未知欄位（VALIDATION_ERROR）
+         * @description 錯誤回應：400 pauseCollection 缺少或型別不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）
          */
         put: {
             parameters: {
@@ -1075,7 +1075,7 @@ export interface paths {
         post?: never;
         /**
          * 清除單一頻道訊息資料
-         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）、非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）
          */
         delete: {
             parameters: {
@@ -1117,7 +1117,7 @@ export interface paths {
         put?: never;
         /**
          * 申請資料匯出
-         * @description 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
          */
         post: {
             parameters: {
@@ -1254,7 +1254,7 @@ export interface paths {
         put?: never;
         /**
          * 申請刪除帳號
-         * @description 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
          */
         post: {
             parameters: {
@@ -1299,7 +1299,7 @@ export interface paths {
         put?: never;
         /**
          * 取消刪帳申請
-         * @description 錯誤回應：400 找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
          */
         post: {
             parameters: {
@@ -1338,7 +1338,7 @@ export interface paths {
         };
         /**
          * 實況主統計總覽
-         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1383,7 +1383,7 @@ export interface paths {
         };
         /**
          * 觀眾時間序列
-         * @description 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）；403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1430,7 +1430,7 @@ export interface paths {
         };
         /**
          * 直播熱力圖
-         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1475,7 +1475,7 @@ export interface paths {
         };
         /**
          * 訂閱趨勢
-         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1520,7 +1520,7 @@ export interface paths {
         };
         /**
          * 遊戲分布統計
-         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1565,7 +1565,7 @@ export interface paths {
         };
         /**
          * 自己的影片列表
-         * @description 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1590,6 +1590,7 @@ export interface paths {
                         "application/json": components["schemas"]["VideoResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -1611,7 +1612,7 @@ export interface paths {
         };
         /**
          * 自己的剪輯列表
-         * @description 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+         * @description 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
@@ -1636,6 +1637,7 @@ export interface paths {
                         "application/json": components["schemas"]["ClipResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
             };
@@ -1685,7 +1687,7 @@ export interface paths {
         put?: never;
         /**
          * 更新頻道設定
-         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+         * @description 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
          */
         post: {
             parameters: {
@@ -1756,7 +1758,7 @@ export interface paths {
         put?: never;
         /**
          * 建立範本
-         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
+         * @description 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
          */
         post: {
             parameters: {
@@ -1801,7 +1803,7 @@ export interface paths {
         get?: never;
         /**
          * 更新範本
-         * @description 錯誤回應：400 body 不合法（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+         * @description 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
          */
         put: {
             parameters: {
@@ -1836,7 +1838,7 @@ export interface paths {
         post?: never;
         /**
          * 刪除範本
-         * @description 錯誤回應：403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
          */
         delete: {
             parameters: {
@@ -1858,6 +1860,7 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
@@ -1877,7 +1880,7 @@ export interface paths {
         };
         /**
          * 搜尋遊戲分類（只需登入）
-         * @description 錯誤回應：400 q 過長（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
+         * @description 錯誤回應：400 q 過長或未知/重複 query 參數（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
          */
         get: {
             parameters: {
@@ -1964,7 +1967,7 @@ export interface paths {
         };
         /**
          * 訂閱營收
-         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -2010,7 +2013,7 @@ export interface paths {
         };
         /**
          * Bits 營收
-         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         * @description 錯誤回應：400 days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -2056,7 +2059,7 @@ export interface paths {
         };
         /**
          * 主要支持者
-         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -2102,7 +2105,7 @@ export interface paths {
         };
         /**
          * 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
-         * @description 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 匯出資料查詢逾時（QUERY_TIMEOUT，CSV/PDF 皆然）
+         * @description 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）、未知或重複 query 參數（VALIDATION_ERROR，帶 details）；403 非實況主（FORBIDDEN）；504 匯出資料查詢逾時（QUERY_TIMEOUT，CSV/PDF 皆然）
          */
         get: {
             parameters: {
@@ -2128,13 +2131,13 @@ export interface paths {
                         "application/pdf": string;
                     };
                 };
-                /** @description 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天，PDF 超限分支另帶 suggestion） */
+                /** @description 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天，PDF 超限分支另帶 suggestion），或未知/重複 query 參數（VALIDATION_ERROR，帶 details） */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevenueExportErrorResponse"];
+                        "application/json": components["schemas"]["Error"] | components["schemas"]["RevenueExportErrorResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -2161,7 +2164,7 @@ export interface paths {
         put?: never;
         /**
          * 同步營收資料
-         * @description 錯誤回應：403 非實況主（FORBIDDEN）、Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴（TWITCH_PERMISSION_DENIED）；504 同步逾時，可稍後重試（GATEWAY_TIMEOUT）；507 訂閱數超過上限（SUBSCRIPTION_LIMIT_EXCEEDED）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，驗證在限流前、不吃同步額度）；403 非實況主（FORBIDDEN）、Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴（TWITCH_PERMISSION_DENIED）；504 同步逾時，可稍後重試（GATEWAY_TIMEOUT）；507 訂閱數超過上限（SUBSCRIPTION_LIMIT_EXCEEDED）
          */
         post: {
             parameters: {
@@ -2181,6 +2184,7 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessMessageResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 504: components["responses"]["GatewayTimeout"];
@@ -2288,7 +2292,7 @@ export interface paths {
         };
         /**
          * 公開遊戲統計（參數實為 channelId）
-         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2334,7 +2338,7 @@ export interface paths {
         };
         /**
          * 公開觀眾趨勢（參數實為 channelId）
-         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2380,7 +2384,7 @@ export interface paths {
         };
         /**
          * 公開每小時直播統計（參數實為 channelId）
-         * @description 錯誤回應：400 channelId 格式不合法、或 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式不合法、sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2428,7 +2432,7 @@ export interface paths {
         };
         /**
          * 統計總覽（僅非 production）
-         * @description 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）
+         * @description 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）
          */
         get: {
             parameters: {
@@ -2920,10 +2924,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 失敗工作（管理員） */
+        /**
+         * 失敗工作（管理員）
+         * @description 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）
+         */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 每個佇列最多筆數；數值不合範圍不回 400（大於 100 取 100、負數取 1、小數捨去，0 或非數字用預設 20） */
+                    limit?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2939,6 +2949,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessDataResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -3005,7 +3016,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 重置效能統計（管理員；production 403） */
+        /**
+         * 重置效能統計（管理員；production 403）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，管理員帶參數先回 400、production 無參數才 403）；403 非管理員或 production 禁止重置（FORBIDDEN）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3024,6 +3038,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 /** @description 非管理員（Error 形狀）或 production 禁止重置（AdminErrorResponse 形狀） */
                 403: {
@@ -3162,7 +3177,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 驗證全部 token（管理員） */
+        /**
+         * 驗證全部 token（管理員）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，不執行批次真驗證）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3181,6 +3199,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -3199,7 +3218,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 復原失效 token（管理員） */
+        /**
+         * 復原失效 token（管理員）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，不執行批次真刷新）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3218,6 +3240,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -3238,7 +3261,7 @@ export interface paths {
         put?: never;
         /**
          * 驗證單一 token（管理員）
-         * @description 錯誤回應：400 tokenId 非 uuid（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         * @description 錯誤回應：400 tokenId 非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
          */
         post: {
             parameters: {
@@ -3294,7 +3317,7 @@ export interface paths {
         head?: never;
         /**
          * 更新 token 狀態（管理員）
-         * @description 錯誤回應：400 tokenId 非 uuid、status 不合法或 reason 過長（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         * @description 錯誤回應：400 tokenId 非 uuid、status 不合法、reason 過長、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
          */
         patch: {
             parameters: {
@@ -3528,7 +3551,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 監控舊路徑轉址：重置（管理員；307 保留 method，production 403 在目標端點） */
+        /**
+         * 監控舊路徑轉址：重置（管理員；307 保留 method，production 403 在目標端點）
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，轉址前先驗證、不帶參數才轉址）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3546,6 +3572,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -3645,7 +3672,7 @@ export interface components {
             /** @example BAD_REQUEST */
             code: string;
             /** @description 僅 PDF 超過天數上限分支帶（建議改用 CSV 或縮小範圍） */
-            suggestion?: string;
+            suggestion: string;
         };
         AuthMeResponse: {
             /** @example str_123 */

@@ -4,8 +4,9 @@
  * YE 後仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
  * content?: never，宣稱無 body 與實際不符）。YJ 根治：錯誤回應一律
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
- * 形狀非 Error 的明列特殊 inline（health 503、perf health 503、
- * reset 403、revenue export 400 的 suggestion；YV 再加 token 管理
+ * 形狀非單一 Error 的明列特殊 inline（health 503、perf health 503、
+ * reset 403、revenue export 400 的 Error/suggestion anyOf（ZO）；
+ * YV 再加 token 管理
  * 404 AdminErrorResponse（400 兩形狀 anyOf 已於 ZI 隨不可達 handler
  * 備援分支刪除而改 $ref BadRequest），inline 共 6 處，
  * 並補 BadGateway 502 元件供 games/search）。500 不建

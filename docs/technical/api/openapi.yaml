@@ -32,9 +32,9 @@ info:
     各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
     錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
     等，body 皆為 Error schema），專屬 code 與條件寫在各操作 description
-    的「錯誤回應：」段；形狀非 Error 者（health 503、效能 health 503、
-    reset 403、營收匯出 400 的 suggestion、token 管理 404）
-    才 inline 特殊 schema。
+    的「錯誤回應：」段；形狀非單一 Error 者（health 503、效能 health 503、
+    reset 403、營收匯出 400 的 Error/RevenueExportErrorResponse anyOf、
+    token 管理 404）才 inline 特殊 schema。
     未預期錯誤回 500（code 多為 `INTERNAL_ERROR`，不逐操作文件化；
     admin 與 health/detailed 另有欄位，故不建 InternalError 共用元件）。
   version: 0.3.0
@@ -147,7 +147,7 @@ paths:
       tags:
         - Viewer
       summary: 記錄用戶同意
-      description: 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法（VALIDATION_ERROR）或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
+      description: 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       requestBody:
@@ -216,7 +216,7 @@ paths:
         - 使用 `days` 參數查詢過去 N 天的資料
         - 或使用 `startDate` + `endDate` 指定精確日期範圍
         - 兩種方式二選一，若同時提供則優先使用 startDate/endDate
-        錯誤回應：400 channelId 或日期參數不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND，故 200 的 channel 非 null）
+        錯誤回應：400 channelId 或日期參數不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND，故 200 的 channel 非 null）
       security:
         - cookieAuth: []
       parameters:
@@ -343,7 +343,7 @@ paths:
     get:
       tags: [Viewer]
       summary: 觀眾對單一頻道的詳細統計
-      description: 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
+      description: 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -391,7 +391,7 @@ paths:
     get:
       tags: [Viewer]
       summary: 訊息統計（限本人）
-      description: 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -505,7 +505,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 儲存儀表板版面
-      description: 錯誤回應：400 channelId 或 layout 欄位不合法（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 或 layout 欄位不合法、任何 query 參數或頂層未知 body 欄位（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
       security:
         - cookieAuth: []
       requestBody:
@@ -514,6 +514,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [channelId, layout]
               properties:
                 channelId: { type: string, format: uuid }
@@ -564,7 +565,7 @@ paths:
     delete:
       tags: [Viewer]
       summary: 刪除頻道儀表板版面
-      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）、非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       parameters:
@@ -604,7 +605,7 @@ paths:
     patch:
       tags: [Viewer]
       summary: 更新收集偏好（collect* 欄位，至少一個；暫停收集走 PUT /api/viewer/privacy/settings）
-      description: 錯誤回應：400 未知欄位或未提供任何欄位（VALIDATION_ERROR）
+      description: 錯誤回應：400 任何 query 參數、未知 body 欄位或未提供任何欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       requestBody:
@@ -641,8 +642,8 @@ paths:
   /api/viewer/pref/opt-all:
     post:
       tags: [Viewer]
-      summary: 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 body 欄位）
-      description: 錯誤回應：400 帶有 body 欄位（VALIDATION_ERROR）
+      summary: 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 query/body 欄位）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       responses:
@@ -675,7 +676,7 @@ paths:
     put:
       tags: [Viewer]
       summary: 更新隱私設定
-      description: 錯誤回應：400 pauseCollection 缺少或型別不合法、或帶未知欄位（VALIDATION_ERROR）
+      description: 錯誤回應：400 pauseCollection 缺少或型別不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       requestBody:
@@ -755,7 +756,7 @@ paths:
     delete:
       tags: [Viewer]
       summary: 清除單一頻道訊息資料
-      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）、非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       parameters:
@@ -781,7 +782,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 申請資料匯出
-      description: 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
       security:
         - cookieAuth: []
       requestBody:
@@ -873,7 +874,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 申請刪除帳號
-      description: 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
       security:
         - cookieAuth: []
       requestBody:
@@ -900,7 +901,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 取消刪帳申請
-      description: 錯誤回應：400 找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
       security:
         - cookieAuth: []
       responses:
@@ -919,7 +920,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 實況主統計總覽
-      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -946,7 +947,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 觀眾時間序列
-      description: 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）；403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -978,7 +979,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 直播熱力圖
-      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1005,7 +1006,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 訂閱趨勢
-      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1032,7 +1033,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 遊戲分布統計
-      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）、未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1061,7 +1062,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 自己的影片列表
-      description: 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1082,6 +1083,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VideoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1091,7 +1094,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 自己的剪輯列表
-      description: 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+      description: 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1112,6 +1115,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClipResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1140,7 +1145,7 @@ paths:
     post:
       tags: [Streamer]
       summary: 更新頻道設定
-      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+      description: 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
       security:
         - cookieAuth: []
       requestBody:
@@ -1186,7 +1191,7 @@ paths:
     post:
       tags: [Streamer]
       summary: 建立範本
-      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
+      description: 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）、帳號已失效（STREAMER_NOT_ELIGIBLE）或範本達上限（TEMPLATE_LIMIT_REACHED）；403 非實況主（FORBIDDEN）
       security:
         - cookieAuth: []
       requestBody:
@@ -1213,7 +1218,7 @@ paths:
     put:
       tags: [Streamer]
       summary: 更新範本
-      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+      description: 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -1246,7 +1251,7 @@ paths:
     delete:
       tags: [Streamer]
       summary: 刪除範本
-      description: 錯誤回應：403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；404 範本不存在或無權限（TEMPLATE_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -1262,6 +1267,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1273,7 +1280,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 搜尋遊戲分類（只需登入）
-      description: 錯誤回應：400 q 過長（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
+      description: 錯誤回應：400 q 過長或未知/重複 query 參數（VALIDATION_ERROR）；502 遊戲搜尋上游失敗（GAME_SEARCH_UNAVAILABLE）
       security:
         - cookieAuth: []
       parameters:
@@ -1323,7 +1330,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 訂閱營收
-      description: 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+      description: 錯誤回應：400 days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -1354,7 +1361,7 @@ paths:
     get:
       tags: [Streamer]
       summary: Bits 營收
-      description: 錯誤回應：400 days 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+      description: 錯誤回應：400 days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -1385,7 +1392,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 主要支持者
-      description: 錯誤回應：400 limit 不合法（BAD_REQUEST）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+      description: 錯誤回應：400 limit 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -1416,7 +1423,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 營收匯出（CSV/PDF，預設 CSV；PDF 上限 90 天）
-      description: 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）；403 非實況主（FORBIDDEN）；504 匯出資料查詢逾時（QUERY_TIMEOUT，CSV/PDF 皆然）
+      description: 錯誤回應：400 參數不合法（BAD_REQUEST，PDF 超限分支另帶 suggestion）、未知或重複 query 參數（VALIDATION_ERROR，帶 details）；403 非實況主（FORBIDDEN）；504 匯出資料查詢逾時（QUERY_TIMEOUT，CSV/PDF 皆然）
       security:
         - cookieAuth: []
       parameters:
@@ -1450,11 +1457,13 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天，PDF 超限分支另帶 suggestion）
+          description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天，PDF 超限分支另帶 suggestion），或未知/重複 query 參數（VALIDATION_ERROR，帶 details）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RevenueExportErrorResponse"
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/RevenueExportErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1466,7 +1475,7 @@ paths:
     post:
       tags: [Streamer]
       summary: 同步營收資料
-      description: 錯誤回應：403 非實況主（FORBIDDEN）、Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴（TWITCH_PERMISSION_DENIED）；504 同步逾時，可稍後重試（GATEWAY_TIMEOUT）；507 訂閱數超過上限（SUBSCRIPTION_LIMIT_EXCEEDED）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，驗證在限流前、不吃同步額度）；403 非實況主（FORBIDDEN）、Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴（TWITCH_PERMISSION_DENIED）；504 同步逾時，可稍後重試（GATEWAY_TIMEOUT）；507 訂閱數超過上限（SUBSCRIPTION_LIMIT_EXCEEDED）
       security:
         - cookieAuth: []
       responses:
@@ -1476,6 +1485,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1535,7 +1546,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開遊戲統計（參數實為 channelId）
-      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1565,7 +1576,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開觀眾趨勢（參數實為 channelId）
-      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1595,7 +1606,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開每小時直播統計（參數實為 channelId）
-      description: 錯誤回應：400 channelId 格式不合法、或 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式不合法、sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1632,7 +1643,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 統計總覽（僅非 production）
-      description: 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）
+      description: 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）
       parameters:
         - name: streamerId
           in: path
@@ -1878,8 +1889,15 @@ paths:
     get:
       tags: [Admin]
       summary: 失敗工作（管理員）
+      description: 錯誤回應：400 未知或重複 query 參數（VALIDATION_ERROR）
       security:
         - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: 每個佇列最多筆數；數值不合範圍不回 400（大於 100 取 100、負數取 1、小數捨去，0 或非數字用預設 20）
       responses:
         "200":
           description: 成功
@@ -1887,6 +1905,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -1918,6 +1938,7 @@ paths:
     post:
       tags: [Admin]
       summary: 重置效能統計（管理員；production 403）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，管理員帶參數先回 400、production 無參數才 403）；403 非管理員或 production 禁止重置（FORBIDDEN）
       security:
         - cookieAuth: []
       responses:
@@ -1927,6 +1948,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1990,6 +2013,7 @@ paths:
     post:
       tags: [Admin]
       summary: 驗證全部 token（管理員）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，不執行批次真驗證）
       security:
         - cookieAuth: []
       responses:
@@ -1999,6 +2023,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2006,6 +2032,7 @@ paths:
     post:
       tags: [Admin]
       summary: 復原失效 token（管理員）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，不執行批次真刷新）
       security:
         - cookieAuth: []
       responses:
@@ -2015,6 +2042,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2022,7 +2051,7 @@ paths:
     post:
       tags: [Admin]
       summary: 驗證單一 token（管理員）
-      description: 錯誤回應：400 tokenId 非 uuid（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+      description: 錯誤回應：400 tokenId 非 uuid 或帶任何 query/body 欄位（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -2054,7 +2083,7 @@ paths:
     patch:
       tags: [Admin]
       summary: 更新 token 狀態（管理員）
-      description: 錯誤回應：400 tokenId 非 uuid、status 不合法或 reason 過長（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+      description: 錯誤回應：400 tokenId 非 uuid、status 不合法、reason 過長、任何 query 參數或未知 body 欄位（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -2070,6 +2099,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [status]
               properties:
                 status: { type: string, enum: [active, expired, revoked, invalid] }
@@ -2176,6 +2206,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: 監控舊路徑轉址：重置（管理員；307 保留 method，production 403 在目標端點）
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR，轉址前先驗證、不帶參數才轉址）
       security:
         - cookieAuth: []
       responses:
@@ -2185,6 +2216,8 @@ paths:
             Location:
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2236,8 +2269,8 @@ components:
 
   # YJ：共用錯誤回應。錯誤回應一律 $ref 此處（body 皆 Error），
   # 專屬 code/條件寫 operation description 的「錯誤回應：」段；
-  # 形狀非 Error 的 6 處才 inline（health 503、效能 health 503、
-  # reset 403、營收匯出 400、token 管理 404 兩操作）。
+  # 形狀非單一 Error 的 6 處才 inline（health 503、效能 health 503、
+  # reset 403、營收匯出 400 anyOf、token 管理 404 兩操作）。
   # YV 補 BadGateway（502，games/search 上游失敗）。
   # 500 形狀不一致不建 InternalError。
   responses:
@@ -2375,12 +2408,15 @@ components:
         details:
           description: 選填的結構化補充（字串、陣列或物件；如驗證錯誤清單、sync 說明字串）
 
-    # YJ：營收匯出 400 攤平形狀。PDF 超過天數上限分支多 suggestion，
-    # 其餘分支純 {error, code}；不把 suggestion 加進 Error（其他端點
-    # 誤帶時要抓得到），也不用 allOf 繼承（嚴格 validator 會互斥）。
+    # YJ/ZO：營收匯出 400 兩形狀 anyOf。PDF 超過天數上限分支帶
+    # suggestion（本 schema，suggestion 必填使分支只代表該分支）；
+    # 其餘分支（BAD_REQUEST 純 {error, code}、未知參數
+    # VALIDATION_ERROR 帶 details）走 Error。不把 suggestion 加進
+    # Error（其他端點誤帶時要抓得到），也不用 allOf 繼承（嚴格
+    # validator 會互斥）；suggestion 與 details 同帶兩分支皆不符。
     RevenueExportErrorResponse:
       type: object
-      required: [error, code]
+      required: [error, code, suggestion]
       properties:
         error:
           type: string
@@ -3257,6 +3293,7 @@ components:
         language: { type: string }
     UpdateChannelSettingsRequest:
       type: object
+      additionalProperties: false
       minProperties: 1
       description: 至少一個欄位（Zod refine）；gameId 空字串代表清除分類
       properties:
@@ -3269,6 +3306,7 @@ components:
         language: { type: string, pattern: "^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$" }
     CreateTemplateRequest:
       type: object
+      additionalProperties: false
       required: [templateName, title]
       properties:
         templateName: { type: string, minLength: 1, maxLength: 80 }
@@ -3282,6 +3320,7 @@ components:
         language: { type: string, pattern: "^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$" }
     UpdateTemplateRequest:
       type: object
+      additionalProperties: false
       minProperties: 1
       description: 至少一個欄位（Zod refine）
       properties:
