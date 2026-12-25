@@ -27,12 +27,15 @@ const jestConfig = {
     "!src/**/__tests__/**",
     "!src/**/__mocks__/**",
   ],
-  // 第 6 輪審查 UJ：ratchet 門檻，只升不降。2026-12-25 本機實測
-  // statements 79.3 / branches 76.36 / functions 76.6 / lines 80.01，
-  // 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3。
+  // 第 6 輪審查 UJ/XO：ratchet 門檻，只升不降。2026-12-25 XO 批次
+  // 依 XL 合併後本機實測調升（基底 0174e9c0）：statements 84.05 /
+  // branches 81.43 / functions 80.32 / lines 85.02，
+  // 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3
+  // （與 backend/extension 同一公式；一次跳 4-5 點是補回先前欠調，
+  // 不分段，否則續容許同等幅度的無聲退步）。
   // 覆蓋率提升後請同步調高，不要為了讓 CI 變綠調低。
   coverageThreshold: {
-    global: { statements: 77, branches: 73, functions: 74, lines: 78 },
+    global: { statements: 82, branches: 78, functions: 78, lines: 83 },
   },
 };
 

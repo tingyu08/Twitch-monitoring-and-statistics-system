@@ -14,6 +14,8 @@ export default defineConfig({
     // 全域 statements 88.23 / branches 81.29 / functions 86.15 / lines 90.35；
     // background 86.92 / 80.45 / 83.33 / 88.59；content 93.47 / 84.48 / 100 / 97.59。
     // 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3。
+    // 2026-12-25 XO 批次複核：XL 合併後全域實測與上列完全相同，
+    // 現行全域與 glob 門檻已是公式值，不調升也不調低。
     // background/content 各只有一檔，單獨設門檻避免互相平均掉退步；
     // glob 內的檔案仍計入全域，glob 也不繼承全域門檻。
     // popup 的 App.tsx 沒有測試，不納入 include。
