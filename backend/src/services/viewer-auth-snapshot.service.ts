@@ -1,5 +1,6 @@
 import { prisma } from "../db/prisma";
 import { cacheManager } from "../utils/cache-manager";
+import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { CacheTags } from "../constants";
 import { readEnv } from "../config/env-schema";
 
@@ -88,10 +89,21 @@ export async function getViewerTokenVersion(viewerId: string): Promise<number | 
   const version = await cacheManager.getOrSetWithTags<number>(
     getViewerTokenVersionCacheKey(viewerId),
     async () => {
-      const viewer = await prisma.viewer.findUnique({
-        where: { id: viewerId },
-        select: { tokenVersion: true },
-      });
+      // ZW：逾時包在 factory 內（不可包在 getOrSetWithTags 外）——
+      // 本查詢在 requireAuth 路徑上（含 /api/health/detailed、
+      // /distributed 前置），舊版無逾時：DB 卡死時請求永不返回，
+      // 且 pending promise 黏住 cache key，DB 恢復後同一 viewer
+      // 仍合併到卡死的 fill。factory 內逾時使 fill reject、
+      // pending 被清除，下次呼叫重新查詢；requireAuth 既有 catch
+      // 回 503（OpenAPI info 已文件化的共通規則）。
+      const viewer = await withTimeout(
+        prisma.viewer.findUnique({
+          where: { id: viewerId },
+          select: { tokenVersion: true },
+        }),
+        API_TIMEOUT_MS.SHORT,
+        "getViewerTokenVersion timed out"
+      );
       return viewer?.tokenVersion ?? -1;
     },
     60,

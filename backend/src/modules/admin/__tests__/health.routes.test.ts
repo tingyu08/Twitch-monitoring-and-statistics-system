@@ -370,6 +370,57 @@ describe("health.routes", () => {
       expect(res.body.status).toBe("unhealthy");
     });
 
+    // ZW：detailed 重用 runDbCheck，未套用 migration 與公開
+    // /api/health（503）說法一致，不再顯示 database healthy
+    it("returns database unhealthy when migrations are pending (ZW)", async () => {
+      const guard = jest.requireMock("../../../utils/migration-guard") as {
+        getPendingMigrations: jest.Mock;
+      };
+      guard.getPendingMigrations.mockResolvedValueOnce(["20261221204600_x"]);
+      const res = await request(app).get("/api/health/detailed");
+      expect(res.status).toBe(200);
+      expect(res.body.components.database.status).toBe("unhealthy");
+      expect(res.body.status).toBe("unhealthy");
+      expect(JSON.stringify(res.body)).not.toContain("20261221204600");
+    });
+
+    // ZW：DB 查詢永不返回時 detailed 5 秒逾時回 unhealthy，不再卡死
+    it("returns database unhealthy when db check hangs (ZW)", async () => {
+      jest.useFakeTimers();
+      try {
+        (prisma.$queryRaw as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+        const layer = (
+          healthRoutes as unknown as {
+            stack: Array<{
+              route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+            }>;
+          }
+        ).stack.find((l) => l.route?.path === "/detailed");
+        // stack 最後一個才是 handler（前面是 requireAuth/requireAdmin/noCache）
+        const handler = layer?.route?.stack?.at(-1)?.handle as
+          ((req: Request, res: Response) => Promise<void>) | undefined;
+        const res = {
+          status: jest.fn().mockReturnThis(),
+          json: jest.fn().mockReturnThis(),
+        } as unknown as Response;
+
+        const pending = handler?.({} as Request, res);
+        await jest.advanceTimersByTimeAsync(5000);
+        await pending;
+
+        expect(res.json as jest.Mock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: "unhealthy",
+            components: expect.objectContaining({
+              database: { status: "unhealthy" },
+            }),
+          })
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("returns degraded when listener is degraded", async () => {
       (chatListenerManager.getHealthStatus as jest.Mock).mockReturnValue({ status: "degraded" });
       const res = await request(app).get("/api/health/detailed");
@@ -530,6 +581,45 @@ describe("health.routes", () => {
       expect(res.body.currentInstance.id).toBe("inst-1");
       expect(res.body.enabled).toBe(true);
       expect(res.body.channelLocks[0].channelId).toBe("chan1");
+    });
+
+    // ZW：查詢失敗/逾時回 500 明確呈現，不以空陣列假裝沒有
+    // 實例/鎖；不洩漏 DB 主機訊息；循序查詢第一支失敗不送第二支
+    it("returns 500 without leaking details when instance query fails (ZW)", async () => {
+      const { distributedCoordinator } = jest.requireMock(
+        "../../../services/distributed-coordinator"
+      ) as {
+        distributedCoordinator: {
+          getAllInstances: jest.Mock;
+          getChannelLocks: jest.Mock;
+        };
+      };
+      distributedCoordinator.getAllInstances.mockRejectedValueOnce(
+        new Error("connect db.internal:5432 secret")
+      );
+
+      const res = await request(app).get("/api/health/distributed");
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
+      expect(JSON.stringify(res.body)).not.toContain("db.internal");
+      expect(distributedCoordinator.getChannelLocks).not.toHaveBeenCalled();
+    });
+
+    it("returns 500 when channel lock query fails (ZW)", async () => {
+      const { distributedCoordinator } = jest.requireMock(
+        "../../../services/distributed-coordinator"
+      ) as {
+        distributedCoordinator: {
+          getChannelLocks: jest.Mock;
+        };
+      };
+      distributedCoordinator.getChannelLocks.mockRejectedValueOnce(
+        new Error("getChannelLocks timed out")
+      );
+
+      const res = await request(app).get("/api/health/distributed");
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
     });
   });
 });

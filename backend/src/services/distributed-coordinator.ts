@@ -221,53 +221,60 @@ export class DistributedListenerCoordinator {
 
   /**
    * 獲取所有實例資訊
+   *
+   * ZW：5 秒逾時且失敗 throw——舊版無逾時又 catch 回 []，
+   * 管理頁把「查詢失敗/卡死」顯示成「沒有任何實例」。
+   * 唯一呼叫端 /api/health/distributed 以 500 明確呈現失敗；
+   * 本方法不 log，避免與 handler 重複記錄同一錯誤。
+   * 列數有界（每實例一列、心跳清理過期列），SHORT 足夠。
    */
   public async getAllInstances(): Promise<InstanceInfo[]> {
-    try {
-      // P1 Fix: 只查詢需要的欄位
-      const instances = await prisma.listenerInstance.findMany({
+    // P1 Fix: 只查詢需要的欄位
+    const instances = await withTimeout(
+      prisma.listenerInstance.findMany({
         select: {
           instanceId: true,
           channelCount: true,
           lastHeartbeat: true,
         },
-      });
-      const now = new Date();
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "getAllInstances timed out"
+    );
+    const now = new Date();
 
-      return instances.map((inst) => ({
-        instanceId: inst.instanceId,
-        channelCount: inst.channelCount,
-        lastHeartbeat: inst.lastHeartbeat,
-        isHealthy: now.getTime() - inst.lastHeartbeat.getTime() < LOCK_TIMEOUT_MS,
-      }));
-    } catch {
-      return [];
-    }
+    return instances.map((inst) => ({
+      instanceId: inst.instanceId,
+      channelCount: inst.channelCount,
+      lastHeartbeat: inst.lastHeartbeat,
+      isHealthy: now.getTime() - inst.lastHeartbeat.getTime() < LOCK_TIMEOUT_MS,
+    }));
   }
 
   /**
-   * 獲取頻道鎖定資訊
+   * 獲取頻道鎖定資訊（ZW：逾時/失敗語意同 getAllInstances；
+   * 列數上限為每實例 MAX_CHANNELS_PER_INSTANCE 把鎖）
    */
   public async getChannelLocks(): Promise<ChannelLock[]> {
-    try {
-      // P1 Fix: 只查詢需要的欄位
-      const locks = await prisma.channelListenerLock.findMany({
+    // P1 Fix: 只查詢需要的欄位
+    const locks = await withTimeout(
+      prisma.channelListenerLock.findMany({
         select: {
           channelId: true,
           instanceId: true,
           lastHeartbeat: true,
           acquiredAt: true,
         },
-      });
-      return locks.map((lock) => ({
-        channelId: lock.channelId,
-        instanceId: lock.instanceId,
-        lastHeartbeat: lock.lastHeartbeat,
-        acquiredAt: lock.acquiredAt,
-      }));
-    } catch {
-      return [];
-    }
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "getChannelLocks timed out"
+    );
+    return locks.map((lock) => ({
+      channelId: lock.channelId,
+      instanceId: lock.instanceId,
+      lastHeartbeat: lock.lastHeartbeat,
+      acquiredAt: lock.acquiredAt,
+    }));
   }
 
   // ========== 私有方法 ==========

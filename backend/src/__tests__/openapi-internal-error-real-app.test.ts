@@ -252,6 +252,44 @@ describe("admin 12 操作 handler 500 envelope 符合 AdminInternalError（ZP）
     expect(typeof res.body.timestamp).toBe("string");
     expectResponseMatchesSchema(doc, "get", "/api/health/detailed", 500, res.body);
   });
+
+  // ZW：distributed 查詢失敗回已文件化的 InternalError 形狀
+  // （不再以空陣列假裝沒有實例/鎖）；成功形狀一併驗 schema
+  it("health/distributed 查詢失敗回 InternalError 形狀且符合 schema（ZW）", async () => {
+    const { distributedCoordinator } = loadModule<
+      typeof import("../services/distributed-coordinator")
+    >("../services/distributed-coordinator");
+    jest.spyOn(distributedCoordinator, "getAllInstances").mockRejectedValue(boom());
+    const res = await request(app).get("/api/health/distributed").set("Cookie", adminCookie);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
+    expectResponseMatchesSchema(doc, "get", "/api/health/distributed", 500, res.body);
+  });
+
+  it("health/distributed 成功回應符合 schema（ZW）", async () => {
+    const { distributedCoordinator } = loadModule<
+      typeof import("../services/distributed-coordinator")
+    >("../services/distributed-coordinator");
+    jest.spyOn(distributedCoordinator, "getAllInstances").mockResolvedValue([
+      {
+        instanceId: "inst-1",
+        channelCount: 1,
+        lastHeartbeat: new Date("2026-01-01T00:00:00Z"),
+        isHealthy: true,
+      },
+    ]);
+    jest.spyOn(distributedCoordinator, "getChannelLocks").mockResolvedValue([
+      {
+        channelId: "chan1",
+        instanceId: "inst-1",
+        lastHeartbeat: new Date("2026-01-01T00:00:30Z"),
+        acquiredAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    ]);
+    const res = await request(app).get("/api/health/distributed").set("Cookie", adminCookie);
+    expect(res.status).toBe(200);
+    expectResponseMatchesSchema(doc, "get", "/api/health/distributed", 200, res.body);
+  });
 });
 
 describe("其餘 handler 專屬 500 形狀符合 schema（ZP）", () => {

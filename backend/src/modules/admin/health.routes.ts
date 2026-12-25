@@ -19,6 +19,7 @@ import { getJobStatusSnapshot } from "../../utils/job-status";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 import { readEnv } from "../../config/env-schema";
 import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
+import { sendError } from "../../utils/error-response";
 
 const healthRoutes = Router();
 
@@ -179,11 +180,19 @@ healthRoutes.get(
   noCache,
   async (_req: Request, res: Response) => {
     try {
-      // 1. 資料庫檢查
+      // 1. 資料庫檢查。ZW：重用 runDbCheck（5 秒逾時＋
+      // single-flight）——舊版裸 SELECT 1 無逾時，DB 卡死時
+      // detailed 永不返回；且與公開 /api/health 對未套用
+      // migration 說法矛盾（公開回 503、detailed 顯示 healthy）。
+      // runDbCheck 不讀寫成功/失敗快取（快取只在 / handler），
+      // detailed 呼叫不污染公開探針的快取節奏。
       let dbStatus = "healthy";
       try {
-        await prisma.$queryRaw`SELECT 1`;
-      } catch {
+        await runDbCheck();
+      } catch (error) {
+        // ZW：補 log 分辨逾時/池滿/拒絕連線/pending migration，
+        // 舊版 catch 完全無聲
+        logger.warn("Health", "詳細健康檢查資料庫檢查失敗", error);
         dbStatus = "unhealthy";
       }
 
@@ -336,26 +345,37 @@ healthRoutes.get(
   requireAdmin,
   noCache,
   async (_req: Request, res: Response) => {
-    const instances = await distributedCoordinator.getAllInstances();
-    const locks = await distributedCoordinator.getChannelLocks();
-    const currentInstanceId = distributedCoordinator.getInstanceId();
-    const acquiredChannels = distributedCoordinator.getAcquiredChannels();
+    try {
+      // ZW：循序 await（非 Promise.all）——第一支逾時/失敗就
+      // 不送第二支，DB 全卡死時只放棄一條池連線（ZN「逾時跳過
+      // 其餘段避免占池」同一原則）；兩支各 5 秒逾時見 coordinator。
+      const instances = await distributedCoordinator.getAllInstances();
+      const locks = await distributedCoordinator.getChannelLocks();
+      const currentInstanceId = distributedCoordinator.getInstanceId();
+      const acquiredChannels = distributedCoordinator.getAcquiredChannels();
 
-    res.json({
-      enabled: readEnv("ENABLE_DISTRIBUTED_MODE"),
-      currentInstance: {
-        id: currentInstanceId,
-        acquiredChannels: acquiredChannels.length,
-        channels: acquiredChannels,
-      },
-      allInstances: instances,
-      channelLocks: locks.map((lock) => ({
-        channelId: lock.channelId,
-        instanceId: lock.instanceId,
-        acquiredAt: lock.acquiredAt,
-        lastHeartbeat: lock.lastHeartbeat,
-      })),
-    });
+      res.json({
+        enabled: readEnv("ENABLE_DISTRIBUTED_MODE"),
+        currentInstance: {
+          id: currentInstanceId,
+          acquiredChannels: acquiredChannels.length,
+          channels: acquiredChannels,
+        },
+        allInstances: instances,
+        channelLocks: locks.map((lock) => ({
+          channelId: lock.channelId,
+          instanceId: lock.instanceId,
+          acquiredAt: lock.acquiredAt,
+          lastHeartbeat: lock.lastHeartbeat,
+        })),
+      });
+    } catch (error) {
+      // ZW：查詢失敗/逾時明確回 500，不再以空陣列假裝沒有
+      // 實例/鎖；不回傳 error.message（可能帶 DB 主機，VU ERR-3
+      // 同一原則），細節只寫 log。形狀為已文件化的 InternalError。
+      logger.error("Health", "分散式狀態查詢失敗", error);
+      sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
+    }
   }
 );
 

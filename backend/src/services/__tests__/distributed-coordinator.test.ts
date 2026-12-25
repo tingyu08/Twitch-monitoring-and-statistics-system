@@ -288,13 +288,29 @@ describe("DistributedListenerCoordinator", () => {
       ]);
     });
 
-    it("returns empty array when getAllInstances fails", async () => {
+    // ZW：失敗 throw，不再回 [] 假裝沒有實例（管理頁 500 明確呈現）
+    it("throws when getAllInstances fails", async () => {
       const coordinator = new DistributedListenerCoordinator();
       mockedPrisma.listenerInstance.findMany.mockRejectedValueOnce(new Error("db failed"));
 
-      const result = await coordinator.getAllInstances();
+      await expect(coordinator.getAllInstances()).rejects.toThrow("db failed");
+    });
 
-      expect(result).toEqual([]);
+    it("getAllInstances 永不返回：5 秒逾時 throw（ZW）", async () => {
+      jest.useFakeTimers();
+      try {
+        const coordinator = new DistributedListenerCoordinator();
+        mockedPrisma.listenerInstance.findMany.mockImplementationOnce(
+          () => new Promise(() => undefined)
+        );
+
+        const pending = coordinator.getAllInstances();
+        const assertion = expect(pending).rejects.toThrow("getAllInstances timed out");
+        await jest.advanceTimersByTimeAsync(5_000);
+        await assertion;
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("returns channel lock details", async () => {
@@ -321,13 +337,29 @@ describe("DistributedListenerCoordinator", () => {
       ]);
     });
 
-    it("returns empty array when getChannelLocks fails", async () => {
+    // ZW：失敗 throw，不再回 [] 假裝沒有鎖
+    it("throws when getChannelLocks fails", async () => {
       const coordinator = new DistributedListenerCoordinator();
       mockedPrisma.channelListenerLock.findMany.mockRejectedValueOnce(new Error("db failed"));
 
-      const result = await coordinator.getChannelLocks();
+      await expect(coordinator.getChannelLocks()).rejects.toThrow("db failed");
+    });
 
-      expect(result).toEqual([]);
+    it("getChannelLocks 永不返回：5 秒逾時 throw（ZW）", async () => {
+      jest.useFakeTimers();
+      try {
+        const coordinator = new DistributedListenerCoordinator();
+        mockedPrisma.channelListenerLock.findMany.mockImplementationOnce(
+          () => new Promise(() => undefined)
+        );
+
+        const pending = coordinator.getChannelLocks();
+        const assertion = expect(pending).rejects.toThrow("getChannelLocks timed out");
+        await jest.advanceTimersByTimeAsync(5_000);
+        await assertion;
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
