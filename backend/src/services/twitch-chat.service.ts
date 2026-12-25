@@ -393,7 +393,11 @@ export class TwurpleChatService {
     if (this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      void this.initialize();
+      // XY：initialize 仍可能在內部 try 外拋錯（如 isTokenActive DB 錯誤），
+      // 補 catch 避免 unhandledRejection 只剩 log 無脈絡
+      void this.initialize().catch((err) =>
+        logger.error("Twurple Chat", "背景重試初始化失敗", err)
+      );
     }, delayMs);
     this.retryTimer.unref?.();
   }
@@ -456,33 +460,30 @@ export class TwurpleChatService {
 
     // 刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
     // 時只會靜默斷線、DB 狀態不更新。
-    authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
-      // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
-      if (this.currentTokenId !== tokenRecord.id) return;
-      // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
-      logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
-      // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
-      if (isAuthError(error)) {
-        await this.markTokenInvalid(tokenRecord.id);
-      }
-      // await 期間已換新 token/client 不可斷新連線
-      if (this.currentTokenId !== tokenRecord.id) return;
-      await this.disconnect();
-      this.scheduleRetry();
+    // XY：onRefreshFailure 期望 void callback，async 邏輯抽至
+    // handleRefreshFailure 並以 void + catch 接住（防禦性，內部多已吞錯）
+    authProvider.onRefreshFailure((_userId: string, error: Error) => {
+      void this.handleRefreshFailure(tokenRecord.id, error).catch((err) =>
+        logger.error("Twurple Chat", "Token 刷新失敗處理發生錯誤", err)
+      );
     });
 
     // 添加使用者的 Token（這是可能超時的步驟）
     // 包 15s 逾時，半開連線不卡 initializing
     // 與啟動流程約 300 秒；逾時訊息含 timeout 走既有退避重試。
+    // XY：expiresIn 為「剩餘秒數」，obtainmentTimestamp 必須配現在時刻，
+    // Twurple 以 obtainment+expiresIn 推到期；配 updatedAt 會提早
+    // (now-updatedAt) 到期、甚至誤判過期觸發立即 refresh（比照 helix）。
+    const now = Date.now();
     await withTimeout(
       authProvider.addUserForToken(
         {
           accessToken,
           refreshToken,
           expiresIn: tokenRecord.expiresAt
-            ? Math.floor((tokenRecord.expiresAt.getTime() - Date.now()) / 1000)
+            ? Math.floor((tokenRecord.expiresAt.getTime() - now) / 1000)
             : null,
-          obtainmentTimestamp: tokenRecord.updatedAt.getTime(),
+          obtainmentTimestamp: now,
         },
         ["chat"]
       ),
@@ -610,7 +611,8 @@ export class TwurpleChatService {
     client.onRaid(
       (channel: string, user: string, raidInfo: TwitchRaidInfo, msg: TwitchChatMessage | null) => {
         if (!isCurrent()) return;
-        this.handleRaid(channel, user, raidInfo, msg);
+        // XY：handleRaid 內部 try/catch 全包，fire-and-forget 加 void
+        void this.handleRaid(channel, user, raidInfo, msg);
       }
     );
 
@@ -657,6 +659,23 @@ export class TwurpleChatService {
         })();
       });
     }
+  }
+
+  // XY：onRefreshFailure 的 async 處理（原 inline async callback 抽出，
+  // 語意不變）。markTokenInvalid/disconnect 內部已吞錯，呼叫端 catch 僅防禦。
+  private async handleRefreshFailure(tokenId: string, error: Error): Promise<void> {
+    // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
+    if (this.currentTokenId !== tokenId) return;
+    // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+    logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
+    // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
+    if (isAuthError(error)) {
+      await this.markTokenInvalid(tokenId);
+    }
+    // await 期間已換新 token/client 不可斷新連線
+    if (this.currentTokenId !== tokenId) return;
+    await this.disconnect();
+    this.scheduleRetry();
   }
 
   /**
@@ -754,6 +773,10 @@ export class TwurpleChatService {
       await distributedCoordinator.releaseChannel(channelName);
       return true;
     }
+    // XY：取鎖 await 期間世代已變就中止，不可在新連線上送 JOIN
+    // （join 後才檢查的話，頻道若已被 stop 就沒人送 PART）。
+    // 不放鎖：新世代 rejoin 會沿用，disconnect 本來就不放鎖。
+    if (generation !== this.connectionGeneration) return false;
     return this.joinTrackedChannel(channelName, generation, distributed && !wasHeld);
   }
 
@@ -769,12 +792,17 @@ export class TwurpleChatService {
       if (generation !== this.connectionGeneration) return false; // 新世代接手
       // join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
       // 重新取不到就離開，避免無鎖監聽
-      if (
+      const needsReacquire =
         readEnv("ENABLE_DISTRIBUTED_MODE") &&
         this.channels.has(channelName) &&
-        !distributedCoordinator.isHeld(channelName) &&
-        !(await distributedCoordinator.tryAcquireChannel(channelName))
-      ) {
+        !distributedCoordinator.isHeld(channelName);
+      const reacquired =
+        needsReacquire && (await distributedCoordinator.tryAcquireChannel(channelName));
+      // XY：重新取鎖的 await 之後無條件複查世代。取鎖期間
+      // disconnect/重連（新世代已重新追蹤）時，舊流程不可刪新追蹤、
+      // 不可對新 client 送 PART、也不放鎖（新世代沿用）。
+      if (generation !== this.connectionGeneration) return false;
+      if (needsReacquire && !reacquired) {
         this.channels.delete(channelName);
         try {
           this.chatClient?.part(channelName);
@@ -790,8 +818,9 @@ export class TwurpleChatService {
         } catch {
           // PART 已同步送出，忽略
         }
-        // join 期間被 stop，本次新取得的鎖一併放掉
-        if (newlyLocked) {
+        // join 期間被 stop，本次新取得的鎖一併放掉；重新取鎖期間被
+        // stop 時 stop 看到未持有不會放鎖，reacquired 的鎖也要放（XY）
+        if (newlyLocked || reacquired) {
           await distributedCoordinator.releaseChannel(channelName);
         }
       }
@@ -957,7 +986,8 @@ export class TwurpleChatService {
       };
 
       // 2. 儲存訊息
-      viewerMessageRepository.saveMessage(channelName, parsedMessage);
+      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // 3. 檢測熱度 (Heat Check) - now async, fire and forget
       this.checkChatHeat(channelName, text).catch((err) =>
@@ -1071,7 +1101,8 @@ export class TwurpleChatService {
         twitchMessageId: msg?.id,
       };
 
-      viewerMessageRepository.saveMessage(channelName, parsedMessage);
+      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // 訂閱也算熱度 - now async, fire and forget
       this.checkChatHeat(channelName, "New Subscription!").catch((err) =>
@@ -1111,7 +1142,8 @@ export class TwurpleChatService {
         twitchMessageId: msg?.id,
       };
 
-      viewerMessageRepository.saveMessage(channelName, parsedMessage);
+      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // Gift sub 也算熱度 - now async, fire and forget
       this.checkChatHeat(channelName, "Gift Sub!").catch((err) =>
@@ -1149,7 +1181,8 @@ export class TwurpleChatService {
         twitchMessageId: msg?.id,
       };
 
-      viewerMessageRepository.saveMessage(channelName, parsedMessage);
+      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // Get channelId for room-based broadcasting
       const channelId = await this.getChannelId(channelName);

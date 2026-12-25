@@ -85,7 +85,9 @@ export interface ChatClientInterface {
   connect(): Promise<void>;
   join(channel: string): Promise<void>;
   part(channel: string): void;
-  quit(): Promise<void>;
+  // XY：Twurple ChatClient.quit() 實際回傳 void（@twurple/chat 型別），
+  // 原誤寫 Promise<void> 造成 floating-promise 假違規
+  quit(): void;
   onAction(
     handler: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void
   ): void;

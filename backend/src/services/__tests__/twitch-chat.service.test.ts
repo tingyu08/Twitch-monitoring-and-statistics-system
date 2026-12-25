@@ -505,6 +505,40 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(fakeChatClient.quit).toHaveBeenCalledTimes(1);
   });
 
+  // XY：expiresIn 為剩餘秒數，obtainmentTimestamp 須配現在時刻，
+  // 兩者推回的到期時間應與 expiresAt 一致（配 updatedAt 會提早到期）
+  it("pairs remaining-seconds expiresIn with current obtainmentTimestamp", async () => {
+    const service = new TwurpleChatService();
+    const provider = {
+      onRefresh: jest.fn(),
+      onRefreshFailure: jest.fn(),
+      addUserForToken: jest.fn().mockResolvedValue(undefined),
+    };
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => provider),
+    });
+    const expiresAt = new Date(Date.now() + 3600_000);
+    (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
+      id: "token-1",
+      accessToken: "a1",
+      refreshToken: "r1",
+      expiresAt,
+      updatedAt: new Date(Date.now() - 3 * 3600_000),
+      streamer: { displayName: "Owner", channels: [{ channelName: "owner_channel" }] },
+    });
+
+    await service.initialize();
+
+    const arg = provider.addUserForToken.mock.calls[0][0] as {
+      expiresIn: number;
+      obtainmentTimestamp: number;
+    };
+    expect(
+      Math.abs(arg.obtainmentTimestamp + arg.expiresIn * 1000 - expiresAt.getTime())
+    ).toBeLessThan(1000);
+    await service.disconnect();
+  });
+
   it("retries initialize on retryable timeout errors", async () => {
     const service = new TwurpleChatService();
     const initSpy = jest
@@ -1372,6 +1406,81 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       await service.disconnect();
     });
 
+    // XY：join 後重新取鎖的 await 期間世代改變（disconnect/重連，新世代
+    // 已重新追蹤），舊流程不可刪新追蹤、不可對新 client 送 PART
+    it("keeps channel and does not part when generation changes during post-join reacquire", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const part = jest.fn();
+      const service = makeService(join, part);
+      coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+        (service as any).connectionGeneration += 1;
+        return false;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).toHaveBeenCalledWith("abc");
+      expect((service as any).channels.has("abc")).toBe(true);
+      expect(part).not.toHaveBeenCalled();
+      // 舊世代 finally 不可清新世代的旗標
+      expect((service as any).reconnectInFlight).toBe(true);
+      await service.disconnect();
+    });
+
+    // XY：重新取鎖成功但期間世代已變，同樣不可 PART/放鎖（新世代沿用）
+    it("does not part or release when generation changes during successful post-join reacquire", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const part = jest.fn();
+      const service = makeService(join, part);
+      coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+        (service as any).connectionGeneration += 1;
+        return true;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect((service as any).channels.has("abc")).toBe(true);
+      expect(part).not.toHaveBeenCalled();
+      expect(coordinator.releaseChannel).not.toHaveBeenCalled();
+      await service.disconnect();
+    });
+
+    // XY：原本持有鎖、join 期間遺失、重新取鎖期間被 stop：
+    // stop 看到未持有不會放鎖，reacquired 的鎖須由本流程放掉
+    it("releases reacquired lock when channel stopped during post-join reacquire", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const part = jest.fn();
+      const service = makeService(join, part);
+      coordinator.isHeld.mockReturnValueOnce(true).mockReturnValue(false);
+      coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+        (service as any).channels.delete("abc");
+        return true;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(part).toHaveBeenCalledWith("abc");
+      expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
+      await service.disconnect();
+    });
+
+    // XY：join 前取鎖成功但期間世代已變，不可在新連線上送 JOIN、不放鎖
+    it("does not join when generation changes during pre-join lock acquisition", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const service = makeService(join);
+      coordinator.tryAcquireChannel.mockImplementation(async () => {
+        (service as any).connectionGeneration += 1;
+        return true;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).not.toHaveBeenCalled();
+      expect((service as any).channels.has("abc")).toBe(true);
+      expect(coordinator.releaseChannel).not.toHaveBeenCalled();
+      await service.disconnect();
+    });
+
     it("parts and releases newly acquired lock when channel stopped during join", async () => {
       const part = jest.fn();
       const service = makeService(jest.fn(), part);
@@ -2087,7 +2196,9 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     const authError = new Error("invalid token");
     authError.name = "InvalidTokenError";
+    // XY：callback 改 void wrapper，await 只等同步段，需 flush 微任務
     await onRefreshFailure!("user-1", authError);
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(prisma.twitchToken.update).toHaveBeenCalledWith({
       where: { id: "token-1" },
