@@ -284,3 +284,34 @@ describe("validateRequest non-JSON body (VF)", () => {
     }
   });
 });
+
+// 第 6 輪審查 ZG：strict 空 query 對 Express 預設 query parser 各種
+// 寫法的實際行為（?enabled 無等號、?a[b]=1 字面鍵、重複參數陣列、
+// 只有 ? 為空物件放行），用真 express 鎖定，不靠推測。
+describe("validateRequest strict empty query parsing (ZG)", () => {
+  const buildApp = () => {
+    const app = express();
+    app.post(
+      "/opt-all",
+      validateRequest({ query: z.strictObject({}), body: z.strictObject({}) }),
+      (_req: Request, res: Response) => {
+        res.json({ ok: true });
+      }
+    );
+    return app;
+  };
+
+  it.each(["?enabled=false", "?enabled", "?a[b]=1", "?a=1&a=2"])(
+    "returns 400 VALIDATION_ERROR for %s",
+    async (query) => {
+      const res = await request(buildApp()).post(`/opt-all${query}`);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_ERROR");
+    }
+  );
+
+  it("accepts a bare ? and no query string", async () => {
+    expect((await request(buildApp()).post("/opt-all?")).status).toBe(200);
+    expect((await request(buildApp()).post("/opt-all")).status).toBe(200);
+  });
+});

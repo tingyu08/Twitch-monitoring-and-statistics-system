@@ -195,6 +195,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.post(
   "/privacy/cancel-deletion",
   requireAuth(["viewer"]),
+  validateRequest(schemas.cancelDeletionSchema),
   privacyController.cancelDeletion.bind(privacyController)
 );
 

@@ -23,6 +23,7 @@ describe("viewer.routes wiring", () => {
       const updateConsentSettingsSchema = { name: "updateConsentSettingsSchema" };
       const requestExportSchema = { name: "requestExportSchema" };
       const deleteAccountSchema = { name: "deleteAccountSchema" };
+      const cancelDeletionSchema = { name: "cancelDeletionSchema" };
       const saveDashboardLayoutSchema = { name: "saveDashboardLayoutSchema" };
       const listenChannelsSchema = { name: "listenChannelsSchema" };
       const acceptAllConsentSchema = { name: "acceptAllConsentSchema" };
@@ -110,6 +111,7 @@ describe("viewer.routes wiring", () => {
         updateConsentSettingsSchema,
         requestExportSchema,
         deleteAccountSchema,
+        cancelDeletionSchema,
         saveDashboardLayoutSchema,
         getDashboardLayoutSchema,
         listenChannelsSchema,
@@ -267,6 +269,13 @@ describe("viewer.routes wiring", () => {
         "/privacy/delete-account",
         authMiddleware,
         { schema: deleteAccountSchema },
+        expect.any(Function)
+      );
+      // ZG：cancel-deletion 原本無驗證，掛上 strict 空 query/body schema
+      expect(post).toHaveBeenCalledWith(
+        "/privacy/cancel-deletion",
+        authMiddleware,
+        { schema: cancelDeletionSchema },
         expect.any(Function)
       );
       expect(post).toHaveBeenCalledWith(

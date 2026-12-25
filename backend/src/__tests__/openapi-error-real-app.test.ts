@@ -177,6 +177,96 @@ describe("+json body 不得繞過 strict 空物件 schema（ZC）", () => {
   });
 });
 
+// 第 6 輪審查 ZG：consent/pref/privacy 改狀態端點補 strict query——
+// 參數放錯到 query 以前靜默忽略照樣執行（opt-all?enabled=false 全同意、
+// delete-account?confirm=false 照排刪帳、cancel-deletion 原本連 body
+// 都不驗）。真 app 鎖定回 400 VALIDATION_ERROR 不進 handler；export/
+// delete-account/cancel-deletion/privacy-messages/privacy-settings 的
+// 400 未文件化（交接 ZD），改以 Error schema 驗真回應形狀，不用
+// expectResponseMatchesSchema（無文件化 400 會 throw）。handler 自己
+// 也會回 400 BAD_REQUEST，故必須斷言 code。
+describe("誤用 query 不得靜默忽略（ZG）", () => {
+  const expectValidationError = (body: unknown) => {
+    expect(body).toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(validateAgainstSchema(doc, { $ref: "#/components/schemas/Error" }, body)).toEqual([]);
+  };
+
+  it("opt-all?enabled=false 回 400，不全同意", async () => {
+    const res = await request(app)
+      .post("/api/viewer/pref/opt-all?enabled=false")
+      .set("Cookie", streamerCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, "post", "/api/viewer/pref/opt-all", 400, res.body);
+  });
+
+  it("consent?consentVersion=2 配合法 body 回 400，不寫版本 1", async () => {
+    const res = await request(app)
+      .post("/api/viewer/consent?consentVersion=2")
+      .set("Cookie", streamerCookie)
+      .send({ consented: true });
+    expect(res.status).toBe(400);
+    expectValidationError(res.body);
+  });
+
+  it("pref/status?collectChatMessages=false 配合法 body 回 400，不假撤回", async () => {
+    const res = await request(app)
+      .patch("/api/viewer/pref/status?collectChatMessages=false")
+      .set("Cookie", streamerCookie)
+      .send({ collectInteractions: true });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, "patch", "/api/viewer/pref/status", 400, res.body);
+  });
+
+  it("privacy/settings?pauseCollection=false 配合法 body 回 400", async () => {
+    const res = await request(app)
+      .put("/api/viewer/privacy/settings?pauseCollection=false")
+      .set("Cookie", streamerCookie)
+      .send({ pauseCollection: true });
+    expect(res.status).toBe(400);
+    expectValidationError(res.body);
+  });
+
+  it.each([
+    ["/api/viewer/privacy/export?format=pdf", undefined],
+    ["/api/viewer/privacy/delete-account?confirm=false", undefined],
+    ["/api/viewer/privacy/cancel-deletion?confirm=false", undefined],
+    ["/api/viewer/privacy/cancel-deletion", { confirm: false }],
+  ])("POST %s 回 400 VALIDATION_ERROR，不進 handler", async (url, body) => {
+    let req = request(app).post(url).set("Cookie", streamerCookie);
+    if (body) req = req.send(body);
+    const res = await req;
+    expect(res.status).toBe(400);
+    expectValidationError(res.body);
+  });
+
+  it.each([
+    ["query", "?before=2026-01-01", undefined],
+    ["body", "", { before: "2026-01-01" }],
+  ])(
+    "DELETE privacy/messages/:channelId 帶 %s before 回 400，不刪全部",
+    async (_kind, query, body) => {
+      let req = request(app)
+        .delete(`/api/viewer/privacy/messages/00000000-0000-4000-8000-000000000000${query}`)
+        .set("Cookie", streamerCookie);
+      if (body) req = req.send(body);
+      const res = await req;
+      expect(res.status).toBe(400);
+      expectValidationError(res.body);
+    }
+  );
+
+  it("games/search?query=foo 回 400，不靜默回空結果", async () => {
+    const res = await request(app)
+      .get("/api/streamer/games/search?query=foo")
+      .set("Cookie", streamerCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/games/search", 400, res.body);
+  });
+});
+
 describe("revenue export 400 三分支符合 RevenueExportErrorResponse（YJ）", () => {
   it.each([
     ["format=xml", false],

@@ -51,7 +51,9 @@ const globalLimiter = rateLimit({
 });
 
 // allowlist 欄位；超長截斷而非拒絕（stack 截到 2000 控制 log 量），
-// 未知欄位由 zod 預設 strip，不進 log。
+// 未知欄位由 zod 預設 strip，不進 log。第 6 輪審查 ZG：query 同樣
+// 刻意不 strict——無 auth 的錯誤回報 beacon 嚴格化只會遺失回報，
+// 無反向操作風險（與 extension heartbeat 同類豁免）。
 const truncate = (max: number) => (value: string) => value.slice(0, max);
 
 const clientErrorBodySchema = z.object({

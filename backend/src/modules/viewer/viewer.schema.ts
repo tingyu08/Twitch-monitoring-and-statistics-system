@@ -33,6 +33,9 @@ const dashboardLayoutSchema = z.array(dashboardLayoutItemSchema).max(50);
 // 每次都拿到 400。consentVersion 上限 1000：Viewer.consentVersion 是 Int?，
 // 太大會讓 Postgres int4 溢位、回 500。
 export const consentSchema = {
+  // 第 6 輪審查 ZG：query 也 strict。consentVersion 放 query 會被忽略、
+  // handler 以 ?? 1 把版本 1 寫進同意紀錄與稽核（下同 pref/privacy 改狀態端點）。
+  query: z.strictObject({}),
   body: z.strictObject({
     consented: z.boolean(),
     consentVersion: z.number().int().min(1).max(1000).optional(),
@@ -66,6 +69,9 @@ for (const field of PRIVACY_COLLECT_FIELDS) {
   collectSettingsShape[field] = z.boolean().optional();
 }
 export const updateConsentSettingsSchema = {
+  // ZG：collect* 放 query（如 ?collectChatMessages=false）以前靜默忽略、
+  // 回 200 卻沒有撤回同意。
+  query: z.strictObject({}),
   body: z
     .strictObject(collectSettingsShape)
     .refine((o) => Object.keys(o).length > 0, { message: "至少需要一個欄位" }),
@@ -76,6 +82,8 @@ export const updateConsentSettingsSchema = {
 // 以前會被當成接受全部並寫入 consentedAt。strictObject({}) 讓任何
 // body 欄位直接 400，誤用不會留下 acceptedAll 稽核紀錄。
 export const acceptAllConsentSchema = {
+  // ZG：?enabled=false 想全關以前靜默忽略、照樣全同意（ZC 殘餘）。
+  query: z.strictObject({}),
   body: z.strictObject({}),
 };
 
@@ -84,6 +92,7 @@ export const acceptAllConsentSchema = {
 // dataRetentionDays / allowPublicProfile / allowStatsSharing 在整個 repo
 // 只出現在舊 schema 裡，Prisma 和前端都沒有，刪掉（否則送進來回 200 卻沒有效果）。
 export const updatePrivacySettingsSchema = {
+  query: z.strictObject({}),
   body: z.strictObject({
     pauseCollection: z.boolean(),
   }),
@@ -99,7 +108,11 @@ export const clearAllMessagesSchema = {
 };
 
 // DELETE /api/viewer/privacy/messages/:channelId - 清除頻道訊息
+// ZG：不可逆刪除，?before=... 或 body { before } 以前靜默忽略、
+// 刪光該頻道全部訊息；query/body 與 clearAllMessages 同 strict 空物件。
 export const clearChannelMessagesSchema = {
+  query: z.strictObject({}),
+  body: z.strictObject({}),
   params: z.object({
     channelId: z.string().uuid(),
   }),
@@ -108,6 +121,8 @@ export const clearChannelMessagesSchema = {
 // POST /api/viewer/privacy/export - 請求資料匯出
 // 第 6 輪審查 IQ：controller 不讀 body，收下 format 卻無效果違反合約
 export const requestExportSchema = {
+  // ZG：?format=pdf 與 body format 同理，收下卻無效果直接 400。
+  query: z.strictObject({}),
   body: z.strictObject({}),
 };
 
@@ -121,6 +136,16 @@ export const getExportStatusSchema = {
 // POST /api/viewer/privacy/delete-account - 請求刪除帳戶
 // 第 6 輪審查 IQ：OAuth 無密碼可確認、reason 不記錄，body 必須為空
 export const deleteAccountSchema = {
+  // ZG：?confirm=false 以前靜默忽略、照樣排入刪帳冷靜期。
+  query: z.strictObject({}),
+  body: z.strictObject({}),
+};
+
+// POST /api/viewer/privacy/cancel-deletion - 取消刪帳申請
+// ZG：原本無任何驗證，?confirm=false / body 欄位靜默忽略、照樣取消
+// 刪帳並留下 DELETION_CANCELLED 稽核；與 delete-account 對稱 strict。
+export const cancelDeletionSchema = {
+  query: z.strictObject({}),
   body: z.strictObject({}),
 };
 

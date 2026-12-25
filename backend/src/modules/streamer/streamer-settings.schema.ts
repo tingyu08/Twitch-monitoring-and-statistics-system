@@ -62,8 +62,10 @@ export const updateTemplateSchema = {
 };
 
 // 第 6 輪審查 LZ：遊戲搜尋 q 長度上限，避免超長輸入被當上游故障 502
+// 第 6 輪審查 ZG：已宣告的 query schema 一律 strict，?query=foo 誤用
+// 以前靜默忽略 q、回空結果，看起來像查無遊戲。
 export const searchGamesSchema = {
-  query: z.object({
+  query: z.strictObject({
     q: z.string().max(100).optional(),
   }),
 };

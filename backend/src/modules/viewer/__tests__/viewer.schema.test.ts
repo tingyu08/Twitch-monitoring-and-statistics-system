@@ -5,8 +5,12 @@
  */
 import {
   acceptAllConsentSchema,
+  cancelDeletionSchema,
   clearAllMessagesSchema,
+  clearChannelMessagesSchema,
   consentSchema,
+  deleteAccountSchema,
+  requestExportSchema,
   updateConsentSettingsSchema,
   updatePrivacySettingsSchema,
 } from "../viewer.schema";
@@ -126,5 +130,34 @@ describe("clearAllMessagesSchema (VF)", () => {
     const channelId = "7f3c2a10-1b2c-4d5e-8f90-123456789abc";
     expect(clearAllMessagesSchema.query.safeParse({ channelId }).success).toBe(false);
     expect(clearAllMessagesSchema.body.safeParse({ channelId }).success).toBe(false);
+  });
+});
+
+// 第 6 輪審查 ZG 守門：consent/pref/privacy 改狀態端點 body strict 的
+// schema，query 也必須 strict——參數放錯到 query（?enabled=false、
+// ?consentVersion=2、?before=...）以前靜默忽略、照樣執行反向操作。
+// 名單恰 9 個，新增同類 schema 須同步加入，避免空集合假綠。
+describe("strict query guard (ZG)", () => {
+  const strictSchemas = [
+    ["consentSchema", consentSchema, { consented: true }],
+    ["updateConsentSettingsSchema", updateConsentSettingsSchema, { collectChatMessages: false }],
+    ["acceptAllConsentSchema", acceptAllConsentSchema, {}],
+    ["updatePrivacySettingsSchema", updatePrivacySettingsSchema, { pauseCollection: true }],
+    ["clearAllMessagesSchema", clearAllMessagesSchema, {}],
+    ["clearChannelMessagesSchema", clearChannelMessagesSchema, {}],
+    ["requestExportSchema", requestExportSchema, {}],
+    ["deleteAccountSchema", deleteAccountSchema, {}],
+    ["cancelDeletionSchema", cancelDeletionSchema, {}],
+  ] as const;
+
+  it("covers exactly the 9 strict-body viewer schemas", () => {
+    expect(strictSchemas).toHaveLength(9);
+  });
+
+  it.each(strictSchemas)("%s rejects unknown query and body fields", (_name, schema, validBody) => {
+    expect(schema.query.safeParse({}).success).toBe(true);
+    expect(schema.query.safeParse({ enabled: "false" }).success).toBe(false);
+    expect(schema.body.safeParse(validBody).success).toBe(true);
+    expect(schema.body.safeParse({ ...validBody, zgUnknown: true }).success).toBe(false);
   });
 });
