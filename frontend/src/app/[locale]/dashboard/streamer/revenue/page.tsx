@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, Download, RefreshCw, Loader2, ChevronDown } from "lucide-react";
+import { ArrowLeft, RefreshCw, Loader2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
 import type { HttpClientError } from "@/lib/api/httpClient";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { RevenueExportMenu } from "./RevenueExportMenu";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
@@ -42,13 +43,11 @@ const REVENUE_TABS = [
 export default function RevenuePage() {
   const t = useTranslations("streamer.revenue");
   const tStreamer = useTranslations("streamer");
-  const tCommon = useTranslations("common");
   const params = useParams();
   const locale = (params?.locale as string) || "zh-TW";
 
   const [activeTab, setActiveTab] = useState<"overview" | "subscriptions" | "bits">("overview");
   const [days, setDays] = useState(30);
-  const [showExportMenu, setShowExportMenu] = useState(false);
   const queryClient = useQueryClient();
   const apiErrorMessage = useApiErrorMessage();
 
@@ -113,8 +112,7 @@ export default function RevenuePage() {
     },
   });
   const exporting = exportMutation.isPending;
-  const handleExport = (format: "csv" | "pdf" = "csv") => {
-    setShowExportMenu(false);
+  const handleExport = (format: "csv" | "pdf") => {
     exportMutation.mutate({ format, days });
   };
 
@@ -168,46 +166,12 @@ export default function RevenuePage() {
               {t("sync")}
             </button>
 
-            {/* 匯出按鈕下拉選單 */}
-            <div className="relative">
-              <button
-                onClick={() => setShowExportMenu(!showExportMenu)}
-                aria-expanded={showExportMenu}
-                disabled={exporting}
-                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500
-                           text-white rounded-lg text-sm font-medium transition-colors
-                           disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {exporting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-                {t("export")}
-                <ChevronDown className="w-4 h-4" />
-              </button>
-              {showExportMenu && (
-                <div className="absolute right-0 mt-2 w-40 bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-10">
-                  <button
-                    onClick={() => handleExport("csv")}
-                    className="w-full px-4 py-2 text-left text-sm text-white hover:bg-gray-700 rounded-t-lg"
-                  >
-                    📊 CSV {t("exportFormat")}
-                  </button>
-                  <button
-                    onClick={() => handleExport("pdf")}
-                    className="w-full px-4 py-2 text-left text-sm text-white hover:bg-gray-700 rounded-b-lg"
-                  >
-                    📄 PDF {t("exportFormat")}
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* 匯出按鈕下拉選單（AAQ 抽 RevenueExportMenu） */}
+            <RevenueExportMenu exporting={exporting} onExport={handleExport} />
           </div>
         </div>
 
-        {/* Tab 切換（AAG：aria-pressed 表選取狀態；陣列化同時把
-            函式行數降回凍結上限內） */}
+        {/* Tab 切換（AAG：aria-pressed 表選取狀態） */}
         <div className="flex gap-2 mb-6">
           {REVENUE_TABS.map(([tab, activeClass]) => (
             <button

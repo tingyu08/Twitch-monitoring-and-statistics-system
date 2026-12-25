@@ -132,14 +132,12 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// AAE/AAG/AAJ/AAN/AAM 各移除一列後，剩 18 檔 20 處，
-// streamer/revenue/StreamSettingsEditor 上限下調至現值。
+// AAE/AAG/AAJ/AAN/AAM 各移除一列、AAQ 移除兩列後，剩 16 檔 18 處，
+// streamer/StreamSettingsEditor 上限下調至現值。
 // 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
 // 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
 const frozenComplexityCaps = [
   ["src/app/\\[locale\\]/dashboard/streamer/page.tsx", 36, 359],
-  ["src/app/\\[locale\\]/dashboard/streamer/revenue/page.tsx", undefined, 175],
-  ["src/app/\\[locale\\]/dashboard/streamer/videos/page.tsx", undefined, 247],
   ["src/app/api/streamer/dashboard/route.ts", 25, undefined],
   ["src/app/auth/twitch/callback/route.ts", 21, undefined],
   ["src/features/streamer-dashboard/charts/BitsStats.tsx", undefined, 161],

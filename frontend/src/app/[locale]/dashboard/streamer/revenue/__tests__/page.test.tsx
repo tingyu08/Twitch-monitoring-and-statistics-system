@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import RevenuePage from "../page";
 import { HttpClientError, RequestTimeoutError } from "@/lib/api/httpClient";
+import zhMessages from "../../../../../../../messages/zh-TW.json";
 
 // 第 6 輪審查 WD（TEST-5）：收益頁原無頁面測試。圖表用真元件（next/dynamic
 // 不 mock、loader 路徑/export 名寫錯會紅），只 mock recharts 渲染層與
@@ -37,8 +38,19 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (p: string) => p,
 }));
 
+const mockMessages = zhMessages as Record<string, unknown>;
+
+// 第 6 輪審查 AAQ：翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
+// 拆分後寫錯 namespace 不再假綠）
 jest.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: (namespace?: string) => {
+    let current: unknown = mockMessages;
+    for (const part of (namespace ?? "").split(".").filter(Boolean)) {
+      current = (current as Record<string, unknown> | undefined)?.[part];
+      if (current == null) throw new Error(`unknown i18n namespace: ${namespace}`);
+    }
+    return (key: string) => key;
+  },
 }));
 
 jest.mock("next/navigation", () => ({
@@ -357,5 +369,81 @@ describe("RevenuePage 匯出", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(toastError).toHaveBeenCalledWith("exportError: timeout");
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  // 第 6 輪審查 AAQ：拆 RevenueExportMenu 前特徵測試
+  it("匯出選單二次點擊關閉且不匯出，選格式後選單關閉", async () => {
+    stubDownload();
+    renderPage();
+    await screen.findByText("$700.00");
+
+    const exportButton = screen.getByRole("button", { name: "export" });
+    await userEvent.click(exportButton);
+    expect(screen.getByRole("button", { name: /CSV/ })).toHaveClass("rounded-t-lg");
+    expect(screen.getByRole("button", { name: /PDF/ })).toHaveClass("rounded-b-lg");
+
+    await userEvent.click(exportButton);
+    expect(screen.queryByRole("button", { name: /CSV/ })).not.toBeInTheDocument();
+    expect(exportButton).toHaveAttribute("aria-expanded", "false");
+    expect(mockFetchWithRefresh).not.toHaveBeenCalled();
+
+    await userEvent.click(exportButton);
+    await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("exportSuccess"));
+    expect(screen.queryByRole("button", { name: /CSV/ })).not.toBeInTheDocument();
+    expect(exportButton).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("匯出進行中匯出鈕 disabled，完成後恢復", async () => {
+    stubDownload();
+    let resolveExport!: (v: unknown) => void;
+    mockFetchWithRefresh.mockImplementation(
+      () => new Promise((resolve) => (resolveExport = resolve))
+    );
+    renderPage();
+    await screen.findByText("$700.00");
+
+    const exportButton = screen.getByRole("button", { name: "export" });
+    await userEvent.click(exportButton);
+    await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    // AAQ：選單 state 內移後 pending 經 notifyManager 非同步傳回，
+    // disabled 斷言須 waitFor（舊碼同 commit、新碼差一個 macrotask）
+    await waitFor(() => expect(exportButton).toBeDisabled());
+
+    resolveExport({ ok: true, blob: async () => new Blob(["csv"]) });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("exportSuccess"));
+    await waitFor(() => expect(exportButton).not.toBeDisabled());
+  });
+
+  it("選單開著時改 days 再匯出，帶新天數且選單不被重置", async () => {
+    const { clicks } = stubDownload();
+    renderPage();
+    await screen.findByText("$700.00");
+
+    await userEvent.click(screen.getByRole("button", { name: "export" }));
+    await userEvent.selectOptions(screen.getByRole("combobox"), "7");
+    expect(screen.getByRole("button", { name: /PDF/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /PDF/ }));
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("exportSuccess"));
+    expect(mockFetchWithRefresh).toHaveBeenCalledWith(
+      "/api/streamer/revenue/export?format=pdf&days=7",
+      expect.anything()
+    );
+    expect(clicks[0].download).toBe("revenue-report-7days.pdf");
+  });
+
+  it("同步進行中匯出鈕不 disabled", async () => {
+    let resolveSync!: (v: unknown) => void;
+    syncBehavior = () => new Promise((resolve) => (resolveSync = resolve));
+    renderPage();
+    await screen.findByText("$700.00");
+
+    await userEvent.click(screen.getByRole("button", { name: "sync" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "sync" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "export" })).not.toBeDisabled();
+
+    resolveSync({ success: true });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("syncSuccess"));
   });
 });

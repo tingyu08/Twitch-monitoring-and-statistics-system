@@ -15,7 +15,9 @@ import { ArrowLeft } from "lucide-react";
 
 import Link from "next/link";
 
-import Image from "next/image";
+import { ClipCards } from "./ClipCards";
+import { VideoCards } from "./VideoCards";
+import { VideosPagination } from "./VideosPagination";
 
 export default function VideosPage() {
   const t = useTranslations("streamer");
@@ -185,169 +187,33 @@ export default function VideosPage() {
         </div>
       )}
 
-      {/* Content */}
+      {/* Content（AAQ：卡片抽 VideoCards/ClipCards，grid 容器留此） */}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {activeTab === "videos" ? (
-          // Videos List
-
-          loadingVideos ? (
-            <div className="col-span-full py-10 text-center text-gray-500">
-              {tv("loadingVideos")}
-            </div>
-          ) : videos.length === 0 && !videosError ? (
-            <div className="col-span-full py-10 text-center text-gray-500">
-              {tv("noVideos")} - {tv("noVideosDesc")}
-            </div>
-          ) : (
-            videos.map((v) => (
-              <div
-                key={v.twitchVideoId}
-
-                className="group relative theme-card overflow-hidden hover:shadow-lg hover:-translate-y-1 transition duration-300"
-              >
-                <a
-                  href={v.url}
-
-                  target="_blank"
-
-                  rel="noopener noreferrer"
-
-                  className="block"
-                >
-                  <div className="aspect-video relative bg-black">
-                    <Image
-                      src={v.thumbnailUrl || ""}
-
-                      alt={v.title}
-
-                      fill
-
-                      className="object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-
-                    <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
-                      {v.duration}
-                    </div>
-                  </div>
-
-                  <div className="p-4">
-                    <h3
-                      className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-500 transition-colors"
-
-                      title={v.title}
-                    >
-                      {v.title}
-                    </h3>
-
-                    <div className="flex items-center justify-between text-xs theme-text-secondary">
-                      <span>{new Date(v.createdAt).toLocaleDateString(locale)}</span>
-
-                      <span className="flex items-center gap-1 font-medium text-purple-500">
-                        👁️ {v.viewCount.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                </a>
-              </div>
-            ))
-          )
-        ) : // Clips List
-
-        loadingClips ? (
-          <div className="col-span-full py-10 text-center text-gray-500">{tv("loadingClips")}</div>
-        ) : clips.length === 0 && !clipsError ? (
-          <div className="col-span-full py-10 text-center text-gray-500">{tv("noClips")}</div>
+          <VideoCards
+            videos={videos}
+            loading={loadingVideos}
+            hasError={videosError}
+            locale={locale}
+          />
         ) : (
-          clips.map((c) => (
-            <div
-              key={c.twitchClipId}
-
-              className="group relative theme-card overflow-hidden hover:shadow-lg hover:-translate-y-1 transition duration-300"
-            >
-              <a
-                href={c.url}
-
-                target="_blank"
-
-                rel="noopener noreferrer"
-
-                className="block"
-              >
-                <div className="aspect-video relative bg-black">
-                  <Image
-                    src={c.thumbnailUrl || ""}
-
-                    alt={c.title}
-
-                    fill
-
-                    className="object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-
-                  <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
-                    {Math.round(c.duration)}s
-                  </div>
-                </div>
-
-                <div className="p-4">
-                  <h3
-                    className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-500 transition-colors"
-
-                    title={c.title}
-                  >
-                    {c.title}
-                  </h3>
-
-                  <div className="flex items-center justify-between text-xs theme-text-secondary">
-                    <span className="line-clamp-1">{c.creatorName}</span>
-
-                    <span className="flex items-center gap-1 font-medium text-purple-500">
-                      👁️ {c.viewCount.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </a>
-            </div>
-          ))
+          <ClipCards clips={clips} loading={loadingClips} hasError={clipsError} />
         )}
       </div>
 
-      {/* Pagination */}
+      {/* Pagination（AAQ 抽 VideosPagination） */}
 
-      <div className="mt-12 flex justify-center items-center gap-4">
-        <button
-          disabled={activeTab === "videos" ? videosPage <= 1 : clipsPage <= 1}
-
-          onClick={() =>
-            activeTab === "videos" ? setVideosPage((p) => p - 1) : setClipsPage((p) => p - 1)
-          }
-
-          className="px-4 py-2 bg-white dark:bg-white/5 border border-gray-200 dark:border-gray-800 theme-text-primary rounded-lg disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-white/10 transition shadow-sm"
-        >
-          {tv("previous")}
-        </button>
-
-        <span className="text-sm font-medium theme-text-secondary">
-          {tv("page", {
-            page: activeTab === "videos" ? videosPage : clipsPage,
-          })}
-        </span>
-
-        <button
-          disabled={
-            activeTab === "videos" ? videosPage >= videosTotalPages : clipsPage >= clipsTotalPages
-          }
-
-          onClick={() =>
-            activeTab === "videos" ? setVideosPage((p) => p + 1) : setClipsPage((p) => p + 1)
-          }
-
-          className="px-4 py-2 bg-white dark:bg-white/5 border border-gray-200 dark:border-gray-800 theme-text-primary rounded-lg disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-white/10 transition shadow-sm"
-        >
-          {tv("next")}
-        </button>
-      </div>
+      <VideosPagination
+        page={activeTab === "videos" ? videosPage : clipsPage}
+        totalPages={activeTab === "videos" ? videosTotalPages : clipsTotalPages}
+        onPrevious={() =>
+          activeTab === "videos" ? setVideosPage((p) => p - 1) : setClipsPage((p) => p - 1)
+        }
+        onNext={() =>
+          activeTab === "videos" ? setVideosPage((p) => p + 1) : setClipsPage((p) => p + 1)
+        }
+      />
     </main>
   );
 }
