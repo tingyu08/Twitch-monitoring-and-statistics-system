@@ -12,13 +12,21 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | Job              | 內容                                                                 |
 | ---------------- | -------------------------------------------------------------------- |
 | `format`         | Prettier 格式檢查（獨立 job，不擋 deploy 的 needs）                  |
+| `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
 | `backend`        | 型別檢查、lint、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率 |
-| `frontend`       | 型別檢查、lint、Jest、next build、bundle 預算檢查（警報，非部署閘門） |
+| `frontend`       | 型別檢查、OpenAPI 型別 drift 檢查、lint、Jest、next build、bundle 預算檢查（警報，非部署閘門） |
+| `e2e`            | Playwright 阻擋 spec（chromium，API 全 mock；cross-browser 未納入）   |
 | `extension`      | 型別檢查、lint、Vitest（含覆蓋率 ratchet 門檻）                       |
-| `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry）                     |
-| `deploy-backend` | 僅 `main` 的 push / 手動觸發；前置 job 全綠才部署後端到 VPS          |
+| `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策）           |
+| `deploy-backend` | 僅 `main` 的 push / 手動觸發；needs（backend、deploy-scripts、audit）全綠才部署後端到 VPS |
 
-另有 `.github/workflows/audit.yml` 跑相依套件漏洞掃描。確切步驟、Node 版本
+`frontend` 的 OpenAPI drift 檢查（第 6 輪審查 WW）：重跑
+`npm --workspace frontend run generate:api-types` 後與版控的
+`frontend/src/lib/api/openapi-types.ts` 比對，`openapi.yaml` 改了沒重產或
+手改產生檔都會變紅；修法是本機重產並提交產物，不要手改產生檔。
+另有 `.github/workflows/audit.yml` 每週排程跑相依套件漏洞掃描（與 ci.yml 的
+`audit` job 同一支腳本；例外走 `.github/audit-allowlist.json` 有期限豁免）。
+確切步驟、Node 版本
 （22）與 service 設定一律看 workflow 本身，不要依本文件推測。
 
 ## 2. 部署現況

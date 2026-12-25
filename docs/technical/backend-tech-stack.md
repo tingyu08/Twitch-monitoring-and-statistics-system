@@ -8,8 +8,8 @@
 | ------------ | --------------- | ------ | --------------------- |
 | **語言**     | TypeScript      | 5.6.3  | 類型安全的 JavaScript |
 | **執行環境** | Node.js         | ^20.19 或 ≥22.12（CI 用 22） | JavaScript 執行時 |
-| **Web 框架** | Express         | ^5.2.1 | HTTP 伺服器與路由     |
-| **ORM**      | Prisma          | ^7.7.0 | 資料庫抽象層          |
+| **Web 框架** | Express         | 5.x    | HTTP 伺服器與路由     |
+| **ORM**      | Prisma          | 7.x    | 資料庫抽象層          |
 | **資料庫**   | PostgreSQL      | -      | VM 本機 PostgreSQL    |
 
 ## Twitch 整合架構

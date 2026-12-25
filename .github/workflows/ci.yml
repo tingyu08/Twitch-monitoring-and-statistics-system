@@ -147,6 +147,21 @@ jobs:
       - name: Typecheck
         working-directory: frontend
         run: npx tsc --noEmit
+      # 第 6 輪審查 WW：OpenAPI 型別漂移防線。openapi.yaml 改了沒重產、
+      # 或手改產生檔就變紅。放 Typecheck 後：tsc 先驗已提交的那份，
+      # 產生器才覆寫工作區，漏提交不會被產生器補出來假綠。
+      # git diff 對未追蹤或打錯的路徑不報錯，先用 ls-files 擋。
+      # 失敗提示用 ::error annotation（公開 repo 的 log 要登入才看得到）。
+      - name: OpenAPI types drift
+        working-directory: frontend
+        run: |
+          types=src/lib/api/openapi-types.ts
+          git ls-files --error-unmatch "$types"
+          npm run generate:api-types
+          git diff --exit-code -- "$types" || {
+            echo "::error title=OpenAPI 型別漂移::請跑 npm --workspace frontend run generate:api-types 並提交產物，勿手改產生檔"
+            exit 1
+          }
       - name: Lint
         working-directory: frontend
         run: npm run lint

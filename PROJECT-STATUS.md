@@ -14,10 +14,12 @@
   PostgreSQL（VPS Docker）、Chrome 擴充功能（30 秒心跳）皆已上線運作。
 - 2026-12 起進行第 6 輪逐項 code review 修復（commit 前綴
   `fix(review-r6-*)`），含安全（CSP、限流）、文件與 OpenAPI 合約、
-  真 PostgreSQL 整合測試、覆蓋率門檻與非阻擋 e2e-extended job。
+  真 PostgreSQL/Redis 整合測試、覆蓋率門檻、阻擋 e2e job 與 OpenAPI 型別 drift 檢查。
 - 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
   條款未定（repo 無 LICENSE 檔）、GDPR 同意流程待決策、隱私開關
-  10 項中 8 項尚未生效、容器非 root 待確認 volume 權限。
+  10 項中 8 項尚未生效、容器非 root 待確認 volume 權限、
+  refresh token family migration（`20261225120000_add_refresh_token_families`）
+  是否已在 VPS 套用待確認（未套用部署會中止；上線後全員需重新登入一次）。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。
 
@@ -325,7 +327,7 @@
 ### 2025-12-20 ~ 2026-01-12 (Phase 1 Foundation)
 
 - 完成深色模式、PWA 離線支援、i18n 繁中/英文多語系。（歷史紀錄：現況僅有 PWA manifest，無 service worker，離線支援未實作）
-- 整合 Google Analytics 4 (GA4) 與錯誤追蹤。（歷史紀錄：現況 GA 僅在設定 `NEXT_PUBLIC_GA_ID` 時載入、是否啟用待確認；前端錯誤追蹤尚未整合，error boundary 仍為 TODO）
+- 整合 Google Analytics 4 (GA4) 與錯誤追蹤。（歷史紀錄：現況 GA 僅在設定 `NEXT_PUBLIC_GA_ID` 時載入、是否啟用待確認；前端 render 錯誤已回報後端 log（`POST /api/client-error`），未接外部追蹤服務）
 </details>
 
 ---
@@ -340,7 +342,7 @@
 | **Cache/Queue** | Redis, BullMQ（Memory Queue 為備援／回壓保護）           |
 | **Integration** | Twurple (Twitch API), Google Analytics                   |
 | **CI/CD**       | GitHub Actions (測試、部署；repo 內無自動備份排程)        |
-| **Monitoring**  | Slow Query Logger（前端錯誤追蹤尚未整合；資料庫備份機制待確認，見下） |
+| **Monitoring**  | Slow Query Logger、前端 render 錯誤回報後端 log（未接外部追蹤服務；資料庫備份機制待確認，見下） |
 
 ---
 

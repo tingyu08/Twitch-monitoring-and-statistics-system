@@ -54,7 +54,7 @@ CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署�
 
 **此行為需要人工把新版 `deploy_entry.sh` 安裝到 VPS 才會生效**（步驟同上）。
 
-CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的兩支 shell 測試，但只驗 repo 內的
+CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的三支 shell 測試（deploy_entry、latest-main 守衛、部署決策），但只驗 repo 內的
 版本，不會驗證 VPS 上已安裝的那份。
 
 ## 部署前檢查清單（第 6 輪審查 CN）
