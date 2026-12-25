@@ -14,6 +14,8 @@
  * 且經字元白名單過濾。
  */
 
+import { logger } from "./logger";
+
 export type JobRunOutcome = "success" | "partial" | "failure";
 
 export interface JobRunCounts {
@@ -91,6 +93,24 @@ function sanitizeError(error: unknown): JobStatusEntry["lastError"] {
   return result;
 }
 
+function resolveLastError(
+  outcome: JobRunOutcome,
+  error: unknown,
+  prevLastError: JobStatusEntry["lastError"]
+): JobStatusEntry["lastError"] {
+  // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
+  // partial/failure 且未帶 error 時保留上次錯誤供診斷。
+  // YY 例外：JOB_STUCK 是看門狗對「疑似卡住」的暫時判定，慢輪
+  // 結束後若是 partial 且沒帶 error，舊判定已不成立，不可殘留。
+  if (outcome === "success") {
+    return null;
+  }
+  if (error !== undefined) {
+    return sanitizeError(error);
+  }
+  return prevLastError?.code === "JOB_STUCK" ? null : prevLastError;
+}
+
 export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobRunOutcome {
   const skipped = counts.skipped ?? 0;
   const notFound = counts.notFound ?? 0;
@@ -121,12 +141,7 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
       outcome === "success" ? 0 : (prev?.consecutiveUnsuccessfulRuns ?? 0) + 1,
     // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
     // partial/failure 且未帶 error 時保留上次錯誤供診斷。
-    lastError:
-      outcome === "success"
-        ? null
-        : counts.error !== undefined
-          ? sanitizeError(counts.error)
-          : (prev?.lastError ?? null),
+    lastError: resolveLastError(outcome, counts.error, prev?.lastError ?? null),
   });
   return outcome;
 }
@@ -156,4 +171,81 @@ export function getJobStatusSnapshot(): JobStatusEntry[] {
 /** 測試用：重置 job 狀態（比照 startup-state 的 reset 慣例）。 */
 export function resetJobStatusForTests(): void {
   entries.clear();
+}
+
+/**
+ * YY：每小時 cron job 共用看門狗門檻。合法慢輪上限估算：
+ * aggregate 90 天 × 重試 2 次 × (maxWait 6s + tx timeout 15s) ≈ 63 分；
+ * channel-stats Twitch 全掛時每批約 15.5s，約 3,900 台才破 90 分；
+ * sync-user-follows 逐使用者有 Helix 逾時、並發 5。90 分 = 1.5 個
+ * cron 週期，慢輪誤報只暫時 degraded、結束的 recordJobRun 覆寫。
+ */
+export const HOURLY_JOB_STUCK_MS = 90 * 60 * 1000;
+
+/**
+ * YY：每日 job 共用看門狗門檻（cleanup / data-retention /
+ * validate-tokens）。分批刪除每批至少約 0.3s，要刪上億列才破
+ * 6 小時；token 逐一 10s 逾時也要約 6,400 個才破。誤報成本是
+ * 暫時 degraded，漏報是 health 永遠顯示上次 success。
+ */
+export const DAILY_JOB_STUCK_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * YY：卡住看門狗（YL/YR 定案的共用版；stream-status /
+ * update-live-status 帶額外計數、維持各自實作）。
+ *
+ * 背景：health 只看 lastOutcome、無 staleness 檢查，任一 await
+ * 永不返回時 isRunning 永久卡住、後續 cron 靜默略過，health
+ * 卻一直顯示上次 success。看門狗到期只記 failure 讓卡住看得見，
+ * 不釋放 isRunning——寫入 guard 串行下新輪第一次寫入照樣卡，
+ * 且舊輪復活會與新輪並行寫入；需人工重啟。succeeded 固定 0：
+ * recordJobRun 只有 failed>0 且 succeeded=0 才判 failure、health
+ * 也只有 failure 才降整體。只是慢時本輪結束的 recordJobRun 會
+ * 覆寫（partial 無 error 時 JOB_STUCK lastError 亦清除，見上）。
+ *
+ * 呼叫端責任：熔斷略過路徑不啟動；所有 return 路徑都要 disarm
+ * （放 finally）。回傳 disarm 冪等；閉包持有 timer，不用 jobName
+ * 為鍵的 Map——無重入守衛的 job 兩輪重疊時不可互相解除。
+ */
+export function armJobStuckWatchdog(
+  jobName: JobStatusName,
+  stuckMs: number,
+  getStage?: () => string
+): () => void {
+  // setTimeout 延遲超過 2^31-1 會溢位成約 1ms 立刻觸發；
+  // 門檻可能來自無上限的 env（如 LIFETIME_UPDATE_MAX_RUNTIME_MS）。
+  const delayMs = Math.min(Math.max(stuckMs, 0), 2_147_483_647);
+  const handle = setTimeout(() => {
+    // 先記錄再寫 log；getStage 拋錯不可讓 timer 回呼變
+    // uncaughtException 把後端打掛。
+    recordJobRun(jobName, {
+      succeeded: 0,
+      failed: 1,
+      incomplete: true,
+      error: Object.assign(new Error(`${jobName} job stuck`), { code: "JOB_STUCK" }),
+    });
+    let stage = "";
+    try {
+      const value = getStage?.();
+      if (value) {
+        stage = `，階段：${value}`;
+      }
+    } catch {
+      // stage 只是 log 輔助，取不到不影響已記錄的 failure
+    }
+    logger.error(
+      "Jobs",
+      `${jobName} 任務疑似卡住（已執行 ${delayMs}ms${stage}），` +
+        "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
+    );
+  }, delayMs);
+  handle.unref?.();
+  let disarmed = false;
+  return () => {
+    if (disarmed) {
+      return;
+    }
+    disarmed = true;
+    clearTimeout(handle);
+  };
 }

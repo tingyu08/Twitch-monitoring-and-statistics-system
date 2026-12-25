@@ -193,6 +193,26 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
+  // YY：findMany 卡住 30 秒逾時走 catch，記 failure 並排補跑，
+  // 當天快照不靜默遺失
+  it("schedules catch-up when findMany hangs past the read timeout (YY)", async () => {
+    jest.useFakeTimers();
+    try {
+      (prisma.streamer.findMany as jest.Mock).mockReturnValue(new Promise(() => {}));
+      const run = handler();
+      await jest.advanceTimersByTimeAsync(40_000); // jitter 上限 8s + 唯讀逾時 30s
+      await run;
+      expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("failure");
+      expect(recordJobFailure).toHaveBeenCalled();
+      // 補跑 timer 已排（30 分鐘）；看門狗 20 分鐘已 disarm，
+      // 推進 20 分鐘不應再記 JOB_STUCK
+      await jest.advanceTimersByTimeAsync(20 * 60 * 1000);
+      expect(jobEntry("sync-subscriptions")?.lastError?.code).not.toBe("JOB_STUCK");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   // 第 6 輪審查 LU：逾時後背景同步完成要補清收益快取
   it("clears revenue cache after background sync completes post-timeout (LU)", async () => {
     jest.useFakeTimers();

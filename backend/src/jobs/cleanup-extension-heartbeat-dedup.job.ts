@@ -8,7 +8,7 @@ import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "cleanup-extension-heartbeat-dedup";
 
@@ -36,6 +36,8 @@ export class CleanupExtensionHeartbeatDedupJob {
     const cutoff = new Date(Date.now() - HEARTBEAT_DEDUP_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 
     let deletedTotal = 0;
+    // YY：卡住看門狗（分批 DELETE 是寫入不包逾時，卡住交看門狗）
+    const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS);
     try {
       while (true) {
         const deletedCount = await runWithWriteGuard(
@@ -76,6 +78,7 @@ export class CleanupExtensionHeartbeatDedupJob {
       logger.error("Jobs", "Heartbeat dedup cleanup 失敗", error);
       recordJobRun(JOB_STATUS_NAME, { succeeded: deletedTotal, failed: 1, error });
     } finally {
+      disarmWatchdog();
       this.isRunning = false;
     }
   }

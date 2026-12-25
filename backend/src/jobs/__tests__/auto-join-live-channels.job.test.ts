@@ -6,7 +6,7 @@ jest.mock("node-cron", () => ({
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
-    channel: { findMany: jest.fn() },
+    channel: { findMany: jest.fn(), findFirst: jest.fn() },
   },
 }));
 
@@ -144,6 +144,28 @@ describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
     expect(jobEntry("auto-join-live-channels")?.lastSkipped).toBe(2);
     expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 600);
     setTimeoutSpy.mockRestore();
+  });
+
+  // YY：重查唯讀查詢卡住時 10 秒逾時中止整輪，不逐台繼續查
+  // （被放棄的查詢各占一條連線會吃光池子），記 failure。
+  it("aborts the round when the channel recheck query hangs", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([
+      { channelName: "offa", isLive: false },
+      { channelName: "offb", isLive: false },
+    ]);
+    (twurpleChatService.getStatus as jest.Mock).mockReturnValue({ channels: ["offa", "offb"] });
+    (chatListenerManager.getChannels as jest.Mock).mockReturnValue([
+      listenerInfo("offa"),
+      listenerInfo("offb"),
+    ]);
+    (prisma.channel.findFirst as jest.Mock).mockReturnValue(new Promise(() => {}));
+
+    const run = new AutoJoinLiveChannelsJob().execute();
+    await jest.advanceTimersByTimeAsync(10_000);
+    await run;
+
+    expect(prisma.channel.findFirst).toHaveBeenCalledTimes(1);
+    expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("failure");
   });
 
   it("still waits 600ms after a successful new JOIN", async () => {

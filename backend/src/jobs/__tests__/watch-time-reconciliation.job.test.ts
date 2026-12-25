@@ -99,6 +99,24 @@ describe("WatchTimeReconciliationJob", () => {
     expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
   });
 
+  // YY：純唯讀查詢卡住 10 分鐘逾時自己結束、記 failure，
+  // isRunning 釋放、下一輪可再跑
+  it("查詢卡住逾時後記 failure 並釋放 isRunning（YY）", async () => {
+    jest.useFakeTimers();
+    try {
+      queryRaw.mockReturnValue(new Promise(() => {}));
+      const job = new WatchTimeReconciliationJob();
+      const run = job.run();
+      await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
+      await expect(run).resolves.toBeNull();
+      expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
+      queryRaw.mockResolvedValue([tableRow()]);
+      await expect(job.run()).resolves.not.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("執行中重入直接跳過", async () => {
     const resolvers: Array<(value: unknown) => void> = [];
     queryRaw.mockImplementation(

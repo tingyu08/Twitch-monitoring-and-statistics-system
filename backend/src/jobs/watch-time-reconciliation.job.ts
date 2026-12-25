@@ -5,8 +5,15 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { recordJobRun } from "../utils/job-status";
+import { withTimeout } from "../utils/timeout.utils";
 
 const JOB_STATUS_NAME = "watch-time-reconciliation";
+
+// YY：純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
+// 記 failure，不需看門狗。全表 join 合法可能慢，每日 job 不急，
+// 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池，
+// 根治在 DB 層 timeout。
+const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * 第 6 輪審查 UL：觀看時數每日唯讀對帳（方案見
@@ -123,15 +130,16 @@ export class WatchTimeReconciliationJob {
       const todayUtcMidnight = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
       );
-      const [lifetime, summary, zeroRows] = await Promise.all([
-        reconcileTable("lifetime", "viewer_channel_lifetime_stats", "totalWatchTimeMinutes"),
-        reconcileTable("summary", "viewer_channel_summary", "totalWatchMin"),
-        // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
-        // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
-        // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
-        // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
-        // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
-        prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+      const [lifetime, summary, zeroRows] = await withTimeout(
+        Promise.all([
+          reconcileTable("lifetime", "viewer_channel_lifetime_stats", "totalWatchTimeMinutes"),
+          reconcileTable("summary", "viewer_channel_summary", "totalWatchMin"),
+          // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
+          // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
+          // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
+          // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
+          // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
+          prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
           SELECT COUNT(*) AS count
           FROM viewer_channel_daily_stats d
           JOIN viewers v ON v.id = d."viewerId"
@@ -147,7 +155,10 @@ export class WatchTimeReconciliationJob {
               WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false
             )
         `),
-      ]);
+        ]),
+        QUERY_TIMEOUT_MS,
+        "watch-time reconciliation queries timed out"
+      );
       const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
       const hasDrift =
         lifetime.higherPairs > 0 ||

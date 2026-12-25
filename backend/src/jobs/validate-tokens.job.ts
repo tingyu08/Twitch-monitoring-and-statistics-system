@@ -9,7 +9,7 @@
 
 import { tokenValidationService } from "../services/token-validation.service";
 import { logger } from "../utils/logger";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "validate-tokens";
 
@@ -55,6 +55,10 @@ export async function validateTokensJob(): Promise<JobResult> {
 async function executeValidateTokensJob(): Promise<JobResult> {
   const startTime = new Date();
   logger.info(JOB_NAME, "開始執行 Token 驗證任務");
+  // YY：卡住看門狗。currentRunPromise 卡住時後續 cron 與管理端
+  // POST /validate-all 都等同一個 promise，health 又停在上次
+  // success；到期記 failure 讓卡住看得見（不釋放守衛，需重啟）。
+  const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS);
 
   try {
     // 驗證所有活躍的 Token
@@ -144,6 +148,8 @@ async function executeValidateTokensJob(): Promise<JobResult> {
     });
     logger.error(JOB_NAME, "任務執行失敗", error);
     return jobResult;
+  } finally {
+    disarmWatchdog();
   }
 }
 

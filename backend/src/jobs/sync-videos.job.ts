@@ -13,7 +13,8 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 import { AccountType } from "../types/db-values";
 
 /**
@@ -25,6 +26,11 @@ const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 1500;
 const STREAMER_DELAY_MS = 300;
 const JOB_TIMEOUT_MS = 90 * 60 * 1000;
+// YY：卡住看門狗。90 分逾時旗標只在項目間檢查，await 永不返回時
+// 永遠檢查不到、isRunning 永久卡住。旗標觸發後單一實況主最壞
+// (20+50) 頁 × Helix 15s 逾時 ≈ 17.5 分才走到檢查點，門檻取
+// 120 分避免誤報合法收尾。
+const JOB_STUCK_MS = 120 * 60 * 1000;
 /**
  * 未明確設定 MEMORY_MAX_MB 時，與 memoryMonitor 共用 heap_size_limit
  * 比例的 warning 門檻（預設 80%）；固定 MB 門檻在 heap 上限不同時會失準。
@@ -53,44 +59,53 @@ type FollowedChannelSyncTarget = {
 };
 
 async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[]> {
+  // YY：唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient 不重試）
   return retryDatabaseOperation(() =>
-    prisma.streamer.findMany({
-      where: {
-        twitchUserId: { not: "" },
-        twitchTokens: {
-          some: {
-            ownerType: AccountType.STREAMER,
+    withTimeout(
+      prisma.streamer.findMany({
+        where: {
+          twitchUserId: { not: "" },
+          twitchTokens: {
+            some: {
+              ownerType: AccountType.STREAMER,
+            },
           },
+          ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
-        ...(cursorId ? { id: { gt: cursorId } } : {}),
-      },
-      select: {
-        id: true,
-        twitchUserId: true,
-        displayName: true,
-      },
-      orderBy: { id: "asc" },
-      take: ENTITY_QUERY_BATCH_SIZE,
-    })
+        select: {
+          id: true,
+          twitchUserId: true,
+          displayName: true,
+        },
+        orderBy: { id: "asc" },
+        take: ENTITY_QUERY_BATCH_SIZE,
+      }),
+      API_TIMEOUT_MS.LONG,
+      "sync-videos streamer batch query timed out"
+    )
   );
 }
 
 async function loadFollowedChannelBatch(cursorId?: string): Promise<FollowedChannelSyncTarget[]> {
   return retryDatabaseOperation(() =>
-    prisma.channel.findMany({
-      where: {
-        twitchChannelId: { not: "" },
-        userFollows: { some: {} },
-        ...(cursorId ? { id: { gt: cursorId } } : {}),
-      },
-      select: {
-        id: true,
-        twitchChannelId: true,
-        channelName: true,
-      },
-      orderBy: { id: "asc" },
-      take: BATCH_SIZE,
-    })
+    withTimeout(
+      prisma.channel.findMany({
+        where: {
+          twitchChannelId: { not: "" },
+          userFollows: { some: {} },
+          ...(cursorId ? { id: { gt: cursorId } } : {}),
+        },
+        select: {
+          id: true,
+          twitchChannelId: true,
+          channelName: true,
+        },
+        orderBy: { id: "asc" },
+        take: BATCH_SIZE,
+      }),
+      API_TIMEOUT_MS.LONG,
+      "sync-videos followed channel batch query timed out"
+    )
   );
 }
 
@@ -342,6 +357,8 @@ async function runSyncVideosJob(): Promise<void> {
   const timeoutHandle = setTimeout(() => {
     timeoutTriggered = true;
   }, JOB_TIMEOUT_MS);
+  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+  const disarmWatchdog = armJobStuckWatchdog(JOB_CIRCUIT_BREAKER_NAME, JOB_STUCK_MS);
 
   try {
     await syncStreamerPhase(state);
@@ -386,6 +403,7 @@ async function runSyncVideosJob(): Promise<void> {
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
   } finally {
     clearTimeout(timeoutHandle);
+    disarmWatchdog();
     isRunning = false;
   }
 }

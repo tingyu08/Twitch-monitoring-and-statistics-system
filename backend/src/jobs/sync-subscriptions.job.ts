@@ -16,7 +16,8 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
+import { API_TIMEOUT_MS } from "../utils/timeout.utils";
 import { AccountType, TokenStatus } from "../types/db-values";
 
 // 每個實況主的超時時間（毫秒）- 60 秒
@@ -68,6 +69,12 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
 const SYNC_SUBSCRIPTIONS_CRON = process.env.SYNC_SUBSCRIPTIONS_CRON || "20 0 * * *";
 const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
+// YY：卡住看門狗。本 job 無重入守衛，入列迴圈卡住（佇列連線
+// 無 commandTimeout 保證）時不 record、不排補跑，當天快照
+// 靜默遺失。20 分鐘遠高於合法入列時間；不可取 30 分鐘——
+// 與補跑排程同值會混淆判讀。看門狗只記 failure，補跑仍靠
+// 本輪結束走 catch/錯誤路徑排程（卡死不結束仍需人工重啟）。
+const JOB_STUCK_MS = 20 * 60 * 1000;
 
 let retryScheduled = false;
 
@@ -118,23 +125,31 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
   let rejectedCount = 0;
   let errorCount = 0;
   let lastEnqueueError: unknown;
+  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+  const disarmWatchdog = armJobStuckWatchdog(JOB_CIRCUIT_BREAKER_NAME, JOB_STUCK_MS);
   try {
-    // 獲取所有有效 Token 的實況主
+    // 獲取所有有效 Token 的實況主（YY：唯讀查詢在 retry 內層加
+    // 逾時，卡住走 catch 記 failure 並排 30 分鐘補跑，當天快照
+    // 還補得回來；TimeoutError 非 transient 不重試）
     const streamers = await retryDatabaseOperation(() =>
-      prisma.streamer.findMany({
-        where: {
-          twitchTokens: {
-            some: {
-              ownerType: AccountType.STREAMER,
-              status: TokenStatus.ACTIVE,
+      withTimeout(
+        prisma.streamer.findMany({
+          where: {
+            twitchTokens: {
+              some: {
+                ownerType: AccountType.STREAMER,
+                status: TokenStatus.ACTIVE,
+              },
             },
           },
-        },
-        select: {
-          id: true,
-          displayName: true,
-        },
-      })
+          select: {
+            id: true,
+            displayName: true,
+          },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "sync-subscriptions streamer query timed out"
+      )
     );
 
     const targetStreamers = onlyIds ? streamers.filter((s) => onlyIds.includes(s.id)) : streamers;
@@ -209,6 +224,8 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
     });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
     scheduleCatchUp();
+  } finally {
+    disarmWatchdog();
   }
 }
 

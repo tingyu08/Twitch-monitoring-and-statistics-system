@@ -59,6 +59,7 @@ import {
   shouldEmitStreamOnline,
 } from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 import { importTwurpleApi, importTwurpleEventSub } from "../utils/esm-import";
 import { TokenStatus } from "../types/db-values";
 import { runWithWriteGuard } from "../utils/job-write-guard";
@@ -1028,11 +1029,19 @@ class TwurpleEventSubService {
     // YM：遠端逾時熔斷以每輪 reconcile 為單位重置
     this.remoteTimeoutsThisReconcile = 0;
     try {
+      // YY：唯讀查詢在 retry 內層加逾時。YM 的逾時+熔斷只涵蓋
+      // 遠端呼叫；此查詢卡住會永久占住 reconcilePromise（或啟動
+      // 訂閱流程），且無 job-status 可看。TimeoutError 非
+      // transient 不重試。
       const channels = await this.withDbRetry(() =>
-        prisma.channel.findMany({
-          where: { isMonitored: true },
-          select: MONITORED_CHANNEL_SELECT,
-        })
+        withTimeout(
+          prisma.channel.findMany({
+            where: { isMonitored: true },
+            select: MONITORED_CHANNEL_SELECT,
+          }),
+          API_TIMEOUT_MS.LONG,
+          "eventsub monitored channels query timed out"
+        )
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
       const channelById = new Map(channels.map((c) => [c.twitchChannelId, c]));
@@ -1201,11 +1210,19 @@ class TwurpleEventSubService {
 
     try {
       // 獲取所有需要監控的頻道
+      // YY：唯讀查詢在 retry 內層加逾時。YM 的逾時+熔斷只涵蓋
+      // 遠端呼叫；此查詢卡住會永久占住 reconcilePromise（或啟動
+      // 訂閱流程），且無 job-status 可看。TimeoutError 非
+      // transient 不重試。
       const channels = await this.withDbRetry(() =>
-        prisma.channel.findMany({
-          where: { isMonitored: true },
-          select: MONITORED_CHANNEL_SELECT,
-        })
+        withTimeout(
+          prisma.channel.findMany({
+            where: { isMonitored: true },
+            select: MONITORED_CHANNEL_SELECT,
+          }),
+          API_TIMEOUT_MS.LONG,
+          "eventsub monitored channels query timed out"
+        )
       );
 
       logger.info("TwurpleEventSub", `發現 ${channels.length} 個需要監控的頻道`);

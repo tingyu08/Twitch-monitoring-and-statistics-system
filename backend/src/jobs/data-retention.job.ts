@@ -19,7 +19,7 @@ import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
 import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
 import { readEnv } from "../config/env-schema";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "data-retention";
 /** execute 的步驟總數（job-status 以步驟為單位） */
@@ -240,7 +240,9 @@ export class DataRetentionJob {
     let accountDeletionFailed = false;
     let downsampleIncomplete = false;
     let lastError: unknown;
+    let stage = "初始化";
     const runStep = async (name: string, step: () => Promise<void>): Promise<void> => {
+      stage = name;
       try {
         await step();
       } catch (error) {
@@ -250,6 +252,9 @@ export class DataRetentionJob {
       }
     };
 
+    // YY：卡住看門狗（各步驟含寫入不包逾時，卡住交看門狗；stage
+    // 記目前步驟供 log 定位）
+    const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS, () => stage);
     try {
       // 1. 執行到期的帳號刪除請求
       await runStep("帳號刪除", async () => {
@@ -347,6 +352,7 @@ export class DataRetentionJob {
         error: lastError,
       });
     } finally {
+      disarmWatchdog();
       this.isRunning = false;
     }
   }

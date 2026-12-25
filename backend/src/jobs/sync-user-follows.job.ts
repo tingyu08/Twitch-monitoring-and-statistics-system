@@ -33,7 +33,8 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, HOURLY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 import { importPLimit } from "../utils/esm-import";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 import { AccountType, ChannelSource, TokenStatus, type AccountTypeValue } from "../types/db-values";
@@ -64,6 +65,20 @@ export interface SyncUserFollowsResult {
   usersTruncated: number;
   totalMonitoredChannels: number;
   executionTimeMs: number;
+}
+
+function emptySyncUserFollowsResult(): SyncUserFollowsResult {
+  return {
+    usersProcessed: 0,
+    channelsCreated: 0,
+    followsCreated: 0,
+    followsRemoved: 0,
+    channelsDeactivated: 0,
+    usersFailed: 0,
+    usersTruncated: 0,
+    totalMonitoredChannels: 0,
+    executionTimeMs: 0,
+  };
 }
 
 export class SyncUserFollowsJob {
@@ -111,17 +126,7 @@ export class SyncUserFollowsJob {
   async execute(options?: { forceSummaryRefresh?: boolean }): Promise<SyncUserFollowsResult> {
     if (this.isRunning) {
       logger.debug("Jobs", "Sync User Follows Job 正在執行中，跳過...");
-      return {
-        usersProcessed: 0,
-        channelsCreated: 0,
-        followsCreated: 0,
-        followsRemoved: 0,
-        channelsDeactivated: 0,
-        usersFailed: 0,
-        usersTruncated: 0,
-        totalMonitoredChannels: 0,
-        executionTimeMs: 0,
-      };
+      return emptySyncUserFollowsResult();
     }
 
     this.isRunning = true;
@@ -131,30 +136,17 @@ export class SyncUserFollowsJob {
     if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
       logger.warn("Jobs", "Sync User Follows Job 暫停中（circuit breaker），跳過本輪");
       this.isRunning = false;
-      return {
-        usersProcessed: 0,
-        channelsCreated: 0,
-        followsCreated: 0,
-        followsRemoved: 0,
-        channelsDeactivated: 0,
-        usersFailed: 0,
-        usersTruncated: 0,
-        totalMonitoredChannels: 0,
-        executionTimeMs: 0,
-      };
+      return emptySyncUserFollowsResult();
     }
 
-    const result: SyncUserFollowsResult = {
-      usersProcessed: 0,
-      channelsCreated: 0,
-      followsCreated: 0,
-      followsRemoved: 0,
-      channelsDeactivated: 0,
-      usersFailed: 0,
-      usersTruncated: 0,
-      totalMonitoredChannels: 0,
-      executionTimeMs: 0,
-    };
+    // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+    let stage = "讀取使用者清單";
+    const disarmWatchdog = armJobStuckWatchdog(
+      JOB_CIRCUIT_BREAKER_NAME,
+      HOURLY_JOB_STUCK_MS,
+      () => stage
+    );
+    const result = emptySyncUserFollowsResult();
 
     try {
       // 1. 獲取所有有 user:read:follows 權限的使用者
@@ -176,6 +168,7 @@ export class SyncUserFollowsJob {
         this.lastForceSummaryRefreshAt = nowMs;
       }
 
+      stage = "逐使用者同步追蹤名單";
       // 2. 對每個使用者同步追蹤名單 (使用並發控制)
       const { default: pLimit } = await importPLimit();
       const limit = pLimit(CONCURRENCY_LIMIT);
@@ -235,11 +228,12 @@ export class SyncUserFollowsJob {
         }
       }
 
+      stage = "清理孤兒頻道";
       // 3. 清理不再被追蹤的 external 頻道
       result.channelsDeactivated = await this.cleanupUnfollowedChannels();
 
       // 4. 獲取目前監控中的頻道總數
-      result.totalMonitoredChannels = await this.getMonitoredChannelCount();
+      result.totalMonitoredChannels = await this.getMonitoredChannelCountSafe();
 
       // 5. 計算執行時間
       result.executionTimeMs = Date.now() - startTime;
@@ -279,6 +273,7 @@ export class SyncUserFollowsJob {
       });
       return result;
     } finally {
+      disarmWatchdog();
       this.isRunning = false;
     }
   }
@@ -311,20 +306,26 @@ export class SyncUserFollowsJob {
     // 注意：統一登入後，streamer token 也會有 viewerId
     let streamerCursorId: string | undefined;
     while (true) {
+      // YY：唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient
+      // 不重試，比照 YR）；寫入路徑不包，卡住交看門狗。
       const streamerTokens = await this.withDbRetry(() =>
-        prisma.twitchToken.findMany({
-          where: {
-            ownerType: AccountType.STREAMER,
-            streamerId: { not: null },
-            // 失效 token 不要每小時拿去打 Twitch
-            status: TokenStatus.ACTIVE,
-            scopes: { contains: "user:read:follows" },
-            ...(streamerCursorId ? { id: { gt: streamerCursorId } } : {}),
-          },
-          include: { streamer: true, viewer: true },
-          orderBy: { id: "asc" },
-          take: TOKEN_QUERY_BATCH_SIZE,
-        })
+        withTimeout(
+          prisma.twitchToken.findMany({
+            where: {
+              ownerType: AccountType.STREAMER,
+              streamerId: { not: null },
+              // 失效 token 不要每小時拿去打 Twitch
+              status: TokenStatus.ACTIVE,
+              scopes: { contains: "user:read:follows" },
+              ...(streamerCursorId ? { id: { gt: streamerCursorId } } : {}),
+            },
+            include: { streamer: true, viewer: true },
+            orderBy: { id: "asc" },
+            take: TOKEN_QUERY_BATCH_SIZE,
+          }),
+          API_TIMEOUT_MS.LONG,
+          "sync-user-follows token query timed out"
+        )
       );
 
       if (streamerTokens.length === 0) {
@@ -360,18 +361,22 @@ export class SyncUserFollowsJob {
     let viewerCursorId: string | undefined;
     while (true) {
       const viewerTokens = await this.withDbRetry(() =>
-        prisma.twitchToken.findMany({
-          where: {
-            ownerType: AccountType.VIEWER,
-            viewerId: { not: null },
-            status: TokenStatus.ACTIVE,
-            scopes: { contains: "user:read:follows" },
-            ...(viewerCursorId ? { id: { gt: viewerCursorId } } : {}),
-          },
-          include: { viewer: true },
-          orderBy: { id: "asc" },
-          take: TOKEN_QUERY_BATCH_SIZE,
-        })
+        withTimeout(
+          prisma.twitchToken.findMany({
+            where: {
+              ownerType: AccountType.VIEWER,
+              viewerId: { not: null },
+              status: TokenStatus.ACTIVE,
+              scopes: { contains: "user:read:follows" },
+              ...(viewerCursorId ? { id: { gt: viewerCursorId } } : {}),
+            },
+            include: { viewer: true },
+            orderBy: { id: "asc" },
+            take: TOKEN_QUERY_BATCH_SIZE,
+          }),
+          API_TIMEOUT_MS.LONG,
+          "sync-user-follows token query timed out"
+        )
       );
 
       if (viewerTokens.length === 0) {
@@ -459,14 +464,18 @@ export class SyncUserFollowsJob {
   private async cleanupUnfollowedChannels(): Promise<number> {
     // 找出所有 source="external" 且沒有 UserFollow 關聯的頻道
     const orphanedChannels = await this.withDbRetry(() =>
-      prisma.channel.findMany({
-        where: {
-          source: ChannelSource.EXTERNAL,
-          isMonitored: true,
-          userFollows: { none: {} },
-        },
-        select: { id: true, streamerId: true },
-      })
+      withTimeout(
+        prisma.channel.findMany({
+          where: {
+            source: ChannelSource.EXTERNAL,
+            isMonitored: true,
+            userFollows: { none: {} },
+          },
+          select: { id: true, streamerId: true },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "sync-user-follows orphan channel query timed out"
+      )
     );
 
     if (orphanedChannels.length === 0) {
@@ -532,13 +541,27 @@ export class SyncUserFollowsJob {
   }
 
   /**
-   * 獲取目前監控中的頻道總數
+   * 獲取目前監控中的頻道總數（YY：只供 log/回傳，逾時或失敗
+   * 不可讓已做完的一輪變 partial/failure，catch 後 warn 回 0）
    */
+  private async getMonitoredChannelCountSafe(): Promise<number> {
+    try {
+      return await this.getMonitoredChannelCount();
+    } catch (error) {
+      logger.warn("Jobs", "取得監控中頻道總數失敗（不影響本輪結果）", error);
+      return 0;
+    }
+  }
+
   private async getMonitoredChannelCount(): Promise<number> {
     const count = await this.withDbRetry(() =>
-      prisma.channel.count({
-        where: { isMonitored: true },
-      })
+      withTimeout(
+        prisma.channel.count({
+          where: { isMonitored: true },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "sync-user-follows monitored channel count timed out"
+      )
     );
     return count;
   }

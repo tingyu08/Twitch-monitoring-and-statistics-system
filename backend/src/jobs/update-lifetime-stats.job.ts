@@ -14,7 +14,7 @@ import {
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { queueViewerSummaryRefresh } from "../services/summary-refresh-queue.service";
 import "./summary-refresh-wiring";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
 import { retryDatabaseOperation } from "../utils/db-retry";
 
 const JOB_STATUS_NAME = "update-lifetime-stats";
@@ -824,6 +824,15 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<Lifeti
     lastError: undefined,
   };
 
+  // YY：卡住看門狗。shouldStop 旗標只在檢查點生效，await 永不
+  // 返回時 isRunning 永久卡住；門檻 = 增量時限 + 15 分收尾寬限
+  // （排名/摘要/檢查點在旗標觸發後仍要跑）。fullUpdate 是離線
+  // 腳本人工執行、不 recordJobRun，不啟動看門狗。查詢不包
+  // withTimeout：stale 聚合合法可慢，交看門狗判卡。
+  const disarmWatchdog = fullUpdate
+    ? () => {}
+    : armJobStuckWatchdog(JOB_STATUS_NAME, MAX_RUNTIME_MS + 15 * 60 * 1000);
+
   try {
     // 批次並行處理 Stats（修復 N+1 問題）
     // P0 Fix: 使用 p-limit 限制並行度
@@ -879,6 +888,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<Lifeti
     }
     return { outcome: "failed", processed: state.processed, pairFailed: state.pairFailed };
   } finally {
+    disarmWatchdog();
     lifetimeStatsState.isRunning = false;
   }
 };

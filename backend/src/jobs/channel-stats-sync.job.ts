@@ -23,7 +23,8 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, HOURLY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 // P1 Fix: 每小時第 10 分鐘執行（錯開 syncUserFollowsJob 的整點執行）
 const CHANNEL_STATS_CRON = process.env.CHANNEL_STATS_CRON || "35 * * * *";
@@ -154,20 +155,31 @@ export class ChannelStatsSyncJob {
       dailyStatsUpdated: 0,
     };
     let lastError: unknown;
+    // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+    let stage = "讀取頻道清單";
+    const disarmWatchdog = armJobStuckWatchdog(
+      JOB_CIRCUIT_BREAKER_NAME,
+      HOURLY_JOB_STUCK_MS,
+      () => stage
+    );
 
     try {
-      // Get all channels
-      const channels = await prisma.channel.findMany({
-        where: { isMonitored: true },
-        select: {
-          id: true,
-          channelName: true,
-          twitchChannelId: true,
-          streamer: {
-            select: { id: true, displayName: true, avatarUrl: true, twitchUserId: true },
+      // Get all channels（YY：唯讀查詢加逾時讓該輪自己結束）
+      const channels = await withTimeout(
+        prisma.channel.findMany({
+          where: { isMonitored: true },
+          select: {
+            id: true,
+            channelName: true,
+            twitchChannelId: true,
+            streamer: {
+              select: { id: true, displayName: true, avatarUrl: true, twitchUserId: true },
+            },
           },
-        },
-      });
+        }),
+        API_TIMEOUT_MS.LONG,
+        "channel-stats channel list query timed out"
+      );
 
       if (channels.length === 0) {
         logger.info("ChannelStatsSync", "目前沒有需要同步的頻道");
@@ -176,6 +188,7 @@ export class ChannelStatsSyncJob {
         return result;
       }
 
+      stage = "批次同步頻道統計";
       // P0 Fix: 使用批次處理同步頻道統計
       for (let i = 0; i < channels.length; i += BATCH_SIZE) {
         const batch = channels.slice(i, i + BATCH_SIZE);
@@ -229,6 +242,7 @@ export class ChannelStatsSyncJob {
         }
       }
 
+      stage = "更新每日統計";
       // Update daily stats
       result.dailyStatsUpdated = await this.updateDailyStats();
 
@@ -266,6 +280,7 @@ export class ChannelStatsSyncJob {
       recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
       throw error;
     } finally {
+      disarmWatchdog();
       this.isRunning = false;
     }
   }
@@ -401,19 +416,24 @@ export class ChannelStatsSyncJob {
     // 與當天重疊的 session：endedAt 嚴格大於今天開始（剛好在 00:00 結束的
     // 不算進隔天的 streamCount），startedAt 早於明天開始。endedAt 為空
     // （直播中）的 session 還沒結束，不列入。
-    const sessions = await prisma.streamSession.findMany({
-      where: {
-        startedAt: { lt: dayEnd },
-        endedAt: { gt: dayStart },
-      },
-      select: {
-        channelId: true,
-        startedAt: true,
-        endedAt: true,
-        avgViewers: true,
-        peakViewers: true,
-      },
-    });
+    // YY：唯讀查詢加逾時（其後 upsert 寫入不包，卡住交看門狗）
+    const sessions = await withTimeout(
+      prisma.streamSession.findMany({
+        where: {
+          startedAt: { lt: dayEnd },
+          endedAt: { gt: dayStart },
+        },
+        select: {
+          channelId: true,
+          startedAt: true,
+          endedAt: true,
+          avgViewers: true,
+          peakViewers: true,
+        },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "channel-stats daily sessions query timed out"
+    );
 
     const aggMap = aggregateSessionsForDay(sessions, dayStart);
 

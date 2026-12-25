@@ -3,7 +3,12 @@
  * 背景 job 失敗不可算成功；health detailed 依此顯示。
  */
 
-import { getJobStatusSnapshot, recordJobRun, resetJobStatusForTests } from "../job-status";
+import {
+  armJobStuckWatchdog,
+  getJobStatusSnapshot,
+  recordJobRun,
+  resetJobStatusForTests,
+} from "../job-status";
 
 describe("job-status", () => {
   beforeEach(() => {
@@ -111,6 +116,70 @@ describe("job-status", () => {
     });
     recordJobRun("sync-videos", { succeeded: 1, failed: 0 });
     expect(getJobStatusSnapshot().find((j) => j.jobName === "sync-videos")?.lastError).toBeNull();
+  });
+
+  // YY：看門狗到期記 failure（succeeded=0 才判 failure 降 health），
+  // 慢輪結束的 recordJobRun 覆寫；partial 無 error 時 JOB_STUCK
+  // lastError 清除、一般錯誤保留（上一支測試）。
+  it("watchdog records JOB_STUCK failure and slow finish overwrites it", () => {
+    jest.useFakeTimers();
+    try {
+      recordJobRun("sync-user-follows", { succeeded: 5, failed: 0 });
+      const disarm = armJobStuckWatchdog("sync-user-follows", 90 * 60 * 1000, () => "同步中");
+      jest.advanceTimersByTime(90 * 60 * 1000 - 1);
+      expect(
+        getJobStatusSnapshot().find((j) => j.jobName === "sync-user-follows")?.lastOutcome
+      ).toBe("success");
+      jest.advanceTimersByTime(1);
+      const stuck = getJobStatusSnapshot().find((j) => j.jobName === "sync-user-follows");
+      expect(stuck?.lastOutcome).toBe("failure");
+      expect(stuck?.lastSucceeded).toBe(0);
+      expect(stuck?.lastError).toEqual({ name: "Error", code: "JOB_STUCK" });
+      disarm();
+      // 慢輪以 partial（截斷）結束且沒帶 error：outcome 覆寫、
+      // JOB_STUCK 殘留清除
+      recordJobRun("sync-user-follows", { succeeded: 3, failed: 0, incomplete: true });
+      const done = getJobStatusSnapshot().find((j) => j.jobName === "sync-user-follows");
+      expect(done?.lastOutcome).toBe("partial");
+      expect(done?.lastError).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("watchdog disarm prevents recording and is idempotent", () => {
+    jest.useFakeTimers();
+    try {
+      const disarm = armJobStuckWatchdog("data-retention", 1000);
+      disarm();
+      disarm();
+      jest.advanceTimersByTime(60_000);
+      expect(getJobStatusSnapshot().find((j) => j.jobName === "data-retention")?.lastOutcome).toBe(
+        "unknown"
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("watchdog still records when getStage throws and clamps overflow delay", () => {
+    jest.useFakeTimers();
+    try {
+      armJobStuckWatchdog("update-lifetime-stats", Number.MAX_SAFE_INTEGER, () => {
+        throw new Error("stage boom");
+      });
+      // 溢位夾上限後不會約 1ms 立刻觸發
+      jest.advanceTimersByTime(60_000);
+      expect(
+        getJobStatusSnapshot().find((j) => j.jobName === "update-lifetime-stats")?.lastOutcome
+      ).toBe("unknown");
+      jest.advanceTimersByTime(2_147_483_647);
+      const entry = getJobStatusSnapshot().find((j) => j.jobName === "update-lifetime-stats");
+      expect(entry?.lastOutcome).toBe("failure");
+      expect(entry?.lastError).toEqual({ name: "Error", code: "JOB_STUCK" });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("rejects unsafe error name/code tokens", () => {

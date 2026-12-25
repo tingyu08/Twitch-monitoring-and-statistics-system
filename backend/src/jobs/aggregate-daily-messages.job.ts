@@ -57,7 +57,8 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, HOURLY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 const LAST_CLOSED_DAY_KEY = "message_agg_last_closed_day";
 const LEGACY_LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
@@ -130,19 +131,28 @@ interface WatermarkState {
 }
 
 async function readWatermarkState(now: Date): Promise<WatermarkState> {
-  const setting = await prisma.systemSetting.findUnique({
-    where: { key: LAST_CLOSED_DAY_KEY },
-    select: { value: true },
-  });
+  // YY：唯讀查詢加逾時讓該輪自己結束（每日 tx 寫入不包，交看門狗）
+  const setting = await withTimeout(
+    prisma.systemSetting.findUnique({
+      where: { key: LAST_CLOSED_DAY_KEY },
+      select: { value: true },
+    }),
+    API_TIMEOUT_MS.LONG,
+    "aggregate watermark query timed out"
+  );
   const parsed = setting ? new Date(setting.value) : null;
   if (parsed && !Number.isNaN(parsed.getTime())) {
     return { nextDayStart: utcDayStart(parsed), watermarkValid: true };
   }
 
-  const legacy = await prisma.systemSetting.findUnique({
-    where: { key: LEGACY_LAST_AGGREGATED_AT_KEY },
-    select: { value: true },
-  });
+  const legacy = await withTimeout(
+    prisma.systemSetting.findUnique({
+      where: { key: LEGACY_LAST_AGGREGATED_AT_KEY },
+      select: { value: true },
+    }),
+    API_TIMEOUT_MS.LONG,
+    "aggregate legacy watermark query timed out"
+  );
   const legacyParsed = legacy ? new Date(legacy.value) : null;
   if (legacyParsed && !Number.isNaN(legacyParsed.getTime()) && legacyParsed <= now) {
     return { nextDayStart: utcDayStart(legacyParsed), watermarkValid: false };
@@ -443,6 +453,14 @@ export async function aggregateDailyMessages(): Promise<void> {
   // WV（ERR-2）：計數提到 try 外，外層 catch 也能如實記錄。
   let processedDays = 0;
   let incomplete = false;
+  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動；手動
+  // rebuildDailyMessageAggs 不啟動——人工操作合法時長由操作者看著）
+  let stage = "讀取水印";
+  const disarmWatchdog = armJobStuckWatchdog(
+    JOB_CIRCUIT_BREAKER_NAME,
+    HOURLY_JOB_STUCK_MS,
+    () => stage
+  );
   try {
     const now = new Date();
     const lastClosedDayStart = getLastClosedDayStart(now);
@@ -465,6 +483,7 @@ export async function aggregateDailyMessages(): Promise<void> {
       processedDays < MAX_DAYS_PER_RUN
     ) {
       const dayStart = dayCursor;
+      stage = `聚合 ${dayStart.toISOString().slice(0, 10)}`;
       let lockAcquired = false;
       let dayChangedRows = 0;
       let watermarkWritten = false;
@@ -532,6 +551,7 @@ export async function aggregateDailyMessages(): Promise<void> {
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
     throw error;
   } finally {
+    disarmWatchdog();
     isAggregating = false;
   }
 }

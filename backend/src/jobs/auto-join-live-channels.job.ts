@@ -5,9 +5,15 @@ import { chatListenerManager } from "../services/chat-listener-manager";
 import { twurpleChatService } from "../services/twitch-chat.service";
 import { logger } from "../utils/logger";
 import { stopCronTask } from "../utils/cron-task";
-import { recordJobRun } from "../utils/job-status";
+import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
+import { TimeoutError, withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 const JOB_STATUS_NAME = "auto-join-live-channels";
+
+// YY：卡住看門狗。5 分鐘 cron 的 2.5 個週期（比照 YR 比例）；
+// 合法慢輪主因是 IRC 不回應時逐台串行等 join 逾時 15 秒，
+// 約 50 台才到 12.5 分。CHECK_LIVE_CRON 調慢時須一併放大。
+const JOB_STUCK_MS = 12.5 * 60 * 1000;
 
 // 每 5 分鐘執行，在第 2 分鐘觸發（錯開 Stream Status Job）
 const CHECK_LIVE_CRON = process.env.CHECK_LIVE_CRON || "0 2-59/5 * * * *";
@@ -55,16 +61,24 @@ export class AutoJoinLiveChannelsJob {
     let failed = 0;
     let skipped = 0;
     let lastError: unknown;
+    let stage = "讀取受監控頻道";
+    const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, JOB_STUCK_MS, () => stage);
     try {
       // 直接從 DB 讀取已知的直播狀態（reconciliation 用途）
       // update-live-status.job 每分鐘已維護此狀態，無需重複呼叫 Twitch API
-      const monitoredChannels = await prisma.channel.findMany({
-        where: { isMonitored: true },
-        select: {
-          channelName: true,
-          isLive: true,
-        },
-      });
+      // YY：唯讀查詢加逾時讓該輪自己結束（寫入/IRC 操作不可 race 不包，
+      // 卡住交看門狗）。被放棄的查詢仍占連線池，根治在 DB 層 timeout。
+      const monitoredChannels = await withTimeout(
+        prisma.channel.findMany({
+          where: { isMonitored: true },
+          select: {
+            channelName: true,
+            isLive: true,
+          },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "auto-join monitored channels query timed out"
+      );
 
       // 第 6 輪審查 EC：停止監控（cleanupUnfollowedChannels）後頻道不會再出現在
       // 上面的查詢，listener 內 isLive 又停在 true，健康檢查與驅逐都不會釋放，
@@ -72,6 +86,7 @@ export class AutoJoinLiveChannelsJob {
       // viewer 手動 listen 只允許「有追蹤且 DB isLive=true」的頻道，而停用監控時
       // 會一併把 isLive 重設為 false，因此不會誤停合法的手動監聽。
       // 放在空清單提早 return 之前，最後一個頻道被停用時也能釋放。
+      stage = "停止未受監控頻道的監聽";
       const monitoredNames = new Set(
         monitoredChannels.map((channel) => channel.channelName.toLowerCase())
       );
@@ -95,6 +110,7 @@ export class AutoJoinLiveChannelsJob {
         return;
       }
 
+      stage = "同步直播頻道監聽";
       const joinedChannels = new Set(
         twurpleChatService.getStatus().channels.map((name) => name.toLowerCase())
       );
@@ -123,16 +139,25 @@ export class AutoJoinLiveChannelsJob {
         } else if (joinedChannels.has(channel.channelName.toLowerCase())) {
           // TS/TU：只對正在監聽者重查（快照可能過期），逐台 try/catch 不中止整輪
           try {
-            const current = await prisma.channel.findFirst({
-              where: { channelName: channel.channelName },
-              orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
-              select: { isLive: true, isMonitored: true },
-            });
+            // YY：唯讀重查加逾時；逾時代表 DB 卡住，往外拋中止該輪——
+            // 逐台 catch 繼續查會讓每台被放棄的查詢各占一條連線吃光池子。
+            const current = await withTimeout(
+              prisma.channel.findFirst({
+                where: { channelName: channel.channelName },
+                orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
+                select: { isLive: true, isMonitored: true },
+              }),
+              API_TIMEOUT_MS.MEDIUM,
+              "auto-join channel recheck timed out"
+            );
             if (!current?.isLive || !current.isMonitored) {
               await chatListenerManager.stopListening(channel.channelName);
             }
             succeeded++;
           } catch (error) {
+            if (error instanceof TimeoutError) {
+              throw error;
+            }
             failed++;
             lastError = error;
             logger.warn("Jobs", `重查頻道狀態失敗：${channel.channelName}`, error);
@@ -146,6 +171,7 @@ export class AutoJoinLiveChannelsJob {
       logger.error("Jobs", "❌ Auto Join Job 執行失敗", error);
       recordJobRun(JOB_STATUS_NAME, { succeeded, failed: failed + 1, skipped, error });
     } finally {
+      disarmWatchdog();
       this.isRunning = false;
     }
   }
