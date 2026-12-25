@@ -37,43 +37,50 @@ export function filterAndSortChannels(
         )
       : [...sourceChannels];
 
-  filtered.sort((a, b) => {
-    if (a.isLive && !b.isLive) return -1;
-    if (!a.isLive && b.isLive) return 1;
-
-    const messageDiff = (b.messageCount || 0) - (a.messageCount || 0);
-    if (messageDiff !== 0) return messageDiff;
-
-    if (a.isLive && b.isLive) {
-      const aStarted = a.streamStartedAt ? new Date(a.streamStartedAt).getTime() : 0;
-      const bStarted = b.streamStartedAt ? new Date(b.streamStartedAt).getTime() : 0;
-      if (aStarted !== bStarted) return bStarted - aStarted;
-
-      const aFollowed = a.followedAt ? new Date(a.followedAt).getTime() : 0;
-      const bFollowed = b.followedAt ? new Date(b.followedAt).getTime() : 0;
-      if (aFollowed !== bFollowed) return bFollowed - aFollowed;
-
-      const displayDiff = a.displayName.localeCompare(b.displayName, "zh-Hant");
-      if (displayDiff !== 0) return displayDiff;
-
-      return a.id.localeCompare(b.id);
-    }
-
-    const aLast = a.lastWatched ? new Date(a.lastWatched).getTime() : 0;
-    const bLast = b.lastWatched ? new Date(b.lastWatched).getTime() : 0;
-    if (aLast !== bLast) return bLast - aLast;
-
-    const aFollowed = a.followedAt ? new Date(a.followedAt).getTime() : 0;
-    const bFollowed = b.followedAt ? new Date(b.followedAt).getTime() : 0;
-    if (aFollowed !== bFollowed) return bFollowed - aFollowed;
-
-    const displayDiff = a.displayName.localeCompare(b.displayName, "zh-Hant");
-    if (displayDiff !== 0) return displayDiff;
-
-    return a.id.localeCompare(b.id);
-  });
+  filtered.sort(compareFollowedChannels);
 
   return filtered;
+}
+
+// 第 6 輪審查 ZV：排序 comparator 抽出（原 inline 複雜度 24 超標），
+// 平手次序與原版逐項相同：開台優先、訊息數、開台/最後觀看時間、
+// 追蹤時間、顯示名稱、id。
+function compareFollowedChannels(a: FollowedChannel, b: FollowedChannel): number {
+  if (a.isLive && !b.isLive) return -1;
+  if (!a.isLive && b.isLive) return 1;
+
+  const messageDiff = (b.messageCount || 0) - (a.messageCount || 0);
+  if (messageDiff !== 0) return messageDiff;
+
+  return a.isLive && b.isLive ? compareLivePair(a, b) : compareOfflinePair(a, b);
+}
+
+function compareLivePair(a: FollowedChannel, b: FollowedChannel): number {
+  const startedDiff = timeValue(b.streamStartedAt) - timeValue(a.streamStartedAt);
+  if (startedDiff !== 0) return startedDiff;
+
+  return compareFollowedThenName(a, b);
+}
+
+function compareOfflinePair(a: FollowedChannel, b: FollowedChannel): number {
+  const lastWatchedDiff = timeValue(b.lastWatched) - timeValue(a.lastWatched);
+  if (lastWatchedDiff !== 0) return lastWatchedDiff;
+
+  return compareFollowedThenName(a, b);
+}
+
+function compareFollowedThenName(a: FollowedChannel, b: FollowedChannel): number {
+  const followedDiff = timeValue(b.followedAt) - timeValue(a.followedAt);
+  if (followedDiff !== 0) return followedDiff;
+
+  const displayDiff = a.displayName.localeCompare(b.displayName, "zh-Hant");
+  if (displayDiff !== 0) return displayDiff;
+
+  return a.id.localeCompare(b.id);
+}
+
+function timeValue(value: string | null | undefined): number {
+  return value ? new Date(value).getTime() : 0;
 }
 
 export function getCurrentPageChannels(
@@ -133,45 +140,69 @@ export function applyStreamOnlineUpdate(
     gameName?: string;
   }
 ) {
-  // TV：推播沒帶觀眾數且非同場直播時設 null（尚未取得快照），不沿用舊值
-  const sameStream =
-    ch.isLive &&
-    (!data.startedAt ||
-      data.startedAt === ch.currentStreamStartedAt ||
-      data.startedAt === ch.streamStartedAt);
-  const nextViewerCount = data.viewerCount ?? (sameStream ? ch.viewerCount : null);
-  const nextCurrentViewerCount =
-    data.viewerCount ?? (sameStream ? ch.currentViewerCount : undefined);
-  const nextTitle = data.title || ch.currentTitle;
-  const nextGame = data.gameName || ch.currentGameName;
-  const nextStartedAt =
-    data.startedAt || ch.currentStreamStartedAt || ch.streamStartedAt || new Date().toISOString();
+  const next = resolveStreamOnlineFields(ch, data);
 
-  if (
-    ch.isLive &&
-    ch.viewerCount === nextViewerCount &&
-    ch.currentViewerCount === nextCurrentViewerCount &&
-    ch.currentTitle === nextTitle &&
-    ch.currentGameName === nextGame &&
-    ch.currentStreamStartedAt === nextStartedAt &&
-    ch.streamStartedAt === nextStartedAt
-  ) {
+  if (isSameStreamOnlineState(ch, next)) {
     return ch;
   }
 
   return {
     ...ch,
     isLive: true,
-    viewerCount: nextViewerCount,
-    streamStartedAt: nextStartedAt,
-    currentTitle: nextTitle,
-    currentGameName: nextGame,
-    currentViewerCount: nextCurrentViewerCount,
-    currentStreamStartedAt: nextStartedAt,
+    viewerCount: next.viewerCount,
+    streamStartedAt: next.startedAt,
+    currentTitle: next.currentTitle,
+    currentGameName: next.currentGameName,
+    currentViewerCount: next.currentViewerCount,
+    currentStreamStartedAt: next.startedAt,
     viewerCountAt:
-      data.viewerCount !== undefined ? Date.now() : sameStream ? ch.viewerCountAt : undefined,
+      data.viewerCount !== undefined ? Date.now() : next.sameStream ? ch.viewerCountAt : undefined,
     liveStatusAt: Date.now(), // UP
   };
+}
+
+// 第 6 輪審查 ZV：欄位解析與未變判斷抽出（原函式複雜度 22 超標），
+// 取值與短路順序與原版相同。
+function resolveStreamOnlineFields(
+  ch: FollowedChannel,
+  data: {
+    viewerCount?: number;
+    startedAt?: string;
+    title?: string;
+    gameName?: string;
+  }
+) {
+  // TV：推播沒帶觀眾數且非同場直播時設 null（尚未取得快照），不沿用舊值
+  const sameStream =
+    ch.isLive &&
+    (!data.startedAt ||
+      data.startedAt === ch.currentStreamStartedAt ||
+      data.startedAt === ch.streamStartedAt);
+
+  return {
+    sameStream,
+    viewerCount: data.viewerCount ?? (sameStream ? ch.viewerCount : null),
+    currentViewerCount: data.viewerCount ?? (sameStream ? ch.currentViewerCount : undefined),
+    currentTitle: data.title || ch.currentTitle,
+    currentGameName: data.gameName || ch.currentGameName,
+    startedAt:
+      data.startedAt || ch.currentStreamStartedAt || ch.streamStartedAt || new Date().toISOString(),
+  };
+}
+
+function isSameStreamOnlineState(
+  ch: FollowedChannel,
+  next: ReturnType<typeof resolveStreamOnlineFields>
+): boolean {
+  return (
+    ch.isLive &&
+    ch.viewerCount === next.viewerCount &&
+    ch.currentViewerCount === next.currentViewerCount &&
+    ch.currentTitle === next.currentTitle &&
+    ch.currentGameName === next.currentGameName &&
+    ch.currentStreamStartedAt === next.startedAt &&
+    ch.streamStartedAt === next.startedAt
+  );
 }
 
 export function applyStreamOfflineUpdate(ch: FollowedChannel) {

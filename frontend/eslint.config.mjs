@@ -128,6 +128,51 @@ const cacheControlSelectors = [
   },
 ];
 
+// 第 6 輪審查 ZV 凍結上限表：[檔案, complexity 上限, 行數上限]，
+// undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
+// 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
+// privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表。
+// 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
+// 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
+const frozenComplexityCaps = [
+  ["src/app/\\[locale\\]/dashboard/streamer/page.tsx", 36, 370],
+  ["src/app/\\[locale\\]/dashboard/streamer/revenue/page.tsx", undefined, 184],
+  ["src/app/\\[locale\\]/dashboard/streamer/videos/page.tsx", undefined, 247],
+  ["src/app/\\[locale\\]/dashboard/viewer/\\[channelId\\]/page.tsx", 41, 376],
+  ["src/app/api/streamer/dashboard/route.ts", 25, undefined],
+  ["src/app/auth/twitch/callback/route.ts", 21, undefined],
+  ["src/components/DashboardHeader.tsx", undefined, 164],
+  ["src/features/auth/AuthContext.tsx", 35, 178],
+  ["src/features/streamer-dashboard/charts/BitsStats.tsx", undefined, 161],
+  ["src/features/streamer-dashboard/charts/HeatmapChart.tsx", undefined, 152],
+  ["src/features/streamer-dashboard/charts/RevenueOverview.tsx", undefined, 165],
+  ["src/features/streamer-dashboard/components/DisplayPreferences.tsx", undefined, 234],
+  ["src/features/streamer-dashboard/components/StreamSettingsEditor.tsx", undefined, 217],
+  ["src/features/viewer-dashboard/components/BadgeDisplay.tsx", 21, undefined],
+  ["src/features/viewer-dashboard/components/ChannelVideosSection.tsx", undefined, 197],
+  ["src/features/viewer-dashboard/components/DateRangePicker.tsx", 26, 182],
+  ["src/features/viewer-dashboard/components/FootprintDashboard.tsx", undefined, 201],
+  ["src/features/viewer-dashboard/components/StreamHourlyDialog.tsx", undefined, 163],
+  ["src/features/viewer-settings/hooks/useExportJob.ts", 23, undefined],
+  ["src/hooks/useExtensionSync.ts", undefined, 177],
+  ["src/hooks/useViewer.ts", 29, undefined],
+  ["src/hooks/useWebSocket.ts", undefined, 302],
+  ["src/lib/api/httpClient.ts", 51, undefined],
+].map(([file, complexityCap, linesCap]) => ({
+  files: [file],
+  rules: {
+    ...(complexityCap !== undefined ? { complexity: ["warn", complexityCap] } : {}),
+    ...(linesCap !== undefined
+      ? {
+          "max-lines-per-function": [
+            "warn",
+            { max: linesCap, skipBlankLines: true, skipComments: true },
+          ],
+        }
+      : {}),
+  },
+}));
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -147,6 +192,14 @@ const eslintConfig = [
       "@next/next/no-html-link-for-pages": "off",
       "react-hooks/set-state-in-effect": "off",
       "react-hooks/preserve-manual-memoization": "off",
+      // 第 6 輪審查 ZV：複雜度與函式長度門檻，比照 backend VJ（QUA-6）
+      // 同數值。既有超標檔案在下方凍結上限表逐檔列管（只放寬超標的那條、
+      // 數值等於現值、只降不升，修好就移除）；新檔案/新函式必須合規，
+      // lint 已 --max-warnings=0，新 warning 直接紅燈。整合平行批次後
+      // 上限表須重量：表內檔案多一行就會紅，這是預期行為，更新數字
+      // 時只能往下調或移除，不得往上放寬。
+      complexity: ["warn", 20],
+      "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -162,6 +215,9 @@ const eslintConfig = [
     files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
+      // ZV：測試檔比照 backend 豁免複雜度/行數門檻
+      complexity: "off",
+      "max-lines-per-function": "off",
     },
   },
   {
@@ -200,6 +256,9 @@ const eslintConfig = [
       },
     },
     rules: {
+      // ZV：e2e spec 的 test.describe 回呼本來就長，只關行數；
+      // complexity 照管（量測時 e2e 無 complexity 超標）。
+      "max-lines-per-function": "off",
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": [
         "error",
@@ -259,6 +318,8 @@ const eslintConfig = [
       "no-restricted-syntax": ["error", ...serverErrorCodeSelectors, ...cacheControlSelectors],
     },
   },
+  // ZV 凍結上限表展開（須在基準區塊之後；與測試/e2e 豁免區塊無重疊檔案）
+  ...frozenComplexityCaps,
 ];
 
 export default eslintConfig;

@@ -5,6 +5,8 @@ export const metadata = {
   description: "了解我們如何收集、使用和保護您的個人資料",
 };
 
+// 第 6 輪審查 ZV：純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
+// eslint-disable-next-line max-lines-per-function -- 純靜態文案
 export default function PrivacyPolicyPage() {
   return (
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 font-sans">

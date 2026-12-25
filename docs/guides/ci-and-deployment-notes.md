@@ -14,9 +14,9 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | `format`         | Prettier 格式檢查（獨立 job，不擋 deploy 的 needs）                  |
 | `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
 | `backend`        | 型別檢查、lint（type-aware，floating/misused-promises 為 error；complexity/行數與 type-aware 豁免清單皆已清空，不得新增豁免）、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率（門檻寫在 ci.yml 的 Test 步驟，ratchet 只升不降）；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
-| `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware）、Jest + 覆蓋率（門檻在 `frontend/jest.config.mjs`，ratchet 只升不降；同樣不准 skip）、next build、bundle 預算檢查（警報，非部署閘門） |
+| `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware、complexity/行數門檻同 backend 數值，既有超標檔在 eslint.config.mjs 凍結上限表逐檔列管、只降不升）、Jest + 覆蓋率（門檻在 `frontend/jest.config.mjs`，ratchet 只升不降；同樣不准 skip）、next build、bundle 預算檢查（警報，非部署閘門） |
 | `e2e`            | Playwright 阻擋 spec（chromium；跑 e2e/ 全部含 cross-browser，firefox/webkit 只在本機跑、CI 不驗。各 spec 只 mock 自己斷言的端點，CI 後端為假主機，未 mock 的請求會失敗；security-headers 不 mock，直接驗回應標頭。詳見 `frontend/e2e/README.md`） |
-| `extension`      | 型別檢查、lint、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降） |
+| `extension`      | 型別檢查、lint（含 complexity/行數門檻 error，同 backend 數值）、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降） |
 | `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar） |
 | `docker-build`   | 用與 Deploy 相同的 release tar 建置映像（不推送）並跑映像 smoke test；deploy 的 needs |
 | `deploy-backend` | 僅 `main` 的 push / 手動觸發；needs（backend、deploy-scripts、audit、docker-build）全綠才部署後端到 VPS |

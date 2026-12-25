@@ -23,6 +23,10 @@ let mockChannelsLoading = false;
 let mockChannelsError: Error | null = null;
 let mockSocketConnected = false;
 let mockSocket: { on: jest.Mock; off: jest.Mock } | null = null;
+// 第 6 輪審查 ZV 特徵測試：可換 join/leave identity 與穩定 queryClient
+let mockJoinChannelFn: jest.Mock = mockJoinChannel;
+let mockLeaveChannelFn: jest.Mock = mockLeaveChannel;
+let mockStableQueryClient: { setQueryData: jest.Mock } | null = null;
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, prefetch: mockPrefetch }),
@@ -68,13 +72,14 @@ jest.mock("@/lib/socket", () => ({
   useSocket: () => ({
     socket: mockSocket,
     connected: mockSocketConnected,
-    joinChannel: mockJoinChannel,
-    leaveChannel: mockLeaveChannel,
+    joinChannel: mockJoinChannelFn,
+    leaveChannel: mockLeaveChannelFn,
   }),
 }));
 
 jest.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ setQueryData: mockSetQueryData }),
+  // 預設每次 render 回新物件（既有行為）；特徵測試可切穩定物件比照正式環境
+  useQueryClient: () => mockStableQueryClient ?? { setQueryData: mockSetQueryData },
 }));
 
 jest.mock("@/components", () => ({
@@ -109,6 +114,9 @@ describe("ViewerDashboardPage", () => {
     mockChannelsError = null;
     mockChannels = [];
     mockSocketConnected = false;
+    mockJoinChannelFn = mockJoinChannel;
+    mockLeaveChannelFn = mockLeaveChannel;
+    mockStableQueryClient = null;
     socketHandlers.clear();
     mockSocket = {
       on: jest.fn((event, handler) => {
@@ -497,6 +505,128 @@ describe("ViewerDashboardPage", () => {
     expect(mockChannels.find((channel) => channel.id === "live-a")?.viewerCount).toBe(123);
     // 第 6 輪審查 CW：追蹤清單不再寫入 sessionStorage
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  // 第 6 輪審查 ZV 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
+  // cleanup effect 先用舊 leave 全部離開並清空紀錄，diff effect 再用新 join
+  // 全部加入；兩 effect 與 joinedChannelIdsRef 不可合併或改空依賴。
+  it("leaves all rooms with old leaveChannel and rejoins with new joinChannel on identity change", () => {
+    mockChannels = buildChannels().slice(0, 3);
+
+    const { rerender } = render(<ViewerDashboardPage />);
+    expect(mockJoinChannel).toHaveBeenCalledTimes(3);
+
+    const nextJoinChannel = jest.fn();
+    const nextLeaveChannel = jest.fn();
+    mockJoinChannelFn = nextJoinChannel;
+    mockLeaveChannelFn = nextLeaveChannel;
+    rerender(<ViewerDashboardPage />);
+
+    expect(mockLeaveChannel).toHaveBeenCalledTimes(3);
+    expect(mockLeaveChannel).toHaveBeenCalledWith("live-a");
+    expect(mockLeaveChannel).toHaveBeenCalledWith("live-b");
+    expect(mockLeaveChannel).toHaveBeenCalledWith("off-a");
+    expect(nextJoinChannel).toHaveBeenCalledTimes(3);
+    expect(nextJoinChannel).toHaveBeenCalledWith("live-a");
+    expect(nextJoinChannel).toHaveBeenCalledWith("live-b");
+    expect(nextJoinChannel).toHaveBeenCalledWith("off-a");
+    expect(nextLeaveChannel).not.toHaveBeenCalled();
+    expect(mockJoinChannel).toHaveBeenCalledTimes(3);
+  });
+
+  // 第 6 輪審查 ZV：正式環境 queryClient 穩定，rerender 不得重訂閱 socket
+  // 事件，且 180ms 待套用更新跨 rerender 不得遺失（舊 mock 每次回新物件，
+  // 測不到依賴抽壞的情況）。
+  it("does not resubscribe socket handlers or drop pending updates on rerender with stable queryClient", () => {
+    mockChannels = buildChannels().slice(0, 2);
+    mockSocketConnected = true;
+    mockStableQueryClient = { setQueryData: mockSetQueryData };
+    mockSetQueryData.mockImplementation((_key, updater) => {
+      mockChannels = updater(mockChannels);
+      return mockChannels;
+    });
+
+    const { rerender } = render(<ViewerDashboardPage />);
+    expect(mockSocket?.on).toHaveBeenCalledTimes(5);
+
+    act(() => {
+      socketHandlers.get("channel.update")?.({ channelId: "live-a", viewerCount: 321 });
+    });
+    rerender(<ViewerDashboardPage />);
+    expect(mockSocket?.on).toHaveBeenCalledTimes(5);
+    expect(mockSocket?.off).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(mockSetQueryData).toHaveBeenCalledTimes(1);
+    expect(mockChannels.find((ch) => ch.id === "live-a")?.viewerCount).toBe(321);
+  });
+
+  // 第 6 輪審查 ZV：有待套用更新時卸載，flush timer 必須清掉，不再 setQueryData。
+  it("does not flush pending socket updates after unmount", () => {
+    mockChannels = buildChannels().slice(0, 2);
+    mockSocketConnected = true;
+
+    const { unmount } = render(<ViewerDashboardPage />);
+
+    act(() => {
+      socketHandlers.get("channel.update")?.({ channelId: "live-a", viewerCount: 999 });
+    });
+    unmount();
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(mockSetQueryData).not.toHaveBeenCalled();
+  });
+
+  // 第 6 輪審查 ZV：翻到第 2 頁後搜尋，searchQuery effect 把頁碼重置回第 1 頁
+  // （不可順手改寫進 onChange，會改變 join/leave 次序）。
+  it("resets to first page when searching after paging to page 2", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockChannels = buildChannels();
+
+    render(<ViewerDashboardPage />);
+    await user.click(screen.getByRole("button", { name: "2" }));
+    expect(screen.getByText(/"current":2/)).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("viewer.searchPlaceholder"), "pager");
+    expect(screen.getByText(/"current":1/)).toBeInTheDocument();
+  });
+
+  // 第 6 輪審查 ZV（BO N4 守衛）：舊的 setListenChannels 晚到失敗，
+  // 不得把去重 key 還原成舊值蓋掉較新清單，否則同清單會重複通知。
+  it("does not let a stale failed listen notification overwrite the newer dedupe key", async () => {
+    mockChannels = buildChannels().slice(0, 2);
+    const resolvers: Array<(value: unknown) => void> = [];
+    mockSetListenChannels.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve))
+    );
+
+    const { rerender } = render(<ViewerDashboardPage />);
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(1);
+
+    // 清單變更（live-b 下線）→ 較新通知送出並先成功
+    mockChannels = mockChannels.map((ch) => (ch.id === "live-b" ? { ...ch, isLive: false } : ch));
+    rerender(<ViewerDashboardPage />);
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolvers[1]({ success: true, message: "ok", listening: [] });
+      await Promise.resolve();
+    });
+
+    // 舊通知晚到失敗：key 已是較新值，不得還原
+    await act(async () => {
+      resolvers[0](null);
+      await Promise.resolve();
+    });
+
+    mockChannels = [...mockChannels];
+    rerender(<ViewerDashboardPage />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
   });
 });
 
