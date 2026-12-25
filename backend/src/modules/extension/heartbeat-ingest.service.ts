@@ -16,7 +16,7 @@ import { logger } from "../../utils/logger";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { cacheManager } from "../../utils/cache-manager";
 import { isDataError, isInfrastructureError, errorCodeOf } from "../../utils/db-errors";
-import { DailyStatSource } from "../../types/db-values";
+import { DailyStatSource, MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
 
 export interface HeartbeatBody {
   channelName: string;
@@ -366,7 +366,7 @@ async function fetchExistingDedupIntervals(
   minStartMs: number,
   maxEndMs: number
 ): Promise<ExistingDedupInterval[]> {
-  // 2. 既有 dedup 區間（兩邊都有界：下界多留 3600 秒，因 duration ≤ 3600）
+  // 2. 既有 dedup 區間（兩邊都有界：下界多留一個上限秒數，因 duration 不超過上限）
   const pairKeys = Array.from(
     new Map(allPending.map((p) => [`${p.viewerId}:${p.channelId}`, p])).values()
   );
@@ -376,7 +376,7 @@ async function fetchExistingDedupIntervals(
   WHERE ("viewerId", "channelId") IN (${Prisma.join(
     pairKeys.map((p) => Prisma.sql`(${p.viewerId}::text, ${p.channelId}::text)`)
   )})
-    AND "heartbeatTimestamp" > ${toUtcTimestampString(new Date(minStartMs - 3600_000))}::timestamp
+    AND "heartbeatTimestamp" > ${toUtcTimestampString(new Date(minStartMs - MAX_HEARTBEAT_DURATION_SECONDS * 1000))}::timestamp
     AND "heartbeatTimestamp" < ${toUtcTimestampString(new Date(maxEndMs + 1000))}::timestamp
     AND "heartbeatTimestamp" + "durationSeconds" * interval '1 second' > ${toUtcTimestampString(
       new Date(minStartMs)
@@ -1119,8 +1119,8 @@ function resolveHeartbeatSegment(
     return { kind: "invalid", message: "Invalid timestamp format" };
   }
 
-  // duration 防禦檢查（schema 已有 max(3600)，直接呼叫 handler 時再擋一次）
-  if (!Number.isInteger(duration) || duration <= 0 || duration > 3600) {
+  // duration 防禦檢查（schema 已有上限，直接呼叫 handler 時再擋一次）
+  if (!Number.isInteger(duration) || duration <= 0 || duration > MAX_HEARTBEAT_DURATION_SECONDS) {
     return { kind: "invalid", message: "Invalid duration" };
   }
 

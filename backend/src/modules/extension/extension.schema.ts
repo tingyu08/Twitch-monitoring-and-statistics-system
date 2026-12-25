@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
+
 /**
  * Extension API 路由的 Zod 驗證 schemas
  */
@@ -20,7 +22,7 @@ export const heartbeatSchema = {
     // 24 字元、Z 結尾）。舊寫法任意長度的可解析字串會原樣進 dedupKey，超過
     // btree 索引列大小上限時 PG 回 54000，整批 flush 卡住。
     timestamp: z.string().max(40).datetime({ offset: true }),
-    duration: z.number().int().positive().max(3600),
+    duration: z.number().int().positive().max(MAX_HEARTBEAT_DURATION_SECONDS),
     // 第 6 輪審查 EW：送出當下的客戶端時間，後端校正時鐘誤差用。
     // optional 維持舊版 extension 相容；validateRequest 會剝掉未知欄位，
     // 不加進 schema handler 就讀不到。

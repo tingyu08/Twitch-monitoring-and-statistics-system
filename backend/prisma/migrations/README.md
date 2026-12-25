@@ -163,7 +163,9 @@ CHECK 約束（值集合見 `backend/src/types/db-values.ts`）。Prisma schema
    獨立交易；某欄有非法既有值時該約束不建立、只留 WARNING（psql 以外
    的輸出多半看不到，PostgreSQL server log 會記），其餘約束照常建立，
    migration 本身仍算套用成功。
-3. 套用後確認 9 個約束都在且已驗證：
+3. 套用後確認 9 個約束都在且已驗證（AAD 的
+   `20261226030000` 套用後同一查詢會列出共 70 個，含數值範圍
+   約束 61 個，見下一節）：
 
    ```sql
    SELECT rel.relname, con.conname, con.convalidated
@@ -188,4 +190,77 @@ CHECK 約束（值集合見 `backend/src/types/db-values.ts`）。Prisma schema
    寫入；驗證失敗代表有非法值，先清理再 VALIDATE，不要留下
    NOT VALID 約束），建好後
    `npx prisma migrate resolve --applied 20261226020000_add_db_value_check_constraints`
-   並以第 3 步查詢確認 9 個齊全。
+   並以第 3 步查詢確認齊全（AAD 套用後共 70 個）。
+
+## 數值範圍 CHECK 約束 migration（20261226030000，AAD）套用與復原
+
+`20261226030000_add_numeric_range_check_constraints` 為 61 個數值
+欄位、20 張表加每欄一個範圍約束（範圍見
+`backend/src/types/db-values.ts` 的 `NUMERIC_RANGE_CHECKS`；排除
+4 欄與理由見同檔 `NUMERIC_RANGE_EXCLUSIONS`）。與 ZU 相同，
+Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
+離峰套用（20 張表，撞等鎖逾時的機會比 ZU 高，失敗重跑從第一
+張表開始、區塊冪等）。
+
+1. 套用前唯讀盤點（舊版 app 服務中可跑）：先
+   `SET max_parallel_workers_per_gather = 0;` 再 `\timing on`，
+   逐表跑下面 20 行（每欄回傳違規筆數，NULL 不計入；盤點耗時
+   可粗估 ADD CONSTRAINT 的持鎖時間，migration 內
+   statement_timeout 8 秒封頂）：
+
+   ```sql
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("bitsAmount" >= 0)) AS "bitsAmount" FROM "viewer_channel_messages";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("watchSeconds" >= 0)) AS "watchSeconds", count(*) FILTER (WHERE NOT ("messageCount" >= 0)) AS "messageCount", count(*) FILTER (WHERE NOT ("emoteCount" >= 0)) AS "emoteCount" FROM "viewer_channel_daily_stats";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalMessages" >= 0)) AS "totalMessages", count(*) FILTER (WHERE NOT ("chatMessages" >= 0)) AS "chatMessages", count(*) FILTER (WHERE NOT ("subscriptions" >= 0)) AS "subscriptions", count(*) FILTER (WHERE NOT ("cheers" >= 0)) AS "cheers", count(*) FILTER (WHERE NOT ("giftSubs" >= 0)) AS "giftSubs", count(*) FILTER (WHERE NOT ("raids" >= 0)) AS "raids", count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits" FROM "viewer_channel_message_daily_aggs";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewerCount" >= 0)) AS "viewerCount", count(*) FILTER (WHERE NOT ("chatCount" >= 0)) AS "chatCount" FROM "stream_metrics";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("avgViewers" >= 0)) AS "avgViewers", count(*) FILTER (WHERE NOT ("peakViewers" >= 0)) AS "peakViewers", count(*) FILTER (WHERE NOT ("durationSeconds" >= 0)) AS "durationSeconds" FROM "stream_sessions";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("streamSeconds" >= 0)) AS "streamSeconds", count(*) FILTER (WHERE NOT ("streamCount" >= 0)) AS "streamCount", count(*) FILTER (WHERE NOT ("avgViewers" >= 0)) AS "avgViewers", count(*) FILTER (WHERE NOT ("peakViewers" >= 0)) AS "peakViewers", count(*) FILTER (WHERE NOT ("subsTotal" >= 0)) AS "subsTotal" FROM "channel_daily_stats";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalWatchTimeMinutes" >= 0)) AS "totalWatchTimeMinutes", count(*) FILTER (WHERE NOT ("totalSessions" >= 0)) AS "totalSessions", count(*) FILTER (WHERE NOT ("avgSessionMinutes" >= 0)) AS "avgSessionMinutes", count(*) FILTER (WHERE NOT ("totalMessages" >= 0)) AS "totalMessages", count(*) FILTER (WHERE NOT ("totalChatMessages" >= 0)) AS "totalChatMessages", count(*) FILTER (WHERE NOT ("totalSubscriptions" >= 0)) AS "totalSubscriptions", count(*) FILTER (WHERE NOT ("totalCheers" >= 0)) AS "totalCheers", count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits", count(*) FILTER (WHERE NOT ("trackingDays" >= 0)) AS "trackingDays", count(*) FILTER (WHERE NOT ("longestStreakDays" >= 0)) AS "longestStreakDays", count(*) FILTER (WHERE NOT ("currentStreakDays" >= 0)) AS "currentStreakDays", count(*) FILTER (WHERE NOT ("activeDaysLast30" >= 0)) AS "activeDaysLast30", count(*) FILTER (WHERE NOT ("activeDaysLast90" >= 0)) AS "activeDaysLast90", count(*) FILTER (WHERE NOT ("mostActiveMonthCount" >= 0)) AS "mostActiveMonthCount", count(*) FILTER (WHERE NOT ("watchTimePercentile" >= 0 AND "watchTimePercentile" <= 100)) AS "watchTimePercentile", count(*) FILTER (WHERE NOT ("messagePercentile" >= 0 AND "messagePercentile" <= 100)) AS "messagePercentile" FROM "viewer_channel_lifetime_stats";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("currentViewerCount" >= 0)) AS "currentViewerCount" FROM "channels";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewerCount" >= 0)) AS "viewerCount", count(*) FILTER (WHERE NOT ("totalWatchMin" >= 0)) AS "totalWatchMin", count(*) FILTER (WHERE NOT ("messageCount" >= 0)) AS "messageCount" FROM "viewer_channel_summary";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("dayOfWeek" >= 0 AND "dayOfWeek" <= 6)) AS "dayOfWeek", count(*) FILTER (WHERE NOT ("hour" >= 0 AND "hour" <= 23)) AS "hour", count(*) FILTER (WHERE NOT ("totalHours" >= 0 AND "totalHours" < 'Infinity'::float8)) AS "totalHours" FROM "channel_hourly_stats";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("durationSeconds" >= 1 AND "durationSeconds" <= 3600)) AS "durationSeconds" FROM "extension_heartbeat_dedups";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("failureCount" >= 0)) AS "failureCount" FROM "twitch_tokens";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("channelCount" >= 0)) AS "channelCount" FROM "listener_instances";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewCount" >= 0)) AS "viewCount" FROM "videos";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewCount" >= 0)) AS "viewCount", count(*) FILTER (WHERE NOT ("duration" >= 0 AND "duration" < 'Infinity'::float8)) AS "duration" FROM "clips";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewCount" >= 0)) AS "viewCount" FROM "viewer_channel_videos";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewCount" >= 0)) AS "viewCount", count(*) FILTER (WHERE NOT ("duration" >= 0 AND "duration" < 'Infinity'::float8)) AS "duration" FROM "viewer_channel_clips";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("tier1Count" >= 0)) AS "tier1Count", count(*) FILTER (WHERE NOT ("tier2Count" >= 0)) AS "tier2Count", count(*) FILTER (WHERE NOT ("tier3Count" >= 0)) AS "tier3Count", count(*) FILTER (WHERE NOT ("totalSubscribers" >= 0)) AS "totalSubscribers", count(*) FILTER (WHERE NOT ("estimatedRevenue" >= 0 AND "estimatedRevenue" < 'Infinity'::float8)) AS "estimatedRevenue" FROM "subscription_snapshots";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("bits" >= 0)) AS "bits" FROM "cheer_events";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits", count(*) FILTER (WHERE NOT ("eventCount" >= 0)) AS "eventCount" FROM "cheer_daily_agg";
+   ```
+
+   有違規的欄位先由人決定清理方式，不要自動 UPDATE。已知可能
+   有歷史負值的是 `stream_sessions."durationSeconds"`（舊
+   EventSub offline 未夾值）；確認要清理時可用：
+
+   ```sql
+   UPDATE stream_sessions
+      SET "endedAt" = GREATEST("endedAt", "startedAt"),
+          "durationSeconds" = 0,
+          "updatedAt" = NOW() AT TIME ZONE 'UTC'
+    WHERE "durationSeconds" < 0;
+   ```
+
+   另外確認正式環境版本：若仍是未夾值的舊版 EventSub 寫法，
+   約束上線後時鐘偏差造成的負時長會讓該交易失敗（排程之後應
+   會補關場次）；新版 `stream-session.service` 已保證非負，
+   `currentViewerCount` 的來源也已在 twitch-helix 夾成非負。
+2. 照「部署限制」順序套用。每張表一個獨立交易
+   （`stream_sessions` 兩個：`durationSeconds` 獨立，避免歷史
+   負值連累 avg/peakViewers）；某表有非法既有值時該表數值約束
+   全未建立、只留 WARNING（WARNING 只指出第一個違規約束名，
+   完整清單以第 1 步盤點為準；psql 以外的輸出多半看不到，
+   PostgreSQL server log 會記），其餘表照常，migration 本身
+   仍算套用成功。
+3. 套用後以上一節第 3 步的查詢確認共 70 個約束（ZU 9 個 +
+   AAD 61 個）都在且 `convalidated` 為 true。缺哪張表的約束：
+   清理該表違規值後，用 psql 執行 migration.sql 中該表的區塊
+   （BEGIN 到 COMMIT）補建，再重跑查詢。Prisma 不會重跑已套用
+   的 migration；日後若有新 migration 改過同一約束，補跑最新
+   那支的區塊。
+4. 套用中途失敗（等鎖逾時 55P03、掃描逾時 57014）：同上一節
+   第 4 步，先看 PostgreSQL log 找真正原因，執行
+   `npx prisma migrate resolve --rolled-back 20261226030000_add_numeric_range_check_constraints`
+   後重跑 migrate deploy。

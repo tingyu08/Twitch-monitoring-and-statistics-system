@@ -1,3 +1,9 @@
+// 數值欄位的範圍約束不在本檔建模（Prisma 不支援 CHECK）：
+// migration 20261226030000 為 61 個 Int/Float 欄位加了 DB 層
+// 範圍約束，單一來源與排除清單見 backend/src/types/db-values.ts
+// 的 NUMERIC_RANGE_CHECKS / NUMERIC_RANGE_EXCLUSIONS。新增數值
+// 欄位時，db-values.test.ts 的完整性檢查會要求在兩清單之一做
+// 決定，不要只改本檔。
 generator client {
   provider      = "prisma-client-js"
   // 支援 Debian Bookworm (OpenSSL 3.0) 和本地開發環境

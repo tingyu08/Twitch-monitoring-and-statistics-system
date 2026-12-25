@@ -9,6 +9,11 @@
  * 不符），所以比對的是全部 migration 套用後的最終狀態；實際生效
  * （pg_constraint、非法寫入 23514）由 db-check-constraints.pg.test.ts
  * 在真 PostgreSQL 驗證。
+ *
+ * 第 6 輪審查 AAD：數值範圍 CHECK 同樣重放比對
+ * NUMERIC_RANGE_CHECKS，並解析 schema 全部 Int/Float 欄位做
+ * 完整性檢查（每欄恰在清單或附理由的排除清單）；migrations
+ * README 的盤點查詢由常數產生後逐行比對，避免漏欄無提示。
  */
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
@@ -20,9 +25,14 @@ import {
   DeletionRequestStatus,
   ExportJobStatus,
   HourlyStatRange,
+  MAX_HEARTBEAT_DURATION_SECONDS,
   MessageType,
+  NUMERIC_RANGE_CHECKS,
+  NUMERIC_RANGE_EXCLUSIONS,
+  numericRangeConstraintName,
   PrivacyAuditAction,
   TokenStatus,
+  type NumericRangeCheck,
 } from "../db-values";
 
 const GROUPS = {
@@ -139,11 +149,10 @@ describe("db-values / schema.prisma 註解一致性", () => {
   });
 });
 
-describe("db-values / migration CHECK 最終定義一致性（ZU）", () => {
-  interface FinalConstraint {
-    column: string;
-    values: string[];
-  }
+describe("db-values / migration CHECK 最終定義一致性（ZU + AAD）", () => {
+  type FinalConstraint =
+    | { kind: "values"; column: string; values: string[] }
+    | { kind: "range"; column: string; min: number; max: number | null; finite: boolean };
 
   function replayMigrations(): Map<string, FinalConstraint> {
     const migrationsDir = join(__dirname, "../../../prisma/migrations");
@@ -153,10 +162,17 @@ describe("db-values / migration CHECK 最終定義一致性（ZU）", () => {
       .sort();
 
     const final = new Map<string, FinalConstraint>();
-    // 只認本專案寫法；出現解析不到的 CHECK 形式由下方計數斷言抓漏，
-    // 逼人擴充解析器而不是默默放行。
-    const eventPattern =
-      /ALTER TABLE "([^"]+)"\s+DROP CONSTRAINT(?: IF EXISTS)? "([^"]+)"|ALTER TABLE "([^"]+)"\s+ADD CONSTRAINT "([^"]+)"\s+CHECK \("([^"]+)" IN \(([^)]*)\)\)/g;
+    // 只認本專案寫法；出現解析不到的 CHECK / DROP 形式由下方計數
+    // 斷言抓漏，逼人擴充解析器而不是默默放行。一條 ALTER TABLE 可
+    // 帶多個 DROP/ADD（AAD 同表多欄一次掃描），先切出 ALTER 語句
+    // 再逐項解析（舊解析器只認每條 ALTER 的第一個 DROP）。
+    const alterPattern = /ALTER TABLE "([^"]+)"([\s\S]*?);/g;
+    const dropPattern = /DROP CONSTRAINT(?: IF EXISTS)? "([^"]+)"/g;
+    const addValuesPattern = /ADD CONSTRAINT "([^"]+)"\s+CHECK \("([^"]+)" IN \(([^)]*)\)\)/g;
+    // 反向參照 \2 確認上下界是同一欄；三種形式：>= min、
+    // >= min AND <= max、>= min AND < 'Infinity'::float8（finite）
+    const addRangePattern =
+      /ADD CONSTRAINT "([^"]+)"\s+CHECK \("([^"]+)" >= (-?\d+(?:\.\d+)?)(?: AND "\2" <= (-?\d+(?:\.\d+)?)| AND "\2" < 'Infinity'::float8)?\)/g;
 
     for (const name of names) {
       const raw = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
@@ -167,33 +183,160 @@ describe("db-values / migration CHECK 最終定義一致性（ZU）", () => {
         .join("\n");
 
       const checkOccurrences = [...sql.matchAll(/\bCHECK\s*\(/g)].length;
+      const dropOccurrences = [...sql.matchAll(/\bDROP CONSTRAINT\b/g)].length;
       let parsedAdds = 0;
-      for (const match of sql.matchAll(eventPattern)) {
-        if (match[1] !== undefined) {
-          final.delete(`${match[1]}.${match[2]}`);
-        } else {
+      let parsedDrops = 0;
+      for (const alter of sql.matchAll(alterPattern)) {
+        const table = alter[1];
+        const body = alter[2];
+        for (const drop of body.matchAll(dropPattern)) {
+          parsedDrops += 1;
+          final.delete(`${table}.${drop[1]}`);
+        }
+        for (const add of body.matchAll(addValuesPattern)) {
           parsedAdds += 1;
-          const values = [...match[6].matchAll(/'([^']*)'/g)].map((m) => m[1]);
-          final.set(`${match[3]}.${match[4]}`, { column: match[5], values });
+          const values = [...add[3].matchAll(/'([^']*)'/g)].map((m) => m[1]);
+          final.set(`${table}.${add[1]}`, { kind: "values", column: add[2], values });
+        }
+        for (const add of body.matchAll(addRangePattern)) {
+          parsedAdds += 1;
+          final.set(`${table}.${add[1]}`, {
+            kind: "range",
+            column: add[2],
+            min: Number(add[3]),
+            max: add[4] === undefined ? null : Number(add[4]),
+            finite: add[0].includes("'Infinity'::float8"),
+          });
         }
       }
-      expect({ migration: name, parsedAdds }).toEqual({
+      expect({ migration: name, parsedAdds, parsedDrops }).toEqual({
         migration: name,
         parsedAdds: checkOccurrences,
+        parsedDrops: dropOccurrences,
       });
     }
     return final;
   }
 
-  it("全部 migration 套用後的 CHECK 集合恰為 CHECKED_FIELDS，值集合等於常數", () => {
+  it("全部 migration 套用後的 CHECK 集合恰為值集合 9 個 + 數值範圍清單", () => {
     const final = replayMigrations();
-    expect(new Set(final.keys())).toEqual(
-      new Set(CHECKED_FIELDS.map((f) => `${f.table}.${f.constraint}`))
-    );
+    const expectedKeys = [
+      ...CHECKED_FIELDS.map((f) => `${f.table}.${f.constraint}`),
+      ...NUMERIC_RANGE_CHECKS.map(
+        (c) => `${c.table}.${numericRangeConstraintName(c.table, c.column)}`
+      ),
+    ];
+    expect(new Set(final.keys())).toEqual(new Set(expectedKeys));
+    expect(final.size).toBe(expectedKeys.length);
+
     for (const field of CHECKED_FIELDS) {
       const constraint = final.get(`${field.table}.${field.constraint}`);
-      expect(constraint?.column).toBe(field.column);
-      expect(new Set(constraint?.values)).toEqual(new Set(Object.values(field.group)));
+      expect(constraint?.kind).toBe("values");
+      if (constraint?.kind === "values") {
+        expect(constraint.column).toBe(field.column);
+        expect(new Set(constraint.values)).toEqual(new Set(Object.values(field.group)));
+      }
+    }
+    for (const check of NUMERIC_RANGE_CHECKS) {
+      const constraint = final.get(
+        `${check.table}.${numericRangeConstraintName(check.table, check.column)}`
+      );
+      expect(constraint).toEqual({
+        kind: "range",
+        column: check.column,
+        min: check.min,
+        max: check.max,
+        finite: check.finite,
+      });
+    }
+  });
+});
+
+describe("db-values / 數值欄位完整性（AAD）", () => {
+  const schema = readFileSync(join(__dirname, "../../../prisma/schema.prisma"), "utf8");
+
+  function schemaNumericFields(): { table: string; column: string; kind: "int" | "float" }[] {
+    const fields: { table: string; column: string; kind: "int" | "float" }[] = [];
+    for (const model of schema.matchAll(/model (\w+) \{([\s\S]*?)\n\}/g)) {
+      const table = model[2].match(/@@map\("([^"]+)"\)/)?.[1] ?? model[1];
+      for (const field of model[2].matchAll(/^\s+(\w+)\s+(Int|Float)\??(?:\s|$)/gm)) {
+        fields.push({
+          table,
+          column: field[1],
+          kind: field[2] === "Int" ? "int" : "float",
+        });
+      }
+    }
+    return fields;
+  }
+
+  it("schema 每個 Int/Float 欄位恰在範圍清單或排除清單，型別一致", () => {
+    const fields = schemaNumericFields();
+    // 盤點總數鎖定：欄位增減時先確認清單與排除理由都更新
+    expect(fields).toHaveLength(65);
+
+    const decided = new Map<string, string>();
+    for (const check of NUMERIC_RANGE_CHECKS) {
+      const key = `${check.table}.${check.column}`;
+      expect(decided.has(key)).toBe(false);
+      decided.set(key, check.kind);
+      // Float 無上限必須 finite，否則 >= min 會放行 NaN；Int 不得 finite
+      if (check.kind === "float") {
+        expect(check.max !== null || check.finite).toBe(true);
+      } else {
+        expect(check.finite).toBe(false);
+      }
+      expect(numericRangeConstraintName(check.table, check.column).length).toBeLessThanOrEqual(63);
+    }
+    for (const exclusion of NUMERIC_RANGE_EXCLUSIONS) {
+      const key = `${exclusion.table}.${exclusion.column}`;
+      expect(decided.has(key)).toBe(false);
+      expect(exclusion.reason.length).toBeGreaterThan(0);
+      decided.set(key, "excluded");
+    }
+
+    for (const field of fields) {
+      const decision = decided.get(`${field.table}.${field.column}`);
+      expect({ field: `${field.table}.${field.column}`, decided: decision !== undefined }).toEqual({
+        field: `${field.table}.${field.column}`,
+        decided: true,
+      });
+      if (decision !== "excluded") {
+        expect(decision).toBe(field.kind);
+      }
+    }
+    expect(decided.size).toBe(fields.length);
+  });
+
+  it("心跳上限常數與 openapi.yaml 的 maximum 一致（YAML 無法引用常數）", () => {
+    const openapi = readFileSync(
+      join(__dirname, "../../../../docs/technical/api/openapi.yaml"),
+      "utf8"
+    );
+    const match = openapi.match(/duration: \{ type: integer, minimum: 1, maximum: (\d+) \}/);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBe(MAX_HEARTBEAT_DURATION_SECONDS);
+  });
+
+  it("migrations README 盤點查詢逐行等於由常數產生的版本", () => {
+    const readme = readFileSync(join(__dirname, "../../../prisma/migrations/README.md"), "utf8");
+    const exprOf = (check: NumericRangeCheck): string => {
+      const col = `"${check.column}"`;
+      if (check.max !== null) return `${col} >= ${check.min} AND ${col} <= ${check.max}`;
+      if (check.finite) return `${col} >= ${check.min} AND ${col} < 'Infinity'::float8`;
+      return `${col} >= ${check.min}`;
+    };
+    const byTable = new Map<string, NumericRangeCheck[]>();
+    for (const check of NUMERIC_RANGE_CHECKS) {
+      const list = byTable.get(check.table) ?? [];
+      list.push(check);
+      byTable.set(check.table, list);
+    }
+    for (const [table, checks] of byTable) {
+      const filters = checks
+        .map((c) => `count(*) FILTER (WHERE NOT (${exprOf(c)})) AS "${c.column}"`)
+        .join(", ");
+      expect(readme).toContain(`SELECT count(*) AS total, ${filters} FROM "${table}";`);
     }
   });
 });

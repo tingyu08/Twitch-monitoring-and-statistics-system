@@ -308,6 +308,29 @@ describe("TwurpleHelixService", () => {
       expect(result?.id).toBe("s1");
     });
 
+    it("getStream clamps negative viewers to 0 (AAD 非負 CHECK 前置防護)", async () => {
+      mockStreamsApi.getStreamByUserId.mockResolvedValue({
+        id: "s-neg",
+        userId: "1",
+        userName: "a",
+        userDisplayName: "A",
+        gameId: "g1",
+        gameName: "G",
+        type: "live",
+        title: "T",
+        viewers: -3,
+        startDate: new Date(),
+        language: "en",
+        thumbnailUrl: "url",
+        isMature: false,
+      });
+
+      const result = await twurpleHelixService.getStream("1");
+
+      expect(result?.viewerCount).toBe(0);
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
     it("getStream returns null when stream missing", async () => {
       mockStreamsApi.getStreamByUserId.mockResolvedValue(null);
 

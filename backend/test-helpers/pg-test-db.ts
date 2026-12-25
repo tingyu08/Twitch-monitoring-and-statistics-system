@@ -68,6 +68,8 @@ export function mockPrismaModule(prefix: string): { prisma: PrismaClient } {
 
 export interface PgTestDb {
   schema: string;
+  /** init 後收集的 NOTICE/WARNING 訊息（AAD：斷言 guarded add 的 WARNING 帶約束名） */
+  notices: string[];
   init: () => Promise<void>;
   teardown: (prisma: PrismaClient) => Promise<void>;
   query: <T>(sql: string, params?: unknown[]) => Promise<T[]>;
@@ -76,10 +78,14 @@ export interface PgTestDb {
 
 export function createPgTestDb(prefix: string): PgTestDb {
   const schema = pgTestSchema(prefix);
+  const notices: string[] = [];
   let client: Client | null = null;
 
   async function init(): Promise<void> {
     client = new Client({ connectionString: TEST_POSTGRES_URL });
+    client.on("notice", (notice) => {
+      if (notice.message) notices.push(notice.message);
+    });
     await client.connect();
     await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await client.query(`CREATE SCHEMA "${schema}"`);
@@ -123,5 +129,5 @@ export function createPgTestDb(prefix: string): PgTestDb {
     await query(sql, params);
   }
 
-  return { schema, init, teardown, query, exec };
+  return { schema, notices, init, teardown, query, exec };
 }

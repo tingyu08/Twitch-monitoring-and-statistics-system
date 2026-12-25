@@ -124,6 +124,15 @@ function toTwitchUser(user: HelixUserLike): TwitchUser {
 }
 
 function toTwitchStream(stream: HelixStream): TwitchStream {
+  // 第 6 輪審查 AAD：viewerCount 會寫進有非負 CHECK 的欄位
+  // （channels.currentViewerCount 等），且開關台更新是整批一句
+  // UPDATE；異常負值在映射處夾成 0，避免單一頻道連累整批。
+  // 只夾 < 0（Math.max(0, undefined) 會變 NaN）。
+  let viewerCount = stream.viewers;
+  if (viewerCount < 0) {
+    logger.warn("Twurple Helix", `viewerCount 為負值已夾成 0: user=${hashLogId(stream.userId)}`);
+    viewerCount = 0;
+  }
   return {
     id: stream.id,
     userId: stream.userId,
@@ -133,7 +142,7 @@ function toTwitchStream(stream: HelixStream): TwitchStream {
     gameName: stream.gameName,
     type: stream.type,
     title: stream.title,
-    viewerCount: stream.viewers,
+    viewerCount,
     startedAt: stream.startDate,
     language: stream.language,
     thumbnailUrl: stream.thumbnailUrl,
@@ -361,21 +370,7 @@ class TwurpleHelixService {
       );
       if (!stream) return null;
 
-      return {
-        id: stream.id,
-        userId: stream.userId,
-        userLogin: stream.userName,
-        userName: stream.userDisplayName,
-        gameId: stream.gameId,
-        gameName: stream.gameName,
-        type: stream.type,
-        title: stream.title,
-        viewerCount: stream.viewers,
-        startedAt: stream.startDate,
-        language: stream.language,
-        thumbnailUrl: stream.thumbnailUrl,
-        isMature: stream.isMature,
-      };
+      return toTwitchStream(stream);
     } catch (error) {
       // 錯誤關聯改用 hashLogId 短 hash
       logger.error("Twurple Helix", `獲取直播狀態失敗: user=${hashLogId(userId)}`, error);
