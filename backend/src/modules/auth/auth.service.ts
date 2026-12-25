@@ -20,6 +20,7 @@ import { cacheManager } from "../../utils/cache-manager";
 import { CacheKeys } from "../../constants";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
+import { createRefreshTokenFamily } from "../../services/refresh-token-family.service";
 
 /**
  * 登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
@@ -392,6 +393,9 @@ async function completeStreamerLogin(
   // 舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
   // 向 Twitch 撤銷；只刪列不撤銷，舊 refresh token 對 Twitch 仍有效。
   let replacedEncryptedTokens: string[] = [];
+  // WF（SEC-2）：family 與 token 同 tx 建立，避免 token 已存、session
+  // 卻沒建成而簽出無法換發的 refresh token。
+  let refreshFamilyId = "";
   await prisma.$transaction(
     async (tx) => {
       // 資格鎖是 FOR SHARE 不互斥，兩個登入 tx 並行會
@@ -443,6 +447,7 @@ async function completeStreamerLogin(
           scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
         },
       });
+      refreshFamilyId = await createRefreshTokenFamily(tx, viewerRecord.id);
     },
     { maxWait: 6000, timeout: 15000 }
   );
@@ -499,7 +504,7 @@ async function completeStreamerLogin(
   };
 
   const accessToken = signAccessToken(jwtPayload);
-  const refreshToken = signRefreshToken(jwtPayload);
+  const refreshToken = signRefreshToken({ ...jwtPayload, fid: refreshFamilyId, gen: 0 });
 
   const totalTime = Date.now() - startTime;
   logger.info("Auth", `OAuth callback completed in ${totalTime}ms`);

@@ -14,6 +14,11 @@ export interface JWTPayload {
   consentedAt?: string | null;
   consentVersion?: number | null;
   tokenVersion?: number; // 用於 Token 失效機制
+  // 第 6 輪審查 WF（SEC-2）：僅 refresh token 帶。fid = refresh_token_families.id，
+  // gen = 代次（每次換發 +1，等同 jti 的唯一性；簽章保護不可偽造）。
+  // access token 不帶，避免把 family 資訊擴散到每個請求。
+  fid?: string;
+  gen?: number;
   role: UserRole;
   tokenType: TokenType;
   // Registered claims added by jsonwebtoken on sign; present on decoded tokens only.
@@ -41,13 +46,17 @@ const REFRESH_EXPIRES_IN = "7d";
 // 不做成 env 可覆寫，用單一常數就好。簽發與回應共用同一個秒數常數。
 export const EXTENSION_TOKEN_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
 
-export function signAccessToken(payload: Omit<JWTPayload, "tokenType">): string {
-  return jwt.sign({ ...payload, tokenType: "access" as const }, env.jwtSecret, {
+export function signAccessToken(payload: Omit<JWTPayload, "tokenType" | "fid" | "gen">): string {
+  // 防禦性剝除：呼叫端若把 refresh payload 原樣傳入，fid/gen 不可進 access。
+  const { fid: _fid, gen: _gen, ...rest } = payload as JWTPayload;
+  return jwt.sign({ ...rest, tokenType: "access" as const }, env.jwtSecret, {
     expiresIn: ACCESS_EXPIRES_IN,
   });
 }
 
-export function signRefreshToken(payload: Omit<JWTPayload, "tokenType">): string {
+export function signRefreshToken(
+  payload: Omit<JWTPayload, "tokenType" | "fid" | "gen"> & { fid: string; gen: number }
+): string {
   return jwt.sign({ ...payload, tokenType: "refresh" as const }, env.jwtSecret, {
     expiresIn: REFRESH_EXPIRES_IN,
   });

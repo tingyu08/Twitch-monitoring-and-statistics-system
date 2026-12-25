@@ -99,6 +99,10 @@ function mockExecuteRaw(downsampleResults: Array<number | Error>, messageDeleted
     if (query.text.includes("viewer_channel_messages")) {
       return messageDeleted;
     }
+    // WF（SEC-2）：refresh family 過期清理，不消耗降採樣結果佇列
+    if (query.text.includes("refresh_token_families")) {
+      return 0;
+    }
     const next = queue.shift() ?? 0;
     if (next instanceof Error) {
       throw next;

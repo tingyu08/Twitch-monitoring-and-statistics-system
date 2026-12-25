@@ -32,6 +32,7 @@ describe("auth.routes", () => {
     channel: { findFirst: jest.Mock };
     twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
     $queryRaw: jest.Mock;
+    $executeRaw: jest.Mock;
     $transaction: jest.Mock;
   };
   let getFollowedChannelsMock: jest.Mock;
@@ -93,6 +94,8 @@ describe("auth.routes", () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
+      // WF：登出 tx 刪 refresh family 走 $executeRaw
+      $executeRaw: jest.fn().mockResolvedValue(1),
       $transaction: jest.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback(prismaMock)
       ),

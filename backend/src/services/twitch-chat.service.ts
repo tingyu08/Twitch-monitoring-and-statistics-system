@@ -444,9 +444,12 @@ export class TwurpleChatService {
               where: { id: tokenRecord.id },
               data: {
                 accessToken: encryptToken(newTokenData.accessToken),
+                // WF（SEC-6）：刷新回應沒帶 refresh token 時不可把記憶體裡的
+                // 舊密文寫回，否則重加密腳本跑完後仍會退回舊金鑰密文。
+                // undefined = 不更新該欄，與 revenue/helix 一致。
                 refreshToken: newTokenData.refreshToken
                   ? encryptToken(newTokenData.refreshToken)
-                  : tokenRecord.refreshToken,
+                  : undefined,
                 expiresAt: newTokenData.expiresIn
                   ? new Date(Date.now() + newTokenData.expiresIn * 1000)
                   : null,

@@ -98,10 +98,23 @@ describe("JWT Utils", () => {
 
   describe("refresh tokens", () => {
     it("should sign and verify refresh token", () => {
-      const token = signRefreshToken(mockPayload);
+      const token = signRefreshToken({ ...mockPayload, fid: "family-1", gen: 0 });
       const decoded = verifyRefreshToken(token);
       expect(decoded?.tokenType).toBe("refresh");
       expect(decoded?.role).toBe("streamer");
+      expect(decoded?.fid).toBe("family-1");
+      expect(decoded?.gen).toBe(0);
+    });
+
+    it("access token 不帶 fid/gen（WF SEC-2）", () => {
+      const token = signAccessToken({
+        ...mockPayload,
+        fid: "family-1",
+        gen: 3,
+      } as typeof mockPayload);
+      const decoded = verifyAccessToken(token);
+      expect(decoded).not.toHaveProperty("fid");
+      expect(decoded).not.toHaveProperty("gen");
     });
 
     it("should fail verification when token type mismatches", () => {

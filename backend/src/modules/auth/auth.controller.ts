@@ -17,6 +17,8 @@ import {
   getViewerAuthSnapshotById,
   invalidateViewerAuthSnapshot,
 } from "../../services/viewer-auth-snapshot.service";
+import { rotateRefreshTokenFamily } from "../../services/refresh-token-family.service";
+import { webSocketGateway } from "../../services/websocket.gateway";
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 
@@ -323,28 +325,57 @@ export class AuthController {
         return sendError(res, 401, "AUTH_REFRESH_TOKEN_INVALID", "Invalid refresh token");
       }
 
-      // P0 Security Fix: Validate tokenVersion to prevent use of invalidated tokens
-      // After logout, tokenVersion is incremented, making old tokens invalid
-      if (payload.viewerId) {
-        const viewer = await getViewerAuthSnapshotById(payload.viewerId);
+      // 第 6 輪審查 WF（SEC-2）：refresh 一律輪換。舊版 token（無 fid/gen）
+      // 直接拒絕——接受升級等於讓部署前外洩的 cookie 能建獨立 family
+      // 無限續期；代價是部署後全員重新登入一次。
+      if (
+        !payload.viewerId ||
+        typeof payload.tokenVersion !== "number" ||
+        typeof payload.fid !== "string" ||
+        typeof payload.gen !== "number"
+      ) {
+        clearAuthCookies(res);
+        return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
+      }
 
-        if (!viewer) {
-          return sendError(res, 401, "AUTH_USER_NOT_FOUND", "User not found");
-        }
+      // tokenVersion/匿名化/過期都在輪換 SQL 內以 DB 為準比對，
+      // 不走 60 秒 snapshot 快取。DB 失敗走 catch 回 500 且不清 cookie，
+      // 前端可重試。
+      const outcome = await rotateRefreshTokenFamily({
+        fid: payload.fid,
+        gen: payload.gen,
+        viewerId: payload.viewerId,
+        tokenVersion: payload.tokenVersion,
+      });
 
-        // If tokenVersion in JWT doesn't match DB, token has been invalidated (user logged out)
-        if (payload.tokenVersion !== viewer.tokenVersion) {
-          invalidateViewerAuthSnapshot(payload.viewerId, viewer.twitchUserId);
-          clearAuthCookies(res);
-          return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
+      if (outcome.kind === "invalid" || outcome.kind === "reuse") {
+        if (outcome.kind === "reuse" && outcome.bumped) {
+          invalidateViewerAuthSnapshot(payload.viewerId, outcome.twitchUserId);
+          try {
+            webSocketGateway.disconnectViewerSockets(payload.viewerId);
+          } catch (err) {
+            authLogger.warn("Failed to disconnect viewer sockets on refresh reuse", {
+              errorName: err instanceof Error ? err.name : "UnknownError",
+            });
+          }
         }
+        clearAuthCookies(res);
+        return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
       }
 
       // Strip registered claims from the decoded token: jsonwebtoken refuses to sign a payload
       // that already has `exp` when `expiresIn` is also passed.
-      const { tokenType: _tokenType, iat: _iat, exp: _exp, nbf: _nbf, ...rest } = payload;
+      const {
+        tokenType: _tokenType,
+        iat: _iat,
+        exp: _exp,
+        nbf: _nbf,
+        fid: _fid,
+        gen: _gen,
+        ...rest
+      } = payload;
       const newAccess = signAccessToken(rest);
-      const newRefresh = signRefreshToken(rest);
+      const newRefresh = signRefreshToken({ ...rest, fid: payload.fid, gen: outcome.gen });
       setAuthCookies(res, newAccess, newRefresh);
       return res.json({ message: "refreshed" });
     } catch (error) {

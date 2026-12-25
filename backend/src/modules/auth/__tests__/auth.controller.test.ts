@@ -4,6 +4,8 @@ import { TwitchOAuthClient } from "../../../utils/twitch-oauth.client";
 import * as AuthService from "../auth.service";
 import * as JwtUtils from "../../../utils/jwt.utils";
 import * as ViewerAuthSnapshotService from "../../../services/viewer-auth-snapshot.service";
+import * as RefreshFamilyService from "../../../services/refresh-token-family.service";
+import { webSocketGateway } from "../../../services/websocket.gateway";
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../../../config/env";
@@ -53,6 +55,13 @@ jest.mock("crypto", () => ({
 jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
   invalidateViewerAuthSnapshot: jest.fn(),
+}));
+// WF（SEC-2）：refresh 輪換與重用撤銷的 socket 斷線
+jest.mock("../../../services/refresh-token-family.service", () => ({
+  rotateRefreshTokenFamily: jest.fn(),
+}));
+jest.mock("../../../services/websocket.gateway", () => ({
+  webSocketGateway: { disconnectViewerSockets: jest.fn() },
 }));
 
 // Mock axios for isAxiosError usage
@@ -654,21 +663,68 @@ describe("AuthController", () => {
   });
 
   // ============================================================
-  // refresh
+  // refresh（WF SEC-2：輪換 + 重用偵測）
   // ============================================================
   describe("refresh", () => {
-    it("should issue new tokens when refresh token is valid", async () => {
+    const validPayload = {
+      viewerId: "viewer-1",
+      twitchUserId: "twitch-1",
+      displayName: "Viewer One",
+      role: "viewer",
+      tokenVersion: 1,
+      fid: "family-1",
+      gen: 0,
+      tokenType: "refresh",
+    };
+
+    function mockRotated(gen = 1) {
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockResolvedValue({
+        kind: "rotated",
+        gen,
+      });
+    }
+
+    it("should issue new tokens with next generation when refresh token is valid", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        userId: "u1",
-        tokenType: "refresh",
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      mockRotated(1);
+      (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("at2");
+      (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("rt2");
+
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      expect(RefreshFamilyService.rotateRefreshTokenFamily).toHaveBeenCalledWith({
+        fid: "family-1",
+        gen: 0,
+        viewerId: "viewer-1",
+        tokenVersion: 1,
+      });
+      expect(JwtUtils.signRefreshToken).toHaveBeenCalledWith(
+        expect.objectContaining({ fid: "family-1", gen: 1 })
+      );
+      expect(JwtUtils.signAccessToken).toHaveBeenCalledWith(
+        expect.not.objectContaining({ fid: expect.anything() })
+      );
+      expect(cookieMock).toHaveBeenCalledWith("auth_token", "at2", expect.any(Object));
+      expect(cookieMock).toHaveBeenCalledWith("refresh_token", "rt2", expect.any(Object));
+      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
+    });
+
+    it("寬限內重送上一代：重簽目前代次（grace）", async () => {
+      mockReq.cookies = { refresh_token: "old_rt" };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockResolvedValue({
+        kind: "grace",
+        gen: 1,
       });
       (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("at2");
       (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("rt2");
 
       await controller.refresh(mockReq as Request, mockRes as Response);
 
-      expect(cookieMock).toHaveBeenCalledWith("auth_token", "at2", expect.any(Object));
+      expect(JwtUtils.signRefreshToken).toHaveBeenCalledWith(
+        expect.objectContaining({ fid: "family-1", gen: 1 })
+      );
       expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
     });
 
@@ -683,7 +739,7 @@ describe("AuthController", () => {
     });
 
     it("should return 401 when refresh token is invalid", async () => {
-      mockReq.cookies = { refresh_token: "bad_token" };
+      mockReq.cookies = { refresh_token: "bad" };
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(null);
       await controller.refresh(mockReq as Request, mockRes as Response);
       expect(statusMock).toHaveBeenCalledWith(401);
@@ -693,124 +749,106 @@ describe("AuthController", () => {
       });
     });
 
-    it("should return 401 when viewer not found in DB", async () => {
-      mockReq.cookies = { refresh_token: "valid_rt" };
+    it("舊版 token（無 fid/gen）一律 401 並清 cookie，不查 family", async () => {
+      mockReq.cookies = { refresh_token: "legacy_rt" };
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        viewerId: "viewer-missing",
+        viewerId: "viewer-1",
         tokenVersion: 1,
         tokenType: "refresh",
       });
-      (ViewerAuthSnapshotService.getViewerAuthSnapshotById as jest.Mock).mockResolvedValue(null);
 
       await controller.refresh(mockReq as Request, mockRes as Response);
 
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({
-        error: "User not found",
-        code: "AUTH_USER_NOT_FOUND",
-      });
-    });
-
-    it("should return 401 and clear cookies when tokenVersion is mismatched (invalidated token)", async () => {
-      mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        viewerId: "viewer-1",
-        tokenVersion: 0, // stale version
-        tokenType: "refresh",
-      });
-      (ViewerAuthSnapshotService.getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({
-        id: "viewer-1",
-        twitchUserId: "twitch-1",
-        tokenVersion: 1, // DB has newer version
-        consentedAt: null,
-        consentVersion: 1,
-        isAnonymized: false,
-      });
-
-      await controller.refresh(mockReq as Request, mockRes as Response);
-
-      expect(ViewerAuthSnapshotService.invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
-        "viewer-1",
-        "twitch-1"
-      );
+      expect(RefreshFamilyService.rotateRefreshTokenFamily).not.toHaveBeenCalled();
       expect(statusMock).toHaveBeenCalledWith(401);
       expect(jsonMock).toHaveBeenCalledWith({
         error: "Token has been invalidated",
         code: "AUTH_TOKEN_INVALIDATED",
       });
-      // Cookies should be cleared
       expect(cookieMock).toHaveBeenCalledWith("auth_token", "deleted", expect.any(Object));
       expect(cookieMock).toHaveBeenCalledWith("refresh_token", "deleted", expect.any(Object));
     });
 
-    it("should skip tokenVersion check when viewerId is absent from payload", async () => {
+    it("無 viewerId 的 payload 一律 401", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        // no viewerId in payload
         streamerId: "s1",
         tokenType: "refresh",
       });
-      (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("new_at");
-      (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("new_rt");
 
       await controller.refresh(mockReq as Request, mockRes as Response);
 
-      expect(ViewerAuthSnapshotService.getViewerAuthSnapshotById).not.toHaveBeenCalled();
-      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
+      expect(RefreshFamilyService.rotateRefreshTokenFamily).not.toHaveBeenCalled();
+      expect(statusMock).toHaveBeenCalledWith(401);
     });
 
-    it("should refresh successfully when tokenVersion matches viewer snapshot", async () => {
+    it("family 無效（不存在/過期/tokenVersion 不符）401 並清 cookie", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        viewerId: "viewer-1",
-        tokenVersion: 1,
-        tokenType: "refresh",
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockResolvedValue({
+        kind: "invalid",
       });
-      (ViewerAuthSnapshotService.getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({
-        id: "viewer-1",
-        twitchUserId: "twitch-1",
-        tokenVersion: 1,
-        consentedAt: null,
-        consentVersion: 1,
-        isAnonymized: false,
-      });
-      (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("new_at");
-      (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("new_rt");
 
       await controller.refresh(mockReq as Request, mockRes as Response);
 
+      expect(statusMock).toHaveBeenCalledWith(401);
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Token has been invalidated",
+        code: "AUTH_TOKEN_INVALIDATED",
+      });
+      expect(cookieMock).toHaveBeenCalledWith("refresh_token", "deleted", expect.any(Object));
+      expect(webSocketGateway.disconnectViewerSockets).not.toHaveBeenCalled();
+    });
+
+    it("重用差 1 代（只刪 family）：401、不斷 socket", async () => {
+      mockReq.cookies = { refresh_token: "old_rt" };
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockResolvedValue({
+        kind: "reuse",
+        bumped: false,
+        generationGap: 1,
+        secondsSinceRotation: 3600,
+        twitchUserId: "twitch-1",
+      });
+
+      await controller.refresh(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(401);
+      expect(webSocketGateway.disconnectViewerSockets).not.toHaveBeenCalled();
       expect(ViewerAuthSnapshotService.invalidateViewerAuthSnapshot).not.toHaveBeenCalled();
-      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
     });
 
-    it("should strip tokenType from payload before signing new tokens", async () => {
+    it("重用差 2 代以上（bump）：401、清 snapshot、斷 socket", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        userId: "u1",
-        tokenType: "refresh",
-        someOtherField: "value",
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockResolvedValue({
+        kind: "reuse",
+        bumped: true,
+        generationGap: 2,
+        secondsSinceRotation: 3600,
+        twitchUserId: "twitch-1",
       });
-      (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("at2");
-      (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("rt2");
 
       await controller.refresh(mockReq as Request, mockRes as Response);
 
-      // signAccessToken should NOT have tokenType in its argument
-      const signAccessArgs = (JwtUtils.signAccessToken as jest.Mock).mock.calls[0][0];
-      expect(signAccessArgs).not.toHaveProperty("tokenType");
+      expect(statusMock).toHaveBeenCalledWith(401);
+      expect(ViewerAuthSnapshotService.invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
+        "viewer-1",
+        "twitch-1"
+      );
+      expect(webSocketGateway.disconnectViewerSockets).toHaveBeenCalledWith("viewer-1");
+      expect(cookieMock).toHaveBeenCalledWith("refresh_token", "deleted", expect.any(Object));
     });
 
-    it("should strip iat/exp/nbf registered claims from payload before signing", async () => {
+    it("should strip iat/exp/nbf/tokenType before signing", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        viewerId: "viewer-1",
-        twitchUserId: "twitch-1",
-        tokenVersion: 1,
-        tokenType: "refresh",
+        ...validPayload,
         iat: 1700000000,
         exp: 1700604800,
         nbf: 1700000000,
       });
+      mockRotated(1);
       (JwtUtils.signAccessToken as jest.Mock).mockReturnValue("at2");
       (JwtUtils.signRefreshToken as jest.Mock).mockReturnValue("rt2");
 
@@ -822,14 +860,14 @@ describe("AuthController", () => {
         expect(args).not.toHaveProperty("iat");
         expect(args).not.toHaveProperty("exp");
         expect(args).not.toHaveProperty("nbf");
+        expect(args).not.toHaveProperty("tokenType");
         expect(args).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
       }
-      expect(cookieMock).toHaveBeenCalledWith("auth_token", "at2", expect.any(Object));
-      expect(cookieMock).toHaveBeenCalledWith("refresh_token", "rt2", expect.any(Object));
-      expect(jsonMock).toHaveBeenCalledWith({ message: "refreshed" });
+      expect(signAccessArgs).not.toHaveProperty("fid");
+      expect(signRefreshArgs).toMatchObject({ fid: "family-1", gen: 1 });
     });
 
-    it("should re-sign a real decoded refresh token (with iat/exp) using actual jwt utils", async () => {
+    it("should re-sign a real decoded refresh token using actual jwt utils", async () => {
       const actualJwt = jest.requireActual<typeof JwtUtils>("../../../utils/jwt.utils");
       const oldRefresh = actualJwt.signRefreshToken({
         viewerId: "viewer-1",
@@ -837,18 +875,20 @@ describe("AuthController", () => {
         displayName: "Viewer One",
         role: "viewer",
         tokenVersion: 1,
+        fid: "family-1",
+        gen: 0,
       });
       const decoded = actualJwt.verifyRefreshToken(oldRefresh);
       expect(decoded).toHaveProperty("iat");
       expect(decoded).toHaveProperty("exp");
 
-      // Guard: jsonwebtoken refuses to re-sign a payload that still carries `exp`,
-      // which is exactly what the refresh handler used to do.
+      // Guard: jsonwebtoken refuses to re-sign a payload that still carries `exp`
       const { tokenType: _tokenType, ...withClaims } = decoded!;
       expect(() => actualJwt.signAccessToken(withClaims)).toThrow(/exp/);
 
       mockReq.cookies = { refresh_token: oldRefresh };
       (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(decoded);
+      mockRotated(1);
       (JwtUtils.signAccessToken as jest.Mock).mockImplementationOnce(actualJwt.signAccessToken);
       (JwtUtils.signRefreshToken as jest.Mock).mockImplementationOnce(actualJwt.signRefreshToken);
 
@@ -862,21 +902,24 @@ describe("AuthController", () => {
       const newAccess = actualJwt.verifyAccessToken(cookieValue("auth_token"));
       const newRefresh = actualJwt.verifyRefreshToken(cookieValue("refresh_token"));
       expect(newAccess).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
-      expect(newRefresh).toMatchObject({ viewerId: "viewer-1", tokenVersion: 1 });
+      expect(newAccess).not.toHaveProperty("fid");
+      expect(newRefresh).toMatchObject({
+        viewerId: "viewer-1",
+        tokenVersion: 1,
+        fid: "family-1",
+        gen: 1,
+      });
       expect(newAccess!.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
     });
 
     it("should return 500 JSON and not set cookies when signing fails", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        streamerId: "s1",
-        tokenType: "refresh",
-      });
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      mockRotated(1);
       (JwtUtils.signAccessToken as jest.Mock).mockImplementationOnce(() => {
         throw new Error("Bad options.expiresIn option the payload already has an exp property");
       });
 
-      // Must resolve (not reject) so Express never sees an unhandled rejection
       await controller.refresh(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(500);
@@ -891,14 +934,10 @@ describe("AuthController", () => {
       );
     });
 
-    it("should return 500 JSON when the viewer snapshot lookup fails", async () => {
+    it("輪換 DB 失敗回 500 且不清 cookie（可重試）", async () => {
       mockReq.cookies = { refresh_token: "old_rt" };
-      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({
-        viewerId: "viewer-1",
-        tokenVersion: 1,
-        tokenType: "refresh",
-      });
-      (ViewerAuthSnapshotService.getViewerAuthSnapshotById as jest.Mock).mockRejectedValueOnce(
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue({ ...validPayload });
+      (RefreshFamilyService.rotateRefreshTokenFamily as jest.Mock).mockRejectedValueOnce(
         new Error("db down")
       );
 
@@ -909,6 +948,7 @@ describe("AuthController", () => {
         error: "Failed to refresh token",
         code: "AUTH_REFRESH_FAILED",
       });
+      expect(cookieMock).not.toHaveBeenCalled();
       expect(JwtUtils.signAccessToken).not.toHaveBeenCalled();
     });
   });

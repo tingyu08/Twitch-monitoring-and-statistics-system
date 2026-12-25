@@ -23,19 +23,27 @@ jest.mock("crypto", () => ({
 }));
 
 import crypto from "crypto";
-import { encryptToken, decryptToken } from "../crypto.utils";
+import {
+  encryptToken,
+  decryptToken,
+  getCurrentKeyFingerprint,
+  isEncryptedWithCurrentKey,
+  parseCiphertextFingerprint,
+} from "../crypto.utils";
 
 // setupTests.ts 已設定 VIEWER_TOKEN_ENCRYPTION_KEY = 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyEhISE='
 // 這是 32 bytes base64 金鑰
 
 describe("encryptToken", () => {
-  it("應對 token 進行加密並回傳 base64 字串", () => {
+  it("應對 token 進行加密並回傳帶版本前綴的密文（WF SEC-6）", () => {
     const token = "my-secret-access-token";
     const encrypted = encryptToken(token);
     expect(typeof encrypted).toBe("string");
     expect(encrypted).not.toBe(token);
-    // base64 字元集驗證
-    expect(encrypted).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    // v1:<金鑰指紋 8 碼>:<base64 本體>
+    expect(encrypted).toMatch(/^v1:[0-9a-f]{8}:[A-Za-z0-9+/]+=*$/);
+    expect(parseCiphertextFingerprint(encrypted)).toBe(getCurrentKeyFingerprint());
+    expect(isEncryptedWithCurrentKey(encrypted)).toBe(true);
   });
 
   it("相同 token 每次加密結果應不同（因 IV 隨機）", () => {
@@ -100,7 +108,7 @@ describe("decryptToken", () => {
     const token = "original-token";
     const encrypted = encryptToken(token);
     // 修改加密資料的中間部分
-    const tampered = encrypted.slice(0, 10) + "AAAA" + encrypted.slice(14);
+    const tampered = encrypted.slice(0, 20) + "AAAA" + encrypted.slice(24);
     expect(() => decryptToken(tampered)).toThrow("Token decryption failed");
   });
 
@@ -119,5 +127,87 @@ describe("decryptToken", () => {
 
     expect(() => decryptToken("abcd")).toThrow("Token decryption failed");
     spy.mockRestore();
+  });
+});
+
+// 第 6 輪審查 WF（SEC-6）：版本前綴與雙金鑰
+describe("金鑰輪換（SEC-6）", () => {
+  const OLD_KEY = Buffer.alloc(32, 1).toString("base64");
+  const NEW_KEY = Buffer.alloc(32, 2).toString("base64");
+  let savedKey: string | undefined;
+  let savedPrevious: string | undefined;
+
+  beforeEach(() => {
+    savedKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+    savedPrevious = process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+  });
+
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+    else process.env.VIEWER_TOKEN_ENCRYPTION_KEY = savedKey;
+    if (savedPrevious === undefined) delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    else process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = savedPrevious;
+  });
+
+  /** 以舊格式（無前綴）手工組密文，模擬部署前存量。 */
+  function legacyEncrypt(token: string, keyBase64: string): string {
+    const key = Buffer.from(keyBase64, "base64");
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64");
+  }
+
+  it("舊格式密文（無前綴）在同金鑰下仍可解密", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = OLD_KEY;
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    const legacy = legacyEncrypt("legacy-token", OLD_KEY);
+    expect(parseCiphertextFingerprint(legacy)).toBeNull();
+    expect(isEncryptedWithCurrentKey(legacy)).toBe(false);
+    expect(decryptToken(legacy)).toBe("legacy-token");
+  });
+
+  it("輪換後：舊密文靠 PREVIOUS 解密、新密文用新金鑰", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = OLD_KEY;
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    const oldCiphertext = encryptToken("old-token");
+    const legacyCiphertext = legacyEncrypt("legacy-token", OLD_KEY);
+
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = NEW_KEY;
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = OLD_KEY;
+    expect(decryptToken(oldCiphertext)).toBe("old-token");
+    expect(decryptToken(legacyCiphertext)).toBe("legacy-token");
+    expect(isEncryptedWithCurrentKey(oldCiphertext)).toBe(false);
+
+    const newCiphertext = encryptToken("new-token");
+    expect(isEncryptedWithCurrentKey(newCiphertext)).toBe(true);
+    expect(decryptToken(newCiphertext)).toBe("new-token");
+  });
+
+  it("移除 PREVIOUS 後舊密文不可解、新密文不受影響", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = OLD_KEY;
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    const oldCiphertext = encryptToken("old-token");
+
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = NEW_KEY;
+    const newCiphertext = encryptToken("new-token");
+    expect(() => decryptToken(oldCiphertext)).toThrow("Token decryption failed");
+    expect(decryptToken(newCiphertext)).toBe("new-token");
+  });
+
+  it("PREVIOUS 格式錯誤不影響現行金鑰加解密", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = NEW_KEY;
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = Buffer.from("short").toString("base64");
+    const ciphertext = encryptToken("token");
+    expect(decryptToken(ciphertext)).toBe("token");
+  });
+
+  it("指紋前綴被改仍靠 GCM 雙試解密，不誤解", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = NEW_KEY;
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    const ciphertext = encryptToken("token");
+    const relabeled = ciphertext.replace(/^v1:[0-9a-f]{8}:/, "v1:00000000:");
+    expect(decryptToken(relabeled)).toBe("token");
+    expect(isEncryptedWithCurrentKey(relabeled)).toBe(false);
   });
 });

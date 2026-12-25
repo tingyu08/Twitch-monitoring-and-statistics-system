@@ -405,8 +405,11 @@ describe("auth.service", () => {
     });
 
     it("retries channel upsert and then succeeds", async () => {
-      // 第 6 輪審查 LC：第一次 $executeRaw 是登入 advisory lock
+      // 第 6 輪審查 LC：第一次 $executeRaw 是登入 advisory lock，
+      // WF 後接 refresh family 順刪/建立兩次，之後才是 channel upsert
       (prisma.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1)
         .mockResolvedValueOnce(1)
         .mockRejectedValueOnce(new Error("channel upsert failed (1)"))
         .mockRejectedValueOnce(new Error("channel upsert failed (2)"))
@@ -415,10 +418,11 @@ describe("auth.service", () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4); // LC advisory lock + 3 次 channel upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // LC advisory lock + WF family 2 次 + 3 次 channel upsert
       // 第 6 輪審查 ET：登入 upsert 必須把頻道標回 platform 並重新啟用，
       // 停用轉啟用時四個直播快取欄位以 CASE 重設（引用舊列 isMonitored）。
-      const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[2][0] as {
+      // calls[0]=advisory lock、[1..2]=WF family、[3..5]=channel upsert 三次
+      const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[4][0] as {
         strings: string[];
       };
       const sqlText = sqlArg.strings.join("?");
@@ -444,15 +448,18 @@ describe("auth.service", () => {
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {
-      // 第 6 輪審查 LC：第一次是登入 advisory lock，之後 channel upsert 全失敗
+      // 第 6 輪審查 LC：第一次是登入 advisory lock，WF family 兩次後
+      // channel upsert 全失敗
       (prisma.$executeRaw as jest.Mock)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1)
         .mockResolvedValueOnce(1)
         .mockRejectedValue(new Error("timeout"));
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // LC advisory lock + 5 次 channel upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(8); // LC advisory lock + WF family 2 次 + 5 次 channel upsert
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 5 attempts",
@@ -496,7 +503,8 @@ describe("auth.service", () => {
     it("takes login advisory lock before deleting replaced tokens (LC)", async () => {
       await handleStreamerTwitchCallback("oauth-code");
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      // WF：advisory lock + refresh family 順刪過期 + 建立，共 3 次
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       const lockOrder = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0];
       const deleteOrder = (prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0];
       expect(lockOrder).toBeLessThan(deleteOrder);
@@ -590,8 +598,9 @@ describe("auth.service", () => {
       (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
       await jest.runAllTimersAsync();
 
-      // 第 6 輪審查 LC：只剩登入 advisory lock 那一次，channel 補償未執行
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      // 第 6 輪審查 LC：登入 advisory lock + WF family 順刪/建立共 3 次，
+      // channel 補償未執行（補償若執行會再多 $executeRaw）
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       expect(logger.info).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert skipped: streamer no longer eligible"
@@ -625,12 +634,14 @@ describe("auth.service", () => {
     it("does not retry channel upsert on data errors", async () => {
       (prisma.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1)
         .mockRejectedValue(Object.assign(new Error("unique violation"), { code: "P2002" }));
 
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // advisory lock + 1 次 upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4); // advisory lock + WF family 2 次 + 1 次 upsert
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 1 attempts",

@@ -1108,7 +1108,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  it("onRefresh uses fallback refreshToken and null expiresAt when fields missing", async () => {
+  it("onRefresh leaves refreshToken untouched (undefined) and null expiresAt when fields missing (WF SEC-6)", async () => {
     const service = new TwurpleChatService();
     let refreshCallback:
       | ((
@@ -1159,7 +1159,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          refreshToken: "r1",
+          refreshToken: undefined,
           expiresAt: null,
         }),
       })

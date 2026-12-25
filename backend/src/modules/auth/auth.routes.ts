@@ -8,6 +8,7 @@ import { getFollowedChannels } from "../viewer/viewer.service";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
+import { deleteRefreshTokenFamilies } from "../../services/refresh-token-family.service";
 import {
   getViewerAuthSnapshotById,
   refreshViewerAuthSnapshot,
@@ -158,6 +159,9 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
           select: { twitchUserId: true },
         });
         updatedTwitchUserId = viewer?.twitchUserId ?? null;
+        // WF（SEC-2）：bump 成功才刪 family；count=0 已在上方 return，
+        // 不可刪掉重新登入新 session 的 family。
+        await deleteRefreshTokenFamilies(tx, viewerId);
       }
 
       if (viewerId && streamerId) {

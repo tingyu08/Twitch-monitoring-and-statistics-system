@@ -59,6 +59,7 @@ model Viewer {
   // Story 2.5: Privacy Control Relations
   privacyConsent  ViewerPrivacyConsent?
   messageClearMarkers ViewerMessageClearMarker[]
+  refreshTokenFamilies RefreshTokenFamily[]
   deletionRequest DeletionRequest?
   exportJobs      ExportJob[]
 
@@ -80,6 +81,26 @@ model ViewerMessageClearMarker {
 
   @@index([viewerId, clearedAt])
   @@map("viewer_message_clear_markers")
+}
+
+// 第 6 輪審查 WF（SEC-2）：refresh token 輪換與重用偵測。
+// 每次登入建一個 family，refresh JWT 帶 fid + gen（代次，等同 jti 的唯一性，
+// 由 JWT 簽章保護不可偽造，不需另存 jti hash）。換發時 generation 原子 +1；
+// 呈現舊代次在寬限外視為重用（cookie 外洩），依代次差分級撤銷。
+// 列不存在即已撤銷（登出/重用/過期清理都刪列）。createdAt 預留給未來
+// 登入絕對上限（待使用者決策，本批不加）。
+model RefreshTokenFamily {
+  id         String   @id // fid，登入時產生的 uuid
+  viewerId   String
+  generation Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  rotatedAt  DateTime @default(now()) @db.Timestamptz
+  expiresAt  DateTime @db.Timestamptz
+  viewer     Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@index([viewerId])
+  @@index([expiresAt])
+  @@map("refresh_token_families")
 }
 
 model Channel {

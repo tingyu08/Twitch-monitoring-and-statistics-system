@@ -15,6 +15,7 @@ import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
+import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
 import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
 import { readEnv } from "../config/env-schema";
 
@@ -269,6 +270,14 @@ export class DataRetentionJob {
           where: { clearedAt: { lt: sevenDaysAgo } },
         });
         logger.info("DataRetention", `清理了 ${deleted.count} 筆過期清除標記`);
+      });
+
+      // WF（SEC-2）：refresh family 過期清理。不再回來登入的人
+      // 只靠登入時順刪會永久留列；刪帳匿名化不刪 viewer 列，
+      // FK cascade 不觸發，也靠這裡在過期後清掉。
+      await runStep("refresh family 清理", async () => {
+        const deleted = await deleteExpiredRefreshTokenFamilies();
+        logger.info("DataRetention", `清理了 ${deleted} 筆過期 refresh family`);
       });
 
       // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
