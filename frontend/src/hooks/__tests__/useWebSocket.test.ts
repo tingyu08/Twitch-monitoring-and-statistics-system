@@ -2,22 +2,35 @@
  * useWebSocket 重連行為
  * 第 6 輪審查 DB：內建 reconnection 關閉，除了 "io client disconnect" 外的斷線原因
  * （含 "ping timeout"）都要排程重連；分頁回到前景或網路恢復時未連線要重置退避並立即重連。
+ * 第 6 輪審查 YW：connect_error 依失敗的 transport 推導下次順序（websocket 失敗
+ * 換 polling-first、polling 失敗換回），namespace auth 拒絕（active=false）不換邊。
  */
 import { act, renderHook } from "@testing-library/react";
+import { io } from "socket.io-client";
+
+import { httpClient } from "@/lib/api/httpClient";
 
 import { useWebSocket } from "../useWebSocket";
+
+const mockIo = io as jest.Mock;
+const mockHttpClient = httpClient as jest.Mock;
 
 type Handler = (...args: unknown[]) => void;
 
 interface FakeSocket {
   connected: boolean;
+  // YW：socket.io-client 的 active——engine 層失敗 true、namespace 拒絕 false
+  active: boolean;
   id: string;
   handlers: Record<string, Handler>;
   on: jest.Mock;
   connect: jest.Mock;
   disconnect: jest.Mock;
   removeAllListeners: jest.Mock;
-  io: { engine: { transport: { name: string }; on: jest.Mock } };
+  io: {
+    opts: { transports?: string[] };
+    engine: { transport: { name: string }; on: jest.Mock };
+  };
   emitLocal: (event: string, ...args: unknown[]) => void;
 }
 
@@ -26,13 +39,17 @@ let fakeSocket: FakeSocket;
 function makeFakeSocket(): FakeSocket {
   const socket: FakeSocket = {
     connected: false,
+    active: true,
     id: "sock-1",
     handlers: {},
     on: jest.fn(),
     connect: jest.fn(),
     disconnect: jest.fn(),
     removeAllListeners: jest.fn(),
-    io: { engine: { transport: { name: "websocket" }, on: jest.fn() } },
+    io: {
+      opts: { transports: ["websocket", "polling"] },
+      engine: { transport: { name: "websocket" }, on: jest.fn() },
+    },
     emitLocal: (event, ...args) => socket.handlers[event]?.(...args),
   };
   socket.on.mockImplementation((event: string, handler: Handler) => {
@@ -58,6 +75,9 @@ describe("useWebSocket reconnection", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     fakeSocket = makeFakeSocket();
+    mockIo.mockClear();
+    mockHttpClient.mockReset();
+    mockHttpClient.mockResolvedValue({ token: "t" });
     setVisibility("visible");
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -224,5 +244,166 @@ describe("useWebSocket reconnection", () => {
       fakeSocket.emitLocal("disconnect", "transport close");
     });
     expect(onReconnecting).toHaveBeenCalledWith(1, 1000);
+  });
+
+  // 第 6 輪審查 YW：transport 順序依失敗的 transport 推導，不用
+  // tryAllTransports（hang 退不了、退 polling 後整段停在 polling）
+  it("starts websocket-first with built-in reconnection off and auth as a function", () => {
+    renderHook(() => useWebSocket());
+    const opts = mockIo.mock.calls[0][1];
+    expect(opts.transports).toEqual(["websocket", "polling"]);
+    expect(opts.reconnection).toBe(false);
+    expect(typeof opts.auth).toBe("function");
+  });
+
+  it("swaps to polling-first after a websocket connect_error and back after polling fails", () => {
+    renderHook(() => useWebSocket());
+
+    act(() => {
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.active = true;
+      fakeSocket.emitLocal("connect_error", new Error("websocket error"));
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["polling", "websocket"]);
+
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
+
+    // polling 也失敗（例如 CORS 不符）要換回 websocket-first，不鎖死
+    act(() => {
+      fakeSocket.io.engine.transport.name = "polling";
+      fakeSocket.emitLocal("connect_error", new Error("xhr poll error"));
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["websocket", "polling"]);
+  });
+
+  it("does not swap order on a namespace auth rejection (active=false)", () => {
+    renderHook(() => useWebSocket());
+    act(() => {
+      fakeSocket.active = false;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("missing socket token"));
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["websocket", "polling"]);
+  });
+
+  it("still swaps when the failed attempt was started by the backoff timer", () => {
+    connectThenDisconnect("transport close");
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    act(() => {
+      fakeSocket.active = true;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("timeout"));
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["polling", "websocket"]);
+  });
+
+  it("keeps polling-first when connect() rebuilds the socket", () => {
+    const hook = renderHook(() => useWebSocket());
+    act(() => {
+      fakeSocket.active = true;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("websocket error"));
+    });
+    act(() => {
+      hook.result.current.connect();
+    });
+    const lastOpts = mockIo.mock.calls[mockIo.mock.calls.length - 1][1];
+    expect(lastOpts.transports).toEqual(["polling", "websocket"]);
+  });
+
+  it("restores websocket-first only after a stable window on websocket", () => {
+    renderHook(() => useWebSocket());
+    act(() => {
+      fakeSocket.active = true;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("websocket error"));
+      jest.advanceTimersByTime(1000);
+      // polling 連上後 upgrade 回 websocket
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+    });
+    // 未滿穩定窗不還原
+    act(() => {
+      jest.advanceTimersByTime(14_000);
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["polling", "websocket"]);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["websocket", "polling"]);
+  });
+
+  it("keeps polling-first after a stable window still on polling, and if it drops early", () => {
+    renderHook(() => useWebSocket());
+    act(() => {
+      fakeSocket.active = true;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("websocket error"));
+      jest.advanceTimersByTime(1000);
+      fakeSocket.io.engine.transport.name = "polling";
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["polling", "websocket"]);
+
+    // 未滿穩定窗就斷線也不還原
+    act(() => {
+      fakeSocket.connected = false;
+      fakeSocket.emitLocal("disconnect", "transport close");
+      jest.advanceTimersByTime(1000);
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+      jest.advanceTimersByTime(14_000);
+      fakeSocket.connected = false;
+      fakeSocket.emitLocal("disconnect", "transport close");
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.io.opts.transports).toEqual(["polling", "websocket"]);
+  });
+
+  it("stops reconnecting after a 401 socket token, until connect() is called again", async () => {
+    mockHttpClient.mockRejectedValueOnce({ status: 401 });
+    const hook = renderHook(() => useWebSocket());
+    const opts = mockIo.mock.calls[0][1];
+    const authCb = jest.fn();
+    await act(async () => {
+      opts.auth(authCb);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(authCb).toHaveBeenCalledWith({});
+
+    act(() => {
+      fakeSocket.active = false;
+      fakeSocket.emitLocal("connect_error", new Error("missing socket token"));
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+
+    // 回到前景也不重連（authFailed 擋住）
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+
+    // 重新登入時 SocketProvider 呼叫 connect() 恢復
+    act(() => {
+      hook.result.current.connect();
+    });
+    fakeSocket.connect.mockClear();
+    act(() => {
+      fakeSocket.active = true;
+      fakeSocket.io.engine.transport.name = "websocket";
+      fakeSocket.emitLocal("connect_error", new Error("websocket error"));
+      jest.advanceTimersByTime(1000);
+    });
+    expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
   });
 });

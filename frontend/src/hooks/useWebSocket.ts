@@ -104,6 +104,9 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
   // 401 = session 真的失效）就停止重連，不要每 30 秒無限打限流額度。
   // connect() 會清掉旗標，重新登入時 SocketProvider 呼叫 connect 恢復。
   const authFailedRef = useRef(false);
+  // 第 6 輪審查 YW：transport 順序狀態放 hook 層，connect() 重建 socket 時沿用，
+  // 被擋 websocket 的使用者不用每次重建都先付一次失敗。見 createSocket 註解。
+  const pollingFirstRef = useRef(false);
   const isMountedRef = useRef(true);
   const isInitializedRef = useRef(false);
   const scheduleReconnectRef = useRef<(() => void) | null>(null);
@@ -205,6 +208,8 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     }
 
     reconnectTimeoutRef.current = setTimeout(() => {
+      // YW：計時器觸發後 ref 要歸 null，否則非 null 不再代表「已有排程」
+      reconnectTimeoutRef.current = null;
       if (!isMountedRef.current || isManualDisconnectRef.current) {
         return;
       }
@@ -228,6 +233,15 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     scheduleReconnectRef.current = scheduleReconnect;
   }, [scheduleReconnect]);
 
+  // 第 6 輪審查 YW：同步 transport 順序到 ref 與現有 Manager 的 opts。
+  // opts.transports 只寫不讀：engine 建立時會就地把它換成 transport class
+  // 陣列，每次都指定新的字串陣列，下次 socket.connect() 建新 engine 時
+  // socket.io-client 會重新對應。改 opts 已用真 client/server 實測有效。
+  const applyTransportOrder = useCallback((socket: Socket, pollingFirst: boolean) => {
+    pollingFirstRef.current = pollingFirst;
+    socket.io.opts.transports = pollingFirst ? ["polling", "websocket"] : ["websocket", "polling"];
+  }, []);
+
   /**
    * Create and configure socket
    * Note: Using refs for all external values to avoid dependency issues
@@ -239,11 +253,24 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
 
     const socket = io(SOCKET_URL, {
       withCredentials: true,
-      transports: ["websocket", "polling"],
+      // 第 6 輪審查 YW：websocket-first，但不加 tryAllTransports——engine.io
+      // 6.6.4 的 _onError 只在 opening 階段失敗時 shift 到下一個 transport，
+      // 黑洞 hang（不 error）等 timeout 直接整次失敗、退不了 polling；且退
+      // polling 後該 session 的 transports 只剩 polling、不再 probe 升回
+      // websocket，瞬斷的使用者會整段停在 polling。改由 connect_error 時
+      // 依失敗的 transport 推導下次順序（見下方 handler）：websocket 被擋
+      // 或 hang 逾時後下次重連 polling-first（連上後自動 probe 升回
+      // websocket，被擋則留在 polling），polling 失敗（如 CORS 不符）則
+      // 換回 websocket-first，不會把原本能用 websocket 的人鎖死在 polling。
+      // server 未限制 transports（預設 polling+websocket），polling 可用；
+      // 日後 backend 多實例時 polling 需要 sticky session。
+      transports: pollingFirstRef.current ? ["polling", "websocket"] : ["websocket", "polling"],
       path: "/socket.io",
       // Disable built-in reconnection - we handle it ourselves
+      // （reconnectionAttempts/Delay 等內建退避選項因此無作用）
       reconnection: false,
-      // Connection timeout
+      // Manager 的整體 engine-open 逾時，不是 per-transport；auth token
+      // 在 engine open 後才取，不在這 10 秒內（server connectTimeout 把關）
       timeout: 10000,
       // 第 2 輪審查 H1：socket token 只有 60 秒效期，每次（重）連線都要
       // 重新取一個新的，所以用 auth 函數而不是靜態 token。取 token 走
@@ -279,6 +306,12 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       clearTimer(stableTimeoutRef);
       stableTimeoutRef.current = setTimeout(() => {
         stableTimeoutRef.current = null;
+        // YW：穩定窗到期時重新讀當下 transport（connect 當下 polling-first
+        // 多半還沒 upgrade 完）；已升回 websocket 才還原 websocket-first，
+        // 仍走 polling 表示 websocket 還是被擋，維持 polling-first。
+        if (pollingFirstRef.current && socket.io.engine.transport.name === "websocket") {
+          applyTransportOrder(socket, false);
+        }
         reconnectAttemptRef.current = 0;
         currentDelayRef.current = INITIAL_DELAY_MS;
         if (isMountedRef.current) {
@@ -334,6 +367,17 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     socket.on("connect_error", (error) => {
       console.error("[WebSocket] Connection error:", error.message);
 
+      // 第 6 輪審查 YW：socket.active 區分失敗層級（真 client/server 實測）——
+      // engine 層失敗（websocket 被擋、hang 逾時、polling 失敗）active=true；
+      // namespace 層拒絕（io.use auth 失敗）socket.io-client 先 destroy 才
+      // emit connect_error，active=false，不換邊（auth 失敗與 transport 無關，
+      // 換邊只會讓下次先打 polling）。順序由失敗的 transport 推導而非
+      // toggle：同一次失敗重複觸發結果相同，不需額外防護。
+      const failedTransport = socket.io.engine?.transport?.name;
+      if (socket.active && failedTransport) {
+        applyTransportOrder(socket, failedTransport === "websocket");
+      }
+
       if (isMountedRef.current) {
         setState((prev) => ({
           ...prev,
@@ -351,7 +395,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     });
 
     return socket;
-  }, []); // No dependencies - all values come from refs
+  }, [applyTransportOrder]);
 
   /**
    * Connect to WebSocket
