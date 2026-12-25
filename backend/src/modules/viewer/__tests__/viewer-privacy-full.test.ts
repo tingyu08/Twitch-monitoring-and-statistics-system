@@ -500,12 +500,15 @@ describe("ViewerPrivacyController – full coverage", () => {
         code: "SERVICE_UNAVAILABLE",
       });
       expect(dataExportQueue.add).toHaveBeenCalledWith({ exportJobId: "job-3" }, 5);
-      // ZX：controller 精確傳 jobId；prisma where/data 全文鎖在 data-export.service 測試
+      // ZX/AAB：controller 精確傳 jobId+reason（佇列滿）；prisma 全文鎖在 service 測試
       expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledTimes(1);
-      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith("job-3");
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith({
+        jobId: "job-3",
+        reason: "queue-full",
+      });
     });
 
-    // ZX：add throw（連線錯誤）走 catch→null，與佇列滿同樣標 failed 回 503
+    // ZX/AAB：add throw（連線錯誤）與佇列滿同樣標 failed 回 503，但 reason 分開
     it("returns 503 and marks failed when queue add throws", async () => {
       (dataExportService.createExportJob as jest.Mock).mockResolvedValue({
         success: true,
@@ -519,10 +522,14 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).post("/api/viewer/privacy/export");
       expect(res.status).toBe(503);
       expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "匯出任務入列失敗", queueError);
-      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith("job-3b");
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith({
+        jobId: "job-3b",
+        reason: "enqueue-error",
+      });
     });
 
-    // ZX：標 failed 本身失敗（service throw，如列已被刪 P2025）回 500 不是 503；
+    // ZX/AAB：標 failed 本身失敗（service throw，如 DB 錯誤；列已刪改 count=0
+    // resolve 回 503）回 500 不是 503，mark 不可被包進 add 的 catch 吞掉；
     // 只看 500 是假綠（mock 漏方法 TypeError 也 500），故驗 logger 收到同一 error 與 body
     it("returns 500 when marking the export job failed throws", async () => {
       (dataExportService.createExportJob as jest.Mock).mockResolvedValue({
@@ -531,11 +538,15 @@ describe("ViewerPrivacyController – full coverage", () => {
         job: { id: "job-3c", status: "processing" },
       });
       (dataExportQueue.add as jest.Mock).mockResolvedValue(null);
-      const markError = new Error("record not found");
+      const markError = new Error("db down");
       (dataExportService.markExportJobEnqueueFailed as jest.Mock).mockRejectedValue(markError);
 
       const res = await request(app).post("/api/viewer/privacy/export");
       expect(res.status).toBe(500);
+      expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith({
+        jobId: "job-3c",
+        reason: "queue-full",
+      });
       expect(res.body).toEqual({ error: "請求資料匯出失敗", code: "INTERNAL_ERROR" });
       expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "請求資料匯出失敗:", markError);
     });

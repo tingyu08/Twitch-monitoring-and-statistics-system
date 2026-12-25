@@ -12,7 +12,10 @@ import {
   type PrivacySettingsUpdate,
 } from "../../services/privacy-consent.service";
 import { accountDeletionService } from "../../services/account-deletion.service";
-import { dataExportService } from "../../services/data-export.service";
+import {
+  dataExportService,
+  type ExportEnqueueFailureReason,
+} from "../../services/data-export.service";
 import { dataExportQueue } from "../../utils/data-export-queue";
 import { logger } from "../../utils/logger";
 import { sendError } from "../../utils/error-response";
@@ -186,16 +189,23 @@ export class ViewerPrivacyController {
       }
 
       if (result.queued) {
-        // 入列連線錯誤會 throw（與 backlog 滿回 null 區分），
-        // 兩者都要把匯出標 failed，不能留 processing 讓使用者一直等。
-        const queuedId = await dataExportQueue
-          .add({ exportJobId: result.job.id }, 5)
-          .catch((error: unknown): null => {
-            logger.error("ViewerPrivacy", "匯出任務入列失敗", error);
-            return null;
+        // 入列連線錯誤會 throw（與 backlog 滿回 null 區分，AAB 文案
+        // 依原因分開），兩者都要把匯出標 failed，不能留 processing
+        // 讓使用者一直等。mark 不可放進包 add 的 try，否則標記的
+        // DB 錯誤會被誤當入列錯誤。
+        let failureReason: ExportEnqueueFailureReason | null = null;
+        try {
+          const queuedId = await dataExportQueue.add({ exportJobId: result.job.id }, 5);
+          if (!queuedId) failureReason = "queue-full";
+        } catch (error) {
+          logger.error("ViewerPrivacy", "匯出任務入列失敗", error);
+          failureReason = "enqueue-error";
+        }
+        if (failureReason) {
+          await dataExportService.markExportJobEnqueueFailed({
+            jobId: result.job.id,
+            reason: failureReason,
           });
-        if (!queuedId) {
-          await dataExportService.markExportJobEnqueueFailed(result.job.id);
           sendError(res, 503, "SERVICE_UNAVAILABLE", "匯出系統繁忙，請稍後再試");
           return;
         }

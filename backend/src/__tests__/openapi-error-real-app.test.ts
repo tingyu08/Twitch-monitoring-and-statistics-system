@@ -799,13 +799,20 @@ describe("viewer 錯誤回應符合 openapi schema（ZD）", () => {
       "../utils/data-export-queue"
     );
     jest.spyOn(dataExportQueue, "add").mockResolvedValue(null as never);
-    jest.spyOn(loadPrisma().exportJob, "update").mockResolvedValue({} as never);
+    // AAB：入列失敗標記改 updateMany 帶 processing 條件（原 spy update）
+    const markFailed = jest
+      .spyOn(loadPrisma().exportJob, "updateMany")
+      .mockResolvedValue({ count: 1 } as never);
 
     const res = await request(app)
       .post("/api/viewer/privacy/export")
       .set("Cookie", viewerCookie)
       .send({});
     expect(res.status).toBe(503);
+    expect(markFailed).toHaveBeenCalledWith({
+      where: { id: validChannelId, status: "processing" },
+      data: { status: "failed", errorMessage: "匯出系統繁忙，請稍後重新匯出" },
+    });
     expect(res.body.code).toBe("SERVICE_UNAVAILABLE");
     expectResponseMatchesSchema(doc, "post", "/api/viewer/privacy/export", 503, res.body);
   });

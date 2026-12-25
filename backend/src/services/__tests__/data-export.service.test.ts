@@ -311,17 +311,29 @@ describe("DataExportService", () => {
 
       expect(logger.warn).toHaveBeenCalledWith("DataExport", "Job not found: job-missing");
       expect(prisma.exportJob.update).not.toHaveBeenCalled();
+      expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
     });
 
-    it("returns early for completed and expired jobs", async () => {
+    // AAB：failed 也是終態（入列失敗標 failed 後佇列其實已收下、或
+    // 排隊逾時被回收），不得再產生含個資的 ZIP。generateExport 先
+    // spy 成成功，否則拿掉早退也會因別的錯誤轉紅、鎖不到早退本身。
+    it("returns early for completed, expired and failed jobs", async () => {
       (prisma.exportJob.findUnique as jest.Mock)
         .mockResolvedValueOnce({ id: "job-1", status: "completed" })
-        .mockResolvedValueOnce({ id: "job-2", status: "expired" });
+        .mockResolvedValueOnce({ id: "job-2", status: "expired" })
+        .mockResolvedValueOnce({ id: "job-3", status: "failed" });
+      const generateSpy = jest
+        .spyOn(service as any, "generateExport")
+        .mockResolvedValue("/tmp/should-not-exist.zip");
 
       await service.processExportJob("job-1");
       await service.processExportJob("job-2");
+      await service.processExportJob("job-3");
 
+      expect(generateSpy).not.toHaveBeenCalled();
       expect(prisma.exportJob.update).not.toHaveBeenCalled();
+      expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(prisma.privacyAuditLog.create).not.toHaveBeenCalled();
     });
 
@@ -463,7 +475,12 @@ describe("DataExportService", () => {
         rawError
       );
 
-      const persisted = JSON.stringify((prisma.exportJob.update as jest.Mock).mock.calls);
+      // AAB：標 failed 寫的是 updateMany，查 update 的 calls 恆空、假綠
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
+      const persisted = JSON.stringify([
+        ...(prisma.exportJob.update as jest.Mock).mock.calls,
+        ...(prisma.exportJob.updateMany as jest.Mock).mock.calls,
+      ]);
       expect(persisted).not.toContain("ECONNREFUSED");
       expect(persisted).not.toContain("db.internal");
       expect(logger.error).toHaveBeenCalledWith(
@@ -564,6 +581,8 @@ describe("DataExportService", () => {
       expect(unlinkSpy).toHaveBeenCalledWith(zipPath);
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.exportJob.update).not.toHaveBeenCalled();
+      // AAB：標 failed 走 updateMany，只查 update 鎖不到誤標
+      expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1138,26 +1157,54 @@ describe("DataExportService", () => {
       expect(prisma.exportJob.findUnique).toHaveBeenCalledWith({ where: { id: "job-1" } });
     });
 
-    // ZX：自 viewer-privacy.controller 移入的兩支狀態轉移，prisma 參數全文鎖定
-    it("markExportJobEnqueueFailed marks the job failed with Queue is full", async () => {
-      (prisma.exportJob.update as jest.Mock).mockResolvedValueOnce({});
+    // ZX 自 viewer-privacy.controller 移入兩支狀態轉移；AAB 補狀態
+    // 條件與原因文案，prisma 參數全文鎖定
+    it("markExportJobEnqueueFailed fails only a processing job (queue-full wording)", async () => {
+      (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
 
-      await service.markExportJobEnqueueFailed("job-1");
+      await service.markExportJobEnqueueFailed({ jobId: "job-1", reason: "queue-full" });
 
-      expect(prisma.exportJob.update).toHaveBeenCalledTimes(1);
-      expect(prisma.exportJob.update).toHaveBeenCalledWith({
-        where: { id: "job-1" },
-        data: { status: "failed", errorMessage: "Queue is full" },
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
+        data: { status: "failed", errorMessage: "匯出系統繁忙，請稍後重新匯出" },
       });
-      expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
+      expect(prisma.exportJob.update).not.toHaveBeenCalled();
       expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it("markExportJobEnqueueFailed propagates update errors (P2025 stays a throw)", async () => {
-      const dbError = new Error("record not found");
-      (prisma.exportJob.update as jest.Mock).mockRejectedValueOnce(dbError);
+    it("markExportJobEnqueueFailed uses distinct wording for enqueue errors", async () => {
+      (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
 
-      await expect(service.markExportJobEnqueueFailed("job-1")).rejects.toBe(dbError);
+      await service.markExportJobEnqueueFailed({ jobId: "job-1", reason: "enqueue-error" });
+
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "processing" },
+        data: { status: "failed", errorMessage: "匯出任務未能啟動，請稍後重新匯出" },
+      });
+    });
+
+    // AAB：count=0（已 completed/expired/failed 或列已刪）不覆寫、
+    // 不 throw，記 warn 供辨識「入列其實成功」與狀態條件寫錯
+    it("markExportJobEnqueueFailed resolves with a warn on zero rows", async () => {
+      (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        service.markExportJobEnqueueFailed({ jobId: "job-1", reason: "queue-full" })
+      ).resolves.toBeUndefined();
+
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith("DataExport", expect.stringContaining("job-1"));
+    });
+
+    it("markExportJobEnqueueFailed propagates DB errors", async () => {
+      const dbError = new Error("db down");
+      (prisma.exportJob.updateMany as jest.Mock).mockRejectedValueOnce(dbError);
+
+      await expect(
+        service.markExportJobEnqueueFailed({ jobId: "job-1", reason: "enqueue-error" })
+      ).rejects.toBe(dbError);
     });
 
     it("markExportJobFileMissing expires the job scoped to its owner", async () => {
@@ -1167,7 +1214,7 @@ describe("DataExportService", () => {
 
       expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
       expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
-        where: { id: "job-1", viewerId: "viewer-1" },
+        where: { id: "job-1", viewerId: "viewer-1", status: "completed" },
         data: {
           status: "expired",
           downloadPath: null,
@@ -1183,6 +1230,8 @@ describe("DataExportService", () => {
       await expect(
         service.markExportJobFileMissing({ jobId: "job-1", viewerId: "viewer-1" })
       ).resolves.toBeUndefined();
+      // AAB：count=0 多半是並行已標 expired，安靜不 warn（與入列標記不同）
+      expect(logger.warn).not.toHaveBeenCalled();
 
       const dbError = new Error("db down");
       (prisma.exportJob.updateMany as jest.Mock).mockRejectedValueOnce(dbError);

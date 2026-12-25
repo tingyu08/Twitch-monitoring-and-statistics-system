@@ -27,6 +27,13 @@ const STALE_PROCESSING_JOB_TTL_MS = readEnv("EXPORT_STALE_PROCESSING_JOB_TTL_MS"
 // errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
 const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
 const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";
+// 入列失敗原因（AAB）：佇列滿與連線/入列錯誤文案分開，errorMessage
+// 會經 getExportStatus 回給使用者，只存固定文案、原始錯誤只進 logger。
+export type ExportEnqueueFailureReason = "queue-full" | "enqueue-error";
+const EXPORT_ENQUEUE_FAILED_MESSAGES: Record<ExportEnqueueFailureReason, string> = {
+  "queue-full": "匯出系統繁忙，請稍後重新匯出",
+  "enqueue-error": "匯出任務未能啟動，請稍後重新匯出",
+};
 const EXPORT_NAME_PREFIX = "viewer-data-export-";
 
 export interface ExportJobResult {
@@ -133,8 +140,9 @@ export class DataExportService {
     // BullMQ，processExportJob 在記憶體 queue 裡跑；重啟後舊 job 列還留在
     // processing、沒有任何 worker 會再碰它，既有任務檢查會讓使用者 24 小時
     // 內都建不出新匯出。建立前先把建立超過 2 小時的 processing job 標成
-    // failed，讓出位置；舊 job 就算之後又完成也只會按 jobId 把自己的列寫回
-    // completed，不影響新任務。不用排程回收，建立時回收就夠了。
+    // failed，讓出位置；舊 job 就算之後被 worker 撿到，processExportJob
+    // 對 failed 早退（AAB），不會再寫回 completed。不用排程回收，
+    // 建立時回收就夠了。
     const staleThreshold = new Date(Date.now() - STALE_PROCESSING_JOB_TTL_MS);
     const reclaimed = await prisma.exportJob.updateMany({
       where: {
@@ -182,6 +190,8 @@ export class DataExportService {
         }
         // 部署重建容器後 DB 仍是 completed、檔案卻消失，
         // 不能再把使用者擋在「已有可用任務」；標 expired 後建立新任務。
+        // 刻意維持 update（AAB 與 Claude 辯論）：並行刪帳刪列時 P2025
+        // 中止交易，避免替已刪除的 viewer 再建新匯出；勿改 updateMany。
         await tx.exportJob.update({
           where: { id: existingJob.id },
           data: {
@@ -227,7 +237,15 @@ export class DataExportService {
       return;
     }
 
-    if (job.status === ExportJobStatus.COMPLETED || job.status === ExportJobStatus.EXPIRED) {
+    // failed 也是終態（AAB）：入列失敗標 failed 後佇列其實已收下、
+    // 或排隊逾 2 小時被回收後才輪到時，不再產生含個資的 ZIP——完成
+    // 更新帶 processing 條件本來就寫不回去，只剩白工與刪檔。非最後
+    // 一次嘗試失敗維持 processing，不影響佇列重試。
+    if (
+      job.status === ExportJobStatus.COMPLETED ||
+      job.status === ExportJobStatus.EXPIRED ||
+      job.status === ExportJobStatus.FAILED
+    ) {
       return;
     }
 
@@ -814,29 +832,47 @@ export class DataExportService {
 
   /**
    * 入列失敗（佇列滿或連線錯誤）時把匯出標 failed，不能留 processing
-   * 讓使用者一直等（第 6 輪審查 ZX 自 viewer-privacy.controller 移入，
-   * 寫入逐字不變）。刻意維持 update 而非 updateMany：列被並行刪掉時
-   * 丟 P2025 由呼叫端回 500；也無狀態條件（殘餘：可能蓋掉並行寫入的
-   * expired/completed，入列失敗時 job 停在 processing 直到逾時回收）。
-   * errorMessage 維持 "Queue is full"（連線錯誤亦同，會經
-   * getExportStatus 回給使用者；改文案屬行為變更，列殘餘）。
+   * 讓使用者一直等（ZX 自 viewer-privacy.controller 移入；AAB 補狀態
+   * 條件與原因文案）。updateMany 只認 processing（queued=true 只來自
+   * 新建的 processing，pending 無寫入處不納入）：並行寫入的
+   * completed（入列其實成功且已完成）/expired（清除訊息）/failed
+   * （worker 最後嘗試失敗）與刪帳刪列都不覆寫，count=0 記 warn 後
+   * resolve、呼叫端照回 503。DB 錯誤仍 throw 由呼叫端回 500——回
+   * 503 的「稍後再試」會誤導（下次 POST 拿到同一筆 processing，
+   * 最久卡到 2 小時回收），也不加重試（剛建 job 成功、立刻標記
+   * 失敗的機率低，回收可兜底）。
    */
-  async markExportJobEnqueueFailed(jobId: string): Promise<void> {
-    await prisma.exportJob.update({
-      where: { id: jobId },
-      data: { status: ExportJobStatus.FAILED, errorMessage: "Queue is full" },
+  async markExportJobEnqueueFailed(input: {
+    jobId: string;
+    reason: ExportEnqueueFailureReason;
+  }): Promise<void> {
+    const updated = await prisma.exportJob.updateMany({
+      where: { id: input.jobId, status: ExportJobStatus.PROCESSING },
+      data: {
+        status: ExportJobStatus.FAILED,
+        errorMessage: EXPORT_ENQUEUE_FAILED_MESSAGES[input.reason],
+      },
     });
+    if (updated.count === 0) {
+      logger.warn(
+        "DataExport",
+        `匯出工作 ${input.jobId} 入列失敗標記未更新任何列（狀態已非 processing 或列已刪除）`
+      );
+    }
   }
 
   /**
    * 下載時檔案已遺失：標 expired 並清 downloadPath（ZX 自
-   * viewer-privacy.controller 移入，寫入逐字不變）。updateMany 帶
-   * 擁有者條件，刪帳 tx 並行刪列時 count=0 不丟 P2025；物件參數
-   * 防 jobId/viewerId 兩個 string 傳反（傳反也只會 count=0 靜默）。
+   * viewer-privacy.controller 移入；AAB 補狀態條件）。updateMany 帶
+   * 擁有者與 completed 條件（呼叫端已驗 completed+downloadPath，
+   * 不需再加 downloadPath 條件）：並行清除訊息/清理已標 expired 時
+   * 不覆寫其 errorMessage，刪帳 tx 並行刪列時 count=0 不丟 P2025、
+   * 安靜 resolve；物件參數防 jobId/viewerId 兩個 string 傳反
+   * （傳反也只會 count=0 靜默）。
    */
   async markExportJobFileMissing(input: { jobId: string; viewerId: string }): Promise<void> {
     await prisma.exportJob.updateMany({
-      where: { id: input.jobId, viewerId: input.viewerId },
+      where: { id: input.jobId, viewerId: input.viewerId, status: ExportJobStatus.COMPLETED },
       data: {
         status: ExportJobStatus.EXPIRED,
         downloadPath: null,

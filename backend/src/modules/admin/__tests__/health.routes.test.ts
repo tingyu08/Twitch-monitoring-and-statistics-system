@@ -397,7 +397,9 @@ describe("health.routes", () => {
           }
         ).stack.find((l) => l.route?.path === "/detailed");
         // stack 最後一個才是 handler（前面是 requireAuth/requireAdmin/noCache）
-        const handler = layer?.route?.stack?.at(-1)?.handle as
+        // AAB：不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），比照 ZA
+        const stack = layer?.route?.stack;
+        const handler = stack?.[stack.length - 1]?.handle as
           ((req: Request, res: Response) => Promise<void>) | undefined;
         const res = {
           status: jest.fn().mockReturnThis(),

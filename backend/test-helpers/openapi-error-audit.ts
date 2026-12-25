@@ -172,7 +172,9 @@ function auditComponentContents(doc: OpenApiDoc, errors: string[]): void {
     const schema = inlineSchema(component);
     // ZP：AdminInternalError 是唯一非純 Error 的共用元件（anyOf
     // admin envelope 與 Error），內容恰鎖此形狀。
-    const expectedSchema =
+    // AAB：標註 YamlValue，否則三元 union 推成含 undefined 欄位、
+    // 不 assignable 給 canonical（tsconfig.test 型別錯誤）；語意不變
+    const expectedSchema: YamlValue =
       name === "AdminInternalError"
         ? {
             anyOf: [
