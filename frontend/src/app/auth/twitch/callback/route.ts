@@ -5,9 +5,13 @@ import { resolveBackendOrigin } from "@/lib/server/backend-url";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
 // 第 6 輪審查 DB：交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
-// 第 6 輪審查 DC：原本 10 秒短於後端正常的慢路徑（Twitch token 端點 20 秒 x 最多 3 次
-// 重試約 61 秒，加 userinfo 與 DB 寫入），慢登入會被提早 abort 而後端照跑完。
-// 預設改 75 秒，可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整（無效值退回預設）。
+// 第 6 輪審查 DC：原本 10 秒短於後端正常的慢路徑，慢登入會被提早 abort 而後端照跑完。
+// 第 6 輪審查 YQ 更正算式：後端慢路徑約 token 交換 20 秒（逾時不重試，僅
+// DNS/連線拒絕等 pre-send 錯誤重試）+ userinfo 20 秒 x 最多 3 次加退避約 61 秒，
+// 合計約 81 秒再加 DB 寫入（登入交易最壞再加約 21 秒），可超過預設 75 秒。
+// 不調高預設：可救回的窗口極窄，且調高前須先確認 Vercel 函式上限與 VPS
+// 反向代理逾時（皆未確認，見 PROJECT-STATUS.md 待使用者事項）。
+// 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整（無效值退回預設）。
 const DEFAULT_EXCHANGE_TIMEOUT_MS = 75_000;
 
 function resolveExchangeTimeoutMs(): number {

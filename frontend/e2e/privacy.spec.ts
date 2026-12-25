@@ -75,9 +75,10 @@ test.describe("Viewer Privacy Settings", () => {
   });
 
   test("should display privacy settings sections", async ({ page }) => {
-    await page.waitForLoadState("networkidle");
+    // 第 6 輪審查 YQ：不用 networkidle（會等未 mock 的 socket/頭像流量），
+    // 靠 expect 自動等待；本支排第一可能遇冷啟動，首個斷言比照 VS 給 10 秒。
     // Verify Profile section
-    await expect(page.getByText("個人資料")).toBeVisible();
+    await expect(page.getByText("個人資料")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Twitch ID: t1")).toBeVisible();
 
     // Verify Data Summary (Mocked to 100)

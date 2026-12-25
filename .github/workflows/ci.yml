@@ -212,7 +212,7 @@ jobs:
         run: node scripts/check-bundle-budget.js
 
   # 第 6 輪審查 IF：Playwright e2e 之前從未在 CI 跑，spec 會無聲漂移。
-  # 先跑不依賴後端的 security-headers 與 privacy（API 全 mock）。
+  # 先跑不依賴後端的 security-headers（不 mock）與 privacy（mock 其斷言端點）。
   # 第 6 輪審查 VK（TEST-2）：auth、viewer-auth、viewer-footprint、
   # viewer-stats、display-preferences 不用 networkidle、等待方式穩定
   # （expect 自動等待），自 e2e-extended 移入本阻擋 job。
