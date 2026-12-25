@@ -149,6 +149,8 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
     expect(onFollowsWritten).not.toHaveBeenCalled();
+    // XQ：匿名化在頻道交易就停，尾段資格複查不得再開交易
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it("checks anonymization before list completeness (incomplete list, no writes)", async () => {
@@ -353,5 +355,101 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     const small = await runWithN(2);
     const large = await runWithN(40);
     expect(large).toBe(small);
+  });
+
+  // XQ（QUA-1 拆分鎖定）：追蹤 upsert 第 1 批成功、第 2 批才匿名化時，
+  // 已寫入筆數照樣回報、停止後續且不刪除不排刷新
+  it("keeps followsCreated from earlier batches when a later batch finds owner ineligible (XQ)", async () => {
+    const items = Array.from({ length: 150 }, (_, i) =>
+      follow(`b${i}`, new Date("2026-03-11T00:00:00.000Z"))
+    );
+    (prisma.channel.findMany as jest.Mock).mockImplementation(
+      async ({ where }: { where: { twitchChannelId: { in: string[] } } }) =>
+        where.twitchChannelId.in.map(channelRow)
+    );
+    mockTx.$executeRaw.mockResolvedValue(100);
+    mockTx.$queryRaw.mockResolvedValueOnce([{ id: "eligible" }]).mockResolvedValueOnce([]);
+    const onFollowsWritten = jest.fn();
+
+    const result = await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({ items, status: "complete" as const }),
+      onFollowsWritten,
+    });
+
+    expect(result.ownerIneligible).toBe(true);
+    expect(result.followsCreated).toBe(100);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.channel.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+    expect(onFollowsWritten).not.toHaveBeenCalled();
+  });
+
+  // XQ：force 模式首讀 DB 失敗也要先排刷新再拋錯（loadExistingFollowMap
+  // 必須留在外層 try 內）
+  it("queues forced refresh then rethrows when the initial DB read fails (XQ)", async () => {
+    (prisma.userFollow.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
+    const fetchFollows = jest.fn();
+    const onFollowsWritten = jest.fn();
+
+    await expect(
+      syncFollowsForOwner({
+        ownerId: "viewer-1",
+        ownerType: "viewer",
+        twitchUserId: "twitch-1",
+        fetchFollows,
+        onFollowsWritten,
+        forceSummaryRefresh: true,
+      })
+    ).rejects.toThrow("db down");
+
+    expect(fetchFollows).not.toHaveBeenCalled();
+    expect(onFollowsWritten).toHaveBeenCalledTimes(1);
+  });
+
+  // XQ：單批追蹤 INSERT 失敗被吞錯（warn），不拋錯且仍排刷新
+  it("swallows a follow upsert batch failure and still queues refresh (XQ)", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("b1")]);
+    mockTx.$executeRaw.mockRejectedValue(new Error("insert failed"));
+    const onFollowsWritten = jest.fn();
+
+    const result = await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({
+        items: [follow("b1", new Date("2026-03-11T00:00:00.000Z"))],
+        status: "complete" as const,
+      }),
+      onFollowsWritten,
+    });
+
+    expect(result.followsCreated).toBe(0);
+    expect(result.ownerIneligible).toBe(false);
+    expect(onFollowsWritten).toHaveBeenCalledTimes(1);
+  });
+
+  // XQ：頻道交易拋錯時已標記 wrote，拋錯前仍排刷新
+  it("queues refresh then rethrows when the channel transaction fails (XQ)", async () => {
+    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("channel tx failed"));
+    const onFollowsWritten = jest.fn();
+
+    await expect(
+      syncFollowsForOwner({
+        ownerId: "viewer-1",
+        ownerType: "viewer",
+        twitchUserId: "twitch-1",
+        fetchFollows: async () => ({
+          items: [follow("b1", new Date("2026-03-11T00:00:00.000Z"))],
+          status: "complete" as const,
+        }),
+        onFollowsWritten,
+      })
+    ).rejects.toThrow("channel tx failed");
+
+    expect(onFollowsWritten).toHaveBeenCalledTimes(1);
+    expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
   });
 });

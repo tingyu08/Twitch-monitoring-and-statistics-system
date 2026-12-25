@@ -203,6 +203,345 @@ export interface SyncFollowsForOwnerOptions {
   forceSummaryRefresh?: boolean;
 }
 
+// 第 6 輪審查 XQ（QUA-1）：syncFollowsForOwner 原 334 行、complexity 32，
+// 拆為下列 helper，主函式只留編排（chunk 迴圈、break、尾段複查/刪除、
+// notifyWritten）。逐字搬移：await 順序、Map 跨 chunk 累積與 tx 內
+// mutation、wrote 標記時點、錯誤吞/拋語意均與拆分前一致。
+
+async function loadExistingFollowMap(ownerId: string): Promise<Map<string, ExistingFollow>> {
+  const existingFollows = await withDbRetry(() =>
+    prisma.userFollow.findMany({
+      where: { userId: ownerId },
+      select: {
+        id: true,
+        followedAt: true,
+        channel: { select: { twitchChannelId: true } },
+      },
+    })
+  );
+  return new Map(existingFollows.map((f: ExistingFollow) => [f.channel.twitchChannelId, f]));
+}
+
+async function lookupChunkEntities(
+  chunk: FollowedChannel[],
+  existingChannelMap: Map<string, ExistingChannel>,
+  existingStreamerMap: Map<string, ExistingStreamer>
+): Promise<void> {
+  const broadcasterIds = chunk.map((f) => f.broadcasterId);
+  const [channelChunk, streamerChunk] = await Promise.all([
+    withDbRetry(() =>
+      prisma.channel.findMany({
+        where: { twitchChannelId: { in: broadcasterIds } },
+        select: { id: true, twitchChannelId: true, isMonitored: true, streamerId: true },
+      })
+    ),
+    withDbRetry(() =>
+      prisma.streamer.findMany({
+        where: { twitchUserId: { in: broadcasterIds } },
+        select: { id: true, twitchUserId: true, avatarUrl: true },
+      })
+    ),
+  ]);
+
+  for (const channel of channelChunk as ExistingChannel[]) {
+    existingChannelMap.set(channel.twitchChannelId, channel);
+  }
+  const chunkStreamers = streamerChunk as ExistingStreamer[];
+  for (const streamer of chunkStreamers) {
+    existingStreamerMap.set(streamer.twitchUserId, streamer);
+  }
+
+  // 補齊缺頭貼的現有 Streamer（失敗不影響同步主流程）。只看本 chunk
+  // 查到的列：累積 Map 含交易寫入、無 avatarUrl 的項目，拿來判斷會
+  // 重複打 Helix（XQ 辯論確認）。
+  const streamersNeedingUpdate = chunkStreamers.filter(
+    (streamer) => !streamer.avatarUrl || streamer.avatarUrl === ""
+  );
+  if (streamersNeedingUpdate.length > 0) {
+    try {
+      const updatedCount = await backfillExistingStreamerProfiles(streamersNeedingUpdate);
+      logger.info(
+        "SyncFollows",
+        `已更新 ${updatedCount}/${streamersNeedingUpdate.length} 個現有 Streamer 的頭貼和名稱`
+      );
+    } catch (error) {
+      logger.warn("SyncFollows", "更新現有 Streamer 資料失敗", error);
+    }
+  }
+}
+
+interface ChunkWritePlan {
+  streamersToUpsert: Map<string, StreamerProfileRecord>;
+  channelsToCreate: Map<
+    string,
+    { twitchChannelId: string; channelName: string; channelUrl: string }
+  >;
+  channelIdsToEnable: Set<string>;
+  followsToUpsert: FollowedChannel[];
+}
+
+function planChunkWrites(
+  chunk: FollowedChannel[],
+  existingFollowMap: Map<string, ExistingFollow>,
+  existingChannelMap: Map<string, ExistingChannel>,
+  existingStreamerMap: Map<string, ExistingStreamer>
+): ChunkWritePlan {
+  const streamersToUpsert = new Map<string, StreamerProfileRecord>();
+  const channelsToCreate = new Map<
+    string,
+    { twitchChannelId: string; channelName: string; channelUrl: string }
+  >();
+  const channelIdsToEnable = new Set<string>();
+  const followsToUpsert: FollowedChannel[] = [];
+
+  for (const follow of chunk) {
+    const existingFollow = existingFollowMap.get(follow.broadcasterId);
+    if (existingFollow) {
+      existingFollowMap.delete(follow.broadcasterId);
+      // 第 6 輪審查 TP：日期沒變就不 upsert，避免每小時鎖全部既有追蹤列
+      if (existingFollow.followedAt?.getTime() !== follow.followedAt.getTime()) {
+        followsToUpsert.push(follow);
+      }
+    } else {
+      followsToUpsert.push(follow);
+    }
+
+    const channel = existingChannelMap.get(follow.broadcasterId);
+    if (!channel) {
+      if (!existingStreamerMap.has(follow.broadcasterId)) {
+        streamersToUpsert.set(follow.broadcasterId, {
+          twitchUserId: follow.broadcasterId,
+          displayName: follow.broadcasterLogin,
+          avatarUrl: "",
+        });
+      }
+      channelsToCreate.set(follow.broadcasterId, {
+        twitchChannelId: follow.broadcasterId,
+        channelName: follow.broadcasterLogin,
+        channelUrl: `https://www.twitch.tv/${follow.broadcasterLogin}`,
+      });
+    } else if (!channel.isMonitored) {
+      // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
+      // isMonitored=false，既有 follow 也要恢復監控，否則永久不監控。
+      channelIdsToEnable.add(channel.id);
+    }
+  }
+
+  return { streamersToUpsert, channelsToCreate, channelIdsToEnable, followsToUpsert };
+}
+
+async function hydrateNewStreamers(
+  streamersToUpsert: Map<string, StreamerProfileRecord>
+): Promise<void> {
+  // 抓新 Streamer 的完整資料（頭貼、顯示名稱；失敗用預設值）
+  if (streamersToUpsert.size > 0) {
+    try {
+      const twitchIds = Array.from(streamersToUpsert.keys());
+      const userMap = await fetchTwitchUserProfileMapByIds(twitchIds);
+      const hydratedCount = hydrateStreamerProfileRecords(streamersToUpsert.values(), userMap);
+      logger.info(
+        "SyncFollows",
+        `已抓取 ${hydratedCount}/${twitchIds.length} 個新 Streamer 的完整資料`
+      );
+    } catch (error) {
+      logger.warn("SyncFollows", "抓取 Streamer 資料失敗，使用預設值", error);
+    }
+  }
+}
+
+async function writeChannelsAndStreamers(params: {
+  ownerId: string;
+  ownerType: AccountTypeValue;
+  plan: ChunkWritePlan;
+  existingChannelMap: Map<string, ExistingChannel>;
+  existingStreamerMap: Map<string, ExistingStreamer>;
+}): Promise<{ ineligible: boolean; channelsCreated: number }> {
+  const { ownerId, ownerType, existingChannelMap, existingStreamerMap } = params;
+  const { streamersToUpsert, channelsToCreate, channelIdsToEnable } = params.plan;
+
+  // 頻道/streamer 寫入交易：交易內先 FOR SHARE 鎖擁有者列檢查資格
+  // （EV/M6 invariant），已匿名化就整塊不寫，不替匿名化使用者建頻道。
+  // tx 內直接 mutate 兩個累積 Map（retry 重跑 tx 時前次 mutation 殘留
+  // 為拆分前既有行為，重試會覆寫、最終失敗則整體拋出）。
+  return withDbRetry(() =>
+    prisma.$transaction(async (tx: TransactionClient) => {
+      const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
+      if (!eligible) {
+        return { ineligible: true, channelsCreated: 0 };
+      }
+      const now = new Date();
+      let channelsCreated = 0;
+
+      if (streamersToUpsert.size > 0) {
+        const streamerRows = [...streamersToUpsert.values()].map(
+          (streamerData) =>
+            Prisma.sql`(${randomUUID()}::text, ${streamerData.twitchUserId}::text, ${streamerData.displayName}::text, ${streamerData.avatarUrl}::text, ${now}::timestamptz)`
+        );
+        await tx.$executeRaw(
+          Prisma.sql`
+                INSERT INTO streamers (id, "twitchUserId", "displayName", "avatarUrl", "updatedAt")
+                VALUES ${Prisma.join(streamerRows)}
+                ON CONFLICT("twitchUserId") DO UPDATE SET
+                  "displayName" = excluded."displayName",
+                  "avatarUrl" = excluded."avatarUrl",
+                  "updatedAt" = excluded."updatedAt"
+              `
+        );
+        const upsertedStreamers = await tx.streamer.findMany({
+          where: { twitchUserId: { in: [...streamersToUpsert.keys()] } },
+          select: { id: true, twitchUserId: true },
+        });
+        for (const upserted of upsertedStreamers) {
+          existingStreamerMap.set(upserted.twitchUserId, upserted);
+        }
+      }
+
+      if (channelsToCreate.size > 0) {
+        const channelRows: ReturnType<typeof Prisma.sql>[] = [];
+        for (const channelData of channelsToCreate.values()) {
+          const streamer = existingStreamerMap.get(channelData.twitchChannelId);
+          if (!streamer) {
+            logger.warn("Jobs", `無法解析 streamerId for ${channelData.channelName}, 跳過此頻道`);
+            continue;
+          }
+          channelRows.push(
+            Prisma.sql`(${randomUUID()}::text, ${channelData.twitchChannelId}::text, ${channelData.channelName}::text, ${channelData.channelUrl}::text, ${streamer.id}::text, ${"external"}::text, ${true}::boolean, ${now}::timestamptz)`
+          );
+        }
+
+        if (channelRows.length > 0) {
+          await tx.$executeRaw(
+            Prisma.sql`
+                  INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
+                  VALUES ${Prisma.join(channelRows)}
+                  ON CONFLICT("twitchChannelId") DO UPDATE SET
+                    "channelName" = excluded."channelName",
+                    "channelUrl" = excluded."channelUrl",
+                    "streamerId" = excluded."streamerId",
+                    "isMonitored" = true,
+                    -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
+                    -- 第 6 輪審查 ET：lastLiveCheckAt / currentViewerCount 一併重設，
+                    -- 停用頻道的這兩欄不保證已被清空（舊資料、輪詢/EventSub 無條件寫回）。
+                    "isLive" = CASE WHEN channels."isMonitored" THEN channels."isLive" ELSE false END,
+                    "currentViewerCount" = CASE WHEN channels."isMonitored"
+                      THEN channels."currentViewerCount" ELSE 0 END,
+                    "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
+                      THEN channels."currentStreamStartedAt" ELSE NULL END,
+                    "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
+                      THEN channels."lastLiveCheckAt" ELSE NULL END,
+                    "updatedAt" = excluded."updatedAt"
+                `
+          );
+          const upsertedChannels = await tx.channel.findMany({
+            where: { twitchChannelId: { in: [...channelsToCreate.keys()] } },
+            select: { id: true, twitchChannelId: true, isMonitored: true, streamerId: true },
+          });
+          for (const channel of upsertedChannels) {
+            existingChannelMap.set(channel.twitchChannelId, channel);
+          }
+          channelsCreated += channelRows.length;
+        }
+      }
+
+      if (channelIdsToEnable.size > 0) {
+        // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓
+        // update-live-status 下一輪就查（首次發現只寫 DB，不推開台 toast）。
+        // 第 6 輪審查 EO：一併重設直播快取，萬一停用期間被寫成殭屍
+        // isLive=true，首查才不會被當成「下播」推播。
+        // 第 6 輪審查 EV：只重設真的停用中的列，避免清掉剛被別的路徑
+        // 啟用、正在開台的頻道直播快取（先讀後寫競態）。
+        await tx.channel.updateMany({
+          where: { id: { in: Array.from(channelIdsToEnable) }, isMonitored: false },
+          data: {
+            isMonitored: true,
+            lastLiveCheckAt: null,
+            isLive: false,
+            currentViewerCount: 0,
+            currentStreamStartedAt: null,
+          },
+        });
+      }
+
+      return { ineligible: false, channelsCreated };
+    })
+  );
+}
+
+async function upsertChunkFollows(params: {
+  ownerId: string;
+  ownerType: AccountTypeValue;
+  twitchUserId: string;
+  followsToUpsert: FollowedChannel[];
+  existingChannelMap: Map<string, ExistingChannel>;
+  markWrote: () => void;
+}): Promise<{ ineligible: boolean; followsCreated: number }> {
+  const { ownerId, ownerType, twitchUserId, followsToUpsert, existingChannelMap, markWrote } =
+    params;
+  let followsCreated = 0;
+
+  // 追蹤 upsert（SN：退追再追時 followedAt 更新；日期未變者已在規劃濾掉）
+  const followRows: Array<{ channelId: string; followedAt: Date }> = [];
+  for (const follow of followsToUpsert) {
+    const channel = existingChannelMap.get(follow.broadcasterId);
+    if (!channel) {
+      logger.warn("Jobs", `找不到頻道 ${follow.broadcasterLogin}，跳過追蹤記錄建立`);
+      continue;
+    }
+    followRows.push({ channelId: channel.id, followedAt: follow.followedAt });
+  }
+
+  for (const batch of chunkArray(followRows, FOLLOW_UPSERT_BATCH_SIZE)) {
+    // SO：DO UPDATE 同批重複 channelId 會 21000，先去重保留最後一筆
+    const rows = Array.from(new Map(batch.map((f) => [f.channelId, f])).values()).map(
+      (followData) =>
+        Prisma.sql`(${randomUUID()}::text, ${ownerId}::text, ${ownerType}::text, ${followData.channelId}::text, ${followData.followedAt}::timestamptz)`
+    );
+    // VY：嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
+    // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。rows 建構
+    // 拋錯時不標記（XQ 辯論：callback 才與原時點嚴格等價）。
+    markWrote();
+    try {
+      // 第 6 輪審查 EV：每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
+      // 資格（M6 invariant），刪帳已 commit 就整批跳過並停止同步，
+      // 避免替匿名化使用者重建追蹤清單且永久殘留。retry 包整個 tx。
+      const insertedCount = await withDbRetry(() =>
+        prisma.$transaction(
+          async (tx: TransactionClient) => {
+            const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
+            if (!eligible) {
+              return null;
+            }
+            return tx.$executeRaw(
+              Prisma.sql`
+                    INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
+                    VALUES ${Prisma.join(rows)}
+                    ON CONFLICT("userId", "channelId") DO UPDATE
+                      SET "followedAt" = excluded."followedAt"
+                      WHERE user_follows."followedAt" IS DISTINCT FROM excluded."followedAt"
+                  `
+            );
+          },
+          { maxWait: 6000, timeout: 15000 }
+        )
+      );
+
+      if (insertedCount === null) {
+        logger.debug("Jobs", `使用者已刪除或匿名化，停止追蹤同步：user=${hashLogId(twitchUserId)}`);
+        return { ineligible: true, followsCreated };
+      }
+      followsCreated += Number(insertedCount);
+    } catch (error) {
+      logger.warn(
+        "Jobs",
+        `批次 upsert 失敗 (size=${batch.length}):`,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  return { ineligible: false, followsCreated };
+}
+
 export async function syncFollowsForOwner(
   options: SyncFollowsForOwnerOptions
 ): Promise<SyncFollowsForOwnerResult> {
@@ -237,19 +576,9 @@ export async function syncFollowsForOwner(
     // Twitch（多頁耗時）再讀 DB：抓取期間另一路徑新寫入的追蹤會被讀進
     // existing、又不在舊名單裡，差異刪除把剛追蹤的刪掉。先讀 DB 後，
     // 期間新寫入者不在 existing、不會被刪；插入走 ON CONFLICT 重複無害。
-    const existingFollows = await withDbRetry(() =>
-      prisma.userFollow.findMany({
-        where: { userId: ownerId },
-        select: {
-          id: true,
-          followedAt: true,
-          channel: { select: { twitchChannelId: true } },
-        },
-      })
-    );
-    const existingFollowMap = new Map(
-      existingFollows.map((f: ExistingFollow) => [f.channel.twitchChannelId, f])
-    );
+    // XQ：loadExistingFollowMap 留在 try 內，force 模式首讀失敗仍先
+    // 排刷新再拋錯（catch 的 notifyWritten）。
+    const existingFollowMap = await loadExistingFollowMap(ownerId);
 
     const { items: rawFollowedChannels, status: followStatus } = await fetchFollows();
     result.followStatus = followStatus;
@@ -265,214 +594,32 @@ export async function syncFollowsForOwner(
     const existingStreamerMap = new Map<string, ExistingStreamer>();
 
     for (const chunk of chunkArray(followedChannels, FOLLOW_LOOKUP_CHUNK_SIZE)) {
-      const broadcasterIds = chunk.map((f) => f.broadcasterId);
-      const [channelChunk, streamerChunk] = await Promise.all([
-        withDbRetry(() =>
-          prisma.channel.findMany({
-            where: { twitchChannelId: { in: broadcasterIds } },
-            select: { id: true, twitchChannelId: true, isMonitored: true, streamerId: true },
-          })
-        ),
-        withDbRetry(() =>
-          prisma.streamer.findMany({
-            where: { twitchUserId: { in: broadcasterIds } },
-            select: { id: true, twitchUserId: true, avatarUrl: true },
-          })
-        ),
-      ]);
-
-      for (const channel of channelChunk as ExistingChannel[]) {
-        existingChannelMap.set(channel.twitchChannelId, channel);
-      }
-      const chunkStreamers = streamerChunk as ExistingStreamer[];
-      for (const streamer of chunkStreamers) {
-        existingStreamerMap.set(streamer.twitchUserId, streamer);
-      }
-
-      // 補齊缺頭貼的現有 Streamer（失敗不影響同步主流程）
-      const streamersNeedingUpdate = chunkStreamers.filter(
-        (streamer) => !streamer.avatarUrl || streamer.avatarUrl === ""
+      await lookupChunkEntities(chunk, existingChannelMap, existingStreamerMap);
+      const plan = planChunkWrites(
+        chunk,
+        existingFollowMap,
+        existingChannelMap,
+        existingStreamerMap
       );
-      if (streamersNeedingUpdate.length > 0) {
-        try {
-          const updatedCount = await backfillExistingStreamerProfiles(streamersNeedingUpdate);
-          logger.info(
-            "SyncFollows",
-            `已更新 ${updatedCount}/${streamersNeedingUpdate.length} 個現有 Streamer 的頭貼和名稱`
-          );
-        } catch (error) {
-          logger.warn("SyncFollows", "更新現有 Streamer 資料失敗", error);
-        }
-      }
+      await hydrateNewStreamers(plan.streamersToUpsert);
 
-      const streamersToUpsert = new Map<string, StreamerProfileRecord>();
-      const channelsToCreate = new Map<
-        string,
-        { twitchChannelId: string; channelName: string; channelUrl: string }
-      >();
-      const channelIdsToEnable = new Set<string>();
-      const followsToUpsert: FollowedChannel[] = [];
-
-      for (const follow of chunk) {
-        const existingFollow = existingFollowMap.get(follow.broadcasterId);
-        if (existingFollow) {
-          existingFollowMap.delete(follow.broadcasterId);
-          // 第 6 輪審查 TP：日期沒變就不 upsert，避免每小時鎖全部既有追蹤列
-          if (existingFollow.followedAt?.getTime() !== follow.followedAt.getTime()) {
-            followsToUpsert.push(follow);
-          }
-        } else {
-          followsToUpsert.push(follow);
-        }
-
-        const channel = existingChannelMap.get(follow.broadcasterId);
-        if (!channel) {
-          if (!existingStreamerMap.has(follow.broadcasterId)) {
-            streamersToUpsert.set(follow.broadcasterId, {
-              twitchUserId: follow.broadcasterId,
-              displayName: follow.broadcasterLogin,
-              avatarUrl: "",
-            });
-          }
-          channelsToCreate.set(follow.broadcasterId, {
-            twitchChannelId: follow.broadcasterId,
-            channelName: follow.broadcasterLogin,
-            channelUrl: `https://www.twitch.tv/${follow.broadcasterLogin}`,
-          });
-        } else if (!channel.isMonitored) {
-          // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
-          // isMonitored=false，既有 follow 也要恢復監控，否則永久不監控。
-          channelIdsToEnable.add(channel.id);
-        }
-      }
-
-      // 抓新 Streamer 的完整資料（頭貼、顯示名稱；失敗用預設值）
-      if (streamersToUpsert.size > 0) {
-        try {
-          const twitchIds = Array.from(streamersToUpsert.keys());
-          const userMap = await fetchTwitchUserProfileMapByIds(twitchIds);
-          const hydratedCount = hydrateStreamerProfileRecords(streamersToUpsert.values(), userMap);
-          logger.info(
-            "SyncFollows",
-            `已抓取 ${hydratedCount}/${twitchIds.length} 個新 Streamer 的完整資料`
-          );
-        } catch (error) {
-          logger.warn("SyncFollows", "抓取 Streamer 資料失敗，使用預設值", error);
-        }
-      }
-
-      // 頻道/streamer 寫入：有資料才開交易。交易內先 FOR SHARE 鎖擁有者
-      // 列檢查資格（EV/M6 invariant），已匿名化就整塊不寫並停止同步，
-      // 不替匿名化使用者建頻道。
-      if (streamersToUpsert.size > 0 || channelsToCreate.size > 0 || channelIdsToEnable.size > 0) {
+      // 頻道/streamer 寫入：有資料才開交易（交易本體見
+      // writeChannelsAndStreamers）。
+      if (
+        plan.streamersToUpsert.size > 0 ||
+        plan.channelsToCreate.size > 0 ||
+        plan.channelIdsToEnable.size > 0
+      ) {
         // VY：嘗試寫入前就標記（理由見 notifyWritten）；交易內判定
         // 匿名化時 notifyWritten 的 ownerIneligible guard 會擋下通知。
         wrote = true;
-        const channelTx = await withDbRetry(() =>
-          prisma.$transaction(async (tx: TransactionClient) => {
-            const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
-            if (!eligible) {
-              return { ineligible: true, channelsCreated: 0 };
-            }
-            const now = new Date();
-            let channelsCreated = 0;
-
-            if (streamersToUpsert.size > 0) {
-              const streamerRows = [...streamersToUpsert.values()].map(
-                (streamerData) =>
-                  Prisma.sql`(${randomUUID()}::text, ${streamerData.twitchUserId}::text, ${streamerData.displayName}::text, ${streamerData.avatarUrl}::text, ${now}::timestamptz)`
-              );
-              await tx.$executeRaw(
-                Prisma.sql`
-                INSERT INTO streamers (id, "twitchUserId", "displayName", "avatarUrl", "updatedAt")
-                VALUES ${Prisma.join(streamerRows)}
-                ON CONFLICT("twitchUserId") DO UPDATE SET
-                  "displayName" = excluded."displayName",
-                  "avatarUrl" = excluded."avatarUrl",
-                  "updatedAt" = excluded."updatedAt"
-              `
-              );
-              const upsertedStreamers = await tx.streamer.findMany({
-                where: { twitchUserId: { in: [...streamersToUpsert.keys()] } },
-                select: { id: true, twitchUserId: true },
-              });
-              for (const upserted of upsertedStreamers) {
-                existingStreamerMap.set(upserted.twitchUserId, upserted);
-              }
-            }
-
-            if (channelsToCreate.size > 0) {
-              const channelRows: ReturnType<typeof Prisma.sql>[] = [];
-              for (const channelData of channelsToCreate.values()) {
-                const streamer = existingStreamerMap.get(channelData.twitchChannelId);
-                if (!streamer) {
-                  logger.warn(
-                    "Jobs",
-                    `無法解析 streamerId for ${channelData.channelName}, 跳過此頻道`
-                  );
-                  continue;
-                }
-                channelRows.push(
-                  Prisma.sql`(${randomUUID()}::text, ${channelData.twitchChannelId}::text, ${channelData.channelName}::text, ${channelData.channelUrl}::text, ${streamer.id}::text, ${"external"}::text, ${true}::boolean, ${now}::timestamptz)`
-                );
-              }
-
-              if (channelRows.length > 0) {
-                await tx.$executeRaw(
-                  Prisma.sql`
-                  INSERT INTO channels (id, "twitchChannelId", "channelName", "channelUrl", "streamerId", source, "isMonitored", "updatedAt")
-                  VALUES ${Prisma.join(channelRows)}
-                  ON CONFLICT("twitchChannelId") DO UPDATE SET
-                    "channelName" = excluded."channelName",
-                    "channelUrl" = excluded."channelUrl",
-                    "streamerId" = excluded."streamerId",
-                    "isMonitored" = true,
-                    -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
-                    -- 第 6 輪審查 ET：lastLiveCheckAt / currentViewerCount 一併重設，
-                    -- 停用頻道的這兩欄不保證已被清空（舊資料、輪詢/EventSub 無條件寫回）。
-                    "isLive" = CASE WHEN channels."isMonitored" THEN channels."isLive" ELSE false END,
-                    "currentViewerCount" = CASE WHEN channels."isMonitored"
-                      THEN channels."currentViewerCount" ELSE 0 END,
-                    "currentStreamStartedAt" = CASE WHEN channels."isMonitored"
-                      THEN channels."currentStreamStartedAt" ELSE NULL END,
-                    "lastLiveCheckAt" = CASE WHEN channels."isMonitored"
-                      THEN channels."lastLiveCheckAt" ELSE NULL END,
-                    "updatedAt" = excluded."updatedAt"
-                `
-                );
-                const upsertedChannels = await tx.channel.findMany({
-                  where: { twitchChannelId: { in: [...channelsToCreate.keys()] } },
-                  select: { id: true, twitchChannelId: true, isMonitored: true, streamerId: true },
-                });
-                for (const channel of upsertedChannels) {
-                  existingChannelMap.set(channel.twitchChannelId, channel);
-                }
-                channelsCreated += channelRows.length;
-              }
-            }
-
-            if (channelIdsToEnable.size > 0) {
-              // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓
-              // update-live-status 下一輪就查（首次發現只寫 DB，不推開台 toast）。
-              // 第 6 輪審查 EO：一併重設直播快取，萬一停用期間被寫成殭屍
-              // isLive=true，首查才不會被當成「下播」推播。
-              // 第 6 輪審查 EV：只重設真的停用中的列，避免清掉剛被別的路徑
-              // 啟用、正在開台的頻道直播快取（先讀後寫競態）。
-              await tx.channel.updateMany({
-                where: { id: { in: Array.from(channelIdsToEnable) }, isMonitored: false },
-                data: {
-                  isMonitored: true,
-                  lastLiveCheckAt: null,
-                  isLive: false,
-                  currentViewerCount: 0,
-                  currentStreamStartedAt: null,
-                },
-              });
-            }
-
-            return { ineligible: false, channelsCreated };
-          })
-        );
+        const channelTx = await writeChannelsAndStreamers({
+          ownerId,
+          ownerType,
+          plan,
+          existingChannelMap,
+          existingStreamerMap,
+        });
 
         if (channelTx.ineligible) {
           result.ownerIneligible = true;
@@ -485,70 +632,21 @@ export async function syncFollowsForOwner(
         result.channelsCreated += channelTx.channelsCreated;
       }
 
-      // 追蹤 upsert（SN：退追再追時 followedAt 更新；日期未變者已在上面濾掉）
-      const followRows: Array<{ channelId: string; followedAt: Date }> = [];
-      for (const follow of followsToUpsert) {
-        const channel = existingChannelMap.get(follow.broadcasterId);
-        if (!channel) {
-          logger.warn("Jobs", `找不到頻道 ${follow.broadcasterLogin}，跳過追蹤記錄建立`);
-          continue;
-        }
-        followRows.push({ channelId: channel.id, followedAt: follow.followedAt });
-      }
-
-      for (const batch of chunkArray(followRows, FOLLOW_UPSERT_BATCH_SIZE)) {
-        // SO：DO UPDATE 同批重複 channelId 會 21000，先去重保留最後一筆
-        const rows = Array.from(new Map(batch.map((f) => [f.channelId, f])).values()).map(
-          (followData) =>
-            Prisma.sql`(${randomUUID()}::text, ${ownerId}::text, ${ownerType}::text, ${followData.channelId}::text, ${followData.followedAt}::timestamptz)`
-        );
-        // VY：嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
-        // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。
-        wrote = true;
-        try {
-          // 第 6 輪審查 EV：每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
-          // 資格（M6 invariant），刪帳已 commit 就整批跳過並停止同步，
-          // 避免替匿名化使用者重建追蹤清單且永久殘留。retry 包整個 tx。
-          const insertedCount = await withDbRetry(() =>
-            prisma.$transaction(
-              async (tx: TransactionClient) => {
-                const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
-                if (!eligible) {
-                  return null;
-                }
-                return tx.$executeRaw(
-                  Prisma.sql`
-                    INSERT INTO user_follows (id, "userId", "userType", "channelId", "followedAt")
-                    VALUES ${Prisma.join(rows)}
-                    ON CONFLICT("userId", "channelId") DO UPDATE
-                      SET "followedAt" = excluded."followedAt"
-                      WHERE user_follows."followedAt" IS DISTINCT FROM excluded."followedAt"
-                  `
-                );
-              },
-              { maxWait: 6000, timeout: 15000 }
-            )
-          );
-
-          if (insertedCount === null) {
-            result.ownerIneligible = true;
-            logger.debug(
-              "Jobs",
-              `使用者已刪除或匿名化，停止追蹤同步：user=${hashLogId(twitchUserId)}`
-            );
-            break;
-          }
-          result.followsCreated += Number(insertedCount);
-        } catch (error) {
-          logger.warn(
-            "Jobs",
-            `批次 upsert 失敗 (size=${batch.length}):`,
-            error instanceof Error ? error.message : String(error)
-          );
-        }
-      }
-
-      if (result.ownerIneligible) {
+      const followUpsert = await upsertChunkFollows({
+        ownerId,
+        ownerType,
+        twitchUserId,
+        followsToUpsert: plan.followsToUpsert,
+        existingChannelMap,
+        markWrote: () => {
+          wrote = true;
+        },
+      });
+      // XQ：先累加已寫入筆數、設旗標，再 break（第 1 批成功、第 2 批
+      // 才匿名化時仍回報第 1 批筆數）。
+      result.followsCreated += followUpsert.followsCreated;
+      if (followUpsert.ineligible) {
+        result.ownerIneligible = true;
         break;
       }
     }

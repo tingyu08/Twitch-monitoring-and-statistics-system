@@ -349,7 +349,8 @@ describe("Story 3.6: Sync User Follows Job", () => {
           lastLiveCheckAt: null,
         },
       });
-      // 第 6 輪審查 EB：關閉 session 時以 stream_metrics 真平均回寫 avgViewers
+      // 第 6 輪審查 EB/WL：關閉 session 走 stream-session 上限版 SQL，
+      // avgViewers 以 stream_metrics 真平均回寫、無 metrics 保留原值
       expect(mockPrismaTransaction.$executeRaw).toHaveBeenCalled();
       const rawArg = mockPrismaTransaction.$executeRaw.mock.calls[0][0] as
         { strings?: string[]; sql?: string } | string[];
@@ -357,11 +358,10 @@ describe("Story 3.6: Sync User Follows Job", () => {
         ? rawArg.join("?")
         : (rawArg.strings?.join("?") ?? rawArg.sql ?? "");
       const normalized = sqlText.replace(/\s+/g, " ");
-      expect(normalized).toContain(
-        '"avgViewers" = COALESCE( ( SELECT ROUND(AVG(m."viewerCount"))::integer'
-      );
-      expect(normalized).toContain('WHERE m."streamSessionId" = stream_sessions.id');
-      expect(normalized).toContain('"avgViewers" ), "updatedAt" = NOW()');
+      expect(normalized).toContain('"avgViewers" = COALESCE(e.avg_viewers, s."avgViewers")');
+      expect(normalized).toContain('ROUND(AVG("viewerCount"))::integer AS avg_viewers');
+      expect(normalized).toContain('WHERE "streamSessionId" = ss.id');
+      expect(normalized).toContain('"isMonitored" = false');
     });
 
     it("should re-enable monitoring for inactive channel when followed again", async () => {
