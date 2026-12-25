@@ -13,7 +13,11 @@ import {
 import { twurpleEventSubService } from "./services/twurple-eventsub.service";
 import { logger } from "./utils/logger";
 import { memoryMonitor } from "./utils/memory-monitor";
-import { markStartupFailure, markStartupSuccess } from "./utils/startup-state";
+import {
+  markStartupFailure,
+  markStartupSuccess,
+  type StartupComponent,
+} from "./utils/startup-state";
 import { viewerMessageRepository } from "./services/viewer-message.repository";
 import { revenueSyncQueue } from "./utils/revenue-sync-queue";
 import { dataExportQueue } from "./utils/data-export-queue";
@@ -59,6 +63,45 @@ function scheduleStartupImmediate(callback: () => void | Promise<void>): NodeJS.
   });
   startupImmediateHandles.add(handle);
   return handle;
+}
+
+// ZE：啟動看門狗門檻（與 Claude 辯論定值）。只標記 degraded 讓
+// health 看得見、不中斷啟動；晚到成功 markStartupSuccess 清除。
+// backgroundInit 合法上限約 warmup 22 秒＋initRedis 總時限 30 秒
+// （ZE 新增）＋動態 import，2 分鐘只抓未知卡點（LOADING 已被
+// 30 秒總時限封頂、觸發不到這支）。twitch 非分散式最壞約 214 秒
+// （token 查詢／addUserForToken 各有逾時×3 attempt＋退避＋join
+// 15 秒＋Helix healthCheck 15 秒），分散式頂滿約 304 秒可能短暫
+// 誤報、成功自動清除。eventsub 的 markAsReady 失敗路徑約 26 分鐘
+// （5 attempt×undici 約 300 秒＋退避），10 分鐘讓它在連卡兩次時
+// 先可見，單卡一次後成功（約 411 秒）不誤報。
+const BACKGROUND_INIT_STUCK_MS = 2 * 60 * 1000;
+const TWITCH_INIT_STUCK_MS = 5 * 60 * 1000;
+const EVENTSUB_INIT_STUCK_MS = 10 * 60 * 1000;
+
+/**
+ * 啟動看門狗：到期先 markStartupFailure 讓公開 health degraded
+ * 看得見，不強制中斷啟動。handle 收進 startupTimeoutHandles，
+ * 關機 clearPendingStartupTasks 一併清掉；回傳冪等 disarm，
+ * 各啟動流程 finally 呼叫（漏 disarm 會在成功後誤標 degraded
+ * 且永不清除，測試以「成功後推進 30 分鐘仍乾淨」鎖住）。
+ */
+function armStartupWatchdog(component: StartupComponent, stuckMs: number): () => void {
+  const handle = scheduleStartupTimeout(() => {
+    markStartupFailure(component);
+    logger.error(
+      "Server",
+      `${component} 啟動超過 ${Math.floor(stuckMs / 1000)} 秒未完成，` +
+        "先標記 degraded（不中斷啟動，晚到成功會自動清除）；若持續發生請查 log 階段並考慮重啟"
+    );
+  }, stuckMs);
+  let disarmed = false;
+  return () => {
+    if (disarmed) return;
+    disarmed = true;
+    clearTimeout(handle);
+    startupTimeoutHandles.delete(handle);
+  };
 }
 
 function clearPendingStartupTasks(): void {
@@ -155,6 +198,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
   // 延遲初始化：使用 setImmediate 避免啟動時記憶體峰值
   // 先讓 Express 伺服器完全啟動，再逐步載入背景服務
   scheduleStartupImmediate(async () => {
+    const disarmBackgroundWatchdog = armStartupWatchdog("backgroundInit", BACKGROUND_INIT_STUCK_MS);
     try {
       // 0. 預熱 Prisma 連線（在背景執行，不阻塞啟動）
       // 減少重試次數和超時時間，避免阻塞太久
@@ -171,21 +215,17 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       }
 
       // 0.05 嘗試連線 Redis（連不上則自動 fallback 到 In-Memory 模式）
-      // YZ 記錄：initRedis 大致有界（ioredis 預設 connectTimeout
-      // 10 秒、已設 commandTimeout 2 秒，首次連線錯誤即 reject、
-      // 背景續連），例外是 Redis 卡在 LOADING：ready check 重試
-      // 間隔有 cap、總時限沒有，connect() 不返回時下方 jobs／
-      // Twitch／EventSub 排程全不啟動，公開 health 的 degraded
-      // 仍是 false（/detailed 的 twitchChat／listenerManager 會
-      // 顯示 unhealthy，EventSub 卡住則兩邊都看不到）。不在此
-      // race proceed-before-ready：那會改快取世代語意，另批評估。
-      // 啟動看門狗（慢就先 markStartupFailure）同樣延後另批：
-      // 本批後非分散式模式已知主要卡點都有出口（warmup／時區
-      // 檢查、EventSub 監控查詢、chat token 查詢皆有逾時；
-      // markAsReady 靠 undici 約 300 秒／請求切斷、最後 throw
-      // 標 failure），殘餘為分散式協調器 DB 查詢、unified
-      // initialize 其餘 await、autoJoin job 的 findMany（YY 掃描
-      // 其他 job 中，不在本批動）、markTokenInvalid 寫入。
+      // ZE：initRedis 已加 30 秒總時限（見 redis-client）——Redis
+      // 卡 LOADING 時 ready check 原本無總時限、connect() 不返回
+      // 會擋住下方 jobs／Twitch／EventSub 排程且 health 看不到；
+      // 逾時降級續行比照既有連不上 fallback，背景續連成功由
+      // ready 事件恢復。Redis 降級不標 backgroundInit failure
+      // （快取降級是既有模式，公開 health 不因此 degraded；
+      // admin performance 的 circuit breaker stats 含 ready 旗標
+      // 可分辨 LOADING 卡住）。啟動看門狗（ZE）另覆蓋三元件慢/
+      // 卡的可見性，殘餘：chat IRC connect 本身無明確上限、
+      // 協調器心跳 DB 操作不包逾時（卡住時鎖過期被接管但本實例
+      // 仍在 IRC，雙監聽靠訊息唯一鍵去重）、releaseLock 無逾時。
       const { initRedis } = await import("./utils/redis-client");
       await initRedis();
 
@@ -193,6 +233,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       // 排程的當下後續 timer 還沒建立，不在這裡檢查就會在關機流程中又
       // 排下快取預熱、jobs、Twitch、EventSub 的啟動。
       if (shutdownTrigger.isShuttingDown()) {
+        disarmBackgroundWatchdog();
         return;
       }
 
@@ -260,6 +301,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       // 開發環境：延遲 3 秒
       const twitchInitDelay = process.env.NODE_ENV === "production" ? 5000 : 3000;
       scheduleStartupTimeout(async () => {
+        const disarmTwitchWatchdog = armStartupWatchdog("twitch", TWITCH_INIT_STUCK_MS);
         try {
           logger.info("Server", "正在初始化 Twitch 服務...");
           // 先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
@@ -270,6 +312,8 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         } catch (error) {
           logger.error("Server", "Twitch 服務初始化失敗", error);
           markStartupFailure("twitch");
+        } finally {
+          disarmTwitchWatchdog();
         }
       }, twitchInitDelay);
 
@@ -284,6 +328,11 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         const initEventSub = async (): Promise<void> => {
           // 關機中不重試初始化
           if (shutdownTrigger.isShuttingDown()) return;
+          // ZE：每 attempt arm 看門狗——markAsReady 連卡兩次
+          // （約 615 秒）先標 degraded，不等約 26 分鐘失敗路徑
+          // 自己 throw；重試 attempt 已在失敗集合時再 arm 只多
+          // 一筆 log，成功 markStartupSuccess 清除。
+          const disarmEventSubWatchdog = armStartupWatchdog("eventsub", EVENTSUB_INIT_STUCK_MS);
           try {
             await twurpleEventSubService.initialize(app, {
               secret: eventsubSecret,
@@ -297,15 +346,24 @@ httpServer.listen(PORT, "0.0.0.0", () => {
             markStartupFailure("eventsub");
             // 暫時性失敗不可讓 EventSub 整個 process 生命週期失效
             scheduleStartupTimeout(() => void initEventSub(), 5 * 60 * 1000);
+          } finally {
+            disarmEventSubWatchdog();
           }
         };
         scheduleStartupTimeout(() => void initEventSub(), eventsubDelay);
       } else {
         logger.info("Server", "EventSub 未啟用 (請設定 EVENTSUB_ENABLED=true 以啟用)");
       }
+
+      // ZE：排程全部排完即 backgroundInit 完成——看門狗曾觸發
+      // 時晚到成功在此清除 degraded（以前成功從不 markSuccess，
+      // 看門狗標記會永久殘留）。
+      markStartupSuccess("backgroundInit");
+      disarmBackgroundWatchdog();
     } catch (error) {
       logger.error("Server", "背景服務初始化失敗", error);
       markStartupFailure("backgroundInit");
+      disarmBackgroundWatchdog();
     }
   });
 });

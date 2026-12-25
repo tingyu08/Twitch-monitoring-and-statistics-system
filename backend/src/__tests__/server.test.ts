@@ -514,4 +514,117 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     await flushUntil(() => mockPrismaDisconnect.mock.calls.length > 0, "prisma disconnect");
     await disconnecting;
   });
+
+  // ZE：啟動看門狗只標記 degraded 不中斷，晚到成功清除。
+  it("backgroundInit 卡住 2 分鐘標 degraded，晚到完成清除且排程照常", async () => {
+    let resolveRedis!: () => void;
+    mockInitRedis.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveRedis = resolve))
+    );
+    const loaded = loadServer();
+    loaded.listenCallback();
+    await flushUntil(() => mockInitRedis.mock.calls.length > 0, "initRedis pending");
+
+    await jest.advanceTimersByTimeAsync(2 * MIN - 1);
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(loaded.getFailedStartupComponents()).toEqual(["backgroundInit"]);
+    expect(mockStartAllJobs).not.toHaveBeenCalled();
+
+    resolveRedis();
+    await flushUntil(() => mockStartAllJobs.mock.calls.length > 0, "startAllJobs");
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+
+    await jest.advanceTimersByTimeAsync(30 * MIN);
+    await flushTicks();
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+  });
+
+  it("twitch 初始化卡住 5 分鐘標 degraded，晚到成功清除", async () => {
+    let resolveUnified!: () => void;
+    mockUnifiedInitialize.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveUnified = resolve))
+    );
+    const loaded = loadServer();
+    loaded.listenCallback();
+    await flushUntil(() => mockStartAllJobs.mock.calls.length > 0, "startAllJobs");
+    await jest.advanceTimersByTimeAsync(3000);
+    await flushUntil(() => mockUnifiedInitialize.mock.calls.length > 0, "unified pending");
+
+    await jest.advanceTimersByTimeAsync(5 * MIN - 1);
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(loaded.getFailedStartupComponents()).toEqual(["twitch"]);
+
+    resolveUnified();
+    await flushUntil(() => loaded.getFailedStartupComponents().length === 0, "twitch recovered");
+    await jest.advanceTimersByTimeAsync(30 * MIN);
+    await flushTicks();
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+  });
+
+  it("eventsub 初始化卡住 10 分鐘標 degraded（不等 markAsReady 約 26 分鐘失敗路徑）", async () => {
+    let resolveEventSub!: () => void;
+    mockEventSubInitialize.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveEventSub = resolve))
+    );
+    const loaded = loadServer({
+      EVENTSUB_ENABLED: "true",
+      EVENTSUB_SECRET: "s3cret",
+      EVENTSUB_CALLBACK_URL: "https://example.com",
+    });
+    loaded.listenCallback();
+    await flushUntil(() => mockStartAllJobs.mock.calls.length > 0, "startAllJobs");
+    await jest.advanceTimersByTimeAsync(10 * 1000);
+    await flushUntil(() => mockEventSubInitialize.mock.calls.length > 0, "eventsub pending");
+
+    await jest.advanceTimersByTimeAsync(10 * MIN - 1);
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(loaded.getFailedStartupComponents()).toEqual(["eventsub"]);
+
+    resolveEventSub();
+    await flushUntil(() => loaded.getFailedStartupComponents().length === 0, "eventsub recovered");
+    await jest.advanceTimersByTimeAsync(30 * MIN);
+    await flushTicks();
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+    expect(mockEventSubInitialize).toHaveBeenCalledTimes(1);
+  });
+
+  it("三元件正常啟動後推進 40 分鐘仍乾淨（看門狗皆已 disarm）", async () => {
+    const loaded = loadServer({
+      EVENTSUB_ENABLED: "true",
+      EVENTSUB_SECRET: "s3cret",
+      EVENTSUB_CALLBACK_URL: "https://example.com",
+    });
+    loaded.listenCallback();
+    await flushUntil(() => mockStartAllJobs.mock.calls.length > 0, "startAllJobs");
+    await jest.advanceTimersByTimeAsync(40 * MIN);
+    await flushTicks();
+    expect(mockChatStart).toHaveBeenCalledTimes(1);
+    expect(mockEventSubInitialize).toHaveBeenCalledTimes(1);
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+  });
+
+  it("initRedis 未返回時關機：看門狗被清，推進 10 分鐘不標失敗", async () => {
+    let resolveRedis!: () => void;
+    mockInitRedis.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveRedis = resolve))
+    );
+    const loaded = loadServer();
+    loaded.listenCallback();
+    await flushUntil(() => mockInitRedis.mock.calls.length > 0, "initRedis pending");
+
+    loaded.trigger("SIGTERM", 0);
+    await flushUntil(() => exitSpy.mock.calls.length > 0, "process exit");
+
+    await jest.advanceTimersByTimeAsync(10 * MIN);
+    await flushTicks();
+    expect(loaded.getFailedStartupComponents()).toEqual([]);
+
+    resolveRedis();
+    await flushTicks();
+    expect(mockStartAllJobs).not.toHaveBeenCalled();
+    expect(mockChatStart).not.toHaveBeenCalled();
+  });
 });

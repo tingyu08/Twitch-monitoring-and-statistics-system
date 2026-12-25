@@ -2373,5 +2373,69 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       expect((service as any).retryTimer).toBeNull();
       await service.disconnect();
     });
+
+    // ZE：findUnique 永不返回時 30 秒逾時，handlingAuthFailure
+    // 清除、照常斷線排重試，不標 INVALID。
+    it("findUnique 永不返回：30 秒逾時後照常排重試 (ZE)", async () => {
+      const { service, fire } = await setup();
+      (prisma.twitchToken.findUnique as jest.Mock).mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+      jest.useFakeTimers();
+      try {
+        const firing = fire();
+        await jest.advanceTimersByTimeAsync(30_010);
+        await firing;
+        expect((service as any).handlingAuthFailure).toBe(false);
+        expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+        expect((service as any).retryTimer).not.toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+      await service.disconnect();
+    });
+
+    // ZE：markTokenInvalid 寫入永不返回時 30 秒逾時只 log 返回，
+    // 不擋 auth 失敗換 token 迴圈。
+    it("markTokenInvalid 永不返回：30 秒逾時返回 (ZE)", async () => {
+      const service = new TwurpleChatService();
+      (prisma.twitchToken.update as jest.Mock).mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+      jest.useFakeTimers();
+      try {
+        const marking = (service as any).markTokenInvalid("token-1") as Promise<void>;
+        await jest.advanceTimersByTimeAsync(30_000);
+        await marking;
+        expect(logger.error).toHaveBeenCalledWith(
+          "Twurple Chat",
+          expect.stringContaining("標記 token token-1 為 invalid 失敗"),
+          expect.objectContaining({ message: "markTokenInvalid timed out" })
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+      await service.disconnect();
+    });
+
+    // ZE：登入先觸發 initialize 卡住時 server 看門狗會被解除，
+    // initializing 超過 5 分鐘 isUnavailable 必須回 true。
+    it("initializing 卡住超過 5 分鐘 isUnavailable 為 true (ZE)", async () => {
+      const service = new TwurpleChatService();
+      jest
+        .spyOn(service as any, "initializeInternal")
+        .mockImplementation(() => new Promise(() => undefined));
+      void service.initialize();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect((service as any).initializing).toBe(true);
+      expect(service.isUnavailable()).toBe(false);
+
+      (service as any).initializingSince = Date.now() - 5 * 60_000 - 1;
+      expect(service.isUnavailable()).toBe(true);
+      // 已連線時重建卡住不算不可用（舊 client 仍在監聽）
+      (service as any).isConnected = true;
+      expect(service.isUnavailable()).toBe(false);
+      await service.disconnect();
+    });
   });
 });

@@ -857,3 +857,102 @@ describe("redis-client – generation adopt gate", () => {
     delete process.env.REDIS_CIRCUIT_BREAKER_MS;
   });
 });
+
+// ZE：Redis 卡 LOADING 時 connect() 永不返回，initRedis 30 秒
+// 總時限降級續行；晚到 ready 恢復且世代只 INCR 一次。
+describe("redis-client – init total timeout (ZE)", () => {
+  let rc: typeof import("../redis-client");
+  let mockInstance: {
+    on: jest.Mock;
+    connect: jest.Mock;
+    incr: jest.Mock;
+    incrby: jest.Mock;
+    get: jest.Mock;
+    status: string;
+  };
+  let handlers: Record<string, () => void>;
+
+  async function setup(connect: jest.Mock, incr?: jest.Mock): Promise<void> {
+    jest.resetModules();
+    process.env.REDIS_URL = "redis://localhost:6379";
+    handlers = {};
+    mockInstance = {
+      on: jest.fn((name: string, cb: () => void) => {
+        handlers[name] = cb;
+        return mockInstance;
+      }),
+      connect,
+      incr: incr ?? jest.fn().mockResolvedValue(7),
+      incrby: jest.fn().mockResolvedValue(8),
+      get: jest.fn().mockResolvedValue(null),
+      status: "connecting",
+    };
+    jest.mock("ioredis", () => ({
+      __esModule: true,
+      default: jest.fn().mockImplementation(() => mockInstance),
+    }));
+    jest.mock("../logger", () => ({
+      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    }));
+    rc = await import("../redis-client");
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete process.env.REDIS_URL;
+  });
+
+  it("connect 永不返回：30 秒回 false，後續呼叫不卡，晚到 ready 恢復且 INCR 一次", async () => {
+    let resolveConnect!: () => void;
+    await setup(jest.fn(() => new Promise<void>((resolve) => (resolveConnect = resolve))));
+    const init = rc.initRedis();
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(rc.getRedisCircuitBreakerStats().ready).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(init).resolves.toBe(false);
+    // 後續呼叫直接回現值，不再 await 卡死的 connect
+    await expect(rc.initRedis()).resolves.toBe(false);
+
+    handlers.ready();
+    expect(rc.isRedisReady()).toBe(true);
+    resolveConnect();
+    await jest.advanceTimersByTimeAsync(0);
+    // ready handler 已 adopt；原流程 gaveUp 不重複 INCR
+    expect(mockInstance.incr).toHaveBeenCalledTimes(1);
+  });
+
+  it("ready→close→逾時→connect 晚到：isRedisReady 維持 false", async () => {
+    let resolveConnect!: () => void;
+    await setup(jest.fn(() => new Promise<void>((resolve) => (resolveConnect = resolve))));
+    const init = rc.initRedis();
+    handlers.ready();
+    expect(rc.isRedisReady()).toBe(true);
+    handlers.close();
+    expect(rc.isRedisReady()).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(init).resolves.toBe(false);
+    resolveConnect();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(rc.isRedisReady()).toBe(false);
+  });
+
+  it("connect 完成但 adopt 卡住逾時：回 redisReady 現值 true", async () => {
+    let resolveIncr!: (value: number) => void;
+    await setup(
+      jest.fn().mockResolvedValue(undefined),
+      jest.fn(() => new Promise<number>((resolve) => (resolveIncr = resolve)))
+    );
+    const init = rc.initRedis();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(rc.isRedisReady()).toBe(true);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await expect(init).resolves.toBe(true);
+    resolveIncr(7);
+    await jest.advanceTimersByTimeAsync(0);
+  });
+});

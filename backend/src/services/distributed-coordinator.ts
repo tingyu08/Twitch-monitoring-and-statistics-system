@@ -12,6 +12,7 @@
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { randomUUID } from "node:crypto";
 import { readEnv } from "../config/env-schema";
 
@@ -274,7 +275,16 @@ export class DistributedListenerCoordinator {
   private async ensureTablesExist(): Promise<void> {
     // Prisma 會自動創建表，這裡只是確認連接正常
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      // ZE：唯讀查詢包 30 秒逾時——語句執行中卡死（無
+      // statement_timeout）時 start 永不返回、CLM 退避重試
+      // 永不觸發、unified initialize 全擋住；逾時 throw 走
+      // CLM 既有重試。等鎖由 lock_timeout 20 秒先切，30 秒
+      // 只抓執行/網路停滯。被放棄查詢仍占一條池連線。
+      await withTimeout(
+        prisma.$queryRaw`SELECT 1`,
+        API_TIMEOUT_MS.LONG,
+        "ensureTablesExist timed out"
+      );
     } catch (error) {
       logger.error("DistributedCoordinator", "Database connection failed", error);
       throw error;
@@ -286,19 +296,26 @@ export class DistributedListenerCoordinator {
    */
   private async registerInstance(): Promise<void> {
     try {
-      await prisma.listenerInstance.upsert({
-        where: { instanceId: this.instanceId },
-        create: {
-          instanceId: this.instanceId,
-          channelCount: 0,
-          lastHeartbeat: new Date(),
-          startedAt: new Date(),
-        },
-        update: {
-          lastHeartbeat: new Date(),
-          channelCount: this.acquiredChannels.size,
-        },
-      });
+      // ZE：冪等 upsert 包 30 秒逾時——卡住不返回時 start 擋在
+      // 心跳啟動前；逾時走既有 catch 只 log、照常 startHeartbeat，
+      // 心跳 upsert 自行重新註冊。被放棄寫入晚到無害。
+      await withTimeout(
+        prisma.listenerInstance.upsert({
+          where: { instanceId: this.instanceId },
+          create: {
+            instanceId: this.instanceId,
+            channelCount: 0,
+            lastHeartbeat: new Date(),
+            startedAt: new Date(),
+          },
+          update: {
+            lastHeartbeat: new Date(),
+            channelCount: this.acquiredChannels.size,
+          },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "registerInstance timed out"
+      );
     } catch (error) {
       logger.error("DistributedCoordinator", "Failed to register instance", error);
     }
@@ -326,7 +343,12 @@ export class DistributedListenerCoordinator {
     const now = new Date();
     const timeout = new Date(now.getTime() - LOCK_TIMEOUT_MS);
     try {
-      const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      // ZE：取鎖包 30 秒逾時——分散式模式 chat initialize 經
+      // ensureOwnChannelJoined 走到這裡，卡住擋 initializing；
+      // 逾時走既有 catch 回 "error"，5 分鐘健康檢查補加入。
+      // 被放棄 INSERT 帶舊心跳，晚到搶不走別人較新的鎖。
+      const rows = await withTimeout(
+        prisma.$queryRaw<Array<{ id: string }>>`
         INSERT INTO channel_listener_locks
           (id, "channelId", "instanceId", "lastHeartbeat", "acquiredAt", "createdAt", "updatedAt")
         VALUES (${randomUUID()}, ${channelId}, ${this.instanceId}, ${now}, ${now}, ${now}, ${now})
@@ -338,7 +360,10 @@ export class DistributedListenerCoordinator {
         WHERE channel_listener_locks."instanceId" = ${this.instanceId}
            OR channel_listener_locks."lastHeartbeat" < ${timeout}
         RETURNING id
-      `;
+      `,
+        API_TIMEOUT_MS.LONG,
+        "acquireLock timed out"
+      );
       return rows.length > 0 ? "acquired" : "held";
     } catch (error) {
       // 取鎖錯誤原本完全無 log，DB 故障時只看到頻道沒被

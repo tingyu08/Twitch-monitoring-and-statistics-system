@@ -208,6 +208,21 @@ export function getRedisClient(): Redis | null {
   return redisClient;
 }
 
+// ZE：首次連線總時限。connectTimeout（預設 10 秒）與
+// commandTimeout 2 秒大致有界，例外是 Redis 卡在 LOADING：
+// ready check 重試間隔有 cap、總時限沒有，connect() 永不返回
+// 會擋住 server 後續 jobs／Twitch／EventSub 排程且 health
+// 看不到。30 秒高於一般失敗路徑（約 16–18 秒）不誤切；逾時
+// 降級續行比照既有連不上 fallback（Redis 是快取，不 fail-fast
+// 改產品行為），背景續連、ready 事件翻旗標並 adopt 世代。
+// 取捨（與 Claude 辯論定案）：LOADING 超過 30 秒才 ready 時
+// websocket gateway 已放棄 Redis adapter 不補啟用——與既有
+// 快速失敗相同，且避免 socket.io 中途換 adapter 讓既有 socket
+// 留在舊 adapter 收不到房間廣播（單實例部署下是好處）；世代
+// 語意：proceed-before-ready 期間失效丟棄，首次 adopt 必 INCR
+// 世代＋清 L1 涵蓋，HTTP 本來就已在 listen 後服務。
+const REDIS_INIT_TIMEOUT_MS = 30_000;
+
 /**
  * 初始化 Redis 連線（嘗試連線，失敗時 graceful fallback）
  * 呼叫多次是安全的，只會初始化一次
@@ -222,7 +237,15 @@ export async function initRedis(): Promise<boolean> {
   const redisUrl = getRedisUrl();
   if (!redisUrl) return false;
 
-  redisInitPromise = (async () => {
+  // ZE：總時限逾時後 gaveUp——原流程晚到不再動 redisReady：
+  // ready handler 已翻旗標並 adopt（重複 INCR 會多清一次 L1），
+  // 且 ready→close 後 connect 晚到 resolve 不可把已斷線狀態
+  // 蓋回 true。不可刪掉流程內的 redisReady = true：connect
+  // resolve 與 ready 事件順序不保證，且既有測試 mock 只
+  // resolve connect 不發 ready。
+  let gaveUp = false;
+  let initClient: Redis | null = null;
+  const flow = (async () => {
     try {
       const client = new Redis(redisUrl, {
         maxRetriesPerRequest: 1,
@@ -275,17 +298,44 @@ export async function initRedis(): Promise<boolean> {
       // 到時把 redisReady 翻回 true；以前 catch 把 client 設回 null，
       // 等於把這個正在重連的 client 漏掉，之後再 init 也只會建第二個。
       redisClient = client;
+      initClient = client;
       await client.connect();
+      if (gaveUp) return;
       redisReady = true;
       await adoptRedisGeneration(client, true);
       logger.info("Redis", "Redis connected");
     } catch (error) {
+      if (gaveUp) return;
       // 不把 redisClient 設回 null：client 仍在背景按 retryStrategy 重連，
       // ready 事件到時會自動恢復。只把旗標留在 false。
       redisReady = false;
       logger.warn("Redis", "Redis 無法連線，將在背景持續重試（連上後自動恢復）", error);
     }
   })();
+
+  // ZE：redisInitPromise 必須在總時限逾時時 settle，後續呼叫者
+  // 不可再 await 卡死的 connect；回 redisReady 現值而非寫死
+  // false——逾時當下可能已 ready、只剩 adopt 未完。
+  let timeoutHandle: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<"timeout">((resolve) => {
+    timeoutHandle = setTimeout(() => resolve("timeout"), REDIS_INIT_TIMEOUT_MS);
+    timeoutHandle.unref?.();
+  });
+  redisInitPromise = Promise.race([flow.then(() => "done" as const), timeoutPromise])
+    .then((result) => {
+      if (result === "timeout") {
+        gaveUp = true;
+        logger.warn(
+          "Redis",
+          `Redis 首次連線超過 ${REDIS_INIT_TIMEOUT_MS / 1000} 秒未就緒` +
+            `（status=${initClient?.status ?? "unknown"}，可能卡在 LOADING），` +
+            "先降級啟動，背景續連成功後自動恢復"
+        );
+      }
+    })
+    .finally(() => {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    });
 
   await redisInitPromise;
   return redisReady;
@@ -381,6 +431,9 @@ export function getRedisCircuitBreakerStats() {
   const now = Date.now();
   return {
     enabled: isRedisEnabled(),
+    // ZE：LOADING 卡住時熔斷器顯示 closed 看似健康，加 ready
+    // 旗標讓 admin 端分辨「已啟用但未就緒」與正常。
+    ready: redisReady,
     open: isRedisCircuitOpen(),
     state: redisCircuitState,
     openUntil: redisDisabledUntil > now ? new Date(redisDisabledUntil).toISOString() : null,

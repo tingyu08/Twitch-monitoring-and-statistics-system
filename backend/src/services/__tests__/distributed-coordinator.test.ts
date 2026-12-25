@@ -573,4 +573,54 @@ describe("DistributedListenerCoordinator", () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  // ZE：啟動期 DB 操作永不返回時 30 秒逾時走既有失敗路徑，
+  // 不擋 CLM 退避重試與 unified initialize。
+  describe("startup DB timeouts (ZE)", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("ensureTablesExist 永不返回：start 30 秒後 reject", async () => {
+      const coordinator = new DistributedListenerCoordinator();
+      mockedPrisma.$queryRaw.mockImplementationOnce(() => new Promise(() => undefined));
+      const starting = coordinator.start();
+      const assertion = expect(starting).rejects.toThrow("ensureTablesExist timed out");
+      await jest.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      expect(mockedPrisma.listenerInstance.upsert).not.toHaveBeenCalled();
+    });
+
+    it("registerInstance 永不返回：30 秒後照常啟動心跳", async () => {
+      const coordinator = new DistributedListenerCoordinator();
+      mockedPrisma.listenerInstance.upsert.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+      const starting = coordinator.start();
+      await jest.advanceTimersByTimeAsync(30_000);
+      await starting;
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Failed to register instance",
+        expect.objectContaining({ message: "registerInstance timed out" })
+      );
+      await coordinator.stop();
+    });
+
+    it("acquireLock 永不返回：30 秒後回 false", async () => {
+      const coordinator = new DistributedListenerCoordinator() as unknown as {
+        isStarted: boolean;
+        tryAcquireChannel: (channelId: string) => Promise<boolean>;
+      };
+      coordinator.isStarted = true;
+      mockedPrisma.$queryRaw.mockImplementationOnce(() => new Promise(() => undefined));
+      const acquiring = coordinator.tryAcquireChannel("alpha");
+      await jest.advanceTimersByTimeAsync(30_000);
+      await expect(acquiring).resolves.toBe(false);
+    });
+  });
 });

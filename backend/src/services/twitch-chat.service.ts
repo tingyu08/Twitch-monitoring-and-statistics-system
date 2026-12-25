@@ -104,6 +104,10 @@ export class TwurpleChatService {
   private retryTimer: NodeJS.Timeout | null = null;
   // 防止 initialize 重入（timer 觸發時若還在初始化就跳過）。
   private initializing = false;
+  // ZE：initializing 起始時刻，供 isUnavailable 判定卡住——
+  // 登入先觸發 initialize 並卡住時，server 那次呼叫因
+  // initializing 直接返回、twitch 看門狗被解除，health 全綠。
+  private initializingSince = 0;
   // 目前聊天 bot 用的 token id（auth 失敗時標記用）。
   private currentTokenId: string | null = null;
   // onAuthenticationFailure 可能連續觸發多次，只處理第一次。
@@ -305,6 +309,7 @@ export class TwurpleChatService {
     // 先設旗標再 await 檢查，否則兩個 initialize 同時
     // 進來都會通過防重入、交錯 quit 對方的 client。
     this.initializing = true;
+    this.initializingSince = Date.now();
     this.initAttempted = true;
     try {
       // 已連線且目前 token 列仍存在且 active 就不要重建。
@@ -425,10 +430,19 @@ export class TwurpleChatService {
    */
   private async markTokenInvalid(tokenId: string): Promise<void> {
     try {
-      await prisma.twitchToken.update({
-        where: { id: tokenId },
-        data: { status: TokenStatus.INVALID },
-      });
+      // ZE：寫入包 30 秒逾時——auth 失敗換 token 迴圈 await
+      // 這裡，卡住擋 initialize 且 initializing 不清；逾時走
+      // 既有 catch 只 log（本輪 triedTokenIds 已排除該 token，
+      // 下輪可能再挑到、再標）。被放棄 update 晚到仍標
+      // INVALID 無害；重新登入刪舊列建新 id，晚到打不到新 token。
+      await withTimeout(
+        prisma.twitchToken.update({
+          where: { id: tokenId },
+          data: { status: TokenStatus.INVALID },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "markTokenInvalid timed out"
+      );
       logger.warn("Twurple Chat", `Token ${tokenId} 已標記為 invalid`);
     } catch (error) {
       logger.error("Twurple Chat", `標記 token ${tokenId} 為 invalid 失敗`, error);
@@ -715,10 +729,17 @@ export class TwurpleChatService {
       if (tokenId) {
         // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
         try {
-          const row = await prisma.twitchToken.findUnique({
-            where: { id: tokenId },
-            select: { refreshToken: true },
-          });
+          // ZE：唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure
+          // 永遠 true、後續驗證失敗全被防重入擋下；逾時落入下方
+          // catch（非 refresh-invalid）保留 token、照常斷線排重試。
+          const row = await withTimeout(
+            prisma.twitchToken.findUnique({
+              where: { id: tokenId },
+              select: { refreshToken: true },
+            }),
+            API_TIMEOUT_MS.LONG,
+            "handleAuthenticationFailure findUnique timed out"
+          );
           if (row?.refreshToken) {
             await refreshAndPersistToken(tokenId, row.refreshToken);
           } else {
@@ -1280,9 +1301,14 @@ export class TwurpleChatService {
    * 聊天監聽是否處於不可用狀態（已初始化過、目前不在初始化中、
    * 卻沒有連線）。涵蓋未設 TWITCH_CHAT_BOT_STREAMER_ID、找不到 token、缺 client
    * 憑證、連線失敗與執行中斷線。尚未初始化（啟動中）不算，避免剛啟動就誤報。
+   * ZE：initializing 超過 5 分鐘（與 server twitch 看門狗同門檻）
+   * 且未連線也算不可用——登入先觸發 initialize 卡住時 server
+   * 看門狗會被「已在初始化」直接返回解除，這裡是唯一可見性。
+   * 已連線時重建卡住不算（舊 client 仍在監聽）。
    */
   public isUnavailable(): boolean {
-    return this.initAttempted && !this.initializing && !this.isConnected;
+    if (!this.initAttempted || this.isConnected) return false;
+    return !this.initializing || Date.now() - this.initializingSince > 5 * 60_000;
   }
 
   /**
