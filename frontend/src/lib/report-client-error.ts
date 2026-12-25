@@ -22,17 +22,32 @@ export function resetClientErrorReportsForTests(): void {
   reportCount = 0;
 }
 
+// ABX：chunk 載入失敗的辨識。webpack 丟 ChunkLoadError（name），
+// Turbopack/瀏覽器原生 dynamic import 失敗訊息格式各異，一併比對。
+const CHUNK_LOAD_MESSAGE =
+  /loading chunk|failed to fetch dynamically imported module|importing a module script failed/i;
+
 export function reportClientError(
   error: Error & { digest?: string },
-  boundary: "locale" | "global"
+  boundary: "locale" | "global",
+  section?: string
 ): void {
   try {
     if (process.env.NODE_ENV !== "production") {
       return;
     }
+    // ABX：局部 boundary（SectionErrorBoundary）傳 section 標記，
+    // 以 [section:x] 前綴併入 message 辨識失敗區段（不擴後端
+    // boundary enum，舊後端收到新 enum 會 400 遺失回報）。
+    // chunk 類錯誤跨區段合併去重：共用 chunk 失敗時同頁多個區段
+    // 同時報，逐筆送會吃光單 session 5 筆上限、擠掉後續真錯誤，
+    // 部署後大量舊分頁也會搶後端全站限流額度；只送第一筆。
+    const isChunkLoad = error.name === "ChunkLoadError" || CHUNK_LOAD_MESSAGE.test(error.message);
     // production 的 server 錯誤 message 多為同一句通用文字，
     // 去重鍵優先用 digest，否則不同錯誤會被併掉。
-    const dedupeKey = error.digest ?? `${error.name}:${error.message}`;
+    const dedupeKey = isChunkLoad
+      ? "chunk-load"
+      : (error.digest ?? `${error.name}:${error.message}`);
     if (reportedKeys.has(dedupeKey) || reportCount >= MAX_REPORTS_PER_SESSION) {
       return;
     }
@@ -41,7 +56,7 @@ export function reportClientError(
 
     const payload = {
       boundary,
-      message: error.message.slice(0, 500),
+      message: (section ? `[section:${section}] ${error.message}` : error.message).slice(0, 500),
       stack: error.stack?.slice(0, 2000),
       digest: error.digest,
       path: typeof window !== "undefined" ? window.location.pathname : undefined,

@@ -52,8 +52,9 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
   ].filter((d) => d.value > 0);
 
   if (chartData.length === 0) {
+    // ABX：空狀態同有資料卡片高 466，理由見 MessageTrendChart
     return (
-      <div className="flex h-[350px] w-full items-center justify-center rounded-xl border bg-card text-card-foreground shadow p-4">
+      <div className="flex h-[466px] w-full items-center justify-center rounded-xl border bg-card text-card-foreground shadow p-4">
         <p className="text-muted-foreground">{t("stats.noInteractionData")}</p>
       </div>
     );

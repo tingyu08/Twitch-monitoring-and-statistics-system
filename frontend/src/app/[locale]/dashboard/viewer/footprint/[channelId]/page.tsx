@@ -11,6 +11,7 @@ import { useAuthSession } from "@/features/auth/AuthContext";
 import { isViewer } from "@/lib/api/auth";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
+import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 
 // ABQ：footprint 載入文案用 common.loading（原硬編英文），高度對齊
 // FootprintDashboard 容器 min-h-[500px]（實際版面更高，殘餘）
@@ -19,15 +20,21 @@ function FootprintLoading() {
   return <ChartLoading message={t("common.loading")} className="theme-card min-h-[500px]" />;
 }
 
-const FootprintDashboard = dynamic(
-  () =>
-    import("@/features/viewer-dashboard/components/FootprintDashboard").then(
-      (mod) => mod.FootprintDashboard
-    ),
-  {
-    ssr: false,
-    loading: () => <FootprintLoading />,
-  }
+// ABX：局部 error boundary，chunk 失敗時頁首/麵包屑保留、錯誤卡
+// 同 fallback 的 theme-card min-h-[500px]
+const FootprintDashboard = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/viewer-dashboard/components/FootprintDashboard").then(
+        (mod) => mod.FootprintDashboard
+      ),
+    {
+      ssr: false,
+      loading: () => <FootprintLoading />,
+    }
+  ),
+  "footprint",
+  "theme-card min-h-[500px]"
 );
 
 export default function ViewerFootprintPage() {

@@ -11,6 +11,7 @@ import {
   ChartEmpty,
   ChartDataLimitedBanner,
 } from "@/features/streamer-dashboard/charts/ChartStates";
+import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 import type {
   useHeatmapData,
   useSubscriptionTrendData,
@@ -24,34 +25,49 @@ import type {
 // 不帶 role=status/aria-busy：同頁多圖同時載入會重複播報同一句，
 // 且 fallback 直接被移除、aria-busy 永遠不會轉 false，語意不成立；
 // 可見載入文字已足夠（與資料載入中的 ChartLoading 同一外觀）。
-const TimeSeriesChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/TimeSeriesChart").then(
-      (mod) => mod.TimeSeriesChart
-    ),
-  // 圖高 300（SafeResponsiveContainer height=300，figure 無 padding）
-  { ssr: false, loading: () => <ChartLoading /> }
+// ABX：withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖、
+// 不整頁），錯誤卡高度與 loading fallback 一致（下同）。
+const TimeSeriesChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/TimeSeriesChart").then(
+        (mod) => mod.TimeSeriesChart
+      ),
+    // 圖高 300（SafeResponsiveContainer height=300，figure 無 padding）
+    { ssr: false, loading: () => <ChartLoading /> }
+  ),
+  "timeseries",
+  "h-[300px]"
 );
 
-const HeatmapChart = dynamic(
-  () => import("@/features/streamer-dashboard/charts/HeatmapChart").then((mod) => mod.HeatmapChart),
-  // 標題列 text-sm+mb-4≈36 + grid 8 列 h-8 gap-1（8*32+7*4=284）= 320
-  // （窄螢幕橫向捲軸可能再加約 8，殘餘）
-  { ssr: false, loading: () => <ChartLoading className="h-[320px]" /> }
+const HeatmapChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/HeatmapChart").then((mod) => mod.HeatmapChart),
+    // 標題列 text-sm+mb-4≈36 + grid 8 列 h-8 gap-1（8*32+7*4=284）= 320
+    // （窄螢幕橫向捲軸可能再加約 8，殘餘）
+    { ssr: false, loading: () => <ChartLoading className="h-[320px]" /> }
+  ),
+  "heatmap",
+  "h-[320px]"
 );
 
-const SubscriptionTrendChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/SubscriptionTrendChart").then(
-      (mod) => mod.SubscriptionTrendChart
-    ),
-  // 圖高 300 + mt-4 footer；tip 文字窄螢幕折 3 行（364）、中寬 2 行
-  // （348）、寬螢幕 1 行（332）。估算徽章（+約 34）首載 30d 不出現，
-  // 隱藏該區切 90d 再打開的罕見路徑仍會跳，列殘餘。
-  {
-    ssr: false,
-    loading: () => <ChartLoading className="h-[364px] sm:h-[348px] lg:h-[332px]" />,
-  }
+const SubscriptionTrendChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/SubscriptionTrendChart").then(
+        (mod) => mod.SubscriptionTrendChart
+      ),
+    // 圖高 300 + mt-4 footer；tip 文字窄螢幕折 3 行（364）、中寬 2 行
+    // （348）、寬螢幕 1 行（332）。估算徽章（+約 34）首載 30d 不出現，
+    // 隱藏該區切 90d 再打開的罕見路徑仍會跳，列殘餘。
+    {
+      ssr: false,
+      loading: () => <ChartLoading className="h-[364px] sm:h-[348px] lg:h-[332px]" />,
+    }
+  ),
+  "subscription-trend",
+  "h-[364px] sm:h-[348px] lg:h-[332px]"
 );
 
 // AAG：自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，

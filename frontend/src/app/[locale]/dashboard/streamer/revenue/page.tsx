@@ -14,6 +14,7 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { RevenueExportMenu } from "./RevenueExportMenu";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
+import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
@@ -21,23 +22,37 @@ import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 // 內部 py-12 spinner（query 掛載後才開始），不用最終高度的大 min-h
 // ——那會變成大佔位→128→最終高跳兩次；面板後無內容、CLS 本就有限，
 // 內部 128→最終高的既有跳動列殘餘。
-const SubscriptionStats = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/SubscriptionStats").then(
-      (mod) => mod.SubscriptionStats
-    ),
-  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+// ABX：三面板各包各的局部 error boundary（共用一個會讓錯誤狀態跨
+// 分頁殘留），錯誤卡同 fallback 高 h-32（緊湊版面放得下）。
+const SubscriptionStats = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/SubscriptionStats").then(
+        (mod) => mod.SubscriptionStats
+      ),
+    { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+  ),
+  "revenue-subscriptions",
+  "h-32"
 );
-const BitsStats = dynamic(
-  () => import("@/features/streamer-dashboard/charts/BitsStats").then((mod) => mod.BitsStats),
-  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+const BitsStats = withChartBoundary(
+  dynamic(
+    () => import("@/features/streamer-dashboard/charts/BitsStats").then((mod) => mod.BitsStats),
+    { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+  ),
+  "revenue-bits",
+  "h-32"
 );
-const RevenueOverview = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/RevenueOverview").then(
-      (mod) => mod.RevenueOverview
-    ),
-  { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+const RevenueOverview = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/RevenueOverview").then(
+        (mod) => mod.RevenueOverview
+      ),
+    { ssr: false, loading: () => <ChartLoading className="h-32" /> }
+  ),
+  "revenue-overview",
+  "h-32"
 );
 
 const REVENUE_TABS = [

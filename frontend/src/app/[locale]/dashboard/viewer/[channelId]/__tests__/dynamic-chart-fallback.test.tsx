@@ -1,13 +1,27 @@
 import type { ReactElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 // 第 6 輪審查 ABQ：mock next/dynamic 為「chunk 永遠不到」，一直渲染
 // options.loading，鎖 channel 頁圖表 fallback 高度 class（拿掉
 // loading 時 mock 回 null、斷言即紅；dialog 的 null fallback 無法以
 // DOM 區分，由 eslint 守門鎖存在）。高度算式見各 dynamic 定義處註解。
+// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// 驗局部 error boundary 接住、不冒泡整頁。
+let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
-  const PendingDynamic = () => (options?.loading ? (options.loading() as ReactElement) : null);
+  const PendingDynamic = () => {
+    if (mockChunkFails) throw new Error("Loading chunk failed");
+    return options?.loading ? (options.loading() as ReactElement) : null;
+  };
   return PendingDynamic;
+});
+
+beforeEach(() => {
+  mockChunkFails = false;
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 jest.mock("next-intl", () => ({
@@ -88,5 +102,98 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
       />
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // ABX：chunk 失敗只掛該圖，錯誤卡與 fallback 同高/外觀
+  it("chunk 失敗時 Message/Interaction 各自 466 錯誤卡、標題保留", () => {
+    mockChunkFails = true;
+    render(
+      <ChannelChatSection
+        t={t}
+        messageStats={{ summary: {}, dailyBreakdown: [], interactionBreakdown: [] } as never}
+      />
+    );
+    const cards = screen.getAllByRole("alert");
+    expect(cards).toHaveLength(2);
+    cards.forEach((card) => {
+      expect(card).toHaveClass("h-[466px]");
+      expect(card).toHaveClass("rounded-xl");
+    });
+    expect(screen.getByText("stats.chatAnalysis")).toBeInTheDocument();
+  });
+
+  it("chunk 失敗時 WatchTime h-80、GameStats theme-card 352、ViewerTrends theme-card 422 錯誤卡", () => {
+    mockChunkFails = true;
+    const { rerender } = render(
+      <ChannelWatchTrend t={t} chartData={[]} timeRange="30" displayDays={30} />
+    );
+    expect(screen.getByRole("alert")).toHaveClass("h-80");
+
+    rerender(<ChannelGameSection t={t} gameStats={[{ gameName: "g" } as never]} loading={false} />);
+    expect(screen.getByRole("alert")).toHaveClass("theme-card");
+    expect(screen.getByRole("alert")).toHaveClass("h-[352px]");
+
+    const dialogs = {
+      handleDayClick: jest.fn(),
+      isDaySessionsOpen: false,
+      setIsDaySessionsOpen: jest.fn(),
+      daySessionsDate: null,
+      daySessionsList: [],
+      handleSelectSession: jest.fn(),
+      isHourlyModalOpen: false,
+      setIsHourlyModalOpen: jest.fn(),
+      selectedStream: null,
+    };
+    rerender(
+      <ChannelViewerTrendsSection
+        viewerTrends={[{ date: "2026-12-26" } as never]}
+        loading={false}
+        channelId="c1"
+        dialogs={dialogs as never}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveClass("theme-card");
+    expect(screen.getByRole("alert")).toHaveClass("h-[422px]");
+  });
+
+  // ABX：dialog 無條件掛載、closed 也載 chunk；失敗 closed 時靜默，
+  // 使用者開 dialog 時才顯示可關閉的錯誤對話框（DialogPanel）
+  it("dialog chunk 失敗：closed 靜默、open 顯示錯誤對話框且可關閉", () => {
+    mockChunkFails = true;
+    const setIsHourlyModalOpen = jest.fn();
+    const dialogs = {
+      handleDayClick: jest.fn(),
+      isDaySessionsOpen: false,
+      setIsDaySessionsOpen: jest.fn(),
+      daySessionsDate: null,
+      daySessionsList: [],
+      handleSelectSession: jest.fn(),
+      isHourlyModalOpen: false,
+      setIsHourlyModalOpen,
+      selectedStream: null,
+    };
+    const { container, rerender } = render(
+      <ChannelViewerTrendsSection
+        viewerTrends={null}
+        loading={false}
+        channelId="c1"
+        dialogs={dialogs as never}
+      />
+    );
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(
+      <ChannelViewerTrendsSection
+        viewerTrends={null}
+        loading={false}
+        channelId="c1"
+        dialogs={{ ...dialogs, isHourlyModalOpen: true } as never}
+      />
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.close" }));
+    expect(setIsHourlyModalOpen).toHaveBeenCalledWith(false);
   });
 });

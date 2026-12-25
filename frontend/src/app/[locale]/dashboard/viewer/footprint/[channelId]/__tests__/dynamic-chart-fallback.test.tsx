@@ -4,9 +4,23 @@ import { render, screen, waitFor } from "@testing-library/react";
 // 第 6 輪審查 ABQ：mock next/dynamic 為「chunk 永遠不到」，鎖
 // FootprintDashboard fallback：theme-card + min-h-[500px]（對齊容器
 // min-h）+ common.loading 文案（原硬編英文）；拿掉 loading 即紅。
+// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// 驗局部 error boundary 接住、不冒泡整頁。
+let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
-  const PendingDynamic = () => (options?.loading ? (options.loading() as ReactElement) : null);
+  const PendingDynamic = () => {
+    if (mockChunkFails) throw new Error("Loading chunk failed");
+    return options?.loading ? (options.loading() as ReactElement) : null;
+  };
   return PendingDynamic;
+});
+
+beforeEach(() => {
+  mockChunkFails = false;
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 jest.mock("next-intl", () => ({
@@ -47,5 +61,15 @@ describe("ABQ dynamic chart fallback（footprint 頁）", () => {
     expect(screen.getByText("common.loading")).toBeInTheDocument();
     expect(fallback).toHaveClass("theme-card");
     expect(fallback).toHaveClass("min-h-[500px]");
+  });
+
+  // ABX：chunk 失敗時錯誤卡同 fallback 外觀，頁首保留
+  it("chunk 失敗時顯示 theme-card min-h-[500px] 錯誤卡、頁首保留", async () => {
+    mockChunkFails = true;
+    render(<ViewerFootprintPage />);
+    const card = await screen.findByRole("alert");
+    expect(card).toHaveClass("theme-card");
+    expect(card).toHaveClass("min-h-[500px]");
+    expect(screen.getByText("footprint.title")).toBeInTheDocument();
   });
 });

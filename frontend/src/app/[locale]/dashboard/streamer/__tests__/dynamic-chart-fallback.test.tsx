@@ -6,9 +6,23 @@ import { render, screen } from "@testing-library/react";
 // 時 mock 回 null、斷言即紅；全站每處都要有 loading 另由 eslint
 // no-restricted-syntax 守門）。jsdom 只能鎖 class，高度算式見各
 // dynamic 定義處註解。
+// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// 驗局部 error boundary 接住、不冒泡整頁。
+let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
-  const PendingDynamic = () => (options?.loading ? (options.loading() as ReactElement) : null);
+  const PendingDynamic = () => {
+    if (mockChunkFails) throw new Error("Loading chunk failed");
+    return options?.loading ? (options.loading() as ReactElement) : null;
+  };
   return PendingDynamic;
+});
+
+beforeEach(() => {
+  mockChunkFails = false;
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 jest.mock("next-intl", () => ({
@@ -82,6 +96,14 @@ describe("ABQ dynamic chart fallback（streamer page）", () => {
     const { container } = render(<StreamerDashboard />);
     const fallback = screen.getByText("loading").parentElement?.parentElement;
     expect(fallback).toHaveClass("h-[300px]");
+    expect(container.querySelector(".min-h-\\[352px\\]")).not.toBeNull();
+  });
+
+  // ABX：GameStats chunk 失敗只顯示同高錯誤卡，頁面其餘部分保留
+  it("chunk 失敗時 GameStats 錯誤卡高 300、外層 min-h 仍在", () => {
+    mockChunkFails = true;
+    const { container } = render(<StreamerDashboard />);
+    expect(screen.getByRole("alert")).toHaveClass("h-[300px]");
     expect(container.querySelector(".min-h-\\[352px\\]")).not.toBeNull();
   });
 });

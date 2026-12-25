@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { MessageStatsSummary } from "@/features/viewer-dashboard/components/MessageStatsSummary";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
+import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 import type { TimeRange } from "@/features/viewer-dashboard/components/TimeRangeSelector";
 import type { GameStats, ViewerMessageStatsResponse } from "@/lib/api/viewer";
 
@@ -13,48 +14,68 @@ import type { GameStats, ViewerMessageStatsResponse } from "@/lib/api/viewer";
 // ABQ：loading fallback 高度對齊圖表首次 render（算式見各處）避免
 // CLS；不帶 role=status/aria-busy（同頁多圖重複播報、fallback 直接
 // 被移除語意不成立），可見載入文字已足夠。
-const MessageTrendChart = dynamic(
-  () =>
-    import("@/features/viewer-dashboard/components/MessageTrendChart").then(
-      (mod) => mod.MessageTrendChart
-    ),
-  // 卡片：標題區 p-6（24+標題 16+space 6+desc 20+pb 24=90）+
-  // 圖區 p-6 pt-0（圖 350+pb 24=374）+ 邊框 2 = 466
-  // （無留言時最終為空狀態 350，loading 收不到 props，殘餘）
-  {
-    ssr: false,
-    loading: () => (
-      <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
-    ),
-  }
+// ABX：withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖），
+// 錯誤卡高度/外觀與 loading fallback 一致（下同）。Message/Interaction
+// 無資料空狀態已改同高 466（ABX，見兩元件），三方高度一致不跳。
+const MessageTrendChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/viewer-dashboard/components/MessageTrendChart").then(
+        (mod) => mod.MessageTrendChart
+      ),
+    // 卡片：標題區 p-6（24+標題 16+space 6+desc 20+pb 24=90）+
+    // 圖區 p-6 pt-0（圖 350+pb 24=374）+ 邊框 2 = 466
+    {
+      ssr: false,
+      loading: () => (
+        <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
+      ),
+    }
+  ),
+  "message-trend",
+  "h-[466px] rounded-xl border bg-card text-card-foreground shadow"
 );
-const InteractionBreakdownChart = dynamic(
-  () =>
-    import("@/features/viewer-dashboard/components/InteractionBreakdownChart").then(
-      (mod) => mod.InteractionBreakdownChart
-    ),
-  // 同 MessageTrendChart 卡片結構 = 466（無互動資料時最終 350，殘餘）
-  {
-    ssr: false,
-    loading: () => (
-      <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
-    ),
-  }
+const InteractionBreakdownChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/viewer-dashboard/components/InteractionBreakdownChart").then(
+        (mod) => mod.InteractionBreakdownChart
+      ),
+    // 同 MessageTrendChart 卡片結構 = 466
+    {
+      ssr: false,
+      loading: () => (
+        <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
+      ),
+    }
+  ),
+  "interaction-breakdown",
+  "h-[466px] rounded-xl border bg-card text-card-foreground shadow"
 );
-const GameStatsChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
-  // 此處有傳 data、直接到最終卡片高：theme-card p-6+標題 mb-6+圖 250
-  // +邊框 2 = 352
-  { ssr: false, loading: () => <ChartLoading className="theme-card h-[352px]" /> }
+const GameStatsChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/GameStatsChart").then(
+        (mod) => mod.GameStatsChart
+      ),
+    // 此處有傳 data、直接到最終卡片高：theme-card p-6+標題 mb-6+圖 250
+    // +邊框 2 = 352
+    { ssr: false, loading: () => <ChartLoading className="theme-card h-[352px]" /> }
+  ),
+  "channel-game-stats",
+  "theme-card h-[352px]"
 );
-const WatchTimeTrendChart = dynamic(
-  () =>
-    import("@/features/viewer-dashboard/components/WatchTimeTrendChart").then(
-      (mod) => mod.WatchTimeTrendChart
-    ),
-  // 父容器與元件皆 h-80（320），本無 CLS；fallback 補載入視覺
-  { ssr: false, loading: () => <ChartLoading className="h-80" /> }
+const WatchTimeTrendChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/viewer-dashboard/components/WatchTimeTrendChart").then(
+        (mod) => mod.WatchTimeTrendChart
+      ),
+    // 父容器與元件皆 h-80（320），本無 CLS；fallback 補載入視覺
+    { ssr: false, loading: () => <ChartLoading className="h-80" /> }
+  ),
+  "watch-time-trend",
+  "h-80"
 );
 
 // 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。

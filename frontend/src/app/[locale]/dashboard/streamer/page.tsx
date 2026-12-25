@@ -19,6 +19,7 @@ import { QuickActionsPanel } from "@/features/streamer-dashboard/components/Quic
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
+import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 import { useStreamerBootstrap } from "./useStreamerBootstrap";
@@ -30,13 +31,20 @@ import {
   StreamerTimeSeriesSection,
 } from "./StreamerChartSections";
 
-const GameStatsChart = dynamic(
-  () =>
-    import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
-  // ABQ：此處未傳 data，chunk 到達後首次 render 是元件內部
-  // ChartLoading（300），fallback 對齊 300 而非最終卡片高 352；
-  // 最終高由下方外層 min-h 預留，避免 300→352 推動下方帳號卡。
-  { ssr: false, loading: () => <ChartLoading /> }
+// ABX：withChartBoundary 包局部 error boundary，錯誤卡同 fallback 高 300
+const GameStatsChart = withChartBoundary(
+  dynamic(
+    () =>
+      import("@/features/streamer-dashboard/charts/GameStatsChart").then(
+        (mod) => mod.GameStatsChart
+      ),
+    // ABQ：此處未傳 data，chunk 到達後首次 render 是元件內部
+    // ChartLoading（300），fallback 對齊 300 而非最終卡片高 352；
+    // 最終高由下方外層 min-h 預留，避免 300→352 推動下方帳號卡。
+    { ssr: false, loading: () => <ChartLoading /> }
+  ),
+  "streamer-game-stats",
+  "h-[300px]"
 );
 
 export default function StreamerDashboard() {

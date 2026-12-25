@@ -60,6 +60,32 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
+  // ABX：局部 boundary 傳 section，前綴併入 message 辨識失敗區段
+  it("prefixes message with section when provided", () => {
+    env.NODE_ENV = "production";
+    reportClientError(new Error("Loading chunk 1 failed"), "locale", "heatmap");
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as Record<string, unknown>;
+    expect(body.message).toBe("[section:heatmap] Loading chunk 1 failed");
+    expect(body.boundary).toBe("locale");
+  });
+
+  // ABX：共用 chunk 失敗時多區段同時報，chunk 類跨區段只送第一筆，
+  // 不吃光 session 上限；一般錯誤不受影響照送。
+  it("dedupes chunk-load errors across sections", () => {
+    env.NODE_ENV = "production";
+    const chunkError = () =>
+      Object.assign(new Error("Loading chunk 9 failed"), { name: "ChunkLoadError" });
+    reportClientError(chunkError(), "locale", "heatmap");
+    reportClientError(chunkError(), "locale", "timeseries");
+    reportClientError(
+      new Error("Failed to fetch dynamically imported module: x"),
+      "global",
+      "consent-banner"
+    );
+    reportClientError(new Error("real render bug"), "locale", "heatmap");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("never throws when fetch rejects or returns undefined", async () => {
     env.NODE_ENV = "production";
     fetchMock.mockRejectedValueOnce(new Error("offline"));
