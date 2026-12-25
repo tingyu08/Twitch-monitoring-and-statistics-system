@@ -46,33 +46,11 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
 
           {/* Desktop Navigation */}
           <div className="hidden md:flex items-center gap-4">
-            {/* Role Switcher */}
-            <div className="flex bg-purple-100/50 dark:bg-dark-hover rounded-lg p-1 border border-purple-300 dark:border-dark-border">
-              <button
-                type="button"
-                onClick={() => !isViewer && router.push(`/${currentLocale}/dashboard/viewer`)}
-                onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/viewer`)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
-                  isViewer
-                    ? "bg-purple-600 text-white shadow-sm cursor-default"
-                    : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
-                }`}
-              >
-                {t("viewer.roleViewer")}
-              </button>
-              <button
-                type="button"
-                onClick={() => !isStreamer && router.push(`/${currentLocale}/dashboard/streamer`)}
-                onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/streamer`)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
-                  isStreamer
-                    ? "bg-purple-600 text-white shadow-sm cursor-default"
-                    : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
-                }`}
-              >
-                {t("viewer.roleStreamer")}
-              </button>
-            </div>
+            <DesktopRoleSwitcher
+              isViewer={isViewer}
+              isStreamer={isStreamer}
+              currentLocale={currentLocale}
+            />
 
             {/* Language Switcher */}
             <LocaleSwitcher />
@@ -87,6 +65,8 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="md:hidden p-2 rounded-lg bg-purple-100/50 dark:bg-dark-hover text-purple-900 dark:text-purple-300 hover:bg-purple-200 dark:hover:text-white transition-colors"
             aria-label={t("common.openMenu")}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="dashboard-mobile-menu"
           >
             {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -94,7 +74,10 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
 
         {/* Mobile Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden mt-4 pb-4 border-t border-purple-300 dark:border-dark-border pt-4 animate-in slide-in-from-top-2 duration-200">
+          <div
+            id="dashboard-mobile-menu"
+            className="md:hidden mt-4 pb-4 border-t border-purple-300 dark:border-dark-border pt-4 animate-in slide-in-from-top-2 duration-200"
+          >
             <div className="space-y-3">
               {/* Role Switcher - Mobile */}
               <div className="flex flex-col gap-2">
@@ -185,5 +168,45 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
         )}
       </div>
     </header>
+  );
+}
+
+// AAG：自 DashboardHeader 抽出（行數上限）；目前角色以
+// aria-current="page" 標示，不只靠顏色。手機版已有可見「目前」
+// badge 文字，不重複加。
+function DesktopRoleSwitcher({
+  isViewer,
+  isStreamer,
+  currentLocale,
+}: {
+  isViewer: boolean;
+  isStreamer: boolean;
+  currentLocale: string;
+}) {
+  const t = useTranslations();
+  const router = useRouter();
+  const roles = [
+    { key: "viewer", active: isViewer, label: t("viewer.roleViewer") },
+    { key: "streamer", active: isStreamer, label: t("viewer.roleStreamer") },
+  ] as const;
+  return (
+    <div className="flex bg-purple-100/50 dark:bg-dark-hover rounded-lg p-1 border border-purple-300 dark:border-dark-border">
+      {roles.map(({ key, active, label }) => (
+        <button
+          key={key}
+          type="button"
+          aria-current={active ? "page" : undefined}
+          onClick={() => !active && router.push(`/${currentLocale}/dashboard/${key}`)}
+          onMouseEnter={() => router.prefetch(`/${currentLocale}/dashboard/${key}`)}
+          className={`px-3 py-1 rounded-md text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+            active
+              ? "bg-purple-600 text-white shadow-sm cursor-default"
+              : "text-purple-800 dark:text-purple-300 hover:text-purple-900 hover:bg-white/20 dark:hover:text-white dark:hover:bg-white/10"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

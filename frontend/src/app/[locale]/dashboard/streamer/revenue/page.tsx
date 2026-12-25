@@ -33,6 +33,12 @@ const RevenueOverview = dynamic(
   { ssr: false }
 );
 
+const REVENUE_TABS = [
+  ["overview", "bg-green-600"],
+  ["subscriptions", "bg-purple-600"],
+  ["bits", "bg-orange-600"],
+] as const;
+
 export default function RevenuePage() {
   const t = useTranslations("streamer.revenue");
   const tStreamer = useTranslations("streamer");
@@ -136,6 +142,7 @@ export default function RevenuePage() {
           <div className="flex items-center gap-3">
             {/* 時間範圍選擇 */}
             <select
+              aria-label={tStreamer("datePicker.select")}
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
               className="px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm"
@@ -165,6 +172,7 @@ export default function RevenuePage() {
             <div className="relative">
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
+                aria-expanded={showExportMenu}
                 disabled={exporting}
                 className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500
                            text-white rounded-lg text-sm font-medium transition-colors
@@ -198,38 +206,23 @@ export default function RevenuePage() {
           </div>
         </div>
 
-        {/* Tab 切換 */}
+        {/* Tab 切換（AAG：aria-pressed 表選取狀態；陣列化同時把
+            函式行數降回凍結上限內） */}
         <div className="flex gap-2 mb-6">
-          <button
-            onClick={() => setActiveTab("overview")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === "overview"
-                ? "bg-green-600 text-white"
-                : "bg-gray-800 text-gray-400 hover:text-white"
-            }`}
-          >
-            {t("overview")}
-          </button>
-          <button
-            onClick={() => setActiveTab("subscriptions")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === "subscriptions"
-                ? "bg-purple-600 text-white"
-                : "bg-gray-800 text-gray-400 hover:text-white"
-            }`}
-          >
-            {t("subscriptions")}
-          </button>
-          <button
-            onClick={() => setActiveTab("bits")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === "bits"
-                ? "bg-orange-600 text-white"
-                : "bg-gray-800 text-gray-400 hover:text-white"
-            }`}
-          >
-            {t("bits")}
-          </button>
+          {REVENUE_TABS.map(([tab, activeClass]) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              aria-pressed={activeTab === tab}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === tab
+                  ? `${activeClass} text-white`
+                  : "bg-gray-800 text-gray-400 hover:text-white"
+              }`}
+            >
+              {t(tab)}
+            </button>
+          ))}
         </div>
 
         {/* 內容區域 */}

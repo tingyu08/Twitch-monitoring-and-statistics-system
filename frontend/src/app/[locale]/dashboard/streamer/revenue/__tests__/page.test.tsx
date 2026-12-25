@@ -150,6 +150,27 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
     expect(screen.getByRole("link", { name: "backToDashboard" })).toBeInTheDocument();
   });
 
+  // 第 6 輪審查 AAG：天數選單標籤、分頁選取狀態、匯出揭露狀態
+  it("labels the days select and exposes tab/export state (AAG)", async () => {
+    renderPage();
+    await screen.findByText("$700.00");
+
+    expect(screen.getByLabelText("datePicker.select")).toHaveValue("30");
+    const overview = screen.getByRole("button", { name: "overview" });
+    const bits = screen.getByRole("button", { name: "bits" });
+    expect(overview).toHaveAttribute("aria-pressed", "true");
+    expect(bits).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(bits);
+    expect(bits).toHaveAttribute("aria-pressed", "true");
+    expect(overview).toHaveAttribute("aria-pressed", "false");
+
+    const exportButton = screen.getByRole("button", { name: /export/ });
+    expect(exportButton).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(exportButton);
+    expect(exportButton).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("切到 subscriptions 顯示成長率與最新訂閱數，days 變更帶入請求", async () => {
     renderPage();
     await screen.findByText("$700.00");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Loader2, Search } from "lucide-react";
@@ -32,17 +33,30 @@ export function GameCategoryField({
   onClearSelectedGame,
 }: GameCategoryFieldProps) {
   const t = useTranslations("streamer.settingsEditor");
+  const inputId = useId();
   const setGameQuery = onGameQueryChange;
   const setSelectedGame = (game: Game | null) => {
     if (game) onSelectGame(game);
     else onClearSelectedGame();
   };
   return (
-    <div className="relative">
-      <label className="block text-sm font-medium text-gray-300 mb-2">{t("gameCategory")}</label>
+    <div
+      className="relative"
+      onKeyDown={(e) => {
+        // AAG：搜尋結果展開時 Esc 只收結果，不連帶關閉整個編輯器
+        if (e.key === "Escape" && gameResults.length > 0 && !selectedGame) {
+          e.stopPropagation();
+          setGameQuery("");
+        }
+      }}
+    >
+      <label htmlFor={inputId} className="block text-sm font-medium text-gray-300 mb-2">
+        {t("gameCategory")}
+      </label>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500" />
         <input
+          id={inputId}
           type="text"
           value={selectedGame ? selectedGame.name : gameQuery}
           onChange={(e) => {

@@ -62,4 +62,20 @@ describe("VideosPage error handling (EM/VB)", () => {
     expect(screen.queryByText("noClips")).not.toBeInTheDocument();
     expect(screen.queryByText("loadingClips")).not.toBeInTheDocument();
   });
+
+  // 第 6 輪審查 AAG：分頁鈕選取狀態隨切換更新
+  it("exposes tab pressed state that follows switching (AAG)", async () => {
+    mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
+    mockGetStreamerClips.mockResolvedValue({ data: [], totalPages: 1 });
+    render(<VideosPage />);
+
+    const vods = screen.getByRole("button", { name: "latestVods" });
+    const clips = screen.getByRole("button", { name: "topClips" });
+    expect(vods).toHaveAttribute("aria-pressed", "true");
+    expect(clips).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(clips);
+    expect(clips).toHaveAttribute("aria-pressed", "true");
+    expect(vods).toHaveAttribute("aria-pressed", "false");
+  });
 });

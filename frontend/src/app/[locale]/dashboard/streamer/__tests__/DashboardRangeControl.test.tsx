@@ -199,6 +199,10 @@ describe("StreamerDashboard - range controls", () => {
     });
 
     expect(screen.getByTestId("chart-granularity-select")).toBeInTheDocument();
+    // AAG：粒度選單要有可讀標籤（沿用圖表標題 key）
+    expect(screen.getByLabelText("scheduleAnalysis")).toBe(
+      screen.getByTestId("chart-granularity-select")
+    );
     expect(screen.queryByTestId("chart-range-select")).not.toBeInTheDocument();
     expect(container.querySelector("#subs-chart-range")).toBeNull();
 

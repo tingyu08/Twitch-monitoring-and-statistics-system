@@ -32,6 +32,15 @@ describe("ThemeToggle", () => {
     expect(screen.getByRole("button", { name: "switchToTheme:themeLight" }).className).toContain(
       "bg-white"
     );
+    // AAG：選取狀態不只靠顏色
+    expect(screen.getByRole("button", { name: "switchToTheme:themeLight" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "switchToTheme:themeDark" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
     expect(screen.getByText("themeLight")).toBeInTheDocument();
     expect(screen.getByText("themeDark")).toBeInTheDocument();
     expect(screen.getByText("themeSystem")).toBeInTheDocument();

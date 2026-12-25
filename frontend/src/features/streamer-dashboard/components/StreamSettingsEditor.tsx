@@ -12,6 +12,8 @@ import { useGameSearch } from "../hooks/useGameSearch";
 import { GameCategoryField } from "./GameCategoryField";
 import { TagsField } from "./TagsField";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
+import { DialogPanel } from "./DialogPanel";
+import { StreamTitleField } from "./StreamTitleField";
 import { ManageTemplatesDialog } from "./ManageTemplatesDialog";
 
 interface StreamSettingsEditorProps {
@@ -58,7 +60,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="bg-gray-900 rounded-2xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-hidden shadow-2xl border border-gray-700">
+      <DialogPanel
+        ariaLabel={t("title")}
+        onClose={onClose}
+        className="bg-gray-900 rounded-2xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-hidden shadow-2xl border border-gray-700"
+      >
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-700">
           <div className="flex items-center gap-3">
@@ -74,7 +80,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               </button>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-800 transition-colors">
+          <button
+            onClick={onClose}
+            aria-label={tCommon("close")}
+            className="p-2 rounded-lg hover:bg-gray-800 transition-colors"
+          >
             <X className="w-5 h-5 text-gray-400" />
           </button>
         </div>
@@ -97,7 +107,8 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 <div className="flex items-center gap-3 p-3 bg-purple-500/10 border border-purple-500/20 rounded-lg">
                   <FolderOpen className="w-4 h-4 text-purple-400" />
                   <select
-                    className="bg-transparent text-sm text-purple-200 focus:outline-none w-full cursor-pointer"
+                    aria-label={t("loadTemplate")}
+                    className="bg-transparent text-sm text-purple-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-purple-400 rounded w-full cursor-pointer"
                     onChange={(e) => {
                       const template = templates.find((t) => t.id === e.target.value);
                       if (template) loadTemplate(template);
@@ -117,31 +128,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 </div>
               )}
 
-              {/* Stream Title */}
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  {t("streamTitle")}
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  maxLength={140}
-                  placeholder={t("streamTitlePlaceholder")}
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg
-                             text-white placeholder-gray-500 focus:border-purple-500 focus:ring-1
-                             focus:ring-purple-500 transition-colors"
-                />
-                <p className="mt-1 text-xs text-gray-500">
-                  {title.length}/140 {t("streamTitleHint")}
-                </p>
-                {/* 空白標題無法儲存/建模板，說明原因 */}
-                {isTitleBlank && (
-                  <p role="alert" className="mt-1 text-xs text-red-400">
-                    {t("titleRequired")}
-                  </p>
-                )}
-              </div>
+              <StreamTitleField
+                title={title}
+                isTitleBlank={isTitleBlank}
+                onTitleChange={setTitle}
+              />
 
               <GameCategoryField
                 selectedGame={selectedGame}
@@ -220,7 +211,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             </button>
           </div>
         </div>
-      </div>
+      </DialogPanel>
 
       <SaveTemplateDialog
         showSaveTemplateDialog={templatesState.showSaveTemplateDialog}

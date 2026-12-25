@@ -38,6 +38,7 @@ export function ChannelSearchHeader({
           id="channel-search-input"
           name="searchQuery"
           type="text"
+          aria-label={t("viewer.searchPlaceholder")}
           placeholder={t("viewer.searchPlaceholder")}
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}

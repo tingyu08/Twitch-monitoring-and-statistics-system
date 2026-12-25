@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { Tag, X } from "lucide-react";
 
@@ -22,12 +23,16 @@ export function TagsField({
   onRemoveTag,
 }: TagsFieldProps) {
   const t = useTranslations("streamer.settingsEditor");
+  const tTemplates = useTranslations("streamer.templates");
+  const inputId = useId();
   const setTagInput = onTagInputChange;
   const handleTagKeyDown = onTagKeyDown;
   const removeTag = onRemoveTag;
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-300 mb-2">{t("tags")}</label>
+      <label htmlFor={inputId} className="block text-sm font-medium text-gray-300 mb-2">
+        {t("tags")}
+      </label>
       <div className="flex flex-wrap gap-2 mb-2">
         {tags.map((tag) => (
           <span
@@ -39,6 +44,7 @@ export function TagsField({
             {tag}
             <button
               onClick={() => removeTag(tag)}
+              aria-label={`${tTemplates("delete")} ${tag}`}
               className="ml-1 hover:text-red-400 transition-colors"
             >
               <X className="w-3 h-3" />
@@ -47,6 +53,7 @@ export function TagsField({
         ))}
       </div>
       <input
+        id={inputId}
         type="text"
         value={tagInput}
         onChange={(e) => setTagInput(e.target.value)}

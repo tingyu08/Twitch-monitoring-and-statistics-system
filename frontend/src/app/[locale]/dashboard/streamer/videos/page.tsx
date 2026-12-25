@@ -149,32 +149,27 @@ export default function VideosPage() {
         <p className="theme-text-secondary text-lg">{t("videosLibraryDesc")}</p>
       </div>
 
-      {/* Tabs */}
-
+      {/* Tabs（AAG：aria-pressed 表選取狀態） */}
       <div className="flex bg-gray-100 dark:bg-white/5 rounded-xl p-1 mb-8 w-fit">
-        <button
-          className={`px-6 py-2.5 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
-            activeTab === "videos"
-              ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
-              : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
-          }`}
-
-          onClick={() => handleTabChange("videos")}
-        >
-          {tv("latestVods")}
-        </button>
-
-        <button
-          className={`px-6 py-2.5 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
-            activeTab === "clips"
-              ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
-              : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
-          }`}
-
-          onClick={() => handleTabChange("clips")}
-        >
-          {tv("topClips")}
-        </button>
+        {(
+          [
+            ["videos", "latestVods"],
+            ["clips", "topClips"],
+          ] as const
+        ).map(([tab, labelKey]) => (
+          <button
+            key={tab}
+            aria-pressed={activeTab === tab}
+            className={`px-6 py-2.5 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
+              activeTab === tab
+                ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
+                : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+            }`}
+            onClick={() => handleTabChange(tab)}
+          >
+            {tv(labelKey)}
+          </button>
+        ))}
       </div>
 
       {(activeTab === "videos" ? videosError : clipsError) && (

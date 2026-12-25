@@ -204,6 +204,8 @@ describe("ViewerDashboardPage", () => {
     expect(watchNowLinks[1]).toHaveAttribute("href", "https://twitch.tv/livealpha");
 
     const search = screen.getByPlaceholderText("viewer.searchPlaceholder");
+    // AAG：搜尋框不只有 placeholder，要有可讀標籤
+    expect(screen.getByLabelText("viewer.searchPlaceholder")).toBe(search);
     await user.type(search, "zzzzz");
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
 

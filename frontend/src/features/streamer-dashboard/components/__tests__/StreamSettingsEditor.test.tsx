@@ -301,7 +301,7 @@ describe("StreamSettingsEditor", () => {
     expect(screen.queryByPlaceholderText("templateNamePlaceholder")).not.toBeInTheDocument();
 
     await user.click(screen.getByTitle("manageTemplates"));
-    await user.click(screen.getByRole("button", { name: "deleteTemplate" }));
+    await user.click(screen.getByRole("button", { name: "deleteTemplate Starter" }));
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateDeleteSuccess");
     });
@@ -917,6 +917,79 @@ describe("StreamSettingsEditor", () => {
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
     expect(JSON.parse(String(settingsPost?.[1]?.body))).not.toHaveProperty("gameId");
+  });
+
+  // 第 6 輪審查 AAG：dialog 語意、Esc/焦點行為與控制項標籤
+  it("exposes dialog semantics and labelled controls (AAG)", async () => {
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    const dialog = screen.getByRole("dialog", { name: "title" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveFocus();
+    expect(screen.getByRole("button", { name: "close" })).toBeInTheDocument();
+    expect(screen.getByLabelText("streamTitle")).toHaveValue("Current title");
+    expect(screen.getByLabelText("gameCategory")).toHaveValue("Old Game");
+    expect(screen.getByLabelText("tags")).toBeInTheDocument();
+    expect(screen.getByLabelText("loadTemplate")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "delete alpha" })).toBeInTheDocument();
+  });
+
+  it("Escape closes only the nested dialog, then the editor, restoring focus (AAG)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    const opener = screen.getByRole("button", { name: "saveAsTemplate" });
+    await user.click(opener);
+    const nested = screen.getByRole("dialog", { name: "saveAsTemplate" });
+    expect(nested).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByLabelText("templateNamePlaceholder")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "saveAsTemplate" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "title" })).toBeInTheDocument();
+    expect(mockOnClose).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("manage dialog names its icon buttons per template and Escape closes only it (AAG)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByTitle("manageTemplates"));
+    expect(screen.getByRole("dialog", { name: "manageTemplates" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "loadTemplate Starter" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "deleteTemplate Starter" })).toBeInTheDocument();
+    // 外層與巢狀各一顆具名關閉鈕
+    expect(screen.getAllByRole("button", { name: "close" })).toHaveLength(2);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "manageTemplates" })).not.toBeInTheDocument();
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
+  it("does not close on Escape while IME composing, and traps Tab (AAG)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    const titleInput = screen.getByLabelText("streamTitle");
+    titleInput.focus();
+    fireEvent.keyDown(titleInput, { key: "Escape", isComposing: true });
+    expect(mockOnClose).not.toHaveBeenCalled();
+
+    // 焦點在 panel 時 Shift+Tab 循環到最後一個可聚焦元素（儲存鈕），
+    // 再 Tab 循環回第一個（模板管理圖示鈕）。
+    screen.getByRole("dialog", { name: "title" }).focus();
+    await user.tab({ shift: true });
+    expect(screen.getAllByRole("button", { name: "save" })[0]).toHaveFocus();
+    await user.tab();
+    expect(screen.getByTitle("manageTemplates")).toHaveFocus();
   });
 });
 

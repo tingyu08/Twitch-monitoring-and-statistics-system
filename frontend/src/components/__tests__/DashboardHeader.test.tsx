@@ -137,4 +137,30 @@ describe("DashboardHeader", () => {
     expect(mockPush).toHaveBeenCalledWith("/en/dashboard/streamer");
     expect(screen.queryByText("nav.switchRole")).not.toBeInTheDocument();
   });
+
+  // 第 6 輪審查 AAG：手機選單揭露狀態、桌面角色鈕目前狀態
+  it("exposes mobile menu expanded state and current role (AAG)", async () => {
+    const user = userEvent.setup();
+    render(<DashboardHeader variant="viewer" />);
+
+    expect(screen.getByRole("button", { name: "viewer.roleViewer" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(screen.getByRole("button", { name: "viewer.roleStreamer" })).not.toHaveAttribute(
+      "aria-current"
+    );
+
+    const menuButton = screen.getByRole("button", { name: "common.openMenu" });
+    expect(menuButton).toHaveAttribute("aria-expanded", "false");
+    await user.click(menuButton);
+    expect(menuButton).toHaveAttribute("aria-expanded", "true");
+    const controlsId = menuButton.getAttribute("aria-controls");
+    expect(controlsId).toBeTruthy();
+    expect(document.getElementById(controlsId!)).toContainElement(
+      screen.getByText("nav.switchRole")
+    );
+    await user.click(menuButton);
+    expect(menuButton).toHaveAttribute("aria-expanded", "false");
+  });
 });

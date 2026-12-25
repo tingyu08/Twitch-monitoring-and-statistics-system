@@ -48,6 +48,7 @@ export function ThemeToggle({ showLabel = false, size = "md" }: ThemeToggleProps
           `}
           title={label}
           aria-label={t("switchToTheme", { label })}
+          aria-pressed={theme === value}
         >
           <Icon size={iconSizes[size]} />
           {showLabel && <span className="ml-1 text-sm">{label}</span>}

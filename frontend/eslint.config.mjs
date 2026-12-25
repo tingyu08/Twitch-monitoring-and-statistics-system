@@ -132,22 +132,22 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// AAE 拆 viewer/[channelId] 頁後移除該列，剩 22 檔 25 處。
+// AAE 拆 viewer/[channelId]、AAG 拆 DashboardHeader 後各移除一列，
+// 剩 21 檔 24 處，streamer/revenue/StreamSettingsEditor 上限下調至現值。
 // 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
 // 後續批次逐檔拆分後移除該列；不得新增列、不得調高數值。
 const frozenComplexityCaps = [
-  ["src/app/\\[locale\\]/dashboard/streamer/page.tsx", 36, 370],
-  ["src/app/\\[locale\\]/dashboard/streamer/revenue/page.tsx", undefined, 184],
+  ["src/app/\\[locale\\]/dashboard/streamer/page.tsx", 36, 359],
+  ["src/app/\\[locale\\]/dashboard/streamer/revenue/page.tsx", undefined, 175],
   ["src/app/\\[locale\\]/dashboard/streamer/videos/page.tsx", undefined, 247],
   ["src/app/api/streamer/dashboard/route.ts", 25, undefined],
   ["src/app/auth/twitch/callback/route.ts", 21, undefined],
-  ["src/components/DashboardHeader.tsx", undefined, 164],
   ["src/features/auth/AuthContext.tsx", 35, 178],
   ["src/features/streamer-dashboard/charts/BitsStats.tsx", undefined, 161],
   ["src/features/streamer-dashboard/charts/HeatmapChart.tsx", undefined, 152],
   ["src/features/streamer-dashboard/charts/RevenueOverview.tsx", undefined, 165],
   ["src/features/streamer-dashboard/components/DisplayPreferences.tsx", undefined, 234],
-  ["src/features/streamer-dashboard/components/StreamSettingsEditor.tsx", undefined, 217],
+  ["src/features/streamer-dashboard/components/StreamSettingsEditor.tsx", undefined, 206],
   ["src/features/viewer-dashboard/components/BadgeDisplay.tsx", 21, undefined],
   ["src/features/viewer-dashboard/components/ChannelVideosSection.tsx", undefined, 197],
   ["src/features/viewer-dashboard/components/DateRangePicker.tsx", 26, 182],

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { FolderOpen, Loader2, Trash2, X } from "lucide-react";
 import type { StreamTemplate } from "@/lib/api/streamer";
+import { DialogPanel } from "./DialogPanel";
 
 type Template = StreamTemplate;
 
@@ -41,11 +42,16 @@ export function ManageTemplatesDialog({
       {/* Manage Templates Dialog */}
       {showManageTemplatesDialog && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-gray-900 rounded-xl w-full max-w-md p-6 shadow-2xl border border-gray-700 max-h-[80vh] flex flex-col">
+          <DialogPanel
+            ariaLabel={t("manageTemplates")}
+            onClose={onClose}
+            className="bg-gray-900 rounded-xl w-full max-w-md p-6 shadow-2xl border border-gray-700 max-h-[80vh] flex flex-col"
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-white">{t("manageTemplates")}</h3>
               <button
                 onClick={() => setShowManageTemplatesDialog(false)}
+                aria-label={tCommon("close")}
                 className="text-gray-400 hover:text-white"
               >
                 <X className="w-5 h-5" />
@@ -79,11 +85,12 @@ export function ManageTemplatesDialog({
                       <p className="font-medium text-white truncate">{tpl.templateName}</p>
                       <p className="text-xs text-gray-400 truncate">{tpl.title ?? "—"}</p>
                     </div>
-                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 has-[:focus-visible]:opacity-100 transition-opacity">
                       <button
                         onClick={() => loadTemplate(tpl)}
                         className="p-1.5 text-gray-400 hover:text-purple-400"
                         title={t("loadTemplate")}
+                        aria-label={`${t("loadTemplate")} ${tpl.templateName}`}
                       >
                         <FolderOpen className="w-4 h-4" />
                       </button>
@@ -92,6 +99,7 @@ export function ManageTemplatesDialog({
                         disabled={templateActionLoading}
                         className="p-1.5 text-gray-400 hover:text-red-400"
                         title={t("deleteTemplate")}
+                        aria-label={`${t("deleteTemplate")} ${tpl.templateName}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -100,7 +108,7 @@ export function ManageTemplatesDialog({
                 ))
               )}
             </div>
-          </div>
+          </DialogPanel>
         </div>
       )}
     </>

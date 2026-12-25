@@ -69,6 +69,34 @@ const GameStatsChart = dynamic(
 // 第 6 輪審查 DB：首次載入 bootstrap 的逾時上限
 const BOOTSTRAP_TIMEOUT_MS = 15_000;
 
+// AAG：自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，
+// 粒度專屬文案待產品補 key 後再換。
+function GranularitySelect({
+  granularity,
+  onChange,
+}: {
+  granularity: ChartGranularity;
+  onChange: (value: ChartGranularity) => void;
+}) {
+  const t = useTranslations("streamer");
+  return (
+    <div className="flex flex-wrap gap-2">
+      <select
+        id="chart-granularity"
+        name="chart-granularity"
+        aria-label={t("scheduleAnalysis")}
+        value={granularity}
+        onChange={(e) => onChange(e.target.value as ChartGranularity)}
+        className="px-3 py-1.5 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-lg text-sm theme-text-primary"
+        data-testid="chart-granularity-select"
+      >
+        <option value="day">{t("byDay")}</option>
+        <option value="week">{t("byWeek")}</option>
+      </select>
+    </div>
+  );
+}
+
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
   const [user, setUser] = useState<StreamerInfo | null>(null);
@@ -318,19 +346,7 @@ export default function StreamerDashboard() {
                 >
                   {t("scheduleAnalysis")}
                 </h2>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    id="chart-granularity"
-                    name="chart-granularity"
-                    value={granularity}
-                    onChange={(e) => setGranularity(e.target.value as "day" | "week")}
-                    className="px-3 py-1.5 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-lg text-sm theme-text-primary"
-                    data-testid="chart-granularity-select"
-                  >
-                    <option value="day">{t("byDay")}</option>
-                    <option value="week">{t("byWeek")}</option>
-                  </select>
-                </div>
+                <GranularitySelect granularity={granularity} onChange={setGranularity} />
               </div>
 
               {timeSeries.isLoading || (!bootstrapLoaded && timeSeries.data.length === 0) ? (

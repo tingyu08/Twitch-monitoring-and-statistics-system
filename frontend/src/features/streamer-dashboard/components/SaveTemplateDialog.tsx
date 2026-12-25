@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { useTranslations } from "next-intl";
+import { DialogPanel } from "./DialogPanel";
 
 interface SaveTemplateDialogProps {
   showSaveTemplateDialog: boolean;
@@ -31,14 +33,22 @@ export function SaveTemplateDialog({
   const setNewTemplateName = onNewTemplateNameChange;
   const setShowSaveTemplateDialog = (_show: boolean) => onClose();
   const handleCreateTemplate = onCreateTemplate;
+  const nameInputRef = useRef<HTMLInputElement>(null);
   return (
     <>
       {/* Save Template Dialog */}
       {showSaveTemplateDialog && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-gray-900 rounded-xl w-full max-w-sm p-6 shadow-2xl border border-gray-700">
+          <DialogPanel
+            ariaLabel={t("saveAsTemplate")}
+            onClose={onClose}
+            initialFocusRef={nameInputRef}
+            className="bg-gray-900 rounded-xl w-full max-w-sm p-6 shadow-2xl border border-gray-700"
+          >
             <h3 className="text-lg font-semibold text-white mb-4">{t("saveAsTemplate")}</h3>
             <input
+              ref={nameInputRef}
+              aria-label={t("templateNamePlaceholder")}
               type="text"
               value={newTemplateName}
               onChange={(e) => setNewTemplateName(e.target.value)}
@@ -47,7 +57,6 @@ export function SaveTemplateDialog({
               maxLength={80}
               className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg
                        text-white placeholder-gray-500 mb-4 focus:ring-1 focus:ring-purple-500"
-              autoFocus
             />
             <div className="flex justify-end gap-2">
               <button
@@ -70,7 +79,7 @@ export function SaveTemplateDialog({
                 {tCommon("save")}
               </button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       )}
     </>
