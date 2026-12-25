@@ -172,12 +172,109 @@ describe("httpClient", () => {
     expect(headers.has("Content-Type")).toBe(false);
   });
 
-  it("reads non-JSON and missing content-type responses as text", async () => {
-    mockFetch.mockResolvedValueOnce(textResponse("Plain text response", 200, "text/plain"));
+  // WJ（TYP-4）：成功回應非 JSON 不再以字串冒充 T，合成 502
+  // （AuthContext 當暫時性不登出，與舊 TypeError 路徑一致）
+  it("rejects non-JSON success responses as INVALID_RESPONSE 502", async () => {
+    mockFetch.mockResolvedValueOnce(textResponse("<html>challenge</html>", 200, "text/html"));
     mockFetch.mockResolvedValueOnce(textResponse("No header response", 200, ""));
 
-    await expect(httpClient("/text")).resolves.toBe("Plain text response");
-    await expect(httpClient("/no-header")).resolves.toBe("No header response");
+    await expect(httpClient("/text")).rejects.toMatchObject({
+      status: 502,
+      code: "INVALID_RESPONSE",
+      details: { status: 200, contentType: "text/html" },
+    });
+    await expect(httpClient("/no-header")).rejects.toMatchObject({
+      status: 502,
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it("rejects malformed JSON success responses as INVALID_RESPONSE 502", async () => {
+    const badJson = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+      text: async () => "",
+    } as unknown as Response;
+    mockFetch.mockResolvedValueOnce(badJson);
+
+    await expect(httpClient("/bad-json")).rejects.toMatchObject({
+      status: 502,
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  // WJ（TYP-4）：錯誤回應壞 JSON 保留原 status，不變 SyntaxError 登出
+  it("keeps original status when error response body is malformed JSON", async () => {
+    const badJson503 = {
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+      text: async () => "",
+    } as unknown as Response;
+    mockFetch.mockResolvedValueOnce(badJson503);
+
+    await expect(httpClient("/down")).rejects.toMatchObject({
+      status: 503,
+      message: "Request failed with status 503",
+    });
+  });
+
+  // WJ（TYP-4）：401 帶壞 JSON 仍先 refresh，refresh 成功重試拿到正常回應
+  it("still refreshes on 401 with malformed JSON body", async () => {
+    const badJson401 = {
+      ok: false,
+      status: 401,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => {
+        throw new SyntaxError("Unexpected token");
+      },
+      text: async () => "",
+    } as unknown as Response;
+    mockFetch.mockResolvedValueOnce(badJson401);
+    mockFetch.mockResolvedValueOnce(jsonResponse({ success: true })); // refresh
+    mockFetch.mockResolvedValueOnce(jsonResponse({ id: 1 }));
+
+    await expect(httpClient("/secure")).resolves.toEqual({ id: 1 });
+  });
+
+  it("returns undefined for 204 and rejects empty 200 body", async () => {
+    mockFetch.mockResolvedValueOnce(textResponse("", 204, ""));
+    await expect(httpClient("/empty")).resolves.toBeUndefined();
+
+    mockFetch.mockResolvedValueOnce(textResponse("", 200, ""));
+    await expect(httpClient("/empty-200")).rejects.toMatchObject({
+      status: 502,
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  // WJ（TYP-4）：validate 形狀不符用實際 status（合約錯誤不合成 5xx）
+  it("enforces validate guard on success responses", async () => {
+    const isShape = (data: unknown): data is { id: number } =>
+      !!data && typeof data === "object" && typeof (data as { id?: unknown }).id === "number";
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ id: 1 }));
+    await expect(httpClient("/ok", { validate: isShape })).resolves.toEqual({ id: 1 });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ nope: true }));
+    await expect(httpClient("/bad-shape", { validate: isShape })).rejects.toMatchObject({
+      status: 200,
+      code: "INVALID_RESPONSE",
+    });
+
+    // 204 也要過 validate，不能用 undefined 冒充 T
+    mockFetch.mockResolvedValueOnce(textResponse("", 204, ""));
+    await expect(httpClient("/no-content", { validate: isShape })).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
   });
 
   it("returns API error message from JSON payload", async () => {
@@ -279,6 +376,18 @@ describe("httpClient", () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
 
     await expect(httpClient("/secure")).rejects.toMatchObject({ status: 503 });
+  });
+
+  // WJ（TYP-4）：refresh 回 HTML 200 不是成功，當暫時失敗不誤判登出
+  it("throws 503 when refresh returns HTML 200, not 401 (WJ)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(textResponse("<html>challenge</html>", 200, "text/html"));
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({
+      status: 503,
+      code: "SESSION_REFRESH_UNAVAILABLE",
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2); // 不重打原請求
   });
 
   // 第 6 輪審查 HT：fetchWithRefresh 的 HP 分支回歸測試

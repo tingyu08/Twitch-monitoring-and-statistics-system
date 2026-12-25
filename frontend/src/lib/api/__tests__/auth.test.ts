@@ -1,8 +1,10 @@
 import {
   captureAuthEpoch,
+  extractUser,
   getMe,
   isAuthEpochCurrent,
   isStreamer,
+  isUserInfo,
   isViewer,
   logout,
   prepareLoginRedirect,
@@ -68,6 +70,7 @@ describe("auth.ts", () => {
 
       expect(mockHttpClient).toHaveBeenCalledWith("/api/auth/me", {
         silentStatuses: [401],
+        validate: expect.any(Function),
       });
       expect(result).toEqual(streamerUser);
     });
@@ -278,6 +281,36 @@ describe("auth.ts", () => {
       (global.fetch as jest.Mock).mockRejectedValueOnce(new Error("Fetch failed"));
 
       await expect(logout()).rejects.toThrow("Fetch failed");
+    });
+  });
+
+  // WJ（TYP-4）：/api/auth/me 形狀守衛。JWT claims 缺欄位時後端省略，
+  // displayName/avatarUrl/channelUrl/twitchUserId 缺席仍須通過。
+  describe("isUserInfo / extractUser", () => {
+    it("accepts minimal streamer and viewer shapes", () => {
+      expect(isUserInfo({ role: "streamer", streamerId: "s1" })).toBe(true);
+      expect(isUserInfo({ role: "viewer", viewerId: "v1", consentedAt: null })).toBe(true);
+      expect(isUserInfo(streamerUser)).toBe(true);
+    });
+
+    it("rejects HTML, empty object, bad role, and missing ids", () => {
+      expect(isUserInfo("<html>challenge</html>")).toBe(false);
+      expect(isUserInfo({})).toBe(false);
+      expect(isUserInfo({ role: "admin", viewerId: "v1" })).toBe(false);
+      expect(isUserInfo({ role: "viewer" })).toBe(false);
+      expect(isUserInfo(null)).toBe(false);
+    });
+
+    it("rejects wrong-typed optional fields when present", () => {
+      expect(isUserInfo({ role: "viewer", viewerId: "v1", displayName: 42 })).toBe(false);
+      expect(isUserInfo({ role: "viewer", viewerId: "v1", consentVersion: "2" })).toBe(false);
+    });
+
+    it("extractUser unwraps { user } and rejects garbage", () => {
+      expect(extractUser({ user: viewerUser })).toEqual(viewerUser);
+      expect(extractUser(viewerUser)).toEqual(viewerUser);
+      expect(extractUser("<html>")).toBeNull();
+      expect(extractUser({ user: {} })).toBeNull();
     });
   });
 });

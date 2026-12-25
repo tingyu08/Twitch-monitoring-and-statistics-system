@@ -28,6 +28,47 @@ export interface ViewerInfo {
 
 export type UserInfo = StreamerInfo | ViewerInfo;
 
+/**
+ * WJ（TYP-4）：/api/auth/me 回應的手寫型別守衛（frontend 無 zod）。
+ * 只驗 UI 依賴的欄位、允許額外欄位：後端 getMeHandler 的欄位來自 JWT
+ * claims，displayName/avatarUrl/channelUrl/twitchUserId 都可能缺席
+ * （JSON 省略 undefined），要求必填會把合法 session 判成形狀不符登出；
+ * 故這些欄位存在才驗型別，必填只有 role 與 viewerId/streamerId 其一。
+ */
+export function isUserInfo(data: unknown): data is UserInfo {
+  if (!data || typeof data !== "object") return false;
+  const user = data as Record<string, unknown>;
+  if (user.role !== "streamer" && user.role !== "viewer") return false;
+  if (typeof user.viewerId !== "string" && typeof user.streamerId !== "string") return false;
+  for (const key of ["twitchUserId", "displayName", "avatarUrl", "channelUrl"] as const) {
+    if (user[key] !== undefined && typeof user[key] !== "string") return false;
+  }
+  if (
+    user.consentedAt !== undefined &&
+    user.consentedAt !== null &&
+    typeof user.consentedAt !== "string"
+  ) {
+    return false;
+  }
+  if (
+    user.consentVersion !== undefined &&
+    user.consentVersion !== null &&
+    typeof user.consentVersion !== "number"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** 支援兩種格式：{ user: UserInfo } 或直接 UserInfo；形狀不符回 null。 */
+export function extractUser(data: unknown): UserInfo | null {
+  if (isUserInfo(data)) return data;
+  if (data && typeof data === "object" && isUserInfo((data as { user?: unknown }).user)) {
+    return (data as { user: UserInfo }).user;
+  }
+  return null;
+}
+
 // 第 6 輪審查 AV：登出狀態必須在 BMAD_LOGOUT 送出前同步生效，不能等 React
 // commit 後才靠 userIdRef 擋。epoch 擋登出前開始的非同步工作，loggedOut
 // 擋登出後、commit 前才開始的工作；getMe 成功且期間沒有再登出時才解除。
@@ -71,18 +112,15 @@ export async function getMe(): Promise<UserInfo> {
     throw new Error("Logging out");
   }
 
-  // 使用 httpClient 以獲得超時保護
+  // 使用 httpClient 以獲得超時保護；WJ（TYP-4）形狀守衛在 httpClient
+  // 內執行，HTML/壞 JSON 由 httpClient 合成 502（暫時性、不登出）。
   const response = await httpClient<UserInfo | { user: UserInfo }>("/api/auth/me", {
     silentStatuses: [401],
+    validate: (data): data is UserInfo | { user: UserInfo } => extractUser(data) !== null,
   });
 
-  // 支援兩種格式：{ user: UserInfo } 或直接 UserInfo
-  let user: UserInfo | null = null;
-  if (response && "user" in response && response.user) {
-    user = response.user;
-  } else if (response && "role" in response) {
-    user = response as UserInfo;
-  }
+  // httpClient 被 mock 時 validate 不會執行，自身檢查保留
+  const user = extractUser(response);
 
   if (!user) {
     throw new Error("Invalid response from server");

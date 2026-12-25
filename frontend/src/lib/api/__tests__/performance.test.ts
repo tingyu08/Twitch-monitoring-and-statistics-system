@@ -34,7 +34,7 @@ describe("API Performance Benchmarks", () => {
 
   describe("Auth API Performance", () => {
     it("getMe() should complete within 100ms (fast threshold)", async () => {
-      const mockUser = { id: "1", name: "Test", email: "test@example.com", role: "viewer" };
+      const mockUser = { viewerId: "1", twitchUserId: "tw1", displayName: "Test", role: "viewer" };
       mockHttpClient.mockResolvedValueOnce(mockUser);
 
       const { duration } = await measureExecutionTime(() => getMe());
@@ -108,7 +108,7 @@ describe("API Performance Benchmarks", () => {
 
   describe("Batch Operation Performance", () => {
     it("10 consecutive API calls should complete in reasonable time", async () => {
-      const mockData = { id: "1", name: "Test", role: "viewer" };
+      const mockData = { viewerId: "1", twitchUserId: "tw1", displayName: "Test", role: "viewer" };
       mockHttpClient.mockResolvedValue(mockData);
 
       const startTime = performance.now();
@@ -126,7 +126,7 @@ describe("API Performance Benchmarks", () => {
     });
 
     it("API call stability test (standard deviation)", async () => {
-      const mockData = { id: "1", name: "Test", role: "viewer" };
+      const mockData = { viewerId: "1", twitchUserId: "tw1", displayName: "Test", role: "viewer" };
       mockHttpClient.mockResolvedValue(mockData);
 
       const durations: number[] = [];
@@ -155,7 +155,7 @@ describe("API Performance Benchmarks", () => {
 
   describe("Performance Report Summary", () => {
     it("generate complete performance benchmark report", async () => {
-      const mockUser = { id: "1", name: "Test", role: "viewer" };
+      const mockUser = { viewerId: "1", twitchUserId: "tw1", displayName: "Test", role: "viewer" };
       const mockSummary = { totalSessions: 10, totalHours: 50, avgViewers: 100, peakViewers: 500 };
       const mockTimeSeries = [
         { date: "2025-01-01", totalHours: 8, sessionCount: 2, avgViewers: 100, peakViewers: 200 },

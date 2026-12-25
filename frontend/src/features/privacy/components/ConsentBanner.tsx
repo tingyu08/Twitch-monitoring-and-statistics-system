@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { HttpClientError, httpClient } from "@/lib/api/httpClient";
+import { isHasConsentResponse } from "@/lib/api/privacy";
 
 export function isHttpClient401Instance(error: unknown) {
   return error instanceof HttpClientError && error.status === 401;
@@ -94,6 +95,8 @@ export function ConsentBannerWrapper() {
         // httpClient handles base URL and credentials automatically
         const data = await httpClient<{ hasConsent: boolean }>("/api/viewer/pref/status", {
           silentStatuses: [401],
+          // WJ（TYP-4）：只讀 hasConsent，用子集守衛
+          validate: isHasConsentResponse,
         });
 
         if (!data.hasConsent) {

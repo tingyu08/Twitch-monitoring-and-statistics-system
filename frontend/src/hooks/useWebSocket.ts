@@ -20,6 +20,9 @@ const SOCKET_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000
 async function fetchSocketToken(): Promise<string> {
   const data = await httpClient<{ token: string }>("/api/auth/socket-token", {
     method: "POST",
+    // WJ（TYP-4）：形狀不符直接丟錯走既有重連退避，不拿 undefined token 連線
+    validate: (data): data is { token: string } =>
+      !!data && typeof data === "object" && typeof (data as { token?: unknown }).token === "string",
   });
   return data.token;
 }
