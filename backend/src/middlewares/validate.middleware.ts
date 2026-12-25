@@ -18,6 +18,22 @@ export const validateRequest =
     try {
       // 驗證 body
       if (schema.body) {
+        // 第 6 輪審查 VF：全域只有 express.json 解析 body，非 JSON 的
+        // body（如 curl -d 預設 urlencoded）不會被解析、req.body 為空，
+        // strict 空物件 schema 會誤放行——opt-all 帶 enabled=false、
+        // 清全部訊息帶 channelId 這類誤用就繞過檢查。有 body 內容但
+        // Content-Type 不是 JSON 時直接 415，不當成空 body。
+        const headers = req.headers ?? {};
+        const contentLength = Number(headers["content-length"] ?? 0);
+        const hasBody =
+          (Number.isFinite(contentLength) && contentLength > 0) ||
+          headers["transfer-encoding"] !== undefined;
+        if (hasBody) {
+          const contentType = (headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+          if (contentType !== "application/json" && !contentType.endsWith("+json")) {
+            return res.status(415).json({ error: "Unsupported Media Type" });
+          }
+        }
         req.body = await schema.body.parseAsync(req.body ?? {});
       }
 

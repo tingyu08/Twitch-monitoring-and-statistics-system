@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { NextFunction, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
 import { ViewerController } from "./viewer.controller";
 import { requireAuth } from "../auth/auth.middleware";
@@ -110,9 +111,22 @@ viewerApiRoutes.get(
   privacyController.getDataSummary.bind(privacyController)
 );
 
+// 第 6 輪審查 VF：Express 非嚴格比對尾斜線，DELETE /privacy/messages/
+// （channelId 為空字串的誤用）以前會進 clearAllMessages 刪光全部。
+// 這條不可逆路由只接受無尾斜線的精確路徑。
+const rejectTrailingSlash = (req: Request, res: Response, next: NextFunction) => {
+  if (req.path.length > 1 && req.path.endsWith("/")) {
+    res.status(400).json({ error: "Invalid path: trailing slash" });
+    return;
+  }
+  next();
+};
+
 viewerApiRoutes.delete(
   "/privacy/messages",
   requireAuth(["viewer"]),
+  rejectTrailingSlash,
+  validateRequest(schemas.clearAllMessagesSchema),
   privacyController.clearAllMessages.bind(privacyController)
 );
 

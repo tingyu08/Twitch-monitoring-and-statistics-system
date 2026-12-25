@@ -5,6 +5,7 @@
  */
 import {
   acceptAllConsentSchema,
+  clearAllMessagesSchema,
   consentSchema,
   updateConsentSettingsSchema,
   updatePrivacySettingsSchema,
@@ -110,5 +111,20 @@ describe("acceptAllConsentSchema (UV)", () => {
   // 不能被當成接受全部寫入同意。
   it("rejects any body field (no opt-out via opt-all)", () => {
     expect(acceptAllConsentSchema.body.safeParse({ enabled: false }).success).toBe(false);
+  });
+});
+
+describe("clearAllMessagesSchema (VF)", () => {
+  it("accepts empty query and body", () => {
+    expect(clearAllMessagesSchema.query.safeParse({}).success).toBe(true);
+    expect(clearAllMessagesSchema.body.safeParse({}).success).toBe(true);
+  });
+
+  // 想清單一頻道卻把 channelId 放 query/body 的誤用必須被拒，
+  // 不能刪光全部頻道訊息。
+  it("rejects channelId in query or body", () => {
+    const channelId = "7f3c2a10-1b2c-4d5e-8f90-123456789abc";
+    expect(clearAllMessagesSchema.query.safeParse({ channelId }).success).toBe(false);
+    expect(clearAllMessagesSchema.body.safeParse({ channelId }).success).toBe(false);
   });
 });

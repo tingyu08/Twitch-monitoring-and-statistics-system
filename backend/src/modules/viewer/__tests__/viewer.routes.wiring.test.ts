@@ -19,6 +19,7 @@ describe("viewer.routes wiring", () => {
       const consentSchema = { name: "consentSchema" };
       const updatePrivacySettingsSchema = { name: "updatePrivacySettingsSchema" };
       const clearChannelMessagesSchema = { name: "clearChannelMessagesSchema" };
+      const clearAllMessagesSchema = { name: "clearAllMessagesSchema" };
       const updateConsentSettingsSchema = { name: "updateConsentSettingsSchema" };
       const requestExportSchema = { name: "requestExportSchema" };
       const deleteAccountSchema = { name: "deleteAccountSchema" };
@@ -105,6 +106,7 @@ describe("viewer.routes wiring", () => {
         consentSchema,
         updatePrivacySettingsSchema,
         clearChannelMessagesSchema,
+        clearAllMessagesSchema,
         updateConsentSettingsSchema,
         requestExportSchema,
         deleteAccountSchema,
@@ -277,6 +279,15 @@ describe("viewer.routes wiring", () => {
         "/listen-channels",
         authMiddleware,
         { schema: listenChannelsSchema },
+        expect.any(Function)
+      );
+      // VF：清全部訊息掛尾斜線 guard + strict 空 query/body 驗證，
+      // 帶 channelId 想清單一頻道的誤用直接 400，不刪光全部
+      expect(del).toHaveBeenCalledWith(
+        "/privacy/messages",
+        authMiddleware,
+        expect.any(Function),
+        { schema: clearAllMessagesSchema },
         expect.any(Function)
       );
       // UV：opt-all 掛 strict 空 body 驗證，帶欄位想全關的呼叫直接 400

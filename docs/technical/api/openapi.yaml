@@ -254,10 +254,28 @@ paths:
   /auth/twitch/exchange:
     post:
       tags: [Auth]
-      summary: 交換 OAuth code 核發 JWT cookie
+      summary: 交換 OAuth code，以 JSON 回傳 accessToken/refreshToken（不設登入 cookie）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                redirectUri:
+                  type: string
+                state:
+                  type: string
       responses:
         "200":
-          description: 成功
+          description: 成功，JSON 回傳 accessToken 與 refreshToken
+        "400":
+          description: code 缺失/無效或 redirectUri 不合法
+        "403":
+          description: state 不符（CSRF 偵測）
   /api/auth/socket-token:
     post:
       tags: [Auth]
@@ -715,8 +733,8 @@ paths:
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
+        "201":
+          description: 成功建立
         "401":
           description: 未認證
   /api/streamer/templates/{id}:
@@ -911,9 +929,25 @@ paths:
           required: true
           schema:
             type: string
+        - name: sessionId
+          in: query
+          required: false
+          description: 場次 id；與 date 二擇一必填，兩者皆缺回 400
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: false
+          description: YYYY-MM-DD（亦接受 ISO timestamp）；與 sessionId 二擇一必填
+          schema:
+            type: string
       responses:
         "200":
           description: 成功
+        "400":
+          description: sessionId 與 date 皆缺，或格式不合法
+        "404":
+          description: 場次不存在或不屬於此頻道
   /api/streamer/{streamerId}/summary:
     get:
       tags: [Streamer]

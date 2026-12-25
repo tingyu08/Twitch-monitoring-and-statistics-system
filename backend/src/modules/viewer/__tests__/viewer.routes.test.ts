@@ -145,6 +145,39 @@ describe("Viewer Routes", () => {
       expect(res.body).toEqual(payload);
     });
 
+    // 第 6 輪審查 VF：清全部訊息不接受任何參數，誤用一律 400 不進 controller
+    it.each([
+      [
+        "query channelId",
+        () =>
+          request(app).delete(
+            "/api/viewer/privacy/messages?channelId=7f3c2a10-1b2c-4d5e-8f90-123456789abc"
+          ),
+      ],
+      [
+        "body channelId",
+        () =>
+          request(app)
+            .delete("/api/viewer/privacy/messages")
+            .send({ channelId: "7f3c2a10-1b2c-4d5e-8f90-123456789abc" }),
+      ],
+      [
+        "trailing slash (empty channelId)",
+        () => request(app).delete("/api/viewer/privacy/messages/"),
+      ],
+      [
+        "non-JSON body",
+        () =>
+          request(app)
+            .delete("/api/viewer/privacy/messages")
+            .set("Content-Type", "application/x-www-form-urlencoded")
+            .send("channelId=7f3c2a10-1b2c-4d5e-8f90-123456789abc"),
+      ],
+    ])("clear-all messages rejects %s", async (_label, call) => {
+      const res = await call();
+      expect([400, 415]).toContain(res.status);
+    });
+
     it("keeps the existing uuid schema on privacy/messages for pattern-valid non-uuid ids", async () => {
       const res = await request(app).delete("/api/viewer/privacy/messages/123456789");
 

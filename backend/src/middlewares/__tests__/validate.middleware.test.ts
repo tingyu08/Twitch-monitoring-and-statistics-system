@@ -178,3 +178,47 @@ describe("validateRequest with a real Express 5 app", () => {
     expect(res.body.query).toEqual({ page: 1 });
   });
 });
+
+// 第 6 輪審查 VF：非 JSON body 不會被 express.json 解析，以前會被當空
+// body 放行 strict 空物件 schema（opt-all 誤用繞過）。有 body 內容但
+// Content-Type 非 JSON 回 415；無 body 或 JSON 空物件照常通過。
+describe("validateRequest non-JSON body (VF)", () => {
+  const buildApp = () => {
+    const app = express();
+    app.use(express.json());
+    app.post(
+      "/opt-all",
+      validateRequest({ body: z.strictObject({}) }),
+      (_req: Request, res: Response) => {
+        res.json({ ok: true });
+      }
+    );
+    return app;
+  };
+
+  it("returns 415 for a urlencoded body instead of treating it as empty", async () => {
+    const res = await request(buildApp())
+      .post("/opt-all")
+      .set("Content-Type", "application/x-www-form-urlencoded")
+      .send("enabled=false");
+    expect(res.status).toBe(415);
+  });
+
+  it("returns 415 for a text body carrying JSON text", async () => {
+    const res = await request(buildApp())
+      .post("/opt-all")
+      .set("Content-Type", "text/plain")
+      .send('{"enabled":false}');
+    expect(res.status).toBe(415);
+  });
+
+  it("still accepts no body and an empty JSON object", async () => {
+    expect((await request(buildApp()).post("/opt-all")).status).toBe(200);
+    expect((await request(buildApp()).post("/opt-all").send({})).status).toBe(200);
+  });
+
+  it("still returns 400 for a JSON body with fields", async () => {
+    const res = await request(buildApp()).post("/opt-all").send({ enabled: false });
+    expect(res.status).toBe(400);
+  });
+});

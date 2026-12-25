@@ -89,6 +89,15 @@ export const updatePrivacySettingsSchema = {
   }),
 };
 
+// DELETE /api/viewer/privacy/messages - 清除全部訊息
+// 第 6 輪審查 VF：handler 不讀 query/body，想清單一頻道卻把 channelId
+// 放 query/body 的誤用以前會刪光全部頻道（不可逆）。strict 空物件讓
+// 任何參數直接 400；尾斜線形式由 routes 的 guard 另行擋下。
+export const clearAllMessagesSchema = {
+  query: z.strictObject({}),
+  body: z.strictObject({}),
+};
+
 // DELETE /api/viewer/privacy/messages/:channelId - 清除頻道訊息
 export const clearChannelMessagesSchema = {
   params: z.object({

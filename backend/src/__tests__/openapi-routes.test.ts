@@ -66,3 +66,38 @@ describe("openapi.yaml 與實際路由一致（UA）", () => {
     expect(actual.size).toBeGreaterThan(80);
   });
 });
+
+// 第 6 輪審查 VF：path+method 比對抓不到參數/狀態碼落差，鎖住三處曾寫錯的合約。
+describe("openapi.yaml 已知合約細節（VF）", () => {
+  const yaml = fs.readFileSync(OPENAPI, "utf8");
+  const block = (start: string, end: string) => {
+    const s = yaml.indexOf(start);
+    const e = yaml.indexOf(end, s);
+    expect(s).toBeGreaterThanOrEqual(0);
+    expect(e).toBeGreaterThan(s);
+    return yaml.slice(s, e);
+  };
+
+  it("stream-hourly 文件列出 sessionId/date query 與 400/404", () => {
+    const b = block(
+      "/api/streamer/{streamerId}/stream-hourly:",
+      "/api/streamer/{streamerId}/summary:"
+    );
+    expect(b).toContain("name: sessionId");
+    expect(b).toContain("name: date");
+    expect(b).toContain('"400"');
+    expect(b).toContain('"404"');
+  });
+
+  it("exchange 文件寫 JSON 回傳 token 並列 requestBody code，不寫核發 cookie", () => {
+    const b = block("/auth/twitch/exchange:", "/api/auth/socket-token:");
+    expect(b).toContain("requestBody:");
+    expect(b).toContain("required: [code]");
+    expect(b).not.toContain("核發 JWT cookie");
+  });
+
+  it("templates POST 文件狀態碼為 201", () => {
+    const b = block("/api/streamer/templates:", "/api/streamer/templates/{id}:");
+    expect(b).toContain('"201"');
+  });
+});
