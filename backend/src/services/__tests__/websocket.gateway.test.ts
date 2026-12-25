@@ -471,11 +471,42 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
 
     (gateway as any).handleConnection(socket);
+    // AAA：複查包 withTimeout 後多一層 Promise.race microtask
+    await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
 
     expect(socket.join).toHaveBeenCalledWith("viewer:v1");
     expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  // AAA：複查卡死 SHORT 逾時後斷線（舊版 socket 留在 viewer
+  // 房間 fail open）
+  it("disconnects socket when DB tokenVersion revalidation hangs past SHORT", async () => {
+    jest.useFakeTimers();
+    try {
+      const { prisma } = jest.requireMock("../../db/prisma");
+      prisma.viewer.findUnique.mockImplementationOnce(() => new Promise(() => undefined));
+      const socket = {
+        id: "sock-hang",
+        data: { viewerId: "v1", tokenVersion: 1 },
+        rooms: new Set<string>(),
+        on: jest.fn(),
+        join: jest.fn(),
+        leave: jest.fn(),
+        emit: jest.fn(),
+        disconnect: jest.fn(),
+      };
+      const gateway = new WebSocketGateway();
+
+      (gateway as any).handleConnection(socket);
+      expect(socket.disconnect).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(socket.disconnect).toHaveBeenCalledWith(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // 第 6 輪審查 CG N1：channelId 只收 1..64 字元英數與 -_，不合格忽略且 log 不帶原始值。

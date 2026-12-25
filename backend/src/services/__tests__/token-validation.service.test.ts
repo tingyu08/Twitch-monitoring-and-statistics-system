@@ -950,6 +950,24 @@ describe("getTokensNeedingRefresh", () => {
     expect(result).toHaveLength(0);
   });
 
+  // AAA：findMany 卡死 SHORT 逾時 throw，不回空清單假裝無需刷新
+  it("throws TimeoutError (SHORT) when findMany hangs", async () => {
+    jest.useFakeTimers();
+    try {
+      mockedFindMany.mockImplementationOnce(() => new Promise(() => undefined));
+      const pending = tokenValidationService.getTokensNeedingRefresh();
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "getTokensNeedingRefresh timed out",
+        timeoutMs: 5_000,
+      });
+      await jest.advanceTimersByTimeAsync(5_000);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("falls back to default take=500 when refresh limit is invalid", async () => {
     const originalLimit = (
       tokenValidationService as unknown as { TOKENS_NEEDING_REFRESH_LIMIT: number }
@@ -1008,6 +1026,24 @@ describe("getTokenStats", () => {
     const result = await tokenValidationService.getTokenStats();
 
     expect(result).toEqual({});
+  });
+
+  // AAA：groupBy 卡死 SHORT 逾時 throw，不回空統計假裝健康
+  it("throws TimeoutError (SHORT) when groupBy hangs", async () => {
+    jest.useFakeTimers();
+    try {
+      mockedGroupBy.mockImplementationOnce(() => new Promise(() => undefined));
+      const pending = tokenValidationService.getTokenStats();
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "getTokenStats timed out",
+        timeoutMs: 5_000,
+      });
+      await jest.advanceTimersByTimeAsync(5_000);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

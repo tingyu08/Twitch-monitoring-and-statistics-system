@@ -13,6 +13,8 @@ jest.mock("../../db/prisma", () => ({
 }));
 
 import {
+  getViewerAuthSnapshotById,
+  getViewerAuthSnapshotByTwitchUserId,
   getViewerTokenVersion,
   invalidateViewerAuthSnapshot,
 } from "../viewer-auth-snapshot.service";
@@ -44,6 +46,70 @@ describe("getViewerTokenVersion timeout (ZW)", () => {
 
     // DB 恢復：pending 已清除，重新查 DB 而非合併卡死的 fill
     await expect(getViewerTokenVersion(viewerId)).resolves.toBe(3);
+    expect(mockFindUnique).toHaveBeenCalledTimes(2);
+  });
+});
+
+// AAA：ById/ByTwitch 同 ZW 模式——factory 內 SHORT 逾時，throw
+// 不回 null，pending 清除後下次重新查詢。尺寸鎖兩側（timeoutMs），
+// 只推進滿額時間抓不到 SHORT 被改小。
+describe("viewer auth snapshot timeout (AAA)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const snapshot = {
+    id: "aaa-viewer",
+    twitchUserId: "aaa-tw",
+    tokenVersion: 3,
+    consentedAt: null,
+    consentVersion: null,
+    isAnonymized: false,
+    collectionPaused: false,
+  };
+
+  it("getViewerAuthSnapshotById DB 卡死 5 秒 reject，pending 清除後下次重新查詢", async () => {
+    invalidateViewerAuthSnapshot(snapshot.id);
+    mockFindUnique
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(snapshot);
+
+    const pending = getViewerAuthSnapshotById(snapshot.id);
+    const assertion = expect(pending).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "getViewerAuthSnapshotById timed out",
+      timeoutMs: 5_000,
+    });
+    await jest.advanceTimersByTimeAsync(5_000);
+    await assertion;
+
+    await expect(getViewerAuthSnapshotById(snapshot.id)).resolves.toEqual(snapshot);
+    expect(mockFindUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it("getViewerAuthSnapshotByTwitchUserId DB 卡死 5 秒 reject，pending 清除後下次重新查詢", async () => {
+    invalidateViewerAuthSnapshot(undefined, snapshot.twitchUserId);
+    mockFindUnique
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(snapshot);
+
+    const pending = getViewerAuthSnapshotByTwitchUserId(snapshot.twitchUserId);
+    const assertion = expect(pending).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "getViewerAuthSnapshotByTwitchUserId timed out",
+      timeoutMs: 5_000,
+    });
+    await jest.advanceTimersByTimeAsync(5_000);
+    await assertion;
+
+    await expect(getViewerAuthSnapshotByTwitchUserId(snapshot.twitchUserId)).resolves.toEqual(
+      snapshot
+    );
     expect(mockFindUnique).toHaveBeenCalledTimes(2);
   });
 });

@@ -13,6 +13,7 @@ import { isValidChannelId } from "../utils/channel-id";
 import { verifySocketToken } from "../utils/jwt.utils";
 import { getViewerAuthSnapshotById } from "../services/viewer-auth-snapshot.service";
 import { createRateLimitStore } from "../utils/rate-limit-store";
+import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { prisma } from "../db/prisma";
 
 // 每條 socket 最多加入的 channel 房間數，防 room-flooding。
@@ -297,8 +298,15 @@ export class WebSocketGateway {
       // tokenVersion 再驗一次；登出若在 revalidate 後才發生，socket 已在
       // room 內，會被 disconnectViewerSockets 抓到。DB 出錯 fail closed。
       const tokenVersion = socket.data.tokenVersion as number | undefined;
-      void prisma.viewer
-        .findUnique({ where: { id: viewerId }, select: { tokenVersion: true } })
+      // AAA：複查加 SHORT 逾時——舊版查詢卡住時 socket 一直留在
+      // viewer 房間，註解說 fail closed 實際 fail open；逾時 throw
+      // 走既有 catch 斷線。不用 LONG：前端連線穩定 15 秒重置退避，
+      // 30 秒才踢會造成反覆快速重連。
+      void withTimeout(
+        prisma.viewer.findUnique({ where: { id: viewerId }, select: { tokenVersion: true } }),
+        API_TIMEOUT_MS.SHORT,
+        "socket tokenVersion revalidation timed out"
+      )
         .then((viewer) => {
           if (!viewer || viewer.tokenVersion !== tokenVersion) {
             socket.disconnect(true);

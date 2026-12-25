@@ -531,4 +531,38 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
     expect(logger.error).toHaveBeenCalledWith("AuthMiddleware", "resolveLogoutUser failed", dbErr);
     expect(mockNext).not.toHaveBeenCalled();
   });
+
+  // AAA：checkLogoutTokenVersion LONG 逾時。access 與 refresh 都
+  // 有效時卡死，逾時 throw 回 500、不 fallthrough 查 refresh、
+  // 不回 401（401 會被前端 proxy 當已撤銷回 200，假登出）。
+  it("returns 500 without trying refresh when the version lookup hangs past LONG", async () => {
+    jest.useFakeTimers();
+    try {
+      mockReq.cookies = { auth_token: "access", refresh_token: "refresh" };
+      (JwtUtils.verifyAccessToken as jest.Mock).mockReturnValue(accessPayload());
+      (JwtUtils.verifyRefreshToken as jest.Mock).mockReturnValue(refreshPayload());
+      findUniqueMock.mockImplementationOnce(() => new Promise(() => undefined));
+
+      const pending = resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
+      await jest.advanceTimersByTimeAsync(30_000);
+      await pending;
+
+      expect(statusMock).toHaveBeenCalledWith(500);
+      expect(statusMock).not.toHaveBeenCalledWith(401);
+      expect(findUniqueMock).toHaveBeenCalledTimes(1);
+      expect(JwtUtils.verifyRefreshToken).not.toHaveBeenCalled();
+      expect(mockNext).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(
+        "AuthMiddleware",
+        "resolveLogoutUser failed",
+        expect.objectContaining({
+          name: "TimeoutError",
+          message: "checkLogoutTokenVersion timed out",
+          timeoutMs: 30_000,
+        })
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

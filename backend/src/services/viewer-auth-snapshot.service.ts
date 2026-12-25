@@ -52,11 +52,21 @@ export async function getViewerAuthSnapshotById(
 ): Promise<ViewerAuthSnapshot | null> {
   return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byIdKey(viewerId),
+    // AAA：比照 ZW getViewerTokenVersion，逾時包在 factory 內——
+    // DB 卡死時 fill reject 清除 pending，下次呼叫重新查詢，不會
+    // 合併到卡死的 fill；throw 原樣傳播，呼叫端 catch 回 500／
+    // socket auth failed，不回 null 假裝未登入（null 才 401）。
+    // SHORT 不可放大：socket-token 是 requireAuth 5 秒加本查詢
+    // 5 秒，取 token 由 connectTimeout 10 秒把關。
     async () =>
-      prisma.viewer.findUnique({
-        where: { id: viewerId },
-        select: SNAPSHOT_SELECT,
-      }),
+      withTimeout(
+        prisma.viewer.findUnique({
+          where: { id: viewerId },
+          select: SNAPSHOT_SELECT,
+        }),
+        API_TIMEOUT_MS.SHORT,
+        "getViewerAuthSnapshotById timed out"
+      ),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
     [`viewer:${viewerId}`, CacheTags.VIEWER_AUTH_SNAPSHOT],
     { localOnly: true }
@@ -68,11 +78,18 @@ export async function getViewerAuthSnapshotByTwitchUserId(
 ): Promise<ViewerAuthSnapshot | null> {
   return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byTwitchIdKey(twitchUserId),
+    // AAA：同 ById，factory 內 SHORT 逾時防 pending 黏 key；
+    // throw 不回 null（viewer-privacy 各 handler catch 回 500，
+    // null 才 401，不假裝未登入）。
     async () =>
-      prisma.viewer.findUnique({
-        where: { twitchUserId },
-        select: SNAPSHOT_SELECT,
-      }),
+      withTimeout(
+        prisma.viewer.findUnique({
+          where: { twitchUserId },
+          select: SNAPSHOT_SELECT,
+        }),
+        API_TIMEOUT_MS.SHORT,
+        "getViewerAuthSnapshotByTwitchUserId timed out"
+      ),
     VIEWER_AUTH_SNAPSHOT_TTL_SECONDS,
     [CacheTags.VIEWER_AUTH_SNAPSHOT],
     { localOnly: true }

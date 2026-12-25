@@ -11,6 +11,7 @@ import { env } from "../../config/env";
 // 1 處直查待後續批次評估抽 service；先以逐行 disable 標明。
 // eslint-disable-next-line no-restricted-imports
 import { prisma } from "../../db/prisma";
+import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
 import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 
@@ -136,10 +137,22 @@ async function checkLogoutTokenVersion(
   tokenVersion: number | undefined
 ): Promise<boolean> {
   if (tokenVersion === undefined) return false;
-  const viewer = await prisma.viewer.findUnique({
-    where: { id: viewerId },
-    select: { tokenVersion: true },
-  });
+  // AAA：有界逾時，但刻意用 LONG 不用 SHORT——前端 logout proxy
+  // 4 秒就 abort，後端原本會在 DB 慢 5–30 秒時仍跑完並補上撤銷
+  // （交易帶版本條件、晚到也安全）；SHORT 會丟掉這次撤銷，只能靠
+  // 同瀏覽器 logout_pending 重試。LONG 防永久掛住，也符合
+  // pool-config「唯讀 30 秒大於 lock_timeout 20 秒」設計。
+  // 逾時 throw 維持 resolveLogoutUser 既有 500、不 fallthrough 試
+  // refresh、更不可回 false：false 落到 401，proxy 把 401 當先前
+  // 已撤銷回 200 清 cookie，使用者看到登出成功但什麼都沒撤銷。
+  const viewer = await withTimeout(
+    prisma.viewer.findUnique({
+      where: { id: viewerId },
+      select: { tokenVersion: true },
+    }),
+    API_TIMEOUT_MS.LONG,
+    "checkLogoutTokenVersion timed out"
+  );
   if (!viewer) return false;
   return viewer.tokenVersion === tokenVersion;
 }

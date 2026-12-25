@@ -14,6 +14,7 @@ import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
+import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 
 // Token 狀態常量集中於 types/db-values（VW / TYP-5），此處 re-export 保持既有匯入不變
 export { TokenStatus, type TokenStatusType };
@@ -479,22 +480,30 @@ class TokenValidationService {
         ? this.TOKENS_NEEDING_REFRESH_LIMIT
         : 500;
 
-    return prisma.twitchToken.findMany({
-      where: {
-        status: TokenStatus.EXPIRED,
-        refreshToken: { not: null },
-        failureCount: { lt: this.MAX_FAILURE_COUNT },
-      },
-      select: {
-        id: true,
-        ownerType: true,
-        refreshToken: true,
-        streamerId: true,
-        viewerId: true,
-      },
-      orderBy: { updatedAt: "asc" },
-      take: refreshLimit,
-    }) as Promise<
+    // AAA：唯一呼叫端是 admin GET /needs-refresh（cron 不呼叫），
+    // SHORT 有界逾時；twitch_tokens 有 @@index([status]) 且約一個
+    // 帳號一列，不需放大。throw 由路由既有 catch 回 500，不回空
+    // 清單假裝無 token 需刷新。
+    return withTimeout(
+      prisma.twitchToken.findMany({
+        where: {
+          status: TokenStatus.EXPIRED,
+          refreshToken: { not: null },
+          failureCount: { lt: this.MAX_FAILURE_COUNT },
+        },
+        select: {
+          id: true,
+          ownerType: true,
+          refreshToken: true,
+          streamerId: true,
+          viewerId: true,
+        },
+        orderBy: { updatedAt: "asc" },
+        take: refreshLimit,
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "getTokensNeedingRefresh timed out"
+    ) as Promise<
       Array<{
         id: string;
         ownerType: string;
@@ -509,10 +518,19 @@ class TokenValidationService {
    * 獲取 Token 狀態統計
    */
   async getTokenStats(): Promise<Record<string, number>> {
-    const stats = await prisma.twitchToken.groupBy({
-      by: ["status"],
-      _count: { status: true },
-    });
+    // AAA：唯一呼叫端是 admin GET /stats（經 getTokenStatusStats
+    // 委派；cron validateTokensJob 不呼叫本方法，與 job 無共用
+    // 尺寸問題），SHORT 有界逾時——@@index([status]) 且約一個
+    // 帳號一列，groupBy 不需放大。throw 由路由既有 catch 回
+    // 500，不回空統計假裝健康。
+    const stats = await withTimeout(
+      prisma.twitchToken.groupBy({
+        by: ["status"],
+        _count: { status: true },
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "getTokenStats timed out"
+    );
 
     return stats.reduce(
       (acc, stat) => {
