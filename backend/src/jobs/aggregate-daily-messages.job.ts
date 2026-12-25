@@ -18,6 +18,13 @@
  * - 每天在自己的 transaction 內先 DELETE 該日舊列再 INSERT 重算結果：清掉
  *   cascade 刪除留下的殘列，也清掉 flush 寫入的當日列（原始表才是唯一依據）。
  *   水印在同一 transaction 內逐日推進，中途失敗不必重做已完成的日子。
+ * - 第 6 輪審查 VY（PERF-2）：重算前先用單一語句 diff 比對既有 agg 與
+ *   原始表重算結果，完全一致就整日跳過、不寫入。原先每小時無條件
+ *   DELETE+INSERT 最近兩個已關閉日，所有列的 updatedAt 每小時被刷新，
+ *   每日 lifetime job 以 updatedAt >= now-26h 收集增量配對，等於每天把
+ *   最近數日的全部配對重算一遍。有差異時也改列級修正：只 DELETE 孤兒列、
+ *   INSERT ... ON CONFLICT 只更新計數真的不同的列（IS DISTINCT FROM），
+ *   沒變的列 id/updatedAt 都不動。水印同理：已達該日結束就不重寫。
  * - 水印 key 為 message_agg_last_closed_day，值是「已處理的最新已關閉日的結束
  *   時間」。舊 key message_agg_last_aggregated_at 只在第一次執行時讀一次做遷移
  *   （往下取到當天 UTC 午夜），之後不再使用。
@@ -112,14 +119,25 @@ function getFirstIntactDayStart(now: Date): Date {
  * 新水印的值是「已處理的最新已關閉日的結束時間」，往下取整後即為下一日起點；
  * 舊 key 第一次執行時讀一次做遷移（舊值是某個時間點，往下取到當天 UTC 午夜）。
  */
-async function readNextDayStart(now: Date): Promise<Date | null> {
+interface WatermarkState {
+  /** 下一個尚未處理的 UTC 日起點（= 水印值往下取整）；null 表示無可用水印 */
+  nextDayStart: Date | null;
+  /**
+   * 新 key 的水印值本身是否可用。VY：水印已達該日結束時不重寫（空更新
+   * 防護），但新 key 缺失/損壞/只剩舊 key 時必須寫一次，否則之後每輪
+   * 都從舊 key 或 recheck 窗口推算，停機超過窗口會靜默漏日。
+   */
+  watermarkValid: boolean;
+}
+
+async function readWatermarkState(now: Date): Promise<WatermarkState> {
   const setting = await prisma.systemSetting.findUnique({
     where: { key: LAST_CLOSED_DAY_KEY },
     select: { value: true },
   });
   const parsed = setting ? new Date(setting.value) : null;
   if (parsed && !Number.isNaN(parsed.getTime())) {
-    return utcDayStart(parsed);
+    return { nextDayStart: utcDayStart(parsed), watermarkValid: true };
   }
 
   const legacy = await prisma.systemSetting.findUnique({
@@ -128,16 +146,73 @@ async function readNextDayStart(now: Date): Promise<Date | null> {
   });
   const legacyParsed = legacy ? new Date(legacy.value) : null;
   if (legacyParsed && !Number.isNaN(legacyParsed.getTime()) && legacyParsed <= now) {
-    return utcDayStart(legacyParsed);
+    return { nextDayStart: utcDayStart(legacyParsed), watermarkValid: false };
   }
 
-  return null;
+  return { nextDayStart: null, watermarkValid: false };
 }
 
 /**
- * 以原始訊息表為唯一依據，重建某一完整 UTC 日的聚合。
- * 同一個 transaction 內先 DELETE 該日舊列再 INSERT 重算結果。
- * 呼叫前須已取得該日的 advisory lock；回傳寫入的列數。
+ * VY（PERF-2）：單一語句比對某日既有 agg 與原始表重算結果是否一致。
+ * 單一語句 = 單一快照；flush 在同一交易寫 raw 與 agg，快照內兩邊一致，
+ * 無差異跳過寫入是安全的。日期條件放在兩側 CTE 內，FULL OUTER JOIN 後
+ * 只比對鍵與七個計數欄；任一側缺列（缺 agg 列/孤兒列/匿名化 viewer 的
+ * 殘留列）或計數不同（IS DISTINCT FROM，totalBits 為 NULL 也算不同、
+ * 修一次寫回數字後收斂）即 mismatch。export 給 pg 測試做 EXPLAIN 斷言。
+ */
+export function buildDailyAggDiffSql(dayStart: Date): Prisma.Sql {
+  const dayEnd = addUtcDays(dayStart, 1);
+  const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
+  const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
+  return Prisma.sql`
+    SELECT EXISTS (
+      WITH recomputed AS (
+        SELECT
+          m."viewerId" AS "viewerId",
+          m."channelId" AS "channelId",
+          COUNT(*) AS "totalMessages",
+          SUM(CASE WHEN m."messageType" = 'CHAT' THEN 1 ELSE 0 END) AS "chatMessages",
+          SUM(CASE WHEN m."messageType" = 'SUBSCRIPTION' THEN 1 ELSE 0 END) AS subscriptions,
+          SUM(CASE WHEN m."messageType" = 'CHEER' THEN 1 ELSE 0 END) AS cheers,
+          SUM(CASE WHEN m."messageType" = 'GIFT_SUBSCRIPTION' THEN 1 ELSE 0 END) AS "giftSubs",
+          SUM(CASE WHEN m."messageType" = 'RAID' THEN 1 ELSE 0 END) AS raids,
+          SUM(CASE WHEN m."messageType" = 'CHEER' THEN COALESCE(m."bitsAmount", 0) ELSE 0 END)
+            AS "totalBits"
+        FROM viewer_channel_messages m
+        JOIN viewers v ON v.id = m."viewerId" AND NOT v."isAnonymized"
+        WHERE m.timestamp >= ${dayStartStr}::timestamp
+          AND m.timestamp < ${dayEndStr}::timestamp
+        GROUP BY m."viewerId", m."channelId"
+      ),
+      existing AS (
+        SELECT "viewerId", "channelId", "totalMessages", "chatMessages",
+               subscriptions, cheers, "giftSubs", raids, "totalBits"
+        FROM viewer_channel_message_daily_aggs
+        WHERE date = ${dayStartStr}::timestamp
+      )
+      SELECT 1
+      FROM recomputed r
+      FULL OUTER JOIN existing e
+        ON e."viewerId" = r."viewerId" AND e."channelId" = r."channelId"
+      WHERE e."viewerId" IS NULL
+         OR r."viewerId" IS NULL
+         OR e."totalMessages" IS DISTINCT FROM r."totalMessages"
+         OR e."chatMessages" IS DISTINCT FROM r."chatMessages"
+         OR e.subscriptions IS DISTINCT FROM r.subscriptions
+         OR e.cheers IS DISTINCT FROM r.cheers
+         OR e."giftSubs" IS DISTINCT FROM r."giftSubs"
+         OR e.raids IS DISTINCT FROM r.raids
+         OR e."totalBits" IS DISTINCT FROM r."totalBits"
+    ) AS mismatch
+  `;
+}
+
+/**
+ * 以原始訊息表為唯一依據，修正某一完整 UTC 日的聚合。
+ * VY：先 diff（無鎖、單一語句），一致就整日跳過、不動任何列的
+ * updatedAt；有差異才鎖 viewer 聯集做列級修正——只 DELETE 孤兒列，
+ * INSERT ... ON CONFLICT 只更新計數真的不同的列。呼叫前須已取得該日
+ * 的 advisory lock；回傳實際變更（刪除+寫入）的列數。
  */
 async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   const dayEnd = addUtcDays(dayStart, 1);
@@ -146,6 +221,14 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   // 怎麼送 Date 參數的型別。DELETE 靠 date 索引（20261211193000 migration）。
   const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
   const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
+
+  // VY：diff 在 FOR SHARE 之前——無差異就不寫入，也不需要鎖 viewer 列
+  // （原先每小時鎖兩天內所有 viewer，擋住 viewers 的 UPDATE）。回傳
+  // 異常（非 false）一律走修正路徑，寧可多寫不可漏修。
+  const diffRows = await tx.$queryRaw<Array<{ mismatch: boolean }>>(buildDailyAggDiffSql(dayStart));
+  if (diffRows[0]?.mismatch === false) {
+    return 0;
+  }
 
   // 第 6 輪審查 EV：INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（M6
   // invariant），只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
@@ -171,11 +254,14 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   `
   );
 
-  // QO：DELETE 前依 (viewerId, channelId) 順序鎖列，與 flush upsert
-  // 排序上鎖一致，避免遲到批次與整日 DELETE 互等死鎖
-  // RI：鎖列與 DELETE 限定鎖到的 viewer（含匿名化者）；鎖後才首次
-  // 出現的 viewer 新列不刪，INSERT 快照未含他也不會少算永久
+  // QO：動 agg 前依 (viewerId, channelId) 順序 FOR UPDATE 鎖列，與 flush
+  // upsert 排序上鎖一致，避免遲到批次與整日修正互等死鎖；VY 列級修正
+  // 下這步同時保證 EXCLUDED 快照不會蓋掉剛 commit 的 flush 增量
+  // （flush 的 upsert 會等我們 commit 後才累加）。
+  // RI：鎖列與刪除限定鎖到的 viewer（含匿名化者）；鎖後才首次出現的
+  // viewer 新列不刪，INSERT 快照未含他也不會少算永久（下輪 diff 補）。
   const lockedViewerIds = lockedRows.map((row) => row.id);
+  let changedRows = 0;
   if (lockedViewerIds.length > 0) {
     await tx.$queryRaw(Prisma.sql`
       SELECT id FROM viewer_channel_message_daily_aggs
@@ -184,19 +270,31 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       ORDER BY "viewerId", "channelId"
       FOR UPDATE
     `);
-    await tx.$executeRaw(Prisma.sql`
-      DELETE FROM viewer_channel_message_daily_aggs
-      WHERE date = ${dayStartStr}::timestamp
-        AND "viewerId" = ANY(${lockedViewerIds}::text[])
+    // VY：只刪孤兒列（無合格原始訊息：cascade 殘列、flush 寫入但原始
+    // 已刪、匿名化 viewer 的殘留列），其餘列原地保留 id/updatedAt。
+    const deletedRows = await tx.$executeRaw(Prisma.sql`
+      DELETE FROM viewer_channel_message_daily_aggs a
+      WHERE a.date = ${dayStartStr}::timestamp
+        AND a."viewerId" = ANY(${lockedViewerIds}::text[])
+        AND NOT EXISTS (
+          SELECT 1
+          FROM viewer_channel_messages m
+          JOIN viewers v ON v.id = m."viewerId" AND NOT v."isAnonymized"
+          WHERE m."viewerId" = a."viewerId"
+            AND m."channelId" = a."channelId"
+            AND m.timestamp >= ${dayStartStr}::timestamp
+            AND m.timestamp < ${dayEndStr}::timestamp
+        )
     `);
+    changedRows += Number(deletedRows);
   }
 
   const eligibleViewerIds = lockedRows.filter((row) => !row.isAnonymized).map((row) => row.id);
   if (eligibleViewerIds.length === 0) {
-    return 0;
+    return changedRows;
   }
 
-  const insertedRows = await tx.$executeRaw(Prisma.sql`
+  const writtenRows = await tx.$executeRaw(Prisma.sql`
     INSERT INTO viewer_channel_message_daily_aggs (
       id,
       "viewerId",
@@ -230,20 +328,37 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     GROUP BY "viewerId", "channelId"
     -- PV：遲到訊息在鎖定後、INSERT 前由 flush 寫入同日 agg 列時，
     -- 取代語意覆寫而非撞唯一鍵整輪失敗。EXCLUDED 為 INSERT 開始快照，
-    -- 可能暫時少算該筆 flush，靠 RECENT_CLOSED_DAYS_TO_RECHECK 重算補回；
-    -- PW 註記：重算窗口天數必須大於 flush 最大重試延遲，不可調成 1。
+    -- 可能暫時少算該筆 flush，靠 RECENT_CLOSED_DAYS_TO_RECHECK 的
+    -- diff 重檢補回；PW 註記：重算窗口天數必須大於 flush 最大重試
+    -- 延遲，不可調成 1。
+    -- VY：計數完全相同就不更新，updatedAt 不被空更新刷新（lifetime
+    -- job 的 updatedAt 增量窗口才不會被每小時重檢灌滿）。
     ON CONFLICT ("viewerId", "channelId", date) DO UPDATE SET
       "totalMessages" = EXCLUDED."totalMessages",
       "chatMessages" = EXCLUDED."chatMessages",
       subscriptions = EXCLUDED.subscriptions,
-      cheers = EXCLUDED.cheers,
+      cheers = EXCLUDED."cheers",
       "giftSubs" = EXCLUDED."giftSubs",
       raids = EXCLUDED.raids,
       "totalBits" = EXCLUDED."totalBits",
       "updatedAt" = EXCLUDED."updatedAt"
+    WHERE viewer_channel_message_daily_aggs."totalMessages"
+            IS DISTINCT FROM EXCLUDED."totalMessages"
+       OR viewer_channel_message_daily_aggs."chatMessages"
+            IS DISTINCT FROM EXCLUDED."chatMessages"
+       OR viewer_channel_message_daily_aggs.subscriptions
+            IS DISTINCT FROM EXCLUDED.subscriptions
+       OR viewer_channel_message_daily_aggs.cheers
+            IS DISTINCT FROM EXCLUDED.cheers
+       OR viewer_channel_message_daily_aggs."giftSubs"
+            IS DISTINCT FROM EXCLUDED."giftSubs"
+       OR viewer_channel_message_daily_aggs.raids
+            IS DISTINCT FROM EXCLUDED.raids
+       OR viewer_channel_message_daily_aggs."totalBits"
+            IS DISTINCT FROM EXCLUDED."totalBits"
   `);
 
-  return Number(insertedRows);
+  return changedRows + Number(writtenRows);
 }
 
 /**
@@ -271,14 +386,38 @@ async function runDayTransaction<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function processDay(tx: AggregationTx, dayStart: Date): Promise<number> {
-  const insertedRows = await replaceDay(tx, dayStart);
-  await tx.systemSetting.upsert({
-    where: { key: LAST_CLOSED_DAY_KEY },
-    create: { key: LAST_CLOSED_DAY_KEY, value: addUtcDays(dayStart, 1).toISOString() },
-    update: { value: addUtcDays(dayStart, 1).toISOString() },
-  });
-  return insertedRows;
+/**
+ * VY：水印只在真的需要推進/修復時才寫。recheck 舊日時水印早已超過該日
+ * 結束，原先每小時把水印往回寫再往前（空更新）；但水印缺失/損壞/指向
+ * 未來（晚於最新已關閉日的結束）時必須無條件寫回，維持自癒——若用
+ * SQL 的 WHERE value < EXCLUDED 擋，損壞或未來水印會永遠卡住、停機
+ * 超過 recheck 窗口就靜默漏日。回傳是否已寫入，呼叫端在 commit 後才
+ * 更新本地水印狀態。
+ */
+async function processDay(
+  tx: AggregationTx,
+  dayStart: Date,
+  watermark: WatermarkState,
+  lastClosedDayStart: Date
+): Promise<{ changedRows: number; watermarkWritten: boolean }> {
+  const changedRows = await replaceDay(tx, dayStart);
+  const dayEnd = addUtcDays(dayStart, 1);
+  const watermarkInFuture =
+    watermark.nextDayStart !== null &&
+    watermark.nextDayStart.getTime() > addUtcDays(lastClosedDayStart, 1).getTime();
+  const needsWrite =
+    !watermark.watermarkValid ||
+    watermarkInFuture ||
+    watermark.nextDayStart === null ||
+    dayEnd.getTime() > watermark.nextDayStart.getTime();
+  if (needsWrite) {
+    await tx.systemSetting.upsert({
+      where: { key: LAST_CLOSED_DAY_KEY },
+      create: { key: LAST_CLOSED_DAY_KEY, value: dayEnd.toISOString() },
+      update: { value: dayEnd.toISOString() },
+    });
+  }
+  return { changedRows, watermarkWritten: needsWrite };
 }
 
 /**
@@ -306,9 +445,9 @@ export async function aggregateDailyMessages(): Promise<void> {
     const now = new Date();
     const lastClosedDayStart = getLastClosedDayStart(now);
     const firstIntactDayStart = getFirstIntactDayStart(now);
-    const watermarkDay = await readNextDayStart(now);
+    const watermark = await readWatermarkState(now);
     const recheckStart = addUtcDays(lastClosedDayStart, -(RECENT_CLOSED_DAYS_TO_RECHECK - 1));
-    let startDay = watermarkDay === null ? recheckStart : watermarkDay;
+    let startDay = watermark.nextDayStart === null ? recheckStart : watermark.nextDayStart;
     if (startDay.getTime() > recheckStart.getTime()) {
       startDay = recheckStart;
     }
@@ -326,7 +465,8 @@ export async function aggregateDailyMessages(): Promise<void> {
     ) {
       const dayStart = dayCursor;
       let lockAcquired = false;
-      let dayInsertedRows = 0;
+      let dayChangedRows = 0;
+      let watermarkWritten = false;
 
       await runDayTransaction(() =>
         prisma.$transaction(async (tx) => {
@@ -334,7 +474,9 @@ export async function aggregateDailyMessages(): Promise<void> {
           if (!lockAcquired) {
             return;
           }
-          dayInsertedRows = await processDay(tx, dayStart);
+          const dayResult = await processDay(tx, dayStart, watermark, lastClosedDayStart);
+          dayChangedRows = dayResult.changedRows;
+          watermarkWritten = dayResult.watermarkWritten;
         }, AGGREGATE_DAY_TX_OPTIONS)
       );
 
@@ -346,7 +488,13 @@ export async function aggregateDailyMessages(): Promise<void> {
         break;
       }
 
-      upsertCount += dayInsertedRows;
+      // VY：本地水印狀態在該日 transaction commit 後才更新；重試時
+      // processDay 讀到的仍是 commit 前的狀態，判斷冪等。
+      if (watermarkWritten) {
+        watermark.nextDayStart = addUtcDays(dayStart, 1);
+        watermark.watermarkValid = true;
+      }
+      upsertCount += dayChangedRows;
       processedDays += 1;
       dayCursor = addUtcDays(dayCursor, 1);
     }
@@ -357,7 +505,7 @@ export async function aggregateDailyMessages(): Promise<void> {
     } else {
       logger.info(
         "Cron",
-        `訊息聚合完成: ${processedDays} 天、${upsertCount} 筆記錄已重算 (耗時 ${duration}ms)`
+        `訊息聚合完成: ${processedDays} 天、${upsertCount} 筆記錄已變更 (耗時 ${duration}ms)`
       );
     }
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
@@ -375,6 +523,8 @@ export async function aggregateDailyMessages(): Promise<void> {
  * 只接受已關閉的完整 UTC 日，且範圍不得早於原始訊息保留期的第一個完整日
  * （更早的原始訊息已被刪除，重建會把正確數字覆寫成較小的錯誤數字）。
  * 不動水印；與排程執行共用 isAggregating 鎖，不會同時執行。
+ * VY：與排程共用 diff 跳過/列級修正，insertedRows 為實際變更列數
+ * （已一致的日子回 0，不再整日 DELETE+INSERT）。
  */
 export async function rebuildDailyMessageAggs(
   fromDate: Date,
@@ -447,7 +597,7 @@ export async function rebuildDailyMessageAggs(
     const duration = Date.now() - startTime;
     logger.info(
       "Cron",
-      `手動重建完成: ${processedDays} 天、${insertedRows} 筆記錄已重算 (耗時 ${duration}ms)`
+      `手動重建完成: ${processedDays} 天、${insertedRows} 筆記錄已變更 (耗時 ${duration}ms)`
     );
     return { processedDays, insertedRows };
   } finally {

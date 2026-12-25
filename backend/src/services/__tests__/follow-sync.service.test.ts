@@ -222,4 +222,136 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
       .find((text: string) => text.includes("INSERT INTO channels"));
     expect(channelInsert).toContain('"channelUrl" = excluded."channelUrl"');
   });
+
+  // VY（PERF-2）：追蹤沒變的同步不排摘要刷新
+  it("does not queue summary refresh when follows are unchanged (VY)", async () => {
+    const sameDate = new Date("2026-03-11T00:00:00.000Z");
+    (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
+      { id: "uf1", followedAt: sameDate, channel: { twitchChannelId: "b1" } },
+    ]);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("b1")]);
+    const onFollowsWritten = jest.fn();
+
+    await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({
+        items: [follow("b1", new Date(sameDate))],
+        status: "complete" as const,
+      }),
+      onFollowsWritten,
+    });
+
+    expect(insertUserFollowCalls()).toHaveLength(0);
+    expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+    expect(onFollowsWritten).not.toHaveBeenCalled();
+  });
+
+  // VY：forceSummaryRefresh 是兜底（刷新失敗/當機遺失後定期強制補排）
+  it("queues summary refresh when forced even without changes (VY)", async () => {
+    const onFollowsWritten = jest.fn();
+
+    await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({ items: [], status: "complete" as const }),
+      onFollowsWritten,
+      forceSummaryRefresh: true,
+    });
+
+    expect(onFollowsWritten).toHaveBeenCalledTimes(1);
+  });
+
+  // VY：upsert 回 0 筆（retry 被 IS DISTINCT guard 擋下、第一次已
+  // commit）仍算嘗試寫入，必須排刷新
+  it("queues summary refresh when upsert affects 0 rows (VY)", async () => {
+    mockTx.$executeRaw.mockResolvedValue(0);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("b1")]);
+    const onFollowsWritten = jest.fn();
+
+    await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({
+        items: [follow("b1", new Date("2026-03-11T00:00:00.000Z"))],
+        status: "complete" as const,
+      }),
+      onFollowsWritten,
+    });
+
+    expect(insertUserFollowCalls()).toHaveLength(1);
+    expect(onFollowsWritten).toHaveBeenCalledTimes(1);
+  });
+
+  // VY：清單不完整且無寫入時不排刷新
+  it("does not queue summary refresh on incomplete list without writes (VY)", async () => {
+    const onFollowsWritten = jest.fn();
+
+    await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows: async () => ({ items: [], status: "error" as const }),
+      onFollowsWritten,
+    });
+
+    expect(onFollowsWritten).not.toHaveBeenCalled();
+  });
+
+  // VY（PERF-4）：查詢次數防線——追蹤沒變時 DB 查詢數不隨追蹤數
+  // 成長（分塊 200 內恆定），且零寫入。N+1 退化會讓這支紅。
+  it("keeps query count constant for unchanged follows as N grows (VY PERF-4)", async () => {
+    const sameDate = new Date("2026-03-11T00:00:00.000Z");
+
+    async function runWithN(n: number): Promise<number> {
+      jest.clearAllMocks();
+      mockTx.$executeRaw.mockResolvedValue(1);
+      mockTx.$queryRaw.mockResolvedValue([{ id: "eligible" }]);
+      mockTx.streamer.findMany.mockResolvedValue([]);
+      mockTx.channel.findMany.mockResolvedValue([]);
+      (prisma.$transaction as jest.Mock).mockImplementation(
+        async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx)
+      );
+      const ids = Array.from({ length: n }, (_, i) => `b${i}`);
+      (prisma.userFollow.findMany as jest.Mock).mockResolvedValue(
+        ids.map((id) => ({
+          id: `uf-${id}`,
+          followedAt: sameDate,
+          channel: { twitchChannelId: id },
+        }))
+      );
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue(ids.map(channelRow));
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValue(
+        ids.map((id) => ({ id: `streamer-${id}`, twitchUserId: id, avatarUrl: "https://x/y.png" }))
+      );
+      (prisma.userFollow.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await syncFollowsForOwner({
+        ownerId: "viewer-1",
+        ownerType: "viewer",
+        twitchUserId: "twitch-1",
+        fetchFollows: async () => ({
+          items: ids.map((id) => follow(id, new Date(sameDate))),
+          status: "complete" as const,
+        }),
+        onFollowsWritten: jest.fn(),
+      });
+
+      expect(mockTx.$executeRaw).not.toHaveBeenCalled();
+      expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+      return (
+        (prisma.userFollow.findMany as jest.Mock).mock.calls.length +
+        (prisma.channel.findMany as jest.Mock).mock.calls.length +
+        (prisma.streamer.findMany as jest.Mock).mock.calls.length +
+        (prisma.$transaction as jest.Mock).mock.calls.length
+      );
+    }
+
+    const small = await runWithN(2);
+    const large = await runWithN(40);
+    expect(large).toBe(small);
+  });
 });

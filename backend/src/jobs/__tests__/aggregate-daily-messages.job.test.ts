@@ -153,9 +153,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(dates).toContain("2026-12-10");
     // 以 DELETE 呼叫的日期為準：只處理 12/09 與 12/10，開放中的 12/11 絕不碰
     // （INSERT 的 WHERE 視窗 dayEnd 會帶到次日午夜，不能用全部 Date 值判斷）
-    const deleteDates = collectDates(
-      executeRawCalls.filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
-    ).map((date) => date.toISOString().slice(0, 10));
+    const deleteDates = executeRawCalls
+      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
 
     // 水印逐日推進，最後停在 12/10 結束（12/11 00:00）
@@ -238,11 +238,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     await aggregateDailyMessages();
 
     // 以 DELETE 呼叫的日期為準：重算 12/09 與 12/10，開放中的 12/11 絕不碰
-    const deleteDates = collectDates(
-      mockTx.$executeRaw.mock.calls.filter((call) =>
-        collectSqlTexts([call])[0].includes("DELETE FROM")
-      )
-    ).map((date) => date.toISOString().slice(0, 10));
+    const deleteDates = mockTx.$executeRaw.mock.calls
+      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
   });
 
@@ -252,11 +250,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     await aggregateDailyMessages();
 
-    const deleteDates = collectDates(
-      mockTx.$executeRaw.mock.calls.filter((call) =>
-        collectSqlTexts([call])[0].includes("DELETE FROM")
-      )
-    ).map((date) => date.toISOString().slice(0, 10));
+    const deleteDates = mockTx.$executeRaw.mock.calls
+      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual([
       "2026-12-05",
       "2026-12-06",
@@ -275,6 +271,71 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
     expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  // VY（PERF-2）：diff 一致就整日跳過，不 DELETE/INSERT、不鎖 viewer，
+  // updatedAt 不被每小時重檢刷新
+  it("skips writes entirely when the daily diff shows no mismatch (VY)", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+    mockTx.$queryRaw.mockImplementation(async (sqlArgs: unknown[]) => {
+      const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      const text = strings.join(" ");
+      if (text.includes("EXISTS")) {
+        return [{ mismatch: false }];
+      }
+      return [{ locked: true }];
+    });
+
+    await aggregateDailyMessages();
+
+    expect(mockTx.$executeRaw).not.toHaveBeenCalled();
+    const queryTexts = collectSqlTexts(mockTx.$queryRaw.mock.calls);
+    expect(queryTexts.some((sql) => sql.includes("FOR SHARE"))).toBe(false);
+    // 水印仍逐日推進（12/09、12/10 兩天）
+    expect(mockTx.systemSetting.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  // VY：水印已達最新已關閉日結束時，recheck 不重寫水印（空更新防護）
+  it("does not rewrite an up-to-date watermark on recheck days (VY)", async () => {
+    watermarkValue = "2026-12-11T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  // VY：水印指向未來必須寫回自癒，不能被空更新防護卡住
+  it("rewrites a future watermark instead of getting stuck (VY)", async () => {
+    watermarkValue = "2027-06-01T00:00:00.000Z";
+
+    await aggregateDailyMessages();
+
+    const upsertCalls = mockTx.systemSetting.upsert.mock.calls;
+    expect(upsertCalls.length).toBeGreaterThan(0);
+    expect(upsertCalls[upsertCalls.length - 1][0].update.value).toBe("2026-12-11T00:00:00.000Z");
+  });
+
+  // VY：diff 回傳異常（非 false）走修正路徑，寧可多寫不可漏修
+  it("falls back to rewriting when the diff result is abnormal (VY)", async () => {
+    watermarkValue = "2026-12-09T00:00:00.000Z";
+    mockTx.$queryRaw.mockImplementation(async (sqlArgs: unknown[]) => {
+      const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      const text = strings.join(" ");
+      if (text.includes("FOR SHARE")) {
+        return [{ id: "v1", isAnonymized: false }];
+      }
+      if (text.includes("EXISTS")) {
+        return [];
+      }
+      return [{ locked: true }];
+    });
+
+    await aggregateDailyMessages();
+
+    const sqlTexts = collectSqlTexts(mockTx.$executeRaw.mock.calls);
+    expect(sqlTexts.some((sql) => sql.includes("INSERT INTO"))).toBe(true);
+    // INSERT 帶 IS DISTINCT FROM guard，相同列不空更新
+    expect(sqlTexts.join(" ")).toContain("IS DISTINCT FROM EXCLUDED");
   });
 });
 

@@ -246,8 +246,10 @@ describePg("訊息 flush + 每日重算（PostgreSQL）", () => {
     expect(first).toEqual({ processedDays: 1, insertedRows: 1 });
     expect(await aggRow()).toEqual(expected);
 
+    // VY（PERF-2）：已一致時 diff 跳過、不寫入，變更列數為 0，
+    // 列的 updatedAt 不被空更新刷新（lifetime 增量窗口不被灌滿）
     const second = await rebuildDailyMessageAggs(dayStart, dayStart);
-    expect(second).toEqual({ processedDays: 1, insertedRows: 1 });
+    expect(second).toEqual({ processedDays: 1, insertedRows: 0 });
     expect(await aggRow()).toEqual(expected);
   });
 });

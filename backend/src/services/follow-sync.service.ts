@@ -186,16 +186,25 @@ export interface SyncFollowsForOwnerOptions {
    */
   fetchFollows: () => Promise<{ items: FollowedChannel[]; status: FollowedChannelsStatus }>;
   /**
-   * 排摘要刷新。同步完成（清單完整或不完整皆然）時呼叫一次；
-   * 已寫入資料後中途拋錯時也會呼叫後再往上拋。擁有者匿名化時不呼叫。
+   * 排摘要刷新。VY（PERF-2）：只在本次真的嘗試寫入（新建頻道/追蹤
+   * upsert/刪除）或 forceSummaryRefresh 時呼叫一次；追蹤沒變的每小時
+   * 同步不再無條件排摘要重建。已嘗試寫入後中途拋錯也會呼叫後再往上
+   * 拋。擁有者匿名化時不呼叫。
    */
   onFollowsWritten: () => void;
+  /**
+   * VY：無差異也強制排摘要刷新。摘要刷新失敗放棄或程序在 commit 後
+   * 當機時，gate 後的下一輪看不到差異、不會自行補排；呼叫端應定期
+   * （如 cron 每 24 小時、登入路徑）強制一次當兜底。
+   */
+  forceSummaryRefresh?: boolean;
 }
 
 export async function syncFollowsForOwner(
   options: SyncFollowsForOwnerOptions
 ): Promise<SyncFollowsForOwnerResult> {
   const { ownerId, ownerType, twitchUserId, fetchFollows, onFollowsWritten } = options;
+  const forceSummaryRefresh = options.forceSummaryRefresh === true;
   const result: SyncFollowsForOwnerResult = {
     channelsCreated: 0,
     followsCreated: 0,
@@ -206,7 +215,13 @@ export async function syncFollowsForOwner(
   };
   let wrote = false;
 
+  // VY（PERF-2）：wrote 為真（或呼叫端強制）才排摘要刷新。wrote 在
+  // 「嘗試寫入前」就設：commit 成功但回應遺失時 retry 會被 IS DISTINCT
+  // guard 擋成 0 筆，不能用回傳筆數判斷有沒有寫過。
   const notifyWritten = (): void => {
+    if ((!wrote && !forceSummaryRefresh) || result.ownerIneligible) {
+      return;
+    }
     try {
       onFollowsWritten();
     } catch (error) {
@@ -347,6 +362,9 @@ export async function syncFollowsForOwner(
       // 列檢查資格（EV/M6 invariant），已匿名化就整塊不寫並停止同步，
       // 不替匿名化使用者建頻道。
       if (streamersToUpsert.size > 0 || channelsToCreate.size > 0 || channelIdsToEnable.size > 0) {
+        // VY：嘗試寫入前就標記（理由見 notifyWritten）；交易內判定
+        // 匿名化時 notifyWritten 的 ownerIneligible guard 會擋下通知。
+        wrote = true;
         const channelTx = await withDbRetry(() =>
           prisma.$transaction(async (tx: TransactionClient) => {
             const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
@@ -461,7 +479,6 @@ export async function syncFollowsForOwner(
           );
           break;
         }
-        wrote = true;
         result.channelsCreated += channelTx.channelsCreated;
       }
 
@@ -482,6 +499,9 @@ export async function syncFollowsForOwner(
           (followData) =>
             Prisma.sql`(${randomUUID()}::text, ${ownerId}::text, ${ownerType}::text, ${followData.channelId}::text, ${followData.followedAt}::timestamptz)`
         );
+        // VY：嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
+        // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。
+        wrote = true;
         try {
           // 第 6 輪審查 EV：每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
           // 資格（M6 invariant），刪帳已 commit 就整批跳過並停止同步，
@@ -515,7 +535,6 @@ export async function syncFollowsForOwner(
             );
             break;
           }
-          wrote = true;
           result.followsCreated += Number(insertedCount);
         } catch (error) {
           logger.warn(
@@ -564,23 +583,21 @@ export async function syncFollowsForOwner(
 
     const followIdsToDelete = Array.from(existingFollowMap.values()).map((f) => f.id);
     if (followIdsToDelete.length > 0) {
+      wrote = true;
       await withDbRetry(() =>
         prisma.userFollow.deleteMany({
           where: { id: { in: followIdsToDelete } },
         })
       );
-      wrote = true;
       result.followsRemoved = followIdsToDelete.length;
     }
 
     notifyWritten();
     return result;
   } catch (error) {
-    // 已寫入後中途拋錯也要排摘要刷新，否則摘要停在舊狀態（合併前登入版
-    // 中途拋錯已寫入卻不排刷新）。
-    if (wrote && !result.ownerIneligible) {
-      notifyWritten();
-    }
+    // 已嘗試寫入後中途拋錯也要排摘要刷新，否則摘要停在舊狀態（合併前
+    // 登入版中途拋錯已寫入卻不排刷新）；gate 在 notifyWritten 內。
+    notifyWritten();
     throw error;
   }
 }

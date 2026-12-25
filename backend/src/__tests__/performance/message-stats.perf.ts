@@ -77,8 +77,10 @@ if (!shouldRunPerfTests) {
     it("should complete Message Stats Query within threshold", async () => {
       const viewer = await prisma.viewer.findFirst();
       if (!viewer) {
-        console.warn("No viewer found, skipping performance test");
-        return; // Skip if no data
+        // VY（PERF-4）：手動啟用 perf 測試卻沒資料時要失敗，不要假綠。
+        // 確定性的防線（EXPLAIN/查詢次數）已進一般測試與 CI，這支計時
+        // 型維持手動跑（test:perf），不進 CI 避免 flaky。
+        throw new Error("RUN_PERF_TESTS=true 但資料庫沒有 viewer，無法量測");
       }
 
       const stat = await prisma.viewerChannelMessageDailyAgg.findFirst({
@@ -86,8 +88,7 @@ if (!shouldRunPerfTests) {
       });
 
       if (!stat) {
-        console.warn("No stats found, skipping performance test");
-        return; // Skip if no data
+        throw new Error("RUN_PERF_TESTS=true 但沒有 daily agg 資料，無法量測");
       }
 
       const endDate = new Date();
@@ -146,8 +147,7 @@ if (!shouldRunPerfTests) {
     it("should complete Aggregation Query within threshold", async () => {
       const viewer = await prisma.viewer.findFirst();
       if (!viewer) {
-        console.warn("No viewer found, skipping aggregation test");
-        return;
+        throw new Error("RUN_PERF_TESTS=true 但資料庫沒有 viewer，無法量測");
       }
 
       const result = await measurePerformance(
@@ -176,8 +176,7 @@ if (!shouldRunPerfTests) {
     it("should complete Batch Read within threshold", async () => {
       const viewer = await prisma.viewer.findFirst();
       if (!viewer) {
-        console.warn("No viewer found, skipping batch read test");
-        return;
+        throw new Error("RUN_PERF_TESTS=true 但資料庫沒有 viewer，無法量測");
       }
 
       const result = await measurePerformance(
