@@ -455,8 +455,8 @@ describe("health.routes", () => {
         (j: { jobName: string }) => j.jobName === "channel-stats-sync"
       );
       expect(unknown.lastOutcome).toBe("unknown");
-      // WV：13 個 job 全列出，每日 job 未跑過顯示 unknown
-      expect(res.body.components.jobs.runs).toHaveLength(13);
+      // WV/ZF：14 個 job 全列出，每日 job 未跑過顯示 unknown
+      expect(res.body.components.jobs.runs).toHaveLength(14);
       const daily = res.body.components.jobs.runs.find(
         (j: { jobName: string }) => j.jobName === "data-retention"
       );

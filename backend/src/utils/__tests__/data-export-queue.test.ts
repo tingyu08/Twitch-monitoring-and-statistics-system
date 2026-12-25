@@ -42,9 +42,10 @@ describe("data-export-queue", () => {
         queued: 1,
         processing: 0,
         total: 1,
+        oldestActiveMs: 0,
       });
       await expect(dataExportQueue.getDiagnostics()).resolves.toEqual({
-        status: { queued: 1, processing: 0, total: 1 },
+        status: { queued: 1, processing: 0, total: 1, oldestActiveMs: 0 },
         failedJobs: [],
       });
       await expect(dataExportQueue.shutdown()).resolves.toBeUndefined();
@@ -92,6 +93,7 @@ describe("data-export-queue", () => {
     const mockQueueGetJobs = jest.fn();
     const mockQueueClose = jest.fn().mockResolvedValue(undefined);
     const mockQueueOn = jest.fn();
+    const mockQueueWaitUntilReady = jest.fn().mockResolvedValue(undefined);
     const mockWorkerOn = jest.fn();
     const mockWorkerClose = jest.fn().mockResolvedValue(undefined);
     const mockQueueCtor = jest.fn();
@@ -108,6 +110,7 @@ describe("data-export-queue", () => {
           getJobs = mockQueueGetJobs;
           close = mockQueueClose;
           on = mockQueueOn;
+          waitUntilReady = mockQueueWaitUntilReady;
 
           constructor(...args: unknown[]) {
             mockQueueCtor(...args);
@@ -135,6 +138,7 @@ describe("data-export-queue", () => {
       mockQueueGetJobs.mockReset();
       mockQueueClose.mockReset().mockResolvedValue(undefined);
       mockQueueOn.mockReset();
+      mockQueueWaitUntilReady.mockReset().mockResolvedValue(undefined);
       mockWorkerOn.mockReset();
       mockWorkerClose.mockReset().mockResolvedValue(undefined);
       mockQueueCtor.mockReset();
@@ -370,12 +374,15 @@ describe("data-export-queue", () => {
       });
       mockQueueGetJobs
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
+        // ZF：active>0 時查 active 年齡（getStatus 兩次各一筆）
+        .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
           { processedOn: null, finishedOn: null },
         ])
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
+        .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
@@ -405,6 +412,7 @@ describe("data-export-queue", () => {
         total: 10,
         failed: 1,
         oldestWaitingMs: 4000,
+        oldestActiveMs: 6000,
         avgCompletedMs: 700,
         p95CompletedMs: 900,
         failedRatioPercent: 20,
@@ -478,6 +486,7 @@ describe("data-export-queue", () => {
         total: 0,
         failed: 0,
         oldestWaitingMs: 0,
+        oldestActiveMs: 0,
         avgCompletedMs: 0,
         p95CompletedMs: 0,
         failedRatioPercent: 0,

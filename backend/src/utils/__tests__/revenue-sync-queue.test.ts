@@ -51,6 +51,7 @@ describe("revenue-sync-queue", () => {
         total: 3,
         overflowPersisted: 0,
         overflowRecovered: 0,
+        oldestActiveMs: 0,
       });
       await expect(revenueSyncQueue.getDiagnostics()).resolves.toEqual({
         status: {
@@ -59,6 +60,7 @@ describe("revenue-sync-queue", () => {
           total: 3,
           overflowPersisted: 0,
           overflowRecovered: 0,
+          oldestActiveMs: 0,
         },
         failedJobs: [],
       });
@@ -82,6 +84,35 @@ describe("revenue-sync-queue", () => {
       await expect(adapter.add({ streamerId: "s-default" })).resolves.toBe("rev-job-id");
       await expect(adapter.add({ streamerId: "s-direct" }, 2)).resolves.toBe("rev-job-id");
     });
+
+    // ZF：memory 模式也要有 active 年齡（waiting 年齡此模式不存在，
+    // 卡住的 slot 靠 oldestActiveMs 才看得見）
+    it("tracks oldestActiveMs while processor is running (ZF)", async () => {
+      jest.useFakeTimers();
+      try {
+        const mod = await import("../revenue-sync-queue");
+        const adapter = new mod.__revenueSyncQueueTestables.MemoryRevenueSyncQueueAdapter();
+        let release!: () => void;
+        adapter.process(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+            })
+        );
+        const wrapped = mockRevProcess.mock.calls[mockRevProcess.mock.calls.length - 1][0] as (
+          data: unknown,
+          ctx: { retries: number; maxRetries: number }
+        ) => Promise<void>;
+        const running = wrapped({ streamerId: "s-hang" }, { retries: 0, maxRetries: 7 });
+        await jest.advanceTimersByTimeAsync(90_000);
+        await expect(adapter.getStatus()).resolves.toMatchObject({ oldestActiveMs: 90_000 });
+        release();
+        await running;
+        await expect(adapter.getStatus()).resolves.toMatchObject({ oldestActiveMs: 0 });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe("bullmq adapter", () => {
@@ -90,6 +121,7 @@ describe("revenue-sync-queue", () => {
     const mockQueueGetJobs = jest.fn();
     const mockQueueClose = jest.fn().mockResolvedValue(undefined);
     const mockQueueOn = jest.fn();
+    const mockQueueWaitUntilReady = jest.fn().mockResolvedValue(undefined);
     const mockWorkerOn = jest.fn();
     const mockWorkerClose = jest.fn().mockResolvedValue(undefined);
     const mockQueueCtor = jest.fn();
@@ -106,6 +138,7 @@ describe("revenue-sync-queue", () => {
           getJobs = mockQueueGetJobs;
           close = mockQueueClose;
           on = mockQueueOn;
+          waitUntilReady = mockQueueWaitUntilReady;
 
           constructor(...args: unknown[]) {
             mockQueueCtor(...args);
@@ -134,6 +167,7 @@ describe("revenue-sync-queue", () => {
       mockQueueGetJobs.mockReset();
       mockQueueClose.mockReset().mockResolvedValue(undefined);
       mockQueueOn.mockReset();
+      mockQueueWaitUntilReady.mockReset().mockResolvedValue(undefined);
       mockWorkerOn.mockReset();
       mockWorkerClose.mockReset().mockResolvedValue(undefined);
       mockQueueCtor.mockReset();
@@ -200,6 +234,67 @@ describe("revenue-sync-queue", () => {
         },
         concurrency: 2,
       });
+    });
+
+    // ZF：commandTimeout 只設 producer（Queue）連線，Worker 不可
+    // 繼承（blocking 命令最長 block 10 秒會被誤殺）。toEqual 會
+    // 忽略 undefined，直接斷言 key 不存在。
+    it("sets commandTimeout only on producer connection, not worker (ZF)", async () => {
+      const { revenueSyncQueue } = await setupBullModule();
+      revenueSyncQueue.process(jest.fn());
+
+      const queueOpts = mockQueueCtor.mock.calls[0]?.[1] as {
+        connection: Record<string, unknown>;
+      };
+      expect(queueOpts.connection.commandTimeout).toBe(5000);
+      const workerOpts = mockWorkerCtor.mock.calls[0]?.[2] as {
+        connection: Record<string, unknown>;
+      };
+      expect("commandTimeout" in workerOpts.connection).toBe(false);
+    });
+
+    // ZF：stalled 事件記 warn（jobId 只記 hash，不帶 streamerId 明文）
+    it("logs stalled jobs with hashed id (ZF)", async () => {
+      const { logger } = jest.requireMock("../logger") as {
+        logger: { warn: jest.Mock };
+      };
+      const { revenueSyncQueue } = await setupBullModule();
+      revenueSyncQueue.process(jest.fn());
+
+      const stalled = mockWorkerOn.mock.calls.find((call) => call[0] === "stalled")?.[1] as
+        ((jobId: string) => void) | undefined;
+      expect(stalled).toEqual(expect.any(Function));
+      stalled?.("revenue:streamer-secret:2026-12-25T00");
+      expect(logger.warn).toHaveBeenCalledWith(
+        "RevenueQueue",
+        expect.stringContaining("Job stalled")
+      );
+      const message = String(logger.warn.mock.calls[0]?.[1]);
+      expect(message).not.toContain("streamer-secret");
+    });
+
+    // ZF：Redis 從啟動就連不上時 BullMQ 先等 ready 才送指令，
+    // commandTimeout 救不了；ready 閘門逾時要 throw 不可無限等
+    it("times out add/getStatus when queue connection never becomes ready (ZF)", async () => {
+      jest.useFakeTimers();
+      try {
+        mockQueueWaitUntilReady.mockImplementation(() => new Promise(() => {}));
+        const { revenueSyncQueue } = await setupBullModule();
+
+        const statusPending = revenueSyncQueue.getStatus();
+        const statusAssertion = expect(statusPending).rejects.toThrow("not ready within 5000ms");
+        await jest.advanceTimersByTimeAsync(5_000);
+        await statusAssertion;
+        expect(mockQueueGetJobCounts).not.toHaveBeenCalled();
+
+        const addPending = revenueSyncQueue.add({ streamerId: "s1" });
+        const addAssertion = expect(addPending).rejects.toThrow("not ready within 5000ms");
+        await jest.advanceTimersByTimeAsync(5_000);
+        await addAssertion;
+        expect(mockQueueAdd).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("passes BullMQ worker job data into the processor", async () => {
@@ -357,12 +452,15 @@ describe("revenue-sync-queue", () => {
       });
       mockQueueGetJobs
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
+        // ZF：active>0 時查 active 年齡（getStatus 兩次各一筆）
+        .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
           { processedOn: null, finishedOn: null },
         ])
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
+        .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },
           { processedOn: 2_000, finishedOn: 2_900 },
@@ -394,6 +492,7 @@ describe("revenue-sync-queue", () => {
         overflowRecovered: 0,
         failed: 1,
         oldestWaitingMs: 4000,
+        oldestActiveMs: 6000,
         avgCompletedMs: 700,
         p95CompletedMs: 900,
         failedRatioPercent: 20,
@@ -469,6 +568,7 @@ describe("revenue-sync-queue", () => {
         overflowRecovered: 0,
         failed: 0,
         oldestWaitingMs: 0,
+        oldestActiveMs: 0,
         avgCompletedMs: 0,
         p95CompletedMs: 0,
         failedRatioPercent: 0,

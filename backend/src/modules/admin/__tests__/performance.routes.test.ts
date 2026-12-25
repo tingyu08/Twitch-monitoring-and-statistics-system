@@ -142,6 +142,29 @@ describe("performance.routes", () => {
       expect(performanceLogger.warn).toHaveBeenCalled();
     });
 
+    // ZF：active 年齡告警（processor 卡住但無人排隊時 waiting 不響）
+    it("pushes alert when revenue queue oldestActiveMs > 180s (ZF)", async () => {
+      (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
+        oldestWaitingMs: 0,
+        oldestActiveMs: 200000,
+        failedRatioPercent: 0,
+      });
+      const res = await request(app).get("/api/admin/performance/stats");
+      expect(res.status).toBe(200);
+      expect(res.body.data.alerts).toContain("Revenue queue active oldest > 180s");
+    });
+
+    it("pushes alert when export queue oldestActiveMs > 1800s (ZF)", async () => {
+      (dataExportQueue.getStatus as jest.Mock).mockResolvedValue({
+        oldestWaitingMs: 0,
+        oldestActiveMs: 1900000,
+        failedRatioPercent: 0,
+      });
+      const res = await request(app).get("/api/admin/performance/stats");
+      expect(res.status).toBe(200);
+      expect(res.body.data.alerts).toContain("Export queue active oldest > 1800s");
+    });
+
     it("pushes alert when revenue failedRatioPercent > 5%", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
         oldestWaitingMs: 0,

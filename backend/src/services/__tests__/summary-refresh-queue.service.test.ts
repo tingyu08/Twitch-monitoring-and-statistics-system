@@ -259,3 +259,122 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
     await q.flushPendingFollowSyncMaintenance();
   });
 });
+
+// ZF：flush 卡住可見性——無進展看門狗記 JOB_STUCK failure 到
+// job-status（health degraded），完成後 record 覆寫；計數語意
+// failed 只算達上限放棄者、放回重試者 partial。job-status 必須
+// 與 queue 同在 isolate registry 內 import，才是同一實例。
+describe("summary-refresh-queue 無進展看門狗 (ZF)", () => {
+  type JobStatusModule = typeof import("../../utils/job-status");
+
+  async function loadFresh(): Promise<{ q: QueueModule; js: JobStatusModule }> {
+    let q: QueueModule | undefined;
+    let js: JobStatusModule | undefined;
+    await jest.isolateModulesAsync(async () => {
+      q = await import("../summary-refresh-queue.service");
+      js = await import("../../utils/job-status");
+    });
+    return { q: q as QueueModule, js: js as JobStatusModule };
+  }
+
+  const entryOf = (js: JobStatusModule) =>
+    js.getJobStatusSnapshot().find((j) => j.jobName === "summary-refresh");
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("viewer 卡住 5 分鐘無進展記 JOB_STUCK failure，完成後覆寫為 success", async () => {
+    jest.useFakeTimers();
+    try {
+      const { q, js } = await loadFresh();
+      let release!: () => void;
+      q.registerSummaryRefreshHandlers({
+        refreshSummary: jest.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+            })
+        ),
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      q.queueViewerSummaryRefresh("v-hang");
+      const flushing = q.__followSyncMaintenanceTestables.flushPendingSummaryRefreshes();
+      await jest.advanceTimersByTimeAsync(0);
+
+      await jest.advanceTimersByTimeAsync(5 * 60 * 1000 - 1);
+      expect(entryOf(js)?.lastOutcome).toBe("unknown");
+      await jest.advanceTimersByTimeAsync(1);
+      expect(entryOf(js)?.lastOutcome).toBe("failure");
+      expect(entryOf(js)?.lastError?.code).toBe("JOB_STUCK");
+
+      release();
+      await flushing;
+      expect(entryOf(js)?.lastOutcome).toBe("success");
+      expect(entryOf(js)?.lastSucceeded).toBe(1);
+      expect(entryOf(js)?.lastError).toBeNull();
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("長 flush 持續有 viewer 完成不誤報（進展重置看門狗）", async () => {
+    jest.useFakeTimers();
+    try {
+      const { q, js } = await loadFresh();
+      const releases = new Map<string, () => void>();
+      q.registerSummaryRefreshHandlers({
+        refreshSummary: jest.fn(
+          (viewerId: string) =>
+            new Promise<void>((resolve) => {
+              releases.set(viewerId, resolve);
+            })
+        ),
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      q.queueViewerSummaryRefresh("v1");
+      q.queueViewerSummaryRefresh("v2");
+      const flushing = q.__followSyncMaintenanceTestables.flushPendingSummaryRefreshes();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // 4 分鐘完成 v1（進展），再 4 分鐘（總 8 分、距進展 4 分）不誤報
+      await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+      releases.get("v1")?.();
+      await jest.advanceTimersByTimeAsync(0);
+      await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+      expect(entryOf(js)?.lastOutcome).toBe("unknown");
+
+      // 距最後進展滿 5 分鐘才判卡住
+      await jest.advanceTimersByTimeAsync(60 * 1000);
+      expect(entryOf(js)?.lastOutcome).toBe("failure");
+      expect(entryOf(js)?.lastError?.code).toBe("JOB_STUCK");
+
+      releases.get("v2")?.();
+      await flushing;
+      expect(entryOf(js)?.lastOutcome).toBe("success");
+      expect(entryOf(js)?.lastSucceeded).toBe(2);
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("重試輪記 partial 不降 failure，達上限放棄才記 failure", async () => {
+    const { q, js } = await loadFresh();
+    q.registerSummaryRefreshHandlers({
+      refreshSummary: jest.fn().mockRejectedValue(new Error("db down")),
+      refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+    });
+    q.queueViewerSummaryRefresh("v-fail");
+    const flush = () => q.__followSyncMaintenanceTestables.flushPendingSummaryRefreshes();
+
+    await flush();
+    expect(entryOf(js)?.lastOutcome).toBe("partial");
+    expect(entryOf(js)?.lastFailed).toBe(0);
+    await flush();
+    expect(entryOf(js)?.lastOutcome).toBe("partial");
+    await flush();
+    expect(entryOf(js)?.lastOutcome).toBe("failure");
+    expect(entryOf(js)?.lastFailed).toBe(1);
+    await q.flushPendingFollowSyncMaintenance();
+  });
+});

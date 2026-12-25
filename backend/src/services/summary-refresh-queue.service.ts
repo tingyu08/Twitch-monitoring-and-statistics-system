@@ -15,6 +15,7 @@
 
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import path from "path";
+import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { cacheManager } from "../utils/cache-manager";
@@ -62,6 +63,28 @@ const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 
 // 單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
 const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
+
+// ZF：flush 無進展看門狗。任一 viewer await 永不返回時 batch 的
+// Promise.all 永不完成、isSummaryRefreshFlushing 永不清除、pending
+// 只增不減且無 log/health 訊號。合法 flush 時長隨 pending 數線性
+// 增長（大 flush 是常態），固定總時長或依人數縮放都會誤報或太晚
+// 響；改判「連續無任何 viewer 完成」：單一 viewer 有界最壞約
+// 85 秒（取連線+等鎖 20 秒+tx maxWait 6 秒/timeout 15 秒+兩次
+// invalidateTag），5 分鐘約 3.5 倍。每位 viewer 結束（成功或失敗）
+// 重新 arm；不釋放守衛、不包 per-viewer 逾時（寫入 race+被放棄
+// 查詢占連線池，YY 先例），卡住靠 health degraded 讓人重啟。
+// ensureMaintenanceStateLoaded（flush 入口、守衛取得前）與
+// schedule 路徑的 void persist 不在此涵蓋範圍（殘餘）。
+const SUMMARY_REFRESH_NO_PROGRESS_MS = 5 * 60 * 1000;
+
+interface SummaryFlushCounts {
+  succeeded: number;
+  /** 達嘗試上限放棄者（才算 failed）。 */
+  abandoned: number;
+  /** 失敗放回 pending 等重試者（incomplete，不算 failed）。 */
+  retried: number;
+  lastError?: unknown;
+}
 
 const pendingSummaryRefreshViewerIds = new Set<string>();
 // 已從 pending 取出、正在刷新的 viewer。持久化時與 pending
@@ -267,9 +290,53 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   }
 
   isSummaryRefreshFlushing = true;
+  // ZF：看門狗在取得守衛且通過空佇列/handler 檢查後才 arm，
+  // 維持「有 arm 就一定有 record」；flush 結尾 persist 仍在
+  // 守衛內，一併涵蓋。每位 viewer 完成時 noteProgress 重新 arm。
+  const counts: SummaryFlushCounts = { succeeded: 0, abandoned: 0, retried: 0 };
+  let flushFinished = false;
+  const armWatchdog = (): (() => void) =>
+    armJobStuckWatchdog(
+      "summary-refresh",
+      SUMMARY_REFRESH_NO_PROGRESS_MS,
+      () =>
+        `pending=${pendingSummaryRefreshViewerIds.size} ` +
+        `inFlight=${inFlightSummaryRefreshViewerIds.size} ` +
+        `succeeded=${counts.succeeded} abandoned=${counts.abandoned} retried=${counts.retried}`
+    );
+  let disarmWatchdog = armWatchdog();
+  const noteProgress = (): void => {
+    if (flushFinished) {
+      return;
+    }
+    disarmWatchdog();
+    disarmWatchdog = armWatchdog();
+  };
   try {
-    await runSummaryRefreshFlush();
+    await runSummaryRefreshFlush(noteProgress, counts);
+    // ZF：計數語意——failed 只算達上限放棄者；放回重試者以
+    // incomplete 記 partial（單人 flush 第一次失敗若算 failed，
+    // succeeded=0 會立刻 failure 降 health）。整輪全放棄才
+    // failure，此時至少已連續失敗 SUMMARY_REFRESH_MAX_ATTEMPTS 次。
+    recordJobRun("summary-refresh", {
+      succeeded: counts.succeeded,
+      failed: counts.abandoned,
+      incomplete: counts.retried > 0,
+      error: counts.lastError,
+    });
+  } catch (error) {
+    // flush 本體拋錯（如 importPLimit）也要 record，否則舊的
+    // JOB_STUCK 殘留、或卡住被誤認已恢復。記錄後照舊往外拋。
+    recordJobRun("summary-refresh", {
+      succeeded: counts.succeeded,
+      failed: counts.abandoned + 1,
+      incomplete: counts.retried > 0,
+      error,
+    });
+    throw error;
   } finally {
+    flushFinished = true;
+    disarmWatchdog();
     isSummaryRefreshFlushing = false;
   }
 
@@ -280,7 +347,10 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   }
 }
 
-async function runSummaryRefreshFlush(): Promise<void> {
+async function runSummaryRefreshFlush(
+  noteProgress: () => void,
+  counts: SummaryFlushCounts
+): Promise<void> {
   // WI：flush 入口已守衛 handler 存在，這裡取本地參照避免 non-null assertion
   const refreshSummary = handlers?.refreshSummary;
   if (!refreshSummary) {
@@ -304,6 +374,7 @@ async function runSummaryRefreshFlush(): Promise<void> {
           try {
             await refreshSummary(viewerId);
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
+            counts.succeeded += 1;
             summaryRefreshFailureCounts.delete(viewerId);
             // 先 delete 再 set 更新插入序，上限淘汰不刪剛完成的項目
             completedSummaryViewerAt.delete(viewerId);
@@ -330,7 +401,9 @@ async function runSummaryRefreshFlush(): Promise<void> {
             // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
             // viewerId 以 hashLogId 短 hash 記錄，不留明文。
             const attempts = (summaryRefreshFailureCounts.get(viewerId) ?? 0) + 1;
+            counts.lastError = error;
             if (attempts < SUMMARY_REFRESH_MAX_ATTEMPTS) {
+              counts.retried += 1;
               summaryRefreshFailureCounts.set(viewerId, attempts);
               pendingSummaryRefreshViewerIds.add(viewerId);
               logger.warn(
@@ -339,6 +412,7 @@ async function runSummaryRefreshFlush(): Promise<void> {
                 error
               );
             } else {
+              counts.abandoned += 1;
               summaryRefreshFailureCounts.delete(viewerId);
               completedSummaryViewerAt.set(viewerId, Date.now());
               completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
@@ -358,6 +432,8 @@ async function runSummaryRefreshFlush(): Promise<void> {
             }
           } finally {
             inFlightSummaryRefreshViewerIds.delete(viewerId);
+            // ZF：成功或失敗都算進展，重置無進展看門狗
+            noteProgress();
           }
         })
       )

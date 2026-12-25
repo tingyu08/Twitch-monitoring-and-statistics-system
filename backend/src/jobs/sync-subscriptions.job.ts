@@ -22,6 +22,15 @@ import { AccountType, TokenStatus } from "../types/db-values";
 
 // 每個實況主的超時時間（毫秒）- 60 秒
 const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
+// ZF：sync 後的清快取+prewarm 總逾時。內層 DB 查詢各有 20 秒
+// withQueryTimeout、Redis 指令各有 2 秒 commandTimeout，正常最壞
+// 約 40-60 秒；但 pending fill 合併、agg refresh 鎖鏈等未預期 await
+// 永不返回時，concurrency 2 的 slot 會被永久占住、waiting 只增不減。
+// 後段是 best-effort（prewarm allSettled、deleteRevenueCache 內部
+// catch），逾時吞掉不 throw——不觸發 BullMQ 整 job 重試重做已寫入
+// 的快照；被放棄的序列仍在背景依序 delete→prewarm。
+const CACHE_PREWARM_TIMEOUT_MS = 60 * 1000;
+const CACHE_PREWARM_TIMEOUT_MESSAGE = "REVENUE_CACHE_PREWARM_TIMEOUT";
 
 /**
  * revenue-sync 佇列處理器。註冊集中在 workers.ts 的 startWorkers()，
@@ -49,9 +58,28 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
   }
 
   // cron sync 後先清舊快取再 prewarm，否則使用者看到
-  // 的是 sync 前的舊數字直到 TTL 到期。
-  await cacheManager.deleteRevenueCache(streamerId);
-  await revenueService.prewarmRevenueCache(streamerId);
+  // 的是 sync 前的舊數字直到 TTL 到期。ZF：整段序列包總逾時，
+  // 只吞自己的逾時（專屬 message 比對，內層 TimeoutError 同型別
+  // 不可 instanceof 判斷），其他錯誤照舊往外拋走佇列重試。
+  try {
+    await withTimeout(
+      (async () => {
+        await cacheManager.deleteRevenueCache(streamerId);
+        await revenueService.prewarmRevenueCache(streamerId);
+      })(),
+      CACHE_PREWARM_TIMEOUT_MS,
+      CACHE_PREWARM_TIMEOUT_MESSAGE
+    );
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== CACHE_PREWARM_TIMEOUT_MESSAGE) {
+      throw error;
+    }
+    logger.warn(
+      "Jobs",
+      `revenue 清快取/prewarm 超過 ${CACHE_PREWARM_TIMEOUT_MS}ms 未完成，` +
+        `先釋放佇列 slot（背景仍繼續）: streamer=${hashLogId(streamerId)}`
+    );
+  }
 
   logger.debug("Jobs", `已同步 ${streamerId} 的訂閱快照`);
 }
@@ -69,9 +97,10 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
 const SYNC_SUBSCRIPTIONS_CRON = process.env.SYNC_SUBSCRIPTIONS_CRON || "20 0 * * *";
 const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
-// YY：卡住看門狗。本 job 無重入守衛，入列迴圈卡住（佇列連線
-// 無 commandTimeout 保證）時不 record、不排補跑，當天快照
-// 靜默遺失。20 分鐘遠高於合法入列時間；不可取 30 分鐘——
+// YY：卡住看門狗。本 job 無重入守衛，入列迴圈卡住時不
+// record、不排補跑，當天快照靜默遺失。ZF 後 producer 已有
+// commandTimeout 與 ready 閘門各 5 秒，單台入列有界；台數多時
+// 序列逾時仍可累加。20 分鐘遠高於合法入列時間；不可取 30 分鐘——
 // 與補跑排程同值會混淆判讀。看門狗只記 failure，補跑仍靠
 // 本輪結束走 catch/錯誤路徑排程（卡死不結束仍需人工重啟）。
 const JOB_STUCK_MS = 20 * 60 * 1000;

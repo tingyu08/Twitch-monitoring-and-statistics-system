@@ -46,6 +46,17 @@ router.get("/stats", (_req: Request, res: Response) => {
         if ((exportQueue.oldestWaitingMs || 0) > 300000) {
           alerts.push("Export queue waiting oldest > 300s");
         }
+        // ZF：active 年齡告警。revenue 單 job 上限約 120 秒
+        // （sync 60 + 清快取/prewarm 60），180 秒=1.5 倍；超過
+        // 代表完成回寫卡住或 worker 連線半死，不是 prewarm 慢。
+        // export concurrency 1 且無總逾時，正常幾分鐘完成、
+        // 2 小時才回收，30 分鐘先告警（無人排隊時 waiting 不響）。
+        if ((revenueQueue.oldestActiveMs || 0) > 180000) {
+          alerts.push("Revenue queue active oldest > 180s");
+        }
+        if ((exportQueue.oldestActiveMs || 0) > 1800000) {
+          alerts.push("Export queue active oldest > 1800s");
+        }
         if ((revenueQueue.failedRatioPercent || 0) > 5) {
           alerts.push("Revenue queue failed ratio > 5%");
         }

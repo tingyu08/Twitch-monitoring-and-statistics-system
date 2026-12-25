@@ -60,6 +60,8 @@ export const JOB_STATUS_EXPECTED_NAMES = [
   "cleanup-extension-heartbeat-dedup",
   "data-retention",
   "stream-status",
+  // ZF：summary-refresh 自製佇列（非 cron），flush 卡住無其他可見性
+  "summary-refresh",
   "sync-subscriptions",
   "sync-user-follows",
   "sync-videos",

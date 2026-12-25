@@ -240,4 +240,51 @@ describe("sync-subscriptions resilience", () => {
       jest.useRealTimers();
     }
   });
+
+  // ZF：清快取卡住不可永久占住佇列 slot；逾時吞掉不 throw，
+  // 不觸發整 job 重試重做已寫入快照
+  it("releases slot when deleteRevenueCache hangs past post-sync timeout (ZF)", async () => {
+    jest.useFakeTimers();
+    try {
+      (cacheManager.deleteRevenueCache as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>(() => {})
+      );
+      const pending = queueProcessor({ streamerId: "s-hang-delete" });
+      const assertion = expect(pending).resolves.toBeUndefined();
+      await jest.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      expect(revenueService.prewarmRevenueCache).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Jobs",
+        expect.stringContaining("清快取/prewarm 超過")
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ZF：prewarm 卡住同理（best-effort 段總逾時）
+  it("releases slot when prewarmRevenueCache hangs past post-sync timeout (ZF)", async () => {
+    jest.useFakeTimers();
+    try {
+      (revenueService.prewarmRevenueCache as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>(() => {})
+      );
+      const pending = queueProcessor({ streamerId: "s-hang-prewarm" });
+      const assertion = expect(pending).resolves.toBeUndefined();
+      await jest.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      expect(cacheManager.deleteRevenueCache).toHaveBeenCalledWith("s-hang-prewarm");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ZF：後段非逾時錯誤照舊往外拋走佇列重試（只吞自己的逾時）
+  it("rethrows non-timeout post-sync errors (ZF)", async () => {
+    (cacheManager.deleteRevenueCache as jest.Mock).mockRejectedValueOnce(
+      new Error("cache exploded")
+    );
+    await expect(queueProcessor({ streamerId: "s-err" })).rejects.toThrow("cache exploded");
+  });
 });

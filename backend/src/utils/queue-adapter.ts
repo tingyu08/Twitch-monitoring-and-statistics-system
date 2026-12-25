@@ -1,10 +1,28 @@
 import { Queue, UnrecoverableError, Worker, type JobsOptions } from "bullmq";
 import type { RedisOptions } from "ioredis";
 import { createThrottledBullMQErrorHandler } from "./bullmq-error-logger";
+import { hashLogId } from "./log-hash";
 import { logger } from "./logger";
 import { MemoryQueue } from "./memory-queue";
 import { isNonRetryableError } from "./non-retryable-error";
 import { getBullMQConnectionOptions } from "./redis-client";
+import { withTimeout } from "./timeout.utils";
+
+// ZF：producer（Queue）連線指令逾時。主快取 client 是 2 秒；
+// 入列路徑序列跑 getJobCounts+add，前端預設 15 秒中止，
+// 5 秒使最壞約 10 秒仍回得了錯誤；cron 序列入列每台失敗
+// 耗一次逾時，5 秒約 240 台才撞 sync-subscriptions 20 分看門狗。
+// 只設在 Queue 建構子：Worker 展開的是原始 connection，
+// 不繼承——blocking BZPOPMIN 最長 block 10 秒，commandTimeout
+// 會誤殺；Worker 非阻塞連線完成回寫逾時結果不明、可能觸發
+// 重跑改重試語意，同樣不設，靠 oldestActiveMs 告警覆蓋。
+const PRODUCER_COMMAND_TIMEOUT_MS = 5000;
+// ZF：Redis 從啟動就連不上時，BullMQ 先等 ready 才送指令，
+// commandTimeout 與 enableOfflineQueue:false 都救不了（實測
+// getJobCounts 無限等）。add/getStatus 前先等 ready 並設上限；
+// 連上後 waitUntilReady 立即 resolve，閘門逾時不毒化連線，
+// Redis 恢復後下一次呼叫照常。
+const READY_GATE_TIMEOUT_MS = 5000;
 
 /**
  * 佇列 processor 的嘗試資訊：只有最後一次失敗才該把工作標成 failed
@@ -24,6 +42,13 @@ export interface QueueStatus {
   overflowRecovered?: number;
   failed?: number;
   oldestWaitingMs?: number;
+  /**
+   * ZF：最久 active job 已執行毫秒（無 active 為 0）。processor
+   * 卡住但 process 活著時 BullMQ lock 持續續約、stalled 偵測
+   * 抓不到，waiting 年齡在無人排隊時也不告警——active 年齡是
+   * 這種卡住唯一可見訊號。
+   */
+  oldestActiveMs?: number;
   avgCompletedMs?: number;
   p95CompletedMs?: number;
   failedRatioPercent?: number;
@@ -93,6 +118,11 @@ export function percentile(values: number[], ratio: number): number {
 
 export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
   private readonly queue: MemoryQueue<T>;
+  // ZF：進行中 processor 的開始時間（oldestActiveMs 用）。
+  // MemoryQueue 本身不暴露 active 年齡，adapter 包一層追蹤，
+  // 不必動 memory-queue.ts。waiting 年齡此模式仍無（殘餘）。
+  private readonly activeStartedAt = new Map<number, number>();
+  private activeSeq = 0;
 
   constructor(private readonly config: QueueAdapterConfig<T>) {
     this.queue = new MemoryQueue<T>({
@@ -105,9 +135,15 @@ export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
 
   process(processor: QueueProcessor<T>): void {
     // 記憶體佇列以 retries/maxRetries 判斷最後一次嘗試。
-    this.queue.process((data, { retries, maxRetries }) =>
-      processor(data, { isFinalAttempt: retries >= maxRetries })
-    );
+    this.queue.process(async (data, { retries, maxRetries }) => {
+      const token = ++this.activeSeq;
+      this.activeStartedAt.set(token, Date.now());
+      try {
+        await processor(data, { isFinalAttempt: retries >= maxRetries });
+      } finally {
+        this.activeStartedAt.delete(token);
+      }
+    });
   }
 
   async add(data: T, priority: number = 0): Promise<string | null> {
@@ -116,13 +152,18 @@ export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
 
   async getStatus(): Promise<QueueStatus> {
     const status = this.queue.getStatus();
+    const oldestActiveMs =
+      this.activeStartedAt.size > 0
+        ? Math.max(0, Date.now() - Math.min(...this.activeStartedAt.values()))
+        : 0;
     if (this.config.includeOverflowCounters) {
-      return status;
+      return { ...status, oldestActiveMs };
     }
     return {
       queued: status.queued,
       processing: status.processing,
       total: status.total,
+      oldestActiveMs,
     };
   }
 
@@ -145,7 +186,9 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
     private readonly connection: RedisOptions
   ) {
     this.queue = new Queue<T, unknown, string>(config.queueName, {
-      connection,
+      // ZF：commandTimeout 只加 producer 連線（見檔頭常數註解）；
+      // Worker 展開 this.connection 原始選項，不繼承此值。
+      connection: { ...connection, commandTimeout: PRODUCER_COMMAND_TIMEOUT_MS },
       defaultJobOptions: {
         attempts: config.attempts,
         backoff: { type: "exponential", delay: config.retryDelayMs },
@@ -195,8 +238,33 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
     this.worker.on("failed", (job: { id?: string } | undefined, error: unknown) => {
       logger.error(config.logName, `Job failed: ${job?.id || "unknown"}`, error);
     });
+    // ZF：stalled 只記 warn 不改預設（lockDuration/stalledInterval
+    // 30 秒、maxStalledCount 1）。lock 由獨立 timer 續約，processor
+    // 卡住但 process 活著時不會 stalled；stalled 代表 process 死亡/
+    // event loop 阻塞/Redis 斷線致 lock 過期，job 已被移回 waiting
+    // 或達上限標 failed。部署重啟後出現一次屬正常。jobId 可能含
+    // streamerId（revenue 去重 id），只記 hash。
+    this.worker.on("stalled", (jobId: string) => {
+      logger.warn(
+        config.logName,
+        `Job stalled（lock 過期，已移回 waiting 或標 failed）: job=${hashLogId(jobId)}`
+      );
+    });
     // Worker 未掛 error listener 時 BullMQ 直接 console.error，繞過 logger
     this.worker.on("error", createThrottledBullMQErrorHandler(config.logName, "Worker"));
+  }
+
+  /**
+   * ZF：等 Queue 連線 ready 並設上限（見 READY_GATE_TIMEOUT_MS
+   * 註解）。逾時 throw TimeoutError，呼叫端比照連線錯誤處理；
+   * 指令尚未送出，不會有「逾時但其實已入列」的不確定性。
+   */
+  private async ensureQueueReady(): Promise<void> {
+    await withTimeout(
+      this.queue.waitUntilReady(),
+      READY_GATE_TIMEOUT_MS,
+      `${this.config.logName} queue connection not ready within ${READY_GATE_TIMEOUT_MS}ms`
+    );
   }
 
   async add(data: T, priority: number = 0): Promise<string | null> {
@@ -208,6 +276,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
     };
 
     try {
+      await this.ensureQueueReady();
       const counts = await this.queue.getJobCounts(
         "waiting",
         "delayed",
@@ -245,6 +314,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
   }
 
   async getStatus(): Promise<QueueStatus> {
+    await this.ensureQueueReady();
     const counts = await this.queue.getJobCounts(
       "active",
       "completed",
@@ -270,6 +340,19 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
       waitingJobs.length > 0
         ? Date.now() - Math.min(...waitingJobs.map((job) => job.timestamp || Date.now()))
         : 0;
+
+    // ZF：active 年齡只在有 active 時多查一次（processedOn 為
+    // 本次嘗試開始時間，重試會更新）。涵蓋其他實例的 worker。
+    let oldestActiveMs = 0;
+    if (processing > 0) {
+      const activeJobs = await this.queue.getJobs(["active"], 0, 49, true);
+      const processedOnValues = activeJobs
+        .map((job) => job.processedOn)
+        .filter((v): v is number => typeof v === "number" && v > 0);
+      if (processedOnValues.length > 0) {
+        oldestActiveMs = Math.max(0, Date.now() - Math.min(...processedOnValues));
+      }
+    }
 
     const completedJobs = await this.queue.getJobs(["completed"], 0, 49, true);
     const durations = completedJobs
@@ -300,6 +383,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
         : {}),
       failed: counts.failed || 0,
       oldestWaitingMs,
+      oldestActiveMs,
       avgCompletedMs,
       p95CompletedMs,
       failedRatioPercent,
