@@ -191,7 +191,9 @@ function startConnectionKeepAlive(): void {
   const keepAliveTimeoutMs = readEnv("PRISMA_KEEP_ALIVE_TIMEOUT_MS");
   const intervalMs = Math.max(1, keepAliveMinutes) * 60 * 1000;
 
-  const timer = setInterval(async () => {
+  // XJ：setInterval callback 型別為 void，async 函式直接傳入是
+  // misused-promise；抽具名函式 void 呼叫，內部 try/catch/finally 已全接。
+  const keepAlivePing = async (): Promise<void> => {
     let timeoutTimer: NodeJS.Timeout | null = null;
     try {
       await Promise.race([
@@ -222,6 +224,10 @@ function startConnectionKeepAlive(): void {
         clearTimeout(timeoutTimer);
       }
     }
+  };
+
+  const timer = setInterval(() => {
+    void keepAlivePing();
   }, intervalMs);
 
   if (timer.unref) {
@@ -245,7 +251,10 @@ function registerShutdownHooks(): void {
   };
 
   // 只保留 beforeExit，避免與 server.ts 的 SIGINT/SIGTERM 優雅關閉流程互相競態。
-  process.once("beforeExit", gracefulDisconnect);
+  // XJ：beforeExit handler 型別為 void，gracefulDisconnect 內部已 catch。
+  process.once("beforeExit", () => {
+    void gracefulDisconnect();
+  });
   shutdownHooksRegistered = true;
 }
 

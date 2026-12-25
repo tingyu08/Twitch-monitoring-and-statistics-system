@@ -311,16 +311,18 @@ describe("CacheManager", () => {
   // ========== deleteRevenueCache ==========
 
   describe("deleteRevenueCache", () => {
-    it("should delete all revenue keys for a streamer", () => {
+    it("should delete all revenue keys for a streamer", async () => {
       cache.set("revenue:abc:overview", "v1");
       cache.set("revenue:abc:subs:30d", "v2");
       cache.set("revenue:xyz:overview", "v3");
 
-      cache.deleteRevenueCache("abc");
+      // XJ：本機刪除是同步的，先斷言再 await 完成 Promise。
+      const done = cache.deleteRevenueCache("abc");
 
       expect(cache.get("revenue:abc:overview")).toBeNull();
       expect(cache.get("revenue:abc:subs:30d")).toBeNull();
       expect(cache.get("revenue:xyz:overview")).toBe("v3");
+      await done;
     });
 
     it("RG: does not SCAN Redis by prefix (tag invalidation covers it)", async () => {

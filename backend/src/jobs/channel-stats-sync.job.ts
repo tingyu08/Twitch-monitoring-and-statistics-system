@@ -13,6 +13,7 @@ import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
@@ -106,8 +107,7 @@ export class ChannelStatsSyncJob {
 
   /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
-    this.scheduledTask?.stop();
-    this.scheduledTask?.destroy?.();
+    stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
   }
 

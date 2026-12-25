@@ -221,7 +221,9 @@ export class RevenueController {
       if (err instanceof TimeoutError) {
         // 504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
-          cacheManager.deleteRevenueCache(getStreamerId(req));
+          // XJ：deleteRevenueCache 內部 invalidateTag/prefix 刪除皆已
+          // catch、不會 reject，void 標明不等待（504 不延遲回應）。
+          void cacheManager.deleteRevenueCache(getStreamerId(req));
         } catch {
           // 取不到 streamerId 就跳過
         }

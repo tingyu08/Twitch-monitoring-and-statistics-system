@@ -34,7 +34,7 @@ describe("LazyRateLimitStore Redis failure logging (DJ N2)", () => {
 
   it("falls back to memory and logs one throttled WARN per minute", async () => {
     const store = createRateLimitStore("rl:test:");
-    store.init?.({ windowMs: 60_000 } as Options);
+    store.init({ windowMs: 60_000 } as Options);
 
     for (let i = 1; i <= 10; i++) {
       const res = await store.increment("ip-1");

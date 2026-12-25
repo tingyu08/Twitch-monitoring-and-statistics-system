@@ -143,41 +143,46 @@ export class WebSocketGateway {
   // 不再接受 client 傳來的 viewerId。
   private registerAuthMiddleware(): void {
     if (!this.io) return;
-    this.handshakeStore.init?.({ windowMs: 60_000 } as never);
-    this.io.use(async (socket, next) => {
-      try {
-        const token = socket.handshake.auth?.token;
-        if (typeof token !== "string" || token.length === 0) {
-          return next(new Error("missing socket token"));
-        }
-        const payload = verifySocketToken(token);
-        if (!payload) {
-          return next(new Error("invalid socket token"));
-        }
-        // 同時連線數上限（本實例 viewer 房間大小；多實例時為每實例上限）
-        const connected =
-          this.io?.sockets.adapter.rooms.get(`viewer:${payload.viewerId}`)?.size ?? 0;
-        if (connected >= MAX_SOCKETS_PER_VIEWER) {
-          return next(new Error("too many socket connections"));
-        }
-        // handshake 次數上限，擋連線/斷線循環打 DB（計數在查 DB 前）
-        const { totalHits } = await this.handshakeStore.increment(payload.viewerId);
-        if (totalHits > MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE) {
-          return next(new Error("too many socket handshakes"));
-        }
-        const viewer = await getViewerAuthSnapshotById(payload.viewerId);
-        if (!viewer || payload.tokenVersion !== viewer.tokenVersion) {
-          return next(new Error("socket token invalidated"));
-        }
-        socket.data.viewerId = payload.viewerId;
-        socket.data.tokenVersion = payload.tokenVersion;
-        next();
-      } catch (err) {
-        // DB/快取錯誤原文不回給客戶端，先記 log 再回固定訊息
-        this.warnHandshakeAuthFailed(err);
-        next(new Error("socket auth failed"));
-      }
+    this.handshakeStore.init({ windowMs: 60_000 } as never);
+    // XJ：io.use callback 型別為 void，async 直接傳入是 misused-promise；
+    // 抽 authenticateSocket void 呼叫，內部 try/catch 全接、錯誤走 next。
+    this.io.use((socket, next) => {
+      void this.authenticateSocket(socket, next);
     });
+  }
+
+  private async authenticateSocket(socket: Socket, next: (err?: Error) => void): Promise<void> {
+    try {
+      const token = socket.handshake.auth?.token;
+      if (typeof token !== "string" || token.length === 0) {
+        return next(new Error("missing socket token"));
+      }
+      const payload = verifySocketToken(token);
+      if (!payload) {
+        return next(new Error("invalid socket token"));
+      }
+      // 同時連線數上限（本實例 viewer 房間大小；多實例時為每實例上限）
+      const connected = this.io?.sockets.adapter.rooms.get(`viewer:${payload.viewerId}`)?.size ?? 0;
+      if (connected >= MAX_SOCKETS_PER_VIEWER) {
+        return next(new Error("too many socket connections"));
+      }
+      // handshake 次數上限，擋連線/斷線循環打 DB（計數在查 DB 前）
+      const { totalHits } = await this.handshakeStore.increment(payload.viewerId);
+      if (totalHits > MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE) {
+        return next(new Error("too many socket handshakes"));
+      }
+      const viewer = await getViewerAuthSnapshotById(payload.viewerId);
+      if (!viewer || payload.tokenVersion !== viewer.tokenVersion) {
+        return next(new Error("socket token invalidated"));
+      }
+      socket.data.viewerId = payload.viewerId;
+      socket.data.tokenVersion = payload.tokenVersion;
+      next();
+    } catch (err) {
+      // DB/快取錯誤原文不回給客戶端，先記 log 再回固定訊息
+      this.warnHandshakeAuthFailed(err);
+      next(new Error("socket auth failed"));
+    }
   }
 
   // VR（SEC-7）：engine.io allowRequest，token 驗證前的匿名連線先過
@@ -201,7 +206,7 @@ export class WebSocketGateway {
   };
 
   public initialize(httpServer: HttpServer) {
-    this.handshakeIpStore.init?.({ windowMs: 60_000 } as never);
+    this.handshakeIpStore.init({ windowMs: 60_000 } as never);
     this.io = new Server(httpServer, {
       cors: {
         origin: this.CORS_ORIGIN,
@@ -284,7 +289,9 @@ export class WebSocketGateway {
     // 不再接受 client 傳來的 viewerId。
     const viewerId = socket.data.viewerId as string | undefined;
     if (viewerId) {
-      socket.join(`viewer:${viewerId}`);
+      // XJ：socket.io join/leave 回 Promise（redis adapter 同步加房間、
+      // Promise 僅供 ack），失敗無處可回報，void 標明不等待。
+      void socket.join(`viewer:${viewerId}`);
       // handshake 可能合併到登出前開始的 snapshot fill，
       // 在 disconnectViewerSockets 之後才 join。join 後以不經快取的 DB
       // tokenVersion 再驗一次；登出若在 revalidate 後才發生，socket 已在
@@ -333,7 +340,7 @@ export class WebSocketGateway {
         }
         return;
       }
-      socket.join(`channel:${channelId}`);
+      void socket.join(`channel:${channelId}`);
     });
 
     // P1 Memory: Leave channel room when no longer needed
@@ -341,7 +348,7 @@ export class WebSocketGateway {
       // 與 join-channel 同樣驗證格式。
       const channelId = parseChannelId(payload);
       if (channelId) {
-        socket.leave(`channel:${channelId}`);
+        void socket.leave(`channel:${channelId}`);
       }
     });
 

@@ -33,7 +33,12 @@ export async function createRefreshingAuthProvider(options: RefreshingAuthProvid
     clientSecret: options.clientSecret,
   });
 
-  authProvider.onRefresh(async (_userId: string, newTokenData: TwurpleRefreshCallbackData) => {
+  // XJ：onRefresh 回調型別回傳 void，async 函式內部已 try/catch 吞錯，
+  // 以 void 明示不 await（Twurple 本就不 await 回調）。
+  const handleRefresh = async (
+    _userId: string,
+    newTokenData: TwurpleRefreshCallbackData
+  ): Promise<void> => {
     try {
       // info log 不帶 userId，只記 tokenId
       logger.info(options.logTag, `Token 已刷新 (TokenID: ${options.tokenId})`);
@@ -46,6 +51,9 @@ export async function createRefreshingAuthProvider(options: RefreshingAuthProvid
     } catch (error) {
       logger.error(options.logTag, "刷新後 Token 寫入 DB 失敗", error);
     }
+  };
+  authProvider.onRefresh((_userId, newTokenData) => {
+    void handleRefresh(_userId, newTokenData);
   });
 
   return authProvider;

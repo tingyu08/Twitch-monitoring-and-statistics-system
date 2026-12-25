@@ -601,8 +601,7 @@ describe("WebSocketGateway", () => {
   describe("handshake limits (VH)", () => {
     function setupGateway(rooms = new Map<string, Set<string>>()) {
       const gateway = new WebSocketGateway();
-      let middleware: ((socket: unknown, next: (err?: Error) => void) => Promise<void>) | null =
-        null;
+      let middleware: ((socket: unknown, next: (err?: Error) => void) => void) | null = null;
       (gateway as any).io = {
         use: (fn: typeof middleware) => {
           middleware = fn;
@@ -612,9 +611,10 @@ describe("WebSocketGateway", () => {
       (gateway as any).registerAuthMiddleware();
       const run = async () => {
         const socket = { handshake: { auth: { token: "t" } }, data: {} as Record<string, unknown> };
-        let error: Error | undefined;
-        await middleware!(socket, (err?: Error) => {
-          error = err;
+        // XJ：io.use 現在是 void wrapper（authenticateSocket 內部 async），
+        // 等 next 被呼叫才算完成，不能再 await middleware 本身。
+        const error = await new Promise<Error | undefined>((resolve) => {
+          middleware!(socket, (err?: Error) => resolve(err));
         });
         return { socket, error };
       };

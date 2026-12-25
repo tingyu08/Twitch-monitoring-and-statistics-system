@@ -23,6 +23,7 @@ import { startCleanupExtensionHeartbeatDedupJob } from "./cleanup-extension-hear
 import { startWatchTimeReconciliationJob } from "./watch-time-reconciliation.job";
 import { autoJoinLiveChannelsJob } from "./auto-join-live-channels.job";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
 
 const CHANNEL_STATS_START_RETRY_MS = 5 * 60 * 1000;
@@ -214,8 +215,7 @@ export function stopAllJobs(): void {
   logger.info("Jobs", "正在停止所有定時任務...");
 
   for (const task of scheduledTasks) {
-    task.stop();
-    task.destroy?.();
+    stopCronTask(task);
   }
   scheduledTasks.length = 0;
 

@@ -37,10 +37,23 @@ import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.s
 import { logger } from "../../utils/logger";
 import { WebSocketGateway } from "../websocket.gateway";
 
-type AuthMiddleware = (
-  socket: { handshake: { auth?: Record<string, unknown> }; data: Record<string, unknown> },
-  next: (err?: Error) => void
-) => Promise<void>;
+type AuthSocket = { handshake: { auth?: Record<string, unknown> }; data: Record<string, unknown> };
+// XJ：io.use 現在是 void wrapper（authenticateSocket 內部 async），
+// 完成訊號是 next 被呼叫，不是 middleware 回傳的 Promise。
+type AuthMiddleware = (socket: AuthSocket, next: (err?: Error) => void) => void;
+
+function runMiddleware(
+  middleware: AuthMiddleware,
+  socket: AuthSocket,
+  next: jest.Mock
+): Promise<void> {
+  return new Promise((resolve) => {
+    middleware(socket, (...args: [err?: Error]) => {
+      next(...args);
+      resolve();
+    });
+  });
+}
 
 function setupAuthMiddleware(): AuthMiddleware {
   const io = {
@@ -74,7 +87,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
     (getViewerAuthSnapshotById as jest.Mock).mockRejectedValue(dbErr);
 
     const next = jest.fn();
-    await middleware({ handshake: { auth: { token: "tok" } }, data: {} }, next);
+    await runMiddleware(middleware, { handshake: { auth: { token: "tok" } }, data: {} }, next);
 
     expect(next).toHaveBeenCalledTimes(1);
     const passed = next.mock.calls[0][0] as Error;
@@ -89,7 +102,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
     (verifySocketToken as jest.Mock).mockReturnValue(null);
 
     const next = jest.fn();
-    await middleware({ handshake: { auth: { token: "bad" } }, data: {} }, next);
+    await runMiddleware(middleware, { handshake: { auth: { token: "bad" } }, data: {} }, next);
 
     expect((next.mock.calls[0][0] as Error).message).toBe("invalid socket token");
     expect(logger.warn).not.toHaveBeenCalledWith(
@@ -110,7 +123,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
 
       for (let i = 0; i < 5; i++) {
         const next = jest.fn();
-        await middleware(socket(), next);
+        await runMiddleware(middleware, socket(), next);
         expect((next.mock.calls[0][0] as Error).message).toBe("socket auth failed");
       }
       const warnCalls = () =>
@@ -120,7 +133,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
       expect(warnCalls()).toHaveLength(1);
 
       jest.advanceTimersByTime(60_000);
-      await middleware(socket(), jest.fn());
+      await runMiddleware(middleware, socket(), jest.fn());
       expect(warnCalls()).toHaveLength(2);
       expect(warnCalls()[1][1]).toBe(
         "Socket handshake auth failed (suppressed 4 similar warnings)"
@@ -137,7 +150,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
 
     const next = jest.fn();
     const socket = { handshake: { auth: { token: "tok" } }, data: {} as Record<string, unknown> };
-    await middleware(socket, next);
+    await runMiddleware(middleware, socket, next);
 
     expect(next).toHaveBeenCalledWith();
     expect(socket.data.viewerId).toBe("v1");

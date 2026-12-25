@@ -1195,7 +1195,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     void (repo as any).flushBuffers();
     const drainPromise = repo.drainForShutdown(5000);
     let drainDone = false;
-    drainPromise.then(() => {
+    void drainPromise.then(() => {
       drainDone = true;
     });
     for (let i = 0; i < 10; i++) {

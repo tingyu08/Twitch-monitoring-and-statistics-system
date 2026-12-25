@@ -13,6 +13,7 @@ import { accountDeletionService } from "../services/account-deletion.service";
 import { dataExportService } from "../services/data-export.service";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
@@ -194,8 +195,7 @@ export class DataRetentionJob {
 
   /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
-    this.scheduledTask?.stop();
-    this.scheduledTask?.destroy?.();
+    stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
   }
 

@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { twurpleChatService } from "../services/twitch-chat.service";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "auto-join-live-channels";
@@ -18,8 +19,7 @@ export class AutoJoinLiveChannelsJob {
 
   /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
-    this.scheduledTask?.stop();
-    this.scheduledTask?.destroy?.();
+    stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
   }
 

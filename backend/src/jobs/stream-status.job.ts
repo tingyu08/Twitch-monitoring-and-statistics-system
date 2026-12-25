@@ -10,6 +10,7 @@ import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
@@ -127,8 +128,7 @@ export class StreamStatusJob {
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
-    this.scheduledTask?.stop();
-    this.scheduledTask?.destroy?.();
+    stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
   }
 

@@ -805,7 +805,10 @@ export class DataExportService {
 
       archive.pipe(output);
       archive.directory(sourceDir, false);
-      archive.finalize();
+      // XJ：finalize 回 Promise，reject 若不接只剩 unhandledRejection、
+      // 本 Promise 靠 error 事件才結束；直接轉 reject（error 事件先到
+      // 也只 settle 一次，destroy 仍由 error handler 負責）。
+      archive.finalize().catch(reject);
     });
   }
 

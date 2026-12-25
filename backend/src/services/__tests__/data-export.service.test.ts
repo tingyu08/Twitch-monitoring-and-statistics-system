@@ -1087,7 +1087,9 @@ describe("DataExportService", () => {
         on: jest.fn(),
         pipe: jest.fn(),
         directory: jest.fn(),
-        finalize: jest.fn(() => errorHandler?.(new Error("archive failed"))),
+        finalize: jest.fn(async () => {
+          errorHandler?.(new Error("archive failed"));
+        }),
       };
       archive.on.mockImplementation((event: string, handler: (error: Error) => void) => {
         if (event === "error") errorHandler = handler;
@@ -1113,7 +1115,7 @@ describe("DataExportService", () => {
         on: jest.fn().mockReturnThis(),
         pipe: jest.fn(),
         directory: jest.fn(),
-        finalize: jest.fn(),
+        finalize: jest.fn().mockResolvedValue(undefined),
       };
 
       (archiver as unknown as jest.Mock).mockReturnValue(archive);

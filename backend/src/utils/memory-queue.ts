@@ -526,7 +526,7 @@ export class MemoryQueue<T = unknown> {
   /**
    * 處理佇列中的任務
    */
-  private async tick(): Promise<void> {
+  private tick(): void {
     if (!this.processor) {
       return;
     }

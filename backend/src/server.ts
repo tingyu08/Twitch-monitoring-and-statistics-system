@@ -142,7 +142,7 @@ const shutdownTrigger = createGracefulShutdownTrigger({
 // 註冊信號處理器與未捕獲錯誤處理（SIGTERM/SIGINT → 0、uncaughtException → 1）
 registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
 
-httpServer.listen(PORT, "0.0.0.0", async () => {
+httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`伺服器運行於 http://0.0.0.0:${PORT}`);
   console.log(`🚀 環境: ${process.env.NODE_ENV || "development"}`);
 

@@ -38,7 +38,19 @@ class LazyRateLimitStore implements Store {
 
   init(options: Options): void {
     this.options = options;
-    this.redisStore?.init(options);
+    if (this.redisStore) void this.initRedisStore(this.redisStore, options);
+  }
+
+  // XJ：rate-limit-redis init 回 Promise（載入 Lua script），舊寫法丟棄
+  // 後 reject 只剩 unhandledRejection。失敗走既有節流 WARN；increment
+  // 之後 await 已 reject 的 script SHA 會拋錯、退回記憶體計數（既有
+  // fallback，不在此重建 store）。
+  private async initRedisStore(store: RedisStore, options: Options): Promise<void> {
+    try {
+      await store.init(options);
+    } catch (error) {
+      this.warnRedisFailure(error);
+    }
   }
 
   private getRedisStore(): RedisStore | null {
@@ -51,7 +63,7 @@ class LazyRateLimitStore implements Store {
       sendCommand: (...args: string[]) =>
         redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
     });
-    if (this.options) this.redisStore.init(this.options);
+    if (this.options) void this.initRedisStore(this.redisStore, this.options);
     return this.redisStore;
   }
 
@@ -111,7 +123,9 @@ class LazyRateLimitStore implements Store {
   }
 }
 
-export function createRateLimitStore(prefix: string): Store {
+// XJ：回傳具體型別而非 Store 介面，呼叫端（websocket gateway）才看得到
+// init 是同步 void，不必 void 一個介面上的 Promise<void> | void。
+export function createRateLimitStore(prefix: string): LazyRateLimitStore {
   return new LazyRateLimitStore(prefix);
 }
 

@@ -231,6 +231,55 @@ export default [
     },
   },
   {
+    // 第 6 輪審查 XJ：type-aware lint。parser/plugin 已由上方 base block
+    // 直接註冊（backend 有 @typescript-eslint devDeps，不另加相依），
+    // 這裡只補 parserOptions 與規則。tsconfig.json 排除測試檔，
+    // projectService 涵蓋不到測試/scripts/seed；tsconfig.test.json 是
+    // 其超集（include src+scripts+seed+test-helpers、exclude 空、strict
+    // 等選項相同），單一 project 全包，避免雙 program 重載 src 型別。
+    // unhandledRejection 只記錄不關機（shutdown.ts），漏接 promise 只留
+    // log，故 floating/misused 一律 error：被呼叫者內部已處理錯誤才加
+    // void，真漏接補 catch/await。prisma.config.ts 不在任何 tsconfig，
+    // 維持非 type-aware（殘餘，該檔目前無 async）。
+    files: ["src/**/*.ts", "scripts/**/*.ts", "prisma/seed.ts", "test-helpers/**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.test.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+    },
+  },
+  {
+    // XJ 平行批次避開檔案的既有違規（2026-12-25 盤點）：逐檔逐規則
+    // 關閉、未違規的規則照開。合併各平行批次後必須逐檔修掉違規並
+    // 移除本區塊（ratchet，不可新增檔案）：
+    // twitch-chat.service.ts floating 7 + misused 2、
+    // twitch-helix.service.ts misused 2、revenue.service.ts misused 1、
+    // sync-user-follows.job.ts floating 2（cron stop/destroy，
+    // 改用 utils/cron-task stopCronTask 即可）。
+    files: ["src/services/twitch-chat.service.ts"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": "off",
+      "@typescript-eslint/no-misused-promises": "off",
+    },
+  },
+  {
+    files: ["src/services/twitch-helix.service.ts", "src/modules/streamer/revenue.service.ts"],
+    rules: {
+      "@typescript-eslint/no-misused-promises": "off",
+    },
+  },
+  {
+    files: ["src/jobs/sync-user-follows.job.ts"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": "off",
+    },
+  },
+  {
     ignores: ["dist/**", "node_modules/**", "coverage/**", "**/*.js", "prisma/migrations/**"],
   },
 ];
