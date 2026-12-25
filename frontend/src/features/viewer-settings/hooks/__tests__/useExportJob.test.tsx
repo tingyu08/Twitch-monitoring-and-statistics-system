@@ -23,6 +23,8 @@ const PROCESSING = { type: "success", text: "settings.dataManagement.exportProce
 const COMPLETED = { type: "success", text: "settings.dataManagement.exportCompleted" };
 const FAILED = { type: "error", text: "settings.dataManagement.exportFailed" };
 const STILL = { type: "error", text: "settings.dataManagement.exportStillProcessing" };
+const DOWNLOAD_FAILED = { type: "error", text: "settings.dataManagement.exportDownloadFailed" };
+const EXPORT_UNAVAILABLE = { type: "error", text: "settings.dataManagement.exportUnavailable" };
 
 function setup({ strict = false }: { strict?: boolean } = {}) {
   const messages: Array<SettingsMessage | null> = [];
@@ -31,7 +33,19 @@ function setup({ strict = false }: { strict?: boolean } = {}) {
     const tree = <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     return strict ? <StrictMode>{tree}</StrictMode> : tree;
   };
-  const hook = renderHook(() => useExportJob((m) => messages.push(m)), { wrapper });
+  // ABM：setMessage 型別放寬為 Dispatch<SetStateAction<...>>，harness 忠實模擬
+  // React setState：函式以目前值求值，結果與目前值 Object.is 相同則不記錄
+  // （React bail out），其餘斷言不變。
+  let current: SettingsMessage | null = null;
+  const hook = renderHook(
+    () =>
+      useExportJob((m) => {
+        const next = typeof m === "function" ? m(current) : m;
+        if (!Object.is(next, current)) messages.push(next);
+        current = next;
+      }),
+    { wrapper }
+  );
   return { ...hook, messages };
 }
 
@@ -601,16 +615,6 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
     expect(messages).toEqual([FAILED, FAILED, null]);
   });
 
-  it("does not clear the message after unmount", async () => {
-    const { result, messages, unmount } = setup();
-
-    await completedExport(result);
-    expect(messages).toEqual([COMPLETED]);
-    unmount();
-    await advance(10000);
-    expect(messages).toEqual([COMPLETED]);
-  });
-
   it("stays silent when a download rejects after unmount", async () => {
     let rejectDownload!: (reason: unknown) => void;
     download().mockImplementation(
@@ -631,7 +635,7 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
     expect(messages).toEqual([COMPLETED, null]);
   });
 
-  it("cancels the completed-message timer when a download starts", async () => {
+  it("completed-message timer does not re-clear after a download starts", async () => {
     download().mockImplementation(() => new Promise(() => {}));
     const { result, messages } = setup();
 
@@ -646,35 +650,176 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
   });
 
   it.each([
-    [404, { isExporting: false }],
-    [410, { isExporting: false }],
-    [500, { isExporting: false, jobId: "job-1", downloadReady: true }],
-  ])("download %i shows exportFailed and sets status", async (status, expectedStatus) => {
-    const blob = jest.fn();
-    download().mockResolvedValue({ ok: false, status, blob });
-    const { result, messages } = setup();
+    [404, { isExporting: false }, EXPORT_UNAVAILABLE],
+    [410, { isExporting: false }, EXPORT_UNAVAILABLE],
+    [500, { isExporting: false, jobId: "job-1", downloadReady: true }, DOWNLOAD_FAILED],
+  ])(
+    "download %i shows its own message and sets status",
+    async (status, expectedStatus, failure) => {
+      const blob = jest.fn();
+      download().mockResolvedValue({ ok: false, status, blob });
+      const { result, messages } = setup();
 
+      await completedExport(result);
+      await advance(1000);
+      await act(async () => {
+        await result.current.handleDownload();
+      });
+
+      expect(download()).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
+        credentials: "include",
+      });
+      expect(blob).not.toHaveBeenCalled();
+      expect(result.current.exportStatus).toEqual(expectedStatus);
+      expect(messages).toEqual([COMPLETED, null, failure]);
+      await advance(1999);
+      expect(messages).toEqual([COMPLETED, null, failure]);
+      await advance(1); // 舊完成訊息的清除點：身分不符不清
+      expect(messages).toEqual([COMPLETED, null, failure]);
+      await advance(999);
+      expect(messages).toEqual([COMPLETED, null, failure]);
+      await advance(1); // 下載失敗訊息自己的 3 秒
+      expect(messages).toEqual([COMPLETED, null, failure, null]);
+      await advance(5000);
+      expect(messages).toEqual([COMPLETED, null, failure, null]);
+    }
+  );
+});
+
+// ABM（ABI 殘餘）：下載文案分流與連點防重入、晚回不覆寫新匯出。
+describe("useExportJob download copy / re-entry (ABM)", () => {
+  const create = () => createExportJob as jest.Mock;
+  const download = () => fetchWithRefresh as jest.Mock;
+  const advance = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const finish = (done: Promise<void>) =>
+    act(async () => {
+      await done;
+    });
+  const completedExport = async (result: { current: ReturnType<typeof useExportJob> }) => {
+    create().mockResolvedValue({ jobId: "job-1", status: "completed" });
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.handleExport();
+    });
+    await finish(done);
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    download().mockReset();
+    window.URL.createObjectURL = jest.fn(() => "blob:mock");
+    window.URL.revokeObjectURL = jest.fn();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("shows download-failed copy on a network error and keeps the job", async () => {
+    download().mockRejectedValue(new Error("network down"));
+    const { result, messages } = setup();
     await completedExport(result);
-    await advance(1000);
+
     await act(async () => {
       await result.current.handleDownload();
     });
 
-    expect(download()).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
-      credentials: "include",
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: true,
     });
-    expect(blob).not.toHaveBeenCalled();
-    expect(result.current.exportStatus).toEqual(expectedStatus);
-    expect(messages).toEqual([COMPLETED, null, FAILED]);
-    await advance(1999);
-    expect(messages).toEqual([COMPLETED, null, FAILED]);
-    await advance(1); // 舊完成訊息的清除點已被取消
-    expect(messages).toEqual([COMPLETED, null, FAILED]);
-    await advance(999);
-    expect(messages).toEqual([COMPLETED, null, FAILED]);
-    await advance(1); // 下載失敗訊息自己的 3 秒
-    expect(messages).toEqual([COMPLETED, null, FAILED, null]);
-    await advance(5000);
-    expect(messages).toEqual([COMPLETED, null, FAILED, null]);
+    expect(messages).toEqual([COMPLETED, null, DOWNLOAD_FAILED]);
+  });
+
+  it("shows download-failed copy when reading the blob fails and keeps the job", async () => {
+    download().mockResolvedValue({
+      ok: true,
+      blob: async () => {
+        throw new Error("blob failed");
+      },
+    });
+    const { result, messages } = setup();
+    await completedExport(result);
+
+    await act(async () => {
+      await result.current.handleDownload();
+    });
+
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([COMPLETED, null, DOWNLOAD_FAILED]);
+    expect(result.current.isDownloading).toBe(false);
+  });
+
+  it("ignores repeated download clicks while one is in flight", async () => {
+    let resolveDownload!: (value: unknown) => void;
+    download().mockImplementation(() => new Promise((resolve) => (resolveDownload = resolve)));
+    const { result } = setup();
+    await completedExport(result);
+
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.handleDownload();
+      void result.current.handleDownload();
+      void result.current.handleDownload();
+    });
+    expect(download()).toHaveBeenCalledTimes(1);
+    expect(result.current.isDownloading).toBe(true);
+
+    resolveDownload({ ok: true, blob: async () => new Blob(["x"]) });
+    await finish(first);
+    expect(result.current.isDownloading).toBe(false);
+
+    download().mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) });
+    await act(async () => {
+      await result.current.handleDownload();
+    });
+    expect(download()).toHaveBeenCalledTimes(2);
+  });
+
+  it("late 404 from a superseded download does not clear the new export", async () => {
+    let resolveDownload!: (value: unknown) => void;
+    download().mockImplementation(() => new Promise((resolve) => (resolveDownload = resolve)));
+    const { result, messages } = setup();
+    await completedExport(result);
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.handleDownload();
+    });
+    expect(messages).toEqual([COMPLETED, null]);
+
+    create().mockResolvedValue({ jobId: "job-2", status: "completed" });
+    let exported!: Promise<void>;
+    act(() => {
+      exported = result.current.handleExport();
+    });
+    await finish(exported);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-2",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([COMPLETED, null, COMPLETED]);
+
+    resolveDownload({ ok: false, status: 404, blob: jest.fn() });
+    await finish(pending);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-2",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([COMPLETED, null, COMPLETED]);
+    expect(result.current.isDownloading).toBe(false);
+    await advance(3000);
+    expect(messages).toEqual([COMPLETED, null, COMPLETED, null]);
   });
 });

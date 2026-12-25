@@ -6,7 +6,8 @@ import { useMutation } from "@tanstack/react-query";
 import { fetchWithRefresh } from "@/lib/api/httpClient";
 import { createExportJob, getExportJobStatus } from "@/lib/api/privacy";
 import type { ExportJobStatusResponse } from "@/lib/api/privacy";
-import type { SetSettingsMessage } from "../types";
+import { scheduleMessageClear } from "../settingsMessage";
+import type { SetSettingsMessage, SettingsMessage } from "../types";
 
 // 匯出狀態輪詢參數
 const EXPORT_POLL_INTERVAL_MS = 2000;
@@ -93,30 +94,18 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
-  // 3 秒清訊息計時器（ABI）：保存以便新訊息/新匯出/卸載時取消，
-  // 否則舊 timer 會清掉後來的新訊息（如重試中的 processing）。
-  const clearMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancelMessageClear = () => {
-    if (clearMessageTimerRef.current !== null) {
-      clearTimeout(clearMessageTimerRef.current);
-      clearMessageTimerRef.current = null;
-    }
-  };
-  const scheduleMessageClear = () => {
-    cancelMessageClear();
-    clearMessageTimerRef.current = setTimeout(() => {
-      clearMessageTimerRef.current = null;
-      setMessage(null);
-    }, 3000);
-  };
+  // ABM：清訊息改身分比對（settingsMessage.ts），ABI 的 timer 保存/
+  // 取消點全拆——舊 timer 到期只清自己那則，不再需要取消。
+  // 下載防重入：ref 同步擋同 tick 連點/舊 closure，state 停用按鈕。
+  const downloadingRef = useRef(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  // 匯出世代：下載 pending 期間若開始新匯出，舊下載晚回的失敗
+  // 不得清掉新匯出狀態或覆寫其訊息。
+  const exportGenerationRef = useRef(0);
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
-      if (clearMessageTimerRef.current !== null) {
-        clearTimeout(clearMessageTimerRef.current);
-        clearMessageTimerRef.current = null;
-      }
     };
   }, []);
 
@@ -124,7 +113,9 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 請求資料匯出
   const handleExport = async () => {
+    exportGenerationRef.current += 1;
     setExportStatus({ isExporting: true });
+    let tailMessage: SettingsMessage | null = null;
     try {
       const data = await exportJobMutation.mutateAsync();
       // 建立中卸載：resolve 後不再 setState/送訊息（比照輪詢 aborted）。
@@ -132,47 +123,56 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
       if (data.status === "completed") {
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
-        setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
+        tailMessage = { type: "success", text: t("settings.dataManagement.exportCompleted") };
+        setMessage(tailMessage);
       } else {
         // 新建 job 是 processing，不能顯示完成；
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
-        // processing 訊息沒有自己的清除排程，先取消舊 timer 免得被清掉；
-        // 不在 handleExport 開頭取消，否則重試 POST 期間舊失敗訊息會一直留著。
-        cancelMessageClear();
+        // processing 訊息沒有自己的清除排程；舊訊息的 timer 身分
+        // 不符不會清掉它（ABM），重試 POST 期間舊失敗訊息照常到期清除。
         setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
         const outcome = await pollExportJob(data.jobId, () => unmountedRef.current);
         if (outcome === "aborted") return;
         const completed = outcome === "completed";
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: completed });
-        setMessage({
+        tailMessage = {
           type: completed ? "success" : "error",
           text: t(EXPORT_OUTCOME_MESSAGE_KEYS[outcome]),
-        });
+        };
+        setMessage(tailMessage);
       }
     } catch (error) {
       // 建立 job（POST）失敗：尚無 jobId 可保留
       if (unmountedRef.current) return;
       setExportStatus({ isExporting: false });
-      setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
+      tailMessage = { type: "error", text: t("settings.dataManagement.exportFailed") };
+      setMessage(tailMessage);
     }
     if (unmountedRef.current) return;
-    scheduleMessageClear();
+    if (tailMessage) scheduleMessageClear(setMessage, tailMessage, 3000);
   };
 
   // 下載匯出檔案
   const handleDownload = async () => {
-    if (!exportStatus.jobId) return;
-    cancelMessageClear();
+    const jobId = exportStatus.jobId;
+    if (!jobId || downloadingRef.current) return;
+    downloadingRef.current = true;
+    setIsDownloading(true);
+    const generation = exportGenerationRef.current;
+    // 404/410：檔案已失效（後端遺失先標 expired 回 404、之後回 410，
+    // 兩者使用者要做的都是重新匯出）合併一則；其餘失敗可重試下載。
+    let failureKey = "settings.dataManagement.exportDownloadFailed";
+    let clearStatusOnFailure = false;
     setMessage(null); // 清掉舊失敗訊息
     try {
-      const res = await fetchWithRefresh(
-        `/api/viewer/privacy/export/${exportStatus.jobId}/download`,
-        { credentials: "include" }
-      );
+      const res = await fetchWithRefresh(`/api/viewer/privacy/export/${jobId}/download`, {
+        credentials: "include",
+      });
       if (!res.ok) {
         if (res.status === 404 || res.status === 410) {
-          setExportStatus({ isExporting: false });
+          failureKey = "settings.dataManagement.exportUnavailable";
+          clearStatusOnFailure = true;
         }
         throw new Error("Download failed");
       }
@@ -187,11 +187,20 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       window.URL.revokeObjectURL(url);
     } catch {
       // 下載中卸載後失敗：不再送訊息、也不新設無人取消的 timer。
-      if (unmountedRef.current) return;
-      setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
-      scheduleMessageClear();
+      // 期間已開始新匯出：晚回失敗不清新狀態、不覆寫新訊息。
+      if (!unmountedRef.current && generation === exportGenerationRef.current) {
+        if (clearStatusOnFailure) {
+          setExportStatus({ isExporting: false });
+        }
+        const message: SettingsMessage = { type: "error", text: t(failureKey) };
+        setMessage(message);
+        scheduleMessageClear(setMessage, message, 3000);
+      }
+    } finally {
+      downloadingRef.current = false;
+      setIsDownloading(false);
     }
   };
 
-  return { exportStatus, handleExport, handleDownload };
+  return { exportStatus, isDownloading, handleExport, handleDownload };
 }

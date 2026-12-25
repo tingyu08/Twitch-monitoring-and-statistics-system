@@ -5,6 +5,7 @@ import type { DeletionStatus } from "../types";
 
 interface DataManagementSectionProps {
   exportStatus: { isExporting: boolean; jobId?: string; downloadReady?: boolean };
+  isDownloading: boolean;
   onExport: () => void;
   onDownload: () => void;
   onLogout: () => void;
@@ -15,6 +16,7 @@ interface DataManagementSectionProps {
 
 export function DataManagementSection({
   exportStatus,
+  isDownloading,
   onExport,
   onDownload,
   onLogout,
@@ -42,9 +44,9 @@ export function DataManagementSection({
           </div>
           <button
             onClick={exportStatus.downloadReady ? handleDownload : handleExport}
-            disabled={exportStatus.isExporting}
+            disabled={exportStatus.isExporting || isDownloading}
             className={`flex-shrink-0 px-6 py-2 rounded-lg font-medium transition-colors ${
-              exportStatus.isExporting
+              exportStatus.isExporting || isDownloading
                 ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"
                 : exportStatus.downloadReady
                   ? "bg-green-600 hover:bg-green-700 text-white"

@@ -5,7 +5,8 @@ import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
 import { updateConsentSetting, type ConsentCollectKey } from "@/lib/api/privacy";
-import type { PrivacySettings, SetSettingsMessage } from "../types";
+import { scheduleMessageClear } from "../settingsMessage";
+import type { PrivacySettings, SetSettingsMessage, SettingsMessage } from "../types";
 import type { PrivacyDataSource } from "./usePrivacyData";
 
 /**
@@ -83,17 +84,20 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     setSettings(newSettings);
 
     setIsSaving(true);
+    let message: SettingsMessage | null = null;
     try {
       await toggleConsentMutation.mutateAsync({ key, value: newValue });
 
-      setMessage({ type: "success", text: t("settings.dataManagement.settingsSaved") });
+      message = { type: "success", text: t("settings.dataManagement.settingsSaved") };
+      setMessage(message);
     } catch (error) {
       // 回滾
       setSettings(settings);
-      setMessage({ type: "error", text: t("settings.dataManagement.settingsSaveFailed") });
+      message = { type: "error", text: t("settings.dataManagement.settingsSaveFailed") };
+      setMessage(message);
     } finally {
       setIsSaving(false);
-      setTimeout(() => setMessage(null), 3000);
+      if (message) scheduleMessageClear(setMessage, message, 3000);
     }
   };
 
@@ -105,6 +109,7 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     setPauseCollection(newValue);
 
     setPauseSaving(true);
+    let message: SettingsMessage | null = null;
     try {
       const result = await pauseCollectionMutation.mutateAsync(newValue);
       // API 失敗回 null，不檢查會誤報已儲存，
@@ -112,14 +117,16 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
       if (!result || result.success !== true) {
         throw new Error("update privacy settings failed");
       }
-      setMessage({ type: "success", text: t("settings.dataManagement.settingsSaved") });
+      message = { type: "success", text: t("settings.dataManagement.settingsSaved") };
+      setMessage(message);
     } catch (error) {
       // 回滾
       setPauseCollection(!newValue);
-      setMessage({ type: "error", text: t("settings.dataManagement.settingsSaveFailed") });
+      message = { type: "error", text: t("settings.dataManagement.settingsSaveFailed") };
+      setMessage(message);
     } finally {
       setPauseSaving(false);
-      setTimeout(() => setMessage(null), 3000);
+      if (message) scheduleMessageClear(setMessage, message, 3000);
     }
   };
 

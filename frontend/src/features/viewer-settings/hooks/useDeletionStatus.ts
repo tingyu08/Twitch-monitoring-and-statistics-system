@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { cancelDeletion, deleteAccount, getDeletionStatus } from "@/lib/api/privacy";
-import type { DeletionStatus, SetSettingsMessage } from "../types";
+import { scheduleMessageClear } from "../settingsMessage";
+import type { DeletionStatus, SetSettingsMessage, SettingsMessage } from "../types";
 import type { PrivacyDataSource } from "./usePrivacyData";
 
 /**
@@ -62,36 +63,43 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
   const handleDeleteAccount = async () => {
     if (deletionActionInFlight) return;
     setDeletionActionInFlight(true);
+    let message: SettingsMessage | null = null;
     try {
       await deleteAccountMutation.mutateAsync();
       setShowDeleteModal(false);
-      setMessage({
+      message = {
         type: "success",
         text: t("settings.dataManagement.deleteRequested"),
-      });
+      };
+      setMessage(message);
     } catch (error) {
-      setMessage({ type: "error", text: t("settings.dataManagement.deleteRequestFailed") });
+      message = { type: "error", text: t("settings.dataManagement.deleteRequestFailed") };
+      setMessage(message);
     } finally {
       await refreshDeletionStatus();
       setDeletionActionInFlight(false);
     }
-    setTimeout(() => setMessage(null), 5000);
+    // timer 維持 refresh 後才起算：refresh 慢時成功訊息不能先消失。
+    if (message) scheduleMessageClear(setMessage, message, 5000);
   };
 
   // 撤銷刪除請求
   const handleCancelDeletion = async () => {
     if (deletionActionInFlight) return;
     setDeletionActionInFlight(true);
+    let message: SettingsMessage | null = null;
     try {
       await cancelDeletionMutation.mutateAsync();
-      setMessage({ type: "success", text: t("settings.dataManagement.deletionCancelled") });
+      message = { type: "success", text: t("settings.dataManagement.deletionCancelled") };
+      setMessage(message);
     } catch (error) {
-      setMessage({ type: "error", text: t("settings.dataManagement.cancelDeletionFailed") });
+      message = { type: "error", text: t("settings.dataManagement.cancelDeletionFailed") };
+      setMessage(message);
     } finally {
       await refreshDeletionStatus();
       setDeletionActionInFlight(false);
     }
-    setTimeout(() => setMessage(null), 3000);
+    if (message) scheduleMessageClear(setMessage, message, 3000);
   };
 
   return {

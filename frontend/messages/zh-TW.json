@@ -358,6 +358,8 @@
       "exportCompleted": "資料匯出完成！",
       "exportProcessing": "資料匯出處理中，請稍候…",
       "exportFailed": "匯出失敗，請稍後再試",
+      "exportDownloadFailed": "下載失敗，請稍後再試",
+      "exportUnavailable": "匯出檔案已失效，請重新匯出",
       "exportStillProcessing": "匯出仍在處理中，請稍後再試",
       "deleteRequested": "刪除請求已建立，您有 7 天可以撤銷",
       "deleteRequestFailed": "刪除請求失敗，請稍後再試",

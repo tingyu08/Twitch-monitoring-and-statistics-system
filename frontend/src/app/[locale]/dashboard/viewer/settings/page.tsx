@@ -126,6 +126,7 @@ export default function ViewerSettingsPage() {
 
         <DataManagementSection
           exportStatus={exportJob.exportStatus}
+          isDownloading={exportJob.isDownloading}
           onExport={exportJob.handleExport}
           onDownload={exportJob.handleDownload}
           onLogout={logout}

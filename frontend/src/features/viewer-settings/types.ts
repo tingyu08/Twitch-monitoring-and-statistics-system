@@ -1,4 +1,5 @@
 // viewer 設定頁共用型別（第 6 輪審查 VX：自 page.tsx 拆出，行為不變）。
+import type { Dispatch, SetStateAction } from "react";
 import type { ConsentCollectKey, DataSummaryResponse } from "@/lib/api/privacy";
 
 // WU：改別名 openapi 產生型別，不再手寫重複。
@@ -16,7 +17,9 @@ export interface SettingsMessage {
   text: string;
 }
 
-export type SetSettingsMessage = (message: SettingsMessage | null) => void;
+// ABM：放寬為 useState setter 本來的型別，清訊息 timer 才能用
+// functional update 只清自己設的那則（見 settingsMessage.ts）。
+export type SetSettingsMessage = Dispatch<SetStateAction<SettingsMessage | null>>;
 
 export interface DeletionStatus {
   hasPendingDeletion: boolean;
