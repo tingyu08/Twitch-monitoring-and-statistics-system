@@ -159,8 +159,11 @@ jobs:
   # 先跑不依賴後端的 security-headers 與 privacy（API 全 mock）。
   # 第 6 輪審查 VK（TEST-2）：auth、viewer-auth、viewer-footprint、
   # viewer-stats、display-preferences 不用 networkidle、等待方式穩定
-  # （expect 自動等待），自 e2e-extended 移入本阻擋 job；仍用
-  # networkidle 的 dashboard-navigation、dashboard-charts 留在非阻擋 job。
+  # （expect 自動等待），自 e2e-extended 移入本阻擋 job。
+  # 第 6 輪審查 VS：dashboard-navigation、dashboard-charts 已改
+  # expect 自動等待（不再 networkidle），一併移入本阻擋 job，
+  # e2e-extended 非阻擋 job 移除。cross-browser 仍用 networkidle，
+  # 暫不納入 CI。
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -192,52 +195,12 @@ jobs:
           e2e/auth.spec.ts e2e/viewer-auth.spec.ts
           e2e/viewer-footprint.spec.ts e2e/viewer-stats.spec.ts
           e2e/display-preferences.spec.ts
-      - name: Upload Playwright traces on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-traces-e2e
-          path: frontend/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # 第 6 輪審查 UJ：其餘 mock 型 e2e spec 之前從未在 CI 跑，會無聲漂移。
-  # 先放獨立非阻擋 job（continue-on-error）觀察 flaky（networkidle、dev
-  # 冷編譯）；穩定後移除 continue-on-error 改為阻擋。cross-browser 仍用
-  # networkidle，暫不納入。失敗時上傳 trace/screenshot artifact 供除錯。
-  # 第 6 輪審查 VK（TEST-2）：不用 networkidle 的五支已移入阻擋 job，
-  # 這裡只剩仍用 networkidle 的 dashboard-navigation、dashboard-charts。
-  e2e-extended:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
-    container:
-      image: mcr.microsoft.com/playwright:v1.58.2-noble
-      options: --ipc=host
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          check-latest: true
-          cache: npm
-      - name: Install frontend dependencies
-        run: npm ci --workspace frontend --include-workspace-root
-      - name: E2E (extended, non-blocking)
-        working-directory: frontend
-        env:
-          BACKEND_URL: https://api.ci.example.invalid
-          NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
-          NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
-          NEXT_TELEMETRY_DISABLED: "1"
-        run: >-
-          npx playwright test --project=chromium
           e2e/dashboard-navigation.spec.ts e2e/dashboard-charts.spec.ts
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces-e2e-extended
+          name: playwright-traces-e2e
           path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7

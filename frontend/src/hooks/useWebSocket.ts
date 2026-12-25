@@ -9,7 +9,7 @@
  * - Pattern: 1s → 2s → 4s → 8s → 16s → 30s → 30s...
  */
 
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useCallback, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { httpClient } from "@/lib/api/httpClient";
 
@@ -218,8 +218,12 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     }, delay);
   }, []); // No dependencies - all values come from refs
 
-  // Store scheduleReconnect in ref so createSocket can use it without dependency
-  scheduleReconnectRef.current = scheduleReconnect;
+  // Store scheduleReconnect in ref so createSocket can use it without dependency。
+  // VS：eslint-config-next 16.5 的 react-hooks/refs 禁止 render 期間寫 ref，
+  // 改 layout effect 同步（commit 階段執行，socket 事件插不進來）。
+  useLayoutEffect(() => {
+    scheduleReconnectRef.current = scheduleReconnect;
+  }, [scheduleReconnect]);
 
   /**
    * Create and configure socket

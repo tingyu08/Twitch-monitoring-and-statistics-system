@@ -32,8 +32,8 @@
     "db:recompute:lifetime-stats": "ts-node src/scripts/recompute-lifetime-stats.ts"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.7.0",
-    "@prisma/client": "^7.7.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "@twurple/api": "8.0.3",
     "@twurple/auth": "8.0.3",
@@ -47,13 +47,13 @@
     "@types/node-cron": "^3.0.11",
     "@types/pdfkit": "^0.17.5",
     "archiver": "^7.0.1",
-    "axios": "^1.15.1",
+    "axios": "^1.23.0",
     "bullmq": "^5.70.4",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.3.1",
-    "express": "^5.2.1",
-    "express-rate-limit": "^8.3.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.1.0",
     "ioredis": "^5.10.0",
     "jsonwebtoken": "^9.0.2",
@@ -61,11 +61,11 @@
     "p-limit": "^7.3.0",
     "pdfkit": "^0.17.2",
     "pg": "^8.20.0",
-    "prisma": "^7.7.0",
-    "rate-limit-redis": "^4.3.0",
-    "socket.io": "^4.8.3",
+    "prisma": "^7.10.1",
+    "rate-limit-redis": "^5.0.0",
+    "socket.io": "^4.8.4",
     "typescript": "^5.6.3",
-    "zod": "^4.3.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@babel/core": "^7.28.5",

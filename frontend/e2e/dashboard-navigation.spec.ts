@@ -90,8 +90,8 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
     await page.goto("/dashboard/streamer");
     await authPromise;
 
-    // Wait for network to be idle
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle（socket/輪詢讓網路永不 idle 會逾時），
+    // 改靠下方 expect 自動等待目標元素出現（比照已通過五支 spec）。
 
     // Should be on dashboard, not redirected
     await expect(page).toHaveURL("/dashboard/streamer");
@@ -108,8 +108,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
     await page.goto("/dashboard/streamer");
     await authPromise;
 
-    // Wait for dashboard to load
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // Should show username using data-testid
     await expect(page.getByTestId("user-greeting")).toBeVisible({ timeout: 10000 });

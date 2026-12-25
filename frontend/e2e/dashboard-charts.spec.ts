@@ -190,7 +190,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     await page.goto("/dashboard/streamer");
     await authPromise;
     await summaryPromise;
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // Check for summary section using data-testid
     await expect(page.getByTestId("summary-section")).toBeVisible({ timeout: 10000 });
@@ -208,7 +208,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     );
     await page.goto("/dashboard/streamer");
     await authPromise;
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // Wait for timeseries chart using data-testid
     const chartContainer = page.getByTestId("timeseries-chart");
@@ -225,7 +225,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     );
     await page.goto("/dashboard/streamer");
     await authPromise;
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // Look for heatmap container using data-testid
     const heatmapContainer = page.getByTestId("heatmap-chart");
@@ -241,7 +241,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     );
     await page.goto("/dashboard/streamer");
     await authPromise;
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // Find timeseries chart using data-testid
     const chartContainer = page.getByTestId("timeseries-chart");
@@ -255,9 +255,9 @@ test.describe("Dashboard Charts and Data Visualization", () => {
 
     // Tooltip should appear (Recharts creates tooltip div)
     // 使用 first() 因為頁面有兩個圖表(timeseries + subscription trend)
-    await page.waitForTimeout(500); // Give animation time
     const tooltip = page.locator(".recharts-tooltip-wrapper").first();
-    await expect(tooltip).toBeAttached();
+    // VS：不用固定 waitForTimeout，expect 自動等待 tooltip 掛上。
+    await expect(tooltip).toBeAttached({ timeout: 10000 });
   });
 
   test("should handle API errors gracefully", async ({ page }) => {
@@ -276,7 +276,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     );
     await page.goto("/dashboard/streamer");
     await authPromise;
-    await page.waitForLoadState("networkidle");
+    // VS：不用 networkidle，靠下方 expect 自動等待。
 
     // VK（TEST-3）：不只驗外層容器，要驗錯誤內容真的渲染（alert + 重試鈕）
     const summarySection = page.getByTestId("summary-section");

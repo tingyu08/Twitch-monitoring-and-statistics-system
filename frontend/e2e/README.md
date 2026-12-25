@@ -23,9 +23,10 @@ this table when adding specs).
 CI split (`.github/workflows/ci.yml`):
 
 - Blocking `e2e` job: `security-headers`, `privacy`, `auth`, `viewer-auth`,
-  `viewer-footprint`, `viewer-stats`, `display-preferences` (chromium).
-- Non-blocking `e2e-extended` job: `dashboard-navigation`,
-  `dashboard-charts`, `cross-browser` (still use `networkidle` waits).
+  `viewer-footprint`, `viewer-stats`, `display-preferences`,
+  `dashboard-navigation`, `dashboard-charts` (chromium; all use
+  `expect` auto-waiting, no `networkidle`).
+- Not in CI yet: `cross-browser` (still uses `networkidle` waits).
 
 ## Running Tests
 
@@ -103,7 +104,7 @@ See `playwright.config.ts` in the root directory for configuration details:
 
 1. **Use meaningful selectors**: Prefer role-based selectors (`getByRole`) over CSS selectors
 2. **Mock external dependencies**: Always mock API calls to ensure test reliability
-3. **Wait for load states**: Use `waitForLoadState('networkidle')` when waiting for data
+3. **Wait with expect**: Use `expect(locator).toBeVisible()` auto-waiting when waiting for data (avoid `networkidle`; sockets/polling may never go idle)
 4. **Handle timing issues**: Use appropriate timeouts and expect conditions
 5. **Test accessibility**: Include keyboard navigation and ARIA attribute checks
 
@@ -159,7 +160,7 @@ The tests are configured to run in CI environments:
 ### Element not found
 
 - Check selector specificity
-- Wait for load state: `await page.waitForLoadState('networkidle')`
+- Wait for elements: `await expect(page.getByTestId('...')).toBeVisible()` (avoid `networkidle`)
 - Use `.or()` for flexible selectors
 - Add explicit waits: `await expect(element).toBeVisible({ timeout: 5000 })`
 

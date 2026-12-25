@@ -39,6 +39,16 @@ export function useExtensionSync(userId: string | null) {
   useLayoutEffect(() => {
     userIdRef.current = userId;
   }, [userId]);
+  // READY 重複觸發的防護。頁面載入時 content script 會送
+  // 兩次 READY（document_end + 回應 PING），auth-token 端點限額嚴
+  // （每 IP 15 分鐘 30 次），同步必須 in-flight 去重 + 最小間隔。
+  const syncInFlightRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
+  const lastSyncUserIdRef = useRef<string | null>(null);
+  const isInstalledRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
+
   const mountedRef = useRef(true);
   useEffect(() => {
     // StrictMode 的 mount→cleanup→mount 會跑 cleanup 把它設 false，
@@ -50,16 +60,6 @@ export function useExtensionSync(userId: string | null) {
     };
   }, []);
 
-  // READY 重複觸發的防護。頁面載入時 content script 會送
-  // 兩次 READY（document_end + 回應 PING），auth-token 端點限額嚴
-  // （每 IP 15 分鐘 30 次），同步必須 in-flight 去重 + 最小間隔。
-  const syncInFlightRef = useRef(false);
-  const lastSyncAtRef = useRef(0);
-  const lastSyncUserIdRef = useRef<string | null>(null);
-  const isInstalledRef = useRef(false);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retryAttemptRef = useRef(0);
-
   // 換帳號/登出時重置重試計數並清 timer
   useEffect(() => {
     retryAttemptRef.current = 0;
@@ -68,6 +68,10 @@ export function useExtensionSync(userId: string | null) {
       retryTimerRef.current = null;
     }
   }, [userId]);
+
+  // VS：eslint-config-next 16.5 react-hooks/immutability 禁止在
+  // useCallback 內遞迴引用尚未宣告完成的自己，改走 ref（layout effect 同步）。
+  const syncToExtensionRef = useRef<(() => Promise<void>) | null>(null);
 
   // P0 Security: Fetch dedicated JWT token and sync to extension
   const syncToExtension = useCallback(async () => {
@@ -81,7 +85,7 @@ export function useExtensionSync(userId: string | null) {
         const wait = 10_000 - (Date.now() - lastSyncAtRef.current);
         retryTimerRef.current = setTimeout(() => {
           retryTimerRef.current = null;
-          if (mountedRef.current && userIdRef.current) void syncToExtension();
+          if (mountedRef.current && userIdRef.current) void syncToExtensionRef.current?.();
         }, wait);
       }
       return;
@@ -105,7 +109,7 @@ export function useExtensionSync(userId: string | null) {
         if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
         retryTimerRef.current = setTimeout(() => {
           retryTimerRef.current = null;
-          if (mountedRef.current && userIdRef.current) void syncToExtension();
+          if (mountedRef.current && userIdRef.current) void syncToExtensionRef.current?.();
         }, delay);
       }
     } finally {
@@ -165,6 +169,10 @@ export function useExtensionSync(userId: string | null) {
       }
     }
   }, []);
+
+  useLayoutEffect(() => {
+    syncToExtensionRef.current = syncToExtension;
+  }, [syncToExtension]);
 
   // 監聽 Extension 回應
   useEffect(() => {
