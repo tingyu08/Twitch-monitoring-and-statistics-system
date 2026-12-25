@@ -17,7 +17,7 @@ import type {
 } from "@/lib/api/privacy";
 
 // 隱私設定類別定義 (Simplified for i18n)
-// 第 3 輪審查 H1：只有 collectDailyWatchTime 與 collectChatMessages 真的有
+// 只有 collectDailyWatchTime 與 collectChatMessages 真的有
 // 強制執行（後端寫入路徑的資格檢查）；其餘 8 個沒有獨立的寫入路徑，都是從
 // 同一批原始資料算出來的，開關先設成 disabled 並標示「尚未生效」。
 const privacyCategories = [
@@ -53,7 +53,7 @@ const privacyCategories = [
   },
 ];
 
-// 第 6 輪審查 DQ：匯出狀態輪詢參數
+// 匯出狀態輪詢參數
 const EXPORT_POLL_INTERVAL_MS = 2000;
 const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
@@ -85,23 +85,23 @@ export default function ViewerSettingsPage() {
   const [dataSummary, setDataSummary] = useState<DataSummary | null>(null);
   const [privacyLoading, setPrivacyLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  // 第 3 輪審查 H1：pauseCollection 是目前唯一全面生效的開關（所有寫入路徑
+  // pauseCollection 是目前唯一全面生效的開關（所有寫入路徑
   // 都有強制執行），但之前設定頁沒有 UI；補上。
   const [pauseCollection, setPauseCollection] = useState(false);
   const [pauseSaving, setPauseSaving] = useState(false);
-  // 第 6 輪審查 BQ：以前 privacy settings / deletion-status 讀取失敗都靜默吞掉，
+  // 以前 privacy settings / deletion-status 讀取失敗都靜默吞掉，
   // 開關顯示預設值（未暫停）、刪除鈕可按，使用者會依錯誤狀態操作。改成記錄
   // 是否載入成功：未成功（載入中或失敗）時停用對應操作，失敗時顯示錯誤。
   const [pauseLoaded, setPauseLoaded] = useState(false);
   const [pauseLoadError, setPauseLoadError] = useState(false);
   const [deletionStatusError, setDeletionStatusError] = useState(false);
-  // 第 6 輪審查 BW：pref/status 讀取失敗或載入中時 settings 是 {}，各開關顯示
-  // 「關閉」且可點，但實際預設是全開，會誤導使用者。比照 BQ pauseCollection：
+  // pref/status 讀取失敗或載入中時 settings 是 {}，各開關顯示
+  // 「關閉」且可點，但實際預設是全開，會誤導使用者。pauseCollection：
   // 未載入成功時停用開關、不顯示 Impact 警告，失敗時顯示錯誤。
   const [consentLoaded, setConsentLoaded] = useState(false);
   const [consentLoadError, setConsentLoadError] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  // 第 6 輪審查 LM：刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
+  // 刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
   const [deletionActionInFlight, setDeletionActionInFlight] = useState(false);
   const [deletionStatus, setDeletionStatus] = useState<{
     hasPendingDeletion: boolean;
@@ -113,13 +113,13 @@ export default function ViewerSettingsPage() {
     jobId?: string;
     downloadReady?: boolean;
   }>({ isExporting: false });
-  // 第 6 輪審查 DH：狀態訊息改走 settings.dataManagement.* 翻譯，en 語系不再顯示中文。
+  // 狀態訊息改走 settings.dataManagement.* 翻譯，en 語系不再顯示中文。
   const [message, setMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
-  // 第 6 輪審查 DQ：元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
+  // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
   useEffect(() => {
     unmountedRef.current = false;
@@ -154,7 +154,7 @@ export default function ViewerSettingsPage() {
         Promise.resolve(viewerApi.getPrivacySettings()).catch(() => null),
       ]);
 
-      // 第 6 輪審查 BW：只有拿到 settings 物件才算載入成功。
+      // 只有拿到 settings 物件才算載入成功。
       if (consentData && consentData.settings && typeof consentData.settings === "object") {
         setSettings(consentData.settings);
         setConsentLoaded(true);
@@ -162,7 +162,7 @@ export default function ViewerSettingsPage() {
       } else {
         setConsentLoadError(true);
       }
-      // 第 6 輪審查 BQ：getPrivacySettings 失敗回 null（不 throw），要明確判斷。
+      // getPrivacySettings 失敗回 null（不 throw），要明確判斷。
       if (privacySettings && typeof privacySettings.pauseCollection === "boolean") {
         setPauseCollection(privacySettings.pauseCollection);
         setPauseLoaded(true);
@@ -181,10 +181,10 @@ export default function ViewerSettingsPage() {
       }
     } catch (error) {
       console.error("Failed to load privacy data:", error);
-      // 第 6 輪審查 BQ：整批失敗時兩項狀態都視為未載入。
+      // 整批失敗時兩項狀態都視為未載入。
       setPauseLoadError(true);
       setDeletionStatusError(true);
-      // 第 6 輪審查 BW：整批失敗時同意設定也視為未載入。
+      // 整批失敗時同意設定也視為未載入。
       setConsentLoadError(true);
     } finally {
       setPrivacyLoading(false);
@@ -193,7 +193,7 @@ export default function ViewerSettingsPage() {
 
   // 切換設定
   const handleToggle = async (key: string) => {
-    // 第 6 輪審查 BW：狀態未載入成功時不可切換（不知道目前值）。
+    // 狀態未載入成功時不可切換（不知道目前值）。
     if (!consentLoaded) return;
     const newValue = !settings[key];
     const newSettings = { ...settings, [key]: newValue };
@@ -217,9 +217,9 @@ export default function ViewerSettingsPage() {
     }
   };
 
-  // 切換暫停收集（第 3 輪審查 H1：唯一全面生效的開關）
+  // 切換暫停收集（1：唯一全面生效的開關）
   const handlePauseToggle = async () => {
-    // 第 6 輪審查 BQ：狀態未載入成功時不可切換（不知道目前值）。
+    // 狀態未載入成功時不可切換（不知道目前值）。
     if (!pauseLoaded) return;
     const newValue = !pauseCollection;
     setPauseCollection(newValue);
@@ -227,7 +227,7 @@ export default function ViewerSettingsPage() {
     setPauseSaving(true);
     try {
       const result = await viewerApi.updatePrivacySettings(newValue);
-      // 第 6 輪審查 BH：API 失敗回 null，不檢查會誤報已儲存，
+      // API 失敗回 null，不檢查會誤報已儲存，
       // 使用者以為停止收集、後端其實還在收。
       if (!result || result.success !== true) {
         throw new Error("update privacy settings failed");
@@ -255,11 +255,11 @@ export default function ViewerSettingsPage() {
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
         setMessage({ type: "success", text: t("settings.dataManagement.exportCompleted") });
       } else {
-        // 第 6 輪審查 BH：新建 job 是 processing，不能顯示完成；
+        // 新建 job 是 processing，不能顯示完成；
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
         setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
-        // 第 6 輪審查 DQ：以前單次輪詢失敗（429/網路/逾時/5xx）就整個落到外層 catch，
+        // 以前單次輪詢失敗（429/網路/逾時/5xx）就整個落到外層 catch，
         // 顯示匯出失敗並清掉 jobId，但後端 job 其實還在跑。改成單次輪詢 try/catch：
         // 失敗略過該輪（429 依 retryAfterMs 延後下一輪），連續失敗達上限才顯示失敗，
         // 且保留 jobId；元件卸載後中止迴圈、不再 setState。
@@ -337,7 +337,7 @@ export default function ViewerSettingsPage() {
   // 下載匯出檔案
   const handleDownload = async () => {
     if (!exportStatus.jobId) return;
-    setMessage(null); // SF：清掉舊失敗訊息
+    setMessage(null); // 清掉舊失敗訊息
     try {
       const res = await fetchWithRefresh(
         `/api/viewer/privacy/export/${exportStatus.jobId}/download`,
@@ -364,7 +364,7 @@ export default function ViewerSettingsPage() {
     }
   };
 
-  // 第 6 輪審查 LM：以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
+  // 以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
   // 連點或他分頁已操作時 400 不再讓橫幅與實際狀態相反）
   const refreshDeletionStatus = async () => {
     const deletionData = await httpClient<DeletionStatusResponse>(
@@ -419,7 +419,7 @@ export default function ViewerSettingsPage() {
     setTimeout(() => setMessage(null), 3000);
   };
 
-  // 第 6 輪審查 EP：日期格式跟隨目前語系，不再寫死 zh-TW。
+  // 日期格式跟隨目前語系，不再寫死 zh-TW。
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return "-";
     return new Date(dateStr).toLocaleDateString(locale, {
@@ -488,7 +488,7 @@ export default function ViewerSettingsPage() {
           </div>
         )}
 
-        {/* 刪除待處理提示（第 6 輪審查 EP：改走 settings.pendingDeletion.* 翻譯） */}
+        {/* 刪除待處理提示（改走 settings.pendingDeletion.* 翻譯） */}
         {deletionStatus?.hasPendingDeletion && (
           <div className="p-4 bg-yellow-900/50 border border-yellow-500 rounded-lg">
             <div className="flex items-center justify-between">
@@ -536,7 +536,7 @@ export default function ViewerSettingsPage() {
               <p className="theme-text-secondary text-sm sm:text-base truncate">
                 Twitch ID: {viewerUser?.twitchUserId}
               </p>
-              {/* 第 6 輪審查 EP：同意日期文字與格式跟隨語系 */}
+              {/* 同意日期文字與格式跟隨語系 */}
               {viewerUser?.consentedAt && (
                 <p className="text-xs sm:text-sm theme-text-muted mt-1">
                   {t("settings.consentedAt", {
@@ -548,7 +548,7 @@ export default function ViewerSettingsPage() {
           </div>
         </section>
 
-        {/* Pause Collection Section (第 3 輪審查 H1：唯一全面生效的開關) */}
+        {/* Pause Collection Section (1：唯一全面生效的開關) */}
         <section className="theme-card p-6">
           <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
             {t("settings.privacy.pauseTitle")}
@@ -592,7 +592,7 @@ export default function ViewerSettingsPage() {
           <h2 className="text-xl font-semibold mb-4 theme-text-gradient">
             {t("settings.privacy.title")}
           </h2>
-          {/* 第 6 輪審查 BW：同意設定載入失敗提示 */}
+          {/* 同意設定載入失敗提示 */}
           {consentLoadError && (
             <div role="alert" className="text-red-600 dark:text-red-400 text-sm mb-4">
               {t("settings.privacy.consentLoadError")}
@@ -775,7 +775,7 @@ export default function ViewerSettingsPage() {
                   </p>
                 )}
               </div>
-              {/* 第 6 輪審查 BQ：刪除狀態未載入成功前停用（可能已有待處理請求） */}
+              {/* 刪除狀態未載入成功前停用（可能已有待處理請求） */}
               <button
                 onClick={() => setShowDeleteModal(true)}
                 disabled={!deletionStatus || deletionStatus.hasPendingDeletion}
@@ -799,7 +799,7 @@ export default function ViewerSettingsPage() {
         </div>
       </div>
 
-      {/* Delete Confirmation Modal（第 6 輪審查 EP：改走 settings.deleteModal.* 翻譯） */}
+      {/* Delete Confirmation Modal（改走 settings.deleteModal.* 翻譯） */}
       {showDeleteModal && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div

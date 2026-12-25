@@ -25,7 +25,7 @@ import { dashboardLayoutController } from "./dashboard-layout.controller";
 
 const viewerApiRoutes = Router();
 
-// 第 6 輪審查 DR N1：凡帶 :channelId 的路由（stats / channel-detail / message-stats /
+// 凡帶 :channelId 的路由（stats / channel-detail / message-stats /
 // lifetime-stats / dashboard-layout / privacy/messages）先驗證格式，任意值不再
 // 回 200 假零資料並寫入快取 key / tag。pattern 同 WebSocket 房間與公開 streamer 端點；
 // DB uuid 符合此 pattern，既有 uuid Zod schema（privacy/messages）照常在後面再驗。
@@ -46,7 +46,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/stats/:channelId",
   requireAuth(["viewer"]),
-  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
+  noCache, // 個人資料不可 public 快取
   controller.getChannelStats
 );
 
@@ -54,7 +54,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/channel-detail/:channelId",
   requireAuth(["viewer"]),
-  noCache, // 第 4 輪審查 W：個人資料不可 public 快取（BFF 聚合端點）
+  noCache, // 個人資料不可 public 快取（BFF 聚合端點）
   controller.getChannelDetailAll
 );
 
@@ -62,11 +62,11 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/:viewerId/channels/:channelId/message-stats",
   requireAuth(["viewer"]),
-  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
+  noCache, // 個人資料不可 public 快取
   messageStatsController.getMessageStats
 );
 
-// 第 6 輪審查 CH N1：/channels 是儀表板 20 秒輪詢端點，已從共用 apiLimiter 跳過
+// /channels 是儀表板 20 秒輪詢端點，已從共用 apiLimiter 跳過
 // （utils/rate-limit-store.ts 的 shouldSkipApiRateLimit），改用專屬 limiter：
 // 以 viewer session 為 key（同 apiLimiter，匿名退回 IP），每分鐘 20 次。
 // 單分頁輪詢 3 次/分，可容納約 5 個分頁加上可見性 / socket 重連的手動刷新。
@@ -84,7 +84,7 @@ viewerApiRoutes.get(
   "/channels",
   viewerChannelsLimiter,
   requireAuth(["viewer"]),
-  noCache, // 第 4 輪審查 W：個人資料不可 public 快取
+  noCache, // 個人資料不可 public 快取
   controller.getChannels
 );
 
@@ -111,7 +111,7 @@ viewerApiRoutes.get(
   privacyController.getDataSummary.bind(privacyController)
 );
 
-// 第 6 輪審查 VF：Express 非嚴格比對尾斜線，DELETE /privacy/messages/
+// Express 非嚴格比對尾斜線，DELETE /privacy/messages/
 // （channelId 為空字串的誤用）以前會進 clearAllMessages 刪光全部。
 // 這條不可逆路由只接受無尾斜線的精確路徑。
 const rejectTrailingSlash = (req: Request, res: Response, next: NextFunction) => {
@@ -141,7 +141,7 @@ viewerApiRoutes.delete(
 viewerApiRoutes.get(
   "/pref/status",
   requireAuth(["viewer"]),
-  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
+  noCache, // 私人資料不可進瀏覽器快取
   privacyController.getConsentSettings.bind(privacyController)
 );
 
@@ -179,7 +179,7 @@ viewerApiRoutes.get(
   "/privacy/export/:jobId/download",
   noCache,
   requireAuth(["viewer"]),
-  validateRequest(schemas.getExportStatusSchema), // PN：與 status 一致驗 uuid
+  validateRequest(schemas.getExportStatusSchema), // 與 status 一致驗 uuid
   privacyController.downloadExport.bind(privacyController)
 );
 
@@ -200,7 +200,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/privacy/deletion-status",
   requireAuth(["viewer"]),
-  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
+  noCache, // 私人資料不可進瀏覽器快取
   privacyController.getDeletionStatus.bind(privacyController)
 );
 
@@ -208,7 +208,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/:viewerId/channels/:channelId/lifetime-stats",
   requireAuth(["viewer"]),
-  noCache, // PP：私人統計不可進瀏覽器快取（同 PL）
+  noCache, // 私人統計不可進瀏覽器快取
   viewerLifetimeStatsController.getLifetimeStats
 );
 
@@ -223,7 +223,7 @@ viewerApiRoutes.post(
 viewerApiRoutes.get(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
-  noCache, // PP：私人資料不可進瀏覽器快取（同 PL）
+  noCache, // 私人資料不可進瀏覽器快取
   validateRequest(schemas.getDashboardLayoutSchema),
   dashboardLayoutController.getLayout
 );
@@ -231,7 +231,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.delete(
   "/dashboard-layout/:channelId",
   requireAuth(["viewer"]),
-  validateRequest(schemas.getDashboardLayoutSchema), // PS：與 GET 一致驗 uuid，非 uuid 不再假成功
+  validateRequest(schemas.getDashboardLayoutSchema), // 與 GET 一致驗 uuid，非 uuid 不再假成功
   dashboardLayoutController.resetLayout
 );
 
@@ -240,7 +240,7 @@ viewerApiRoutes.delete(
 // 超過者以預設優先級（1）加入；已在監聽者不計入、也不覆寫其優先級。
 // K 算「嘗試加入」的次數（不論成功與否），才能真正限制 JOIN 成本。
 // 注意：前端 httpClient 預設 15 秒 timeout，setListenChannels 已覆寫為
-// 90 秒（UV）：依序 JOIN 受 Twitch 速率限制（約 20 個/11 秒），且單一
+// 90 秒：依序 JOIN 受 Twitch 速率限制（約 20 個/11 秒），且單一
 // 頻道 join 上限即 15 秒，15 秒預設值會在後端仍處理時先中止、還原
 // 去重 key 並重送整份清單。90 秒涵蓋上限 80 個頻道的排隊時間。
 const LISTEN_CHANNELS_HIGH_PRIORITY_COUNT = 24;
@@ -270,7 +270,7 @@ viewerApiRoutes.post(
         return res.status(400).json({ error: "channels array is required" });
       }
 
-      // 第 1 輪審查 #12：客戶端 isLive 不可信，一律以 DB 為準。
+      // 客戶端 isLive 不可信，一律以 DB 為準。
       // 只保留「使用者有追蹤且 DB 顯示開台中」的頻道，避免任意用戶讓 bot
       // 加入任意頻道、擠掉其他人的監聽名額。
       const requestedNames = Array.from(

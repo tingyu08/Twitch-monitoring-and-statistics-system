@@ -49,9 +49,9 @@ const MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE = 300;
 const BASE_API_BATCH_SIZE = 100;
 const CHANNEL_QUERY_BATCH_SIZE = 500;
 const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(process.env.CHANNEL_UPDATE_MIN_INTERVAL_MS || 15000);
-// 第 6 輪審查 EJ：STREAM_ONLINE/OFFLINE_DEBOUNCE_MS 與 shouldEmit* 已搬到
+// STREAM_ONLINE/OFFLINE_DEBOUNCE_MS 與 shouldEmit* 已搬到
 // utils/stream-transition-tracker，EventSub 推播前也走同一套防抖。
-// 第 6 輪審查 EI：Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：
+// Helix 與 EventSub 的寬限期。Helix /streams 有數十秒到數分鐘延遲：
 // - 剛開台（currentStreamStartedAt 距今未滿此窗口）時 Helix 說下播 → 視為 Helix 尚未收錄，先不下播；
 // - EventSub 剛下播（窗口內）時 Helix 仍回傳同一場（startedAt 不晚於下播時間）→ 視為過時資料，不開台。
 // stream.online/offline 防抖記錄改放 utils/stream-transition-tracker，與 EventSub 推播共用。
@@ -76,7 +76,7 @@ type MonitoredChannelRow = {
 };
 
 /**
- * 第 6 輪審查 BL：channels_list（追蹤頻道列表）是否需要失效。
+ * channels_list（追蹤頻道列表）是否需要失效。
  * 只有開播/下播、標題、遊戲、開播時間（換場）變動才算；單純 viewerCount
  * 變動不算——活躍頻道幾乎每分鐘都在變，以前因此每輪都把全部 viewer 的
  * channels_list 清光。列表上的觀眾數靠快取 TTL（CacheTTL.MEDIUM 3 分鐘，
@@ -97,7 +97,7 @@ export function affectsFollowedChannelsList(
     return false;
   }
   return (
-    // TF：標題不在列表回傳，不清快取
+    // 標題不在列表回傳，不清快取
     channel.currentGameName !== stream.gameName ||
     channel.currentStreamStartedAt?.getTime() !== (stream.startedAt ?? null)?.getTime()
   );
@@ -125,12 +125,12 @@ function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
     streamOnlineLastEmittedAt.set(channelId, nowMs);
     return false;
   }
-  // 第 6 輪審查 EJ：防抖本體與 EventSub 共用
+  // 防抖本體與 EventSub 共用
   return shouldEmitSharedStreamOnline(channelId, nowMs);
 }
 
 /**
- * 第 6 輪審查 EI：Helix 結果與 EventSub/剛寫入的狀態衝突、且仍在寬限期內時回傳 true，
+ * Helix 結果與 EventSub/剛寫入的狀態衝突、且仍在寬限期內時回傳 true，
  * 呼叫端應跳過本輪狀態轉換。
  */
 export function isHelixTransitionWithinGrace(
@@ -235,7 +235,7 @@ async function updateChannelsCheckTimeOnly(
       prisma.channel.updateMany({
         where: {
           id: { in: checkUpdateCandidates.map((c) => c.id) },
-          // 第 6 輪審查 EU：cleanup 剛停用並清空的頻道不可被寫回檢查時間
+          // cleanup 剛停用並清空的頻道不可被寫回檢查時間
           isMonitored: true,
         },
         data: {
@@ -278,7 +278,7 @@ async function updateChannelsWithChanges(
 ): Promise<{ successCount: number; failCount: number; succeededTwitchIds: Set<string> }> {
   let successCount = 0;
   let failCount = 0;
-  // 第 6 輪審查 CZ：回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
+  // 回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
   // 批次失敗或記憶體超限跳過的頻道 DB 仍是舊狀態，下一輪會再偵測到同一個變化；
   // 若此輪照樣推播，DB 持續寫不進去時就會每分鐘重複 toast。
   const succeededTwitchIds = new Set<string>();
@@ -389,7 +389,7 @@ async function updateChannelsWithChanges(
   );
 
   if (unchangedChannelsNeedingUpdate.length > 0) {
-    // 第 6 輪審查 CZ：檢查時間只是輔助欄位，寫失敗不可往上拋。
+    // 檢查時間只是輔助欄位，寫失敗不可往上拋。
     // 狀態批次已寫入成功，若這裡丟錯會讓呼叫端整輪跳過推播，
     // 而下一輪 DB 已是新狀態、不會再偵測到變化，開/關台通知就永久漏掉。
     try {
@@ -398,7 +398,7 @@ async function updateChannelsWithChanges(
           prisma.channel.updateMany({
             where: {
               id: { in: unchangedChannelsNeedingUpdate.map((c) => c.id) },
-              // 第 6 輪審查 EU：同上，停用頻道不可被寫回檢查時間
+              // 同上，停用頻道不可被寫回檢查時間
               isMonitored: true,
             },
             data: {
@@ -479,7 +479,7 @@ export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.
         WHERE updates."twitchChannelId" = channels."twitchChannelId"
       )
     WHERE "twitchChannelId" IN (SELECT "twitchChannelId" FROM updates)
-      -- 第 6 輪審查 EO：Helix 查詢期間 cleanup 可能已停用頻道，不可再寫回 isLive=true
+      -- Helix 查詢期間 cleanup 可能已停用頻道，不可再寫回 isLive=true
       AND "isMonitored" = true
       AND EXISTS (
         SELECT 1
@@ -531,8 +531,8 @@ export async function updateLiveStatusFn() {
   }
 
   try {
-    // 第 3 輪審查 M8：守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
-    // 才檢查 isConnectionReady()，等於 DB 明明通了還跳過本輪；且失敗時
+    // 守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
+    // 才檢查 isConnectionReady，等於 DB 明明通了還跳過本輪；且失敗時
     // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
     if (!isConnectionReady() && !(await warmupConnection(1, 5000))) {
@@ -540,7 +540,7 @@ export async function updateLiveStatusFn() {
       return;
     }
 
-    // 1. 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次 Turso 網路往返）
+    // 1. 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次資料庫往返）
     const countRows = await retryDatabaseOperation(() =>
       prisma.channel.groupBy({
         by: ["isLive"],
@@ -566,7 +566,7 @@ export async function updateLiveStatusFn() {
     // 但是這裡需要批量查詢，twurpleHelixService.getStreamsByUserIdsStrict 已經有實現
     // 所以我們不需要在這裡手動初始化 ApiClient
     // 注意：必須用 Strict 版——寬容版失敗時回傳空陣列，會把開播中的頻道誤寫成
-    // 離線並推播下播，還會讓 stream-status 誤信新鮮快照而結束 session（第 1 輪審查 #13）
+    // 離線並推播下播，還會讓 stream-status 誤信新鮮快照而結束 session
 
     const { twurpleHelixService } = await import("../services/twitch-helix.service");
 
@@ -588,7 +588,7 @@ export async function updateLiveStatusFn() {
     let offlineChanges = 0;
     let skippedBatchCount = 0;
     let checkUpdateBudget = MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE;
-    // 第 6 輪審查 BL：整輪累積，結束時最多失效一次 channels_list
+    // 整輪累積，結束時最多失效一次 channels_list
     let followedChannelsListDirty = false;
 
     let cursorId: string | undefined;
@@ -601,7 +601,7 @@ export async function updateLiveStatusFn() {
 
       cursorId = fetchedBatch[fetchedBatch.length - 1]?.id;
 
-      // 第 6 輪審查 EC：從未檢查過（lastLiveCheckAt IS NULL，新追蹤或重新啟用）的頻道
+      // 從未檢查過（lastLiveCheckAt IS NULL，新追蹤或重新啟用）的頻道
       // 本輪必查；以前要等輪到所屬慢速輪詢群組，5-12 分鐘才會顯示直播中。
       const channels = fetchedBatch.filter(
         (channel) =>
@@ -653,7 +653,7 @@ export async function updateLiveStatusFn() {
             const stream = streamMap.get(channel.twitchChannelId);
             const isLive = !!stream;
             const wasLive = channel.isLive;
-            // 第 6 輪審查 EI：Helix 延遲寬限，跳過本輪的狀態轉換（不寫 DB、不推播），下一輪再判斷
+            // Helix 延遲寬限，跳過本輪的狀態轉換（不寫 DB、不推播），下一輪再判斷
             if (isHelixTransitionWithinGrace(channel, stream, Date.now())) {
               if (wasLive) {
                 liveCount++;
@@ -725,7 +725,7 @@ export async function updateLiveStatusFn() {
             }
           }
 
-          // 第 6 輪審查 EC：首查頻道一律寫入檢查時間（不受輪詢群組與預算限制），
+          // 首查頻道一律寫入檢查時間（不受輪詢群組與預算限制），
           // 否則離線的首查頻道會停在 NULL、每輪都被強制查詢。
           const firstCheckChannels = batch.filter((c) => !c.lastLiveCheckAt);
           const channelsNeedingCheckUpdate = batch.filter(
@@ -742,7 +742,7 @@ export async function updateLiveStatusFn() {
           checkUpdateBudget = Math.max(0, checkUpdateBudget - selectedCheckUpdates.length);
           const checkUpdateCandidates = [...firstCheckChannels, ...selectedCheckUpdates];
 
-          // 第 6 輪審查 CZ：只有 DB 寫入成功的頻道才推播 stream.online/offline。
+          // 只有 DB 寫入成功的頻道才推播 stream.online/offline。
           let succeededTwitchIds = new Set<string>();
           if (changedUpdates.length === 0 && liveUpdates.length === 0) {
             await updateChannelsCheckTimeOnly(checkUpdateCandidates, now, batch.length);
@@ -760,7 +760,7 @@ export async function updateLiveStatusFn() {
             succeededTwitchIds = result.succeededTwitchIds;
           }
 
-          // 第 6 輪審查 FF：本批有開台/下播轉換時，推播前先清追蹤列表
+          // 本批有開台/下播轉換時，推播前先清追蹤列表
           // 快取。原本整輪結束才清一次，第一批推播與清除之間隔好幾秒，
           // 前端收到推播重拉列表會拿到舊快取、狀態來回跳。整輪尾的清除
           // 保留給純標題/遊戲變動。
@@ -770,7 +770,7 @@ export async function updateLiveStatusFn() {
           if (batchHasLiveTransition) {
             try {
               await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-              // 第 6 輪審查 JC：轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
+              // 轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
               for (const update of changedUpdates) {
                 if (succeededTwitchIds.has(update.twitchId) && update.wasLive !== update.isLive) {
                   await cacheManager.invalidateTag(`channel:${update.channelId}`);
@@ -791,15 +791,15 @@ export async function updateLiveStatusFn() {
                 continue;
               }
               if (!update.wasLive && update.isLive) {
-                // 第 6 輪審查 DD/EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
+                // /EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
                 // 重置 offline 防抖與 EventSub 下播記錄（與 EventSub 共用 helper）
                 markStreamOnlineTransition(update.channelId);
-                // 第 6 輪審查 EC：首次發現（lastLiveCheckAt IS NULL）不是開台事件，
+                // 首次發現（lastLiveCheckAt IS NULL）不是開台事件，
                 // 只寫 DB；前端已收到上面的 channel.update，不推 stream.online 假 toast。
                 if (update.firstCheck) {
                   continue;
                 }
-                // 第 6 輪審查 EK：防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
+                // 防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
                 // 但帶 notify:false，前端照常套用開台狀態、不跳通知（與 EventSub 一致）。
                 const notify = shouldEmitStreamOnline(update.channelId, nowMs);
                 webSocketGateway.broadcastStreamStatus("stream.online", {
@@ -821,7 +821,7 @@ export async function updateLiveStatusFn() {
                   );
                 }
               } else if (update.wasLive && !update.isLive) {
-                // 第 6 輪審查 EO：首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
+                // 首查（新追蹤或重新啟用）的 isLive=true 是殘留快取，
                 // 不是真的下播事件；只寫 DB，不推下播 toast。
                 if (update.firstCheck) {
                   continue;
@@ -863,7 +863,7 @@ export async function updateLiveStatusFn() {
       }
     }
 
-    // 第 6 輪審查 BL：以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
+    // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
     // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
     // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
     if (followedChannelsListDirty) {

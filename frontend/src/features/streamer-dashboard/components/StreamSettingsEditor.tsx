@@ -44,7 +44,7 @@ interface Template {
   language: string;
 }
 
-// 第 6 輪審查 CP N2：後端 Twitch 授權失效回 403 + code TWITCH_REAUTH_REQUIRED。
+// 後端 Twitch 授權失效回 403 + code TWITCH_REAUTH_REQUIRED。
 async function isTwitchReauthRequired(res: Response): Promise<boolean> {
   if (res.status !== 403) return false;
   try {
@@ -91,7 +91,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   const [showManageTemplatesDialog, setShowManageTemplatesDialog] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
-  // VK（ERR-6）：模板載入失敗不可吞掉假裝沒有模板
+  // 模板載入失敗不可吞掉假裝沒有模板
   const [templatesLoadFailed, setTemplatesLoadFailed] = useState(false);
   const [templateActionLoading, setTemplateActionLoading] = useState(false);
 
@@ -103,20 +103,20 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     const fetchSettings = async () => {
       setLoading(true);
       setError(null);
-      // MM：重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
+      // 重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
       setSettings(null);
       setTitle("");
       setSelectedGame(null);
-      setGameQuery(""); // SK：清殘字避免 SF 未選分類鎖住儲存
+      setGameQuery(""); // 清殘字避免 SF 未選分類鎖住儲存
       setTags([]);
-      setTagInput(""); // TT：清殘字
+      setTagInput(""); // 清殘字
       try {
         // 使用 getApiUrl 取得完整後端 URL
         const res = await fetchWithRefresh(getApiUrl("/api/streamer/settings"), {
           credentials: "include",
         });
         if (!res.ok) {
-          // 第 6 輪審查 CP N2：Twitch 授權失效（403 + TWITCH_REAUTH_REQUIRED）
+          // Twitch 授權失效（403 + TWITCH_REAUTH_REQUIRED）
           // 顯示重新登入提示，而不是泛用載入錯誤。
           if (await isTwitchReauthRequired(res)) {
             if (!cancelled) setError(t("reauthRequired"));
@@ -150,7 +150,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   // Search games
   const searchSeqRef = useRef(0);
   const searchGames = useCallback(async (query: string) => {
-    // 第 6 輪審查 GM：序號防舊回應蓋掉新結果（刪字後清單又跑出來）
+    // 序號防舊回應蓋掉新結果（刪字後清單又跑出來）
     const seq = ++searchSeqRef.current;
     if (query.length < 2) {
       setGameResults([]);
@@ -172,7 +172,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         const data = await res.json();
         if (seq === searchSeqRef.current) setGameResults(data);
       } else if (seq === searchSeqRef.current) {
-        // 第 6 輪審查 LP/LZ：上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
+        // /LZ：上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
         setGameSearchFailed(true);
         setGameResults([]);
       }
@@ -189,7 +189,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   // Debounce game search
   useEffect(() => {
     const timer = setTimeout(() => {
-      // 第 6 輪審查 GN：空字串也要呼叫，遞增序號並清空清單，
+      // 空字串也要呼叫，遞增序號並清空清單，
       // 否則舊回應會把清單帶回來
       searchGames(gameQuery);
     }, 300);
@@ -199,15 +199,15 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   // Handle tag input
   const handleTagKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.nativeEvent.isComposing && tagInput.trim()) {
-      // TJ：IME 組字 Enter 不送出
+      // IME 組字 Enter 不送出
       e.preventDefault();
       if (tags.length >= 10) {
         toast.error(t("tagsHint"));
         return;
       }
-      // 第 6 輪審查 BK：Twitch tag 只能英數字（後端 schema 同步驗證），
+      // Twitch tag 只能英數字（後端 schema 同步驗證），
       // 前端先擋，避免儲存時只看到通用錯誤。
-      // 第 6 輪審查 EF：接受組合記號（\p{M}，印地/泰文），NFC 後以 code point 數比上限，
+      // 接受組合記號（\p{M}，印地/泰文），NFC 後以 code point 數比上限，
       // 與後端 schema 一致。
       const newTag = tagInput.trim().normalize("NFC");
       if (Array.from(newTag).length > 25 || !/^[\p{L}\p{M}\p{N}]+$/u.test(newTag)) {
@@ -237,7 +237,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       setTemplates(data);
       setTemplatesLoadFailed(false);
     } catch {
-      // VK（ERR-6）：失敗要讓使用者知道並可在模板管理裡重試，
+      // 失敗要讓使用者知道並可在模板管理裡重試，
       // 不能靜默顯示「尚無儲存的模板」
       setTemplatesLoadFailed(true);
       toast.error(t("templateLoadError"));
@@ -263,17 +263,17 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           templateName: newTemplateName,
-          // 第 6 輪審查 CP N1：後端 schema 會 trim；空白標題已在 UI 擋下。
+          // 後端 schema 會 trim；空白標題已在 UI 擋下。
           title: title.trim(),
           gameId: selectedGame?.id,
-          // 第 6 輪審查 BK N4：一併存 gameName，載入模板時才能顯示分類名稱。
+          // 一併存 gameName，載入模板時才能顯示分類名稱。
           gameName: selectedGame?.name,
           tags,
         }),
       });
 
       if (!res.ok) {
-        // 第 6 輪審查 DL N1：後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
+        // 後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
         if (res.status === 400) {
           const body: unknown = await res.json().catch(() => null);
           if (
@@ -322,11 +322,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
   };
 
   const loadTemplate = (template: Template) => {
-    // 第 6 輪審查 OK：settings 載入中套用範本會被 fetchSettings 回來後
+    // settings 載入中套用範本會被 fetchSettings 回來後
     // 的頻道現值覆蓋，卻已跳「已套用」提示，儲存送出的是原設定。
     if (loading) return;
     setTitle(template.title);
-    // 第 6 輪審查 BK N4：只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
+    // 只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
     // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
     if (template.gameId) {
       setSelectedGame({
@@ -344,16 +344,16 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     toast.success(t("templateLoaded"));
   };
 
-  // 第 6 輪審查 CP N1：後端 title 為 trim 後 min(1)，空白標題會讓整包 400。
+  // 後端 title 為 trim 後 min(1)，空白標題會讓整包 400。
   // 只有「有變更且非空」才送 title；使用者把標題清空時停用儲存並提示原因。
   // 建模板時 title 必填，空白一律停用。
   const trimmedTitle = title.trim();
   const isTitleBlank = trimmedTitle.length === 0;
   const isTitleChanged = trimmedTitle !== (settings?.title ?? "").trim();
   const isSaveBlockedByTitle = isTitleBlank && isTitleChanged;
-  // SF：打了字未選分類不可儲存（會誤清 Twitch 分類/存無分類範本）
+  // 打了字未選分類不可儲存（會誤清 Twitch 分類/存無分類範本）
   const isGameUnselected = !selectedGame && gameQuery.trim().length > 0;
-  const isTagPending = tagInput.trim().length > 0; // TT：打了標籤未按 Enter 不可儲存
+  const isTagPending = tagInput.trim().length > 0; // 打了標籤未按 Enter 不可儲存
 
   // Save settings
   const handleSave = async () => {
@@ -366,9 +366,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          // 第 6 輪審查 CP N1：未變更或空白時不送（undefined 會被 JSON 省略）。
+          // 未變更或空白時不送（undefined 會被 JSON 省略）。
           title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
-          // 第 6 輪審查 CG N3：原本有分類、現在清空時送 ""，後端轉給 Twitch
+          // 原本有分類、現在清空時送 ""，後端轉給 Twitch
           // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
           gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
           tags,
@@ -376,7 +376,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
       });
 
       if (!res.ok) {
-        // 第 6 輪審查 CP N2：Twitch 授權失效時提示重新登入。
+        // Twitch 授權失效時提示重新登入。
         if (await isTwitchReauthRequired(res)) {
           toast.error(t("reauthRequired"));
           return;
@@ -474,7 +474,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 <p className="mt-1 text-xs text-gray-500">
                   {title.length}/140 {t("streamTitleHint")}
                 </p>
-                {/* 第 6 輪審查 CP N1：空白標題無法儲存/建模板，說明原因 */}
+                {/* 空白標題無法儲存/建模板，說明原因 */}
                 {isTitleBlank && (
                   <p role="alert" className="mt-1 text-xs text-red-400">
                     {t("titleRequired")}
@@ -652,7 +652,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               value={newTemplateName}
               onChange={(e) => setNewTemplateName(e.target.value)}
               placeholder={t("templateNamePlaceholder")}
-              // 第 6 輪審查 DL N1：與後端 schema templateName max(80) 對齊。
+              // 與後端 schema templateName max(80) 對齊。
               maxLength={80}
               className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg
                        text-white placeholder-gray-500 mb-4 focus:ring-1 focus:ring-purple-500"

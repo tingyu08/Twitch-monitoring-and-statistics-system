@@ -30,9 +30,9 @@ function getStreamerId(req: AuthRequest): string {
   return streamerId;
 }
 
-// 第 6 輪審查 BS：查詢逾時以前回 200 + 全 0 / 空陣列，前端會當成「真的沒有收入」
+// 查詢逾時以前回 200 + 全 0 / 空陣列，前端會當成「真的沒有收入」
 // 顯示。改回 504 + 穩定 code，讓前端走錯誤 UI。
-// QL：days/limit 嚴格驗證（與 viewer 端點一致），不合法回 400 而非
+// days/limit 嚴格驗證（與 viewer 端點一致），不合法回 400 而非
 // 悄悄夾值/用預設，匯出範圍才不會與請求不符
 function parseIntParam(
   value: unknown,
@@ -213,7 +213,7 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      // 使用 Promise.race 設定超時（Zeabur 免費層有 30 秒限制）
+      // 使用 Promise.race 設定超時，須短於反向代理的請求逾時
       let timeoutId: NodeJS.Timeout | undefined;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(
@@ -226,7 +226,7 @@ export class RevenueController {
       try {
         await Promise.race([syncPromise, timeoutPromise]);
       } catch (error) {
-        // 第 6 輪審查 KI：逾時回 504 後背景同步完成時再清一次快取，
+        // 逾時回 504 後背景同步完成時再清一次快取，
         // 避免期間回填的舊值留到 TTL 到期
         if (error instanceof TimeoutError) {
           void syncPromise.then(
@@ -251,10 +251,10 @@ export class RevenueController {
       const err = error as Error;
 
       // 更友善的錯誤訊息
-      // VK（ERR-5）：以型別判斷，不再比對 SYNC_TIMEOUT 等文案子字串。
-      // PB：分頁/addUserForToken 的 TimeoutError 同屬同步逾時，回 504
+      // 以型別判斷，不再比對 SYNC_TIMEOUT 等文案子字串。
+      // 分頁/addUserForToken 的 TimeoutError 同屬同步逾時，回 504
       if (err instanceof TimeoutError) {
-        // 第 5 輪審查 AR：504 時 sync 可能已部分寫入，清快取避免舊數字。
+        // 504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
           cacheManager.deleteRevenueCache(getStreamerId(req));
         } catch {
@@ -268,7 +268,7 @@ export class RevenueController {
       }
 
       if (err instanceof TwitchReauthRequiredError) {
-        // 第 6 輪審查 BK N6：Twitch 授權失效不是本站 session 失效，回 401 會讓
+        // Twitch 授權失效不是本站 session 失效，回 401 會讓
         // 前端 fetchWithRefresh 誤以為 app session 過期去刷新 / 登出；改回 403
         // 並帶穩定 code 讓前端辨識。
         return res.status(403).json({
@@ -324,7 +324,7 @@ export class RevenueController {
         return res.status(400).json({ error: "Only CSV and PDF formats are supported" });
       }
 
-      // 在 Zeabur 免費層上，PDF 生成較消耗記憶體
+      // PDF 生成較消耗記憶體，匯出範圍已由 PDF_EXPORT 上限控制
       // 如果資料量過大，建議使用 CSV 格式
       if (format === "pdf" && days > PDF_EXPORT.MAX_DAYS) {
         return res.status(400).json({
@@ -349,7 +349,7 @@ export class RevenueController {
           // 使用 streaming PDF export
           return this.streamPdfExport(res, overview, subscriptionStats, bitsStats, days);
         } catch (pdfError) {
-          // 第 6 輪審查 BU：service 逾時改往上丟 QUERY_TIMEOUT，PDF 匯出也回 504，
+          // service 逾時改往上丟 QUERY_TIMEOUT，PDF 匯出也回 504，
           // 不再產生空表格 / 全 0 的報表或籠統的 500。
           if ((pdfError as Error).message === "QUERY_TIMEOUT") {
             logger.warn("RevenueController", "Revenue PDF export query timeout");
@@ -378,13 +378,13 @@ export class RevenueController {
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
     const BATCH_SIZE = 50;
 
-    // 第 6 輪審查 GJ：N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
+    // N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - (days - 1));
     startDate.setHours(0, 0, 0, 0);
     const startDateOnly = new Date(startDate.toISOString().split("T")[0]);
 
-    // 第 4 輪審查 V：先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
+    // 先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
     // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。
     // MAX_DAYS=365、訂閱快照每天至多一列，全部載入最多約 365 列，記憶體無虞。
     const bitsMap = new Map<string, { totalBits: number; eventCount: number }>();
@@ -407,7 +407,7 @@ export class RevenueController {
         row.date instanceof Date
           ? row.date.toISOString().split("T")[0]
           : String(row.date).split("T")[0];
-      // 第 6 輪審查 HN：同日多列累加，不覆寫
+      // 同日多列累加，不覆寫
       const existing = bitsMap.get(dateKey);
       bitsMap.set(dateKey, {
         totalBits: (existing?.totalBits ?? 0) + Number(row.totalBits),
@@ -512,7 +512,7 @@ export class RevenueController {
     doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
     doc.moveDown(1);
 
-    // 第 6 輪審查 TO：overview.bits 只算本月至今，報表標 Last N Days 須改用 bitsStats 期間合計
+    // overview.bits 只算本月至今，報表標 Last N Days 須改用 bitsStats 期間合計
     const periodBits = bitsStats.reduce(
       (acc, b) => ({
         totalBits: acc.totalBits + b.totalBits,
@@ -543,7 +543,7 @@ export class RevenueController {
     doc.moveDown(0.5);
     doc.fontSize(11).font("Helvetica");
     doc.text(`Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)}`);
-    // 第 6 輪審查 BU：overview 逾時回的是標記過的舊值，報表上註明
+    // overview 逾時回的是標記過的舊值，報表上註明
     if (overview.stale) {
       doc.fontSize(9).font("Helvetica-Oblique");
       doc.text("(Overview data may be outdated: latest query timed out)");

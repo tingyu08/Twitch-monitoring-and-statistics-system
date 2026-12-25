@@ -42,24 +42,24 @@ const RETRY_BUFFER_MAX_SIZE = MESSAGE_BATCH_MAX_SIZE;
 const BUFFER_OVERFLOW_WARN_INTERVAL_MS = 30 * 1000;
 const CACHE_NULL_SENTINEL = "__NULL__";
 const NULL_LOOKUP_TTL_SECONDS = CacheTTL.SHORT;
-// 第 6 輪審查 BL：非註冊/未同意聊天者的 sentinel 是最大宗的 lookup（每個陌生
+// 非註冊/未同意聊天者的 sentinel 是最大宗的 lookup（每個陌生
 // 聊天者一筆），30 秒就過期等於每 30 秒對同一批人重查 DB。拉長到 10 分鐘並
 // localOnly（getCachedViewerId 只讀本機快取，寫 Redis 純屬浪費）。登入、同意、
 // 暫停/恢復、collectChatMessages 變更、刪除帳號都會主動失效 lookup。
 export const VIEWER_NULL_LOOKUP_TTL_SECONDS = CacheTTL.LONG;
-// 第 6 輪審查 BT：每次重算都重讀該觀眾當天在該頻道的全部訊息，5 秒一次等於
+// 每次重算都重讀該觀眾當天在該頻道的全部訊息，5 秒一次等於
 // 活躍聊天者一天內重讀 O(n^2) 筆。拉長到 60 秒（timer 不因新 target 重設，
 // 所以這就是同一 target 的最小重算間隔），讀取量約降為 1/12；代價是觀看時數
 // 最多晚約 1 分鐘更新，而這個值本身就以分鐘為粒度、儀表板也不是秒級刷新。
-// 第 6 輪審查 BU 更正：關機 drainForShutdown 會直接 flush pending targets、不等
+// 關機 drainForShutdown 會直接 flush pending targets、不等
 // timer，但仍受關機期限限制——期限內沒算完的 target 會被丟棄並計入 dropped（
 // 訊息本身已落地，只是該觀眾當天的觀看時數要等下一則訊息才會再重算）。60 秒內
 // 累積的 target 變多，所以 flush 改為限並行（WATCH_TIME_RECALC_CONCURRENCY）。
 const WATCH_TIME_RECALC_DEBOUNCE_MS = 60_000;
-// 第 6 輪審查 BU：每個 target 是 2 次讀 + 1 個小 transaction；4 條並行在預設連線池內，
+// 每個 target 是 2 次讀 + 1 個小 transaction；4 條並行在預設連線池內，
 // 不會把聊天批次寫入的連線吃光，又能讓關機排水快約 4 倍。
 const WATCH_TIME_RECALC_CONCURRENCY = 4;
-// 第 6 輪審查 EM：同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
+// 同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
 // flush 結束才排下一輪），但 pending 佇列本身（不同 viewer×channel×日）沒有上限；
 // 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了丟最舊的 target——
 // 訊息已落地，被丟的配對下一則訊息就會重新入列重算，只是時數晚一點更新。
@@ -91,7 +91,7 @@ interface BufferedMessage {
   bitsAmount: number | null;
   emoteCount: number;
   retryCount: number;
-  // QR：暫時性錯誤專用退避計數（不消耗丟棄上限，但拉長重試間隔）
+  // 暫時性錯誤專用退避計數（不消耗丟棄上限，但拉長重試間隔）
   transientAttempts?: number;
   fingerprint?: string;
 }
@@ -101,11 +101,11 @@ interface WatchTimeRecalculationTarget {
   channelId: string;
   date: Date;
   attempts?: number;
-  // VB：暫時性 DB 錯誤專用計數，不消耗 attempts 上限，另設較高上限防誤判毒丸無限重試
+  // 暫時性 DB 錯誤專用計數，不消耗 attempts 上限，另設較高上限防誤判毒丸無限重試
   transientAttempts?: number;
 }
 
-// 第 6 輪審查 UG：flushBatch 拆分後的階段型別。resolveChannelIds /
+// flushBatch 拆分後的階段型別。resolveChannelIds /
 // resolveViewerIds 已保證 viewerId / channelId 非空，dedupeBatch 補上
 // fingerprint，三者齊備的訊息才進 tx。
 type FlushMessage = BufferedMessage & {
@@ -158,7 +158,7 @@ interface FlushBatchResult {
   watchTimeTargets: Map<string, WatchTimeRecalculationTarget>;
 }
 
-// 第 6 輪審查 UG：INSERT 後的記憶體累計抽為模組層純函式，只累計 persistedBatch。
+// INSERT 後的記憶體累計抽為模組層純函式，只累計 persistedBatch。
 function buildIncrements(persistedBatch: FlushMessage[]): BatchIncrements {
   // INSERT 與聚合之間的增量建立是純記憶體運算，原樣搬進 tx 內。
   const watchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
@@ -279,14 +279,13 @@ function isRawChatMessage(msg: MessageInput): msg is RawChatMessage {
   return "viewerId" in msg && "bitsAmount" in msg;
 }
 
-// 第 6 輪審查 IJ：刪除 Turso 時代的訊息子字串分類器，改用 HQ 的
-// code 型 isTransientDbError（retryDatabaseOperation 內建）。
+// 暫時性 DB 錯誤以 error.code 分類（isTransientDbError），不比對訊息子字串。
 const warnViewerLookupFailure = createThrottledWarn(
   "ViewerMessage",
   "getCachedViewerId 查詢失敗（DB 暫時不可用？），訊息將於 flush 時重新解析"
 );
 
-// 第 6 輪審查 KV：bot 殘留在 DB 無 Channel 列的熱門聊天室時，sentinel
+// bot 殘留在 DB 無 Channel 列的熱門聊天室時，sentinel
 // 路徑每則訊息一行 WARN 會洗版。改節流（每分鐘一筆、附抑制數）；
 // channelName 透過 error 參數帶出。一個實例一類，吵的頻道會壓掉其他
 // 頻道的同類警告，屬可接受取捨。
@@ -324,23 +323,23 @@ export class ViewerMessageRepository {
   private flushInProgress = false;
   private flushRequested = false;
   /**
-   * 飛行中的 flush（第 3 輪審查 H4）：關機排水要等它跑完，而不是睡 100ms
+   * 飛行中的 flush（4）：關機排水要等它跑完，而不是睡 100ms
    * 猜它跑完了。
    */
   private flushPromise: Promise<void> | null = null;
   /**
-   * 關機排水進行中（第 3 輪審查 H4）：為 true 時 scheduleFlush 不再重排
+   * 關機排水進行中（4）：為 true 時 scheduleFlush 不再重排
    * timer（行程都要退出了，排了也不會跑）。
    */
   private shuttingDown = false;
   /**
-   * 第 6 輪審查 BV：saveMessage 從 viewer lookup 開始到 enqueue 結束的進行中
+   * saveMessage 從 viewer lookup 開始到 enqueue 結束的進行中
    * 筆數。關機 drain 要等它歸零（受期限約束）才算排乾，否則 lookup 還在等
    * DB 的訊息會在 buffer 剛清空、drain 回傳後才 enqueue 而靜默遺失。
    */
   private saveInFlightCount = 0;
   /**
-   * 第 6 輪審查 BV：訊息 drain 迴圈已結束。之後才到的 enqueue 不會再被
+   * 訊息 drain 迴圈已結束。之後才到的 enqueue 不會再被
    * flush——直接丟棄並記錄；這些訊息在 drain 結束時已以 saveInFlightCount
    * 計入 dropped，這裡不再重複累計回傳值，只累計 lateDropAfterDrainCount 供 log。
    */
@@ -355,7 +354,7 @@ export class ViewerMessageRepository {
   private lastUnauthorizedViewerLogAt = 0;
   private watchTimeFlushTimer: NodeJS.Timeout | null = null;
   private pendingWatchTimeTargets = new Map<string, WatchTimeRecalculationTarget>();
-  // 第 6 輪審查 EM：pending 佇列滿時丟最舊的節流 WARN 計數。
+  // pending 佇列滿時丟最舊的節流 WARN 計數。
   private watchTimePendingDropCount = 0;
   private lastWatchTimePendingWarnAt = 0;
   private recentMessageFingerprints = new Map<string, number>();
@@ -378,7 +377,7 @@ export class ViewerMessageRepository {
         ? message.timestamp.toISOString()
         : new Date(message.timestamp || 0).toISOString();
 
-    // RT：有 Twitch 訊息 id 時只用 id+類型，不依本機快取狀態
+    // 有 Twitch 訊息 id 時只用 id+類型，不依本機快取狀態
     const material = message.twitchMessageId
       ? [message.twitchMessageId, message.messageType].join("|")
       : [
@@ -390,12 +389,12 @@ export class ViewerMessageRepository {
           message.bitsAmount ?? 0,
         ].join("|");
 
-    // 第 6 輪審查 HD：HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
+    // HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
     // 可用字典還原短訊息（FM 原文不落地的殘留路徑）。key 由
     // APP_JWT_SECRET 衍生（不存 DB、跨重啟穩定、免新增 VPS 設定）
-    // QW：衍生 key 模組層級快取，熱路徑不每則重算 HMAC
+    // 衍生 key 模組層級快取，熱路徑不每則重算 HMAC
     const key = getMessageDedupKey();
-    // 第 6 輪審查 HO：h1: 版本前綴，讓 HD 改寫 migration 能區分
+    // h1: 版本前綴，讓 HD 改寫 migration 能區分
     // 新 HMAC key 與舊裸 sha256，部署與 migration 先後順序都不出錯
     return `h1:${crypto.createHmac("sha256", key).update(material).digest("hex")}`;
   }
@@ -435,7 +434,7 @@ export class ViewerMessageRepository {
   private enqueueWatchTimeTargets(targets: Iterable<WatchTimeRecalculationTarget>): void {
     for (const target of targets) {
       const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
-      // 第 6 輪審查 EM：已在佇列的配對只覆寫不增量；新配對滿了就丟最舊（Map 插入序）。
+      // 已在佇列的配對只覆寫不增量；新配對滿了就丟最舊（Map 插入序）。
       if (
         !this.pendingWatchTimeTargets.has(key) &&
         this.pendingWatchTimeTargets.size >= WATCH_TIME_PENDING_MAX
@@ -481,7 +480,6 @@ export class ViewerMessageRepository {
       let failed = 0;
       let nextIndex = 0;
       const thrownErrorCodes: string[] = [];
-      // 第 6 輪審查 BU：
       // - updateViewerWatchTime 會吞錯，改看回傳值才是真實的 failed 計數。
       // - 限並行排水（WATCH_TIME_RECALC_CONCURRENCY），減少關機期限內丟掉的 target；
       //   watchTimeInFlightCount 逐筆遞減，逾時時 dropped 只算真的沒做完的。
@@ -497,7 +495,7 @@ export class ViewerMessageRepository {
               allowOverwrite: true,
             });
           } catch (error) {
-            // 第 6 輪審查 DJ G1：不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
+            // G1：不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
             // 只收集 errorCode，整輪結束後記一筆筆數 + errorCode 分佈。
             transientFailure = isTransientDbError(error);
             thrownErrorCodes.push(errorCodeOf(error) ?? "unknown");
@@ -510,8 +508,8 @@ export class ViewerMessageRepository {
             }
           } else {
             failed += 1;
-            // RL：失敗有限次放回 pending（最多 3 次），不永久少算
-            // VB：暫時性 DB 錯誤不消耗 attempts（DB 中斷久一點就永久少算），
+            // 失敗有限次放回 pending（最多 3 次），不永久少算
+            // 暫時性 DB 錯誤不消耗 attempts（DB 中斷久一點就永久少算），
             // 改用 transientAttempts 上限 30（每輪約 60 秒，約撐 30 分鐘）。
             const attempts = transientFailure ? (target.attempts ?? 0) : (target.attempts ?? 0) + 1;
             const transientAttempts = transientFailure
@@ -573,7 +571,7 @@ export class ViewerMessageRepository {
     }
   }
 
-  // 第 6 輪審查 EM：與訊息緩衝區溢出同樣節流（BUFFER_OVERFLOW_WARN_INTERVAL_MS）。
+  // 與訊息緩衝區溢出同樣節流（BUFFER_OVERFLOW_WARN_INTERVAL_MS）。
   private logWatchTimePendingOverflow(): void {
     this.watchTimePendingDropCount += 1;
     const now = Date.now();
@@ -607,7 +605,7 @@ export class ViewerMessageRepository {
    * 使用快取獲取 Viewer ID（減少 DB 查詢）
    */
   /**
-   * 第 4 輪審查 Y：三態 lookup。
+   * 三態 lookup。
    * - found：已註冊且同意收集，帶 viewerId 進 buffer。
    * - skip：確定不收（未註冊 / 未同意 / 暫停收集 / collectChatMessages=false，
    *   含快取的 null sentinel）。saveMessage 直接丟棄，不佔 buffer——
@@ -615,7 +613,7 @@ export class ViewerMessageRepository {
    *   每批 flush 還要多一次 findMany。
    * - unknown：查詢失敗（retry helper 回 null）。enqueue 等 flush 時重新解析，
    *   且不寫 sentinel（以前失敗也寫 30 秒 sentinel，等於把訊息丟掉）。
-   * 新註冊 viewer 的 sentinel 窗口（第 6 輪審查 BL 起為 10 分鐘）由登入時刪
+   * 新註冊 viewer 的 sentinel 窗口（起為 10 分鐘）由登入時刪
    * lookup 快取消除（auth.service 登入 upsert 後 cacheManager.delete），
    * 同意（recordConsent / acceptAllConsent）也會失效。
    */
@@ -632,7 +630,7 @@ export class ViewerMessageRepository {
       return { kind: "found", viewerId: cached };
     }
 
-    // 第 6 輪審查 GP：查 DB 前記下 delete 世代，寫入前比對。
+    // 查 DB 前記下 delete 世代，寫入前比對。
     // 同意/恢復收集的失效若在查詢期間發生，舊結果不寫 sentinel，
     // 否則訊息被靜默丟棄最多 10 分鐘
     const epoch = cacheManager.getKeyEpoch(cacheKey);
@@ -645,15 +643,15 @@ export class ViewerMessageRepository {
             id: true,
             consentedAt: true,
             collectionPaused: true,
-            // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 視為不收；
+            // collectChatMessages = false 的 viewer 視為不收；
             // 沒有同意記錄 = 全部同意。
             privacyConsent: { select: { collectChatMessages: true } },
           },
         }),
-      }), // IL：熱路徑只重試 1 次短退避，flush 時會再解析；log 由節流 warn 負責
+      }), // 熱路徑只重試 1 次短退避，flush 時會再解析；log 由節流 warn 負責
       { maxRetries: 1, initialDelayMs: 100, maxDelayMs: 200, jitterMs: 50, silent: true }
     ).catch((error: unknown): null => {
-      // IJ：節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
+      // 節流 warn，不逐訊息打 error log；不記 twitchUserId 明文
       warnViewerLookupFailure(error);
       return null;
     });
@@ -672,12 +670,12 @@ export class ViewerMessageRepository {
       return { kind: "skip" };
     }
 
-    if (!epochChanged) cacheManager.set(cacheKey, row.id, CacheTTL.LONG, { localOnly: true }); // MI：lookup 只讀 L1，寫 Redis 無用
+    if (!epochChanged) cacheManager.set(cacheKey, row.id, CacheTTL.LONG, { localOnly: true }); // lookup 只讀 L1，寫 Redis 無用
     return { kind: "found", viewerId: row.id };
   }
 
   /**
-   * 第 1 輪審查 #8：暫停/恢復收集、刪除帳號後，讓 viewer lookup 快取立即失效。
+   * 暫停/恢復收集、刪除帳號後，讓 viewer lookup 快取立即失效。
    * 只是「讓效果更快出現」的優化，正確性由 flush 時的資格過濾保證
    * （快取只清得到本 instance，跨 instance 仍以 flush 過濾為準）。
    */
@@ -696,7 +694,7 @@ export class ViewerMessageRepository {
     const twitchUserIds = Array.from(
       new Set(unresolved.map((message) => message.twitchUserId as string))
     );
-    // PR：查詢前記下 epoch，寫入快取前比對（同 GP）；查詢期間暫停/刪帳失效
+    // 查詢前記下 epoch，寫入快取前比對；查詢期間暫停/刪帳失效
     // 不得被舊結果蓋掉（flush SQL 仍會過濾，此為避免 LONG TTL 殘留）
     const epochs = new Map(
       twitchUserIds.map((id) => [id, cacheManager.getKeyEpoch(CacheKeys.viewerLookup(id))])
@@ -706,10 +704,10 @@ export class ViewerMessageRepository {
       where: {
         twitchUserId: { in: twitchUserIds },
         consentedAt: { not: null },
-        // 第 1 輪審查 #8：暫停收集 / 已匿名化的 viewer 不再收訊息
+        // 暫停收集 / 已匿名化的 viewer 不再收訊息
         collectionPaused: false,
         isAnonymized: false,
-        // 第 4 輪審查 Y：collectChatMessages=false 的人不能在這裡被解析出來，
+        // collectChatMessages=false 的人不能在這裡被解析出來，
         // 否則下方會把 viewerId 以 LONG TTL 寫進快取、覆蓋掉 sentinel，
         // 之後他的訊息全進 buffer（寫入 SQL 雖有過濾，純屬浪費）。
         NOT: { privacyConsent: { is: { collectChatMessages: false } } },
@@ -721,7 +719,7 @@ export class ViewerMessageRepository {
       existingViewers.map((viewer) => [viewer.twitchUserId, viewer.id])
     );
 
-    const cachedViewerIds = new Set<string>(); // MI：同批每 key 只寫一次
+    const cachedViewerIds = new Set<string>(); // 同批每 key 只寫一次
     const resolvedBatch = batch.flatMap((message) => {
       const viewerId =
         message.viewerId ||
@@ -764,11 +762,11 @@ export class ViewerMessageRepository {
 
     const existingChannels = await prisma.channel.findMany({
       where: { channelName: { in: channelNames } },
-      orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
+      orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // 同名舊頻道不可搶先
       select: { id: true, channelName: true },
     });
 
-    // UY：已依監控中/最近更新排序，同名只保留第一筆，不可被舊頻道覆蓋
+    // 已依監控中/最近更新排序，同名只保留第一筆，不可被舊頻道覆蓋
     const channelIdByName = new Map<string, string>();
     for (const channel of existingChannels) {
       const key = channel.channelName.toLowerCase();
@@ -777,7 +775,7 @@ export class ViewerMessageRepository {
       }
     }
 
-    // 第 6 輪審查 KV：同批同頻道名只寫一次 sentinel、只 log 一次
+    // 同批同頻道名只寫一次 sentinel、只 log 一次
     const unknownNamesLogged = new Set<string>();
     const cachedChannelNames = new Set<string>(); // MI
     return batch.flatMap((message) => {
@@ -830,10 +828,10 @@ export class ViewerMessageRepository {
       ? MessageParser.fromRawMessage(messageInput)
       : messageInput;
 
-    // 第 6 輪審查 BV：進行中計數涵蓋 lookup 到 enqueue，finally 遞減。
+    // 進行中計數涵蓋 lookup 到 enqueue，finally 遞減。
     this.saveInFlightCount += 1;
     try {
-      // 第 6 輪審查 KV：channel sentinel 檢查提前到 viewer lookup 之前，
+      // channel sentinel 檢查提前到 viewer lookup 之前，
       // 一定會被丟掉的訊息不先打 viewer 查詢。只提前 sentinel 判斷；
       // 正向 channelId 仍在 lookup 之後才讀，避免 await 期間頻道被刪
       // 改寫 sentinel 後訊息帶舊 id 進 buffer 撞 FK。
@@ -871,7 +869,7 @@ export class ViewerMessageRepository {
         displayName: message.displayName,
         channelId,
         channelName,
-        // 第 6 輪審查 FM：不落地聊天原文/徽章/表情（無任何功能讀取，
+        // 不落地聊天原文/徽章/表情（無任何功能讀取，
         // 隱私政策只揭露訊息數量，PRD 設計為僅存彙總）。fingerprint
         // 仍用原文在記憶體計算去重，不受影響。
         messageText: "",
@@ -904,7 +902,7 @@ export class ViewerMessageRepository {
   }
 
   async flushPendingMessages(): Promise<void> {
-    // 第 3 輪審查 H4：messageBuffer 空了不代表沒事——retryBuffer 也可能有貨。
+    // messageBuffer 空了不代表沒事——retryBuffer 也可能有貨。
     if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
       return;
     }
@@ -912,7 +910,7 @@ export class ViewerMessageRepository {
   }
 
   /**
-   * 關機排水（第 3 輪審查 H4）：由 shutdown.ts 呼叫。先擋掉之後的排程 flush，
+   * 關機排水（4）：由 shutdown.ts 呼叫。先擋掉之後的排程 flush，
    * 等飛行中的 flush 跑完，把 retry buffer 一次性搬進來，再循環 flush 直到
    * 兩個 buffer 都空或超過期限；剩下的記數回傳給呼叫端寫 log 後丟棄。
    */
@@ -935,7 +933,7 @@ export class ViewerMessageRepository {
         await this.flushPromise;
       }
       await this.flushBuffers();
-      // 第 6 輪審查 BV：buffer 空還不夠，saveMessage 進行中的訊息稍後才會
+      // buffer 空還不夠，saveMessage 進行中的訊息稍後才會
       // enqueue；兩者都歸零才結束（仍受 deadline 約束）。
       if (
         this.messageBuffer.length === 0 &&
@@ -947,7 +945,7 @@ export class ViewerMessageRepository {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
-    // 第 6 輪審查 BV：關閉訊息入口後，期限內沒完成的 saveMessage 一律視為遺失
+    // 關閉訊息入口後，期限內沒完成的 saveMessage 一律視為遺失
     // 計入 dropped（上界：其中可能有本來就會被 skip 的訊息）；之後真的到達
     // enqueueMessage 時只丟棄並記錄，不重複計數。
     this.messageDrainClosed = true;
@@ -955,7 +953,7 @@ export class ViewerMessageRepository {
     this.messageBuffer = [];
     this.retryBuffer = [];
 
-    // 第 6 輪審查 BA：訊息 flush 會產生 watch-time targets，必須在訊息
+    // 訊息 flush 會產生 watch-time targets，必須在訊息
     // drain 後再排乾；debounce timer 是 unref，不處理會在關機時直接遺失。
     while (
       Date.now() < deadline &&
@@ -984,7 +982,7 @@ export class ViewerMessageRepository {
   }
 
   /**
-   * 關機時把 retry buffer 的項目一次性搬進 messageBuffer（第 3 輪審查 H4）：
+   * 關機時把 retry buffer 的項目一次性搬進 messageBuffer（4）：
    * 不等 readyAt——關機後沒有「稍後」。只搬到 MESSAGE_BATCH_MAX_SIZE 為止；
    * 失敗的批次會經正常路徑重排（retryCount +1、新的 readyAt），
    * MESSAGE_BATCH_MAX_RETRIES 封頂，不會無限轉圈。
@@ -1004,7 +1002,7 @@ export class ViewerMessageRepository {
   }
 
   private enqueueMessage(message: BufferedMessage): void {
-    // 第 6 輪審查 BV：drain 已結束，buffer 不會再被 flush；明確丟棄並記錄，
+    // drain 已結束，buffer 不會再被 flush；明確丟棄並記錄，
     // 而不是放進 buffer 靜默遺失。已在 drainForShutdown 以進行中筆數計入 dropped。
     if (this.messageDrainClosed) {
       this.lateDropAfterDrainCount += 1;
@@ -1047,10 +1045,10 @@ export class ViewerMessageRepository {
   }
 
   private scheduleFlush(): void {
-    // 第 3 輪審查 H4：關機排水進行中不再重排 timer，行程都要退出了。
+    // 關機排水進行中不再重排 timer，行程都要退出了。
     if (this.shuttingDown || this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
-      // RJ：先清 handle，否則 flush 進行中觸發後 scheduleFlush 永遠 return
+      // 先清 handle，否則 flush 進行中觸發後 scheduleFlush 永遠 return
       this.flushTimer = null;
       this.flushBuffers().catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
     }, MESSAGE_BATCH_FLUSH_MS);
@@ -1072,7 +1070,7 @@ export class ViewerMessageRepository {
       }
       this.retryBuffer.push({
         message,
-        // QU：暫時性錯誤退避上限 60 秒，DB 長期故障不每 5 秒重打
+        // 暫時性錯誤退避上限 60 秒，DB 長期故障不每 5 秒重打
         readyAt:
           now +
           this.getRetryDelayMs(
@@ -1103,7 +1101,7 @@ export class ViewerMessageRepository {
   }
 
   /**
-   * 第 3 輪審查 H4：flush 進行中時回傳飛行中的 promise（而不是直接 return），
+   * flush 進行中時回傳飛行中的 promise（而不是直接 return），
    * 關機排水才能等它跑完；新的一輪開始時才換 promise。
    */
   private flushBuffers(): Promise<void> {
@@ -1150,7 +1148,7 @@ export class ViewerMessageRepository {
   private async flushBatch(batch: BufferedMessage[]): Promise<boolean> {
     if (batch.length === 0) return true;
 
-    // 第 2 輪審查 M6 + L2：整個 flushBatch 一個 try + 一條重排路徑。
+    // 6 + L2：整個 flushBatch 一個 try + 一條重排路徑。
     // 寫入前的 resolve 失敗（:633 之前 batch 已從 buffer 移除）以前會直接丟失，
     // 現在 catch 一律重排原始 batch（過濾掉的訊息下一輪再被過濾一次、重複的被
     // isRecentDuplicate 擋掉，結果無害）。
@@ -1172,7 +1170,7 @@ export class ViewerMessageRepository {
         return true;
       }
 
-      // 第 2 輪審查 M6：INSERT + 三個聚合 upsert 在同一個 tx 裡，all-or-nothing。
+      // INSERT + 三個聚合 upsert 在同一個 tx 裡，all-or-nothing。
       // tx 內的資格檢查用 FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
       // UPDATE viewers 互斥：刪除先走，flush 等它提交後讀到 isAnonymized=true
       // 而跳過；flush 先走，刪除等到 flush 提交、再刪掉新列。ORDER BY id 只是
@@ -1205,11 +1203,11 @@ export class ViewerMessageRepository {
     }
   }
 
-  // 第 6 輪審查 UG：記憶體去重（AM 同批 / FM 已持久化 fingerprint）。
+  // 記憶體去重（AM 同批 / FM 已持久化 fingerprint）。
   // 已有 fingerprint 不重算；now 由 flushBatch 在 tx 前產生並傳入。
   private dedupeBatch(resolvedBatch: BufferedMessage[], now: number): FlushMessage[] {
     const dedupedBatch: FlushMessage[] = [];
-    // 第 5 輪審查 AM：同批內 fingerprint 相同也要擋（多條 IRC 連線
+    // 同批內 fingerprint 相同也要擋（多條 IRC 連線
     // 同時收同一則訊息時，isRecentDuplicate 只擋已寫入過的）。
     const batchFingerprints = new Set<string>();
     for (const msg of resolvedBatch) {
@@ -1228,7 +1226,7 @@ export class ViewerMessageRepository {
     return dedupedBatch;
   }
 
-  // 第 6 輪審查 UG：tx 內編排。子方法一律 await、不可吞錯，任一失敗
+  // tx 內編排。子方法一律 await、不可吞錯，任一失敗
   // 往上拋給 flushBatch 的單一 catch 重排原始 batch（M6/L2）。
   private async persistBatch(
     tx: Prisma.TransactionClient,
@@ -1275,18 +1273,18 @@ export class ViewerMessageRepository {
     };
   }
 
-  // 第 6 輪審查 UG：advisory lock → 資格 FOR SHARE → 清除標記過濾。
-  // KT 鎖序與 OA/QY 獨立語句不可再細拆或重排；無合格訊息回 null。
+  // advisory lock → 資格 FOR SHARE → 清除標記過濾。
+  // 鎖序與 OA/QY 獨立語句不可再細拆或重排；無合格訊息回 null。
   private async filterEligible(
     tx: Prisma.TransactionClient,
     dedupedBatch: FlushMessage[]
   ): Promise<FlushMessage[] | null> {
     const batchViewerIds = Array.from(new Set(dedupedBatch.map((msg) => msg.viewerId)));
-    // 第 6 輪審查 KT：與心跳 flush、lifetime 完整重算共用 per-viewer
+    // 與心跳 flush、lifetime 完整重算共用 per-viewer
     // advisory lock（函式內去重排序），完整重算的無條件覆寫不會吃掉
     // 本批的 lifetime delta。鎖序 advisory → FOR SHARE 與心跳一致。
     await lockViewerWrites(tx, batchViewerIds);
-    // 第 3 輪審查 H1：collectChatMessages = false 的 viewer 不寫入。
+    // collectChatMessages = false 的 viewer 不寫入。
     // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不
     // 影響 FOR SHARE 與刪除 tx 的互斥（FOR SHARE 只鎖 FROM 的 viewers）。
     const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -1303,12 +1301,12 @@ export class ViewerMessageRepository {
       FOR SHARE
     `);
     const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
-    // 第 6 輪審查 OA：清除標記過濾。必須是 FOR SHARE 之後的獨立
+    // 清除標記過濾。必須是 FOR SHARE 之後的獨立
     // statement——READ COMMITTED 每條 statement 新 snapshot，等鎖後
     // 才看得到清除 tx 已 commit 的 marker；併進資格查詢的 CTE 會用
     // 等鎖前的 snapshot 而漏掉。timestamp <= clearedAt 且頻道相符
-    // QY：訊息 timestamp 來自 Twitch tmi-sent-ts、clearedAt 為 DB
-    // clock_timestamp()，時鐘來源不同，比對加 10 秒容差
+    // 訊息 timestamp 來自 Twitch tmi-sent-ts、clearedAt 為 DB
+    // clock_timestamp，時鐘來源不同，比對加 10 秒容差
     // （marker.channelId null = 全部）者丟棄，不進 INSERT/聚合。
     // fingerprint 仍會標 persisted（dedupedBatch 全標），重複副本
     // 反正也會被 marker 擋，無害。
@@ -1343,7 +1341,7 @@ export class ViewerMessageRepository {
     return eligibleBatch;
   }
 
-  // 第 6 輪審查 UG：INSERT 原始訊息（DB dedup），回實際落地的
+  // INSERT 原始訊息（DB dedup），回實際落地的
   // persistedBatch；全被 ON CONFLICT 擋下時回 null。
   private async insertMessages(
     tx: Prisma.TransactionClient,
@@ -1544,7 +1542,7 @@ export class ViewerMessageRepository {
     tx: Prisma.TransactionClient,
     lifetimeRows: LifetimeIncrement[]
   ): Promise<void> {
-    // 第 6 輪審查 DU：lifetime 的 first/lastWatchedAt 依 CJ 定義只計 watchSeconds > 0
+    // lifetime 的 first/lastWatchedAt 依 CJ 定義只計 watchSeconds > 0
     // 的觀看日，由 aggregator 寫入。以前這裡用聊天時間寫這兩欄（insert 兩欄都填、
     // conflict 時推進 lastWatchedAt），純聊天的配對會有聊天時間的值，與完整重算結果
     // 不一致。現在 insert 寫 NULL、conflict 不更新這兩欄。既有被聊天時間污染的值
@@ -1630,7 +1628,7 @@ export class ViewerMessageRepository {
     }
   }
 
-  // 第 6 輪審查 UG：commit 後副作用自帶 try/catch，失敗仍回 true 不重排。
+  // commit 後副作用自帶 try/catch，失敗仍回 true 不重排。
   private async runPostCommitEffects(result: FlushBatchResult): Promise<void> {
     // commit 之後的副作用另外包 try/catch：資料已落地，這些失敗不該觸發整批
     // 重排（否則 flushBuffers 會 break、整個 flush 迴圈停下來）。
@@ -1676,15 +1674,15 @@ export class ViewerMessageRepository {
     }
   }
 
-  // 第 6 輪審查 UG：唯一重排路徑，重排原始 batch（QP/QR 暫時性錯誤
+  // 唯一重排路徑，重排原始 batch（QP/QR 暫時性錯誤
   // 只增 transientAttempts、不消耗丟棄上限）。
   private requeueFailedBatch(batch: BufferedMessage[], error: unknown): boolean {
     logger.error("ViewerMessage", "批次寫入訊息失敗", error);
 
-    // 第 2 輪審查 M6：all-or-nothing，失敗時什麼都沒落地，整批重排。
+    // all-or-nothing，失敗時什麼都沒落地，整批重排。
     // 重排原始 batch（不是 dedupedBatch）：resolve 階段就拋錯時 dedupedBatch
     // 還沒產生；被過濾掉的訊息下一輪再被過濾一次。
-    // QP/QR：死鎖等暫時性錯誤不消耗丟棄上限（retryCount 不遞增），
+    // 死鎖等暫時性錯誤不消耗丟棄上限（retryCount 不遞增），
     // 但 transientAttempts 遞增拉長退避，避免 DB 長期故障時每 5 秒重打
     const transient = isTransientDbError(error);
     const retryableMessages = batch

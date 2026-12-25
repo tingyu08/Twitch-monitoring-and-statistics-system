@@ -77,7 +77,7 @@ function normalizeDateToDay(value: unknown): string | null {
   return null;
 }
 
-// 第 6 輪審查 BS：觀看、訊息、活躍日都為 0 即視為「沒有任何資料」
+// 觀看、訊息、活躍日都為 0 即視為「沒有任何資料」
 function isEmptyLifetimeStats(stats: LifetimeStatsResult): boolean {
   return (
     stats.totalSessions === 0 &&
@@ -91,7 +91,7 @@ function isEmptyLifetimeStats(stats: LifetimeStatsResult): boolean {
 }
 
 /**
- * 第 6 輪審查 BU：activeDaysLast30/90 的視窗起點（含當天）。以前用「現在 - 30/90 天」
+ * activeDaysLast30/90 的視窗起點（含當天）。以前用「現在 - 30/90 天」
  * 再 ::date，配上 `d >= 起點` 會包含今天在內共 31/91 個日曆日。改為今天 UTC 午夜往回
  * 29/89 天，剛好 30/90 天。aggregator 與 update-lifetime-stats job 的 stale 偵測共用
  * 這個函式，兩邊定義一致，否則重算後仍「不一致」會每天重複重算。
@@ -124,17 +124,17 @@ export class LifetimeStatsAggregatorService {
     try {
       const preventDecreases = options?.preventDecreases ?? true;
 
-      // 第 6 輪審查 FP：calculateStats 搬進 tx、FOR SHARE 鎖之後執行。
+      // calculateStats 搬進 tx、FOR SHARE 鎖之後執行。
       // 鎖外先算會讀到清除訊息前的舊 aggs，清除 commit 後再把已清訊息數
       // 寫回 lifetime（preventDecreases 永遠降不回來）。READ COMMITTED 下
       // 鎖後語句讀到清除後狀態。
       await prisma.$transaction(
         async (tx) => {
-          // 第 6 輪審查 KT：完整重算無條件覆寫，須與心跳/訊息 flush 的
+          // 完整重算無條件覆寫，須與心跳/訊息 flush 的
           // delta 遞增序列化（共用 per-viewer advisory lock），否則 flush
           // 先 commit 的增量會被舊快照算出的值蓋掉。增量 GREATEST 模式
           // 本來就安全，不拿鎖。鎖序 advisory → FOR SHARE 與 flush 一致。
-          // SO：SN 後 flush 也能下修 lifetime，增量模式也要拿鎖序列化。
+          // flush 也能下修 lifetime，增量模式也要拿鎖序列化。
           await lockViewerWrites(tx, [viewerId]);
           const eligible = await lockViewerEligible(tx, viewerId);
           if (!eligible) {
@@ -150,10 +150,10 @@ export class LifetimeStatsAggregatorService {
         { maxWait: 6000, timeout: 15000 }
       );
 
-      // 第 6 輪審查 CI：不在正式 log 記 viewer+channel 組合（個人行為明細）。
+      // 不在正式 log 記 viewer+channel 組合（個人行為明細）。
       logger.debug("LifetimeStats", "Aggregated lifetime stats");
     } catch (error) {
-      // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash，不記 viewerId 明文
+      // 錯誤關聯改用 hashLogId 短 hash，不記 viewerId 明文
       logger.error(
         "LifetimeStats",
         `Error aggregating stats for viewer=${hashLogId(viewerId)}: ${error}`
@@ -169,10 +169,10 @@ export class LifetimeStatsAggregatorService {
   ) {
     const preventDecreases = options?.preventDecreases ?? true;
 
-    // 第 6 輪審查 FP：同 aggregateStats，鎖後才計算，避免清除競態寫回舊值
+    // 同 aggregateStats，鎖後才計算，避免清除競態寫回舊值
     await prisma.$transaction(
       async (tx) => {
-        // 第 6 輪審查 KT/SO：與 flush delta 序列化（同 aggregateStats）
+        // /SO：與 flush delta 序列化（同 aggregateStats）
         await lockViewerWrites(tx, [viewerId]);
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
@@ -180,7 +180,7 @@ export class LifetimeStatsAggregatorService {
         }
         const stats = await this.calculateStats(tx, viewerId, channelId);
 
-        // 第 6 輪審查 BS：完全沒有活動資料時不寫 DB（以前首次訪問就 upsert
+        // 完全沒有活動資料時不寫 DB（以前首次訪問就 upsert
         // 一筆全 0 列，污染排名母體）；沒有就回 null 讓上層走空結構分支。
         if (isEmptyLifetimeStats(stats)) {
           return;
@@ -321,7 +321,7 @@ export class LifetimeStatsAggregatorService {
   }
 
   /**
-   * 完整重算 upsert（第 6 輪審查 AZ）：總量允許下降，但 first/lastWatchedAt
+   * 完整重算 upsert：總量允許下降，但 first/lastWatchedAt
    * 若既有精確時間落在重算日期的同一天，保留精確值，不要被 daily date
    * 的 UTC 午夜覆蓋。mostActiveMonth 與 count 必須一起寫。
    */
@@ -394,14 +394,14 @@ export class LifetimeStatsAggregatorService {
     channelId: string
   ): Promise<LifetimeStatsResult> {
     const now = new Date();
-    // 第 6 輪審查 BU：30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
+    // 30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
 
     // P1 Fix: 使用資料庫聚合函數計算總和，避免載入所有記錄到記憶體
     const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] =
       await Promise.all([
         // 聚合觀看時間統計
-        // 第 6 輪審查 CJ：只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
+        // 只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
         // 以前會被算進 totalSessions/avgSessionMinutes/first/lastWatchedAt，與 CB 頻道頁
         // 摘要（sessionCount 只計 watchSeconds > 0）定義不一致。_sum 不受影響（0 不改變總和）。
         // trackingDays/activeDays/streak 仍由下方 active_dates 以「任何活動日」計算。
@@ -601,12 +601,12 @@ export class LifetimeStatsAggregatorService {
       return;
     }
 
-    // 第 6 輪審查 BL：有人變動時整個頻道的排名都可能位移，舊寫法只寫回
+    // 有人變動時整個頻道的排名都可能位移，舊寫法只寫回
     // 近期變動的列（JOIN changed），其他人的百分位會永遠停在舊值。改為全頻道
     // 重算，但只寫值真的有變的列（IS DISTINCT FROM），避免無謂的整表 UPDATE。
-    // 第 6 輪審查 BM：ORDER BY 不含 id，同分者同名次（PERCENT_RANK 的 peer
+    // ORDER BY 不含 id，同分者同名次（PERCENT_RANK 的 peer
     // 語意）；加 id 會讓同分的人依 cuid 字串順序拿到不同百分位。
-    // 第 6 輪審查 UZ：全頻道 UPDATE 的上鎖順序由查詢計畫決定，與依
+    // 全頻道 UPDATE 的上鎖順序由查詢計畫決定，與依
     // viewerId 排序的訊息/心跳 flush 可能互等死鎖（40P01）；flush 端會
     // 自動重排，本句冪等可重跑，包 retry 避免排名停舊值到隔天。
     await retryDatabaseOperation(() =>

@@ -29,7 +29,7 @@ export function useExtensionSync(userId: string | null) {
     isConnected: false,
   });
 
-  // 第 2 輪審查 M2：syncToExtension 的 fetch 是非同步的，fetch 期間使用者可能
+  // syncToExtension 的 fetch 是非同步的，fetch 期間使用者可能
   // 已經登出（userId 變 null 或換人）或元件已卸載；回來後若 userId 變了，
   // 就不再把舊 token 送進 extension（否則 BMAD_LOGOUT 之後又存回舊 token）。
   // ref 用 layout effect 同步：commit 階段同步執行，pending fetch 的
@@ -50,7 +50,7 @@ export function useExtensionSync(userId: string | null) {
     };
   }, []);
 
-  // 第 6 輪審查 FD：READY 重複觸發的防護。頁面載入時 content script 會送
+  // READY 重複觸發的防護。頁面載入時 content script 會送
   // 兩次 READY（document_end + 回應 PING），auth-token 端點限額嚴
   // （每 IP 15 分鐘 30 次），同步必須 in-flight 去重 + 最小間隔。
   const syncInFlightRef = useRef(false);
@@ -60,7 +60,7 @@ export function useExtensionSync(userId: string | null) {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryAttemptRef = useRef(0);
 
-  // MY：換帳號/登出時重置重試計數並清 timer
+  // 換帳號/登出時重置重試計數並清 timer
   useEffect(() => {
     retryAttemptRef.current = 0;
     if (retryTimerRef.current) {
@@ -75,7 +75,7 @@ export function useExtensionSync(userId: string | null) {
     // 換帳號不受最小間隔限制，否則新帳號 token 會被擋下
     const sameUser = lastSyncUserIdRef.current === userIdRef.current;
     if (sameUser && Date.now() - lastSyncAtRef.current < 10_000) {
-      // PX：被最小間隔擋下時排延遲同步（重裝 extension 後 READY 在
+      // 被最小間隔擋下時排延遲同步（重裝 extension 後 READY 在
       // 10 秒內被丟掉會一直未登入），間隔結束後補做一次
       if (!retryTimerRef.current) {
         const wait = 10_000 - (Date.now() - lastSyncAtRef.current);
@@ -91,11 +91,11 @@ export function useExtensionSync(userId: string | null) {
     lastSyncUserIdRef.current = userIdRef.current;
     try {
       const { ok, retryAfterMs } = await syncToExtensionInner();
-      // PY：送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
+      // 送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
       // 否則 FAILED 重試計數每輪歸零、無限打 auth-token 端點
       if (!ok && mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
-        // MV：同步失敗退避重試，否則新安裝 extension 觀看時數無聲遺失
-        // QG：429 時延遲至少等 retryAfterMs，不白白耗掉重試額度
+        // 同步失敗退避重試，否則新安裝 extension 觀看時數無聲遺失
+        // 429 時延遲至少等 retryAfterMs，不白白耗掉重試額度
         const delay = Math.max(
           Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000),
           retryAfterMs ?? 0
@@ -116,7 +116,7 @@ export function useExtensionSync(userId: string | null) {
       const userIdAtFetchStart = userIdRef.current;
       const authEpochAtFetchStart = captureAuthEpoch();
 
-      // 第 6 輪審查 AV：logout() 已同步標記登出時，即使 React 尚未 commit、
+      // logout 已同步標記登出時，即使 React 尚未 commit、
       // userIdRef 仍是舊值，也不能再開始抓 token。
       if (authEpochAtFetchStart === null) {
         console.log("[Bmad] Logged out before token fetch, skipping extension sync");
@@ -129,7 +129,7 @@ export function useExtensionSync(userId: string | null) {
           method: "POST",
         });
 
-        // 第 2 輪審查 M2 + 第 6 輪 AV：fetch 期間登出或換人了，不再把舊 token
+        // 2 + AV：fetch 期間登出或換人了，不再把舊 token
         // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
         if (
           !mountedRef.current ||
@@ -169,7 +169,7 @@ export function useExtensionSync(userId: string | null) {
   // 監聽 Extension 回應
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      // 第 1 輪審查次要項目：舊寫法檢查的是頁面自己的 origin，不是訊息
+      // 舊寫法檢查的是頁面自己的 origin，不是訊息
       // 來源，形同沒檢查。BMAD_* 回應只來自同頁的 content script，
       // 直接要求 event.origin === window.location.origin（同源訊息）。
       if (event.source !== window) return;
@@ -177,7 +177,7 @@ export function useExtensionSync(userId: string | null) {
 
       if (event.data?.type === "BMAD_EXTENSION_READY") {
         console.log("[Bmad] Extension detected");
-        // 第 6 輪審查 FD：解除安裝後重新安裝時 chrome.storage 是空的，
+        // 解除安裝後重新安裝時 chrome.storage 是空的，
         // 新 content script 會再送 READY，但 isInstalled 本來就是 true、
         // 同步 effect 依賴沒變不會重跑，extension 會一直停在未登入。
         // 已安裝狀態下再收到 READY 且已登入，就重新同步一次（防護在
@@ -186,14 +186,14 @@ export function useExtensionSync(userId: string | null) {
         isInstalledRef.current = true;
         setStatus((prev) => ({ ...prev, isInstalled: true }));
         if (wasInstalled && userIdRef.current) {
-          retryAttemptRef.current = 0; // MY：新一輪同步重置重試
+          retryAttemptRef.current = 0; // 新一輪同步重置重試
           void syncToExtension();
         }
       }
 
       if (event.data?.type === "BMAD_SYNC_FAILED") {
         setStatus((prev) => ({ ...prev, isConnected: false }));
-        // PX：背景拒收 token，走退避重試（重新整理解決不了）
+        // 背景拒收 token，走退避重試（重新整理解決不了）
         if (userIdRef.current && retryAttemptRef.current < 5 && !retryTimerRef.current) {
           const delay = Math.min(15_000 * 2 ** retryAttemptRef.current, 120_000);
           retryAttemptRef.current += 1;
@@ -206,14 +206,14 @@ export function useExtensionSync(userId: string | null) {
       }
 
       if (event.data?.type === "BMAD_SYNC_SUCCESS") {
-        retryAttemptRef.current = 0; // PY：背景確認收下才歸零
+        retryAttemptRef.current = 0; // 背景確認收下才歸零
         console.log("[Bmad] Extension sync successful");
         setStatus((prev) => ({ ...prev, isConnected: true }));
       }
     };
 
     window.addEventListener("message", handleMessage);
-    // 第 6 輪審查 AY：content script 在 document_end 只送一次 READY，
+    // content script 在 document_end 只送一次 READY，
     // hydration 慢時 listener 還沒掛上就會錯過。掛上後主動 PING，
     // content script 會再回一次 READY。
     window.postMessage({ type: "BMAD_PING" }, window.location.origin);
@@ -227,7 +227,7 @@ export function useExtensionSync(userId: string | null) {
     }
   }, [userId, status.isInstalled, syncToExtension]);
 
-  // RK：extension token 7 天到期，分頁回前景且距上次同步逾 1 天就續期
+  // extension token 7 天到期，分頁回前景且距上次同步逾 1 天就續期
   useEffect(() => {
     const onVisible = () => {
       if (

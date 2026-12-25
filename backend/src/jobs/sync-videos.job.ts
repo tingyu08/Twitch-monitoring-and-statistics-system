@@ -23,9 +23,8 @@ const BATCH_DELAY_MS = 1500;
 const STREAMER_DELAY_MS = 300;
 const JOB_TIMEOUT_MS = 90 * 60 * 1000;
 /**
- * 第 6 輪審查 CW：舊門檻固定 450MB（Zeabur 512MB 時代），heap 上限約 460MB 時
- * 幾乎永遠不觸發。未明確設定 MEMORY_MAX_MB 時，改與 memoryMonitor 共用
- * heap_size_limit 比例的 warning 門檻（預設 80%）。
+ * 未明確設定 MEMORY_MAX_MB 時，與 memoryMonitor 共用 heap_size_limit
+ * 比例的 warning 門檻（預設 80%）；固定 MB 門檻在 heap 上限不同時會失準。
  */
 export function resolveSyncVideosMaxMemoryMB(): number {
   return process.env.MEMORY_MAX_MB ? MEMORY_THRESHOLDS.MAX_MB : resolveHeapThresholdsMB().warningMB;
@@ -203,7 +202,7 @@ export function startSyncVideosJob(): ScheduledTask {
               totalProcessed++;
               await new Promise((resolve) => setTimeout(resolve, STREAMER_DELAY_MS));
             } catch (error) {
-              // 第 6 輪審查 DT：displayName 屬一般登入使用者，error log 改記 hashLogId。
+              // displayName 屬一般登入使用者，error log 改記 hashLogId。
               logger.error("Jobs", `同步失敗 (streamer=${hashLogId(streamer.id)}):`, error);
               totalSkipped++;
             }
@@ -212,7 +211,7 @@ export function startSyncVideosJob(): ScheduledTask {
           if (i + BATCH_SIZE < streamerChunk.length) {
             logger.debug("Jobs", `批次完成，休息 ${BATCH_DELAY_MS}ms 讓系統喘息...`);
             await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
-            // 第 6 輪審查 DD：不再每批無條件 global.gc()（full GC 會卡住 event loop）；
+            // 不再每批無條件 global.gc（full GC 會卡住 event loop）；
             // 下一批開頭的 shouldSkipBatch 只在 heap 超過門檻時才觸發 GC。
           }
         }
@@ -275,7 +274,7 @@ export function startSyncVideosJob(): ScheduledTask {
         if (batch.length === BATCH_SIZE) {
           logger.debug("Jobs", `[觀眾內容] 批次完成，休息 ${BATCH_DELAY_MS}ms...`);
           await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
-          // 第 6 輪審查 DD：同上，GC 只交給 shouldSkipBatch 在超門檻時觸發。
+          // 同上，GC 只交給 shouldSkipBatch 在超門檻時觸發。
         }
 
         if (batch.length < BATCH_SIZE) {

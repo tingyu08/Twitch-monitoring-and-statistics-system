@@ -36,7 +36,7 @@ const apiLimiter = rateLimit({
   standardHeaders: true, // 啟用標準 RateLimit-* headers
   legacyHeaders: false, // 停用舊版 X-RateLimit-* headers
   skip: (req) => shouldSkipApiRateLimit(req.path),
-  // 第 5 輪審查 AI-1：已登入請求以 viewer session 計額度，避免 Vercel
+  // 已登入請求以 viewer session 計額度，避免 Vercel
   // rewrite / route handler 的共用 egress IP 讓所有使用者互相拖累。
   keyGenerator: getApiRateLimitKey,
   store: createRateLimitStore("rl:api:"),
@@ -63,7 +63,7 @@ class App {
   constructor() {
     this.express = express();
 
-    // Zeabur 等反向代理環境需要設定 trust proxy，
+    // 反向代理環境需要設定 trust proxy，
     // 否則 rate limiting 會拿不到正確的客戶端 IP。
     if (process.env.NODE_ENV === "production") {
       this.express.set("trust proxy", 1);
@@ -75,7 +75,7 @@ class App {
 
   private middleware(): void {
     // 0. 安全性標頭中介層 (Helmet)
-    // 第 6 輪審查 UB：後端只回 JSON/檔案下載、不回 HTML，CSP 收緊為 default-src 'none'
+    // 後端只回 JSON/檔案下載、不回 HTML，CSP 收緊為 default-src 'none'
     // （頁面 CSP 由前端 next.config 負責，兩者互不影響）。
     this.express.use(
       helmet({
@@ -88,10 +88,10 @@ class App {
 
     // 1. 先設定 CORS，再進入後續 Rate Limiting 與 API 處理
     // 讓瀏覽器預檢與跨網域請求都能拿到正確的 CORS headers。
-    // 第 2 輪審查 L4：origin 從 env.frontendUrl 讀（production 缺 FRONTEND_URL
+    // origin 從 env.frontendUrl 讀（production 缺 FRONTEND_URL
     // 時 env.ts 已在啟動時 throw）；new URL(...).origin 正規化，避免尾斜線
     // 比對不到；localhost 只在非 production 出現。
-    // 第 6 輪審查 DI：正規化移到 env.frontendOrigin，與 gateway/proxy/redirect 共用。
+    // 正規化移到 env.frontendOrigin，與 gateway/proxy/redirect 共用。
     const frontendOrigin = env.frontendOrigin;
     const corsOrigins =
       process.env.NODE_ENV === "production"
@@ -115,7 +115,7 @@ class App {
     this.express.use("/auth", authLimiter);
 
     // 4. 解析 JSON body，但保留 EventSub webhook 的 raw body 給 Twurple 驗證
-    // （UE：舊版 /eventsub/callback 已刪，只需跳過 Twurple 的 /api/eventsub，
+    // （舊版 /eventsub/callback 已刪，只需跳過 Twurple 的 /api/eventsub，
     // 否則全域解析器先吃掉 body，Twurple 無法驗簽。）
     this.express.use((req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith("/api/eventsub")) {
@@ -143,7 +143,7 @@ class App {
       "/api/admin/performance",
       requireAuth(["streamer"]),
       requireAdmin,
-      noCache, // QC：管理資料不可進瀏覽器快取（同 PS）
+      noCache, // 管理資料不可進瀏覽器快取
       performanceRoutes
     );
 
@@ -152,7 +152,7 @@ class App {
       "/api/admin/tokens",
       requireAuth(["streamer"]),
       requireAdmin,
-      noCache, // QC：管理資料不可進瀏覽器快取（同 PS）
+      noCache, // 管理資料不可進瀏覽器快取
       tokenManagementRoutes
     );
 
@@ -166,12 +166,12 @@ class App {
         "/api/monitoring",
         requireAuth(["streamer"]),
         requireAdmin,
-        noCache, // QE：管理資料不可進瀏覽器快取（同 PS/QC）
+        noCache, // 管理資料不可進瀏覽器快取（同 PS/QC）
         monitoringRoutes
       );
     }
 
-    // 第 6 輪審查 FW：移除 /api/sync 舊掛載點（前端已全走 /api/extension）
+    // 移除 /api/sync 舊掛載點（前端已全走 /api/extension）
     this.express.use("/api/extension", extensionRoutes);
 
     // EventSub webhook 路由（Twitch 事件通知回呼）
@@ -186,7 +186,7 @@ class App {
     this.express.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
       const error = err instanceof Error ? err : new Error("Unknown error");
 
-      // 第 6 輪審查 BK N1：body-parser 等中介層丟出的 4xx（expose=true）要保留
+      // body-parser 等中介層丟出的 4xx（expose=true）要保留
       // 原狀態碼，不能一律變 500；payload 用固定訊息，不回傳 parser 細節。
       const errorProps = (typeof err === "object" && err !== null ? err : {}) as {
         status?: unknown;
@@ -210,13 +210,13 @@ class App {
         return res.status(status).json({ error: STATUS_CODES[status] ?? "Bad Request" });
       }
 
-      // 第 6 輪審查 BK：AppError 子類是可預期的業務錯誤（isOperational），
+      // AppError 子類是可預期的業務錯誤（isOperational），
       // 若經 next(err) 進到這裡，4xx 應保留原狀態碼與 code，不要變 500。
       if (err instanceof AppError && err.statusCode >= 400 && err.statusCode < 500) {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
 
-      // 第 6 輪審查 ER：production log 不記原始 path（含 viewerId/channelId 與
+      // production log 不記原始 path（含 viewerId/channelId 與
       // query），改記正規化路徑（uuid / 數字 / ObjectId 段 → :id）。
       const logPath = normalizeRoutePath(req.originalUrl || req.path);
       logger.error("APP", `Unhandled error on ${req.method} ${logPath}`, error);

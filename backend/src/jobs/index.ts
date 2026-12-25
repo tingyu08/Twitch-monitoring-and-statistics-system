@@ -30,8 +30,8 @@ const startupTimeoutHandles = new Set<NodeJS.Timeout>();
 const scheduledTasks: ScheduledTask[] = [];
 
 /**
- * 第 4 輪審查 AB：所有 job 的 task 都收集進 registry，stopAllJobs 才停得掉。
- * 以前 class 型 start() 丟棄 handle、模組層級 cron.schedule 在 import 時就啟動，
+ * 所有 job 的 task 都收集進 registry，stopAllJobs 才停得掉。
+ * 以前 class 型 start 丟棄 handle、模組層級 cron.schedule 在 import 時就啟動，
  * 分階段延遲啟動對後者無效，關機時也停不掉。
  */
 function registerTask(task: ScheduledTask | null | undefined): void {
@@ -75,7 +75,7 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
 }
 
 /**
- * 啟動所有定時任務（Zeabur 免費層優化版）
+ * 啟動所有定時任務
  */
 export function startAllJobs(): void {
   logger.info("Jobs", "正在啟動定時任務（分階段啟動以降低記憶體壓力）...");
@@ -90,7 +90,7 @@ export function startAllJobs(): void {
   registerTask(startUpdateLiveStatusJob());
 
   // Token 驗證任務 - 每天凌晨 4 點（台北時間）執行（低流量時段）
-  // 第 6 輪審查 FW：程序 TZ=UTC，須明示 timezone，否則實際是中午 12 點
+  // 程序 TZ=UTC，須明示 timezone，否則實際是中午 12 點
   const tokenValidationTask = cron.schedule(
     "0 4 * * *",
     async () => {
@@ -143,7 +143,7 @@ export function startAllJobs(): void {
       // 清理 heartbeat dedup 舊資料
       registerTask(startCleanupExtensionHeartbeatDedupJob());
 
-      // 第 6 輪審查 UL：觀看時數每日唯讀對帳（只 log 不改資料）
+      // 觀看時數每日唯讀對帳（只 log 不改資料）
       registerTask(startWatchTimeReconciliationJob());
     },
     10 * 60 * 1000

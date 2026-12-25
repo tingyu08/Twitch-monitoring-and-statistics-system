@@ -22,7 +22,7 @@ export const BITS_TO_USD_RATE = 0.01 as const;
 
 /**
  * 同步超時設定（毫秒）
- * Zeabur 免費層有 30 秒請求限制，設定 25 秒超時以保留緩衝
+ * 預設 25 秒，須短於反向代理的請求逾時，逾時先回應而非被代理切斷
  */
 export const SYNC_TIMEOUT_MS = parseInt(process.env.REVENUE_SYNC_TIMEOUT || "25000");
 
@@ -36,7 +36,7 @@ export const SUBSCRIPTION_SYNC = {
 
 /**
  * PDF 匯出限制
- * 在 Zeabur 免費層上，PDF 生成消耗較多記憶體
+ * PDF 生成消耗較多記憶體，以天數與筆數上限控制單次匯出規模
  */
 export const PDF_EXPORT = {
   MAX_DAYS: 90, // 最多匯出 90 天的資料
@@ -57,7 +57,7 @@ export const QUERY_LIMITS = {
 
 /**
  * API 速率限制配置
- * 針對 Zeabur 免費層的資源限制設計
+ * 同步與匯出都是重操作，以低頻率上限保護後端資源
  */
 export const RATE_LIMITS = {
   SYNC: {

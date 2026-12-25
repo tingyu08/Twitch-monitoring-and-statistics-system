@@ -37,8 +37,8 @@ import { distributedCoordinator } from "./distributed-coordinator";
 const HEAT_WINDOW_MS = 5000; // 5秒視窗
 const HEAT_THRESHOLD_MSG = 50; // 5秒內超過50則訊息視為有熱度
 const HEAT_COOLDOWN_MS = 30000; // 冷卻時間 30秒
-const HEAT_CLEANUP_INTERVAL_MS = 30000; // Zeabur 免費層: 每 30 秒清理一次
-const HEAT_STALE_THRESHOLD_MS = 30000; // Zeabur 免費層: 超過 30 秒沒活動即清理
+const HEAT_CLEANUP_INTERVAL_MS = 30000; // 每 30 秒清理一次過期熱度資料
+const HEAT_STALE_THRESHOLD_MS = 30000; // 超過 30 秒沒活動即視為過期
 
 // P1 Fix: channelIdCache 大小限制（避免無限增長）
 const MAX_CHANNEL_ID_CACHE_SIZE = 500;
@@ -46,7 +46,7 @@ const MAX_CHANNEL_ID_CACHE_SIZE = 500;
 // P0 Memory Safety: 時間戳數組最大長度限制（避免高流量頻道記憶體洩漏）
 const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
 
-// 第 3 輪審查 M5：背景重試間隔。初始化失敗（無可用 token、auth 失敗、
+// 背景重試間隔。初始化失敗（無可用 token、auth 失敗、
 // 最後一次重試也失敗）後 5 分鐘再試一次，讓主播重新登入後不用重啟就能恢復。
 const CHAT_RETRY_DELAY_MS = 5 * 60 * 1000;
 
@@ -54,19 +54,19 @@ export class TwurpleChatService {
   private chatClient: ChatClientInterface | null = null;
   private channels: Set<string> = new Set();
   private isConnected = false;
-  private ownChannelName: string | null = null; // MD：協調器重試成功後補加入用
+  private ownChannelName: string | null = null; // 協調器重試成功後補加入用
   private notInitializedWarned = false; // 避免重複警告
   private reconnectInFlight = false;
-  // 第 6 輪審查 IS：連線世代。斷線時 Twurple 清掉排隊中的 JOIN 且
+  // 連線世代。斷線時 Twurple 清掉排隊中的 JOIN 且
   // promise 永不結束，rejoin 迴圈靠世代中止、join 靠逾時脫困。
   private connectionGeneration = 0;
-  // 第 6 輪審查 JD：同頻道 in-flight join 共用同一 promise，
+  // 同頻道 in-flight join 共用同一 promise，
   // 避免逾時晚到 PART 把後來 join 追蹤中的頻道踢掉
   private pendingJoins: Map<
     string,
     { promise: Promise<void>; generation: number; waiters: number; claimed: boolean }
   > = new Map();
-  // 第 6 輪審查 CN：是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
+  // 是否已跑過 initialize（供 /api/health 判斷聊天監聽停用/失敗）。
   private initAttempted = false;
 
   // 熱度追蹤：channelName -> timestamps[]
@@ -79,18 +79,18 @@ export class TwurpleChatService {
   private cleanupInterval: NodeJS.Timeout | null = null;
   // P1 Optimization: channelName -> channelId cache for room-based broadcasting
   private channelIdCache: Map<string, string> = new Map();
-  // 第 6 輪審查 KV：查無頻道的負快取（channelName -> 到期 epoch ms）與
+  // 查無頻道的負快取（channelName -> 到期 epoch ms）與
   // in-flight 查詢合併。bot 殘留在 DB 已無 Channel 列的聊天室時，熱度
   // 路徑每則訊息都打一次 findFirst；負快取 60 秒 + 合併同時查詢擋下。
   private channelIdNegativeCache: Map<string, number> = new Map();
   private channelIdInFlight: Map<string, Promise<string | null>> = new Map();
-  // 第 3 輪審查 M5：初始化失敗後的背景重試 timer（disconnect 時清除）。
+  // 初始化失敗後的背景重試 timer（disconnect 時清除）。
   private retryTimer: NodeJS.Timeout | null = null;
-  // 第 3 輪審查 M5：防止 initialize() 重入（timer 觸發時若還在初始化就跳過）。
+  // 防止 initialize 重入（timer 觸發時若還在初始化就跳過）。
   private initializing = false;
-  // 第 3 輪審查 M5：目前聊天 bot 用的 token id（auth 失敗時標記用）。
+  // 目前聊天 bot 用的 token id（auth 失敗時標記用）。
   private currentTokenId: string | null = null;
-  // 第 3 輪審查 M5：onAuthenticationFailure 可能連續觸發多次，只處理第一次。
+  // onAuthenticationFailure 可能連續觸發多次，只處理第一次。
   private handlingAuthFailure = false;
 
   constructor() {
@@ -141,7 +141,7 @@ export class TwurpleChatService {
       }
     }
 
-    // 第 6 輪審查 KV：清掉到期的負快取，避免陌生頻道名累積
+    // 清掉到期的負快取，避免陌生頻道名累積
     for (const [channelName, expiresAt] of this.channelIdNegativeCache.entries()) {
       if (expiresAt <= now) {
         this.channelIdNegativeCache.delete(channelName);
@@ -173,13 +173,13 @@ export class TwurpleChatService {
       return cached;
     }
 
-    // 第 6 輪審查 KV：負快取未到期直接回 null，不打 DB
+    // 負快取未到期直接回 null，不打 DB
     const negativeExpiresAt = this.channelIdNegativeCache.get(normalizedName);
     if (negativeExpiresAt !== undefined && negativeExpiresAt > Date.now()) {
       return null;
     }
 
-    // 第 6 輪審查 KV：同頻道同時查詢合併成一次
+    // 同頻道同時查詢合併成一次
     const inFlight = this.channelIdInFlight.get(normalizedName);
     if (inFlight) {
       return inFlight;
@@ -189,7 +189,7 @@ export class TwurpleChatService {
       try {
         const channel = await prisma.channel.findFirst({
           where: { channelName: normalizedName },
-          orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
+          orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // 同名舊頻道不可搶先
           select: { id: true },
         });
 
@@ -224,7 +224,7 @@ export class TwurpleChatService {
     try {
       return await query;
     } finally {
-      // 第 6 輪審查 KV：in-flight 必須清除，失敗結果不能被後來者共用
+      // in-flight 必須清除，失敗結果不能被後來者共用
       this.channelIdInFlight.delete(normalizedName);
     }
   }
@@ -235,7 +235,7 @@ export class TwurpleChatService {
 
   /**
    * 初始化並連接到 Twitch 聊天（帶重試機制）
-   * 第 3 輪審查 M5：auth 失敗的 token 標 INVALID 後換下一筆再試；沒有可用
+   * auth 失敗的 token 標 INVALID 後換下一筆再試；沒有可用
    * token 或最後一次重試也失敗時，排 5 分鐘後的背景重試（主播重新登入後
    * 不用重啟就能恢復）。timeout 類錯誤維持原本的退避重試（同一筆 token）。
    * @param maxRetries timeout 類錯誤的最大重試次數
@@ -243,12 +243,12 @@ export class TwurpleChatService {
    */
   public async initialize(maxRetries = 3, retryDelayMs = 5000): Promise<void> {
     if (this.initializing) return;
-    // 第 5 輪審查 AS：先設旗標再 await 檢查，否則兩個 initialize 同時
+    // 先設旗標再 await 檢查，否則兩個 initialize 同時
     // 進來都會通過防重入、交錯 quit 對方的 client。
     this.initializing = true;
     this.initAttempted = true;
     try {
-      // 第 5 輪審查 AM：已連線且目前 token 列仍存在且 active 就不要重建。
+      // 已連線且目前 token 列仍存在且 active 就不要重建。
       // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
       // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
       // currentTokenId 指向不存在的列，必須重建。
@@ -261,7 +261,7 @@ export class TwurpleChatService {
           return;
         }
       }
-      // 第 6 輪審查 CI：統一登入下每位登入者的 token 都是 ownerType "streamer"，
+      // 統一登入下每位登入者的 token 都是 ownerType "streamer"，
       // 未指定 bot 擁有者時舊寫法會任挑一位使用者的 token 連 IRC 並加入最多 80 個頻道
       // （冒用身分、未揭露）。現在必須設 TWITCH_CHAT_BOT_STREAMER_ID；未設定時停用聊天監聽。
       // 非 production 可用 TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true 顯式開啟舊的便利行為
@@ -324,7 +324,7 @@ export class TwurpleChatService {
           }
 
           const errorMessage = error instanceof Error ? error.message : String(error);
-          // OW：withTimeout 丟 TimeoutError（訊息 "timed out" 不含
+          // withTimeout 丟 TimeoutError（訊息 "timed out" 不含
           // "timeout"），以型別判斷才走退避重試而非等 5 分鐘背景重試
           const isRetryable =
             error instanceof TimeoutError ||
@@ -358,8 +358,8 @@ export class TwurpleChatService {
   }
 
   /**
-   * 排背景重試（第 3 輪審查 M5）。只排一個；`unref()` 避免擋住行程退出；
-   * `disconnect()` 時清除。
+   * 排背景重試（5）。只排一個；`unref` 避免擋住行程退出；
+   * `disconnect` 時清除。
    */
   private scheduleRetry(delayMs = CHAT_RETRY_DELAY_MS): void {
     if (this.retryTimer) return;
@@ -371,7 +371,7 @@ export class TwurpleChatService {
   }
 
   /**
-   * 把一筆 token 標成 INVALID（第 3 輪審查 M5）。只改 status，不動
+   * 把一筆 token 標成 INVALID（5）。只改 status，不動
    * failureCount（那是驗證排程的計數）。
    */
   private async markTokenInvalid(tokenId: string): Promise<void> {
@@ -424,10 +424,10 @@ export class TwurpleChatService {
         userId: string,
         newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
       ) => {
-        // 第 6 輪審查 JM：Twurple 不 await 回調，DB 失敗不可變
+        // Twurple 不 await 回調，DB 失敗不可變
         // unhandledRejection；寫入走 retryDatabaseOperation
         try {
-          // 第 6 輪審查 DP：info log 不帶 userId，只記事件
+          // info log 不帶 userId，只記事件
           logger.info("Twurple Chat", "Token 已刷新");
 
           // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
@@ -442,7 +442,7 @@ export class TwurpleChatService {
                 expiresAt: newTokenData.expiresIn
                   ? new Date(Date.now() + newTokenData.expiresIn * 1000)
                   : null,
-                // 第 3 輪審查 M5：刷新成功也要把狀態寫回 active、failureCount
+                // 刷新成功也要把狀態寫回 active、failureCount
                 // 歸零，否則驗證排程之前標的 invalid 會一直留在 DB 上。
                 status: TokenStatus.ACTIVE,
                 failureCount: 0,
@@ -450,7 +450,7 @@ export class TwurpleChatService {
             })
           );
           if (updated.count === 0) {
-            // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token
+            // 列已被登出/刪帳刪除，撤銷新 token
             await revokeRefreshedTokensAfterRowDeleted(
               newTokenData.accessToken,
               newTokenData.refreshToken,
@@ -463,25 +463,25 @@ export class TwurpleChatService {
       }
     );
 
-    // 第 3 輪審查 M5：刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
+    // 刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
     // 時只會靜默斷線、DB 狀態不更新。
     authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
       // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
       if (this.currentTokenId !== tokenRecord.id) return;
-      // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+      // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
       logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
       // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
       if (isAuthError(error)) {
         await this.markTokenInvalid(tokenRecord.id);
       }
-      // SO：await 期間已換新 token/client 不可斷新連線
+      // await 期間已換新 token/client 不可斷新連線
       if (this.currentTokenId !== tokenRecord.id) return;
       await this.disconnect();
       this.scheduleRetry();
     });
 
     // 添加使用者的 Token（這是可能超時的步驟）
-    // 第 6 輪審查 OU：比照 OP 包 15s 逾時，半開連線不卡 initializing
+    // 包 15s 逾時，半開連線不卡 initializing
     // 與啟動流程約 300 秒；逾時訊息含 timeout 走既有退避重試。
     await withTimeout(
       authProvider.addUserForToken(
@@ -508,7 +508,7 @@ export class TwurpleChatService {
       }
       this.chatClient = null;
       this.isConnected = false;
-      // RT：重建 client 推進世代，舊 rejoin 迴圈中止、新 client 完整重加
+      // 重建 client 推進世代，舊 rejoin 迴圈中止、新 client 完整重加
       this.connectionGeneration += 1;
       this.reconnectInFlight = false;
       this.pendingJoins.clear();
@@ -524,13 +524,13 @@ export class TwurpleChatService {
     await this.chatClient.connect();
     this.isConnected = true;
     this.notInitializedWarned = false; // 重設警告 flag
-    // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
+    // 不記 displayName 明文，改記 hashLogId。
     logger.info(
       "Twurple Chat",
       `已連接至 Twitch Chat: streamer=${hashLogId(tokenRecord.streamerId)} (自動刷新)`
     );
 
-    // disconnect() 會清掉 cleanup interval；背景重試後重新初始化時要重開，
+    // disconnect 會清掉 cleanup interval；背景重試後重新初始化時要重開，
     // 否則熱度追蹤的 Map 會無限增長。
     if (!this.cleanupInterval) {
       this.startCleanupInterval();
@@ -545,7 +545,7 @@ export class TwurpleChatService {
     }
   }
 
-  // MD：協調器啟動重試成功後由 CLM 呼叫補做自動加入（啟動時 DB 故障
+  // 協調器啟動重試成功後由 CLM 呼叫補做自動加入（啟動時 DB 故障
   // 會讓取鎖被拒、自己頻道被略過，之後無路徑補回）
   public async ensureOwnChannelJoined(): Promise<void> {
     const channelName = this.ownChannelName;
@@ -567,10 +567,10 @@ export class TwurpleChatService {
    */
   private setupEventHandlers(): void {
     if (!this.chatClient) return;
-    // AM：handler 綁在 this 上，舊 client quit 後的事件不能覆蓋新 client
+    // handler 綁在 this 上，舊 client quit 後的事件不能覆蓋新 client
     // 狀態（onDisconnect 把 isConnected 設 false 等），每個 handler 先驗身分。
     const client = this.chatClient;
-    // SE：綁定此 client 的 token。重建時 currentTokenId 先換新、舊 client
+    // 綁定此 client 的 token。重建時 currentTokenId 先換新、舊 client
     // 稍後才 quit，舊 client 驗證失敗不可把新 token 標 invalid。
     const clientTokenId = this.currentTokenId;
     const isCurrent = () => client === this.chatClient;
@@ -642,7 +642,7 @@ export class TwurpleChatService {
       void this.rejoinTrackedChannels();
     });
 
-    // 監聽驗證失敗（第 3 輪審查 M5：`connect()` 在驗證完成前就回傳，IRC
+    // 監聽驗證失敗（5：`connect` 在驗證完成前就回傳，IRC
     // 驗證失敗不會 reject，要靠這個事件；Twurple 自己也會用 backoff 重試，
     // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
     if (typeof client.onAuthenticationFailure === "function") {
@@ -652,8 +652,8 @@ export class TwurpleChatService {
       });
     }
 
-    // 第 6 輪審查 UR：取 token 時 validate 暫時性失敗（5xx/網路）會觸發
-    // onTokenFetchFailure，ircv3 隨後 quit()（手動斷線、不自動重連），
+    // 取 token 時 validate 暫時性失敗（5xx/網路）會觸發
+    // onTokenFetchFailure，ircv3 隨後 quit（手動斷線、不自動重連），
     // onDisconnect 也不排重試，聊天監聽會停擺到有人登入或重啟。
     // 這不是 token 已死的證據，不標 INVALID；斷線後排背景重試重選。
     if (typeof client.onTokenFetchFailure === "function") {
@@ -669,7 +669,7 @@ export class TwurpleChatService {
   }
 
   /**
-   * IRC 驗證失敗的處理（第 3 輪審查 M5）：把目前這筆 token 標 INVALID、
+   * IRC 驗證失敗的處理（5）：把目前這筆 token 標 INVALID、
    * 停掉 Twurple 自己的重試迴圈、排背景重選。可能連續觸發多次，只處理第一次。
    */
   private async handleAuthenticationFailure(
@@ -683,10 +683,10 @@ export class TwurpleChatService {
       logger.error("Twurple Chat", `聊天驗證失敗（第 ${retryCount} 次）：${text}`);
       this.isConnected = false;
       const tokenId = expectedTokenId ?? this.currentTokenId;
-      // SE：await 期間若已換 token，不可斷新 client / 標新 token
+      // await 期間若已換 token，不可斷新 client / 標新 token
       if (tokenId !== this.currentTokenId) return;
       if (tokenId) {
-        // TU：先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
+        // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
         try {
           const row = await prisma.twitchToken.findUnique({
             where: { id: tokenId },
@@ -709,7 +709,7 @@ export class TwurpleChatService {
           }
         }
       }
-      // SM：await 期間可能已換新 token/client，不可斷新 client
+      // await 期間可能已換新 token/client，不可斷新 client
       if (tokenId !== this.currentTokenId) return;
       await this.disconnect();
       this.scheduleRetry();
@@ -730,11 +730,11 @@ export class TwurpleChatService {
       const trackedChannels = Array.from(this.channels);
 
       for (const channelName of trackedChannels) {
-        // IS：斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
+        // 斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
         if (generation !== this.connectionGeneration) return;
-        // 第 6 輪審查 IG：迴圈進行中被 leave 的頻道不可加回去
+        // 迴圈進行中被 leave 的頻道不可加回去
         if (!this.channels.has(channelName)) continue;
-        // MK：斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
+        // 斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
         // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
         const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
         const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
@@ -743,15 +743,15 @@ export class TwurpleChatService {
           this.channels.delete(channelName);
           continue;
         }
-        // MU：取鎖期間被 stopListening 移除，本次新取得的鎖要放掉
+        // 取鎖期間被 stopListening 移除，本次新取得的鎖要放掉
         if (distributed && !wasHeld && !this.channels.has(channelName)) {
           await distributedCoordinator.releaseChannel(channelName);
           continue;
         }
         try {
           await this.joinWithTimeout(channelName);
-          if (generation !== this.connectionGeneration) return; // MQ：新世代接手
-          // ML：join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
+          if (generation !== this.connectionGeneration) return; // 新世代接手
+          // join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
           // 重新取不到就離開，避免無鎖監聽
           if (
             process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
@@ -768,22 +768,22 @@ export class TwurpleChatService {
             continue;
           }
           if (!this.channels.has(channelName)) {
-            // IT：Twurple part() 回傳 void，不可 .catch
+            // Twurple part 回傳 void，不可 .catch
             try {
               this.chatClient.part(channelName);
             } catch {
               // PART 已同步送出，忽略
             }
-            // MU：join 期間被 stop，本次新取得的鎖一併放掉
+            // join 期間被 stop，本次新取得的鎖一併放掉
             if (distributed && !wasHeld) {
               await distributedCoordinator.releaseChannel(channelName);
             }
           }
         } catch (error) {
-          // MQ：舊世代逾時不可刪新連線已加入的頻道/放鎖
+          // 舊世代逾時不可刪新連線已加入的頻道/放鎖
           if (generation !== this.connectionGeneration) return;
           logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
-          // MP：加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
+          // 加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
           // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
           this.channels.delete(channelName);
           if (process.env.ENABLE_DISTRIBUTED_MODE === "true") {
@@ -798,10 +798,10 @@ export class TwurpleChatService {
     }
   }
 
-  /** IS：join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
+  /** join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */
   private async joinWithTimeout(channelName: string): Promise<void> {
     if (!this.chatClient) throw new Error("chat client not initialized");
-    // 第 6 輪審查 JF：entry 帶連線世代。斷線時 Twurple 清掉排隊 JOIN
+    // entry 帶連線世代。斷線時 Twurple 清掉排隊 JOIN
     // 且 promise 永不結束，舊世代 entry 不可重用，否則該頻道永遠
     // 加入不了（只能重啟）。
     let entry = this.pendingJoins.get(channelName);
@@ -817,7 +817,7 @@ export class TwurpleChatService {
       void promise.then(clear, clear);
     }
     const joinPromise = entry.promise;
-    // 第 6 輪審查 JK：共用 entry 的呼叫者計數，PART 只在無人等待時送
+    // 共用 entry 的呼叫者計數，PART 只在無人等待時送
     entry.waiters += 1;
     try {
       await withTimeout(joinPromise, 15_000, `join ${channelName} timed out`);
@@ -825,12 +825,12 @@ export class TwurpleChatService {
       entry.waiters -= 1;
     } catch (error) {
       entry.waiters -= 1;
-      // JA/JD/JF：逾時後排隊中的 JOIN 重連後仍會送出成功；晚到成功
+      // 逾時後排隊中的 JOIN 重連後仍會送出成功；晚到成功
       // 且頻道未被追蹤、也沒有更新的 join entry 時才 PART（clear 先
       // 執行刪 entry，所以 entry 不存在也算沒有更新的 join）
       void joinPromise.then(
         () => {
-          // JK：延到下一個 macrotask 再判斷，讓共用 entry 的成功呼叫者
+          // 延到下一個 macrotask 再判斷，讓共用 entry 的成功呼叫者
           // 先完成 channels.add / claimed，避免 PART 誤踢
           setImmediate(() => {
             const current = this.pendingJoins.get(channelName);
@@ -914,7 +914,7 @@ export class TwurpleChatService {
 
     try {
       if (this.channels.has(channelName)) {
-        // 第 6 輪審查 IG：先刪再 part，part 失敗也不放回，
+        // 先刪再 part，part 失敗也不放回，
         // 避免重連迴圈把已離開的頻道 join 回來
         this.channels.delete(channelName);
         this.chatClient.part(channelName);
@@ -961,7 +961,7 @@ export class TwurpleChatService {
    * 檢測聊天室熱度
    * P1 Optimization: Now uses room-based broadcasting with channelId
    */
-  // 第 6 輪審查 CX：訊息內容不再進入熱度推播（僅計數），保留參數以維持呼叫端簽章
+  // 訊息內容不再進入熱度推播（僅計數），保留參數以維持呼叫端簽章
   private async checkChatHeat(channelName: string, _text: string): Promise<void> {
     const now = Date.now();
 
@@ -1009,7 +1009,7 @@ export class TwurpleChatService {
 
       // 檢查是否在冷卻時間內
       if (now - lastAlert > HEAT_COOLDOWN_MS) {
-        // 第 6 輪審查 KV：冷卻在 await 前先設，同波訊息不會各自查詢/
+        // 冷卻在 await 前先設，同波訊息不會各自查詢/
         // 重複推播；查無頻道或 DB 錯誤時冷卻仍生效，屬刻意節流。
         this.lastHeatAlert.set(channelName, now);
         // Get channelId for room-based broadcasting
@@ -1025,7 +1025,7 @@ export class TwurpleChatService {
           `🔥 頻道 ${channelName} 聊天熱度正在升高！（5 秒內 ${windowCount} 則訊息）`
         );
 
-        // 第 6 輪審查 CX：不再附帶第三方聊天者訊息片段（避免繞過同意/暫停廣播給整個房間）
+        // 不再附帶第三方聊天者訊息片段（避免繞過同意/暫停廣播給整個房間）
         webSocketGateway.broadcastChatHeat({
           channelId,
           channelName,
@@ -1089,7 +1089,7 @@ export class TwurpleChatService {
         viewerId: msg?.userInfo?.userId || user,
         username: user,
         displayName: subInfo.gifterDisplayName || user,
-        // 第 6 輪審查 DT：受贈者不是此筆記錄的主體，不把其 displayName 存進贈送者的
+        // 受贈者不是此筆記錄的主體，不把其 displayName 存進贈送者的
         // messageText（受贈者刪帳也清不到）；改固定字串。
         messageText: "Gifted sub",
         messageType: "GIFT_SUBSCRIPTION",
@@ -1188,7 +1188,7 @@ export class TwurpleChatService {
 
       const emoteIds: string[] = [];
       emotes.forEach((offsets: string[], emoteId: string) => {
-        // 第 6 輪審查 UO：emoteOffsets 是「表情 ID → 出現位置陣列」，
+        // emoteOffsets 是「表情 ID → 出現位置陣列」，
         // 每種只 push 一次會把 Kappa Kappa Kappa 計成 1（下游以
         // emotes.length 當 emoteCount）。每個位置 push 一次；位置陣列
         // 異常為空/非陣列時退回計 1，保留舊行為。
@@ -1216,7 +1216,7 @@ export class TwurpleChatService {
   }
 
   /**
-   * 第 6 輪審查 CN：聊天監聽是否處於不可用狀態（已初始化過、目前不在初始化中、
+   * 聊天監聽是否處於不可用狀態（已初始化過、目前不在初始化中、
    * 卻沒有連線）。涵蓋未設 TWITCH_CHAT_BOT_STREAMER_ID、找不到 token、缺 client
    * 憑證、連線失敗與執行中斷線。尚未初始化（啟動中）不算，避免剛啟動就誤報。
    */
@@ -1228,7 +1228,7 @@ export class TwurpleChatService {
    * 斷開連接
    */
   public async disconnect(): Promise<void> {
-    // 第 3 輪審查 M5：清掉背景重試 timer（否則 disconnect 後還會自己重連）。
+    // 清掉背景重試 timer（否則 disconnect 後還會自己重連）。
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -1242,7 +1242,7 @@ export class TwurpleChatService {
     }
 
     if (this.chatClient) {
-      // UM：比照重建路徑先把 chatClient 設 null 並推進世代。只 quit 不清的話，
+      // 比照重建路徑先把 chatClient 設 null 並推進世代。只 quit 不清的話，
       // joinChannel 的 !chatClient 守衛擋不到，之後每次 auto-join 都對已 quit
       // 的 client 呼叫 join（Twurple 內部 rate limiter 已釋放，必 throw），
       // 每頻道每輪各記一筆 ERROR 洗版，直到 bot 重新登入。

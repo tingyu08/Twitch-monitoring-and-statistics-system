@@ -65,12 +65,12 @@ import { cacheManager } from "../utils/cache-manager";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { createThrottledWarn } from "../utils/throttled-warn";
 
-// 第 6 輪審查 UX：EventSub 路由錯誤（假簽名非 JSON、%FF 解碼失敗等）
+// EventSub 路由錯誤（假簽名非 JSON、%FF 解碼失敗等）
 // 匿名可無限觸發，log 必須節流，不能逐筆印 stack。
 const warnEventSubRequestError = createThrottledWarn("TwurpleEventSub", "EventSub request error");
 
 /**
- * 第 6 輪審查 FF：EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
+ * EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
  * 一致、不會補清追蹤頻道列表快取，前端輪詢拿到舊快取會讓狀態來回跳
  * 最多約 3 分鐘。真的改變 DB 狀態後、推播前清 tag；失敗只 warn 不擋推播。
  */
@@ -80,12 +80,12 @@ export async function invalidateViewerChannelsCache(
 ): Promise<void> {
   try {
     await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-    // 第 6 輪審查 JC：頻道詳細頁 BFF 快取帶 channel: tag，開台/下播
+    // 頻道詳細頁 BFF 快取帶 channel: tag，開台/下播
     // 也要清，否則 LIVE 徽章最長 stale 約 3.5 分鐘
     if (channelId) {
       await cacheManager.invalidateTag(`channel:${channelId}`);
     }
-    // 第 6 輪審查 JZ：EventSub 寫 session 模式下 streamer: tag 也要清
+    // EventSub 寫 session 模式下 streamer: tag 也要清
     if (streamerId) {
       await cacheManager.invalidateTag(`streamer:${streamerId}`);
     }
@@ -135,7 +135,7 @@ interface EventSubSubscription {
     method: string;
     callback: string;
   };
-  // UR：Helix 物件的 transport 在 _transport（getter 只有 transportMethod）
+  // Helix 物件的 transport 在 _transport（getter 只有 transportMethod）
   _transport?: {
     method?: string;
     callback?: string;
@@ -157,7 +157,7 @@ type ApiClientWithEventSub = {
   };
 };
 
-// 第 6 輪審查 VG：channel.cheer 需要實況主授權 bits:read。觀眾追蹤帶進來
+// channel.cheer 需要實況主授權 bits:read。觀眾追蹤帶進來
 // 的外部頻道從未登入本站，訂閱必定 403；舊寫法仍每 60–90 分鐘重打一次
 // 無效 POST 並各印一筆 ERROR，呼叫量隨監控頻道數線性成長、還吃 app token
 // 額度。改以 DB 證據判定授權：頻道所屬 streamer 有 active 且 scopes 含
@@ -204,9 +204,9 @@ class TwurpleEventSubService {
   private apiClient: unknown = null;
   private isInitialized = false;
   private subscribedChannels: Set<string> = new Set();
-  // 第 5 輪審查 AO：authorization_revoked / user_removed 等不可重訂的撤銷，
+  // authorization_revoked / user_removed 等不可重訂的撤銷，
   // 記下來讓 reconcile 跳過，避免每輪都打一輪 Twitch API 必失敗。
-  // PY：撤銷標記帶時間戳、1 小時過期；重新授權後 reconcile 可補訂，
+  // 撤銷標記帶時間戳、1 小時過期；重新授權後 reconcile 可補訂，
   // 不必等程序重啟（建立仍 403 時 onSubscriptionCreateFailure 會重新標記）
   private revokedChannels: Map<string, number> = new Map();
   private isRevokedChannel(twitchChannelId: string): boolean {
@@ -218,18 +218,18 @@ class TwurpleEventSubService {
     }
     return true;
   }
-  // 第 5 輪審查 AS：被撤銷的單一 topic 待重建（只重建該 topic，不要
+  // 被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   private pendingTopicResubscribe = new Map<string, Set<string>>();
-  // RL：cheer 403（缺 bits:read）時間，1 小時後 reconcile 再試，
+  // cheer 403（缺 bits:read）時間，1 小時後 reconcile 再試，
   // 實況主之後授權不必等重啟；pending 保留不丟
   private cheerForbiddenAt = new Map<string, number>();
-  // 第 6 輪審查 JV：建立失敗補訂次數上限，避免無限迴圈
+  // 建立失敗補訂次數上限，避免無限迴圈
   private createFailureRetries = new Map<string, { count: number; lastAt: number }>();
-  // 第 5 輪審查 AT：保存 Twurple subscription 物件，unsubscribe 時用
-  // stop() 清 Twurple 內部快取，否則頻道恢復監控時 start() 以為已恢復、
+  // 保存 Twurple subscription 物件，unsubscribe 時用
+  // stop 清 Twurple 內部快取，否則頻道恢復監控時 start 以為已恢復、
   // 不打 API，Twitch 端其實沒有訂閱。
-  // 第 6 輪審查 CW：記錄 topic，重建單一 topic 前可先 stop 並移除舊物件。
+  // 記錄 topic，重建單一 topic 前可先 stop 並移除舊物件。
   private subscriptionObjects = new Map<
     string,
     Array<{
@@ -239,18 +239,18 @@ class TwurpleEventSubService {
     }>
   >();
   private reconcileTimer: NodeJS.Timeout | null = null;
-  // 第 6 輪審查 CW：大量撤銷只排一次 reconcile（單一計時器合併），且
+  // 大量撤銷只排一次 reconcile（單一計時器合併），且
   // reconcile 不重入；執行中又被要求則結束後再補跑一次。
   private revokeReconcileTimer: NodeJS.Timeout | null = null;
   private reconcilePromise: Promise<void> | null = null;
   private reconcileRerunRequested = false;
-  // 第 6 輪審查 DJ N3：取消訂閱時非 404 的 deleteSubscription 失敗累計數（getStatus 公開）。
+  // 取消訂閱時非 404 的 deleteSubscription 失敗累計數（getStatus 公開）。
   private unsubscribeDeleteFailures = 0;
-  // 第 6 輪審查 KG：middleware 已 apply 旗標，重試初始化不重複掛路由
+  // middleware 已 apply 旗標，重試初始化不重複掛路由
   private middlewareApplied = false;
-  // 第 6 輪審查 UR：本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
+  // 本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
   private callbackUrlPrefix: string | null = null;
-  // VB：cheer 在交易開始前遇暫時性 DB 錯誤的退避重試進行中筆數（上限保護）
+  // cheer 在交易開始前遇暫時性 DB 錯誤的退避重試進行中筆數（上限保護）
   private cheerRetryInFlight = 0;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
@@ -289,7 +289,7 @@ class TwurpleEventSubService {
       // 3. 解析 hostname (移除 protocol 和路徑)
       const url = new URL(config.hostName);
       const hostName = url.hostname;
-      // UR：比照 Twurple _buildHookUrl 組 callback 前綴（pathPrefix 去頭尾斜線）
+      // 比照 Twurple _buildHookUrl 組 callback 前綴（pathPrefix 去頭尾斜線）
       const trimmedPrefix = (config.pathPrefix || "/api/eventsub").replace(/^\/|\/$/g, "");
       this.callbackUrlPrefix = `https://${hostName}${trimmedPrefix ? `/${trimmedPrefix}` : ""}/event/`;
 
@@ -309,7 +309,7 @@ class TwurpleEventSubService {
 
       // 5. 將 middleware 應用到 Express (必須在其他 body-parser 之前)
       if (!this.middlewareApplied) {
-        // 第 6 輪審查 TQ：Twurple 另掛 POST <prefix>/:id legacy handler，
+        // Twurple 另掛 POST <prefix>/:id legacy handler，
         // 只比對 Host 不驗簽就 deleteSubscription，匿名可刪訂閱；先註冊
         // guard 固定 404（event/:id 兩段路徑不受影響）。
         // 同時 event handler 驗簽前以 getRawBody 無上限讀 body，先擋
@@ -331,7 +331,7 @@ class TwurpleEventSubService {
           res.status(404).end("Not OK");
         });
         await (this.middleware as { apply: (app: Application) => Promise<void> }).apply(app);
-        // 第 6 輪審查 UX：initialize 在全域 error handler 之後才掛路由，
+        // initialize 在全域 error handler 之後才掛路由，
         // Twurple handler 的 next(e)（驗簽前 JSON.parse 非 JSON body 拋
         // SyntaxError）與 :id 解碼失敗（%FF）會落到 Express 預設處理，
         // 逐筆 console.error 印完整 stack 且 /eventsub 跳過限流，匿名可
@@ -347,7 +347,7 @@ class TwurpleEventSubService {
       logger.info("TwurpleEventSub", "EventSub Middleware 已應用至 Express");
 
       // 6. 標記為就緒 (開始接收事件)
-      // 第 6 輪審查 KG：markAsReady 打網路，暫時失敗要退避重試；
+      // markAsReady 打網路，暫時失敗要退避重試；
       // isInitialized 只在全部步驟成功後才設，失敗可重新 initialize
       let markAsReadyError: unknown;
       for (let attempt = 1; attempt <= 5; attempt += 1) {
@@ -373,7 +373,7 @@ class TwurpleEventSubService {
       // 7. 訂閱所有被監控的頻道
       this.registerSubscriptionListeners();
       await this.subscribeToMonitoredChannels();
-      // 第 5 輪審查 AO：訂閱不能只在啟動時建立。新監控頻道、被撤銷的
+      // 訂閱不能只在啟動時建立。新監控頻道、被撤銷的
       // 訂閱都要靠定期 reconcile 修復，否則即時事件無聲停止到重啟。
       if (!this.reconcileTimer) {
         this.reconcileTimer = setInterval(
@@ -415,10 +415,10 @@ class TwurpleEventSubService {
 
     middleware.onRevoke?.((subscription, status) => {
       const broadcasterId = broadcasterIdOf(subscription);
-      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      // broadcasterId 以 hashLogId 記錄，不寫明文
       logger.warn("TwurpleEventSub", `訂閱被撤銷：${hashLogId(broadcasterId)} (${status})`);
       if (!broadcasterId) return;
-      // QK：撤銷後移除該 topic 的訂閱物件。Twurple revoke 不清物件上的
+      // 撤銷後移除該 topic 的訂閱物件。Twurple revoke 不清物件上的
       // _twitchSubscriptionData，留著會被 QH 活訂閱判斷誤認仍存活、永不補訂
       const revokedTopic = topicOf(subscription);
       if (revokedTopic) {
@@ -444,7 +444,7 @@ class TwurpleEventSubService {
           topics.add(topic);
           this.pendingTopicResubscribe.set(broadcasterId, topics);
         }
-        // 第 6 輪審查 CW：已有排程就不再排，同一波撤銷合併成一次 reconcile。
+        // 已有排程就不再排，同一波撤銷合併成一次 reconcile。
         if (!this.revokeReconcileTimer) {
           this.revokeReconcileTimer = setTimeout(() => {
             this.revokeReconcileTimer = null;
@@ -464,9 +464,9 @@ class TwurpleEventSubService {
         (error as { statusCode?: number; status?: number })?.statusCode ??
         (error as { status?: number })?.status;
       const topic = topicOf(subscription);
-      // VG：cheer 403 是缺 bits:read 的常態（授權已撤銷但 DB token 尚未
+      // cheer 403 是缺 bits:read 的常態（授權已撤銷但 DB token 尚未
       // 更新等），降 debug 不印 stack，避免淹沒真正的建立失敗。
-      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      // broadcasterId 以 hashLogId 記錄，不寫明文
       if (topic === "channel.cheer" && statusCode === 403) {
         logger.debug(
           "TwurpleEventSub",
@@ -478,11 +478,11 @@ class TwurpleEventSubService {
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
       // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
       // 每輪重建迴圈。
-      // 第 6 輪審查 JV：暫時性失敗（5xx/429/網路）排補訂，否則該 topic
+      // 暫時性失敗（5xx/429/網路）排補訂，否則該 topic
       // 永遠不存在、cheer Bits 永久漏記。409 已存在與 403 缺 scope 不重試。
       if (!broadcasterId) return;
       if (statusCode === 403) {
-        // PY/QB：核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
+        // 核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
         // channel.cheer 需 bits:read，外部頻道 403 是常態，不可標記整個
         // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
         if (topic === "channel.cheer") {
@@ -492,7 +492,7 @@ class TwurpleEventSubService {
           this.pendingTopicResubscribe.set(broadcasterId, topics);
         } else if (topic) {
           this.revokedChannels.set(broadcasterId, Date.now());
-          // QE：同時放進 pending，標記過期後 reconcile 才會補訂該 topic
+          // 同時放進 pending，標記過期後 reconcile 才會補訂該 topic
           // （頻道已在 subscribedChannels，否則兩個迴圈都跳過）
           const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
           topics.add(topic);
@@ -500,17 +500,17 @@ class TwurpleEventSubService {
         }
         return;
       }
-      // QK：409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認；
+      // 409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認；
       // 走下方共用計數上限（24 小時 5 次），持續 409 不無限每分鐘迴圈
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
-      // PT：順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
+      // 順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪
       for (const [key, entry] of this.createFailureRetries) {
         if (Date.now() - entry.lastAt >= 24 * 60 * 60 * 1000) {
           this.createFailureRetries.delete(key);
         }
       }
-      // 第 6 輪審查 JZ：次數以 24 小時窗計，成功補訂後隔天再失敗
+      // 次數以 24 小時窗計，成功補訂後隔天再失敗
       // 不會被一輩子累計的上限擋下
       const prev = this.createFailureRetries.get(retryKey);
       const attempts = prev && Date.now() - prev.lastAt < 24 * 60 * 60 * 1000 ? prev.count + 1 : 1;
@@ -518,7 +518,7 @@ class TwurpleEventSubService {
       const topics = this.pendingTopicResubscribe.get(broadcasterId) ?? new Set();
       topics.add(topic);
       this.pendingTopicResubscribe.set(broadcasterId, topics);
-      // RL：達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
+      // 達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
       // 未達上限才排 60 秒快速補訂
       if (attempts > 5) {
         logger.error(
@@ -538,13 +538,13 @@ class TwurpleEventSubService {
   }
 
   /**
-   * 第 5 輪審查 AO：定期對帳。補上新監控/被撤銷後可重訂的頻道，
+   * 定期對帳。補上新監控/被撤銷後可重訂的頻道，
    * 移除已不監控頻道的訂閱（webhook 有 max_total_cost 上限，只增不減
    * 會用完額度）。
    */
   public reconcileSubscriptions(): Promise<void> {
     if (!this.middleware || !this.isInitialized) return Promise.resolve();
-    // 第 6 輪審查 CW：防重入。執行中再被呼叫只標記補跑，避免並行查詢
+    // 防重入。執行中再被呼叫只標記補跑，避免並行查詢
     // 與重複訂閱；補跑確保執行中才進來的撤銷不會等到下一個 30 分鐘週期。
     if (this.reconcilePromise) {
       this.reconcileRerunRequested = true;
@@ -564,7 +564,7 @@ class TwurpleEventSubService {
   }
 
   /**
-   * 第 6 輪審查 UR：對帳原本只看本機狀態。callback 不通期間 Twitch 以
+   * 對帳原本只看本機狀態。callback 不通期間 Twitch 以
    * notification_failures_exceeded 撤銷訂閱、撤銷通知也送不進來時，
    * 本機物件仍帶 _twitchSubscriptionData，reconcile 永遠判定正常，
    * cheer Bits 永久漏記到重啟為止。這裡分頁抓遠端訂閱比對：本機認為
@@ -668,7 +668,7 @@ class TwurpleEventSubService {
       );
       const monitored = new Set(channels.map((c) => c.twitchChannelId));
       const channelById = new Map(channels.map((c) => [c.twitchChannelId, c]));
-      // UR：先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
+      // 先比對遠端訂閱，漏收撤銷通知的 topic 排入 pending 本輪補訂
       await this.detectRemoteMissingSubscriptions(monitored);
       for (const [twitchChannelId, pendingTopics] of Array.from(this.pendingTopicResubscribe)) {
         if (!monitored.has(twitchChannelId)) {
@@ -676,11 +676,11 @@ class TwurpleEventSubService {
           this.cheerForbiddenAt.delete(twitchChannelId);
           continue;
         }
-        // QB：撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
+        // 撤銷標記未過期時保留 pending，過期後 reconcile 再補訂，不丟棄
         if (this.isRevokedChannel(twitchChannelId)) continue;
         const channel = channelById.get(twitchChannelId);
         const cheerAuthorized = channel ? hasCheerAuthorization(channel) : false;
-        // VG：已無 bits:read 授權證據的 cheer pending 直接丟棄，不再
+        // 已無 bits:read 授權證據的 cheer pending 直接丟棄，不再
         // 每小時重打必定 403 的訂閱；日後登入授權由下方頻道迴圈補訂。
         const topics = new Set(pendingTopics);
         if (!cheerAuthorized) topics.delete("channel.cheer");
@@ -689,7 +689,7 @@ class TwurpleEventSubService {
           this.cheerForbiddenAt.delete(twitchChannelId);
           continue;
         }
-        // RL：cheer 403 後 1 小時內不重試（保留 pending）
+        // cheer 403 後 1 小時內不重試（保留 pending）
         const cheerAt = this.cheerForbiddenAt.get(twitchChannelId);
         if (
           cheerAt &&
@@ -703,7 +703,7 @@ class TwurpleEventSubService {
           this.cheerForbiddenAt.delete(twitchChannelId);
         }
         this.pendingTopicResubscribe.delete(twitchChannelId);
-        // RO：頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
+        // 頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
         if (this.subscribedChannels.has(twitchChannelId)) {
           await this.subscribeToChannel(twitchChannelId, undefined, topics, cheerAuthorized);
         } else {
@@ -728,7 +728,7 @@ class TwurpleEventSubService {
             cheerAuthorized
           );
         } else if (
-          // VG：啟動時未授權、之後登入授權的頻道，核心 topic 已訂閱但
+          // 啟動時未授權、之後登入授權的頻道，核心 topic 已訂閱但
           // 從未建立 cheer 物件；reconcile 在此補訂，不必等重啟。已有
           // cheer 物件或 pending 者走既有補訂路徑，不在此重複建立。
           cheerAuthorized &&
@@ -750,7 +750,7 @@ class TwurpleEventSubService {
           }
         }
       }
-      // PY：撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
+      // 撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
       // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度
       for (const twitchChannelId of new Set([
         ...this.subscribedChannels,
@@ -807,7 +807,7 @@ class TwurpleEventSubService {
     twitchChannelId: string,
     channelName?: string,
     onlyTopics?: Set<string>,
-    // VG：cheer 是否有 bits:read 授權證據。啟動/reconcile 一律傳 DB 判定；
+    // cheer 是否有 bits:read 授權證據。啟動/reconcile 一律傳 DB 判定；
     // 未傳維持舊行為（明確指定 topic 的呼叫端自行負責）。
     cheerAuthorized: boolean = true
   ): Promise<void> {
@@ -875,13 +875,13 @@ class TwurpleEventSubService {
 
       const middleware = this.middleware as Middleware;
 
-      // QH：Twitch 端還活著的訂閱（物件有 _twitchSubscriptionData）不要
-      // stop 後重建——Twurple stop() 的刪除是非同步未 await，與建立並行
+      // Twitch 端還活著的訂閱（物件有 _twitchSubscriptionData）不要
+      // stop 後重建——Twurple stop 的刪除是非同步未 await，與建立並行
       // 會 409 後被刪除完成蓋掉、永久漏訂。只重建確定失效的 topic。
       const requestedTopics = onlyTopics
         ? new Set(onlyTopics)
         : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
-      // VG：無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
+      // 無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
       if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
       const aliveTopics = new Set(
         (this.subscriptionObjects.get(twitchChannelId) ?? [])
@@ -891,7 +891,7 @@ class TwurpleEventSubService {
               verified?: boolean;
             };
             if (sub._twitchSubscriptionData === undefined) return false;
-            // TK：challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
+            // challenge 失敗的訂閱 verified=false，超過5分鐘仍未驗證視為失效重建
             if (sub.verified === false && Date.now() - entry.createdAt > 5 * 60 * 1000)
               return false;
             return true;
@@ -912,7 +912,7 @@ class TwurpleEventSubService {
       // 後續建立判斷改看 effectiveTopics
       onlyTopics = effectiveTopics;
 
-      // 第 6 輪審查 CW：重訂前先 stop 並移除同 topic 的舊物件，避免 Twurple
+      // 重訂前先 stop 並移除同 topic 的舊物件，避免 Twurple
       // 重複訂閱與 subscriptionObjects 只增不減。
       this.stopSubscriptions(twitchChannelId, onlyTopics);
 
@@ -922,7 +922,7 @@ class TwurpleEventSubService {
           twitchChannelId,
           "stream.online",
           await middleware.onStreamOnline(twitchChannelId, async (event: StreamOnlineEvent) => {
-            // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+            // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
             logger.info("TwurpleEventSub", `🟢 STREAM ONLINE: ${hashLogId(event.broadcasterId)}`);
             await this.handleStreamOnline(event.broadcasterId, {
               displayName: event.broadcasterDisplayName,
@@ -937,7 +937,7 @@ class TwurpleEventSubService {
           twitchChannelId,
           "stream.offline",
           await middleware.onStreamOffline(twitchChannelId, async (event: StreamOfflineEvent) => {
-            // 第 6 輪審查 ES：不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
+            // 不記 broadcasterDisplayName 明文，改記 hashLogId(broadcasterId)
             logger.info("TwurpleEventSub", `🔴 STREAM OFFLINE: ${hashLogId(event.broadcasterId)}`);
             await this.handleStreamOffline(event.broadcasterId);
           })
@@ -949,7 +949,7 @@ class TwurpleEventSubService {
           twitchChannelId,
           "channel.update",
           await middleware.onChannelUpdate(twitchChannelId, async (event: ChannelUpdateEvent) => {
-            // 第 6 輪審查 ES：顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
+            // 顯示名稱/標題/分類不進 info log，只記 hashLogId(broadcasterId)
             logger.info("TwurpleEventSub", `📝 CHANNEL UPDATE: ${hashLogId(event.broadcasterId)}`);
             await this.handleChannelUpdate(event.broadcasterId, {
               title: event.streamTitle,
@@ -966,7 +966,7 @@ class TwurpleEventSubService {
             twitchChannelId,
             "channel.cheer",
             await middleware.onChannelCheer(twitchChannelId, async (event: ChannelCheerEvent) => {
-              // 第 6 輪審查 CI：不在正式 log 記觀眾名稱與頻道（個人行為明細）。
+              // 不在正式 log 記觀眾名稱與頻道（個人行為明細）。
               logger.debug("TwurpleEventSub", `💎 CHEER: ${event.bits} bits`);
               await this.handleChannelCheer(event);
             })
@@ -982,13 +982,13 @@ class TwurpleEventSubService {
       this.subscribedChannels.add(twitchChannelId);
       // logger.info("TwurpleEventSub", `✅ Subscribed to: ${displayName}`);
     } catch (error) {
-      // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
+      // 不記 displayName 明文，改記 hashLogId。
       logger.error(
         "TwurpleEventSub",
         `Failed to subscribe to channel=${hashLogId(twitchChannelId)}`,
         error
       );
-      // QF：補訂同步拋錯時把 onlyTopics 放回 pending，避免永久漏訂
+      // 補訂同步拋錯時把 onlyTopics 放回 pending，避免永久漏訂
       if (onlyTopics && onlyTopics.size > 0) {
         const topics = this.pendingTopicResubscribe.get(twitchChannelId) ?? new Set();
         for (const topic of onlyTopics) topics.add(topic);
@@ -1017,7 +1017,7 @@ class TwurpleEventSubService {
         return;
       }
 
-      // 第 6 輪審查 EO：cleanup 停用後訂閱仍可能殘留到下次 reconcile，停用頻道的
+      // cleanup 停用後訂閱仍可能殘留到下次 reconcile，停用頻道的
       // online 事件不可寫回 isLive=true 或建立 session（殭屍直播，且不再被輪詢校正）。
       if (!channel.isMonitored) {
         logger.debug(
@@ -1028,9 +1028,9 @@ class TwurpleEventSubService {
       }
 
       if (!EVENTSUB_WRITES_SESSION) {
-        // 第 6 輪審查 EJ：條件寫入，只在 isLive 仍為 false 時才算本次狀態轉換；
+        // 條件寫入，只在 isLive 仍為 false 時才算本次狀態轉換；
         // count=0 代表 Helix 輪詢已先寫入開台（且已推播），不再推播、不動防抖記錄。
-        // 第 6 輪審查 EO：一併要求 isMonitored=true，擋住讀取後才被停用的競態。
+        // 一併要求 isMonitored=true，擋住讀取後才被停用的競態。
         const result = await retryDatabaseOperation(() =>
           prisma.channel.updateMany({
             where: { id: channel.id, isLive: false, isMonitored: true },
@@ -1040,7 +1040,7 @@ class TwurpleEventSubService {
               currentViewerCount: null,
               currentTitle: null,
               currentGameName: null,
-            }, // TH：清上一場殘留，null=尚未取得真實快照
+            }, // 清上一場殘留，null=尚未取得真實快照
           })
         );
         if (result.count === 0) {
@@ -1053,7 +1053,7 @@ class TwurpleEventSubService {
       } else {
         let created = false;
         await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
-          // 第 6 輪審查 EU：interactive transaction 先條件寫入 channel 列
+          // interactive transaction 先條件寫入 channel 列
           // （isMonitored=true 才寫 isLive），拿列鎖並擋住「讀到啟用、接著
           // 被 cleanup 停用」的競態；count=0 代表已被停用，不建 session。
           // 順序不可對調：先寫 channel 列，cleanup 的關 session 語句才看得到
@@ -1073,7 +1073,7 @@ class TwurpleEventSubService {
               if (result.count === 0) {
                 return false;
               }
-              // QF：已有進行中 session 的檢查移到交易內、channel 列鎖之後，
+              // 已有進行中 session 的檢查移到交易內、channel 列鎖之後，
               // shared authority 多實例下不與 Helix job 建出重複 open session
               const existingSession = await tx.streamSession.findFirst({
                 where: { channelId: channel.id, endedAt: null },
@@ -1104,13 +1104,13 @@ class TwurpleEventSubService {
         }
       }
 
-      // 第 6 輪審查 FF：DB 已轉開台，推播前清追蹤列表快取
+      // DB 已轉開台，推播前清追蹤列表快取
       await invalidateViewerChannelsCache(channel.id, channel.streamerId);
 
-      // 第 6 輪審查 EI/EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
+      // /EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
       // Helix 已先推過 stream.online 時不重複 toast。
       markStreamOnlineTransition(channel.id);
-      // 第 6 輪審查 EK：防抖只擋 toast，不擋狀態。DB 已轉為開台，仍推 stream.online
+      // 防抖只擋 toast，不擋狀態。DB 已轉為開台，仍推 stream.online
       // 但帶 notify:false，前端照常套用開台狀態、不跳通知；否則要等 Helix 輪詢才看到開台。
       const notify = shouldEmitStreamOnline(channel.id);
       if (!notify) {
@@ -1130,7 +1130,7 @@ class TwurpleEventSubService {
         notify,
       });
 
-      // 第 6 輪審查 DT：不記 displayName 明文，改記 hashLogId。
+      // 不記 displayName 明文，改記 hashLogId。
       logger.info(
         "TwurpleEventSub",
         `Stream online: channel=${hashLogId(twitchChannelId)} (WebSocket event sent)`
@@ -1164,7 +1164,7 @@ class TwurpleEventSubService {
       let durationSeconds = 0;
       let updated = false;
       if (!EVENTSUB_WRITES_SESSION) {
-        // 第 6 輪審查 EJ：條件寫入，只在 isLive 仍為 true 時才算本次下播；
+        // 條件寫入，只在 isLive 仍為 true 時才算本次下播；
         // count=0 代表 Helix 已先寫入下播，晚到的 EventSub 不推播也不記寬限期記錄。
         const result = await retryDatabaseOperation(() =>
           prisma.channel.updateMany({
@@ -1199,7 +1199,7 @@ class TwurpleEventSubService {
           durationSeconds = Math.floor(
             (endedAt.getTime() - openSession.startedAt.getTime()) / 1000
           );
-          // 第 6 輪審查 BM：結束時用 stream_metrics 真平均取代直播中的 EMA 近似
+          // 結束時用 stream_metrics 真平均取代直播中的 EMA 近似
           const finalAvg = await computeFinalAvgViewers(openSession.id);
 
           // 使用重試機制更新 session 和頻道狀態（使用 transaction）
@@ -1229,11 +1229,11 @@ class TwurpleEventSubService {
         return;
       }
 
-      // 第 6 輪審查 FF：DB 已轉下播就清追蹤列表快取，必須在停用頻道
+      // DB 已轉下播就清追蹤列表快取，必須在停用頻道
       // 靜默 return 與防抖 return 之前，否則這兩條路徑不清、狀態來回跳
       await invalidateViewerChannelsCache(channel.id, channel.streamerId);
 
-      // 第 6 輪審查 EU：停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
+      // 停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
       // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會
       // 壓掉頻道重新啟用後 EC 的首查開台發現。
       if (!channel.isMonitored) {
@@ -1244,13 +1244,13 @@ class TwurpleEventSubService {
         return;
       }
 
-      // 第 6 輪審查 EJ：推播前過共用防抖；Helix 窗口內已推過下播 → 這是晚到事件，
+      // 推播前過共用防抖；Helix 窗口內已推過下播 → 這是晚到事件，
       // 不重複推播，也不記 EventSub 下播時間（避免擋掉寬限窗口內真正的重新開台）。
       if (!shouldEmitStreamOffline(channel.id)) {
         logger.debug("TwurpleEventSub", `stream.offline debounced for ${channel.channelName}`);
         return;
       }
-      // 第 6 輪審查 EI：記錄下播時間，窗口內 update-live-status 忽略 Helix 過時的開台結果
+      // 記錄下播時間，窗口內 update-live-status 忽略 Helix 過時的開台結果
       markEventSubStreamOffline(channel.id);
 
       // 推送 WebSocket 事件
@@ -1343,9 +1343,9 @@ class TwurpleEventSubService {
    * 處理 Bits 贊助事件
    */
   private async handleChannelCheer(event: ChannelCheerEventInput): Promise<void> {
-    // VB：cheeredAt 在收到事件時取值，退避補寫不記錯日期
+    // cheeredAt 在收到事件時取值，退避補寫不記錯日期
     const cheeredAt = new Date();
-    // VB：Twitch 先回 202 才執行 handler，處理失敗不會重送。DB 中斷超過
+    // Twitch 先回 202 才執行 handler，處理失敗不會重送。DB 中斷超過
     // withDbRetry 的約 6 秒時 cheer 原本永久遺失。交易 callback 尚未進入
     // （確定未寫入）的暫時性錯誤退避重試約 2 分鐘；已進入 callback 後的
     // 失敗維持 FS 取捨不重試，避免 COMMIT 結果不明重複計 bits。
@@ -1400,7 +1400,7 @@ class TwurpleEventSubService {
       return;
     }
 
-    // 第 6 輪審查 BD：cheeredDate 直接在 create 寫入（UTC 午夜，與舊
+    // cheeredDate 直接在 create 寫入（UTC 午夜，與舊
     // UPDATE 的 ::date 語意一致）。舊寫法 create 與 UPDATE 不在同一
     // transaction，UPDATE 失敗或程序中斷會讓 cheeredDate 永久 NULL，
     // 該筆 bits 被收益聚合與 CSV 匯出排除且永不回補。
@@ -1408,18 +1408,18 @@ class TwurpleEventSubService {
       Date.UTC(cheeredAt.getUTCFullYear(), cheeredAt.getUTCMonth(), cheeredAt.getUTCDate())
     );
 
-    // 第 6 輪審查 FS：cheer create 不套 DB 重試。無冪等鍵（Twurple
+    // cheer create 不套 DB 重試。無冪等鍵（Twurple
     // callback 不提供事件 id），INSERT 已 commit 但回應遺失時重試會
     // 重複計入 bits 且永久灌水；單次失敗只漏一筆，收益重算以
     // cheer_events 為準不會放大錯誤。
-    // 第 6 輪審查 LL：create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
+    // create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
     // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
     // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
     const runCheerTx = () =>
       prisma.$transaction(
         async (tx) => {
-          state.txEntered = true; // VB：進入 callback 後失敗不再重試（FS）
-          // 第 6 輪審查 UX：暫停收集的觀眾 cheer 不得以實名寫入（設定頁
+          state.txEntered = true; // 進入 callback 後失敗不再重試
+          // 暫停收集的觀眾 cheer 不得以實名寫入（設定頁
           // 宣稱暫停全面生效，聊天/觀看路徑都已擋，cheer 是漏網路徑）。
           // 改存匿名、bits 照存，營收總額不受影響。viewer 列 FOR SHARE
           // 與暫停切換（FOR NO KEY UPDATE）及刪帳 UPDATE 互斥；鎖序
@@ -1444,7 +1444,7 @@ class TwurpleEventSubService {
               twitchUserId: anonymize ? null : event.userId,
               userName: anonymize ? null : event.userDisplayName,
               bits: event.bits,
-              message: null, // RR：cheer 留言原文不落地（比照 FM）
+              message: null, // cheer 留言原文不落地
               isAnonymous: anonymize,
               cheeredAt,
               cheeredDate,
@@ -1454,7 +1454,7 @@ class TwurpleEventSubService {
         },
         { maxWait: 6000, timeout: 15000 }
       );
-    // SE：取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
+    // 取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
     let saved: boolean;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -1470,12 +1470,12 @@ class TwurpleEventSubService {
       return;
     }
 
-    // 第 6 輪審查 DF：不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
+    // 不再增量累加 cheer_daily_agg。舊寫法與 revenue 端的
     // 「從 cheer_events 重算覆寫」是兩個寫入者：重算已含這筆、buffer flush
     // 又加一次就重複計數，超出 3 天重算視窗後灌水永久保留。改由 revenue
     // 重算為唯一寫入者（cheer_events 為唯一事實來源）。
 
-    // 第 6 輪審查 CU：不記錄觀眾名稱與頻道（個資），降為 debug 只留 bits
+    // 不記錄觀眾名稱與頻道（個資），降為 debug 只留 bits
     logger.debug("TwurpleEventSub", `Saved cheer event: ${event.bits} bits`);
   }
 
@@ -1494,7 +1494,7 @@ class TwurpleEventSubService {
   }
 
   /**
-   * 第 6 輪審查 CW：stop 並移除頻道的 Twurple 訂閱物件；給 topics 時只處理
+   * stop 並移除頻道的 Twurple 訂閱物件；給 topics 時只處理
    * 這些 topic（channel.update.v2 視同 channel.update），其餘保留。
    */
   private stopSubscriptions(twitchChannelId: string, topics?: Set<string>): void {
@@ -1524,7 +1524,7 @@ class TwurpleEventSubService {
   }
 
   public async unsubscribeFromChannel(twitchChannelId: string): Promise<void> {
-    // 先 stop() Twurple 物件清內部快取，再用 API 清殘留訂閱。
+    // 先 stop Twurple 物件清內部快取，再用 API 清殘留訂閱。
     this.stopSubscriptions(twitchChannelId);
     if (!this.apiClient) {
       logger.error("TwurpleEventSub", "API client not initialized");
@@ -1533,7 +1533,7 @@ class TwurpleEventSubService {
 
     try {
       const apiClient = this.apiClient as ApiClientWithEventSub;
-      // 第 5 輪審查 AS：getSubscriptions 只回第一頁，改用 per-user 分頁。
+      // getSubscriptions 只回第一頁，改用 per-user 分頁。
       const subs = apiClient.eventSub.getSubscriptionsForUserPaginated
         ? await apiClient.eventSub.getSubscriptionsForUserPaginated(twitchChannelId).getAll()
         : (await apiClient.eventSub.getSubscriptions()).data;
@@ -1548,8 +1548,8 @@ class TwurpleEventSubService {
               `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`
             );
           } catch (deleteError) {
-            // stop() 已在背景刪除時這裡會 404，忽略（第 5 輪審查 AU）。
-            // 第 6 輪審查 DJ N3：其他 status（401/429/5xx）代表訂閱可能還留在
+            // stop 已在背景刪除時這裡會 404，忽略。
+            // 其他 status（401/429/5xx）代表訂閱可能還留在
             // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數。
             const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
             if (status !== 404) {

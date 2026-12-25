@@ -25,7 +25,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
 
   // 使用 Promise.race 實現超時保護
   const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
-  // QW：逾時 timer 存 handle，結束即清（比照 revenue.controller）
+  // 逾時 timer 存 handle，結束即清（比照 revenue.controller）
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -38,7 +38,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
       }),
     ]);
   } catch (error) {
-    // 第 6 輪審查 LU：逾時不取消背景同步，完成寫入後補清快取（同 KI），
+    // 逾時不取消背景同步，完成寫入後補清快取，
     // 否則期間重新填入的舊 subs/overview 留到 TTL 到期
     void syncPromise.then(
       () => cacheManager.deleteRevenueCache(streamerId),
@@ -49,7 +49,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
     if (timeoutHandle) clearTimeout(timeoutHandle);
   }
 
-  // 第 5 輪審查 AR：cron sync 後先清舊快取再 prewarm，否則使用者看到
+  // cron sync 後先清舊快取再 prewarm，否則使用者看到
   // 的是 sync 前的舊數字直到 TTL 到期。
   await cacheManager.deleteRevenueCache(streamerId);
   await revenueService.prewarmRevenueCache(streamerId);
@@ -81,7 +81,7 @@ export function __resetSyncSubscriptionsRetryForTesting(): void {
   retryScheduled = false;
 }
 
-// 第 6 輪審查 HY：補跑排程共用。入列失敗、讀 DB 失敗、熔斷器跳過
+// 補跑排程共用。入列失敗、讀 DB 失敗、熔斷器跳過
 // 都要補跑，否則當天訂閱快照遺失（快照日期是今天，隔天補不回來）。
 // 跨過 UTC 日界線就放棄，避免寫到隔天。
 function scheduleCatchUp(onlyIds?: string[]): void {
@@ -145,7 +145,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
     // 將所有實況主加入佇列
     for (const streamer of targetStreamers) {
       try {
-        // SM：payload 不帶顯示名稱，刪帳後 Redis 不殘留
+        // payload 不帶顯示名稱，刪帳後 Redis 不殘留
         const jobId = await revenueSyncQueue.add({ streamerId: streamer.id });
 
         if (jobId) {
@@ -153,17 +153,17 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
         } else {
           rejectedCount++;
           rejectedIds.push(streamer.id);
-          // 第 6 輪審查 DT：displayName 屬一般登入使用者，warn log 改記 hashLogId。
+          // displayName 屬一般登入使用者，warn log 改記 hashLogId。
           logger.warn("Jobs", `無法加入同步任務 - 佇列已滿: streamer=${hashLogId(streamer.id)}`);
         }
       } catch (error) {
-        // 第 6 輪審查 GO：Redis 連線錯誤與佇列已滿區分，整批失敗要記 failure
+        // Redis 連線錯誤與佇列已滿區分，整批失敗要記 failure
         errorCount++;
         logger.error("Jobs", `加入同步任務失敗: streamer=${hashLogId(streamer.id)}`, error);
       }
     }
 
-    // 第 6 輪審查 GT：getStatus 失敗（Redis 全斷）不能跳過下方補跑排程
+    // getStatus 失敗（Redis 全斷）不能跳過下方補跑排程
     try {
       const status = await revenueSyncQueue.getStatus();
       logger.info(
@@ -176,18 +176,18 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       logger.warn("Jobs", "取得佇列狀態失敗（不影響補跑排程）", error);
     }
     if (errorCount === 0 && rejectedIds.length > 0) {
-      // SQ：佇列滿被拒者 30 分鐘後只補這些（整批重跑會再被塞滿）
+      // 佇列滿被拒者 30 分鐘後只補這些（整批重跑會再被塞滿）
       scheduleCatchUp(rejectedIds);
     }
     if (errorCount > 0) {
       recordJobFailure(
         JOB_CIRCUIT_BREAKER_NAME,
-        // 第 6 輪審查 HQ：帶 code 讓熔斷器計入（入列失敗屬連線類）
+        // 帶 code 讓熔斷器計入（入列失敗屬連線類）
         Object.assign(new Error(`enqueue failed for ${errorCount} streamers`), {
           code: "ENQUEUE_FAILED",
         })
       );
-      // 第 6 輪審查 GO/HY：30 分鐘後補跑一輪（當天快照還補得回來）
+      // /HY：30 分鐘後補跑一輪（當天快照還補得回來）
       scheduleCatchUp();
     } else {
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
@@ -199,7 +199,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
   }
 }
 
-/** SI：啟動補跑時間窗（UTC 00:20-02:00） */
+/** 啟動補跑時間窗（UTC 00:20-02:00） */
 export function shouldCatchUpOnStart(now: Date): boolean {
   const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   return utcMinutes >= 20 && utcMinutes < 120;
@@ -207,7 +207,7 @@ export function shouldCatchUpOnStart(now: Date): boolean {
 
 export function startSyncSubscriptionsJob(): ScheduledTask {
   const task = cron.schedule(SYNC_SUBSCRIPTIONS_CRON, () => runSyncSubscriptionsOnce());
-  // SG：任務延遲 10 分鐘才註冊，00:10-00:20 UTC 重啟會錯過當天 cron
+  // 任務延遲 10 分鐘才註冊，00:10-00:20 UTC 重啟會錯過當天 cron
   // 且無補跑；預設 cron 下，啟動落在 00:20-02:00 UTC 補跑一次
   // （快照同日覆寫冪等）。
   if (!process.env.SYNC_SUBSCRIPTIONS_CRON) {

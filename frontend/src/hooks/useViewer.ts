@@ -15,7 +15,7 @@ import type {
 } from "@/lib/api/viewer";
 
 /**
- * 第 6 輪審查 KW：數值欄位一律以 server fresh 為準。舊版取 Math.max
+ * 數值欄位一律以 server fresh 為準。舊版取 Math.max
  * 會讓觀眾數整場只升不降、隱私清除歸零的 messageCount 被舊值蓋回。
  * 只保留 fresh 缺漏時以舊快取補 currentTitle/currentGameName/
  * currentStreamStartedAt（socket 即時欄位）。
@@ -41,7 +41,7 @@ export function mergeFollowedChannels(
             currentStreamStartedAt:
               channel.currentStreamStartedAt || previous.currentStreamStartedAt,
           };
-    // 第 6 輪審查 TP：後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
+    // 後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
     // 同場直播且推播未滿 180 秒時保留推播觀眾數，避免每分鐘跳回舊值。
     const pushFresh =
       previous.viewerCountAt !== undefined && Date.now() - previous.viewerCountAt < 180_000;
@@ -58,7 +58,7 @@ export function mergeFollowedChannels(
     if (previous.liveStatusAt !== undefined) {
       merged.liveStatusAt = previous.liveStatusAt;
     }
-    // UP：請求開始後才到的開台/關台推播比這份回應新，保留推播的直播狀態，
+    // 請求開始後才到的開台/關台推播比這份回應新，保留推播的直播狀態，
     // 避免慢輪詢把 LIVE 標示蓋回舊狀態。
     const pushNewerThanFetch =
       fetchStartedAt !== undefined &&
@@ -78,9 +78,9 @@ export function mergeFollowedChannels(
       merged.currentTitle = previous.currentTitle ?? merged.currentTitle;
       merged.currentGameName = previous.currentGameName ?? merged.currentGameName;
     }
-    // VA：請求開始後才套用的 socket 留言增量比這份回應新（回應快照可能
+    // 請求開始後才套用的 socket 留言增量比這份回應新（回應快照可能
     // 在後端 commit 前讀取），保留增量後的值，避免留言數倒退。請求在
-    // 增量之後開始則 fresh 為準，隱私清除歸零仍生效（KW）。
+    // 增量之後開始則 fresh 為準，隱私清除歸零仍生效。
     if (
       fetchStartedAt !== undefined &&
       previous.messageCountAt !== undefined &&
@@ -96,17 +96,18 @@ export function mergeFollowedChannels(
 
 const CHANNELS_QUERY_KEY = ["viewer", "channels"] as const;
 export const CHANNELS_POLL_INTERVAL_MS = 20 * 1000;
-/** 第 6 輪審查 CH N1：429 沒帶（或讀不到）Retry-After 時的退避時間 */
+/** 429 沒帶（或讀不到）Retry-After 時的退避時間 */
 export const CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS = 60 * 1000;
 const MIN_BACKOFF_TICK_MS = 1000;
 
 /**
- * 第 6 輪審查 CH N1：429 退避截止時間（epoch ms）；非 429 回 null。
- * 由 query state 推算（errorUpdatedAt + Retry-After），不另存狀態，多個 observer 一致。
+ * 429 退避截止時間（epoch ms）；非 429 回 null。
+ * 截止時間存模組變數（見下），由 error 的 errorUpdatedAt + Retry-After 推算更新；
+ * socket setQueryData 清掉 error 也不取消退避。
  */
-// TV：429 截止時間存模組變數，socket setQueryData 清掉 error 也不取消退避
+// 429 截止時間存模組變數，socket setQueryData 清掉 error 也不取消退避
 let channelsRateLimitedUntil = 0;
-// VA：上次實際打網路抓清單的時間。React Query 每次 query 更新（含 socket
+// 上次實際打網路抓清單的時間。React Query 每次 query 更新（含 socket
 // setQueryData）都會重設 refetchInterval 計時器，推播間隔小於 20 秒時輪詢
 // 會被無限延後；interval 改以此時間為錨計算剩餘毫秒。
 let lastChannelsFetchStartedAt = 0;
@@ -129,7 +130,7 @@ function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | n
  * P1 Optimization: 使用 refetchInterval 自動更新觀眾數
  * 取代原本的 WebSocket channel.update 和 stats-update 事件
  *
- * 第 6 輪審查 CH N1：遇 429 暫停輪詢，依 Retry-After 退避後再恢復 20 秒輪詢；
+ * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復 20 秒輪詢；
  * 退避期間頁面的可見性 / socket 重連手動 refetch 也不打網路（直接沿用 429 錯誤），
  * 429 也不走 React Query 重試，避免在限流中繼續加量。
  */
@@ -143,7 +144,7 @@ export function useChannels() {
       const until = state ? getRateLimitedUntil(state.error, state.errorUpdatedAt) : null;
       const remaining = until === null ? 0 : until - Date.now();
       if (remaining > 0) {
-        // TY：error 可能已被 socket setQueryData 或無資料 refetch 清掉，
+        // error 可能已被 socket setQueryData 或無資料 refetch 清掉，
         // 只看模組變數截止時間；帶剩餘毫秒數維持原截止不被延長
         const message =
           state?.error instanceof HttpClientError ? state.error.message : "Rate limited";
@@ -152,7 +153,7 @@ export function useChannels() {
       const fetchStartedAt = Date.now(); // UP
       lastChannelsFetchStartedAt = fetchStartedAt; // VA
       const fresh = await viewerApi.getFollowedChannels();
-      // 第 6 輪審查 KW：合併移入 queryFn（await 後取 prev，含 fetch 期間
+      // 合併移入 queryFn（await 後取 prev，含 fetch 期間
       // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
       const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined;
       return mergeFollowedChannels(fresh, prev, fetchStartedAt);
@@ -164,7 +165,7 @@ export function useChannels() {
       if (until !== null) {
         return Math.max(until - Date.now(), MIN_BACKOFF_TICK_MS);
       }
-      // VA：以實際抓取時間為錨，socket 更新重設計時器也不延後下一次輪詢
+      // 以實際抓取時間為錨，socket 更新重設計時器也不延後下一次輪詢
       if (lastChannelsFetchStartedAt === 0) {
         return CHANNELS_POLL_INTERVAL_MS;
       }
@@ -212,14 +213,14 @@ export function useChannelDetail(
     },
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）
     gcTime: 10 * 60 * 1000, // 10 分鐘後清除快取
-    // 第 6 輪審查 JN：全域 refetchOnMount:false 讓 staleTime 失效，
+    // 全域 refetchOnMount:false 讓 staleTime 失效，
     // 重新進入詳細頁不重抓。覆寫為 true（過 staleTime 才抓）並
     // 停留頁面時每 60 秒更新
     refetchOnMount: true,
     refetchInterval: 60 * 1000,
     refetchIntervalInBackground: false,
     enabled: !!channelId, // 只有在有 channelId 時才執行查詢
-    // 第 6 輪審查 BL：切換時間範圍時保留上一個範圍的資料（isPlaceholderData=true），
+    // 切換時間範圍時保留上一個範圍的資料（isPlaceholderData=true），
     // 頁面不再整頁 spinner 重掛。只在同一頻道內保留，換頻道不能顯示別台的資料。
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[2] === channelId ? keepPreviousData(previousData) : undefined,

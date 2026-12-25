@@ -79,7 +79,7 @@ export interface FollowedChannel {
 }
 
 /**
- * 追蹤清單的完整性狀態（第 1 輪審查 #3）：
+ * 追蹤清單的完整性狀態：
  * - complete：完整跑完分頁，清單可信，可用來刪除已退追的記錄。
  * - error：抓取中途失敗，清單不完整，絕對不能用來刪除。
  * - truncated：追蹤數超過 MAX_FOLLOWS 被截斷，清單已知不完整，不能用來刪除。
@@ -151,7 +151,7 @@ class TwurpleHelixService {
    */
   private async getApiClient(): Promise<ApiClient> {
     if (!this.apiClient) {
-      // 使用 ESM 包裝器導入（繞過 TypeScript 將 import() 編譯為 require() 的行為）
+      // 使用 ESM 包裝器導入（繞過 TypeScript 將 import 編譯為 require 的行為）
       const { ApiClient } = await importTwurpleApi();
       const authProvider = await twurpleAuthService.getAppAuthProvider();
       this.apiClient = new ApiClient({
@@ -168,7 +168,7 @@ class TwurpleHelixService {
   /**
    * 透過用戶名獲取用戶資訊
    */
-  // 第 6 輪審查 ON：以下單次 Helix 呼叫比照 FT 加 15s 逾時，
+  // 以下單次 Helix 呼叫加 15s 逾時，
   // Twurple 無請求逾時，半開連線會卡約 300 秒（undici headersTimeout）。
   async getUserByLogin(login: string): Promise<TwitchUser | null> {
     try {
@@ -234,7 +234,7 @@ class TwurpleHelixService {
     if (ids.length === 0) return [];
     try {
       const api = await this.getApiClient();
-      // RQ：每 100 位分批，不截斷丟棄
+      // 每 100 位分批，不截斷丟棄
       const users = [];
       let failedBatches = 0;
       for (let i = 0; i < ids.length; i += 100) {
@@ -247,7 +247,7 @@ class TwurpleHelixService {
             ))
           );
         } catch (batchError) {
-          // SL：單批失敗保留已成功批次，不全有或全無
+          // 單批失敗保留已成功批次，不全有或全無
           failedBatches++;
           logger.warn("Twurple Helix", `getUsersByIds 批次失敗（offset ${i}）`, batchError);
         }
@@ -301,7 +301,7 @@ class TwurpleHelixService {
         title: channel.title,
       };
     } catch (error) {
-      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      // broadcasterId 以 hashLogId 記錄，不寫明文
       logger.error("Twurple Helix", `獲取頻道資訊失敗: ${hashLogId(broadcasterId)}`, error);
       return null;
     }
@@ -338,7 +338,7 @@ class TwurpleHelixService {
         isMature: stream.isMature,
       };
     } catch (error) {
-      // 第 6 輪審查 DP：錯誤關聯改用 hashLogId 短 hash
+      // 錯誤關聯改用 hashLogId 短 hash
       logger.error("Twurple Helix", `獲取直播狀態失敗: user=${hashLogId(userId)}`, error);
       return null;
     }
@@ -347,7 +347,7 @@ class TwurpleHelixService {
   /**
    * 批量獲取直播狀態（嚴格版）：失敗時 throw，由呼叫端決定如何處理。
    * 注意：不要把失敗吞掉回傳空陣列——呼叫端會把「查不到」誤認為「離線」，
-   * 進而結束進行中的直播 session（第 1 輪審查 #13）。
+   * 進而結束進行中的直播 session。
    */
   async getStreamsByUserIdsStrict(userIds: string[]): Promise<TwitchStream[]> {
     if (userIds.length === 0) return [];
@@ -357,7 +357,7 @@ class TwurpleHelixService {
 
     for (let i = 0; i < userIds.length; i += 100) {
       const chunk = userIds.slice(i, i + 100);
-      // 第 6 輪審查 FT：Twurple 無請求逾時，Helix 不回應會卡住
+      // Twurple 無請求逾時，Helix 不回應會卡住
       // update-live-status 整輪（undici 預設約 300 秒）；逾時當整批失敗
       const streams = await withTimeout(
         api.streams.getStreamsByUserIds(chunk),
@@ -408,7 +408,7 @@ class TwurpleHelixService {
       );
       return result;
     } catch (error) {
-      // 第 6 輪審查 EH：broadcasterId 以 hashLogId 記錄，不寫明文
+      // broadcasterId 以 hashLogId 記錄，不寫明文
       logger.error("Twurple Helix", `獲取追蹤者數量失敗: ${hashLogId(broadcasterId)}`, error);
       return 0;
     }
@@ -431,7 +431,7 @@ class TwurpleHelixService {
     let api: ApiClient;
 
     if (tokenInfo) {
-      // 第 5 輪審查 AQ：cache key 加 token 指紋，重新授權/別處 refresh
+      // cache key 加 token 指紋，重新授權/別處 refresh
       // 後不要一直用舊憑證的 ApiClient。
       const tokenFingerprint = createHash("sha256")
         .update(tokenInfo.refreshToken)
@@ -458,7 +458,7 @@ class TwurpleHelixService {
           _userId: string,
           newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
         ) => {
-          // 第 6 輪審查 DP：info log 不帶 userId，只留 TokenID
+          // info log 不帶 userId，只留 TokenID
           logger.info("Twurple Helix", `Token 已自動刷新 (TokenID: ${tokenInfo.tokenId})`);
 
           try {
@@ -478,7 +478,7 @@ class TwurpleHelixService {
               },
             });
             if (updated.count === 0) {
-              // 第 6 輪審查 GK：列已被登出/刪帳刪除，撤銷新 token 並清快取 client
+              // 列已被登出/刪帳刪除，撤銷新 token 並清快取 client
               this.userApiClients.delete(cacheKey);
               await revokeRefreshedTokensAfterRowDeleted(
                 newTokenData.accessToken,
@@ -492,7 +492,7 @@ class TwurpleHelixService {
         }
       );
 
-      // 第 6 輪審查 DJ N1：之前沒有註冊刷新失敗回調，觀眾撤銷授權後 token 要等
+      // 之前沒有註冊刷新失敗回調，觀眾撤銷授權後 token 要等
       // 隔天驗證排程才標 invalid，期間每輪 follow-sync 都用同一個死掉的
       // ApiClient 打 API 噴 ERROR。auth 類錯誤（400/401）立即標 invalid
       // （follow-sync 只挑 active token）並清掉快取的 ApiClient；其他錯誤
@@ -503,7 +503,7 @@ class TwurpleHelixService {
           logger.warn(
             "Twurple Helix",
             `Token 刷新失敗（非 auth 錯誤，下輪重試）TokenID: ${tokenInfo.tokenId}`,
-            // 第 6 輪審查 DK：原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+            // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
             describeTwitchError(error)
           );
           return;
@@ -522,7 +522,7 @@ class TwurpleHelixService {
         }
       });
 
-      // OP：addUserForToken 會打 token 驗證/刷新（網路請求），比照
+      // addUserForToken 會打 token 驗證/刷新（網路請求），比照
       // ON 包 15s 逾時，否則半開連線照樣卡住 sync 並行槽約 300 秒；
       // 逾時由 iterateFollowedChannels 外層 catch 回 "error"。
       try {
@@ -542,7 +542,7 @@ class TwurpleHelixService {
           "Helix addUserForToken timed out"
         );
       } catch (error) {
-        // SQ：addUserForToken 刷新失敗不觸發 onRefreshFailure，
+        // addUserForToken 刷新失敗不觸發 onRefreshFailure，
         // auth 錯誤在此直接標 invalid
         if (isAuthError(error)) {
           await prisma.twitchToken
@@ -588,7 +588,7 @@ class TwurpleHelixService {
 
   /**
    * 逐頁取得使用者追蹤的頻道（async generator）。
-   * 回傳值是清單的完整性狀態（第 1 輪審查 #3）：完整跑完為 "complete"；
+   * 回傳值是清單的完整性狀態：完整跑完為 "complete"；
    * 抓取中途失敗為 "error"；超過 MAX_FOLLOWS 被截斷為 "truncated"。
    * 呼叫端絕對不能用不完整的清單來刪除既有追蹤記錄。
    * 注意：for await 會忽略回傳值，要拿狀態請用 yield* 包裝或手動驅動 iterator。
@@ -603,7 +603,7 @@ class TwurpleHelixService {
       const paginator = api.channels.getFollowedChannelsPaginated(userId);
 
       let count = 0;
-      // ON：手動逐頁 getNext 各自包 15s 逾時，for await 無法對單頁
+      // 手動逐頁 getNext 各自包 15s 逾時，for await 無法對單頁
       // 設逾時，一頁卡住會佔住 sync-user-follows 並行槽約 300 秒；
       // 逾時 throw 由外層 catch 回 "error"，不誤刪追蹤。
       for (;;) {
@@ -623,7 +623,7 @@ class TwurpleHelixService {
 
           count += 1;
           if (count >= MAX_FOLLOWS) {
-            // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
+            // userId 以 hashLogId 短 hash 記錄
             logger.warn(
               "Twurple Helix",
               `用戶追蹤數量超過 ${MAX_FOLLOWS}，已截斷 (user=${hashLogId(userId)})`
@@ -633,12 +633,12 @@ class TwurpleHelixService {
         }
       }
 
-      // 第 6 輪審查 DP：成功事件不帶 userId
+      // 成功事件不帶 userId
       logger.info("Twurple Helix", `已獲取 ${count} 個追蹤頻道`);
       return "complete";
     } catch (error) {
-      // 第 6 輪審查 DK：使用者 provider 刷新失敗會從這裡冒出，只記 name/statusCode
-      // 第 6 輪審查 DP：userId 以 hashLogId 短 hash 記錄
+      // 使用者 provider 刷新失敗會從這裡冒出，只記 name/statusCode
+      // userId 以 hashLogId 短 hash 記錄
       logger.error(
         "Twurple Helix",
         `獲取用戶追蹤列表失敗: user=${hashLogId(userId)}`,

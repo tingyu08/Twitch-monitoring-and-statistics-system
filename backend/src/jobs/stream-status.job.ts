@@ -34,7 +34,7 @@ const JOB_CIRCUIT_BREAKER_NAME = "stream-status";
 // Twitch API 單次查詢最大頻道數
 const MAX_CHANNELS_PER_BATCH = 100;
 const ACTIVE_SESSION_QUERY_CHUNK = 500;
-// 第 6 輪審查 BN：startedAt 差在此範圍內視為同一場直播（容忍各來源時間誤差）
+// startedAt 差在此範圍內視為同一場直播（容忍各來源時間誤差）
 const SAME_STREAM_STARTED_AT_TOLERANCE_MS = 60 * 1000;
 
 // 超時時間（毫秒）- 優化：增加到 4 分鐘以處理大量頻道（286+）
@@ -44,7 +44,7 @@ const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 const METRIC_SAMPLE_MINUTES = Number(process.env.STREAM_METRIC_SAMPLE_MINUTES || 10);
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const STREAM_STATUS_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "eventsub";
-const STREAM_TRANSITION_GRACE_MS = Number(process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000); // TI：同 update-live-status
+const STREAM_TRANSITION_GRACE_MS = Number(process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000); // 同 update-live-status
 const RECENT_CHANNEL_STATUS_MAX_AGE_MS = Number(
   process.env.STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS || 2 * 60 * 1000
 );
@@ -65,7 +65,7 @@ interface MonitoredChannel {
 interface ActiveStreamSession {
   id: string;
   channelId: string;
-  /** 第 6 輪審查 BN：用於判斷是否為重開台（不同場直播） */
+  /** 用於判斷是否為重開台（不同場直播） */
   twitchStreamId: string | null;
   startedAt: Date;
   avgViewers: number | null;
@@ -95,7 +95,7 @@ export class StreamStatusJob {
    */
   private scheduledTask: ScheduledTask | null = null;
 
-  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
     this.scheduledTask?.stop();
     this.scheduledTask?.destroy?.();
@@ -139,7 +139,7 @@ export class StreamStatusJob {
 
     // 記憶體檢查：如果記憶體不足，跳過此次執行
     if (memoryMonitor.isOverLimit()) {
-      // 第 6 輪審查 BZ：跳過本輪不可靜默回全 0 + degraded:false（看起來像「全部離線」），
+      // 跳過本輪不可靜默回全 0 + degraded:false（看起來像「全部離線」），
       // 標記 degraded 並留 warn log。
       logger.warn("JOB", "記憶體超限，跳過本輪開播狀態檢查（degraded）");
       return {
@@ -237,14 +237,10 @@ export class StreamStatusJob {
     result: StreamStatusResult,
     isTimedOut: () => boolean = () => false
   ): Promise<void> {
-    // 1. 資料庫連線檢查已移除
-    // 理由：
-    // - Turso 冷啟動可能需要 30-60 秒，健康檢查會頻繁超時
-    // - 每個 Prisma 查詢都有自己的錯誤處理和重試機制
-    // - 跳過健康檢查可減少不必要的等待時間
-    // 如果 DB 真的無法連線，後續查詢會失敗並被捕獲
+    // 不先做資料庫連線檢查：每個 Prisma 查詢都有自己的錯誤處理和重試，
+    // DB 真的無法連線時後續查詢會失敗並被捕獲，先檢查只是多一次等待。
 
-    // 第 6 輪審查 CK：採樣判斷以本輪觸發時間算一次，傳給每個頻道。原本在
+    // 採樣判斷以本輪觸發時間算一次，傳給每個頻道。原本在
     // updateStreamSession 內各自取分鐘數，頻道多時排後面的處理時已跨過
     // 採樣分鐘，永遠採不到 metric。
     const sampleThisRun =
@@ -294,7 +290,7 @@ export class StreamStatusJob {
     }
 
     // 查詢失敗的頻道本輪完全跳過：不計 online/offline、不結束 session、
-    // 不停聊天監聽（第 1 輪審查 #13）。注意 endStreamSession 用 new Date() 當
+    // 不停聊天監聽。注意 endStreamSession 用 new Date 當
     // 結束時間，跳過只會讓直播時長晚一輪（約 5 分鐘）結算，遠好過誤判下播。
     const failedChannelIdSet = new Set(failedChannelIds);
     if (failedChannelIds.length > 0) {
@@ -344,7 +340,7 @@ export class StreamStatusJob {
       const activeSession = activeSessionMap.get(channel.id);
 
       try {
-        // TI：TH 後 viewerCount=null 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
+        // viewerCount=null 時 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
         // 且 startedAt 在寬限內，不可誤判下播/stopListening。舊場以新 startedAt 結束。
         const pendingStartedAt = channel.currentStreamStartedAt;
         if (
@@ -382,7 +378,7 @@ export class StreamStatusJob {
           STREAM_STATUS_WRITES_SESSION &&
           this.isDifferentStream(activeSession, stream)
         ) {
-          // 第 6 輪審查 BN：兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
+          // 兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
           // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
           // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
           await this.endStreamSession(activeSession, stream.startedAt, channel);
@@ -395,7 +391,7 @@ export class StreamStatusJob {
           await this.updateStreamSession(activeSession, stream, sampleThisRun);
           result.online++;
         } else if (!isLive && activeSession) {
-          // UP：快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
+          // 快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
           // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
           // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
           const current = await prisma.channel.findUnique({
@@ -513,7 +509,7 @@ export class StreamStatusJob {
    *
    * 失敗的批次會原地重試一次（間隔約 1 秒，補網路錯誤與 5xx；Twurple 內部
    * 會處理 429 排隊）；重試仍失敗時，該批頻道會列入 failedChannelIds，
-   * 由呼叫端跳過（保持原狀態），絕對不能當成離線處理（第 1 輪審查 #13）。
+   * 由呼叫端跳過（保持原狀態），絕對不能當成離線處理。
    */
   private async fetchStreamStatuses(twitchChannelIds: string[]): Promise<{
     streams: Array<{
@@ -584,7 +580,7 @@ export class StreamStatusJob {
       return true;
     }
 
-    // TH：EventSub 開台先清 viewerCount/title/game 為 null，取得 Helix 真實快照前不算新鮮，避免假 0 樣本
+    // EventSub 開台先清 viewerCount/title/game 為 null，取得 Helix 真實快照前不算新鮮，避免假 0 樣本
     return Boolean(channel.currentStreamStartedAt) && channel.currentViewerCount !== null;
   }
 
@@ -606,7 +602,7 @@ export class StreamStatusJob {
       userId: channel.twitchChannelId,
       userName: channel.channelName,
       title: channel.currentTitle || channel.channelName,
-      // UY：沒設分類時 Helix 回空字串，如實保留；不可冒充 Just Chatting 寫入場次
+      // 沒設分類時 Helix 回空字串，如實保留；不可冒充 Just Chatting 寫入場次
       gameName: channel.currentGameName ?? "",
       viewerCount: channel.currentViewerCount ?? 0,
       startedAt: channel.currentStreamStartedAt,
@@ -614,11 +610,11 @@ export class StreamStatusJob {
   }
 
   /**
-   * 第 6 輪審查 BN：判斷目前直播是否與進行中 session 為不同場次。
+   * 判斷目前直播是否與進行中 session 為不同場次。
    * - startedAt 相差超過 60 秒 → 不同場
    * - 兩邊皆為 Helix 真實 id 且不同 → 不同場
    * - 任一邊為合成 id（channel:<id>:<startedAt> 或 eventsub_<id>_<ms>）
-   *   只比 startedAt，避免合成 id 升級為真實 id 時誤切（第 6 輪審查 BR）。
+   * 只比 startedAt，避免合成 id 升級為真實 id 時誤切。
    */
   private isDifferentStream(
     activeSession: { twitchStreamId: string | null; startedAt: Date },
@@ -632,7 +628,7 @@ export class StreamStatusJob {
     }
 
     const sessionId = activeSession.twitchStreamId;
-    // 第 6 輪審查 BR：Helix 真實 stream id 是純數字；channel:/eventsub_
+    // Helix 真實 stream id 是純數字；channel:/eventsub_
     // 都是合成 id。只認 channel: 會把 eventsub_ 誤判真實 id 而切場。
     const bothReal = !!sessionId && /^\d+$/.test(sessionId) && /^\d+$/.test(stream.id);
     return bothReal && sessionId !== stream.id;
@@ -687,7 +683,7 @@ export class StreamStatusJob {
     let isGenuinelyNew = false;
     let abortedUnmonitored = false;
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
-      // 第 6 輪審查 EU：建立/重開 session 前先在交易內條件寫入 channel 列
+      // 建立/重開 session 前先在交易內條件寫入 channel 列
       // （isMonitored=true 才通過），擋住「讀取後被 cleanup 停用」的競態，
       // 否則會在停用頻道上留下永遠關不掉的 open session。順序比照
       // EventSub online：先寫 channel 列拿列鎖，再動 session。
@@ -701,7 +697,7 @@ export class StreamStatusJob {
           return;
         }
 
-        // 第 6 輪審查 BD：twitchStreamId 有兩種來源——Helix 真實 id 與
+        // twitchStreamId 有兩種來源——Helix 真實 id 與
         // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
         // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
         // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
@@ -715,7 +711,7 @@ export class StreamStatusJob {
           orderBy: { createdAt: "asc" },
           select: { id: true, twitchStreamId: true, peakViewers: true },
         });
-        // 第 6 輪審查 BN：以 startedAt 找到的既有 session 若兩邊都是真實 id
+        // 以 startedAt 找到的既有 session 若兩邊都是真實 id
         // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
         const existingId = existing?.twitchStreamId;
         const incompatibleExisting =
@@ -726,7 +722,7 @@ export class StreamStatusJob {
         const reusableExisting = incompatibleExisting ? null : existing;
         isGenuinelyNew = !reusableExisting;
 
-        const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id（BR）
+        const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id
         const session = reusableExisting
           ? await tx.streamSession.update({
               where: { id: reusableExisting.id },
@@ -799,7 +795,7 @@ export class StreamStatusJob {
     // 計算數值（避免每次都 count stream_metrics）
     const newPeak = Math.max(activeSession.peakViewers || 0, stream.viewerCount);
     const now = new Date();
-    // 第 6 輪審查 CK：shouldSampleMetric 由 doExecute 依本輪觸發時間統一決定
+    // shouldSampleMetric 由 doExecute 依本輪觸發時間統一決定
 
     // 以 EMA 近似更新平均值，避免高成本 count 查詢
     const currentAvg = activeSession.avgViewers;
@@ -821,7 +817,7 @@ export class StreamStatusJob {
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_UPDATE, async () => {
       // 直接更新
       const updated = await prisma.streamSession.updateMany({
-        where: { id: activeSession.id, endedAt: null }, // TH：已結束不覆寫真平均
+        where: { id: activeSession.id, endedAt: null }, // 已結束不覆寫真平均
         data: {
           title: stream.title,
           category: stream.gameName,
@@ -845,7 +841,7 @@ export class StreamStatusJob {
   /**
    * 結束 StreamSession（優化版：直接更新）
    */
-  /** 第 6 輪審查 JW：session 建立/結束後清 channel/streamer 快取 */
+  /** session 建立/結束後清 channel/streamer 快取 */
   private async invalidateSessionCaches(
     channelId: string,
     streamerId?: string | null
@@ -865,12 +861,12 @@ export class StreamStatusJob {
     endedAtOverride?: Date,
     channel?: { id: string; streamerId?: string | null }
   ): Promise<void> {
-    // 第 6 輪審查 BN：重開台切分時以新場次 startedAt 結束舊 session；
+    // 重開台切分時以新場次 startedAt 結束舊 session；
     // 不得早於舊 session 的 startedAt（避免負時長）。
     let endedAt = endedAtOverride
       ? new Date(Math.max(endedAtOverride.getTime(), activeSession.startedAt.getTime()))
       : new Date();
-    // SN：長時間中斷後以最後一筆 metric 為結束，不灌大時長
+    // 長時間中斷後以最後一筆 metric 為結束，不灌大時長
     const lastMetric = await prisma.streamMetric.findFirst({
       where: { streamSessionId: activeSession.id },
       orderBy: { timestamp: "desc" },
@@ -890,7 +886,7 @@ export class StreamStatusJob {
     );
 
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, async () => {
-      // 第 6 輪審查 BM：直播中 avgViewers 是 EMA 近似，結束時用 metrics 真平均寫回
+      // 直播中 avgViewers 是 EMA 近似，結束時用 metrics 真平均寫回
       const finalAvg = await computeFinalAvgViewers(activeSession.id);
       await prisma.streamSession.update({
         where: { id: activeSession.id },

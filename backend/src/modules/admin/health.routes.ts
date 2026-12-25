@@ -22,12 +22,12 @@ const healthRoutes = Router();
 let lastDbCheckTime = 0;
 let lastDbCheckSuccess = false;
 const DB_CHECK_CACHE_MS = 30 * 1000; // 30 秒快取
-// 第 6 輪審查 JJ：失敗也短暫快取 + single-flight，DB 故障時公開
+// 失敗也短暫快取 + single-flight，DB 故障時公開
 // /api/health 不會每請求新開查詢塞爆連線池佇列
 const DB_CHECK_FAILURE_CACHE_MS = 5 * 1000;
 let dbCheckInFlight: Promise<void> | null = null;
 
-/** 測試用：重置 DB 檢查快取狀態（第 6 輪審查 JO） */
+/** 測試用：重置 DB 檢查快取狀態 */
 export function resetHealthCacheForTests(): void {
   lastDbCheckTime = 0;
   lastDbCheckSuccess = false;
@@ -43,7 +43,7 @@ function runDbCheck(): Promise<void> {
     dbCheckInFlight = Promise.race([
       (async () => {
         await prisma.$queryRaw`SELECT 1`;
-        // QA：production 有未套用 migration 時視為不健康（503），
+        // production 有未套用 migration 時視為不健康（503），
         // 部署回滾而非假成功；套用後下一次檢查自動恢復
         const pending = await getPendingMigrations(prisma);
         if (pending.length > 0) {
@@ -59,7 +59,7 @@ function runDbCheck(): Promise<void> {
         }
       )
       .finally(() => {
-        // PQ：檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
+        // 檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
         if (timeoutId) clearTimeout(timeoutId);
         dbCheckInFlight = null;
       });
@@ -68,7 +68,7 @@ function runDbCheck(): Promise<void> {
 }
 
 /**
- * 第 6 輪審查 CN：degraded 每次即時計算。除了啟動失敗的元件，production 下
+ * degraded 每次即時計算。除了啟動失敗的元件，production 下
  * 聊天監聽停用（未設 bot）、連線失敗或斷線也算 degraded。開發環境常不設 bot，
  * 不納入聊天狀態以免誤報。
  */
@@ -82,7 +82,7 @@ function computeDegraded(): boolean {
  * GET /api/health/ping
  *
  * 這個端點不做任何資料庫查詢，只回傳基本狀態
- * 用於 Zeabur 免費層的冷啟動監控
+ * 用於外部 uptime 監控探活
  */
 healthRoutes.get("/ping", (_req: Request, res: Response) => {
   res.json({
@@ -96,7 +96,7 @@ healthRoutes.get("/ping", (_req: Request, res: Response) => {
  * 基本健康檢查（含快取優化）
  * GET /api/health
  *
- * 第 6 輪審查 BQ：加 degraded 欄位，反映背景服務（Token 管理、Twitch、
+ * 加 degraded 欄位，反映背景服務（Token 管理、Twitch、
  * EventSub）初始化是否失敗。只回布林值，不列元件與錯誤（公開端點）。
  * degraded 時仍回 200：deploy.sh 只看 r.ok，背景服務多半依賴外部
  * Twitch API／token，外部故障不該讓部署回滾成舊版（舊版一樣連不上），
@@ -107,7 +107,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
     const now = Date.now();
 
-    // JJ：失敗結果快取 5 秒，期間直接回 503 不打 DB
+    // 失敗結果快取 5 秒，期間直接回 503 不打 DB
     if (!lastDbCheckSuccess && now - lastDbCheckTime < DB_CHECK_FAILURE_CACHE_MS) {
       return res.status(503).json({
         status: "unhealthy",
@@ -146,7 +146,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     lastDbCheckSuccess = false;
     lastDbCheckTime = Date.now();
 
-    // 第 2 輪審查 L1：不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
+    // 不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
     // DB 主機和埠；真正的錯誤只寫 log。deploy.sh 只看 r.ok，不受影響。
     logger.error("Health", "基本健康檢查失敗", error);
     res.status(503).json({
@@ -162,7 +162,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
  * 詳細健康檢查
  * GET /api/health/detailed
  *
- * 第 2 輪審查 L1：列出頻道、instance、channel lock 等內部資訊，必須登入且為
+ * 列出頻道、instance、channel lock 等內部資訊，必須登入且為
  * 管理員（與 /api/admin/performance 相同模式）。/ 與 /ping 維持公開、
  * 不限流（deploy.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
  */
@@ -202,7 +202,7 @@ healthRoutes.get(
       // 5. 快取統計
       const cacheStats = cacheManager.getStats();
 
-      // 記憶體警告檢查（Zeabur 免費層: 512MB）
+      // 記憶體警告檢查（heapUsed 門檻，僅供 health 回應判讀）
       const heapUsedMB = memUsage.heapUsed / 1024 / 1024;
       const memoryWarning = heapUsedMB > 400 ? "high" : heapUsedMB > 300 ? "medium" : "normal";
 
@@ -226,7 +226,7 @@ healthRoutes.get(
             status: "healthy",
             ...cacheStats,
           },
-          // 第 6 輪審查 BQ：僅管理員端點列出初始化失敗的元件名稱（不含錯誤細節）。
+          // 僅管理員端點列出初始化失敗的元件名稱（不含錯誤細節）。
           startup: {
             status: isStartupDegraded() ? "degraded" : "healthy",
             failedComponents: getFailedStartupComponents(),
@@ -259,7 +259,7 @@ healthRoutes.get(
  * 監聽器狀態
  * GET /api/health/listeners
  *
- * 第 2 輪審查 L1：列出頻道名，僅限管理員。
+ * 列出頻道名，僅限管理員。
  */
 healthRoutes.get(
   "/listeners",
@@ -288,7 +288,7 @@ healthRoutes.get(
  * 分佈式協調器狀態
  * GET /api/health/distributed
  *
- * 第 2 輪審查 L1：列出 instance ID、channel lock 與 heartbeat，僅限管理員。
+ * 列出 instance ID、channel lock 與 heartbeat，僅限管理員。
  */
 healthRoutes.get(
   "/distributed",

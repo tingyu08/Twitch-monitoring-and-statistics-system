@@ -25,7 +25,7 @@ interface HeartbeatBody {
   channelName: string;
   timestamp: string;
   duration: number; // seconds
-  sentAt?: string; // 第 6 輪審查 EW：送出當下的客戶端時間（時鐘校正）
+  sentAt?: string; // 送出當下的客戶端時間（時鐘校正）
 }
 
 interface PendingHeartbeat {
@@ -35,7 +35,7 @@ interface PendingHeartbeat {
   heartbeatTimestamp: Date;
   date: Date;
   watchSeconds: number;
-  // 第 6 輪審查 BM：實際觀看結束時間（區段起點 + 計入秒數），寫進 lifetime
+  // 實際觀看結束時間（區段起點 + 計入秒數），寫進 lifetime
   // lastWatchedAt。不能用伺服器收到時間：pending 重送 / buffer 延遲 flush 時
   // 會把幾小時前的觀看記成「剛剛」。
   lastWatchedAt: Date;
@@ -89,7 +89,7 @@ let heartbeatAccepting = true;
 let heartbeatDedupCleanupTimer: NodeJS.Timeout | null = null;
 let heartbeatFlushFailureCount = 0;
 
-// 第 1 輪審查 #6：伺服器端心跳驗證常數
+// 伺服器端心跳驗證常數
 // - FUTURE_SLACK_MS：容許客戶端與伺服器時鐘誤差（duration 是心跳數推估，換頻道立即
 //   提交可超前約 28 秒、雙分頁心跳加倍可超前 60 秒；超出的部分裁剪而非拒絕）。
 // - RETRY_WINDOW_MS：區段起點最舊可接受時間。pending session 可能因 401/無 token
@@ -100,7 +100,7 @@ let heartbeatFlushFailureCount = 0;
 // - BUFFER_MAX_SIZE：buffer 上限；滿時回 503 背壓（extension 對 5xx 會重試進
 //   pending），絕不靜默丟棄已回 200 的資料。
 const HEARTBEAT_FUTURE_SLACK_MS = 60 * 1000;
-// 第 6 輪審查 EW：時鐘誤差校正門檻。|skew| 低於門檻不校正（skew 含網路
+// 時鐘誤差校正門檻。|skew| 低於門檻不校正（skew 含網路
 // 延遲，無條件校正會讓相鄰區段毫秒級錯位、時鐘正常者零行為變化才對）；
 // 超過 24h 視同沒送（雙系統 RTC 解讀差 8 小時在可校正範圍內）。
 const HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS = 10 * 1000;
@@ -241,7 +241,7 @@ function scheduleHeartbeatFlush(immediate = false): void {
 }
 
 /**
- * 單次 transaction 核心（第 1 輪審查 #6）：dedup、區間聯集裁剪、每日上限、寫入統計
+ * 單次 transaction 核心：dedup、區間聯集裁剪、每日上限、寫入統計
  * 全部在同一個 transaction 內完成。回傳實際寫入的 heartbeats（裁剪後秒數 > 0 者）。
  *
  * 流程：
@@ -276,14 +276,14 @@ async function flushEntries(
       // 1. advisory lock（共用函式內去重排序，防死鎖）
       await lockViewerWrites(tx, viewerIds);
 
-      // 1b. 第 1 輪審查 #8：flush 時過濾資格——正確性的依據（不是快取失效）。
+      // 1b. flush 時過濾資格——正確性的依據（不是快取失效）。
       // 暫停/刪除/未同意的 viewer 在 handler 檢查與 flush 之間狀態可能改變，
       // buffer 裡也可能殘留舊心跳；只有在寫入前的這一查能保證不寫入。
       // 放在 lock 之後、dedup INSERT 之前：不合格者的 dedup key 不被消耗。
-      // 第 2 輪審查 M6：FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
+      // FOR SHARE 鎖 viewer 列，與刪除 tx 第一條
       // UPDATE viewers 互斥（advisory lock 保留：它還負責序列化同一 viewer
       // 的並行 flush，dedup 區間重疊計算依賴它）。
-      // 第 3 輪審查 H1：collectDailyWatchTime = false 的 viewer 不寫入。
+      // collectDailyWatchTime = false 的 viewer 不寫入。
       // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不影響
       // FOR SHARE 與刪除 tx 的互斥。
       const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -472,7 +472,7 @@ async function flushEntries(
       if (clamped.length === 0) return [];
 
       // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
-      // 第 2 輪審查 H2：實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
+      // 實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
       // watchSeconds=0）與 'message' 列（訊息推算的估算值）都直接被取代；
       // 已是 'extension' 的列才相加。反之 watch-time 也不覆寫 'extension' 列
       //（見 watch-time.service.ts 的 WHERE source <> 'extension'）。
@@ -490,7 +490,7 @@ async function flushEntries(
           Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date)`
       );
 
-      // 第 2 輪審查 H2：lifetime 改加 daily 列的「變化量」，不是原始秒數。
+      // lifetime 改加 daily 列的「變化量」，不是原始秒數。
       // 舊寫法在 daily 被取代時仍把完整秒數加進 lifetime，多算的部分永遠
       // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
       // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
@@ -540,7 +540,7 @@ async function flushEntries(
           row,
         ])
       );
-      // 第 5 輪審查 AK：lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
+      // lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
       // 舊寫法每批四捨五入，30 秒一批會變 1 分鐘，頻繁短 flush 系統性灌水。
       // floor(new/60)-floor(old/60) 讓累計增量恰好等於 daily 總秒數的 floor，
       // 餘數留在 daily 列裡自然結轉。變化量可能為負（實測秒數小於被取代的
@@ -616,7 +616,7 @@ async function flushEntries(
             THEN excluded."lastWatchedAt"
           ELSE viewer_channel_lifetime_stats."lastWatchedAt"
         END,
-        -- 第 6 輪審查 DX：DU 後聊天 flush 先建列時 firstWatchedAt 為 NULL，
+        -- 聊天 flush 先建列時 firstWatchedAt 為 NULL，
         -- 之後首次觀看 heartbeat 要補上，不必等每日 job。
         "firstWatchedAt" = COALESCE(
           viewer_channel_lifetime_stats."firstWatchedAt", excluded."firstWatchedAt"
@@ -626,7 +626,7 @@ async function flushEntries(
         "updatedAt" = CURRENT_TIMESTAMP
     `);
 
-      // SN：負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
+      // 負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
       // 否則後續正增量會重複累加已計入的估算分鐘
       for (const pairKey of negativePairs) {
         const [viewerId, channelId] = pairKey.split(":");
@@ -640,7 +640,7 @@ async function flushEntries(
         "updatedAt" = CURRENT_TIMESTAMP
         WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
       `);
-        // SR：摘要表同步下修，避免列表 GREATEST 選到舊高值
+        // 摘要表同步下修，避免列表 GREATEST 選到舊高值
         await tx.$executeRaw(Prisma.sql`
         UPDATE viewer_channel_summary
         SET "totalWatchMin" = COALESCE((
@@ -653,7 +653,7 @@ async function flushEntries(
       }
 
       return clamped;
-      // 第 6 輪審查 FK：明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
+      // 明確 timeout 對齊其他寫入端（預設 5s 會被清除訊息
       // 的 FOR UPDATE 鎖等到逾時、整批重排）
     },
     { maxWait: 6000, timeout: 15000 }
@@ -711,19 +711,19 @@ async function attemptFlushWithBisect(
 }
 
 /**
- * 把 flush 失敗的項目排回 buffer（第 2 輪審查 M5）。
+ * 把 flush 失敗的項目排回 buffer（5）。
  * Backstop：receivedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
  * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
  * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
  * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
- * 失敗就會被丟掉）。第 6 輪審查 BM 起 lastWatchedAt 改為實際觀看結束時間，
+ * 失敗就會被丟掉）。起 lastWatchedAt 改為實際觀看結束時間，
  * backstop 改看 receivedAt。
  * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
- * 截短 hash（第 6 輪審查 DJ G1）。
+ * 截短 hash（G1）。
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
  */
 /**
- * 第 6 輪審查 DJ G1：dedupKey = viewerId:channelId:timestamp:duration，是個人
+ * G1：dedupKey = viewerId:channelId:timestamp:duration，是個人
  * 觀看明細，不能原文寫進 ERROR log。只留 sha256 前 12 碼，可用於比對同一筆
  * 是否重複出現，但無法還原觀眾/頻道。
  */
@@ -731,7 +731,7 @@ function hashDedupKeyForLog(dedupKey: string): string {
   return createHash("sha256").update(dedupKey).digest("hex").slice(0, 12);
 }
 
-/** 第 6 輪審查 DJ G1：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
+/** G1：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
 function summarizeErrorCodes(codes: Array<string | undefined>): string {
   const counts = new Map<string, number>();
   for (const code of codes) {
@@ -788,7 +788,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     const written = await flushEntries(entries);
 
     const affectedViewerIds = Array.from(new Set(written.map((heartbeat) => heartbeat.viewerId)));
-    // QM：有限並行失效（每批 8），避免逐一 await 拉長 flush、buffer 累積
+    // 有限並行失效（每批 8），避免逐一 await 拉長 flush、buffer 累積
     for (let i = 0; i < affectedViewerIds.length; i += 8) {
       await Promise.all(
         affectedViewerIds
@@ -813,7 +813,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
       if (result.dropped.length > 0) {
         logger.error(
           "EXTENSION",
-          // 第 6 輪審查 DJ G1：只記筆數 + errorCode 分佈 + 截短 hash，不寫 dedupKey 原文。
+          // G1：只記筆數 + errorCode 分佈 + 截短 hash，不寫 dedupKey 原文。
           `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料（errorCode：${summarizeErrorCodes(
             result.dropped.map(({ errorCode }) => errorCode)
           )}；樣本 hash：${result.dropped
@@ -830,7 +830,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
           await cacheManager.invalidateTag(`viewer:${viewerId}`);
         }
       }
-      // 第 2 輪審查 M5：計數器同時控制 backoff（scheduleHeartbeatFlush 用
+      // 計數器同時控制 backoff（scheduleHeartbeatFlush 用
       // `1 << min(count, 5)` 決定重試間隔）。written > 0 或整批都有結果
       // （failed 為空）才重置；failed 不為空且 written 為空時不重置，保住
       // backoff——否則 DB 斷線期間 backoff 會從 32 倍掉回 1 倍，一直用基本
@@ -870,7 +870,7 @@ export function flushHeartbeatBuffer(): Promise<PendingHeartbeat[]> {
 }
 
 /**
- * 第 5 輪審查 AH：關機一開始就停止接受新心跳。handler 之後回 503，
+ * 關機一開始就停止接受新心跳。handler 之後回 503，
  * extension 會把 session 放進 pending 重試，不會像回 200 後遺失。
  * 已在 handler 內 await channel lookup 的請求，會在寫入 buffer 前再檢查一次。
  */
@@ -906,7 +906,7 @@ async function awaitWithDeadline<T>(
 }
 
 /**
- * 第 5 輪審查 AH：關機時排乾已回 200 的心跳 buffer。
+ * 關機時排乾已回 200 的心跳 buffer。
  * 先等 timer 觸發的進行中 flush，再逐批 flush；DB 故障導致整批 requeue
  * 且 buffer 沒變小時立即停止，避免在關機期限內無限重試。
  */
@@ -953,7 +953,7 @@ async function getCachedChannelId(channelName: string): Promise<string | null> {
     where: {
       channelName: normalized,
     },
-    orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // UY：同名舊頻道不可搶先
+    orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // 同名舊頻道不可搶先
     select: {
       id: true,
     },
@@ -1014,13 +1014,13 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
       return;
     }
 
-    // P1 Fix: Generate dedicated extension JWT with tokenVersion (7 天效期，第 6 輪審查 EW 更正註解）
+    // P1 Fix: Generate dedicated extension JWT with tokenVersion (7 天效期，註解）
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 
-    // 第 6 輪審查 CI：不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
+    // 不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
     logger.debug("EXTENSION", "Generated extension token");
 
-    // RF：token 回應 no-store（比照 socket-token）
+    // token 回應 no-store（比照 socket-token）
     res.setHeader("Cache-Control", "no-store");
     res.json({
       token: extensionToken,
@@ -1032,10 +1032,6 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
   }
 }
 
-/**
- * POST /api/extension/heartbeat
- * P0 Security: Now uses ExtensionAuthRequest with JWT-verified viewerId
- */
 /* istanbul ignore next -- test-only helper to reset module-level state between tests */
 export function _resetHeartbeatStateForTesting(): void {
   if (heartbeatFlushTimer) {
@@ -1056,6 +1052,10 @@ export function _resetHeartbeatStateForTesting(): void {
   heartbeatFlushFailureCount = 0;
 }
 
+/**
+ * POST /api/extension/heartbeat
+ * 使用 ExtensionAuthRequest，viewerId 由 JWT 驗證而來，不信任 client 自報。
+ */
 export async function postHeartbeatHandler(
   req: ExtensionAuthRequest,
   res: Response
@@ -1068,14 +1068,14 @@ export async function postHeartbeatHandler(
       return;
     }
 
-    // 第 5 輪審查 AH：關機後回 503 讓 extension pending 重試，不要回 200
+    // 關機後回 503 讓 extension pending 重試，不要回 200
     // 把資料放進即將消失的記憶體 buffer。
     if (!heartbeatAccepting) {
       res.status(503).json({ error: "Server is shutting down, please retry later" });
       return;
     }
 
-    // 第 1 輪審查 #8：已暫停收集的 viewer 不收心跳（middleware 已把
+    // 已暫停收集的 viewer 不收心跳（middleware 已把
     // collectionPaused 掛在 extensionUser 上，不用再查一次）。回 200 忽略，
     // 不回 400，免得 extension 把它當錯誤反覆處理。
     if (req.extensionUser?.collectionPaused) {
@@ -1103,14 +1103,14 @@ export async function postHeartbeatHandler(
       return;
     }
 
-    // 第 1 輪審查 #6：伺服器端區間驗證（務必在 isDuplicateHeartbeat 之前，
+    // 伺服器端區間驗證（務必在 isDuplicateHeartbeat 之前，
     // 否則被拒絕的請求也會寫進 dedup cache）。
     // timestamp 是區段起點、duration 是心跳數推估的秒數（非實際經過時間）：
     // 換頻道立即提交可超前約 28 秒、雙分頁心跳加倍可超前 60 秒，所以未來的
     // 部分用裁剪而非拒絕；只有起點就超前太多時才認定偽造或時鐘壞掉而拒絕。
     const nowMs = Date.now();
     const rawStartMs = heartbeatTimestamp.getTime();
-    // 第 6 輪審查 EW：以 sentAt 估算客戶端時鐘誤差並校正區段起點。
+    // 以 sentAt 估算客戶端時鐘誤差並校正區段起點。
     // dedupKey 仍用原始 timestamp（重試 sentAt 不同但 key 相同）。
     let startMs = rawStartMs;
     if (sentAt) {
@@ -1142,7 +1142,7 @@ export async function postHeartbeatHandler(
       Math.floor((nowMs + HEARTBEAT_FUTURE_SLACK_MS - startMs) / 1000)
     );
     if (countableDuration < duration) {
-      // 第 6 輪審查 CI：此處尚未經同意/偏好篩選，不記 viewer/channel 明細。
+      // 此處尚未經同意/偏好篩選，不記 viewer/channel 明細。
       logger.warn(
         "EXTENSION",
         `Heartbeat duration 已裁剪：請求 ${duration}s，僅計入 ${countableDuration}s`
@@ -1162,7 +1162,7 @@ export async function postHeartbeatHandler(
       return;
     }
 
-    // 第 5 輪審查 AH：channel lookup await 期間可能開始關機；寫入 buffer
+    // channel lookup await 期間可能開始關機；寫入 buffer
     // 前再檢查一次，且必須在 isDuplicateHeartbeat 之前，避免 503 占用 dedup key。
     // 從這裡到 heartbeatBuffer.set 全是同步程式碼，不會再被 drain 插隊。
     if (!heartbeatAccepting) {
@@ -1183,8 +1183,8 @@ export async function postHeartbeatHandler(
     }
 
     // dedupKey 用客戶端送來、未裁剪的 (timestamp, duration) 計算，重試才會對到同一個 key。
-    // 第 6 輪審查 BY：timestamp 用正規化後的 toISOString()（固定 24 字元），不用原始
-    // 字串，dedupKey 長度才有上限。extension 本來就送 toISOString()，正規化後與
+    // timestamp 用正規化後的 toISOString（固定 24 字元），不用原始
+    // 字串，dedupKey 長度才有上限。extension 本來就送 toISOString，正規化後與
     // 既有 DB 列的 key 相同，部署前後的重試仍對得上。
     const dedupKey = buildHeartbeatDedupKey(
       viewerId,
@@ -1204,7 +1204,7 @@ export async function postHeartbeatHandler(
     date.setUTCHours(0, 0, 0, 0);
 
     const heartbeatKey = dedupKey;
-    // 第 6 輪審查 BM：lastWatchedAt 用實際觀看結束時間，不是伺服器時間
+    // lastWatchedAt 用實際觀看結束時間，不是伺服器時間
     const watchedUntil = new Date(startMs + countableDuration * 1000);
     const existing = heartbeatBuffer.get(heartbeatKey);
     if (existing) {
@@ -1220,7 +1220,7 @@ export async function postHeartbeatHandler(
         dedupKey,
         viewerId,
         channelId,
-        // 第 6 輪審查 EW：buffer 區段起點用校正後時間（dedupKey 用原始值）
+        // buffer 區段起點用校正後時間（dedupKey 用原始值）
         heartbeatTimestamp: new Date(startMs),
         date,
         watchSeconds: countableDuration,
@@ -1231,7 +1231,7 @@ export async function postHeartbeatHandler(
 
     scheduleHeartbeatFlush();
 
-    // 第 6 輪審查 CI：心跳在 flush 的同意/偏好篩選之前，不得把 viewer+channel 寫進正式 log
+    // 心跳在 flush 的同意/偏好篩選之前，不得把 viewer+channel 寫進正式 log
     //（會繞過選擇退出）。降 debug 且只留數量監控。
     logger.debug(
       "EXTENSION",

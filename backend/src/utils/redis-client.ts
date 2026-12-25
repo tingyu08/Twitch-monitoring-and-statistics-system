@@ -3,19 +3,19 @@ import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
 import { createThrottledWarn } from "./throttled-warn";
 
-// 第 6 輪審查 DW G1：WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
+// G1：WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
 
 const CACHE_PREFIX = "bmad:cache:";
-// 舊版 tag 索引（SET、無 TTL）。第 6 輪審查 BL 改用 TAG_ZSET_PREFIX；舊 key 只讀/刪，
+// 舊版 tag 索引（SET、無 TTL）。改用 TAG_ZSET_PREFIX；舊 key 只讀/刪，
 // 並在同一 tag 下次寫入時補上 TTL，讓既有永久 SET 自然消失。
 const TAG_PREFIX = "bmad:cache-tag:";
 const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
-// 第 6 輪審查 OB：per-tag version。invalidateTag 前後各 INCR 一次，
+// per-tag version。invalidateTag 前後各 INCR 一次，
 // fill 開始時讀 version、寫回時 Lua 原子比對，擋他實例 in-flight fill
 // 把失效前舊值寫回 Redis 擴散到所有實例（本機 fill token 只管本機）。
 const TAG_VER_PREFIX = "bmad:cache-tag-ver:";
 const TAG_VER_TTL_SECONDS = 7 * 24 * 60 * 60;
-// PF：跨實例「失效進行中」計數。OO 的 activeInvalidations 只管本機；
+// 跨實例「失效進行中」計數。OO 的 activeInvalidations 只管本機；
 // 他實例在 INCR1→INCR2 空窗開始的巢狀 fill 讀到新 version、內層命中
 // 未刪舊值，外層 Lua 比對通過把舊值寫回 Redis L2 擴散全叢集。
 const TAG_INVAL_PREFIX = "bmad:cache-tag-inval:";
@@ -31,22 +31,22 @@ let redisCircuitOpenedCount = 0;
 let redisLastFailureReason: string | null = null;
 let redisCircuitState: "closed" | "open" | "half-open" = "closed";
 let redisHalfOpenProbeInFlight = false;
-// 第 6 輪審查 KC：同一 probe 期間 invalidation-skipped 只 bump 一次
+// 同一 probe 期間 invalidation-skipped 只 bump 一次
 let bumpedForCurrentProbe = false;
-// 第 6 輪審查 GF：快取世代。斷線或熔斷開啟期間的失效操作會被丟棄，
+// 快取世代。斷線或熔斷開啟期間的失效操作會被丟棄，
 // Redis 恢復後舊值又被讀回。世代進 key 前綴： bump 後舊世代的值與
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
 let pendingGenerationAdopt = false;
-// NC：本程序遺失過失效操作才算髒；乾淨啟動/重連只 GET 採用不 INCR，避免全叢集清快取
+// 本程序遺失過失效操作才算髒；乾淨啟動/重連只 GET 採用不 INCR，避免全叢集清快取
 let generationDirty = false;
-// ND：每程序第一次 adopt 仍 INCR（崩潰前遺失的失效無法由新程序得知）；同程序重連才 GET
+// 每程序第一次 adopt 仍 INCR（崩潰前遺失的失效無法由新程序得知）；同程序重連才 GET
 let generationAdoptedOnce = false;
-// 第 6 輪審查 HG：世代 adopt 成功前不開放 Redis 讀寫，避免啟動窗口
+// 世代 adopt 成功前不開放 Redis 讀寫，避免啟動窗口
 // 落在固定 g0、讀到前一個 process 的舊值
 let generationAdopted = false;
 let lastAdoptAttemptAt = 0;
-// NB：多實例世代同步。其他實例 bump 後本機定期 GET 共用世代採用較大值
+// 多實例世代同步。其他實例 bump 後本機定期 GET 共用世代採用較大值
 let lastGenerationRefreshAt = 0;
 let onGenerationAdopted: (() => void) | null = null;
 export function setOnCacheGenerationAdopted(handler: (() => void) | null): void {
@@ -72,7 +72,7 @@ function bumpCacheGeneration(reason: string): void {
   generationDirty = true;
   cacheGeneration += 1;
   logger.warn("Redis", `Cache generation bumped (${reason}), stale Redis values abandoned`);
-  // 第 6 輪審查 GG：世代同步寫回 Redis，重啟後 INCR 取得更大值，
+  // 世代同步寫回 Redis，重啟後 INCR 取得更大值，
   // 不會回到 g0 讀到舊值（fire-and-forget，失敗由下次 ready 的 INCR 保證遞增）
   const client = getRedisClient();
   if (client) {
@@ -81,7 +81,7 @@ function bumpCacheGeneration(reason: string): void {
       .then((gen) => {
         if (gen > cacheGeneration) {
           cacheGeneration = gen;
-          // RM：採用更大世代也要清 L1/作廢進行中 fill
+          // 採用更大世代也要清 L1/作廢進行中 fill
           onGenerationAdopted?.();
         }
         generationDirty = false;
@@ -95,18 +95,18 @@ function bumpCacheGeneration(reason: string): void {
   }
 }
 
-// 第 6 輪審查 GZ：非斷線類失效錯誤（MISCONF/READONLY）讀取仍成功、
+// 非斷線類失效錯誤（MISCONF/READONLY）讀取仍成功、
 // 熔斷永遠開不了，失效會靜默遺失。失效命令失敗直接 bump 世代
 /**
- * 第 6 輪審查 JB：half-open 期間失效命令拿不到 client 被靜默丟棄，
+ * half-open 期間失效命令拿不到 client 被靜默丟棄，
  * 舊值留在目前世代。拿不到 client 且 Redis 曾就緒時 bump 世代，
  * 讓被跳過的失效以世代切換涵蓋。
  */
 function getClientForInvalidation(): Redis | null {
   const client = getHealthyRedisClient();
-  // NE：熔斷/未就緒期間被丟掉的失效要標髒，恢復 adopt 時強制 INCR 涵蓋
+  // 熔斷/未就緒期間被丟掉的失效要標髒，恢復 adopt 時強制 INCR 涵蓋
   if (!client && redisReady) generationDirty = true;
-  // JE：只在 half-open probe 飛行中 bump。circuit open 時開啟當下已
+  // 只在 half-open probe 飛行中 bump。circuit open 時開啟當下已
   // bump 過、寫入也拿不到 client，重複 bump 只會洗 log 與繞過熔斷送 INCR
   if (
     !client &&
@@ -126,10 +126,10 @@ function markInvalidationFailure(): void {
   bumpCacheGeneration("invalidation-failed");
 }
 
-// 第 6 輪審查 GG：每次連上 Redis 都 INCR 共用世代並採用，
+// 每次連上 Redis 都 INCR 共用世代並採用，
 // 程序重啟/部署/回滾後不會重用舊世代的 key 空間
 async function adoptRedisGeneration(client: Redis, force = false): Promise<void> {
-  // 第 6 輪審查 HB：adopt 重試節流。MISCONF/READONLY 下 GET 成功、INCR
+  // adopt 重試節流。MISCONF/READONLY 下 GET 成功、INCR
   // 失敗時，pending 旗標會讓每次讀取都 adopt→bump→pending 形成迴圈
   const now = Date.now();
   if (!force && now - lastAdoptAttemptAt < REDIS_CIRCUIT_BREAKER_MS) {
@@ -157,7 +157,7 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
       }
     }
     let gen = await client.incr("bmad:cache-gen");
-    // 第 6 輪審查 GL：熔斷期間本機 bump 但 INCR 失敗時，Redis 值可能低於
+    // 熔斷期間本機 bump 但 INCR 失敗時，Redis 值可能低於
     // 本機世代；補推到嚴格大於本機，避免重啟後重用已作廢世代
     if (gen <= cacheGeneration) {
       gen = await client.incrby("bmad:cache-gen", cacheGeneration - gen + 1);
@@ -180,7 +180,7 @@ const REDIS_FAILURE_THRESHOLD = Number(process.env.REDIS_FAILURE_THRESHOLD || 5)
 const REDIS_CIRCUIT_BREAKER_MS = Number(process.env.REDIS_CIRCUIT_BREAKER_MS || 30000);
 
 function getRedisUrl(): string | null {
-  // 支援多種環境變數名稱（Zeabur 自動產生 REDIS_URI / REDIS_CONNECTION_STRING）
+  // 支援多種環境變數名稱（REDIS_URI / REDIS_CONNECTION_STRING 亦可）
   const url = (
     process.env.REDIS_URL ||
     process.env.REDIS_URI ||
@@ -225,20 +225,20 @@ export async function initRedis(): Promise<boolean> {
     try {
       const client = new Redis(redisUrl, {
         maxRetriesPerRequest: 1,
-        // 第 6 輪審查 KC：Redis 半死（TCP 停住）時命令要有逾時，
+        // Redis 半死（TCP 停住）時命令要有逾時，
         // 否則快取讀取路徑永久卡住、熔斷也永遠不開
         commandTimeout: 2000,
         enableReadyCheck: true,
-        lazyConnect: true, // 不自動連線，等手動 connect()
-        // 第 3 輪審查 M4：以前 retryStrategy 回 null，斷線後永遠不重連，
+        lazyConnect: true, // 不自動連線，等手動 connect
+        // 以前 retryStrategy 回 null，斷線後永遠不重連，
         // redisReady 還一直是 true。改成有上限的退避（ioredis 預設值），
         // 斷線後背景持續重試。
         retryStrategy: (times: number) => Math.min(times * 50, 2000),
       });
 
-      // 第 3 輪審查 M4：連線狀態只在狀態轉換時寫 log。以前 error handler
+      // 連線狀態只在狀態轉換時寫 log。以前 error handler
       // 每次重試都 warn 一次，Redis 掛掉期間每約 2 秒洗一條 log。
-      // 第 6 輪審查 DW O3：只記 debug 時 production 看不到斷線原因；改成節流 warn
+      // O3：只記 debug 時 production 看不到斷線原因；改成節流 warn
       // （每 60 秒最多一筆並附抑制次數），兼顧可觀測性與不洗版。
       const warnClientError = createThrottledWarn("Redis", "Redis client error");
       client.on("error", (error: unknown) => {
@@ -269,7 +269,7 @@ export async function initRedis(): Promise<boolean> {
         redisReady = false;
       });
 
-      // 第 3 輪審查 M4：先把 client 存起來再 connect。connect() 在 Redis
+      // 先把 client 存起來再 connect。connect 在 Redis
       // 一開始就掛掉時會 reject，但 client 會在背景持續重連、ready 事件
       // 到時把 redisReady 翻回 true；以前 catch 把 client 設回 null，
       // 等於把這個正在重連的 client 漏掉，之後再 init 也只會建第二個。
@@ -301,7 +301,7 @@ function markRedisSuccess(): void {
   redisCircuitState = "closed";
   redisHalfOpenProbeInFlight = false;
   bumpedForCurrentProbe = false;
-  // 第 6 輪審查 GL：熔斷恢復（無斷線、不觸發 ready）也要同步世代
+  // 熔斷恢復（無斷線、不觸發 ready）也要同步世代
   if (recovered || pendingGenerationAdopt) {
     pendingGenerationAdopt = false;
     const client = getRedisClient();
@@ -395,7 +395,7 @@ function cacheKey(key: string): string {
   return `${CACHE_PREFIX}g${cacheGeneration}:${key}`;
 }
 
-// MW：回填本機時帶回 Redis 剩餘 TTL，避免本機再給滿 TTL 變 2 倍舊
+// 回填本機時帶回 Redis 剩餘 TTL，避免本機再給滿 TTL 變 2 倍舊
 export async function redisGetJsonWithTtl<T>(
   key: string
 ): Promise<{ value: T; ttlSeconds: number } | null> {
@@ -403,7 +403,7 @@ export async function redisGetJsonWithTtl<T>(
   if (!client) return null;
   try {
     const results = await client.pipeline().get(cacheKey(key)).pttl(cacheKey(key)).exec();
-    // RL：pipeline 單指令錯誤不 throw，檢查後才計成功
+    // pipeline 單指令錯誤不 throw，檢查後才計成功
     if (results?.[0]?.[0] || results?.[1]?.[0]) {
       markRedisFailure();
       return null;
@@ -435,7 +435,7 @@ export async function redisSetJson(key: string, value: unknown, ttlSeconds: numb
   }
 }
 
-// 第 6 輪審查 GG：持久化狀態（非快取）用不帶世代的 raw key，
+// 持久化狀態（非快取）用不帶世代的 raw key，
 // 跨重啟/世代提升仍讀得回來
 export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
   const client = getHealthyRedisClient();
@@ -451,7 +451,7 @@ export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
   }
 }
 
-// NN：follow-sync 共用狀態原子合併（Lua）：union 待刷新 id、移除已完成 id
+// follow-sync 共用狀態原子合併（Lua）：union 待刷新 id、移除已完成 id
 export async function redisMergeFollowSyncState(
   key: string,
   pendingIds: Array<string | { id: string; addedAt?: number }>,
@@ -544,7 +544,7 @@ export async function redisMergeFollowSyncState(
   }
 }
 
-// NF：失效前先同步共用世代（不受 10 秒節流），避免落後實例刪不到新世代 key
+// 失效前先同步共用世代（不受 10 秒節流），避免落後實例刪不到新世代 key
 async function syncGenerationBeforeInvalidation(client: Redis): Promise<void> {
   const raw = await client.get("bmad:cache-gen");
   const gen = raw ? Number(raw) : NaN;
@@ -589,7 +589,7 @@ export async function redisDeleteKeys(keys: string[]): Promise<number> {
 }
 
 async function scanDelete(pattern: string, existingClient?: Redis): Promise<number> {
-  // NH：沿用呼叫端已取得的 client，避免 half-open probe 被二次取用卡住
+  // 沿用呼叫端已取得的 client，避免 half-open probe 被二次取用卡住
   const client = existingClient ?? getClientForInvalidation();
   if (!client) return 0;
 
@@ -640,7 +640,7 @@ function legacyTagKey(tag: string): string {
 }
 
 /**
- * 第 6 輪審查 BL：tag 索引改成 ZSET（member = cache key，score = 該 key 的到期時間 ms）。
+ * tag 索引改成 ZSET（member = cache key，score = 該 key 的到期時間 ms）。
  * 舊版 SET 沒有 TTL，活躍 tag 的成員只增不減（key 早已過期仍留在 SET 裡）。
  * 單純 sadd 後 expire 會在每次寫入重置 TTL，活躍 tag 永不過期、成員照樣累積；
  * 只在新建時 expire 則 tag 可能早於成員過期，失效時漏刪。所以：
@@ -672,7 +672,7 @@ export async function redisTagAddKeys(
   keys: string[],
   ttlSeconds: number
 ): Promise<void> {
-  // 第 6 輪審查 JX：tag 寫入被略過/失敗時 value 已在 Redis 但不在
+  // tag 寫入被略過/失敗時 value 已在 Redis 但不在
   // tag 索引，失效刪不到。比照失效命令：跳過或失敗都 bump 世代。
   if (keys.length === 0) return;
   const client = getClientForInvalidation();
@@ -729,7 +729,7 @@ export async function redisTagDelete(tag: string, members?: string[]): Promise<v
 
   try {
     await syncGenerationBeforeInvalidation(client);
-    // 第 6 輪審查 HG：只移除讀到的成員，不 DEL 整個 ZSET，
+    // 只移除讀到的成員，不 DEL 整個 ZSET，
     // 否則等待 ZRANGE 期間新寫入的 key 會脫離 tag 索引、之後漏刪
     if (members && members.length > 0) {
       const fullKeys = members.map((key) => cacheKey(key));
@@ -755,7 +755,7 @@ function tagInvalidationKey(tag: string): string {
 }
 
 /**
- * OB：讀各 tag 目前 version（缺 key = 0）。
+ * 讀各 tag 目前 version（缺 key = 0）。
  * QM 三態：number[] 正常；null = 失效進行中/pipeline 錯誤（fail-closed
  * 什麼都不寫）；"unavailable" = 熔斷/未連線拿不到 client（讀不到 Redis
  * 就不會讀到失效中舊值，呼叫端可短 TTL 寫 L1 避免 DB 被打爆）。
@@ -769,13 +769,13 @@ export async function redisGetTagVersions(
   try {
     const pipeline = client.pipeline();
     for (const tag of tags) pipeline.get(tagVersionKey(tag));
-    // PF/PH：任一 tag 有未過期失效標記就回 null，fill/回填 fail-closed
-    // PI：標記 score 用 Redis TIME，這裡用 app 時鐘比對；留 5 秒容差
+    // 任一 tag 有未過期失效標記就回 null，fill/回填 fail-closed
+    // 標記 score 用 Redis TIME，這裡用 app 時鐘比對；留 5 秒容差
     // 吸收時鐘偏移（多擋 5 秒只是多一次 miss）
     const nowMs = Date.now() - 5000;
     for (const tag of tags) pipeline.zcount(tagInvalidationKey(tag), nowMs, "+inf");
     const results = await pipeline.exec();
-    // 第 6 輪審查 OH：ioredis pipeline 單指令失敗不 throw，錯誤在
+    // ioredis pipeline 單指令失敗不 throw，錯誤在
     // results[i][0]。不檢查會把失敗當 version 0 回傳（fail-open），
     // 舊值可能通過比對寫回 L1。任一錯誤整筆回 null 並記失敗。
     const firstError = results?.find((entry) => entry?.[0])?.[0];
@@ -804,8 +804,8 @@ export async function redisGetTagVersions(
 }
 
 /**
- * OB：INCR tag version 並刷新 TTL（Lua 原子，避免 INCR 後掛掉留無 TTL key）。
- * PF/PH：phase=begin 在 ZSET 放一筆 30 秒到期的失效標記（markerId 唯一），
+ * INCR tag version 並刷新 TTL（Lua 原子，避免 INCR 後掛掉留無 TTL key）。
+ * phase=begin 在 ZSET 放一筆 30 秒到期的失效標記（markerId 唯一），
  * phase=end ZREM 同一筆；漏 end 的標記自行到期、不被後續 begin 續命
  * （共用計數漏減會被熱門 tag 頻繁失效永久續命）。無 phase 單純 bump。
  */
@@ -848,7 +848,7 @@ export async function redisBumpTagVersion(
 }
 
 /**
- * OB：fill 寫回 Redis 的原子條件寫入。任一 tag version 與 fill 開始時
+ * fill 寫回 Redis 的原子條件寫入。任一 tag version 與 fill 開始時
  * 不同（期間有人失效）就整筆不寫（回 false）；全等才 SET value 並
  * ZADD 各 tag 索引（邏輯同 TAG_ADD_SCRIPT）。
  * KEYS: [cacheKey, ...tagZKeys, ...legacyTagKeys, ...tagVersionKeys, ...tagInvalidationKeys]
@@ -861,7 +861,7 @@ export async function redisSetJsonForFill(
   tags: string[],
   expectedVersions: number[]
 ): Promise<"written" | "conflict" | "error"> {
-  // 第 6 輪審查 OE：fill 寫回失敗不走 invalidation 語意。Lua 原子，
+  // fill 寫回失敗不走 invalidation 語意。Lua 原子，
   // 失敗整筆不寫、不留舊值；若比照失效失敗 bump 世代，寫入逾時/MISCONF
   // 會讓全叢集切世代清 L1、新 key 全 miss、更多 fill 再失敗自我放大。
   const client = getHealthyRedisClient();
@@ -921,17 +921,17 @@ return 1
 }
 
 function lockKey(key: string): string {
-  return `${CACHE_PREFIX}lock:g${cacheGeneration}:${key}`; // MX：鎖範圍與值空間世代一致
+  return `${CACHE_PREFIX}lock:g${cacheGeneration}:${key}`; // 鎖範圍與值空間世代一致
 }
 
-// PZ：回傳實際 lockKey，世代切換後解鎖仍對同一把鎖（不重新計算世代）
+// 回傳實際 lockKey，世代切換後解鎖仍對同一把鎖（不重新計算世代）
 export async function redisAcquireLock(
   key: string,
   token: string,
   ttlMs: number
 ): Promise<{ state: "acquired" | "held" | "unavailable"; lockKey: string | null }> {
   const client = getHealthyRedisClient();
-  if (!client) return { state: "unavailable", lockKey: null }; // MN：與被持有區分，呼叫端不等待
+  if (!client) return { state: "unavailable", lockKey: null }; // 與被持有區分，呼叫端不等待
 
   const fullLockKey = lockKey(key);
   try {
@@ -969,7 +969,7 @@ export async function redisReleaseLock(fullLockKey: string, token: string): Prom
 }
 
 export function getBullMQConnectionOptions(): RedisOptions | null {
-  // 第 6 輪審查 BG：不能以 redisReady 為門檻。佇列 singleton 在模組載入
+  // 不能以 redisReady 為門檻。佇列 singleton 在模組載入
   // 時就選 adapter，而 initRedis 在 listen 後才跑，redisReady 當時必為
   // false，BullMQ 永遠選不到。改只看 REDIS_URL 是否設定，連線與重試
   // 交給 BullMQ/ioredis 自己處理。
@@ -986,7 +986,7 @@ export function getBullMQConnectionOptions(): RedisOptions | null {
       username: url.username ? decodeURIComponent(url.username) : undefined,
       password: url.password ? decodeURIComponent(url.password) : undefined,
       db: url.pathname && url.pathname !== "/" ? Number(url.pathname.slice(1)) || 0 : 0,
-      // 第 6 輪審查 BI：producer 連線不可無限排隊。maxRetriesPerRequest
+      // producer 連線不可無限排隊。maxRetriesPerRequest
       // null + offline queue 預設開啟時，Redis 斷線會讓 queue.add/
       // getJobCounts 永遠不 resolve，匯出請求與 cron 入列卡死。
       // Worker 端在 adapter 內覆寫回 null（BullMQ 阻塞命令需要）。

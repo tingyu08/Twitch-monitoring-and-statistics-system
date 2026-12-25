@@ -13,7 +13,7 @@ interface RetryOptions {
   backoffMultiplier?: number;
   jitterMs?: number;
   shouldRetry?: (error: unknown) => boolean;
-  // 第 6 輪審查 IL：熱路徑呼叫端自己節流 log 時關閉內建 warn
+  // 熱路徑呼叫端自己節流 log 時關閉內建 warn
   silent?: boolean;
 }
 
@@ -23,7 +23,7 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   maxDelayMs: 5000,
   backoffMultiplier: 2,
   jitterMs: 300,
-  // 第 6 輪審查 HQ：以 error.code 分類，不再用 Turso 時代的訊息子字串
+  // 以 error.code 分類，不比對訊息子字串（文案改版不影響重試判定）
   shouldRetry: isTransientDbError,
   silent: false,
 };
@@ -80,4 +80,4 @@ export async function retryDatabaseOperation<T>(
   throw lastError;
 }
 
-// 第 6 輪審查 HT：移除未使用的 batchOperation。
+// 移除未使用的 batchOperation。

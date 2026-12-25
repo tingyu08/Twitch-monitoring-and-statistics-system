@@ -59,7 +59,7 @@ interface TimeSeriesAggregateRow {
   sessionCount: number | bigint | string | null;
 }
 
-// 第 1 輪審查次要項目：直接拿 Date 當 Map key 永遠比對不到字串 key，
+// 直接拿 Date 當 Map key 永遠比對不到字串 key，
 // 整段 time-series 會全是 0。先正規化成 YYYY-MM-DD 字串。
 function toDateKey(value: string | Date): string {
   if (value instanceof Date) {
@@ -70,7 +70,7 @@ function toDateKey(value: string | Date): string {
 
 const HEATMAP_AGGREGATE_MAX_AGE_MS = 10 * 60 * 1000;
 
-// 第 6 輪審查 CN：heatmap 的降級路徑（讀/寫聚合表、SQL 改走 fallback）以前空 catch
+// heatmap 的降級路徑（讀/寫聚合表、SQL 改走 fallback）以前空 catch
 // 吞錯，聚合表壞掉或 SQL 出錯完全看不到。改為記 warn，同一種失敗每分鐘最多一行，
 // 避免每次請求都洗版。
 const HEATMAP_WARN_INTERVAL_MS = 60_000;
@@ -99,7 +99,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 /**
- * 第 2 輪審查 M3：UTC 午夜起算（不改傳入的物件）。
+ * UTC 午夜起算（不改傳入的物件）。
  * 舊寫法用 `now - days*DAY` 當 cutoff：cutoff 是「現在的時刻」，第一天只剩
  * 一部分、最後一天（今天）不在 key 裡，圖表永遠漏掉今天。
  */
@@ -119,7 +119,7 @@ function startOfUTCWeek(date: Date): Date {
 
 async function getChannelIdByStreamerId(streamerId: string): Promise<string | null> {
   const cacheKey = `streamer:${streamerId}:channelId`;
-  // 第 6 輪審查 JY：掛 streamer: tag，刪帳失效清得到
+  // 掛 streamer: tag，刪帳失效清得到
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -131,7 +131,7 @@ async function getChannelIdByStreamerId(streamerId: string): Promise<string | nu
     },
     600, // 10 分鐘 — channel ID 幾乎不會變
     [`streamer:${streamerId}`],
-    // 第 6 輪審查 FG：null 本來就等同 miss（get 回 null 視為未命中），
+    // null 本來就等同 miss（get 回 null 視為未命中），
     // 明確不寫入省掉無用寫入，也避免日後 get 語意改變時真的快取到 null
     { shouldCache: (value) => value !== null }
   );
@@ -334,7 +334,7 @@ async function loadHeatmapAggregate(
       return null;
     }
 
-    // LS/MF：聚合表是持久化快取，只看年齡會舊到 10 分鐘。比已結束場次的
+    // 聚合表是持久化快取，只看年齡會舊到 10 分鐘。比已結束場次的
     // MAX(updatedAt)（非 endedAt：往回填 endedAt 的值早於聚合、抓不到；
     // updatedAt 是寫入時間）。live 場次每輪 poll 都刷新 updatedAt，必須
     // 以 endedAt IS NOT NULL 排除。限制：重開場次離開 ended 集合、刪除
@@ -371,7 +371,7 @@ async function persistHeatmapAggregate(
   channelId: string,
   range: string,
   cells: HeatmapCell[],
-  // SH：updatedAt 用讀場次前的時刻，否則讀後結束的場次被舊矩陣蓋過
+  // updatedAt 用讀場次前的時刻，否則讀後結束的場次被舊矩陣蓋過
   asOf: Date
 ): Promise<void> {
   try {
@@ -411,7 +411,7 @@ export async function getStreamerSummary(
   range: string = "30d"
 ): Promise<StreamerSummary> {
   const cacheKey = `streamer:${streamerId}:summary:${range}`;
-  // 第 6 輪審查 LF：頻道尚未接回（登入背景 upsert 中）時的零值是佔位，
+  // 頻道尚未接回（登入背景 upsert 中）時的零值是佔位，
   // 不可快取 5 分鐘，否則頻道接回後 dashboard 仍顯示全 0。
   let channelMissing = false;
   return cacheManager.getOrSetWithTags(
@@ -434,7 +434,7 @@ export async function getStreamerSummary(
         };
       }
 
-      // 第 6 輪審查 CB：只計已結束（endedAt NOT NULL）的場次。直播中 session
+      // 只計已結束（endedAt NOT NULL）的場次。直播中 session
       // 的 durationSeconds 尚未寫入，被算進場次但時長 0，平均時長會被低估。
       // 日/週序列採同一規則，與熱力圖（durationSeconds NOT NULL）及場次列表一致；
       // 不用 now-startedAt 估算，以免未正常關閉的殘留 session 時長無限成長。
@@ -481,13 +481,13 @@ export async function getStreamerTimeSeries(
   granularity: "day" | "week" = "day"
 ): Promise<TimeSeriesResponse> {
   const cacheKey = `streamer:${streamerId}:timeseries:${range}:${granularity}`;
-  let channelMissing = false; // 第 6 輪審查 LF：同 summary，佔位空值不快取
+  let channelMissing = false; // 同 summary，佔位空值不快取
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
       const now = new Date();
       const days = resolveRangeDays(range);
-      // 第 2 輪審查 M3：cutoff 是「今天 UTC 午夜往前 (days-1) 天」，剛好 N 天、
+      // cutoff 是「今天 UTC 午夜往前 (days-1) 天」，剛好 N 天、
       // 最後一天是今天且第一天完整。舊寫法 `now - days*DAY` 讓第一天只剩一部分、
       // 今天不在 key 裡。注意：只有 getStreamerTimeSeries 改這裡；summary、
       // heatmap、game stats 仍是滾動視窗，同一頁上視窗定義會略有不同（這輪不擴大範圍）。
@@ -508,7 +508,7 @@ export async function getStreamerTimeSeries(
         };
       }
 
-      // 第 6 輪審查 CB：與 summary 一致，只計已結束場次（見 getStreamerSummary）
+      // 與 summary 一致，只計已結束場次（見 getStreamerSummary）
       if (granularity === "day") {
         const rows = await prisma.$queryRaw<TimeSeriesAggregateRow[]>(Prisma.sql`
           SELECT
@@ -554,7 +554,7 @@ function buildDailyTimeSeries(
 ): TimeSeriesResponse {
   const dataMap = new Map<string, { totalSeconds: number; count: number }>();
 
-  // 第 2 輪審查 M3：從 cutoff（UTC 午夜）起算，剛好 days 個點、最後一點是今天。
+  // 從 cutoff（UTC 午夜）起算，剛好 days 個點、最後一點是今天。
   // 不再用 ceil((end-start)/DAY)：cutoff 是「現在的時刻」時，第一天只剩一部分。
   const dayCount = resolveRangeDays(range);
   for (let i = 0; i < dayCount; i++) {
@@ -600,7 +600,7 @@ function buildWeeklyTimeSeries(
 ): TimeSeriesResponse {
   const dataMap = new Map<string, { totalSeconds: number; count: number }>();
 
-  // 第 2 輪審查 M3：從 cutoff 所在週的週一迭代到今天所在週的週一。
+  // 從 cutoff 所在週的週一迭代到今天所在週的週一。
   // 週數用毫秒算（兩端都是週一 00:00 UTC，剛好是整數；7d 跨週一時 ceil
   // ((now-cutoff)/WEEK) 會算成 1，實際跨 2 週）。數字計數器迭代，不用 ISO
   // 字串比對當迴圈條件：測試把 toISOString mock 成常數時，字串比對會無限迴圈。
@@ -677,7 +677,7 @@ export async function getStreamerHeatmap(
     return aggregated;
   }
 
-  const heatmapAsOf = new Date(Date.now() - 10_000); // SR：10 秒容差
+  const heatmapAsOf = new Date(Date.now() - 10_000); // 10 秒容差
   let response: HeatmapResponse;
   try {
     response = await buildHeatmapFromSessionsSql(channel.id, cutoffDate, range);
@@ -707,7 +707,7 @@ interface GameStatsRow {
 }
 
 interface SessionAnalyticsRow {
-  // 第 6 輪審查 BO N1：帶出場次 id，讓前端以 sessionId 查小時分佈
+  // 帶出場次 id，讓前端以 sessionId 查小時分佈
   id: string;
   startedAt: Date;
   durationSeconds: number | null;
@@ -720,7 +720,7 @@ interface SessionAnalyticsRow {
 function toNumber(
   value: number | bigint | string | { toNumber?: () => number } | null | undefined
 ): number {
-  // TH：SUM(bigint) 回 numeric，Prisma 轉 Decimal 物件
+  // SUM(bigint) 回 numeric，Prisma 轉 Decimal 物件
   if (value && typeof value === "object" && typeof value.toNumber === "function") {
     const parsed = value.toNumber();
     return Number.isFinite(parsed) ? parsed : 0;
@@ -749,7 +749,7 @@ async function getGameStatsByChannelId(
     FROM stream_sessions
     WHERE "channelId" = ${channelId} AND "startedAt" >= ${cutoffDate}
       AND (${endDateExclusive ?? null}::timestamp IS NULL OR "startedAt" < ${endDateExclusive ?? null})
-      -- 第 6 輪審查 CS：排除直播中場次（時數為 0），與 CB 已結束場次口徑一致
+      -- 排除直播中場次（時數為 0），與已結束場次口徑一致
       AND "endedAt" IS NOT NULL
     GROUP BY COALESCE(NULLIF(category, ''), 'Uncategorized')
     ORDER BY "totalSeconds" DESC
@@ -799,7 +799,7 @@ export async function getStreamerGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
   const cacheKey = `streamer:${streamerId}:gameStats:${range}`;
-  let channelMissing = false; // 第 6 輪審查 LF：同 summary，佔位空值不快取
+  let channelMissing = false; // 同 summary，佔位空值不快取
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -831,7 +831,7 @@ export async function getChannelGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
   const cacheKey = `channel:${channelId}:gameStats:${range}`;
-  // 第 6 輪審查 JI：掛 channel: tag，JC 開台/下播失效能一起清到
+  // 掛 channel: tag，JC 開台/下播失效能一起清到
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -849,7 +849,7 @@ export async function getChannelGameStats(
 }
 
 export interface ViewerTrendPoint {
-  /** 第 6 輪審查 BO N1：StreamSession id，供 stream-hourly?sessionId= 精準查詢 */
+  /** StreamSession id，供 stream-hourly?sessionId= 精準查詢 */
   sessionId: string;
   date: string;
   title: string;
@@ -860,7 +860,7 @@ export interface ViewerTrendPoint {
 }
 
 /**
- * 第 6 輪審查 BE：任意日期範圍版（自訂範圍/全部/任意天數）。
+ * 任意日期範圍版（自訂範圍/全部/任意天數）。
  * 舊 BFF 只把 days 桶成 7/30/90d，自訂範圍與「全部」遊戲統計固定 30 天。
  * startDate 為 UTC 午夜（含），endDateExclusive 為結束日次日 UTC 午夜（不含）。
  */
@@ -872,7 +872,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
   const cacheKey = `channel:${channelId}:gameStatsAndTrends:range:${startDate
     .toISOString()
     .slice(0, 10)}:${endDateExclusive.toISOString().slice(0, 10)}`;
-  // 第 6 輪審查 JI：掛 channel: tag，JC 開台/下播失效能一起清到
+  // 掛 channel: tag，JC 開台/下播失效能一起清到
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -882,7 +882,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
           where: {
             channelId,
             startedAt: { gte: startDate, lt: endDateExclusive },
-            endedAt: { not: null }, // 第 6 輪審查 FN
+            endedAt: { not: null },
           },
           select: {
             id: true,
@@ -908,7 +908,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
 
 // ========== Story 6.4 Helpers ==========
 
-// 第 6 輪審查 EM：首頁空清單時請求內同步呼叫 Twitch。原本節流 key 要等 sync 完才寫，
+// 首頁空清單時請求內同步呼叫 Twitch。原本節流 key 要等 sync 完才寫，
 // 同一實況主的並行首頁請求（多分頁、重整、前後台同時開）會各自打一輪 Twitch 分頁 API。
 // 改為：sync 開始前就寫節流 key（失敗也不會每個請求重打），且依 kind+streamerId 合併
 // in-flight sync——並行請求共用同一個 promise，結束後各自重查 DB。
@@ -944,7 +944,7 @@ async function syncContentOnFirstEmptyPage(
     try {
       await sync(streamer.twitchUserId, streamerId);
     } catch (error) {
-      // 第 6 輪審查 LR：sync 失敗維持頁面 200 空清單（節流 key 已寫，不會連打）
+      // sync 失敗維持頁面 200 空清單（節流 key 已寫，不會連打）
       logger.warn("StreamerService", `Content sync failed (${kind})`, error);
       return false;
     }
@@ -962,7 +962,7 @@ export async function getStreamerVideos(streamerId: string, limit = 20, page = 1
     Promise.all([
       prisma.video.findMany({
         where: { streamerId },
-        // 第 6 輪審查 HU：唯一次排序鍵，避免 offset 分頁同值重複/漏項
+        // 唯一次排序鍵，避免 offset 分頁同值重複/漏項
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         select: {
           id: true,
@@ -986,7 +986,7 @@ export async function getStreamerVideos(streamerId: string, limit = 20, page = 1
 
   let [data, total] = await fetchVideos();
 
-  // 第 6 輪審查 EM：合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
+  // 合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
   if (page === 1 && total === 0) {
     const synced = await syncContentOnFirstEmptyPage("videos", streamerId, (twitchUserId, id) =>
       twurpleVideoService.syncVideos(twitchUserId, id)
@@ -1005,7 +1005,7 @@ export async function getStreamerClips(streamerId: string, limit = 20, page = 1)
     Promise.all([
       prisma.clip.findMany({
         where: { streamerId },
-        // 第 6 輪審查 HU：唯一次排序鍵（同觀看數剪輯很多）
+        // 唯一次排序鍵（同觀看數剪輯很多）
         orderBy: [{ viewCount: "desc" }, { id: "asc" }],
         select: {
           id: true,
@@ -1027,7 +1027,7 @@ export async function getStreamerClips(streamerId: string, limit = 20, page = 1)
 
   let [data, total] = await fetchClips();
 
-  // 第 6 輪審查 EM：合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
+  // 合併並行 sync、sync 前先寫節流 key（見 syncContentOnFirstEmptyPage）
   if (page === 1 && total === 0) {
     const synced = await syncContentOnFirstEmptyPage("clips", streamerId, (twitchUserId, id) =>
       twurpleVideoService.syncClips(twitchUserId, id)

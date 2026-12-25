@@ -43,7 +43,7 @@ export class DistributedListenerCoordinator {
   private instanceId: string;
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private acquiredChannels: Set<string> = new Set();
-  // MA：每頻道取得世代，遺失判定只處理快照後未被重新取得者
+  // 每頻道取得世代，遺失判定只處理快照後未被重新取得者
   private acquireGenerations: Map<string, number> = new Map();
   private generationCounter = 0;
   private releaseAllEpoch = 0;
@@ -54,7 +54,7 @@ export class DistributedListenerCoordinator {
   private stopping = false;
   private isStarted = false;
   private lastCleanupAt = 0;
-  // VK（ERR-6）：取鎖 DB 錯誤節流 warn 狀態
+  // 取鎖 DB 錯誤節流 warn 狀態
   private lastAcquireLockErrorLogAt = 0;
   private suppressedAcquireLockErrors = 0;
 
@@ -69,7 +69,7 @@ export class DistributedListenerCoordinator {
     return this.instanceId;
   }
 
-  // MA：channelId 實際存頻道 login（小寫、去 #），與 CLM 正規化一致
+  // channelId 實際存頻道 login（小寫、去 #），與 CLM 正規化一致
   private normalize(channelId: string): string {
     return channelId.toLowerCase().replace(/^#/, "");
   }
@@ -87,7 +87,7 @@ export class DistributedListenerCoordinator {
    */
   public async start(): Promise<void> {
     if (this.isStarted) return;
-    // MC：並發 start 共用同一 promise，避免雙心跳 interval 洩漏
+    // 並發 start 共用同一 promise，避免雙心跳 interval 洩漏
     if (this.startPromise) return this.startPromise;
     this.startPromise = this.startInner().catch((error) => {
       this.startPromise = null;
@@ -121,7 +121,7 @@ export class DistributedListenerCoordinator {
 
     logger.info("DistributedCoordinator", "Stopping...");
 
-    // MG：先標停止並等進行中心跳結束，避免 upsert/重搶落在放鎖之後
+    // 先標停止並等進行中心跳結束，避免 upsert/重搶落在放鎖之後
     this.stopping = true;
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval);
@@ -138,7 +138,7 @@ export class DistributedListenerCoordinator {
     await this.unregisterInstance();
 
     this.isStarted = false;
-    this.startPromise = null; // MD：stop 後可重新 start
+    this.startPromise = null; // stop 後可重新 start
   }
 
   /**
@@ -147,7 +147,7 @@ export class DistributedListenerCoordinator {
   public async tryAcquireChannel(rawChannelId: string): Promise<boolean> {
     const channelId = this.normalize(rawChannelId);
     try {
-      // MA：未 start 就沒有心跳續約，取鎖也會過期被接管，直接拒絕
+      // 未 start 就沒有心跳續約，取鎖也會過期被接管，直接拒絕
       if (!this.isStarted && !this.acquiredChannels.has(channelId)) {
         return false;
       }
@@ -165,7 +165,7 @@ export class DistributedListenerCoordinator {
         return false;
       }
 
-      // QZ：取鎖期間 releaseAll 發生就放掉剛取得的鎖，不擋其他實例接手
+      // 取鎖期間 releaseAll 發生就放掉剛取得的鎖，不擋其他實例接手
       const epochAtStart = this.releaseAllEpoch;
       const acquired = (await this.acquireLock(channelId)) === "acquired";
       if (acquired && epochAtStart !== this.releaseAllEpoch) {
@@ -193,7 +193,7 @@ export class DistributedListenerCoordinator {
    */
   public async releaseChannel(rawChannelId: string): Promise<void> {
     const channelId = this.normalize(rawChannelId);
-    // MS：先同步移出集合再刪 DB，避免空窗內 tryAcquire 誤判已持有
+    // 先同步移出集合再刪 DB，避免空窗內 tryAcquire 誤判已持有
     this.acquiredChannels.delete(channelId);
     this.acquireGenerations.delete(channelId);
     try {
@@ -319,7 +319,7 @@ export class DistributedListenerCoordinator {
   /**
    * 獲取頻道鎖
    */
-  // MG/MO：單一條件式 upsert 取鎖（自己持有或過期才接管），
+  // 單一條件式 upsert 取鎖（自己持有或過期才接管），
   // 不撞主鍵、不產生 DB ERROR 日誌；區分被持有與 DB 錯誤
   private async acquireLock(channelId: string): Promise<"acquired" | "held" | "error"> {
     const now = new Date();
@@ -340,7 +340,7 @@ export class DistributedListenerCoordinator {
       `;
       return rows.length > 0 ? "acquired" : "held";
     } catch (error) {
-      // VK（ERR-6）：取鎖錯誤原本完全無 log，DB 故障時只看到頻道沒被
+      // 取鎖錯誤原本完全無 log，DB 故障時只看到頻道沒被
       // 監聽卻查不到原因；節流 warn（60 秒最多一則，附抑制筆數）
       const nowMs = Date.now();
       if (nowMs - this.lastAcquireLockErrorLogAt >= LOCK_TIMEOUT_MS) {
@@ -381,10 +381,10 @@ export class DistributedListenerCoordinator {
   /**
    * 釋放所有頻道鎖
    */
-  // MJ：聊天斷線時由 CLM 健康檢查呼叫，放掉全部鎖讓其他實例接手
+  // 聊天斷線時由 CLM 健康檢查呼叫，放掉全部鎖讓其他實例接手
   public async releaseAllChannels(): Promise<void> {
     this.releaseAllEpoch++;
-    // ML：先同步快照並清集合，再只刪快照頻道，避免刪掉放鎖期間新取得的鎖
+    // 先同步快照並清集合，再只刪快照頻道，避免刪掉放鎖期間新取得的鎖
     const snapshot = Array.from(this.acquiredChannels);
     this.acquiredChannels.clear();
     this.acquireGenerations.clear();
@@ -403,8 +403,8 @@ export class DistributedListenerCoordinator {
   private startHeartbeat(): void {
     if (this.heartbeatInterval) return;
     const tick = (): void => {
-      // MH：inFlight 時跳過且不覆蓋 heartbeatPromise，
-      // 否則 stop() 等到的是已完成的假 promise
+      // inFlight 時跳過且不覆蓋 heartbeatPromise，
+      // 否則 stop 等到的是已完成的假 promise
       if (this.heartbeatInFlight) return;
       this.heartbeatPromise = this.performHeartbeat();
     };
@@ -420,7 +420,7 @@ export class DistributedListenerCoordinator {
     this.heartbeatInFlight = true;
     const now = new Date();
     try {
-      // MA：實例紀錄可能被別的實例清理掉，用 upsert 自行重新註冊；
+      // 實例紀錄可能被別的實例清理掉，用 upsert 自行重新註冊；
       // 與鎖心跳拆獨立 try，任一段失敗不擋其他段（原 P2025 永久失效）
       try {
         await prisma.listenerInstance.upsert({
@@ -460,9 +460,9 @@ export class DistributedListenerCoordinator {
               if (this.stopping) return;
               // 先重搶一次（鎖被清掉但沒人接手時可搶回）
               const reacquired = await this.acquireLock(ch);
-              if (reacquired === "error") continue; // MG：DB 錯誤保留，下一輪再判
+              if (reacquired === "error") continue; // DB 錯誤保留，下一輪再判
               if (reacquired === "acquired") {
-                // MG：重搶期間被 release/stop 就放掉剛建的鎖，不留孤兒
+                // 重搶期間被 release/stop 就放掉剛建的鎖，不留孤兒
                 if (
                   this.stopping ||
                   !this.acquiredChannels.has(ch) ||

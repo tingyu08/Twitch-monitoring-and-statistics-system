@@ -86,10 +86,10 @@ interface SummaryChannelSnapshot {
   category: string;
 }
 
-const SQLITE_IN_CHUNK_SIZE = 100;
-const SQLITE_SUMMARY_WRITE_CHUNK_SIZE = 50;
+const IN_QUERY_CHUNK_SIZE = 100;
+const SUMMARY_WRITE_CHUNK_SIZE = 50;
 const pendingSummarySyncs = new Map<string, Promise<void>>();
-// 第 6 輪審查 DZ：活躍觀眾的頻道列表快取幾乎每次輪詢都被清，每次未命中都觸發背景 sync。
+// 活躍觀眾的頻道列表快取幾乎每次輪詢都被清，每次未命中都觸發背景 sync。
 // 改為每位觀眾 5 分鐘最多 sync 一次（本機 Map 時間戳；多實例下各自節流即可，sync 為冪等）。
 const SUMMARY_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 const SUMMARY_SYNC_THROTTLE_PRUNE_SIZE = 10_000;
@@ -158,7 +158,7 @@ export interface ViewerChannelStatsResponse {
     days: number;
   };
   channel?: ViewerChannelInfo | null;
-  // 第 6 輪審查 CB：以原始 watchSeconds 計算的摘要（見 getChannelStats）
+  // 以原始 watchSeconds 計算的摘要（見 getChannelStats）
   summary: ViewerChannelStatsSummary;
 }
 
@@ -178,7 +178,7 @@ export interface ViewerChannelStatsSummary {
  * 記錄觀看者同意條款
  */
 export async function recordConsent(viewerId: string, version: number = 1) {
-  // TU：同意與稽核同 tx
+  // 同意與稽核同 tx
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.viewer.update({
       where: { id: viewerId },
@@ -193,9 +193,9 @@ export async function recordConsent(viewerId: string, version: number = 1) {
     });
     return row;
   });
-  // 第 4 輪審查 X：getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
+  // getMe 讀 auth snapshot 快取，不失效會回舊的 consentedAt
   invalidateViewerAuthSnapshot(viewerId, updated.twitchUserId);
-  // 第 6 輪審查 BL：未同意者的訊息 lookup sentinel 拉長到 10 分鐘，同意後
+  // 未同意者的訊息 lookup sentinel 拉長到 10 分鐘，同意後
   // 要立刻失效，否則同意後 10 分鐘內的訊息都被丟掉。直接刪 key（格式見
   // viewer-message.repository 的 CacheKeys.viewerLookup），與 auth.service 相同，
   // 不 import repository 以免拉進訊息管線的依賴。
@@ -215,7 +215,7 @@ export async function getChannelStats(
 ): Promise<ViewerChannelStatsResponse> {
   // 複製一份再算，避免改到呼叫端傳進來的 Date 物件
   const queryEndDate = new Date(customEndDate || new Date());
-  // 第 1 輪審查 #14：預設起日從 queryEndDate 往回推（不要用「現在」的年月
+  // 預設起日從 queryEndDate 往回推（不要用「現在」的年月
   // 配 endDate 的日，跨月會算錯），且用 UTC 日期運算。
   const queryStartDate = customStartDate
     ? new Date(customStartDate)
@@ -229,7 +229,7 @@ export async function getChannelStats(
     queryStartDate.setUTCHours(0, 0, 0, 0);
     queryEndDate.setUTCHours(0, 0, 0, 0);
   } else {
-    // 第 6 輪審查 BE：滾動視窗也要正規化到 UTC 午夜。舊寫法 start 保留
+    // 滾動視窗也要正規化到 UTC 午夜。舊寫法 start 保留
     // 現在時刻，daily 列（UTC 午夜）第一天被 date >= start 排除，再被
     // 補空迴圈以 0 補回，days=30 變 31 點且第一天固定 0、總量少一天。
     queryEndDate.setUTCHours(0, 0, 0, 0);
@@ -238,10 +238,10 @@ export async function getChannelStats(
 
   // 計算實際天數差異（滾動視窗固定為 days 天）
   const actualDays = hasCustomRange
-    ? Math.ceil((queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1 // SK：含首尾
+    ? Math.ceil((queryEndDate.getTime() - queryStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1 // 含首尾
     : days;
 
-  // 第 3 輪審查 M1：防線——controller 已擋 400，但 service 也可能被其他
+  // 防線——controller 已擋 400，但 service 也可能被其他
   // 呼叫者直接呼叫；範圍過大時逐日填補迴圈會產生數百萬筆物件，
   // 並寫進快取。
   // 用 throw 不用 clamp：靜默 clamp 會讓呼叫者拿到以為是全範圍、實際只有
@@ -251,7 +251,7 @@ export async function getChannelStats(
   }
 
   // 快取鍵（包含 viewerId, channelId, days）
-  // 第 1 輪審查 #14：自訂範圍要放起訖日，否則 1/1–1/31 與 3/1–3/31
+  // 自訂範圍要放起訖日，否則 1/1–1/31 與 3/1–3/31
   // 同天數會撞到同一個 key；預設滾動窗口維持 ${days}d，否則每次都 miss。
   const cacheKey = hasCustomRange
     ? `viewer:${viewerId}:channel:${channelId}:stats:custom:${queryStartDate
@@ -318,7 +318,7 @@ export async function getChannelStats(
         messageCount: number;
         emoteCount: number;
       }> = [];
-      // 第 3 輪審查 M1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
+      // 1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
       // setHours/setDate；伺服器 TZ 不是 UTC 時起點會被拉到前一天、
       // 整串錯位一天。
       const cursor = new Date(queryStartDate);
@@ -347,7 +347,7 @@ export async function getChannelStats(
         0
       );
 
-      // 第 6 輪審查 CB：摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
+      // 摘要改用原始 watchSeconds 計算。前端舊做法以補零後的
       // 每日陣列推算：首次/最後觀看日永遠是範圍起訖、總時數是逐日四捨五入後
       // 累加（誤差累積）、未滿 3 分鐘（四捨五入成 0.0h）的觀看日不計次。
       let totalWatchSeconds = 0;
@@ -404,7 +404,7 @@ export async function getChannelStats(
     },
     ttl,
     [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_STATS],
-    // 第 6 輪審查 DR N1：頻道不存在（channel === null）時不寫快取與 tag，
+    // 頻道不存在（channel === null）時不寫快取與 tag，
     // 由 controller 回 404；否則任意 channelId 都會留下一筆假零資料快取。
     {
       shouldCache: (value) => (value as ViewerChannelStatsResponse | null)?.channel !== null,
@@ -429,7 +429,7 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
         const summaryRows = await fetchSummaryRows(viewerId);
 
         if (summaryRows.length > 0) {
-          // 第 6 輪審查 DS N1：請求路徑不再同步打 Helix 校正直播狀態並改寫全體觀眾 summary 列
+          // 請求路徑不再同步打 Helix 校正直播狀態並改寫全體觀眾 summary 列
           // （會觸發大範圍寫入與快取近乎每分鐘被清）。直播狀態以 channels 表為準：
           // update-live-status job 每分鐘維護，fetchSummaryRows 已 COALESCE(c.*, vcs.*)，
           // 新鮮度上限為 job 週期 + 本快取 TTL，與先前（快取命中時同樣不校正）一致。
@@ -449,7 +449,7 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
 
         const snapshotAt = new Date();
         const computed = await buildFollowedChannelsFromSource(viewerId);
-        // 第 6 輪審查 CT：persistSummaryRows 改為往外丟錯，降級路徑在此吞掉，
+        // persistSummaryRows 改為往外丟錯，降級路徑在此吞掉，
         // 寫入失敗仍回傳即時計算結果（錯誤已在 persistSummaryRows 記 warn）。
         await persistSummaryRows(viewerId, computed, snapshotAt).catch((): void => undefined);
 
@@ -552,7 +552,7 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
   try {
     return await prisma.$queryRaw<ViewerChannelSummaryRow[]>(Prisma.sql`
       WITH daily_watch AS (
-        -- 第 6 輪審查 CS：與 Int 欄位一致改 FLOOR 取整分鐘，避免 float 四捨五入偏高 1 分鐘
+        -- 與 Int 欄位一致改 FLOOR 取整分鐘，避免 float 四捨五入偏高 1 分鐘
         SELECT "viewerId", "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin",
                MAX(date) FILTER (WHERE "watchSeconds" > 0) AS "dailyLastWatched"
         FROM viewer_channel_daily_stats
@@ -564,7 +564,7 @@ async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryR
         FROM user_follows
         WHERE "userId" = ${viewerId} AND "userType" = 'viewer'
       ),
-      -- 第 6 輪審查 VC：心跳/留言只建 daily/lifetime 列、不補 summary 列；
+      -- 心跳/留言只建 daily/lifetime 列、不補 summary 列；
       -- 讀取端以來源聯集補齊，否則已有 summary 的觀眾新觀看/留言頻道
       -- 要等追蹤同步或每日 job 重建摘要才會出現（清快取也沒用）。
       merged_channels AS (
@@ -621,11 +621,11 @@ async function persistSummaryRows(
 ): Promise<void> {
   try {
     if (rows.length === 0) {
-      // 空 rows 只刪不寫，不需資格檢查（第 6 輪審查 EV）
+      // 空 rows 只刪不寫，不需資格檢查
       await prisma.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
         WHERE "viewerId" = ${viewerId} AND "updatedAt" < ${snapshotAt}
-      `); // TB：不刪快照後新建列
+      `); // 不刪快照後新建列
       return;
     }
 
@@ -655,7 +655,7 @@ async function persistSummaryRows(
         if (!eligible) {
           return;
         }
-        // 第 6 輪審查 KE：鎖後重讀 lifetime messageCount，避免清除訊息
+        // 鎖後重讀 lifetime messageCount，避免清除訊息
         // 後把鎖前算出的舊值寫回 summary
         const lifetimeRows = await tx.viewerChannelLifetimeStats.findMany({
           where: { viewerId },
@@ -715,12 +715,12 @@ async function persistSummaryRows(
           }
         }
 
-        // 第 6 輪審查 EV：寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
-        // （M6 invariant）；刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
+        // 寫入段整段包 tx，開頭 FOR SHARE 檢查 viewer 資格
+        // 刪帳已 commit 就整段跳過，避免重建摘要永久殘留。
         // 不合格直接 return 不 throw，否則 pending 重試機制會一直重排。
 
-        for (let i = 0; i < deletes.length; i += SQLITE_IN_CHUNK_SIZE) {
-          const deleteChunk = deletes.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+        for (let i = 0; i < deletes.length; i += IN_QUERY_CHUNK_SIZE) {
+          const deleteChunk = deletes.slice(i, i + IN_QUERY_CHUNK_SIZE);
           await tx.$executeRaw(Prisma.sql`
         DELETE FROM viewer_channel_summary
         WHERE "viewerId" = ${viewerId}
@@ -728,8 +728,8 @@ async function persistSummaryRows(
       `);
         }
 
-        for (let i = 0; i < inserts.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
-          const insertChunk = inserts.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
+        for (let i = 0; i < inserts.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
+          const insertChunk = inserts.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
           const values = insertChunk.map(
             (row) =>
               Prisma.sql`(
@@ -770,7 +770,7 @@ async function persistSummaryRows(
           "updatedAt"
         )
         VALUES ${Prisma.join(values)}
-        -- 第 6 輪審查 CT：並發刷新（CC/CK/getFollowedChannels）可能在 findMany 之後
+        -- 並發刷新（getFollowedChannels）可能在 findMany 之後
         -- 搶先插入同一 (viewerId, channelId)，改 upsert 避免撞主鍵整批失敗。
         ON CONFLICT ("viewerId", "channelId") DO UPDATE SET
           "channelName" = EXCLUDED."channelName",
@@ -789,8 +789,8 @@ async function persistSummaryRows(
       `);
         }
 
-        for (let i = 0; i < updates.length; i += SQLITE_SUMMARY_WRITE_CHUNK_SIZE) {
-          const updateChunk = updates.slice(i, i + SQLITE_SUMMARY_WRITE_CHUNK_SIZE);
+        for (let i = 0; i < updates.length; i += SUMMARY_WRITE_CHUNK_SIZE) {
+          const updateChunk = updates.slice(i, i + SUMMARY_WRITE_CHUNK_SIZE);
           const values = updateChunk.map(
             (row) =>
               Prisma.sql`(
@@ -852,7 +852,7 @@ async function persistSummaryRows(
     );
   } catch (error) {
     logger.warn("ViewerService", "寫入 viewer_channel_summary 失敗", error);
-    // 第 6 輪審查 CT：不再吞錯，讓 follow-sync（CC）/ lifetime job（CK）的摘要刷新
+    // 不再吞錯，讓 follow-sync/ lifetime job的摘要刷新
     // 能偵測寫入失敗並排回 pending 重試；getFollowedChannels 降級路徑由呼叫端 catch。
     throw error;
   }
@@ -940,7 +940,7 @@ async function buildFollowedChannelsFromSource(viewerId: string): Promise<Follow
       WHERE "viewerId" = ${viewerId}
     ),
     daily_watch AS (
-      -- 第 6 輪審查 CS：FLOOR 取整分鐘，寫入 Int 欄位時不再被四捨五入
+      -- FLOOR 取整分鐘，寫入 Int 欄位時不再被四捨五入
       SELECT "channelId", FLOOR(SUM("watchSeconds")::float8 / 60)::int AS "dailyWatchMin",
              MAX(date) FILTER (WHERE "watchSeconds" > 0) AS "dailyLastWatched"
       FROM viewer_channel_daily_stats
@@ -1027,13 +1027,13 @@ export async function refreshViewerChannelSummaryForViewer(viewerId: string): Pr
  * 從 lifetime_stats 同步 messageCount 和 totalWatchMin 到 summary 表
  * 確保即使 LEFT JOIN 失效，summary 表也有合理的最新值
  *
- * 第 6 輪審查 DZ：拿掉 SET/WHERE 內兩次 viewer_channel_daily_stats 全歷史 SUM。
+ * 拿掉 SET/WHERE 內兩次 viewer_channel_daily_stats 全歷史 SUM。
  * vcs."totalWatchMin" 唯一讀取端 fetchSummaryRows 已 GREATEST(lifetime, daily SUM, vcs)
  * 合併，sync 再算 daily SUM 只是重複成本；重建路徑（buildFollowedChannelsFromSource）仍含 daily。
  */
 export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<void> {
   try {
-    // RM：先 FOR SHARE 鎖 viewer，與清除 tx 序列化，snapshot 不用舊值
+    // 先 FOR SHARE 鎖 viewer，與清除 tx 序列化，snapshot 不用舊值
     await prisma.$transaction(async (tx) => {
       await lockViewerWrites(tx, [viewerId]); // SV
       await tx.$executeRaw(Prisma.sql`
@@ -1093,7 +1093,7 @@ function scheduleSummaryStatsSync(viewerId: string): Promise<void> {
     return existing;
   }
 
-  // 第 6 輪審查 DZ：每位觀眾節流，時間戳於啟動時記錄（失敗也算，避免錯誤時每次輪詢重試）
+  // 每位觀眾節流，時間戳於啟動時記錄（失敗也算，避免錯誤時每次輪詢重試）
   const now = Date.now();
   const lastAt = lastSummarySyncAt.get(viewerId);
   if (lastAt !== undefined && now - lastAt < SUMMARY_SYNC_THROTTLE_MS) {
@@ -1196,7 +1196,7 @@ export async function warmViewerChannelsCache(limit = 100): Promise<void> {
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        // 第 6 輪審查 DU：batch[index] 是 viewerId 明文，變數名不在 DP lint 名單內所以沒被擋
+        // batch[index] 是 viewerId 明文，變數名不在 DP lint 名單內所以沒被擋
         logger.warn(
           "ViewerService",
           `預熱觀眾快取失敗：viewer=${hashLogId(batch[index])}`,

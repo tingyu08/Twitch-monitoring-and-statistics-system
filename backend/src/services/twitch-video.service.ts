@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { logger } from "../utils/logger";
-import { hashLogId } from "../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
+import { hashLogId } from "../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { importTwurpleApi } from "../utils/dynamic-import";
 import { runWithWriteGuard } from "../jobs/job-write-guard";
@@ -11,7 +11,7 @@ import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { withTimeout } from "../utils/timeout.utils";
 
-// 第 6 輪審查 NT：明確標 Helix 回應形狀，withTimeout 泛型才推得出型別
+// 明確標 Helix 回應形狀，withTimeout 泛型才推得出型別
 interface HelixPageResponse {
   data?: unknown;
   pagination?: { cursor?: string };
@@ -40,7 +40,7 @@ interface ViewerClipsResponse {
   }>;
 }
 
-// 第 6 輪審查 VJ（TYP-3）：ApiClient 透過動態導入拿不到型別，
+// ApiClient 透過動態導入拿不到型別，
 // 明確標出本服務實際用到的三個入口，不再回 any。
 interface VideoApiClient {
   callApi(options: {
@@ -113,14 +113,14 @@ export class TwurpleVideoService {
       )
     );
 
-    // 第 6 輪審查 DF：直播中 VOD（archive）首次同步時 duration 只到當下，舊的
+    // 直播中 VOD（archive）首次同步時 duration 只到當下，舊的
     // ON CONFLICT 不更新 duration，關台後長度永遠停在同步那刻。比照
     // viewer_channel_videos 一併更新 duration / url / publishedAt（後兩者
     // highlight/upload 發布後可能變動），保持兩張 VOD 表一致。
     await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_UPSERT, () =>
       retryDatabaseOperation(() =>
         prisma.$transaction(async (tx) => {
-          // 第 6 輪審查 GV：資格鎖防刪帳後寫回 videos（GU 競態）
+          // 資格鎖防刪帳後寫回 videos
           if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) return;
           await tx.$executeRaw(Prisma.sql`
       INSERT INTO videos (
@@ -367,7 +367,7 @@ export class TwurpleVideoService {
       let page = 0;
       let syncedCount = 0;
       let fetchedPages = 0;
-      // 第 6 輪審查 HV：完整抓取（未被 MAX_PAGES 截斷）時做差異刪除，
+      // 完整抓取（未被 MAX_PAGES 截斷）時做差異刪除，
       // 清掉已在 Twitch 刪除的 VOD
       const fetchedIds: string[] = [];
       let completedFetch = false;
@@ -383,7 +383,7 @@ export class TwurpleVideoService {
 
       while (page < MAX_PAGES) {
         fetchedPages++;
-        // 第 6 輪審查 NT：比照 FT，Twurple 無請求逾時，Helix 不回應會卡住
+        // Twurple 無請求逾時，Helix 不回應會卡住
         // sync-videos 整輪循序迴圈（undici 預設約 300 秒），job 旗標打不斷
         // await；逾時走既有 catch 往外丟，差異刪除因未 completedFetch 不執行
         const response = await withTimeout<HelixPageResponse>(
@@ -448,9 +448,9 @@ export class TwurpleVideoService {
         page++;
       }
 
-      // HV：差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
-      // 第 6 輪審查 OJ：比照 clips 加 7 天寬限（scrapedAt 於 upsert 時
-      // 更新為 NOW()）。分頁期間 Twitch 上有 VOD 被刪會讓 cursor 位移
+      // 差異刪除。syncedCount=0 時不刪（避免 API 異常回空清單誤刪全庫）
+      // 比照 clips 加 7 天寬限（scrapedAt 於 upsert 時
+      // 更新為 NOW）。分頁期間 Twitch 上有 VOD 被刪會讓 cursor 位移
       // 跳過一支，無寬限會把還存在的 VOD 誤刪到下一輪同步才回來。
       if (completedFetch && syncedCount > 0) {
         const graceCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -508,13 +508,13 @@ export class TwurpleVideoService {
         );
       }
     } catch (error) {
-      // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
+      // 不記 Twitch userId；streamerId 亦以 hashLogId 關聯
       logger.error(
         "TwitchVideo",
         `Failed to sync videos (streamerId=${hashLogId(streamerId)})`,
         error
       );
-      // 第 6 輪審查 LR：往外丟讓 job 統計失敗，不再假成功（頁面呼叫端自行 catch）
+      // 往外丟讓 job 統計失敗，不再假成功（頁面呼叫端自行 catch）
       throw error;
     }
   }
@@ -531,7 +531,7 @@ export class TwurpleVideoService {
       const client = await this.getClient();
 
       // 獲取最新 6 筆 Archive (過往實況)
-      // 第 6 輪審查 NT：同上，viewer videos Helix 呼叫包逾時（逾時走既有 catch）
+      // 同上，viewer videos Helix 呼叫包逾時（逾時走既有 catch）
       const videos = await withTimeout<ViewerVideosResponse>(
         client.videos.getVideosByUser(twitchUserId, {
           limit: 6,
@@ -566,8 +566,8 @@ export class TwurpleVideoService {
       );
 
       // 優化：差異化更新，避免每次全刪全建
-      // 注意：使用循序操作取代 interactive transaction，避免 Turso HTTP transport 下
-      // 多次 round-trip 累積超過 transaction timeout 造成 P2028 錯誤
+      // 使用循序操作取代 interactive transaction，避免多次 round-trip
+      // 累積超過 transaction timeout 造成 P2028 錯誤
       await runWithWriteGuard(WriteGuardKeys.SYNC_VIEWER_VIDEOS, async () => {
         const existing = await retryDatabaseOperation(() =>
           prisma.viewerChannelVideo.findMany({
@@ -650,7 +650,7 @@ export class TwurpleVideoService {
       let page = 0;
       let syncedCount = 0;
       let fetchedPages = 0;
-      // 第 6 輪審查 HV：完整抓取時差異刪除已在 Twitch 刪除的剪輯
+      // 完整抓取時差異刪除已在 Twitch 刪除的剪輯
       const fetchedIds: string[] = [];
       let completedFetch = false;
 
@@ -665,7 +665,7 @@ export class TwurpleVideoService {
 
       while (page < MAX_PAGES) {
         fetchedPages++;
-        // 第 6 輪審查 NT：同 videos，clips 分頁 Helix 呼叫包逾時
+        // 同 videos，clips 分頁 Helix 呼叫包逾時
         const response = await withTimeout<HelixPageResponse>(
           client.callApi({
             type: "helix",
@@ -729,7 +729,7 @@ export class TwurpleVideoService {
         page++;
       }
 
-      // HV/IH：差異刪除。syncedCount=0 不刪；fetchedIds 達約 1000
+      // 差異刪除。syncedCount=0 不刪；fetchedIds 達約 1000
       // 視為可能被 API 結果上限截斷不刪；只刪 scrapedAt 超過 7 天
       // 未再出現的列，避免分頁期間排名變動跳過的剪輯被誤刪。
       if (completedFetch && syncedCount > 0 && fetchedIds.length < 1000) {
@@ -765,7 +765,7 @@ export class TwurpleVideoService {
         );
       }
     } catch (error) {
-      // 第 6 輪審查 DP：不記 Twitch userId；第 6 輪審查 EH：streamerId 亦以 hashLogId 關聯
+      // 不記 Twitch userId；streamerId 亦以 hashLogId 關聯
       logger.error(
         "TwitchVideo",
         `Failed to sync clips (streamerId=${hashLogId(streamerId)})`,
@@ -792,7 +792,7 @@ export class TwurpleVideoService {
       const client = await this.getClient();
 
       // 獲取觀看次數最高的 6 部剪輯（Twitch API 預設按熱門排序）
-      // 第 6 輪審查 NT：同上，viewer clips Helix 呼叫包逾時（逾時走既有 catch）
+      // 同上，viewer clips Helix 呼叫包逾時（逾時走既有 catch）
       const topClips = await withTimeout<ViewerClipsResponse>(
         client.clips.getClipsForBroadcaster(twitchUserId, {
           limit: 6,
@@ -813,7 +813,7 @@ export class TwurpleVideoService {
           creationDate: Date;
         }) => ({
           twitchClipId: clip.id,
-          // TY：ViewerChannelClip 無 creatorId，刪帳清不掉剪輯者名稱且同步會寫回；
+          // ViewerChannelClip 無 creatorId，刪帳清不掉剪輯者名稱且同步會寫回；
           // 前端觀眾頁未顯示此欄位，固定寫 null（既有列下次同步因 changed 清除）
           creatorName: null as string | null,
           title: clip.title,
@@ -830,8 +830,8 @@ export class TwurpleVideoService {
       );
 
       // 優化：差異化更新，避免每次全刪全建
-      // 注意：使用循序操作取代 interactive transaction，避免 Turso HTTP transport 下
-      // 多次 round-trip 累積超過 transaction timeout 造成 P2028 錯誤
+      // 使用循序操作取代 interactive transaction，避免多次 round-trip
+      // 累積超過 transaction timeout 造成 P2028 錯誤
       await runWithWriteGuard(WriteGuardKeys.SYNC_VIEWER_CLIPS, async () => {
         const existing = await retryDatabaseOperation(() =>
           prisma.viewerChannelClip.findMany({

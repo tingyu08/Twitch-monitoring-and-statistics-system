@@ -1,7 +1,7 @@
 /**
  * 輕量級記憶體佇列
  *
- * 為 Zeabur 免費層設計的簡單佇列系統
+ * 簡單的程序內佇列系統
  * - 支援優先級排序
  * - 併發控制
  * - 重試機制
@@ -33,7 +33,7 @@ export interface QueueOptions {
 }
 
 /**
- * 第 6 輪審查 BQ：processor 第二個參數帶目前重試次數，讓呼叫端能判斷
+ * processor 第二個參數帶目前重試次數，讓呼叫端能判斷
  * 這次是不是最後一次嘗試（retries >= maxRetries）。只看第一個參數的既有
  * processor 不受影響。
  */
@@ -126,7 +126,7 @@ export class MemoryQueue<T = unknown> {
   }
 
   private scheduleRetry(job: QueueJob<T>): void {
-    // SG：指數退避（比照 BullMQ），retries 已先遞增
+    // 指數退避（比照 BullMQ），retries 已先遞增
     const delay = this.retryDelayMs * 2 ** Math.max(0, job.retries - 1);
     const executeAt = Date.now() + delay;
     const insertIndex = this.retryQueue.findIndex((retryItem) => retryItem.executeAt > executeAt);
@@ -138,7 +138,7 @@ export class MemoryQueue<T = unknown> {
       this.retryQueue.splice(insertIndex, 0, retryItem);
     }
 
-    // SI：指數退避下新重試可能最早到期，已有計時器要重設對準它
+    // 指數退避下新重試可能最早到期，已有計時器要重設對準它
     if (insertIndex === 0 && this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -498,7 +498,7 @@ export class MemoryQueue<T = unknown> {
     overflowRecovered: number;
   } {
     return {
-      // SL：退避等待中的重試計入 queued（比照 BullMQ delayed）
+      // 退避等待中的重試計入 queued（比照 BullMQ delayed）
       queued: this.queue.length + this.retryQueue.length,
       processing: this.processing,
       total: this.queue.length + this.retryQueue.length + this.processing,
@@ -532,7 +532,7 @@ export class MemoryQueue<T = unknown> {
     const slotsAvailable = this.concurrency - this.processing;
     if (slotsAvailable <= 0 || this.queue.length === 0) return;
 
-    // Batch dequeue: single splice instead of repeated shift()
+    // Batch dequeue: single splice instead of repeated shift
     const batchSize = Math.min(slotsAvailable, this.queue.length);
     const jobs = this.queue.splice(0, batchSize);
 
@@ -564,7 +564,7 @@ export class MemoryQueue<T = unknown> {
     } catch (error) {
       logger.error("MemoryQueue", `Job ${job.id} failed:`, error);
 
-      // 檢查是否可以重試（第 6 輪審查 LQ：不可重試錯誤直接放棄）
+      // 檢查是否可以重試（不可重試錯誤直接放棄）
       if (isNonRetryableError(error)) {
         logger.error("MemoryQueue", `Job ${job.id} failed with non-retryable error. Giving up.`);
       } else if (job.retries < this.maxRetries) {

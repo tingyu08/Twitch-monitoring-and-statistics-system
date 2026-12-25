@@ -1,7 +1,7 @@
 /**
  * 記憶體快取管理器
  *
- * 為 Zeabur 免費層優化的輕量級快取系統
+ * 輕量級快取系統（本機 L1 + Redis L2）
  * - 使用 LRU 策略自動清除舊資料
  * - 記憶體限制保護（預設 50MB）
  * - TTL 支援
@@ -32,7 +32,7 @@ interface CacheEntry<T> {
   value: T;
   expiresAt: number;
   size: number; // 估計的記憶體大小（bytes）
-  /** 第 6 輪審查 BL：entry 自己記錄所屬 tags，removeLocal 只需處理這些 tag，不再掃全部 tagIndex。 */
+  /** entry 自己記錄所屬 tags，removeLocal 只需處理這些 tag，不再掃全部 tagIndex。 */
   tags?: string[];
 }
 
@@ -51,10 +51,10 @@ const ESTIMATE_MAX_ITEMS = 40;
 const CLEANUP_SCAN_LIMIT = 1000;
 const HIGH_PRESSURE_RATIO = 0.9;
 const TARGET_PRESSURE_RATIO = 0.75;
-// 第 6 輪審查 DS N2：每個 entry 除 value 外的固定開銷估計（Map entry、CacheEntry 物件、
+// 每個 entry 除 value 外的固定開銷估計（Map entry、CacheEntry 物件、
 // expiry/tag 索引等），加上 key 字串本身 key.length*2，讓 50MB 上限也管得住大量小 entry。
 const ENTRY_OVERHEAD_BYTES = 300;
-// 第 6 輪審查 DS N2/JQ：大量、只以完整 key 刪除的 lookup sentinel 不建
+// /JQ：大量、只以完整 key 刪除的 lookup sentinel 不建
 // prefix 索引；deletePattern 對 "lookup:" 前綴本就會索引未命中而全掃。
 const UNINDEXED_KEY_PREFIX = "lookup:";
 const CACHE_CLEAR_REDIS_NAMESPACE =
@@ -64,13 +64,13 @@ export interface CacheSetOptions {
   /** 只使用本機快取，不讀寫 Redis。auth snapshot/tokenVersion 使用，避免舊值經 Redis 復活。 */
   localOnly?: boolean;
   /**
-   * 第 6 輪審查 BL：getOrSet 系列專用。factory 結果傳入後回 false 就不寫入快取
+   * getOrSet 系列專用。factory 結果傳入後回 false 就不寫入快取
    * （本機與 Redis 皆不寫），但仍照常回傳給呼叫者與合併中的等待者。
    * 用於部分失敗的聚合結果：回給前端可以，但不能快取 TTL 長度。
    */
   shouldCache?: (value: unknown) => boolean;
   /**
-   * 第 6 輪審查 OS：fill 確定寫入後才呼叫（Lua version 比對通過、
+   * fill 確定寫入後才呼叫（Lua version 比對通過、
    * 或無 Redis 的本機寫入）。shouldCache 在 version 比對前執行，
    * 副作用寫入（如 revenue staleKey）放這裡才不會繞過跨實例失效；
    * version 未知 fail-closed 分支與 Redis 命中回填不呼叫。
@@ -83,15 +83,15 @@ export interface CacheSetOptions {
 interface FillToken {
   invalidated: boolean;
   tags: string[];
-  // 第 6 輪審查 OB：fill 開始時各 tag 的 Redis version（null = 未讀/讀取
+  // fill 開始時各 tag 的 Redis version（null = 未讀/讀取
   // 失敗，寫回時 fail-closed 不寫 Redis）。失效期間 version 被 INCR，
   // 他實例的舊 fill 寫回會被 Lua 擋下。
   tagVersions: number[] | null;
-  // QM：Redis 熔斷/未連線（unavailable）與失效進行中（null）區分
+  // Redis 熔斷/未連線（unavailable）與失效進行中（null）區分
   tagVersionsUnavailable?: boolean;
 }
 
-// NB：世代被其他實例推進時清掉所有本機 L1，避免讀回舊值
+// 世代被其他實例推進時清掉所有本機 L1，避免讀回舊值
 const liveCacheManagers = new Set<CacheManager>();
 setOnCacheGenerationAdopted(() => {
   for (const manager of liveCacheManagers) manager.clearLocal();
@@ -106,15 +106,15 @@ export class CacheManager {
   private currentMemoryUsage: number;
   // P1 Fix: 防止快取擊穿 (Cache Stampede) 的等待隊列
   private pendingPromises: Map<string, Promise<unknown>>;
-  // 第 6 輪審查 AW：fill 期間若有 explicit set/delete/invalidate，舊 factory
+  // fill 期間若有 explicit set/delete/invalidate，舊 factory
   // 結果不得再寫回快取；pending 也要同步移除，失效後的新呼叫者不能合併到舊 fill。
   private inflightFills: Map<string, Set<FillToken>>;
-  // 第 6 輪審查 OO：進行中的 invalidateTag（tag -> 計數）
+  // 進行中的 invalidateTag（tag -> 計數）
   private activeInvalidations: Map<string, number>;
-  // 第 6 輪審查 GP：delete 世代。getOrSet 外的「讀 DB 後 set」路徑
+  // delete 世代。getOrSet 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
   private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
-  // PQ：epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）
+  // epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）
   private epochSeq = 0;
   private epochFloor = 0;
   /** 動態判斷 Redis 是否已連線 */
@@ -151,7 +151,7 @@ export class CacheManager {
     this.maxMemoryBytes = maxMemoryMB * 1024 * 1024;
     this.currentMemoryUsage = 0;
 
-    // Zeabur 免費層優化：平衡 CPU 與記憶體（每 5 分鐘）
+    // 平衡 CPU 與記憶體：每 5 分鐘清理一次
     const cleanupInterval = setInterval(() => this.cleanup(), 5 * 60 * 1000);
 
     // Don't prevent Node.js from exiting
@@ -172,16 +172,16 @@ export class CacheManager {
     tags: string[] = [],
     options: CacheSetOptions = {}
   ): void {
-    // 第 6 輪審查 DS N2：容量計入 key 與每筆固定開銷，不只 value
+    // 容量計入 key 與每筆固定開銷，不只 value
     const size = this.estimateSize(value) + key.length * 2 + ENTRY_OVERHEAD_BYTES;
 
     if (this.currentMemoryUsage > this.maxMemoryBytes * HIGH_PRESSURE_RATIO) {
       this.cleanup(this.cleanupScanLimit);
     }
 
-    // 如果單個項目超過最大記憶體限制的 25%，拒絕快取 (Zeabur 免費層優化)
+    // 如果單個項目超過最大記憶體限制的 25%，拒絕快取，避免單一項目擠掉全部
     if (size > this.maxMemoryBytes * 0.25) {
-      // QI：拒絕寫入前先移除同 key 舊值，呼叫端以為已覆寫時不續供舊值
+      // 拒絕寫入前先移除同 key 舊值，呼叫端以為已覆寫時不續供舊值
       this.removeLocal(key);
       logger.warn(
         "Cache",
@@ -203,7 +203,7 @@ export class CacheManager {
       this.untrackExpiry(key);
     }
 
-    // 第 6 輪審查 BL：覆寫時沿用舊 entry 的 tags（tagIndex 原本就不會因覆寫而移除
+    // 覆寫時沿用舊 entry 的 tags（tagIndex 原本就不會因覆寫而移除
     // 舊 tag，行為不變），讓 entry.tags 與 tagIndex 保持一致。
     const entryTags =
       existing?.tags && existing.tags.length > 0
@@ -229,7 +229,7 @@ export class CacheManager {
       );
       if (tags.length > 0) {
         for (const tag of tags) {
-          // 第 6 輪審查 BL：帶上 TTL，Redis tag 索引據此清掉過期成員並設定自身 TTL
+          // 帶上 TTL，Redis tag 索引據此清掉過期成員並設定自身 TTL
           void redisTagAddKeys(tag, [key], ttlSeconds).catch((err) =>
             logger.warn(
               "Cache",
@@ -267,7 +267,7 @@ export class CacheManager {
   }
 
   private registerFill(key: string, tags: string[]): FillToken {
-    // OO：失效進行中才開始的 fill，factory 可能讀到尚未清掉的內層
+    // 失效進行中才開始的 fill，factory 可能讀到尚未清掉的內層
     // 快取舊值（巢狀快取同 tag），且外層 key 不在失效快照內、version
     // 比對也會通過（讀到 INCR1 後的新 version、寫回在 INCR2 前），
     // 已刪除資料會被寫回 Redis+L1 活到 TTL。這類 fill 只回傳值、
@@ -337,7 +337,7 @@ export class CacheManager {
       return value;
     }
 
-    // 第 6 輪審查 OB：帶 tag 的 fill 寫回 Redis 前原子比對 tag version。
+    // 帶 tag 的 fill 寫回 Redis 前原子比對 tag version。
     // 期間任何實例 invalidateTag 都會 INCR version，舊值不寫 Redis、
     // 不寫 L1（只回傳給本次呼叫者）；version 未知（讀取失敗）同樣
     // fail-closed 只寫 L1。Redis 命中回填 L1（localOnly 且有 version）
@@ -352,7 +352,7 @@ export class CacheManager {
         ) {
           return value;
         }
-        // 第 6 輪審查 OG：await 期間世代 adopt 的 clearLocal 會把 token
+        // await 期間世代 adopt 的 clearLocal 會把 token
         // 標失效（世代 bump 不 INCR tag version，比對仍通過），不重查
         // 就會把舊值寫回剛清完的 L1 活到 TTL。與 Lua 分支對齊重查。
         if (token.invalidated) {
@@ -364,7 +364,7 @@ export class CacheManager {
           return value;
         }
         if (written === "error") {
-          // RW：Redis 能讀不能寫時重讀 version，相符短 TTL 只寫 L1
+          // Redis 能讀不能寫時重讀 version，相符短 TTL 只寫 L1
           const current = await redisGetTagVersions(tags);
           if (
             !token.invalidated &&
@@ -389,7 +389,7 @@ export class CacheManager {
       }
     } else if (tags.length > 0 && this.redisEnabled && !options.localOnly) {
       if (token.tagVersionsUnavailable) {
-        // QM：熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
+        // 熔斷期間讀不到 Redis，不會讀到失效中舊值；短 TTL 寫 L1
         // 避免所有請求打 DB；殘留上限 30 秒（恢復不保證清 L1）
         this.setInternal(key, value, Math.min(ttlSeconds, 30), tags, {
           ...options,
@@ -397,13 +397,13 @@ export class CacheManager {
         });
         return value;
       }
-      // QI：version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
+      // version 未知（失效進行中或讀取失敗）fail-closed，L1 也不寫；
       // 否則巢狀 fill 讀到他實例失效中的舊值會在 L1 留滿 TTL（隱私）
       return value;
     }
 
-    // OV：Redis 命中回填時 tag version 未知（讀取失敗）屬 fail-open，
-    // 失效空窗舊值會不比對就回填 L1；比照 OH fail-closed 只回傳值。
+    // Redis 命中回填時 tag version 未知（讀取失敗）屬 fail-open，
+    // 失效空窗舊值會不比對就回填 L1；fail-closed 只回傳值。
     if (options.redisBackfill && tags.length > 0 && this.redisEnabled && !token.tagVersions) {
       return value;
     }
@@ -425,7 +425,7 @@ export class CacheManager {
       this.stats.memoryUsage = this.currentMemoryUsage;
     }
 
-    // 第 6 輪審查 BL：只處理 entry 自己的 tags（O(該 entry 的 tag 數)），不再每次
+    // 只處理 entry 自己的 tags（O(該 entry 的 tag 數)），不再每次
     // 刪除/過期/LRU 淘汰都掃全部 tagIndex（O(全部 tag 數)）。tagIndex 只在
     // setInternal 跟著 entry 一起寫入，沒有 entry 的 key 不會在 tagIndex 裡。
     for (const tag of entry?.tags ?? []) {
@@ -471,7 +471,7 @@ export class CacheManager {
     return this.keyEpochs.get(key)?.epoch ?? this.epochFloor;
   }
 
-  // NI：只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
+  // 只清本機，Redis 批次刪除由呼叫端一次處理（避免逐 key 往返）
   private deleteLocalOnly(key: string): void {
     if (key.startsWith("lookup:viewer:")) {
       this.keyEpochs.set(key, { epoch: ++this.epochSeq, updatedAt: Date.now() });
@@ -484,7 +484,7 @@ export class CacheManager {
     this.deleteLocalOnly(key);
 
     if (this.redisEnabled) {
-      // 第 6 輪審查 NX：Redis DEL 前要先同步世代（一次往返），空窗內新 fill
+      // Redis DEL 前要先同步世代（一次往返），空窗內新 fill
       // 可能讀到舊值回填 L1 且之後沒人清；DEL 完成後再清一次本機。
       // 誤清空窗後的新鮮值只是多一次 miss，不影響正確性。
       void redisDeleteKey(key)
@@ -503,7 +503,7 @@ export class CacheManager {
 
     if (this.redisEnabled) {
       if (keysSnapshot.length > 0) {
-        // NX：同 delete，DEL 完成後再清一次，擋空窗回填的舊值
+        // 同 delete，DEL 完成後再清一次，擋空窗回填的舊值
         void redisDeleteKeys(keysSnapshot)
           .then(() => {
             for (const key of keysSnapshot) {
@@ -527,16 +527,16 @@ export class CacheManager {
 
   /**
    * 只清本機 L1 快取，不動 Redis L2。
-   * 第 6 輪審查 BZ：記憶體壓力只需釋放本 process 的 heap；刪 Redis 不省本機記憶體，
+   * 記憶體壓力只需釋放本 process 的 heap；刪 Redis 不省本機記憶體，
    * 反而讓其他實例與重啟後全面 cache miss、回源 DB/Twitch 放大負載。
    * @returns 清除前的本機 key 快照
    */
   clearLocal(): string[] {
     const keysSnapshot = Array.from(this.cache.keys());
     this.invalidateFillsMatching(() => true);
-    // PT：全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
+    // 全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
     // 查到的值寫回（同 GP/PR 防護；含已不在 L1 但有 epoch 記錄的 key）
-    // RQ：epochFloor 取代逐 key 寫入，避免 keyEpochs 無界累積
+    // epochFloor 取代逐 key 寫入，避免 keyEpochs 無界累積
     this.epochFloor = ++this.epochSeq;
     this.keyEpochs.clear();
 
@@ -561,7 +561,7 @@ export class CacheManager {
     return this.deletePatternTracked(pattern).count;
   }
 
-  // RC：可 await 版本，prewarm 等 prefix 刪除完成才暖（SCAN 晚完成
+  // 可 await 版本，prewarm 等 prefix 刪除完成才暖（SCAN 晚完成
   // 會刪掉剛暖好的值）
   deletePatternTracked(pattern: string, localOnly = false): { count: number; done: Promise<void> } {
     this.invalidateFillsMatching((key) => key.startsWith(pattern));
@@ -578,7 +578,7 @@ export class CacheManager {
 
     let done: Promise<void> = Promise.resolve();
     if (this.redisEnabled && !localOnly) {
-      // NX：同 delete，DEL 完成後再掃一次本機，擋空窗回填的舊值
+      // 同 delete，DEL 完成後再掃一次本機，擋空窗回填的舊值
       done = redisDeleteByPrefix(pattern)
         .then((): void => {
           for (const key of Array.from(this.cache.keys())) {
@@ -603,16 +603,16 @@ export class CacheManager {
    * 刪除特定實況主的所有收益相關快取
    * @param streamerId 實況主 ID
    */
-  // QS：回傳 Promise，prewarm 呼叫端等失效完成再暖快取（否則 fill 被
+  // 回傳 Promise，prewarm 呼叫端等失效完成再暖快取（否則 fill 被
   // 進行中失效預標、永遠寫不進去）
   deleteRevenueCache(streamerId: string): Promise<void> {
-    // RG：revenue key 全帶 streamer tag，Redis 由 invalidateTag 清，
+    // revenue key 全帶 streamer tag，Redis 由 invalidateTag 清，
     // 不再全 keyspace prefix SCAN；本機仍清 prefix
     const { count: deleted, done: prefixDone } = this.deletePatternTracked(
       `revenue:${streamerId}:`,
       true
     );
-    // RE：invalidateTag 失敗不可讓 Promise.all 提早 resolve，prefix
+    // invalidateTag 失敗不可讓 Promise.all 提早 resolve，prefix
     // 刪除仍須等完（prewarm 不被晚完成 SCAN 刪掉）
     const done = Promise.all([
       prefixDone,
@@ -670,7 +670,7 @@ export class CacheManager {
       resolvePromise = resolve;
       rejectPromise = reject;
     });
-    // OP：失效進行中開始的 fill（token 預先標失效）不登記 pending，
+    // 失效進行中開始的 fill（token 預先標失效）不登記 pending，
     // 否則失效完成後的新請求會合併進來拿到已刪除舊值，違反
     // read-your-writes；它只服務本次呼叫者。
     if (!token.invalidated) {
@@ -679,7 +679,7 @@ export class CacheManager {
 
     void (async () => {
       try {
-        // OB：fill 開始先讀 tag version，之後的失效都會讓寫回被擋
+        // fill 開始先讀 tag version，之後的失效都會讓寫回被擋
         if (this.redisEnabled && !options.localOnly && tags.length > 0) {
           const versions = await redisGetTagVersions(tags);
           if (versions === "unavailable") {
@@ -692,7 +692,7 @@ export class CacheManager {
           const redisCached = await redisGetJsonWithTtl<T>(key);
           if (redisCached !== null) {
             this.stats.hits++;
-            // MW：本機 TTL 不超過 Redis 剩餘 TTL
+            // 本機 TTL 不超過 Redis 剩餘 TTL
             resolvePromise(
               await this.commitFill(
                 key,
@@ -741,7 +741,7 @@ export class CacheManager {
               logger.warn("Cache", `Factory failed for key: ${redactCacheKeyForLog(key)}`);
               throw error;
             } finally {
-              if (acquiredLockKey) await redisReleaseLock(acquiredLockKey, lockToken); // PZ：用取鎖時的 lockKey
+              if (acquiredLockKey) await redisReleaseLock(acquiredLockKey, lockToken); // 用取鎖時的 lockKey
             }
           }
         }
@@ -762,12 +762,12 @@ export class CacheManager {
   }
 
   async invalidateTag(tag: string): Promise<number> {
-    // OO：同步登記進行中失效，期間新開始的 fill 不寫快取（見 registerFill）
+    // 同步登記進行中失效，期間新開始的 fill 不寫快取（見 registerFill）
     this.activeInvalidations.set(tag, (this.activeInvalidations.get(tag) ?? 0) + 1);
     try {
       return await this.invalidateTagInner(tag);
     } finally {
-      // OP：失效期間開始、快照外 key 的 fill pending 一併清掉，
+      // 失效期間開始、快照外 key 的 fill pending 一併清掉，
       // 失效完成後的新請求重跑 factory 不合併舊 fill。
       this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
       const remaining = (this.activeInvalidations.get(tag) ?? 1) - 1;
@@ -784,10 +784,10 @@ export class CacheManager {
     // 不能等 redisTagGetKeys 回來才處理。
     this.invalidateFillsMatching((_key, token) => token.tags.includes(tag));
 
-    // 第 6 輪審查 OB：先 INCR tag version，讓他實例 in-flight fill 的
+    // 先 INCR tag version，讓他實例 in-flight fill 的
     // 寫回被 Lua 擋下；刪完後再 INCR 一次，擋 INCR→DEL 空窗內讀到
     // 舊值又回填 L1 的 fill（其 version 比對會看到第二次 INCR）。
-    // PH：每次失效一筆唯一標記，漏 end 自行到期不續命
+    // 每次失效一筆唯一標記，漏 end 自行到期不續命
     const markerId = randomUUID();
     if (this.redisEnabled) {
       await redisBumpTagVersion(tag, "begin", markerId);
@@ -808,13 +808,13 @@ export class CacheManager {
       await redisDeleteKeys(keys);
     }
 
-    // 第 6 輪審查 HG：不整組刪 tagIndex/ZSET，等待期間新寫入的 key
+    // 不整組刪 tagIndex/ZSET，等待期間新寫入的 key
     // 會脫離索引；快照內的 key 已由 delete→removeLocal 逐一移除
     if (this.redisEnabled) {
       await redisTagDelete(tag, keys);
     }
 
-    // 第 6 輪審查 NX：DEL 前的世代同步空窗內，新 fill 可能讀到 Redis 舊值
+    // DEL 前的世代同步空窗內，新 fill 可能讀到 Redis 舊值
     // 回填 L1；失效完成後再清一次快照 key，否則已刪除資料（如清除訊息/
     // 刪帳後的統計）會在本機活到 TTL 到期。誤清新鮮值只是多一次 miss。
     for (const key of keys) {
@@ -909,7 +909,7 @@ export class CacheManager {
       this.evictToTargetUsage(targetBytes);
     }
 
-    // PP：keyEpochs 只增不刪會隨 viewer 數無限累積；超過 1 小時未更新的
+    // keyEpochs 只增不刪會隨 viewer 數無限累積；超過 1 小時未更新的
     // epoch 已不可能有進行中的 lookup 讀取（DB 查詢遠短於 1 小時），可安全移除。
     for (const [key, entry] of this.keyEpochs) {
       if (now - entry.updatedAt > 60 * 60 * 1000) {
@@ -947,7 +947,7 @@ export class CacheManager {
   }
 
   private trackKeyIndexes(key: string): void {
-    // 第 6 輪審查 DS N2/JQ：lookup sentinel 不建 prefix 索引
+    // /JQ：lookup sentinel 不建 prefix 索引
     if (key.startsWith(UNINDEXED_KEY_PREFIX)) {
       return;
     }

@@ -18,14 +18,14 @@ import { logger } from "../utils/logger";
 const EXPORT_DIR = process.env.EXPORT_STORAGE_PATH || "./exports";
 // 匯出檔案有效期（小時）
 const EXPORT_EXPIRY_HOURS = parseInt(process.env.EXPORT_EXPIRY_HOURS || "24");
-// 第 1 輪審查次要項目：processing 卡住多久才算逾時可回收。正常匯出幾分鐘
+// processing 卡住多久才算逾時可回收。正常匯出幾分鐘
 // 就完成，2 小時很安全；memory-adapter 模式下重啟後沒有 worker 會再碰
 // 舊 job，靠這個在建立新匯出時釋放位置。
 const STALE_PROCESSING_JOB_TTL_MS = parseInt(
   process.env.EXPORT_STALE_PROCESSING_JOB_TTL_MS || String(2 * 60 * 60 * 1000),
   10
 );
-// 第 6 輪審查 BQ：errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
+// errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
 const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
 const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";
 const EXPORT_NAME_PREFIX = "viewer-data-export-";
@@ -130,7 +130,7 @@ export class DataExportService {
       };
     }
 
-    // 第 1 輪審查次要項目：重啟後卡住的匯出。memory-adapter 模式下沒有
+    // 重啟後卡住的匯出。memory-adapter 模式下沒有
     // BullMQ，processExportJob 在記憶體 queue 裡跑；重啟後舊 job 列還留在
     // processing、沒有任何 worker 會再碰它，既有任務檢查會讓使用者 24 小時
     // 內都建不出新匯出。建立前先把建立超過 2 小時的 processing job 標成
@@ -149,14 +149,14 @@ export class DataExportService {
       },
     });
     if (reclaimed.count > 0) {
-      // 第 6 輪審查 DP：關聯改用 hashLogId 短 hash，不記 viewerId 明文
+      // 關聯改用 hashLogId 短 hash，不記 viewerId 明文
       logger.warn(
         "DataExport",
         `已回收 ${reclaimed.count} 個逾時的匯出任務 (viewer=${hashLogId(viewerId)})`
       );
     }
 
-    // 第 5 輪審查 AR：同時送出兩次匯出請求會建兩個 job。用 advisory
+    // 同時送出兩次匯出請求會建兩個 job。用 advisory
     // lock 把「檢查既有 job + 建立」串行化（同一 viewer）。
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`export:${viewerId}`}))`;
@@ -181,7 +181,7 @@ export class DataExportService {
             queued: false,
           };
         }
-        // 第 6 輪審查 BA：部署重建容器後 DB 仍是 completed、檔案卻消失，
+        // 部署重建容器後 DB 仍是 completed、檔案卻消失，
         // 不能再把使用者擋在「已有可用任務」；標 expired 後建立新任務。
         await tx.exportJob.update({
           where: { id: existingJob.id },
@@ -214,7 +214,7 @@ export class DataExportService {
   }
 
   /**
-   * @param options.isFinalAttempt 第 6 輪審查 BQ：佇列會自動重試；只有最後一次
+   * @param options.isFinalAttempt 佇列會自動重試；只有最後一次
    *   嘗試失敗才標 failed，中間失敗維持 processing（避免使用者看到 failed 後
    *   又被重試改回 completed，或 failed 讓出位置後重複建立匯出）。直接呼叫
    *   （無佇列重試）時預設為 true。
@@ -232,18 +232,18 @@ export class DataExportService {
       return;
     }
 
-    // 第 1 輪審查 #8：若 job 列在產生匯出期間被刪掉（例如帳號刪除），
+    // 若 job 列在產生匯出期間被刪掉（例如帳號刪除），
     // 完成更新會丟 P2025，剛產生的 ZIP 會變成孤兒檔案（cleanup 只靠 rows
     // 找檔案，永遠清不掉，裡面還有個人資料）。記錄 downloadPath，
     // P2025 時把檔案清掉，不再嘗試標示 failed（列已不存在）。
-    // 第 3 輪審查 M9：完成更新與 audit log 改用同一個 batch transaction——
+    // 完成更新與 audit log 改用同一個 batch transaction——
     // audit 是隱私合規紀錄，「每個 completed 的匯出都有一筆 audit」值得保留；
     // audit 失敗時整筆 rollback，catch 刪檔、標 failed，佇列重試會重新產生。
     let downloadPath: string | undefined;
     try {
       downloadPath = await this.generateExport(job.viewerId, job.id);
 
-      // RM：完成更新帶 status='processing' 條件，清除訊息已失效的
+      // 完成更新帶 status='processing' 條件，清除訊息已失效的
       // job 不被標回 completed（舊檔含已刪資料）
       const completed = await prisma.$transaction(async (tx) => {
         const updated = await tx.exportJob.updateMany({
@@ -276,7 +276,7 @@ export class DataExportService {
         return;
       }
 
-      // 第 3 輪審查 M9：不論哪一步失敗，只要 ZIP 已產生就先清掉——
+      // 不論哪一步失敗，只要 ZIP 已產生就先清掉——
       // 否則完成更新失敗（downloadPath 沒寫進 row）或 audit 失敗（row 已是
       // completed 但檔案還在）都會留下孤兒檔；佇列有 attempts: 3，缺口
       // 發生一次會重試再產生一個，孤兒檔會乘以 3。downloadPath 只在
@@ -288,7 +288,7 @@ export class DataExportService {
         await unlinkBestEffort(downloadPath);
       }
 
-      // 第 6 輪審查 BQ：原始錯誤只進 logger（可能含檔案路徑、DB 主機等內部
+      // 原始錯誤只進 logger（可能含檔案路徑、DB 主機等內部
       // 細節），DB 的 errorMessage 會回給使用者，只存固定訊息。
       logger.error(
         "DataExport",
@@ -298,7 +298,7 @@ export class DataExportService {
 
       // 標 failed 時同時把 downloadPath 寫回 null，避免 row 指向已刪除的檔案。
       // 標 failed 本身也可能失敗（例如 DB 斷線），那時不要蓋掉原始錯誤。
-      // 第 6 輪審查 BQ：非最後一次嘗試只更新 errorMessage、維持 processing。
+      // 非最後一次嘗試只更新 errorMessage、維持 processing。
       try {
         await prisma.exportJob.updateMany({
           where: { id: job.id, status: "processing" },
@@ -326,7 +326,7 @@ export class DataExportService {
    */
   private async generateExport(viewerId: string, jobId: string): Promise<string> {
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    // 第 6 輪審查 CC：名稱帶 jobId（viewerId 只取前 8 碼可能撞名），帳號刪除時
+    // 名稱帶 jobId（viewerId 只取前 8 碼可能撞名），帳號刪除時
     // 才能精確找到該 viewer 的暫存目錄。ZIP 同名延用，前綴與 .zip 結尾不變，
     // 既有 ZIP 掃描與下載（downloadPath 存完整路徑）都相容。
     const exportName = `${EXPORT_NAME_PREFIX}${viewerId.slice(0, 8)}-${jobId}-${timestamp}`;
@@ -379,7 +379,7 @@ export class DataExportService {
       if (exists) {
         await fs.promises.rm(exportDir, { recursive: true, force: true });
       }
-      // 第 3 輪審查 M9：zipPath 不在 exportDir 底下，半成品 ZIP 不會被上面
+      // zipPath 不在 exportDir 底下，半成品 ZIP 不會被上面
       // 的 rm 清掉（例如 createZipArchive 寫到一半失敗），也要清掉。
       await unlinkBestEffort(zipPath);
       throw error;
@@ -434,7 +434,7 @@ export class DataExportService {
     }
   }
 
-  // 第 6 輪審查 FZ：匯出納入隱私審計記錄（含 IP/User-Agent），
+  // 匯出納入隱私審計記錄（含 IP/User-Agent），
   // 政策宣稱完整副本，存取權涵蓋此類資料
   private async generateAuditLogJson(exportDir: string, viewerId: string): Promise<void> {
     const logs = await prisma.privacyAuditLog.findMany({
@@ -448,7 +448,7 @@ export class DataExportService {
     );
   }
 
-  // TG：追蹤清單也是個人資料，政策宣稱完整副本須納入匯出
+  // 追蹤清單也是個人資料，政策宣稱完整副本須納入匯出
   private async generateFollowsJson(exportDir: string, viewerId: string): Promise<void> {
     const follows = await prisma.userFollow.findMany({
       where: { userId: viewerId, userType: "viewer" },
@@ -465,7 +465,7 @@ export class DataExportService {
     );
   }
 
-  // TQ：本人 cheer 也是個資，完整副本須納入匯出
+  // 本人 cheer 也是個資，完整副本須納入匯出
   private async generateCheerEventsJson(
     exportDir: string,
     twitchUserId: string | null
@@ -556,7 +556,7 @@ export class DataExportService {
     }
   }
 
-  // 第 5 輪審查 AN：匯出寫檔 stream 必須掛 error listener，否則磁碟滿
+  // 匯出寫檔 stream 必須掛 error listener，否則磁碟滿
   // 等錯誤變成 uncaughtException，整個 process graceful shutdown。
   private readonly streamErrors = new WeakMap<fs.WriteStream, Error>();
 
@@ -678,10 +678,10 @@ export class DataExportService {
       );
 
       let isFirst = true;
-      // 第 6 輪審查 EB：聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
+      // 聚合 job 每小時 replaceDay 會刪除重建當日列（換新 uuid），
       // 用 id cursor 時游標列被刪會讓 Prisma 回空/錯位，且新 id 排序不定會漏列或重複。
       // 改依穩定唯一鍵做 keyset 分頁。
-      // 第 6 輪審查 EG：排序/游標改為 (channelId, date)，對齊唯一索引
+      // 排序/游標改為 (channelId, date)，對齊唯一索引
       // (viewerId, channelId, date)；原 (date, channelId) 用不到索引，每頁都要全掃排序。
       let lastKey: { channelId: string; date: Date } | undefined;
 
@@ -791,7 +791,7 @@ export class DataExportService {
       const archive = archiver("zip", { zlib: { level: 9 } });
 
       output.on("close", () => resolve());
-      // 第 3 輪審查 M9：pipe 不會轉送錯誤，output（WriteStream）本來沒有
+      // pipe 不會轉送錯誤，output（WriteStream）本來沒有
       // error 監聽器；磁碟滿（ENOSPC）或權限錯誤時會變成 uncaught exception，
       // 或讓 Promise 永遠不結束。
       output.on("error", (err) => reject(err));
@@ -834,7 +834,7 @@ export class DataExportService {
     const now = new Date();
 
     // 找到所有過期的匯出任務
-    // 第 3 輪審查 M9：不再只看 status: "completed"——修完之後 failed 的 row
+    // 不再只看 status: "completed"——修完之後 failed 的 row
     // 不會再有 downloadPath，但歷史上已存在的孤兒檔（failed 卻有 downloadPath
     // 的 row、標 failed 也失敗的殘留 row）也要能被清掉；把狀態改成 expired
     // 沒有壞處，errorMessage 還會保留。
@@ -881,14 +881,14 @@ export class DataExportService {
       });
     }
 
-    // 第 3 輪審查 M9：目錄掃描當後備，取代一次性手動清理——涵蓋歷史孤兒檔、
+    // 目錄掃描當後備，取代一次性手動清理——涵蓋歷史孤兒檔、
     // process 在 processing 期間被 kill（ZIP 已寫好、row 還沒更新，之後只會
     // 被 stale reclaim 收掉 row，檔案沒人管）、以及任何沒料到的路徑。
     // expiresAt 在建立 job 時就設定（EXPORT_EXPIRY_HOURS 後），檔案 mtime
     // 一定晚於這個時間，所以超過「有效期 + 1 小時」的 ZIP 一定已經過期，
     // 不需要查 DB 對照。只比對 .zip，不碰還在產生中的暫存目錄。
     cleaned += await this.sweepOrphanExportZips(now);
-    // 第 6 輪審查 CC：匯出中途 process 被 kill 會留下含個資明文的暫存目錄。
+    // 匯出中途 process 被 kill 會留下含個資明文的暫存目錄。
     cleaned += await this.sweepStaleExportTempDirs(now);
 
     if (cleaned > 0) {
@@ -933,7 +933,7 @@ export class DataExportService {
     return swept;
   }
 
-  /** 第 6 輪審查 CC：EXPORT_DIR 下以匯出前綴開頭、非 .zip 的項目（暫存目錄候選）。 */
+  /** EXPORT_DIR 下以匯出前綴開頭、非 .zip 的項目（暫存目錄候選）。 */
   private async listExportTempDirCandidates(): Promise<string[]> {
     let fileNames: string[];
     try {
@@ -950,7 +950,7 @@ export class DataExportService {
   }
 
   /**
-   * 第 6 輪審查 CC：匯出途中 process 被 kill（部署、OOM）時 generateExport 的
+   * 匯出途中 process 被 kill（部署、OOM）時 generateExport 的
    * catch/rm 不會執行，暫存目錄（JSON/CSV 明文個資）永遠留在 EXPORT_DIR。
    * 刪除 mtime 超過 STALE_PROCESSING_JOB_TTL_MS（預設 2h）的匯出暫存目錄：
    * 超過這個時間的 processing job 本來就會被 stale reclaim 判定逾時，
@@ -982,7 +982,7 @@ export class DataExportService {
   }
 
   /**
-   * 第 6 輪審查 CC：帳號刪除時，依被刪除的 export job id 一併刪掉對應暫存目錄
+   * 帳號刪除時，依被刪除的 export job id 一併刪掉對應暫存目錄
    * （目錄名含 jobId）。舊格式（不含 jobId）的目錄交給 sweepStaleExportTempDirs。
    * 若該 job 仍在產生中，刪目錄會讓 generateExport 寫檔失敗並走既有清理路徑。
    */

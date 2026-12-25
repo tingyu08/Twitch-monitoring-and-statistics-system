@@ -1,6 +1,6 @@
 import { httpClient } from "./httpClient";
 import type { VideoResponse, ClipResponse, GameStats as StreamerGameStats } from "./streamer";
-// 第 6 輪審查 BE：自訂範圍日期用本地年月日格式化，避免 toISOString
+// 自訂範圍日期用本地年月日格式化，避免 toISOString
 // 在 UTC+8 把本地午夜轉成前一天。
 function formatLocalDate(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -10,7 +10,7 @@ function formatLocalDate(date: Date): string {
 export type GameStats = StreamerGameStats;
 
 export interface ViewerTrendPoint {
-  /** 第 6 輪審查 BO N1：StreamSession id，用於查該場小時分佈（舊快取資料可能缺） */
+  /** StreamSession id，用於查該場小時分佈（舊快取資料可能缺） */
   sessionId?: string;
   date: string;
   title: string;
@@ -52,11 +52,11 @@ export interface FollowedChannel {
   currentGameName?: string;
   currentViewerCount?: number;
   currentStreamStartedAt?: string;
-  // 第 6 輪審查 TP：socket 推播觀眾數的時間（epoch ms），合併時防舊快取蓋回
+  // socket 推播觀眾數的時間（epoch ms），合併時防舊快取蓋回
   viewerCountAt?: number;
-  // 第 6 輪審查 UP：socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
+  // socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
   liveStatusAt?: number;
-  // 第 6 輪審查 VA：socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
+  // socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
   messageCountAt?: number;
 }
 
@@ -193,7 +193,7 @@ function buildViewerChannelSummary(
     totalEmotes,
     sessionCount,
     averageWatchMinutesPerDay: avgWatchMin,
-    // 第 6 輪審查 CB：後備路徑也以有觀看的日子為首末，不用補零陣列的範圍起訖
+    // 後備路徑也以有觀看的日子為首末，不用補零陣列的範圍起訖
     firstWatchDate: watchedDays.length > 0 ? watchedDays[0].date : "",
     lastWatchDate: watchedDays.length > 0 ? watchedDays[watchedDays.length - 1].date : "",
   };
@@ -299,7 +299,7 @@ export interface ViewerMessageStatsResponse {
 // ========== API Functions ==========
 
 export async function getFollowedChannels(): Promise<FollowedChannel[]> {
-  // 第 6 輪審查 BH：錯誤要拋給 React Query，保留舊資料並重試；
+  // 錯誤要拋給 React Query，保留舊資料並重試；
   // 回 [] 會被當成功，暫時性錯誤就把頻道清單清空。
   const response = await httpClient<unknown>("/api/viewer/channels");
   return normalizeFollowedChannelsResponse(response);
@@ -334,7 +334,7 @@ export const viewerApi = {
       // 如果失敗，我們可能需要 fallback，但這通常意味著後端掛了
     }
 
-    // 第 6 輪審查 CB：與 BFF 路徑一致，優先使用後端以原始 watchSeconds 算的
+    // 與 BFF 路徑一致，優先使用後端以原始 watchSeconds 算的
     // summary；後端沒給時才退回由補零每日陣列推算。
     return normalizeViewerChannelStats(channelId, response ?? { dailyStats: [] });
   },
@@ -417,7 +417,7 @@ export const viewerApi = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channels }),
-        // 第 6 輪審查 UV：後端依序 JOIN（Twitch 約 20 個/11 秒、單頻道
+        // 後端依序 JOIN（Twitch 約 20 個/11 秒、單頻道
         // 上限 15 秒），httpClient 預設 15 秒會先中止並觸發重送；90 秒
         // 涵蓋後端上限 80 個頻道的排隊時間。
         timeout: 90_000,
@@ -437,7 +437,7 @@ export const viewerApi = {
         `/api/streamer/${channelId}/videos?page=${page}&limit=${limit}`
       );
     } catch (err) {
-      // 第 6 輪審查 CF：比照 BH 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
+      // 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch videos", err);
       throw err;
     }
@@ -452,7 +452,7 @@ export const viewerApi = {
         `/api/streamer/${channelId}/clips?page=${page}&limit=${limit}`
       );
     } catch (err) {
-      // 第 6 輪審查 CF：比照 BH 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
+      // 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch clips", err);
       throw err;
     }
@@ -471,7 +471,7 @@ export const viewerApi = {
     channelId: string,
     target: { sessionId?: string | null; date?: string | null }
   ): Promise<HourlyViewerStat[] | null> {
-    // 第 6 輪審查 BO N1：優先以 sessionId 精準指定場次（同日多場也正確）；
+    // 優先以 sessionId 精準指定場次（同日多場也正確）；
     // date 只作為舊快取資料（沒有 sessionId）的相容退路。
     const params = new URLSearchParams();
     if (target.sessionId) {
@@ -486,7 +486,7 @@ export const viewerApi = {
         `/api/streamer/${channelId}/stream-hourly?${params.toString()}`
       );
     } catch (err) {
-      // 第 6 輪審查 CF：比照 BH 拋錯，讓對話框顯示錯誤與重試；回 null 會誤顯示「無資料」
+      // 拋錯，讓對話框顯示錯誤與重試；回 null 會誤顯示「無資料」
       console.warn("Failed to fetch stream hourly stats", err);
       throw err;
     }
@@ -529,7 +529,7 @@ export const viewerApi = {
         channelStats,
       };
     } catch (err) {
-      // 第 6 輪審查 BH：同上，拋錯讓 React Query 顯示錯誤/保留舊資料，
+      // 同上，拋錯讓 React Query 顯示錯誤/保留舊資料，
       // 回 null 會誤顯示「無資料」。
       console.warn("Failed to fetch channel detail", err);
       throw err;

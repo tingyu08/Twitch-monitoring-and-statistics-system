@@ -43,10 +43,10 @@ const ENABLE_DISTRIBUTED_MODE = process.env.ENABLE_DISTRIBUTED_MODE === "true";
 
 export class ChatListenerManager {
   private channels: Map<string, ChannelInfo> = new Map();
-  // 第 6 輪審查 HW：同一頻道的 requestListen/stopListening 序列化，
+  // 同一頻道的 requestListen/stopListening 序列化，
   // 避免 rejoin 飛行中被 stop 刪 map、join 完成後 bot 永久留在頻道
   private channelOps: Map<string, Promise<unknown>> = new Map();
-  // 第 6 輪審查 JT：join 前同步預留名額，不同頻道並行 requestListen
+  // join 前同步預留名額，不同頻道並行 requestListen
   // 不可越過每實例上限
   private reservedSlots = 0;
 
@@ -65,7 +65,7 @@ export class ChatListenerManager {
     return run;
   }
   private healthCheckInterval: NodeJS.Timeout | null = null;
-  // MC：協調器啟動重試 timer 與生命週期 epoch（stop 後重試不得復活）
+  // 協調器啟動重試 timer 與生命週期 epoch（stop 後重試不得復活）
   private coordinatorRetryTimer: NodeJS.Timeout | null = null;
   private lifecycleEpoch = 0;
   private lastHealthCheck: Date | null = null;
@@ -80,11 +80,11 @@ export class ChatListenerManager {
     // 如果啟用分佈式模式，啟動協調器
     if (ENABLE_DISTRIBUTED_MODE) {
       logger.info("ListenerManager", "分佈式模式已啟用");
-      // MA：start 會立刻心跳，callback 須先註冊；單一 setter 防重複
+      // start 會立刻心跳，callback 須先註冊；單一 setter 防重複
       distributedCoordinator.setOnLockLost((ch) => {
         void this.stopIfLockLost(ch);
       });
-      // MC：協調器啟動失敗（DB 短暫故障）不擋聊天初始化，退避重試；
+      // 協調器啟動失敗（DB 短暫故障）不擋聊天初始化，退避重試；
       // 重試期間 tryAcquire 回 false，不會重複監聽
       await this.startCoordinatorWithRetry(this.lifecycleEpoch, 30_000);
     }
@@ -103,7 +103,7 @@ export class ChatListenerManager {
         await distributedCoordinator.stop();
         return;
       }
-      // MD：補做啟動時因協調器未就緒被略過的自己頻道自動加入
+      // 補做啟動時因協調器未就緒被略過的自己頻道自動加入
       await twurpleChatService.ensureOwnChannelJoined();
     } catch (error) {
       logger.error("ListenerManager", "分散式協調器啟動失敗，將重試", error);
@@ -131,7 +131,7 @@ export class ChatListenerManager {
   }
 
   /**
-   * 優雅關閉（第 3 輪審查 H4）：先停健康檢查，再停分佈式協調器，最後斷開
+   * 優雅關閉（4）：先停健康檢查，再停分佈式協調器，最後斷開
    * Twurple 聊天連線。quit 會一次離開所有頻道，不用逐一 leaveChannel；
    * disconnect 也會清掉重試 timer，onDisconnect 不會再連回來。
    * 注意：disconnect 後仍可能有飛行中的訊息在幾百毫秒後寫進 buffer
@@ -141,7 +141,7 @@ export class ChatListenerManager {
   public async shutdown(): Promise<void> {
     this.stop();
 
-    // MA：先斷線再放鎖，避免放鎖後、斷線前被別的實例接手重複監聽
+    // 先斷線再放鎖，避免放鎖後、斷線前被別的實例接手重複監聽
     await twurpleChatService.disconnect();
 
     if (ENABLE_DISTRIBUTED_MODE) {
@@ -180,7 +180,7 @@ export class ChatListenerManager {
       if (info) {
         const joinedChannels = new Set(twurpleChatService.getStatus().channels);
         if (!joinedChannels.has(normalizedName)) {
-          // MA：rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
+          // rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
           const wasHeld = ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
           if (
             ENABLE_DISTRIBUTED_MODE &&
@@ -192,7 +192,7 @@ export class ChatListenerManager {
           const rejoined = await twurpleChatService.joinChannel(normalizedName);
           if (!rejoined) {
             logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
-            // MR：剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手
+            // 剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手
             if (ENABLE_DISTRIBUTED_MODE && !wasHeld) {
               await distributedCoordinator.releaseChannel(normalizedName);
               this.channels.delete(normalizedName);
@@ -213,7 +213,7 @@ export class ChatListenerManager {
     }
 
     // 檢查是否超過最大限制（JT：含預留名額）
-    // ME：分散式模式協調器計數含自己頻道鎖（不在 channels 內），
+    // 分散式模式協調器計數含自己頻道鎖（不在 channels 內），
     // 上限判斷取兩者較大，否則 CLM 79 時協調器已滿、拒絕又不淘汰
     const effectiveCount = ENABLE_DISTRIBUTED_MODE
       ? Math.max(this.channels.size, distributedCoordinator.getAcquiredChannels().length)
@@ -234,7 +234,7 @@ export class ChatListenerManager {
     this.reservedSlots += 1;
     let lockAcquired = false;
     try {
-      // MA：分散式模式先取鎖再 join，取不到代表別的實例在監聽
+      // 分散式模式先取鎖再 join，取不到代表別的實例在監聽
       if (ENABLE_DISTRIBUTED_MODE) {
         lockAcquired = await distributedCoordinator.tryAcquireChannel(normalizedName);
         if (!lockAcquired) {
@@ -279,7 +279,7 @@ export class ChatListenerManager {
   }
 
   /**
-   * 第 6 輪審查 IB：健康檢查/淘汰的條件式停止。在序列化序列內重新
+   * 健康檢查/淘汰的條件式停止。在序列化序列內重新
    * 確認仍離線且長時間無活動才停，避免排隊期間頻道已開台仍被移除。
    */
   private async stopIfStillInactive(channelName: string): Promise<boolean> {
@@ -294,7 +294,7 @@ export class ChatListenerManager {
     });
   }
 
-  // MA：鎖遺失時在序列化序列內重新確認仍未持有才停
+  // 鎖遺失時在序列化序列內重新確認仍未持有才停
   private async stopIfLockLost(channelName: string): Promise<void> {
     return this.serializeChannelOp(channelName, async () => {
       const normalizedName = channelName.toLowerCase().replace(/^#/, "");
@@ -310,7 +310,7 @@ export class ChatListenerManager {
     if (this.channels.has(normalizedName)) {
       await twurpleChatService.leaveChannel(normalizedName);
       this.channels.delete(normalizedName);
-      // MA：先 leave 再 release；isHeld 擋掉未持有的白打 DB
+      // 先 leave 再 release；isHeld 擋掉未持有的白打 DB
       if (ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName)) {
         await distributedCoordinator.releaseChannel(normalizedName);
       }
@@ -358,7 +358,7 @@ export class ChatListenerManager {
     });
 
     if (candidateChannel) {
-      // IB：序列內重新確認仍離線才淘汰（可能剛開台）
+      // 序列內重新確認仍離線才淘汰（可能剛開台）
       const stopped = await this.serializeChannelOp(candidateChannel, async () => {
         const info = this.channels.get(candidateChannel as string);
         if (!info || info.isLive) return false;
@@ -397,13 +397,13 @@ export class ChatListenerManager {
     try {
       const chatStatus = twurpleChatService.getStatus();
       this.isHealthy = chatStatus.connected;
-      // MG/RJ：自己頻道補加入兩種模式都做（非分散式關台 leave 後也要回來）
+      // 自己頻道補加入兩種模式都做（非分散式關台 leave 後也要回來）
       if (!ENABLE_DISTRIBUTED_MODE && chatStatus.connected) {
         void twurpleChatService.ensureOwnChannelJoined().catch((): void => undefined);
       }
       if (ENABLE_DISTRIBUTED_MODE) {
         if (!chatStatus.connected && distributedCoordinator.getAcquiredChannels().length > 0) {
-          // MJ：token 失效等斷線時心跳仍續約會擋其他實例接手，健康檢查放鎖；
+          // token 失效等斷線時心跳仍續約會擋其他實例接手，健康檢查放鎖；
           // channels map 保留，重連後 rejoin 重新取鎖（取不到就刪 map）
           logger.warn("ListenerManager", "聊天未連線，釋放分散式頻道鎖供其他實例接手");
           void distributedCoordinator.releaseAllChannels().catch((): void => undefined);

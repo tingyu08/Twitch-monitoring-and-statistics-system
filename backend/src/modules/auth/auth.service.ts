@@ -13,7 +13,7 @@ import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 
 /**
- * 第 6 輪審查 FA：登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
+ * 登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
  * token 寫入前已被匿名化。登入必須失敗（controller 回 409），使用者重新
  * 走授權流程時 upsert 會建新列。訊息不可含 "timeout"（controller 會誤判 504）。
  */
@@ -76,7 +76,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
     try {
       const upserted = await retryDatabaseOperation(
         () =>
-          // 第 6 輪審查 FA：補償重試最長約 30 秒，期間帳號可能已被刪除
+          // 補償重試最長約 30 秒，期間帳號可能已被刪除
           // （甚至刪帳後重新登入建了新列），舊補償晚到會把頻道接回匿名
           // streamer 列並永久監控。tx 內先 FOR SHARE 鎖 streamer 資格，
           // 不合格直接跳過不重試（重試也只會再撞匿名列）。
@@ -86,12 +86,12 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
               if (!eligible) {
                 return false;
               }
-              // 第 6 輪審查 ET：登入必須把頻道標回 platform 並重新啟用監控。
+              // 登入必須把頻道標回 platform 並重新啟用監控。
               // follow-sync 先建成的頻道 source="external"，舊寫法不改 source /
               // isMonitored，實況主本人登入後仍可能被 cleanup 停用，或登入前已
               // 停用就永遠不監控。用 raw upsert + CASE 原子處理「停用轉啟用」
               // 的直播快取重設，與 cleanup 的重新檢查互斥（先讀再寫有競態）。
-              // 第 1 輪審查 #8：帳號刪除時頻道改為外部頻道（streamerId 設 null），
+              // 帳號刪除時頻道改為外部頻道（streamerId 設 null），
               // 重新登入時接回新的 Streamer 列，否則新 Streamer 沒有頻道。
               await tx.$executeRaw(
                 Prisma.sql`
@@ -131,7 +131,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         return;
       }
       logger.info("Auth", `Channel upserted (attempt ${attempt}/${CHANNEL_UPSERT_MAX_ATTEMPTS})`);
-      // 第 6 輪審查 LF：頻道接回後失效 streamer 快取，登入當下可能已
+      // 頻道接回後失效 streamer 快取，登入當下可能已
       // 快取的零值 summary/time-series/game-stats 不要留到 TTL 到期。
       await cacheManager.invalidateTag(`streamer:${payload.streamerId}`).catch((err) => {
         logger.warn("Auth", "Failed to invalidate streamer cache after channel upsert:", err);
@@ -195,10 +195,10 @@ export function reinitializeChatServiceAfterLogin(
   }
 }
 
-// 第 6 輪審查 LD：交換 token 成功後登入失敗（fetchTwitchUser、upsert、
+// 交換 token 成功後登入失敗（fetchTwitchUser、upsert、
 // token tx 任一步），新核發的 access/refresh 沒存 DB 也沒撤銷，在 Twitch
 // 端仍有效。tx commit 前失敗就背景撤銷；撤銷前查現存 token 列濾掉同值
-// （LB 情境：refresh 可能沿用同值，誤撤會弄壞仍在用的舊 token）。
+// （refresh 可能沿用同值，誤撤會弄壞仍在用的舊 token）。
 // streamer 未知（fetchTwitchUser 失敗）或查詢失敗時只撤 access
 // （每次交換核發新 access；refresh 同值風險無法排除故不撤）。
 interface LoginTokenState {
@@ -285,7 +285,7 @@ export async function handleStreamerTwitchCallback(
   try {
     return await completeStreamerLogin(tokenData, startTime, loginTokenState);
   } catch (error) {
-    // 第 6 輪審查 LD：tx 未 commit 就失敗，背景撤銷新 token，不蓋原錯誤
+    // tx 未 commit 就失敗，背景撤銷新 token，不蓋原錯誤
     if (!loginTokenState.persisted) {
       void revokeFailedLoginTokens(tokenData, loginTokenState.twitchUserId).catch((err) => {
         logger.warn("Auth", "Failed to revoke tokens after failed login:", err);
@@ -311,9 +311,9 @@ async function completeStreamerLogin(
   const channelLogin = user.login ?? user.display_name ?? `twitch-${user.id}`;
   const channelUrl = `https://www.twitch.tv/${channelLogin}`;
 
-  // 3. 併發執行資料庫操作以減少網路延遲（Turso 遠端連線優化）
+  // 3. 併發執行資料庫操作以減少網路延遲（減少序列等待）
   // Step 1: 先建立/更新 Streamer 和 Viewer（可以併發執行）
-  // 第 6 輪審查 CR：不再寫入 Streamer.email（不請求 user:read:email，email 從未使用）；
+  // 不再寫入 Streamer.email（不請求 user:read:email，email 從未使用）；
   // 既有資料由 migration 20261212000000_clear_streamer_email 清成 null。
   const [streamerRecord, viewerRecord] = await Promise.all([
     prisma.streamer.upsert({
@@ -330,7 +330,7 @@ async function completeStreamerLogin(
     }),
     prisma.viewer.upsert({
       where: { twitchUserId: user.id },
-      // 第 4 輪審查 X：不要每次登入覆寫 consentedAt，保留首次同意時間（稽核語意）；
+      // 不要每次登入覆寫 consentedAt，保留首次同意時間（稽核語意）；
       // 既有列 consentedAt 為 null 時在下方補寫。
       update: {
         displayName: user.display_name,
@@ -346,18 +346,18 @@ async function completeStreamerLogin(
     }),
   ]);
 
-  // 第 6 輪審查 FA：consentedAt 補寫搬進下方 token tx 的資格鎖之後，
+  // consentedAt 補寫搬進下方 token tx 的資格鎖之後，
   // 避免刪帳 commit 後把 consentedAt 寫回匿名列（刪帳刻意清成 null）。
 
-  // 第 6 輪審查 CU：登入 log 不帶使用者名稱（觀眾也走這裡），只留內部 id
-  // 第 6 輪審查 DP：info log 連內部 viewer id 也不帶（每次登入一筆＝行為時間軸），只記事件
+  // 登入 log 不帶使用者名稱（觀眾也走這裡），只留內部 id
+  // info log 連內部 viewer id 也不帶（每次登入一筆＝行為時間軸），只記事件
   logger.info("Auth", "Processing unified login: viewer record upserted");
 
-  // 第 4 輪審查 Y：訊息入口對未註冊者寫 null sentinel（第 6 輪審查 BL 起 10 分鐘）並直接丟棄訊息；
+  // 訊息入口對未註冊者寫 null sentinel（起 10 分鐘）並直接丟棄訊息；
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。
   // 直接刪 key（格式見 viewer-message.repository 的 CacheKeys.viewerLookup），
   // 不 import repository 以免循環依賴。
-  // 第 6 輪審查 KH：lookup 失效移到 tx commit 後（見下方），
+  // lookup 失效移到 tx commit 後（見下方），
   // consentedAt 補寫前刪會讓並行訊息把 null sentinel 寫回存活 10 分鐘
 
   // 4. Token 處理：簡化流程，先刪除舊 token 再建立新的（減少查詢）
@@ -369,7 +369,7 @@ async function completeStreamerLogin(
     ? new Date(Date.now() + tokenData.expires_in * 1000)
     : null;
 
-  // 第 2 輪審查 H3：若 Twitch 回應的實際 scope 含清單以外的 scope（例如
+  // 若 Twitch 回應的實際 scope 含清單以外的 scope（例如
   // 前端登入路由改了清單、後端沒跟上），記 warn 抓漂移；已存的 token 在
   // 使用者重新登入前仍保有舊 scope，refresh 不會縮減。
   if (tokenData.scope) {
@@ -382,17 +382,17 @@ async function completeStreamerLogin(
     }
   }
 
-  // 第 6 輪審查 FA：token 寫入改互動式 tx，先 FOR SHARE 鎖 viewer 再鎖
+  // token 寫入改互動式 tx，先 FOR SHARE 鎖 viewer 再鎖
   // streamer（順序比照刪帳 tx，避免死鎖）。刪帳先走時資格檢查等它 commit
   // 後讀到匿名化而失敗登入，不再把未撤銷的 active token 留在匿名列上被
   // 持續刷新；本 tx 先走時刪帳等它 commit 後再刪掉這筆 token 並撤銷。
   // consentedAt 補寫也在同一把鎖下完成。
-  // 第 6 輪審查 LA：舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
+  // 舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
   // 向 Twitch 撤銷；只刪列不撤銷，舊 refresh token 對 Twitch 仍有效。
   let replacedEncryptedTokens: string[] = [];
   await prisma.$transaction(
     async (tx) => {
-      // 第 6 輪審查 LC：資格鎖是 FOR SHARE 不互斥，兩個登入 tx 並行會
+      // 資格鎖是 FOR SHARE 不互斥，兩個登入 tx 並行會
       // 各留一筆 active token、被取代者不撤銷。tx 一開始先取 per-streamer
       // advisory lock 序列化登入，後到者的 DELETE 才看得到先到者的列。
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`login-token:${streamerRecord.id}`}))`;
@@ -414,7 +414,7 @@ async function completeStreamerLogin(
         viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
       }
 
-      // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷（LA）
+      // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷
       const replacedRows = await tx.$queryRaw<
         Array<{ accessToken: string; refreshToken: string | null }>
       >(
@@ -435,7 +435,7 @@ async function completeStreamerLogin(
           expiresAt,
           status: "active",
           failureCount: 0,
-          // 第 1 輪審查次要項目：存 token 回應實際授權的 scope，不要手寫清單
+          // 存 token 回應實際授權的 scope，不要手寫清單
           //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個
           // 未使用的 scope）。回應沒帶 scope 時才 fallback 到請求的清單。
           scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
@@ -449,7 +449,7 @@ async function completeStreamerLogin(
 
   cacheManager.delete(`lookup:viewer:${user.id}`);
 
-  // 第 6 輪審查 LA/LB：commit 後背景撤銷被取代的舊 token，不擋登入。
+  // /LB：commit 後背景撤銷被取代的舊 token，不擋登入。
   // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
   // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
   // 解密失敗無法確認不同值，保守不撤（與 LA 前行為相同）。
@@ -521,8 +521,7 @@ async function completeStreamerLogin(
     });
   }
 
-  // 延遲執行後台任務（避免阻塞登入回應，防止 Zeabur 502 超時）
-  // 在 Zeabur 免費層資源受限的環境下，立即啟動這些任務可能導致回應超時
+  // 延遲執行後台任務，避免阻塞登入回應或讓回應被代理逾時切斷
   setTimeout(() => {
     // 非同步觸發追蹤名單同步（不阻塞登入流程）
     triggerFollowSyncForUser(result.viewerRecord.id, tokenData.access_token).catch((err: unknown) =>

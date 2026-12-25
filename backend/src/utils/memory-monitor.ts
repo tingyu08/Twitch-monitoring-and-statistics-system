@@ -6,8 +6,8 @@
  * - 記憶體超限警告
  * - 自動觸發 GC（如果可用）
  *
- * 第 6 輪審查 BZ：判斷改用 heapUsed 對照 V8 heap_size_limit（由 --max-old-space-size
- * 決定），不再用 RSS 對照 Zeabur 512MB 時代的固定門檻；critical 需連續確認且有冷卻，
+ * 判斷改用 heapUsed 對照 V8 heap_size_limit（由 --max-old-space-size
+ * 決定），不用 RSS 對照固定 MB 門檻；critical 需連續確認且有冷卻，
  * 壓力時只清本機 L1 快取，不刪 Redis L2。
  */
 
@@ -33,7 +33,7 @@ function readRatioEnv(name: string, fallback: number): number {
 }
 
 /**
- * 第 6 輪審查 BZ：解析 heapUsed 門檻（MB）。
+ * 解析 heapUsed 門檻。
  * - 明確設定 MEMORY_WARNING_MB / MEMORY_CRITICAL_MB 時沿用（視為 heapUsed MB）。
  * - 否則以 heap_size_limit × MEMORY_HEAP_WARNING_RATIO / MEMORY_HEAP_CRITICAL_RATIO
  *   （預設 0.8 / 0.9）計算，確保與 --max-old-space-size 一致。
@@ -139,7 +139,7 @@ export class MemoryMonitor {
       external: Math.round(usage.external / 1024 / 1024),
     };
 
-    // 第 6 輪審查 BZ：以 heapUsed 判斷（RSS 含 native/external，與 V8 heap 上限無關）
+    // 以 heapUsed 判斷（RSS 含 native/external，與 V8 heap 上限無關）
     if (stats.heapUsed >= this.criticalThresholdMB) {
       this.handleCritical(stats);
     } else {
@@ -184,7 +184,7 @@ export class MemoryMonitor {
    * 處理記憶體危險
    */
   private handleCritical(stats: MemoryStats): void {
-    // 第 6 輪審查 BZ：連續確認 + 冷卻，避免單次尖峰或持續高水位時每輪都清快取 + 強制 GC
+    // 連續確認 + 冷卻，避免單次尖峰或持續高水位時每輪都清快取 + 強制 GC
     this.consecutiveCriticalChecks++;
     if (this.consecutiveCriticalChecks < this.criticalConfirmChecks) {
       return;
@@ -213,7 +213,7 @@ export class MemoryMonitor {
 
   /**
    * 清空本機快取以釋放記憶體
-   * 第 6 輪審查 BZ：只清本機 L1，不刪 Redis L2（刪 Redis 不省本機 heap）
+   * 只清本機 L1，不刪 Redis L2（刪 Redis 不省本機 heap）
    */
   private clearCaches(): void {
     try {
@@ -231,7 +231,7 @@ export class MemoryMonitor {
       try {
         global.gc();
 
-        // GC 後再次檢查
+        // 後再次檢查
         setTimeout(() => {
           this.check();
         }, 1000);
@@ -263,7 +263,7 @@ export class MemoryMonitor {
   }
 }
 
-// 第 6 輪審查 BZ：門檻對齊 V8 heap 上限（可用 MEMORY_* env 覆寫）
+// 門檻對齊 V8 heap 上限（可用 MEMORY_* env 覆寫）
 const singletonThresholds = resolveHeapThresholdsMB();
 export const memoryMonitor = new MemoryMonitor(
   singletonThresholds.warningMB,

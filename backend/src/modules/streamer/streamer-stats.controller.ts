@@ -14,11 +14,11 @@ import { CacheTags } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 import { isValidIsoDate, isSupportedStatsYear } from "../../utils/iso-date";
 
-// 第 6 輪審查 BK N2：分頁參數一律正規化成正整數；page 下限 1、limit 夾在
+// 分頁參數一律正規化成正整數；page 下限 1、limit 夾在
 // 1..100，負數 / 0 / NaN 都回到安全值，避免把負 offset 或 take 傳進 service。
 const DEFAULT_PAGE_LIMIT = 20;
 const MAX_PAGE_LIMIT = 100;
-// 第 6 輪審查 EL N1：page 也要有上限，否則 page=1e20 之類的超大值讓
+// page 也要有上限，否則 page=1e20 之類的超大值讓
 // skip = (page - 1) * limit 超出 Prisma/DB 整數範圍而回 500；超限夾到上限（回空頁）。
 const MAX_PAGE = 10000;
 
@@ -33,7 +33,7 @@ function parsePagination(rawPage: unknown, rawLimit: unknown): { page: number; l
   };
 }
 
-// 第 6 輪審查 BK N3：公開趨勢 range 只接受白名單；stream-hourly 的 date 必須是
+// 公開趨勢 range 只接受白名單；stream-hourly 的 date 必須是
 // YYYY-MM-DD 且為真實日期（2026-02-30 會被 Date 自動進位，要拒絕）。
 const VIEWER_TREND_RANGE_DAYS = { "7d": 7, "30d": 30, "90d": 90 } as const;
 type ViewerTrendRange = keyof typeof VIEWER_TREND_RANGE_DAYS;
@@ -42,7 +42,7 @@ function isViewerTrendRange(value: string): value is ViewerTrendRange {
   return Object.prototype.hasOwnProperty.call(VIEWER_TREND_RANGE_DAYS, value);
 }
 
-// 第 6 輪審查 CH N2：getOrSetWithTags 會把 factory 回的 null 照樣寫進 L1/Redis
+// getOrSetWithTags 會把 factory 回的 null 照樣寫進 L1/Redis
 // （讀回時才當未命中），公開端點的「找不到」結果要完全不寫入。
 const CACHE_NON_NULL_ONLY: CacheSetOptions = { shouldCache: (value) => value !== null };
 
@@ -54,7 +54,7 @@ export async function getGameStatsHandler(req: AuthRequest, res: Response): Prom
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // QC：同 PS/requireStreamer
+      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
       return;
     }
     const range = getStringWithDefault(req.query.range, "30d");
@@ -96,7 +96,7 @@ export async function getPublicGameStatsHandler(req: Request, res: Response): Pr
     const stats = await cacheManager.getOrSetWithTags(
       cacheKey,
       async () => {
-        // 第 6 輪審查 CH N2：比照 viewer-trends，不存在的頻道回 null（null 不進快取），
+        // 比照 viewer-trends，不存在的頻道回 null（null 不進快取），
         // 也不呼叫 service（它內層還有一層快取），避免任意 channelId 的空結果污染 L1/Redis。
         const channel = await prisma.channel.findUnique({
           where: { id: channelId },
@@ -131,7 +131,7 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // QC：同 PS/requireStreamer
+      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -152,7 +152,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // QC：同 PS/requireStreamer
+      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -197,7 +197,7 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
       take: 6, // 最多 6 部
     });
 
-    // QV：查無影片時確認頻道存在，不存在回 404（與其他公開端點一致）
+    // 查無影片時確認頻道存在，不存在回 404（與其他公開端點一致）
     if (videos.length === 0) {
       const channel = await prisma.channel.findUnique({
         where: { id: channelId },
@@ -244,7 +244,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
       select: {
         id: true,
         twitchClipId: true,
-        // TY：不回傳 creatorName（刪帳無法清除、見 twitch-video.service）
+        // 不回傳 creatorName（刪帳無法清除、見 twitch-video.service）
         title: true,
         url: true,
         thumbnailUrl: true,
@@ -267,7 +267,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
     }
 
     res.json({
-      // TY：creatorName 固定 null 維持回應形狀，不洩漏刪帳者名稱
+      // creatorName 固定 null 維持回應形狀，不洩漏刪帳者名稱
       data: clips.map((clip) => ({ ...clip, creatorName: null as string | null })),
       total: clips.length,
       page: 1,
@@ -311,7 +311,7 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
           select: { id: true },
         });
 
-        // 第 6 輪審查 BS：不存在的 channel 以前 throw 變 500；改回 null
+        // 不存在的 channel 以前 throw 變 500；改回 null
         // （同 stream-hourly，null 視為未命中不會被快取），由外層回 404。
         if (!channel) {
           return null;
@@ -348,14 +348,14 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
             peakViewers: number | null;
             durationSeconds: number | null;
           }) => ({
-            // 第 6 輪審查 BO N1：與 BFF 一致帶出 sessionId
+            // 與 BFF 一致帶出 sessionId
             sessionId: s.id,
             date: s.startedAt.toISOString().split("T")[0],
             title: s.title || "Untitled",
             avgViewers: s.avgViewers || 0,
             peakViewers: s.peakViewers || 0,
             durationHours: Math.round(((s.durationSeconds || 0) / 3600) * 10) / 10,
-            category: s.category || "Uncategorized", // UY：未分類不可冒充 Just Chatting
+            category: s.category || "Uncategorized", // 未分類不可冒充 Just Chatting
           })
         );
       },
@@ -399,10 +399,10 @@ const HOURLY_SESSION_SELECT = {
   },
 };
 
-// 第 6 輪審查 BO N1：sessionId 只接受常見 id 字元（cuid / uuid），拒絕異常輸入。
+// sessionId 只接受常見 id 字元（cuid / uuid），拒絕異常輸入。
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-// 第 6 輪審查 BO N1：舊前端（含 BFF 舊快取資料沒有 sessionId 時）會把完整 ISO
+// 舊前端（含 BFF 舊快取資料沒有 sessionId 時）會把完整 ISO
 // timestamp 傳進 date；BK 只收 YYYY-MM-DD 導致 400。這裡相容 UTC ISO timestamp，
 // 語意同 BK 之前：取「該時間點起 24 小時內」最早一場，也就是該場本身。
 function isValidIsoTimestamp(value: string): boolean {
@@ -467,7 +467,7 @@ function buildHourlyFromSession(
  * GET /api/streamer/:channelId/stream-hourly?sessionId=<id>
  * GET /api/streamer/:channelId/stream-hourly?date=YYYY-MM-DD（相容舊前端，亦接受 ISO timestamp）
  *
- * 第 6 輪審查 BO N1：新路徑以 sessionId 精準指定場次（同日多場可選到第二場），
+ * 新路徑以 sessionId 精準指定場次（同日多場可選到第二場），
  * 快取以 session 為單位。sessionId 格式錯誤回 400；不存在或不屬於此頻道回 404
  * （兩者不區分，避免探測其他頻道的場次）。
  */
@@ -486,8 +486,8 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     const ttl = getAdaptiveTTL(CacheTTL.VERY_LONG, cacheManager);
     const tags = [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_STREAM_HOURLY];
 
-    // 快取以 session 為單位；factory 回 null 代表找不到（第 6 輪審查 CH N2：null 不寫入快取）
-    // 第 6 輪審查 HH：已結束場次可能被重開（斷線重連重用 session），
+    // 快取以 session 為單位；factory 回 null 代表找不到（null 不寫入快取）
+    // 已結束場次可能被重開（斷線重連重用 session），
     // 未結束不進長快取；已結束的快取鍵帶 endedAt 版本，重開後再結束
     // 會換鍵，不會讀到截斷的舊曲線。先以 PK 查 endedAt（不帶 metrics）。
     const getSessionHourly = async (targetSessionId: string) => {
@@ -503,7 +503,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
         });
         return session ? buildHourlyFromSession(session) : null;
       };
-      // 第 6 輪審查 HM：進行中場次走短 TTL 快取（30 秒），避免公開端點
+      // 進行中場次走短 TTL 快取（30 秒），避免公開端點
       // 每次請求都查全部 metrics；短 TTL 不會留下截斷的長期舊曲線
       if (!meta.endedAt) {
         return cacheManager.getOrSetWithTags(
@@ -549,7 +549,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
       res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
       return;
     }
-    // 第 6 輪審查 EX：格式合法但年份超出支援範圍（0000、9999）送進
+    // 格式合法但年份超出支援範圍（0000、9999）送進
     // PostgreSQL 會報錯變 500，比照 viewer 統計端點擋下。
     if (!isSupportedStatsYear(rangeStart)) {
       res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
@@ -557,7 +557,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     }
     const rangeEnd = new Date(rangeStart.getTime() + 24 * 60 * 60 * 1000);
 
-    // 第 6 輪審查 CH N2：舊寫法以 rangeStart（ISO timestamp 可到毫秒）當快取鍵，
+    // 舊寫法以 rangeStart（ISO timestamp 可到毫秒）當快取鍵，
     // 同一場可被任意多個 key 重複快取；查無場次的 [] 也被快取 30 分鐘。
     // 改為先以索引查出場次 id（不帶 metrics），再走與 sessionId 分支相同的
     // session 快取鍵——快取鍵正規化成「每場一個」，不再有 date 鍵。
@@ -569,7 +569,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
           lt: rangeEnd,
         },
       },
-      // 第 6 輪審查 BF：同日多場時固定取最早一場，避免無 orderBy
+      // 同日多場時固定取最早一場，避免無 orderBy
       // 回傳任意 session。
       orderBy: { startedAt: "asc" },
       select: { id: true },
@@ -580,7 +580,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
       return;
     }
 
-    // 第 6 輪審查 CH N2：查無場次時比照 viewer-trends，頻道不存在回 404；
+    // 查無場次時比照 viewer-trends，頻道不存在回 404；
     // 頻道存在但當天沒開台回 []。兩者都不快取。
     const channel = await prisma.channel.findUnique({
       where: { id: channelId },

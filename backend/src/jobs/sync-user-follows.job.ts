@@ -4,7 +4,7 @@
  *
  * Story 3.6: 使用者追蹤頻道與全域監控
  *
- * 第 6 輪審查 UF：cron 版與登入版的同步核心已合併至
+ * cron 版與登入版的同步核心已合併至
  * services/follow-sync.service.ts，本檔只留兩個薄包裝與摘要/開台
  * 刷新維護狀態、孤兒頻道清理。
  */
@@ -52,7 +52,7 @@ const SUMMARY_REFRESH_CONCURRENCY = Number(process.env.SUMMARY_REFRESH_CONCURREN
 const LIVE_STATUS_REFRESH_DEBOUNCE_MS = Number(
   process.env.LIVE_STATUS_REFRESH_DEBOUNCE_MS || 20000
 );
-// NG：部署重建容器會丟棄容器內 tmp；正式環境以 FOLLOW_SYNC_STATE_PATH
+// 部署重建容器會丟棄容器內 tmp；正式環境以 FOLLOW_SYNC_STATE_PATH
 // 指向 volume 掛載路徑（見 deploy/vps/README.md），未設才用 cwd/tmp
 const FOLLOW_SYNC_MAINTENANCE_STATE_PATH =
   process.env.FOLLOW_SYNC_STATE_PATH ||
@@ -60,14 +60,14 @@ const FOLLOW_SYNC_MAINTENANCE_STATE_PATH =
 const FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY = "jobs:follow-sync:maintenance-state";
 const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 
-// 第 6 輪審查 CC：單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
+// 單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
 const SUMMARY_REFRESH_MAX_ATTEMPTS = Math.max(
   1,
   Number(process.env.SUMMARY_REFRESH_MAX_ATTEMPTS || 3) || 3
 );
 
 const pendingSummaryRefreshViewerIds = new Set<string>();
-// 第 6 輪審查 CC：已從 pending 取出、正在刷新的 viewer。持久化時與 pending
+// 已從 pending 取出、正在刷新的 viewer。持久化時與 pending
 // 合併寫入，關機 flush 時進行中的 id 不會遺失；每筆成功或放回/放棄後才移除。
 const inFlightSummaryRefreshViewerIds = new Set<string>();
 const summaryRefreshFailureCounts = new Map<string, number>();
@@ -81,8 +81,8 @@ let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
-// NL：本實例上次寫出的 payload 快照，只採用遠端新增的 id
-// NM：本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
+// 本實例上次寫出的 payload 快照，只採用遠端新增的 id
+// 本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
 const completedSummaryViewerAt = new Map<string, number>();
 const completedSinceWriteSummaryViewerIds = new Map<string, number>();
 
@@ -130,13 +130,13 @@ async function ensureMaintenanceStateLoaded(): Promise<void> {
         scheduleLiveStatusRefresh();
       }
 
-      // 第 6 輪審查 BI：關機存下的 summary 待辦重啟後要排 flush，
+      // 關機存下的 summary 待辦重啟後要排 flush，
       // 否則要等之後別人的追蹤變動才會一起刷新，summary 一直是舊的。
       if (pendingSummaryRefreshViewerIds.size > 0) {
         scheduleSummaryFlushTimer();
       }
     } catch (error) {
-      // NG：檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
+      // 檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
       if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
         logger.warn("SyncUserFollows", "Failed to load maintenance state", error);
       }
@@ -167,7 +167,7 @@ async function persistMaintenanceState(): Promise<void> {
     };
 
     if (isRedisEnabled()) {
-      // NN：Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
+      // Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
       const completedSnapshot = Array.from(
         completedSinceWriteSummaryViewerIds,
         ([id, completedAt]) => ({ id, completedAt })
@@ -214,7 +214,7 @@ async function persistMaintenanceState(): Promise<void> {
       completedSinceWriteSummaryViewerIds.clear();
     }
     await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
-    // 第 6 輪審查 NW：原子寫入（暫存檔 + rename）。直接 writeFile 時程序
+    // 原子寫入（暫存檔 + rename）。直接 writeFile 時程序
     // 在寫入中途被 kill（部署強制退出/OOM）會留下半截 JSON，下次啟動
     // 解析失敗、整份待刷新狀態遺失（無 Redis 時檔案是唯一持久化來源）。
     const tmpPath = `${FOLLOW_SYNC_MAINTENANCE_STATE_PATH}.tmp-${process.pid}`;
@@ -231,13 +231,13 @@ async function persistMaintenanceState(): Promise<void> {
   }
 }
 
-// 第 6 輪審查 CT：flush in-flight 旗標，避免 timer 在上一輪尚未跑完時觸發第二輪重疊執行
+// flush in-flight 旗標，避免 timer 在上一輪尚未跑完時觸發第二輪重疊執行
 let isSummaryRefreshFlushing = false;
 
 async function flushPendingSummaryRefreshes(): Promise<void> {
   await ensureMaintenanceStateLoaded();
 
-  // 第 6 輪審查 CT：已有一輪在跑就直接返回；新加入的 pending 由進行中那輪結束時重排 timer。
+  // 已有一輪在跑就直接返回；新加入的 pending 由進行中那輪結束時重排 timer。
   if (isSummaryRefreshFlushing) {
     return;
   }
@@ -254,7 +254,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
     isSummaryRefreshFlushing = false;
   }
 
-  // 第 6 輪審查 CC：有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
+  // 有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
   // debounce 間隔同時當作重試退避。
   if (pendingSummaryRefreshViewerIds.size > 0) {
     scheduleSummaryFlushTimer();
@@ -280,12 +280,12 @@ async function runSummaryRefreshFlush(): Promise<void> {
             await refreshViewerChannelSummaryForViewer(viewerId);
             await cacheManager.invalidateTag(`viewer:${viewerId}`);
             summaryRefreshFailureCounts.delete(viewerId);
-            // QP：先 delete 再 set 更新插入序，上限淘汰不刪剛完成的項目
+            // 先 delete 再 set 更新插入序，上限淘汰不刪剛完成的項目
             completedSummaryViewerAt.delete(viewerId);
             completedSummaryViewerAt.set(viewerId, Date.now());
             completedSinceWriteSummaryViewerIds.delete(viewerId);
             completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
-            // QM：Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
+            // Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
             // 避免 Map 無限長且每次 persist 全量序列化
             while (completedSinceWriteSummaryViewerIds.size > 10000) {
               const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
@@ -294,16 +294,16 @@ async function runSummaryRefreshFlush(): Promise<void> {
             }
             adoptedSummaryViewerAddedAt.delete(viewerId);
             if (completedSummaryViewerAt.size > 10000) {
-              // NR：依插入順序從頭淘汰，避免每筆全掃
+              // 依插入順序從頭淘汰，避免每筆全掃
               for (const id of completedSummaryViewerAt.keys()) {
                 if (completedSummaryViewerAt.size <= 10000) break;
                 completedSummaryViewerAt.delete(id);
               }
             }
           } catch (error) {
-            // 第 6 輪審查 CC：失敗不再直接丟掉，放回 pending 等下一輪重試，
+            // 失敗不再直接丟掉，放回 pending 等下一輪重試，
             // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
-            // 第 6 輪審查 DP：viewerId 以 hashLogId 短 hash 記錄，不留明文。
+            // viewerId 以 hashLogId 短 hash 記錄，不留明文。
             const attempts = (summaryRefreshFailureCounts.get(viewerId) ?? 0) + 1;
             if (attempts < SUMMARY_REFRESH_MAX_ATTEMPTS) {
               summaryRefreshFailureCounts.set(viewerId, attempts);
@@ -317,7 +317,7 @@ async function runSummaryRefreshFlush(): Promise<void> {
               summaryRefreshFailureCounts.delete(viewerId);
               completedSummaryViewerAt.set(viewerId, Date.now());
               completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
-              // QM：Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
+              // Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
               // 避免 Map 無限長且每次 persist 全量序列化
               while (completedSinceWriteSummaryViewerIds.size > 10000) {
                 const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
@@ -369,7 +369,7 @@ function scheduleSummaryRefresh(viewerId: string): void {
 }
 
 /**
- * 第 6 輪審查 CK：讓其他 job（lifetime stats）把摘要刷新失敗的 viewer 交給
+ * 讓其他 job（lifetime stats）把摘要刷新失敗的 viewer 交給
  * 這裡的 pending 佇列重試（沿用 debounce、嘗試上限與關機持久化）。
  */
 export function queueViewerSummaryRefresh(viewerId: string): void {
@@ -394,7 +394,7 @@ async function flushLiveStatusRefresh(): Promise<void> {
     logger.warn("Jobs", "批次開台狀態更新失敗（不影響主流程）", error);
   } finally {
     isLiveStatusRefreshing = false;
-    // PW：刷新期間又有新變動（pending flag 被重新設起、timer 已提前返回）時
+    // 刷新期間又有新變動（pending flag 被重新設起、timer 已提前返回）時
     // 重排一次，不等每分鐘 cron 或重啟才接手
     if (liveStatusRefreshPendingFlag) {
       scheduleLiveStatusRefresh();
@@ -429,7 +429,7 @@ function scheduleLiveStatusRefresh(): void {
 
 /**
  * 關機路徑（stopAllJobs 呼叫）：只持久化待辦狀態，不執行刷新。
- * 第 6 輪審查 BG：舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WS）
+ * 舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WS）
  * 與 summary 刷新，和 shutdown 排水搶連線池且不受期限控管，每次部署
  * 都多打一輪並在半途被砍。待辦寫入 state，下次啟動由
  * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。
@@ -451,7 +451,7 @@ export async function flushPendingFollowSyncMaintenance(): Promise<void> {
   await persistMaintenanceState();
 }
 
-// 第 6 輪審查 CC：測試用，驗證摘要刷新失敗重試與關機時進行中 id 的持久化。
+// 測試用，驗證摘要刷新失敗重試與關機時進行中 id 的持久化。
 export const __followSyncMaintenanceTestables = {
   flushPendingSummaryRefreshes,
   pendingSummaryRefreshViewerIds,
@@ -495,7 +495,7 @@ export class SyncUserFollowsJob {
    */
   private scheduledTask: ScheduledTask | null = null;
 
-  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
     this.scheduledTask?.stop();
     this.scheduledTask?.destroy?.();
@@ -596,7 +596,7 @@ export class SyncUserFollowsJob {
                   followsRemoved: userResult.followsRemoved,
                 };
               } catch (error) {
-                // 第 6 輪審查 DP：twitchUserId 以 hashLogId 短 hash 記錄
+                // twitchUserId 以 hashLogId 短 hash 記錄
                 logger.error(
                   "Jobs",
                   `同步使用者追蹤名單失敗 (user=${hashLogId(user.twitchUserId)})`,
@@ -703,7 +703,7 @@ export class SyncUserFollowsJob {
           where: {
             ownerType: "streamer",
             streamerId: { not: null },
-            // 第 5 輪審查 AQ：失效 token 不要每小時拿去打 Twitch
+            // 失效 token 不要每小時拿去打 Twitch
             status: "active",
             scopes: { contains: "user:read:follows" },
             ...(streamerCursorId ? { id: { gt: streamerCursorId } } : {}),
@@ -858,7 +858,7 @@ export class SyncUserFollowsJob {
 
     // 使用 updateMany 批次更新（修復 N+1 問題）
     const orphanedIds = orphanedChannels.map((c: { id: string }) => c.id);
-    // 第 6 輪審查 DX：DS 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
+    // DS 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
     // stream-status job 掃到，isLive 會永遠停在 true。停用時一併重設直播快取欄位，
     // 並在同一 transaction 關閉仍開著的 session（只關本次真的被停用的頻道）。
     const updated = await this.withDbRetry(() =>
@@ -875,12 +875,12 @@ export class SyncUserFollowsJob {
             isLive: false,
             currentViewerCount: 0,
             currentStreamStartedAt: null,
-            // 第 6 輪審查 EC：停用時一併清空，日後重新啟用（含 upsert 衝突路徑）時視為首查
+            // 停用時一併清空，日後重新啟用（含 upsert 衝突路徑）時視為首查
             lastLiveCheckAt: null,
           },
         });
         if (result.count > 0) {
-          // 第 6 輪審查 EB：比照 BM（stream-session-avg），關閉時以 stream_metrics
+          // 關閉 session 時以 stream_metrics（stream-session-avg）
           // 真平均覆寫 EMA 近似值；沒有 metrics 時保留原 avgViewers。
           await tx.$executeRaw(Prisma.sql`
             UPDATE stream_sessions
@@ -912,7 +912,7 @@ export class SyncUserFollowsJob {
     logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
 
     if (updated.count > 0) {
-      // 第 6 輪審查 LT：停用改了 isLive 並關 session，失效追蹤列表與頻道快取
+      // 停用改了 isLive 並關 session，失效追蹤列表與頻道快取
       try {
         await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
         for (const orphaned of orphanedChannels) {
@@ -924,7 +924,7 @@ export class SyncUserFollowsJob {
       } catch (error) {
         logger.warn("Jobs", "停用頻道後快取失效失敗", error);
       }
-      // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消已停用頻道的訂閱，
+      // 停用後立即對帳 EventSub，取消已停用頻道的訂閱，
       // 不等 30 分鐘週期（期間的 online 事件也會被 isMonitored 條件擋下）。
       // fire-and-forget；未初始化時 reconcile 直接返回，失敗只記錄，不影響同步結果。
       void twurpleEventSubService.reconcileSubscriptions().catch((error: unknown) => {
@@ -962,7 +962,7 @@ export async function triggerFollowSyncForUser(
   accessToken: string
 ): Promise<void> {
   try {
-    // 第 6 輪審查 DP：info log 不帶 viewerId，只記事件
+    // info log 不帶 viewerId，只記事件
     logger.info("Jobs", "🔄 登入後同步使用者追蹤名單");
 
     const viewer = await retryDatabaseOperation(
@@ -975,7 +975,7 @@ export async function triggerFollowSyncForUser(
     );
 
     if (!viewer) {
-      // 第 6 輪審查 DP：viewerId 以 hashLogId 短 hash 記錄
+      // viewerId 以 hashLogId 短 hash 記錄
       logger.warn("Jobs", `找不到 Viewer: viewer=${hashLogId(viewerId)}`);
       return;
     }

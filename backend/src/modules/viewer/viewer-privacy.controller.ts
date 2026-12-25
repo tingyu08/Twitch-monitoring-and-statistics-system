@@ -36,9 +36,9 @@ const getViewerFromRequest = async (req: Request) => {
   return getViewerAuthSnapshotByTwitchUserId(twitchUserId);
 };
 
-// 第 6 輪審查 FG：清除訊息後清 viewer tag 快取，否則 msgstats/BFF 等
+// 清除訊息後清 viewer tag 快取，否則 msgstats/BFF 等
 // 衍生統計在 TTL 內仍回傳已刪除資料。資料已刪，清快取失敗只 warn 不回 500。
-// TN：tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
+// tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
 async function runConsentTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   try {
     return await prisma.$transaction(fn);
@@ -57,7 +57,7 @@ const invalidateViewerCache = async (viewerId: string): Promise<void> => {
 };
 
 /**
- * 第 6 輪審查 FH：清除訊息必須連衍生統計一起清，否則 lifetime
+ * 清除訊息必須連衍生統計一起清，否則 lifetime
  * totalMessages（upsert 預設不下降）、daily_stats messageCount、
  * summary messageCount 永久停在舊值，頻道詳情與追蹤列表仍顯示已刪訊息數。
  * 全部在同一 tx 集合式完成（每表一條以 viewerId 為索引的語句）：
@@ -77,7 +77,7 @@ const clearMessageData = async (
 ): Promise<{ messages: number; aggregations: number }> => {
   const scope = channelId ? { viewerId, channelId } : { viewerId };
 
-  // 第 6 輪審查 SE：預刪前先短 tx 鎖 viewer 寫清除標記。否則預刪已
+  // 預刪前先短 tx 鎖 viewer 寫清除標記。否則預刪已
   // commit、後段 tx 失敗（或多批刪除中途）時標記不存在，watch-time
   // 重算讀殘缺訊息且無標記不走 GREATEST，當日時數被永久覆寫偏低。
   await prisma.$transaction(
@@ -93,7 +93,7 @@ const clearMessageData = async (
     { maxWait: 6000, timeout: 15000 }
   );
 
-  // 第 6 輪審查 FK：訊息量最大（90 天），先在 tx 外分批刪，避免 FOR UPDATE
+  // 訊息量最大（90 天），先在 tx 外分批刪，避免 FOR UPDATE
   // 鎖住 viewer 列期間卡住全站聊天/心跳 flush（它們 FOR SHARE 等這把鎖）。
   // 預刪期間新 flush 的訊息由下方短 tx 的 deleteMany 收尾，序列化不變。
   let preDeleted = 0;
@@ -117,8 +117,8 @@ const clearMessageData = async (
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR UPDATE
       `);
 
-      // 第 6 輪審查 OA：寫清除標記擋緩衝舊訊息寫回（見 schema 說明）。
-      // clearedAt 用 clock_timestamp()（FOR UPDATE 之後的實際時刻，now()
+      // 寫清除標記擋緩衝舊訊息寫回（見 schema 說明）。
+      // clearedAt 用 clock_timestamp（FOR UPDATE 之後的實際時刻，now
       // 是 tx 開始時刻會漏掉等鎖期間的訊息）；順刪該 viewer 7 天前 marker。
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO viewer_message_clear_markers (id, "viewerId", "channelId", "clearedAt", "createdAt")
@@ -144,7 +144,7 @@ const clearMessageData = async (
           messagePercentile: 0,
         },
       });
-      // 第 6 輪審查 FK：只更新有訊息計數的 daily 列（FI 全列更新太重且
+      // 只更新有訊息計數的 daily 列（FI 全列更新太重且
       // updatedAt 有索引不能 HOT）；FI 的「純聊天日刪除後無列被更新」改由
       // 下方每配對碰最新一列推動 updatedAt，增量 job 一樣挑得到。
       await tx.viewerChannelDailyStat.updateMany({
@@ -171,8 +171,8 @@ const clearMessageData = async (
         data: { messageCount: 0 },
       });
 
-      // RM：既有匯出 ZIP 含已刪資料，一併失效（commit 後刪檔）
-      // RR：先鎖列，避免完成更新插在 findMany 與 updateMany 之間漏刪檔
+      // 既有匯出 ZIP 含已刪資料，一併失效（commit 後刪檔）
+      // 先鎖列，避免完成更新插在 findMany 與 updateMany 之間漏刪檔
       await tx.$queryRaw`SELECT id FROM "export_jobs" WHERE "viewerId" = ${viewerId} FOR UPDATE`;
       const exportJobs = await tx.exportJob.findMany({
         where: { viewerId, status: { in: ["completed", "processing"] } },
@@ -205,7 +205,7 @@ export class ViewerPrivacyController {
 
   constructor() {
     if (!ViewerPrivacyController.exportQueueInitialized) {
-      // 第 6 輪審查 BQ：把佇列的最後一次嘗試資訊傳下去，只有最後一次才標 failed。
+      // 把佇列的最後一次嘗試資訊傳下去，只有最後一次才標 failed。
       dataExportQueue.process(async ({ exportJobId }, { isFinalAttempt }) => {
         await dataExportService.processExportJob(exportJobId, { isFinalAttempt });
       });
@@ -257,7 +257,7 @@ export class ViewerPrivacyController {
 
       const settings: PrivacySettingsUpdate = req.body;
 
-      // 驗證輸入。第 3 輪審查 H1：欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
+      // 驗證輸入。1：欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
       // 來源，和 Zod schema 共用同一份；schema 已擋掉拼錯的欄位，這裡是第二
       // 道防線（viewer-privacy-full.test.ts 的 /無效的欄位/ 測試依賴它）。
       const validFields: readonly string[] = PRIVACY_COLLECT_FIELDS;
@@ -271,7 +271,7 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // TK：設定與稽核同 tx，避免已生效卻回500且無稽核
+      // 設定與稽核同 tx，避免已生效卻回500且無稽核
       const updatedConsent = await runConsentTx(async (tx) => {
         const consent = await privacyConsentService.updateConsent(viewer.id, settings, tx);
         await tx.privacyAuditLog.create({
@@ -286,7 +286,7 @@ export class ViewerPrivacyController {
         return consent;
       });
 
-      // 第 3 輪審查 H1：collectChatMessages 有變動時，讓 viewer lookup 快取
+      // collectChatMessages 有變動時，讓 viewer lookup 快取
       // 立刻失效（跟 updatePrivacySettings 的做法一樣；正確性由 flush 時的
       // 資格過濾保證，快取只清得到本 instance）。
       if ("collectChatMessages" in settings) {
@@ -317,7 +317,7 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // TK：同意記錄、viewer 時間與稽核同 tx
+      // 同意記錄、viewer 時間與稽核同 tx
       const consent = await runConsentTx(async (tx) => {
         const created = await privacyConsentService.createDefaultConsent(viewer.id, tx);
         await tx.viewer.update({
@@ -336,9 +336,9 @@ export class ViewerPrivacyController {
         return created;
       });
 
-      // 第 6 輪審查 BL：未同意者的 lookup sentinel 為 10 分鐘，同意後立刻失效
+      // 未同意者的 lookup sentinel 為 10 分鐘，同意後立刻失效
       viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
-      // 第 6 輪審查 HA：auth snapshot 的 consentedAt 也要失效
+      // auth snapshot 的 consentedAt 也要失效
       invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
 
       res.json({
@@ -501,7 +501,7 @@ export class ViewerPrivacyController {
 
       // 檢查檔案是否存在
       if (!fs.existsSync(job.downloadPath)) {
-        // PU：updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500
+        // updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500
         await prisma.exportJob.updateMany({
           where: { id: job.id, viewerId: viewer.id },
           data: {
@@ -516,7 +516,7 @@ export class ViewerPrivacyController {
 
       // 發送檔案下載
       const fileName = path.basename(job.downloadPath);
-      // PV：existsSync 後檔案被並行刪除時回一致的 {error} 格式，不走預設錯誤處理
+      // existsSync 後檔案被並行刪除時回一致的 {error} 格式，不走預設錯誤處理
       res.download(job.downloadPath, fileName, (err) => {
         if (err && !res.headersSent) {
           res.status(404).json({ error: "匯出檔案不存在，請重新匯出" });
@@ -659,9 +659,9 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // 第 1 輪審查 #8：暫停收集用獨立旗標，不再借用 isAnonymized
+      // 暫停收集用獨立旗標，不再借用 isAnonymized
       //（舊寫法會讓暫停的使用者被誤判為「已被匿名化」，刪除請求永遠卡住）。
-      // TU：設定與稽核同 tx（含 IP/UA，與隱私政策一致）
+      // 設定與稽核同 tx（含 IP/UA，與隱私政策一致）
       await prisma.$transaction(async (tx) => {
         await tx.viewer.update({
           where: { id: viewer.id },
@@ -730,12 +730,12 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // 第 6 輪審查 FH：含衍生統計歸零，同一 tx 完成
+      // 含衍生統計歸零，同一 tx 完成
       const deleted = await clearMessageData(viewer.id);
 
       await invalidateViewerCache(viewer.id);
 
-      // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer 識別資訊
+      // 刪除操作的 log 只記數量，不帶 viewer 識別資訊
       logger.info(
         "ViewerPrivacy",
         `已清除觀眾全部訊息資料: ${deleted.messages} 則訊息, ${deleted.aggregations} 筆聚合記錄`
@@ -774,12 +774,12 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // 第 6 輪審查 FH：含衍生統計歸零，同一 tx 完成
+      // 含衍生統計歸零，同一 tx 完成
       const deleted = await clearMessageData(viewer.id, channelId);
 
       await invalidateViewerCache(viewer.id);
 
-      // 第 6 輪審查 DN：刪除操作的 log 只記數量，不帶 viewer/channel 識別資訊
+      // 刪除操作的 log 只記數量，不帶 viewer/channel 識別資訊
       logger.info(
         "ViewerPrivacy",
         `已清除觀眾單一頻道訊息資料: ${deleted.messages} 則訊息, ${deleted.aggregations} 筆聚合記錄`

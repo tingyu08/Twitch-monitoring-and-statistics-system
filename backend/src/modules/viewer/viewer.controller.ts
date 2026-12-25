@@ -9,13 +9,13 @@ import { getChannelGameStatsAndViewerTrendsForRange } from "../streamer/streamer
 import { getViewerMessageStats } from "./viewer-message-stats.service";
 import { parseStatsDate } from "../../utils/iso-date";
 
-// Turso 雲端基準延遲約 800-1500ms，BFF 慢查詢門檻調高以減少誤報
+// BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
 const BFF_SLOW_QUERY_THRESHOLD_MS = Number(process.env.BFF_SLOW_QUERY_THRESHOLD_MS || 2000);
 
 export class ViewerController {
   private readonly BFF_TIMEOUT_MS = 10000;
   public consent = async (req: AuthRequest, res: Response) => {
-    // 第 4 輪審查 X：登入簽發的 JWT 一律 role "streamer" 並帶 viewerId，
+    // 登入簽發的 JWT 一律 role "streamer" 並帶 viewerId，
     // 要求 role === "viewer" 會讓 consent 永遠 403。比照 getChannelStats，
     // 只要求 viewerId（路由層 requireAuth(["viewer"]) 已放行 streamer super role）。
     if (!req.user || !req.user.viewerId) {
@@ -62,7 +62,7 @@ export class ViewerController {
     const endDateQuery = getSingleStringValue(req.query.endDate);
 
     if (startDateQuery || endDateQuery) {
-      // 第 6 輪審查 EX：只傳一邊比照 channel-detail 回 400，不再靜默退回
+      // 只傳一邊比照 channel-detail 回 400，不再靜默退回
       // days；格式與年份範圍一律用 parseStatsDate 驗證，負年份/超大年份
       // 等 JS 可解析但 PostgreSQL 不接受的值不再變 500。
       if (!startDateQuery || !endDateQuery) {
@@ -78,7 +78,7 @@ export class ViewerController {
       if (startDate > endDate) {
         return res.status(400).json({ error: "startDate must be before endDate" });
       }
-      // 第 3 輪審查 M1：自訂範圍沒有上限會讓 service 的逐日填補迴圈與
+      // 自訂範圍沒有上限會讓 service 的逐日填補迴圈與
       // 快取寫入爆炸（?startDate=0001-01-01&endDate=9999-12-31 約 365 萬筆）。
       // 先正規化到 UTC 午夜再算差距（service 也是這樣正規化，原始 Date
       // 直接比會在跨日時差一邊）；上限與 days 參數一致。
@@ -90,7 +90,7 @@ export class ViewerController {
         return res.status(400).json({ error: "Date range must not exceed 365 days" });
       }
     } else {
-      // QV：與 revenue QL 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
+      // 與 revenue QL 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
       const daysRaw = getStringWithDefault(req.query.days, "30");
       days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
       if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
@@ -100,7 +100,7 @@ export class ViewerController {
 
     try {
       const stats = await getChannelStats(req.user.viewerId, channelId, days, startDate, endDate);
-      // 第 6 輪審查 DR N1：頻道不存在回 404（service 已不快取），不再回 200 假零資料。
+      // 頻道不存在回 404（service 已不快取），不再回 200 假零資料。
       if (stats.channel === null) {
         return res.status(404).json({ error: "Channel not found" });
       }
@@ -149,7 +149,7 @@ export class ViewerController {
       return res.status(400).json({ error: "Channel ID is required" });
     }
 
-    // 解析查詢參數：第 6 輪審查 BE，自訂範圍必須傳 startDate/endDate，
+    // 解析查詢參數：，自訂範圍必須傳 startDate/endDate，
     // 只傳 days 會把過去範圍顯示成最近 N 天。
     const daysRaw = getStringWithDefault(req.query.days, "30");
     const days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
@@ -161,7 +161,7 @@ export class ViewerController {
       if (!startDateQuery || !endDateQuery) {
         return res.status(400).json({ error: "startDate and endDate are both required" });
       }
-      // 第 6 輪審查 EX：格式 + 年份範圍驗證（0000/9999 年送進 PostgreSQL
+      // 格式 + 年份範圍驗證（0000/9999 年送進 PostgreSQL
       // 會報錯，先前 BFF 會以 200 + 子結果全 null 掩蓋參數錯誤）。
       const parsedStart = parseStatsDate(startDateQuery);
       const parsedEnd = parseStatsDate(endDateQuery);
@@ -182,7 +182,7 @@ export class ViewerController {
 
     const viewerId = req.user.viewerId;
 
-    // 第 6 輪審查 EX：快取鍵用正規化日期，不用原始 query 字串，
+    // 快取鍵用正規化日期，不用原始 query 字串，
     // 免得日後放寬格式時出現 key 碎片化。
     const cacheKey =
       customStart && customEnd
@@ -259,7 +259,7 @@ export class ViewerController {
           }
 
           if (channelStatsResult.status === "rejected") {
-            // TK：主統計失敗回 503，不可用 200+null 覆寫前端好資料
+            // 主統計失敗回 503，不可用 200+null 覆寫前端好資料
             throw new Error("CHANNEL_STATS_UNAVAILABLE");
           }
           return {
@@ -271,9 +271,9 @@ export class ViewerController {
         },
         ttl,
         [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_BFF],
-        // 第 6 輪審查 BL：任一子查詢失敗時照樣回部分結果給前端（回應形狀不變），
+        // 任一子查詢失敗時照樣回部分結果給前端（回應形狀不變），
         // 但不寫快取，否則暫時性錯誤會被快取 TTL 長度。
-        // 第 6 輪審查 DR N1：channelStats 成功但頻道不存在時也不寫快取（下方回 404）。
+        // channelStats 成功但頻道不存在時也不寫快取（下方回 404）。
         {
           shouldCache: (value) =>
             !hasPartialFailure &&
@@ -282,7 +282,7 @@ export class ViewerController {
         }
       );
 
-      // 第 6 輪審查 DR N1：依結果判斷（合併到同一 fill 的等待者也適用），頻道不存在回 404。
+      // 依結果判斷（合併到同一 fill 的等待者也適用），頻道不存在回 404。
       if (result.channelStats?.channel === null) {
         return res.status(404).json({ error: "Channel not found" });
       }

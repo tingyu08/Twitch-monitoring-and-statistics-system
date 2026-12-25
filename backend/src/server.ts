@@ -100,7 +100,7 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
   }, JOB_START_RETRY_DELAY_MS);
 }
 
-// 第 6 輪審查 BQ：觸發/強制退出/exit code 邏輯抽到 shutdown.ts（可測）。
+// 觸發/強制退出/exit code 邏輯抽到 shutdown.ts（可測）。
 // gracefulShutdown 帶 exitCode：SIGTERM/SIGINT 為 0、uncaughtException 為 1，
 // 以前崩潰後也 exit(0)，Docker restart policy 與監控都看不到異常。
 const shutdownTrigger = createGracefulShutdownTrigger({
@@ -108,7 +108,7 @@ const shutdownTrigger = createGracefulShutdownTrigger({
   // 給予 10 秒完成關閉（流程本身也以 10 秒為期限，見 shutdown.ts）
   forceExitMs: 10000,
   exit: (code) => process.exit(code),
-  // 第 3 輪審查 H4：線性關閉流程抽到 shutdown.ts（可單元測試）。
+  // 線性關閉流程抽到 shutdown.ts（可單元測試）。
   // 順序：停定時任務 → 斷聊天 → 關 HTTP → 斷 WebSocket → 排乾訊息 →
   // 關 queues → 斷殘留連線 → 斷 DB。
   run: () =>
@@ -150,12 +150,12 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
   // 先讓 Express 伺服器完全啟動，再逐步載入背景服務
   scheduleStartupImmediate(async () => {
     try {
-      // 0. 預熱 Prisma/Turso 連線（在背景執行，不阻塞啟動）
+      // 0. 預熱 Prisma 連線（在背景執行，不阻塞啟動）
       // 減少重試次數和超時時間，避免阻塞太久
       const { warmupConnection } = await import("./db/prisma");
       const connectionReady = await warmupConnection(2, 8000);
       if (!connectionReady) {
-        // 第 3 輪審查 M8：以前這裡寫「將在首次請求時重試」，但沒有任何
+        // 以前這裡寫「將在首次請求時重試」，但沒有任何
         // 首次請求重試的路徑。實際的恢復路徑是 keep-alive（背景定時 ping）
         // 與 update-live-status 每輪自行重試預熱。
         logger.warn(
@@ -219,7 +219,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
         startJobsWithMemoryGuard();
       }
 
-      // 2. （第 6 輪審查 DJ N1：原「初始化 Token 管理系統」步驟已移除——它註冊的
+      // 2. （原「初始化 Token 管理系統」步驟已移除——它註冊的
       //    刷新失敗回調是死碼，卻會把 tokenManagement 標成啟動成功。刷新失敗改由
       //    chat / Helix 各自的 provider 處理。）
 
@@ -230,7 +230,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       scheduleStartupTimeout(async () => {
         try {
           logger.info("Server", "正在初始化 Twitch 服務...");
-          // MA：先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
+          // 先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
           await chatListenerManager.start();
           await unifiedTwitchService.initialize();
           logger.info("Server", "Twitch 服務初始化完成");
@@ -250,7 +250,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
         // 生產環境：進一步延遲（15 秒），開發環境：10 秒
         const eventsubDelay = process.env.NODE_ENV === "production" ? 15000 : 10000;
         const initEventSub = async (): Promise<void> => {
-          // 第 6 輪審查 KK：關機中不重試初始化
+          // 關機中不重試初始化
           if (shutdownTrigger.isShuttingDown()) return;
           try {
             await twurpleEventSubService.initialize(app, {
@@ -263,7 +263,7 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
           } catch (error) {
             logger.error("Server", "EventSub 初始化失敗，5 分鐘後背景重試", error);
             markStartupFailure("eventsub");
-            // 第 6 輪審查 KG：暫時性失敗不可讓 EventSub 整個 process 生命週期失效
+            // 暫時性失敗不可讓 EventSub 整個 process 生命週期失效
             scheduleStartupTimeout(() => void initEventSub(), 5 * 60 * 1000);
           }
         };

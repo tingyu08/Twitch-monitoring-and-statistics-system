@@ -110,7 +110,7 @@ function accumulateWatchTime(
       (endTime.getTime() - accumulator.currentStart.getTime()) / 1000
     );
 
-    // 第 6 輪審查 BM：訊息間隔 10~15 分鐘時，新段起點（msg-5min）會早於
+    // 訊息間隔 10~15 分鐘時，新段起點（msg-5min）會早於
     // 前一段終點，重疊部分被算兩次。新段起點取 max(clampStart, 前段終點)；
     // 前段終點已按前一場 session clamp，跨場時不會把下線空檔算進來。
     const clampedNextStart = clampStart(
@@ -175,7 +175,7 @@ function finalizeAccumulator(
  * @param options.allowOverwrite - 是否允許覆蓋現有資料（預設 false）
  *   - `false` (預設): 跳過重算
  *   - `true`: 從訊息重新計算並覆蓋當日資料
- * @returns 第 6 輪審查 BU：成功（含合法略過：不允許覆寫 / 當天無訊息 / viewer 不符資格）
+ * @returns 成功（含合法略過：不允許覆寫 / 當天無訊息 / viewer 不符資格）
  *   回 true；非暫時性 DB 錯誤回 false，暫時性錯誤往上拋（VB，呼叫端
  *   不消耗次數上限）。以前錯誤在這裡被吞掉回 void，呼叫端的 failed 計數永遠是 0。
  */
@@ -201,7 +201,7 @@ export async function updateViewerWatchTime(
     const dayEnd = new Date(dayStart);
     dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
-    // 第 6 輪審查 GB：讀取與計算搬進 tx、資格 FOR SHARE 之後（比照 FP）。
+    // 讀取與計算搬進 tx、資格 FOR SHARE 之後。
     // 鎖外先讀會讀到清除訊息前的舊訊息，清除 commit 後把舊 messageCount
     // 與推算秒數寫回 daily 列。
     let totalWatchSeconds = 0;
@@ -222,7 +222,7 @@ export async function updateViewerWatchTime(
       `);
         if (eligible.length === 0) return;
 
-        // UW：當日列已是 extension 實測時，下方 upsert 的
+        // 當日列已是 extension 實測時，下方 upsert 的
         // WHERE source <> 'extension' 保證不更新任何列，讀 session、
         // 全部訊息與計算都是白做（裝了 extension 的觀眾發言後每 60 秒
         // debounce 重算一次，訊息越多讀得越多）。先讀 prevDaily 提早
@@ -235,7 +235,7 @@ export async function updateViewerWatchTime(
         });
         if (prevDaily?.source === "extension") return;
 
-        // 第 1 輪審查 #10：取當天所有重疊的直播 session（不只第一場）。
+        // 取當天所有重疊的直播 session（不只第一場）。
         // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
         // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
         const streamSessions = await tx.streamSession.findMany({
@@ -255,7 +255,7 @@ export async function updateViewerWatchTime(
           },
         });
 
-        // 第 6 輪審查 UO：新場 session 由 stream-status 每 5 分鐘建立，
+        // 新場 session 由 stream-status 每 5 分鐘建立，
         // 但 channel.isLive/currentStreamStartedAt 由 EventSub 即時或
         // update-live-status 每分鐘先更新。session 尚未建立時留言會被
         // findSessionFor 歸到同日上一場、終點截到上一場 endedAt 算成
@@ -318,16 +318,16 @@ export async function updateViewerWatchTime(
         totalWatchSeconds = accumulator.totalSeconds;
 
         // 更新資料庫
-        // 第 2 輪審查 H2：訊息推算的 watchSeconds 是估算值，不能覆寫 extension
+        // 訊息推算的 watchSeconds 是估算值，不能覆寫 extension
         // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
         // 列再寫（read-then-write 會競爭；SX 起本 tx 已先 lockViewerWrites
         // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
         // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
-        // 第 2 輪審查 M6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
+        // 6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
         // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
         // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
         const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-        // SC：只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
+        // 只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
         const clearMarker = await tx.viewerMessageClearMarker.findFirst({
           where: {
             viewerId,
@@ -349,8 +349,8 @@ export async function updateViewerWatchTime(
           "updatedAt" = CURRENT_TIMESTAMP
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
-        // SX：訊息路徑下修 daily 時同步下修 lifetime 與摘要
-        // VE：prevDaily 為 extension 已在上方提早 return，不必再查 source
+        // 訊息路徑下修 daily 時同步下修 lifetime 與摘要
+        // prevDaily 為 extension 已在上方提早 return，不必再查 source
         if (!clearMarker && prevDaily && totalWatchSecondsRounded < prevDaily.watchSeconds) {
           for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
             const col = table.endsWith("lifetime_stats")
@@ -377,7 +377,7 @@ export async function updateViewerWatchTime(
     }
     return true;
   } catch (error) {
-    // VB：暫時性 DB 錯誤往上拋，讓呼叫端不消耗重算次數上限；
+    // 暫時性 DB 錯誤往上拋，讓呼叫端不消耗重算次數上限；
     // DB 中斷超過約 3-4 分鐘原本會把 target 丟棄、watchSeconds 永久偏低。
     if (isTransientDbError(error)) throw error;
     logger.error("WatchTime", "更新觀看時數失敗", error);
