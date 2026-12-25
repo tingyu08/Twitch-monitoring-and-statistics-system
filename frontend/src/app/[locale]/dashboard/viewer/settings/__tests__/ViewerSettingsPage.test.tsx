@@ -389,6 +389,7 @@ describe("ViewerSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
     expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
       credentials: "include",
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -863,6 +864,7 @@ describe("ViewerSettingsPage export polling resilience", () => {
     await user.click(download);
     expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-dq/download", {
       credentials: "include",
+      signal: expect.any(AbortSignal),
     });
   });
 

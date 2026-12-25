@@ -15,7 +15,7 @@ jest.mock("@/lib/api/privacy", () => ({
   getExportJobStatus: jest.fn(),
 }));
 
-describe("useExportJob download timeout (ABR)", () => {
+describe("useExportJob download timeout (ABR/ABV)", () => {
   const originalFetch = global.fetch;
 
   afterEach(() => {
@@ -26,7 +26,7 @@ describe("useExportJob download timeout (ABR)", () => {
   it("hung download times out, re-enables the button and can be retried", async () => {
     const controller = new AbortController();
     const timeoutSpy = jest.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
-      expect(ms).toBe(60_000);
+      expect(ms).toBe(180_000); // ABV：viewer 下載分級 180 秒
       return controller.signal;
     });
     // fetch 卡住不回，直到 signal abort 才 reject（比照瀏覽器行為）
@@ -65,7 +65,7 @@ describe("useExportJob download timeout (ABR)", () => {
     });
     expect(result.current.isDownloading).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+    expect(timeoutSpy).toHaveBeenCalledWith(180_000);
 
     // 逾時到期：下載結束、走既有 exportDownloadFailed 文案、按鈕恢復
     await act(async () => {

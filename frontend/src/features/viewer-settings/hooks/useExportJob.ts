@@ -14,11 +14,19 @@ const EXPORT_POLL_INTERVAL_MS = 2000;
 const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
 const EXPORT_POLL_MAX_DELAY_MS = 60_000;
+// ABV（ABR 殘餘）：viewer zip 下載逾時分級。zip 已由後端產生好、
+// 下載是純傳輸，內容為聚合統計（每日每頻道一列，無大小上限、
+// 逐年累積；極端量級壓縮後數 MB），慢速網路下 fetchWithRefresh
+// 預設 60 秒可能永遠下不完且無出路，個資匯出代價高，故下載路徑
+// 自帶 180 秒 client 兜底上限（代理可能更早切斷，走既有失敗文案）；
+// 一般 API 與收益匯出（檔案小、產生有 25 秒上限）維持 60 秒。
+const EXPORT_DOWNLOAD_TIMEOUT_MS = 180_000;
 
 const EXPORT_OUTCOME_MESSAGE_KEYS = {
   completed: "settings.dataManagement.exportCompleted",
   failed: "settings.dataManagement.exportFailed",
   stillProcessing: "settings.dataManagement.exportStillProcessing",
+  sessionExpired: "settings.dataManagement.exportSessionExpired",
 } as const;
 
 type ExportPollOutcome = keyof typeof EXPORT_OUTCOME_MESSAGE_KEYS | "aborted";
@@ -37,6 +45,12 @@ async function pollExportJob(
   // 顯示匯出失敗並清掉 jobId，但後端 job 其實還在跑。改成單次輪詢 try/catch：
   // 失敗略過該輪（429 依 retryAfterMs 延後下一輪），連續失敗達上限才顯示失敗，
   // 且保留 jobId；元件卸載後中止迴圈、不再 setState。
+  // ABV 例外：401 是 httpClient 已試過 refresh 仍救不回的確定性登入
+  // 失效（暫時性 refresh 失敗合成 503/429、DB 故障回 503/500，
+  // 都不會變 401），再輪詢只會繼續 401，立即停並顯示登入失效文案；
+  // 恢復路徑是重新登入後再按匯出，後端回既有 processing/completed
+  // job，無損失。403/404 維持重試：文案不誤導（重按匯出有效），
+  // 且代理短暫 403 時重試撐得過去。
   let consecutiveFailures = 0;
   let nextDelayMs = EXPORT_POLL_INTERVAL_MS;
   for (let attempt = 0; attempt < EXPORT_POLL_MAX_ATTEMPTS; attempt++) {
@@ -52,7 +66,9 @@ async function pollExportJob(
         status?: unknown;
         retryAfterMs?: unknown;
       };
-      if (status === 429) {
+      if (status === 401) {
+        return "sessionExpired";
+      } else if (status === 429) {
         // 後端明確要求等待：依 Retry-After 延後，不計入連續失敗
         if (typeof retryAfterMs === "number" && retryAfterMs > 0) {
           nextDelayMs = Math.min(
@@ -200,8 +216,11 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     let clearStatusOnFailure = false;
     setMessage(null); // 清掉舊失敗訊息
     try {
+      // ABV：signal 在 try 內建立（同步拋錯也走 catch/finally，
+      // downloadingRef 不會卡住）；自帶 signal 不用預設 60 秒。
       const res = await fetchWithRefresh(`/api/viewer/privacy/export/${jobId}/download`, {
         credentials: "include",
+        signal: AbortSignal.timeout(EXPORT_DOWNLOAD_TIMEOUT_MS),
       });
       if (!res.ok) {
         if (res.status === 401) {

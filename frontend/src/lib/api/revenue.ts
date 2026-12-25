@@ -23,7 +23,9 @@ import { isRecord, isRecordArray, optionalBoolean, optionalNumber } from "./resp
  */
 const REVENUE_QUERY_TIMEOUT_MS = 30_000;
 const REVENUE_SYNC_TIMEOUT_MS = 70_000;
-// ABR：匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）
+// ABR：匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）。
+// ABV 不隨 viewer zip 放寬到 180 秒：收益檔案小（PDF 天數/列數有
+// 上限、CSV 每天一列），超過 60 秒只可能是卡住，多等無益。
 const REVENUE_EXPORT_TIMEOUT_MS = 60_000;
 
 /** 收益 query key；同步成功後以 ["streamer", "revenue"] 前綴失效重抓。 */

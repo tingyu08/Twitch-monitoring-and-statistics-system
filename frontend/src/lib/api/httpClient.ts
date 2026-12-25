@@ -262,10 +262,12 @@ export function __resetSessionRefreshForTesting(): void {
 }
 
 /**
- * ABR（ABM 殘餘）：fetchWithRefresh 預設逾時。呼叫端多為 blob 下載
- * （viewer 匯出 zip、收益匯出），後端收益 PDF 資料查詢上限 25 秒
- * 再串流產生，60 秒涵蓋產生+傳輸（比照收益同步 70 秒量級）；
- * 無逾時時請求卡住會讓下載按鈕永遠停用（ABM 防連點後更明顯）。
+ * ABR（ABM 殘餘）：fetchWithRefresh 預設逾時。後端收益 PDF 資料
+ * 查詢上限 25 秒再串流產生，60 秒涵蓋產生+傳輸（比照收益同步
+ * 70 秒量級）；無逾時時請求卡住會讓下載按鈕永遠停用（ABM 防連點
+ * 後更明顯）。ABV 後三處正式呼叫端都自帶 signal（bootstrap 15 秒、
+ * 收益匯出 60 秒、viewer zip 下載 180 秒分級），預設保留作防呆，
+ * 不因下載分級放寬，避免一般 API 卡住更久。
  */
 export const FETCH_WITH_REFRESH_TIMEOUT_MS = 60_000;
 

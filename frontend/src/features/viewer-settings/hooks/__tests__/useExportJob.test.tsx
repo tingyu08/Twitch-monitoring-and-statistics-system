@@ -668,6 +668,7 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
 
       expect(download()).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
         credentials: "include",
+        signal: expect.any(AbortSignal),
       });
       expect(blob).not.toHaveBeenCalled();
       expect(result.current.exportStatus).toEqual(expectedStatus);
@@ -884,6 +885,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
     });
     expect(download()).toHaveBeenLastCalledWith("/api/viewer/privacy/export/job-1/download", {
       credentials: "include",
+      signal: expect.any(AbortSignal),
     });
     expect(result.current.isDownloading).toBe(false);
   });
@@ -1005,5 +1007,119 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
     await finish(retry);
     expect(create()).toHaveBeenCalledTimes(3);
     expect(result.current.exportStatus.jobId).toBe("job-3");
+  });
+});
+
+// ABV（ABR 殘餘）：輪詢 401 立即停+登入失效文案；403 維持重試鎖現狀。
+describe("useExportJob poll session expiry (ABV)", () => {
+  const create = () => createExportJob as jest.Mock;
+  const poll = () => getExportJobStatus as jest.Mock;
+  const SESSION_EXPIRED = {
+    type: "error",
+    text: "settings.dataManagement.exportSessionExpired",
+  };
+  const advance = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const start = (result: { current: ReturnType<typeof useExportJob> }) => {
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.handleExport();
+    });
+    return done;
+  };
+  const finish = (done: Promise<void>) =>
+    act(async () => {
+      await done;
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    create().mockResolvedValue({ jobId: "job-1", status: "processing" });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("stops polling on the first 401 with session-expired copy", async () => {
+    poll().mockRejectedValue({ status: 401 });
+    const { result, messages } = setup();
+    const done = start(result);
+    await advance(2000);
+    await finish(done);
+
+    expect(poll()).toHaveBeenCalledTimes(1);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: false,
+    });
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
+    await advance(20000);
+    expect(poll()).toHaveBeenCalledTimes(1);
+  });
+
+  it("401 after 4 consecutive failures wins over the generic failure", async () => {
+    poll()
+      .mockRejectedValueOnce({ status: 500 })
+      .mockRejectedValueOnce({ status: 500 })
+      .mockRejectedValueOnce({ status: 500 })
+      .mockRejectedValueOnce({ status: 500 })
+      .mockRejectedValue({ status: 401 });
+    const { result, messages } = setup();
+    const done = start(result);
+    await advance(10000);
+    await finish(done);
+
+    expect(poll()).toHaveBeenCalledTimes(5);
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
+  });
+
+  it("401 on the last poll wins over still-processing", async () => {
+    poll().mockImplementation(() =>
+      poll().mock.calls.length >= 30
+        ? Promise.reject({ status: 401 })
+        : Promise.resolve({ job: { status: "processing", downloadReady: false } })
+    );
+    const { result, messages } = setup();
+    const done = start(result);
+    await advance(2000 * 30);
+    await finish(done);
+
+    expect(poll()).toHaveBeenCalledTimes(30);
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
+  });
+
+  it("keeps retrying on 403 until the consecutive failure limit", async () => {
+    poll().mockRejectedValue({ status: 403 });
+    const { result, messages } = setup();
+    const done = start(result);
+    await advance(10000);
+    await finish(done);
+
+    expect(poll()).toHaveBeenCalledTimes(5);
+    expect(messages).toEqual([PROCESSING, FAILED]);
+  });
+
+  it("can re-export after a poll 401 and reach download-ready", async () => {
+    poll().mockRejectedValueOnce({ status: 401 });
+    const { result, messages } = setup();
+    const first = start(result);
+    await advance(2000);
+    await finish(first);
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
+
+    // 重新登入後再按匯出：後端回既有 completed job，直接可下載
+    create().mockResolvedValue({ jobId: "job-1", status: "completed" });
+    await finish(start(result));
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-1",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED, COMPLETED]);
   });
 });
