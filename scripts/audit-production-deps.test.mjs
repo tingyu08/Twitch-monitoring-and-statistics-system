@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   evaluateAudit,
+  findHeldBackOverrides,
   findOverrideViolations,
   validateAllowlist,
 } from "./audit-production-deps.mjs";
@@ -109,11 +110,205 @@ test("scoped 套件以路徑名稱比對，link 節點略過", () => {
   assert.equal(violations.length, 0);
 });
 
+test("tilde override 接受同 minor 的 patch 更新、拒絕跨 minor 與較舊版", () => {
+  const packages = (version) => ({ "node_modules/ws": { version } });
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("8.23.4")).violations.length, 0);
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("8.23.5")).violations.length, 0);
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("8.23.3")).violations.length, 1);
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("8.24.0")).violations.length, 1);
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("9.23.4")).violations.length, 1);
+  // 只比 patch 的錯誤實作會放行 8.22.9（patch 9 >= 4），必須擋下
+  assert.equal(findOverrideViolations({ ws: "~8.23.4" }, packages("8.22.9")).violations.length, 1);
+  assert.throws(() => findOverrideViolations({ ws: "~8.23" }, packages("8.23.4")), /未支援/);
+  assert.throws(
+    () => findOverrideViolations({ ws: "~8.23.4-beta.1" }, packages("8.23.4")),
+    /未支援/
+  );
+});
+
 test("未支援的 override 寫法直接 throw，不默默漏檢", () => {
   const packages = { "node_modules/foo": { version: "1.0.0" } };
-  assert.throws(() => findOverrideViolations({ foo: "~1.0.0" }, packages), /未支援/);
+  assert.throws(() => findOverrideViolations({ foo: ">=1.0.0" }, packages), /未支援/);
+  assert.throws(() => findOverrideViolations({ foo: "^1.0.0 || ^2.0.0" }, packages), /未支援/);
   assert.throws(() => findOverrideViolations({ foo: "^0.2.0" }, packages), /未支援/);
   assert.throws(() => findOverrideViolations({ foo: { bar: "1.0.0" } }, packages), /未支援/);
+});
+
+// 第 6 輪 ZB 守門檢查：override 收緊（tilde／精確版）後，上游升級要求方
+// 時舊 override 可能把相依壓在宣告下限以下，逐邊檢查要抓得到。
+test("守門：要求方宣告下限高於解析版本時抓出壓舊（engine.io／effect／vite 變異）", () => {
+  const cases = [
+    {
+      overrides: { "engine.io": "~6.6.13" },
+      packages: {
+        "backend/node_modules/socket.io": {
+          version: "4.8.4",
+          dependencies: { "engine.io": "~6.7.0" },
+        },
+        "node_modules/engine.io": { version: "6.6.13" },
+      },
+    },
+    {
+      overrides: { effect: "3.22.6" },
+      packages: {
+        "node_modules/@prisma/config": { version: "7.10.1", dependencies: { effect: "3.23.0" } },
+        "node_modules/effect": { version: "3.22.6" },
+      },
+    },
+    {
+      overrides: { vite: "^7.3.8" },
+      packages: {
+        extension: { version: "0.0.0", devDependencies: { vite: "^7.4.0" } },
+        "node_modules/vite": { version: "7.3.8" },
+      },
+    },
+  ];
+  for (const { overrides, packages } of cases) {
+    const { violations } = findHeldBackOverrides(overrides, packages);
+    assert.equal(violations.length, 1);
+  }
+});
+
+test("守門：版本高於或滿足宣告不報（抬地板本意、*、|| 放寬）", () => {
+  const packages = {
+    "backend/node_modules/socket.io": {
+      version: "4.8.4",
+      dependencies: { "engine.io": "~6.6.0" },
+    },
+    "node_modules/engine.io": { version: "6.6.13" },
+    "frontend/node_modules/next": { version: "16.5.3", dependencies: { postcss: "8.5.23" } },
+    "node_modules/postcss": { version: "8.5.35" },
+    "node_modules/@visx/event": { version: "4.0.1", dependencies: { "@types/react": "*" } },
+    "node_modules/@types/react": { version: "19.2.14" },
+    "node_modules/vitest": {
+      version: "4.1.12",
+      dependencies: { vite: "^5.0.0 || ^6.0.0" },
+    },
+    "node_modules/vite": { version: "7.3.8" },
+  };
+  const overrides = {
+    "engine.io": "~6.6.13",
+    postcss: "^8.5.35",
+    "@types/react": "19.2.14",
+    vite: "^7.3.8",
+  };
+  assert.deepEqual(findHeldBackOverrides(overrides, packages), { violations: [], warnings: [] });
+});
+
+test("守門：|| 分支空隙與同 major 壓舊都抓得到", () => {
+  const packages = (declared) => ({
+    "node_modules/vitest": { version: "4.1.12", dependencies: { vite: declared } },
+    "node_modules/vite": { version: "7.3.8" },
+  });
+  const overrides = { vite: "^7.3.8" };
+  assert.equal(
+    findHeldBackOverrides(overrides, packages("^6.0.0 || ^7.4.0 || ^8.0.0")).violations.length,
+    1
+  );
+  assert.equal(findHeldBackOverrides(overrides, packages("^6.0.0 || ^8.0.0")).violations.length, 1);
+  assert.equal(
+    findHeldBackOverrides(overrides, packages("^6.0.0 || ^7.0.0 || ^8.0.0")).violations.length,
+    0
+  );
+});
+
+test("守門：解析取最近的巢狀節點，不被 hoisted 節點遮住", () => {
+  const overrides = { ws: "~8.23.4" };
+  const requirer = {
+    "frontend/node_modules/foo": { version: "1.0.0", dependencies: { ws: "^8.24.0" } },
+  };
+  const nestedOld = {
+    ...requirer,
+    "frontend/node_modules/ws": { version: "8.23.4" },
+    "node_modules/ws": { version: "8.24.0" },
+  };
+  const { violations } = findHeldBackOverrides(overrides, nestedOld);
+  assert.deepEqual(
+    violations.map((v) => v.path),
+    ["frontend/node_modules/ws"]
+  );
+  const nestedNew = {
+    ...requirer,
+    "frontend/node_modules/ws": { version: "8.24.0" },
+    "node_modules/ws": { version: "8.23.4" },
+  };
+  assert.equal(findHeldBackOverrides(overrides, nestedNew).violations.length, 0);
+});
+
+test("守門：selector 只檢查該 major 的邊", () => {
+  const overrides = { "brace-expansion@2": "^2.1.8" };
+  const otherMajor = {
+    "backend/node_modules/minimatch": {
+      version: "10.2.4",
+      dependencies: { "brace-expansion": "^5.2.0" },
+    },
+    "backend/node_modules/brace-expansion": { version: "5.1.6" },
+  };
+  assert.equal(findHeldBackOverrides(overrides, otherMajor).violations.length, 0);
+  const sameMajor = {
+    "node_modules/glob/node_modules/minimatch": {
+      version: "9.0.9",
+      dependencies: { "brace-expansion": "^2.2.0" },
+    },
+    "node_modules/glob/node_modules/brace-expansion": { version: "2.1.8" },
+  };
+  assert.equal(findHeldBackOverrides(overrides, sameMajor).violations.length, 1);
+});
+
+test("守門：非 optional peer 納入、optional peer 略過", () => {
+  const overrides = { "@types/react": "19.2.14" };
+  const required = {
+    "frontend/node_modules/@types/react-dom": {
+      version: "19.2.3",
+      peerDependencies: { "@types/react": "^19.3.0" },
+    },
+    "node_modules/@types/react": { version: "19.2.14" },
+  };
+  assert.equal(findHeldBackOverrides(overrides, required).violations.length, 1);
+  const optional = {
+    "frontend/node_modules/@types/react-dom": {
+      version: "19.2.3",
+      peerDependencies: { "@types/react": "^19.3.0" },
+      peerDependenciesMeta: { "@types/react": { optional: true } },
+    },
+    "node_modules/@types/react": { version: "19.2.14" },
+  };
+  assert.equal(findHeldBackOverrides(overrides, optional).violations.length, 0);
+});
+
+test("守門：link 節點略過、解析不到只警告、未知宣告寫法 throw", () => {
+  const overrides = { foo: "1.0.0" };
+  const linked = {
+    "node_modules/bar": { version: "1.0.0", dependencies: { foo: "^2.0.0" } },
+    "node_modules/foo": { version: "1.0.0", link: true },
+  };
+  assert.deepEqual(findHeldBackOverrides(overrides, linked), { violations: [], warnings: [] });
+  const missing = {
+    "node_modules/bar": { version: "1.0.0", dependencies: { foo: "^2.0.0" } },
+  };
+  const missingResult = findHeldBackOverrides(overrides, missing);
+  assert.equal(missingResult.violations.length, 0);
+  assert.equal(missingResult.warnings.length, 1);
+  const unknown = {
+    "node_modules/bar": { version: "1.0.0", dependencies: { foo: ">=2.0.0" } },
+    "node_modules/foo": { version: "1.0.0" },
+  };
+  assert.throws(() => findHeldBackOverrides(overrides, unknown), /未支援/);
+});
+
+test("對照組：真實 lock 兩項 overrides 檢查皆 0 違規、0 警告", () => {
+  const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const lockfile = JSON.parse(
+    readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")
+  );
+  assert.deepEqual(findOverrideViolations(packageJson.overrides, lockfile.packages), {
+    violations: [],
+    warnings: [],
+  });
+  assert.deepEqual(findHeldBackOverrides(packageJson.overrides, lockfile.packages), {
+    violations: [],
+    warnings: [],
+  });
 });
 
 test("對照組：真實 lock 把 engine.io 改回 6.6.5 時剛好一筆違規", () => {
