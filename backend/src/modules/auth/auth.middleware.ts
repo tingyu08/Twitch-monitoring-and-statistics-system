@@ -7,6 +7,9 @@ import {
   type UserRole,
 } from "../../utils/jwt.utils";
 import { env } from "../../config/env";
+// ZY 殘餘：tokenVersion 刻意繞過 snapshot 快取直查 DB（見下方說明），
+// 1 處直查待後續批次評估抽 service；先以逐行 disable 標明。
+// eslint-disable-next-line no-restricted-imports
 import { prisma } from "../../db/prisma";
 import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";

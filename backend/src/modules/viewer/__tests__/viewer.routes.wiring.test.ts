@@ -147,8 +147,9 @@ describe("viewer.routes wiring", () => {
       jest.doMock("../../../utils/logger", () => ({
         logger: { error: jest.fn() },
       }));
-      // viewer.routes.ts:12 imports prisma (added for /listen-channels); without this mock the
-      // real db/prisma.ts loads and calls logger.info at module load (prisma.ts:31).
+      // listen-channels.service.ts (imported by viewer.routes for /listen-channels) imports
+      // prisma; without this mock the real db/prisma.ts loads and calls logger.info at
+      // module load (prisma.ts:31).
       jest.doMock("../../../db/prisma", () => ({
         prisma: { userFollow: { findMany: jest.fn() } },
       }));

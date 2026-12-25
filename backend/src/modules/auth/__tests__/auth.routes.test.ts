@@ -354,6 +354,160 @@ describe("auth.routes", () => {
     );
   });
 
+  // ZY：以下六案鎖 resolveStreamerProfile 搬入 me-profile.service 前的行為
+  it("getMeHandler DB avatarUrl 為 null 時回空字串、不退回 JWT 頭像（ZY）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        twitchUserId: "tw-1",
+        displayName: "JwtName",
+        avatarUrl: "https://jwt/avatar.png",
+        channelUrl: "https://www.twitch.tv/jwt_login",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
+    prismaMock.channel.findFirst.mockResolvedValue(null);
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: "DbName",
+        avatarUrl: "",
+        channelUrl: "https://www.twitch.tv/jwt_login",
+      })
+    );
+  });
+
+  it("getMeHandler 無 twitchUserId 時不查 channel、channelUrl 退回 JWT（ZY）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        displayName: "JwtName",
+        channelUrl: "https://www.twitch.tv/jwt_login",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
+    // mock 回非 null：守衛若被拿掉，undefined 條件消失會查到任意頻道，
+    // channelUrl 會變成 other_login 而非 JWT 值
+    prismaMock.channel.findFirst.mockResolvedValue({ channelName: "other_login" });
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(prismaMock.channel.findFirst).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ channelUrl: "https://www.twitch.tv/jwt_login" })
+    );
+  });
+
+  it("getMeHandler 查無 streamer 列但 channel 有值時顯示名退 JWT、channelUrl 用 DB（ZY）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-gone",
+        twitchUserId: "tw-9",
+        displayName: "JwtName",
+        avatarUrl: "https://jwt/avatar.png",
+        channelUrl: "https://www.twitch.tv/jwt_login",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.streamer.findUnique.mockResolvedValue(null);
+    prismaMock.channel.findFirst.mockResolvedValue({ channelName: "db_login" });
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: "JwtName",
+        avatarUrl: "https://jwt/avatar.png",
+        channelUrl: "https://www.twitch.tv/db_login",
+      })
+    );
+  });
+
+  it("getMeHandler streamer 查詢失敗回 500 且不查 snapshot/不預熱（ZY/XA）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-1",
+        twitchUserId: "tw-1",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.streamer.findUnique.mockRejectedValue(new Error("db down"));
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(loggerMock.error).toHaveBeenCalledWith("AuthAPI", "GET /me failed", expect.any(Error));
+    expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
+    expect(getFollowedChannelsMock).not.toHaveBeenCalled();
+  });
+
+  it("getMeHandler channel 查詢失敗回 500 且不查 snapshot/不預熱（ZY/XA）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-1",
+        twitchUserId: "tw-1",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
+    prismaMock.channel.findFirst.mockRejectedValue(new Error("db down"));
+
+    await routesModule.getMeHandler(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(loggerMock.error).toHaveBeenCalledWith("AuthAPI", "GET /me failed", expect.any(Error));
+    expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
+    expect(getFollowedChannelsMock).not.toHaveBeenCalled();
+  });
+
+  it("getMeHandler streamer 與 channel 查詢並行、snapshot 等 profile 完成（ZY）", async () => {
+    const req = {
+      user: {
+        role: "streamer",
+        streamerId: "streamer-1",
+        viewerId: "viewer-1",
+        twitchUserId: "tw-1",
+      },
+    } as any;
+    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    let resolveStreamer: (value: unknown) => void = () => undefined;
+    prismaMock.streamer.findUnique.mockReturnValue(
+      new Promise((resolve) => {
+        resolveStreamer = resolve;
+      })
+    );
+    prismaMock.channel.findFirst.mockResolvedValue({ channelName: "db_login" });
+    snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
+      consentedAt: null,
+      consentVersion: null,
+    });
+    getFollowedChannelsMock.mockResolvedValue([]);
+
+    const pending = routesModule.getMeHandler(req, res);
+    await Promise.resolve();
+    // streamer 查詢懸住時 channel 已被呼叫（並行），snapshot 尚未（XA 依序）
+    expect(prismaMock.channel.findFirst).toHaveBeenCalledTimes(1);
+    expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
+
+    resolveStreamer({ displayName: "DbName", avatarUrl: null });
+    await pending;
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ channelUrl: "https://www.twitch.tv/db_login" })
+    );
+  });
+
   it("getMeHandler logs warning when preheat fails", async () => {
     const req = {
       user: {
@@ -423,6 +577,9 @@ describe("auth.routes", () => {
 
     expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
     expect(getFollowedChannelsMock).not.toHaveBeenCalled();
+    // ZY：無 streamerId 時 profile 兩查詢都不呼叫
+    expect(prismaMock.streamer.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.channel.findFirst).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
         role: "viewer",

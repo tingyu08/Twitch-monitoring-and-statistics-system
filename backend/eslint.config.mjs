@@ -36,9 +36,9 @@ const logPiiSelectors = [
   },
 ];
 
-// 第 6 輪審查 ZT：modules 不得 import jobs 的 pattern 抽常數，
-// controller 專屬區塊（另禁 db/prisma）必須重列，否則 flat config
-// 同名規則整條取代會悄悄關掉 jobs 防線。
+// 第 6 輪審查 ZT：modules 不得 import jobs 的 pattern。ZY 的預設禁止
+// 區塊（另禁 db/prisma）因訊息涵蓋 routes/middlewares 而另寫一條，
+// 兩處 group 必須一致，否則 flat config 同名取代會悄悄關掉 jobs 防線。
 const modulesJobsImportPattern = {
   group: ["**/jobs/**"],
   message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
@@ -184,22 +184,32 @@ export default [
     },
   },
   {
-    // 第 6 輪審查 ZT：controller 只做 HTTP 層，不得直查 DB
-    // （stats controller 已全數移 service；viewer-privacy 尚有 7 處
-    // 直查，以逐行 disable 標明殘餘待後續批次）。同名規則整條取代，
-    // 必須重列 modulesJobsImportPattern。
-    files: ["src/modules/**/*.controller.ts"],
-    ignores: ["src/**/__tests__/**"],
+    // 第 6 輪審查 ZT/ZY：HTTP 層只做 HTTP、不得直查 DB。ZT 先鎖
+    // controller，ZY 擴為預設禁止：modules/routes/middlewares 內除
+    // *.service.ts / *.repository.ts 與測試外，一律禁 import db/prisma
+    // （新檔案型別如 *.helpers.ts 自動受管，不必逐一列名）。殘餘直查
+    // 以逐行 disable 標明：viewer-privacy.controller 7 處、
+    // health.routes 3 處（待 ZW 合併後抽 health.service）、
+    // auth.middleware 1 處（tokenVersion 刻意繞快取直查）。同名規則
+    // 整條取代，必須重列 jobs pattern；src/routes 與 middlewares
+    // 原本無此規則，本區塊一併新增 jobs 禁令（現況零違規）。
+    // 已知限制：擋不到動態 import()，靠 review。
+    files: ["src/modules/**/*.ts", "src/routes/**/*.ts", "src/middlewares/**/*.ts"],
+    ignores: ["src/**/__tests__/**", "src/**/*.service.ts", "src/**/*.repository.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
-            modulesJobsImportPattern,
+            {
+              group: ["**/jobs/**"],
+              message:
+                "ARC-2：modules/routes/middlewares 不得 import jobs，請把共用邏輯下移到 services/utils。",
+            },
             {
               group: ["**/db/prisma"],
               message:
-                "ZT：controller 不得直查 DB，請把查詢移入 service（頻道存在檢查用 services/channel-lookup.service）。",
+                "ZT/ZY：HTTP 層（controller/routes/middleware）不得直查 DB，請把查詢移入 service（頻道存在檢查用 services/channel-lookup.service）。",
             },
           ],
         },

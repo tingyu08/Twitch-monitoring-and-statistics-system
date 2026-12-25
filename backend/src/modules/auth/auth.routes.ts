@@ -4,7 +4,7 @@ import { AuthController, clearAuthCookies } from "./auth.controller";
 import { runLogoutTransaction } from "./logout.service";
 import { requireAuth, resolveLogoutUser, type AuthRequest } from "./auth.middleware";
 import type { Response } from "express";
-import { prisma } from "../../db/prisma";
+import { resolveMeProfile } from "./me-profile.service";
 import { getFollowedChannels } from "../viewer/viewer.service";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
@@ -45,43 +45,8 @@ apiRouter.post("/refresh", refreshLimiter, authController.refresh);
 apiRouter.post("/socket-token", requireAuth(), authController.getSocketToken);
 
 // Handler 函數（保留原有函數供測試使用）
-// XA：getMeHandler 拆分（complexity 豁免）。兩個 helper 依序 await，
-// 不可合併 Promise.all：streamer 查詢失敗時不可再查 snapshot/啟動預熱。
-async function resolveStreamerProfile(user: AuthRequest["user"]) {
-  let displayName = user?.displayName;
-  let avatarUrl = user?.avatarUrl;
-  let channelUrl = user?.channelUrl;
-
-  // US：displayName/avatarUrl/channelUrl 是登入時寫進 JWT 的快取副本，
-  // refresh 又把舊 claims 原樣重簽延 7 天，改名/換頭像後永不過期。
-  // 比照 consentedAt 以 DB 為準；查無 streamer 列才退回 JWT 值。
-  // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
-  // channelUrl 欄位本身也會是舊值）。
-  if (user?.streamerId) {
-    const [streamerRecord, ownChannel] = await Promise.all([
-      prisma.streamer.findUnique({
-        where: { id: user.streamerId },
-        select: { displayName: true, avatarUrl: true },
-      }),
-      user.twitchUserId
-        ? prisma.channel.findFirst({
-            where: { streamerId: user.streamerId, twitchChannelId: user.twitchUserId },
-            select: { channelName: true },
-          })
-        : Promise.resolve(null),
-    ]);
-    if (streamerRecord) {
-      displayName = streamerRecord.displayName;
-      avatarUrl = streamerRecord.avatarUrl ?? "";
-    }
-    if (ownChannel) {
-      channelUrl = `https://www.twitch.tv/${ownChannel.channelName}`;
-    }
-  }
-
-  return { displayName, avatarUrl, channelUrl };
-}
-
+// XA：profile（me-profile.service）與 consent 依序 await，不可合併
+// Promise.all：streamer 查詢失敗時不可再查 snapshot/啟動預熱。
 async function resolveViewerConsent(viewerId: string | undefined) {
   if (!viewerId) {
     return { consentedAt: null as string | null, consentVersion: null as number | null };
@@ -100,7 +65,7 @@ async function resolveViewerConsent(viewerId: string | undefined) {
 
 export async function getMeHandler(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { displayName, avatarUrl, channelUrl } = await resolveStreamerProfile(req.user);
+    const { displayName, avatarUrl, channelUrl } = await resolveMeProfile(req.user);
 
     // 第 4 輪審查 X：JWT 一律 role "streamer" 帶 viewerId，舊條件
     // role === "viewer" 永遠不成立，consentedAt/consentVersion 永遠回 JWT 裡的舊值。

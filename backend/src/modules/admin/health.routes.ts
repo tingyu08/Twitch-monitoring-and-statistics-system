@@ -8,6 +8,10 @@ import { Router, Request, Response } from "express";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { distributedCoordinator } from "../../services/distributed-coordinator";
 import { twurpleChatService } from "../../services/twitch-chat.service";
+// ZY 殘餘：health 尚有 3 處直查（runDbCheck 與 /detailed 的 SELECT 1、
+// getPendingMigrations(prisma)），待 ZW 逾時改版合併後抽 health.service
+// 再移除本 disable（屆時 unused disable 會讓 lint 轉紅提醒）。
+// eslint-disable-next-line no-restricted-imports
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";

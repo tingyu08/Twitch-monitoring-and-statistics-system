@@ -253,6 +253,121 @@ describe("viewer.routes /listen-channels", () => {
     });
   });
 
+  // ZY：以下五案鎖 eligible 查詢搬入 listen-channels.service 前的行為
+  it("normalizes both requested and DB channel names, dedupes and keeps request order (ZY)", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    // DB 端名稱未正規化（大小寫/#）且順序與請求相反
+    userFollowFindMany.mockResolvedValue([
+      { channel: { channelName: "Live-B", isLive: true } },
+      { channel: { channelName: "#LIVE-A", isLive: true } },
+    ]);
+    requestListen.mockResolvedValue(true);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({
+        channels: [
+          { channelName: "#Live-A", isLive: true },
+          { channelName: "live-a", isLive: true },
+          { channelName: "LIVE-B", isLive: true },
+          { channelName: "#", isLive: true },
+          { channelName: "Ghost", isLive: true },
+          { channelName: "#ghost", isLive: true },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      message: "正在監聽 2/2 個開台頻道（已略過 1 個未追蹤或未開台的頻道）",
+      listening: ["live-a", "live-b"],
+    });
+    expect(requestListen.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      "live-a",
+      "live-b",
+    ]);
+  });
+
+  it("tolerates follow rows with null channel as not eligible (ZY, defensive only)", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    // channel 為必填關聯，Prisma 不會回 null；此案只鎖防禦寫法不爆
+    userFollowFindMany.mockResolvedValue([
+      { channel: null },
+      { channel: { channelName: "live-a", isLive: true } },
+    ]);
+    requestListen.mockResolvedValue(true);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({
+        channels: [
+          { channelName: "live-a", isLive: true },
+          { channelName: "ghost", isLive: true },
+        ],
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.listening).toEqual(["live-a"]);
+  });
+
+  it("returns 500 without touching listener when follow lookup fails (ZY)", async () => {
+    const { app, requestListen, getChannels, userFollowFindMany, logError } = setupApp();
+
+    userFollowFindMany.mockRejectedValue(new Error("db down"));
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({ channels: [{ channelName: "live-a", isLive: true }] });
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
+    expect(logError).toHaveBeenCalledWith(
+      "ViewerAPI",
+      "Error setting listen channels:",
+      expect.any(Error)
+    );
+    expect(getChannels).not.toHaveBeenCalled();
+    expect(requestListen).not.toHaveBeenCalled();
+  });
+
+  it("empty channels still queries DB and reports 0/0 (ZY)", async () => {
+    const { app, requestListen, userFollowFindMany } = setupApp();
+
+    userFollowFindMany.mockResolvedValue([{ channel: { channelName: "live-a", isLive: true } }]);
+
+    const response = await request(app).post("/api/viewer/listen-channels").send({ channels: [] });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      message: "正在監聽 0/0 個開台頻道",
+      listening: [],
+    });
+    expect(userFollowFindMany).toHaveBeenCalledTimes(1);
+    expect(requestListen).not.toHaveBeenCalled();
+  });
+
+  it("reads already-listening channels only after the follow lookup resolves (ZY)", async () => {
+    const { app, requestListen, getChannels, userFollowFindMany } = setupApp();
+
+    // 查詢進行中 live-a 才變成已在監聽：handler 若提前讀 getChannels，
+    // 會誤判為新加入而帶 priority
+    userFollowFindMany.mockImplementation(async () => {
+      getChannels.mockReturnValue([{ channelName: "live-a" }]);
+      return [{ channel: { channelName: "live-a", isLive: true } }];
+    });
+    requestListen.mockResolvedValue(true);
+
+    const response = await request(app)
+      .post("/api/viewer/listen-channels")
+      .send({ channels: [{ channelName: "live-a", isLive: true }] });
+
+    expect(response.status).toBe(200);
+    expect(requestListen).toHaveBeenCalledWith("live-a", { isLive: true });
+  });
+
   it("returns 500 and logs when listener setup fails", async () => {
     const { app, requestListen, userFollowFindMany, logError } = setupApp();
 

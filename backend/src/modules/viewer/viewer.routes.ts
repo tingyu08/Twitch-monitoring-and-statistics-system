@@ -14,7 +14,10 @@ import { ViewerPrivacyController } from "./viewer-privacy.controller";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import { prisma } from "../../db/prisma";
+import {
+  getEligibleListenChannelNames,
+  normalizeListenChannelName,
+} from "./listen-channels.service";
 import { noCache } from "../../middlewares/cache-control.middleware";
 import { isValidChannelId } from "../../utils/channel-id";
 
@@ -250,11 +253,6 @@ viewerApiRoutes.delete(
 // 去重 key 並重送整份清單。90 秒涵蓋上限 80 個頻道的排隊時間。
 const LISTEN_CHANNELS_HIGH_PRIORITY_COUNT = 24;
 
-/** 頻道名稱正規化，須與 chat-listener-manager 一致（小寫、去 # 前綴）。 */
-function normalizeListenChannelName(channelName: string): string {
-  return channelName.toLowerCase().replace(/^#/, "");
-}
-
 // 設定監聽頻道（前端分頁換頁時調用）
 viewerApiRoutes.post(
   "/listen-channels",
@@ -275,9 +273,9 @@ viewerApiRoutes.post(
         return sendError(res, 400, "BAD_REQUEST", "channels array is required");
       }
 
-      // 客戶端 isLive 不可信，一律以 DB 為準。
-      // 只保留「使用者有追蹤且 DB 顯示開台中」的頻道，避免任意用戶讓 bot
-      // 加入任意頻道、擠掉其他人的監聽名額。
+      // 客戶端 isLive 不可信，一律以 DB 為準（eligible 判定在
+      // listen-channels.service）。requestedNames 先算、再查 DB、
+      // 最後才讀已在監聽清單，順序不可變（ZY 測試鎖定）。
       const requestedNames = Array.from(
         new Set(
           channels
@@ -285,15 +283,7 @@ viewerApiRoutes.post(
             .filter((name) => name.length > 0)
         )
       );
-      const follows = await prisma.userFollow.findMany({
-        where: { userId: viewerId, userType: "viewer" },
-        select: { channel: { select: { channelName: true, isLive: true } } },
-      });
-      const eligibleNames = new Set(
-        follows
-          .filter((follow) => follow.channel?.isLive)
-          .map((follow) => normalizeListenChannelName(follow.channel.channelName))
-      );
+      const eligibleNames = await getEligibleListenChannelNames(viewerId);
       const toListen = requestedNames.filter((name) => eligibleNames.has(name));
       const skippedNotEligible = requestedNames.length - toListen.length;
 
