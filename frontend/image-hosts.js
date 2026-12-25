@@ -2,7 +2,8 @@
 // next.config.mjs 與測試共用同一份，測試用 Next 真 matcher 對照實際
 // 圖片來源樣本（src/lib/__tests__/image-hosts.test.ts）。
 //
-// 盤點（next/image 共 9 檔 10 處，圖片欄位皆來自後端轉手的 Helix 資料）：
+// 盤點（next/image 使用檔與每處 src 欄位清單在 image-hosts.test.ts 逐處
+// 對照，圖片欄位皆來自後端轉手的 Helix 資料）：
 // - avatar（profile_image_url）：static-cdn.jtvnw.net/jtv_user_pictures/*
 //   與 user-default-pictures-uv/*（repo e2e/seed fixture）
 // - 遊戲 box art（box_art_url）：static-cdn.jtvnw.net/ttv-boxart/*

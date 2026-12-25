@@ -50,6 +50,20 @@ describe("buildCsp (UB)", () => {
     }
   });
 
+  // 第 6 輪審查 ABF：img-src 精確鎖定。外部圖片直連（<img>/backgroundImage/
+  // unoptimized）靠這條 CSP 在開發時就壞掉現形，image-hosts 偵測器才可
+  // 不重複擋那些路徑；有人把圖片 CDN 加進 img-src 必須先重新盤點。
+  it("ABF：img-src 無 GA 時恰為 self+data，有 GA 只多 Google 兩 host", () => {
+    expect(directives(buildCsp({})).get("img-src")).toEqual(["'self'", "data:"]);
+    expect(directives(buildCsp({ isDev: true })).get("img-src")).toEqual(["'self'", "data:"]);
+    expect(directives(buildCsp({ gaId: "G-TEST" })).get("img-src")).toEqual([
+      "'self'",
+      "data:",
+      "https://*.google-analytics.com",
+      "https://*.googletagmanager.com",
+    ]);
+  });
+
   it("有 GA ID 才放行 Google 網域", () => {
     const d = directives(buildCsp({ gaId: "G-TEST" }));
     expect(d.get("script-src")).toContain("https://www.googletagmanager.com");
