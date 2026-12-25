@@ -210,6 +210,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
     expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Timestamp is too far in the future",
+      code: "BAD_REQUEST",
     });
   });
 
@@ -221,7 +222,10 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
       new Date(Date.now() - 60_000).toISOString()
     );
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid duration" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Invalid duration",
+      code: "BAD_REQUEST",
+    });
   });
 
   it("returns 200 ignored paused for a paused viewer", async () => {
@@ -283,6 +287,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     expect(res3.status as jest.Mock).toHaveBeenCalledWith(503);
     expect(res3.json as jest.Mock).toHaveBeenCalledWith({
       error: "Heartbeat buffer is full, please retry later",
+      code: "SERVICE_UNAVAILABLE",
     });
     expect(mockLogger.error).toHaveBeenCalledWith(
       "EXTENSION",

@@ -90,6 +90,8 @@ describe("Viewer Routes", () => {
       }
       const limited = await call();
       expect(limited.status).toBe(429);
+      // WX：限流 body 統一帶 RATE_LIMITED code
+      expect(limited.body.code).toBe("RATE_LIMITED");
       expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
       expect(Number(limited.headers["retry-after"])).toBeLessThanOrEqual(60);
       expect(getFollowedChannels).toHaveBeenCalledTimes(20);
@@ -114,7 +116,7 @@ describe("Viewer Routes", () => {
       for (const id of [badId, longId]) {
         const res = await request(app)[method](path(id));
         expect(res.status).toBe(400);
-        expect(res.body).toEqual({ error: "Invalid channelId" });
+        expect(res.body).toEqual({ error: "Invalid channelId", code: "BAD_REQUEST" });
       }
       expect(getChannelStats).not.toHaveBeenCalled();
     });
@@ -125,7 +127,7 @@ describe("Viewer Routes", () => {
       const res = await request(app).get("/api/viewer/stats/123456789");
 
       expect(res.status).toBe(404);
-      expect(res.body).toEqual({ error: "Channel not found" });
+      expect(res.body).toEqual({ error: "Channel not found", code: "CHANNEL_NOT_FOUND" });
       expect(getChannelStats).toHaveBeenCalledWith(
         "viewer_test_1",
         "123456789",

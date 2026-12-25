@@ -10,9 +10,7 @@ jest.mock("../../../db/prisma", () => {
     row: Record<string, unknown>,
     args?: { select?: Record<string, boolean> }
   ) =>
-    args?.select
-      ? Object.fromEntries(Object.keys(args.select).map((key) => [key, row[key]]))
-      : row;
+    args?.select ? Object.fromEntries(Object.keys(args.select).map((key) => [key, row[key]])) : row;
   return {
     prisma: {
       viewerChannelVideo: {
@@ -282,7 +280,10 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicGameStatsHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
       expect(getChannelGameStats).not.toHaveBeenCalled();
       expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
         "channel:ghost:gamestats:30d",
@@ -585,7 +586,10 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicViewerTrendsHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Invalid range parameter." });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Invalid range parameter.",
+        code: "BAD_REQUEST",
+      });
       expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
     });
 
@@ -614,7 +618,10 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicViewerTrendsHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
       expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
       expect(streamerLogger.error).not.toHaveBeenCalled();
     });
@@ -858,7 +865,10 @@ describe("streamer-stats.controller", () => {
         const res = mockRes();
         await getPublicStreamHourlyHandler(req, res);
         expect(res.status).toHaveBeenCalledWith(404);
-        expect(res.json).toHaveBeenCalledWith({ error: "Session not found" });
+        expect(res.json).toHaveBeenCalledWith({
+          error: "Session not found",
+          code: "SESSION_NOT_FOUND",
+        });
       });
 
       it.each(["a b", "x".repeat(65), "s1;drop", "../s1"])(
@@ -944,7 +954,10 @@ describe("streamer-stats.controller", () => {
         const res = mockRes();
         await getPublicStreamHourlyHandler(req, res);
         expect(res.status).toHaveBeenCalledWith(404);
-        expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+        expect(res.json).toHaveBeenCalledWith({
+          error: "Channel not found",
+          code: "CHANNEL_NOT_FOUND",
+        });
         expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
       });
 

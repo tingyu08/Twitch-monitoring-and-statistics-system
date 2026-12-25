@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Request, Response, NextFunction } from "express";
 import {
   verifyAccessToken,
@@ -25,12 +26,12 @@ async function requireAuthHandler(
     const token = req.cookies.auth_token;
 
     if (!token) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
     }
 
     const decoded = verifyAccessToken(token);
     if (!decoded) {
-      return res.status(401).json({ error: "Invalid token" });
+      return sendError(res, 401, "AUTH_TOKEN_INVALID", "Invalid token");
     }
 
     // 驗證 tokenVersion（只對 Viewer 進行驗證）
@@ -41,7 +42,7 @@ async function requireAuthHandler(
       const currentVersion = await getViewerTokenVersion(decoded.viewerId);
 
       if (currentVersion === null || currentVersion !== decoded.tokenVersion) {
-        return res.status(401).json({ error: "Token expired" });
+        return sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token expired");
       }
     }
 
@@ -57,7 +58,7 @@ async function requireAuthHandler(
         (userRole === "streamer" && allowedRoles.includes("viewer"));
 
       if (!hasPermission) {
-        return res.status(403).json({ error: "Forbidden" });
+        return sendError(res, 403, "FORBIDDEN", "Forbidden");
       }
     }
 
@@ -67,7 +68,7 @@ async function requireAuthHandler(
     // 的是 DB/快取等基礎設施例外。舊版吞成 401 且無 log，前端 useWebSocket
     // 收到 socket-token 401 就永久停止重連。改記 log 並回 503（可重試）。
     logger.error("AuthMiddleware", "requireAuth failed with unexpected error", error);
-    return res.status(503).json({ error: "Authentication service unavailable" });
+    return sendError(res, 503, "SERVICE_UNAVAILABLE", "Authentication service unavailable");
   }
 }
 
@@ -173,11 +174,11 @@ export async function resolveLogoutUser(
       }
     }
 
-    return res.status(401).json({ error: "Unauthorized" });
+    return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
   } catch (error) {
     // 第 6 輪審查 BX：補 log，不再無聲回 500
     logger.error("AuthMiddleware", "resolveLogoutUser failed", error);
-    return res.status(500).json({ error: "Failed to resolve logout user" });
+    return sendError(res, 500, "INTERNAL_ERROR", "Failed to resolve logout user");
   }
 }
 
@@ -191,7 +192,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): R
   const allowlist = env.adminTwitchUserIds;
 
   if (!twitchUserId || allowlist.length === 0 || !allowlist.includes(twitchUserId)) {
-    return res.status(403).json({ error: "Forbidden" });
+    return sendError(res, 403, "FORBIDDEN", "Forbidden");
   }
 
   next();

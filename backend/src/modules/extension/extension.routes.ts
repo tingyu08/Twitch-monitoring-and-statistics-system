@@ -5,6 +5,7 @@
  * P0 Security: Added dedicated JWT authentication
  */
 
+import { rateLimitBody } from "../../utils/error-response";
 import { Router } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { postHeartbeatHandler, getExtensionTokenHandler } from "./extension.controller";
@@ -32,7 +33,7 @@ const extensionIpLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 1000,
   skip: (req) => req.path === "/auth-token",
-  message: { error: "Too many requests, please try again later." },
+  message: rateLimitBody("Too many requests, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   store: createRateLimitStore("rl:ext:ip:"),
@@ -45,7 +46,7 @@ const extensionTokenLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 30,
   keyGenerator: getApiRateLimitKey,
-  message: { error: "Too many requests, please try again later." },
+  message: rateLimitBody("Too many requests, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   store: createRateLimitStore("rl:ext:tok:"),
@@ -57,7 +58,7 @@ const extensionTokenLimiter = rateLimit({
 const heartbeatViewerLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 300,
-  message: { error: "Too many requests, please try again later." },
+  message: rateLimitBody("Too many requests, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) =>

@@ -118,7 +118,7 @@ describe("viewer.routes /listen-channels", () => {
     const response = await request(app).post("/api/viewer/listen-channels").send({});
 
     expect(response.status).toBe(400);
-    expect(response.body).toEqual({ error: "channels array is required" });
+    expect(response.body).toEqual({ error: "channels array is required", code: "BAD_REQUEST" });
     expect(requestListen).not.toHaveBeenCalled();
   });
 
@@ -130,7 +130,7 @@ describe("viewer.routes /listen-channels", () => {
       .send({ channels: [{ channelName: "live-a", isLive: true }] });
 
     expect(response.status).toBe(401);
-    expect(response.body).toEqual({ error: "Not authenticated" });
+    expect(response.body).toEqual({ error: "Not authenticated", code: "UNAUTHORIZED" });
     expect(requestListen).not.toHaveBeenCalled();
   });
 
@@ -264,7 +264,7 @@ describe("viewer.routes /listen-channels", () => {
       .send({ channels: [{ channelName: "live-a", isLive: true }] });
 
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: "Internal Server Error" });
+    expect(response.body).toEqual({ error: "Internal Server Error", code: "INTERNAL_ERROR" });
     expect(logError).toHaveBeenCalledWith(
       "ViewerAPI",
       "Error setting listen channels:",

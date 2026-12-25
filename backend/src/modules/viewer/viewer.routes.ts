@@ -1,3 +1,4 @@
+import { rateLimitBody, sendError } from "../../utils/error-response";
 import { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
@@ -31,7 +32,7 @@ const viewerApiRoutes = Router();
 // DB uuid 符合此 pattern，既有 uuid Zod schema（privacy/messages）照常在後面再驗。
 viewerApiRoutes.param("channelId", (_req, res, next, value: unknown) => {
   if (!isValidChannelId(value)) {
-    res.status(400).json({ error: "Invalid channelId" });
+    sendError(res, 400, "BAD_REQUEST", "Invalid channelId");
     return;
   }
   next();
@@ -73,7 +74,7 @@ viewerApiRoutes.get(
 export const viewerChannelsLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: process.env.NODE_ENV === "development" ? 200 : 20,
-  message: { error: "Too many requests, please try again later." },
+  message: rateLimitBody("Too many requests, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: getApiRateLimitKey,
@@ -116,7 +117,7 @@ viewerApiRoutes.get(
 // 這條不可逆路由只接受無尾斜線的精確路徑。
 const rejectTrailingSlash = (req: Request, res: Response, next: NextFunction) => {
   if (req.path.length > 1 && req.path.endsWith("/")) {
-    res.status(400).json({ error: "Invalid path: trailing slash" });
+    sendError(res, 400, "BAD_REQUEST", "Invalid path: trailing slash");
     return;
   }
   next();
@@ -259,7 +260,7 @@ viewerApiRoutes.post(
     try {
       const viewerId = req.user?.viewerId;
       if (!viewerId) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       }
 
       const { channels } = req.body as {
@@ -267,7 +268,7 @@ viewerApiRoutes.post(
       };
 
       if (!channels || !Array.isArray(channels)) {
-        return res.status(400).json({ error: "channels array is required" });
+        return sendError(res, 400, "BAD_REQUEST", "channels array is required");
       }
 
       // 客戶端 isLive 不可信，一律以 DB 為準。
@@ -341,7 +342,7 @@ viewerApiRoutes.post(
       });
     } catch (error) {
       logger.error("ViewerAPI", "Error setting listen channels:", error);
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   }
 );

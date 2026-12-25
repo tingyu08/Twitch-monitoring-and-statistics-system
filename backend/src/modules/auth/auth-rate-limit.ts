@@ -1,3 +1,4 @@
+import { rateLimitBody } from "../../utils/error-response";
 import { createHmac, timingSafeEqual } from "crypto";
 import { isIP } from "net";
 import type { Request } from "express";
@@ -47,7 +48,7 @@ export function getRefreshRateLimitKey(req: Request): string {
 export const refreshLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 100 : 30,
-  message: { error: "Too many refresh attempts, please try again later." },
+  message: rateLimitBody("Too many refresh attempts, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: getRefreshRateLimitKey,
@@ -60,7 +61,7 @@ export const refreshLimiter = rateLimit({
 export const logoutLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 100 : 30,
-  message: { error: "Too many logout attempts, please try again later." },
+  message: rateLimitBody("Too many logout attempts, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) =>
@@ -107,9 +108,7 @@ export const exchangeLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 1000 : 300,
   keyGenerator: getExchangeRateLimitKey,
-  message: {
-    error: "Too many authentication attempts, please try again later.",
-  },
+  message: rateLimitBody("Too many authentication attempts, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   store: createRateLimitStore("rl:auth:exchange:"),

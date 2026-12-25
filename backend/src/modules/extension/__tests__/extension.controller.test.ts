@@ -185,7 +185,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Not authenticated",
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("returns 401 if verifyAccessToken returns null", async () => {
@@ -197,7 +200,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid session" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Invalid session",
+      code: "AUTH_TOKEN_INVALID",
+    });
   });
 
   it("returns 401 if verifyAccessToken payload has no viewerId", async () => {
@@ -209,7 +215,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Invalid session" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Invalid session",
+      code: "AUTH_TOKEN_INVALID",
+    });
   });
 
   it("returns 401 if viewer not found", async () => {
@@ -222,7 +231,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Viewer not found" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Viewer not found",
+      code: "AUTH_USER_NOT_FOUND",
+    });
   });
 
   it("returns 401 if access token tokenVersion is stale", async () => {
@@ -235,7 +247,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Token has been invalidated",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(signExtensionToken).not.toHaveBeenCalled();
   });
 
@@ -249,7 +264,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Token has been invalidated",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(signExtensionToken).not.toHaveBeenCalled();
   });
 
@@ -281,7 +299,10 @@ describe("getExtensionTokenHandler", () => {
     await getExtensionTokenHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(500);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Internal Server Error" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Internal Server Error",
+      code: "INTERNAL_ERROR",
+    });
   });
 });
 
@@ -545,7 +566,10 @@ describe("postHeartbeatHandler", () => {
     await postHeartbeatHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Not authenticated",
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("returns 401 if extensionUser has no viewerId", async () => {
@@ -555,7 +579,10 @@ describe("postHeartbeatHandler", () => {
     await postHeartbeatHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(401);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Not authenticated" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Not authenticated",
+      code: "UNAUTHORIZED",
+    });
   });
 
   it("returns 400 if channelName is missing", async () => {
@@ -570,6 +597,7 @@ describe("postHeartbeatHandler", () => {
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
     expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
+      code: "BAD_REQUEST",
     });
   });
 
@@ -585,6 +613,7 @@ describe("postHeartbeatHandler", () => {
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
     expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
+      code: "BAD_REQUEST",
     });
   });
 
@@ -600,6 +629,7 @@ describe("postHeartbeatHandler", () => {
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
     expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Missing channelName, timestamp or duration",
+      code: "BAD_REQUEST",
     });
   });
 
@@ -635,6 +665,7 @@ describe("postHeartbeatHandler", () => {
     expect(res.status as jest.Mock).toHaveBeenCalledWith(400);
     expect(res.json as jest.Mock).toHaveBeenCalledWith({
       error: "Invalid timestamp format",
+      code: "BAD_REQUEST",
     });
   });
 
@@ -720,6 +751,9 @@ describe("postHeartbeatHandler", () => {
     await postHeartbeatHandler(req, res);
 
     expect(res.status as jest.Mock).toHaveBeenCalledWith(500);
-    expect(res.json as jest.Mock).toHaveBeenCalledWith({ error: "Internal Server Error" });
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({
+      error: "Internal Server Error",
+      code: "INTERNAL_ERROR",
+    });
   });
 });

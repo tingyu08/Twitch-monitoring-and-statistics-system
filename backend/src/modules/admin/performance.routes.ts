@@ -94,6 +94,7 @@ router.get("/stats", (_req: Request, res: Response) => {
         res.status(500).json({
           success: false,
           error: "Failed to retrieve queue statistics",
+          code: "INTERNAL_ERROR",
         });
       });
   } catch (error) {
@@ -101,6 +102,7 @@ router.get("/stats", (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to retrieve performance statistics",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -126,6 +128,7 @@ router.get("/slow", (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to retrieve slow requests",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -154,6 +157,7 @@ router.get("/queues", async (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to retrieve queue status",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -183,6 +187,7 @@ router.get("/queues/failed", async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to retrieve failed queue jobs",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -196,6 +201,7 @@ router.post("/reset", (_req: Request, res: Response) => {
     res.status(403).json({
       success: false,
       error: "Reset is not allowed in production environment",
+      code: "FORBIDDEN",
     });
     return;
   }
@@ -212,6 +218,7 @@ router.post("/reset", (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to reset performance metrics",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -252,6 +259,7 @@ router.get("/health", (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Health check failed",
+      code: "INTERNAL_ERROR",
     });
   }
 });

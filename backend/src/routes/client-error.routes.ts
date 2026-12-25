@@ -13,6 +13,7 @@
  * JSON parser 之前：自帶 limiter 與 16kb parser，不吃共用 API 額度，
  * 也不會先被 1mb 全域 parser 解析。413 / 壞 JSON 仍走全域 error handler。
  */
+import { rateLimitBody } from "../utils/error-response";
 import { Router, Request, Response } from "express";
 import express from "express";
 import rateLimit from "express-rate-limit";
@@ -32,7 +33,7 @@ const clientErrorRoutes = Router();
 const perKeyLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,
-  message: { error: "Too many error reports, please try again later." },
+  message: rateLimitBody("Too many error reports, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: getApiRateLimitKey,
@@ -42,7 +43,7 @@ const perKeyLimiter = rateLimit({
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60,
-  message: { error: "Too many error reports, please try again later." },
+  message: rateLimitBody("Too many error reports, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "client-error-global",

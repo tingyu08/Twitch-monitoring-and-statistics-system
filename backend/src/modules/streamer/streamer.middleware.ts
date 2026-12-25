@@ -4,6 +4,7 @@
  * 提供 Streamer 身份驗證中介層，避免重複的驗證邏輯
  */
 
+import { sendError } from "../../utils/error-response";
 import type { Response, NextFunction } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 
@@ -17,7 +18,7 @@ export const requireStreamer = (req: AuthRequest, res: Response, next: NextFunct
   const streamerId = req.user?.streamerId;
 
   if (!streamerId) {
-    res.status(403).json({ error: "Not a streamer" });
+    sendError(res, 403, "FORBIDDEN", "Not a streamer");
     return;
   }
 

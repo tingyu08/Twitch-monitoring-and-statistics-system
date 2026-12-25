@@ -148,7 +148,7 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to get revenue overview" })
+        expect.objectContaining({ error: "Failed to get revenue overview", code: "INTERNAL_ERROR" })
       );
     });
 
@@ -182,7 +182,7 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to get revenue overview" })
+        expect.objectContaining({ error: "Failed to get revenue overview", code: "INTERNAL_ERROR" })
       );
     });
 
@@ -274,7 +274,10 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to get subscription stats" })
+        expect.objectContaining({
+          error: "Failed to get subscription stats",
+          code: "INTERNAL_ERROR",
+        })
       );
     });
 
@@ -352,7 +355,7 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to get bits stats" })
+        expect.objectContaining({ error: "Failed to get bits stats", code: "INTERNAL_ERROR" })
       );
     });
   });
@@ -396,7 +399,7 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to get top supporters" })
+        expect.objectContaining({ error: "Failed to get top supporters", code: "INTERNAL_ERROR" })
       );
     });
   });
@@ -433,7 +436,10 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(504);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Sync timeout - try again later" })
+        expect.objectContaining({
+          error: "Sync timeout - try again later",
+          code: "GATEWAY_TIMEOUT",
+        })
       );
     });
 
@@ -564,7 +570,7 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Permission denied" })
+        expect.objectContaining({ error: "Permission denied", code: "TWITCH_PERMISSION_DENIED" })
       );
     });
 
@@ -580,7 +586,11 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(507);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Subscription limit exceeded", details: "hard limit" })
+        expect.objectContaining({
+          error: "Subscription limit exceeded",
+          code: "SUBSCRIPTION_LIMIT_EXCEEDED",
+          details: "hard limit",
+        })
       );
     });
 
@@ -595,7 +605,11 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to sync subscriptions", details: "boom" })
+        expect.objectContaining({
+          error: "Failed to sync subscriptions",
+          code: "INTERNAL_ERROR",
+          details: "boom",
+        })
       );
       process.env.NODE_ENV = prevNodeEnv;
     });
@@ -611,7 +625,11 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Failed to sync subscriptions", details: undefined })
+        expect.objectContaining({
+          error: "Failed to sync subscriptions",
+          code: "INTERNAL_ERROR",
+          details: undefined,
+        })
       );
       process.env.NODE_ENV = prevNodeEnv;
     });
@@ -641,7 +659,10 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "Only CSV and PDF formats are supported" })
+        expect.objectContaining({
+          error: "Only CSV and PDF formats are supported",
+          code: "BAD_REQUEST",
+        })
       );
     });
 
@@ -653,7 +674,10 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: expect.stringContaining("PDF export is limited") })
+        expect.objectContaining({
+          error: expect.stringContaining("PDF export is limited"),
+          code: "BAD_REQUEST",
+        })
       );
     });
 
@@ -736,7 +760,7 @@ describe("RevenueController", () => {
       );
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "PDF generation failed" })
+        expect.objectContaining({ error: "PDF generation failed", code: "INTERNAL_ERROR" })
       );
     });
 
@@ -753,7 +777,11 @@ describe("RevenueController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "PDF generation failed", details: "pdf dev failed" })
+        expect.objectContaining({
+          error: "PDF generation failed",
+          code: "INTERNAL_ERROR",
+          details: "pdf dev failed",
+        })
       );
       process.env.NODE_ENV = prevNodeEnv;
     });
@@ -765,7 +793,10 @@ describe("RevenueController", () => {
       await revenueController.exportReport(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to export report" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to export report",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -920,7 +951,10 @@ describe("RevenueController", () => {
       await revenueController.exportReport(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to export report" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to export report",
+        code: "INTERNAL_ERROR",
+      });
       expect(res.write).not.toHaveBeenCalled();
     });
   });

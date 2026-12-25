@@ -1,3 +1,4 @@
+import { rateLimitBody } from "../../utils/error-response";
 import { Router, type Request } from "express";
 import rateLimit from "express-rate-limit";
 import { revenueController } from "./revenue.controller";
@@ -25,7 +26,7 @@ const syncLimiter = rateLimit({
   windowMs: RATE_LIMITS.SYNC.windowMs,
   max: RATE_LIMITS.SYNC.max,
   keyGenerator: getStreamerKey,
-  message: { error: "Too many sync requests, please wait 5 minutes" },
+  message: rateLimitBody("Too many sync requests, please wait 5 minutes"),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -35,7 +36,7 @@ const exportLimiter = rateLimit({
   windowMs: RATE_LIMITS.EXPORT.windowMs,
   max: RATE_LIMITS.EXPORT.max,
   keyGenerator: getStreamerKey,
-  message: { error: "Too many export requests, please wait 15 minutes" },
+  message: rateLimitBody("Too many export requests, please wait 15 minutes"),
   standardHeaders: true,
   legacyHeaders: false,
 });

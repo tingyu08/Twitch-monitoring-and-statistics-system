@@ -54,7 +54,7 @@ describe("auth.middleware", () => {
     mockReq.cookies = {};
     await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext);
     expect(statusMock).toHaveBeenCalledWith(401);
-    expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized" });
+    expect(jsonMock).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
   });
 
   it("should return 401 if token invalid", async () => {
@@ -84,7 +84,7 @@ describe("auth.middleware", () => {
     await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext, ["streamer"]);
 
     expect(statusMock).toHaveBeenCalledWith(403);
-    expect(jsonMock).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(jsonMock).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
   });
 
   it("should allow streamer if viewer role required", async () => {
@@ -109,7 +109,10 @@ describe("auth.middleware", () => {
     await requireAuth(mockReq as AuthRequest, mockRes as Response, mockNext);
 
     expect(statusMock).toHaveBeenCalledWith(503);
-    expect(jsonMock).toHaveBeenCalledWith({ error: "Authentication service unavailable" });
+    expect(jsonMock).toHaveBeenCalledWith({
+      error: "Authentication service unavailable",
+      code: "SERVICE_UNAVAILABLE",
+    });
     expect(logger.error).toHaveBeenCalledWith(
       "AuthMiddleware",
       "requireAuth failed with unexpected error",
@@ -243,7 +246,10 @@ describe("auth.middleware - tokenVersion checks", () => {
     await requireAuth(mockReq, mockRes, mockNext);
 
     expect(mockRes.status).toHaveBeenCalledWith(401);
-    expect(mockRes.json).toHaveBeenCalledWith({ error: "Token expired" });
+    expect(mockRes.json).toHaveBeenCalledWith({
+      error: "Token expired",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(mockNext).not.toHaveBeenCalled();
   });
 
@@ -259,7 +265,10 @@ describe("auth.middleware - tokenVersion checks", () => {
     await requireAuth(mockReq, mockRes, mockNext);
 
     expect(mockRes.status).toHaveBeenCalledWith(401);
-    expect(mockRes.json).toHaveBeenCalledWith({ error: "Token expired" });
+    expect(mockRes.json).toHaveBeenCalledWith({
+      error: "Token expired",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(mockNext).not.toHaveBeenCalled();
   });
 
@@ -314,7 +323,10 @@ describe("auth.middleware - tokenVersion checks", () => {
 
     expect(getViewerTokenVersion).toHaveBeenCalledWith("viewer-456");
     expect(mockRes.status).toHaveBeenCalledWith(401);
-    expect(mockRes.json).toHaveBeenCalledWith({ error: "Token expired" });
+    expect(mockRes.json).toHaveBeenCalledWith({
+      error: "Token expired",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(mockNext).not.toHaveBeenCalled();
   });
 });
@@ -365,7 +377,7 @@ describe("auth.middleware - requireAdmin", () => {
     requireAdmin(makeReq("999"), asResponse(mockRes), mockNext);
 
     expect(mockRes.status).toHaveBeenCalledWith(403);
-    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
     expect(mockNext).not.toHaveBeenCalled();
   });
 
@@ -375,7 +387,7 @@ describe("auth.middleware - requireAdmin", () => {
     requireAdmin(makeReq("111"), asResponse(mockRes), mockNext);
 
     expect(mockRes.status).toHaveBeenCalledWith(403);
-    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(mockRes.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
     expect(mockNext).not.toHaveBeenCalled();
   });
 

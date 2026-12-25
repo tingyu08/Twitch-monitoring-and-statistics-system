@@ -67,7 +67,7 @@ describe("ViewerLifetimeStatsController", () => {
       await controller.getLifetimeStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(401);
-      expect(res.json).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
       expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
@@ -81,7 +81,10 @@ describe("ViewerLifetimeStatsController", () => {
       await controller.getLifetimeStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "channelId is required" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "channelId is required",
+        code: "BAD_REQUEST",
+      });
       expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
@@ -96,7 +99,7 @@ describe("ViewerLifetimeStatsController", () => {
       await controller.getLifetimeStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
       expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
@@ -253,7 +256,10 @@ describe("ViewerLifetimeStatsController", () => {
         expect.any(Error)
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     // 第 6 輪審查 BS：不存在的 channelId 回 404，不記 error log
@@ -271,7 +277,10 @@ describe("ViewerLifetimeStatsController", () => {
       await controller.getLifetimeStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
       expect(mockedLogger.error).not.toHaveBeenCalled();
     });
   });

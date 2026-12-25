@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import { Router } from "express";
 import { requireAuth } from "../auth/auth.middleware";
 import { isValidChannelId } from "../../utils/channel-id";
@@ -81,7 +82,7 @@ if (process.env.NODE_ENV !== "production") {
 // 凡帶 :streamerId 的路由先驗證格式（與 WebSocket 房間共用同一 pattern）。
 router.param("streamerId", (req, res, next, value: unknown) => {
   if (!isValidChannelId(value)) {
-    res.status(400).json({ error: "Invalid channelId" });
+    sendError(res, 400, "BAD_REQUEST", "Invalid channelId");
     return;
   }
   next();

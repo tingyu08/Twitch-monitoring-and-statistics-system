@@ -70,7 +70,7 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(401);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
     it("should return 500 when service throws an error", async () => {
@@ -83,7 +83,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     it("should return 400 when channelId is missing", async () => {
@@ -94,7 +97,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "channelId is required" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "channelId is required",
+        code: "BAD_REQUEST",
+      });
     });
   });
 
@@ -129,7 +135,7 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(401);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
     it("should return 400 when channelId is missing", async () => {
@@ -143,7 +149,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Missing channelId or layout" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Missing channelId or layout",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("should return 400 when layout is missing", async () => {
@@ -157,7 +166,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Missing channelId or layout" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Missing channelId or layout",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("should return 500 when service throws an error", async () => {
@@ -173,7 +185,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     // 第 6 輪審查 BK N7
@@ -192,7 +207,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(404);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
     });
   });
 
@@ -219,7 +237,7 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(401);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized" });
+      expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
     it("should return 500 when service throws an error", async () => {
@@ -232,7 +250,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(500);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     it("should return 400 when channelId is missing", async () => {
@@ -243,7 +264,10 @@ describe("DashboardLayoutController", () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       const statusRes = (res.status as jest.Mock).mock.results[0].value;
-      expect(statusRes.json).toHaveBeenCalledWith({ error: "channelId is required" });
+      expect(statusRes.json).toHaveBeenCalledWith({
+        error: "channelId is required",
+        code: "BAD_REQUEST",
+      });
     });
   });
 });

@@ -116,12 +116,16 @@ describe("POST /api/client-error (VV ERR-1)", () => {
   // 連打到 429 為止，證明專屬 limiter 有生效。
   it("rate limits repeated reports with 429", async () => {
     let status = 0;
+    let body: { error?: string; code?: string } = {};
     for (let i = 0; i < 25 && status !== 429; i += 1) {
       const res = await request(app)
         .post("/api/client-error")
         .send({ boundary: "locale", message: `spam ${i}` });
       status = res.status;
+      body = res.body;
     }
     expect(status).toBe(429);
+    // WX：限流 body 統一帶 RATE_LIMITED code
+    expect(body.code).toBe("RATE_LIMITED");
   });
 });

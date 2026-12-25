@@ -1,5 +1,5 @@
 /**
- * 統一 API 錯誤回應格式（第 6 輪審查 VU / rescore ERR-3）。
+ * 統一 API 錯誤回應格式（第 6 輪審查 VU / rescore ERR-3，WX 完成遷移）。
  *
  * 格式：{ error, code, details? }
  * - error：人類可讀訊息。前端 httpClient.resolveErrorMessage 優先讀
@@ -8,10 +8,31 @@
  *   通用情況用 NOT_FOUND/FORBIDDEN/INTERNAL_ERROR 等，模組特有才加前綴）。
  * - details：選填的結構化補充（陣列或物件皆可），不要放敏感資訊。
  *
- * 遷移狀態：auth.controller、viewer-privacy.controller、
- * validate.middleware、app.ts 全域 handler 與 JSON 404 已遷移；
- * 其餘 controller 的 { error } 回應逐步改用 sendError 補 code，
- * 在遷移完成前 OpenAPI Error schema 的 code 標為選填。
+ * code 選用規則（WX）：
+ * - 有型別錯誤（AppError 子類）時送 error.code，不要另發明通用 code
+ *   蓋掉服務層已定義的（如 TEMPLATE_NOT_FOUND、CHANNEL_NOT_FOUND、
+ *   TWITCH_PERMISSION_DENIED、SUBSCRIPTION_LIMIT_EXCEEDED）。
+ * - 沒有型別錯誤時依 status 給通用 code（BAD_REQUEST/UNAUTHORIZED/
+ *   FORBIDDEN/NOT_FOUND/INTERNAL_ERROR/SERVICE_UNAVAILABLE/
+ *   GATEWAY_TIMEOUT）；具名資源 404 用 <RESOURCE>_NOT_FOUND 與未知
+ *   路徑的 NOT_FOUND 區分。
+ * - auth token 類沿用 auth.controller 既有命名：格式錯誤/過期
+ *   AUTH_TOKEN_INVALID、tokenVersion 失效 AUTH_TOKEN_INVALIDATED、
+ *   viewer 不存在 AUTH_USER_NOT_FOUND；extension 不另加前綴。
+ * - 限流一律 RATE_LIMITED（前端 useApiErrorMessage 對照表有專屬翻譯）。
+ * - 前端保留字 REQUEST_TIMEOUT/SESSION_REFRESH_UNAVAILABLE/
+ *   INVALID_RESPONSE 是 httpClient 合成的，後端不得另作他義。
+ *
+ * 遷移狀態：全後端 JSON 錯誤回應已統一帶 code。純 { error } 改走
+ * sendError；需額外欄位的形狀保留手寫只補 code——admin 的
+ * { success:false } envelope、health 探針 { status, degraded, ... }、
+ * revenue 的 suggestion/stack（dev）、app.ts dev 分支的 message/stack。
+ * 例外（非 JSON API 契約，不帶 code）：twurple-eventsub 純文字
+ * "Not OK"（Twitch webhook）、websocket gateway 的 engine.io 403 與
+ * connect_error（socket 協定）。monitoring.routes 的 403 為平行批次
+ * 檔案，待合併後補 code 並移除 eslint 例外。
+ * OpenAPI Error schema 的 code 目前仍標選填，改必填待 openapi.yaml
+ * 批次（WU）同步。
  */
 
 import type { Response } from "express";
@@ -34,4 +55,12 @@ export function sendError(
     body.details = details;
   }
   return res.status(status).json(body);
+}
+
+/**
+ * express-rate-limit 的 message body（WX）：13 處限流共用，
+ * 統一帶 RATE_LIMITED code 供前端對照表翻譯。
+ */
+export function rateLimitBody(message: string): ApiErrorBody {
+  return { error: message, code: "RATE_LIMITED" };
 }

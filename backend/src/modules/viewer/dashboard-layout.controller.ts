@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import { dashboardLayoutService } from "./dashboard-layout.service";
 import { logger } from "../../utils/logger";
@@ -11,15 +12,15 @@ export class DashboardLayoutController {
       const channelId = getSingleStringValue(req.params.channelId);
       const viewerId = req.user?.viewerId;
 
-      if (!viewerId) return res.status(401).json({ error: "Unauthorized" });
-      if (!channelId) return res.status(400).json({ error: "channelId is required" });
+      if (!viewerId) return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
+      if (!channelId) return sendError(res, 400, "BAD_REQUEST", "channelId is required");
 
       const layout = await dashboardLayoutService.getLayout(viewerId, channelId);
 
       res.json({ layout }); // Returns null or layout object
     } catch (error) {
       logger.error("DashboardLayout", "Error getting layout", error);
-      res.status(500).json({ error: "Internal server error" });
+      sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   };
 
@@ -34,22 +35,22 @@ export class DashboardLayoutController {
       const { channelId, layout } = req.body;
       const viewerId = req.user?.viewerId;
 
-      if (!viewerId) return res.status(401).json({ error: "Unauthorized" });
+      if (!viewerId) return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
       if (!channelId || !layout)
-        return res.status(400).json({ error: "Missing channelId or layout" });
+        return sendError(res, 400, "BAD_REQUEST", "Missing channelId or layout");
 
       await dashboardLayoutService.saveLayout(viewerId, channelId, layout);
       res.json({ success: true });
     } catch (error) {
       // 第 6 輪審查 BK N7：channel 不存在回 404、layout 格式錯誤回 400。
       if (error instanceof NotFoundError) {
-        return res.status(404).json({ error: "Channel not found" });
+        return sendError(res, 404, error.code, "Channel not found");
       }
       if (error instanceof BadRequestError) {
-        return res.status(400).json({ error: "Invalid layout format" });
+        return sendError(res, 400, error.code, "Invalid layout format");
       }
       logger.error("DashboardLayout", "Error saving layout", error);
-      res.status(500).json({ error: "Internal server error" });
+      sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   };
 
@@ -58,14 +59,14 @@ export class DashboardLayoutController {
       const channelId = getSingleStringValue(req.params.channelId);
       const viewerId = req.user?.viewerId;
 
-      if (!viewerId) return res.status(401).json({ error: "Unauthorized" });
-      if (!channelId) return res.status(400).json({ error: "channelId is required" });
+      if (!viewerId) return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
+      if (!channelId) return sendError(res, 400, "BAD_REQUEST", "channelId is required");
 
       await dashboardLayoutService.resetLayout(viewerId, channelId);
       res.json({ success: true, message: "Layout reset to default" });
     } catch (error) {
       logger.error("DashboardLayout", "Error resetting layout", error);
-      res.status(500).json({ error: "Internal server error" });
+      sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   };
 }

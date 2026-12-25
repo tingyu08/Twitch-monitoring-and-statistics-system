@@ -61,7 +61,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.getSettings(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
       expect(streamerSettingsService.getChannelInfo).not.toHaveBeenCalled();
     });
 
@@ -74,7 +77,10 @@ describe("StreamerSettingsController", () => {
 
       expect(streamerSettingsService.getChannelInfo).toHaveBeenCalledWith("streamer-1");
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Settings not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Settings not found",
+        code: "SETTINGS_NOT_FOUND",
+      });
     });
 
     it("returns settings on success", async () => {
@@ -116,7 +122,10 @@ describe("StreamerSettingsController", () => {
 
       expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "Get settings error:", error);
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -128,7 +137,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.updateSettings(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns success payload when update succeeds", async () => {
@@ -195,7 +207,10 @@ describe("StreamerSettingsController", () => {
         error
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -248,7 +263,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.listTemplates(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns templates on success", async () => {
@@ -273,7 +291,10 @@ describe("StreamerSettingsController", () => {
 
       expect(logger.error).toHaveBeenCalledWith("StreamerSettings", "List templates error:", error);
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal server error",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -285,7 +306,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.createTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns 201 with created template", async () => {
@@ -317,7 +341,10 @@ describe("StreamerSettingsController", () => {
         error
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to create template" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to create template",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     // 第 6 輪審查 DL N1：模板達上限回 400 + 穩定 code。
@@ -347,7 +374,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.updateTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Template ID is required" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Template ID is required",
+        code: "BAD_REQUEST",
+      });
     });
   });
 
@@ -359,7 +389,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.deleteTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Template ID is required" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Template ID is required",
+        code: "BAD_REQUEST",
+      });
     });
   });
 
@@ -371,7 +404,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.updateTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns updated template on success", async () => {
@@ -398,7 +434,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.updateTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Template not found or permission denied" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Template not found or permission denied",
+        code: "TEMPLATE_NOT_FOUND",
+      });
       expect(logger.error).not.toHaveBeenCalled();
     });
 
@@ -416,7 +455,10 @@ describe("StreamerSettingsController", () => {
         error
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to update template" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to update template",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -428,7 +470,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.deleteTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer or not authenticated" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Not a streamer or not authenticated",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns success payload on delete success", async () => {
@@ -452,7 +497,10 @@ describe("StreamerSettingsController", () => {
       await streamerSettingsController.deleteTemplate(req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Template not found or permission denied" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Template not found or permission denied",
+        code: "TEMPLATE_NOT_FOUND",
+      });
       expect(logger.error).not.toHaveBeenCalled();
     });
 
@@ -470,7 +518,10 @@ describe("StreamerSettingsController", () => {
         error
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Failed to delete template" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Failed to delete template",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 });

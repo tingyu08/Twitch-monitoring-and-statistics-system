@@ -11,7 +11,7 @@ import type { Express, NextFunction, Request, Response } from "express";
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth: jest.fn(() => (req: Request, res: Response, next: NextFunction) => {
     if (!req.headers["x-test-auth"]) {
-      res.status(401).json({ error: "Unauthorized" });
+      res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
       return;
     }
     (req as unknown as { user: unknown }).user = {
@@ -145,7 +145,7 @@ describe("streamer.routes public vs authenticated endpoints (Round 6 CG N4)", ()
   ])("rejects malformed channelId on %s", async (path) => {
     const res = await request(app).get(path);
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: "Invalid channelId" });
+    expect(res.body).toEqual({ error: "Invalid channelId", code: "BAD_REQUEST" });
   });
 
   it("accepts uuid and numeric Twitch ids as channelId", async () => {

@@ -29,7 +29,7 @@ import {
 import { getApiRateLimitKey } from "./modules/auth/auth-rate-limit";
 import { logger } from "./utils/logger";
 import { AppError } from "./utils/errors";
-import { sendError } from "./utils/error-response";
+import { rateLimitBody, sendError } from "./utils/error-response";
 
 // VU（ERR-3）：Twurple EventSub 在 server 啟動後 10–15 秒才把
 // /api/eventsub 路由掛上 app（server.ts 延遲初始化），排在建構時
@@ -55,7 +55,7 @@ const isDev = process.env.NODE_ENV === "development";
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 分鐘
   max: isDev ? 1000 : 100, // 開發環境放寬限制，正式環境較嚴格
-  message: { error: "Too many requests, please try again later." },
+  message: rateLimitBody("Too many requests, please try again later."),
   standardHeaders: true, // 啟用標準 RateLimit-* headers
   legacyHeaders: false, // 停用舊版 X-RateLimit-* headers
   skip: (req) => shouldSkipApiRateLimit(req.path),
@@ -69,9 +69,7 @@ const apiLimiter = rateLimit({
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 分鐘
   max: isDev ? 100 : 20, // 開發環境放寬限制，正式環境較嚴格
-  message: {
-    error: "Too many authentication attempts, please try again later.",
-  },
+  message: rateLimitBody("Too many authentication attempts, please try again later."),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => shouldSkipAuthRateLimit(req.path),

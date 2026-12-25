@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { AuthController, clearAuthCookies } from "./auth.controller";
@@ -137,7 +138,7 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
   } catch (error) {
     // 第 6 輪審查 BX：補 log，不再無聲回 500
     logger.error("AuthAPI", "GET /me failed", error);
-    res.status(500).json({ error: "Failed to load user profile" });
+    sendError(res, 500, "INTERNAL_ERROR", "Failed to load user profile");
   }
 }
 
@@ -215,7 +216,7 @@ export async function logoutHandler(req: AuthRequest, res: Response): Promise<vo
     });
   } catch (error) {
     logger.error("AuthAPI", "Logout transaction failed", error);
-    res.status(500).json({ error: "Logout failed" });
+    sendError(res, 500, "INTERNAL_ERROR", "Logout failed");
     return;
   }
 

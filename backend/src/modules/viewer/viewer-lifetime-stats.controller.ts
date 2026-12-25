@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import { viewerLifetimeStatsService } from "./viewer-lifetime-stats.service";
 import { LifetimeStatsChannelNotFoundError } from "./viewer-lifetime-stats.errors";
@@ -12,18 +13,18 @@ export class ViewerLifetimeStatsController {
       const viewerId = req.user?.viewerId;
 
       if (!viewerId) {
-        return res.status(401).json({ error: "Unauthorized" });
+        return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
       }
 
       // 第 6 輪審查 DY：與 message-stats 一致，路徑 :viewerId 必須等於登入者 viewerId，
       // 不符回 403（不再靜默忽略路徑參數）
       const pathViewerId = getSingleStringValue(req.params.viewerId);
       if (pathViewerId !== viewerId) {
-        return res.status(403).json({ error: "Forbidden" });
+        return sendError(res, 403, "FORBIDDEN", "Forbidden");
       }
 
       if (!channelId) {
-        return res.status(400).json({ error: "channelId is required" });
+        return sendError(res, 400, "BAD_REQUEST", "channelId is required");
       }
 
       const result = await viewerLifetimeStatsService.getStats(viewerId, channelId);
@@ -78,10 +79,10 @@ export class ViewerLifetimeStatsController {
     } catch (error) {
       // 第 6 輪審查 BS：不存在的 channelId 回 404 而非 500
       if (error instanceof LifetimeStatsChannelNotFoundError) {
-        return res.status(404).json({ error: "Channel not found" });
+        return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }
       logger.error("ViewerLifetimeStats", "Error getting lifetime stats", error);
-      res.status(500).json({ error: "Internal server error" });
+      sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   };
 }

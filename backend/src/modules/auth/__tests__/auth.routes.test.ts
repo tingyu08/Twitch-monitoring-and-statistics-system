@@ -390,7 +390,10 @@ describe("auth.routes", () => {
     await routesModule.getMeHandler(req, res);
 
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: "Failed to load user profile" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Failed to load user profile",
+      code: "INTERNAL_ERROR",
+    });
     // 第 6 輪審查 BX：catch 必須留 log
     expect(loggerMock.error).toHaveBeenCalledWith("AuthAPI", "GET /me failed", expect.any(Error));
   });
@@ -587,7 +590,7 @@ describe("auth.routes", () => {
     await routesModule.logoutHandler(req, res);
 
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: "Logout failed" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Logout failed", code: "INTERNAL_ERROR" });
     expect(clearAuthCookiesMock).not.toHaveBeenCalled();
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
   });

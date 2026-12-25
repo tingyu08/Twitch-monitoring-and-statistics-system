@@ -219,6 +219,7 @@ describe("health.routes", () => {
       jest.spyOn(Date, "now").mockRestore();
       expect(res.status).toBe(503);
       expect(res.body.error).toBe("Database connection failed");
+      expect(res.body.code).toBe("SERVICE_UNAVAILABLE");
     });
 
     it("returns timeout error when db check hangs", async () => {
@@ -252,7 +253,11 @@ describe("health.routes", () => {
       expect(res.status as jest.Mock).toHaveBeenCalledWith(503);
       // 第 2 輪審查 L1：不回傳 error.message，固定回 Database connection failed。
       expect(res.json as jest.Mock).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "unhealthy", error: "Database connection failed" })
+        expect.objectContaining({
+          status: "unhealthy",
+          error: "Database connection failed",
+          code: "SERVICE_UNAVAILABLE",
+        })
       );
     });
 

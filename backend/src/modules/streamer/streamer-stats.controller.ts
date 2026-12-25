@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Request, Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { prisma } from "../../db/prisma";
@@ -54,12 +55,12 @@ export async function getGameStatsHandler(req: AuthRequest, res: Response): Prom
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
       return;
     }
     const range = getStringWithDefault(req.query.range, "30d");
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter.");
       return;
     }
     // Cast strict type
@@ -67,7 +68,7 @@ export async function getGameStatsHandler(req: AuthRequest, res: Response): Prom
     res.json(stats);
   } catch (error) {
     streamerLogger.error("Get Game Stats Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -79,13 +80,13 @@ export async function getPublicGameStatsHandler(req: Request, res: Response): Pr
   try {
     const channelId = getSingleStringValue(req.params.streamerId);
     if (!channelId) {
-      res.status(400).json({ error: "channelId required" });
+      sendError(res, 400, "BAD_REQUEST", "channelId required");
       return;
     }
 
     const range = getStringWithDefault(req.query.range, "30d");
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter.");
       return;
     }
 
@@ -113,13 +114,13 @@ export async function getPublicGameStatsHandler(req: Request, res: Response): Pr
     );
 
     if (stats === null) {
-      res.status(404).json({ error: "Channel not found" });
+      sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       return;
     }
     res.json(stats);
   } catch (error) {
     streamerLogger.error("Get Public Game Stats Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -131,7 +132,7 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -140,7 +141,7 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
     res.json(result);
   } catch (error) {
     streamerLogger.error("Get Videos Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -152,7 +153,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -161,7 +162,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
     res.json(result);
   } catch (error) {
     streamerLogger.error("Get Clips Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -176,7 +177,7 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
   try {
     const channelId = getSingleStringValue(req.params.streamerId); // 參數名稱是 streamerId 但其實是 channelId
     if (!channelId) {
-      res.status(400).json({ error: "channelId required" });
+      sendError(res, 400, "BAD_REQUEST", "channelId required");
       return;
     }
 
@@ -204,7 +205,7 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
         select: { id: true },
       });
       if (!channel) {
-        res.status(404).json({ error: "Channel not found" });
+        sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
         return;
       }
     }
@@ -218,7 +219,7 @@ export async function getPublicVideosHandler(req: Request, res: Response): Promi
     });
   } catch (error) {
     streamerLogger.error("Get Public Videos Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -233,7 +234,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
   try {
     const channelId = getSingleStringValue(req.params.streamerId); // 參數名稱是 streamerId 但其實是 channelId
     if (!channelId) {
-      res.status(400).json({ error: "channelId required" });
+      sendError(res, 400, "BAD_REQUEST", "channelId required");
       return;
     }
 
@@ -261,7 +262,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
         select: { id: true },
       });
       if (!channel) {
-        res.status(404).json({ error: "Channel not found" });
+        sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
         return;
       }
     }
@@ -276,7 +277,7 @@ export async function getPublicClipsHandler(req: Request, res: Response): Promis
     });
   } catch (error) {
     streamerLogger.error("Get Public Clips Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -288,13 +289,13 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
   try {
     const channelId = getSingleStringValue(req.params.streamerId);
     if (!channelId) {
-      res.status(400).json({ error: "channelId required" });
+      sendError(res, 400, "BAD_REQUEST", "channelId required");
       return;
     }
 
     const range = getStringWithDefault(req.query.range, "30d");
     if (!isViewerTrendRange(range)) {
-      res.status(400).json({ error: "Invalid range parameter." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter.");
       return;
     }
     const days = VIEWER_TREND_RANGE_DAYS[range];
@@ -365,13 +366,13 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
     );
 
     if (data === null) {
-      res.status(404).json({ error: "Channel not found" });
+      sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       return;
     }
     res.json(data);
   } catch (error) {
     streamerLogger.error("Get Public Viewer Trends Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -478,7 +479,7 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     const date = getSingleStringValue(req.query.date);
 
     if (!channelId || (!sessionId && !date)) {
-      res.status(400).json({ error: "channelId and sessionId (or date) required" });
+      sendError(res, 400, "BAD_REQUEST", "channelId and sessionId (or date) required");
       return;
     }
 
@@ -525,14 +526,14 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
 
     if (sessionId) {
       if (!SESSION_ID_PATTERN.test(sessionId)) {
-        res.status(400).json({ error: "Invalid sessionId parameter." });
+        sendError(res, 400, "BAD_REQUEST", "Invalid sessionId parameter.");
         return;
       }
 
       const data = await getSessionHourly(sessionId);
 
       if (data === null) {
-        res.status(404).json({ error: "Session not found" });
+        sendError(res, 404, "SESSION_NOT_FOUND", "Session not found");
         return;
       }
       res.json(data);
@@ -546,13 +547,13 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
     } else if (isValidIsoTimestamp(dateValue)) {
       rangeStart = new Date(dateValue);
     } else {
-      res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid date parameter. Expected YYYY-MM-DD.");
       return;
     }
     // 格式合法但年份超出支援範圍（0000、9999）送進
     // PostgreSQL 會報錯變 500，比照 viewer 統計端點擋下。
     if (!isSupportedStatsYear(rangeStart)) {
-      res.status(400).json({ error: "Invalid date parameter. Expected YYYY-MM-DD." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid date parameter. Expected YYYY-MM-DD.");
       return;
     }
     const rangeEnd = new Date(rangeStart.getTime() + 24 * 60 * 60 * 1000);
@@ -587,12 +588,12 @@ export async function getPublicStreamHourlyHandler(req: Request, res: Response):
       select: { id: true },
     });
     if (!channel) {
-      res.status(404).json({ error: "Channel not found" });
+      sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       return;
     }
     res.json([]);
   } catch (error) {
     streamerLogger.error("Get Public Stream Hourly Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }

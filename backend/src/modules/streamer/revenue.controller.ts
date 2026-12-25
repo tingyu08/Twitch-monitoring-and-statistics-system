@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { revenueService } from "./revenue.service";
@@ -51,10 +52,7 @@ function parseIntParam(
 const QUERY_TIMEOUT_MS = 25000;
 
 function sendQueryTimeout(res: Response) {
-  return res.status(504).json({
-    error: "Revenue query timeout - please try again later",
-    code: "QUERY_TIMEOUT",
-  });
+  return sendError(res, 504, "QUERY_TIMEOUT", "Revenue query timeout - please try again later");
 }
 
 export class RevenueController {
@@ -81,7 +79,7 @@ export class RevenueController {
       }
 
       logger.error("RevenueController", "Get revenue overview error:", error);
-      return res.status(500).json({ error: "Failed to get revenue overview" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to get revenue overview");
     }
   }
 
@@ -99,7 +97,7 @@ export class RevenueController {
         QUERY_LIMITS.MAX_DAYS
       );
       if (days === null) {
-        return res.status(400).json({ error: "Invalid days parameter" });
+        return sendError(res, 400, "BAD_REQUEST", "Invalid days parameter");
       }
 
       const stats = await withTimeout(
@@ -118,7 +116,7 @@ export class RevenueController {
       }
 
       logger.error("RevenueController", "Get subscription stats error:", error);
-      return res.status(500).json({ error: "Failed to get subscription stats" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to get subscription stats");
     }
   }
 
@@ -136,7 +134,7 @@ export class RevenueController {
         QUERY_LIMITS.MAX_DAYS
       );
       if (days === null) {
-        return res.status(400).json({ error: "Invalid days parameter" });
+        return sendError(res, 400, "BAD_REQUEST", "Invalid days parameter");
       }
 
       const stats = await withTimeout(
@@ -155,7 +153,7 @@ export class RevenueController {
       }
 
       logger.error("RevenueController", "Get bits stats error:", error);
-      return res.status(500).json({ error: "Failed to get bits stats" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to get bits stats");
     }
   }
 
@@ -173,13 +171,13 @@ export class RevenueController {
         QUERY_LIMITS.MAX_LIMIT
       );
       if (limit === null) {
-        return res.status(400).json({ error: "Invalid limit parameter" });
+        return sendError(res, 400, "BAD_REQUEST", "Invalid limit parameter");
       }
       const supporters = await revenueService.getTopSupporters(streamerId, limit);
       return res.json(supporters);
     } catch (error) {
       logger.error("RevenueController", "Get top supporters error:", error);
-      return res.status(500).json({ error: "Failed to get top supporters" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to get top supporters");
     }
   }
 
@@ -227,42 +225,46 @@ export class RevenueController {
         } catch {
           // 取不到 streamerId 就跳過
         }
-        return res.status(504).json({
-          error: "Sync timeout - try again later",
-          details:
-            "The sync operation took too long. This may happen for channels with many subscribers.",
-        });
+        return sendError(
+          res,
+          504,
+          "GATEWAY_TIMEOUT",
+          "Sync timeout - try again later",
+          "The sync operation took too long. This may happen for channels with many subscribers."
+        );
       }
 
       if (err instanceof TwitchReauthRequiredError) {
         // Twitch 授權失效不是本站 session 失效，回 401 會讓
         // 前端 fetchWithRefresh 誤以為 app session 過期去刷新 / 登出；改回 403
         // 並帶穩定 code 讓前端辨識。
-        return res.status(403).json({
-          error: "Token expired - please re-login",
-          code: "TWITCH_REAUTH_REQUIRED",
-          details: "Your Twitch authorization has expired. Please log out and log in again.",
-        });
+        return sendError(
+          res,
+          403,
+          "TWITCH_REAUTH_REQUIRED",
+          "Token expired - please re-login",
+          "Your Twitch authorization has expired. Please log out and log in again."
+        );
       }
 
       if (err instanceof TwitchPermissionDeniedError) {
-        return res.status(403).json({
-          error: "Permission denied",
-          details:
-            "This feature requires Twitch Affiliate or Partner status to access subscription data.",
-        });
+        return sendError(
+          res,
+          403,
+          err.code,
+          "Permission denied",
+          "This feature requires Twitch Affiliate or Partner status to access subscription data."
+        );
       }
 
       if (err instanceof SubscriptionLimitExceededError) {
-        return res.status(507).json({
-          error: "Subscription limit exceeded",
-          details: err.details,
-        });
+        return sendError(res, 507, err.code, "Subscription limit exceeded", err.details);
       }
 
       // 開發環境提供詳細錯誤訊息以便除錯
       return res.status(500).json({
         error: "Failed to sync subscriptions",
+        code: "INTERNAL_ERROR",
         details: process.env.NODE_ENV === "development" ? err.message : undefined,
         stack: process.env.NODE_ENV === "development" ? err.stack : undefined,
       });
@@ -283,12 +285,12 @@ export class RevenueController {
         QUERY_LIMITS.MAX_DAYS
       );
       if (days === null) {
-        return res.status(400).json({ error: "Invalid days parameter" });
+        return sendError(res, 400, "BAD_REQUEST", "Invalid days parameter");
       }
       const format = (req.query.format as string) || "csv";
 
       if (format !== "csv" && format !== "pdf") {
-        return res.status(400).json({ error: "Only CSV and PDF formats are supported" });
+        return sendError(res, 400, "BAD_REQUEST", "Only CSV and PDF formats are supported");
       }
 
       // PDF 生成較消耗記憶體，匯出範圍已由 PDF_EXPORT 上限控制
@@ -296,6 +298,7 @@ export class RevenueController {
       if (format === "pdf" && days > PDF_EXPORT.MAX_DAYS) {
         return res.status(400).json({
           error: `PDF export is limited to ${PDF_EXPORT.MAX_DAYS} days maximum`,
+          code: "BAD_REQUEST",
           suggestion: "Please use CSV format for longer periods or reduce the date range",
         });
       }
@@ -326,6 +329,7 @@ export class RevenueController {
           // 降級策略：如果 PDF 生成失敗，建議使用 CSV
           return res.status(500).json({
             error: "PDF generation failed",
+            code: "INTERNAL_ERROR",
             suggestion: "Please try CSV format instead or reduce the date range",
             details:
               process.env.NODE_ENV === "development" ? (pdfError as Error).message : undefined,
@@ -334,7 +338,7 @@ export class RevenueController {
       }
     } catch (error) {
       logger.error("RevenueController", "Export report error:", error);
-      return res.status(500).json({ error: "Failed to export report" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to export report");
     }
   }
 

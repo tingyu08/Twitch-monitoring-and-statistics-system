@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
@@ -49,17 +50,17 @@ export class ViewerMessageStatsController {
 
     try {
       if (!viewerId || !channelId) {
-        return res.status(400).json({ error: "viewerId and channelId are required" });
+        return sendError(res, 400, "BAD_REQUEST", "viewerId and channelId are required");
       }
 
       // 不論 role，一律只能讀取自己的 viewerId（登入者的 role 皆為 "streamer"）
       if (!req.user?.viewerId || req.user.viewerId !== viewerId) {
-        return res.status(403).json({ error: "Forbidden" });
+        return sendError(res, 403, "FORBIDDEN", "Forbidden");
       }
 
       const dateRangeError = validateMessageStatsDateRange(startDateStr, endDateStr);
       if (dateRangeError) {
-        return res.status(400).json({ error: dateRangeError });
+        return sendError(res, 400, "BAD_REQUEST", dateRangeError);
       }
 
       // JS：頻道不存在回 404，不回 200 假零資料並寫快取
@@ -68,7 +69,7 @@ export class ViewerMessageStatsController {
         select: { id: true },
       });
       if (!channel) {
-        return res.status(404).json({ error: "Channel not found" });
+        return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }
 
       const result = await getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr);
@@ -79,7 +80,7 @@ export class ViewerMessageStatsController {
       return res.json(result);
     } catch (error) {
       logger.error("ViewerMessageStats", "Error getting stats", error);
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };
 }

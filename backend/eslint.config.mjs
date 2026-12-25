@@ -1,6 +1,65 @@
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 
+// 第 6 輪審查 DP/DT/DU/ES：info/warn/error log 不得帶使用者識別碼明文
+// （GDPR：刪帳清不到 log）。只記事件、降為 debug，或用 utils/log-hash 的
+// hashLogId() 包起來；displayName/userName/username、broadcasterId/
+// streamerId 與 *DisplayName 字尾一併禁止（redactCacheKeyForLog 內部已
+// HMAC，與 hashLogId 同樣豁免）。抽成常數：flat config 同名規則是整條
+// 取代，WX 的 monitoring 例外區塊必須重列這組，否則會悄悄關掉個資防線。
+const logPiiSelectors = [
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
+      ":matches(Identifier, PrivateIdentifier)" +
+      "[name=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
+      "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
+      ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
+    message:
+      "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
+      "displayName/userName/username/broadcasterId/streamerId，" +
+      "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+  },
+  {
+    // 第 6 輪審查 DU：字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
+    // 注意 batch[index] 這種「變數名不在名單內」的索引存取 lint 無法判斷，靠 review。
+    selector:
+      "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
+      "MemberExpression[computed=true] > Literal.property" +
+      "[value=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
+      "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
+      ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
+    message:
+      "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
+      "displayName/userName/username/broadcasterId/streamerId，" +
+      "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
+  },
+];
+
+// 第 6 輪審查 WX（ERR-3）：JSON 錯誤回應必須帶 code（{ error, code,
+// details? }，見 utils/error-response.ts）。純 { error } 請改 sendError，
+// 限流 message 請用 rateLimitBody；需額外欄位的形狀（admin success
+// envelope、health 探針）手寫時也要補 code。
+const errorCodeSelectors = [
+  {
+    selector:
+      "CallExpression[callee.property.name='json'] > ObjectExpression" +
+      ":has(> Property[key.name='error'])" +
+      ":not(:has(> Property[key.name='code']))",
+    message:
+      "第 6 輪審查 WX：錯誤回應 { error } 必須帶 code，請改用 sendError()，" +
+      "或在手寫形狀補 code 欄位（見 utils/error-response.ts）。",
+  },
+  {
+    selector:
+      "Property[key.name='message'] > ObjectExpression" +
+      ":has(> Property[key.name='error'])" +
+      ":not(:has(> Property[key.name='code']))",
+    message:
+      "第 6 輪審查 WX：限流 message { error } 必須帶 code，請改用 rateLimitBody()。",
+  },
+];
+
 export default [
   {
     files: ["**/*.ts"],
@@ -45,41 +104,7 @@ export default [
       // 且 lint 以 --max-warnings=0 鎖住（WT 起），新 warning 直接紅燈。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
-      // 第 6 輪審查 DP：info/warn/error log 不得帶使用者識別碼明文（GDPR：刪帳清不到 log）。
-      // 只記事件、降為 debug，或用 utils/log-hash 的 hashLogId() 包起來。
-      // 第 6 輪審查 DT：一併禁止 displayName/userName/username（一般登入使用者的顯示名稱）。
-      // 第 6 輪審查 EH：補 broadcasterId/streamerId（實況主也是使用者，原名單可用別名繞過）；
-      // redactCacheKeyForLog() 內部已 HMAC，與 hashLogId() 同樣豁免。
-      // 第 6 輪審查 ES：另比對 *DisplayName 字尾（broadcasterDisplayName 等 Twurple 欄位）。
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
-            ":matches(Identifier, PrivateIdentifier)" +
-            "[name=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
-            ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
-          message:
-            "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
-            "displayName/userName/username/broadcasterId/streamerId，" +
-            "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
-        },
-        {
-          // 第 6 輪審查 DU：字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
-          // 注意 batch[index] 這種「變數名不在名單內」的索引存取 lint 無法判斷，靠 review。
-          selector:
-            "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
-            "MemberExpression[computed=true] > Literal.property" +
-            "[value=/^(viewerId|userId|twitchUserId|viewerIds|userIds" +
-            "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
-            ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
-          message:
-            "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
-            "displayName/userName/username/broadcasterId/streamerId，" +
-            "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...logPiiSelectors, ...errorCodeSelectors],
     },
   },
   {
@@ -204,6 +229,14 @@ export default [
           ],
         },
       ],
+    },
+  },
+  {
+    // 第 6 輪審查 WX：monitoring.routes 為平行批次檔案，其 403 { error }
+    // 尚未補 code，先只套 DP 個資 selector；合併後補 code 並移除本區塊。
+    files: ["src/routes/monitoring.routes.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...logPiiSelectors],
     },
   },
   {

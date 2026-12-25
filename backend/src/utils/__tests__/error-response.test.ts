@@ -4,7 +4,7 @@
  */
 
 import type { Response } from "express";
-import { sendError } from "../error-response";
+import { rateLimitBody, sendError } from "../error-response";
 
 function mockRes() {
   const res = {
@@ -41,5 +41,14 @@ describe("sendError", () => {
     const res = mockRes();
     sendError(res, 401, "UNAUTHORIZED", "未授權");
     expect(res.json).toHaveBeenCalledWith({ error: "未授權", code: "UNAUTHORIZED" });
+  });
+});
+
+describe("rateLimitBody", () => {
+  it("統一帶 RATE_LIMITED code（WX，前端對照表專屬翻譯）", () => {
+    expect(rateLimitBody("Too many requests, please try again later.")).toEqual({
+      error: "Too many requests, please try again later.",
+      code: "RATE_LIMITED",
+    });
   });
 });

@@ -52,7 +52,10 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "viewerId and channelId are required" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "viewerId and channelId are required",
+      code: "BAD_REQUEST",
+    });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
@@ -73,7 +76,7 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
@@ -93,7 +96,7 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
@@ -126,7 +129,10 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Invalid date format. Use YYYY-MM-DD",
+      code: "BAD_REQUEST",
+    });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
@@ -167,7 +173,7 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error });
+    expect(res.json).toHaveBeenCalledWith({ error, code: "BAD_REQUEST" });
     expect(prisma.channel.findUnique).not.toHaveBeenCalled();
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
@@ -217,7 +223,7 @@ describe("ViewerMessageStatsController unit", () => {
       await controller.getMessageStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error });
+      expect(res.json).toHaveBeenCalledWith({ error, code: "BAD_REQUEST" });
       expect(prisma.channel.findUnique).not.toHaveBeenCalled();
       expect(getViewerMessageStats).not.toHaveBeenCalled();
     });
@@ -276,7 +282,7 @@ describe("ViewerMessageStatsController unit", () => {
       select: { id: true },
     });
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Channel not found", code: "CHANNEL_NOT_FOUND" });
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 

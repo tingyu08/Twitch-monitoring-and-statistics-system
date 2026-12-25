@@ -42,7 +42,7 @@ describe("Cache-Control Middleware", () => {
       const { req, res, next, headers } = makeReqResNext();
       mw(req, res, next);
       res.statusCode = 500;
-      res.json({ error: "boom" });
+      res.json({ error: "boom", code: "INTERNAL_ERROR" });
       expect(headers["Cache-Control"]).toBe("no-store");
     });
 

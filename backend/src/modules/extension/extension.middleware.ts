@@ -3,6 +3,7 @@
  * P0 Security: Use dedicated JWT instead of raw viewerId
  */
 
+import { sendError } from "../../utils/error-response";
 import { Request, Response, NextFunction } from "express";
 import { verifyExtensionToken, type ExtensionJWTPayload } from "../../utils/jwt.utils";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
@@ -30,20 +31,20 @@ export async function extensionAuthMiddleware(
     // Extract token from Authorization header
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      res.status(401).json({ error: "Missing authorization header" });
+      sendError(res, 401, "UNAUTHORIZED", "Missing authorization header");
       return;
     }
 
     const token = authHeader.substring(7); // Remove "Bearer " prefix
     if (!token) {
-      res.status(401).json({ error: "Invalid token format" });
+      sendError(res, 401, "AUTH_TOKEN_INVALID", "Invalid token format");
       return;
     }
 
     // Verify JWT token
     const payload: ExtensionJWTPayload | null = verifyExtensionToken(token);
     if (!payload) {
-      res.status(401).json({ error: "Invalid or expired extension token" });
+      sendError(res, 401, "AUTH_TOKEN_INVALID", "Invalid or expired extension token");
       return;
     }
 
@@ -51,13 +52,13 @@ export async function extensionAuthMiddleware(
     const viewer = await getViewerAuthSnapshotById(payload.viewerId);
 
     if (!viewer) {
-      res.status(401).json({ error: "Viewer not found" });
+      sendError(res, 401, "AUTH_USER_NOT_FOUND", "Viewer not found");
       return;
     }
 
     // P1 Fix: 驗證 tokenVersion，確保登出後舊 token 失效
     if (payload.tokenVersion !== viewer.tokenVersion) {
-      res.status(401).json({ error: "Token has been invalidated" });
+      sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
       return;
     }
 
@@ -71,6 +72,6 @@ export async function extensionAuthMiddleware(
   } catch (error) {
     // 第 6 輪審查 BX：補 log，不再無聲回 500
     logger.error("ExtensionAuth", "extensionAuthMiddleware failed", error);
-    res.status(500).json({ error: "Authentication error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Authentication error");
   }
 }

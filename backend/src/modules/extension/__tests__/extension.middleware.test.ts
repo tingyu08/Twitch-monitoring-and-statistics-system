@@ -49,7 +49,10 @@ describe("extension.middleware", () => {
     await extensionAuthMiddleware(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Missing authorization header" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Missing authorization header",
+      code: "UNAUTHORIZED",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -61,7 +64,10 @@ describe("extension.middleware", () => {
     await extensionAuthMiddleware(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Missing authorization header" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Missing authorization header",
+      code: "UNAUTHORIZED",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -73,7 +79,10 @@ describe("extension.middleware", () => {
     await extensionAuthMiddleware(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Invalid token format" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Invalid token format",
+      code: "AUTH_TOKEN_INVALID",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -88,7 +97,10 @@ describe("extension.middleware", () => {
 
     expect(verifyExtensionToken).toHaveBeenCalledWith("invalid-token");
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Invalid or expired extension token" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Invalid or expired extension token",
+      code: "AUTH_TOKEN_INVALID",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -107,7 +119,10 @@ describe("extension.middleware", () => {
 
     expect(getViewerAuthSnapshotById).toHaveBeenCalledWith("viewer-1");
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Viewer not found" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Viewer not found",
+      code: "AUTH_USER_NOT_FOUND",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -125,7 +140,10 @@ describe("extension.middleware", () => {
     await extensionAuthMiddleware(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({ error: "Token has been invalidated" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Token has been invalidated",
+      code: "AUTH_TOKEN_INVALIDATED",
+    });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -160,7 +178,10 @@ describe("extension.middleware", () => {
     await extensionAuthMiddleware(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: "Authentication error" });
+    expect(res.json).toHaveBeenCalledWith({
+      error: "Authentication error",
+      code: "INTERNAL_ERROR",
+    });
     expect(next).not.toHaveBeenCalled();
     // 第 6 輪審查 BX：catch 必須留 log
     expect(logger.error).toHaveBeenCalledWith(

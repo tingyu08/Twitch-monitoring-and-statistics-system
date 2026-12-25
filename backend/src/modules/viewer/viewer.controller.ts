@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import { readEnv } from "../../config/env-schema";
 import { recordConsent, getChannelStats, getFollowedChannels } from "./viewer.service";
@@ -62,7 +63,7 @@ export class ViewerController {
     // 要求 role === "viewer" 會讓 consent 永遠 403。比照 getChannelStats，
     // 只要求 viewerId（路由層 requireAuth(["viewer"]) 已放行 streamer super role）。
     if (!req.user || !req.user.viewerId) {
-      return res.status(403).json({ error: "Forbidden" });
+      return sendError(res, 403, "FORBIDDEN", "Forbidden");
     }
 
     const { consented, consentVersion } = (req.body ?? {}) as {
@@ -71,7 +72,7 @@ export class ViewerController {
     };
 
     if (!consented) {
-      return res.status(400).json({ error: "consent is required" });
+      return sendError(res, 400, "BAD_REQUEST", "consent is required");
     }
 
     const updated = await recordConsent(req.user.viewerId, consentVersion ?? 1);
@@ -87,13 +88,13 @@ export class ViewerController {
 
     // 只要有 viewerId 即可 (Auth Middleware 已經檢查過權限了)
     if (!req.user || !req.user.viewerId) {
-      return res.status(403).json({ error: "Forbidden: No viewer profile" });
+      return sendError(res, 403, "FORBIDDEN", "Forbidden: No viewer profile");
     }
 
     const channelId = getSingleStringValue(req.params.channelId);
 
     if (!channelId) {
-      return res.status(400).json({ error: "Channel ID is required" });
+      return sendError(res, 400, "BAD_REQUEST", "Channel ID is required");
     }
 
     // 解析時間參數：優先使用 startDate/endDate，否則使用 days
@@ -109,17 +110,17 @@ export class ViewerController {
       // days；格式與年份範圍一律用 parseStatsDate 驗證，負年份/超大年份
       // 等 JS 可解析但 PostgreSQL 不接受的值不再變 500。
       if (!startDateQuery || !endDateQuery) {
-        return res.status(400).json({ error: "startDate and endDate are both required" });
+        return sendError(res, 400, "BAD_REQUEST", "startDate and endDate are both required");
       }
       const parsedStart = parseStatsDate(startDateQuery);
       const parsedEnd = parseStatsDate(endDateQuery);
       if (!parsedStart || !parsedEnd) {
-        return res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD" });
+        return sendError(res, 400, "BAD_REQUEST", "Invalid date format. Use YYYY-MM-DD");
       }
       startDate = parsedStart;
       endDate = parsedEnd;
       if (startDate > endDate) {
-        return res.status(400).json({ error: "startDate must be before endDate" });
+        return sendError(res, 400, "BAD_REQUEST", "startDate must be before endDate");
       }
       // 自訂範圍沒有上限會讓 service 的逐日填補迴圈與
       // 快取寫入爆炸（?startDate=0001-01-01&endDate=9999-12-31 約 365 萬筆）。
@@ -130,14 +131,14 @@ export class ViewerController {
       const normalizedEnd = new Date(endDate);
       normalizedEnd.setUTCHours(0, 0, 0, 0);
       if ((normalizedEnd.getTime() - normalizedStart.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
-        return res.status(400).json({ error: "Date range must not exceed 365 days" });
+        return sendError(res, 400, "BAD_REQUEST", "Date range must not exceed 365 days");
       }
     } else {
       // 與 revenue QL 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
       const daysRaw = getStringWithDefault(req.query.days, "30");
       days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
       if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
-        return res.status(400).json({ error: "days must be between 1 and 365" });
+        return sendError(res, 400, "BAD_REQUEST", "days must be between 1 and 365");
       }
     }
 
@@ -145,7 +146,7 @@ export class ViewerController {
       const stats = await getChannelStats(req.user.viewerId, channelId, days, startDate, endDate);
       // 頻道不存在回 404（service 已不快取），不再回 200 假零資料。
       if (stats.channel === null) {
-        return res.status(404).json({ error: "Channel not found" });
+        return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }
 
       // 效能監控：僅記錄慢查詢 (> 200ms)
@@ -157,13 +158,13 @@ export class ViewerController {
       return res.json(stats);
     } catch (err) {
       logger.error("ViewerAPI", "取得觀眾統計失敗", err);
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };
 
   public getChannels = async (req: AuthRequest, res: Response) => {
     if (!req.user || !req.user.viewerId) {
-      return res.status(403).json({ error: "Forbidden" });
+      return sendError(res, 403, "FORBIDDEN", "Forbidden");
     }
 
     try {
@@ -172,7 +173,7 @@ export class ViewerController {
       return res.json(channels);
     } catch (err) {
       logger.error("ViewerAPI", "取得觀眾頻道列表失敗", err);
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };
 
@@ -184,17 +185,17 @@ export class ViewerController {
     const requestStart = Date.now();
 
     if (!req.user?.viewerId) {
-      return res.status(403).json({ error: "Forbidden: No viewer profile" });
+      return sendError(res, 403, "FORBIDDEN", "Forbidden: No viewer profile");
     }
 
     const channelId = getSingleStringValue(req.params.channelId);
     if (!channelId) {
-      return res.status(400).json({ error: "Channel ID is required" });
+      return sendError(res, 400, "BAD_REQUEST", "Channel ID is required");
     }
 
     const rangeParams = parseChannelDetailRangeParams(req);
     if (rangeParams.error !== null) {
-      return res.status(400).json({ error: rangeParams.error });
+      return sendError(res, 400, "BAD_REQUEST", rangeParams.error);
     }
     const { days, customStart, customEnd } = rangeParams;
 
@@ -302,7 +303,7 @@ export class ViewerController {
 
       // 依結果判斷（合併到同一 fill 的等待者也適用），頻道不存在回 404。
       if (result.channelStats?.channel === null) {
-        return res.status(404).json({ error: "Channel not found" });
+        return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }
 
       const duration = Date.now() - requestStart;
@@ -313,14 +314,14 @@ export class ViewerController {
       return res.json(result);
     } catch (err) {
       if (err instanceof Error && err.message === "CHANNEL_STATS_UNAVAILABLE") {
-        return res.status(503).json({ error: "Channel stats unavailable" });
+        return sendError(res, 503, "SERVICE_UNAVAILABLE", "Channel stats unavailable");
       }
       if (err instanceof Error && err.message === "BFF_TIMEOUT") {
         logger.error("BFF", `BFF 查詢逾時（${this.BFF_TIMEOUT_MS}ms）：頻道 ${channelId}`);
-        return res.status(504).json({ error: "Gateway Timeout" });
+        return sendError(res, 504, "GATEWAY_TIMEOUT", "Gateway Timeout");
       }
       logger.error("BFF", "取得頻道詳細聚合資料失敗", err);
-      return res.status(500).json({ error: "Internal Server Error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }
   };
 }

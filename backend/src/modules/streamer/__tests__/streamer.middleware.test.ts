@@ -43,7 +43,7 @@ describe("streamer.middleware", () => {
       requireStreamer(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer", code: "FORBIDDEN" });
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -55,7 +55,7 @@ describe("streamer.middleware", () => {
       requireStreamer(req, res, next);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Not a streamer", code: "FORBIDDEN" });
       expect(next).not.toHaveBeenCalled();
     });
 

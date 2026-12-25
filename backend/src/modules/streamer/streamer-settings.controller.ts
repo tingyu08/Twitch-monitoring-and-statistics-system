@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import { streamerSettingsService } from "./streamer-settings.service";
 import type { AuthRequest } from "../auth/auth.middleware";
@@ -8,10 +9,12 @@ import { getSingleStringValue } from "../../utils/request-values";
 // 第 6 輪審查 CP N2：Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
 // 與 app session 401 及一般 403 區分，前端據此提示重新登入。
 function respondTwitchReauthRequired(res: Response) {
-  return res.status(403).json({
-    error: "Twitch authorization expired. Please re-authenticate.",
-    code: "TWITCH_REAUTH_REQUIRED",
-  });
+  return sendError(
+    res,
+    403,
+    "TWITCH_REAUTH_REQUIRED",
+    "Twitch authorization expired. Please re-authenticate."
+  );
 }
 
 export class StreamerSettingsController {
@@ -20,11 +23,11 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
       const settings = await streamerSettingsService.getChannelInfo(streamerId);
       if (!settings) {
-        return res.status(404).json({ error: "Settings not found" });
+        return sendError(res, 404, "SETTINGS_NOT_FOUND", "Settings not found");
       }
       return res.json(settings);
     } catch (error) {
@@ -33,7 +36,7 @@ export class StreamerSettingsController {
         return respondTwitchReauthRequired(res);
       }
       logger.error("StreamerSettings", "Get settings error:", error);
-      return res.status(500).json({ error: "Internal server error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   }
 
@@ -42,7 +45,7 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
       // 第 6 輪審查 BK N5：service 失敗一律丟錯、成功才回 true，原本
       // `success === false` 的 400 分支不可達，移除；Twitch 拒絕內容時改由
@@ -56,13 +59,15 @@ export class StreamerSettingsController {
       }
       if (error instanceof BadRequestError) {
         logger.warn("StreamerSettings", "Twitch rejected settings update:", error.message);
-        return res.status(400).json({
-          error: "Twitch rejected the settings update. Please check title, category and tags.",
-          code: error.code,
-        });
+        return sendError(
+          res,
+          400,
+          error.code,
+          "Twitch rejected the settings update. Please check title, category and tags."
+        );
       }
       logger.error("StreamerSettings", "Update settings error:", error);
-      return res.status(500).json({ error: "Internal server error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   }
 
@@ -75,9 +80,7 @@ export class StreamerSettingsController {
     } catch (error) {
       // 第 6 輪審查 LP：上游失敗回 502，前端據此顯示搜尋失敗而非查無結果
       logger.error("StreamerSettings", "Search games error:", error);
-      return res
-        .status(502)
-        .json({ error: "Game search unavailable", code: "GAME_SEARCH_UNAVAILABLE" });
+      return sendError(res, 502, "GAME_SEARCH_UNAVAILABLE", "Game search unavailable");
     }
   }
 
@@ -86,13 +89,13 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
       const templates = await streamerSettingsService.getTemplates(streamerId);
       return res.json(templates);
     } catch (error) {
       logger.error("StreamerSettings", "List templates error:", error);
-      return res.status(500).json({ error: "Internal server error" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
     }
   }
 
@@ -101,7 +104,7 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
       const template = await streamerSettingsService.createTemplate(streamerId, req.body);
       return res.status(201).json(template);
@@ -109,10 +112,10 @@ export class StreamerSettingsController {
       // 第 6 輪審查 DL N1：模板數量達上限回 400 + 穩定 code（TEMPLATE_LIMIT_REACHED）。
       if (error instanceof BadRequestError) {
         logger.warn("StreamerSettings", "Create template rejected:", error.message);
-        return res.status(400).json({ error: error.message, code: error.code });
+        return sendError(res, 400, error.code, error.message);
       }
       logger.error("StreamerSettings", "Create template error:", error);
-      return res.status(500).json({ error: "Failed to create template" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to create template");
     }
   }
 
@@ -121,12 +124,12 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
 
       const templateId = getSingleStringValue(req.params.id);
       if (!templateId) {
-        return res.status(400).json({ error: "Template ID is required" });
+        return sendError(res, 400, "BAD_REQUEST", "Template ID is required");
       }
       const updatedTemplate = await streamerSettingsService.updateTemplate(
         streamerId,
@@ -136,10 +139,10 @@ export class StreamerSettingsController {
       return res.json(updatedTemplate);
     } catch (error) {
       if (error instanceof NotFoundError) {
-        return res.status(404).json({ error: error.message });
+        return sendError(res, 404, error.code, error.message);
       }
       logger.error("StreamerSettings", "Update template error:", error);
-      return res.status(500).json({ error: "Failed to update template" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to update template");
     }
   }
 
@@ -148,20 +151,20 @@ export class StreamerSettingsController {
     try {
       const streamerId = req.user?.streamerId;
       if (!streamerId) {
-        return res.status(403).json({ error: "Not a streamer or not authenticated" });
+        return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
       const templateId = getSingleStringValue(req.params.id);
       if (!templateId) {
-        return res.status(400).json({ error: "Template ID is required" });
+        return sendError(res, 400, "BAD_REQUEST", "Template ID is required");
       }
       await streamerSettingsService.deleteTemplate(streamerId, templateId);
       return res.json({ success: true });
     } catch (error) {
       if (error instanceof NotFoundError) {
-        return res.status(404).json({ error: error.message });
+        return sendError(res, 404, error.code, error.message);
       }
       logger.error("StreamerSettings", "Delete template error:", error);
-      return res.status(500).json({ error: "Failed to delete template" });
+      return sendError(res, 500, "INTERNAL_ERROR", "Failed to delete template");
     }
   }
 }

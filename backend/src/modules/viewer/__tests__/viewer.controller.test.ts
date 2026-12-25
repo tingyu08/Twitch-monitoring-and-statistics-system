@@ -108,7 +108,7 @@ describe("ViewerController", () => {
       await controller.consent(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
@@ -139,7 +139,7 @@ describe("ViewerController", () => {
       await controller.consent(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
@@ -153,7 +153,7 @@ describe("ViewerController", () => {
       await controller.consent(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "consent is required" });
+      expect(res.json).toHaveBeenCalledWith({ error: "consent is required", code: "BAD_REQUEST" });
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
@@ -167,7 +167,7 @@ describe("ViewerController", () => {
       await controller.consent(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "consent is required" });
+      expect(res.json).toHaveBeenCalledWith({ error: "consent is required", code: "BAD_REQUEST" });
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
@@ -238,7 +238,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden: No viewer profile" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Forbidden: No viewer profile",
+        code: "FORBIDDEN",
+      });
       expect(mockedGetChannelStats).not.toHaveBeenCalled();
     });
 
@@ -249,7 +252,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel ID is required" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel ID is required",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("returns 400 for invalid date format", async () => {
@@ -263,7 +269,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Invalid date format. Use YYYY-MM-DD",
+        code: "BAD_REQUEST",
+      });
     });
 
     // 第 6 輪審查 EX：超出範圍年份與只傳一邊都要回 400，不再變 500 或靜默退回 days
@@ -283,7 +292,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Invalid date format. Use YYYY-MM-DD",
+        code: "BAD_REQUEST",
+      });
       expect(mockedGetChannelStats).not.toHaveBeenCalled();
     });
 
@@ -300,6 +312,7 @@ describe("ViewerController", () => {
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
         error: "startDate and endDate are both required",
+        code: "BAD_REQUEST",
       });
       expect(mockedGetChannelStats).not.toHaveBeenCalled();
     });
@@ -315,7 +328,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "startDate must be before endDate" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "startDate must be before endDate",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("returns 400 for invalid days", async () => {
@@ -329,7 +345,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "days must be between 1 and 365" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "days must be between 1 and 365",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("returns stats for days-based query", async () => {
@@ -377,7 +396,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
     });
 
     it("returns stats for date-range query", async () => {
@@ -414,7 +436,10 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Date range must not exceed 365 days" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Date range must not exceed 365 days",
+        code: "BAD_REQUEST",
+      });
       expect(mockedGetChannelStats).not.toHaveBeenCalled();
     });
 
@@ -479,7 +504,10 @@ describe("ViewerController", () => {
         expect.any(Error)
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal Server Error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal Server Error",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -491,7 +519,7 @@ describe("ViewerController", () => {
       await controller.getChannels(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden", code: "FORBIDDEN" });
       expect(mockedGetFollowedChannels).not.toHaveBeenCalled();
     });
 
@@ -540,7 +568,10 @@ describe("ViewerController", () => {
         expect.any(Error)
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal Server Error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal Server Error",
+        code: "INTERNAL_ERROR",
+      });
     });
   });
 
@@ -552,7 +583,10 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ error: "Forbidden: No viewer profile" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Forbidden: No viewer profile",
+        code: "FORBIDDEN",
+      });
     });
 
     it("returns 400 when channelId is missing", async () => {
@@ -562,7 +596,10 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel ID is required" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel ID is required",
+        code: "BAD_REQUEST",
+      });
     });
 
     it("returns 400 for invalid days", async () => {
@@ -576,7 +613,10 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "days must be between 1 and 365" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "days must be between 1 and 365",
+        code: "BAD_REQUEST",
+      });
       expect(mockedCacheManager.getOrSetWithTags).not.toHaveBeenCalled();
     });
 
@@ -595,7 +635,10 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({ error: "Invalid date format. Use YYYY-MM-DD" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Invalid date format. Use YYYY-MM-DD",
+        code: "BAD_REQUEST",
+      });
       expect(mockedCacheManager.getOrSetWithTags).not.toHaveBeenCalled();
     });
 
@@ -731,7 +774,10 @@ describe("ViewerController", () => {
       await controller.getChannelDetailAll(req, res);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel not found",
+        code: "CHANNEL_NOT_FOUND",
+      });
       const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
         shouldCache: (value: unknown) => boolean;
       };
@@ -949,7 +995,7 @@ describe("ViewerController", () => {
         "BFF 查詢逾時（10000ms）：頻道 channel-1"
       );
       expect(res.status).toHaveBeenCalledWith(504);
-      expect(res.json).toHaveBeenCalledWith({ error: "Gateway Timeout" });
+      expect(res.json).toHaveBeenCalledWith({ error: "Gateway Timeout", code: "GATEWAY_TIMEOUT" });
     });
 
     it("returns 500 when cache layer throws unexpected error", async () => {
@@ -969,7 +1015,10 @@ describe("ViewerController", () => {
         expect.any(Error)
       );
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({ error: "Internal Server Error" });
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Internal Server Error",
+        code: "INTERNAL_ERROR",
+      });
     });
 
     it("logs warning for slow BFF query", async () => {

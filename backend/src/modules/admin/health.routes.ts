@@ -117,6 +117,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
         degraded: computeDegraded(),
         timestamp: new Date().toISOString(),
         error: "Database connection failed",
+        code: "SERVICE_UNAVAILABLE",
         cached: true,
       });
     }
@@ -157,6 +158,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
       degraded: computeDegraded(),
       timestamp: new Date().toISOString(),
       error: "Database connection failed",
+      code: "SERVICE_UNAVAILABLE",
     });
   }
 });

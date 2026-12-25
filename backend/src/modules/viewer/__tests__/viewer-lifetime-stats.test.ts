@@ -60,7 +60,7 @@ describe("ViewerLifetimeStatsController", () => {
       const res = await request(app).get("/api/viewer/other-viewer/channels/c1/lifetime-stats");
 
       expect(res.status).toBe(403);
-      expect(res.body).toEqual({ error: "Forbidden" });
+      expect(res.body).toEqual({ error: "Forbidden", code: "FORBIDDEN" });
       expect(viewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
@@ -70,7 +70,7 @@ describe("ViewerLifetimeStatsController", () => {
       const res = await request(app).get("/api/viewer/v1/channels/c1/lifetime-stats");
 
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: "Internal server error" });
+      expect(res.body).toEqual({ error: "Internal server error", code: "INTERNAL_ERROR" });
     });
   });
 });

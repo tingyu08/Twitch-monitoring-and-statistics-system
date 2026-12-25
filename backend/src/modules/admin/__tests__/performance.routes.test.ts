@@ -173,6 +173,7 @@ describe("performance.routes", () => {
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(500);
       expect(res.body.error).toBe("Failed to retrieve performance statistics");
+      expect(res.body.code).toBe("INTERNAL_ERROR");
     });
   });
 

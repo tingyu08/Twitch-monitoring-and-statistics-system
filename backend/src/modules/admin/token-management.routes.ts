@@ -49,6 +49,7 @@ router.get("/stats", async (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to get token stats",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -78,6 +79,7 @@ router.post("/validate-all", async (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to run token validation",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -103,6 +105,7 @@ router.post("/recover-invalid", async (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to recover invalid tokens",
+      code: "INTERNAL_ERROR",
     });
   }
 });
@@ -119,14 +122,18 @@ router.post(
       const tokenId = getSingleStringValue(req.params.tokenId);
 
       if (!tokenId) {
-        return res.status(400).json({ success: false, error: "tokenId is required" });
+        return res
+          .status(400)
+          .json({ success: false, error: "tokenId is required", code: "BAD_REQUEST" });
       }
 
       const result = await validateSingleToken(tokenId);
 
       // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
       if (result.notFound) {
-        return res.status(404).json({ success: false, error: "Token not found" });
+        return res
+          .status(404)
+          .json({ success: false, error: "Token not found", code: "TOKEN_NOT_FOUND" });
       }
 
       res.json({
@@ -138,6 +145,7 @@ router.post(
       res.status(500).json({
         success: false,
         error: "Failed to validate token",
+        code: "INTERNAL_ERROR",
       });
     }
   }
@@ -156,7 +164,9 @@ router.patch(
       const { status, reason } = req.body;
 
       if (!tokenId) {
-        return res.status(400).json({ success: false, error: "tokenId is required" });
+        return res
+          .status(400)
+          .json({ success: false, error: "tokenId is required", code: "BAD_REQUEST" });
       }
 
       // 驗證狀態值
@@ -171,6 +181,7 @@ router.patch(
         return res.status(400).json({
           success: false,
           error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
+          code: "BAD_REQUEST",
         });
       }
 
@@ -183,12 +194,15 @@ router.patch(
     } catch (error) {
       // 第 6 輪審查 HL：tokenId 不存在是客戶端錯誤，回 404 不誤報 500
       if ((error as { code?: string })?.code === "P2025") {
-        return res.status(404).json({ success: false, error: "Token not found" });
+        return res
+          .status(404)
+          .json({ success: false, error: "Token not found", code: "TOKEN_NOT_FOUND" });
       }
       logger.error("Token Admin", `Failed to update token status`, error);
       res.status(500).json({
         success: false,
         error: "Failed to update token status",
+        code: "INTERNAL_ERROR",
       });
     }
   }
@@ -247,6 +261,7 @@ router.get("/needs-refresh", async (_req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: "Failed to get tokens needing refresh",
+      code: "INTERNAL_ERROR",
     });
   }
 });

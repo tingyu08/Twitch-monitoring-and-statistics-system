@@ -1,3 +1,4 @@
+import { sendError } from "../../utils/error-response";
 import type { Request, Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { getStreamerSummary, getStreamerTimeSeries, getStreamerHeatmap } from "./streamer.service";
@@ -10,7 +11,7 @@ export async function getSummaryHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -18,7 +19,7 @@ export async function getSummaryHandler(req: AuthRequest, res: Response): Promis
 
     // 驗證 range 參數
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter. Use 7d, 30d, or 90d." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter. Use 7d, 30d, or 90d.");
       return;
     }
 
@@ -26,7 +27,7 @@ export async function getSummaryHandler(req: AuthRequest, res: Response): Promis
     res.json(summary);
   } catch (error) {
     streamerLogger.error("Get Summary Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -41,12 +42,12 @@ export async function getStreamerSummaryByIdHandler(req: Request, res: Response)
     const range = getStringWithDefault(req.query.range, "30d");
 
     if (!streamerId) {
-      res.status(400).json({ error: "streamerId is required" });
+      sendError(res, 400, "BAD_REQUEST", "streamerId is required");
       return;
     }
 
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter. Use 7d, 30d, or 90d." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter. Use 7d, 30d, or 90d.");
       return;
     }
 
@@ -54,7 +55,7 @@ export async function getStreamerSummaryByIdHandler(req: Request, res: Response)
     res.json(summary);
   } catch (error) {
     streamerLogger.error("Get Streamer Summary By ID Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -67,7 +68,7 @@ export async function getTimeSeriesHandler(req: AuthRequest, res: Response): Pro
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -76,12 +77,12 @@ export async function getTimeSeriesHandler(req: AuthRequest, res: Response): Pro
 
     // 驗證參數
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter. Use 7d, 30d, or 90d." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter. Use 7d, 30d, or 90d.");
       return;
     }
 
     if (!["day", "week"].includes(granularity)) {
-      res.status(400).json({ error: "Invalid granularity parameter. Use day or week." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid granularity parameter. Use day or week.");
       return;
     }
 
@@ -93,7 +94,7 @@ export async function getTimeSeriesHandler(req: AuthRequest, res: Response): Pro
     res.json(timeSeries);
   } catch (error) {
     streamerLogger.error("Get Time Series Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -106,7 +107,7 @@ export async function getHeatmapHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -114,7 +115,7 @@ export async function getHeatmapHandler(req: AuthRequest, res: Response): Promis
 
     // 驗證參數
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter. Use 7d, 30d, or 90d." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter. Use 7d, 30d, or 90d.");
       return;
     }
 
@@ -122,7 +123,7 @@ export async function getHeatmapHandler(req: AuthRequest, res: Response): Promis
     res.json(heatmap);
   } catch (error) {
     streamerLogger.error("Get Heatmap Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -135,7 +136,7 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      res.status(403).json({ error: "Not a streamer" }); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -143,7 +144,7 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
 
     // 驗證參數
     if (!["7d", "30d", "90d"].includes(range)) {
-      res.status(400).json({ error: "Invalid range parameter. Use 7d, 30d, or 90d." });
+      sendError(res, 400, "BAD_REQUEST", "Invalid range parameter. Use 7d, 30d, or 90d.");
       return;
     }
 
@@ -151,6 +152,6 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
     res.json(trendData);
   } catch (error) {
     streamerLogger.error("Get Subscription Trend Error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }

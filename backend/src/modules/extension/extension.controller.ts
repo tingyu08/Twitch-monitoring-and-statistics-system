@@ -6,6 +6,7 @@
  * P0 Security: Now uses dedicated JWT authentication instead of raw viewerId
  */
 
+import { sendError } from "../../utils/error-response";
 import { Request, Response } from "express";
 import { logger } from "../../utils/logger";
 import {
@@ -27,14 +28,14 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
     // Get auth token from cookie
     const authToken = req.cookies?.auth_token;
     if (!authToken) {
-      res.status(401).json({ error: "Not authenticated" });
+      sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       return;
     }
 
     // Verify the access token
     const payload = verifyAccessToken(authToken);
     if (!payload || !payload.viewerId) {
-      res.status(401).json({ error: "Invalid session" });
+      sendError(res, 401, "AUTH_TOKEN_INVALID", "Invalid session");
       return;
     }
 
@@ -42,14 +43,14 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
     const viewer = await getViewerAuthSnapshotById(payload.viewerId);
 
     if (!viewer) {
-      res.status(401).json({ error: "Viewer not found" });
+      sendError(res, 401, "AUTH_USER_NOT_FOUND", "Viewer not found");
       return;
     }
 
     // 與 refresh 相同的嚴格比對：登出後 tokenVersion 已遞增，舊的 access token 不得再換發
     // extension token（未帶 tokenVersion 的 access token 也一併拒絕，fail closed）。
     if (payload.tokenVersion !== viewer.tokenVersion) {
-      res.status(401).json({ error: "Token has been invalidated" });
+      sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
       return;
     }
 
@@ -67,7 +68,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
     });
   } catch (error) {
     logger.error("EXTENSION", "Token generation error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
 
@@ -83,7 +84,7 @@ export async function postHeartbeatHandler(
     // P0 Security: viewerId is now extracted from JWT by middleware
     const viewerId = req.extensionUser?.viewerId;
     if (!viewerId) {
-      res.status(401).json({ error: "Not authenticated" });
+      sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       return;
     }
 
@@ -94,13 +95,13 @@ export async function postHeartbeatHandler(
     );
     switch (result.kind) {
       case "shutting-down":
-        res.status(503).json({ error: "Server is shutting down, please retry later" });
+        sendError(res, 503, "SERVICE_UNAVAILABLE", "Server is shutting down, please retry later");
         return;
       case "paused":
         res.json({ success: true, ignored: "paused" });
         return;
       case "invalid":
-        res.status(400).json({ error: result.message });
+        sendError(res, 400, "BAD_REQUEST", result.message);
         return;
       case "stale":
         res.json({ success: true, ignored: "stale" });
@@ -112,7 +113,7 @@ export async function postHeartbeatHandler(
         res.json({ success: true, message: "Channel not tracked" });
         return;
       case "buffer-full":
-        res.status(503).json({ error: "Heartbeat buffer is full, please retry later" });
+        sendError(res, 503, "SERVICE_UNAVAILABLE", "Heartbeat buffer is full, please retry later");
         return;
       case "accepted":
         res.json({ success: true });
@@ -125,6 +126,6 @@ export async function postHeartbeatHandler(
     }
   } catch (error) {
     logger.error("EXTENSION", "Heartbeat error:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
   }
 }
