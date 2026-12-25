@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { redirectToLogin } from "./navigation";
 
@@ -60,6 +60,13 @@ function AuthErrorContent() {
   };
   const messages = isEn ? errorMessagesEn : errorMessages;
   const error = messages[reason] || messages.unknown;
+  // XD：補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁 TJ）
+  const [loginBlocked, setLoginBlocked] = useState(false);
+  const handleRetry = async () => {
+    if (!(await redirectToLogin())) {
+      setLoginBlocked(true);
+    }
+  };
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center gap-6 px-4">
@@ -74,12 +81,19 @@ function AuthErrorContent() {
             {isEn ? "Back to home" : "返回首頁"}
           </Link>
           <button
-            onClick={redirectToLogin}
+            onClick={() => void handleRetry()}
             className="px-6 py-3 rounded-lg border border-purple-600 text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
           >
             {isEn ? "Sign in again" : "重新登入"}
           </button>
         </div>
+        {loginBlocked && (
+          <p className="text-sm text-red-600 dark:text-red-300 text-center mt-4">
+            {isEn
+              ? "Sign-out cleanup is not finished yet. Please try again in a moment."
+              : "登出清理尚未完成，請稍後再試一次。"}
+          </p>
+        )}
       </div>
     </main>
   );

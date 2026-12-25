@@ -73,7 +73,7 @@ export function ChannelVideosSection({ channelId }: Props) {
         if (!cancelled) setLoading(false);
       }
     }
-    fetchData();
+    void fetchData();
     return () => {
       cancelled = true;
     };

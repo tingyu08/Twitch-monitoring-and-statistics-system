@@ -231,7 +231,7 @@ export function useExtensionSync(userId: string | null) {
   // 當用戶登入且 Extension 已安裝時，同步 JWT token
   useEffect(() => {
     if (userId && status.isInstalled) {
-      syncToExtension();
+      void syncToExtension();
     }
   }, [userId, status.isInstalled, syncToExtension]);
 

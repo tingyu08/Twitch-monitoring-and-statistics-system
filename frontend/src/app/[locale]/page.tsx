@@ -4,7 +4,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
-import { prepareLoginRedirect } from "@/lib/api/auth";
+import { startLoginRedirect } from "@/lib/api/auth";
 import { ThemeToggle } from "@/features/theme";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 
@@ -26,9 +26,7 @@ function LandingPageContent() {
 
   const handleLogin = async () => {
     // TG：logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
-    if (await prepareLoginRedirect()) {
-      window.location.assign("/api/auth/login");
-    } else {
+    if (!(await startLoginRedirect())) {
       setLoginBlocked(true); // TJ：補撤銷失敗要提示，不可無反應
     }
   };

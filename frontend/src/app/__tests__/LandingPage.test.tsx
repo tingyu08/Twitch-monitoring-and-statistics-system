@@ -9,9 +9,9 @@ const mockUseAuthSession = jest.fn();
 jest.mock("@/features/auth/AuthContext", () => ({
   useAuthSession: () => mockUseAuthSession(),
 }));
-const mockPrepareLoginRedirect = jest.fn().mockResolvedValue(true);
+const mockStartLoginRedirect = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/api/auth", () => ({
-  prepareLoginRedirect: () => mockPrepareLoginRedirect(),
+  startLoginRedirect: () => mockStartLoginRedirect(),
 }));
 
 // Mock next/navigation
@@ -176,7 +176,7 @@ describe("LandingPage", () => {
       // jsdom navigation is not implemented; the click still covers the login path
     }
 
-    await waitFor(() => expect(mockPrepareLoginRedirect).toHaveBeenCalled());
+    await waitFor(() => expect(mockStartLoginRedirect).toHaveBeenCalled());
   });
 
   describe("已登入狀態", () => {

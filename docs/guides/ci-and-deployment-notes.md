@@ -14,7 +14,7 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | `format`         | Prettier 格式檢查（獨立 job，不擋 deploy 的 needs）                  |
 | `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
 | `backend`        | 型別檢查、lint、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
-| `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning ratchet）、Jest（同樣不准 skip）、next build、bundle 預算檢查（警報，非部署閘門） |
+| `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware）、Jest（同樣不准 skip）、next build、bundle 預算檢查（警報，非部署閘門） |
 | `e2e`            | Playwright 阻擋 spec（chromium，API 全 mock；跑 e2e/ 全部，cross-browser 由 playwright.config.ts 在 CI 排除） |
 | `extension`      | 型別檢查、lint、Vitest（含覆蓋率 ratchet 門檻）                       |
 | `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar） |

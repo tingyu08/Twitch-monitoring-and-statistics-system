@@ -114,7 +114,7 @@ export function ConsentBannerWrapper() {
       }
     };
 
-    checkConsent();
+    void checkConsent();
   }, []);
 
   const handleAcceptAll = async () => {

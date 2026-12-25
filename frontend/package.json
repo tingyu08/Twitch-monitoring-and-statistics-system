@@ -7,7 +7,7 @@
     "dev:next": "next dev --webpack",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . --max-warnings=14",
+    "lint": "eslint . --max-warnings=0",
     "test": "jest",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",

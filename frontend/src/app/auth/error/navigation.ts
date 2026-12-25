@@ -1,8 +1,6 @@
-import { prepareLoginRedirect } from "@/lib/api/auth";
+import { startLoginRedirect } from "@/lib/api/auth";
 
-export async function redirectToLogin() {
-  // TG：同首頁，補撤銷未完成不進登入流程
-  if (await prepareLoginRedirect()) {
-    window.location.assign("/api/auth/login");
-  }
+// XD：回傳是否已導向；false（補撤銷未完成）時呼叫端要提示，不可無反應。
+export async function redirectToLogin(): Promise<boolean> {
+  return startLoginRedirect();
 }

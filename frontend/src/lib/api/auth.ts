@@ -139,6 +139,23 @@ export async function prepareLoginRedirect(): Promise<boolean> {
   }
 }
 
+// XD：登入入口統一走這裡。/api/auth/login 是 API route（清 cookie、設
+// state 後導向 Twitch OAuth），不是 Next 頁面，必須全頁導向；回傳 false
+// 表示補撤銷未完成、未導向，呼叫端要給使用者提示不可無反應。
+export async function startLoginRedirect(
+  // jsdom 的 window.location 不可 mock，導向動作留注入接縫供測試斷言路徑
+  navigate: () => void = () => {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- API route 全頁導向 OAuth，非 Next 頁面
+    window.location.assign("/api/auth/login");
+  }
+): Promise<boolean> {
+  if (!(await prepareLoginRedirect())) {
+    return false;
+  }
+  navigate();
+  return true;
+}
+
 export async function logout(): Promise<Schemas["MessageResponse"]> {
   // 第 6 輪審查 AV：先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
   // extension sync；即使 postMessage 或後端登出失敗，也不能再送舊 token。

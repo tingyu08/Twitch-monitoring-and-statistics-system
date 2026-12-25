@@ -205,7 +205,7 @@ export default function StreamerDashboard() {
       }
     };
 
-    fetchBootstrap();
+    void fetchBootstrap();
 
     return () => {
       cancelled = true;

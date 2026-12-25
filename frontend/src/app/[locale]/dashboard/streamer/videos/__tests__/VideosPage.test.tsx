@@ -16,8 +16,8 @@ jest.mock("next-intl", () => ({
 
 jest.mock("next/image", () => ({
   __esModule: true,
-  // eslint-disable-next-line @next/next/no-img-element
   default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
+    // eslint-disable-next-line @next/next/no-img-element -- 測試 mock next/image 本體
     <img {...props} alt={props.alt || ""} />
   ),
 }));

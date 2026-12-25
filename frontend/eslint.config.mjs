@@ -1,9 +1,9 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 
 // 第 6 輪審查 WY：lint 範圍由 src 擴大到整個 frontend（e2e、scripts、
-// playwright.config.ts、csp.js 與各 config 以前都沒被 lint）。package.json
-// 的 --max-warnings=14 是 ratchet：既有 14 個 warning（img、location.assign、
-// exhaustive-deps），超過就修新 warning、不要調高；修掉舊的同步調低。
+// playwright.config.ts、csp.js 與各 config 以前都沒被 lint）。
+// 第 6 輪審查 XD：既有 14 個 warning 全數修掉，ratchet --max-warnings=0，
+// 新 warning 直接紅、不要調高。
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -38,6 +38,49 @@ const eslintConfig = [
     files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
+  {
+    // 第 6 輪審查 XD：type-aware lint。parser 與 @typescript-eslint plugin
+    // 已由 eslint-config-next 註冊在 ts/tsx（同 no-explicit-any 上方區塊，
+    // 不另宣告 typescript-eslint 相依、不重註冊 plugin 避免版本分岔撞名），
+    // 這裡只補 projectService 與規則。漏接 promise 在前端是靜默失敗
+    // （錯誤只進 console），一律 error；被呼叫者內部已處理錯誤才加 void，
+    // 否則呼叫端 catch。misused-promises 關 attributes：async onClick 是
+    // React 慣用法，開了只會逼出一堆 void wrapper；其餘位置（條件式、
+    // spread、return）照查。
+    files: ["src/**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": [
+        "error",
+        { checksVoidReturn: { attributes: false } },
+      ],
+    },
+  },
+  {
+    // XD：e2e 漏 await expect 會假綠，同樣 type-aware。e2e 不在主
+    // tsconfig（WY 獨立 tsconfig.e2e.json），projectService 只認
+    // tsconfig.json，這裡改指 project。
+    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.e2e.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": [
+        "error",
+        { checksVoidReturn: { attributes: false } },
+      ],
     },
   },
 ];

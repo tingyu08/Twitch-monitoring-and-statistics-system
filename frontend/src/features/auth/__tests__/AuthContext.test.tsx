@@ -161,6 +161,44 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
+  // XD：5xx 重試耗盡後排背景重抓（15 秒），成功後 user 恢復；
+  // fetchUser 改 useCallback + ref 遞迴後此路徑要有測試守住。
+  it("getMe 持續 5xx 重試耗盡後，背景重抓成功設定 user", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockResolvedValueOnce({
+          viewerId: "v1",
+          twitchUserId: "t1",
+          displayName: "Background Retry User",
+          role: "viewer",
+        });
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      // 退避 1s+2s+4s 共 4 次嘗試後進 authUnknown 背景重抓排程
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+      expect(screen.getByTestId("user").textContent).toBe("");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+      expect(screen.getByTestId("user").textContent).toBe("Background Retry User");
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   // VV（ERR-4）：逾時改帶 code 的 RequestTimeoutError 後仍是暫時錯誤，
   // 重試而非當登出（改成 HttpClientError 408 會被踢回首頁）
   it("getMe 逾時時退避重試，成功後設定 user", async () => {

@@ -2,8 +2,10 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   useMemo,
   useRef,
@@ -58,7 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isInitializedRef = useRef(false);
   const isFetchingRef = useRef(false);
 
-  const fetchUser = async () => {
+  // XD：react-hooks/immutability 禁止 useCallback 內遞迴引用尚未宣告完成
+  // 的自己（同 useExtensionSync VS），背景重抓改走 ref（layout effect 同步）。
+  const fetchUserRef = useRef<(() => Promise<void>) | null>(null);
+
+  const fetchUser = useCallback(async () => {
     // 防止並發請求
     if (isFetchingRef.current) {
       return;
@@ -132,7 +138,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthUnknown(true);
         setAuthRateLimited(err instanceof HttpClientError && err.status === 429);
         const retryAfterMs = err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
-        setTimeout(() => void fetchUser(), Math.min(Math.max(retryAfterMs, 15000), 120000));
+        setTimeout(
+          () => void fetchUserRef.current?.(),
+          Math.min(Math.max(retryAfterMs, 15000), 120000)
+        );
         return;
       }
       if (authStillCurrent && !transient) {
@@ -145,7 +154,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       isFetchingRef.current = false;
     }
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    fetchUserRef.current = fetchUser;
+  }, [fetchUser]);
 
   const logout = async () => {
     // 先執行本地清理，確保 UI 立即響應
@@ -173,17 +186,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 即使 API 調用失敗或超時，也繼續跳轉
     }
 
-    // 跳轉到首頁
-    window.location.href = "/";
+    // XD：整頁跳首頁清記憶體/React Query 快取（router.push 會留下舊身分
+    // 快取）；用 replace 不把登出前的 dashboard 留在上一頁，同跨分頁登出路徑。
+    window.location.replace("/");
   };
 
   // P0 Fix: 只在首次掛載時執行一次
   useEffect(() => {
     /* istanbul ignore next -- guard against React strict-mode double-invoke */
     if (shouldInitializeAuth(isInitializedRef.current, isFetchingRef.current)) {
-      fetchUser();
+      void fetchUser();
     }
-  }, []);
+  }, [fetchUser]);
 
   // 第 6 輪審查 UN：跨分頁登出/換帳號同步。cookie 全分頁共用，但 user 與
   // React Query 快取是各分頁記憶體狀態：A 在分頁 2 登出（或 B 直接登入換

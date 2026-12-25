@@ -59,9 +59,14 @@ describe("AuthErrorPage", () => {
     expect(redirectToLogin).toHaveBeenCalledTimes(1);
   });
 
-  it("redirectToLogin redirects to login page", () => {
-    redirectToLogin();
+  // XD：補撤銷未完成（回 false）要提示，不可按了沒反應；真實導向行為
+  // 在 lib/api/auth 的 startLoginRedirect 測試覆蓋，不再測 mock 本身。
+  it("shows blocked message when redirectToLogin returns false", async () => {
+    jest.mocked(redirectToLogin).mockResolvedValueOnce(false);
+    render(<AuthErrorPage />);
 
-    expect(redirectToLogin).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: "重新登入" }));
+
+    expect(await screen.findByText("登出清理尚未完成，請稍後再試一次。")).toBeInTheDocument();
   });
 });

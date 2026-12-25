@@ -220,7 +220,7 @@ export default function ViewerDashboardPage() {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         // React Query 會自動檢查 staleTime，避免過度請求
-        refetchChannels();
+        void refetchChannels();
       }
     };
 
@@ -285,7 +285,7 @@ export default function ViewerDashboardPage() {
   // 當追蹤清單變更時通知後端（含初次載入與直播狀態切換）
   useEffect(() => {
     if (channelList.length > 0) {
-      notifyListenChannels(channelList);
+      void notifyListenChannels(channelList);
     }
   }, [channelList, notifyListenChannels]);
 

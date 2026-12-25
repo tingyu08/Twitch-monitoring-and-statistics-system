@@ -8,6 +8,7 @@ import {
   isViewer,
   logout,
   prepareLoginRedirect,
+  startLoginRedirect,
   resetAuthEpochForTests,
 } from "../auth";
 import { httpClient } from "../httpClient";
@@ -145,6 +146,23 @@ describe("auth.ts", () => {
       } as Response);
       await expect(prepareLoginRedirect()).resolves.toBe(true);
       expect(localStorage.getItem("logout_pending")).toBeNull();
+    });
+  });
+
+  describe("startLoginRedirect (XD)", () => {
+    it("assigns to /api/auth/login when no pending logout", async () => {
+      const navigate = jest.fn();
+      await expect(startLoginRedirect(navigate)).resolves.toBe(true);
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not assign and returns false when pending logout fails", async () => {
+      const navigate = jest.fn();
+      localStorage.setItem("logout_pending", "true");
+      (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 502 } as Response);
+      await expect(startLoginRedirect(navigate)).resolves.toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(localStorage.getItem("logout_pending")).toBe("true");
     });
   });
 

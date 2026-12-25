@@ -264,7 +264,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         if (isSameLayout(prev, nextLayout)) {
           return prev;
         }
-        saveLayout(nextLayout);
+        void saveLayout(nextLayout);
         return nextLayout;
       });
     },

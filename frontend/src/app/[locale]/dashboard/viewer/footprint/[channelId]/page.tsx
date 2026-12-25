@@ -62,7 +62,7 @@ export default function ViewerFootprintPage() {
       }
     };
 
-    fetchData();
+    void fetchData();
   }, [channelId, user, authLoading, t]);
 
   if (loading || authLoading) {
