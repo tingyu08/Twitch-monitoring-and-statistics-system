@@ -1,4 +1,5 @@
 import {
+  ensureSession,
   fetchWithRefresh,
   httpClient,
   parseRetryAfterMs,
@@ -439,6 +440,98 @@ describe("httpClient", () => {
       String(c[0]).includes("/api/auth/refresh")
     );
     expect(refreshCalls).toHaveLength(1);
+  });
+
+  // 第 6 輪審查 AAP（AAJ 殘餘）：refresh fetch 同步拋錯時 IIFE 在賦值前
+  // 就跑完 finally 清除，賦值把已 settle 的 transient 寫回 refreshPromise
+  // 卡死、永不重試。修後同步拋錯仍合成 transient，但下次呼叫可重試；
+  // 同一同步區塊內的併發呼叫仍共用同一次 refresh。
+  it.each<[string, () => Promise<Response>]>([
+    [
+      "throws synchronously",
+      () => {
+        throw new TypeError("sync boom");
+      },
+    ],
+    ["rejects", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("does not cache transient when refresh fetch %s (AAP)", async (_label, fail) => {
+    mockFetch.mockImplementationOnce(fail);
+
+    const first = ensureSession();
+    expect(ensureSession()).toBe(first);
+    expect(await first).toBe("transient");
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+    expect(await ensureSession()).toBe("ok");
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries refresh on next request after synchronous refresh throw (AAP)", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockImplementationOnce(() => {
+      throw new TypeError("sync boom");
+    });
+
+    await expect(httpClient("/secure")).rejects.toMatchObject({
+      status: 503,
+      code: "SESSION_REFRESH_UNAVAILABLE",
+    });
+
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
+
+    await expect(httpClient("/secure")).resolves.toEqual({ ok: true });
+    const refreshCalls = mockFetch.mock.calls.filter((c) =>
+      String(c[0]).includes("/api/auth/refresh")
+    );
+    expect(refreshCalls).toHaveLength(2);
+  });
+
+  // AAP：清除守衛只在 __reset 後有用——舊一輪 settle 不可清掉新一輪的
+  // 共用 promise，否則新一輪進行中會再打一次 refresh。
+  it("stale refresh settle does not clear current refresh after reset (AAP)", async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    mockFetch.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    const stale = ensureSession();
+    __resetSessionRefreshForTesting();
+    const current = ensureSession();
+
+    resolvers[0](jsonResponse({ error: "bad gateway" }, 502));
+    await expect(stale).resolves.toBe("transient");
+    expect(ensureSession()).toBe(current);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    resolvers[1](jsonResponse({ message: "refreshed" }, 200));
+    await expect(current).resolves.toBe("ok");
+  });
+
+  // AAP：成功後清除的主路徑——10 秒窗內不重打，窗外（約 1 小時後過期）
+  // 必須能再 refresh，不可被已 settle 的 promise 卡住。
+  it("refreshes again after the 10s success window expires (AAP)", async () => {
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+      expect(await ensureSession()).toBe("ok");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      nowSpy.mockReturnValue(1_009_999);
+      expect(await ensureSession()).toBe("ok");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      nowSpy.mockReturnValue(1_010_000);
+      mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
+      expect(await ensureSession()).toBe("ok");
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("does not refresh when the refresh endpoint itself returns 401 (review-r4-AD)", async () => {

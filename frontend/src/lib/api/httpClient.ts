@@ -206,7 +206,17 @@ export function ensureSession(): Promise<SessionRefreshResult> {
     return Promise.resolve("ok");
   }
   if (!refreshPromise) {
-    refreshPromise = (async () => {
+    // AAP（AAJ 殘餘）：清除不可放 IIFE 內 finally——fetch 或
+    // AbortSignal.timeout 同步拋錯時 IIFE 在賦值前就同步跑完，
+    // 內層清除清的是仍為 null 的 refreshPromise，賦值再把已 settle
+    // 的 transient 寫回卡死、永不重試。改外層 .finally 清除：回呼
+    // 必為 microtask，同步完成也在賦值後才清，且清除先於呼叫端
+    // 續行，下一次呼叫一定能重試；同一同步區塊的併發呼叫仍共用。
+    // 身分守衛只在 __resetSessionRefreshForTesting 後有用（正式環境
+    // 恆真）：舊一輪 settle 不清掉新一輪的共用 promise；但舊一輪
+    // 仍可能寫入 lastRefreshSuccessAt/lastRefreshRetryAfterMs，
+    // 守衛只隔離 promise 本身。
+    const promise: Promise<SessionRefreshResult> = (async () => {
       lastRefreshRetryAfterMs = undefined; // SW
       try {
         const response = await fetch("/api/auth/refresh", {
@@ -232,12 +242,14 @@ export function ensureSession(): Promise<SessionRefreshResult> {
         return response.status === 429 ? ("rateLimited" as const) : ("transient" as const);
       } catch {
         return "transient" as const;
-      } finally {
-        // 清掉共用 promise，下一次過期（約 1 小時後）能再 refresh；
-        // 併發 401 在同一個 tick 內共用同一次 refresh。
+      }
+    })().finally(() => {
+      // 清掉共用 promise，下一次過期（約 1 小時後）能再 refresh。
+      if (refreshPromise === promise) {
         refreshPromise = null;
       }
-    })();
+    });
+    refreshPromise = promise;
   }
   return refreshPromise;
 }
