@@ -741,8 +741,23 @@ class TwurpleEventSubService {
       if (remoteSub) {
         try {
           await apiClient.eventSub.deleteSubscription(remoteSub.id);
-        } catch {
-          // 已被 Twitch 清掉（404）等情況忽略，補訂流程會再處理
+        } catch (error) {
+          // YA：404 代表已被 Twitch 清掉，照常補訂；非 404（5xx/429/網路）
+          // 壞列還在，此時移除本地 entry 重建只會反覆 409，且新 entry 無
+          // _twitchSubscriptionData、之後每輪都在上方 continue，壞列永不再
+          // 刪。保留本地 entry，下輪 reconcile 重刪（同 job mode 刪
+          // channel.update 失敗的處理），同頻道其他 topic 照常比對。
+          const status =
+            (error as { statusCode?: number; status?: number })?.statusCode ??
+            (error as { status?: number })?.status;
+          if (status !== 404) {
+            logger.warn(
+              "TwurpleEventSub",
+              `遠端壞訂閱刪除失敗，保留本地物件下輪重試：${entry.topic} ${hashLogId(twitchChannelId)}`,
+              error
+            );
+            continue;
+          }
         }
       }
       logger.warn(
