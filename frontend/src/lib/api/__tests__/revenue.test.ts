@@ -12,6 +12,8 @@ const mockHttpClient = jest.fn();
 const mockFetchWithRefresh = jest.fn();
 
 jest.mock("../httpClient", () => ({
+  // VV（ERR-4）：exportRevenue 改用 HttpClientError/resolveErrorMessage，保留實際實作
+  ...jest.requireActual("../httpClient"),
   httpClient: (...args: unknown[]) => mockHttpClient(...args),
   fetchWithRefresh: (...args: unknown[]) => mockFetchWithRefresh(...args),
 }));
@@ -72,8 +74,18 @@ describe("revenue api", () => {
       { credentials: "include" }
     );
 
-    mockFetchWithRefresh.mockResolvedValueOnce({ ok: false, blob: async () => blob });
-    await expect(exportRevenue("pdf", 7)).rejects.toThrow("Export failed");
+    // VV（ERR-4）：失敗改丟帶 status/code 的 HttpClientError 供在地化
+    mockFetchWithRefresh.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      json: async () => ({ error: "Forbidden", code: "TWITCH_REAUTH_REQUIRED" }),
+      blob: async () => blob,
+    });
+    await expect(exportRevenue("pdf", 7)).rejects.toMatchObject({
+      name: "HttpClientError",
+      status: 403,
+      code: "TWITCH_REAUTH_REQUIRED",
+    });
   });
 
   it("exposes stable query keys under the revenue prefix", () => {

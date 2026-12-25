@@ -72,6 +72,22 @@ export class HttpClientError extends Error {
   }
 }
 
+/**
+ * 第 6 輪審查 VV（ERR-4）：請求逾時帶 code 供 UI 在地化
+ * （useApiErrorMessage），但刻意不繼承 HttpClientError、不帶 status：
+ * AuthContext 對 HttpClientError 只認 5xx/429 為暫時錯誤，逾時改型別
+ * 會讓 getMe 逾時被當登出；useChartData 對 4xx 不重試，帶 408 也會
+ * 改變重試行為。message 維持原文，既有以訊息開頭判斷的路徑不受影響。
+ */
+export class RequestTimeoutError extends Error {
+  readonly code = "REQUEST_TIMEOUT";
+
+  constructor() {
+    super("Request timed out. Server may be starting up, please try again.");
+    this.name = "RequestTimeoutError";
+  }
+}
+
 /** 第 6 輪審查 CH N1：Retry-After 可為秒數或 HTTP-date，換算成毫秒。 */
 export function parseRetryAfterMs(value: string | null, now = Date.now()): number | undefined {
   if (!value) {
@@ -95,8 +111,11 @@ export function parseRetryAfterMs(value: string | null, now = Date.now()): numbe
  * 改為優先 error、其次 message。429 的後端訊息是英文技術字串，改用本地化訊息。
  *
  * i18n 位置：httpClient 不在 React 樹內，無法用 useTranslations，若匯入 messages/*.json
- * 會把整份翻譯打進 client bundle；目前只有 429 需要本地化，所以就近放一份小對照表，
- * 語系依網址第一段判斷（localePrefix 為 as-needed，沒有前綴即預設 zh-TW）。
+ * 會把整份翻譯打進 client bundle；message 本身只就近本地化 429（小對照表，
+ * 語系依網址第一段判斷，localePrefix 為 as-needed，沒有前綴即預設 zh-TW）。
+ * 第 6 輪審查 VV（ERR-4）：畫面顯示改由 useApiErrorMessage 依
+ * HttpClientError.code / status 對應 messages 的 error.api 翻譯，
+ * message 保留給 log 與既有斷言，不再直接顯示給使用者。
  */
 const RATE_LIMITED_MESSAGES = {
   "zh-TW": "請求過於頻繁，請稍後再試。",
@@ -220,15 +239,22 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
     return response;
   }
   if (refreshed === "transient" || refreshed === "rateLimited") {
-    return new Response(JSON.stringify({ error: "Session refresh temporarily unavailable" }), {
-      status: refreshed === "rateLimited" ? 429 : 503,
-      headers: {
-        "Content-Type": "application/json",
-        ...(lastRefreshRetryAfterMs
-          ? { "Retry-After": String(Math.ceil(lastRefreshRetryAfterMs / 1000)) }
-          : {}),
-      },
-    });
+    // VV（ERR-4）：合成 body 帶 code，直接讀 body 的呼叫端也能對應翻譯
+    return new Response(
+      JSON.stringify({
+        error: "Session refresh temporarily unavailable",
+        code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE",
+      }),
+      {
+        status: refreshed === "rateLimited" ? 429 : 503,
+        headers: {
+          "Content-Type": "application/json",
+          ...(lastRefreshRetryAfterMs
+            ? { "Retry-After": String(Math.ceil(lastRefreshRetryAfterMs / 1000)) }
+            : {}),
+        },
+      }
+    );
   }
   return fetch(input, init);
 }
@@ -327,7 +353,9 @@ export async function httpClient<T = unknown>(
             ? resolveErrorMessage(null, 429)
             : "Session refresh temporarily unavailable",
           refreshed === "rateLimited" ? 429 : 503,
-          lastRefreshRetryAfterMs
+          lastRefreshRetryAfterMs,
+          // VV（ERR-4）：合成錯誤也要帶 code，UI 才能對應翻譯而非 generic
+          { code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE" }
         );
       }
     }
@@ -365,7 +393,7 @@ export async function httpClient<T = unknown>(
     }
     // 處理超時錯誤
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("Request timed out. Server may be starting up, please try again.");
+      throw new RequestTimeoutError();
     }
 
     const shouldSilence =

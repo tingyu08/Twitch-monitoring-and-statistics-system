@@ -55,7 +55,7 @@ describe("BitsStats", () => {
   it("clears a previous error when refetching succeeds", async () => {
     mockHttpClient.mockRejectedValue(httpError());
     const { rerender } = render(<BitsStats days={30} />);
-    expect(await screen.findByText("Failed to load bits data")).toBeInTheDocument();
+    expect(await screen.findByText("serverError")).toBeInTheDocument();
 
     mockHttpClient.mockReset();
     mockHttpClient.mockImplementation(async (url: string) =>
@@ -67,7 +67,7 @@ describe("BitsStats", () => {
 
     // loading 期間錯誤也會被隱藏，所以要等到真正渲染出資料畫面再檢查
     expect(await screen.findByText("totalBits")).toBeInTheDocument();
-    expect(screen.queryByText("Failed to load bits data")).not.toBeInTheDocument();
+    expect(screen.queryByText("serverError")).not.toBeInTheDocument();
     expect(mockHttpClient).toHaveBeenCalledWith(
       "/api/streamer/revenue/bits?days=7",
       expect.objectContaining({ timeout: 30_000, signal: expect.any(AbortSignal) })

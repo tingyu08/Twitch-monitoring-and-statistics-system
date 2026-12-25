@@ -20,6 +20,7 @@ import type {
   SubscriptionTrendResponse,
 } from "@/lib/api/streamer";
 import { chartLogger } from "@/lib/logger";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 export type ChartRange = "7d" | "30d" | "90d";
 export type ChartGranularity = "day" | "week";
@@ -75,6 +76,7 @@ export function useTimeSeriesData(
   granularity: ChartGranularity,
   enabled = true
 ) {
+  const apiErrorMessage = useApiErrorMessage();
   const { data, error, isPending, refetch } = useQuery<TimeSeriesDataPoint[]>({
     queryKey: streamerDashboardKeys.timeSeries(range, granularity),
     queryFn: async () => {
@@ -88,13 +90,15 @@ export function useTimeSeriesData(
 
   return {
     data: Array.isArray(data) ? data : [],
-    error: data === undefined ? error?.message || null : null,
+    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,
   };
 }
 
 export function useHeatmapData(range: ChartRange, enabled = true) {
+  const apiErrorMessage = useApiErrorMessage();
   const { data, error, isPending, refetch } = useQuery<HeatmapResponse>({
     queryKey: streamerDashboardKeys.heatmap(range),
     queryFn: async () => {
@@ -109,13 +113,15 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
     data: data?.data || [],
     maxValue: data?.maxValue || 0,
     minValue: data?.minValue || 0,
-    error: data === undefined ? error?.message || null : null,
+    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,
   };
 }
 
 export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
+  const apiErrorMessage = useApiErrorMessage();
   const { data, error, isPending, refetch } = useQuery<SubscriptionTrendResponse>({
     queryKey: streamerDashboardKeys.subscriptionTrend(range),
     queryFn: async () => {
@@ -132,7 +138,8 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     isEstimated: data?.isEstimated ?? false,
     currentDataDays: data?.currentDataDays ?? 0,
     minDataDays: data?.minDataDays ?? 7,
-    error: data === undefined ? error?.message || null : null,
+    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,
   };

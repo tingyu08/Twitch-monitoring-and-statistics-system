@@ -6,6 +6,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, DollarSign, Users, Zap, TrendingUp, AlertCircle } from "lucide-react";
 import { getRevenueOverview, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
@@ -19,7 +20,9 @@ export function RevenueOverview() {
   });
   const data = overviewQuery.data ?? null;
   const loading = overviewQuery.isPending;
-  const error = overviewQuery.isError ? "Failed to load revenue overview" : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
+  const error = overviewQuery.isError ? apiErrorMessage(overviewQuery.error) : null;
 
   if (loading) {
     return (

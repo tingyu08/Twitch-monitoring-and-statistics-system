@@ -355,9 +355,14 @@ describe("httpClient", () => {
     const request = httpClient("/slow", { timeout: 10 });
     jest.advanceTimersByTime(20);
 
-    await expect(request).rejects.toThrow(
-      "Request timed out. Server may be starting up, please try again."
-    );
+    // VV（ERR-4）：逾時帶 code 供在地化，但不是 HttpClientError、
+    // 不帶 status（AuthContext/useChartData 行為不變），訊息維持原文
+    await expect(request).rejects.toMatchObject({
+      name: "RequestTimeoutError",
+      code: "REQUEST_TIMEOUT",
+      message: "Request timed out. Server may be starting up, please try again.",
+    });
+    await expect(request).rejects.not.toHaveProperty("status");
     expect(infoSpy).toHaveBeenCalledWith("[API]", "GET /slow");
     expect(errorSpy).not.toHaveBeenCalled();
     infoSpy.mockRestore();

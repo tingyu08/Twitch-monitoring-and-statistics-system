@@ -1,6 +1,6 @@
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { HttpClientError } from "@/lib/api/httpClient";
+import { HttpClientError, RequestTimeoutError } from "@/lib/api/httpClient";
 import userEvent from "@testing-library/user-event";
 import {
   AuthProvider,
@@ -156,6 +156,32 @@ describe("AuthContext / AuthProvider", () => {
       expect(mockGetMe).toHaveBeenCalledTimes(2);
       expect(screen.getByTestId("user").textContent).toBe("Retry User");
       expect(screen.getByTestId("loading").textContent).toBe("false");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // VV（ERR-4）：逾時改帶 code 的 RequestTimeoutError 後仍是暫時錯誤，
+  // 重試而非當登出（改成 HttpClientError 408 會被踢回首頁）
+  it("getMe 逾時時退避重試，成功後設定 user", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValueOnce(new RequestTimeoutError()).mockResolvedValueOnce({
+        viewerId: "v1",
+        twitchUserId: "t1",
+        displayName: "Timeout Retry User",
+        role: "viewer",
+      });
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("user").textContent).toBe("Timeout Retry User");
     } finally {
       jest.useRealTimers();
     }

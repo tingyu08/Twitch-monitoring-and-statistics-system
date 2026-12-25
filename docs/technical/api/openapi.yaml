@@ -5,7 +5,7 @@ info:
     Twitch 實況監控與統計平台 API 文檔
 
     > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
-    > （79 路徑、85 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
+    > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
     > 前端與 extension 在用端點已補 request/response schema（request 對照後端 Zod schema、
     > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
@@ -1472,6 +1472,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PingResponse"
+  /api/client-error:
+    post:
+      tags: [Health]
+      summary: 前端 render 錯誤回報（無 auth，專屬限流，寫入後端 logger）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [boundary, message]
+              properties:
+                boundary:
+                  type: string
+                  enum: [locale, global]
+                message:
+                  type: string
+                  description: 錯誤訊息（後端截斷至 500 字）
+                stack:
+                  type: string
+                  description: 堆疊（後端截斷至 2000 字）
+                digest:
+                  type: string
+                path:
+                  type: string
+                  description: 發生錯誤的 pathname（後端正規化識別段）
+                locale:
+                  type: string
+      responses:
+        "204":
+          description: 已記錄
+        "400":
+          description: payload 型別錯誤
+        "413":
+          description: payload 超過 16kb
+        "415":
+          description: Content-Type 非 JSON
+        "429":
+          description: 超過回報限流（每 key 20 次/分、全站 60 次/分）
   /api/health/detailed:
     get:
       tags: [Health]

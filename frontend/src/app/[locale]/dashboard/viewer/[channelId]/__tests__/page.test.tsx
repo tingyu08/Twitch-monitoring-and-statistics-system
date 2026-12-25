@@ -166,7 +166,8 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     renderPage();
 
-    expect(await screen.findByText("boom")).toBeInTheDocument();
+    // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
+    expect(await screen.findByText("generic")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });

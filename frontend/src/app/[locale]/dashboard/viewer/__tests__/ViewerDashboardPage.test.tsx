@@ -265,7 +265,8 @@ describe("ViewerDashboardPage", () => {
 
     render(<ViewerDashboardPage />);
 
-    expect(screen.getByText("channels failed")).toBeInTheDocument();
+    // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
+    expect(screen.getByText("generic")).toBeInTheDocument();
     // TT：載入失敗不再誤顯示未追蹤，改顯示失敗+重試
     expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();

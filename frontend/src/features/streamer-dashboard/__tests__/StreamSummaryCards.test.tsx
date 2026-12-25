@@ -110,7 +110,8 @@ describe("StreamSummaryCards", () => {
 
     // Wait for error state to be set and loading to complete
     await waitFor(() => {
-      expect(screen.getByText(/載入統計資料失敗/)).toBeInTheDocument();
+      // VV（ERR-4）：不再直接顯示 error.message，改在地化（mock t 回鍵名）
+      expect(screen.getByText(/generic/)).toBeInTheDocument();
     });
 
     // Ensure all state updates have settled
@@ -278,7 +279,7 @@ describe("StreamSummaryCards", () => {
     renderCards(<StreamSummaryCards />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Failed to load stats/)).toBeInTheDocument();
+      expect(screen.getByText(/generic/)).toBeInTheDocument();
     });
   });
 

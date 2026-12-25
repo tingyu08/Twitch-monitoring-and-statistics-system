@@ -67,7 +67,7 @@ describe("revenue charts on 504 QUERY_TIMEOUT", () => {
 
   it("RevenueOverview shows the error state", async () => {
     render(<RevenueOverview />);
-    expect(await screen.findByText("Failed to load revenue overview")).toBeInTheDocument();
+    expect(await screen.findByText("timeout")).toBeInTheDocument();
     expect(screen.queryByText("totalEstRevenue")).not.toBeInTheDocument();
   });
 
@@ -86,13 +86,13 @@ describe("revenue charts on 504 QUERY_TIMEOUT", () => {
 
   it("SubscriptionStats shows the error state instead of the empty state", async () => {
     render(<SubscriptionStats days={30} />);
-    expect(await screen.findByText("Failed to load subscription data")).toBeInTheDocument();
+    expect(await screen.findByText("timeout")).toBeInTheDocument();
     expect(screen.queryByText("noSubData")).not.toBeInTheDocument();
   });
 
   it("BitsStats shows the error state", async () => {
     render(<BitsStats days={30} />);
-    expect(await screen.findByText("Failed to load bits data")).toBeInTheDocument();
+    expect(await screen.findByText("timeout")).toBeInTheDocument();
     expect(screen.queryByText("totalBits")).not.toBeInTheDocument();
   });
 });

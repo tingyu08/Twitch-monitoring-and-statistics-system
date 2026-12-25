@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/streamer";
 import type { GameSearchResult, StreamTemplate } from "@/lib/api/streamer";
 import type { HttpClientError } from "@/lib/api/httpClient";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 type Game = GameSearchResult;
 type Template = StreamTemplate;
@@ -86,19 +87,13 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
 
   const settings = settingsQuery.data ?? null;
   const loading = settingsQuery.isPending || settingsQuery.isFetching;
-  // 載入錯誤文案與遷移前一致：授權失效顯示重新登入提示，其餘
-  // 「loadError (Error <status>: <statusText>)」，網路等非 HTTP 錯誤
-  // 用 err.message，沒有就 Unknown error。
+  // VV（ERR-4）：授權失效顯示重新登入提示，其餘改依 code/status
+  // 在地化（原顯示「Error <status>: <statusText>」或英文 err.message）。
+  const apiErrorMessage = useApiErrorMessage();
   const error = settingsQuery.isError
     ? isTwitchReauthRequired(settingsQuery.error)
       ? t("reauthRequired")
-      : `${t("loadError")} (${
-          (settingsQuery.error as Partial<HttpClientError>)?.status
-            ? `Error ${(settingsQuery.error as HttpClientError).status}: ${
-                (settingsQuery.error as HttpClientError).statusText ?? ""
-              }`.trimEnd()
-            : (settingsQuery.error as Error)?.message || "Unknown error"
-        })`
+      : `${t("loadError")} (${apiErrorMessage(settingsQuery.error)})`
     : null;
 
   const templates = templatesQuery.data ?? [];

@@ -134,7 +134,7 @@ describe("StreamSettingsEditor", () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
 
-    expect(await screen.findByText("loadError (Error 500: Broken)")).toBeInTheDocument();
+    expect(await screen.findByText("loadError (serverError)")).toBeInTheDocument();
     errorSpy.mockRestore();
   });
 
@@ -157,7 +157,7 @@ describe("StreamSettingsEditor", () => {
       json: async () => ({ error: "Detailed failure" }),
     });
 
-    expect(await screen.findByText("loadError (Error 400: Bad Request)")).toBeInTheDocument();
+    expect(await screen.findByText("loadError (badRequest)")).toBeInTheDocument();
   });
 
   it("covers fallback state initialization and unknown load errors", async () => {
@@ -174,7 +174,7 @@ describe("StreamSettingsEditor", () => {
       .mockResolvedValueOnce(createJsonResponse([]));
 
     const { rerender } = render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    expect(await screen.findByText("loadError (Unknown error)")).toBeInTheDocument();
+    expect(await screen.findByText("loadError (generic)")).toBeInTheDocument();
 
     rerender(<StreamSettingsEditor isOpen={false} onClose={mockOnClose} />);
     rerender(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
@@ -639,7 +639,7 @@ describe("StreamSettingsEditor", () => {
     });
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    expect(await screen.findByText("loadError (Error 401: Unauthorized)")).toBeInTheDocument();
+    expect(await screen.findByText("loadError (unauthorized)")).toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledWith(
       "/api/auth/refresh",
       expect.objectContaining({ method: "POST" })
@@ -1059,7 +1059,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
       json: async () => ({}),
     }));
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    expect(await screen.findByText("loadError (Error 500: Broken)")).toBeInTheDocument();
+    expect(await screen.findByText("loadError (serverError)")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "save" })[0]).toBeDisabled();
   });
   // 第 6 輪審查 LY：遊戲搜尋上游失敗（502）顯示搜尋失敗，不偽裝查無結果

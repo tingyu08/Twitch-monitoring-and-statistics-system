@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "rec
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-react";
 import { getRevenueSubscriptions, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 interface SubscriptionStatsProps {
   days?: number;
@@ -21,7 +22,9 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   });
   const data = subscriptionsQuery.data ?? [];
   const loading = subscriptionsQuery.isPending;
-  const error = subscriptionsQuery.isError ? "Failed to load subscription data" : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
+  const error = subscriptionsQuery.isError ? apiErrorMessage(subscriptionsQuery.error) : null;
 
   // 計算摘要統計
   const latestData = data[data.length - 1];

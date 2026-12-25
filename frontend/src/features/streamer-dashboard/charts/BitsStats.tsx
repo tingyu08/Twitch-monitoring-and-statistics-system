@@ -11,6 +11,7 @@ import {
   revenueKeys,
   revenueQueryOptions,
 } from "@/lib/api/revenue";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 interface BitsStatsProps {
   days?: number;
@@ -33,7 +34,12 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   const data = bitsQuery.data ?? [];
   const topSupporters = supportersQuery.data ?? [];
   const loading = bitsQuery.isPending || supportersQuery.isPending;
-  const error = bitsQuery.isError || supportersQuery.isError ? "Failed to load bits data" : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
+  const error =
+    bitsQuery.isError || supportersQuery.isError
+      ? apiErrorMessage(bitsQuery.error ?? supportersQuery.error)
+      : null;
 
   // 計算總計
   const totalBits = data.reduce((sum, d) => sum + d.totalBits, 0);

@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
 
+import { reportClientError } from "@/lib/report-client-error";
+
 interface ErrorProps {
   error: Error & { digest?: string };
   reset: () => void;
@@ -21,7 +23,9 @@ export default function Error({ error, reset }: ErrorProps) {
     if (process.env.NODE_ENV === "development") {
       console.error("[Error Boundary]", error);
     }
-    // TODO: Send to error tracking service in production
+    // 第 6 輪審查 VV（ERR-1）：production 回報到第一方後端端點寫入
+    // logger（函式內含 prod-only、去重與上限），不再是 TODO。
+    reportClientError(error, "locale");
   }, [error]);
 
   return (

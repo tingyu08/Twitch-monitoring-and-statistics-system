@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useStreamerSummary, type ChartRange } from "../hooks/useChartData";
 import { StatCard } from "./StatCard";
 import { DateRangePicker } from "./DateRangePicker";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 type DateRange = ChartRange;
 
@@ -41,7 +42,9 @@ export function StreamSummaryCards({
   // （尚無預填資料）自行顯示骨架，預填到達後直接顯示。
   const loading = (enabled && isPending) || (!enabled && !summary);
   // 背景重抓失敗但已有快取 summary 時保留畫面，不被錯誤蓋掉（UQ）。
-  const error = queryError && !summary ? queryError.message || "Failed to load stats" : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+  const error = queryError && !summary ? apiErrorMessage(queryError) : null;
 
   const getDays = (r: DateRange) => (r === "7d" ? "7" : r === "30d" ? "30" : "90");
 

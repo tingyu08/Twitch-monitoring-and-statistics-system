@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
 import type { HttpClientError } from "@/lib/api/httpClient";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
@@ -42,6 +43,7 @@ export default function RevenuePage() {
   const [days, setDays] = useState(30);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const queryClient = useQueryClient();
+  const apiErrorMessage = useApiErrorMessage();
 
   // 第 6 輪審查 VQ（ARC-6）：同步/匯出改 useMutation；同步成功失效
   // revenue query 重抓，取代舊 refreshKey 重掛元件。錯誤分流（504/
@@ -56,7 +58,9 @@ export default function RevenuePage() {
       const { status, code, details } = (error ?? {}) as Partial<HttpClientError>;
       const errorString = error instanceof Error ? error.message : undefined;
       console.error("Sync failed:", { status, code, error: errorString, details });
-      if (status === 504 || errorString?.includes("timeout")) {
+      // VV（ERR-4）：原比對 "timeout" 但逾時訊息是 "timed out" 永遠不中，
+      // 改用 code 判斷（REQUEST_TIMEOUT/QUERY_TIMEOUT）
+      if (status === 504 || code === "REQUEST_TIMEOUT" || code === "QUERY_TIMEOUT") {
         toast.error(t("syncTimeout") || "Sync timeout - please try again");
       } else if (status === 507) {
         // 訂閱數量超限錯誤
@@ -70,9 +74,8 @@ export default function RevenuePage() {
       } else if (status === 403) {
         toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
       } else {
-        const detail = typeof details === "string" ? details : undefined;
-        const detailMsg = detail ? `: ${detail}` : "";
-        toast.error(`${t("syncError")}${detailMsg}`);
+        // VV（ERR-4）：不再把後端 details 英文細節串進 toast
+        toast.error(t("syncError"));
       }
     },
   });
@@ -94,8 +97,8 @@ export default function RevenuePage() {
     },
     onError: (error) => {
       console.error("Export error:", error);
-      const errorMessage = error instanceof Error ? error.message : "Unknown error";
-      toast.error(`${t("exportError")}: ${errorMessage}`);
+      // VV（ERR-4）：原直接串英文 error.message，改依 code/status 在地化
+      toast.error(`${t("exportError")}: ${apiErrorMessage(error)}`);
     },
   });
   const exporting = exportMutation.isPending;

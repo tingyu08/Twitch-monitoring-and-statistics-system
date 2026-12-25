@@ -1,5 +1,5 @@
 import { getApiUrl } from "./getApiUrl";
-import { fetchWithRefresh, httpClient } from "./httpClient";
+import { fetchWithRefresh, httpClient, HttpClientError, resolveErrorMessage } from "./httpClient";
 
 /**
  * 收益端點 API（第 6 輪審查 VQ / ARC-6）。
@@ -129,6 +129,18 @@ export async function exportRevenue(format: "csv" | "pdf", days: number): Promis
     getApiUrl(`/api/streamer/revenue/export?format=${format}&days=${days}`),
     { credentials: "include" }
   );
-  if (!res.ok) throw new Error("Export failed");
+  if (!res.ok) {
+    // VV（ERR-4）：原丟 plain Error("Export failed") 遺失 status/code，
+    // 頁面 toast 只能顯示英文。改帶 HttpClientError 供在地化對應。
+    const data: unknown =
+      typeof res.json === "function" ? await res.json().catch(() => null) : null;
+    const code =
+      data && typeof data === "object" && typeof (data as { code?: unknown }).code === "string"
+        ? (data as { code: string }).code
+        : undefined;
+    throw new HttpClientError(resolveErrorMessage(data, res.status), res.status, undefined, {
+      code,
+    });
+  }
   return res.blob();
 }

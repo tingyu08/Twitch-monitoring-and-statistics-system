@@ -23,6 +23,7 @@ const MOUNTS: Record<string, Record<string, string>> = {
   "src/routes/monitoring.routes.ts": { router: "/api/monitoring" },
   "src/modules/extension/extension.routes.ts": { router: "/api/extension" },
   "src/routes/eventsub.routes.ts": { router: "/eventsub" },
+  "src/routes/client-error.routes.ts": { clientErrorRoutes: "/api/client-error" },
 };
 
 function actualOperations(): Set<string> {

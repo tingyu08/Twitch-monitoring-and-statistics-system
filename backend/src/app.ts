@@ -12,6 +12,7 @@ import { performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
 import monitoringRoutes from "./routes/monitoring.routes";
+import clientErrorRoutes from "./routes/client-error.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
@@ -128,6 +129,12 @@ class App {
     // 2. 先解析 Cookies，讓 rate limiter keyGenerator 與 requireAuth
     // 讀同一份 req.cookies（同名 cookie 重複時取捨一致）。
     this.express.use(cookieParser());
+
+    // 2.5 前端 render 錯誤回報（VV ERR-1）：自帶專屬 limiter 與 16kb
+    // JSON parser，須掛在全域 apiLimiter 與全域 parser 之前，才不吃
+    // 共用 API 額度、也不先被 1mb parser 解析；cookieParser 之後
+    // 讓其 keyGenerator 能讀 viewer session 分桶。
+    this.express.use("/api/client-error", clientErrorRoutes);
 
     // 3. Rate limiting，降低濫用與 DoS 風險
     this.express.use("/api", apiLimiter);

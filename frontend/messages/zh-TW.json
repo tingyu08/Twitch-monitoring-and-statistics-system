@@ -42,7 +42,22 @@
     "title": "發生錯誤",
     "description": "頁面載入時發生錯誤，請重新整理或返回首頁。",
     "retry": "重新整理",
-    "home": "返回首頁"
+    "home": "返回首頁",
+    "notFoundTitle": "找不到頁面",
+    "notFoundDescription": "您要找的頁面不存在或已被移除。",
+    "api": {
+      "rateLimited": "請求過於頻繁，請稍後再試。",
+      "timeout": "請求逾時，伺服器可能正在啟動或忙碌中，請稍後再試。",
+      "network": "網路連線異常，請檢查連線後再試。",
+      "sessionRefreshUnavailable": "登入狀態暫時無法確認，請稍後再試。",
+      "twitchReauthRequired": "Twitch 授權已失效，請重新登入。",
+      "unauthorized": "登入已失效，請重新登入。",
+      "forbidden": "您沒有權限執行此操作。",
+      "notFound": "找不到請求的資料。",
+      "badRequest": "請求內容有誤，請確認後再試。",
+      "serverError": "伺服器發生錯誤，請稍後再試。",
+      "generic": "發生錯誤，請稍後再試。"
+    }
   },
   "nav": {
     "viewerDashboard": "觀眾儀表板",

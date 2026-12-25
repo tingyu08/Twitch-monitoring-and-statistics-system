@@ -10,6 +10,7 @@ import { isViewer } from "@/lib/api/auth";
 import { useSocket } from "@/lib/socket";
 import { DashboardHeader } from "@/components";
 import { useChannels } from "@/hooks/useViewer";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { useQueryClient } from "@tanstack/react-query";
 import { ViewerChannelCard } from "./ViewerChannelCard";
 import {
@@ -48,7 +49,9 @@ export default function ViewerDashboardPage() {
 
   const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
 
-  const error = queryError ? queryError.message : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+  const error = queryError ? apiErrorMessage(queryError) : null;
   const channelList = useMemo(() => {
     return Array.isArray(channels) ? channels : [];
   }, [channels]);

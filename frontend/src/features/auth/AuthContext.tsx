@@ -87,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             err instanceof HttpClientError
               ? err.status >= 500 || err.status === 429
               : err instanceof TypeError ||
+                // VV（ERR-4）：逾時改帶 code 判斷，訊息開頭保留相容
+                (err as { code?: unknown })?.code === "REQUEST_TIMEOUT" ||
                 (err instanceof Error && err.message.startsWith("Request timed out"));
           if (!transient || attempt >= 3) throw err;
           // QQ/QR：429 尊重 retryAfterMs，但超過 10 秒直接進錯誤 UI，
@@ -122,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         err instanceof HttpClientError
           ? err.status >= 500 || err.status === 429
           : err instanceof TypeError ||
+            (err as { code?: unknown })?.code === "REQUEST_TIMEOUT" ||
             (err instanceof Error && err.message.startsWith("Request timed out"));
       if (!authStillCurrent) setAuthUnknown(false); // SF：epoch 失效勿永久卡住
       if (authStillCurrent && transient) {

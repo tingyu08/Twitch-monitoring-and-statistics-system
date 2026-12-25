@@ -23,6 +23,8 @@ describe("GlobalError", () => {
     const html = renderWith("production");
     expect(html).toContain("Error ID: digest-123");
     expect(html).not.toContain("db password leaked in message");
+    // VV（ERR-4）：無 NEXT_LOCALE cookie 時預設中文，不再純英文
+    expect(html).toContain("發生錯誤，請稍後再試");
   });
 
   it("shows the message in development", () => {

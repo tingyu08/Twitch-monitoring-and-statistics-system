@@ -12,6 +12,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { Clock, Eye, MessageSquare, Smile, Activity, Calendar, History } from "lucide-react";
 
 import { useAuthSession } from "@/features/auth/AuthContext";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 import { isViewer } from "@/lib/api/auth";
 
@@ -129,7 +130,9 @@ export default function ViewerChannelStatsPage() {
     timeRange === "custom" ? customRange : null
   );
 
-  const error = queryError ? queryError.message : null;
+  const apiErrorMessage = useApiErrorMessage();
+  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+  const error = queryError ? apiErrorMessage(queryError) : null;
   // 第 6 輪審查 BL：切換範圍時沿用舊資料（placeholder），只在完全沒有資料時才整頁
   // spinner；新範圍載入中改由選擇器 disabled 與圖表 loading 表示。
   const loading = isLoading || isPlaceholderData;

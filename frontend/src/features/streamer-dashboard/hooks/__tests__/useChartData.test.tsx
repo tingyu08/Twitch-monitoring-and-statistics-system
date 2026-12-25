@@ -64,7 +64,7 @@ describe("useChartData Hooks", () => {
       await result.current.refresh();
 
       await waitFor(() => {
-        expect(result.current.error).toBe("API Error");
+        expect(result.current.error).toBe("generic");
       });
 
       expect(result.current.data).toEqual([]);
@@ -129,7 +129,7 @@ describe("useChartData Hooks", () => {
       await result.current.refresh();
 
       await waitFor(() => {
-        expect(result.current.error).toBe("Heatmap Error");
+        expect(result.current.error).toBe("generic");
       });
 
       expect(result.current.data).toEqual([]);
@@ -219,7 +219,7 @@ describe("useChartData Hooks", () => {
       await result.current.refresh();
 
       await waitFor(() => {
-        expect(result.current.error).toBe("Sub Trend Error");
+        expect(result.current.error).toBe("generic");
       });
 
       expect(result.current.data).toEqual([]);
@@ -264,12 +264,16 @@ describe("useChartData Hooks", () => {
   });
 
   describe("retry policy (UH)", () => {
-    it.each([400, 429])("does not retry %s", async (status) => {
+    it.each([
+      [400, "badRequest"],
+      [429, "rateLimited"],
+    ])("does not retry %s", async (status, messageKey) => {
       mockedStreamerApi.getStreamerHeatmap.mockRejectedValue(
         Object.assign(new Error(`HTTP ${status}`), { status })
       );
       const { result } = renderHook(() => useHeatmapData("30d"), { wrapper });
-      await waitFor(() => expect(result.current.error).toBe(`HTTP ${status}`));
+      // VV（ERR-4）：error 改在地化鍵（mock t 回鍵名）
+      await waitFor(() => expect(result.current.error).toBe(messageKey));
       expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(1);
     });
 
@@ -278,7 +282,7 @@ describe("useChartData Hooks", () => {
         Object.assign(new Error("HTTP 500"), { status: 500 })
       );
       const { result } = renderHook(() => useHeatmapData("30d"), { wrapper });
-      await waitFor(() => expect(result.current.error).toBe("HTTP 500"));
+      await waitFor(() => expect(result.current.error).toBe("serverError"));
       expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(2);
     });
   });

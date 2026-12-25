@@ -4,12 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { viewerApi } from "@/lib/api/viewer";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 export default function ViewerConsentPage() {
   const router = useRouter();
   const { user, loading, logout, isViewer } = useAuthSession();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const apiErrorMessage = useApiErrorMessage();
 
   const handleConsent = async () => {
     try {
@@ -18,7 +20,8 @@ export default function ViewerConsentPage() {
       await viewerApi.submitConsent(true);
       router.push("/dashboard/viewer");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "提交同意時發生錯誤，請稍後再試");
+      // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+      setError(apiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

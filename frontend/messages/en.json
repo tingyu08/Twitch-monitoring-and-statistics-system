@@ -42,7 +42,22 @@
     "title": "Something went wrong",
     "description": "An error occurred while loading the page. Please refresh or go back home.",
     "retry": "Refresh",
-    "home": "Back to home"
+    "home": "Back to home",
+    "notFoundTitle": "Page not found",
+    "notFoundDescription": "The page you are looking for does not exist or has been removed.",
+    "api": {
+      "rateLimited": "Too many requests. Please try again later.",
+      "timeout": "The request timed out. The server may be starting up or busy; please try again later.",
+      "network": "Network connection problem. Please check your connection and try again.",
+      "sessionRefreshUnavailable": "Your session could not be verified right now. Please try again later.",
+      "twitchReauthRequired": "Your Twitch authorization has expired. Please log in again.",
+      "unauthorized": "Your session has expired. Please log in again.",
+      "forbidden": "You do not have permission to perform this action.",
+      "notFound": "The requested data was not found.",
+      "badRequest": "The request was invalid. Please check and try again.",
+      "serverError": "A server error occurred. Please try again later.",
+      "generic": "Something went wrong. Please try again later."
+    }
   },
   "nav": {
     "viewerDashboard": "Viewer Dashboard",
