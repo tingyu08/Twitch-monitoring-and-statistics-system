@@ -892,4 +892,419 @@ describe("background service worker (stage Q)", () => {
       expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     });
   });
+
+  // 第 6 輪審查 VZ（rescore TEST-6）：401/403、429、其他 4xx 的提交分類
+  // 與 25 秒 heartbeat 去重過去完全沒測，分類錯了會遺失或重複計時。
+  // 三個入口都測：切頻道 live 提交、alarm 週期提交、pending 重試迴圈——
+  // 同一狀態在不同入口的 fetch 次數與 pending 語意不同（例如 alarm 先存
+  // pending 再送，rejected 要靠 removePendingSession 移除）。
+  describe("VZ TEST-6: submit status classification", () => {
+    const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(BASE_TIME);
+    });
+
+    function heartbeat(channel: string): Promise<unknown> {
+      return sendMessage({
+        type: "HEARTBEAT",
+        channel,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    function fetchBodies(): Array<{ channelName: string; timestamp: string; duration: number }> {
+      return fetchInits.map((init) => JSON.parse(String(init?.body)));
+    }
+
+    function seedPending(items: PendingItem[]): void {
+      store.set(PENDING_SESSIONS_KEY, items);
+    }
+
+    function pendingItem(
+      id: string,
+      channel: string,
+      pendingAttempts = 0,
+      heartbeatCount = 2
+    ): PendingItem {
+      return {
+        id,
+        channel,
+        startTime: new Date(BASE_TIME - 60_000).toISOString(),
+        heartbeatCount,
+        viewerId: VIEWER_A,
+        pendingAttempts,
+      };
+    }
+
+    /** 切頻道觸發 live 提交 ch1，並推進時間證明沒有退避重試。 */
+    async function liveSwitchSubmit(status: number): Promise<void> {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+      await heartbeat("ch2");
+      await flush();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flush();
+    }
+
+    it.each([401, 403])(
+      "live submit %i keeps session pending without retry, clears token but keeps viewerId",
+      async (status) => {
+        await liveSwitchSubmit(status);
+        expect(fetchInits).toHaveLength(1);
+        const pending = getPending();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({
+          channel: "ch1",
+          viewerId: VIEWER_A,
+          pendingAttempts: 0,
+        });
+        expect(store.has("bmadToken")).toBe(false);
+        expect(store.get("bmadViewerId")).toBe(VIEWER_A);
+      }
+    );
+
+    it("live submit 429 keeps session pending without retry and keeps token", async () => {
+      await liveSwitchSubmit(429);
+      expect(fetchInits).toHaveLength(1);
+      const pending = getPending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({ channel: "ch1", pendingAttempts: 0 });
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+    });
+
+    it.each([400, 422])(
+      "live submit %i is rejected permanently: no pending, no retry, token kept",
+      async (status) => {
+        await liveSwitchSubmit(status);
+        expect(fetchInits).toHaveLength(1);
+        expect(getPending()).toHaveLength(0);
+        expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+      }
+    );
+
+    it("alarm submit 401 keeps the pre-saved pending and clears token", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status: 401 });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+
+      await fireAlarm();
+      await flush();
+
+      expect(fetchInits).toHaveLength(1);
+      const pending = getPending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({ channel: "ch1", pendingAttempts: 0 });
+      expect(store.has("bmadToken")).toBe(false);
+      expect(store.get("bmadViewerId")).toBe(VIEWER_A);
+    });
+
+    // VZ 真 bug：alarm 路徑 429 後同一 tick 又跑 pending 重試，等於立刻
+    // 再打一次被限流的端點（違反「429 不立即重試」的設計註解）。
+    it("alarm submit 429 fetches once per tick and never consumes attempts", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status: 429 });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+
+      await fireAlarm();
+      await flush();
+      expect(fetchInits).toHaveLength(1);
+      expect(getPending()).toHaveLength(1);
+      expect(getPending()[0].pendingAttempts).toBe(0);
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+
+      // 下一個 tick 才再試一次，attempts 仍不消耗
+      await fireAlarm();
+      await flush();
+      expect(fetchInits).toHaveLength(2);
+      expect(getPending()).toHaveLength(1);
+      expect(getPending()[0].pendingAttempts).toBe(0);
+    });
+
+    it("alarm submit 400 removes the pre-saved pending (rejected)", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: false, status: 400 });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+
+      await fireAlarm();
+      await flush();
+      expect(fetchInits).toHaveLength(1);
+      expect(getPending()).toHaveLength(0);
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+
+      await fireAlarm();
+      await flush();
+      expect(fetchInits).toHaveLength(1);
+    });
+
+    it("pending retry 429 stops at first item, attempts and tail untouched", async () => {
+      seedViewerA();
+      seedPending([pendingItem("p1", "old1", 2), pendingItem("p2", "old2", 0)]);
+      fetchImpl = () => Promise.resolve({ ok: false, status: 429 });
+      await importBackground();
+      await flush();
+
+      expect(fetchInits).toHaveLength(1);
+      const pending = getPending();
+      expect(pending).toHaveLength(2);
+      expect(pending.find((s) => s.id === "p1")?.pendingAttempts).toBe(2);
+      expect(pending.find((s) => s.id === "p2")?.pendingAttempts).toBe(0);
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+
+      await fireAlarm();
+      await flush();
+      expect(fetchInits).toHaveLength(2);
+      expect(getPending().find((s) => s.id === "p1")?.pendingAttempts).toBe(2);
+    });
+
+    it("pending retry 401 keeps everything, then re-sync uploads exactly once each", async () => {
+      seedViewerA();
+      const seeded = [pendingItem("p1", "old1", 1, 2), pendingItem("p2", "old2", 0, 4)];
+      seedPending(seeded);
+      fetchImpl = () => Promise.resolve({ ok: false, status: 401 });
+      await importBackground();
+      await flush();
+
+      expect(fetchInits).toHaveLength(1);
+      expect(store.has("bmadToken")).toBe(false);
+      expect(store.get("bmadViewerId")).toBe(VIEWER_A);
+      expect(getPending()).toHaveLength(2);
+      expect(getPending().find((s) => s.id === "p1")?.pendingAttempts).toBe(1);
+
+      // 同一人重新同步 token：下一個 alarm 恰好各上傳一次，內容不變
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await sendMessage({ type: "SYNC_TOKEN", token: makeJwt(VIEWER_A) });
+      await fireAlarm();
+      await flush();
+
+      expect(getPending()).toHaveLength(0);
+      expect(fetchInits).toHaveLength(3);
+      expect(fetchBodies().slice(1)).toEqual([
+        {
+          channelName: "old1",
+          timestamp: seeded[0].startTime,
+          duration: 60,
+          sentAt: expect.any(String),
+        },
+        {
+          channelName: "old2",
+          timestamp: seeded[1].startTime,
+          duration: 120,
+          sentAt: expect.any(String),
+        },
+      ]);
+    });
+
+    it("pending retry other 4xx drops that item and continues with the next", async () => {
+      seedViewerA();
+      seedPending([pendingItem("p1", "old1"), pendingItem("p2", "old2")]);
+      let calls = 0;
+      fetchImpl = () => {
+        calls++;
+        return Promise.resolve(
+          calls === 1 ? { ok: false, status: 400 } : { ok: true, status: 200 }
+        );
+      };
+      await importBackground();
+      await flush();
+
+      expect(fetchInits).toHaveLength(2);
+      expect(getPending()).toHaveLength(0);
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+    });
+
+    it("401 in flight does not clear a token synced to another viewer meanwhile", async () => {
+      seedViewerA();
+      let resolveFetch!: (value: FetchResponse) => void;
+      fetchImpl = () =>
+        new Promise<FetchResponse>((resolve) => {
+          resolveFetch = resolve;
+        });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchInits).toHaveLength(1);
+
+      await sendMessage({ type: "SYNC_TOKEN", token: makeJwt(VIEWER_B) });
+      resolveFetch({ ok: false, status: 401 });
+      await flush();
+
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_B));
+      expect(store.get("bmadViewerId")).toBe(VIEWER_B);
+      // 舊使用者的 session 不能存進新使用者的 pending
+      expect(getPending()).toHaveLength(0);
+    });
+
+    it("401 does not delete a new token whose SYNC storage.set is still in flight (auth lock)", async () => {
+      seedViewerA();
+      let resolveFetch!: (value: FetchResponse) => void;
+      fetchImpl = () =>
+        new Promise<FetchResponse>((resolve) => {
+          resolveFetch = resolve;
+        });
+      await importBackground();
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchInits).toHaveLength(1);
+
+      // SYNC 的 storage.set 已寫入但 promise 未 resolve：auth lock 被 SYNC
+      // 持有，401 的清除必須等鎖並在鎖內重查，不能把新 token 從 storage 刪掉
+      let resolveSyncSet!: () => void;
+      const setMock = chrome.storage.local.set as unknown as {
+        mockImplementationOnce: (fn: (items: Record<string, unknown>) => Promise<void>) => void;
+      };
+      setMock.mockImplementationOnce((items) => {
+        for (const [key, value] of Object.entries(items)) {
+          store.set(key, structuredClone(value));
+        }
+        return new Promise<void>((resolve) => {
+          resolveSyncSet = resolve;
+        });
+      });
+      const syncPromise = sendMessage({ type: "SYNC_TOKEN", token: makeJwt(VIEWER_B) });
+      await flush();
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_B));
+
+      resolveFetch({ ok: false, status: 401 });
+      await flush();
+      resolveSyncSet();
+      await syncPromise;
+      await flush();
+
+      expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_B));
+      expect(store.get("bmadViewerId")).toBe(VIEWER_B);
+    });
+  });
+
+  describe("VZ TEST-6: 25s heartbeat dedup", () => {
+    const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(BASE_TIME);
+    });
+
+    function heartbeat(channel: string): Promise<unknown> {
+      return sendMessage({
+        type: "HEARTBEAT",
+        channel,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    function fetchDurations(): number[] {
+      return fetchInits.map(
+        (init) => (JSON.parse(String(init?.body)) as { duration: number }).duration
+      );
+    }
+
+    it("same channel within 24999ms is ignored, at exactly 25000ms it counts", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await heartbeat("ch1");
+      await flush();
+      vi.setSystemTime(BASE_TIME + 24_999);
+      await heartbeat("ch1");
+      await flush();
+      // 切頻道提交 ch1：只計到 1 次 heartbeat（30 秒），不是 60 秒
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchDurations()).toEqual([30]);
+
+      // ch2 在 BASE+24999 計入；剛好 25000ms 後的下一則要計入
+      vi.setSystemTime(BASE_TIME + 24_999 + 25_000);
+      await heartbeat("ch2");
+      await flush();
+      await heartbeat("ch1");
+      await flush();
+      expect(fetchDurations()).toEqual([30, 60]);
+    });
+
+    it("two same-channel heartbeats fired synchronously count once", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      // 不 await 中間的處理：dedup check-and-set 必須同步完成
+      void heartbeat("ch1");
+      void heartbeat("ch1");
+      await flush();
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchDurations()).toEqual([30]);
+    });
+
+    it("dedup blocks switching back to a channel counted within 25s, other channels unaffected", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await heartbeat("ch1");
+      await flush();
+      vi.setSystemTime(BASE_TIME + 1000);
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchDurations()).toEqual([30]);
+
+      // ch1 在 25 秒內已計入：切回被整個忽略，不提交 ch2、session 不切換
+      vi.setSystemTime(BASE_TIME + 2000);
+      await heartbeat("ch1");
+      await flush();
+      expect(fetchDurations()).toEqual([30]);
+      const status = (await sendMessage({ type: "GET_STATUS" })) as {
+        currentChannel: string | null;
+        heartbeatCount: number;
+      };
+      expect(status.currentChannel).toBe("ch2");
+      expect(status.heartbeatCount).toBe(1);
+
+      vi.setSystemTime(BASE_TIME + 26_000);
+      await heartbeat("ch1");
+      await flush();
+      expect(fetchDurations()).toEqual([30, 30]);
+    });
+
+    // VZ 真 bug：系統時鐘回撥時 now-last 為負也 <25000，該頻道會被忽略
+    // 到時鐘追上或 worker 重啟為止，觀看時數整段遺失。
+    it("clock rollback does not wedge dedup: heartbeat after rollback still counts", async () => {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await heartbeat("ch1");
+      await flush();
+      vi.setSystemTime(BASE_TIME - 60 * 60 * 1000);
+      await heartbeat("ch1");
+      await flush();
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchDurations()).toEqual([60]);
+    });
+  });
 });

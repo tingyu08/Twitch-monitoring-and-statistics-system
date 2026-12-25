@@ -288,6 +288,12 @@ async function handlePeriodicSubmit() {
     ) {
       await removePendingSession(pendingId);
     }
+    if (status === "rate-limited") {
+      // 第 6 輪審查 VZ：剛被 429，同一 tick 再跑 pending 重試等於立刻
+      // 再打一次被限流的端點，違反「429 不立即重試」。整輪跳過，
+      // 下一個 alarm tick 再試（attempts 本來就不消耗）。
+      return;
+    }
   }
 
   // 也嘗試重試之前失敗的 sessions
@@ -475,7 +481,10 @@ const HEARTBEAT_DEDUP_WINDOW_MS = 25000;
 async function handleHeartbeat(channel: string, timestamp: string) {
   const now = Date.now();
   const lastCounted = lastCountedHeartbeatAt.get(channel) ?? 0;
-  if (now - lastCounted < HEARTBEAT_DEDUP_WINDOW_MS) {
+  const elapsedMs = now - lastCounted;
+  // 第 6 輪審查 VZ：時鐘回撥時 elapsed 為負也 <25 秒，不加下限該頻道會
+  // 被忽略到時鐘追上或 worker 重啟為止，觀看時數整段遺失。
+  if (elapsedMs >= 0 && elapsedMs < HEARTBEAT_DEDUP_WINDOW_MS) {
     // 同一頻道 25 秒內的重複 heartbeat（另一分頁送的），整個忽略，
     // 不能讓它切換 session 或開始新 session。
     return;

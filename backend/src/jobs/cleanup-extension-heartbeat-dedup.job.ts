@@ -9,7 +9,13 @@ import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 
 const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
-const HEARTBEAT_DEDUP_RETENTION_DAYS = Number(process.env.HEARTBEAT_DEDUP_RETENTION_DAYS || 14);
+// 第 6 輪審查 VZ：保留天數要有下限。設 0/負數會刪光 dedup 列，24h 內
+// 重送失去 DB 去重與區間裁剪、重複計時；非數字變 Invalid Date 讓清理
+// 永遠失敗。下限 2 天涵蓋 pending 24h 重試窗加時鐘誤差。
+const HEARTBEAT_DEDUP_RETENTION_DAYS = Math.max(
+  2,
+  Number(process.env.HEARTBEAT_DEDUP_RETENTION_DAYS) || 14
+);
 const HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE = Math.max(
   1,
   Number(process.env.HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE) || 2000

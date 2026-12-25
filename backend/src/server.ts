@@ -173,6 +173,13 @@ httpServer.listen(PORT, "0.0.0.0", async () => {
       const { initRedis } = await import("./utils/redis-client");
       await initRedis();
 
+      // 第 6 輪審查 VZ：warmup/initRedis 進行中關機時，onStart 清 pending
+      // 排程的當下後續 timer 還沒建立，不在這裡檢查就會在關機流程中又
+      // 排下快取預熱、jobs、Twitch、EventSub 的啟動。
+      if (shutdownTrigger.isShuttingDown()) {
+        return;
+      }
+
       // 0.1 啟動後預熱活躍觀眾快取，降低首批請求延遲
       scheduleStartupTimeout(
         async () => {
