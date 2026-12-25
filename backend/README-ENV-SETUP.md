@@ -103,3 +103,26 @@ npm run dev
 - **不要**將 `.env` 檔案 commit 到版本控制，`.gitignore` 已排除
 - 生產環境的變數放在 VPS 上的 `~/twitch/.env` 與 `docker-compose.yml`（不在 repo 裡），不要把生產值寫進 repo 的 `.env` 範例
 - `DATABASE_URL` 必填（未設定時後端啟動即失敗）；`DIRECT_DATABASE_URL` 選填
+
+---
+
+## 四、選填：Redis / BullMQ 與多實例設定（DOC-5）
+
+完整清單（必填／選填／調校）以 [`backend/.env.example`](./.env.example)
+為準，並有測試（`src/__tests__/env-example-coverage.test.ts`）比對程式
+實際讀取的變數，範例不會再悄悄缺項。重點選填項：
+
+| 變數 | 作用 | 未設定時 |
+|---|---|---|
+| `REDIS_URL` | 啟用 Redis 快取、BullMQ 佇列（data-export / revenue-sync）、Socket.IO Redis adapter、rate-limit store | 退回記憶體佇列與本機快取，服務照常運作 |
+| `REDIS_URI` / `REDIS_CONNECTION_STRING` | `REDIS_URL` 的舊平台別名（優先序較低） | — |
+| `ENABLE_DISTRIBUTED_MODE` | `true` 時聊天監聽用資料庫分散式鎖協調多實例 | 單實例模式（預設）；單實例部署不要開 |
+| `SESSION_WRITE_AUTHORITY` | 直播 session 寫入權威：`shared` / `job`（預設）/ `eventsub` | `job` |
+| `ENABLE_MONITORING` | `true` 時開放 `/api/monitoring`（仍需 admin 白名單） | 不開放 |
+| `TWITCH_VIEWER_REDIRECT_URI` | 僅作 OAuth `redirect_uri` 白名單的額外允許值；後端沒有 `/auth/viewer/callback` 路由 | 一般不用設 |
+
+本機啟用 Redis 範例（需自行安裝/啟動 Redis）：
+
+```env
+REDIS_URL=redis://localhost:6379
+```

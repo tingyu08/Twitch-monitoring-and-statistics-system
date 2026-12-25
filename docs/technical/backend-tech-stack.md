@@ -1,15 +1,15 @@
 # 後端技術棧指南
 
-本文件說明專案後端的技術選擇與開發指南。
+本文件說明專案後端的技術選擇與開發指南。版本以 `backend/package.json` 為準（2026-12-25 對照）。
 
 ## 技術棧總覽
 
 | 類別         | 技術            | 版本   | 用途                  |
 | ------------ | --------------- | ------ | --------------------- |
 | **語言**     | TypeScript      | 5.6.3  | 類型安全的 JavaScript |
-| **執行環境** | Node.js         | -      | JavaScript 執行時     |
-| **Web 框架** | Express         | 4.19.2 | HTTP 伺服器與路由     |
-| **ORM**      | Prisma          | 7.1.0  | 資料庫抽象層          |
+| **執行環境** | Node.js         | ^20.19 或 ≥22.12（CI 用 22） | JavaScript 執行時 |
+| **Web 框架** | Express         | ^5.2.1 | HTTP 伺服器與路由     |
+| **ORM**      | Prisma          | ^7.7.0 | 資料庫抽象層          |
 | **資料庫**   | PostgreSQL      | -      | VM 本機 PostgreSQL    |
 
 ## Twitch 整合架構
@@ -23,6 +23,7 @@
 | `@twurple/api`  | Twitch Helix API 客戶端 |
 | `@twurple/auth` | OAuth Token 管理        |
 | `@twurple/chat` | Twitch 聊天室監聽       |
+| `@twurple/eventsub-http` | EventSub Webhook（EventSubMiddleware） |
 
 ### 輔助服務：DecAPI
 
@@ -56,7 +57,7 @@
    │      ├── 是 → 使用 Twurple ✅
    │      │       • @twurple/api (Helix API)
    │      │       • @twurple/chat (聊天監聽)
-   │      │       • @twurple/eventsub-ws (事件訂閱)
+   │      │       • @twurple/eventsub-http (事件訂閱)
    │      │
    │      └── 否 → 使用 Axios ✅
    │              • 第三方 API
@@ -72,7 +73,7 @@
 | 監聽聊天訊息  | `@twurple/chat`        | Twitch IRC       |
 | 查詢追蹤時長  | `DecAPI`               | 無需額外權限     |
 | 整合 Discord  | `Axios`                | 非 Twitch API    |
-| EventSub 訂閱 | `@twurple/eventsub-ws` | Twitch 事件      |
+| EventSub 訂閱 | `@twurple/eventsub-http` | Twitch 事件      |
 
 ---
 
@@ -83,6 +84,7 @@ backend/src/services/
 ├── twurple-auth.service.ts      # Token 管理
 ├── twitch-helix.service.ts      # Helix API (使用 @twurple/api)
 ├── twitch-chat.service.ts       # 聊天監聽 (使用 @twurple/chat)
+├── twurple-eventsub.service.ts  # EventSub Webhook (使用 @twurple/eventsub-http)
 ├── unified-twitch.service.ts    # 統一服務層
 └── decapi.service.ts            # DecAPI 獨特功能
 ```
@@ -94,6 +96,7 @@ backend/src/services/
 | `twurple-auth.service.ts`   | App/User Token 管理、自動刷新  |
 | `twitch-helix.service.ts`   | 用戶、頻道、直播、追蹤者 API   |
 | `twitch-chat.service.ts`    | 聊天室連接、訊息監聽、事件處理 |
+| `twurple-eventsub.service.ts` | EventSub 訂閱與 webhook 事件處理 |
 | `unified-twitch.service.ts` | 整合所有服務，提供高階 API     |
 | `decapi.service.ts`         | followage、accountAge          |
 
@@ -131,5 +134,6 @@ TWITCH_CLIENT_SECRET=your_client_secret
 
 ## 相關文件
 
-- [Story 2.4: Twitch API 整合](./stories/2.4.twitch-api-integration.md)
-- [開發環境設定](./dev-setup.md)
+- [Story 2.4: Twitch API 整合](../planning/stories/2.4.twitch-api-integration.md)
+- [開發環境設定](../guides/dev-setup.md)
+- [環境變數設定](../../backend/README-ENV-SETUP.md)（Redis/BullMQ 啟用方式見該檔第四節）

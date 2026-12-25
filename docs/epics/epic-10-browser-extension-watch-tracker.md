@@ -1,6 +1,20 @@
 # Epic 10: 瀏覽器擴充功能 - 觀看時數追蹤器
 
-**建立日期**: 2025-12-31 **狀態**: 📋 已規劃 **優先級**: 高 **預估工時**: 5 小時
+**建立日期**: 2025-12-31 **狀態**: ✅ 已完成並上線（本文件為原始規劃，現況以下表為準） **優先級**: 高 **預估工時**: 5 小時
+
+## 現況對照（2026-12-25，第 6 輪審查 VI / DOC-8）
+
+| 項目 | 原規劃 | 現況 |
+|---|---|---|
+| 心跳間隔 | 60 秒 | **30 秒**（`extension/src/content/index.ts` 的 `HEARTBEAT_INTERVAL_MS`；每則心跳代表 30 秒） |
+| 上傳端點 | `POST /api/extension/heartbeat` | `POST /api/extension/heartbeat`（background 累積 session 後上傳，非每則心跳即打） |
+| 打包工具 | Webpack | Vite + `@crxjs/vite-plugin`，manifest 由 `extension/manifest.config.ts` 程式產生 |
+| 檔案結構 | `service-worker.ts` / `twitch-detector.ts` / `popup.*` | `src/background/index.ts`、`src/content/index.ts`、React popup（`src/App.tsx`） |
+| 權限 | `storage`、`alarms` | `storage`、`alarms`、`scripting`（更新後重新注入已開分頁）；host_permissions 含 `*.twitch.tv`、dashboard 網域與後端 origin（`VITE_API_BASE_URL`） |
+| 計時條件 | 前台標籤 | 頻道可辨識 + 影片播放中 + 分頁在前台；切背景停計、靜音仍計 |
+| 建置/載入/除錯 | — | 見 [`extension/README.md`](../../extension/README.md) |
+
+以下章節保留原始規劃內容供追溯；與上表衝突處以上表與程式碼為準。
 
 ---
 
@@ -17,7 +31,7 @@
 ### 核心功能
 
 - ✅ 自動偵測正在觀看的 Twitch 頻道
-- ✅ 後台每 60 秒發送心跳到後端
+- ✅ 後台每 30 秒發送心跳到後端
 - ✅ 自動記錄觀看時數到資料庫
 - ✅ 與現有網站使用相同登入狀態
 - ✅ Popup 顯示追蹤狀態與今日統計
@@ -46,13 +60,13 @@
 │  ┌─────────────────────────────────────────────────────────┐   │
 │  │  Service Worker (background.ts)                          │   │
 │  │  - 管理心跳計時器                                        │   │
-│  │  - 每 60 秒發送 API 請求                                 │   │
+│  │  - 每 30 秒發送心跳（background 累積後上傳）                                 │   │
 │  │  - 處理登入狀態                                          │   │
 │  └──────────────────────┬──────────────────────────────────┘   │
 │                         │                                       │
 └─────────────────────────┼───────────────────────────────────────┘
                           │
-                          ▼ POST /api/viewer/heartbeat
+                          ▼ POST /api/extension/heartbeat
 ┌─────────────────────────────────────────────────────────────────┐
 │  Backend API                                                    │
 │  - 驗證 JWT Token                                               │
@@ -138,7 +152,7 @@ function isPageVisible(): boolean {
 
 - 接收 Content Script 的頁面狀態
 - 維護當前觀看狀態
-- 每 60 秒發送心跳到後端
+- 每 30 秒發送心跳到後端
 - 處理登入/登出
 
 **心跳邏輯**：
@@ -150,7 +164,7 @@ function isPageVisible(): boolean {
 ├─ 頻道正在直播？
 └─ 頁面在前台？
 
-全部 ✅ → 發送心跳，記錄 60 秒觀看時間
+全部 ✅ → 發送心跳，記錄 30 秒觀看時間
 任一 ❌ → 跳過這次心跳
 ```
 
@@ -199,7 +213,7 @@ interface TrackerState {
 
 ### 4.1 新增端點
 
-**POST /api/viewer/heartbeat**
+**POST /api/extension/heartbeat**
 
 ```typescript
 // Request Body
@@ -311,7 +325,7 @@ async handleHeartbeat(req: AuthenticatedRequest, res: Response) {
 
 | 設定     | 預設值  | 說明                   |
 | -------- | ------- | ---------------------- |
-| 心跳間隔 | 60 秒   | 多久發送一次心跳       |
+| 心跳間隔 | 30 秒   | 多久發送一次心跳（程式常數，非使用者可配置） |
 | 前台檢測 | ✅ 啟用 | 只追蹤前台標籤         |
 | 靜音檢測 | ❌ 停用 | 靜音時是否追蹤         |
 | 自動啟動 | ✅ 啟用 | 開啟 Twitch 時自動開始 |
@@ -477,7 +491,7 @@ async handleHeartbeat(req: AuthenticatedRequest, res: Response) {
 
 - [ ] 安裝擴充功能後，開啟 Twitch 直播頁面
 - [ ] Popup 顯示「追蹤中」狀態和當前頻道
-- [ ] 60 秒後，後端收到心跳請求
+- [ ] 30 秒後，background 收到心跳；session 結束/累積後後端收到上傳
 - [ ] 儀表板顯示觀看時間增加
 - [ ] 切換到其他標籤頁，心跳暫停
 - [ ] 切回 Twitch 標籤頁，心跳繼續

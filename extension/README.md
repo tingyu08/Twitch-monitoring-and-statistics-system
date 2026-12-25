@@ -1,96 +1,79 @@
-# React + TypeScript + Vite
+# Twitch Watch Tracker（Chrome 擴充功能）
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+精準追蹤 Twitch 觀看時數並同步至儀表板。Manifest V3，Vite + React 19 +
+TypeScript，manifest 由 `manifest.config.ts` 程式產生（`@crxjs/vite-plugin`）。
 
-Currently, two official plugins are available:
+運作方式：content script 在 Twitch 頁面每 **30 秒**檢查一次（頻道可辨識、
+影片播放中、分頁在前台才計），把心跳送給 background service worker；
+background 累積成 session 後，以 dashboard 同步過來的 JWT 上傳到後端
+`POST /api/extension/heartbeat`。切到背景分頁即停計；靜音仍計入。
+token 由 dashboard 頁面經 content script 同步（`BMAD_SYNC_TOKEN`），
+登出時同步清除（`BMAD_LOGOUT`）。
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react)
-  uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in
-  [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc)
-  uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build
-performances. To add it, see
-[this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable
-type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
-
-You can also install
-[eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x)
-and
-[eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom)
-for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from "eslint-plugin-react-x";
-import reactDom from "eslint-plugin-react-dom";
-
-export default defineConfig([
-  globalIgnores(["dist"]),
-  {
-    files: ["**/*.{ts,tsx}"],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs["recommended-typescript"],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-]);
-```
-
-## Configuration
+## 建置
 
 後端 API 位址由建置期環境變數 `VITE_API_BASE_URL` 決定（例如
 `https://your-backend.example.com`），寫在 extension 目錄的 `.env`
-或建置時傳入。正式建置（`vite build`）沒設會直接失敗；本機開發（`vite`）
-沒設時預設 `http://localhost:4000`。同一個值同時用在兩處：background
-service worker 的 fetch 目標，以及程式產生的 manifest（`manifest.config.ts`）
-裡的 `host_permissions`——改 host 不用改程式碼。
+或建置時傳入。同一個值同時用在兩處：background service worker 的
+fetch 目標，以及程式產生的 manifest 裡的 `host_permissions`——
+改 host 不用改程式碼。
+
+```bash
+cd extension
+npm install
+
+# 正式建置：沒設 VITE_API_BASE_URL 會直接失敗；非 development mode
+# 還要求 https 且不帶 path。產出在 extension/dist/
+VITE_API_BASE_URL=https://your-backend.example.com npm run build
+
+# 本機開發：沒設時預設 http://localhost:4000，且信任 localhost dashboard
+npm run dev
+
+npm test   # Vitest
+npm run lint
+```
 
 注意：新增 host_permission 屬於權限升級，若經 Chrome Web Store 發布，
 Chrome 會先停用擴充功能，直到使用者重新同意授權才恢復。
 
+## 載入（開發者模式）
+
+1. 先建置（或跑 `npm run dev`）。
+2. 開 `chrome://extensions`，開啟右上角「開發人員模式」。
+3. 「載入未封裝項目」選 `extension/dist/`。
+4. 開 dashboard 登入一次，讓 token 同步進擴充功能；再開 Twitch 直播
+   頁面，點工具列圖示（popup）應顯示追蹤狀態與心跳次數。
+5. 改程式後重新建置，再到 `chrome://extensions` 按擴充功能的重新載入；
+   已開啟的 Twitch/dashboard 分頁會由 background 重新注入 content
+   script，若 popup 顯示未同步，重新整理 dashboard 分頁即可。
+
+最低 Chrome 版本 103（`AbortSignal.timeout` 需要，見 manifest 的
+`minimum_chrome_version`）。
+
+## 權限
+
+| 權限 | 用途 |
+|---|---|
+| `storage` | 保存同步進來的 token、進行中 session 與待上傳清單 |
+| `alarms` | 週期性重試待上傳 session（service worker 被回收後仍能醒來） |
+| `scripting` | 擴充功能更新/重載後，重新注入已開啟分頁的 content script |
+| host: `*://*.twitch.tv/*` | 在 Twitch 頁面偵測頻道與播放狀態 |
+| host: dashboard 網域（正式版僅 `twitch-monitoring-and-statistics-sy.vercel.app`；開發版另加 `localhost:3000`） | 接收 token 同步/登出訊息 |
+| host: 後端 origin（`VITE_API_BASE_URL`） | 上傳心跳（繞過 CORS） |
+
+## 除錯
+
+- **background log**：`chrome://extensions` → 本擴充功能 →
+  「service worker」連結，console 前綴 `[Bmad BG]`（心跳計數、上傳
+  成功/401/429/5xx 分類）。
+- **content script log**：Twitch 分頁的 DevTools console，前綴
+  `[Bmad]`（每 30 秒一筆 `Heartbeat: watching <channel>`；沒出現先查
+  影片是否播放中、分頁是否在前台）。
+- **popup 顯示未登入**：token 尚未同步——開 dashboard 登入；若剛更新
+  擴充功能，重新整理 dashboard 分頁觸發重新同步。
+- **心跳有送但時數沒增加**：看 background 是否 401（token 過期，等
+  dashboard 重新同步後 pending 會自動補送）或 429（限流，下一週期
+  重試）；session 會先存在 `chrome.storage.local` 的待上傳清單，
+  不會直接遺失。
+- **建置失敗 `VITE_API_BASE_URL is required`**：正式建置必須設定該
+  變數（見「建置」）。

@@ -47,7 +47,7 @@
 | **聊天互動分析** | 留言趨勢圖、互動類型分佈（訂閱/Cheer/Raid 等）     |
 | **足跡總覽**     | 🏆 成就徽章系統 + 六維雷達圖分析觀眾投入畫像       |
 | **可拖拽佈局**   | 使用 `react-grid-layout` 實現自訂儀表板排版        |
-| **隱私控制**     | GDPR 合規：10 項細粒度收集開關、資料匯出、帳號刪除 |
+| **隱私控制**     | 收集開關（10 項中 2 項實際生效：每日觀看時數、聊天訊息；其餘 8 項標示「尚未生效」）、資料匯出、帳號刪除 |
 
 ### 🤖 自動化資料收集
 
@@ -73,7 +73,7 @@
 - **Twitch OAuth 2.0** 整合登入
 - **JWT Token** 搭配 HttpOnly Cookie
 - **雙重角色機制**：實況主自動獲得觀眾身份
-- **同意授權流程**：首次登入需明確同意收集條款
+- **同意紀錄**：目前登入即寫入同意時間（`consentedAt`）；同意是否需獨立明確流程屬待使用者決策的 GDPR 事項，尚未定案
 
 ---
 
@@ -89,7 +89,7 @@
 │         │                │                    │             │
 │         └────────────────┼────────────────────┘             │
 │                          ▼                                  │
-│               React Query + SWR (Data Fetching & Caching)                 │
+│               React Query (Data Fetching & Caching)                 │
 └──────────────────────────┬──────────────────────────────────┘
                            │ HTTPS
                            ▼
@@ -129,7 +129,6 @@
 | TailwindCSS       | 4.x     | 樣式框架                |
 | Recharts          | 3.x     | 資料視覺化圖表          |
 | React Query       | 5.x     | 資料獲取與快取          |
-| SWR               | 2.x     | 資料獲取與快取          |
 | react-grid-layout | 2.x     | 可拖拽網格佈局          |
 | Lucide React      | 0.577.x | 圖示庫                  |
 
@@ -222,7 +221,7 @@
 
 ## 🧪 測試覆蓋
 
-測試套件涵蓋後端、前端、extension 與 Playwright E2E（CI 只跑 security-headers 和 privacy 的 chromium 專案，其餘 E2E 在本機跑）；實際數量以 CI 結果為準，不在此寫死。
+測試套件涵蓋後端、前端、extension 與 Playwright E2E。CI 的阻擋 E2E job 只跑 security-headers 和 privacy 的 chromium 專案；其餘 mock 型 spec 在獨立的 `e2e-extended` job 跑（`continue-on-error`，非阻擋，觀察 flaky 中），cross-browser spec 在本機跑。實際數量以 CI 結果為準，不在此寫死。
 
 ---
 
@@ -287,6 +286,7 @@ Twitch-Analytics/
 - npm 9.x 或更高版本
 - [Twitch 開發者帳號](https://dev.twitch.tv/console/apps)（用於 OAuth）
 - PostgreSQL（本機或 VM 上自行安裝；CI 使用 17 版）
+- Redis（選用）：設定 `REDIS_URL` 後啟用 Redis 快取、BullMQ 佇列與 Socket.IO Redis adapter；未設定時自動退回記憶體佇列與本機快取，本機開發可不裝
 
 ### 1. 複製專案
 
@@ -305,6 +305,10 @@ npm install
 # 安裝後端依賴
 cd ../backend
 npm install
+
+# 產生 Prisma Client（套件沒有 postinstall，漏了這步後端會啟動失敗；
+# CI 也是在 typecheck/test 前先跑這步）
+npx prisma generate
 ```
 
 ### 3. 環境變數設定
@@ -333,6 +337,9 @@ FRONTEND_URL=http://localhost:3000
 # 伺服器
 PORT=4000
 NODE_ENV=development
+
+# 選填：Redis（未設時退回記憶體佇列與本機快取）
+# REDIS_URL=redis://localhost:6379
 ```
 
 > 詳細設定步驟請參閱 [`backend/README-ENV-SETUP.md`](./backend/README-ENV-SETUP.md)
@@ -434,7 +441,13 @@ EVENTSUB_CALLBACK_URL=https://random-name-here.trycloudflare.com
 
 > ⚠️ 注意：每次重啟 Cloudflare Tunnel 會生成新的 URL，需重新更新 `.env` 並重啟後端。
 
-### 7. 開始使用
+### 7. 瀏覽器擴充功能（選用）
+
+Chrome 擴充功能（觀看時長追蹤）的建置、載入、權限與除錯見
+[`extension/README.md`](./extension/README.md)。正式建置必須設定
+`VITE_API_BASE_URL`（後端 origin），未設會直接建置失敗。
+
+### 8. 開始使用
 
 1. 訪問 http://localhost:3000
 2. 點擊「使用 Twitch 登入」
@@ -519,7 +532,7 @@ npm test -- --coverage
 
 - 遵循 ESLint 規則
 - 使用 Prettier 格式化
-- TypeScript 嚴格模式
+- TypeScript：前端 `strict: true`；後端 `strict: false`（`noImplicitAny: true`），尚未開啟完整 strict
 - 功能模組化組織
 
 ### Git Commit 規範
@@ -536,10 +549,8 @@ chore: 建置/工具相關
 
 ### 分支策略
 
-- `main` - 穩定生產版本
-- `develop` - 開發分支
-- `feature/*` - 功能開發
-- `fix/*` - Bug 修復
+- `main` - 唯一長期分支（穩定生產版本，CI 只部署 main 最新提交）
+- `feature/*`、`fix/*` - 短期功能/修復分支（命名慣例；repo 目前沒有 `develop` 分支）
 
 ---
 
@@ -568,7 +579,7 @@ chore: 建置/工具相關
 
 ## 📄 授權
 
-MIT License - 詳見 [LICENSE](LICENSE) 檔案
+授權條款待使用者確認：repo 目前沒有 `LICENSE` 檔案，在補上之前不宣稱任何授權條款。
 
 ---
 
