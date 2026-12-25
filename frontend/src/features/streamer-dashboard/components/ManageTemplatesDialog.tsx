@@ -1,0 +1,108 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { FolderOpen, Loader2, Trash2, X } from "lucide-react";
+import type { StreamTemplate } from "@/lib/api/streamer";
+
+type Template = StreamTemplate;
+
+interface ManageTemplatesDialogProps {
+  showManageTemplatesDialog: boolean;
+  templates: Template[];
+  loadingTemplates: boolean;
+  templatesLoadFailed: boolean;
+  templateActionLoading: boolean;
+  onClose: () => void;
+  onRetry: () => void;
+  onLoadTemplate: (template: Template) => void;
+  onDeleteTemplate: (id: string) => void;
+}
+
+/** 管理模板對話框（VX 自 StreamSettingsEditor 拆出，畫面不變）。 */
+export function ManageTemplatesDialog({
+  showManageTemplatesDialog,
+  templates,
+  loadingTemplates,
+  templatesLoadFailed,
+  templateActionLoading,
+  onClose,
+  onRetry,
+  onLoadTemplate,
+  onDeleteTemplate,
+}: ManageTemplatesDialogProps) {
+  const t = useTranslations("streamer.settingsEditor");
+  const tCommon = useTranslations("common");
+  const setShowManageTemplatesDialog = (_show: boolean) => onClose();
+  const fetchTemplates = onRetry;
+  const loadTemplate = onLoadTemplate;
+  const handleDeleteTemplate = onDeleteTemplate;
+  return (
+    <>
+      {/* Manage Templates Dialog */}
+      {showManageTemplatesDialog && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="bg-gray-900 rounded-xl w-full max-w-md p-6 shadow-2xl border border-gray-700 max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-white">{t("manageTemplates")}</h3>
+              <button
+                onClick={() => setShowManageTemplatesDialog(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2 min-h-[200px]">
+              {loadingTemplates ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+                </div>
+              ) : templatesLoadFailed && templates.length === 0 ? (
+                <div className="text-center py-8" role="alert">
+                  <p className="text-red-400 mb-4">{t("templateLoadError")}</p>
+                  <button
+                    onClick={() => void fetchTemplates()}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
+                  >
+                    {tCommon("retry")}
+                  </button>
+                </div>
+              ) : templates.length === 0 ? (
+                <p className="text-center text-gray-500 py-8">{t("noTemplates")}</p>
+              ) : (
+                templates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="flex items-center justify-between p-3 bg-gray-800 rounded-lg group"
+                  >
+                    <div className="overflow-hidden">
+                      <p className="font-medium text-white truncate">{tpl.templateName}</p>
+                      <p className="text-xs text-gray-400 truncate">{tpl.title}</p>
+                    </div>
+                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button
+                        onClick={() => loadTemplate(tpl)}
+                        className="p-1.5 text-gray-400 hover:text-purple-400"
+                        title={t("loadTemplate")}
+                      >
+                        <FolderOpen className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteTemplate(tpl.id)}
+                        disabled={templateActionLoading}
+                        className="p-1.5 text-gray-400 hover:text-red-400"
+                        title={t("deleteTemplate")}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

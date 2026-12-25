@@ -1,0 +1,106 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMutation } from "@tanstack/react-query";
+import { cancelDeletion, deleteAccount, getDeletionStatus } from "@/lib/api/privacy";
+import type { DeletionStatus, SetSettingsMessage } from "../types";
+import type { PrivacyDataSource } from "./usePrivacyData";
+
+/**
+ * 刪除帳號狀態、請求與撤銷（VX 自 page.tsx 拆出）。
+ * 初始狀態由 usePrivacyData 的單一 query 結果同步；操作後以
+ * refreshDeletionStatus 對齊伺服器狀態，語意與拆分前相同。
+ */
+export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSettingsMessage) {
+  const t = useTranslations();
+  const [deletionStatusError, setDeletionStatusError] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // 刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
+  const [deletionActionInFlight, setDeletionActionInFlight] = useState(false);
+  const [deletionStatus, setDeletionStatus] = useState<DeletionStatus | null>(null);
+
+  const privacyData = source.data;
+  const privacyDataUpdatedAt = source.dataUpdatedAt;
+  useEffect(() => {
+    if (!privacyData) return;
+    const { deletionData } = privacyData;
+    if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
+      setDeletionStatus(deletionData);
+      setDeletionStatusError(false);
+    } else {
+      setDeletionStatusError(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacyDataUpdatedAt]);
+
+  // 整批載入拋錯：deletion-status 視為未載入。
+  const privacyErrorUpdatedAt = source.errorUpdatedAt;
+  useEffect(() => {
+    if (!source.isError) return;
+    setDeletionStatusError(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacyErrorUpdatedAt]);
+
+  const deleteAccountMutation = useMutation({ mutationFn: deleteAccount });
+  const cancelDeletionMutation = useMutation({ mutationFn: cancelDeletion });
+
+  // 以伺服器 deletion-status 對齊畫面（成功與失敗都重抓，
+  // 連點或他分頁已操作時 400 不再讓橫幅與實際狀態相反）
+  const refreshDeletionStatus = async () => {
+    const deletionData = await getDeletionStatus().catch(() => null);
+    if (deletionData && typeof deletionData.hasPendingDeletion === "boolean") {
+      setDeletionStatus(deletionData);
+      setDeletionStatusError(false);
+      return deletionData;
+    }
+    setDeletionStatusError(true);
+    return null;
+  };
+
+  // 請求刪除帳號 (Replaces Revoke/Clear logic with story 2.5 logic)
+  const handleDeleteAccount = async () => {
+    if (deletionActionInFlight) return;
+    setDeletionActionInFlight(true);
+    try {
+      await deleteAccountMutation.mutateAsync();
+      setShowDeleteModal(false);
+      setMessage({
+        type: "success",
+        text: t("settings.dataManagement.deleteRequested"),
+      });
+    } catch (error) {
+      setMessage({ type: "error", text: t("settings.dataManagement.deleteRequestFailed") });
+    } finally {
+      await refreshDeletionStatus();
+      setDeletionActionInFlight(false);
+    }
+    setTimeout(() => setMessage(null), 5000);
+  };
+
+  // 撤銷刪除請求
+  const handleCancelDeletion = async () => {
+    if (deletionActionInFlight) return;
+    setDeletionActionInFlight(true);
+    try {
+      await cancelDeletionMutation.mutateAsync();
+      setMessage({ type: "success", text: t("settings.dataManagement.deletionCancelled") });
+    } catch (error) {
+      setMessage({ type: "error", text: t("settings.dataManagement.cancelDeletionFailed") });
+    } finally {
+      await refreshDeletionStatus();
+      setDeletionActionInFlight(false);
+    }
+    setTimeout(() => setMessage(null), 3000);
+  };
+
+  return {
+    deletionStatus,
+    deletionStatusError,
+    showDeleteModal,
+    setShowDeleteModal,
+    deletionActionInFlight,
+    handleDeleteAccount,
+    handleCancelDeletion,
+  };
+}

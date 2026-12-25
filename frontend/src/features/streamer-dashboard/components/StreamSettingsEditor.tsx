@@ -1,329 +1,58 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import Image from "next/image";
+// 第 6 輪審查 VX（QUA-8）：表單/模板/遊戲搜尋狀態機拆至 hooks、
+// 欄位與對話框拆至子元件，本體只組裝，行為與畫面不變。
+// hook 呼叫順序：form（settings）→ templates → gameSearch，與拆分前
+// 的抓取順序相同。
 import { useTranslations } from "next-intl";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  X,
-  Save,
-  Search,
-  Tag,
-  Loader2,
-  AlertCircle,
-  FolderOpen,
-  Plus,
-  Trash2,
-  MoreHorizontal,
-} from "lucide-react";
-import { toast } from "sonner";
-import {
-  createStreamTemplate,
-  deleteStreamTemplate,
-  getStreamSettings,
-  getStreamTemplates,
-  saveStreamSettings,
-  searchStreamGames,
-} from "@/lib/api/streamer";
-import type { GameSearchResult, StreamTemplate } from "@/lib/api/streamer";
-import type { HttpClientError } from "@/lib/api/httpClient";
-import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-
-type Game = GameSearchResult;
-type Template = StreamTemplate;
-
-// 後端 Twitch 授權失效回 403 + code TWITCH_REAUTH_REQUIRED。
-function isTwitchReauthRequired(error: unknown): boolean {
-  const { status, code } = (error ?? {}) as Partial<HttpClientError>;
-  return status === 403 && code === "TWITCH_REAUTH_REQUIRED";
-}
+import { X, Save, Loader2, AlertCircle, FolderOpen, Plus } from "lucide-react";
+import { useStreamSettingsForm } from "../hooks/useStreamSettingsForm";
+import { useStreamTemplates } from "../hooks/useStreamTemplates";
+import { useGameSearch } from "../hooks/useGameSearch";
+import { GameCategoryField } from "./GameCategoryField";
+import { TagsField } from "./TagsField";
+import { SaveTemplateDialog } from "./SaveTemplateDialog";
+import { ManageTemplatesDialog } from "./ManageTemplatesDialog";
 
 interface StreamSettingsEditorProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const SETTINGS_QUERY_KEY = ["streamer", "settings"] as const;
-const TEMPLATES_QUERY_KEY = ["streamer", "templates"] as const;
-
 export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorProps) {
   const t = useTranslations("streamer.settingsEditor");
   const tCommon = useTranslations("common");
-  const queryClient = useQueryClient();
 
-  // Form state
-  const [title, setTitle] = useState("");
-  const [selectedGame, setSelectedGame] = useState<Game | null>(null);
-  const [tags, setTags] = useState<string[]>([]);
-  const [tagInput, setTagInput] = useState("");
-  const [gameQuery, setGameQuery] = useState("");
-
-  // Templates dialog state
-  const [showSaveTemplateDialog, setShowSaveTemplateDialog] = useState(false);
-  const [showManageTemplatesDialog, setShowManageTemplatesDialog] = useState(false);
-  const [newTemplateName, setNewTemplateName] = useState("");
-
-  // 第 6 輪審查 VQ（ARC-6）：設定/模板改 useQuery。staleTime 0 +
-  // enabled=isOpen：每次打開都重抓（遷移前行為），retry:false 失敗
-  // 直接顯示錯誤不自動重試。
-  const settingsQuery = useQuery({
-    queryKey: SETTINGS_QUERY_KEY,
-    queryFn: ({ signal }) => getStreamSettings(signal),
-    enabled: isOpen,
-    staleTime: 0,
-    refetchOnMount: true,
-    refetchOnWindowFocus: false,
-    retry: false,
+  const form = useStreamSettingsForm({ isOpen, onClose });
+  const {
+    title,
+    setTitle,
+    selectedGame,
+    setSelectedGame,
+    tags,
+    tagInput,
+    setTagInput,
+    gameQuery,
+    setGameQuery,
+    settings,
+    loading,
+    error,
+    isTitleBlank,
+    isSaveBlockedByTitle,
+    isGameUnselected,
+    isTagPending,
+    saving,
+  } = form;
+  const templatesState = useStreamTemplates({
+    isOpen,
+    draft: { title, selectedGame, tags },
+    applyTemplate: form.applyTemplate,
   });
-  const templatesQuery = useQuery({
-    queryKey: TEMPLATES_QUERY_KEY,
-    queryFn: ({ signal }) => getStreamTemplates(signal),
-    enabled: isOpen,
-    staleTime: 0,
-    refetchOnMount: true,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const { templates, setShowSaveTemplateDialog, setShowManageTemplatesDialog, loadTemplate } =
+    templatesState;
+  const { gameResults, searchingGames, gameSearchFailed } = useGameSearch(gameQuery, isOpen);
 
-  const settings = settingsQuery.data ?? null;
-  const loading = settingsQuery.isPending || settingsQuery.isFetching;
-  // VV（ERR-4）：授權失效顯示重新登入提示，其餘改依 code/status
-  // 在地化（原顯示「Error <status>: <statusText>」或英文 err.message）。
-  const apiErrorMessage = useApiErrorMessage();
-  const error = settingsQuery.isError
-    ? isTwitchReauthRequired(settingsQuery.error)
-      ? t("reauthRequired")
-      : `${t("loadError")} (${apiErrorMessage(settingsQuery.error)})`
-    : null;
-
-  const templates = templatesQuery.data ?? [];
-  const loadingTemplates = templatesQuery.isFetching;
-  // 模板載入失敗不可吞掉假裝沒有模板
-  const templatesLoadFailed = templatesQuery.isError;
-
-  // 打開時重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
-  useEffect(() => {
-    if (!isOpen) return;
-    setTitle("");
-    setSelectedGame(null);
-    setGameQuery(""); // 清殘字避免未選分類鎖住儲存
-    setTags([]);
-    setTagInput(""); // 清殘字
-  }, [isOpen]);
-
-  // 設定載入完成後填入表單（dataUpdatedAt 變化才套用，使用者編輯中
-  // 不會被同一份資料覆蓋）。
-  const settingsData = settingsQuery.data;
-  const settingsUpdatedAt = settingsQuery.dataUpdatedAt;
-  useEffect(() => {
-    if (!isOpen || !settingsData) return;
-    setTitle(settingsData.title || "");
-    setSelectedGame(
-      settingsData.gameId
-        ? { id: settingsData.gameId, name: settingsData.gameName, boxArtUrl: "" }
-        : null
-    );
-    setTags(settingsData.tags || []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, settingsUpdatedAt]);
-
-  // 設定載入失敗留 console.error（遷移前行為）
-  const settingsErrorUpdatedAt = settingsQuery.errorUpdatedAt;
-  useEffect(() => {
-    if (settingsQuery.isError) {
-      console.error("Failed to load settings:", settingsQuery.error);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsErrorUpdatedAt]);
-
-  // 模板載入失敗要讓使用者知道並可在模板管理裡重試，不能靜默顯示
-  // 「尚無儲存的模板」；每次失敗（errorUpdatedAt 變化）toast 一次。
-  const templatesErrorUpdatedAt = templatesQuery.errorUpdatedAt;
-  const toastedTemplatesErrorAtRef = useRef(0);
-  useEffect(() => {
-    if (
-      templatesQuery.isError &&
-      templatesErrorUpdatedAt > 0 &&
-      toastedTemplatesErrorAtRef.current !== templatesErrorUpdatedAt
-    ) {
-      toastedTemplatesErrorAtRef.current = templatesErrorUpdatedAt;
-      toast.error(t("templateLoadError"));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesErrorUpdatedAt]);
-
-  // 遊戲搜尋：300ms debounce 後以 query key 抓取，舊回應不會蓋掉
-  // 新結果（key 不同）；刪到 <2 字停用查詢、清單清空。
-  const [debouncedGameQuery, setDebouncedGameQuery] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedGameQuery(gameQuery), 300);
-    return () => clearTimeout(timer);
-  }, [gameQuery]);
-
-  const gameSearchQuery = useQuery({
-    queryKey: ["streamer", "games", "search", debouncedGameQuery] as const,
-    queryFn: ({ signal }) => searchStreamGames(debouncedGameQuery, signal),
-    enabled: isOpen && debouncedGameQuery.length >= 2,
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-  const gameResults =
-    debouncedGameQuery.length >= 2 && debouncedGameQuery === gameQuery
-      ? (gameSearchQuery.data ?? [])
-      : [];
-  const searchingGames = gameSearchQuery.isFetching && debouncedGameQuery === gameQuery;
-  // 上游失敗顯示搜尋失敗並清舊結果，不偽裝成查無結果
-  const gameSearchFailed =
-    gameSearchQuery.isError && debouncedGameQuery === gameQuery && debouncedGameQuery.length >= 2;
-
-  // Handle tag input
-  const handleTagKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.nativeEvent.isComposing && tagInput.trim()) {
-      // IME 組字 Enter 不送出
-      e.preventDefault();
-      if (tags.length >= 10) {
-        toast.error(t("tagsHint"));
-        return;
-      }
-      // Twitch tag 只能英數字（後端 schema 同步驗證），
-      // 前端先擋，避免儲存時只看到通用錯誤。
-      // 接受組合記號（\p{M}，印地/泰文），NFC 後以 code point 數比上限，
-      // 與後端 schema 一致。
-      const newTag = tagInput.trim().normalize("NFC");
-      if (Array.from(newTag).length > 25 || !/^[\p{L}\p{M}\p{N}]+$/u.test(newTag)) {
-        toast.error(t("tagsInvalid"));
-        return;
-      }
-      if (!tags.includes(newTag)) {
-        setTags([...tags, newTag]);
-      }
-      setTagInput("");
-    }
-  };
-
-  const removeTag = (tagToRemove: string) => {
-    setTags(tags.filter((tag) => tag !== tagToRemove));
-  };
-
-  const fetchTemplates = () => templatesQuery.refetch();
-
-  const createTemplateMutation = useMutation({
-    mutationFn: createStreamTemplate,
-    onSuccess: () => {
-      toast.success(t("templateCreateSuccess"));
-      setShowSaveTemplateDialog(false);
-      setNewTemplateName("");
-      void queryClient.invalidateQueries({ queryKey: TEMPLATES_QUERY_KEY });
-    },
-    onError: (mutationError) => {
-      // 後端模板數量達上限回 400 + TEMPLATE_LIMIT_REACHED。
-      const { status, code } = (mutationError ?? {}) as Partial<HttpClientError>;
-      if (status === 400 && code === "TEMPLATE_LIMIT_REACHED") {
-        toast.error(t("templateLimitReached"));
-        return;
-      }
-      toast.error(t("templateCreateError"));
-    },
-  });
-
-  const handleCreateTemplate = () => {
-    createTemplateMutation.mutate({
-      templateName: newTemplateName,
-      // 後端 schema 會 trim；空白標題已在 UI 擋下。
-      title: title.trim(),
-      gameId: selectedGame?.id,
-      // 一併存 gameName，載入模板時才能顯示分類名稱。
-      gameName: selectedGame?.name,
-      tags,
-    });
-  };
-
-  const deleteTemplateMutation = useMutation({
-    mutationFn: deleteStreamTemplate,
-    onSuccess: (_data, id) => {
-      toast.success(t("templateDeleteSuccess"));
-      queryClient.setQueryData<Template[]>(TEMPLATES_QUERY_KEY, (old) =>
-        (old ?? []).filter((tpl) => tpl.id !== id)
-      );
-    },
-    onError: () => {
-      toast.error(t("templateDeleteError"));
-    },
-  });
-
-  const handleDeleteTemplate = (id: string) => {
-    if (!confirm(t("deleteTemplateConfirm"))) return;
-    deleteTemplateMutation.mutate(id);
-  };
-
-  const templateActionLoading =
-    createTemplateMutation.isPending || deleteTemplateMutation.isPending;
-
-  const loadTemplate = (template: Template) => {
-    // settings 載入中套用範本會被載入完成的頻道現值覆蓋，
-    // 卻已跳「已套用」提示，儲存送出的是原設定。
-    if (loading) return;
-    setTitle(template.title);
-    // 只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
-    // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
-    if (template.gameId) {
-      setSelectedGame({
-        id: template.gameId,
-        name: template.gameName ?? template.gameId,
-        boxArtUrl: "", // 模板中可能沒有圖片 URL，這沒關係
-      });
-    } else {
-      setSelectedGame(null);
-    }
-    setGameQuery("");
-    setTags(template.tags || []);
-    setTagInput("");
-    setShowManageTemplatesDialog(false);
-    toast.success(t("templateLoaded"));
-  };
-
-  // 後端 title 為 trim 後 min(1)，空白標題會讓整包 400。
-  // 只有「有變更且非空」才送 title；使用者把標題清空時停用儲存並提示原因。
-  // 建模板時 title 必填，空白一律停用。
-  const trimmedTitle = title.trim();
-  const isTitleBlank = trimmedTitle.length === 0;
-  const isTitleChanged = trimmedTitle !== (settings?.title ?? "").trim();
-  const isSaveBlockedByTitle = isTitleBlank && isTitleChanged;
-  // 打了字未選分類不可儲存（會誤清 Twitch 分類/存無分類範本）
-  const isGameUnselected = !selectedGame && gameQuery.trim().length > 0;
-  const isTagPending = tagInput.trim().length > 0; // 打了標籤未按 Enter 不可儲存
-
-  // Save settings
-  const saveMutation = useMutation({
-    mutationFn: saveStreamSettings,
-    onSuccess: () => {
-      toast.success(t("saveSuccess"));
-      onClose();
-    },
-    onError: (mutationError) => {
-      // Twitch 授權失效時提示重新登入。
-      if (isTwitchReauthRequired(mutationError)) {
-        toast.error(t("reauthRequired"));
-        return;
-      }
-      toast.error(t("saveError"));
-    },
-  });
-  const saving = saveMutation.isPending;
-
-  const handleSave = () => {
-    if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
-    saveMutation.mutate({
-      // 未變更或空白時不送（undefined 會被 JSON 省略）。
-      title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
-      // 原本有分類、現在清空時送 ""，後端轉給 Twitch
-      // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
-      gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
-      tags,
-    });
-  };
+  const handleSave = form.handleSave;
 
   if (!isOpen) return null;
 
@@ -414,109 +143,29 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 )}
               </div>
 
-              {/* Game Category */}
-              <div className="relative">
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  {t("gameCategory")}
-                </label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500" />
-                  <input
-                    type="text"
-                    value={selectedGame ? selectedGame.name : gameQuery}
-                    onChange={(e) => {
-                      setGameQuery(e.target.value);
-                      if (selectedGame) setSelectedGame(null);
-                    }}
-                    placeholder={t("gameCategoryPlaceholder")}
-                    maxLength={100}
-                    className="w-full pl-10 pr-4 py-3 bg-gray-800 border border-gray-600 rounded-lg
-                               text-white placeholder-gray-500 focus:border-purple-500 focus:ring-1
-                               focus:ring-purple-500 transition-colors"
-                  />
-                  {searchingGames && (
-                    <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-purple-400 animate-spin" />
-                  )}
-                </div>
+              <GameCategoryField
+                selectedGame={selectedGame}
+                gameQuery={gameQuery}
+                gameResults={gameResults}
+                searchingGames={searchingGames}
+                gameSearchFailed={gameSearchFailed}
+                isGameUnselected={isGameUnselected}
+                onGameQueryChange={setGameQuery}
+                onSelectGame={(game) => {
+                  setSelectedGame(game);
+                  setGameQuery("");
+                }}
+                onClearSelectedGame={() => setSelectedGame(null)}
+              />
 
-                {isGameUnselected && (
-                  <p role="alert" className="mt-1 text-sm text-red-400">
-                    {t("selectGameRequired")}
-                  </p>
-                )}
-                {gameSearchFailed && !selectedGame && (
-                  <p className="mt-1 text-sm text-red-400">{t("gameSearchFailed")}</p>
-                )}
-
-                {/* Game search results */}
-                {gameResults.length > 0 && !selectedGame && (
-                  <div className="absolute z-10 w-full mt-1 bg-gray-800 border border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                    {gameResults.map((game) => (
-                      <button
-                        key={game.id}
-                        onClick={() => {
-                          setSelectedGame(game);
-                          setGameQuery("");
-                        }}
-                        className="w-full flex items-center gap-3 p-3 hover:bg-gray-700 transition-colors text-left"
-                      >
-                        {game.boxArtUrl && (
-                          <Image
-                            src={game.boxArtUrl}
-                            alt={game.name}
-                            width={32}
-                            height={40}
-                            className="w-8 h-10 rounded"
-                          />
-                        )}
-                        <span className="text-white">{game.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Tags */}
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">{t("tags")}</label>
-                <div className="flex flex-wrap gap-2 mb-2">
-                  {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 px-3 py-1 bg-purple-500/20
-                                 text-purple-300 rounded-full text-sm border border-purple-500/30"
-                    >
-                      <Tag className="w-3 h-3" />
-                      {tag}
-                      <button
-                        onClick={() => removeTag(tag)}
-                        className="ml-1 hover:text-red-400 transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={handleTagKeyDown}
-                  placeholder={t("tagsPlaceholder")}
-                  disabled={tags.length >= 10}
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg
-                             text-white placeholder-gray-500 focus:border-purple-500 focus:ring-1
-                             focus:ring-purple-500 transition-colors disabled:opacity-50"
-                />
-                <p className="mt-1 text-xs text-gray-500">
-                  {tags.length}/10 {t("tagsHint")}
-                </p>
-                {isTagPending && (
-                  <p role="alert" className="mt-1 text-sm text-red-400">
-                    {t("pressEnterToAddTag")}
-                  </p>
-                )}
-              </div>
+              <TagsField
+                tags={tags}
+                tagInput={tagInput}
+                isTagPending={isTagPending}
+                onTagInputChange={setTagInput}
+                onTagKeyDown={form.handleTagKeyDown}
+                onRemoveTag={form.removeTag}
+              />
             </div>
           )}
         </div>
@@ -573,112 +222,29 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         </div>
       </div>
 
-      {/* Save Template Dialog */}
-      {showSaveTemplateDialog && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-gray-900 rounded-xl w-full max-w-sm p-6 shadow-2xl border border-gray-700">
-            <h3 className="text-lg font-semibold text-white mb-4">{t("saveAsTemplate")}</h3>
-            <input
-              type="text"
-              value={newTemplateName}
-              onChange={(e) => setNewTemplateName(e.target.value)}
-              placeholder={t("templateNamePlaceholder")}
-              // 與後端 schema templateName max(80) 對齊。
-              maxLength={80}
-              className="w-full px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg
-                       text-white placeholder-gray-500 mb-4 focus:ring-1 focus:ring-purple-500"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setShowSaveTemplateDialog(false)}
-                className="px-3 py-1.5 text-gray-400 hover:text-white"
-              >
-                {tCommon("cancel")}
-              </button>
-              <button
-                onClick={handleCreateTemplate}
-                disabled={
-                  !newTemplateName.trim() ||
-                  isTitleBlank ||
-                  isGameUnselected ||
-                  isTagPending ||
-                  templateActionLoading
-                }
-                className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 disabled:opacity-50"
-              >
-                {tCommon("save")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SaveTemplateDialog
+        showSaveTemplateDialog={templatesState.showSaveTemplateDialog}
+        newTemplateName={templatesState.newTemplateName}
+        isTitleBlank={isTitleBlank}
+        isGameUnselected={isGameUnselected}
+        isTagPending={isTagPending}
+        templateActionLoading={templatesState.templateActionLoading}
+        onNewTemplateNameChange={templatesState.setNewTemplateName}
+        onClose={() => setShowSaveTemplateDialog(false)}
+        onCreateTemplate={templatesState.handleCreateTemplate}
+      />
 
-      {/* Manage Templates Dialog */}
-      {showManageTemplatesDialog && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-gray-900 rounded-xl w-full max-w-md p-6 shadow-2xl border border-gray-700 max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-white">{t("manageTemplates")}</h3>
-              <button
-                onClick={() => setShowManageTemplatesDialog(false)}
-                className="text-gray-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-2 min-h-[200px]">
-              {loadingTemplates ? (
-                <div className="flex justify-center py-8">
-                  <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
-                </div>
-              ) : templatesLoadFailed && templates.length === 0 ? (
-                <div className="text-center py-8" role="alert">
-                  <p className="text-red-400 mb-4">{t("templateLoadError")}</p>
-                  <button
-                    onClick={() => void fetchTemplates()}
-                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
-                  >
-                    {tCommon("retry")}
-                  </button>
-                </div>
-              ) : templates.length === 0 ? (
-                <p className="text-center text-gray-500 py-8">{t("noTemplates")}</p>
-              ) : (
-                templates.map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    className="flex items-center justify-between p-3 bg-gray-800 rounded-lg group"
-                  >
-                    <div className="overflow-hidden">
-                      <p className="font-medium text-white truncate">{tpl.templateName}</p>
-                      <p className="text-xs text-gray-400 truncate">{tpl.title}</p>
-                    </div>
-                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => loadTemplate(tpl)}
-                        className="p-1.5 text-gray-400 hover:text-purple-400"
-                        title={t("loadTemplate")}
-                      >
-                        <FolderOpen className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteTemplate(tpl.id)}
-                        disabled={templateActionLoading}
-                        className="p-1.5 text-gray-400 hover:text-red-400"
-                        title={t("deleteTemplate")}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <ManageTemplatesDialog
+        showManageTemplatesDialog={templatesState.showManageTemplatesDialog}
+        templates={templates}
+        loadingTemplates={templatesState.loadingTemplates}
+        templatesLoadFailed={templatesState.templatesLoadFailed}
+        templateActionLoading={templatesState.templateActionLoading}
+        onClose={() => setShowManageTemplatesDialog(false)}
+        onRetry={() => void templatesState.fetchTemplates()}
+        onLoadTemplate={loadTemplate}
+        onDeleteTemplate={templatesState.handleDeleteTemplate}
+      />
     </div>
   );
 }
