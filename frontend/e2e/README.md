@@ -26,7 +26,8 @@ CI split (`.github/workflows/ci.yml`):
   `cross-browser.spec.ts` (chromium; specs wait with `expect`
   auto-waiting, not `networkidle`).
   New specs are picked up automatically; do not list files in ci.yml.
-- Not in CI yet: `cross-browser` (still uses `networkidle` waits), excluded
+- Not in CI yet: `cross-browser` (networkidle removed in ZJ, but its Grid test
+  fails locally — blank dashboard under current mocks), excluded
   via `testIgnore` in `playwright.config.ts` when `CI` is set. Note that
   running `test:e2e:cross-browser` locally with `CI=true` finds no tests.
 

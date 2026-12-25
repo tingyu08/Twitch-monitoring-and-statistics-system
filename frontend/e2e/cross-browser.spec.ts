@@ -68,11 +68,10 @@ test.describe("跨瀏覽器兼容性測試", () => {
       );
 
       await page.goto("/dashboard/streamer");
-      await page.waitForLoadState("networkidle");
-      const url = page.url();
-      expect(url).toContain("/dashboard/streamer");
-      const pageContent = await page.content();
-      expect(pageContent.length).toBeGreaterThan(0);
+      // ZJ（TEST-2/3 殘餘）：不用 networkidle（socket 長連線永不 idle），
+      // 改等 main 可見；不用恆真的 pageContent.length>0
+      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      expect(page.url()).toContain("/dashboard/streamer");
       console.log(`[${browserName}] 實況主儀表板頁面載入成功 (Mocked)`);
     });
 
@@ -98,11 +97,8 @@ test.describe("跨瀏覽器兼容性測試", () => {
       );
 
       await page.goto("/dashboard/viewer");
-      await page.waitForLoadState("networkidle");
-      const url = page.url();
-      expect(url).toContain("/dashboard/viewer");
-      const pageContent = await page.content();
-      expect(pageContent.length).toBeGreaterThan(0);
+      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      expect(page.url()).toContain("/dashboard/viewer");
       console.log(`[${browserName}] 觀眾儀表板頁面載入成功 (Mocked)`);
     });
   });
@@ -185,7 +181,6 @@ test.describe("跨瀏覽器兼容性測試", () => {
         route.fulfill({ status: 200, body: "{}" })
       );
       await page.goto("/dashboard/streamer");
-      await page.waitForLoadState("networkidle");
       await expect
         .poll(() => page.locator("[aria-label], [aria-labelledby], [role]").count())
         .toBeGreaterThan(0);
@@ -220,18 +215,24 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("應該在平板視窗正常顯示", async ({ page, browserName }) => {
       await page.setViewportSize({ width: 768, height: 1024 });
       await page.goto("/");
-      await page.waitForLoadState("domcontentloaded");
-      const pageContent = await page.content();
-      expect(pageContent.length).toBeGreaterThan(0);
+      // ZJ：恆真 length 斷言改 main 可見＋無水平捲動（比照桌面視窗）
+      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      const hasHorizontalScroll = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 20
+      );
+      expect(hasHorizontalScroll).toBe(false);
       console.log(`[${browserName}] 平板視窗 (768x1024) 載入成功`);
     });
 
     test("應該在手機視窗正常顯示", async ({ page, browserName }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/");
-      await page.waitForLoadState("domcontentloaded");
-      const pageContent = await page.content();
-      expect(pageContent.length).toBeGreaterThan(0);
+      // ZJ：恆真 length 斷言改 main 可見＋無水平捲動（比照桌面視窗）
+      await expect(page.locator("main").first()).toBeVisible({ timeout: 10000 });
+      const hasHorizontalScroll = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 20
+      );
+      expect(hasHorizontalScroll).toBe(false);
       console.log(`[${browserName}] 手機視窗 (375x812) 載入成功`);
     });
   });
