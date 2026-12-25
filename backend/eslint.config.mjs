@@ -116,39 +116,10 @@ export default [
       "max-lines-per-function": "off",
     },
   },
-  {
-    // 第 6 輪審查 VJ（QUA-6）：complexity>20 或函式>150 行的既有檔案豁免清單
-    // （2026-12-25 量測共 25 檔 44 處；WO 批次 account-deletion.service.ts、
-    // extension.controller.ts、revenue.controller.ts 拆分後實測合規，已移除；
-    // WT 批次逐檔實測 update-live-status.job.ts（WP 拆分後）合規，已移除，
-    // 其餘 21 檔共 34 處仍超標；WZ 批次拆分 viewer-message-stats.controller.ts、
-    // viewer-message-stats.service.ts、viewer.controller.ts、
-    // distributed-coordinator.ts、twitch-token-revocation.ts 後實測合規，
-    // 已移除，其餘 16 檔共 29 處仍超標；XA 批次拆分 auth.controller.ts、
-    // auth.routes.ts、auth.service.ts、chat-listener-manager.ts、
-    // lifetime-stats-aggregator.service.ts 後實測合規，已移除，
-    // 其餘 11 檔仍超標（XA 逐檔以 --rule 覆寫實測共 26 處警告）；
-    // XC 批次拆分 cache-manager.ts、sync-videos.job.ts、
-    // stream-status.job.ts、viewer.service.ts 後實測合規，
-    // 已移除，其餘 7 檔仍超標（XC 逐檔以 --rule 覆寫實測共 15 處警告）；
-    // XH/XF 批次拆分 watch-time.service.ts 與 twurple-eventsub.service.ts、
-    // XK 批次拆分 update-lifetime-stats.job.ts、XQ 批次拆分
-    // follow-sync.service.ts、XS 批次拆分 twitch-chat.service.ts 後實測
-    // 合規，已移除；sync-user-follows.job.ts 原唯一超標的
-    // persistMaintenanceState 已由 WI 移至 summary-refresh-queue.service.ts
-    // 並拆分，XT 實測合規後補移除豁免（XT 未拆函式），其餘 1 檔仍超標
-    // （逐檔實測共 2 處警告）。
-    // 拆分修好後必須把該檔從清單移除，
-    // 不可新增豁免；清單外的新程式碼一律受門檻約束。緊急情況可用單行
-    // disable 註解（指定規則並寫理由），不得把檔案加進本清單。
-    files: [
-      "src/modules/streamer/revenue.service.ts",
-    ],
-    rules: {
-      complexity: "off",
-      "max-lines-per-function": "off",
-    },
-  },
+  // 第 6 輪審查 VJ（QUA-6）豁免清單已清空（2026-12-25 XR 拆分最後一檔
+  // revenue.service.ts 後全數合規，豁免區塊整段移除）：complexity>20 或
+  // 函式>150 行一律受門檻約束，不得新增豁免；緊急情況可用單行 disable
+  // 註解（指定規則並寫理由）。
   // 第 6 輪審查 VQ（ARC-2）：鎖依賴方向。下層（utils/config/db/types/
   // constants）不准 import 上層；services 不准 import modules/jobs；
   // modules 不准 import jobs；jobs 不准 import modules。modules→services、

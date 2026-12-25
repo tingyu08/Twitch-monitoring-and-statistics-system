@@ -1,3 +1,5 @@
+import type { ApiClient } from "@twurple/api";
+
 import { prisma } from "../../db/prisma";
 import { createRefreshingAuthProvider } from "../../services/twitch-auth-provider";
 import { importTwurpleApi } from "../../utils/esm-import";
@@ -60,6 +62,8 @@ export interface RevenueOverview {
 
 // 逾時統一丟這個 message，controller 依此回 504
 export const REVENUE_QUERY_TIMEOUT = "QUERY_TIMEOUT";
+
+type SubscriptionCounts = { total: number; tier1: number; tier2: number; tier3: number };
 
 const BITS_DAILY_AGG_REFRESH_TTL_SECONDS = 120;
 const BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS = 24 * 60 * 60;
@@ -431,11 +435,28 @@ export class RevenueService {
 
   /**
    * 使用 Twurple 獲取訂閱資料 (支援自動刷新)
+   * XR 拆分：client 取得、訂閱計數、錯誤分類各自成 private method，
+   * await 順序與錯誤處理語意不變。
    */
   private async fetchSubscriptionsWithTwurple(
     broadcasterId: string,
     tokenData: import("../../types/twitch.types").TwitchTokenData
-  ): Promise<{ total: number; tier1: number; tier2: number; tier3: number }> {
+  ): Promise<SubscriptionCounts> {
+    // getOrCreate 必須在 try 外：其丟出的 TwitchReauthRequiredError
+    // statusCode 為 403，進了 try 會被分類 helper 誤判成權限不足
+    const apiClient = await this.getOrCreateTwurpleApiClient(broadcasterId, tokenData);
+    try {
+      return await this.countSubscriptions(apiClient, broadcasterId);
+    } catch (error: unknown) {
+      this.throwClassifiedSubscriptionFetchError(error, broadcasterId);
+    }
+  }
+
+  // 取得或建立 per-streamer ApiClient 快取，避免每次 sync 重建物件
+  private async getOrCreateTwurpleApiClient(
+    broadcasterId: string,
+    tokenData: import("../../types/twitch.types").TwitchTokenData
+  ): Promise<ApiClient> {
     // 使用型別安全的動態 import 載入 ES Module
     const { ApiClient } = await importTwurpleApi();
 
@@ -456,7 +477,6 @@ export class RevenueService {
       cachedClient.tokenId === tokenData.id &&
       now - cachedClient.lastUsedAt <= this.twurpleClientTtlMs;
 
-    // 取得或建立 per-streamer ApiClient 快取，避免每次 sync 重建物件
     if (!shouldReuseClient) {
       if (cachedClient) {
         this.twurpleClients.delete(broadcasterId);
@@ -481,7 +501,8 @@ export class RevenueService {
       });
 
       // addUserForToken 會打 token 驗證/刷新，包逾時
-      // 401/403 比照下方分類轉 NonRetryableError，不讓佇列無謂重試
+      // 401/403 比照 throwClassifiedSubscriptionFetchError 分類轉型別化錯誤，
+      // 不讓佇列無謂重試
       try {
         await withTimeout(
           authProvider.addUserForToken(
@@ -535,113 +556,121 @@ export class RevenueService {
       lastUsedAt: number;
     };
     cached.lastUsedAt = Date.now();
-    const { apiClient } = cached;
+    return cached.apiClient;
+  }
 
-    // 使用 Paginator 獲取所有訂閱者
-    const result = { total: 0, tier1: 0, tier2: 0, tier3: 0 };
+  // 計入一筆訂閱（排除實況主本人回 false，呼叫端據此跳過上限檢查）
+  private tallySubscription(
+    result: SubscriptionCounts,
+    sub: { userId: string; tier: string },
+    broadcasterId: string
+  ): boolean {
+    if (sub.userId === broadcasterId) return false; // 排除實況主本人
+    result.total++;
+    if (sub.tier === "1000") result.tier1++;
+    else if (sub.tier === "2000") result.tier2++;
+    else if (sub.tier === "3000") result.tier3++;
+    return true;
+  }
+
+  // 使用 Paginator 獲取所有訂閱者並依 tier 計數
+  private async countSubscriptions(
+    apiClient: ApiClient,
+    broadcasterId: string
+  ): Promise<SubscriptionCounts> {
+    const result: SubscriptionCounts = { total: 0, tier1: 0, tier2: 0, tier3: 0 };
 
     // 記憶體與超時保護：限制最大訂閱者數量和時間
     const startTime = Date.now();
 
-    try {
-      // 先嘗試快速方式：獲取第一頁來取得總數
-      const firstPage = await withTimeout(
-        apiClient.subscriptions.getSubscriptions(broadcasterId, { limit: 100 }),
+    // 先嘗試快速方式：獲取第一頁來取得總數
+    const firstPage = await withTimeout(
+      apiClient.subscriptions.getSubscriptions(broadcasterId, { limit: 100 }),
+      15000,
+      "Revenue getSubscriptions timed out"
+    );
+
+    // 如果訂閱者很少，直接計算第一頁
+    // 以 cursor 判斷是否抓完，不以筆數（不足100仍可能有下一頁）
+    if (!firstPage.cursor) {
+      for (const sub of firstPage.data) {
+        this.tallySubscription(result, sub, broadcasterId);
+      }
+      return result;
+    }
+
+    const paginator = apiClient.subscriptions.getSubscriptionsPaginated(broadcasterId);
+
+    // 手動逐頁 getNext 各自包 15s 逾時，for await 單頁卡住
+    // 要等 undici 約 300 秒，MAX_TIME_MS 檢查也執行不到
+    for (;;) {
+      const page = await withTimeout(
+        paginator.getNext(),
         15000,
-        "Revenue getSubscriptions timed out"
+        "Revenue getSubscriptions page timed out"
       );
+      if (page.length === 0) break;
+      for (const sub of page) {
+        if (!this.tallySubscription(result, sub, broadcasterId)) continue;
 
-      // 如果訂閱者很少，直接計算第一頁
-      // 以 cursor 判斷是否抓完，不以筆數（不足100仍可能有下一頁）
-      if (!firstPage.cursor) {
-        for (const sub of firstPage.data) {
-          if (sub.userId === broadcasterId) continue; // 排除實況主本人
-          result.total++;
-          if (sub.tier === "1000") result.tier1++;
-          else if (sub.tier === "2000") result.tier2++;
-          else if (sub.tier === "3000") result.tier3++;
+        if (result.total >= SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS) {
+          logger.error("RevenueService", `訂閱者數量超過 ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS}`);
+          throw new SubscriptionLimitExceededError(
+            `SUBSCRIPTION_LIMIT_EXCEEDED: Channel has more than ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS} subscribers. Please contact support for enterprise solutions.`
+          );
         }
-        return result;
-      }
 
-      const paginator = apiClient.subscriptions.getSubscriptionsPaginated(broadcasterId);
-
-      // 手動逐頁 getNext 各自包 15s 逾時，for await 單頁卡住
-      // 要等 undici 約 300 秒，MAX_TIME_MS 檢查也執行不到
-      for (;;) {
-        const page = await withTimeout(
-          paginator.getNext(),
-          15000,
-          "Revenue getSubscriptions page timed out"
-        );
-        if (page.length === 0) break;
-        for (const sub of page) {
-          if (sub.userId === broadcasterId) continue; // 排除實況主本人
-          result.total++;
-          if (sub.tier === "1000") result.tier1++;
-          else if (sub.tier === "2000") result.tier2++;
-          else if (sub.tier === "3000") result.tier3++;
-
-          if (result.total >= SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS) {
-            logger.error("RevenueService", `訂閱者數量超過 ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS}`);
-            throw new SubscriptionLimitExceededError(
-              `SUBSCRIPTION_LIMIT_EXCEEDED: Channel has more than ${SUBSCRIPTION_SYNC.MAX_SUBSCRIPTIONS} subscribers. Please contact support for enterprise solutions.`
-            );
-          }
-
-          if (Date.now() - startTime > SUBSCRIPTION_SYNC.MAX_TIME_MS) {
-            logger.error(
-              "RevenueService",
-              `同步超時 (${SUBSCRIPTION_SYNC.MAX_TIME_MS}ms)，目前已獲取 ${result.total} 筆`
-            );
-            // 總時長超限也可能是 Twitch 暫時變慢，丟 TimeoutError
-            // 讓佇列退避重試；訂閱數超限仍 NonRetryable
-            throw new TimeoutError(
-              `SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved ${result.total} subscriptions before timeout.`,
-              SUBSCRIPTION_SYNC.MAX_TIME_MS
-            );
-          }
+        if (Date.now() - startTime > SUBSCRIPTION_SYNC.MAX_TIME_MS) {
+          logger.error(
+            "RevenueService",
+            `同步超時 (${SUBSCRIPTION_SYNC.MAX_TIME_MS}ms)，目前已獲取 ${result.total} 筆`
+          );
+          // 總時長超限也可能是 Twitch 暫時變慢，丟 TimeoutError
+          // 讓佇列退避重試；訂閱數超限仍 NonRetryable
+          throw new TimeoutError(
+            `SYNC_TIMEOUT: Subscription sync exceeded time limit. Retrieved ${result.total} subscriptions before timeout.`,
+            SUBSCRIPTION_SYNC.MAX_TIME_MS
+          );
         }
       }
-    } catch (error: unknown) {
-      // 處理權限不足或 Token 無效的情況
-      const apiError = error as import("../../types/twitch.types").TwitchApiError;
-      if (
-        apiError.statusCode === 401 ||
-        apiError.statusCode === 403 ||
-        apiError.statusCode === 400
-      ) {
-        logger.error(
-          "RevenueService",
-          `Permission error for ${hashLogId(broadcasterId)}: ${redactSecrets(apiError.message ?? "")}`
-        );
-        // 清除快取的 client，下次重建
-        this.twurpleClients.delete(broadcasterId);
-        // 401 多半是缺 scope 或 token 失效，不要誤報成
-        // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
-        // 是聊天 bot / follow sync 在用的）。
-        throw apiError.statusCode === 403
-          ? new TwitchPermissionDeniedError()
-          : new TwitchReauthRequiredError(
-              apiError.statusCode === 401
-                ? "Token invalid or missing required scope - please re-login"
-                : "Token refresh failed - please re-login",
-              false
-            );
-      }
-      // 其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
-      this.twurpleClients.delete(broadcasterId);
-      if (error instanceof TimeoutError) throw error;
-      // 型別化錯誤帶 retryable=false，與 NonRetryableError
-      // 一樣原樣拋出，不可被下方遮罩包裝成一般 Error 而遺失型別
-      if (isNonRetryableError(error)) throw error;
-      if (error instanceof Error) {
-        throw new Error(redactSecrets(error.message));
-      }
-      throw error;
     }
 
     return result;
+  }
+
+  // countSubscriptions 錯誤分類：權限/token 問題轉型別化錯誤，
+  // 其餘遮罩訊息後拋出；兩路徑都清除快取的 client，下次重建
+  private throwClassifiedSubscriptionFetchError(error: unknown, broadcasterId: string): never {
+    // 處理權限不足或 Token 無效的情況
+    const apiError = error as import("../../types/twitch.types").TwitchApiError;
+    if (apiError.statusCode === 401 || apiError.statusCode === 403 || apiError.statusCode === 400) {
+      logger.error(
+        "RevenueService",
+        `Permission error for ${hashLogId(broadcasterId)}: ${redactSecrets(apiError.message ?? "")}`
+      );
+      this.twurpleClients.delete(broadcasterId);
+      // 401 多半是缺 scope 或 token 失效，不要誤報成
+      // 需要 Affiliate；也不要因此把 token 標 invalid（同一 token 可能
+      // 是聊天 bot / follow sync 在用的）。
+      throw apiError.statusCode === 403
+        ? new TwitchPermissionDeniedError()
+        : new TwitchReauthRequiredError(
+            apiError.statusCode === 401
+              ? "Token invalid or missing required scope - please re-login"
+              : "Token refresh failed - please re-login",
+            false
+          );
+    }
+    // 其餘錯誤訊息可能含 token query，遮罩後再拋（BullMQ 會存 failedReason）
+    this.twurpleClients.delete(broadcasterId);
+    if (error instanceof TimeoutError) throw error;
+    // 型別化錯誤帶 retryable=false，與 NonRetryableError
+    // 一樣原樣拋出，不可被下方遮罩包裝成一般 Error 而遺失型別
+    if (isNonRetryableError(error)) throw error;
+    if (error instanceof Error) {
+      throw new Error(redactSecrets(error.message));
+    }
+    throw error;
   }
 
   /**

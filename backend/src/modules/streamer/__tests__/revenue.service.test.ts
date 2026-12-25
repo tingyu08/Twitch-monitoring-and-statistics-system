@@ -71,7 +71,7 @@ jest.mock("../../../services/twitch-token-revocation", () => ({
 }));
 
 jest.mock("../../../utils/logger", () => ({
-  redactSecrets: (v: string) => v,
+  redactSecrets: jest.fn((v: string) => v),
   hashLogId: (v: string) => v,
   twurpleLoggerOptions: () => ({}),
   logger: {
@@ -84,7 +84,13 @@ jest.mock("../../../utils/logger", () => ({
 
 import { prisma } from "../../../db/prisma";
 import { cacheManager } from "../../../utils/cache-manager";
-import { logger } from "../../../utils/logger";
+import { logger, redactSecrets } from "../../../utils/logger";
+import {
+  SubscriptionLimitExceededError,
+  TwitchPermissionDeniedError,
+  TwitchReauthRequiredError,
+} from "../../../utils/errors";
+import { TimeoutError } from "../../../utils/timeout.utils";
 import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../../../utils/esm-import";
 import { RevenueService } from "../revenue.service";
@@ -737,7 +743,8 @@ describe("RevenueService", () => {
       refreshToken: "enc-refresh",
     });
 
-    await refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
+    void refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(result.total).toBe(1);
     expect(decryptToken).toHaveBeenCalledWith("enc-access");
@@ -784,7 +791,8 @@ describe("RevenueService", () => {
       accessToken: "enc-access",
       refreshToken: "enc-refresh",
     });
-    await refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
+    void refreshCb?.("u", { accessToken: "new-a", refreshToken: "new-r", expiresIn: 3600 });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(revokeRefreshedTokensAfterRowDeleted).toHaveBeenCalledWith("new-a", "new-r", {
       streamerId: "s-deleted",
@@ -945,7 +953,8 @@ describe("RevenueService", () => {
       accessToken: "a",
       refreshToken: "r",
     });
-    await refreshCb?.("u", { accessToken: "new", refreshToken: "new-r", expiresIn: 10 });
+    void refreshCb?.("u", { accessToken: "new", refreshToken: "new-r", expiresIn: 10 });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
@@ -1172,7 +1181,8 @@ describe("RevenueService", () => {
       accessToken: "a",
       refreshToken: "r",
     });
-    await refreshCb?.("u", { accessToken: "new-only" });
+    void refreshCb?.("u", { accessToken: "new-only" });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1224,7 +1234,8 @@ describe("RevenueService", () => {
       accessToken: "a",
       refreshToken: "r",
     });
-    await refreshCb?.("u", { accessToken: "x" });
+    void refreshCb?.("u", { accessToken: "x" });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
@@ -1360,5 +1371,262 @@ describe("RevenueService", () => {
     jest.spyOn(service as any, "withQueryTimeout").mockRejectedValueOnce(new Error("unexpected"));
 
     await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("unexpected");
+  });
+
+  // XR：fetchSubscriptionsWithTwurple 拆分前的行為鎖定（env 順序、
+  // addUserForToken 分類、外層 catch 分類、本人排除、型別化錯誤）
+  describe("fetchSubscriptionsWithTwurple 分類與計數鎖定 (XR)", () => {
+    const prevId = process.env.TWITCH_CLIENT_ID;
+    const prevSecret = process.env.TWITCH_CLIENT_SECRET;
+
+    beforeEach(() => {
+      process.env.TWITCH_CLIENT_ID = "cid";
+      process.env.TWITCH_CLIENT_SECRET = "secret";
+    });
+
+    afterEach(() => {
+      process.env.TWITCH_CLIENT_ID = prevId;
+      process.env.TWITCH_CLIENT_SECRET = prevSecret;
+    });
+
+    const token = { id: "token-xr", accessToken: "a", refreshToken: "r" };
+
+    function mockTwurple(
+      addUserForToken: jest.Mock,
+      subscriptions: Record<string, jest.Mock>
+    ): void {
+      class FakeAuth {
+        onRefresh = jest.fn();
+        addUserForToken = addUserForToken;
+      }
+      class FakeApi {
+        subscriptions = subscriptions;
+      }
+      (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
+      (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
+    }
+
+    const okAddUser = () => jest.fn().mockResolvedValue(undefined);
+    const okSubscriptions = () => ({
+      getSubscriptions: jest.fn().mockResolvedValue({ data: [{ userId: "u1", tier: "1000" }] }),
+      getSubscriptionsPaginated: jest.fn(),
+    });
+
+    it("env 缺失時即使快取有可用 client 仍丟錯且不打 API", async () => {
+      const getSubscriptions = jest.fn().mockResolvedValue({ data: [] });
+      (service as any).twurpleClients.set("b-env", {
+        authProvider: {},
+        apiClient: { subscriptions: { getSubscriptions, getSubscriptionsPaginated: jest.fn() } },
+        tokenId: token.id,
+        lastUsedAt: Date.now(),
+      });
+      (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: class {} });
+      process.env.TWITCH_CLIENT_ID = "";
+
+      await expect((service as any).fetchSubscriptionsWithTwurple("b-env", token)).rejects.toThrow(
+        "Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET"
+      );
+      expect(getSubscriptions).not.toHaveBeenCalled();
+    });
+
+    it.each([400, 401])(
+      "addUserForToken 回 %i 轉 TwitchReauthRequiredError 且不留快取",
+      async (statusCode) => {
+        mockTwurple(
+          jest.fn().mockRejectedValue({ statusCode, message: "nope" }),
+          okSubscriptions()
+        );
+
+        const error = await (service as any)
+          .fetchSubscriptionsWithTwurple("b-add", token)
+          .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(TwitchReauthRequiredError);
+        expect((error as TwitchReauthRequiredError).retryable).toBe(false);
+        expect((error as Error).message).toBe(
+          "Token invalid or missing required scope - please re-login"
+        );
+        expect((service as any).twurpleClients.has("b-add")).toBe(false);
+      }
+    );
+
+    it("addUserForToken 回 403 轉 TwitchPermissionDeniedError 且不留快取", async () => {
+      mockTwurple(
+        jest.fn().mockRejectedValue({ statusCode: 403, message: "nope" }),
+        okSubscriptions()
+      );
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-add403", token)
+      ).rejects.toBeInstanceOf(TwitchPermissionDeniedError);
+      expect((service as any).twurpleClients.has("b-add403")).toBe(false);
+    });
+
+    it("addUserForToken 逾時原樣拋 TimeoutError", async () => {
+      const timeout = new TimeoutError("Revenue addUserForToken timed out", 15000);
+      mockTwurple(jest.fn().mockRejectedValue(timeout), okSubscriptions());
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-add-timeout", token)
+      ).rejects.toBe(timeout);
+      expect((service as any).twurpleClients.has("b-add-timeout")).toBe(false);
+    });
+
+    it("addUserForToken 其他錯誤經 redactSecrets 包裝", async () => {
+      mockTwurple(
+        jest.fn().mockRejectedValue(new Error("boom client_secret=leak")),
+        okSubscriptions()
+      );
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-add-err", token)
+      ).rejects.toThrow("boom client_secret=leak");
+      expect(redactSecrets).toHaveBeenCalledWith("boom client_secret=leak");
+      expect((service as any).twurpleClients.has("b-add-err")).toBe(false);
+    });
+
+    it.each([
+      [401, "Token invalid or missing required scope - please re-login"],
+      [400, "Token refresh failed - please re-login"],
+    ])("抓訂閱回 %i 轉 TwitchReauthRequiredError 並刪快取", async (statusCode, message) => {
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest.fn().mockRejectedValue({ statusCode, message: "api fail" }),
+        getSubscriptionsPaginated: jest.fn(),
+      });
+
+      const error = await (service as any)
+        .fetchSubscriptionsWithTwurple("b-fetch", token)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TwitchReauthRequiredError);
+      expect((error as Error).message).toBe(message);
+      expect((service as any).twurpleClients.has("b-fetch")).toBe(false);
+    });
+
+    it("抓訂閱回 403 轉 TwitchPermissionDeniedError 並刪快取", async () => {
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest.fn().mockRejectedValue({ statusCode: 403, message: "forbidden" }),
+        getSubscriptionsPaginated: jest.fn(),
+      });
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-fetch403", token)
+      ).rejects.toBeInstanceOf(TwitchPermissionDeniedError);
+      expect((service as any).twurpleClients.has("b-fetch403")).toBe(false);
+    });
+
+    it("抓訂閱一般 Error 經 redactSecrets 包裝並刪快取", async () => {
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest.fn().mockRejectedValue(new Error("net fail token=leak")),
+        getSubscriptionsPaginated: jest.fn(),
+      });
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-fetch-err", token)
+      ).rejects.toThrow("net fail token=leak");
+      expect(redactSecrets).toHaveBeenCalledWith("net fail token=leak");
+      expect((service as any).twurpleClients.has("b-fetch-err")).toBe(false);
+    });
+
+    it("第一頁排除實況主本人", async () => {
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest.fn().mockResolvedValue({
+          data: [
+            { userId: "b-self", tier: "1000" },
+            { userId: "u1", tier: "2000" },
+          ],
+        }),
+        getSubscriptionsPaginated: jest.fn(),
+      });
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-self", token)
+      ).resolves.toEqual({ total: 1, tier1: 0, tier2: 1, tier3: 0 });
+    });
+
+    it("paginator 多頁累計並排除實況主本人", async () => {
+      const pages = [
+        [
+          { userId: "b-pages", tier: "3000" },
+          { userId: "u1", tier: "1000" },
+        ],
+        [{ userId: "u2", tier: "3000" }],
+        [],
+      ];
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptionsPaginated: jest.fn().mockReturnValue({
+          getNext: jest.fn(async () => pages.shift() ?? []),
+        }),
+      });
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-pages", token)
+      ).resolves.toEqual({ total: 2, tier1: 1, tier2: 0, tier3: 1 });
+    });
+
+    it("剛好 5000 筆即丟 SubscriptionLimitExceededError 型別", async () => {
+      let served = false;
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptionsPaginated: jest.fn().mockReturnValue({
+          getNext: jest.fn(async () => {
+            if (served) return [];
+            served = true;
+            return new Array(5000).fill({ tier: "1000" });
+          }),
+        }),
+      });
+
+      await expect(
+        (service as any).fetchSubscriptionsWithTwurple("b-limit", token)
+      ).rejects.toBeInstanceOf(SubscriptionLimitExceededError);
+    });
+
+    it("paginator 超時丟 TimeoutError 型別（SYNC_TIMEOUT）", async () => {
+      let served = false;
+      mockTwurple(okAddUser(), {
+        getSubscriptions: jest
+          .fn()
+          .mockResolvedValue({ data: new Array(100).fill({ tier: "1000" }), cursor: "c1" }),
+        getSubscriptionsPaginated: jest.fn().mockReturnValue({
+          getNext: jest.fn(async () => {
+            if (served) return [];
+            served = true;
+            return [{ tier: "1000" }];
+          }),
+        }),
+      });
+      const nowSpy = jest.spyOn(Date, "now");
+      nowSpy
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(99999999);
+
+      const error = await (service as any)
+        .fetchSubscriptionsWithTwurple("b-sync-timeout", token)
+        .catch((e: unknown) => e);
+      nowSpy.mockRestore();
+      expect(error).toBeInstanceOf(TimeoutError);
+      expect((error as Error).message).toContain("SYNC_TIMEOUT");
+    });
+
+    it("重用快取 client 時更新 lastUsedAt", async () => {
+      const before = Date.now() - 1000;
+      (service as any).twurpleClients.set("b-reuse", {
+        authProvider: {},
+        apiClient: { subscriptions: okSubscriptions() },
+        tokenId: token.id,
+        lastUsedAt: before,
+      });
+      (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: class {} });
+
+      await (service as any).fetchSubscriptionsWithTwurple("b-reuse", token);
+
+      expect((service as any).twurpleClients.get("b-reuse").lastUsedAt).toBeGreaterThan(before);
+    });
   });
 });

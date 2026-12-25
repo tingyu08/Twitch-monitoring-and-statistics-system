@@ -2023,7 +2023,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     await service.initialize();
     // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
-    onRefresh!("user-1", {
+    void onRefresh!("user-1", {
       accessToken: "na",
       refreshToken: "nr",
       expiresIn: 3600,
@@ -2053,7 +2053,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     await service.initialize();
     // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
-    onRefresh!("user-1", {
+    void onRefresh!("user-1", {
       accessToken: "na",
       refreshToken: "nr",
       expiresIn: 3600,
