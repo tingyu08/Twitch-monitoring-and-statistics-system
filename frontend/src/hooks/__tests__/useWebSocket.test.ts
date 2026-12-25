@@ -56,6 +56,19 @@ function makeFakeSocket(): FakeSocket {
     socket.handlers[event] = handler;
     return socket;
   });
+  // AAT：比照真 client——removeAllListeners 後事件不再觸發 handler，
+  // 連線中 disconnect() 同步發 "io client disconnect"
+  socket.removeAllListeners.mockImplementation(() => {
+    socket.handlers = {};
+    return socket;
+  });
+  socket.disconnect.mockImplementation(() => {
+    if (socket.connected) {
+      socket.connected = false;
+      socket.emitLocal("disconnect", "io client disconnect");
+    }
+    return socket;
+  });
   return socket;
 }
 
@@ -405,5 +418,389 @@ describe("useWebSocket reconnection", () => {
       jest.advanceTimersByTime(1000);
     });
     expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  // ---- AAT 特徵測試：拆分前先鎖住既有語意 ----
+  it("autoConnect=false 不建 socket，前景事件不動作，connect() 後才建且 connecting/socket 先就緒", () => {
+    const hook = renderHook(() => useWebSocket({ autoConnect: false }));
+    expect(mockIo).not.toHaveBeenCalled();
+    expect(hook.result.current.socket).toBeNull();
+    expect(hook.result.current.connecting).toBe(false);
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(mockIo).not.toHaveBeenCalled();
+
+    act(() => {
+      hook.result.current.connect();
+    });
+    expect(mockIo).toHaveBeenCalledTimes(1);
+    // 連上之前 state.socket 已是新 socket、connecting=true（SocketProvider 靠它掛 listener）
+    expect(hook.result.current.socket).toBe(fakeSocket);
+    expect(hook.result.current.connecting).toBe(true);
+    expect(hook.result.current.connected).toBe(false);
+  });
+
+  it("maxRetries 耗盡呼叫 onMaxRetriesReached 且不再排程，resetReconnect 後可再排", () => {
+    const onReconnecting = jest.fn();
+    const onMaxRetriesReached = jest.fn();
+    const hook = renderHook(() =>
+      useWebSocket({ maxRetries: 2, onReconnecting, onMaxRetriesReached })
+    );
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(1000);
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(2000);
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onReconnecting.mock.calls).toEqual([
+      [1, 1000],
+      [2, 2000],
+    ]);
+    expect(onMaxRetriesReached).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.connecting).toBe(false);
+    fakeSocket.connect.mockClear();
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+
+    // 耗盡後每次再觸發排程都會再呼叫 onMaxRetriesReached（非只一次）
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onMaxRetriesReached).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      hook.result.current.resetReconnect();
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onReconnecting).toHaveBeenLastCalledWith(1, 1000);
+  });
+
+  it("maxRetries=0 第一次失敗就呼叫 onMaxRetriesReached 不排程", () => {
+    const onReconnecting = jest.fn();
+    const onMaxRetriesReached = jest.fn();
+    renderHook(() => useWebSocket({ maxRetries: 0, onReconnecting, onMaxRetriesReached }));
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(onMaxRetriesReached).toHaveBeenCalledTimes(1);
+    expect(onReconnecting).not.toHaveBeenCalled();
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+  });
+
+  it("退避序列 1/2/4/8/16/30/30 秒封頂", () => {
+    const onReconnecting = jest.fn();
+    renderHook(() => useWebSocket({ onReconnecting }));
+    for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+      act(() => {
+        fakeSocket.emitLocal("connect_error", new Error("down"));
+        jest.advanceTimersByTime(delay);
+      });
+    }
+    expect(onReconnecting.mock.calls.map(([, d]) => d)).toEqual([
+      1000, 2000, 4000, 8000, 16000, 30000, 30000,
+    ]);
+    expect(onReconnecting.mock.calls.map(([a]) => a)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("disconnect 與 connect_error 接連觸發只留一個計時器、計時從第二個事件重算", () => {
+    const { onReconnecting } = connectThenDisconnect("transport close");
+    act(() => {
+      jest.advanceTimersByTime(500);
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onReconnecting.mock.calls).toEqual([
+      [1, 1000],
+      [1, 1000],
+    ]);
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("手動 disconnect 取消待重連並歸零狀態，之後 connect() 恢復排程", () => {
+    const { hook, onReconnecting } = connectThenDisconnect("transport close");
+    act(() => {
+      hook.result.current.disconnect();
+    });
+    expect(hook.result.current.connected).toBe(false);
+    expect(hook.result.current.connecting).toBe(false);
+    expect(hook.result.current.reconnectAttempt).toBe(0);
+    expect(hook.result.current.nextReconnectDelay).toBe(1000);
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+
+    act(() => {
+      hook.result.current.connect();
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onReconnecting).toHaveBeenLastCalledWith(1, 1000);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("連線中手動 disconnect 收到 io client disconnect 且不重連", () => {
+    const onDisconnect = jest.fn();
+    const onReconnecting = jest.fn();
+    const hook = renderHook(() => useWebSocket({ onDisconnect, onReconnecting }));
+    act(() => {
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+    });
+    act(() => {
+      hook.result.current.disconnect();
+    });
+    expect(onDisconnect).toHaveBeenCalledWith("io client disconnect");
+    expect(onReconnecting).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+  });
+
+  it("connect() 重建先 removeAllListeners 再 disconnect 舊 socket，不觸發 onDisconnect", () => {
+    const onDisconnect = jest.fn();
+    const hook = renderHook(() => useWebSocket({ onDisconnect }));
+    const oldSocket = fakeSocket;
+    act(() => {
+      oldSocket.connected = true;
+      oldSocket.emitLocal("connect");
+    });
+    const newSocket = makeFakeSocket();
+    mockIo.mockImplementationOnce(() => newSocket);
+    act(() => {
+      hook.result.current.connect();
+    });
+    expect(oldSocket.removeAllListeners).toHaveBeenCalledTimes(1);
+    expect(oldSocket.disconnect).toHaveBeenCalledTimes(1);
+    expect(oldSocket.removeAllListeners.mock.invocationCallOrder[0]).toBeLessThan(
+      oldSocket.disconnect.mock.invocationCallOrder[0]
+    );
+    expect(onDisconnect).not.toHaveBeenCalled();
+    expect(hook.result.current.socket).toBe(newSocket);
+    expect(hook.result.current.connecting).toBe(true);
+  });
+
+  it("auth 成功 cb 帶 token，非 401 失敗 cb 空物件且仍排重連", async () => {
+    const onReconnecting = jest.fn();
+    renderHook(() => useWebSocket({ onReconnecting }));
+    const opts = mockIo.mock.calls[0][1];
+    const okCb = jest.fn();
+    await act(async () => {
+      opts.auth(okCb);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(okCb).toHaveBeenCalledWith({ token: "t" });
+
+    mockHttpClient.mockRejectedValueOnce({ status: 500 });
+    const failCb = jest.fn();
+    await act(async () => {
+      opts.auth(failCb);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(failCb).toHaveBeenCalledWith({});
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(1000);
+    });
+    expect(onReconnecting).toHaveBeenCalledWith(1, 1000);
+    expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("401 後 disconnect 事件只通知 onDisconnect 不排程，connecting=false", async () => {
+    mockHttpClient.mockRejectedValueOnce({ status: 401 });
+    const onDisconnect = jest.fn();
+    const onReconnecting = jest.fn();
+    const hook = renderHook(() => useWebSocket({ onDisconnect, onReconnecting }));
+    const opts = mockIo.mock.calls[0][1];
+    await act(async () => {
+      opts.auth(jest.fn());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => {
+      fakeSocket.emitLocal("disconnect", "io server disconnect");
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(onDisconnect).toHaveBeenCalledWith("io server disconnect");
+    expect(onReconnecting).not.toHaveBeenCalled();
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+    expect(hook.result.current.connecting).toBe(false);
+  });
+
+  it("rerender 換新回呼/maxRetries 後用新的，action 身分不變且 io 只呼叫一次", () => {
+    const first = {
+      onConnect: jest.fn(),
+      onDisconnect: jest.fn(),
+      onError: jest.fn(),
+      onReconnecting: jest.fn(),
+      onMaxRetriesReached: jest.fn(),
+    };
+    const second = {
+      onConnect: jest.fn(),
+      onDisconnect: jest.fn(),
+      onError: jest.fn(),
+      onReconnecting: jest.fn(),
+      onMaxRetriesReached: jest.fn(),
+    };
+    const hook = renderHook(
+      (props: typeof first & { maxRetries?: number }) => useWebSocket(props),
+      {
+        initialProps: { ...first } as typeof first & { maxRetries?: number },
+      }
+    );
+    const actions = {
+      connect: hook.result.current.connect,
+      disconnect: hook.result.current.disconnect,
+      resetReconnect: hook.result.current.resetReconnect,
+    };
+
+    hook.rerender({ ...second });
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(second.onError).toHaveBeenCalledTimes(1);
+    expect(first.onError).not.toHaveBeenCalled();
+    expect(second.onReconnecting).toHaveBeenCalledWith(1, 1000);
+    expect(first.onReconnecting).not.toHaveBeenCalled();
+
+    hook.rerender({ ...second, maxRetries: 0 });
+    act(() => {
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+    });
+    expect(second.onConnect).toHaveBeenCalledWith(fakeSocket);
+    expect(first.onConnect).not.toHaveBeenCalled();
+    act(() => {
+      fakeSocket.connected = false;
+      fakeSocket.emitLocal("disconnect", "transport close");
+    });
+    expect(second.onDisconnect).toHaveBeenCalledWith("transport close");
+    expect(first.onDisconnect).not.toHaveBeenCalled();
+    expect(second.onMaxRetriesReached).toHaveBeenCalledTimes(1);
+    expect(first.onMaxRetriesReached).not.toHaveBeenCalled();
+
+    expect(hook.result.current.connect).toBe(actions.connect);
+    expect(hook.result.current.disconnect).toBe(actions.disconnect);
+    expect(hook.result.current.resetReconnect).toBe(actions.resetReconnect);
+    expect(mockIo).toHaveBeenCalledTimes(1);
+  });
+
+  it("connect 事件取消待觸發的重連計時器", () => {
+    connectThenDisconnect("transport close");
+    act(() => {
+      jest.advanceTimersByTime(500);
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+  });
+
+  it("connect() 取消待重連與穩定計時器但不重置退避", () => {
+    const onReconnecting = jest.fn();
+    const hook = renderHook(() => useWebSocket({ onReconnecting }));
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(1000);
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(hook.result.current.reconnectAttempt).toBe(2);
+    // 連上排穩定計時器，10 秒後 connect() 重建：舊穩定計時器不可在 15 秒時歸零退避
+    act(() => {
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+      jest.advanceTimersByTime(10_000);
+    });
+    act(() => {
+      hook.result.current.connect();
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(hook.result.current.reconnectAttempt).toBe(2);
+    // 退避未重置：attemptRef 只在計時器觸發時更新（現為 1），下一次排程仍是 attempt 2 / delay 2000
+    act(() => {
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+    });
+    expect(onReconnecting).toHaveBeenLastCalledWith(2, 2000);
+  });
+
+  it("resetReconnect 取消待重連並歸零，connecting 維持 true", () => {
+    const { hook } = connectThenDisconnect("transport close");
+    expect(hook.result.current.connecting).toBe(true);
+    act(() => {
+      hook.result.current.resetReconnect();
+    });
+    expect(hook.result.current.reconnectAttempt).toBe(0);
+    expect(hook.result.current.nextReconnectDelay).toBe(1000);
+    expect(hook.result.current.connecting).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+  });
+
+  it("unmount 清計時器與 listener，之後事件不排程", () => {
+    const { hook, onReconnecting } = connectThenDisconnect("transport close");
+    hook.unmount();
+    expect(fakeSocket.removeAllListeners).toHaveBeenCalled();
+    expect(fakeSocket.disconnect).toHaveBeenCalled();
+    onReconnecting.mockClear();
+    act(() => {
+      fakeSocket.emitLocal("disconnect", "transport close");
+      document.dispatchEvent(new Event("visibilitychange"));
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(onReconnecting).not.toHaveBeenCalled();
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
+  });
+
+  it("狀態轉換：connecting/connected 旗標隨 connect/disconnect/排程變化", () => {
+    const hook = renderHook(() => useWebSocket());
+    expect(hook.result.current.connecting).toBe(true);
+    expect(hook.result.current.connected).toBe(false);
+    act(() => {
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+    });
+    expect(hook.result.current.connected).toBe(true);
+    expect(hook.result.current.connecting).toBe(false);
+    act(() => {
+      fakeSocket.connected = false;
+      fakeSocket.emitLocal("disconnect", "transport close");
+    });
+    expect(hook.result.current.connected).toBe(false);
+    // 已排程重連中 connecting 回到 true
+    expect(hook.result.current.connecting).toBe(true);
+  });
+
+  it("手動 disconnect 後 connect_error 不排程", () => {
+    const onReconnecting = jest.fn();
+    const hook = renderHook(() => useWebSocket({ onReconnecting }));
+    act(() => {
+      fakeSocket.connected = true;
+      fakeSocket.emitLocal("connect");
+      hook.result.current.disconnect();
+      fakeSocket.emitLocal("connect_error", new Error("down"));
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(onReconnecting).not.toHaveBeenCalled();
+    expect(fakeSocket.connect).not.toHaveBeenCalled();
   });
 });
