@@ -1,189 +1,64 @@
-# Twitch 實況監控與統計平台 – 開發環境與啟動指南（Dev Setup）
+# 開發環境與啟動指南（Dev Setup）
 
-本文件說明如何在本機啟動整個專案（前端 + 後端 + DB／排程骨架），以及最小可行的 CI
-/ 測試流程，協助新成員與 Dev Agent 快速進入狀況。
+> 第 6 輪審查 VL（DOC-2）改寫：舊版是動工前草稿（「預期結構」「三擇一」），
+> 已依現行程式碼重寫。逐步指令以根目錄 `README.md`「快速開始」為準，
+> 環境變數清單以 `backend/.env.example` 與 `backend/README-ENV-SETUP.md` 為準；
+> 本文件只給地圖與最短路徑，避免兩處各寫一份而漂移。
 
-> 關聯文件：
->
-> - `docs/project-brief.md`
-> - `docs/prd.md`
-> - `docs/architecture/fullstack-architecture.md`
-> - `docs/architecture/front-end-architecture.md`
+## 1. 需求
 
----
+- Node.js `^20.19.0 || >=22.12.0`（根目錄與 backend `package.json` 的 `engines`；CI 用 22）
+- npm（monorepo workspaces：`backend`、`frontend`、`extension`，見根目錄 `package.json`）
+- PostgreSQL（本機自行安裝或 Docker；CI 使用 17 版 service）
+- Redis 選用：設 `REDIS_URL` 啟用 Redis 快取、BullMQ 佇列與 Socket.IO Redis
+  adapter；未設時退回記憶體佇列與本機快取，本機開發可不裝
+- Twitch 開發者帳號（OAuth 用，見 README「快速開始」）
 
-## 1. 基本開發環境需求
-
-- **Node.js**：LTS 版本（建議 `>= 18.x`）
-- **套件管理工具**：npm / pnpm / yarn（三擇一，待實際 repo 建立後再鎖定）
-- **資料庫**：PostgreSQL（本機或 Docker 皆可）
-- **Git**：用於版本控制
-
-> 未來若實作後端時採用 Prisma / TypeORM，請依實際選擇補充 CLI 安裝與使用方式。
-
----
-
-## 2. 專案結構（預期）
-
-實際 repo 建立後，預期結構會對齊架構文件：
+## 2. 專案結構（現況）
 
 ```text
 .
-├── backend/              # 後端 API + 排程 Jobs
-│   └── ...               # 依 fullstack-architecture.md 建議的 modules/ 結構
-├── frontend/             # Next.js 前端 App
-│   └── ...               # 對齊 front-end-architecture.md 的 src/app + features 結構
-└── docs/                 # 目前的文件目錄
+├── backend/    # Express 5 + TypeScript + Prisma 7（API、排程 jobs、Socket.IO）
+├── frontend/   # Next.js 16 App Router + React 19
+├── extension/  # Vite + React 19 瀏覽器擴充功能（觀看心跳）
+├── deploy/vps/ # 後端 VPS 部署（Docker、deploy_entry.sh）
+└── docs/       # epics/、planning/（規劃）、guides/、technical/（含 api/openapi.yaml）
 ```
 
-> 若採單一 monorepo，可在根目錄使用 workspace（pnpm/yarn
-> workspace 或 TurboRepo 等），此處先不強制規範，交由實際實作時決定。
-
----
-
-## 3. 環境變數與機密（.env）
-
-請不要把實際機密值 commit 進版本庫，僅提交範例檔案 **`.env.example`**。  
-建議至少包含：
-
-```env
-# 共用
-NODE_ENV=development
-
-# Twitch OAuth
-TWITCH_CLIENT_ID=your_twitch_client_id
-TWITCH_CLIENT_SECRET=your_twitch_client_secret
-TWITCH_REDIRECT_URI=http://localhost:3000/auth/twitch/callback
-
-# Backend API
-API_BASE_URL=http://localhost:4000
-
-# PostgreSQL 連線
-DATABASE_URL=postgres://user:password@localhost:5432/twitch_analytics
-```
-
-實際專案建立後，請：
-
-1. 在 root 目錄放置 `.env.example`，以便新成員複製為 `.env`。
-2. 於 CI / 部署平台（如 Vercel、Railway、Zeabur 等）透過 UI 設定機密，而非硬編碼在 repo。
-
----
-
-## 4. 本機啟動流程（草案）
-
-> 以下為 **預期流程草稿**，實際指令需在 repo 建立後更新。目標是讓 Dev
-> Agent 有一個清楚的「應該存在」的流程雛形。
-
-### 4.1 安裝依賴
-
-在專案根目錄：
+## 3. 最短啟動路徑
 
 ```bash
-# 選擇一種套件管理工具
-npm install
-# 或
-pnpm install
+npm install                 # 根目錄，workspaces 一次裝齊
+cd backend && npx prisma generate   # 套件無 postinstall，漏了後端啟動失敗
 ```
 
-若採前後端分倉：
+1. 依 `backend/.env.example` 建立 `backend/.env`（必填/選填/調校分段都在範例檔）。
+2. 資料庫初始化與 migration 指令見 README「快速開始」第 4 步
+   （`npm --workspace backend run db:migrate` 等 scripts 見 `backend/package.json`）。
+3. 啟動：根目錄 `npm run dev`（同時起 backend + frontend），或分開
+   `npm run dev:backend`（http://localhost:4000）／`npm run dev:frontend`
+   （http://localhost:3000）；extension 用 `npm run dev:extension`。
+4. EventSub 本機測試需公開 callback，作法見 README「快速開始」第 6 步。
 
-```bash
-cd backend && npm install
-cd ../frontend && npm install
-```
+## 4. 測試與檢查
 
-### 4.2 啟動資料庫
+| 範圍      | 指令（在對應目錄或加 `--workspace`）                        |
+| --------- | ----------------------------------------------------------- |
+| 後端單元  | `npm --workspace backend test`（Jest；真 PG 測試需資料庫）  |
+| 前端單元  | `npm --workspace frontend test`（Jest）                     |
+| E2E       | `npm --workspace frontend run test:e2e`（Playwright）       |
+| extension | `npm --workspace extension test`（Vitest）                  |
+| lint      | 各 workspace 的 `npm run lint`                              |
+| 格式      | 根目錄 `npm run format` / `npm run format:check`（Prettier） |
 
-本機可直接啟動 PostgreSQL，或使用 Docker：
+CI 實際跑什麼以 `.github/workflows/ci.yml` 為準，見
+[`ci-and-deployment-notes.md`](./ci-and-deployment-notes.md)。
 
-```bash
-docker run --name twitch-analytics-db -e POSTGRES_PASSWORD=devpass \
-  -e POSTGRES_USER=devuser -e POSTGRES_DB=twitch_analytics \
-  -p 5432:5432 -d postgres:15
-```
+## 5. 權威文件地圖
 
-> 首次啟動後端前，記得執行 DB
-> schema／migrations，指令依 ORM 決定（例如 Prisma：`npx prisma migrate dev`）。
-
-### 4.3 啟動後端（預期）
-
-```bash
-cd backend
-# 開發模式
-npm run dev
-```
-
-預期後端會在 `http://localhost:4000` 提供：
-
-- REST API：`/api/streamer/*`, `/api/viewer/*`, `/api/ingest/*`
-- OAuth 登入端點：`/auth/twitch/login`, `/auth/twitch/callback`
-
-實際路由請對齊 `docs/architecture/fullstack-architecture.md` 中的 API 設計章節。
-
-### 4.4 啟動前端（Next.js）
-
-```bash
-cd frontend
-npm run dev
-```
-
-預期開發環境網址：
-
-- `http://localhost:3000/` – Landing Page
-- `http://localhost:3000/dashboard/streamer` – 實況主儀表板
-- `http://localhost:3000/dashboard/viewer` – 觀眾儀表板
-
----
-
-## 5. 最小可行 CI / 測試流程（草案）
-
-在真正上線前，建議至少建立以下 CI 步驟（以 GitHub Actions 為例，實際檔案可命名為
-`.github/workflows/ci.yml`）：
-
-1. **安裝依賴**
-2. **前端檢查**
-   - `cd frontend && npm run lint`
-   - `cd frontend && npm test`（若有測試）
-3. **後端檢查**
-   - `cd backend && npm run lint`
-   - `cd backend && npm test`
-4. **格式檢查（可選）**
-   - `npm run format:check`
-
-> 具體指令名稱依實際 `package.json` 中 scripts 為準。
-
----
-
-## 6. Migration / 部署注意事項（高層）
-
-1. **Migration 流程**
-   - 在每次 schema 變更時，務必先在 `dev` 執行 migration，驗證無誤後再推到 `staging` / `prod`。
-   - 建議統一使用 ORM 的 migration 工具（Prisma Migrate / TypeORM migration）。
-
-2. **部署順序建議**
-   1. 更新 DB schema（migration）。
-   2. 部署後端 API（確保相容舊版前端）。
-   3. 部署前端。
-
-3. **Rollback（概念層）**
-   - 若新版本導致重大錯誤，請確保：
-     - 前端可快速回滾到前一版（例如 Vercel 版控）。
-     - 後端容器／服務可回滾至前一映像檔。
-     - 若有 destructive migration，需先備份或設計可逆策略。
-
-實際的 CI / CD 與 IaC 方案，請在選定雲平台後再補充到新的架構／部署文件中。
-
----
-
-## 7. 給 Dev / Dev Agent 的使用建議
-
-- 在開始實作任何 Story 前，先閱讀：
-  - `docs/prd.md`
-  - `docs/architecture/fullstack-architecture.md`
-  - `docs/architecture/front-end-architecture.md`
-  - 對應 Epic 與 Story 檔案（例如 `docs/epic-1-*.md`, `docs/stories/1.1.*.md`）
-- 依本文件完成：
-  1. `.env` 設定
-  2. DB 啟動與 migrations
-  3. 前後端啟動
-- 若實際 repo 的指令或目錄結構與本文件不符，請在實作後**同步更新本文件**，確保後續成員與 Agent 不會踩到過期資訊。
+- 架構現況：`docs/technical/architecture/fullstack-architecture.md`、
+  `front-end-architecture.md`
+- API 合約：`docs/technical/api/openapi.yaml`（與路由一致性由
+  `backend/src/__tests__/openapi-routes.test.ts` 守住）
+- 部署：`deploy/vps/README.md`
+- 規劃期文件（`docs/planning/`、`docs/epics/`）是歷史紀錄，不代表現況。

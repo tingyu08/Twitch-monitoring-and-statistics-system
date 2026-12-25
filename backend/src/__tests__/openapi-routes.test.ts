@@ -101,3 +101,75 @@ describe("openapi.yaml 已知合約細節（VF）", () => {
     expect(b).toContain('"201"');
   });
 });
+
+// 第 6 輪審查 VL（DOC-4）：path+method 對齊不夠——重複 tag、成功回應只寫
+// 「成功」無 schema、$ref 指向不存在的 component 都要擋下。前端/extension
+// 在用的寫入端點另要求 requestBody（對照後端 Zod schema 手寫）。
+describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
+  const yaml = fs.readFileSync(OPENAPI, "utf8");
+  const lines = yaml.split("\n");
+
+  it("頂層 tags 不重複", () => {
+    const names = [...yaml.matchAll(/^ {2}- name: (\S+)$/gm)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("每個 200/201 回應都有 content schema（重導向 302 除外）", () => {
+    const missing: string[] = [];
+    let currentPath = "";
+    let currentMethod = "";
+    for (let i = 0; i < lines.length; i++) {
+      const pathMatch = lines[i].match(/^ {2}(\/\S*):$/);
+      if (pathMatch) currentPath = pathMatch[1];
+      const methodMatch = lines[i].match(/^ {4}(get|post|put|patch|delete):$/);
+      if (methodMatch) currentMethod = methodMatch[1];
+      if (/^ {8}"(200|201)":$/.test(lines[i])) {
+        // 回應區塊到下一個同層狀態碼/method/path 為止，內含 content: 才算有 schema
+        let hasContent = false;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (/^ {8}"\d{3}":$/.test(lines[j]) || /^ {2,4}\S/.test(lines[j])) break;
+          if (/^ {10}content:$/.test(lines[j])) hasContent = true;
+        }
+        if (!hasContent) missing.push(`${currentMethod} ${currentPath}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("所有 $ref 都指向已定義的 component schema", () => {
+    const defined = new Set([...yaml.matchAll(/^ {4}(\w+):$/gm)].map((m) => m[1]));
+    const refs = new Set([...yaml.matchAll(/#\/components\/schemas\/(\w+)/g)].map((m) => m[1]));
+    expect(refs.size).toBeGreaterThan(20);
+    expect([...refs].filter((name) => !defined.has(name))).toEqual([]);
+  });
+
+  it("前端/extension 在用的寫入端點都有 requestBody", () => {
+    const writeOps: Array<[string, string]> = [
+      ["post", "/auth/twitch/exchange"],
+      ["post", "/api/viewer/consent"],
+      ["post", "/api/viewer/listen-channels"],
+      ["post", "/api/viewer/dashboard-layout"],
+      ["patch", "/api/viewer/pref/status"],
+      ["put", "/api/viewer/privacy/settings"],
+      ["post", "/api/viewer/privacy/export"],
+      ["post", "/api/viewer/privacy/delete-account"],
+      ["post", "/api/streamer/settings"],
+      ["post", "/api/streamer/templates"],
+      ["put", "/api/streamer/templates/{id}"],
+      ["post", "/api/extension/heartbeat"],
+      ["patch", "/api/admin/tokens/{tokenId}/status"],
+    ];
+    for (const [method, pathName] of writeOps) {
+      const start = yaml.indexOf(`\n  ${pathName}:\n`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const rest = yaml.slice(start + 1);
+      const methodStart = rest.indexOf(`\n    ${method}:\n`);
+      expect(methodStart).toBeGreaterThanOrEqual(0);
+      const opBlock = rest.slice(methodStart + 1);
+      const nextOp = opBlock.search(/\n {2,4}\S/);
+      const blockText = nextOp === -1 ? opBlock : opBlock.slice(0, nextOp);
+      expect(blockText).toContain("requestBody:");
+    }
+  });
+});

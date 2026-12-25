@@ -5,8 +5,9 @@ info:
     Twitch 實況監控與統計平台 API 文檔
 
     > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
-    > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
-    > 但**回應 schema 僅部分端點完整**，未標 schema 者以
+    > （79 路徑、85 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
+    > 前端與 extension 在用端點已補 request/response schema（request 對照後端 Zod schema、
+    > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
     > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
     > Twurple 動態路由（EventSub 啟用後）：`POST /api/eventsub/event/{id}`（HMAC 簽章）、
@@ -49,8 +50,6 @@ tags:
     description: 監控 API（管理員；ENABLE_MONITORING=true 才掛載）
   - name: EventSub
     description: Twitch EventSub webhook
-  - name: Streamer
-    description: 實況主相關 API
 
 paths:
   # ==================== Auth APIs ====================
@@ -151,12 +150,15 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               properties:
                 consented:
                   type: boolean
                   example: true
                 consentVersion:
                   type: integer
+                  minimum: 1
+                  maximum: 1000
                   example: 1
               required:
                 - consented
@@ -250,7 +252,7 @@ paths:
         "403":
           description: 無權限
 
-  # ==================== UA 補齊：其餘現行路由（schema 未完整，見檔頭註記） ====================
+  # ==================== UA 補齊其餘現行路由；VL 補前端在用端點 schema ====================
   /auth/twitch/exchange:
     post:
       tags: [Auth]
@@ -265,13 +267,22 @@ paths:
               properties:
                 code:
                   type: string
+                  minLength: 1
+                  maxLength: 512
+                  pattern: "^\\S+$"
                 redirectUri:
                   type: string
+                  maxLength: 2048
                 state:
                   type: string
+                  maxLength: 512
       responses:
         "200":
           description: 成功，JSON 回傳 accessToken 與 refreshToken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPairResponse"
         "400":
           description: code 缺失/無效或 redirectUri 不合法
         "403":
@@ -285,6 +296,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
           description: 未認證
   /api/auth/refresh:
@@ -296,6 +311,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "401":
           description: 未認證
   /api/viewer/channel-detail/{channelId}:
@@ -310,9 +329,29 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+          description: 查詢天數
+        - name: startDate
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: 開始日期，需與 endDate 一起使用
+        - name: endDate
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: 結束日期，需與 startDate 一起使用
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelDetailResponse"
         "401":
           description: 未認證
   /api/viewer/{viewerId}/channels/{channelId}/message-stats:
@@ -332,9 +371,24 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: startDate
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: 開始日期
+        - name: endDate
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: 結束日期
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewerMessageStatsResponse"
         "401":
           description: 未認證
   /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats:
@@ -357,6 +411,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LifetimeStatsResponse"
         "401":
           description: 未認證
   /api/viewer/listen-channels:
@@ -365,9 +423,30 @@ paths:
       summary: 設定聊天監聽頻道
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channels]
+              properties:
+                channels:
+                  type: array
+                  maxItems: 2000
+                  items:
+                    type: object
+                    required: [channelName, isLive]
+                    properties:
+                      channelName: { type: string, minLength: 1 }
+                      isLive: { type: boolean }
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListenChannelsResponse"
         "401":
           description: 未認證
   /api/viewer/dashboard-layout:
@@ -376,9 +455,27 @@ paths:
       summary: 儲存儀表板版面
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channelId, layout]
+              properties:
+                channelId: { type: string, format: uuid }
+                layout:
+                  type: array
+                  maxItems: 50
+                  items:
+                    $ref: "#/components/schemas/DashboardLayoutItem"
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
         "401":
           description: 未認證
   /api/viewer/dashboard-layout/{channelId}:
@@ -396,6 +493,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardLayoutResponse"
         "401":
           description: 未認證
     delete:
@@ -412,6 +513,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
           description: 未認證
   /api/viewer/pref/status:
@@ -423,6 +528,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentSettingsResponse"
         "401":
           description: 未認證
     patch:
@@ -452,6 +561,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentUpdateResponse"
         "400":
           description: 驗證失敗（未知欄位或未提供任何欄位）
         "401":
@@ -465,6 +578,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMessageResponse"
         "400":
           description: 驗證失敗（帶有 body 欄位）
         "401":
@@ -478,6 +595,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrivacySettingsResponse"
         "401":
           description: 未認證
     put:
@@ -485,9 +606,23 @@ paths:
       summary: 更新隱私設定
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pauseCollection]
+              properties:
+                pauseCollection: { type: boolean }
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/data-summary:
@@ -499,6 +634,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSummaryResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/deletion-status:
@@ -510,6 +649,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionStatusResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/messages:
@@ -521,6 +664,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearMessagesResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/messages/{channelId}:
@@ -538,6 +685,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearMessagesResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/export:
@@ -546,9 +697,21 @@ paths:
       summary: 申請資料匯出
       security:
         - cookieAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: 不接受任何欄位（Zod strictObject({})）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJobCreateResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/export/{jobId}:
@@ -566,6 +729,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJobStatusResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/export/{jobId}/download:
@@ -583,6 +750,11 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
         "401":
           description: 未認證
   /api/viewer/privacy/delete-account:
@@ -591,9 +763,21 @@ paths:
       summary: 申請刪除帳號
       security:
         - cookieAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: 不接受任何欄位（Zod strictObject({})）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteAccountResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/cancel-deletion:
@@ -605,6 +789,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
           description: 未認證
   /api/streamer/me/summary:
@@ -613,9 +801,19 @@ paths:
       summary: 實況主統計總覽
       security:
         - cookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamerSummary"
         "401":
           description: 未認證
   /api/streamer/me/time-series:
@@ -624,9 +822,24 @@ paths:
       summary: 觀眾時間序列
       security:
         - cookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
+        - name: granularity
+          in: query
+          required: false
+          schema: { type: string, enum: [day, week], default: day }
+          description: 時間粒度
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeSeriesResponse"
         "401":
           description: 未認證
   /api/streamer/me/heatmap:
@@ -635,9 +848,19 @@ paths:
       summary: 直播熱力圖
       security:
         - cookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeatmapResponse"
         "401":
           description: 未認證
   /api/streamer/me/subscription-trend:
@@ -646,9 +869,19 @@ paths:
       summary: 訂閱趨勢
       security:
         - cookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionTrendResponse"
         "401":
           description: 未認證
   /api/streamer/me/game-stats:
@@ -657,9 +890,21 @@ paths:
       summary: 遊戲分布統計
       security:
         - cookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GameStats"
         "401":
           description: 未認證
   /api/streamer/me/videos:
@@ -668,9 +913,24 @@ paths:
       summary: 自己的影片列表
       security:
         - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoResponse"
         "401":
           description: 未認證
   /api/streamer/me/clips:
@@ -679,9 +939,24 @@ paths:
       summary: 自己的剪輯列表
       security:
         - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClipResponse"
         "401":
           description: 未認證
   /api/streamer/settings:
@@ -693,6 +968,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelSettings"
         "401":
           description: 未認證
     post:
@@ -700,9 +979,19 @@ paths:
       summary: 更新頻道設定
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChannelSettingsRequest"
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
         "401":
           description: 未認證
   /api/streamer/templates:
@@ -714,6 +1003,12 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StreamTemplate"
         "401":
           description: 未認證
     post:
@@ -721,9 +1016,19 @@ paths:
       summary: 建立範本
       security:
         - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTemplateRequest"
       responses:
         "201":
           description: 成功建立
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamTemplate"
         "401":
           description: 未認證
   /api/streamer/templates/{id}:
@@ -738,9 +1043,19 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTemplateRequest"
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamTemplate"
         "401":
           description: 未認證
     delete:
@@ -757,6 +1072,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
         "401":
           description: 未認證
   /api/streamer/games/search:
@@ -765,9 +1084,21 @@ paths:
       summary: 搜尋遊戲分類（只需登入）
       security:
         - cookieAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string, maxLength: 100 }
+          description: 遊戲名稱關鍵字
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GameSearchResult"
         "401":
           description: 未認證
   /api/streamer/revenue/overview:
@@ -779,6 +1110,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevenueOverview"
         "401":
           description: 未認證
   /api/streamer/revenue/subscriptions:
@@ -787,9 +1122,21 @@ paths:
       summary: 訂閱營收
       security:
         - cookieAuth: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 回溯天數
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionRevenuePoint"
         "401":
           description: 未認證
   /api/streamer/revenue/bits:
@@ -798,9 +1145,21 @@ paths:
       summary: Bits 營收
       security:
         - cookieAuth: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 回溯天數
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BitsRevenuePoint"
         "401":
           description: 未認證
   /api/streamer/revenue/top-supporters:
@@ -809,9 +1168,21 @@ paths:
       summary: 主要支持者
       security:
         - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 回傳人數
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopSupporter"
         "401":
           description: 未認證
   /api/streamer/revenue/export:
@@ -841,6 +1212,15 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
         "400":
           description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天）
         "401":
@@ -854,6 +1234,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
           description: 未認證
   /api/streamer/{streamerId}/videos:
@@ -866,9 +1250,24 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoResponse"
   /api/streamer/{streamerId}/clips:
     get:
       tags: [Streamer]
@@ -879,9 +1278,24 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+          description: 頁碼
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClipResponse"
   /api/streamer/{streamerId}/game-stats:
     get:
       tags: [Streamer]
@@ -892,9 +1306,21 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GameStats"
   /api/streamer/{streamerId}/viewer-trends:
     get:
       tags: [Streamer]
@@ -905,9 +1331,21 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ViewerTrendPoint"
   /api/streamer/{streamerId}/stream-hourly:
     get:
       tags: [Streamer]
@@ -933,6 +1371,12 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HourlyViewerStat"
         "400":
           description: sessionId 與 date 皆缺，或格式不合法
         "404":
@@ -947,9 +1391,19 @@ paths:
           required: true
           schema:
             type: string
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [7d, 30d, 90d], default: 30d }
+          description: 統計範圍
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamerSummary"
   /api/extension/auth-token:
     post:
       tags: [Extension]
@@ -959,6 +1413,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
           description: 未認證
   /api/extension/heartbeat:
@@ -967,9 +1425,29 @@ paths:
       summary: extension 觀看心跳
       security:
         - extensionBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channelName, timestamp, duration]
+              properties:
+                channelName:
+                  type: string
+                  minLength: 1
+                  maxLength: 25
+                  pattern: "^[A-Za-z0-9_]+$"
+                timestamp: { type: string, format: date-time, maxLength: 40 }
+                duration: { type: integer, minimum: 1, maximum: 3600 }
+                sentAt: { type: string, format: date-time, maxLength: 40 }
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeartbeatResponse"
         "401":
           description: 未認證
   /api/health:
@@ -979,6 +1457,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
   /api/health/ping:
     get:
       tags: [Health]
@@ -986,6 +1468,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PingResponse"
   /api/health/detailed:
     get:
       tags: [Health]
@@ -995,6 +1481,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailedHealthResponse"
         "401":
           description: 未認證
   /api/health/listeners:
@@ -1006,6 +1496,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListenersResponse"
         "401":
           description: 未認證
   /api/health/distributed:
@@ -1017,6 +1511,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DistributedHealthResponse"
         "401":
           description: 未認證
   /api/admin/performance/stats:
@@ -1028,6 +1526,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           description: 未認證
   /api/admin/performance/slow:
@@ -1039,6 +1541,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           description: 未認證
   /api/admin/performance/queues:
@@ -1050,6 +1556,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           description: 未認證
   /api/admin/performance/queues/failed:
@@ -1061,6 +1571,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           description: 未認證
   /api/admin/performance/health:
@@ -1072,6 +1586,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
           description: 未認證
   /api/admin/performance/reset:
@@ -1083,6 +1601,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/stats:
@@ -1094,6 +1616,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/last-validation:
@@ -1105,6 +1631,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/needs-refresh:
@@ -1116,6 +1646,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/validate-all:
@@ -1127,6 +1661,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/recover-invalid:
@@ -1138,6 +1676,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/{tokenId}/validate:
@@ -1155,6 +1697,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/admin/tokens/{tokenId}/status:
@@ -1169,9 +1715,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [active, expired, revoked, invalid] }
+                reason: { type: string, maxLength: 500 }
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
   /api/monitoring/performance:
@@ -1183,6 +1743,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObjectResponse"
         "401":
           description: 未認證
   /api/monitoring/cache:
@@ -1194,6 +1758,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObjectResponse"
         "401":
           description: 未認證
   /api/monitoring/memory:
@@ -1205,6 +1773,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObjectResponse"
         "401":
           description: 未認證
   /api/monitoring/slow-requests:
@@ -1216,6 +1788,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObjectResponse"
         "401":
           description: 未認證
   /api/monitoring/health:
@@ -1227,6 +1803,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminObjectResponse"
         "401":
           description: 未認證
   /api/monitoring/reset:
@@ -1238,6 +1818,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "401":
           description: 未認證
   /eventsub/status:
@@ -1249,6 +1833,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSubStatusResponse"
         "401":
           description: 未認證
   /:
@@ -1258,6 +1846,10 @@ paths:
       responses:
         "200":
           description: 成功
+          content:
+            text/plain:
+              schema:
+                type: string
 
 components:
   securitySchemes:
@@ -1433,6 +2025,661 @@ components:
             $ref: "#/components/schemas/ViewerDailyStat"
         timeRange:
           $ref: "#/components/schemas/TimeRange"
+        channel:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ChannelInfo"
+        summary:
+          $ref: "#/components/schemas/ViewerStatsSummary"
       required:
         - dailyStats
         - timeRange
+    # ===== VL：前端/extension 在用端點的 request/response schema =====
+    # request 對照 backend Zod schema；response 對照 controller 回傳與 frontend lib/api 型別。
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    SuccessResponse:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean }
+    SuccessMessageResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+    TokenPairResponse:
+      type: object
+      required: [accessToken, refreshToken]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+    TokenWithExpiryResponse:
+      type: object
+      required: [token, expiresIn]
+      properties:
+        token: { type: string }
+        expiresIn: { type: integer, description: 有效秒數 }
+    HeartbeatResponse:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean }
+        ignored: { type: string, enum: [paused, stale] }
+        deduped: { type: boolean }
+        message: { type: string }
+    ListenChannelsResponse:
+      type: object
+      required: [success, message, listening]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        listening:
+          type: array
+          items: { type: string }
+    DashboardLayoutItem:
+      type: object
+      required: [i, x, y, w, h]
+      properties:
+        i: { type: string, minLength: 1, maxLength: 50 }
+        x: { type: integer, minimum: 0, maximum: 100 }
+        y: { type: integer, minimum: 0, maximum: 1000 }
+        w: { type: integer, minimum: 1, maximum: 24 }
+        h: { type: integer, minimum: 1, maximum: 50 }
+        minW: { type: integer, minimum: 1, maximum: 24 }
+        minH: { type: integer, minimum: 1, maximum: 50 }
+        maxW: { type: integer, minimum: 1, maximum: 24 }
+        maxH: { type: integer, minimum: 1, maximum: 50 }
+        static: { type: boolean }
+        isDraggable: { type: boolean }
+        isResizable: { type: boolean }
+    DashboardLayoutResponse:
+      type: object
+      required: [layout]
+      properties:
+        layout:
+          nullable: true
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardLayoutItem"
+    ConsentSettingsResponse:
+      type: object
+      required: [success, settings, hasConsent, consentGivenAt]
+      properties:
+        success: { type: boolean }
+        settings:
+          type: object
+          additionalProperties: { type: boolean }
+        hasConsent: { type: boolean }
+        consentGivenAt: { type: string, format: date-time, nullable: true }
+    ConsentUpdateResponse:
+      type: object
+      required: [success, message, settings]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        settings:
+          type: object
+          additionalProperties: { type: boolean }
+    PrivacySettingsResponse:
+      type: object
+      required: [pauseCollection, consentGivenAt]
+      properties:
+        pauseCollection: { type: boolean }
+        consentGivenAt: { type: string, format: date-time, nullable: true }
+    DataSummaryResponse:
+      type: object
+      required: [totalMessages, totalAggregations, channelCount, dateRange]
+      properties:
+        totalMessages: { type: integer }
+        totalAggregations: { type: integer }
+        channelCount: { type: integer }
+        dateRange:
+          type: object
+          required: [oldest, newest]
+          properties:
+            oldest: { type: string, format: date-time, nullable: true }
+            newest: { type: string, format: date-time, nullable: true }
+    DeletionStatusResponse:
+      type: object
+      required: [hasPendingDeletion]
+      properties:
+        hasPendingDeletion: { type: boolean }
+        status: { type: string }
+        requestedAt: { type: string, format: date-time }
+        scheduledAt: { type: string, format: date-time }
+        remainingDays: { type: integer }
+        canCancel: { type: boolean }
+    ClearMessagesResponse:
+      type: object
+      required: [success, message, deletedCount]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        deletedCount:
+          type: object
+          required: [messages, aggregations]
+          properties:
+            messages: { type: integer }
+            aggregations: { type: integer }
+    ExportJobCreateResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        jobId: { type: string }
+        status: { type: string }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    ExportJobStatusResponse:
+      type: object
+      required: [success, job]
+      properties:
+        success: { type: boolean }
+        job:
+          type: object
+          required: [id, status, createdAt, expiresAt, errorMessage, downloadReady]
+          properties:
+            id: { type: string }
+            status: { type: string }
+            createdAt: { type: string, format: date-time }
+            expiresAt: { type: string, format: date-time, nullable: true }
+            errorMessage: { type: string, nullable: true }
+            downloadReady: { type: boolean }
+    DeleteAccountResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        scheduledAt: { type: string, format: date-time }
+        coolingPeriodDays: { type: integer }
+    ChannelInfo:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: string }
+        isLive: { type: boolean }
+        totalWatchHours: { type: number }
+        totalMessages: { type: integer }
+        lastWatched: { type: string }
+    ViewerStatsSummary:
+      type: object
+      properties:
+        totalWatchHours: { type: number }
+        totalMessages: { type: integer }
+        totalEmotes: { type: integer }
+        sessionCount: { type: integer }
+        averageWatchMinutesPerDay: { type: number }
+        firstWatchDate: { type: string }
+        lastWatchDate: { type: string }
+    ViewerMessageStatsResponse:
+      type: object
+      required: [channelId, timeRange, summary, interactionBreakdown, dailyBreakdown]
+      properties:
+        channelId: { type: string }
+        timeRange:
+          type: object
+          required: [startDate, endDate]
+          properties:
+            startDate: { type: string }
+            endDate: { type: string }
+        summary:
+          type: object
+          properties:
+            totalMessages: { type: integer }
+            avgMessagesPerStream: { type: number }
+            mostActiveDate: { type: string, nullable: true }
+            mostActiveDateCount: { type: integer }
+            lastMessageAt: { type: string, format: date-time, nullable: true }
+        interactionBreakdown:
+          type: object
+          properties:
+            chatMessages: { type: integer }
+            subscriptions: { type: integer }
+            cheers: { type: integer }
+            giftSubs: { type: integer }
+            raids: { type: integer }
+            totalBits: { type: integer }
+        dailyBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string }
+              totalMessages: { type: integer }
+              chatMessages: { type: integer }
+              subscriptions: { type: integer }
+              cheers: { type: integer }
+    GameStats:
+      type: object
+      required: [gameName, totalHours, avgViewers, peakViewers, streamCount, percentage]
+      properties:
+        gameName: { type: string }
+        totalHours: { type: number }
+        avgViewers: { type: number }
+        peakViewers: { type: number }
+        streamCount: { type: integer }
+        percentage: { type: number }
+    ViewerTrendPoint:
+      type: object
+      required: [date, title, avgViewers, peakViewers, durationHours, category]
+      properties:
+        sessionId: { type: string }
+        date: { type: string }
+        title: { type: string }
+        avgViewers: { type: number }
+        peakViewers: { type: number }
+        durationHours: { type: number }
+        category: { type: string }
+    HourlyViewerStat:
+      type: object
+      required: [timestamp, viewers]
+      properties:
+        timestamp: { type: string, format: date-time }
+        viewers: { type: number }
+    ChannelDetailResponse:
+      type: object
+      required: [channelStats, messageStats, gameStats, viewerTrends]
+      properties:
+        channelStats:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ViewerChannelStatsResponse"
+        messageStats:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ViewerMessageStatsResponse"
+        gameStats:
+          nullable: true
+          type: array
+          items:
+            $ref: "#/components/schemas/GameStats"
+        viewerTrends:
+          nullable: true
+          type: array
+          items:
+            $ref: "#/components/schemas/ViewerTrendPoint"
+    LifetimeStatsResponse:
+      type: object
+      required: [channelId, channelName, lifetimeStats, badges, radarScores]
+      properties:
+        channelId: { type: string }
+        channelName: { type: string }
+        channelDisplayName: { type: string }
+        lifetimeStats:
+          type: object
+          required: [watchTime, messages, loyalty, activity, rankings]
+          properties:
+            watchTime:
+              type: object
+              properties:
+                totalMinutes: { type: number }
+                totalHours: { type: number }
+                avgSessionMinutes: { type: number }
+                firstWatchedAt: { type: string, format: date-time, nullable: true }
+                lastWatchedAt: { type: string, format: date-time, nullable: true }
+            messages:
+              type: object
+              properties:
+                totalMessages: { type: integer }
+                chatMessages: { type: integer }
+                subscriptions: { type: integer }
+                cheers: { type: integer }
+                totalBits: { type: integer }
+            loyalty:
+              type: object
+              properties:
+                trackingDays: { type: integer }
+                longestStreakDays: { type: integer }
+                currentStreakDays: { type: integer }
+            activity:
+              type: object
+              properties:
+                activeDaysLast30: { type: integer }
+                activeDaysLast90: { type: integer }
+                mostActiveMonth: { type: string, nullable: true }
+                mostActiveMonthCount: { type: integer }
+            rankings:
+              type: object
+              properties:
+                watchTimePercentile: { type: number }
+                messagePercentile: { type: number }
+        badges:
+          type: array
+          items:
+            type: object
+            required: [id, name, category, progress]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              category: { type: string, enum: [watch-time, interaction, loyalty, streak] }
+              unlockedAt: { type: string, format: date-time }
+              progress: { type: number }
+        radarScores:
+          type: object
+          properties:
+            watchTime: { type: number }
+            interaction: { type: number }
+            loyalty: { type: number }
+            activity: { type: number }
+            contribution: { type: number }
+            community: { type: number }
+    StreamerSummary:
+      type: object
+      required:
+        [range, totalStreamHours, totalStreamSessions, avgStreamDurationMinutes, isEstimated]
+      properties:
+        range: { type: string, enum: [7d, 30d, 90d] }
+        totalStreamHours: { type: number }
+        totalStreamSessions: { type: integer }
+        avgStreamDurationMinutes: { type: number }
+        isEstimated: { type: boolean }
+    TimeSeriesResponse:
+      type: object
+      required: [range, granularity, data]
+      properties:
+        range: { type: string }
+        granularity: { type: string, enum: [day, week] }
+        data:
+          type: array
+          items:
+            type: object
+            required: [date, totalHours, sessionCount]
+            properties:
+              date: { type: string, format: date }
+              totalHours: { type: number }
+              sessionCount: { type: integer }
+        isEstimated: { type: boolean }
+    HeatmapResponse:
+      type: object
+      required: [range, data, maxValue, minValue]
+      properties:
+        range: { type: string }
+        data:
+          type: array
+          items:
+            type: object
+            required: [dayOfWeek, hour, value]
+            properties:
+              dayOfWeek: { type: integer, minimum: 0, maximum: 6 }
+              hour: { type: integer, minimum: 0, maximum: 23 }
+              value: { type: number }
+        maxValue: { type: number }
+        minValue: { type: number }
+        isEstimated: { type: boolean }
+    SubscriptionTrendResponse:
+      type: object
+      required:
+        [range, data, hasExactData, isEstimated, estimateSource, minDataDays, currentDataDays]
+      properties:
+        range: { type: string, enum: [7d, 30d, 90d] }
+        data:
+          type: array
+          items:
+            type: object
+            required: [date, subsTotal, subsDelta]
+            properties:
+              date: { type: string, format: date }
+              subsTotal: { type: integer, nullable: true }
+              subsDelta: { type: integer, nullable: true }
+        hasExactData: { type: boolean }
+        isEstimated: { type: boolean }
+        estimateSource: { type: string }
+        minDataDays: { type: integer }
+        currentDataDays: { type: integer }
+    StreamerVideo:
+      type: object
+      properties:
+        twitchVideoId: { type: string }
+        title: { type: string }
+        url: { type: string }
+        thumbnailUrl: { type: string, nullable: true }
+        viewCount: { type: integer }
+        duration: { type: string }
+        type: { type: string }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time }
+    VideoResponse:
+      type: object
+      required: [data, total, page, totalPages]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamerVideo"
+        total: { type: integer }
+        page: { type: integer }
+        totalPages: { type: integer }
+    StreamerClip:
+      type: object
+      properties:
+        twitchClipId: { type: string }
+        title: { type: string }
+        url: { type: string }
+        embedUrl: { type: string, nullable: true }
+        thumbnailUrl: { type: string, nullable: true }
+        viewCount: { type: integer }
+        duration: { type: number }
+        createdAt: { type: string, format: date-time }
+        gameId: { type: string, nullable: true }
+        creatorName: { type: string, nullable: true }
+    ClipResponse:
+      type: object
+      required: [data, total, page, totalPages]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamerClip"
+        total: { type: integer }
+        page: { type: integer }
+        totalPages: { type: integer }
+    ChannelSettings:
+      type: object
+      required: [title, gameId, gameName, tags, language]
+      properties:
+        title: { type: string }
+        gameId: { type: string }
+        gameName: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        language: { type: string }
+    UpdateChannelSettingsRequest:
+      type: object
+      minProperties: 1
+      description: 至少一個欄位（Zod refine）；gameId 空字串代表清除分類
+      properties:
+        title: { type: string, minLength: 1, maxLength: 140 }
+        gameId: { type: string, maxLength: 64 }
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 25 }
+        language: { type: string, pattern: "^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$" }
+    CreateTemplateRequest:
+      type: object
+      required: [templateName, title]
+      properties:
+        templateName: { type: string, minLength: 1, maxLength: 80 }
+        title: { type: string, minLength: 1, maxLength: 140 }
+        gameId: { type: string, minLength: 1, maxLength: 64 }
+        gameName: { type: string, minLength: 1, maxLength: 120 }
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 25 }
+        language: { type: string, pattern: "^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$" }
+    UpdateTemplateRequest:
+      type: object
+      minProperties: 1
+      description: 至少一個欄位（Zod refine）
+      properties:
+        templateName: { type: string, minLength: 1, maxLength: 80 }
+        title: { type: string, minLength: 1, maxLength: 140 }
+        gameId: { type: string, minLength: 1, maxLength: 64 }
+        gameName: { type: string, minLength: 1, maxLength: 120 }
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 25 }
+        language: { type: string, pattern: "^(?:[a-z]{2}(?:-[A-Za-z]{2})?|asl|other)$" }
+    StreamTemplate:
+      type: object
+      required: [id, templateName, title, gameId, gameName, tags, language, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        templateName: { type: string }
+        title: { type: string, nullable: true }
+        gameId: { type: string, nullable: true }
+        gameName: { type: string, nullable: true }
+        tags:
+          type: array
+          items: { type: string }
+        language: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    GameSearchResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        boxArtUrl: { type: string }
+    RevenueOverview:
+      type: object
+      required: [subscriptions, bits, totalEstimatedRevenue]
+      properties:
+        subscriptions:
+          type: object
+          properties:
+            current: { type: integer }
+            estimatedMonthlyRevenue: { type: number }
+            tier1: { type: integer }
+            tier2: { type: integer }
+            tier3: { type: integer }
+        bits:
+          type: object
+          properties:
+            totalBits: { type: integer }
+            estimatedRevenue: { type: number }
+            eventCount: { type: integer }
+        totalEstimatedRevenue: { type: number }
+        stale: { type: boolean, description: 查詢逾時回最後成功舊值時為 true }
+    SubscriptionRevenuePoint:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        tier1Count: { type: integer }
+        tier2Count: { type: integer }
+        tier3Count: { type: integer }
+        totalSubscribers: { type: integer }
+        estimatedRevenue: { type: number }
+    BitsRevenuePoint:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        totalBits: { type: integer }
+        estimatedRevenue: { type: number }
+        eventCount: { type: integer }
+    TopSupporter:
+      type: object
+      properties:
+        userName: { type: string }
+        totalBits: { type: integer }
+        eventCount: { type: integer }
+    PingResponse:
+      type: object
+      required: [status, timestamp, uptime]
+      properties:
+        status: { type: string, example: ok }
+        timestamp: { type: string, format: date-time }
+        uptime: { type: integer }
+    HealthResponse:
+      type: object
+      required: [status, degraded, timestamp, uptime, cached]
+      properties:
+        status: { type: string, enum: [healthy, unhealthy] }
+        degraded: { type: boolean }
+        timestamp: { type: string, format: date-time }
+        uptime: { type: number }
+        cached: { type: boolean }
+    DetailedHealthResponse:
+      type: object
+      required: [status, timestamp, components, system]
+      properties:
+        status: { type: string }
+        timestamp: { type: string, format: date-time }
+        components: { type: object, additionalProperties: true }
+        system: { type: object, additionalProperties: true }
+    ListenersResponse:
+      type: object
+      required: [stats, channels]
+      additionalProperties: true
+      properties:
+        stats: { type: object, additionalProperties: true }
+        channels:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              isLive: { type: boolean }
+              priority: { type: number }
+              lastActivity: { type: string, format: date-time }
+    DistributedHealthResponse:
+      type: object
+      required: [enabled, currentInstance, allInstances, channelLocks]
+      properties:
+        enabled: { type: boolean }
+        currentInstance:
+          type: object
+          properties:
+            id: { type: string }
+            acquiredChannels: { type: integer }
+            channels:
+              type: array
+              items: { type: string }
+        allInstances:
+          type: array
+          items: { type: object, additionalProperties: true }
+        channelLocks:
+          type: array
+          items:
+            type: object
+            properties:
+              channelId: { type: string }
+              instanceId: { type: string }
+              acquiredAt: { type: string, format: date-time }
+              lastHeartbeat: { type: string, format: date-time }
+    AdminSuccessResponse:
+      type: object
+      required: [success]
+      additionalProperties: true
+      description: 管理員端點回應；success 之外欄位依端點而異，見對應 routes 檔
+      properties:
+        success: { type: boolean }
+    AdminSuccessDataResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data: { type: object, additionalProperties: true }
+    AdminObjectResponse:
+      type: object
+      additionalProperties: true
+      description: 管理員監控診斷物件，欄位見 backend/src/routes/monitoring.routes.ts
+    EventSubStatusResponse:
+      type: object
+      required: [enabled]
+      additionalProperties: true
+      description: Twurple EventSub 狀態（getStatus 展開）加 enabled/callbackUrl
+      properties:
+        enabled: { type: boolean }
+        callbackUrl: { type: string }
