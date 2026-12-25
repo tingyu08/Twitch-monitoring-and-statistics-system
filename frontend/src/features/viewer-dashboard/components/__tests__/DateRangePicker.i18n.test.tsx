@@ -137,6 +137,47 @@ describe("viewer DateRangePicker (real zh-TW messages)", () => {
     expect(screen.queryByText("已選擇 10 天")).not.toBeInTheDocument();
   });
 
+  // ABP：trigger 宣告 aria-haspopup=dialog，彈出層須有 role=dialog＋名稱，
+  // aria-controls 指向彈出層 id；非 modal 不得有 aria-modal。選完範圍後
+  // trigger 名稱會變，dialog 名稱須維持 selectRange（不用 labelledby 指 trigger）。
+  it("exposes the popup as a named non-modal dialog wired via aria-controls", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "選擇自訂日期範圍" });
+    expect(dialog.id).toBeTruthy();
+    expect(trigger).toHaveAttribute("aria-controls", dialog.id);
+    expect(dialog).not.toHaveAttribute("aria-modal");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // 選完範圍自動關閉；重開後 dialog 名稱不隨 trigger 名稱改變
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    await user.click(screen.getByRole("button", { name: "pick-end" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "已選擇範圍：01/01 至 01/10，點擊更改" }));
+    expect(screen.getByRole("dialog", { name: "選擇自訂日期範圍" })).toBeInTheDocument();
+  });
+
+  // ABP：清除鈕舊 hover:text-white 淺色白字疊白底消失。toHaveClass 逐
+  // token 比對，dark:hover:text-white 不會誤判為裸 hover:text-white。
+  it("clear button hover stays visible in light mode", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    const clear = screen.getByRole("button", { name: "清除" });
+    expect(clear).toHaveClass("text-gray-500");
+    expect(clear).toHaveClass("hover:text-gray-700");
+    expect(clear).toHaveClass("dark:text-gray-400");
+    expect(clear).toHaveClass("dark:hover:text-white");
+    expect(clear).not.toHaveClass("hover:text-white");
+  });
+
   it("does not open when disabled", async () => {
     const user = userEvent.setup();
     render(<DateRangePicker onRangeSelect={jest.fn()} disabled />);

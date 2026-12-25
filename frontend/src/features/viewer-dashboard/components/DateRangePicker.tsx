@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
 import { format, subDays, addDays, startOfDay, isBefore, differenceInCalendarDays } from "date-fns";
 import { zhTW, enUS } from "date-fns/locale";
@@ -47,6 +47,10 @@ export function DateRangePicker({
   const dateFnsLocale = localeStr === "zh-TW" ? zhTW : enUS;
 
   const [isOpen, setIsOpen] = useState(false);
+  // ABP：trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
+  // aria-controls 指向（useId 避免多實例撞 id）。非 modal（無 trap），
+  // 不加 aria-modal；Esc/焦點還原列殘餘，本批不改開關/焦點行為。
+  const dialogId = useId();
   const [range, setRange] = useState<DateRange | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -103,11 +107,17 @@ export function DateRangePicker({
         range={range}
         disabled={disabled}
         isOpen={isOpen}
+        dialogId={dialogId}
         onToggle={() => setIsOpen(!isOpen)}
       />
 
       {isOpen && (
-        <div className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px]">
+        <div
+          id={dialogId}
+          role="dialog"
+          aria-label={t("selectRange")}
+          className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px]"
+        >
           {/* ABH：舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
               style 內，瀏覽器不認得整條丟棄，深色規則從未生效（僅 caption_label
               淺色規則活著，深色月份標題 #111827 疊深底幾乎看不見）。改 v9 class
@@ -192,7 +202,10 @@ export function DateRangePicker({
                 setRange(undefined);
                 setIsOpen(false);
               }}
-              className="text-xs text-gray-400 hover:text-white"
+              // ABP：舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
+              // （videos/ThemeToggle/ChannelVideosSection）淺色 gray-500→hover
+              // gray-700（靜態對比約 2.5:1→4.8:1，淺色靜態色一併修），深色不變。
+              className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white"
             >
               {t("clear")}
             </button>
@@ -207,13 +220,14 @@ interface DateRangeTriggerProps {
   range: DateRange | undefined;
   disabled: boolean;
   isOpen: boolean;
+  dialogId: string;
   onToggle: () => void;
 }
 
 // 第 6 輪審查 ABB：trigger 按鈕抽同檔子元件（主函式 complexity 26/182 行
 // 超基準 20/150，只抽 trigger 即達標，DayPicker/style/footer 零 diff）。
 // JSX 逐字搬移；className 模板字串內容不重新縮排，避免 class 屬性變樣。
-function DateRangeTrigger({ range, disabled, isOpen, onToggle }: DateRangeTriggerProps) {
+function DateRangeTrigger({ range, disabled, isOpen, dialogId, onToggle }: DateRangeTriggerProps) {
   const t = useTranslations("datePicker");
 
   return (
@@ -223,6 +237,7 @@ function DateRangeTrigger({ range, disabled, isOpen, onToggle }: DateRangeTrigge
       disabled={disabled}
       aria-expanded={isOpen}
       aria-haspopup="dialog"
+      aria-controls={dialogId}
       aria-label={
         range?.from && range?.to
           ? t("selected", {
