@@ -14,7 +14,7 @@
  *   TWITCH_PERMISSION_DENIED、SUBSCRIPTION_LIMIT_EXCEEDED）。
  * - 沒有型別錯誤時依 status 給通用 code（BAD_REQUEST/UNAUTHORIZED/
  *   FORBIDDEN/NOT_FOUND/INTERNAL_ERROR/SERVICE_UNAVAILABLE/
- *   GATEWAY_TIMEOUT）；具名資源 404 用 <RESOURCE>_NOT_FOUND 與未知
+ *   GATEWAY_TIMEOUT/BAD_GATEWAY）；具名資源 404 用 <RESOURCE>_NOT_FOUND 與未知
  *   路徑的 NOT_FOUND 區分。
  * - auth token 類沿用 auth.controller 既有命名：格式錯誤/過期
  *   AUTH_TOKEN_INVALID、tokenVersion 失效 AUTH_TOKEN_INVALIDATED、
@@ -29,10 +29,8 @@
  * revenue 的 suggestion/stack（dev）、app.ts dev 分支的 message/stack。
  * 例外（非 JSON API 契約，不帶 code）：twurple-eventsub 純文字
  * "Not OK"（Twitch webhook）、websocket gateway 的 engine.io 403 與
- * connect_error（socket 協定）。monitoring.routes 的 403 為平行批次
- * 檔案，待合併後補 code 並移除 eslint 例外。
- * OpenAPI Error schema 的 code 目前仍標選填，改必填待 openapi.yaml
- * 批次（WU）同步。
+ * connect_error（socket 協定）。XI 已補 monitoring.routes 403 的 code
+ * 並移除 eslint 例外，OpenAPI Error schema 的 code 亦已改必填。
  */
 
 import type { Response } from "express";

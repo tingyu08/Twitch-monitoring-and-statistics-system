@@ -6,7 +6,13 @@ const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 // 第 6 輪審查 DB：上游 fetch 沒有逾時，後端卡住時整頁圖表一直轉圈；逾時回 504
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
-type UpstreamError = Error & { status?: number; retryAfter?: string | null };
+type UpstreamError = Error & { status?: number; retryAfter?: string | null; code?: string };
+
+// XI（ERR-3）：上游 code 只在原樣透傳 status（401/403/429）時轉送，
+// 且須符合 SCREAMING_SNAKE 形狀；映射成 500 的上游錯誤一律 INTERNAL_ERROR，
+// 不讓 status 與 code 自相矛盾，也不轉送上游 error 原文。
+const UPSTREAM_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+const PASSTHROUGH_STATUSES = [401, 429, 403];
 
 function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
@@ -17,7 +23,7 @@ export async function GET(request: Request) {
   if (!backendOrigin) {
     console.error("[Streamer Dashboard] Backend URL is not configured");
     return NextResponse.json(
-      { error: "Backend URL is not configured" },
+      { error: "Backend URL is not configured", code: "BAD_GATEWAY" },
       {
         status: 502,
         headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
@@ -41,7 +47,7 @@ export async function GET(request: Request) {
       !["day", "week"].includes(granularity)
     ) {
       return NextResponse.json(
-        { error: "Invalid range or granularity parameter" },
+        { error: "Invalid range or granularity parameter", code: "BAD_REQUEST" },
         {
           status: 400,
           headers: { "Cache-Control": NO_STORE_CACHE_CONTROL },
@@ -67,6 +73,15 @@ export async function GET(request: Request) {
         const error = new Error(`Request failed: ${response.status}`) as UpstreamError;
         error.status = response.status;
         error.retryAfter = response.headers.get("retry-after");
+        if (PASSTHROUGH_STATUSES.includes(response.status)) {
+          // 只取 code 欄位；解析失敗（HTML/壞 JSON/逾時）不改變 status，
+          // 401 仍須觸發前端 refresh，不能因讀 body 失敗變 500/504。
+          const upstreamBody: unknown = await response.json().catch(() => null);
+          const upstreamCode = (upstreamBody as { code?: unknown } | null)?.code;
+          if (typeof upstreamCode === "string" && UPSTREAM_CODE_PATTERN.test(upstreamCode)) {
+            error.code = upstreamCode;
+          }
+        }
         throw error;
       }
 
@@ -134,18 +149,21 @@ export async function GET(request: Request) {
       status: upstreamStatus ?? (timedOut ? "timeout" : null),
       message: error instanceof Error ? error.message : String(error),
     });
+    const ERROR_BY_STATUS: Record<number, { error: string; code: string }> = {
+      401: { error: "Unauthorized", code: "UNAUTHORIZED" },
+      429: { error: "Too many requests", code: "RATE_LIMITED" },
+      403: { error: "Forbidden", code: "FORBIDDEN" },
+      504: { error: "Upstream timeout", code: "GATEWAY_TIMEOUT" },
+      500: { error: "Dashboard bootstrap failed", code: "INTERNAL_ERROR" },
+    };
+    const mapped = ERROR_BY_STATUS[passthroughStatus];
     return NextResponse.json(
       {
-        error:
-          passthroughStatus === 401
-            ? "Unauthorized"
-            : passthroughStatus === 429
-              ? "Too many requests"
-              : passthroughStatus === 403
-                ? "Forbidden"
-                : passthroughStatus === 504
-                  ? "Upstream timeout"
-                  : "Dashboard bootstrap failed",
+        error: mapped.error,
+        // 透傳 status 才用上游 code（如 AUTH_TOKEN_INVALIDATED 區分失效原因）
+        code: PASSTHROUGH_STATUSES.includes(passthroughStatus)
+          ? (upstream?.code ?? mapped.code)
+          : mapped.code,
       },
       {
         status: passthroughStatus,

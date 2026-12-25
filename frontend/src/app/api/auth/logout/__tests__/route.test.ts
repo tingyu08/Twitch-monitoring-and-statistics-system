@@ -44,6 +44,9 @@ describe("POST /api/auth/logout proxy", () => {
     };
 
     expect(response.status).toBe(200);
+    expect((response as unknown as { body: unknown }).body).toEqual({
+      message: "Logged out successfully",
+    });
     expect(response.cookies.set).toHaveBeenCalledWith(
       "auth_token",
       "",
@@ -73,10 +76,16 @@ describe("POST /api/auth/logout proxy", () => {
 
     const response = (await POST(makeRequest())) as unknown as {
       status: number;
+      body: unknown;
       cookies: { set: jest.Mock };
     };
 
     expect(response.status).toBe(502);
+    // XI：502 統一 { error, code }，不再只回 message
+    expect(response.body).toEqual({
+      error: "Backend logout failed; will retry",
+      code: "BAD_GATEWAY",
+    });
     expect(response.cookies.set).toHaveBeenCalledTimes(1);
     expect(response.cookies.set).toHaveBeenCalledWith(
       "auth_token",

@@ -61,7 +61,8 @@ export async function POST(request: NextRequest) {
   const response = NextResponse.json(
     backendRevoked
       ? { message: "Logged out successfully" }
-      : { message: "Backend logout failed; will retry" },
+      : // XI（ERR-3）：502 失敗統一 { error, code }，前端只看 status、不讀 message
+        { error: "Backend logout failed; will retry", code: "BAD_GATEWAY" },
     {
       status: backendRevoked ? 200 : 502,
       headers: backendRevoked

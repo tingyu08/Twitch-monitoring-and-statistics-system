@@ -141,6 +141,7 @@ describe("Monitoring Routes", () => {
       process.env.NODE_ENV = "production";
       const res = await request(app).post("/api/monitoring/reset");
       expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "Not allowed in production", code: "FORBIDDEN" });
     });
   });
 });

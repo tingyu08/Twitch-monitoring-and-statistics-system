@@ -6,7 +6,7 @@ import tsparser from "@typescript-eslint/parser";
 // hashLogId() 包起來；displayName/userName/username、broadcasterId/
 // streamerId 與 *DisplayName 字尾一併禁止（redactCacheKeyForLog 內部已
 // HMAC，與 hashLogId 同樣豁免）。抽成常數：flat config 同名規則是整條
-// 取代，WX 的 monitoring 例外區塊必須重列這組，否則會悄悄關掉個資防線。
+// 取代，任何覆寫本規則的例外區塊必須重列這組，否則會悄悄關掉個資防線。
 const logPiiSelectors = [
   {
     selector:
@@ -229,14 +229,6 @@ export default [
           ],
         },
       ],
-    },
-  },
-  {
-    // 第 6 輪審查 WX：monitoring.routes 為平行批次檔案，其 403 { error }
-    // 尚未補 code，先只套 DP 個資 selector；合併後補 code 並移除本區塊。
-    files: ["src/routes/monitoring.routes.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", ...logPiiSelectors],
     },
   },
   {

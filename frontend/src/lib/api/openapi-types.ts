@@ -3945,7 +3945,7 @@ export interface components {
             /** @example Unauthorized */
             error: string;
             /** @example UNAUTHORIZED */
-            code?: string;
+            code: string;
             /** @description 選填的結構化補充（陣列或物件） */
             details?: unknown;
         };

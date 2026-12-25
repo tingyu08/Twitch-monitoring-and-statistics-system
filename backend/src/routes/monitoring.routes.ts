@@ -7,6 +7,7 @@
 import { Router } from "express";
 import { performanceMonitor } from "../utils/performance-monitor";
 import { cacheManager } from "../utils/cache-manager";
+import { sendError } from "../utils/error-response";
 
 const router = Router();
 
@@ -103,7 +104,8 @@ router.get("/health", (_req, res) => {
  */
 router.post("/reset", (_req, res) => {
   if (process.env.NODE_ENV === "production") {
-    return res.status(403).json({ error: "Not allowed in production" });
+    // XI（ERR-3 殘餘）：補 code；合併 WX 後移除 eslint monitoring 例外區塊
+    return sendError(res, 403, "FORBIDDEN", "Not allowed in production");
   }
 
   performanceMonitor.reset();

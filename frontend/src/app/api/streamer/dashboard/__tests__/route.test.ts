@@ -16,6 +16,7 @@ jest.mock("@/lib/server/backend-url", () => ({
 }));
 
 import { GET } from "../route";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const SECRET_COOKIE = "auth_token=secret-access-token";
 const SECRET_BODY = "internal stack trace with secret";
@@ -132,7 +133,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
       expect(init.signal).toBeDefined();
     }
     expect(response.status).toBe(504);
-    expect(response.body).toEqual({ error: "Upstream timeout" });
+    expect(response.body).toEqual({ error: "Upstream timeout", code: "GATEWAY_TIMEOUT" });
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: "timeout",
       message: "The operation was aborted due to timeout",
@@ -150,10 +151,92 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
         headers: { get: (name: string) => (name === "cookie" ? SECRET_COOKIE : null) },
       } as unknown as Request;
 
-      const response = (await GET(request)) as unknown as { status: number };
+      const response = (await GET(request)) as unknown as { status: number; body: unknown };
 
       expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: "Invalid range or granularity parameter",
+        code: "BAD_REQUEST",
+      });
       expect(global.fetch).not.toHaveBeenCalled();
     }
   );
+
+  // XI（ERR-3）：透傳 status（401/403/429）轉送上游 code，error 原文不轉送
+  it("passes through upstream code on 401 without leaking upstream error text", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({ error: SECRET_BODY, code: "AUTH_TOKEN_INVALIDATED" }),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Unauthorized", code: "AUTH_TOKEN_INVALIDATED" });
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(SECRET_BODY);
+  });
+
+  it("falls back to generic code when upstream code is malformed or body unparsable", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: { get: () => null },
+      json: async () => ({ error: SECRET_BODY, code: "not a code!" }),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Forbidden", code: "FORBIDDEN" });
+  });
+
+  it("keeps 401 when upstream error body cannot be parsed", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => {
+        throw new Error("invalid json");
+      },
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Unauthorized", code: "UNAUTHORIZED" });
+  });
+
+  // XI：映射成 500 的上游錯誤不透傳 code（status/code 不自相矛盾）
+  it("maps upstream 503 to 500 INTERNAL_ERROR without passing its code", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: { get: () => null },
+      json: async () => ({ error: SECRET_BODY, code: "SERVICE_UNAVAILABLE" }),
+    }) as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({
+      error: "Dashboard bootstrap failed",
+      code: "INTERNAL_ERROR",
+    });
+  });
+
+  it("returns 502 with BAD_GATEWAY when backend URL is not configured", async () => {
+    (resolveBackendOrigin as jest.Mock).mockReturnValueOnce(null);
+    global.fetch = jest.fn() as never;
+
+    const response = (await GET(makeRequest())) as unknown as { status: number; body: unknown };
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      error: "Backend URL is not configured",
+      code: "BAD_GATEWAY",
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
 });

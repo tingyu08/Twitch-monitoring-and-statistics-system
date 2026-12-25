@@ -1932,9 +1932,9 @@ components:
   schemas:
     Error:
       type: object
-      required: [error]
-      # VU（ERR-3）：統一錯誤格式 { error, code, details? }。
-      # code/details 在全端點遷移完成前為選填（部分舊端點只回 error）。
+      required: [error, code]
+      # VU/WX/XI（ERR-3）：統一錯誤格式 { error, code, details? }。
+      # 全後端 JSON 錯誤回應已遷移帶 code（WX），code 改必填；details 選填。
       properties:
         error:
           type: string

@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   const refreshToken = request.cookies.get("refresh_token")?.value;
   if (!refreshToken) {
     return NextResponse.json(
-      { error: "Missing refresh token" },
+      { error: "Missing refresh token", code: "AUTH_REFRESH_TOKEN_MISSING" },
       { status: 401, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
     );
   }
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   if (!backendOrigin) {
     console.error("[Auth Refresh] Backend URL is not configured");
     return NextResponse.json(
-      { error: "Backend URL is not configured" },
+      { error: "Backend URL is not configured", code: "BAD_GATEWAY" },
       { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
     );
   }
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
       message: error instanceof Error ? error.message : String(error),
     });
     return NextResponse.json(
-      { error: "Failed to refresh token" },
+      { error: "Failed to refresh token", code: "BAD_GATEWAY" },
       { status: 502, headers: { "Cache-Control": NO_STORE_CACHE_CONTROL } }
     );
   } finally {

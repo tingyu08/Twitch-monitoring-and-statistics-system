@@ -16,6 +16,7 @@ jest.mock("@/lib/server/backend-url", () => ({
 }));
 
 import { POST } from "../route";
+import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const SECRET_REFRESH = "secret-refresh-token";
 
@@ -42,9 +43,13 @@ describe("POST /api/auth/refresh proxy logging", () => {
   it("logs the upstream failure message without the refresh cookie", async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error("fetch failed")) as never;
 
-    const response = (await POST(makeRequest())) as unknown as { status: number };
+    const response = (await POST(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+    };
 
     expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: "Failed to refresh token", code: "BAD_GATEWAY" });
     expect(errorSpy).toHaveBeenCalledWith("[Auth Refresh] Upstream request failed", {
       message: "fetch failed",
     });
@@ -54,9 +59,29 @@ describe("POST /api/auth/refresh proxy logging", () => {
   it("does not log when the refresh token cookie is missing", async () => {
     const request = { cookies: { get: () => undefined } } as never;
 
-    const response = (await POST(request)) as unknown as { status: number };
+    const response = (await POST(request)) as unknown as { status: number; body: unknown };
 
     expect(response.status).toBe(401);
+    // XI：與後端同端點同訊息的 code 一致
+    expect(response.body).toEqual({
+      error: "Missing refresh token",
+      code: "AUTH_REFRESH_TOKEN_MISSING",
+    });
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns 502 with BAD_GATEWAY when backend URL is not configured", async () => {
+    (resolveBackendOrigin as jest.Mock).mockReturnValueOnce(null);
+
+    const response = (await POST(makeRequest())) as unknown as {
+      status: number;
+      body: unknown;
+    };
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      error: "Backend URL is not configured",
+      code: "BAD_GATEWAY",
+    });
   });
 });
