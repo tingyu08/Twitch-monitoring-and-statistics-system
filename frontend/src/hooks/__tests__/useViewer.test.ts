@@ -207,6 +207,218 @@ describe("mergeFollowedChannels", () => {
 
     expect(merged[0]).toEqual(fresh[0]);
   });
+
+  // AAX 特徵測試：拆分前先鎖住邊界行為，拆後不改仍須綠。
+  it("falls back per-field when only some fresh socket fields are missing (AAX)", () => {
+    const previous = [
+      createChannel({
+        currentTitle: "Previous title",
+        currentGameName: "Previous game",
+        currentStreamStartedAt: "2026-02-24T09:00:00.000Z",
+      }),
+    ];
+    const fresh = [
+      createChannel({
+        currentTitle: "Fresh title",
+        currentGameName: undefined,
+        currentStreamStartedAt: undefined,
+      }),
+    ];
+    const merged = mergeFollowedChannels(fresh, previous);
+    expect(merged[0].currentTitle).toBe("Fresh title");
+    expect(merged[0].currentGameName).toBe("Previous game");
+    expect(merged[0].currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
+  });
+
+  it("does not keep push viewerCount for a different stream or offline side (AAX)", () => {
+    const now = Date.now();
+    const fresh = [
+      createChannel({ viewerCount: 100, streamStartedAt: "2026-02-24T10:00:00.000Z" }),
+    ];
+    const differentStream = [
+      createChannel({
+        viewerCount: 130,
+        streamStartedAt: "2026-02-24T09:00:00.000Z",
+        viewerCountAt: now,
+      }),
+    ];
+    expect(mergeFollowedChannels(fresh, differentStream)[0].viewerCount).toBe(100);
+    const previousOffline = [
+      createChannel({ isLive: false, viewerCount: 130, viewerCountAt: now }),
+    ];
+    expect(mergeFollowedChannels(fresh, previousOffline)[0].viewerCount).toBe(100);
+    const freshOffline = [createChannel({ isLive: false, viewerCount: 0 })];
+    const previousLive = [createChannel({ viewerCount: 130, viewerCountAt: now })];
+    expect(mergeFollowedChannels(freshOffline, previousLive)[0].viewerCount).toBe(0);
+  });
+
+  it("does not keep push viewerCount at exactly the 180s freshness boundary (AAX)", () => {
+    const now = 2_000_000;
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const fresh = [createChannel({ viewerCount: 100 })];
+      const atBoundary = [createChannel({ viewerCount: 130, viewerCountAt: now - 180_000 })];
+      expect(mergeFollowedChannels(fresh, atBoundary)[0].viewerCount).toBe(100);
+      const justInside = [createChannel({ viewerCount: 130, viewerCountAt: now - 179_999 })];
+      expect(mergeFollowedChannels(fresh, justInside)[0].viewerCount).toBe(130);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  // 場次 key 必須用 channel 算、不能用 fallback 後的 merged（AAX 辯論反例）
+  it("compares stream key from fresh channel, not fallback-merged fields (AAX)", () => {
+    const previous = [
+      createChannel({
+        streamStartedAt: null,
+        currentStreamStartedAt: "2026-02-24T09:00:00.000Z",
+        viewerCount: 5,
+        viewerCountAt: Date.now(),
+      }),
+    ];
+    const fresh = [
+      createChannel({ streamStartedAt: null, currentStreamStartedAt: undefined, viewerCount: 100 }),
+    ];
+    expect(mergeFollowedChannels(fresh, previous)[0].viewerCount).toBe(100);
+
+    const fetchStartedAt = 1_000_000;
+    const previousPush = [
+      createChannel({
+        streamStartedAt: null,
+        currentStreamStartedAt: "2026-02-24T09:00:00.000Z",
+        viewerCount: 5,
+        liveStatusAt: fetchStartedAt + 1000,
+      }),
+    ];
+    expect(mergeFollowedChannels(fresh, previousPush, fetchStartedAt)[0].viewerCount).toBe(5);
+  });
+
+  it("keeps previous liveStatusAt even when fetch started later, adds no key otherwise (AAX)", () => {
+    const fetchStartedAt = 1_000_000;
+    const previous = [createChannel({ liveStatusAt: fetchStartedAt - 1000 })];
+    const fresh = [createChannel()];
+    expect(mergeFollowedChannels(fresh, previous, fetchStartedAt)[0].liveStatusAt).toBe(
+      fetchStartedAt - 1000
+    );
+    const noPush = mergeFollowedChannels(fresh, [createChannel()], fetchStartedAt);
+    expect(noPush[0]).not.toHaveProperty("liveStatusAt");
+  });
+
+  it("newer live push for a different stream overwrites, keeping fresh title if push has none (AAX)", () => {
+    const fetchStartedAt = 1_000_000;
+    const previous = [
+      createChannel({
+        streamStartedAt: "2026-02-24T11:00:00.000Z",
+        currentStreamStartedAt: "2026-02-24T11:00:00.000Z",
+        currentTitle: undefined,
+        currentGameName: undefined,
+        viewerCount: 7,
+        currentViewerCount: 7,
+        viewerCountAt: fetchStartedAt + 500,
+        liveStatusAt: fetchStartedAt + 1000,
+      }),
+    ];
+    const fresh = [
+      createChannel({
+        currentTitle: "Fresh title",
+        currentGameName: "Fresh game",
+        currentStreamStartedAt: "2026-02-24T10:00:00.000Z",
+        viewerCount: 100,
+      }),
+    ];
+    const merged = mergeFollowedChannels(fresh, previous, fetchStartedAt);
+    expect(merged[0].streamStartedAt).toBe("2026-02-24T11:00:00.000Z");
+    expect(merged[0].viewerCount).toBe(7);
+    expect(merged[0].currentViewerCount).toBe(7);
+    expect(merged[0].viewerCountAt).toBe(fetchStartedAt + 500);
+    expect(merged[0].currentTitle).toBe("Fresh title");
+    expect(merged[0].currentGameName).toBe("Fresh game");
+  });
+
+  it("offline push clears fresh currentStreamStartedAt (AAX)", () => {
+    const fetchStartedAt = 1_000_000;
+    const previous = [
+      createChannel({
+        isLive: false,
+        streamStartedAt: null,
+        currentStreamStartedAt: undefined,
+        viewerCount: 0,
+        liveStatusAt: fetchStartedAt + 1000,
+      }),
+    ];
+    const fresh = [createChannel({ currentStreamStartedAt: "2026-02-24T10:00:00.000Z" })];
+    const merged = mergeFollowedChannels(fresh, previous, fetchStartedAt);
+    expect(merged[0].isLive).toBe(false);
+    expect(merged[0].currentStreamStartedAt).toBeUndefined();
+  });
+
+  it("does not overwrite live state at the fetch-start boundary or when state is unchanged (AAX)", () => {
+    const fetchStartedAt = 1_000_000;
+    const atBoundary = [
+      createChannel({ isLive: false, viewerCount: 0, liveStatusAt: fetchStartedAt }),
+    ];
+    const fresh = [createChannel({ viewerCount: 100 })];
+    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0].isLive).toBe(true);
+
+    const sameState = [
+      createChannel({
+        currentTitle: "Push title",
+        viewerCount: 5,
+        liveStatusAt: fetchStartedAt + 1000,
+      }),
+    ];
+    const freshTitled = [
+      createChannel({
+        currentTitle: "Fresh title",
+        currentGameName: "Fresh game",
+        currentStreamStartedAt: "2026-02-24T10:00:00.000Z",
+        viewerCount: 100,
+      }),
+    ];
+    const merged = mergeFollowedChannels(freshTitled, sameState, fetchStartedAt);
+    expect(merged[0].viewerCount).toBe(100);
+    expect(merged[0].currentTitle).toBe("Fresh title");
+  });
+
+  it("message delta boundaries: equal timestamps/counts and missing fetch start keep fresh (AAX)", () => {
+    const fetchStartedAt = 1_000_000;
+    const fresh = [createChannel({ messageCount: 25 })];
+    const atBoundary = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt })];
+    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0].messageCount).toBe(25);
+    const equalCount = [createChannel({ messageCount: 25, messageCountAt: fetchStartedAt + 1000 })];
+    const mergedEqual = mergeFollowedChannels(fresh, equalCount, fetchStartedAt);
+    expect(mergedEqual[0].messageCount).toBe(25);
+    expect(mergedEqual[0]).not.toHaveProperty("messageCountAt");
+    const newer = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt + 1000 })];
+    expect(mergeFollowedChannels(fresh, newer)[0].messageCount).toBe(25);
+    const livePush = [
+      createChannel({ isLive: false, viewerCount: 0, liveStatusAt: fetchStartedAt + 1000 }),
+    ];
+    expect(mergeFollowedChannels(fresh, livePush)[0].isLive).toBe(true);
+  });
+
+  it("push overwrite copies all viewer fields without mutating frozen inputs (AAX)", () => {
+    const now = Date.now();
+    const previous = Object.freeze(
+      createChannel({ viewerCount: 130, currentViewerCount: 131, viewerCountAt: now })
+    );
+    const fresh = Object.freeze(
+      createChannel({
+        viewerCount: 100,
+        currentTitle: "Fresh title",
+        currentGameName: "Fresh game",
+        currentStreamStartedAt: "2026-02-24T10:00:00.000Z",
+      })
+    );
+    const merged = mergeFollowedChannels([fresh], [previous]);
+    expect(merged[0]).toStrictEqual({
+      ...fresh,
+      viewerCount: 130,
+      currentViewerCount: 131,
+      viewerCountAt: now,
+    });
+    expect(fresh.viewerCount).toBe(100);
+  });
 });
 
 describe("viewer hooks", () => {

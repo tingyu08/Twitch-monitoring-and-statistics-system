@@ -5,7 +5,7 @@
  * P0 Security: Now fetches dedicated JWT token instead of passing raw viewerId
  */
 
-import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, type RefObject } from "react";
 import { captureAuthEpoch, isAuthEpochCurrent } from "@/lib/api/auth";
 import { httpClient } from "@/lib/api/httpClient";
 import { isRecord, optionalNumber } from "@/lib/api/response-guards";
@@ -18,6 +18,75 @@ interface ExtensionStatus {
 interface ExtensionTokenResponse {
   token: string;
   expiresIn: number;
+}
+
+// 抓專用 JWT 並送進 extension。ok: true 也包含登出/換人/卸載而跳過，
+// 意思是「不需重試」；只有抓取失敗或回應無 token 才回 ok: false。
+// 必須傳 ref 物件而非 .current，await 後的換人/卸載守衛才看得到最新值。
+async function fetchAndPostExtensionToken({
+  userIdRef,
+  mountedRef,
+}: {
+  userIdRef: RefObject<string | null>;
+  mountedRef: RefObject<boolean>;
+}): Promise<{ ok: boolean; retryAfterMs?: number }> {
+  const userIdAtFetchStart = userIdRef.current;
+  const authEpochAtFetchStart = captureAuthEpoch();
+
+  // logout 已同步標記登出時，即使 React 尚未 commit、
+  // userIdRef 仍是舊值，也不能再開始抓 token。
+  if (authEpochAtFetchStart === null) {
+    console.log("[Bmad] Logged out before token fetch, skipping extension sync");
+    return { ok: true }; // 登出不重試
+  }
+
+  try {
+    // Fetch dedicated extension JWT from backend
+    const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
+      method: "POST",
+      // ZQ（TYP-4）：token 必須是非空字串才送進 extension，
+      // 以前只看 truthy，形狀錯誤的非字串也會被 postMessage 過去。
+      validate: (data): data is ExtensionTokenResponse =>
+        isRecord(data) &&
+        typeof data.token === "string" &&
+        data.token.length > 0 &&
+        optionalNumber(data, "expiresIn"),
+    });
+
+    // 2 + AV：fetch 期間登出或換人了，不再把舊 token
+    // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
+    if (
+      !mountedRef.current ||
+      !isAuthEpochCurrent(authEpochAtFetchStart) ||
+      userIdRef.current !== userIdAtFetchStart
+    ) {
+      console.log("[Bmad] User changed during token fetch, skipping extension sync");
+      return { ok: true };
+    }
+
+    if (response.token) {
+      // P0 Security: Use specific origin instead of "*"
+      window.postMessage(
+        {
+          type: "BMAD_SYNC_TOKEN",
+          token: response.token, // Now sending JWT instead of raw viewerId
+        },
+        window.location.origin
+      );
+      console.log("[Bmad] Sent extension JWT to Extension");
+      return { ok: true };
+    }
+    return { ok: false };
+  } catch (error) {
+    console.error("[Bmad] Failed to fetch extension token:", error);
+    return {
+      ok: false,
+      retryAfterMs:
+        typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === "number"
+          ? (error as { retryAfterMs: number }).retryAfterMs
+          : undefined,
+    };
+  }
 }
 
 /**
@@ -95,7 +164,7 @@ export function useExtensionSync(userId: string | null) {
     lastSyncAtRef.current = Date.now();
     lastSyncUserIdRef.current = userIdRef.current;
     try {
-      const { ok, retryAfterMs } = await syncToExtensionInner();
+      const { ok, retryAfterMs } = await fetchAndPostExtensionToken({ userIdRef, mountedRef });
       // 送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
       // 否則 FAILED 重試計數每輪歸零、無限打 auth-token 端點
       if (!ok && mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
@@ -115,66 +184,6 @@ export function useExtensionSync(userId: string | null) {
       }
     } finally {
       syncInFlightRef.current = false;
-    }
-
-    async function syncToExtensionInner(): Promise<{ ok: boolean; retryAfterMs?: number }> {
-      const userIdAtFetchStart = userIdRef.current;
-      const authEpochAtFetchStart = captureAuthEpoch();
-
-      // logout 已同步標記登出時，即使 React 尚未 commit、
-      // userIdRef 仍是舊值，也不能再開始抓 token。
-      if (authEpochAtFetchStart === null) {
-        console.log("[Bmad] Logged out before token fetch, skipping extension sync");
-        return { ok: true }; // 登出不重試
-      }
-
-      try {
-        // Fetch dedicated extension JWT from backend
-        const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
-          method: "POST",
-          // ZQ（TYP-4）：token 必須是非空字串才送進 extension，
-          // 以前只看 truthy，形狀錯誤的非字串也會被 postMessage 過去。
-          validate: (data): data is ExtensionTokenResponse =>
-            isRecord(data) &&
-            typeof data.token === "string" &&
-            data.token.length > 0 &&
-            optionalNumber(data, "expiresIn"),
-        });
-
-        // 2 + AV：fetch 期間登出或換人了，不再把舊 token
-        // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
-        if (
-          !mountedRef.current ||
-          !isAuthEpochCurrent(authEpochAtFetchStart) ||
-          userIdRef.current !== userIdAtFetchStart
-        ) {
-          console.log("[Bmad] User changed during token fetch, skipping extension sync");
-          return { ok: true };
-        }
-
-        if (response.token) {
-          // P0 Security: Use specific origin instead of "*"
-          window.postMessage(
-            {
-              type: "BMAD_SYNC_TOKEN",
-              token: response.token, // Now sending JWT instead of raw viewerId
-            },
-            window.location.origin
-          );
-          console.log("[Bmad] Sent extension JWT to Extension");
-          return { ok: true };
-        }
-        return { ok: false };
-      } catch (error) {
-        console.error("[Bmad] Failed to fetch extension token:", error);
-        return {
-          ok: false,
-          retryAfterMs:
-            typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === "number"
-              ? (error as { retryAfterMs: number }).retryAfterMs
-              : undefined,
-        };
-      }
     }
   }, []);
 

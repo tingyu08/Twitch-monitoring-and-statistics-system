@@ -10,10 +10,34 @@ jest.mock("@/lib/api/httpClient", () => ({
 
 const mockedHttpClient = httpClient as jest.MockedFunction<typeof httpClient>;
 
+function dispatchExtensionMessage(type: string) {
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: window,
+        origin: window.location.origin,
+        data: { type },
+      })
+    );
+  });
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+}
+
 describe("useExtensionSync", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedHttpClient.mockReset();
     resetAuthEpochForTests();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it("registers and cleans up the message listener", () => {
@@ -316,5 +340,284 @@ describe("useExtensionSync", () => {
     }
     await act(async () => {});
     expect(mockedHttpClient).not.toHaveBeenCalled();
+  });
+
+  // AAX 特徵測試：拆分前先鎖住重試/節流/續期行為，拆後不改仍須綠。
+  it("retries fetch failures with capped backoff and stops after 5 retries (AAX)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedHttpClient.mockRejectedValue(new Error("token error"));
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    for (const [delay, calls] of [
+      [15_000, 2],
+      [30_000, 3],
+      [60_000, 4],
+      [120_000, 5],
+      [120_000, 6],
+    ] as const) {
+      await advance(delay - 1);
+      expect(mockedHttpClient).toHaveBeenCalledTimes(calls - 1);
+      await advance(1);
+      expect(mockedHttpClient).toHaveBeenCalledTimes(calls);
+    }
+    await advance(600_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(6);
+  });
+
+  it("retries when the backend returns an empty token (AAX)", async () => {
+    jest.useFakeTimers();
+    mockedHttpClient.mockResolvedValue({ token: "", expiresIn: 3600 });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await advance(15_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits at least retryAfterMs before retrying, beyond the backoff cap (AAX)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedHttpClient.mockRejectedValue(
+      Object.assign(new Error("rate limited"), { retryAfterMs: 200_000 })
+    );
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    await advance(120_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await advance(80_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("SYNC_FAILED disconnects and schedules a retry; SYNC_SUCCESS resets backoff (AAX)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedHttpClient
+      .mockRejectedValueOnce(new Error("token error"))
+      .mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    await advance(15_000); // 重試成功送出 token，attempt 此時為 1
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+
+    dispatchExtensionMessage("BMAD_SYNC_SUCCESS");
+    expect(result.current.isConnected).toBe(true);
+    dispatchExtensionMessage("BMAD_SYNC_FAILED");
+    expect(result.current.isConnected).toBe(false);
+    // SUCCESS 已歸零：15 秒後重抓（未歸零會是 30 秒）
+    await advance(15_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(3);
+  });
+
+  it("schedules a delayed sync when throttled by the minimum interval (AAX)", async () => {
+    jest.useFakeTimers();
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    await advance(5_000);
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await advance(4_999);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("dedupes concurrent syncs even after the minimum interval passes (AAX)", async () => {
+    jest.useFakeTimers();
+    let resolveFetch: (value: { token: string; expiresIn: number }) => void = () => {};
+    mockedHttpClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    const syncPromise = result.current.syncToExtension();
+    await advance(11_000);
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveFetch({ token: "jwt", expiresIn: 3600 });
+      await syncPromise;
+    });
+  });
+
+  it("renews on visibility return only after a full day, not with a pending retry (AAX)", async () => {
+    jest.useFakeTimers();
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    expect(result.current.isInstalled).toBe(true);
+
+    await advance(24 * 60 * 60 * 1000);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await advance(1);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not renew on visibility return while a retry timer is pending (AAX)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedHttpClient.mockRejectedValue(new Error("token error"));
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    renderHook(() => useExtensionSync("viewer-123"));
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the retry timer on unmount (AAX)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedHttpClient.mockRejectedValue(new Error("token error"));
+    const { result, unmount } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    const timersWithRetry = jest.getTimerCount();
+    unmount();
+    // retry timer 被清掉（其餘是測試環境自己的 timer，不歸零）
+    expect(jest.getTimerCount()).toBe(timersWithRetry - 1);
+    await advance(60_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("validate accepts only a non-empty string token with optional numeric expiresIn (AAX)", async () => {
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    const options = mockedHttpClient.mock.calls[0][1] as {
+      validate: (data: unknown) => boolean;
+    };
+    expect(options.validate({ token: "x" })).toBe(true);
+    expect(options.validate({ token: "x", expiresIn: 3600 })).toBe(true);
+    expect(options.validate({ token: "" })).toBe(false);
+    expect(options.validate({ token: 123 })).toBe(false);
+    expect(options.validate({ token: ["x"] })).toBe(false);
+    expect(options.validate({ token: "x", expiresIn: "3600" })).toBe(false);
+    expect(options.validate(null)).toBe(false);
+  });
+
+  it("does not post the token when unmounted or switched to another user during fetch (AAX)", async () => {
+    let resolveFetch: (value: { token: string; expiresIn: number }) => void = () => {};
+    mockedHttpClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const first = renderHook(() => useExtensionSync("viewer-a"));
+    const firstSync = first.result.current.syncToExtension();
+    first.unmount();
+    await act(async () => {
+      resolveFetch({ token: "stale-jwt", expiresIn: 3600 });
+      await firstSync;
+    });
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),
+      expect.anything()
+    );
+
+    const second = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    const secondSync = second.result.current.syncToExtension();
+    second.rerender({ userId: "viewer-b" });
+    await act(async () => {
+      resolveFetch({ token: "a-jwt", expiresIn: 3600 });
+      await secondSync;
+    });
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "BMAD_SYNC_TOKEN" }),
+      expect.anything()
+    );
+  });
+
+  it("logout before or during fetch does not schedule a retry (AAX)", async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: "Logged out successfully" }),
+    } as Response);
+    const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+    mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
+    const { result } = renderHook(() => useExtensionSync("viewer-123"));
+    await act(async () => {
+      await logout();
+    });
+    await act(async () => {
+      await result.current.syncToExtension();
+    });
+    const beforeLogs = () =>
+      logSpy.mock.calls.filter((call) => String(call[0]).includes("Logged out before token fetch"))
+        .length;
+    expect(beforeLogs()).toBe(1);
+    expect(mockedHttpClient).not.toHaveBeenCalled();
+    await advance(60_000);
+    expect(beforeLogs()).toBe(1);
+
+    resetAuthEpochForTests();
+    let resolveFetch: (value: { token: string; expiresIn: number }) => void = () => {};
+    mockedHttpClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const second = renderHook(() => useExtensionSync("viewer-456"));
+    const syncPromise = second.result.current.syncToExtension();
+    await act(async () => {
+      await logout();
+    });
+    await act(async () => {
+      resolveFetch({ token: "stale-jwt", expiresIn: 3600 });
+      await syncPromise;
+    });
+    await advance(60_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    expect(beforeLogs()).toBe(1);
   });
 });

@@ -14,6 +14,88 @@ import type {
   ViewerTrendPoint,
 } from "@/lib/api/viewer";
 
+interface ChannelMergeInput {
+  channel: FollowedChannel;
+  previous: FollowedChannel;
+  fetchStartedAt: number | undefined;
+}
+
+function streamStartKey(channel: FollowedChannel): string | null | undefined {
+  return channel.streamStartedAt ?? channel.currentStreamStartedAt;
+}
+
+function withSocketFallbackFields({ channel, previous }: ChannelMergeInput): FollowedChannel {
+  return channel.currentTitle && channel.currentGameName && channel.currentStreamStartedAt
+    ? { ...channel }
+    : {
+        ...channel,
+        currentTitle: channel.currentTitle || previous.currentTitle,
+        currentGameName: channel.currentGameName || previous.currentGameName,
+        currentStreamStartedAt: channel.currentStreamStartedAt || previous.currentStreamStartedAt,
+      };
+}
+
+function applyFreshPushViewerCount(
+  merged: FollowedChannel,
+  { channel, previous }: ChannelMergeInput
+): void {
+  // 後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
+  // 同場直播且推播未滿 180 秒時保留推播觀眾數，避免每分鐘跳回舊值。
+  // 場次 key 用 channel 算、不用 fallback 後的 merged，否則 fresh 缺
+  // currentStreamStartedAt 時會誤判同場（AAX 特徵測試鎖住）。
+  const pushFresh =
+    previous.viewerCountAt !== undefined && Date.now() - previous.viewerCountAt < 180_000;
+  const sameStream =
+    channel.isLive && previous.isLive && streamStartKey(channel) === streamStartKey(previous);
+  if (pushFresh && sameStream) {
+    merged.viewerCount = previous.viewerCount;
+    merged.currentViewerCount = previous.currentViewerCount;
+    merged.viewerCountAt = previous.viewerCountAt;
+  }
+}
+
+function applyNewerLiveState(
+  merged: FollowedChannel,
+  { channel, previous, fetchStartedAt }: ChannelMergeInput
+): void {
+  // 請求開始後才到的開台/關台推播比這份回應新，保留推播的直播狀態，
+  // 避免慢輪詢把 LIVE 標示蓋回舊狀態。
+  const pushNewerThanFetch =
+    fetchStartedAt !== undefined &&
+    previous.liveStatusAt !== undefined &&
+    previous.liveStatusAt > fetchStartedAt;
+  const liveStateDiffers =
+    channel.isLive !== previous.isLive || streamStartKey(channel) !== streamStartKey(previous);
+  if (pushNewerThanFetch && liveStateDiffers) {
+    merged.isLive = previous.isLive;
+    merged.streamStartedAt = previous.streamStartedAt;
+    merged.currentStreamStartedAt = previous.currentStreamStartedAt;
+    merged.viewerCount = previous.viewerCount;
+    merged.currentViewerCount = previous.currentViewerCount;
+    merged.viewerCountAt = previous.viewerCountAt;
+    merged.currentTitle = previous.currentTitle ?? merged.currentTitle;
+    merged.currentGameName = previous.currentGameName ?? merged.currentGameName;
+  }
+}
+
+function applyNewerMessageCount(
+  merged: FollowedChannel,
+  { channel, previous, fetchStartedAt }: ChannelMergeInput
+): void {
+  // 請求開始後才套用的 socket 留言增量比這份回應新（回應快照可能
+  // 在後端 commit 前讀取），保留增量後的值，避免留言數倒退。請求在
+  // 增量之後開始則 fresh 為準，隱私清除歸零仍生效。
+  if (
+    fetchStartedAt !== undefined &&
+    previous.messageCountAt !== undefined &&
+    previous.messageCountAt > fetchStartedAt &&
+    previous.messageCount > channel.messageCount
+  ) {
+    merged.messageCount = previous.messageCount;
+    merged.messageCountAt = previous.messageCountAt;
+  }
+}
+
 /**
  * 數值欄位一律以 server fresh 為準。舊版取 Math.max
  * 會讓觀眾數整場只升不降、隱私清除歸零的 messageCount 被舊值蓋回。
@@ -31,65 +113,14 @@ export function mergeFollowedChannels(
   return fresh.map((channel) => {
     const previous = prevMap.get(channel.id);
     if (!previous) return channel;
-    const merged: FollowedChannel =
-      channel.currentTitle && channel.currentGameName && channel.currentStreamStartedAt
-        ? { ...channel }
-        : {
-            ...channel,
-            currentTitle: channel.currentTitle || previous.currentTitle,
-            currentGameName: channel.currentGameName || previous.currentGameName,
-            currentStreamStartedAt:
-              channel.currentStreamStartedAt || previous.currentStreamStartedAt,
-          };
-    // 後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
-    // 同場直播且推播未滿 180 秒時保留推播觀眾數，避免每分鐘跳回舊值。
-    const pushFresh =
-      previous.viewerCountAt !== undefined && Date.now() - previous.viewerCountAt < 180_000;
-    const sameStream =
-      channel.isLive &&
-      previous.isLive &&
-      (channel.streamStartedAt ?? channel.currentStreamStartedAt) ===
-        (previous.streamStartedAt ?? previous.currentStreamStartedAt);
-    if (pushFresh && sameStream) {
-      merged.viewerCount = previous.viewerCount;
-      merged.currentViewerCount = previous.currentViewerCount;
-      merged.viewerCountAt = previous.viewerCountAt;
-    }
+    const input: ChannelMergeInput = { channel, previous, fetchStartedAt };
+    const merged = withSocketFallbackFields(input);
+    applyFreshPushViewerCount(merged, input);
     if (previous.liveStatusAt !== undefined) {
       merged.liveStatusAt = previous.liveStatusAt;
     }
-    // 請求開始後才到的開台/關台推播比這份回應新，保留推播的直播狀態，
-    // 避免慢輪詢把 LIVE 標示蓋回舊狀態。
-    const pushNewerThanFetch =
-      fetchStartedAt !== undefined &&
-      previous.liveStatusAt !== undefined &&
-      previous.liveStatusAt > fetchStartedAt;
-    const liveStateDiffers =
-      channel.isLive !== previous.isLive ||
-      (channel.streamStartedAt ?? channel.currentStreamStartedAt) !==
-        (previous.streamStartedAt ?? previous.currentStreamStartedAt);
-    if (pushNewerThanFetch && liveStateDiffers) {
-      merged.isLive = previous.isLive;
-      merged.streamStartedAt = previous.streamStartedAt;
-      merged.currentStreamStartedAt = previous.currentStreamStartedAt;
-      merged.viewerCount = previous.viewerCount;
-      merged.currentViewerCount = previous.currentViewerCount;
-      merged.viewerCountAt = previous.viewerCountAt;
-      merged.currentTitle = previous.currentTitle ?? merged.currentTitle;
-      merged.currentGameName = previous.currentGameName ?? merged.currentGameName;
-    }
-    // 請求開始後才套用的 socket 留言增量比這份回應新（回應快照可能
-    // 在後端 commit 前讀取），保留增量後的值，避免留言數倒退。請求在
-    // 增量之後開始則 fresh 為準，隱私清除歸零仍生效。
-    if (
-      fetchStartedAt !== undefined &&
-      previous.messageCountAt !== undefined &&
-      previous.messageCountAt > fetchStartedAt &&
-      previous.messageCount > channel.messageCount
-    ) {
-      merged.messageCount = previous.messageCount;
-      merged.messageCountAt = previous.messageCountAt;
-    }
+    applyNewerLiveState(merged, input);
+    applyNewerMessageCount(merged, input);
     return merged;
   });
 }
