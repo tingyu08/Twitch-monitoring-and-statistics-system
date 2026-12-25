@@ -423,7 +423,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBeNull();
-    expect(cacheManager.set).not.toHaveBeenCalledWith("lookup:viewer:tu-unknown", "__NULL__", 30);
+    // VE：舊斷言寫死 3 參數/TTL 30，實作已改 4 參數，恆真測不到回歸；
+    // 改查所有呼叫不得有該 key 的 sentinel（不論 TTL 與選項）
+    expect(
+      (cacheManager.set as jest.Mock).mock.calls.some(
+        (c: unknown[]) => c[0] === "lookup:viewer:tu-unknown" && c[1] === "__NULL__"
+      )
+    ).toBe(false);
   });
 
   it("flushBatch drops messages from unknown viewers instead of creating them", async () => {
@@ -634,7 +640,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalled();
   });
 
-  it("saveMessage sets null sentinel cache when channel not found", async () => {
+  it("saveMessage skips message on cached channel sentinel without rewriting it (VE)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockImplementation((key: string) =>
       key.startsWith("lookup:channel") ? "__NULL__" : null
@@ -652,11 +658,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
       bits: 0,
     });
 
-    expect(cacheManager.set).not.toHaveBeenCalledWith(
-      "lookup:channel:missing_channel",
-      "__NULL__",
-      30
-    );
+    // VE：同上，舊 3 參數斷言恆真；改查不得重寫該 key 的 sentinel
+    expect(
+      (cacheManager.set as jest.Mock).mock.calls.some(
+        (c: unknown[]) => c[0] === "lookup:channel:missing_channel" && c[1] === "__NULL__"
+      )
+    ).toBe(false);
     expect((repo as any).messageBuffer).toHaveLength(0);
     // 第 6 輪審查 KV：sentinel WARN 改節流版，channelName 經 error 參數帶出
     expect(logger.warn).toHaveBeenCalledWith(
@@ -820,6 +827,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await expect(promise).resolves.toEqual({ kind: "unknown" });
 
     expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
+    // VE：持續查詢失敗不得寫 sentinel，否則該觀眾留言被靜默丟棄 10 分鐘
+    expect(
+      (cacheManager.set as jest.Mock).mock.calls.some(
+        (c: unknown[]) => c[0] === "lookup:viewer:tu-down" && c[1] === "__NULL__"
+      )
+    ).toBe(false);
     const warnCategories = (logger.warn as jest.Mock).mock.calls.map((c) => c[0]);
     expect(warnCategories).not.toContain("DB Retry");
   });

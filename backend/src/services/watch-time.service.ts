@@ -350,12 +350,8 @@ export async function updateViewerWatchTime(
         WHERE viewer_channel_daily_stats.source <> 'extension'
       `);
         // SX：訊息路徑下修 daily 時同步下修 lifetime 與摘要
-        if (
-          !clearMarker &&
-          prevDaily &&
-          prevDaily.source !== "extension" &&
-          totalWatchSecondsRounded < prevDaily.watchSeconds
-        ) {
+        // VE：prevDaily 為 extension 已在上方提早 return，不必再查 source
+        if (!clearMarker && prevDaily && totalWatchSecondsRounded < prevDaily.watchSeconds) {
           for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
             const col = table.endsWith("lifetime_stats")
               ? "totalWatchTimeMinutes"

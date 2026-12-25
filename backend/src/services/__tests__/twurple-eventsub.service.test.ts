@@ -92,6 +92,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
   const db = prisma as unknown as {
     streamer: { findFirst: jest.Mock };
     cheerEvent: { create: jest.Mock };
+    $transaction: jest.Mock;
   };
   const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
 
@@ -256,6 +257,58 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       isAnonymous: false,
     });
     expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  // VE：$transaction 在 callback 進入前失敗（取連線逾時）原本 mock 一律
+  // 直接執行 callback 從未發生；SE 內層重試後應只寫入一次。
+  it("retries cheer when $transaction fails before entering callback (VE)", async () => {
+    jest.useFakeTimers();
+    try {
+      db.$transaction.mockRejectedValueOnce(new Error("timeout exceeded when trying to connect"));
+      const promise = service.handleChannelCheer({
+        broadcasterId: "b-1",
+        broadcasterDisplayName: "SomeStreamer",
+        userId: "u-1",
+        userDisplayName: "SecretViewer",
+        bits: 100,
+        isAnonymous: false,
+      });
+      await jest.advanceTimersByTimeAsync(500);
+      await promise;
+      expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
+      expect(service.cheerRetryInFlight).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // VE：交易前持續暫時性失敗，退避耗盡後放棄、記 error、計數歸零
+  it("gives up cheer after pre-transaction retries are exhausted (VE)", async () => {
+    jest.useFakeTimers();
+    try {
+      db.$transaction.mockRejectedValue(new Error("timeout exceeded when trying to connect"));
+      const promise = service.handleChannelCheer({
+        broadcasterId: "b-1",
+        broadcasterDisplayName: "SomeStreamer",
+        userId: "u-1",
+        userDisplayName: "SecretViewer",
+        bits: 100,
+        isAnonymous: false,
+      });
+      await jest.advanceTimersByTimeAsync(200000);
+      await promise;
+      expect(db.cheerEvent.create).not.toHaveBeenCalled();
+      expect(logMock.error).toHaveBeenCalledWith(
+        "TwurpleEventSub",
+        "Error handling channel.cheer",
+        expect.any(Error)
+      );
+      expect(service.cheerRetryInFlight).toBe(0);
+    } finally {
+      // 還原預設 $transaction 實作，避免 mockRejectedValue 漏到其他測試
+      db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
+      jest.useRealTimers();
+    }
   });
 });
 

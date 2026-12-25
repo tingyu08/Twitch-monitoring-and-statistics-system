@@ -155,6 +155,49 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).toContain("GREATEST");
   });
 
+  // VE（#679）：下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
+  // 非 extension 且新秒數較小時，lifetime 與摘要都要以 daily 總和重算；
+  // 有清除標記時不得下修（GREATEST 保留）。
+  it("syncs lifetime and summary down when recalculation lowers daily (VE)", async () => {
+    const setupDownward = async (clearMarker: boolean) => {
+      const txMock = setupTxMock();
+      txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+        watchSeconds: 3600,
+        source: "message",
+      });
+      if (clearMarker) {
+        txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
+      }
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        {
+          startedAt: new Date("2026-02-26T09:00:00.000Z"),
+          endedAt: new Date("2026-02-26T12:00:00.000Z"),
+        },
+      ]);
+      (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+        { timestamp: new Date("2026-02-26T10:00:00.000Z") },
+        { timestamp: new Date("2026-02-26T10:10:00.000Z") },
+      ]);
+      await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+      return (txMock.$executeRaw as jest.Mock).mock.calls
+        .map((args: unknown[]) => JSON.stringify(args))
+        .join(" ");
+    };
+
+    const sqlText = await setupDownward(false);
+    expect(sqlText).toContain("UPDATE ");
+    expect(sqlText).toContain("viewer_channel_lifetime_stats");
+    expect(sqlText).toContain("totalWatchTimeMinutes");
+    expect(sqlText).toContain("viewer_channel_summary");
+    expect(sqlText).toContain("totalWatchMin");
+    expect(sqlText).toContain("FLOOR(SUM(");
+    expect(sqlText).toContain("/ 60)::integer FROM viewer_channel_daily_stats");
+
+    const clearSqlText = await setupDownward(true);
+    expect(clearSqlText).not.toContain("viewer_channel_lifetime_stats");
+    expect(clearSqlText).not.toContain("viewer_channel_summary");
+  });
+
   // UO：同日第二場 session 尚未建立（stream-status 每 5 分鐘）但
   // channel 已標記直播中時，補虛擬場次，留言不再被上一場截成 0 秒
   it("uses virtual session for live stream without session row yet (UO)", async () => {
