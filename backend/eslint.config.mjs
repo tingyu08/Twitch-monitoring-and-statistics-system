@@ -229,26 +229,12 @@ export default [
     // XJ 平行批次避開檔案的既有違規（2026-12-25 盤點）：逐檔逐規則
     // 關閉、未違規的規則照開。合併各平行批次後必須逐檔修掉違規並
     // 移除本區塊（ratchet，不可新增檔案）：
-    // twitch-chat.service.ts floating 7 + misused 2、
-    // revenue.service.ts misused 1、
-    // sync-user-follows.job.ts floating 2（cron stop/destroy，
-    // 改用 utils/cron-task stopCronTask 即可）。
+    // twitch-chat.service.ts floating 7 + misused 2（XY 處理中）；
+    // twitch-helix/revenue/sync-user-follows 已由 XV/XZ 修復移除。
     files: ["src/services/twitch-chat.service.ts"],
     rules: {
       "@typescript-eslint/no-floating-promises": "off",
       "@typescript-eslint/no-misused-promises": "off",
-    },
-  },
-  {
-    files: ["src/modules/streamer/revenue.service.ts"],
-    rules: {
-      "@typescript-eslint/no-misused-promises": "off",
-    },
-  },
-  {
-    files: ["src/jobs/sync-user-follows.job.ts"],
-    rules: {
-      "@typescript-eslint/no-floating-promises": "off",
     },
   },
   {

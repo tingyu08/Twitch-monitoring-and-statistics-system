@@ -22,6 +22,7 @@ import { endOpenSessionsForDisabledChannels } from "../services/stream-session.s
 import "./summary-refresh-wiring";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { stopCronTask } from "../utils/cron-task";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
 import { CacheTags } from "../constants";
@@ -84,8 +85,7 @@ export class SyncUserFollowsJob {
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
-    this.scheduledTask?.stop();
-    this.scheduledTask?.destroy?.();
+    stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
   }
 
