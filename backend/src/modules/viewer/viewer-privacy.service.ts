@@ -1,0 +1,93 @@
+/**
+ * Viewer Privacy Service（WG / ARC-1）
+ * 同意設定/接受/暫停收集的「設定＋稽核同 tx」交易，自
+ * viewer-privacy.controller 移出。不併入 privacyConsentService：
+ * 既有測試整支 mock 它，新方法會是 undefined。IP/UA 由 controller 傳入。
+ */
+
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../db/prisma";
+import {
+  privacyConsentService,
+  type PrivacySettingsUpdate,
+} from "../../services/privacy-consent.service";
+
+// tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
+async function runConsentTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  try {
+    return await prisma.$transaction(fn);
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+    return prisma.$transaction(fn);
+  }
+}
+
+export interface AuditContext {
+  ipAddress: string | undefined;
+  userAgent: string | undefined;
+}
+
+/** 更新細粒度同意設定與稽核同 tx，避免已生效卻回 500 且無稽核。 */
+export async function updateConsentWithAudit(
+  viewerId: string,
+  settings: PrivacySettingsUpdate,
+  audit: AuditContext
+) {
+  return runConsentTx(async (tx) => {
+    const consent = await privacyConsentService.updateConsent(viewerId, settings, tx);
+    await tx.privacyAuditLog.create({
+      data: {
+        viewerId,
+        action: "consent_updated",
+        details: JSON.stringify({ updatedFields: Object.keys(settings), newValues: settings }),
+        ipAddress: audit.ipAddress,
+        userAgent: audit.userAgent,
+      },
+    });
+    return consent;
+  });
+}
+
+/** 同意記錄、viewer 時間與稽核同 tx。 */
+export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditContext) {
+  return runConsentTx(async (tx) => {
+    const created = await privacyConsentService.createDefaultConsent(viewerId, tx);
+    await tx.viewer.update({
+      where: { id: viewerId },
+      data: { consentedAt: new Date(), consentVersion: 1 },
+    });
+    await tx.privacyAuditLog.create({
+      data: {
+        viewerId,
+        action: "consent_accepted",
+        details: JSON.stringify({ consentVersion: created.consentVersion, acceptedAll: true }),
+        ipAddress: audit.ipAddress,
+        userAgent: audit.userAgent,
+      },
+    });
+    return created;
+  });
+}
+
+/** 暫停/恢復收集：設定與稽核同 tx（含 IP/UA，與隱私政策一致）。 */
+export async function updateCollectionPausedWithAudit(
+  viewerId: string,
+  pauseCollection: boolean,
+  audit: AuditContext
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.viewer.update({
+      where: { id: viewerId },
+      data: { collectionPaused: pauseCollection },
+    });
+    await tx.privacyAuditLog.create({
+      data: {
+        viewerId,
+        action: pauseCollection ? "collection_paused" : "collection_resumed",
+        details: JSON.stringify({ pauseCollection }),
+        ipAddress: audit.ipAddress,
+        userAgent: audit.userAgent,
+      },
+    });
+  });
+}

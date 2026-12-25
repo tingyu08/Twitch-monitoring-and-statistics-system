@@ -17,6 +17,7 @@ jest.mock("../../../db/prisma", () =>
 import { prisma } from "../../../db/prisma";
 import { createPgTestDb, describePg } from "../../../../test-helpers/pg-test-db";
 import { RevenueService } from "../revenue.service";
+import { getRevenueCsvExportData } from "../revenue-export.service";
 import { getChannelGameStats } from "../streamer.service";
 import { getSubscriptionTrend } from "../subscription-sync.service";
 
@@ -230,6 +231,43 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
     ]);
     await expect(service.getTopSupporters(streamerId, 1)).resolves.toEqual([
       { userName: "NewName", totalBits: 150, eventCount: 2 },
+    ]);
+  });
+
+  // WG / ARC-1：CSV 匯出（cheer_events 即時聚合）與 PDF/統計
+  // （cheer_daily_agg）是兩個資料來源；資料剛寫入時每日 bits 必須
+  // 對得上，口徑漂移時這支先紅。統一口徑留後續批次（行為不變）。
+  it("CSV 匯出每日 bits 與 getBitsStats 對帳一致", async () => {
+    const streamerId = "streamer-csv-pg";
+    await seedStreamer(streamerId);
+    const cheer = async (id: string, offsetDays: number, bits: number): Promise<void> => {
+      await pg.exec(
+        `INSERT INTO cheer_events (id, "streamerId", bits, "cheeredAt", "cheeredDate")
+         VALUES ($1, $2, $3, $4::timestamp, $5::timestamp)`,
+        [id, streamerId, bits, `${dayKey(offsetDays)} 12:00:00`, `${dayKey(offsetDays)} 00:00:00`]
+      );
+    };
+    await cheer("cheer-csv-today-1", 0, 100);
+    await cheer("cheer-csv-today-2", 0, 50);
+    await cheer("cheer-csv-yesterday", -1, 200);
+    await pg.exec(
+      `INSERT INTO subscription_snapshots
+         (id, "streamerId", "snapshotDate", "tier1Count", "totalSubscribers", "estimatedRevenue")
+       VALUES ($1, $2, $3::timestamp, 3, 3, 15)`,
+      ["snap-csv-today", streamerId, `${dayKey(0)} 00:00:00`]
+    );
+
+    const csv = await getRevenueCsvExportData(streamerId, 7);
+    const service = new RevenueService();
+    const stats = await service.getBitsStats(streamerId, 7);
+
+    expect(Object.fromEntries(csv.bitsByDate)).toEqual(
+      Object.fromEntries(
+        stats.map((row) => [row.date, { totalBits: row.totalBits, eventCount: row.eventCount }])
+      )
+    );
+    expect(csv.subsByDate.get(dayKey(0))).toEqual([
+      expect.objectContaining({ tier1Count: 3, totalSubscribers: 3 }),
     ]);
   });
 });

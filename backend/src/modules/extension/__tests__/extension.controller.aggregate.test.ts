@@ -37,7 +37,7 @@ import {
   aggregateCountableHeartbeats,
   buildLifetimeIncrements,
   type PendingHeartbeat,
-} from "../extension.controller";
+} from "../heartbeat-ingest.service";
 
 const T0 = new Date("2026-12-25T00:00:00.000Z");
 

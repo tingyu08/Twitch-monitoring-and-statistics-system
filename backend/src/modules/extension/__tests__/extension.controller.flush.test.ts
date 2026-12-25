@@ -52,12 +52,12 @@ jest.mock("crypto", () => ({
 
 import { Response } from "express";
 import type { ExtensionAuthRequest } from "../extension.middleware";
+import { postHeartbeatHandler } from "../extension.controller";
 import {
   evictChannelIdCache,
-  postHeartbeatHandler,
   flushHeartbeatBuffer,
   _resetHeartbeatStateForTesting,
-} from "../extension.controller";
+} from "../heartbeat-ingest.service";
 import { prisma } from "../../../db/prisma";
 
 function makeRes(): Response {

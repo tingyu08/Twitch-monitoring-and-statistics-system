@@ -103,7 +103,7 @@ jest.mock("../utils/revenue-sync-queue", () => ({
 jest.mock("../utils/data-export-queue", () => ({
   dataExportQueue: { shutdown: (...args: unknown[]) => mockDataExportQueueShutdown(...args) },
 }));
-jest.mock("../modules/extension/extension.controller", () => ({
+jest.mock("../modules/extension/heartbeat-ingest.service", () => ({
   drainHeartbeatsForShutdown: (...args: unknown[]) => mockDrainHeartbeats(...args),
   stopAcceptingHeartbeats: (...args: unknown[]) => mockStopAcceptingHeartbeats(...args),
 }));

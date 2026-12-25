@@ -13,7 +13,7 @@ import type { Server } from "http";
 import { logger } from "./utils/logger";
 
 export interface ShutdownDeps {
-  /** 關機一開始就停止接受新心跳（extension controller）。 */
+  /** 關機一開始就停止接受新心跳（heartbeat-ingest.service）。 */
   stopAcceptingHeartbeats: () => void;
   /** 停掉所有 cron（./jobs 的 stopAllJobs）。 */
   stopAllJobs: () => void;

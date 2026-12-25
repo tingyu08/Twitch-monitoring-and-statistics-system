@@ -55,19 +55,21 @@ import type { Response } from "express";
 import type { ExtensionAuthRequest } from "../extension.middleware";
 import { prisma } from "../../../db/prisma";
 
-// The controller reads HEARTBEAT_BUFFER_MAX_SIZE / HEARTBEAT_DAILY_VIEWER_CAP_SECONDS into
-// module-level constants (extension.controller.ts:100-103). Static imports are hoisted above
-// the process.env assignments at the top of this file, so load the controller with require()
-// here, after the env vars are set.
+// The heartbeat service reads HEARTBEAT_BUFFER_MAX_SIZE / HEARTBEAT_DAILY_VIEWER_CAP_SECONDS
+// into module-level constants. Static imports are hoisted above the process.env assignments
+// at the top of this file, so load with require() here, after the env vars are set.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const controller = require("../extension.controller") as typeof import("../extension.controller");
+const heartbeatService =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../heartbeat-ingest.service") as typeof import("../heartbeat-ingest.service");
+const { postHeartbeatHandler } = controller;
 const {
-  postHeartbeatHandler,
   flushHeartbeatBuffer,
   stopAcceptingHeartbeats,
   drainHeartbeatsForShutdown,
   _resetHeartbeatStateForTesting,
-} = controller;
+} = heartbeatService;
 
 function makeRes(): Response {
   const res = { status: jest.fn(), json: jest.fn() } as unknown as Response;

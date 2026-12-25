@@ -21,7 +21,9 @@ import type { ExtensionAuthRequest } from "../extension.middleware";
 const pg = createPgTestDb("heartbeat_pg");
 
 type Controller = typeof import("../extension.controller");
+type HeartbeatService = typeof import("../heartbeat-ingest.service");
 let controller: Controller;
+let heartbeatService: HeartbeatService;
 
 // 區段起點：一小時前對齊分鐘，確保在 24h 重試窗內、且不被未來裁剪
 const baseMs = Math.floor((Date.now() - 3600_000) / 60_000) * 60_000;
@@ -98,7 +100,7 @@ async function postAndFlush(
   } as unknown as ExtensionAuthRequest;
   await controller.postHeartbeatHandler(req, res);
   expect(res.json).toHaveBeenCalledWith({ success: true });
-  await controller.flushHeartbeatBuffer();
+  await heartbeatService.flushHeartbeatBuffer();
 }
 
 async function dailyRow(
@@ -130,19 +132,20 @@ async function lifetimeMinutes(viewerId: string, channelId: string): Promise<num
 
 describePg("extension 心跳 flush（PostgreSQL）", () => {
   beforeAll(async () => {
-    // 每日上限在 controller 載入時讀 env，必須在 dynamic import 前設定
+    // 每日上限在 heartbeat service 載入時讀 env，必須在 dynamic import 前設定
     process.env.HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = "120";
     controller = await import("../extension.controller");
+    heartbeatService = await import("../heartbeat-ingest.service");
     await pg.init();
   });
 
   afterAll(async () => {
-    controller._resetHeartbeatStateForTesting();
+    heartbeatService._resetHeartbeatStateForTesting();
     await pg.teardown(prisma);
   });
 
   beforeEach(() => {
-    controller._resetHeartbeatStateForTesting();
+    heartbeatService._resetHeartbeatStateForTesting();
   });
 
   it("message 估算列被實測取代，負差時 lifetime 與摘要同步下修", async () => {

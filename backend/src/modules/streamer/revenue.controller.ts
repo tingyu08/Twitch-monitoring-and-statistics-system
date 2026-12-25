@@ -1,9 +1,9 @@
 import type { Response } from "express";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { revenueService } from "./revenue.service";
+import { getRevenueCsvExportData, type RevenueCsvSubscriptionRow } from "./revenue-export.service";
 import PDFDocument from "pdfkit";
 import { cacheManager } from "../../utils/cache-manager";
-import { prisma } from "../../db/prisma";
 import {
   SYNC_TIMEOUT_MS,
   PDF_EXPORT,
@@ -11,7 +11,6 @@ import {
   BITS_TO_USD_RATE,
 } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
-import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   SubscriptionLimitExceededError,
@@ -344,75 +343,7 @@ export class RevenueController {
    * 優化記憶體使用，避免一次載入所有資料
    */
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
-    const BATCH_SIZE = 50;
-
-    // N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
-    const startDateOnly = startOfUtcDay(addUtcDays(new Date(), -(days - 1)));
-
-    // 先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
-    // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。
-    // MAX_DAYS=365、訂閱快照每天至多一列，全部載入最多約 365 列，記憶體無虞。
-    const bitsMap = new Map<string, { totalBits: number; eventCount: number }>();
-    const bitsResults = await prisma.$queryRaw<
-      Array<{ date: string | Date; totalBits: bigint; eventCount: bigint }>
-    >`
-      SELECT
-        to_char("cheeredDate", 'YYYY-MM-DD') as date,
-        SUM(bits) as "totalBits",
-        COUNT(*) as "eventCount"
-      FROM cheer_events
-      WHERE "streamerId" = ${streamerId}
-        AND "cheeredDate" >= ${startDateOnly.toISOString()}
-      GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')
-      ORDER BY date ASC
-    `;
-
-    for (const row of bitsResults) {
-      const dateKey =
-        row.date instanceof Date
-          ? row.date.toISOString().split("T")[0]
-          : String(row.date).split("T")[0];
-      // 同日多列累加，不覆寫
-      const existing = bitsMap.get(dateKey);
-      bitsMap.set(dateKey, {
-        totalBits: (existing?.totalBits ?? 0) + Number(row.totalBits),
-        eventCount: (existing?.eventCount ?? 0) + Number(row.eventCount),
-      });
-    }
-
-    // 分批讀取訂閱快照（全部讀完才開始寫出）
-    type SubRow = {
-      tier1Count: number;
-      tier2Count: number;
-      tier3Count: number;
-      totalSubscribers: number;
-      estimatedRevenue: number | null;
-    };
-    const subsByDate = new Map<string, SubRow[]>();
-    let offset = 0;
-    let hasMore = true;
-
-    while (hasMore) {
-      const subs = await prisma.subscriptionSnapshot.findMany({
-        where: {
-          streamerId,
-          snapshotDate: { gte: startDateOnly },
-        },
-        orderBy: { snapshotDate: "asc" },
-        skip: offset,
-        take: BATCH_SIZE,
-      });
-
-      for (const sub of subs) {
-        const dateStr = sub.snapshotDate.toISOString().split("T")[0];
-        const rows = subsByDate.get(dateStr) ?? [];
-        rows.push(sub);
-        subsByDate.set(dateStr, rows);
-      }
-
-      hasMore = subs.length === BATCH_SIZE;
-      offset += BATCH_SIZE;
-    }
+    const { bitsByDate: bitsMap, subsByDate } = await getRevenueCsvExportData(streamerId, days);
 
     // 資料到齊才寫出；訂閱與 bits 的日期合併後按日期排序
     // （以前只有 bits 的日期被接在檔案最後，沒有排序）。
@@ -425,7 +356,9 @@ export class RevenueController {
     for (const dateStr of allDates) {
       const bits = bitsMap.get(dateStr);
       const bitsRevenue = bits ? bits.totalBits * BITS_TO_USD_RATE : 0;
-      const rows: Array<SubRow | undefined> = subsByDate.get(dateStr) ?? [undefined];
+      const rows: Array<RevenueCsvSubscriptionRow | undefined> = subsByDate.get(dateStr) ?? [
+        undefined,
+      ];
 
       for (const sub of rows) {
         res.write(

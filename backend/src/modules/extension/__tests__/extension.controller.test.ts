@@ -58,12 +58,8 @@ jest.mock("crypto", () => ({
 
 import { Response } from "express";
 import type { ExtensionAuthRequest } from "../extension.middleware";
-import {
-  evictChannelIdCache,
-  getExtensionTokenHandler,
-  postHeartbeatHandler,
-  _resetHeartbeatStateForTesting,
-} from "../extension.controller";
+import { getExtensionTokenHandler, postHeartbeatHandler } from "../extension.controller";
+import { evictChannelIdCache, _resetHeartbeatStateForTesting } from "../heartbeat-ingest.service";
 import { prisma } from "../../../db/prisma";
 import { signExtensionToken, verifyAccessToken } from "../../../utils/jwt.utils";
 import { getViewerAuthSnapshotById } from "../../../services/viewer-auth-snapshot.service";

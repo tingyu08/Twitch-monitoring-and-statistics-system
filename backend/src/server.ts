@@ -20,7 +20,7 @@ import { dataExportQueue } from "./utils/data-export-queue";
 import {
   drainHeartbeatsForShutdown,
   stopAcceptingHeartbeats,
-} from "./modules/extension/extension.controller";
+} from "./modules/extension/heartbeat-ingest.service";
 import { TokenStatus } from "./types/db-values";
 
 const PORT = parseInt(process.env.PORT || "4000", 10);
