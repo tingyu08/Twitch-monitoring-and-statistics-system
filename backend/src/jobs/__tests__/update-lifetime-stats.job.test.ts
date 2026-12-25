@@ -5,6 +5,7 @@ import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewe
 import { logger } from "../../utils/logger";
 import { queueViewerSummaryRefresh } from "../../services/summary-refresh-queue.service";
 import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+import * as esmImport from "../../utils/esm-import";
 
 const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
@@ -680,6 +681,10 @@ describe("update-lifetime-stats.job", () => {
         expect.stringContaining("摘要刷新本批 1/2")
       );
       expect(logger.error).not.toHaveBeenCalled();
+      // XU：只有摘要失敗也降 partial（rankingOrSummaryFailed 單獨成立，
+      // 不混配對 failed 單位）
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(0);
     });
   });
 
@@ -1051,6 +1056,301 @@ describe("update-lifetime-stats.job", () => {
 
       expect(findUnique()).not.toHaveBeenCalled();
       expect(upsert()).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // XK 拆分殘餘護欄（review-r6-XU）
+  // -------------------------------------------------------------------------
+  describe("XK split residual guards (review-r6-XU)", () => {
+    const START = new Date("2026-12-25T02:00:00.000Z");
+    const HOUR = 60 * 60 * 1000;
+    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
+    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
+    const aggFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
+    const queryRaw = () => (prisma as any).$queryRaw as jest.Mock;
+    const aggregateCalls = () =>
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mock.calls.map(
+        ([v, c]: [string, string]) => `${v}|${c}`
+      );
+
+    function setCheckpoint(hoursAgo: number) {
+      jest.setSystemTime(START);
+      findUnique().mockResolvedValue({
+        value: new Date(START.getTime() - hoursAgo * HOUR).toISOString(),
+      });
+    }
+
+    function expectPartialIncomplete(succeeded: number) {
+      expect(jobEntry("update-lifetime-stats")).toMatchObject({
+        lastOutcome: "partial",
+        lastSucceeded: succeeded,
+        lastFailed: 0,
+        lastError: { name: "Error", code: "LIFETIME_INCOMPLETE" },
+      });
+    }
+
+    // fresh/backfill/stale 三邊重疊只處理一次；B 同時在 backfill 與 stale，
+    // 鎖住 stale 刪 backfill 的迴圈（B 若只在 backfill，該迴圈刪掉也不紅）。
+    // B 由 messageAgg 供應，順便鎖 backfill 的 agg 來源。
+    it("processes overlapping fresh/backfill/stale pairs exactly once (XU)", async () => {
+      setCheckpoint(48);
+      const a = { id: "a", viewerId: "v-a", channelId: "ch-a" };
+      const b = { id: "b", viewerId: "v-b", channelId: "ch-b" };
+      dailyFindMany()
+        .mockResolvedValueOnce([a]) // fresh
+        .mockResolvedValueOnce([a]); // backfill（daily 來源重疊 A）
+      aggFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockResolvedValueOnce([b]); // backfill（agg 來源 B）
+      queryRaw().mockResolvedValueOnce([
+        { viewerId: "v-a", channelId: "ch-a" },
+        { viewerId: "v-b", channelId: "ch-b" },
+        { viewerId: "v-c", channelId: "ch-c" },
+      ]);
+
+      await run(false);
+
+      expect(aggregateCalls()).toEqual(["v-a|ch-a", "v-b|ch-b", "v-c|ch-c"]);
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(jobEntry("update-lifetime-stats")).toMatchObject({
+        lastOutcome: "success",
+        lastSucceeded: 3,
+        lastFailed: 0,
+        lastError: null,
+      });
+    });
+
+    // backfill 收集拋錯降級續跑（XU 定案）：stale/排名/摘要照跑、檢查點
+    // 不推進、failed 不混 +1。agg 延遲回 P 驗證 allSettled+clear：部分
+    // 收集的 P 不可留在 backfillTargets 被 stale 誤排除，須由 stale 處理。
+    it("backfill collection failure degrades instead of aborting the run (XU)", async () => {
+      setCheckpoint(48);
+      const boom = Object.assign(new Error("backfill down"), { code: "P2024" });
+      dailyFindMany()
+        .mockResolvedValueOnce([{ id: "a", viewerId: "v-a", channelId: "ch-a" }]) // fresh
+        .mockRejectedValueOnce(boom); // backfill daily 立刻拋錯
+      aggFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(() => resolve([{ id: "p", viewerId: "v-p", channelId: "ch-p" }]), 10)
+            )
+        ); // backfill agg 延遲回 P
+      queryRaw().mockResolvedValueOnce([
+        { viewerId: "v-p", channelId: "ch-p" },
+        { viewerId: "v-s", channelId: "ch-s" },
+      ]);
+
+      await run(false);
+
+      expect(aggregateCalls()).toEqual(["v-a|ch-a", "v-p|ch-p", "v-s|ch-s"]);
+      expect(
+        (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mock.calls.map(
+          ([c]: [string]) => c
+        )
+      ).toEqual(["ch-a", "ch-p", "ch-s"]);
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        "Lifetime Stats backfill 配對收集失敗，跳過本輪 backfill 階段",
+        boom
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("檢查點不推進（backfill 收集失敗）")
+      );
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(jobEntry("update-lifetime-stats")).toMatchObject({
+        lastOutcome: "partial",
+        lastSucceeded: 3,
+        lastFailed: 0,
+        lastError: { name: "Error", code: "P2024" },
+      });
+    });
+
+    // importPLimit 在 try 內取得：載入失敗記 failed=1、檢查點未讀未寫，
+    // finally 重置 isRunning，下一輪走真 shim 正常跑完。
+    it("importPLimit failure records failed=1 and next run recovers (XU)", async () => {
+      setCheckpoint(24);
+      const boom = new Error("p-limit load boom");
+      const spy = jest.spyOn(esmImport, "importPLimit").mockRejectedValueOnce(boom);
+      try {
+        await run(false);
+
+        expect(findUnique()).not.toHaveBeenCalled();
+        expect(dailyFindMany()).not.toHaveBeenCalled();
+        expect(aggFindMany()).not.toHaveBeenCalled();
+        expect(queryRaw()).not.toHaveBeenCalled();
+        expect(upsert()).not.toHaveBeenCalled();
+        expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith("CronJob", "Lifetime Stats 更新失敗:", boom);
+        expect(jobEntry("update-lifetime-stats")).toMatchObject({
+          lastOutcome: "failure",
+          lastSucceeded: 0,
+          lastFailed: 1,
+        });
+
+        dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+        await run(false);
+
+        expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+        expect(upsert()).toHaveBeenCalledTimes(1);
+        expect(jobEntry("update-lifetime-stats")).toMatchObject({
+          lastOutcome: "success",
+          lastSucceeded: 1,
+          lastFailed: 0,
+          lastError: null,
+        });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    // stale 三分支只降 partial＋LIFETIME_INCOMPLETE，不擋推進、failed 不混入。
+    // 達上限用 20000 列同一配對：Set 去重只處理 1 組、不觸發 timedOut，
+    // 才能隔離驗證 limitReached → staleIncomplete（既有達上限測試同時
+    // 推進時間，partial 會被 timedOut 掩護）。
+    it("stale limit reached: partial only, checkpoint still advances (XU)", async () => {
+      setCheckpoint(24);
+      queryRaw().mockResolvedValueOnce(
+        Array.from({ length: 20000 }, () => ({ viewerId: "v-stale", channelId: "ch-stale" }))
+      );
+
+      await run(false);
+
+      expect(aggregateCalls()).toEqual(["v-stale|ch-stale"]);
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expectPartialIncomplete(1);
+    });
+
+    it("already past 60% budget entering stale: no query, partial only (XU)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockImplementationOnce(async () => {
+        // fresh 收集推到 +13 分：過 stale 60%（12 分）、未過總時限（20 分）
+        jest.setSystemTime(new Date(START.getTime() + 13 * 60 * 1000));
+        return [{ id: "1", viewerId: "v1", channelId: "ch1" }];
+      });
+      queryRaw().mockResolvedValue([]);
+
+      await run(false);
+
+      expect(queryRaw()).not.toHaveBeenCalled();
+      expect(aggregateCalls()).toEqual(["v1|ch1"]);
+      expect(lifetimeStatsAggregator.updatePercentileRankings).toHaveBeenCalledWith("ch1");
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expectPartialIncomplete(1);
+    });
+
+    it("stale processing truncated at 60% budget: partial only (XU)", async () => {
+      setCheckpoint(24);
+      queryRaw().mockResolvedValueOnce(makeRows(51, "stale"));
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 13 * 60 * 1000));
+      });
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(50);
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("部分完成（超時中止）")
+      );
+      expectPartialIncomplete(50);
+    });
+
+    // 檢查點推進必須早於結尾 log（advanceCheckpoint 在 recordJobRun/結尾
+    // log 之前）；逾時輪 warn 順序 processTargets → 不推進 → 部分完成。
+    it("checkpoint upsert precedes the completion log on success (XU)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+
+      await run(false);
+
+      const info = logger.info as jest.Mock;
+      const infoOrder = (substr: string) => {
+        const idx = info.mock.calls.findIndex(
+          ([, msg]: [string, string]) => typeof msg === "string" && msg.includes(substr)
+        );
+        expect(idx).toBeGreaterThan(-1);
+        return info.mock.invocationCallOrder[idx];
+      };
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(upsert().mock.invocationCallOrder[0]).toBeLessThan(infoOrder("檢查點已推進至"));
+      expect(infoOrder("檢查點已推進至")).toBeLessThan(infoOrder("Lifetime Stats 更新完成"));
+    });
+
+    it("timeout warns run processTargets, checkpoint, partial in order (XU)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+      });
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+      const warn = logger.warn as jest.Mock;
+      const warnIndex = (substr: string) => {
+        const idx = warn.mock.calls.findIndex(
+          ([, msg]: [string, string]) => typeof msg === "string" && msg.includes(substr)
+        );
+        expect(idx).toBeGreaterThan(-1);
+        return idx;
+      };
+      const processIdx = warnIndex("Lifetime Stats 更新達到執行時間上限，已處理 50/51");
+      const checkpointIdx = warnIndex("檢查點不推進");
+      const partialIdx = warnIndex("部分完成（超時中止）");
+      expect(processIdx).toBeLessThan(checkpointIdx);
+      expect(checkpointIdx).toBeLessThan(partialIdx);
+      expectPartialIncomplete(50);
+    });
+
+    // backfill 收集/處理逾時原因互相掩護（既有 40% 測試兩者同時觸發）：
+    // 各自隔離，漏任一個檢查點都會越過缺口。
+    it("backfill collection timeout alone blocks advancement (XU)", async () => {
+      setCheckpoint(48);
+      dailyFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockImplementationOnce(async () => {
+          jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
+          return [];
+        }); // backfill 收集推過 40%（8 分）且回空
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("檢查點不推進（backfill 收集逾時截斷）")
+      );
+      const warnText = (logger.warn as jest.Mock).mock.calls.map(([, m]) => m).join("\n");
+      expect(warnText).not.toContain("backfill 處理逾時截斷");
+    });
+
+    it("backfill processing timeout alone blocks advancement (XU)", async () => {
+      setCheckpoint(48);
+      dailyFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockResolvedValueOnce(makeRows(51, "backfill"));
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
+      });
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(50);
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "CronJob",
+        expect.stringContaining("檢查點不推進（backfill 處理逾時截斷）")
+      );
+      const warnText = (logger.warn as jest.Mock).mock.calls.map(([, m]) => m).join("\n");
+      expect(warnText).not.toContain("backfill 收集逾時截斷");
     });
   });
 });

@@ -468,10 +468,29 @@ async function runBackfillPhase(
     const backfillShouldStop = () =>
       Date.now() - state.startTime > MAX_RUNTIME_MS * BACKFILL_BUDGET_RATIO;
     const backfillWhere = { updatedAt: { gte: lookbackFrom, lt: freshFrom } };
-    await Promise.all([
+    // 第 6 輪審查 XU：backfill 收集拋錯比照 stale 降級續跑，不可跳過
+    // 後續 stale/排名/摘要（fresh 已寫入卻沒排名會留下半套狀態，補跑
+    // 本就不可吃掉 fresh 與 stale）；檢查點仍不推進，下輪重跑涵蓋缺口。
+    // 必須 allSettled 等兩個 collector 都結束才 clear：Promise.all 提前
+    // reject 時另一邊仍會把配對寫回 Set，stale 會誤排除、沒人處理。
+    // fresh 收集拋錯不降級：它是本輪主工作，降級會把主工作沒做藏成
+    // failed=0 的 partial。
+    const collected = await Promise.allSettled([
       collectTargetsFromDailyStats(backfillTargets, backfillWhere, backfillShouldStop),
       collectTargetsFromMessageAgg(backfillTargets, backfillWhere, backfillShouldStop),
     ]);
+    const rejected = collected.find((r) => r.status === "rejected");
+    if (rejected?.status === "rejected") {
+      state.lastError = rejected.reason;
+      state.checkpointBlockReasons.push("backfill 收集失敗");
+      backfillTargets.clear();
+      logger.warn(
+        "CronJob",
+        "Lifetime Stats backfill 配對收集失敗，跳過本輪 backfill 階段",
+        rejected.reason
+      );
+      return backfillTargets;
+    }
     if (backfillShouldStop()) {
       state.checkpointBlockReasons.push("backfill 收集逾時截斷");
     }
