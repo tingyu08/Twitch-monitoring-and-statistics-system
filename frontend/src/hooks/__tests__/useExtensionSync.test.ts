@@ -28,6 +28,27 @@ async function advance(ms: number) {
   });
 }
 
+// ABE：每次 fetch 各自一個 deferred，才能依序 resolve 舊帳號/新帳號的抓取。
+function mockDeferredFetches() {
+  const resolvers: Array<(value: { token: string; expiresIn: number }) => void> = [];
+  const rejecters: Array<(error: Error) => void> = [];
+  mockedHttpClient.mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        resolvers.push(resolve);
+        rejecters.push(reject);
+      })
+  );
+  return { resolvers, rejecters };
+}
+
+function postedTokens(spy: jest.SpyInstance) {
+  return spy.mock.calls
+    .map((call) => call[0] as { type?: string; token?: string })
+    .filter((message) => message?.type === "BMAD_SYNC_TOKEN")
+    .map((message) => message.token);
+}
+
 describe("useExtensionSync", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -619,5 +640,186 @@ describe("useExtensionSync", () => {
     await advance(60_000);
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
     expect(beforeLogs()).toBe(1);
+  });
+
+  // ABE：fetch 進行中換帳號，新帳號的同步被 in-flight 擋下後，
+  // 舊 fetch 回來跳過送 token 時必須補抓新帳號，否則要等 READY/24 小時續期。
+  it("re-syncs the new user when the account switches during fetch (ABE)", async () => {
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+
+    rerender({ userId: "viewer-b" });
+    // B 的 effect 同步確實被 in-flight 擋下（還沒補抓）
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    // 舊 token 不送、立即補抓 B（不受 10 秒最小間隔限制）
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+    expect(postedTokens(postMessageSpy)).toEqual([]);
+
+    await act(async () => {
+      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+    });
+    expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("only syncs the final user across A->B->C and switches during the re-sync (ABE)", async () => {
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    rerender({ userId: "viewer-b" });
+    rerender({ userId: "viewer-c" });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+
+    // 補抓 C 的 fetch 進行中再換人，補抓也要再補一次
+    rerender({ userId: "viewer-d" });
+    await act(async () => {
+      resolvers[1]({ token: "c-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      resolvers[2]({ token: "d-jwt", expiresIn: 3600 });
+    });
+    expect(postedTokens(postMessageSpy)).toEqual(["d-jwt"]);
+  });
+
+  it("re-syncs after A->null->B during fetch, but not after A->null (ABE)", async () => {
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    rerender({ userId: null });
+    rerender({ userId: "viewer-b" });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+    });
+    expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
+
+    const second = mockDeferredFetches();
+    const loggedOut = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    expect(mockedHttpClient).toHaveBeenCalledTimes(3);
+    loggedOut.rerender({ userId: null });
+    await act(async () => {
+      second.resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(3);
+    expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
+  });
+
+  it("does not re-fetch when switching back A->B->A during fetch (ABE)", async () => {
+    jest.useFakeTimers();
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    rerender({ userId: "viewer-b" });
+    rerender({ userId: "viewer-a" });
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    expect(postedTokens(postMessageSpy)).toEqual(["a-jwt"]);
+    // 也不能留下被 throttle 延遲的補抓 timer
+    await advance(10_000);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("immediately re-syncs B when A's fetch fails after switching, then backs off for B (ABE)", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const { resolvers, rejecters } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    rerender({ userId: "viewer-b" });
+
+    // A 的 429（限流 key 按 viewer 分）不該讓 B 等 retryAfterMs
+    await act(async () => {
+      rejecters[0](Object.assign(new Error("rate limited"), { retryAfterMs: 200_000 }));
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+
+    // B 自己失敗才退避，且從 15 秒起算（不繼承 A 的計數）
+    await act(async () => {
+      rejecters[1](new Error("token error"));
+    });
+    await advance(14_999);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(mockedHttpClient).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      resolvers[2]({ token: "b-jwt", expiresIn: 3600 });
+    });
+    expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
+  });
+
+  it("does not re-sync when unmounted after switching during fetch (ABE)", async () => {
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { rerender, unmount } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    rerender({ userId: "viewer-b" });
+    unmount();
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    expect(postedTokens(postMessageSpy)).toEqual([]);
+  });
+
+  it("does not re-sync before extension is installed; READY later syncs B (ABE)", async () => {
+    const { resolvers } = mockDeferredFetches();
+    const postMessageSpy = jest.spyOn(window, "postMessage");
+    const { result, rerender } = renderHook(({ userId }) => useExtensionSync(userId), {
+      initialProps: { userId: "viewer-a" as string | null },
+    });
+    const syncPromise = result.current.syncToExtension();
+    rerender({ userId: "viewer-b" });
+    await act(async () => {
+      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      await syncPromise;
+    });
+    expect(mockedHttpClient).toHaveBeenCalledTimes(1);
+    expect(postedTokens(postMessageSpy)).toEqual([]);
+
+    dispatchExtensionMessage("BMAD_EXTENSION_READY");
+    await act(async () => {});
+    expect(mockedHttpClient).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+    });
+    expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
   });
 });

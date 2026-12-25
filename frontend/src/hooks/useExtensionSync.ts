@@ -165,9 +165,22 @@ export function useExtensionSync(userId: string | null) {
     lastSyncUserIdRef.current = userIdRef.current;
     try {
       const { ok, retryAfterMs } = await fetchAndPostExtensionToken({ userIdRef, mountedRef });
+      // ABE：fetch 期間換帳號時，新帳號的 effect 同步已被 in-flight 擋下，
+      // 舊 fetch 又因守衛不送舊 token 回 ok:true。lastSyncUserIdRef 只在
+      // 同步開始時寫入，in-flight 期間就是這次 fetch 替誰抓的快照；
+      // 與當下 userId 不同就代表換了人，finally 後立即補抓新帳號，
+      // 否則新帳號要等下次 READY 或 24 小時續期。失敗也一樣立即補抓：
+      // auth-token 限流 key 按 viewer 分，舊帳號的 429/退避不該讓新帳號等。
+      const switchedUser = userIdRef.current !== lastSyncUserIdRef.current;
       // 送出 token 不算成功（背景可能拒收），歸零改在 SYNC_SUCCESS，
       // 否則 FAILED 重試計數每輪歸零、無限打 auth-token 端點
-      if (!ok && mountedRef.current && userIdRef.current && retryAttemptRef.current < 5) {
+      if (
+        !ok &&
+        !switchedUser &&
+        mountedRef.current &&
+        userIdRef.current &&
+        retryAttemptRef.current < 5
+      ) {
         // 同步失敗退避重試，否則新安裝 extension 觀看時數無聲遺失
         // 429 時延遲至少等 retryAfterMs，不白白耗掉重試額度
         const delay = Math.max(
@@ -184,6 +197,17 @@ export function useExtensionSync(userId: string | null) {
       }
     } finally {
       syncInFlightRef.current = false;
+    }
+    // ABE 補抓（見上）：清完 in-flight 後才比對，換人時序沒有漏接窗口；
+    // 新舊 userId 不同，補抓本來就繞過 10 秒最小間隔。未安裝時不補抓
+    // （不浪費限額），之後 READY 的 effect 會同步新帳號。
+    if (
+      mountedRef.current &&
+      isInstalledRef.current &&
+      userIdRef.current &&
+      userIdRef.current !== lastSyncUserIdRef.current
+    ) {
+      void syncToExtensionRef.current?.();
     }
   }, []);
 
