@@ -1,3 +1,5 @@
+import { createHash } from "crypto";
+
 import type { ApiClient } from "@twurple/api";
 
 import { prisma } from "../../db/prisma";
@@ -87,7 +89,13 @@ export class RevenueService {
   private bitsDailyAggRefreshLocks = new Map<string, Promise<void>>();
   private twurpleClients = new Map<
     string,
-    { authProvider: unknown; apiClient: unknown; tokenId: string; lastUsedAt: number }
+    {
+      authProvider: unknown;
+      apiClient: unknown;
+      tokenId: string;
+      refreshFingerprint: string | null;
+      lastUsedAt: number;
+    }
   >();
   // YF：改走 env-schema（寬鬆，非法退預設+啟動警告）；實例建立時讀取，時機不變。
   private readonly twurpleClientTtlMs = readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS");
@@ -508,10 +516,17 @@ export class RevenueService {
     const now = Date.now();
     this.cleanupTwurpleClients(now);
 
+    // AAR：快取比對 refresh 明文指紋（比照 helix cache key），DB
+    // 已被別路徑換新 refresh 時重建 provider，不沿用世代過時的
+    // client 誤報重新登入；沿用模式明文不變、指紋不變照常重用。
+    const refreshFingerprint = tokenData.refreshToken
+      ? createHash("sha256").update(decryptToken(tokenData.refreshToken)).digest("hex")
+      : null;
     const cachedClient = this.twurpleClients.get(broadcasterId);
     const shouldReuseClient =
       cachedClient &&
       cachedClient.tokenId === tokenData.id &&
+      cachedClient.refreshFingerprint === refreshFingerprint &&
       now - cachedClient.lastUsedAt <= this.twurpleClientTtlMs;
 
     if (!shouldReuseClient) {
@@ -535,6 +550,7 @@ export class RevenueService {
         tokenId: tokenData.id,
         owner: { streamerId: tokenData.streamerId, viewerId: tokenData.viewerId },
         logTag: "RevenueService",
+        initialRefreshToken: refreshToken,
       });
 
       // addUserForToken 會打 token 驗證/刷新，包逾時
@@ -582,6 +598,7 @@ export class RevenueService {
         authProvider,
         apiClient,
         tokenId: tokenData.id,
+        refreshFingerprint,
         lastUsedAt: now,
       });
     }
@@ -590,6 +607,7 @@ export class RevenueService {
       authProvider: unknown;
       apiClient: InstanceType<typeof ApiClient>;
       tokenId: string;
+      refreshFingerprint: string | null;
       lastUsedAt: number;
     };
     cached.lastUsedAt = Date.now();

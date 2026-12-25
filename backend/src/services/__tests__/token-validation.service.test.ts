@@ -48,7 +48,7 @@ import { logger } from "../../utils/logger";
 import { decryptToken } from "../../utils/crypto.utils";
 import { tokenValidationService, TokenStatus } from "../token-validation.service";
 import { refreshAndPersistToken } from "../token-refresh";
-import { RefreshTokenInvalidError } from "../../utils/errors";
+import { RefreshTokenInvalidError, TokenRevokedError } from "../../utils/errors";
 import { TimeoutError } from "../../utils/timeout.utils";
 
 const mockedRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
@@ -300,9 +300,10 @@ describe("validateAndUpdateToken", () => {
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(true);
-    expect(mockedUpdate).toHaveBeenCalledWith(
+    // AAR：touch CAS 帶讀到的 access 密文與 status
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "token-1" },
+        where: { id: "token-1", accessToken: "encrypted_access", status: TokenStatus.ACTIVE },
         data: expect.objectContaining({ status: TokenStatus.ACTIVE, failureCount: 0 }),
       })
     );
@@ -319,8 +320,9 @@ describe("validateAndUpdateToken", () => {
 
     await tokenValidationService.validateAndUpdateToken("token-1");
 
-    expect(mockedUpdate).toHaveBeenCalledWith(
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { id: "token-1", accessToken: "encrypted_access", status: TokenStatus.ACTIVE },
         data: expect.objectContaining({ failureCount: 0 }),
       })
     );
@@ -338,8 +340,15 @@ describe("validateAndUpdateToken", () => {
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(false);
-    expect(mockedUpdate).toHaveBeenCalledWith(
+    // AAR：失敗計數 CAS 帶讀到的 access/status/failureCount
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: {
+          id: "token-1",
+          accessToken: "encrypted_access",
+          status: TokenStatus.ACTIVE,
+          failureCount: 1,
+        },
         data: expect.objectContaining({
           failureCount: 2,
           status: TokenStatus.ACTIVE, // 原始 status，因 newFailureCount(2) < MAX(3)
@@ -360,8 +369,14 @@ describe("validateAndUpdateToken", () => {
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(false);
-    expect(mockedUpdate).toHaveBeenCalledWith(
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: {
+          id: "token-1",
+          accessToken: "encrypted_access",
+          status: TokenStatus.ACTIVE,
+          failureCount: 2,
+        },
         data: expect.objectContaining({
           failureCount: 3,
           status: TokenStatus.EXPIRED, // 來自 result.status
@@ -423,19 +438,81 @@ describe("validateAndUpdateToken", () => {
       data: { message: "Invalid access token" },
     });
     mockedRefreshAndPersistToken.mockRejectedValue(new RefreshTokenInvalidError());
-    mockedUpdate.mockResolvedValue({});
+    mockedUpdateMany.mockResolvedValue({ count: 1 });
 
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(false);
     expect(result.status).toBe(TokenStatus.INVALID);
     expect(result.transient).toBe(false);
+    // AAR：世代守衛標記，where 帶列上 refresh 密文 CAS + 非 REVOKED
     expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "token-1" },
+        where: { id: "token-1", refreshToken: "enc-refresh", status: { not: "revoked" } },
         data: expect.objectContaining({ status: TokenStatus.INVALID, failureCount: 3 }),
       })
     );
+  });
+
+  // AAR：讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
+  // （access 有效也不復活、失敗計數不把 REVOKED 寫成 INVALID）。
+  it("returns REVOKED without validating when the row is manually revoked (AAR)", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ status: TokenStatus.REVOKED, refreshToken: "enc-refresh", failureCount: 2 })
+    );
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+    expect(result).toMatchObject({
+      isValid: false,
+      status: TokenStatus.REVOKED,
+      transient: false,
+      shouldRetry: false,
+    });
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
+  });
+
+  // AAR：refresh-invalid 標記 superseded（別路徑已換新 pair）回
+  // transient，job 不誤計 invalid；被 REVOKED 回 revoked 非 transient。
+  it.each([
+    [
+      "superseded",
+      { status: TokenStatus.ACTIVE, refreshToken: "enc-other" },
+      true,
+      TokenStatus.ACTIVE,
+    ],
+    [
+      "revoked",
+      { status: TokenStatus.REVOKED, refreshToken: "enc-refresh" },
+      false,
+      TokenStatus.REVOKED,
+    ],
+  ])("mark outcome %s classifies the result (AAR)", async (_label, rowNow, transient, status) => {
+    mockedFindUnique
+      .mockResolvedValueOnce(makeToken({ refreshToken: "enc-refresh", failureCount: 1 }))
+      .mockResolvedValue(rowNow);
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    mockedRefreshAndPersistToken.mockRejectedValue(new RefreshTokenInvalidError());
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+    expect(result.transient).toBe(transient);
+    expect(result.status).toBe(status);
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
+  });
+
+  // AAR：刷新期間被 REVOKED（TokenRevokedError）回 revoked 非 transient
+  it("returns REVOKED when refresh hits a manual revoke (AAR)", async () => {
+    mockedFindUnique.mockResolvedValue(makeToken({ refreshToken: "enc-refresh" }));
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    mockedRefreshAndPersistToken.mockRejectedValue(new TokenRevokedError());
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+    expect(result).toMatchObject({ status: TokenStatus.REVOKED, transient: false });
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
   });
 
   it("does not touch the DB when refresh fails transiently", async () => {
@@ -727,7 +804,7 @@ describe("validateAllActiveTokens", () => {
       await jest.advanceTimersByTimeAsync(11_000);
       await assertion;
       // t2 寫入有執行、t3 從未被查詢（旗標停拿新 token）
-      expect(mockedUpdate).toHaveBeenCalledTimes(1);
+      expect(mockedUpdateMany).toHaveBeenCalledTimes(1);
       expect(mockedFindUnique).toHaveBeenCalledTimes(2);
       expect(mockedFindMany).toHaveBeenCalledTimes(1);
     } finally {
@@ -792,7 +869,7 @@ describe("validateAllActiveTokens", () => {
 
       await jest.advanceTimersByTimeAsync(41_000);
       await assertion;
-      expect(mockedUpdate).toHaveBeenCalledTimes(1);
+      expect(mockedUpdateMany).toHaveBeenCalledTimes(1);
       expect(mockedFindUnique).toHaveBeenCalledTimes(2);
       expect(mockedRefreshAndPersistToken).toHaveBeenCalledTimes(1);
     } finally {

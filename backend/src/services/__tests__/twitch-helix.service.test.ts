@@ -50,6 +50,9 @@ jest.mock("../../db/prisma", () => ({
     twitchToken: {
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ status: "active", refreshToken: "cipher:refresh-token" }),
     },
   },
 }));
@@ -60,6 +63,9 @@ jest.mock("../twitch-token-revocation", () => ({
 
 jest.mock("../../utils/crypto.utils", () => ({
   encryptToken: jest.fn((value: string) => `enc:${value}`),
+  decryptToken: jest.fn((value: string) =>
+    value.startsWith("cipher:") ? value.slice("cipher:".length) : value
+  ),
 }));
 
 jest.mock("../twurple-auth.service", () => ({
@@ -107,6 +113,11 @@ describe("TwurpleHelixService", () => {
     }));
 
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    // AAR：世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "cipher:refresh-token",
+    });
     (encryptToken as jest.Mock).mockImplementation((value: string) => `enc:${value}`);
   });
 
@@ -578,7 +589,8 @@ describe("TwurpleHelixService", () => {
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
       ) => void;
-      (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+      // AAR：列消失以 findUnique null 判定（missing），不再靠 count=0
+      (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
       onRefreshCallback("ignored-user", {
         accessToken: "new-access",
@@ -615,6 +627,10 @@ describe("TwurpleHelixService", () => {
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
       ) => void;
 
+      (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+        status: "active",
+        refreshToken: "cipher:seed-refresh-token",
+      });
       onRefreshCallback("ignored-user", {
         accessToken: "fresh-access-token",
       });
@@ -622,7 +638,11 @@ describe("TwurpleHelixService", () => {
 
       expect(encryptToken).toHaveBeenCalledWith("fresh-access-token");
       expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
-        where: { id: "token-refresh-persist" },
+        where: {
+          id: "token-refresh-persist",
+          refreshToken: "cipher:seed-refresh-token",
+          status: { not: "revoked" },
+        },
         data: {
           accessToken: "enc:fresh-access-token",
           refreshToken: undefined,
@@ -689,15 +709,24 @@ describe("TwurpleHelixService", () => {
 
       it("marks the token invalid and drops the cached ApiClient on auth errors", async () => {
         const onFailure = await getFailureCallback();
+        (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+          status: "active",
+          refreshToken: "cipher:refresh-token-dj",
+        });
         expect((twurpleHelixService as any).userApiClients.size).toBe(1);
 
         const authError = Object.assign(new Error("Bad Request"), { statusCode: 400 });
         onFailure("user-dj", authError);
         await new Promise((resolve) => setImmediate(resolve));
 
-        expect(prisma.twitchToken.update).toHaveBeenCalledWith({
-          where: { id: "token-dj" },
-          data: { status: "invalid" },
+        // AAR：世代守衛標記（工廠集合含 refresh-token-dj）
+        expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: "token-dj",
+            refreshToken: "cipher:refresh-token-dj",
+            status: { not: "revoked" },
+          },
+          data: { status: "invalid", failureCount: undefined },
         });
         expect((twurpleHelixService as any).userApiClients.size).toBe(0);
 
@@ -720,7 +749,7 @@ describe("TwurpleHelixService", () => {
         onFailure("user-dj", twurpleError);
         await new Promise((resolve) => setImmediate(resolve));
 
-        expect(prisma.twitchToken.update).not.toHaveBeenCalled();
+        expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
         expect((twurpleHelixService as any).userApiClients.size).toBe(0);
         expect(logger.warn).toHaveBeenCalledWith(
           "Twurple Helix",
@@ -734,7 +763,11 @@ describe("TwurpleHelixService", () => {
 
       it("logs when marking the token invalid fails", async () => {
         const onFailure = await getFailureCallback();
-        (prisma.twitchToken.update as jest.Mock).mockRejectedValue(new Error("db down"));
+        (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+          status: "active",
+          refreshToken: "cipher:refresh-token-dj",
+        });
+        (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("db down"));
 
         onFailure("user-dj", Object.assign(new Error("x"), { name: "InvalidTokenError" }));
         await new Promise((resolve) => setImmediate(resolve));

@@ -16,6 +16,7 @@ import { prisma } from "../db/prisma";
 import { decryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
 import { isRefreshTokenInvalidError, refreshAndPersistToken } from "./token-refresh";
+import { markTokenInvalidIfCurrent, type TokenWriteOutcome } from "./token-persistence";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
 import type {
   ChatClientInterface,
@@ -336,6 +337,10 @@ export class TwurpleChatService {
       const { botStreamerId, devAllowAnyOwner } = botConfig;
 
       const triedTokenIds: string[] = [];
+      // AAR：auth 失敗標記 superseded（別路徑已換新 pair）時同一 id
+      // 允許再選一次拿新 pair，否則 triedTokenIds 排除後要等 5 分鐘
+      // 背景重試；只放行一次防並行刷新下無限迴圈。
+      const supersededReselectIds = new Set<string>();
       let timeoutAttempts = 0;
 
       while (true) {
@@ -376,8 +381,15 @@ export class TwurpleChatService {
         } catch (error) {
           if (isAuthError(error)) {
             // auth 失敗的 token 標 INVALID，下次不再先挑到它；換下一筆再試。
+            const outcome = await this.markTokenInvalid(
+              tokenRecord.id,
+              new Set([decryptToken(tokenRecord.refreshToken as string)])
+            );
+            if (outcome === "superseded" && !supersededReselectIds.has(tokenRecord.id)) {
+              supersededReselectIds.add(tokenRecord.id);
+              continue;
+            }
             triedTokenIds.push(tokenRecord.id);
-            await this.markTokenInvalid(tokenRecord.id);
             continue;
           }
 
@@ -433,24 +445,35 @@ export class TwurpleChatService {
    * 把一筆 token 標成 INVALID（5）。只改 status，不動
    * failureCount（那是驗證排程的計數）。
    */
-  private async markTokenInvalid(tokenId: string): Promise<void> {
+  private async markTokenInvalid(
+    tokenId: string,
+    knownRefreshTokens: ReadonlySet<string | null>
+  ): Promise<TokenWriteOutcome | "error"> {
     try {
       // ZE：寫入包 30 秒逾時——auth 失敗換 token 迴圈 await
       // 這裡，卡住擋 initialize 且 initializing 不清；逾時走
       // 既有 catch 只 log（本輪 triedTokenIds 已排除該 token，
-      // 下輪可能再挑到、再標）。被放棄 update 晚到仍標
-      // INVALID 無害；重新登入刪舊列建新 id，晚到打不到新 token。
-      await withTimeout(
-        prisma.twitchToken.update({
-          where: { id: tokenId },
-          data: { status: TokenStatus.INVALID },
-        }),
+      // 下輪可能再挑到、再標）。AAR：世代守衛寫入，逾時後晚到
+      // 的寫入也只在列上 refresh 仍是已知值且非 REVOKED 時生效，
+      // 不蓋別路徑新 pair/手動狀態；重新登入刪舊列建新 id，
+      // 晚到打不到新 token。列消失 outcome=missing 不再 P2025。
+      const outcome = await withTimeout(
+        markTokenInvalidIfCurrent(tokenId, knownRefreshTokens),
         API_TIMEOUT_MS.LONG,
         "markTokenInvalid timed out"
       );
-      logger.warn("Twurple Chat", `Token ${tokenId} 已標記為 invalid`);
+      if (outcome === "applied") {
+        logger.warn("Twurple Chat", `Token ${tokenId} 已標記為 invalid`);
+      } else {
+        logger.warn(
+          "Twurple Chat",
+          `Token ${tokenId} 未標記 invalid（${outcome}，列已消失/被撤銷/已被別路徑刷新）`
+        );
+      }
+      return outcome;
     } catch (error) {
       logger.error("Twurple Chat", `標記 token ${tokenId} 為 invalid 失敗`, error);
+      return "error";
     }
   }
 
@@ -484,22 +507,17 @@ export class TwurpleChatService {
     const refreshToken = decryptToken(tokenRecord.refreshToken);
 
     // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence）
+    // 刷新失敗回調經工廠註冊（AAR 附世代集合）：之前 provider
+    // 沒有註冊這個，刷新失敗時只會靜默斷線、DB 狀態不更新。
     const authProvider = await createRefreshingAuthProvider({
       clientId,
       clientSecret,
       tokenId: tokenRecord.id,
       owner: { streamerId: tokenRecord.streamerId, viewerId: tokenRecord.viewerId },
       logTag: "Twurple Chat",
-    });
-
-    // 刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
-    // 時只會靜默斷線、DB 狀態不更新。
-    // XY：onRefreshFailure 期望 void callback，async 邏輯抽至
-    // handleRefreshFailure 並以 void + catch 接住（防禦性，內部多已吞錯）
-    authProvider.onRefreshFailure((_userId: string, error: Error) => {
-      void this.handleRefreshFailure(tokenRecord.id, error).catch((err) =>
-        logger.error("Twurple Chat", "Token 刷新失敗處理發生錯誤", err)
-      );
+      initialRefreshToken: refreshToken,
+      onRefreshFailure: (error, knownRefreshTokens) =>
+        this.handleRefreshFailure(tokenRecord.id, error, knownRefreshTokens),
     });
 
     // 添加使用者的 Token（這是可能超時的步驟）
@@ -732,14 +750,18 @@ export class TwurpleChatService {
 
   // XY：onRefreshFailure 的 async 處理（原 inline async callback 抽出，
   // 語意不變）。markTokenInvalid/disconnect 內部已吞錯，呼叫端 catch 僅防禦。
-  private async handleRefreshFailure(tokenId: string, error: Error): Promise<void> {
+  private async handleRefreshFailure(
+    tokenId: string,
+    error: Error,
+    knownRefreshTokens: ReadonlySet<string | null>
+  ): Promise<void> {
     // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
     if (this.currentTokenId !== tokenId) return;
     // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
     logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
     // 只有 400/401 才認定 refresh token 已死；其他錯誤只記 log。
     if (isAuthError(error)) {
-      await this.markTokenInvalid(tokenId);
+      await this.markTokenInvalid(tokenId, knownRefreshTokens);
     }
     // await 期間已換新 token/client 不可斷新連線
     if (this.currentTokenId !== tokenId) return;
@@ -766,6 +788,7 @@ export class TwurpleChatService {
       if (tokenId !== this.currentTokenId) return;
       if (tokenId) {
         // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
+        let attemptedRefreshCipher: string | null = null;
         try {
           // ZE：唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure
           // 永遠 true、後續驗證失敗全被防重入擋下；逾時落入下方
@@ -779,13 +802,17 @@ export class TwurpleChatService {
             "handleAuthenticationFailure findUnique timed out"
           );
           if (row?.refreshToken) {
+            attemptedRefreshCipher = row.refreshToken;
             await refreshAndPersistToken(tokenId, row.refreshToken);
           } else {
-            await this.markTokenInvalid(tokenId);
+            await this.markTokenInvalid(tokenId, new Set([null]));
           }
         } catch (refreshError) {
           if (isRefreshTokenInvalidError(refreshError)) {
-            await this.markTokenInvalid(tokenId);
+            await this.markTokenInvalid(
+              tokenId,
+              new Set([attemptedRefreshCipher ? decryptToken(attemptedRefreshCipher) : null])
+            );
           } else {
             logger.warn(
               "Twurple Chat",

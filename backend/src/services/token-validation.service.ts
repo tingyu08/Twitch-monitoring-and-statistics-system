@@ -13,6 +13,8 @@ import axios from "axios";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
+import { markTokenInvalidIfCurrent } from "./token-persistence";
+import { TokenRevokedError } from "../utils/errors";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { isInfrastructureError } from "../utils/db-errors";
@@ -238,6 +240,19 @@ class TokenValidationService {
       };
     }
 
+    // AAR：讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
+    // ——access 還有效或 refresh 還能換都不復活手動狀態；失敗計數
+    // 路徑同理不可把 REVOKED 寫成 INVALID。
+    if (token.status === TokenStatus.REVOKED) {
+      return {
+        isValid: false,
+        status: TokenStatus.REVOKED,
+        message: "Token has been revoked",
+        shouldRetry: false,
+        transient: false,
+      };
+    }
+
     // 解密 Token 後再驗證（資料庫儲存的是加密的 Token）
     const decryptedToken = decryptToken(token.accessToken);
     const result = await this.validateToken(decryptedToken);
@@ -251,9 +266,12 @@ class TokenValidationService {
         now.getTime() - token.lastValidatedAt.getTime() < this.ACTIVE_TOKEN_TOUCH_INTERVAL_MS;
 
       if (!shouldSkipUpdate) {
-        // Token 有效，更新驗證時間並重置失敗計數
-        await prisma.twitchToken.update({
-          where: { id: tokenId },
+        // Token 有效，更新驗證時間並重置失敗計數。AAR：CAS 帶讀到的
+        // access 密文與 status，驗證期間被手動 REVOKED、標 INVALID
+        // 或別路徑刷新換 pair 都不蓋；count=0 不重讀，回傳 result
+        // 不變（job 統計可能與 DB 差一顆，接受）。
+        await prisma.twitchToken.updateMany({
+          where: { id: tokenId, accessToken: token.accessToken, status: token.status },
           data: {
             status: TokenStatus.ACTIVE,
             lastValidatedAt: now,
@@ -287,16 +305,45 @@ class TokenValidationService {
         if (refreshError instanceof TimeoutError) {
           throw refreshError;
         }
+        // AAR：刷新期間被手動 REVOKED，回 revoked 非 transient，
+        // job 不誤計 failed/partial。
+        if (refreshError instanceof TokenRevokedError) {
+          return {
+            isValid: false,
+            status: TokenStatus.REVOKED,
+            message: "Token has been revoked",
+            shouldRetry: false,
+            transient: false,
+          };
+        }
         if (isRefreshTokenInvalidError(refreshError)) {
           // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
-          // 讓 getTokensNeedingRefresh() 不會再撈到它。
-          await prisma.twitchToken.updateMany({
-            where: { id: tokenId },
-            data: {
-              status: TokenStatus.INVALID,
-              failureCount: this.MAX_FAILURE_COUNT,
-            },
-          });
+          // 讓 getTokensNeedingRefresh() 不會再撈到它。AAR：世代守衛
+          // 標記，別路徑已換新 pair（superseded）不標、回 transient
+          // 讓 job 不誤計 invalid；期間被 REVOKED 回 revoked。
+          const outcome = await markTokenInvalidIfCurrent(
+            tokenId,
+            new Set([decryptToken(token.refreshToken)]),
+            this.MAX_FAILURE_COUNT
+          );
+          if (outcome === "superseded") {
+            return {
+              isValid: false,
+              status: token.status as TokenStatusType,
+              message: "Token superseded by a concurrent refresh",
+              shouldRetry: true,
+              transient: true,
+            };
+          }
+          if (outcome === "revoked") {
+            return {
+              isValid: false,
+              status: TokenStatus.REVOKED,
+              message: "Token has been revoked",
+              shouldRetry: false,
+              transient: false,
+            };
+          }
           logger.warn(
             "Token Validation",
             `Token ${tokenId} refresh token invalid, marked invalid`,
@@ -328,8 +375,15 @@ class TokenValidationService {
       const newFailureCount = token.failureCount + 1;
       const newStatus = newFailureCount >= this.MAX_FAILURE_COUNT ? result.status : token.status;
 
-      await prisma.twitchToken.update({
-        where: { id: tokenId },
+      // AAR：CAS 帶讀到的 access 密文/status/failureCount，並行
+      // 計數不遺失、不蓋 REVOKED 或別路徑新 pair；count=0 不重讀。
+      await prisma.twitchToken.updateMany({
+        where: {
+          id: tokenId,
+          accessToken: token.accessToken,
+          status: token.status,
+          failureCount: token.failureCount,
+        },
         data: {
           status: newStatus,
           failureCount: newFailureCount,

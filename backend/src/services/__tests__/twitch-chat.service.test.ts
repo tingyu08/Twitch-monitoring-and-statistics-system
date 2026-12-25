@@ -434,6 +434,11 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    // AAR：世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r1",
+    });
   });
 
   it("warns and exits when no token record exists", async () => {
@@ -2071,7 +2076,11 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
+    // AAR：世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r1",
+    });
     (refreshAndPersistToken as jest.Mock).mockReset();
   });
 
@@ -2201,12 +2210,38 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.initialize();
 
     expect(initSpy).toHaveBeenCalledTimes(2);
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
-      where: { id: "token-1" },
-      data: { status: "invalid" },
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
     });
     // 第二次挑選排除已失敗的 token-1。
     expect((prisma.twitchToken.findFirst as jest.Mock).mock.calls[1][0].where).toEqual(
+      expect.objectContaining({ id: { notIn: ["token-1"] } })
+    );
+    await service.disconnect();
+  });
+
+  // AAR：auth 失敗標記 superseded（別路徑已換新 pair）同一 id
+  // 再選一次拿新 pair，不被 triedTokenIds 排除等 5 分鐘。
+  it("reselects the same token once when the invalid mark is superseded (AAR)", async () => {
+    const service = new TwurpleChatService();
+    const authError = new Error("invalid token");
+    authError.name = "InvalidTokenError";
+    const initSpy = jest
+      .spyOn(service as any, "initializeInternal")
+      .mockRejectedValueOnce(authError)
+      .mockResolvedValueOnce(undefined);
+    // 列上 refresh 已是別路徑的新值，標記 superseded
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r-other",
+    });
+
+    await service.initialize();
+
+    expect(initSpy).toHaveBeenCalledTimes(2);
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    expect((prisma.twitchToken.findFirst as jest.Mock).mock.calls[1][0].where).not.toEqual(
       expect.objectContaining({ id: { notIn: ["token-1"] } })
     );
     await service.disconnect();
@@ -2263,7 +2298,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "token-1" },
+        where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
         data: expect.objectContaining({ status: "active", failureCount: 0 }),
       })
     );
@@ -2356,9 +2391,9 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await onRefreshFailure!("user-1", authError);
     await new Promise((resolve) => setImmediate(resolve));
 
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
-      where: { id: "token-1" },
-      data: { status: "invalid" },
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
     });
     expect((service as any).retryTimer).not.toBeNull();
     await service.disconnect();
@@ -2399,13 +2434,18 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     expect(service.getStatus().connected).toBe(true);
     expect(onAuthFailure).toBeDefined();
 
+    // 列上已無 refresh token：直接標 INVALID（known=null 世代守衛）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: null,
+    });
     onAuthFailure!("Login authentication failed", 1);
     // handler 是 async（void 呼叫），等一個 tick。
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(prisma.twitchToken.update).toHaveBeenCalledWith({
-      where: { id: "token-1" },
-      data: { status: "invalid" },
+    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "token-1", refreshToken: null, status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
     });
     expect(service.getStatus().connected).toBe(false);
     expect(fakeChatClient.quit).toHaveBeenCalled();
@@ -2451,8 +2491,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       return { service, fakeChatClient, fire };
     };
     const invalidUpdate = {
-      where: { id: "token-1" },
-      data: { status: "invalid" },
+      where: { id: "token-1", refreshToken: "enc-r1", status: { not: "revoked" } },
+      data: { status: "invalid", failureCount: undefined },
     };
 
     it("refresh success keeps token active and schedules retry", async () => {
@@ -2463,7 +2503,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       const { service, fakeChatClient, fire } = await setup();
       await fire();
       expect(refreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-r1");
-      expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+      expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
       expect(fakeChatClient.quit).toHaveBeenCalled();
       expect((service as any).retryTimer).not.toBeNull();
       await service.disconnect();
@@ -2475,7 +2515,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       );
       const { service, fire } = await setup();
       await fire();
-      expect(prisma.twitchToken.update).toHaveBeenCalledWith(invalidUpdate);
+      expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(invalidUpdate);
       expect((service as any).retryTimer).not.toBeNull();
       await service.disconnect();
     });
@@ -2486,7 +2526,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       );
       const { service, fire } = await setup();
       await fire();
-      expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+      expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
       expect((service as any).retryTimer).not.toBeNull();
       await service.disconnect();
     });
@@ -2516,7 +2556,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         await jest.advanceTimersByTimeAsync(30_010);
         await firing;
         expect((service as any).handlingAuthFailure).toBe(false);
-        expect(prisma.twitchToken.update).not.toHaveBeenCalledWith(invalidUpdate);
+        expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
         expect((service as any).retryTimer).not.toBeNull();
       } finally {
         jest.useRealTimers();
@@ -2528,12 +2568,15 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     // 不擋 auth 失敗換 token 迴圈。
     it("markTokenInvalid 永不返回：30 秒逾時返回 (ZE)", async () => {
       const service = new TwurpleChatService();
-      (prisma.twitchToken.update as jest.Mock).mockImplementationOnce(
+      (prisma.twitchToken.updateMany as jest.Mock).mockImplementationOnce(
         () => new Promise(() => undefined)
       );
       jest.useFakeTimers();
       try {
-        const marking = (service as any).markTokenInvalid("token-1") as Promise<void>;
+        const marking = (service as any).markTokenInvalid(
+          "token-1",
+          new Set(["dec:r1"])
+        ) as Promise<void>;
         await jest.advanceTimersByTimeAsync(30_000);
         await marking;
         expect(logger.error).toHaveBeenCalledWith(

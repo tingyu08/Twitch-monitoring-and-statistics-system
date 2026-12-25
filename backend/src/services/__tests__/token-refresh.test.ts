@@ -40,7 +40,7 @@ jest.mock("../../utils/logger", () => ({
 
 import { prisma } from "../../db/prisma";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../token-refresh";
-import { RefreshTokenInvalidError } from "../../utils/errors";
+import { RefreshTokenInvalidError, TokenRevokedError } from "../../utils/errors";
 
 const mockRefreshAccessToken = jest.fn();
 
@@ -56,6 +56,8 @@ describe("refreshAndPersistToken (H2)", () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       streamerId: "s1",
       viewerId: "v1",
+      status: "active",
+      refreshToken: "enc-refresh",
     });
   });
 
@@ -64,7 +66,7 @@ describe("refreshAndPersistToken (H2)", () => {
 
     expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-refresh");
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
-      where: { id: "token-1" },
+      where: { id: "token-1", refreshToken: "enc-refresh", status: { not: "revoked" } },
       data: {
         accessToken: "enc:new-access",
         refreshToken: "enc:new-refresh",
@@ -85,7 +87,14 @@ describe("refreshAndPersistToken (H2)", () => {
 
   // 第 6 輪審查 GK：列已被登出/刪帳刪除時撤銷新 token 並拋錯
   it("revokes new tokens and throws when the row was deleted during refresh", async () => {
-    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    (prisma.twitchToken.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: "enc-refresh",
+      })
+      .mockResolvedValue(null);
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(/revoked/);
     expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", {
       streamerId: "s1",
@@ -151,12 +160,78 @@ describe("refreshAndPersistToken (H2)", () => {
   // AAO：查詢成功但列已消失（owner=null）維持續行，count=0 撤銷
   // 路徑以 owner=null 呼叫（只撤 access）。
   it("still refreshes with owner=null when the row is already gone (AAO)", async () => {
-    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValueOnce(null);
-    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(/revoked/);
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
     expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", null);
+  });
+
+  // AAR：列已被手動 REVOKED，刷新前 throw 不旋轉（recover 長跑
+  // 期間被 revoke 的顆直接 skipped，不被 persist 蓋回 ACTIVE）。
+  it("throws TokenRevokedError before rotating when the row is revoked (AAR)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      streamerId: "s1",
+      viewerId: "v1",
+      status: "revoked",
+      refreshToken: "enc-refresh",
+    });
+    await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toBeInstanceOf(
+      TokenRevokedError
+    );
+    expect(mockRefreshAccessToken).not.toHaveBeenCalled();
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+  });
+
+  // AAR：列上 refresh 已被別路徑換新，改用列上當下值刷新，
+  // 不拿呼叫端舊值換 400（沿用模式兩並行請求都成功）。
+  it("refreshes with the row's current refresh token, not the caller's stale one (AAR)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      streamerId: "s1",
+      viewerId: "v1",
+      status: "active",
+      refreshToken: "enc-newer",
+    });
+    const result = await refreshAndPersistToken("token-1", "enc-refresh");
+    expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-newer");
+    expect(result.accessToken).toBe("new-access");
+  });
+
+  // AAR：persist superseded（刷新期間別路徑落庫）不寫不撤，
+  // 正常回傳 access。
+  it("returns the access token without revoking when superseded during refresh (AAR)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: "enc-refresh",
+      })
+      .mockResolvedValue({ status: "active", refreshToken: "enc-other" });
+    const result = await refreshAndPersistToken("token-1", "enc-refresh");
+    expect(result.accessToken).toBe("new-access");
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    expect(mockRevokePlain).not.toHaveBeenCalled();
+  });
+
+  // AAR：刷新期間被手動 REVOKED，persist 撤 pair 後 throw 型別化錯誤。
+  it("revokes and throws TokenRevokedError when revoked during refresh (AAR)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: "enc-refresh",
+      })
+      .mockResolvedValue({ status: "revoked", refreshToken: "enc-refresh" });
+    await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toBeInstanceOf(
+      TokenRevokedError
+    );
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", {
+      streamerId: "s1",
+      viewerId: "v1",
+    });
   });
 
   it("does not touch the DB when the refresh call fails", async () => {

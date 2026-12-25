@@ -8,6 +8,7 @@ jest.mock("../../../db/prisma", () => ({
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
     },
   },
 }));
@@ -65,6 +66,7 @@ import { warnUnknownImageHost } from "../../../utils/image-host-warn";
 import {
   BadRequestError,
   RefreshTokenInvalidError,
+  TokenRevokedError,
   TwitchReauthRequiredError,
 } from "../../../utils/errors";
 import { StreamerSettingsService } from "../streamer-settings.service";
@@ -116,6 +118,11 @@ describe("StreamerSettingsService", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(streamerWithToken);
+    // AAR 世代守衛標記讀列：預設仍是失敗的那支 refresh
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "enc-refresh",
+    });
     (prisma.twitchToken.findFirst as jest.Mock).mockResolvedValue({
       id: "token-2",
       accessToken: "enc-search-access",
@@ -321,10 +328,35 @@ describe("StreamerSettingsService", () => {
       await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
 
       expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
-        where: { id: "token-1" },
+        where: { id: "token-1", refreshToken: "enc-refresh", status: { not: "revoked" } },
         data: { status: "invalid", failureCount: 3 },
       });
     });
+  });
+
+  // AAR：標記 superseded（別路徑已換新 pair）回 generic 暫時錯誤，
+  // 不誤報重新授權；刷新期間被 REVOKED 回重新授權 403。
+  it("does not demand reauth when the invalid mark is superseded (AAR)", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
+    mockRefreshAndPersistToken.mockRejectedValue(new RefreshTokenInvalidError());
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "enc-other",
+    });
+    const promise = service.getChannelInfo("streamer-1");
+    await expect(promise).rejects.toThrow(
+      "Token expired and refresh failed. Please re-authenticate."
+    );
+    await expect(promise).rejects.not.toBeInstanceOf(TwitchReauthRequiredError);
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("demands reauth when revoked during refresh (AAR)", async () => {
+    fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
+    mockRefreshAndPersistToken.mockRejectedValue(new TokenRevokedError());
+    const promise = service.getChannelInfo("streamer-1");
+    await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
   });
 
   describe("updateChannelInfo", () => {

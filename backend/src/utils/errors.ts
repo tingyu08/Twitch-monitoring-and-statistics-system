@@ -77,6 +77,19 @@ export class RefreshTokenInvalidError extends AppError {
 }
 
 /**
+ * 403 - token 列已被管理員手動標 REVOKED（第 6 輪審查 AAR）。
+ * 與 RefreshTokenInvalidError 分開：refresh token 本身未必已死，
+ * 是本地狀態禁止再刷新/復活；呼叫端據此回 revoked/重新授權，
+ * 不可當 transient 重試、也不可標 INVALID 蓋掉手動狀態。
+ */
+export class TokenRevokedError extends AppError {
+  constructor(message = "Token has been revoked. User needs to re-authenticate.") {
+    super(message, 403, "TOKEN_REVOKED");
+    this.name = "TokenRevokedError";
+  }
+}
+
+/**
  * 403 - 頻道未達 Affiliate/Partner，Twitch 拒絕訂閱資料存取。
  * 第 6 輪審查 VK（ERR-5）：取代 controller 以 "Permission" 子字串判斷；
  * retryable=false 維持原本 NonRetryableError 的佇列不重試行為。

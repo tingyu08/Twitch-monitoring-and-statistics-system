@@ -4,7 +4,13 @@ import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
-import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../utils/errors";
+import {
+  BadRequestError,
+  NotFoundError,
+  TokenRevokedError,
+  TwitchReauthRequiredError,
+} from "../../utils/errors";
+import { markTokenInvalidIfCurrent } from "../../services/token-persistence";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
 import { twurpleAuthService } from "../../services/twurple-auth.service";
 import { describeTwitchError } from "../../utils/twitch-auth-error";
@@ -110,16 +116,29 @@ export class StreamerSettingsService {
       try {
         accessToken = await this.refreshAndSaveToken(tokenRecord.id, tokenRecord.refreshToken);
       } catch (refreshError) {
+        // AAR：期間被手動 REVOKED，下個請求本來就挑不到 ACTIVE，
+        // 直接回重新授權 403，不當暫時失敗。
+        if (refreshError instanceof TokenRevokedError) {
+          throw new TwitchReauthRequiredError(
+            "Token expired and refresh failed. Please re-authenticate."
+          );
+        }
         // 只有 refresh token 本身失效才標 INVALID（failureCount 直接寫滿，
         // 與 TokenValidationService.MAX_FAILURE_COUNT 一致，避免
         // getTokensNeedingRefresh 再撈到它）；暫時性失敗不改狀態。
         if (isRefreshTokenInvalidError(refreshError)) {
           logger.error("StreamerSettings", "Refresh token invalid, marking token invalid");
-          // RB：updateMany，列已被登出/重登刪除時不拋 P2025 蓋掉 403
-          await prisma.twitchToken.updateMany({
-            where: { id: tokenRecord.id },
-            data: { status: TokenStatus.INVALID, failureCount: 3 },
-          });
+          // AAR：世代守衛標記（RB 的列消失不拋 P2025 由 outcome
+          // missing 承接）；別路徑已換新 pair（superseded）不標、
+          // 回 generic 暫時錯誤，下個請求挑新 pair，不誤報重新授權。
+          const outcome = await markTokenInvalidIfCurrent(
+            tokenRecord.id,
+            new Set([decryptToken(tokenRecord.refreshToken)]),
+            3
+          );
+          if (outcome === "superseded") {
+            throw new Error("Token expired and refresh failed. Please re-authenticate.");
+          }
           // 第 6 輪審查 CP N2：refresh token 已死 → 需重新授權（403 + code）。
           throw new TwitchReauthRequiredError(
             "Token expired and refresh failed. Please re-authenticate."

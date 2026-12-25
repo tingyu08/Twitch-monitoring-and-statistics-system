@@ -17,6 +17,7 @@ jest.mock("../../../db/prisma", () => {
     twitchToken: {
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest.fn().mockResolvedValue({ status: "active", refreshToken: "enc-refresh" }),
     },
   };
   mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>
@@ -123,6 +124,11 @@ describe("RevenueService", () => {
       }
     );
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+    // AAR：世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "enc-refresh",
+    });
   });
 
   afterEach(() => {
@@ -598,6 +604,7 @@ describe("RevenueService", () => {
         },
       },
       tokenId: "t1",
+      refreshFingerprint: "10f72e48396a885a228c624ef516f03862b343f587707fd9e87f7e678e31c826",
       lastUsedAt: now,
     });
 
@@ -609,8 +616,45 @@ describe("RevenueService", () => {
 
     expect(result).toEqual({ total: 3, tier1: 1, tier2: 1, tier3: 1 });
     expect(importTwurpleApi).toHaveBeenCalledTimes(1);
-    expect(decryptToken).not.toHaveBeenCalled();
+    // AAR：快取比對指紋需解密 refresh 一次，但不重建 client
+    expect(decryptToken).toHaveBeenCalledWith("r");
     expect(encryptToken).not.toHaveBeenCalled();
+  });
+
+  // AAR：DB refresh 已被別路徑換新（指紋不符）重建 provider，
+  // 不沿用世代過時的快取 client。
+  it("rebuilds cached client when refresh fingerprint changed (AAR)", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    process.env.TWITCH_CLIENT_SECRET = "secret";
+    class FakeAuth {
+      onRefresh = jest.fn();
+      addUserForToken = jest.fn().mockResolvedValue(undefined);
+    }
+    class FakeApi {
+      subscriptions = {
+        getSubscriptions: jest.fn().mockResolvedValue({ data: [{ tier: "1000" }] }),
+        getSubscriptionsPaginated: jest.fn(),
+      };
+    }
+    (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
+    (service as any).twurpleClients.set("b1", {
+      authProvider: {},
+      apiClient: { subscriptions: { getSubscriptions: jest.fn() } },
+      tokenId: "t1",
+      refreshFingerprint: "stale-fingerprint",
+      lastUsedAt: Date.now(),
+    });
+    const result = await (service as any).fetchSubscriptionsWithTwurple("b1", {
+      id: "t1",
+      accessToken: "a",
+      refreshToken: "r",
+    });
+    expect(result.total).toBe(1);
+    expect(importTwurpleAuth).toHaveBeenCalled();
+    expect((service as any).twurpleClients.get("b1").refreshFingerprint).not.toBe(
+      "stale-fingerprint"
+    );
   });
 
   it("startTwurpleCleanupTimer returns early if already started", () => {
@@ -782,7 +826,8 @@ describe("RevenueService", () => {
     }
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
-    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    // AAR：列消失以 findUnique null 判定（missing）
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
     await (service as any).fetchSubscriptionsWithTwurple("b-deleted", {
       id: "token-deleted",
@@ -946,6 +991,10 @@ describe("RevenueService", () => {
     }
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r",
+    });
     (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("save failed"));
 
     await (service as any).fetchSubscriptionsWithTwurple("bx", {
@@ -1248,6 +1297,10 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r",
+    });
     await (service as any).fetchSubscriptionsWithTwurple("bo", {
       id: "token-o",
       accessToken: "a",
@@ -1299,6 +1352,10 @@ describe("RevenueService", () => {
     }
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      status: "active",
+      refreshToken: "r",
+    });
     (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("save failed"));
 
     await (service as any).fetchSubscriptionsWithTwurple("bs", {
@@ -1692,6 +1749,7 @@ describe("RevenueService", () => {
         authProvider: {},
         apiClient: { subscriptions: okSubscriptions() },
         tokenId: token.id,
+        refreshFingerprint: "10f72e48396a885a228c624ef516f03862b343f587707fd9e87f7e678e31c826",
         lastUsedAt: before,
       });
       (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: class {} });
