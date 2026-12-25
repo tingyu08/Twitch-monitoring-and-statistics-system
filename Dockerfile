@@ -1,4 +1,4 @@
-FROM node:22
+FROM node:26
 LABEL "language"="nodejs"
 LABEL "framework"="express"
 
