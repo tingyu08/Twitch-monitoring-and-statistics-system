@@ -25,6 +25,7 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
 import { recordJobRun } from "../utils/job-status";
+import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 // 每 5 分鐘執行（第 0 秒觸發）
 const STREAM_STATUS_CRON = process.env.STREAM_STATUS_CRON || "20 */5 * * * *";
@@ -39,6 +40,13 @@ const SAME_STREAM_STARTED_AT_TOLERANCE_MS = 60 * 1000;
 
 // 超時時間（毫秒）- 優化：增加到 4 分鐘以處理大量頻道（286+）
 const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
+// YL：逾時旗標只在逐頻道開頭檢查，任一 await 永不返回時 isRunning
+// 永久卡住、後續 cron 靜默回全 0。唯讀查詢另加 withTimeout 讓該輪
+// 自己結束；寫入不可 race（guard 內提早釋放或 guard 外舊資料後執行），
+// 卡住時由看門狗在逾時後 30 秒記 failure 讓 health 看得見，但不強制
+// 釋放 isRunning——write guard 串行下新輪第一次寫入照樣卡，且舊輪
+// 復活可能結束新輪場次/stopListening/覆寫 job-status，需人工重啟。
+const JOB_STUCK_MS = JOB_TIMEOUT_MS + 30 * 1000;
 
 // 降低 stream_metrics 寫入頻率（預設每 10 分鐘採樣一次）；
 // METRIC_SAMPLE_MINUTES 與結束場次上限門檻共用 stream-session.service 常數
@@ -76,11 +84,18 @@ export interface StreamStatusResult {
   checked: number;
   online: number;
   offline: number;
+  /** 只計真正新建的 session；重開舊場計 reopenedSessions（YL） */
   newSessions: number;
+  /** 重開已結束的舊 session（endedAt 有值）數；沿用仍開著的不計 */
+  reopenedSessions: number;
   endedSessions: number;
   /** 查詢失敗而跳過的頻道數（保持原狀態，不結束 session、不停監聽） */
   skipped: number;
-  /** 本輪是否有任何批次查詢失敗（結果不完整） */
+  /**
+   * 本輪結果整體不可靠：需補抓的頻道查詢全部失敗，或記憶體超限
+   * 整輪未跑。部分批次失敗看 skipped（YL：原註解「任何批次失敗」
+   * 與實作矛盾，部分失敗已由 skipped + recordJobRun failed 表達）。
+   */
   degraded: boolean;
 }
 
@@ -88,7 +103,25 @@ export interface StreamStatusResult {
 interface StreamStatusRunStats {
   channelFailures: number;
   timeoutSkipped: number;
+  /** 處理途中頻道被停用、中止建 session 數；進 recordJobRun notFound
+   * （不算成功不算失敗，停用是正常競態，不降級 outcome） */
+  abortedUnmonitored: number;
+  /** 看門狗 log 用的目前階段 */
+  stage: string;
   lastError: unknown;
+}
+
+function emptyStreamStatusResult(degraded = false): StreamStatusResult {
+  return {
+    checked: 0,
+    online: 0,
+    offline: 0,
+    newSessions: 0,
+    reopenedSessions: 0,
+    endedSessions: 0,
+    skipped: 0,
+    degraded,
+  };
 }
 
 interface LiveStreamInfo {
@@ -100,6 +133,9 @@ interface LiveStreamInfo {
   viewerCount: number;
   startedAt: Date;
 }
+
+/** YL：createStreamSession 結果，呼叫端據此計數（見 handleLiveChannel）。 */
+type CreateSessionOutcome = "created" | "reopened" | "alreadyOpen" | "aborted";
 
 /** XC 拆分：逐頻道處理共用狀態，result/runStats 一律就地修改（並行計數）。 */
 interface ChannelProcessContext {
@@ -115,6 +151,7 @@ interface ChannelProcessContext {
 export class StreamStatusJob {
   private isRunning = false;
   private timeoutHandle: NodeJS.Timeout | null = null;
+  private stuckHandle: NodeJS.Timeout | null = null;
 
   /**
    * 啟動 Cron Job
@@ -151,15 +188,7 @@ export class StreamStatusJob {
   async execute(): Promise<StreamStatusResult> {
     if (this.isRunning) {
       logger.debug("JOB", "開播狀態任務正在執行中，略過本次觸發");
-      return {
-        checked: 0,
-        online: 0,
-        offline: 0,
-        newSessions: 0,
-        endedSessions: 0,
-        skipped: 0,
-        degraded: false,
-      };
+      return emptyStreamStatusResult();
     }
 
     // 記憶體檢查：如果記憶體不足，跳過此次執行
@@ -174,15 +203,7 @@ export class StreamStatusJob {
         failed: 1,
         error: Object.assign(new Error("memory limit"), { code: "MEMORY_LIMIT" }),
       });
-      return {
-        checked: 0,
-        online: 0,
-        offline: 0,
-        newSessions: 0,
-        endedSessions: 0,
-        skipped: 0,
-        degraded: true,
-      };
+      return emptyStreamStatusResult(true);
     }
 
     this.isRunning = true;
@@ -192,25 +213,16 @@ export class StreamStatusJob {
     if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
       logger.warn("JOB", "開播狀態任務暫停中（circuit breaker），跳過本輪");
       this.isRunning = false;
-      return {
-        checked: 0,
-        online: 0,
-        offline: 0,
-        newSessions: 0,
-        endedSessions: 0,
-        skipped: 0,
-        degraded: false,
-      };
+      return emptyStreamStatusResult();
     }
 
-    const result: StreamStatusResult = {
-      checked: 0,
-      online: 0,
-      offline: 0,
-      newSessions: 0,
-      endedSessions: 0,
-      skipped: 0,
-      degraded: false,
+    const result = emptyStreamStatusResult();
+    const runStats: StreamStatusRunStats = {
+      channelFailures: 0,
+      timeoutSkipped: 0,
+      abortedUnmonitored: 0,
+      stage: "初始化",
+      lastError: undefined,
     };
 
     // 設定超時保護 - 使用 AbortController 模式
@@ -218,31 +230,53 @@ export class StreamStatusJob {
     this.timeoutHandle = setTimeout(() => {
       timeoutTriggered = true;
     }, JOB_TIMEOUT_MS);
-
-    const runStats: StreamStatusRunStats = {
-      channelFailures: 0,
-      timeoutSkipped: 0,
-      lastError: undefined,
-    };
+    // YL 看門狗：只記 failure 讓卡住看得見，不釋放 isRunning（理由見
+    // JOB_STUCK_MS 註解）；只是慢時本輪結束的 recordJobRun 會覆寫。
+    this.stuckHandle = setTimeout(() => {
+      logger.error(
+        "JOB",
+        `開播狀態任務疑似卡住（已執行 ${JOB_STUCK_MS}ms，階段：${runStats.stage}），` +
+          "不強制釋放以免與舊輪並行寫入；若持續發生請重啟後端"
+      );
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.online + result.offline,
+        failed: result.skipped + runStats.channelFailures + 1,
+        incomplete: true,
+        notFound: runStats.abortedUnmonitored,
+        error: Object.assign(new Error("stream-status job stuck"), { code: "JOB_STUCK" }),
+      });
+    }, JOB_STUCK_MS);
     try {
       await this.doExecute(result, () => timeoutTriggered, runStats);
 
       const duration = Date.now() - startTime;
       const skippedNote = result.skipped > 0 ? `、${result.skipped} 個跳過` : "";
-      const degradedNote = result.degraded ? "（degraded：本輪查詢全部失敗）" : "";
+      const reopenedNote =
+        result.reopenedSessions > 0 ? `、${result.reopenedSessions} 個重開場次` : "";
+      const degradedNote = result.degraded ? "（degraded：需補抓的頻道查詢全部失敗）" : "";
+      const summary =
+        `${result.online} 個開播、${result.offline} 個離線、` +
+        `${result.newSessions} 個新場次${reopenedNote}、${result.endedSessions} 個結束場次` +
+        `${skippedNote}${degradedNote}`;
 
-      // 檢查是否因超時而提前結束
-      if (timeoutTriggered) {
+      if (timeoutTriggered && runStats.timeoutSkipped > 0) {
+        // YL：checked 是頻道總數不是已處理數；每頻道恰走查詢失敗/
+        // 逾時跳過/進入處理三出口之一，已處理可精確推算。下一輪
+        // 從頭重跑、沒有續跑，不可寫「繼續」。
+        const processed = result.checked - result.skipped - runStats.timeoutSkipped;
         logger.warn(
           "JOB",
-          `開播狀態任務逾時（${duration}ms，已處理 ${result.checked} 個頻道），將在下次執行時繼續`
+          `開播狀態任務逾時（${duration}ms，已處理 ${processed}/${result.checked} 個頻道、` +
+            `逾時跳過 ${runStats.timeoutSkipped} 個，下一輪重新檢查）：${summary}`
         );
-      } else if (result.newSessions > 0 || result.endedSessions > 0) {
-        // 只在有新場次或結束場次時輸出 info
-        logger.info(
-          "JOB",
-          `開播狀態任務完成（${duration}ms）：${result.online} 個開播、${result.offline} 個離線、${result.newSessions} 個新場次、${result.endedSessions} 個結束場次${skippedNote}${degradedNote}`
-        );
+      } else if (
+        result.newSessions > 0 ||
+        result.reopenedSessions > 0 ||
+        result.endedSessions > 0
+      ) {
+        // 只在有場次變化時輸出 info；逾時但全部處理完不算跳過
+        const timeoutNote = timeoutTriggered ? "（處理中逾時但全部完成）" : "";
+        logger.info("JOB", `開播狀態任務完成（${duration}ms）：${summary}${timeoutNote}`);
       } else {
         logger.debug(
           "JOB",
@@ -257,6 +291,7 @@ export class StreamStatusJob {
         succeeded: result.online + result.offline,
         failed: result.skipped + runStats.channelFailures,
         incomplete: runStats.timeoutSkipped > 0,
+        notFound: runStats.abortedUnmonitored,
         error: runStats.lastError,
       });
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
@@ -267,6 +302,7 @@ export class StreamStatusJob {
         succeeded: result.online + result.offline,
         failed: result.skipped + runStats.channelFailures + 1,
         incomplete: runStats.timeoutSkipped > 0,
+        notFound: runStats.abortedUnmonitored,
         error,
       });
       recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
@@ -275,6 +311,10 @@ export class StreamStatusJob {
       if (this.timeoutHandle) {
         clearTimeout(this.timeoutHandle);
         this.timeoutHandle = null;
+      }
+      if (this.stuckHandle) {
+        clearTimeout(this.stuckHandle);
+        this.stuckHandle = null;
       }
       this.isRunning = false;
     }
@@ -288,7 +328,13 @@ export class StreamStatusJob {
   private async doExecute(
     result: StreamStatusResult,
     isTimedOut: () => boolean = () => false,
-    runStats: StreamStatusRunStats = { channelFailures: 0, timeoutSkipped: 0, lastError: undefined }
+    runStats: StreamStatusRunStats = {
+      channelFailures: 0,
+      timeoutSkipped: 0,
+      abortedUnmonitored: 0,
+      stage: "初始化",
+      lastError: undefined,
+    }
   ): Promise<void> {
     // 不先做資料庫連線檢查：每個 Prisma 查詢都有自己的錯誤處理和重試，
     // DB 真的無法連線時後續查詢會失敗並被捕獲，先檢查只是多一次等待。
@@ -300,6 +346,7 @@ export class StreamStatusJob {
       METRIC_SAMPLE_MINUTES <= 1 || new Date().getMinutes() % METRIC_SAMPLE_MINUTES === 0;
 
     // 2. 獲取所有需要監控的頻道
+    runStats.stage = "讀取監控頻道";
     const channels = await this.getActiveChannels();
     result.checked = channels.length;
 
@@ -309,6 +356,7 @@ export class StreamStatusJob {
     }
 
     // 3. 批次查詢開播狀態（skipped/degraded/lastError 在此就地寫入）
+    runStats.stage = "查詢開播狀態";
     const { liveStreamMap, failedChannelIdSet } = await this.collectLiveStreams(
       channels,
       result,
@@ -316,6 +364,7 @@ export class StreamStatusJob {
     );
 
     // 4. 分批查詢所有 active sessions
+    runStats.stage = "讀取進行中場次";
     const channelIds = channels.map((c) => c.id);
     const activeSessions = await this.fetchActiveSessions(channelIds);
     const activeSessionMap = new Map(activeSessions.map((s) => [s.channelId, s]));
@@ -335,6 +384,7 @@ export class StreamStatusJob {
       activeSessionMap,
       failedChannelIdSet,
     };
+    runStats.stage = "逐頻道處理";
     const tasks = channels.map((channel) => () => this.processChannelStatus(channel, ctx));
 
     // 執行並發控制
@@ -391,7 +441,8 @@ export class StreamStatusJob {
         result.degraded = true;
         logger.error(
           "JOB",
-          "開播狀態查詢全部失敗，本輪結果不可靠（degraded），所有頻道狀態保持不變"
+          `需補抓的 ${staleTwitchChannelIds.length} 個頻道查詢全部失敗，這些頻道狀態保持不變` +
+            `（degraded）；另 ${channels.length - staleTwitchChannelIds.length} 個近期快照頻道照常處理`
         );
       } else {
         logger.warn("JOB", `開播狀態查詢失敗，跳過 ${failedChannelIds.length} 個頻道`);
@@ -471,8 +522,10 @@ export class StreamStatusJob {
         startedAt: pendingStartedAt,
       })
     ) {
-      await this.endStreamSession(activeSession, pendingStartedAt, channel);
-      result.endedSessions++;
+      // YL：已被 cleanup 等其他路徑結束時 ended=false，不可計入
+      if (await this.endStreamSession(activeSession, pendingStartedAt, channel)) {
+        result.endedSessions++;
+      }
     }
     result.online++;
     return true;
@@ -484,22 +537,33 @@ export class StreamStatusJob {
     activeSession: ActiveStreamSession | undefined,
     ctx: ChannelProcessContext
   ): Promise<void> {
-    const { result } = ctx;
+    const { result, runStats } = ctx;
+    // YL：建 session 結果決定計數——停用中止不計 online/newSessions
+    // （online 是「監控中且開播」，已停用下一輪連 checked 都不進），
+    // 重開舊場計 reopenedSessions、沿用仍開著的只計 online。
+    const applyCreateOutcome = (outcome: CreateSessionOutcome): boolean => {
+      if (outcome === "aborted") {
+        runStats.abortedUnmonitored++;
+        return false;
+      }
+      if (outcome === "created") result.newSessions++;
+      if (outcome === "reopened") result.reopenedSessions++;
+      return true;
+    };
     if (!activeSession) {
       // 新開播：建立 session
       if (STREAM_STATUS_WRITES_SESSION) {
-        await this.createStreamSession(channel, stream);
-        result.newSessions++;
+        if (!applyCreateOutcome(await this.createStreamSession(channel, stream))) return;
       }
       result.online++;
     } else if (STREAM_STATUS_WRITES_SESSION && this.isDifferentStream(activeSession, stream)) {
       // 兩次輪詢間下播又重開台時，不得把新場次併入舊 session。
       // 舊 session 以新場次的 startedAt 結束（真實下播時間必早於此），再建新 session。
       // authority 非 job（eventsub）時不寫 session，落到下方既有分支。
-      await this.endStreamSession(activeSession, stream.startedAt, channel);
-      result.endedSessions++;
-      await this.createStreamSession(channel, stream);
-      result.newSessions++;
+      if (await this.endStreamSession(activeSession, stream.startedAt, channel)) {
+        result.endedSessions++;
+      }
+      if (!applyCreateOutcome(await this.createStreamSession(channel, stream))) return;
       result.online++;
     } else {
       // 持續開播：更新 session 資訊 (直接使用 activeSession 物件，不需再查詢)
@@ -528,10 +592,16 @@ export class StreamStatusJob {
     // 快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
     // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
     // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
-    const current = await prisma.channel.findUnique({
-      where: { id: channel.id },
-      select: { isLive: true, currentStreamStartedAt: true },
-    });
+    // YL：唯讀查詢加逾時，永不返回時只讓本頻道計 failure，
+    // 不卡住整輪 isRunning（被放棄的讀取之後不會寫入）。
+    const current = await withTimeout(
+      prisma.channel.findUnique({
+        where: { id: channel.id },
+        select: { isLive: true, currentStreamStartedAt: true },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "channel recheck timed out"
+    );
     if (this.hasRestartedSinceSnapshot(channel, current)) {
       const restartedAt = current?.currentStreamStartedAt ?? null;
       if (
@@ -542,19 +612,21 @@ export class StreamStatusJob {
           startedAt: restartedAt,
         })
       ) {
-        await this.endStreamSession(activeSession, restartedAt, channel);
-        result.endedSessions++;
+        if (await this.endStreamSession(activeSession, restartedAt, channel)) {
+          result.endedSessions++;
+        }
       }
       result.online++;
       return;
     }
     // 已下播：結束 session (直接使用 activeSession 物件)
+    let ended = false;
     if (STREAM_STATUS_WRITES_SESSION) {
-      await this.endStreamSession(activeSession, undefined, channel);
+      ended = await this.endStreamSession(activeSession, undefined, channel);
     }
     // 釋放 listener slot
     await chatListenerManager.stopListening(channel.channelName);
-    if (STREAM_STATUS_WRITES_SESSION) {
+    if (ended) {
       result.endedSessions++;
     }
     result.offline++;
@@ -594,21 +666,26 @@ export class StreamStatusJob {
    * 獲取所有需要監控的頻道
    */
   private async getActiveChannels(): Promise<MonitoredChannel[]> {
-    const channels = (await prisma.channel.findMany({
-      where: { isMonitored: true },
-      select: {
-        id: true,
-        streamerId: true,
-        twitchChannelId: true,
-        channelName: true,
-        isLive: true,
-        lastLiveCheckAt: true,
-        currentViewerCount: true,
-        currentTitle: true,
-        currentGameName: true,
-        currentStreamStartedAt: true,
-      },
-    })) as MonitoredChannel[];
+    // YL：唯讀查詢加逾時（見 JOB_STUCK_MS 註解）
+    const channels = (await withTimeout(
+      prisma.channel.findMany({
+        where: { isMonitored: true },
+        select: {
+          id: true,
+          streamerId: true,
+          twitchChannelId: true,
+          channelName: true,
+          isLive: true,
+          lastLiveCheckAt: true,
+          currentViewerCount: true,
+          currentTitle: true,
+          currentGameName: true,
+          currentStreamStartedAt: true,
+        },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "getActiveChannels timed out"
+    )) as MonitoredChannel[];
 
     if (process.env.NODE_ENV !== "production") {
       logger.debug("JOB", `頻道統計：目前監控中 ${channels.length} 個頻道`);
@@ -761,22 +838,26 @@ export class StreamStatusJob {
     const sessions: ActiveStreamSession[] = [];
     for (let i = 0; i < channelIds.length; i += ACTIVE_SESSION_QUERY_CHUNK) {
       const chunk = channelIds.slice(i, i + ACTIVE_SESSION_QUERY_CHUNK);
-      const activeSessions = (await prisma.streamSession.findMany({
-        where: {
-          endedAt: null,
-          channelId: { in: chunk },
-        },
-        select: {
-          id: true,
-          channelId: true,
-          twitchStreamId: true,
-          startedAt: true,
-          avgViewers: true,
-          peakViewers: true,
-          title: true,
-          category: true,
-        },
-      })) as ActiveStreamSession[];
+      const activeSessions = (await withTimeout(
+        prisma.streamSession.findMany({
+          where: {
+            endedAt: null,
+            channelId: { in: chunk },
+          },
+          select: {
+            id: true,
+            channelId: true,
+            twitchStreamId: true,
+            startedAt: true,
+            avgViewers: true,
+            peakViewers: true,
+            title: true,
+            category: true,
+          },
+        }),
+        API_TIMEOUT_MS.LONG,
+        "fetchActiveSessions timed out"
+      )) as ActiveStreamSession[];
       sessions.push(...activeSessions);
     }
 
@@ -795,8 +876,8 @@ export class StreamStatusJob {
       viewerCount: number;
       startedAt: Date;
     }
-  ): Promise<void> {
-    let isGenuinelyNew = false;
+  ): Promise<CreateSessionOutcome> {
+    let outcome: CreateSessionOutcome = "created";
     let abortedUnmonitored = false;
     await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_CREATE, async () => {
       // 建立/重開 session 前先在交易內條件寫入 channel 列
@@ -825,7 +906,7 @@ export class StreamStatusJob {
             ],
           },
           orderBy: { createdAt: "asc" },
-          select: { id: true, twitchStreamId: true, peakViewers: true },
+          select: { id: true, twitchStreamId: true, peakViewers: true, endedAt: true },
         });
         // 以 startedAt 找到的既有 session 若兩邊都是真實 id
         // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
@@ -836,7 +917,13 @@ export class StreamStatusJob {
           /^\d+$/.test(stream.id) &&
           existingId !== stream.id;
         const reusableExisting = incompatibleExisting ? null : existing;
-        isGenuinelyNew = !reusableExisting;
+        // YL：endedAt 有值才是重開；仍開著的是沿用（如 shared 模式
+        // EventSub 已先建場），不可誤報重開/新場次。
+        outcome = !reusableExisting
+          ? "created"
+          : reusableExisting.endedAt
+            ? "reopened"
+            : "alreadyOpen";
 
         const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id
         const session = reusableExisting
@@ -877,17 +964,17 @@ export class StreamStatusJob {
 
     if (abortedUnmonitored) {
       logger.debug("JOB", `頻道已停用，略過 session 建立：${channel.channelName}`);
-    } else {
-      await this.invalidateSessionCaches(channel.id, channel.streamerId);
-      if (isGenuinelyNew) {
-        logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
-      } else {
-        logger.info(
-          "JOB",
-          `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`
-        );
-      }
+      return "aborted";
     }
+    await this.invalidateSessionCaches(channel.id, channel.streamerId);
+    if (outcome === "created") {
+      logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
+    } else if (outcome === "reopened") {
+      logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);
+    } else {
+      logger.debug("JOB", `沿用已開啟 session：${channel.channelName} - ${stream.title}`);
+    }
+    return outcome;
   }
 
   /**
@@ -972,11 +1059,12 @@ export class StreamStatusJob {
     }
   }
 
+  /** 回傳本次是否真的結束（已被其他路徑結束時 false，YL 計數用）。 */
   private async endStreamSession(
     activeSession: { id: string; startedAt: Date },
     endedAtOverride?: Date,
     channel?: { id: string; streamerId?: string | null }
-  ): Promise<void> {
+  ): Promise<boolean> {
     // 結束語意（上限/真平均/條件寫入）集中 stream-session.service（WL）；
     // 重開台切分以新場次 startedAt 結束舊 session 由 endedAtOverride 傳入。
     // 閘門不可重入，由呼叫端（此處）持有。
@@ -993,6 +1081,7 @@ export class StreamStatusJob {
     if (channel) {
       await this.invalidateSessionCaches(channel.id, channel.streamerId);
     }
+    return result.ended;
   }
 }
 
