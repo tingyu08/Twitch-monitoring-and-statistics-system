@@ -1,10 +1,10 @@
 import { prisma } from "../db/prisma";
 import { cacheManager } from "../utils/cache-manager";
 import { CacheTags } from "../constants";
+import { readEnv } from "../config/env-schema";
 
-const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = Number(
-  process.env.VIEWER_AUTH_SNAPSHOT_TTL_SECONDS || 60 // MN：多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
-);
+// MN：多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
+const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = readEnv("VIEWER_AUTH_SNAPSHOT_TTL_SECONDS");
 
 export interface ViewerAuthSnapshot {
   id: string;

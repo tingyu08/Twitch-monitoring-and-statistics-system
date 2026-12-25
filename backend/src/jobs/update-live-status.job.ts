@@ -6,6 +6,7 @@ import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { cacheManager } from "../utils/cache-manager";
 import { memoryMonitor } from "../utils/memory-monitor";
+import { readEnv } from "../config/env-schema";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import {
@@ -55,9 +56,7 @@ const CHANNEL_UPDATE_MIN_INTERVAL_MS = Number(process.env.CHANNEL_UPDATE_MIN_INT
 // - 剛開台（currentStreamStartedAt 距今未滿此窗口）時 Helix 說下播 → 視為 Helix 尚未收錄，先不下播；
 // - EventSub 剛下播（窗口內）時 Helix 仍回傳同一場（startedAt 不晚於下播時間）→ 視為過時資料，不開台。
 // stream.online/offline 防抖記錄改放 utils/stream-transition-tracker，與 EventSub 推播共用。
-const STREAM_TRANSITION_GRACE_MS = Number(
-  process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000 // 預設 3 分鐘
-);
+const STREAM_TRANSITION_GRACE_MS = readEnv("STREAM_TRANSITION_GRACE_MS"); // 預設 3 分鐘
 let slowPollIndex = 0;
 const channelUpdateLastEmittedAt = new Map<string, number>();
 // 重啟後第一輪掃描跳過 stream.online 通知，避免 server 重啟對所有已在播頻道發送 toast

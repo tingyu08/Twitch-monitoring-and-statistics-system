@@ -15,6 +15,7 @@ import { runWithWriteGuard } from "../utils/job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { computeFinalAvgViewers, finalAvgViewersData } from "../services/stream-session-avg";
 import { getSessionWriteAuthority } from "../config/session-write-authority";
+import { readEnv } from "../config/env-schema";
 import { WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import {
@@ -44,7 +45,7 @@ const JOB_TIMEOUT_MS = 4 * 60 * 1000; // 4 分鐘
 const METRIC_SAMPLE_MINUTES = Number(process.env.STREAM_METRIC_SAMPLE_MINUTES || 10);
 const SESSION_WRITE_AUTHORITY = getSessionWriteAuthority();
 const STREAM_STATUS_WRITES_SESSION = SESSION_WRITE_AUTHORITY !== "eventsub";
-const STREAM_TRANSITION_GRACE_MS = Number(process.env.STREAM_TRANSITION_GRACE_MS || 3 * 60 * 1000); // 同 update-live-status
+const STREAM_TRANSITION_GRACE_MS = readEnv("STREAM_TRANSITION_GRACE_MS"); // 同 update-live-status
 const RECENT_CHANNEL_STATUS_MAX_AGE_MS = Number(
   process.env.STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS || 2 * 60 * 1000
 );

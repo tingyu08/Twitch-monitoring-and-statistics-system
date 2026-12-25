@@ -12,25 +12,14 @@
  */
 
 import v8 from "v8";
+import { readEnv } from "../config/env-schema";
 
 import { cacheManager } from "./cache-manager";
 import { logger } from "./logger";
 import { MEMORY_THRESHOLDS } from "./memory-thresholds";
 
-const DEFAULT_HEAP_WARNING_RATIO = 0.8;
-const DEFAULT_HEAP_CRITICAL_RATIO = 0.9;
-const DEFAULT_CRITICAL_CONFIRM_CHECKS = 2;
-const DEFAULT_CRITICAL_COOLDOWN_MS = 5 * 60 * 1000;
-
-function readPositiveNumberEnv(name: string, fallback: number): number {
-  const parsed = Number(process.env[name]);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function readRatioEnv(name: string, fallback: number): number {
-  const parsed = Number(process.env[name]);
-  return Number.isFinite(parsed) && parsed > 0 && parsed < 1 ? parsed : fallback;
-}
+// WA（ARC-5）：比例/確認次數/冷卻為寬鬆欄位（非法退預設），
+// 預設值集中宣告於 config/env-schema.ts。
 
 /**
  * 解析 heapUsed 門檻。
@@ -41,16 +30,14 @@ function readRatioEnv(name: string, fallback: number): number {
 export function resolveHeapThresholdsMB(
   heapLimitMB: number = v8.getHeapStatistics().heap_size_limit / 1024 / 1024
 ): { warningMB: number; criticalMB: number } {
-  const warningMB = process.env.MEMORY_WARNING_MB
-    ? MEMORY_THRESHOLDS.WARNING_MB
-    : Math.round(
-        heapLimitMB * readRatioEnv("MEMORY_HEAP_WARNING_RATIO", DEFAULT_HEAP_WARNING_RATIO)
-      );
-  const criticalMB = process.env.MEMORY_CRITICAL_MB
-    ? MEMORY_THRESHOLDS.CRITICAL_MB
-    : Math.round(
-        heapLimitMB * readRatioEnv("MEMORY_HEAP_CRITICAL_RATIO", DEFAULT_HEAP_CRITICAL_RATIO)
-      );
+  const warningMB =
+    readEnv("MEMORY_WARNING_MB") !== undefined
+      ? MEMORY_THRESHOLDS.WARNING_MB
+      : Math.round(heapLimitMB * readEnv("MEMORY_HEAP_WARNING_RATIO"));
+  const criticalMB =
+    readEnv("MEMORY_CRITICAL_MB") !== undefined
+      ? MEMORY_THRESHOLDS.CRITICAL_MB
+      : Math.round(heapLimitMB * readEnv("MEMORY_HEAP_CRITICAL_RATIO"));
   return { warningMB, criticalMB };
 }
 
@@ -91,11 +78,11 @@ export class MemoryMonitor {
     this.criticalThresholdMB = criticalThresholdMB;
     this.criticalConfirmChecks = Math.max(
       1,
-      Math.floor(options.criticalConfirmChecks ?? DEFAULT_CRITICAL_CONFIRM_CHECKS)
+      Math.floor(options.criticalConfirmChecks ?? 2) // 預設與 env-schema 一致
     );
     this.criticalCooldownMs = Math.max(
       0,
-      options.criticalCooldownMs ?? DEFAULT_CRITICAL_COOLDOWN_MS
+      options.criticalCooldownMs ?? 5 * 60 * 1000 // 預設與 env-schema 一致
     );
   }
 
@@ -269,14 +256,8 @@ export const memoryMonitor = new MemoryMonitor(
   singletonThresholds.warningMB,
   singletonThresholds.criticalMB,
   {
-    criticalConfirmChecks: readPositiveNumberEnv(
-      "MEMORY_CRITICAL_CONFIRM_CHECKS",
-      DEFAULT_CRITICAL_CONFIRM_CHECKS
-    ),
-    criticalCooldownMs: readPositiveNumberEnv(
-      "MEMORY_CRITICAL_COOLDOWN_MS",
-      DEFAULT_CRITICAL_COOLDOWN_MS
-    ),
+    criticalConfirmChecks: readEnv("MEMORY_CRITICAL_CONFIRM_CHECKS"),
+    criticalCooldownMs: readEnv("MEMORY_CRITICAL_COOLDOWN_MS"),
   }
 );
 

@@ -8,6 +8,7 @@
  */
 
 import { logger, twurpleLoggerOptions } from "../utils/logger";
+import { readEnv } from "../config/env-schema";
 import { hashLogId } from "../utils/log-hash";
 import { TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -558,7 +559,7 @@ export class TwurpleChatService {
     const channelName = this.ownChannelName;
     if (!channelName || !this.isConnected) return;
     if (this.channels.has(channelName.toLowerCase().replace(/^#/, ""))) return;
-    const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
+    const distributed = readEnv("ENABLE_DISTRIBUTED_MODE");
     const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
     if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
       logger.info("Twurple Chat", "自己頻道取鎖失敗（其他實例持有或協調器未就緒），略過自動加入");
@@ -743,7 +744,7 @@ export class TwurpleChatService {
         if (!this.channels.has(channelName)) continue;
         // 斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
         // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
-        const distributed = process.env.ENABLE_DISTRIBUTED_MODE === "true";
+        const distributed = readEnv("ENABLE_DISTRIBUTED_MODE");
         const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
         if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
           if (generation !== this.connectionGeneration) return; // MQ
@@ -761,7 +762,7 @@ export class TwurpleChatService {
           // join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
           // 重新取不到就離開，避免無鎖監聽
           if (
-            process.env.ENABLE_DISTRIBUTED_MODE === "true" &&
+            readEnv("ENABLE_DISTRIBUTED_MODE") &&
             this.channels.has(channelName) &&
             !distributedCoordinator.isHeld(channelName) &&
             !(await distributedCoordinator.tryAcquireChannel(channelName))
@@ -793,7 +794,7 @@ export class TwurpleChatService {
           // 加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
           // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
           this.channels.delete(channelName);
-          if (process.env.ENABLE_DISTRIBUTED_MODE === "true") {
+          if (readEnv("ENABLE_DISTRIBUTED_MODE")) {
             await distributedCoordinator.releaseChannel(channelName);
           }
         }

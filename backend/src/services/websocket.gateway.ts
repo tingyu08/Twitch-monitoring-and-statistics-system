@@ -5,6 +5,7 @@ import { ipKeyGenerator } from "express-rate-limit";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type Redis from "ioredis";
 import { env } from "../config/env";
+import { readEnv } from "../config/env-schema";
 import { logger } from "../utils/logger";
 import { createThrottledWarn } from "../utils/throttled-warn";
 import { getRedisClient } from "../utils/redis-client";
@@ -119,10 +120,8 @@ export class WebSocketGateway {
     { channelId?: string; twitchChannelId?: string; [key: string]: unknown }
   > = new Map();
   private channelUpdateFlushTimer: NodeJS.Timeout | null = null;
-  private readonly CHANNEL_UPDATE_DEBOUNCE_MS = Number(
-    process.env.CHANNEL_UPDATE_DEBOUNCE_MS || 800
-  );
-  private readonly MAX_PENDING_UPDATES = Number(process.env.MAX_PENDING_CHANNEL_UPDATES || 5000);
+  private readonly CHANNEL_UPDATE_DEBOUNCE_MS = readEnv("CHANNEL_UPDATE_DEBOUNCE_MS");
+  private readonly MAX_PENDING_UPDATES = readEnv("MAX_PENDING_CHANNEL_UPDATES");
   // 改用 env 正規化 origin；原本直接讀 FRONTEND_URL，帶尾斜線時
   // socket.io polling 的 CORS 比對失敗。
   private readonly CORS_ORIGIN = env.frontendOrigin;

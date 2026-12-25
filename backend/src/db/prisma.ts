@@ -3,6 +3,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { setupSlowQueryLogger } from "./slow-query-logger";
 import { resolvePoolConfig } from "./pool-config";
 import { logger } from "../utils/logger";
+import { readEnv, validateEnv } from "../config/env-schema";
+
+// WA（ARC-5）：deploy 換版前的一次性檢查容器只 require 本模組，
+// 在此驗證已宣告變數，壞值在換版前就擋下、舊容器不動。
+// 警告由 env.ts 啟動時統一印出，這裡不重複。
+validateEnv();
 
 // 使用單例模式確保只有一個 Prisma Client 實例
 declare global {
@@ -54,7 +60,7 @@ const prismaOptions: ConstructorParameters<typeof PrismaClient>[0] = {
 
 const basePrisma = global.prisma || new PrismaClient(prismaOptions);
 
-const SLOW_QUERY_THRESHOLD_MS = Number(process.env.SLOW_QUERY_THRESHOLD_MS || 1000);
+const SLOW_QUERY_THRESHOLD_MS = readEnv("SLOW_QUERY_THRESHOLD_MS");
 export const prisma = setupSlowQueryLogger(basePrisma, SLOW_QUERY_THRESHOLD_MS);
 
 if (process.env.NODE_ENV !== "production") {
@@ -181,8 +187,8 @@ function startConnectionKeepAlive(): void {
     return;
   }
 
-  const keepAliveMinutes = Number(process.env.PRISMA_KEEP_ALIVE_MINUTES || 5);
-  const keepAliveTimeoutMs = Number(process.env.PRISMA_KEEP_ALIVE_TIMEOUT_MS || 15000);
+  const keepAliveMinutes = readEnv("PRISMA_KEEP_ALIVE_MINUTES");
+  const keepAliveTimeoutMs = readEnv("PRISMA_KEEP_ALIVE_TIMEOUT_MS");
   const intervalMs = Math.max(1, keepAliveMinutes) * 60 * 1000;
 
   const timer = setInterval(async () => {

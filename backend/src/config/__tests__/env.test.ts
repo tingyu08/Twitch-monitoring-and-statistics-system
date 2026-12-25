@@ -526,3 +526,30 @@ describe("env - production environment (NODE_ENV=production)", () => {
     jest.restoreAllMocks();
   });
 });
+
+// WA（ARC-5）：env.ts 載入時驗證 env-schema 宣告的變數。
+describe("env - env-schema validation at load (WA)", () => {
+  it("throws at startup when a strict var is invalid", () => {
+    expect(() =>
+      loadEnvModule({
+        NODE_ENV: "test",
+        APP_JWT_SECRET: "any",
+        VIEWER_TOKEN_ENCRYPTION_KEY: "any",
+        PORT: "not-a-port",
+      })
+    ).toThrow("PORT");
+  });
+
+  it("warns but loads when a lenient var is invalid", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const { env } = loadEnvModule({
+      NODE_ENV: "test",
+      APP_JWT_SECRET: "any",
+      VIEWER_TOKEN_ENCRYPTION_KEY: "any",
+      JOB_WRITE_GAP_MS: "abc",
+    });
+    expect(env.port).toBe(4000);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("JOB_WRITE_GAP_MS"));
+    warnSpy.mockRestore();
+  });
+});

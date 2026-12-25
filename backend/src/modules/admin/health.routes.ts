@@ -17,6 +17,7 @@ import { noCache } from "../../middlewares/cache-control.middleware";
 import { getPendingMigrations } from "../../utils/migration-guard";
 import { getJobStatusSnapshot } from "../../utils/job-status";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
+import { readEnv } from "../../config/env-schema";
 
 const healthRoutes = Router();
 
@@ -330,7 +331,7 @@ healthRoutes.get(
     const acquiredChannels = distributedCoordinator.getAcquiredChannels();
 
     res.json({
-      enabled: process.env.ENABLE_DISTRIBUTED_MODE === "true",
+      enabled: readEnv("ENABLE_DISTRIBUTED_MODE"),
       currentInstance: {
         id: currentInstanceId,
         acquiredChannels: acquiredChannels.length,

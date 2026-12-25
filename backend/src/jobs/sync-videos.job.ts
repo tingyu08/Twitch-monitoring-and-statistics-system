@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
+import { readEnv } from "../config/env-schema";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
@@ -29,7 +30,9 @@ const JOB_TIMEOUT_MS = 90 * 60 * 1000;
  * 比例的 warning 門檻（預設 80%）；固定 MB 門檻在 heap 上限不同時會失準。
  */
 export function resolveSyncVideosMaxMemoryMB(): number {
-  return process.env.MEMORY_MAX_MB ? MEMORY_THRESHOLDS.MAX_MB : resolveHeapThresholdsMB().warningMB;
+  return readEnv("MEMORY_MAX_MB") !== undefined
+    ? MEMORY_THRESHOLDS.MAX_MB
+    : resolveHeapThresholdsMB().warningMB;
 }
 const MAX_MEMORY_MB = resolveSyncVideosMaxMemoryMB();
 const ENTITY_QUERY_BATCH_SIZE = 200;

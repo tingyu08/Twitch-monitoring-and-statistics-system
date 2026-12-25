@@ -16,30 +16,22 @@ import { logger } from "../utils/logger";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
+import { readEnv } from "../config/env-schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function readPositiveIntEnv(name: string, fallback: number): number {
-  const parsed = Number(process.env[name]);
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    return fallback;
-  }
-  return Math.floor(parsed);
-}
+// WA（ARC-5）：以下三個為寬鬆欄位（非法退預設、啟動時警告），
+// 預設值集中宣告於 config/env-schema.ts。
 
 // 每日凌晨 3 點執行
 const DATA_RETENTION_CRON = process.env.DATA_RETENTION_CRON_EXPRESSION || "0 3 * * *";
-const DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE = readPositiveIntEnv(
-  "DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE",
-  3000
+const DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE = readEnv(
+  "DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE"
 );
 // stream_metrics 保留 10 分鐘原始採樣的天數，更舊的合併為每場每小時一筆
-const STREAM_METRIC_RAW_RETENTION_DAYS = readPositiveIntEnv("STREAM_METRIC_RAW_RETENTION_DAYS", 30);
+const STREAM_METRIC_RAW_RETENTION_DAYS = readEnv("STREAM_METRIC_RAW_RETENTION_DAYS");
 // 每批合併的「場次 × 小時」區段數
-const STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE = readPositiveIntEnv(
-  "STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE",
-  2000
-);
+const STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE = readEnv("STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE");
 // 第 6 輪審查 BT：降採樣水印（ISO 字串，整點）；此時間之前的 stream_metrics 都已合併完
 export const STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY = "stream_metrics_downsampled_before";
 const HOUR_MS = 60 * 60 * 1000;

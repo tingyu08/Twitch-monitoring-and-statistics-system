@@ -12,13 +12,14 @@ import * as path from "path";
 import { once } from "events";
 import archiver from "archiver";
 import { hashLogId } from "../utils/log-hash";
+import { readEnv } from "../config/env-schema";
 import { logger } from "../utils/logger";
 import { ExportJobStatus, PrivacyAuditAction } from "../types/db-values";
 
 // 匯出檔案存放目錄
 const EXPORT_DIR = process.env.EXPORT_STORAGE_PATH || "./exports";
 // 匯出檔案有效期（小時）
-const EXPORT_EXPIRY_HOURS = parseInt(process.env.EXPORT_EXPIRY_HOURS || "24");
+const EXPORT_EXPIRY_HOURS = readEnv("EXPORT_EXPIRY_HOURS");
 // processing 卡住多久才算逾時可回收。正常匯出幾分鐘
 // 就完成，2 小時很安全；memory-adapter 模式下重啟後沒有 worker 會再碰
 // 舊 job，靠這個在建立新匯出時釋放位置。

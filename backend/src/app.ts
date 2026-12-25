@@ -1,3 +1,7 @@
+// WA（ARC-5）：env 必須最先載入，dotenv 與變數驗證才會在其他模組
+// 於 import 時讀取環境變數之前完成。
+import { env } from "./config/env";
+import { readEnv } from "./config/env-schema";
 import { STATUS_CODES } from "http";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
@@ -23,7 +27,6 @@ import {
   shouldSkipAuthRateLimit,
 } from "./utils/rate-limit-store";
 import { getApiRateLimitKey } from "./modules/auth/auth-rate-limit";
-import { env } from "./config/env";
 import { logger } from "./utils/logger";
 import { AppError } from "./utils/errors";
 import { sendError } from "./utils/error-response";
@@ -187,7 +190,7 @@ class App {
 
     // 條件啟用的監控 API
     // 只有在設定 ENABLE_MONITORING=true 時才開放。
-    if (process.env.ENABLE_MONITORING === "true") {
+    if (readEnv("ENABLE_MONITORING")) {
       this.express.use(
         "/api/monitoring",
         requireAuth(["streamer"]),

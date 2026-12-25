@@ -14,6 +14,7 @@ import { Router, Request, Response } from "express";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 import { noCache } from "../middlewares/cache-control.middleware";
 import { requireAdmin, requireAuth } from "../modules/auth/auth.middleware";
+import { readEnv } from "../config/env-schema";
 
 const router = Router();
 
@@ -34,7 +35,7 @@ router.get(
     const status = twurpleEventSubService.getStatus();
     res.json({
       ...status,
-      enabled: process.env.EVENTSUB_ENABLED === "true",
+      enabled: readEnv("EVENTSUB_ENABLED"),
       callbackUrl: process.env.EVENTSUB_CALLBACK_URL,
     });
   }

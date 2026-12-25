@@ -1,3 +1,5 @@
+import { readEnv } from "./env-schema";
+
 /**
  * Revenue Service 配置檔
  *
@@ -24,7 +26,7 @@ export const BITS_TO_USD_RATE = 0.01 as const;
  * 同步超時設定（毫秒）
  * 預設 25 秒，須短於反向代理的請求逾時，逾時先回應而非被代理切斷
  */
-export const SYNC_TIMEOUT_MS = parseInt(process.env.REVENUE_SYNC_TIMEOUT || "25000");
+export const SYNC_TIMEOUT_MS = readEnv("REVENUE_SYNC_TIMEOUT");
 
 /**
  * 訂閱同步限制

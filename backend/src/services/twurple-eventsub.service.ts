@@ -50,6 +50,7 @@ import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-av
 import { prisma } from "../db/prisma";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { hashLogId } from "../utils/log-hash";
+import { readEnv } from "../config/env-schema";
 import {
   markEventSubStreamOffline,
   markStreamOnlineTransition,
@@ -379,7 +380,7 @@ class TwurpleEventSubService {
       if (!this.reconcileTimer) {
         this.reconcileTimer = setInterval(
           () => void this.reconcileSubscriptions(),
-          Number(process.env.EVENTSUB_RECONCILE_INTERVAL_MS || 30 * 60 * 1000)
+          readEnv("EVENTSUB_RECONCILE_INTERVAL_MS")
         );
         this.reconcileTimer.unref?.();
       }

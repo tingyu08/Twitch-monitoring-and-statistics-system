@@ -2,6 +2,7 @@ import Redis, { type RedisOptions } from "ioredis";
 import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
 import { createThrottledWarn } from "./throttled-warn";
+import { readEnv } from "../config/env-schema";
 
 // G1：WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
 
@@ -176,15 +177,15 @@ async function adoptRedisGeneration(client: Redis, force = false): Promise<void>
   }
 }
 
-const REDIS_FAILURE_THRESHOLD = Number(process.env.REDIS_FAILURE_THRESHOLD || 5);
-const REDIS_CIRCUIT_BREAKER_MS = Number(process.env.REDIS_CIRCUIT_BREAKER_MS || 30000);
+const REDIS_FAILURE_THRESHOLD = readEnv("REDIS_FAILURE_THRESHOLD");
+const REDIS_CIRCUIT_BREAKER_MS = readEnv("REDIS_CIRCUIT_BREAKER_MS");
 
 function getRedisUrl(): string | null {
   // 支援多種環境變數名稱（REDIS_URI / REDIS_CONNECTION_STRING 亦可）
   const url = (
-    process.env.REDIS_URL ||
-    process.env.REDIS_URI ||
-    process.env.REDIS_CONNECTION_STRING
+    readEnv("REDIS_URL") ||
+    readEnv("REDIS_URI") ||
+    readEnv("REDIS_CONNECTION_STRING")
   )?.trim();
   return url && url.length > 0 ? url : null;
 }

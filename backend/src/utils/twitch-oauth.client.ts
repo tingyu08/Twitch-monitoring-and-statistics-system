@@ -1,15 +1,16 @@
 import axios from "axios";
 import { env } from "../config/env";
+import { readEnv } from "../config/env-schema";
 import { TimeoutError } from "./timeout.utils";
 import { RefreshTokenInvalidError } from "./errors";
 
-const OAUTH_REQUEST_TIMEOUT_MS = Number(process.env.TWITCH_OAUTH_TIMEOUT_MS || 20000);
+const OAUTH_REQUEST_TIMEOUT_MS = readEnv("TWITCH_OAUTH_TIMEOUT_MS");
 const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(
   1000,
-  Number(process.env.TWITCH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS || OAUTH_REQUEST_TIMEOUT_MS)
+  readEnv("TWITCH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS") ?? OAUTH_REQUEST_TIMEOUT_MS
 );
-const OAUTH_MAX_ATTEMPTS = Math.max(Number(process.env.TWITCH_OAUTH_MAX_ATTEMPTS || 3), 1);
-const OAUTH_RETRY_BASE_DELAY_MS = Number(process.env.TWITCH_OAUTH_RETRY_BASE_DELAY_MS || 400);
+const OAUTH_MAX_ATTEMPTS = Math.max(readEnv("TWITCH_OAUTH_MAX_ATTEMPTS"), 1);
+const OAUTH_RETRY_BASE_DELAY_MS = readEnv("TWITCH_OAUTH_RETRY_BASE_DELAY_MS");
 
 function isRetryableOAuthError(error: unknown): boolean {
   if (!axios.isAxiosError(error)) {

@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { recordQueryDuration } from "./query-metrics";
+import { readEnv } from "../config/env-schema";
 
 type SlowQueryLogState = {
   lastLoggedAt: number;
@@ -18,25 +19,18 @@ type SlowQueryAggregate = {
   lastDuration: number;
 };
 
-const SLOW_QUERY_LOG_THROTTLE_MS = Number(process.env.SLOW_QUERY_LOG_THROTTLE_MS || 120000);
-const SLOW_QUERY_LOG_STATE_TTL_MS = Number(
-  process.env.SLOW_QUERY_LOG_STATE_TTL_MS ||
-    Math.max(10 * 60 * 1000, SLOW_QUERY_LOG_THROTTLE_MS * 10)
-);
-const SLOW_QUERY_TOP_N = Math.max(0, Number(process.env.SLOW_QUERY_TOP_N || 0));
-const SLOW_QUERY_TOP_N_WINDOW_MS = Number(
-  process.env.SLOW_QUERY_TOP_N_WINDOW_MS || SLOW_QUERY_LOG_THROTTLE_MS
-);
-const SLOW_QUERY_LOG_STATE_MAX_ENTRIES = Math.max(
-  100,
-  Number(process.env.SLOW_QUERY_LOG_STATE_MAX_ENTRIES || 5000)
-);
-const SLOW_QUERY_AGGREGATE_MAX_ENTRIES = Math.max(
-  100,
-  Number(process.env.SLOW_QUERY_AGGREGATE_MAX_ENTRIES || 5000)
-);
+const SLOW_QUERY_LOG_THROTTLE_MS = readEnv("SLOW_QUERY_LOG_THROTTLE_MS");
+// 衍生預設：未設時由 throttle 推導（WA 前行為不變）。
+const SLOW_QUERY_LOG_STATE_TTL_MS =
+  readEnv("SLOW_QUERY_LOG_STATE_TTL_MS") ??
+  Math.max(10 * 60 * 1000, SLOW_QUERY_LOG_THROTTLE_MS * 10);
+const SLOW_QUERY_TOP_N = Math.max(0, readEnv("SLOW_QUERY_TOP_N"));
+const SLOW_QUERY_TOP_N_WINDOW_MS =
+  readEnv("SLOW_QUERY_TOP_N_WINDOW_MS") ?? SLOW_QUERY_LOG_THROTTLE_MS;
+const SLOW_QUERY_LOG_STATE_MAX_ENTRIES = Math.max(100, readEnv("SLOW_QUERY_LOG_STATE_MAX_ENTRIES"));
+const SLOW_QUERY_AGGREGATE_MAX_ENTRIES = Math.max(100, readEnv("SLOW_QUERY_AGGREGATE_MAX_ENTRIES"));
 const SLOW_QUERY_LOG_IGNORE_KEYS = new Set(
-  (process.env.SLOW_QUERY_LOG_IGNORE || "")
+  (readEnv("SLOW_QUERY_LOG_IGNORE") || "")
     .split(",")
     .map((value) => value.trim())
     .filter((value) => value.length > 0)

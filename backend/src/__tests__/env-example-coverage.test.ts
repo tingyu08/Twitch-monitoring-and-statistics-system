@@ -38,6 +38,9 @@ function envVarsReadBy(files: string[]): Set<string> {
     for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) vars.add(m[1]);
     // config/env.ts 的 getRequiredEnv("KEY") 與 pool-config 的 env.KEY 參數讀法
     for (const m of src.matchAll(/getRequiredEnv\("([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
+    // WA（ARC-5）：集中宣告於 config/env-schema.ts 的變數以 readEnv("KEY") 讀取。
+    // 掃呼叫端而非 schema 宣告，「有宣告、沒人讀」的變數仍會被判過期。
+    for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
     for (const m of src.matchAll(/\benv\.([A-Z_][A-Z0-9_]{2,})\b/g)) vars.add(m[1]);
   }
   return vars;
@@ -77,5 +80,64 @@ describe("env example coverage (DOC-5)", () => {
   it("extension build var is documented in extension/README.md", () => {
     const readme = fs.readFileSync(path.join(REPO_ROOT, "extension/README.md"), "utf8");
     expect(readme).toContain("VITE_API_BASE_URL");
+  });
+});
+
+// WA（ARC-5）防退化：已集中宣告的變數不得再被直接讀取，
+// schema 的每個 key 都要有人讀，動態 key 讀取只允許 env.ts 本身。
+describe("env schema migration guard (WA)", () => {
+  // 本批不能改的檔案，仍直接讀 PORT/EVENTSUB_ENABLED/ENABLE_DISTRIBUTED_MODE。
+  const DIRECT_READ_ALLOWLIST = new Set(["server.ts", path.join("jobs", "index.ts")]);
+
+  function backendSourceFiles(): string[] {
+    return collectSourceFiles(path.join(BACKEND_ROOT, "src")).filter(
+      (file) => path.basename(file) !== "setupTests.ts"
+    );
+  }
+
+  it("migrated keys are not read directly outside the allowlist", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ENV_SCHEMA_KEYS } =
+      require("../config/env-schema") as typeof import("../config/env-schema");
+    const violations: string[] = [];
+    for (const file of backendSourceFiles()) {
+      const rel = path.relative(path.join(BACKEND_ROOT, "src"), file);
+      if (DIRECT_READ_ALLOWLIST.has(rel) || rel === path.join("config", "env-schema.ts")) {
+        continue;
+      }
+      const src = fs.readFileSync(file, "utf8");
+      for (const key of ENV_SCHEMA_KEYS) {
+        if (new RegExp(`process\\.env\\.${key}\\b`).test(src)) {
+          violations.push(`${rel}: ${key}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("every schema key has a readEnv call site", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ENV_SCHEMA_KEYS } =
+      require("../config/env-schema") as typeof import("../config/env-schema");
+    const read = new Set<string>();
+    for (const file of backendSourceFiles()) {
+      if (path.basename(file) === "env-schema.ts") continue;
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) read.add(m[1]);
+    }
+    expect(ENV_SCHEMA_KEYS.filter((key: string) => !read.has(key))).toEqual([]);
+  });
+
+  it("dynamic process.env[name] reads only remain in config/env.ts", () => {
+    const violations: string[] = [];
+    for (const file of backendSourceFiles()) {
+      const rel = path.relative(path.join(BACKEND_ROOT, "src"), file);
+      if (rel === path.join("config", "env.ts")) continue;
+      const src = fs.readFileSync(file, "utf8");
+      if (/process\.env\[[^"']/.test(src)) {
+        violations.push(rel);
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

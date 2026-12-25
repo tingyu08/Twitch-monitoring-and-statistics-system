@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import path from "path";
+import { readEnv, validateEnv } from "./env-schema";
 const isProduction = process.env.NODE_ENV === "production";
 const isTest = process.env.NODE_ENV === "test";
 const backendEnvPath = path.resolve(__dirname, "..", "..", ".env");
@@ -8,6 +9,13 @@ const rootEnvPath = path.resolve(__dirname, "..", "..", "..", ".env");
 // 嘗試從 backend 目錄載入 .env；若不存在，再嘗試根目錄 .env
 dotenv.config({ path: backendEnvPath });
 dotenv.config({ path: rootEnvPath });
+
+// 第 6 輪審查 WA（ARC-5）：dotenv 載入後驗證已集中宣告的變數
+// （config/env-schema.ts）。嚴格欄位非法直接 throw 聚合訊息、
+// 寬鬆欄位非法退預設並警告，避免 NaN/打錯字悄悄改變行為。
+for (const warning of validateEnv()) {
+  console.warn(warning);
+}
 
 // 輔助函數：獲取必要的環境變數（生產環境強制，開發環境可選）
 function getRequiredEnv(key: string, defaultValue?: string): string {
@@ -53,7 +61,7 @@ const frontendOrigin = new URL(frontendUrl).origin;
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
-  port: Number(process.env.PORT || 4000), // RD：空字串視同未設
+  port: readEnv("PORT"), // WA：集中驗證（空字串視同未設、非法啟動即 throw）
   twitchClientId: getRequiredEnv("TWITCH_CLIENT_ID"),
   twitchClientSecret: getRequiredEnv("TWITCH_CLIENT_SECRET"),
   // 第 6 輪審查 BF：預設值修正為實際 callback 路徑。暫不改 production
@@ -147,6 +155,17 @@ const EVENTSUB_SECRET_PLACEHOLDER_PATTERN =
 
 // 空字串視同未設（middleware/server.ts 也視為未設定），避免 compose 留空變數就起不來。
 const eventsubSecret = process.env.EVENTSUB_SECRET;
+// WA：EVENTSUB_ENABLED=true 卻缺 secret/callback 時 server 只會印
+// 「未啟用」就跳過，容易誤以為已啟用；production 先警告（不擋啟動）。
+if (
+  isProduction &&
+  readEnv("EVENTSUB_ENABLED") &&
+  (!eventsubSecret || !process.env.EVENTSUB_CALLBACK_URL)
+) {
+  console.warn(
+    "[backend/env] EVENTSUB_ENABLED=true 但 EVENTSUB_SECRET 或 EVENTSUB_CALLBACK_URL 未設定，EventSub 將不會啟用。"
+  );
+}
 if (isProduction && eventsubSecret) {
   if (eventsubSecret.length < EVENTSUB_SECRET_MIN_LENGTH) {
     throw new Error(
