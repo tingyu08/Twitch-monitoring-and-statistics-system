@@ -433,7 +433,7 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
   });
 });
 
-describe("admin tokens 400/404 兩形狀符合 openapi schema（YV）", () => {
+describe("admin tokens 400 Error／404 Admin 形狀符合 openapi schema（YV/ZI）", () => {
   const originalAllowlist = process.env.ADMIN_TWITCH_USER_IDS;
   const adminCookie = `auth_token=${signAccessToken({
     streamerId: "streamer-1",
@@ -470,33 +470,24 @@ describe("admin tokens 400/404 兩形狀符合 openapi schema（YV）", () => {
       "/api/admin/tokens/{tokenId}/status",
       { status: "bogus" },
     ],
-  ] as const)(
-    "%s %s 驗證失敗回 400 Error 形狀（anyOf 第一分支）",
-    async (method, url, pathName, body) => {
-      let req = request(app)[method](url).set("Cookie", adminCookie);
-      if (body) req = req.send(body);
-      const res = await req;
-      expect(res.status).toBe(400);
-      expect(res.body.code).toBe("VALIDATION_ERROR");
-      expect(res.body).not.toHaveProperty("success");
-      expectResponseMatchesSchema(doc, method, pathName, 400, res.body);
-      // YV 辯論條件：anyOf 會放行 Admin 形狀，故另直接以 Error
-      // schema 驗真回應，保留驗證層形狀的偵測力。
-      expect(validateAgainstSchema(doc, { $ref: "#/components/schemas/Error" }, res.body)).toEqual(
-        []
-      );
-    }
-  );
+  ] as const)("%s %s 驗證失敗回 400 Error 形狀", async (method, url, pathName, body) => {
+    let req = request(app)[method](url).set("Cookie", adminCookie);
+    if (body) req = req.send(body);
+    const res = await req;
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expect(res.body).not.toHaveProperty("success");
+    expectResponseMatchesSchema(doc, method, pathName, 400, res.body);
+  });
 
-  it("變異自測：Admin 形狀對 Error schema 紅、對 400 anyOf 綠；刪 code 兩分支都紅", () => {
-    const adminShape = { success: false, error: "tokenId is required", code: "BAD_REQUEST" };
-    expect(
-      validateAgainstSchema(doc, { $ref: "#/components/schemas/Error" }, adminShape).length
-    ).toBeGreaterThan(0);
+  it("變異自測：400 schema 只認 Error 形狀，Admin 形狀與缺 code 都紅（ZI）", () => {
     const schema = responseSchema(doc, "post", "/api/admin/tokens/{tokenId}/validate", 400);
-    expect(validateAgainstSchema(doc, schema, adminShape)).toEqual([]);
-    const { code: _code, ...withoutCode } = adminShape;
+    const errorShape = { error: "Validation Error", code: "VALIDATION_ERROR" };
+    expect(validateAgainstSchema(doc, schema, errorShape)).toEqual([]);
+    const { code: _code, ...withoutCode } = errorShape;
     expect(validateAgainstSchema(doc, schema, withoutCode).length).toBeGreaterThan(0);
+    const adminShape = { success: false, error: "tokenId is required", code: "BAD_REQUEST" };
+    expect(validateAgainstSchema(doc, schema, adminShape).length).toBeGreaterThan(0);
   });
 
   it("POST tokens/{tokenId}/validate 不存在回 404 AdminErrorResponse", async () => {

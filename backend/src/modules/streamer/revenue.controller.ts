@@ -311,12 +311,21 @@ export class RevenueController {
       } else {
         // PDF 格式 - 使用 streaming 直接 pipe 到 response
         try {
-          // 先獲取數據
-          const [subscriptionStats, bitsStats, overview] = await Promise.all([
-            revenueService.getSubscriptionStats(streamerId, days),
-            revenueService.getBitsStats(streamerId, days),
-            revenueService.getRevenueOverview(streamerId),
-          ]);
+          // 先獲取數據。ZI：外加與其他收益查詢相同的 25 秒上限——
+          // service 內部每段查詢 20 秒、bits/overview 各串兩段，最久
+          // 約 40 秒才丟 QUERY_TIMEOUT，可能先被反向代理切斷（代理
+          // 實際逾時在 VPS、未確認，見 PROJECT-STATUS 待使用者事項；
+          // 25 秒沿用既有假設、不另定值）。逾時不取消底層查詢，
+          // 晚到結果仍寫快取，重試可命中（重試耗匯出額度）。
+          const [subscriptionStats, bitsStats, overview] = await withTimeout(
+            Promise.all([
+              revenueService.getSubscriptionStats(streamerId, days),
+              revenueService.getBitsStats(streamerId, days),
+              revenueService.getRevenueOverview(streamerId),
+            ]),
+            QUERY_TIMEOUT_MS,
+            "QUERY_TIMEOUT"
+          );
 
           // 使用 streaming PDF export
           return this.streamPdfExport(res, overview, subscriptionStats, bitsStats, days);

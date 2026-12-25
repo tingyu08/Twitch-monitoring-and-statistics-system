@@ -746,6 +746,49 @@ describe("RevenueController", () => {
       expect(pdfSpy).not.toHaveBeenCalled();
     });
 
+    // ZI：PDF 資料取得外層 25 秒上限（service 兩段串聯最久約 40 秒，
+    // 可能先被反向代理切斷）。24,999ms 不回應、25,000ms 回 504；
+    // 晚到 resolve/reject 不得二次回應或產 PDF。拿掉外層或改長
+    // QUERY_TIMEOUT_MS 本測試即紅（不等 jest 逾時）。
+    it.each(["resolve", "reject"] as const)(
+      "returns 504 at exactly 25s when pdf data query hangs (late %s ignored)",
+      async (late) => {
+        jest.useFakeTimers();
+        try {
+          let settleBits!: (v: never) => void;
+          const bitsDeferred = new Promise<never>((resolve, reject) => {
+            settleBits = late === "resolve" ? resolve : reject;
+          });
+          (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
+          (revenueService.getBitsStats as jest.Mock).mockReturnValue(bitsDeferred);
+          (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({});
+          const pdfSpy = jest.spyOn(revenueController as any, "streamPdfExport");
+          const req = makeReq({ query: { format: "pdf", days: "30" } });
+          const res = makeRes();
+
+          const p = revenueController.exportReport(req, res);
+          await jest.advanceTimersByTimeAsync(24_999);
+          expect(res.status).not.toHaveBeenCalled();
+          await jest.advanceTimersByTimeAsync(1);
+          expect(res.status).toHaveBeenCalledWith(504);
+          expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "QUERY_TIMEOUT" }));
+          await p;
+          expect(jest.getTimerCount()).toBe(0);
+
+          settleBits((late === "resolve" ? [] : new Error("late failure")) as never);
+          await Promise.resolve();
+          await Promise.resolve();
+          expect(res.json).toHaveBeenCalledTimes(1);
+          expect(pdfSpy).not.toHaveBeenCalled();
+        } finally {
+          jest.useRealTimers();
+          (revenueService.getSubscriptionStats as jest.Mock).mockReset();
+          (revenueService.getBitsStats as jest.Mock).mockReset();
+          (revenueService.getRevenueOverview as jest.Mock).mockReset();
+        }
+      }
+    );
+
     it("returns 500 with suggestion when pdf generation fails", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockRejectedValue(new Error("pdf failed"));
       const req = makeReq({ query: { format: "pdf", days: "30" } });

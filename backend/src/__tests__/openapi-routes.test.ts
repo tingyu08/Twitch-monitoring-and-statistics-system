@@ -188,9 +188,9 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
 // 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
 // YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
-// （133 個，含 YV 新增 BadGateway 502），形狀非 Error 的 8 處 inline
-// 特殊（雙向鎖 schema；token 管理 400 兩形狀 anyOf、404 僅
-// AdminErrorResponse）。稽核邏輯在 test-helpers/openapi-error-audit.ts
+// （177 個，含 YV 新增 BadGateway 502），形狀非 Error 的 6 處 inline
+// 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，400 已
+// 於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest）。稽核邏輯在 test-helpers/openapi-error-audit.ts
 // （純函式，下方合成文件變異測試鎖其本身不假綠）；本檔另鎖真文件
 // 數量下限與 YE+YV 非 401 清單不被刪。
 const INLINE_EXCEPTIONS = {
@@ -210,22 +210,10 @@ const INLINE_EXCEPTIONS = {
   "get /api/streamer/revenue/export 400": {
     $ref: "#/components/schemas/RevenueExportErrorResponse",
   },
-  // YV：token 管理 400 兩形狀（驗證層 Error／handler 備援
-  // AdminErrorResponse），404 僅 AdminErrorResponse。
-  "post /api/admin/tokens/{tokenId}/validate 400": {
-    anyOf: [
-      { $ref: "#/components/schemas/Error" },
-      { $ref: "#/components/schemas/AdminErrorResponse" },
-    ],
-  },
+  // YV/ZI：token 管理 404 僅 AdminErrorResponse（400 為驗證層
+  // Error 形狀，走共用 BadRequest，不再 inline）。
   "post /api/admin/tokens/{tokenId}/validate 404": {
     $ref: "#/components/schemas/AdminErrorResponse",
-  },
-  "patch /api/admin/tokens/{tokenId}/status 400": {
-    anyOf: [
-      { $ref: "#/components/schemas/Error" },
-      { $ref: "#/components/schemas/AdminErrorResponse" },
-    ],
   },
   "patch /api/admin/tokens/{tokenId}/status 404": {
     $ref: "#/components/schemas/AdminErrorResponse",
@@ -240,7 +228,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     const entries = listErrorResponses(doc);
     expect(entries.length).toBeGreaterThanOrEqual(183);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(175);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(177);
     expect(Object.keys(doc.responses).sort()).toEqual(
       Object.values(ERROR_RESPONSE_COMPONENTS).sort()
     );

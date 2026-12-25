@@ -6,7 +6,8 @@
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
  * 形狀非 Error 的明列特殊 inline（health 503、perf health 503、
  * reset 403、revenue export 400 的 suggestion；YV 再加 token 管理
- * 400 兩形狀 anyOf 與 404 AdminErrorResponse，inline 共 8 處，
+ * 404 AdminErrorResponse（400 兩形狀 anyOf 已於 ZI 隨不可達 handler
+ * 備援分支刪除而改 $ref BadRequest），inline 共 6 處，
  * 並補 BadGateway 502 元件供 games/search）。500 不建
  * InternalError 元件：admin {success,error,code}、health/detailed
  * {status,timestamp,...}、revenue PDF suggestion 形狀不一致，硬套
@@ -14,7 +15,7 @@
  * 逼他先決定形狀。專屬錯誤說明（code/條件）寫在 operation
  * description 的「錯誤回應：」段，本稽核鎖段內狀態碼與文件化一致。
  *
- * 純函式設計供合成文件變異測試：數量下限與元件集合恰 12 只在真文件
+ * 純函式設計供合成文件變異測試：數量下限與元件集合恰 13 只在真文件
  * 測試斷言，不進本函式，否則小型合成文件永遠紅、變異失去意義。
  */
 import type { OpenApiDoc, YamlValue } from "./openapi-schema";

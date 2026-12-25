@@ -8,11 +8,8 @@
  */
 
 import { Router, Request, Response } from "express";
-import {
-  tokenValidationService,
-  TokenStatus,
-  type TokenStatusType,
-} from "../../services/token-validation.service";
+import type { z } from "zod";
+import { tokenValidationService } from "../../services/token-validation.service";
 // ARC-2 例外：admin 路由直接觸發/查詢 token 驗證 job，屬管理端編排入口。
 // eslint-disable-next-line no-restricted-imports
 import {
@@ -22,7 +19,6 @@ import {
   validateSingleToken,
 } from "../../jobs/validate-tokens.job";
 import { logger } from "../../utils/logger";
-import { getSingleStringValue } from "../../utils/request-values";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import * as schemas from "./token-management.schema";
 
@@ -119,13 +115,10 @@ router.post(
   validateRequest(schemas.validateTokenSchema),
   async (req: Request, res: Response) => {
     try {
-      const tokenId = getSingleStringValue(req.params.tokenId);
-
-      if (!tokenId) {
-        return res
-          .status(400)
-          .json({ success: false, error: "tokenId is required", code: "BAD_REQUEST" });
-      }
+      // ZI：validateRequest 已保證 tokenId 為 uuid 字串（失敗先回
+      // 400 VALIDATION_ERROR），handler 不再留不可達的缺失備援分支；
+      // 以 schema 型別收窄，日後 schema 漂移 tsc 會紅。
+      const { tokenId } = req.params as z.infer<typeof schemas.validateTokenSchema.params>;
 
       const result = await validateSingleToken(tokenId);
 
@@ -160,30 +153,10 @@ router.patch(
   validateRequest(schemas.updateTokenStatusSchema),
   async (req: Request, res: Response) => {
     try {
-      const tokenId = getSingleStringValue(req.params.tokenId);
-      const { status, reason } = req.body;
-
-      if (!tokenId) {
-        return res
-          .status(400)
-          .json({ success: false, error: "tokenId is required", code: "BAD_REQUEST" });
-      }
-
-      // 驗證狀態值
-      const validStatuses: TokenStatusType[] = [
-        TokenStatus.ACTIVE,
-        TokenStatus.EXPIRED,
-        TokenStatus.REVOKED,
-        TokenStatus.INVALID,
-      ];
-
-      if (!validStatuses.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
-          code: "BAD_REQUEST",
-        });
-      }
+      // ZI：同上，tokenId/status/reason 皆由 validateRequest 的
+      // schema 保證（status 為四值 enum），不再手刻不可達的備援檢查。
+      const { tokenId } = req.params as z.infer<typeof schemas.updateTokenStatusSchema.params>;
+      const { status, reason } = req.body as z.infer<typeof schemas.updateTokenStatusSchema.body>;
 
       await tokenValidationService.markTokenStatus(tokenId, status, reason);
 

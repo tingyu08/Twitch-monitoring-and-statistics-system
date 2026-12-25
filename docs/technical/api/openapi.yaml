@@ -33,7 +33,7 @@ info:
     錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
     等，body 皆為 Error schema），專屬 code 與條件寫在各操作 description
     的「錯誤回應：」段；形狀非 Error 者（health 503、效能 health 503、
-    reset 403、營收匯出 400 的 suggestion、token 管理 400 兩形狀與 404）
+    reset 403、營收匯出 400 的 suggestion、token 管理 404）
     才 inline 特殊 schema。
     未預期錯誤回 500（code 多為 `INTERNAL_ERROR`，不逐操作文件化；
     admin 與 health/detailed 另有欄位，故不建 InternalError 共用元件）。
@@ -2020,7 +2020,7 @@ paths:
     post:
       tags: [Admin]
       summary: 驗證單一 token（管理員）
-      description: 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+      description: 錯誤回應：400 tokenId 非 uuid（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -2038,13 +2038,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "400":
-          description: 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - $ref: "#/components/schemas/Error"
-                  - $ref: "#/components/schemas/AdminErrorResponse"
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2058,7 +2052,7 @@ paths:
     patch:
       tags: [Admin]
       summary: 更新 token 狀態（管理員）
-      description: 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid、status 不合法或 reason 過長，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失或 status 不合法，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+      description: 錯誤回應：400 tokenId 非 uuid、status 不合法或 reason 過長（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
       security:
         - cookieAuth: []
       parameters:
@@ -2086,13 +2080,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "400":
-          description: 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀
-          content:
-            application/json:
-              schema:
-                anyOf:
-                  - $ref: "#/components/schemas/Error"
-                  - $ref: "#/components/schemas/AdminErrorResponse"
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2246,8 +2234,8 @@ components:
 
   # YJ：共用錯誤回應。錯誤回應一律 $ref 此處（body 皆 Error），
   # 專屬 code/條件寫 operation description 的「錯誤回應：」段；
-  # 形狀非 Error 的 8 處才 inline（health 503、效能 health 503、
-  # reset 403、營收匯出 400、token 管理 400 兩形狀與 404 兩操作）。
+  # 形狀非 Error 的 6 處才 inline（health 503、效能 health 503、
+  # reset 403、營收匯出 400、token 管理 404 兩操作）。
   # YV 補 BadGateway（502，games/search 上游失敗）。
   # 500 形狀不一致不建 InternalError。
   responses:

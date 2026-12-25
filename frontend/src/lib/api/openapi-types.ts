@@ -3237,7 +3237,7 @@ export interface paths {
         put?: never;
         /**
          * 驗證單一 token（管理員）
-         * @description 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         * @description 錯誤回應：400 tokenId 非 uuid（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
          */
         post: {
             parameters: {
@@ -3259,15 +3259,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
-                /** @description 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
-                    };
-                };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 /** @description token 不存在（AdminErrorResponse 形狀） */
                 404: {
@@ -3301,7 +3293,7 @@ export interface paths {
         head?: never;
         /**
          * 更新 token 狀態（管理員）
-         * @description 錯誤回應：400 實際由驗證層回 Error 形狀（tokenId 非 uuid、status 不合法或 reason 過長，VALIDATION_ERROR），handler 備援分支為 AdminErrorResponse 形狀（tokenId 缺失或 status 不合法，BAD_REQUEST）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
+         * @description 錯誤回應：400 tokenId 非 uuid、status 不合法或 reason 過長（VALIDATION_ERROR）；404 token 不存在（TOKEN_NOT_FOUND，AdminErrorResponse 形狀）
          */
         patch: {
             parameters: {
@@ -3331,15 +3323,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSuccessResponse"];
                     };
                 };
-                /** @description 驗證層 Error 形狀，或 handler 備援分支 AdminErrorResponse 形狀 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
-                    };
-                };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 /** @description token 不存在（AdminErrorResponse 形狀） */
                 404: {

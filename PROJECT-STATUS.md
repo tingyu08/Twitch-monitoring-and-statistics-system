@@ -27,7 +27,11 @@
   CSP nonce 何時由 Report-Only 轉強制（及是否設報告收集端點）待決策、
   OAuth callback 前端逾時預設 75 秒（`AUTH_EXCHANGE_TIMEOUT_MS`）是否被
   Vercel 函式上限與 VPS 反向代理逾時容許待確認（確認後才評估調高或加
-  `maxDuration`；後端慢路徑約 81 秒再加 DB，可超過 75 秒）。
+  `maxDuration`；後端慢路徑約 81 秒再加 DB，可超過 75 秒）、收益
+  overview／subscriptions／bits／PDF 匯出查詢上限 25 秒（寫死）與
+  sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT` 可調）是否短於 Vercel
+  rewrite 與 VPS 反向代理逾時待確認（CSV 匯出與 top-supporters
+  目前無逾時上限）。
 - 近期 migration 是否已在 VPS 套用待確認（repo 無法證明，以部署 log 的
   `pending migrations:` 或 `prisma migrate status` 為準；未套用部署會中止）：
   `20261225010000_drop_redundant_indexes`、

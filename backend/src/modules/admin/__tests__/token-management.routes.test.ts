@@ -44,13 +44,8 @@ jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-jest.mock("../../../utils/request-values", () => ({
-  getSingleStringValue: jest.fn((v) => v ?? null),
-}));
-
-jest.mock("../../../middlewares/validate.middleware", () => ({
-  validateRequest: () => (_req: unknown, _res: unknown, next: () => void) => next(),
-}));
+// ZI：不再 mock validateRequest——handler 已刪不可達的 400 備援分支，
+// 驗證層是唯一 400 來源，本檔以真驗證鎖住（拿掉 validateRequest 會紅）。
 
 import request from "supertest";
 import express from "express";
@@ -192,19 +187,6 @@ describe("token-management.routes", () => {
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
     });
-
-    it("returns 400 when tokenId resolves to null", async () => {
-      const { getSingleStringValue } = jest.requireMock("../../../utils/request-values") as {
-        getSingleStringValue: jest.Mock;
-      };
-      getSingleStringValue.mockReturnValueOnce(null);
-
-      const res = await request(app).post(
-        "/api/admin/tokens/550e8400-e29b-41d4-a716-446655440000/validate"
-      );
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("tokenId is required");
-    });
   });
 
   // ====================================================
@@ -226,16 +208,35 @@ describe("token-management.routes", () => {
       );
     });
 
-    it("returns 400 for invalid status", async () => {
-      const res = await request(app)
-        .patch(`/api/admin/tokens/${validId}/status`)
-        .send({ status: "UNKNOWN" });
+    // ZI：400 一律驗證層 Error 形狀（VALIDATION_ERROR、無 success），
+    // 且不得進 service。涵蓋壞 status／缺 status／無 body／reason 過長／
+    // PATCH 與 POST 的非 uuid tokenId。
+    it.each([
+      ["patch", `/api/admin/tokens/${validId}/status`, { status: "UNKNOWN" }],
+      ["patch", `/api/admin/tokens/${validId}/status`, {}],
+      ["patch", `/api/admin/tokens/${validId}/status`, undefined],
+      [
+        "patch",
+        `/api/admin/tokens/${validId}/status`,
+        { status: "active", reason: "x".repeat(501) },
+      ],
+      ["patch", "/api/admin/tokens/not-a-uuid/status", { status: "active" }],
+      ["post", "/api/admin/tokens/not-a-uuid/validate", undefined],
+    ] as const)("returns 400 VALIDATION_ERROR for %s %s %j", async (method, url, body) => {
+      let req = request(app)[method](url);
+      if (body) req = req.send(body);
+      const res = await req;
       expect(res.status).toBe(400);
-      expect(res.body.success).toBe(false);
+      expect(res.body.code).toBe("VALIDATION_ERROR");
+      expect(res.body).not.toHaveProperty("success");
+      expect(tokenValidationService.markTokenStatus).not.toHaveBeenCalled();
+      expect(validateSingleToken).not.toHaveBeenCalled();
     });
 
     it("returns 500 on thrown error", async () => {
-      (tokenValidationService.markTokenStatus as jest.Mock).mockRejectedValue(new Error("fail"));
+      (tokenValidationService.markTokenStatus as jest.Mock).mockRejectedValueOnce(
+        new Error("fail")
+      );
       const res = await request(app)
         .patch(`/api/admin/tokens/${validId}/status`)
         .send({ status: "revoked" });
@@ -252,19 +253,6 @@ describe("token-management.routes", () => {
         .send({ status: "revoked" });
       expect(res.status).toBe(404);
       expect(res.body.success).toBe(false);
-    });
-
-    it("returns 400 when tokenId resolves to null", async () => {
-      const { getSingleStringValue } = jest.requireMock("../../../utils/request-values") as {
-        getSingleStringValue: jest.Mock;
-      };
-      getSingleStringValue.mockReturnValueOnce(null);
-
-      const res = await request(app)
-        .patch(`/api/admin/tokens/${validId}/status`)
-        .send({ status: "active" });
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("tokenId is required");
     });
   });
 
