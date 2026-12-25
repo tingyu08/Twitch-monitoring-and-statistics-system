@@ -509,6 +509,9 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     await updateLiveStatusFn();
 
     expect(logger.warn).toHaveBeenCalledWith("Jobs", "失效追蹤頻道列表快取失敗", expect.any(Error));
+    // 第 6 輪審查 XB：批次失效失敗保留 dirty，整輪尾再清一次 viewer:channels
+    const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(2);
     expect(logger.error).not.toHaveBeenCalledWith(
       "Jobs",
       expect.stringContaining("直播狀態更新任務執行失敗"),
@@ -662,6 +665,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
     const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
+    (prisma.$executeRaw as jest.Mock).mockClear();
     await runOnce(
       rows,
       ids.map((id) => stream(id))
@@ -669,6 +673,17 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
     expect(prisma.$executeRaw).toHaveBeenCalled();
+    // 第 6 輪審查 XB：分類階段的 channel.update 推播在 DB 寫入
+    // ($executeRaw) 之前（WP 拆分語意，寫入失敗也照推 channel.update）
+    const channelUpdateOrders = broadcast()
+      .mock.calls.map((c, i) =>
+        c[0] === "channel.update" ? broadcast().mock.invocationCallOrder[i] : -1
+      )
+      .filter((order) => order >= 0);
+    expect(channelUpdateOrders).toHaveLength(ids.length);
+    expect(Math.max(...channelUpdateOrders)).toBeLessThan(
+      (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0]
+    );
     for (const id of ids) {
       expect(emittedFor("channel.update", id)).toHaveLength(1);
       expect(emittedFor("stream.online", id)).toHaveLength(0);
@@ -1025,5 +1040,282 @@ describe("updateLiveStatusFn circuit-breaker recording (review-r6-WP)", () => {
     await updateLiveStatusFn();
     expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", expect.any(Error));
     expect(recordJobSuccess).not.toHaveBeenCalled();
+  });
+});
+
+// ── XB：WZ/WP 殘餘測試缺口 ────────────────────────────────────────────────
+
+describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)", () => {
+  const xbStartedAt = new Date("2026-12-01T10:00:00.000Z");
+
+  function xbRow(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      twitchChannelId: `tw-${id}`,
+      channelName: `name-${id}`,
+      isLive: true,
+      lastLiveCheckAt: new Date(),
+      currentViewerCount: 100,
+      currentTitle: "Title",
+      currentGameName: "Game",
+      currentStreamStartedAt: xbStartedAt,
+      ...overrides,
+    };
+  }
+
+  function xbStream(twitchId: string, overrides: Record<string, unknown> = {}) {
+    return {
+      userId: twitchId,
+      viewerCount: 100,
+      title: "Title",
+      gameName: "Game",
+      startedAt: xbStartedAt,
+      ...overrides,
+    };
+  }
+
+  // 主場景前清呼叫紀錄與 job-status；只 clear 不 reset，保留
+  // retry/write-guard 直通實作（reset 會清掉）。
+  function resetMocksForMainRun() {
+    jest.clearAllMocks();
+    resetJobStatusForTests();
+    (retryDatabaseOperation as jest.Mock).mockImplementation((fn: () => unknown) => fn());
+    (runWithWriteGuard as jest.Mock).mockImplementation((_key: string, fn: () => unknown) => fn());
+    (isConnectionReady as jest.Mock).mockReturnValue(true);
+    (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
+    (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+    (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    (memoryMonitor.isOverLimit as jest.Mock).mockReturnValue(false);
+  }
+
+  // slowPollIndex 是模組狀態（組數固定 5 時每輪 +1）。用共用
+  // twitchChannelId 的離線 probe 跑到被掃到為止對齊：命中輪 index =
+  // 該 id 的 poll group；之後空跑 emptyRunsAfterHit 輪，主場景 index
+  // 可預測（0 = 下一輪必被過濾、4 = 下一輪必命中），不需複製
+  // getPollGroup。呼叫前須先設 groupBy 使 adaptive 組數為 5。
+  async function alignSlowPollGroup(twitchId: string, emptyRunsAfterHit: number) {
+    const probe = xbRow("xb-probe", {
+      twitchChannelId: twitchId,
+      isLive: false,
+      currentViewerCount: 0,
+      currentTitle: null,
+      currentGameName: null,
+      currentStreamStartedAt: null,
+    });
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([]);
+    let hit = false;
+    for (let i = 0; i < 12 && !hit; i++) {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([probe]);
+      await updateLiveStatusFn();
+      hit = mockGetStreamsByUserIdsStrict.mock.calls.length > 0;
+    }
+    expect(hit).toBe(true);
+    expect(mockGetStreamsByUserIdsStrict).toHaveBeenCalledWith([twitchId]);
+    for (let i = 0; i < emptyRunsAfterHit; i++) {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([]);
+      await updateLiveStatusFn();
+    }
+    resetMocksForMainRun();
+  }
+
+  it("外層 catch 記錄已處理計數與額外 failure（XB）", async () => {
+    // 第 1 頁 500 個 live 未變化頻道（5 批，其中 1 批 Helix 失敗跳過
+    // 100 個），第 2 頁查詢拋錯進外層 catch：succeeded 須保留已處理
+    // 的 400、failed = 跳過 100 + 外層 1，lastError 是外層錯誤。
+    const rows = Array.from({ length: 500 }, (_, i) =>
+      xbRow(`xb-outer-${String(i).padStart(3, "0")}`)
+    );
+    const streamByTwitchId = new Map(
+      rows.map((r) => [r.twitchChannelId, xbStream(r.twitchChannelId)])
+    );
+    const helixError = Object.assign(new Error("helix down"), { code: "HELIX_DOWN" });
+    const pageError = Object.assign(new Error("page2 down"), { code: "PAGE2_DOWN" });
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+      { isLive: true, _count: { id: 501 } },
+    ]);
+    (prisma.channel.findMany as jest.Mock)
+      .mockResolvedValueOnce(rows)
+      .mockRejectedValueOnce(pageError);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) => {
+      if (ids.includes(rows[200].twitchChannelId)) throw helixError;
+      return ids.map((id) => streamByTwitchId.get(id)).filter(Boolean);
+    });
+
+    await updateLiveStatusFn();
+
+    expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
+    expect((prisma.channel.findMany as jest.Mock).mock.calls[1][0].where.id.gt).toBe(rows[499].id);
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBe(400);
+    expect(jobEntry("update-live-status")?.lastFailed).toBe(101);
+    expect(jobEntry("update-live-status")?.lastSkipped).toBe(0);
+    expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
+    expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", pageError);
+    expect(recordJobSuccess).not.toHaveBeenCalled();
+  });
+
+  it("整頁被慢速輪詢過濾時 continue 到下一頁（XB）", async () => {
+    const sharedTwitchId = "tw-xb-shared-page";
+    const groupByRows = [
+      { isLive: true, _count: { id: 1 } },
+      { isLive: false, _count: { id: 500 } },
+    ];
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    await alignSlowPollGroup(sharedTwitchId, 0);
+
+    const filteredPage = Array.from({ length: 500 }, (_, i) =>
+      xbRow(`xb-page-${String(i).padStart(3, "0")}`, {
+        twitchChannelId: sharedTwitchId,
+        isLive: false,
+        currentViewerCount: 0,
+        currentTitle: null,
+        currentGameName: null,
+        currentStreamStartedAt: null,
+      })
+    );
+    const liveRow = xbRow("xb-page-live");
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    (prisma.channel.findMany as jest.Mock)
+      .mockResolvedValueOnce(filteredPage)
+      .mockResolvedValueOnce([liveRow]);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([xbStream(liveRow.twitchChannelId)]);
+
+    await updateLiveStatusFn();
+
+    expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
+    expect((prisma.channel.findMany as jest.Mock).mock.calls[1][0].where.id.gt).toBe(
+      filteredPage[499].id
+    );
+    expect(mockGetStreamsByUserIdsStrict).toHaveBeenCalledTimes(1);
+    expect(mockGetStreamsByUserIdsStrict).toHaveBeenCalledWith([liveRow.twitchChannelId]);
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("success");
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBe(1);
+    expect(jobEntry("update-live-status")?.lastFailed).toBe(0);
+  });
+
+  it("整頁被過濾後遇到空頁結束且不記錄 job-status（XB）", async () => {
+    const sharedTwitchId = "tw-xb-shared-empty";
+    const groupByRows = [{ isLive: false, _count: { id: 500 } }];
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    await alignSlowPollGroup(sharedTwitchId, 0);
+
+    const filteredPage = Array.from({ length: 500 }, (_, i) =>
+      xbRow(`xb-empty-${String(i).padStart(3, "0")}`, {
+        twitchChannelId: sharedTwitchId,
+        isLive: false,
+        currentViewerCount: 0,
+        currentTitle: null,
+        currentGameName: null,
+        currentStreamStartedAt: null,
+      })
+    );
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    (prisma.channel.findMany as jest.Mock)
+      .mockResolvedValueOnce(filteredPage)
+      .mockResolvedValueOnce([]);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([]);
+
+    await updateLiveStatusFn();
+
+    expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
+    expect(mockGetStreamsByUserIdsStrict).not.toHaveBeenCalled();
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("unknown");
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBeNull();
+  });
+
+  it("check-time budget 跨批共用且寫入失敗不退預算（XB）", async () => {
+    const sharedTwitchId = "tw-xb-shared-budget";
+    const groupByRows = [{ isLive: true, _count: { id: 400 } }];
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    await alignSlowPollGroup(sharedTwitchId, 4);
+
+    // 400 個 live 未變化但檢查時間 stale，twitch id 全屬本輪 poll
+    // group；API batch 100 分 4 批，budget 300 只夠前 3 批。
+    const staleCheck = new Date(Date.now() - 10 * 60 * 1000);
+    const rows = Array.from({ length: 400 }, (_, i) =>
+      xbRow(`xb-budget-${String(i).padStart(3, "0")}`, {
+        twitchChannelId: sharedTwitchId,
+        lastLiveCheckAt: staleCheck,
+      })
+    );
+    (prisma.channel.groupBy as jest.Mock).mockResolvedValue(groupByRows);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(rows);
+    mockGetStreamsByUserIdsStrict.mockReset();
+    mockGetStreamsByUserIdsStrict.mockResolvedValue([xbStream(sharedTwitchId)]);
+    // 第一批寫入失敗：預算已在寫入前扣除，不退還（退還會變 4 次寫入）
+    (prisma.channel.updateMany as jest.Mock)
+      .mockRejectedValueOnce(new Error("check-time write failed"))
+      .mockResolvedValue({ count: 100 });
+
+    await updateLiveStatusFn();
+
+    const updateCalls = (prisma.channel.updateMany as jest.Mock).mock.calls;
+    expect(updateCalls).toHaveLength(3);
+    const writtenIds = updateCalls.flatMap((c) => c[0].where.id.in as string[]);
+    expect(writtenIds).toEqual(rows.slice(0, 300).map((r) => r.id));
+    // 第一批整批跳過 100 個，其餘 300 個成功
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBe(300);
+    expect(jobEntry("update-live-status")?.lastFailed).toBe(100);
+  });
+
+  it("dirty 清除與後批再設：轉換/遊戲變動三組（XB）", async () => {
+    type BatchKind = "transition" | "game" | "none";
+    async function runDirtyScenario(
+      prefix: string,
+      firstKind: BatchKind,
+      secondKind: BatchKind
+    ): Promise<{ viewerInvalidations: number; tags: string[] }> {
+      resetMocksForMainRun();
+      (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
+        { isLive: true, _count: { id: 101 } },
+      ]);
+      // 101 個頻道分 2 批（100 + 1）；批首頻道依 kind 變動，其餘未變化
+      const rows = Array.from({ length: 101 }, (_, i) => xbRow(`${prefix}-${i}`));
+      const streams = new Map(rows.map((r) => [r.twitchChannelId, xbStream(r.twitchChannelId)]));
+      if (firstKind === "transition") streams.delete(rows[0].twitchChannelId);
+      if (firstKind === "game") {
+        streams.set(
+          rows[0].twitchChannelId,
+          xbStream(rows[0].twitchChannelId, { gameName: "Other" })
+        );
+      }
+      if (secondKind === "game") {
+        streams.set(
+          rows[100].twitchChannelId,
+          xbStream(rows[100].twitchChannelId, { gameName: "Other" })
+        );
+      }
+      (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(rows);
+      mockGetStreamsByUserIdsStrict.mockReset();
+      mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) =>
+        ids.map((id) => streams.get(id)).filter(Boolean)
+      );
+
+      await updateLiveStatusFn();
+
+      const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0] as string);
+      return {
+        viewerInvalidations: tags.filter((t) => t === "viewer:channels").length,
+        tags,
+      };
+    }
+
+    // 批1轉換清 dirty、批2遊戲變動再設 dirty → 批次清除 + 整輪尾清除
+    const transitionThenGame = await runDirtyScenario("xb-dirty-a", "transition", "game");
+    expect(transitionThenGame.viewerInvalidations).toBe(2);
+    expect(transitionThenGame.tags).toContain("channel:xb-dirty-a-0");
+    // 批1轉換清 dirty、批2無變動 → 只清一次（dirty 確有被清掉）
+    const transitionThenNone = await runDirtyScenario("xb-dirty-b", "transition", "none");
+    expect(transitionThenNone.viewerInvalidations).toBe(1);
+    // 批1遊戲變動設 dirty（無轉換不清）、批2無變動不可覆寫 dirty → 整輪尾清一次
+    const gameThenNone = await runDirtyScenario("xb-dirty-c", "game", "none");
+    expect(gameThenNone.viewerInvalidations).toBe(1);
   });
 });

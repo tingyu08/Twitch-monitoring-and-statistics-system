@@ -23,6 +23,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 import { prisma } from "../../db/prisma";
+import { logger } from "../../utils/logger";
 import { revokeRefreshedTokensAfterRowDeleted } from "../twitch-token-revocation";
 
 const mockFetch = jest.fn();
@@ -88,6 +89,39 @@ describe("revokeRefreshedTokensAfterRowDeleted (UZ)", () => {
     });
 
     expect(revokedTokens()).toEqual(["new-access"]);
+  });
+
+  // 第 6 輪審查 XB：現存列解密失敗（無法確認與候選不同值）只撤 access。
+  // 壞欄位放在第二列的 refresh 且其餘值都與候選不同：逐 token 跳過、
+  // 逐列跳過、只看第一列三種改法都會多撤 refresh 而被這筆抓到。
+  it("revokes only the access token when an existing row fails to decrypt", async () => {
+    (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+      { accessToken: "enc:other-access", refreshToken: "enc:other-refresh" },
+      { accessToken: "enc:login-access", refreshToken: "bad-cipher" },
+    ]);
+
+    await revokeRefreshedTokensAfterRowDeleted("new-access", "new-refresh", {
+      streamerId: "s1",
+    });
+
+    expect(revokedTokens()).toEqual(["new-access"]);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "TwitchTokenRevocation",
+      "查現存 token 列失敗，只撤銷 access token",
+      expect.any(Error)
+    );
+  });
+
+  it("revokes both tokens when an existing row has a null refresh token", async () => {
+    (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+      { accessToken: "enc:other-access", refreshToken: null },
+    ]);
+
+    await revokeRefreshedTokensAfterRowDeleted("new-access", "new-refresh", {
+      streamerId: "s1",
+    });
+
+    expect(revokedTokens()).toEqual(["new-access", "new-refresh"]);
   });
 
   it("resolves the owner by twitchUserId when ids are not given", async () => {

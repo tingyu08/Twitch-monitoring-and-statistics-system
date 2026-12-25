@@ -13,6 +13,7 @@ jest.mock("../../../utils/logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
 
+import { prisma } from "../../../db/prisma";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
 import { ViewerMessageStatsController } from "../viewer-message-stats.controller";
 
@@ -148,6 +149,135 @@ describe("ViewerMessageStatsController unit", () => {
       undefined
     );
     expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+  });
+
+  // 第 6 輪審查 XB：start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
+  // 雙邊案例同時經過 effective 與 parsed 兩段檢查；單邊案例是唯一能
+  // 殺「刪掉 effective 段」的測試（parsed 段在單邊時不執行）。
+  it.each([
+    [{ startDate: "2026-02-01", endDate: "2026-01-01" }, "startDate must be before endDate"],
+    [{ startDate: "2025-01-01", endDate: "2026-01-02" }, "Date range must not exceed 365 days"],
+  ])("returns 400 for invalid date range %o", async (query, error) => {
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+      query: query as AuthRequest["query"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ error });
+    expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+    expect(getViewerMessageStats).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ startDate: "2025-01-01", endDate: "2026-01-01" }], // 恰 365 天
+    [{ startDate: "2026-01-01", endDate: "2026-01-01" }], // start == end
+  ])("allows boundary date range %o", async (query) => {
+    (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+      query: query as AuthRequest["query"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(res.status).not.toHaveBeenCalled();
+    expect(getViewerMessageStats).toHaveBeenCalledWith(
+      "viewer1",
+      "channel1",
+      query.startDate,
+      query.endDate
+    );
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+  });
+
+  describe("single-sided date bounds (XB, fixed clock)", () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date("2026-06-15T12:00:00.000Z") });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it.each([
+      [{ startDate: "2025-06-14" }, "Date range must not exceed 365 days"], // 距今 366 天
+      [{ startDate: "2026-06-16" }, "startDate must be before endDate"], // 未來 start
+    ])("returns 400 for single-sided bound %o", async (query, error) => {
+      const req = makeReq({
+        params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+        query: query as AuthRequest["query"],
+      });
+      const res = makeRes();
+
+      await controller.getMessageStats(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error });
+      expect(prisma.channel.findUnique).not.toHaveBeenCalled();
+      expect(getViewerMessageStats).not.toHaveBeenCalled();
+    });
+
+    it("allows a single startDate exactly 365 days before today", async () => {
+      (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
+      const req = makeReq({
+        params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+        query: { startDate: "2025-06-15" } as AuthRequest["query"],
+      });
+      const res = makeRes();
+
+      await controller.getMessageStats(req, res);
+
+      expect(res.status).not.toHaveBeenCalled();
+      expect(getViewerMessageStats).toHaveBeenCalledWith(
+        "viewer1",
+        "channel1",
+        "2025-06-15",
+        undefined
+      );
+    });
+
+    it("allows an old single endDate (range defaults to endDate minus 30 days)", async () => {
+      (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
+      const req = makeReq({
+        params: { viewerId: "viewer1", channelId: "channel1" } as AuthRequest["params"],
+        query: { endDate: "2020-01-01" } as AuthRequest["query"],
+      });
+      const res = makeRes();
+
+      await controller.getMessageStats(req, res);
+
+      expect(res.status).not.toHaveBeenCalled();
+      expect(getViewerMessageStats).toHaveBeenCalledWith(
+        "viewer1",
+        "channel1",
+        undefined,
+        "2020-01-01"
+      );
+    });
+  });
+
+  // 第 6 輪審查 XB：頻道不存在回 404，不回 200 假零資料
+  it("returns 404 when the channel does not exist", async () => {
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValueOnce(null);
+    const req = makeReq({
+      params: { viewerId: "viewer1", channelId: "missing-channel" } as AuthRequest["params"],
+    });
+    const res = makeRes();
+
+    await controller.getMessageStats(req, res);
+
+    expect(prisma.channel.findUnique).toHaveBeenCalledWith({
+      where: { id: "missing-channel" },
+      select: { id: true },
+    });
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith({ error: "Channel not found" });
+    expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
   it("allows a streamer-role user to read their own viewerId", async () => {

@@ -434,6 +434,94 @@ describe("DistributedListenerCoordinator", () => {
       expect(lost).toEqual([]);
     });
 
+    // 第 6 輪審查 XB（WZ 殘餘）：遺失判定時已 stopping，中止心跳且
+    // 跳過到期 cleanup（即使 cleanup 已到期），不重搶、不觸發 onLockLost。
+    it("heartbeat stopping on a lost lock skips cleanup (XB)", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquireGenerations.set("alpha", 1);
+      coordinator.stopping = true;
+      coordinator.lastCleanupAt = 0;
+      const lost: string[] = [];
+      coordinator.setOnLockLost((ch: string) => lost.push(ch));
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      const cleanupSpy = jest
+        .spyOn(
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> },
+          "cleanupExpiredLocks"
+        )
+        .mockResolvedValue(undefined);
+
+      await coordinator.performHeartbeat();
+
+      expect(cleanupSpy).not.toHaveBeenCalled();
+      expect(coordinator.lastCleanupAt).toBe(0);
+      expect(mockedPrisma.$queryRaw).not.toHaveBeenCalled();
+      expect(lost).toEqual([]);
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+    });
+
+    // 第 6 輪審查 XB：stopping 在重搶期間才發生時，放掉剛搶回的鎖，
+    // 且 cleanup 照跑（WZ：不可事後改判 this.stopping 跳過 cleanup；
+    // 這是最後一個頻道的現況語意，不是「stopping 一律跳過」通則）。
+    it("heartbeat stopping during reacquire releases the lock and still cleans up (XB)", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquireGenerations.set("alpha", 1);
+      coordinator.lastCleanupAt = 0;
+      const lost: string[] = [];
+      coordinator.setOnLockLost((ch: string) => lost.push(ch));
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.$queryRaw.mockImplementationOnce(async () => {
+        coordinator.stopping = true;
+        return [{ id: "lock-1" }];
+      });
+      const cleanupSpy = jest
+        .spyOn(
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> },
+          "cleanupExpiredLocks"
+        )
+        .mockResolvedValue(undefined);
+
+      await coordinator.performHeartbeat();
+
+      expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledTimes(1);
+      expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith({
+        where: { channelId: "alpha", instanceId: coordinator.getInstanceId() },
+      });
+      expect(cleanupSpy).toHaveBeenCalledTimes(1);
+      expect(coordinator.lastCleanupAt).toBeGreaterThan(0);
+      expect(lost).toEqual([]);
+    });
+
+    // 第 6 輪審查 XB（WZ 註解）：鎖續約拋錯記 log 後 cleanup 照跑，
+    // 不可因 renewChannelLocks 例外整段跳過。
+    it("heartbeat lock renewal failure still runs cleanup (XB)", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.lastCleanupAt = 0;
+      const err = new Error("renew failed");
+      mockedPrisma.channelListenerLock.updateMany.mockRejectedValueOnce(err);
+      const cleanupSpy = jest
+        .spyOn(
+          coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> },
+          "cleanupExpiredLocks"
+        )
+        .mockResolvedValue(undefined);
+
+      await coordinator.performHeartbeat();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Lock heartbeat failed",
+        err
+      );
+      expect(cleanupSpy).toHaveBeenCalledTimes(1);
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+    });
+
     it("tryAcquire refuses before start (MA)", async () => {
       const coordinator = new DistributedListenerCoordinator();
       await expect(coordinator.tryAcquireChannel("alpha")).resolves.toBe(false);
