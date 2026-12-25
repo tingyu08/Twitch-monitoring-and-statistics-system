@@ -8,17 +8,12 @@ import { Router, Request, Response } from "express";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { distributedCoordinator } from "../../services/distributed-coordinator";
 import { twurpleChatService } from "../../services/twitch-chat.service";
-// ZY 殘餘：health 尚有 3 處直查（runDbCheck 與 /detailed 的 SELECT 1、
-// getPendingMigrations(prisma)），待 ZW 逾時改版合併後抽 health.service
-// 再移除本 disable（屆時 unused disable 會讓 lint 轉紅提醒）。
-// eslint-disable-next-line no-restricted-imports
-import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
 import { getFailedStartupComponents, isStartupDegraded } from "../../utils/startup-state";
 import { requireAdmin, requireAuth } from "../auth/auth.middleware";
+import { checkDbHealthWithCache, runDbCheck } from "./health.service";
 import { noCache } from "../../middlewares/cache-control.middleware";
-import { getPendingMigrations } from "../../utils/migration-guard";
 import { getJobStatusSnapshot } from "../../utils/job-status";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 import { readEnv } from "../../config/env-schema";
@@ -26,55 +21,6 @@ import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
 import { sendError } from "../../utils/error-response";
 
 const healthRoutes = Router();
-
-// 快取最後一次成功的資料庫檢查時間
-let lastDbCheckTime = 0;
-let lastDbCheckSuccess = false;
-const DB_CHECK_CACHE_MS = 30 * 1000; // 30 秒快取
-// 失敗也短暫快取 + single-flight，DB 故障時公開
-// /api/health 不會每請求新開查詢塞爆連線池佇列
-const DB_CHECK_FAILURE_CACHE_MS = 5 * 1000;
-let dbCheckInFlight: Promise<void> | null = null;
-
-/** 測試用：重置 DB 檢查快取狀態 */
-export function resetHealthCacheForTests(): void {
-  lastDbCheckTime = 0;
-  lastDbCheckSuccess = false;
-  dbCheckInFlight = null;
-}
-
-function runDbCheck(): Promise<void> {
-  if (!dbCheckInFlight) {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error("DB check timeout")), 5000);
-    });
-    dbCheckInFlight = Promise.race([
-      (async () => {
-        await prisma.$queryRaw`SELECT 1`;
-        // production 有未套用 migration 時視為不健康（503），
-        // 部署回滾而非假成功；套用後下一次檢查自動恢復
-        const pending = await getPendingMigrations(prisma);
-        if (pending.length > 0) {
-          throw new Error(`Pending migrations: ${pending.length}`);
-        }
-      })(),
-      timeoutPromise,
-    ])
-      .then(
-        (): void => undefined,
-        (error: unknown) => {
-          throw error;
-        }
-      )
-      .finally(() => {
-        // 檢查先完成時清掉逾時計時器，不讓它多掛 5 秒
-        if (timeoutId) clearTimeout(timeoutId);
-        dbCheckInFlight = null;
-      });
-  }
-  return dbCheckInFlight;
-}
 
 /**
  * degraded 每次即時計算。除了啟動失敗的元件，production 下
@@ -114,10 +60,11 @@ healthRoutes.get("/ping", (_req: Request, res: Response) => {
  */
 healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
-    const now = Date.now();
+    // 快取/single-flight/查詢在 health.service（AAC）；快取內的
+    // 失敗以回傳值表示、不 throw，新鮮失敗才進 catch 記 log。
+    const result = await checkDbHealthWithCache();
 
-    // 失敗結果快取 5 秒，期間直接回 503 不打 DB
-    if (!lastDbCheckSuccess && now - lastDbCheckTime < DB_CHECK_FAILURE_CACHE_MS) {
+    if (result.status === "unhealthy") {
       return res.status(503).json({
         status: "unhealthy",
         degraded: computeDegraded(),
@@ -128,34 +75,14 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
       });
     }
 
-    // 如果快取還有效，使用快取結果
-    if (now - lastDbCheckTime < DB_CHECK_CACHE_MS && lastDbCheckSuccess) {
-      return res.json({
-        status: "healthy",
-        degraded: computeDegraded(),
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-        cached: true,
-      });
-    }
-
-    await runDbCheck();
-
-    // 更新快取
-    lastDbCheckTime = now;
-    lastDbCheckSuccess = true;
-
     res.json({
       status: "healthy",
       degraded: computeDegraded(),
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
-      cached: false,
+      cached: result.cached,
     });
   } catch (error) {
-    lastDbCheckSuccess = false;
-    lastDbCheckTime = Date.now();
-
     // 不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
     // DB 主機和埠；真正的錯誤只寫 log。deploy.sh 只看 r.ok，不受影響。
     logger.error("Health", "基本健康檢查失敗", error);
@@ -188,8 +115,8 @@ healthRoutes.get(
       // single-flight）——舊版裸 SELECT 1 無逾時，DB 卡死時
       // detailed 永不返回；且與公開 /api/health 對未套用
       // migration 說法矛盾（公開回 503、detailed 顯示 healthy）。
-      // runDbCheck 不讀寫成功/失敗快取（快取只在 / handler），
-      // detailed 呼叫不污染公開探針的快取節奏。
+      // runDbCheck 不讀寫成功/失敗快取（快取在 health.service 的
+      // checkDbHealthWithCache），detailed 呼叫不污染公開探針節奏。
       let dbStatus = "healthy";
       try {
         await runDbCheck();

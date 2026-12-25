@@ -188,9 +188,9 @@ export default [
     // controller，ZY 擴為預設禁止：modules/routes/middlewares 內除
     // *.service.ts / *.repository.ts 與測試外，一律禁 import db/prisma
     // （新檔案型別如 *.helpers.ts 自動受管，不必逐一列名）。殘餘直查
-    // 以逐行 disable 標明：viewer-privacy.controller 7 處、
-    // health.routes 3 處（待 ZW 合併後抽 health.service）、
-    // auth.middleware 1 處（tokenVersion 刻意繞快取直查）。同名規則
+    // 以逐行 disable 標明：auth.middleware 1 處（checkLogoutTokenVersion
+    // 刻意繞快取直查，待 AAA 逾時版整合後連逾時一起抽 service；
+    // viewer-privacy 已由 ZX、health 已由 AAC 清完）。同名規則
     // 整條取代，必須重列 jobs pattern；src/routes 與 middlewares
     // 原本無此規則，本區塊一併新增 jobs 禁令（現況零違規）。
     // 已知限制：擋不到動態 import()，靠 review。

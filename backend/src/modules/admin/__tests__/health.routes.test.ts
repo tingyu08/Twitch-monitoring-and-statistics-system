@@ -60,9 +60,11 @@ jest.mock("../../../services/distributed-coordinator", () => ({
 import request from "supertest";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
-import { healthRoutes, resetHealthCacheForTests } from "../health.routes";
+import { healthRoutes } from "../health.routes";
+import { resetHealthCacheForTests } from "../health.service";
 import { recordJobRun, resetJobStatusForTests } from "../../../utils/job-status";
 import { prisma } from "../../../db/prisma";
+import { logger } from "../../../utils/logger";
 import { chatListenerManager } from "../../../services/chat-listener-manager";
 import {
   markStartupFailure,
@@ -336,6 +338,120 @@ describe("health.routes", () => {
         expect(res.status).not.toHaveBeenCalled();
         expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ cached: false }));
       }
+    });
+  });
+
+  // AAC：抽 health.service 前先鎖快取戳記語意（既有測試每次重置狀態、
+  // 從未斷言成功快取 cached:true，戳記寫錯/快取無限長/finally 不清
+  // inFlight 都抓不到）。成功戳記=檢查開始時刻、失敗戳記=失敗當下時刻，
+  // 兩者不可互換：DB 卡 4 秒才失敗時用開始時刻會讓失敗快取一寫入就過期。
+  describe("db check cache semantics (AAC)", () => {
+    it("success cache stamps check start time and expires after 30s", async () => {
+      let nowMs = 1_700_000_000_000;
+      const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => nowMs);
+      try {
+        (prisma.$queryRaw as jest.Mock).mockImplementation(() => {
+          nowMs += 4000; // 查詢花了 4 秒
+          return Promise.resolve([{ "1": 1 }]);
+        });
+        const first = await request(app).get("/api/health/");
+        expect(first.status).toBe(200);
+        expect(first.body.cached).toBe(false);
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+
+        nowMs = 1_700_000_000_000 + 29_999;
+        const cached = await request(app).get("/api/health/");
+        expect(cached.status).toBe(200);
+        expect(cached.body.cached).toBe(true);
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+
+        // 開始時刻 +30 秒整快取過期，必須真的重查（戳記若誤用完成
+        // 時刻，此時只過 26 秒仍會回 cached:true；inFlight 若未清，
+        // 會重用舊的成功 promise 回 200）
+        (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));
+        nowMs = 1_700_000_000_000 + 30_000;
+        const expired = await request(app).get("/api/health/");
+        expect(expired.status).toBe(503);
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("failure cache stamps failure time, expires after 5s, logs once", async () => {
+      let nowMs = 1_700_000_000_000;
+      const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => nowMs);
+      const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+      try {
+        const dbError = new Error("DB down");
+        (prisma.$queryRaw as jest.Mock).mockImplementation(() => {
+          nowMs += 4000; // 卡 4 秒才失敗
+          return Promise.reject(dbError);
+        });
+        const first = await request(app).get("/api/health/");
+        expect(first.status).toBe(503);
+        expect(first.body.cached).toBeUndefined();
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledWith("Health", "基本健康檢查失敗", dbError);
+
+        // 失敗時刻 +4999：仍在失敗快取內，不打 DB、不重複記 log
+        // （戳記若誤用開始時刻，此時已過 8999ms 會重查）
+        nowMs = 1_700_000_000_000 + 4000 + 4999;
+        const cached = await request(app).get("/api/health/");
+        expect(cached.status).toBe(503);
+        expect(cached.body.cached).toBe(true);
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+
+        // 失敗時刻 +5000 整快取過期，DB 恢復就回 200（快取非無限長、
+        // inFlight 已清）
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ "1": 1 }]);
+        nowMs = 1_700_000_000_000 + 4000 + 5000;
+        const recovered = await request(app).get("/api/health/");
+        expect(recovered.status).toBe(200);
+        expect(recovered.body.cached).toBe(false);
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        nowSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it("detailed bypasses success cache and does not overwrite it", async () => {
+      const first = await request(app).get("/api/health/");
+      expect(first.status).toBe(200);
+      expect(first.body.cached).toBe(false);
+
+      (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));
+      const detailed = await request(app).get("/api/health/detailed");
+      expect(detailed.status).toBe(200);
+      expect(detailed.body.components.database.status).toBe("unhealthy");
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+
+      // detailed 失敗不得污染公開探針的成功快取
+      const after = await request(app).get("/api/health/");
+      expect(after.status).toBe(200);
+      expect(after.body.cached).toBe(true);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it("detailed bypasses failure cache and does not clear it", async () => {
+      (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));
+      const first = await request(app).get("/api/health/");
+      expect(first.status).toBe(503);
+
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ "1": 1 }]);
+      const detailed = await request(app).get("/api/health/detailed");
+      expect(detailed.status).toBe(200);
+      expect(detailed.body.components.database.status).toBe("healthy");
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+
+      // detailed 成功不得清掉公開探針的失敗快取
+      const after = await request(app).get("/api/health/");
+      expect(after.status).toBe(503);
+      expect(after.body.cached).toBe(true);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
     });
   });
 

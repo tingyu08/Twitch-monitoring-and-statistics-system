@@ -102,7 +102,8 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import request from "supertest";
 
-import { healthRoutes, resetHealthCacheForTests } from "../modules/admin/health.routes";
+import { healthRoutes } from "../modules/admin/health.routes";
+import { resetHealthCacheForTests } from "../modules/admin/health.service";
 import { performanceRoutes } from "../modules/admin/performance.routes";
 import { requireAdmin, requireAuth, resolveLogoutUser } from "../modules/auth/auth.middleware";
 import { postHeartbeatHandler } from "../modules/extension/extension.controller";
