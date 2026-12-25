@@ -258,7 +258,12 @@ function indexRemoteSubscriptions(
     const id = callback.slice(callbackUrlPrefix.length);
     if (id.includes("/")) continue;
     if (sub.status === "enabled" || sub.status === "webhook_callback_verification_pending") {
-      healthyById.set(id, sub);
+      // YM：同後綴 enabled 與 pending 並存時保留 enabled（adopt 只收
+      // enabled，pending 覆蓋會讓 adopt 跳過、409 不收斂）
+      const existing = healthyById.get(id);
+      if (!existing || (existing.status !== "enabled" && sub.status === "enabled")) {
+        healthyById.set(id, sub);
+      }
     } else {
       brokenRows.push({ remoteId: id, sub });
     }
@@ -336,6 +341,16 @@ class TwurpleEventSubService {
   // 不記下來 reconcile 退訂迴圈看不到、遠端列佔 quota 永不重試；
   // 下輪 reconcile 對仍未監控者重跑退訂，恢復監控或退訂成功即移除。
   private pendingUnsubscribeChannels = new Set<string>();
+  // YM：撤銷通知到達時間（key 為 Twurple subscription id，topic.channelId）。
+  // 遠端列表抓取期間收到撤銷時，列表快照的 enabled 列已是舊狀態，
+  // adopt 須跳過，否則 resume 假存活、補訂延後一輪以上。
+  private revokedRemoteAt = new Map<string, number>();
+  // YM：刪除進行中的遠端訂閱 id（Helix id）。刪除逾時後可能仍在背景
+  // 完成，該列不可 adopt，否則晚到的刪除生效後變假存活。
+  private inFlightDeleteIds = new Set<string>();
+  // YM：本輪 reconcile 遠端呼叫逾時次數，達 3 次熔斷（後續遠端呼叫
+  // 直接拋錯走既有失敗路徑），避免大量壞列逐筆各等 30 秒拖住整輪。
+  private remoteTimeoutsThisReconcile = 0;
   // middleware 已 apply 旗標，重試初始化不重複掛路由
   private middlewareApplied = false;
   // 本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
@@ -534,6 +549,9 @@ class TwurpleEventSubService {
     };
 
     middleware.onRevoke?.((subscription, status) => {
+      // YM：記錄撤銷時刻，adopt 跳過抓取期間被撤銷的舊快照列
+      const revokedId = (subscription as { id?: string })?.id;
+      if (revokedId) this.revokedRemoteAt.set(revokedId, Date.now());
       const broadcasterId = broadcasterIdOf(subscription);
       // broadcasterId 以 hashLogId 記錄，不寫明文
       logger.warn("TwurpleEventSub", `訂閱被撤銷：${hashLogId(broadcasterId)} (${status})`);
@@ -630,10 +648,14 @@ class TwurpleEventSubService {
       // 達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
       // 未達上限才排 60 秒快速補訂
       if (attempts > 5) {
-        logger.error(
-          "TwurpleEventSub",
-          `訂閱建立補訂已達快速上限，改週期重試：${hashLogId(broadcasterId)} ${topic}`
-        );
+        // YM：上限 log 只在跨過上限那次記（attempts===6），之後每輪
+        // 週期重試失敗已有上方建立失敗 error，不再雙倍灌 log
+        if (attempts === 6) {
+          logger.error(
+            "TwurpleEventSub",
+            `訂閱建立補訂已達快速上限，改週期重試：${hashLogId(broadcasterId)} ${topic}`
+          );
+        }
         return;
       }
       this.scheduleRevokeReconcile();
@@ -680,11 +702,15 @@ class TwurpleEventSubService {
   private async detectRemoteMissingSubscriptions(monitored: Set<string>): Promise<void> {
     if (!this.apiClient || !this.callbackUrlPrefix) return;
     const apiClient = this.apiClient as ApiClientWithEventSub;
+    const fetchStartedAt = Date.now();
     const remote = await this.fetchRemoteSubscriptions(apiClient);
     // 抓取失敗（null）跳過本輪比對；遠端回空陣列是「全部遺失」，
     // 不可與失敗混為一談。
     if (remote === null) return;
     const { healthyById, brokenRows } = indexRemoteSubscriptions(remote, this.callbackUrlPrefix);
+    // YM：adopt 須同步在 sweep/job 刪除的 await 之前，期間收到撤銷
+    // 時舊快照不可再蓋回快取（見 adoptHealthyRemoteSubscriptions）
+    this.adoptHealthyRemoteSubscriptions(healthyById, monitored, fetchStartedAt);
     // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
     // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
     // stop，避免下方遺失比對把它排入 pending 補訂。
@@ -703,29 +729,168 @@ class TwurpleEventSubService {
     }
   }
 
+  // YM：遠端健康列 adopt。本地 entry 無 _twitchSubscriptionData 但
+  // 遠端已有 enabled 列時（建立 POST 成功但回應遺失、死列覆蓋 resume
+  // 快取、健康列晚於 markAsReady 出現等），重建只會 409 且
+  // queueMissing 跳過無 data entry，永不收斂。把健康列填入 Twurple
+  // _twitchSubscriptions 快取（start(resumeFrom) 的來源），移除無
+  // data 的本地 entry 並排 pending，本輪 processPending 重建時
+  // Twurple 直接 resume 不打 POST。不直接寫 entry 的私有欄位：
+  // 私有成員改版時退回 409 現狀，不會誤判存活靜默漏訂；移除 entry
+  // 不呼叫 stop，避免 stop 的非同步刪除清掉剛填的快取。
+  // 只收 enabled（pending 是短暫狀態，下輪變 enabled 或壞列）、
+  // 監控頻道、condition 相符、非 job 模式 channel.update（該列由
+  // deleteJobMode 刪）、抓取期間未被撤銷、刪除未進行中者。
+  // 建立失敗計數不在 adopt 當下重置（adopt 未生效時 5 次上限不可
+  // 失效），等後續輪次 entry 有 data 且遠端健康才清。
+  private adoptHealthyRemoteSubscriptions(
+    healthyById: Map<string, EventSubSubscription>,
+    monitored: Set<string>,
+    fetchStartedAt: number
+  ): void {
+    if (!this.callbackUrlPrefix) return;
+    // 抓取開始前的撤銷記錄已反映在快照中，修剪避免 Map 只增不刪
+    for (const [id, at] of this.revokedRemoteAt) {
+      if (at < fetchStartedAt) this.revokedRemoteAt.delete(id);
+    }
+    const cache = (
+      this.middleware as { _twitchSubscriptions?: Map<string, EventSubSubscription> } | null
+    )?._twitchSubscriptions;
+    for (const [remoteId, remoteSub] of healthyById) {
+      const twitchChannelId = remoteId.split(".").pop() ?? "";
+      if (
+        !this.isAdoptableRemoteRow(remoteId, remoteSub, twitchChannelId, monitored, fetchStartedAt)
+      )
+        continue;
+      const topic = remoteId.slice(0, remoteId.length - twitchChannelId.length - 1);
+      const entryTopic = topic === "channel.update.v2" ? "channel.update" : topic;
+      const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
+      const entry = entries.find((e) => e.topic === entryTopic);
+      const entryHasData =
+        entry !== undefined &&
+        (entry.subscription as { _twitchSubscriptionData?: unknown })._twitchSubscriptionData !==
+          undefined;
+      if (entryHasData) {
+        // 已存活且遠端健康，先前建立失敗計數可清（topic 與 v2 兩種 key）
+        this.createFailureRetries.delete(`${twitchChannelId}:${topic}`);
+        this.createFailureRetries.delete(`${twitchChannelId}:${entryTopic}`);
+        continue;
+      }
+      try {
+        if (cache instanceof Map) cache.set(remoteId, remoteSub);
+      } catch {
+        // 私有欄位改版時忽略；補訂 409 仍有既有重試路徑
+      }
+      // 建立未滿 30 秒的 entry 可能 POST 還在進行中（成功後 data
+      // 才寫入），只填快取不移除，避免剛重建就被 adopt 反覆 churn；
+      // 真的 409 時 60 秒補訂輪次 entry 已滿 30 秒，照常 adopt。
+      if (entry && Date.now() - entry.createdAt >= 30_000) {
+        const kept = entries.filter((e) => e !== entry);
+        if (kept.length > 0) this.subscriptionObjects.set(twitchChannelId, kept);
+        else this.subscriptionObjects.delete(twitchChannelId);
+        this.addPendingTopic(twitchChannelId, entryTopic);
+        logger.info(
+          "TwurpleEventSub",
+          `遠端已有健康訂閱，adopt 取代本地無 data entry：${entryTopic} ${hashLogId(twitchChannelId)}`
+        );
+      }
+    }
+  }
+
+  // YM：健康列是否可 adopt（條件見 adoptHealthyRemoteSubscriptions）
+  private isAdoptableRemoteRow(
+    remoteId: string,
+    remoteSub: EventSubSubscription,
+    twitchChannelId: string,
+    monitored: Set<string>,
+    fetchStartedAt: number
+  ): boolean {
+    if (remoteSub.status !== "enabled") return false;
+    if (!monitored.has(twitchChannelId)) return false;
+    if (!EVENTSUB_WRITES_SESSION && remoteId.startsWith("channel.update.")) return false;
+    if (!this.callbackUrlPrefix) return false;
+    if (!isOwnSubscriptionRow(remoteSub, this.callbackUrlPrefix, twitchChannelId)) return false;
+    if ((this.revokedRemoteAt.get(remoteId) ?? 0) >= fetchStartedAt) return false;
+    return !this.inFlightDeleteIds.has(remoteSub.id);
+  }
+
+  // YM：遠端呼叫 30 秒逾時（比照 YA 列表查詢）。逾時不代表操作
+  // 失敗（刪除可能仍在背景完成），呼叫端既有失敗語意照走，下輪
+  // 遠端列已消失或 404 自然收斂。本輪逾時達 3 次熔斷，後續呼叫
+  // 直接拋錯不打 API，避免大量壞列逐筆各等 30 秒拖住 reconcile
+  // （防重入下後續 reconcile 全被擋）。Promise.race 已掛 rejection
+  // 處理，底層晚到 rejection 不會 unhandled。
+  private async callRemoteWithTimeout<T>(operation: () => Promise<T>, label: string): Promise<T> {
+    if (this.remoteTimeoutsThisReconcile >= 3) {
+      throw Object.assign(new Error(`${label} skipped: remote timeout circuit open`), {
+        code: "EVENTSUB_REMOTE_CIRCUIT_OPEN",
+      });
+    }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      // return await 不可省：少了 await，finally 會立刻清掉 timer
+      // 使逾時失效，catch 也接不到 rejection。
+      return await Promise.race([
+        operation(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                Object.assign(new Error(`${label} timed out`), {
+                  code: "EVENTSUB_REMOTE_TIMEOUT",
+                })
+              ),
+            30_000
+          );
+          timer.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      if ((error as { code?: string })?.code === "EVENTSUB_REMOTE_TIMEOUT") {
+        this.remoteTimeoutsThisReconcile += 1;
+        if (this.remoteTimeoutsThisReconcile === 3) {
+          logger.warn(
+            "TwurpleEventSub",
+            "遠端呼叫本輪已逾時 3 次，熔斷後續遠端呼叫，下輪 reconcile 再試"
+          );
+        }
+      }
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // YM：刪除遠端訂閱（30 秒逾時+熔斷）。進行中 id 記錄供 adopt
+  // 跳過；逾時後底層完成才移除記錄。
+  private async deleteRemoteSubscription(
+    apiClient: ApiClientWithEventSub,
+    id: string
+  ): Promise<void> {
+    return this.callRemoteWithTimeout(() => {
+      this.inFlightDeleteIds.add(id);
+      const deletion = apiClient.eventSub.deleteSubscription(id);
+      const clear = (): void => {
+        this.inFlightDeleteIds.delete(id);
+      };
+      deletion.then(clear, clear);
+      return deletion;
+    }, "deleteSubscription");
+  }
+
   // XF：分頁抓遠端訂閱，30 秒逾時。失敗回 null（呼叫端跳過本輪比對，
   // 不可當全部遺失）。
   private async fetchRemoteSubscriptions(
     apiClient: ApiClientWithEventSub
   ): Promise<EventSubSubscription[] | null> {
     try {
-      const fetchAll = apiClient.eventSub.getSubscriptionsPaginated
-        ? apiClient.eventSub.getSubscriptionsPaginated().getAll()
-        : apiClient.eventSub.getSubscriptions().then((r) => r.data);
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        // return await 不可省：少了 await，finally 會立刻清掉 timer
-        // 使逾時失效，catch 也接不到 rejection。
-        return await Promise.race([
-          fetchAll,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error("getSubscriptions timed out")), 30_000);
-            timer.unref?.();
-          }),
-        ]);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+      return await this.callRemoteWithTimeout(
+        () =>
+          apiClient.eventSub.getSubscriptionsPaginated
+            ? apiClient.eventSub.getSubscriptionsPaginated().getAll()
+            : apiClient.eventSub.getSubscriptions().then((r) => r.data),
+        "getSubscriptions"
+      );
     } catch (error) {
       logger.warn("TwurpleEventSub", "遠端訂閱比對抓取失敗，跳過本輪", error);
       return null;
@@ -746,7 +911,7 @@ class TwurpleEventSubService {
       const twitchChannelId = remoteId.split(".").pop() ?? "";
       if (!monitored.has(twitchChannelId)) continue;
       try {
-        await apiClient.eventSub.deleteSubscription(remoteSub.id);
+        await this.deleteRemoteSubscription(apiClient, remoteSub.id);
         healthyById.delete(remoteId);
         this.stopSubscriptions(twitchChannelId, new Set(["channel.update"]));
         this.dropTwurpleSubscription(remoteId);
@@ -784,7 +949,7 @@ class TwurpleEventSubService {
       const twitchChannelId = remoteId.split(".").pop() ?? "";
       if (!monitored.has(twitchChannelId)) continue;
       try {
-        await apiClient.eventSub.deleteSubscription(sub.id);
+        await this.deleteRemoteSubscription(apiClient, sub.id);
       } catch (error) {
         const status =
           (error as { statusCode?: number; status?: number })?.statusCode ??
@@ -860,6 +1025,8 @@ class TwurpleEventSubService {
   }
 
   private async runReconcile(): Promise<void> {
+    // YM：遠端逾時熔斷以每輪 reconcile 為單位重置
+    this.remoteTimeoutsThisReconcile = 0;
     try {
       const channels = await this.withDbRetry(() =>
         prisma.channel.findMany({
@@ -891,6 +1058,27 @@ class TwurpleEventSubService {
     } catch (error) {
       logger.error("TwurpleEventSub", "訂閱 reconcile 失敗", error);
     }
+  }
+
+  // YM：pending 中建立失敗達快速上限且距上次失敗未滿一個
+  // reconcile 週期的 topic（本輪跳過、保留 pending）
+  private cappedPendingTopics(twitchChannelId: string, topics: Set<string>): Set<string> {
+    const throttled = new Set<string>();
+    for (const topic of topics) {
+      const failure =
+        this.createFailureRetries.get(`${twitchChannelId}:${topic}`) ??
+        (topic === "channel.update"
+          ? this.createFailureRetries.get(`${twitchChannelId}:channel.update.v2`)
+          : undefined);
+      if (
+        failure &&
+        failure.count > 5 &&
+        Date.now() - failure.lastAt < readEnv("EVENTSUB_RECONCILE_INTERVAL_MS")
+      ) {
+        throttled.add(topic);
+      }
+    }
+    return throttled;
   }
 
   // XF：pending topic 補訂迴圈（原 runReconcile 前段，整段搬移）。
@@ -931,7 +1119,22 @@ class TwurpleEventSubService {
       if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
         this.cheerForbiddenAt.delete(twitchChannelId);
       }
-      this.pendingTopicResubscribe.delete(twitchChannelId);
+      // YM：建立失敗達快速上限（>5）的 topic 只准週期重試。其他頻道
+      // 觸發的 60 秒 reconcile 不可連帶重打已達上限者（節流漏口），
+      // 距上次失敗未滿一個 reconcile 週期者保留 pending 跳過本輪。
+      // 頻道不在 subscribedChannels 時走全量補訂，不在此節流。
+      if (this.subscribedChannels.has(twitchChannelId)) {
+        const throttled = this.cappedPendingTopics(twitchChannelId, topics);
+        if (throttled.size > 0) {
+          for (const topic of throttled) topics.delete(topic);
+          this.pendingTopicResubscribe.set(twitchChannelId, throttled);
+          if (topics.size === 0) continue;
+        } else {
+          this.pendingTopicResubscribe.delete(twitchChannelId);
+        }
+      } else {
+        this.pendingTopicResubscribe.delete(twitchChannelId);
+      }
       // 頻道不在 subscribedChannels 時走全量補訂，不只補 pending topic
       if (this.subscribedChannels.has(twitchChannelId)) {
         await this.subscribeToChannel(twitchChannelId, undefined, topics, cheerAuthorized);
@@ -1759,15 +1962,31 @@ class TwurpleEventSubService {
       const prefix = this.callbackUrlPrefix;
       const apiClient = this.apiClient as ApiClientWithEventSub;
       // getSubscriptions 只回第一頁，改用 per-user 分頁。
-      const subs = apiClient.eventSub.getSubscriptionsForUserPaginated
-        ? await apiClient.eventSub.getSubscriptionsForUserPaginated(twitchChannelId).getAll()
-        : (await apiClient.eventSub.getSubscriptions()).data;
+      // YM：列表查詢同樣 30 秒逾時+熔斷，hang 住會拖死 reconcile；
+      // 逾時走下方 catch 記入待退訂下輪重試。
+      const subs = await this.callRemoteWithTimeout(
+        () =>
+          apiClient.eventSub.getSubscriptionsForUserPaginated
+            ? apiClient.eventSub.getSubscriptionsForUserPaginated(twitchChannelId).getAll()
+            : apiClient.eventSub.getSubscriptions().then((r) => r.data),
+        "getSubscriptionsForUser"
+      );
 
       completed = true;
       for (const sub of subs) {
         if (!isOwnSubscriptionRow(sub, prefix, twitchChannelId)) continue;
+        // YM：刪除成功/404 後清 Twurple 快取該後綴，否則 adopt 填入
+        // 的快取殘留，恢復監控時 resume 已刪的死列假存活
+        const suffix = (sub._transport?.callback ?? sub.transport?.callback ?? "").slice(
+          prefix.length
+        );
         try {
-          await apiClient.eventSub.deleteSubscription(sub.id);
+          await this.deleteRemoteSubscription(apiClient, sub.id);
+          try {
+            this.dropTwurpleSubscription(suffix);
+          } catch {
+            // 私有 API 不存在或改版時忽略
+          }
           logger.info(
             "TwurpleEventSub",
             `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`
@@ -1778,7 +1997,19 @@ class TwurpleEventSubService {
           // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數，
           // 並記入待退訂集合由下輪 reconcile 重試（YH）。
           const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
-          if (status !== 404) {
+          if (status === 404) {
+            try {
+              this.dropTwurpleSubscription(suffix);
+            } catch {
+              // 私有 API 不存在或改版時忽略
+            }
+          } else if (
+            (deleteError as { code?: string } | null)?.code === "EVENTSUB_REMOTE_CIRCUIT_OPEN"
+          ) {
+            // 熔斷未實際嘗試刪除，不計失敗數；剩餘列下輪重試
+            completed = false;
+            break;
+          } else {
             completed = false;
             this.unsubscribeDeleteFailures += 1;
             logger.warn(

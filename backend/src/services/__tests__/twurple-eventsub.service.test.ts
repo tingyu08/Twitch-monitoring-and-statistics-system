@@ -352,6 +352,10 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     service.createFailureRetries.clear();
     service.pendingUnsubscribeChannels.clear();
     service.subscriptionObjects.clear();
+    // YM：adopt/逾時熔斷狀態跨測試殘留會污染斷言
+    service.revokedRemoteAt.clear();
+    service.inFlightDeleteIds.clear();
+    service.remoteTimeoutsThisReconcile = 0;
     service.reconcilePromise = null;
     service.reconcileRerunRequested = false;
     service.revokeReconcileTimer = null;
@@ -1525,6 +1529,377 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(online.subscription.stop).toHaveBeenCalledTimes(1);
     expect(offlineStop).not.toHaveBeenCalled();
   });
+
+  // YM：遠端已有 enabled 列但本地 entry 無 data（建立 POST 成功回應
+  // 遺失、死列覆蓋 resume 快取等）時 adopt 健康列進 Twurple 快取、
+  // 移除 entry 排 pending 重建 resume，不再每輪 POST 撞 409；
+  // 建立失敗計數 adopt 當下不重置，entry 有 data 且遠端健康才清
+  it("adopts healthy remote row for local entry without twitch data (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.createdAt = Date.now() - 60_000;
+      if (entry.topic !== "stream.online") {
+        entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+      }
+    }
+    service.createFailureRetries.set("b1:stream.online", {
+      count: 6,
+      lastAt: Date.now() - 31 * 60 * 1000,
+    });
+    service.pendingTopicResubscribe.set("b1", new Set(["stream.online"]));
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const row = (topic: string) => ({
+      id: `remote-${topic}.b1`,
+      type: topic,
+      status: "enabled",
+      condition: { broadcaster_user_id: "b1" },
+      _transport: { method: "webhook", callback: `${prefix}${topic}.b1` },
+    });
+    const healthyOnline = row("stream.online");
+    const cache = new Map<string, unknown>([
+      [
+        "stream.online.b1",
+        { id: "dead-stream.online.b1", status: "notification_failures_exceeded" },
+      ],
+    ]);
+    service.middleware._twitchSubscriptions = cache;
+    const deleteSubscription = jest.fn().mockResolvedValue(undefined);
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest
+            .fn()
+            .mockResolvedValue([healthyOnline, row("stream.offline"), row("channel.cheer")]),
+        })),
+        deleteSubscription,
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      // 快取改指健康列、只重建 online（resume 不打 POST 由 Twurple
+      // start 保證，mock 只驗重建入口）、不刪任何列
+      expect(cache.get("stream.online.b1")).toBe(healthyOnline);
+      expect(created.map((c) => c.topic)).toEqual(["stream.online"]);
+      expect(deleteSubscription).not.toHaveBeenCalled();
+      expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+      // adopt 當下不重置建立失敗計數
+      expect(service.createFailureRetries.get("b1:stream.online").count).toBe(6);
+
+      // 下輪 entry 有 data 且遠端健康：清計數、不重建
+      for (const entry of service.subscriptionObjects.get("b1")) {
+        entry.subscription._twitchSubscriptionData = { id: "tw-y" };
+      }
+      created = [];
+      await service.reconcileSubscriptions();
+      expect(created).toHaveLength(0);
+      expect(service.createFailureRetries.has("b1:stream.online")).toBe(false);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // YM：adopt 只收 enabled、監控頻道、condition 相符、非 job 模式
+  // channel.update；pending 列/condition 不符/未監控/job update 不填
+  // 快取不移除 entry；同後綴 enabled+pending 並存優先 enabled
+  it("skips adopt for pending, condition mismatch, unmonitored, job update (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: null },
+      { twitchChannelId: "b2", channelName: "b2", streamer: null },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    await service.subscribeToChannel("b2", "b2");
+    for (const channelId of ["b1", "b2"]) {
+      for (const entry of service.subscriptionObjects.get(channelId)) {
+        entry.createdAt = Date.now() - 60_000;
+      }
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const row = (
+      id: string,
+      topic: string,
+      channelId: string,
+      status = "enabled",
+      condition: Record<string, string> = {}
+    ) => ({
+      id,
+      type: topic,
+      status,
+      condition,
+      _transport: { method: "webhook", callback: `${prefix}${topic}.${channelId}` },
+    });
+    const enabledB2Offline = row("enabled-b2-offline", "stream.offline", "b2");
+    const cache = new Map<string, unknown>();
+    service.middleware._twitchSubscriptions = cache;
+    const deleteSubscription = jest.fn().mockResolvedValue(undefined);
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest.fn().mockResolvedValue([
+            // b1 online 只有 pending 列：不 adopt
+            row(
+              "pending-b1-online",
+              "stream.online",
+              "b1",
+              "webhook_callback_verification_pending"
+            ),
+            // b1 offline condition 不符：不 adopt
+            row("mismatch-b1-offline", "stream.offline", "b1", "enabled", {
+              broadcaster_user_id: "b9",
+            }),
+            // job 模式 channel.update 健康列：刪列不 adopt
+            row("remote-channel.update.v2.b1", "channel.update", "b1"),
+            // 未監控 b3 健康列：不 adopt
+            row("remote-stream.online.b3", "stream.online", "b3"),
+            // b2 offline pending 在前、enabled 在後與反序各一輪驗優先
+            row(
+              "pending-b2-offline",
+              "stream.offline",
+              "b2",
+              "webhook_callback_verification_pending"
+            ),
+            enabledB2Offline,
+            row("remote-stream.online.b2", "stream.online", "b2"),
+          ]),
+        })),
+        deleteSubscription,
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      expect(cache.has("stream.online.b1")).toBe(false);
+      expect(cache.has("stream.offline.b1")).toBe(false);
+      expect(cache.has("channel.update.v2.b1")).toBe(false);
+      expect(cache.has("stream.online.b3")).toBe(false);
+      expect(cache.get("stream.offline.b2")).toBe(enabledB2Offline);
+      expect(cache.has("stream.online.b2")).toBe(true);
+      // b1 entry 全保留不重建；b2 兩 topic adopt 重建
+      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(created.map((c) => `${c.channelId}:${c.topic}`).sort()).toEqual([
+        "b2:stream.offline",
+        "b2:stream.online",
+      ]);
+      expect(deleteSubscription).toHaveBeenCalledWith("remote-channel.update.v2.b1");
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // YM：遠端列表抓取期間收到撤銷，舊快照 enabled 列不可 adopt
+  // resume 假存活；pending 補訂照常重建
+  it("does not adopt row revoked during remote fetch (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: null },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      if (entry.topic !== "stream.online") {
+        entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+      }
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const row = (topic: string) => ({
+      id: `remote-${topic}.b1`,
+      type: topic,
+      status: "enabled",
+      condition: {},
+      _transport: { method: "webhook", callback: `${prefix}${topic}.b1` },
+    });
+    const cache = new Map<string, unknown>();
+    service.middleware._twitchSubscriptions = cache;
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest.fn(async () => {
+            revokeHandler({ id: "stream.online.b1" }, "notification_failures_exceeded");
+            return [row("stream.online"), row("stream.offline")];
+          }),
+        })),
+        deleteSubscription: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    created = [];
+    try {
+      await service.reconcileSubscriptions();
+      expect(cache.has("stream.online.b1")).toBe(false);
+      expect(created.map((c) => c.topic)).toEqual(["stream.online"]);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // YM：sweep 刪除 hang 住 30 秒逾時，reconcile 不被拖死、保留
+  // entry 下輪重刪補訂；逾時刪除仍進行中時該列不 adopt
+  it("times out hung broken-row delete and retries next reconcile (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: null },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    for (const entry of service.subscriptionObjects.get("b1")) {
+      entry.createdAt = Date.now() - 11 * 60 * 1000;
+      entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const row = (topic: string, status = "enabled") => ({
+      id: `remote-${topic}.b1`,
+      type: topic,
+      status,
+      condition: {},
+      _transport: { method: "webhook", callback: `${prefix}${topic}.b1` },
+    });
+    let hangDelete = true;
+    const deleteSubscription = jest.fn(() =>
+      hangDelete ? new Promise<void>(() => {}) : Promise.resolve()
+    );
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest
+            .fn()
+            .mockResolvedValue([
+              row("stream.online", "notification_failures_exceeded"),
+              row("stream.offline"),
+            ]),
+        })),
+        deleteSubscription,
+      },
+    };
+    created = [];
+    try {
+      let done = false;
+      const reconcile = service.reconcileSubscriptions().then(() => {
+        done = true;
+      });
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(done).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await reconcile;
+      expect(done).toBe(true);
+      // 刪除逾時保留 entry、不補訂，刪除仍標記進行中
+      expect(created).toHaveLength(0);
+      expect(service.subscriptionObjects.get("b1")).toHaveLength(2);
+      expect(service.inFlightDeleteIds.has("remote-stream.online.b1")).toBe(true);
+
+      hangDelete = false;
+      await service.reconcileSubscriptions();
+      expect(created.map((c) => c.topic)).toEqual(["stream.online"]);
+      expect(service.inFlightDeleteIds.has("remote-stream.online.b1")).toBe(false);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // YM：本輪遠端逾時達 3 次熔斷，後續刪除不再打 API（未嘗試的壞列
+  // 仍保留 entry），下輪計數重置恢復
+  it("circuit-breaks remote calls after three timeouts in one reconcile (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
+      { twitchChannelId: "b2", channelName: "b2", streamer: null },
+    ]);
+    await service.subscribeToChannel("b1", "b1");
+    await service.subscribeToChannel("b2", "b2");
+    for (const channelId of ["b1", "b2"]) {
+      for (const entry of service.subscriptionObjects.get(channelId)) {
+        entry.createdAt = Date.now() - 11 * 60 * 1000;
+        entry.subscription._twitchSubscriptionData = { id: "tw-x" };
+      }
+    }
+    const prefix = "https://example.com/api/eventsub/event/";
+    service.callbackUrlPrefix = prefix;
+    const broken = (topic: string, channelId: string) => ({
+      id: `remote-${topic}.${channelId}`,
+      type: topic,
+      status: "notification_failures_exceeded",
+      condition: {},
+      _transport: { method: "webhook", callback: `${prefix}${topic}.${channelId}` },
+    });
+    let hangDelete = true;
+    const deleteSubscription = jest.fn(() =>
+      hangDelete ? new Promise<void>(() => {}) : Promise.resolve()
+    );
+    service.apiClient = {
+      eventSub: {
+        getSubscriptionsPaginated: jest.fn(() => ({
+          getAll: jest
+            .fn()
+            .mockResolvedValue([
+              broken("stream.online", "b1"),
+              broken("stream.offline", "b1"),
+              broken("channel.cheer", "b1"),
+              broken("stream.online", "b2"),
+              broken("stream.offline", "b2"),
+            ]),
+        })),
+        deleteSubscription,
+      },
+    };
+    created = [];
+    try {
+      const reconcile = service.reconcileSubscriptions();
+      await jest.advanceTimersByTimeAsync(90_000);
+      await reconcile;
+      // 只實際打 3 次刪除，其餘熔斷；entry 全保留不補訂
+      expect(deleteSubscription).toHaveBeenCalledTimes(3);
+      expect(created).toHaveLength(0);
+      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(service.subscriptionObjects.get("b2")).toHaveLength(2);
+
+      // 下輪計數重置，刪除恢復並補訂
+      hangDelete = false;
+      deleteSubscription.mockClear();
+      await service.reconcileSubscriptions();
+      expect(deleteSubscription).toHaveBeenCalledTimes(5);
+      expect(created).toHaveLength(5);
+    } finally {
+      service.apiClient = null;
+      service.callbackUrlPrefix = null;
+    }
+  });
+
+  // YM：建立失敗達上限 log 只記跨上限那次；達上限 topic 距上次
+  // 失敗未滿一個 reconcile 週期不被其他觸發的 reconcile 連帶重打
+  it("logs create-failure cap once and throttles capped pending retry (YM)", async () => {
+    db.channel.findMany.mockResolvedValue([
+      { twitchChannelId: "b1", channelName: "b1", streamer: null },
+    ]);
+    service.subscribedChannels.add("b1");
+    for (let i = 0; i < 7; i++) {
+      createFailureHandler(
+        { id: "stream.online.b1" },
+        Object.assign(new Error("boom"), { statusCode: 503 })
+      );
+      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+      service.revokeReconcileTimer = null;
+    }
+    const capLogs = (logger.error as jest.Mock).mock.calls.filter(([, msg]) =>
+      String(msg).includes("已達快速上限")
+    );
+    expect(capLogs).toHaveLength(1);
+    expect(service.pendingTopicResubscribe.get("b1")).toEqual(new Set(["stream.online"]));
+
+    // 未滿一個週期：reconcile 不重打，pending 保留
+    await service.reconcileSubscriptions();
+    expect(created).toHaveLength(0);
+    expect(service.pendingTopicResubscribe.get("b1")).toEqual(new Set(["stream.online"]));
+
+    // 滿 30 分鐘週期後照常補訂
+    jest.setSystemTime(Date.now() + 30 * 60 * 1000);
+    await service.reconcileSubscriptions();
+    expect(created.map((c) => c.topic)).toEqual(["stream.online"]);
+    expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
+  });
 });
 
 // 第 6 輪審查 DJ N3：取消訂閱時 404 忽略，其他 status 記 WARN（type/status）並計數
@@ -1549,6 +1924,9 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     service.subscribedChannels.clear();
     service.subscriptionObjects.clear();
     service.pendingUnsubscribeChannels.clear();
+    service.inFlightDeleteIds.clear();
+    service.remoteTimeoutsThisReconcile = 0;
+    service.middleware = {};
     service.callbackUrlPrefix = prefix;
     deleteSubscription = jest.fn();
     service.apiClient = {
@@ -1659,6 +2037,59 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
 
     expect(logMock.warn).not.toHaveBeenCalled();
     expect(service.getStatus().unsubscribeDeleteFailures).toBe(0);
+  });
+
+  // YM：退訂列表查詢與逐列刪除 hang 住 30 秒逾時，記入待退訂下輪
+  // 重試，不拖死 reconcile；刪除成功/404 清 Twurple 快取後綴，
+  // 恢復監控不 resume 死列
+  it("times out hung unsubscribe list/delete and drops cache on success (YM)", async () => {
+    jest.useFakeTimers();
+    try {
+      // 列表查詢 hang
+      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+        getAll: jest.fn(() => new Promise(() => {})),
+      }));
+      let done = false;
+      const first = service.unsubscribeFromChannel("b1").then(() => {
+        done = true;
+      });
+      await jest.advanceTimersByTimeAsync(30_000);
+      await first;
+      expect(done).toBe(true);
+      expect(service.pendingUnsubscribeChannels.has("b1")).toBe(true);
+      expect(deleteSubscription).not.toHaveBeenCalled();
+
+      // 逐列刪除 hang：逾時計失敗、記待退訂
+      service.pendingUnsubscribeChannels.clear();
+      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+        getAll: jest.fn().mockResolvedValue([ownRow("s1", "stream.online")]),
+      }));
+      deleteSubscription.mockImplementation(() => new Promise(() => {}));
+      const second = service.unsubscribeFromChannel("b1");
+      await jest.advanceTimersByTimeAsync(30_000);
+      await second;
+      expect(service.pendingUnsubscribeChannels.has("b1")).toBe(true);
+      expect(service.getStatus().unsubscribeDeleteFailures).toBe(1);
+
+      // 刪除成功與 404 都清快取後綴
+      const dropTwitch = jest.fn();
+      service.middleware = { _dropTwitchSubscription: dropTwitch };
+      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+        getAll: jest
+          .fn()
+          .mockResolvedValue([ownRow("s1", "stream.online"), ownRow("s2", "stream.offline")]),
+      }));
+      deleteSubscription
+        .mockReset()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(httpError(404));
+      await service.unsubscribeFromChannel("b1");
+      expect(dropTwitch).toHaveBeenCalledWith("stream.online.b1");
+      expect(dropTwitch).toHaveBeenCalledWith("stream.offline.b1");
+      expect(service.pendingUnsubscribeChannels.has("b1")).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
