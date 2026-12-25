@@ -343,7 +343,7 @@ paths:
     get:
       tags: [Viewer]
       summary: 觀眾對單一頻道的詳細統計
-      description: 錯誤回應：404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
+      description: 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -374,8 +374,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChannelDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "503":
@@ -387,6 +391,7 @@ paths:
     get:
       tags: [Viewer]
       summary: 訊息統計（限本人）
+      description: 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -417,13 +422,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ViewerMessageStatsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats:
     get:
       tags: [Viewer]
       summary: 終身統計（限本人）
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；403 viewerId 非本人（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -444,13 +456,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LifetimeStatsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/viewer/listen-channels:
     post:
       tags: [Viewer]
       summary: 設定聊天監聽頻道
+      description: 錯誤回應：400 channels 欄位不合法（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       requestBody:
@@ -477,6 +496,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ListenChannelsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -484,6 +505,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 儲存儀表板版面
+      description: 錯誤回應：400 channelId 或 layout 欄位不合法（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
       security:
         - cookieAuth: []
       requestBody:
@@ -507,13 +529,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/viewer/dashboard-layout/{channelId}:
     get:
       tags: [Viewer]
       summary: 取得頻道儀表板版面
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       parameters:
@@ -522,6 +549,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -529,11 +557,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DashboardLayoutResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
     delete:
       tags: [Viewer]
       summary: 刪除頻道儀表板版面
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       parameters:
@@ -542,6 +573,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -549,6 +581,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -641,6 +675,7 @@ paths:
     put:
       tags: [Viewer]
       summary: 更新隱私設定
+      description: 錯誤回應：400 pauseCollection 缺少或型別不合法、或帶未知欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       requestBody:
@@ -660,6 +695,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrivacySettingsUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -699,6 +736,7 @@ paths:
     delete:
       tags: [Viewer]
       summary: 清除全部訊息資料
+      description: 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或路徑帶尾斜線（BAD_REQUEST）
       security:
         - cookieAuth: []
       responses:
@@ -708,6 +746,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClearMessagesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -715,6 +755,7 @@ paths:
     delete:
       tags: [Viewer]
       summary: 清除單一頻道訊息資料
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       parameters:
@@ -723,6 +764,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -730,6 +772,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClearMessagesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -737,6 +781,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 申請資料匯出
+      description: 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
       security:
         - cookieAuth: []
       requestBody:
@@ -754,13 +799,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExportJobCreateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/viewer/privacy/export/{jobId}:
     get:
       tags: [Viewer]
       summary: 查詢匯出工作狀態
+      description: 錯誤回應：400 jobId 非 uuid（VALIDATION_ERROR）；403 無權存取此任務（FORBIDDEN）；404 找不到匯出任務（NOT_FOUND）
       security:
         - cookieAuth: []
       parameters:
@@ -769,6 +819,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -776,8 +827,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExportJobStatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/viewer/privacy/export/{jobId}/download:
     get:
@@ -792,6 +849,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: 成功
@@ -815,6 +873,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 申請刪除帳號
+      description: 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
       security:
         - cookieAuth: []
       requestBody:
@@ -832,6 +891,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeleteAccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -839,6 +900,7 @@ paths:
     post:
       tags: [Viewer]
       summary: 取消刪帳申請
+      description: 錯誤回應：400 找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
       security:
         - cookieAuth: []
       responses:
@@ -848,6 +910,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -855,6 +919,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 實況主統計總覽
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -870,13 +935,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamerSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/time-series:
     get:
       tags: [Streamer]
       summary: 觀眾時間序列
+      description: 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -897,13 +967,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimeSeriesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/heatmap:
     get:
       tags: [Streamer]
       summary: 直播熱力圖
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -919,13 +994,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HeatmapResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/subscription-trend:
     get:
       tags: [Streamer]
       summary: 訂閱趨勢
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -941,13 +1021,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SubscriptionTrendResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/game-stats:
     get:
       tags: [Streamer]
       summary: 遊戲分布統計
+      description: 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -965,13 +1050,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/GameStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/videos:
     get:
       tags: [Streamer]
       summary: 自己的影片列表
+      description: 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -994,11 +1084,14 @@ paths:
                 $ref: "#/components/schemas/VideoResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/me/clips:
     get:
       tags: [Streamer]
       summary: 自己的剪輯列表
+      description: 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       parameters:
@@ -1021,6 +1114,8 @@ paths:
                 $ref: "#/components/schemas/ClipResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/streamer/settings:
     get:
@@ -1392,7 +1487,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開影片列表（參數實為 channelId；忽略 page/limit，固定回最新 6 筆，total 為本次筆數）
-      description: 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1406,6 +1501,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicVideoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1413,7 +1510,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開剪輯列表（參數實為 channelId；忽略 page/limit，固定回熱門 6 筆，total 為本次筆數）
-      description: 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1427,6 +1524,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicClipResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -1434,6 +1533,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 公開遊戲統計（參數實為 channelId）
+      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1454,11 +1554,16 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/GameStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/streamer/{streamerId}/viewer-trends:
     get:
       tags: [Streamer]
       summary: 公開觀眾趨勢（參數實為 channelId）
+      description: 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1479,12 +1584,16 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ViewerTrendPoint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/streamer/{streamerId}/stream-hourly:
     get:
       tags: [Streamer]
       summary: 公開每小時直播統計（參數實為 channelId）
-      description: 錯誤回應：400 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
+      description: 錯誤回應：400 channelId 格式不合法、或 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1521,6 +1630,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 統計總覽（僅非 production）
+      description: 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）
       parameters:
         - name: streamerId
           in: path
@@ -1539,6 +1649,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamerSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
 
   /api/extension/auth-token:
     post:

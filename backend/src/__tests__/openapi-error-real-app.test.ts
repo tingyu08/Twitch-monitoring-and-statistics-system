@@ -7,6 +7,9 @@
  * YV 再加 settings/templates/games、revenue 五 GET、admin tokens
  * 新文件化 26 筆的真回應（403 用不帶 streamerId 的合法 token、
  * 404/502/504 在 service 邊界 spy，其餘 handler 真跑）。
+ * ZD 再加 viewer 23、streamer/me 12、公開 streamer 7 共 42 筆
+ * （viewer token 帶 viewerId 不帶 tokenVersion 不查 DB；404/503
+ * 在 prisma/service 邊界 spy，轉換與組裝走真程式）。
  * token 不帶 viewerId 時 requireAuth 不查 DB（auth.middleware），
  * 故不需 DB；Redis 三變數清空避免本機 .env 建 BullMQ 連線。
  */
@@ -442,5 +445,371 @@ describe("admin tokens 400/404 兩形狀符合 openapi schema（YV）", () => {
     expect(res.status).toBe(404);
     expect(res.body).toMatchObject({ success: false, code: "TOKEN_NOT_FOUND" });
     expectResponseMatchesSchema(doc, "patch", "/api/admin/tokens/{tokenId}/status", 404, res.body);
+  });
+});
+
+// ZD：viewer token 帶 viewerId、不帶 tokenVersion（requireAuth 不查
+// DB）；privacy handler 以 twitchUserId 查 snapshot，spy 該邊界。
+const viewerCookie = `auth_token=${signAccessToken({
+  viewerId: "viewer-1",
+  twitchUserId: "333",
+  displayName: "Viewer",
+  role: "streamer",
+})}`;
+const validChannelId = "00000000-0000-4000-8000-0000000000aa";
+
+function spyViewerSnapshot(): void {
+  const snapshot = loadModule<typeof import("../services/viewer-auth-snapshot.service")>(
+    "../services/viewer-auth-snapshot.service"
+  );
+  jest.spyOn(snapshot, "getViewerAuthSnapshotByTwitchUserId").mockResolvedValue({
+    id: "viewer-1",
+    twitchUserId: "333",
+    tokenVersion: 0,
+    consentedAt: null,
+    consentVersion: null,
+    isAnonymized: false,
+    collectionPaused: false,
+  });
+}
+
+function loadPrisma() {
+  return loadModule<typeof import("../db/prisma")>("../db/prisma").prisma;
+}
+
+describe("viewer 錯誤回應符合 openapi schema（ZD）", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("channel-detail days 不合法回 400、無 viewer 身分回 403", async () => {
+    const bad = await request(app)
+      .get(`/api/viewer/channel-detail/${validChannelId}?days=0`)
+      .set("Cookie", viewerCookie);
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(
+      doc,
+      "get",
+      "/api/viewer/channel-detail/{channelId}",
+      400,
+      bad.body
+    );
+
+    const forbidden = await request(app)
+      .get(`/api/viewer/channel-detail/${validChannelId}`)
+      .set("Cookie", noStreamerCookie);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe("FORBIDDEN");
+    expectResponseMatchesSchema(
+      doc,
+      "get",
+      "/api/viewer/channel-detail/{channelId}",
+      403,
+      forbidden.body
+    );
+  });
+
+  it("message-stats 日期不合法回 400、非本人回 403、頻道不存在回 404", async () => {
+    const base = `/api/viewer/viewer-1/channels/${validChannelId}/message-stats`;
+    const pathName = "/api/viewer/{viewerId}/channels/{channelId}/message-stats";
+    const bad = await request(app).get(`${base}?startDate=bad`).set("Cookie", viewerCookie);
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "get", pathName, 400, bad.body);
+
+    const forbidden = await request(app)
+      .get(`/api/viewer/other-viewer/channels/${validChannelId}/message-stats`)
+      .set("Cookie", viewerCookie);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe("FORBIDDEN");
+    expectResponseMatchesSchema(doc, "get", pathName, 403, forbidden.body);
+
+    jest.spyOn(loadPrisma().channel, "findUnique").mockResolvedValue(null as never);
+    const missing = await request(app).get(base).set("Cookie", viewerCookie);
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("CHANNEL_NOT_FOUND");
+    expectResponseMatchesSchema(doc, "get", pathName, 404, missing.body);
+  });
+
+  it("lifetime-stats channelId 格式不合法回 400、非本人回 403、頻道不存在回 404", async () => {
+    const pathName = "/api/viewer/{viewerId}/channels/{channelId}/lifetime-stats";
+    const bad = await request(app)
+      .get("/api/viewer/viewer-1/channels/bad!id/lifetime-stats")
+      .set("Cookie", viewerCookie);
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "get", pathName, 400, bad.body);
+
+    const forbidden = await request(app)
+      .get(`/api/viewer/other-viewer/channels/${validChannelId}/lifetime-stats`)
+      .set("Cookie", viewerCookie);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe("FORBIDDEN");
+    expectResponseMatchesSchema(doc, "get", pathName, 403, forbidden.body);
+
+    const prisma = loadPrisma();
+    jest.spyOn(prisma.viewerChannelLifetimeStats, "findUnique").mockResolvedValue(null as never);
+    jest.spyOn(prisma.channel, "findUnique").mockResolvedValue(null as never);
+    const missing = await request(app)
+      .get(`/api/viewer/viewer-1/channels/${validChannelId}/lifetime-stats`)
+      .set("Cookie", viewerCookie);
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("CHANNEL_NOT_FOUND");
+    expectResponseMatchesSchema(doc, "get", pathName, 404, missing.body);
+  });
+
+  it.each([
+    ["post", "/api/viewer/listen-channels", "/api/viewer/listen-channels", {}],
+    ["post", "/api/viewer/dashboard-layout", "/api/viewer/dashboard-layout", {}],
+    ["put", "/api/viewer/privacy/settings", "/api/viewer/privacy/settings", {}],
+    ["post", "/api/viewer/privacy/export", "/api/viewer/privacy/export", { format: "csv" }],
+    [
+      "post",
+      "/api/viewer/privacy/delete-account",
+      "/api/viewer/privacy/delete-account",
+      { reason: "x" },
+    ],
+  ] as const)("%s %s body 不合法回 400 VALIDATION_ERROR", async (method, url, pathName, body) => {
+    const res = await request(app)[method](url).set("Cookie", viewerCookie).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, method, pathName, 400, res.body);
+  });
+
+  it("dashboard-layout 儲存時頻道不存在回 404 CHANNEL_NOT_FOUND（P2003 轉換）", async () => {
+    jest
+      .spyOn(loadPrisma().viewerDashboardLayout, "upsert")
+      .mockRejectedValue(Object.assign(new Error("FK violation"), { code: "P2003" }));
+    const res = await request(app)
+      .post("/api/viewer/dashboard-layout")
+      .set("Cookie", viewerCookie)
+      .send({ channelId: validChannelId, layout: [] });
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("CHANNEL_NOT_FOUND");
+    expectResponseMatchesSchema(doc, "post", "/api/viewer/dashboard-layout", 404, res.body);
+  });
+
+  it.each([
+    ["get", "/api/viewer/dashboard-layout", "/api/viewer/dashboard-layout/{channelId}"],
+    ["delete", "/api/viewer/dashboard-layout", "/api/viewer/dashboard-layout/{channelId}"],
+    ["delete", "/api/viewer/privacy/messages", "/api/viewer/privacy/messages/{channelId}"],
+  ] as const)(
+    "%s %s/{channelId} 格式不合法回 400 BAD_REQUEST、非 uuid 回 400 VALIDATION_ERROR",
+    async (method, base, pathName) => {
+      const badFormat = await request(app)[method](`${base}/bad!id`).set("Cookie", viewerCookie);
+      expect(badFormat.status).toBe(400);
+      expect(badFormat.body.code).toBe("BAD_REQUEST");
+      expectResponseMatchesSchema(doc, method, pathName, 400, badFormat.body);
+
+      const notUuid = await request(app)[method](`${base}/abc`).set("Cookie", viewerCookie);
+      expect(notUuid.status).toBe(400);
+      expect(notUuid.body.code).toBe("VALIDATION_ERROR");
+      expectResponseMatchesSchema(doc, method, pathName, 400, notUuid.body);
+    }
+  );
+
+  it("privacy/messages 帶 query 回 400 VALIDATION_ERROR、尾斜線回 400 BAD_REQUEST", async () => {
+    const withQuery = await request(app)
+      .delete(`/api/viewer/privacy/messages?channelId=${validChannelId}`)
+      .set("Cookie", viewerCookie);
+    expect(withQuery.status).toBe(400);
+    expect(withQuery.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, "delete", "/api/viewer/privacy/messages", 400, withQuery.body);
+
+    const trailingSlash = await request(app)
+      .delete("/api/viewer/privacy/messages/")
+      .set("Cookie", viewerCookie);
+    expect(trailingSlash.status).toBe(400);
+    expect(trailingSlash.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(
+      doc,
+      "delete",
+      "/api/viewer/privacy/messages",
+      400,
+      trailingSlash.body
+    );
+  });
+
+  it("privacy/export 入列失敗回 503 SERVICE_UNAVAILABLE", async () => {
+    spyViewerSnapshot();
+    const { dataExportService } = loadModule<typeof import("../services/data-export.service")>(
+      "../services/data-export.service"
+    );
+    jest.spyOn(dataExportService, "createExportJob").mockResolvedValue({
+      success: true,
+      message: "資料匯出任務已建立",
+      job: { id: validChannelId, status: "processing", expiresAt: new Date() },
+      queued: true,
+    } as never);
+    const { dataExportQueue } = loadModule<typeof import("../utils/data-export-queue")>(
+      "../utils/data-export-queue"
+    );
+    jest.spyOn(dataExportQueue, "add").mockResolvedValue(null as never);
+    jest.spyOn(loadPrisma().exportJob, "update").mockResolvedValue({} as never);
+
+    const res = await request(app)
+      .post("/api/viewer/privacy/export")
+      .set("Cookie", viewerCookie)
+      .send({});
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe("SERVICE_UNAVAILABLE");
+    expectResponseMatchesSchema(doc, "post", "/api/viewer/privacy/export", 503, res.body);
+  });
+
+  it("privacy/export/{jobId} 非 uuid 回 400、不存在回 404、他人任務回 403", async () => {
+    const pathName = "/api/viewer/privacy/export/{jobId}";
+    const bad = await request(app)
+      .get("/api/viewer/privacy/export/abc")
+      .set("Cookie", viewerCookie);
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("VALIDATION_ERROR");
+    expectResponseMatchesSchema(doc, "get", pathName, 400, bad.body);
+
+    spyViewerSnapshot();
+    const findUnique = jest
+      .spyOn(loadPrisma().exportJob, "findUnique")
+      .mockResolvedValue(null as never);
+    const missing = await request(app)
+      .get(`/api/viewer/privacy/export/${validChannelId}`)
+      .set("Cookie", viewerCookie);
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("NOT_FOUND");
+    expectResponseMatchesSchema(doc, "get", pathName, 404, missing.body);
+
+    findUnique.mockResolvedValue({ viewerId: "other-viewer" } as never);
+    const forbidden = await request(app)
+      .get(`/api/viewer/privacy/export/${validChannelId}`)
+      .set("Cookie", viewerCookie);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe("FORBIDDEN");
+    expectResponseMatchesSchema(doc, "get", pathName, 403, forbidden.body);
+  });
+
+  it("delete-account 已有待處理請求回 400 BAD_REQUEST 帶 details.scheduledAt", async () => {
+    spyViewerSnapshot();
+    const scheduledAt = new Date("2027-01-08T00:00:00.000Z");
+    jest.spyOn(loadPrisma().viewer, "findUnique").mockResolvedValue({
+      id: "viewer-1",
+      deletionRequest: {
+        id: "req-1",
+        viewerId: "viewer-1",
+        requestedAt: new Date("2027-01-01T00:00:00.000Z"),
+        status: "pending",
+        executionScheduledAt: scheduledAt,
+        executionStartedAt: null,
+      },
+    } as never);
+    const res = await request(app)
+      .post("/api/viewer/privacy/delete-account")
+      .set("Cookie", viewerCookie)
+      .send({});
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expect(res.body.details.scheduledAt).toBe(scheduledAt.toISOString());
+    expectResponseMatchesSchema(doc, "post", "/api/viewer/privacy/delete-account", 400, res.body);
+  });
+
+  it("cancel-deletion 找不到刪除請求回 400 BAD_REQUEST", async () => {
+    spyViewerSnapshot();
+    jest.spyOn(loadPrisma().deletionRequest, "findUnique").mockResolvedValue(null as never);
+    const res = await request(app)
+      .post("/api/viewer/privacy/cancel-deletion")
+      .set("Cookie", viewerCookie)
+      .send({});
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "post", "/api/viewer/privacy/cancel-deletion", 400, res.body);
+  });
+});
+
+describe("streamer/me 錯誤回應符合 openapi schema（ZD）", () => {
+  it.each([
+    "/api/streamer/me/summary",
+    "/api/streamer/me/time-series",
+    "/api/streamer/me/heatmap",
+    "/api/streamer/me/subscription-trend",
+    "/api/streamer/me/game-stats",
+    "/api/streamer/me/videos",
+    "/api/streamer/me/clips",
+  ])("GET %s 無 streamerId 回 403 FORBIDDEN", async (url) => {
+    const res = await request(app).get(url).set("Cookie", noStreamerCookie);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("FORBIDDEN");
+    expectResponseMatchesSchema(doc, "get", url, 403, res.body);
+  });
+
+  it.each([
+    "/api/streamer/me/summary",
+    "/api/streamer/me/time-series",
+    "/api/streamer/me/heatmap",
+    "/api/streamer/me/subscription-trend",
+    "/api/streamer/me/game-stats",
+  ])("GET %s range 不合法回 400 BAD_REQUEST", async (url) => {
+    const res = await request(app).get(`${url}?range=bogus`).set("Cookie", streamerCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "get", url, 400, res.body);
+  });
+
+  it("GET me/time-series granularity 不合法回 400 BAD_REQUEST", async () => {
+    const res = await request(app)
+      .get("/api/streamer/me/time-series?granularity=month")
+      .set("Cookie", streamerCookie);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/time-series", 400, res.body);
+  });
+});
+
+describe("公開 streamer 錯誤回應符合 openapi schema（ZD）", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ["/api/streamer/bad!id/videos", "/api/streamer/{streamerId}/videos"],
+    ["/api/streamer/bad!id/clips", "/api/streamer/{streamerId}/clips"],
+    ["/api/streamer/bad!id/summary", "/api/streamer/{streamerId}/summary"],
+  ])("GET %s channelId 格式不合法回 400 BAD_REQUEST", async (url, pathName) => {
+    const res = await request(app).get(url);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expect(res.body.error).toBe("Invalid channelId");
+    expectResponseMatchesSchema(doc, "get", pathName, 400, res.body);
+  });
+
+  it.each([
+    [
+      `/api/streamer/${validChannelId}/game-stats?range=bogus`,
+      "/api/streamer/{streamerId}/game-stats",
+    ],
+    [
+      `/api/streamer/${validChannelId}/viewer-trends?range=bogus`,
+      "/api/streamer/{streamerId}/viewer-trends",
+    ],
+    [`/api/streamer/${validChannelId}/summary?range=bogus`, "/api/streamer/{streamerId}/summary"],
+  ])("GET %s range 不合法回 400 BAD_REQUEST", async (url, pathName) => {
+    const res = await request(app).get(url);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("BAD_REQUEST");
+    expectResponseMatchesSchema(doc, "get", pathName, 400, res.body);
+  });
+
+  it.each([
+    [
+      "/api/streamer/00000000-0000-4000-8000-0000000000bb/game-stats",
+      "/api/streamer/{streamerId}/game-stats",
+    ],
+    [
+      "/api/streamer/00000000-0000-4000-8000-0000000000cc/viewer-trends",
+      "/api/streamer/{streamerId}/viewer-trends",
+    ],
+  ])("GET %s 頻道不存在回 404 CHANNEL_NOT_FOUND", async (url, pathName) => {
+    jest.spyOn(loadPrisma().channel, "findUnique").mockResolvedValue(null as never);
+    const res = await request(app).get(url);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("CHANNEL_NOT_FOUND");
+    expectResponseMatchesSchema(doc, "get", pathName, 404, res.body);
   });
 });

@@ -238,15 +238,15 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
     expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
     const entries = listErrorResponses(doc);
-    expect(entries.length).toBeGreaterThanOrEqual(141);
+    expect(entries.length).toBeGreaterThanOrEqual(183);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(133);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(175);
     expect(Object.keys(doc.responses).sort()).toEqual(
       Object.values(ERROR_RESPONSE_COMPONENTS).sort()
     );
   });
 
-  it("YE+YV handler 專屬非 401 狀態碼清單只增不減（68 個全受刪除保護）", () => {
+  it("YE+YV+ZD handler 專屬非 401 狀態碼清單只增不減（110 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -320,8 +320,51 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/admin/tokens/{tokenId}/validate 404",
       "patch /api/admin/tokens/{tokenId}/status 400",
       "patch /api/admin/tokens/{tokenId}/status 404",
+      // ZD 補齊 42 筆（viewer 23、streamer/me 12、公開 streamer 7）
+      "get /api/viewer/channel-detail/{channelId} 400",
+      "get /api/viewer/channel-detail/{channelId} 403",
+      "get /api/viewer/{viewerId}/channels/{channelId}/message-stats 400",
+      "get /api/viewer/{viewerId}/channels/{channelId}/message-stats 403",
+      "get /api/viewer/{viewerId}/channels/{channelId}/message-stats 404",
+      "get /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats 400",
+      "get /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats 403",
+      "get /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats 404",
+      "post /api/viewer/listen-channels 400",
+      "post /api/viewer/dashboard-layout 400",
+      "post /api/viewer/dashboard-layout 404",
+      "get /api/viewer/dashboard-layout/{channelId} 400",
+      "delete /api/viewer/dashboard-layout/{channelId} 400",
+      "put /api/viewer/privacy/settings 400",
+      "delete /api/viewer/privacy/messages 400",
+      "delete /api/viewer/privacy/messages/{channelId} 400",
+      "post /api/viewer/privacy/export 400",
+      "post /api/viewer/privacy/export 503",
+      "get /api/viewer/privacy/export/{jobId} 400",
+      "get /api/viewer/privacy/export/{jobId} 403",
+      "get /api/viewer/privacy/export/{jobId} 404",
+      "post /api/viewer/privacy/delete-account 400",
+      "post /api/viewer/privacy/cancel-deletion 400",
+      "get /api/streamer/me/summary 400",
+      "get /api/streamer/me/summary 403",
+      "get /api/streamer/me/time-series 400",
+      "get /api/streamer/me/time-series 403",
+      "get /api/streamer/me/heatmap 400",
+      "get /api/streamer/me/heatmap 403",
+      "get /api/streamer/me/subscription-trend 400",
+      "get /api/streamer/me/subscription-trend 403",
+      "get /api/streamer/me/game-stats 400",
+      "get /api/streamer/me/game-stats 403",
+      "get /api/streamer/me/videos 403",
+      "get /api/streamer/me/clips 403",
+      "get /api/streamer/{streamerId}/videos 400",
+      "get /api/streamer/{streamerId}/clips 400",
+      "get /api/streamer/{streamerId}/game-stats 400",
+      "get /api/streamer/{streamerId}/game-stats 404",
+      "get /api/streamer/{streamerId}/viewer-trends 400",
+      "get /api/streamer/{streamerId}/viewer-trends 404",
+      "get /api/streamer/{streamerId}/summary 400",
     ];
-    expect(required).toHaveLength(68);
+    expect(required).toHaveLength(110);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");

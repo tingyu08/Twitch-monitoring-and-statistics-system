@@ -450,7 +450,7 @@ export interface paths {
         };
         /**
          * 觀眾對單一頻道的詳細統計
-         * @description 錯誤回應：404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
+         * @description 錯誤回應：400 channelId 格式或 days/startDate/endDate 範圍不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
          */
         get: {
             parameters: {
@@ -479,7 +479,9 @@ export interface paths {
                         "application/json": components["schemas"]["ChannelDetailResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
                 503: components["responses"]["ServiceUnavailable"];
                 504: components["responses"]["GatewayTimeout"];
@@ -500,7 +502,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 訊息統計（限本人） */
+        /**
+         * 訊息統計（限本人）
+         * @description 錯誤回應：400 channelId 格式或日期範圍不合法（BAD_REQUEST）；403 viewerId 非本人或沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         */
         get: {
             parameters: {
                 query?: {
@@ -527,7 +532,10 @@ export interface paths {
                         "application/json": components["schemas"]["ViewerMessageStatsResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -545,7 +553,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 終身統計（限本人） */
+        /**
+         * 終身統計（限本人）
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；403 viewerId 非本人（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         */
         get: {
             parameters: {
                 query?: never;
@@ -567,7 +578,10 @@ export interface paths {
                         "application/json": components["schemas"]["LifetimeStatsResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -587,7 +601,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 設定聊天監聽頻道 */
+        /**
+         * 設定聊天監聽頻道
+         * @description 錯誤回應：400 channels 欄位不合法（VALIDATION_ERROR）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -615,6 +632,7 @@ export interface paths {
                         "application/json": components["schemas"]["ListenChannelsResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -633,7 +651,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 儲存儀表板版面 */
+        /**
+         * 儲存儀表板版面
+         * @description 錯誤回應：400 channelId 或 layout 欄位不合法（VALIDATION_ERROR）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -660,7 +681,9 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -676,7 +699,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 取得頻道儀表板版面 */
+        /**
+         * 取得頻道儀表板版面
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+         */
         get: {
             parameters: {
                 query?: never;
@@ -697,12 +723,16 @@ export interface paths {
                         "application/json": components["schemas"]["DashboardLayoutResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
         put?: never;
         post?: never;
-        /** 刪除頻道儀表板版面 */
+        /**
+         * 刪除頻道儀表板版面
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -723,6 +753,7 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessMessageResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -878,7 +909,10 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
             };
         };
-        /** 更新隱私設定 */
+        /**
+         * 更新隱私設定
+         * @description 錯誤回應：400 pauseCollection 缺少或型別不合法、或帶未知欄位（VALIDATION_ERROR）
+         */
         put: {
             parameters: {
                 query?: never;
@@ -903,6 +937,7 @@ export interface paths {
                         "application/json": components["schemas"]["PrivacySettingsUpdateResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -997,7 +1032,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 清除全部訊息資料 */
+        /**
+         * 清除全部訊息資料
+         * @description 錯誤回應：400 帶任何 query 或 body 欄位（VALIDATION_ERROR），或路徑帶尾斜線（BAD_REQUEST）
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -1016,6 +1054,7 @@ export interface paths {
                         "application/json": components["schemas"]["ClearMessagesResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -1034,7 +1073,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 清除單一頻道訊息資料 */
+        /**
+         * 清除單一頻道訊息資料
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）或非 uuid（VALIDATION_ERROR）
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -1055,6 +1097,7 @@ export interface paths {
                         "application/json": components["schemas"]["ClearMessagesResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -1072,7 +1115,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 申請資料匯出 */
+        /**
+         * 申請資料匯出
+         * @description 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR）；503 匯出佇列已滿或入列失敗，可稍後再試（SERVICE_UNAVAILABLE）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1095,7 +1141,9 @@ export interface paths {
                         "application/json": components["schemas"]["ExportJobCreateResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                503: components["responses"]["ServiceUnavailable"];
             };
         };
         delete?: never;
@@ -1111,7 +1159,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查詢匯出工作狀態 */
+        /**
+         * 查詢匯出工作狀態
+         * @description 錯誤回應：400 jobId 非 uuid（VALIDATION_ERROR）；403 無權存取此任務（FORBIDDEN）；404 找不到匯出任務（NOT_FOUND）
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1132,7 +1183,10 @@ export interface paths {
                         "application/json": components["schemas"]["ExportJobStatusResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -1198,7 +1252,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 申請刪除帳號 */
+        /**
+         * 申請刪除帳號
+         * @description 錯誤回應：400 帶 body 欄位（VALIDATION_ERROR），或已有待處理／執行中的刪除請求（BAD_REQUEST，details.scheduledAt 為預定執行時間）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1221,6 +1278,7 @@ export interface paths {
                         "application/json": components["schemas"]["DeleteAccountResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -1239,7 +1297,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 取消刪帳申請 */
+        /**
+         * 取消刪帳申請
+         * @description 錯誤回應：400 找不到刪除請求或狀態不可撤銷（BAD_REQUEST）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1258,6 +1319,7 @@ export interface paths {
                         "application/json": components["schemas"]["SuccessMessageResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
             };
         };
@@ -1274,7 +1336,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 實況主統計總覽 */
+        /**
+         * 實況主統計總覽
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1296,7 +1361,9 @@ export interface paths {
                         "application/json": components["schemas"]["StreamerSummary"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1314,7 +1381,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 觀眾時間序列 */
+        /**
+         * 觀眾時間序列
+         * @description 錯誤回應：400 range 或 granularity 不合法（BAD_REQUEST）；403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1338,7 +1408,9 @@ export interface paths {
                         "application/json": components["schemas"]["TimeSeriesResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1356,7 +1428,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 直播熱力圖 */
+        /**
+         * 直播熱力圖
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1378,7 +1453,9 @@ export interface paths {
                         "application/json": components["schemas"]["HeatmapResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1396,7 +1473,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 訂閱趨勢 */
+        /**
+         * 訂閱趨勢
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1418,7 +1498,9 @@ export interface paths {
                         "application/json": components["schemas"]["SubscriptionTrendResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1436,7 +1518,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 遊戲分布統計 */
+        /**
+         * 遊戲分布統計
+         * @description 錯誤回應：400 range 不合法（BAD_REQUEST，僅 7d/30d/90d）；403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1458,7 +1543,9 @@ export interface paths {
                         "application/json": components["schemas"]["GameStats"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1476,7 +1563,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 自己的影片列表 */
+        /**
+         * 自己的影片列表
+         * @description 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1501,6 +1591,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -1518,7 +1609,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 自己的剪輯列表 */
+        /**
+         * 自己的剪輯列表
+         * @description 錯誤回應：403 沒有 streamer 身分（FORBIDDEN）
+         */
         get: {
             parameters: {
                 query?: {
@@ -1543,6 +1637,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -2106,7 +2201,7 @@ export interface paths {
         };
         /**
          * 公開影片列表（參數實為 channelId；忽略 page/limit，固定回最新 6 筆，total 為本次筆數）
-         * @description 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2128,6 +2223,7 @@ export interface paths {
                         "application/json": components["schemas"]["PublicVideoResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -2148,7 +2244,7 @@ export interface paths {
         };
         /**
          * 公開剪輯列表（參數實為 channelId；忽略 page/limit，固定回熱門 6 筆，total 為本次筆數）
-         * @description 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式不合法（BAD_REQUEST）；404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2170,6 +2266,7 @@ export interface paths {
                         "application/json": components["schemas"]["PublicClipResponse"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -2188,7 +2285,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開遊戲統計（參數實為 channelId） */
+        /**
+         * 公開遊戲統計（參數實為 channelId）
+         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         */
         get: {
             parameters: {
                 query?: {
@@ -2212,6 +2312,8 @@ export interface paths {
                         "application/json": components["schemas"]["GameStats"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -2229,7 +2331,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開觀眾趨勢（參數實為 channelId） */
+        /**
+         * 公開觀眾趨勢（參數實為 channelId）
+         * @description 錯誤回應：400 channelId 格式或 range 不合法（BAD_REQUEST）；404 頻道不存在（CHANNEL_NOT_FOUND）
+         */
         get: {
             parameters: {
                 query?: {
@@ -2253,6 +2358,8 @@ export interface paths {
                         "application/json": components["schemas"]["ViewerTrendPoint"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -2272,7 +2379,7 @@ export interface paths {
         };
         /**
          * 公開每小時直播統計（參數實為 channelId）
-         * @description 錯誤回應：400 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 錯誤回應：400 channelId 格式不合法、或 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {
@@ -2318,7 +2425,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 統計總覽（僅非 production） */
+        /**
+         * 統計總覽（僅非 production）
+         * @description 錯誤回應：400 streamerId 格式或 range 不合法（BAD_REQUEST）
+         */
         get: {
             parameters: {
                 query?: {
@@ -2342,6 +2452,7 @@ export interface paths {
                         "application/json": components["schemas"]["StreamerSummary"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
             };
         };
         put?: never;
