@@ -189,4 +189,188 @@ describe("viewer DateRangePicker (real zh-TW messages)", () => {
     await user.click(trigger);
     expect(screen.queryByText("請選擇開始日期")).not.toBeInTheDocument();
   });
+
+  // ABU：footer hint 深色對比。gray-500 疊深底 #1a1b26 僅約 3.5:1，
+  // 補 dark:text-gray-400（約 6.6:1）比照清除鈕，淺色維持 gray-500。
+  it("footer hint keeps light color and gains a dark-mode contrast color (ABU)", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    const hint = screen.getByText("請選擇開始日期");
+    expect(hint).toHaveClass("text-gray-500");
+    expect(hint).toHaveClass("dark:text-gray-400");
+  });
+});
+
+describe("viewer DateRangePicker focus management (ABU)", () => {
+  it("moves focus into the dialog on open and Esc restores it to the trigger", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+    // 初次掛載不搶焦點
+    expect(document.activeElement).toBe(document.body);
+
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "選擇自訂日期範圍" });
+    expect(document.activeElement).toBe(dialog);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("Esc also closes when focus is back on the trigger", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+
+    await user.click(trigger);
+    trigger.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("ignores Esc while composing or repeating, then closes on a plain Esc", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    const dialog = screen.getByRole("dialog", { name: "選擇自訂日期範圍" });
+    fireEvent.keyDown(dialog, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape", repeat: true });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("restores focus to the trigger after clear and after trigger re-click", async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "清除" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+
+    // Safari 點按鈕不聚焦：焦點停在 dialog 時 fireEvent.click trigger，
+    // dialog 卸載焦點掉 body，仍須還原 trigger。
+    await user.click(trigger);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("restores focus after auto-close, waiting out a disabled (loading) trigger", async () => {
+    const user = userEvent.setup();
+    const onRangeSelect = jest.fn();
+    const { rerender } = render(<DateRangePicker onRangeSelect={onRangeSelect} />);
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    // 選完日期父層進 loading、trigger 同 commit 變 disabled（正式路徑）
+    rerender(<DateRangePicker onRangeSelect={onRangeSelect} disabled />);
+    await user.click(screen.getByRole("button", { name: "pick-end" }));
+    expect(onRangeSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // disabled 期間焦點還不了 trigger（focus() 對 disabled 鈕無效）
+    expect(document.activeElement).not.toBe(trigger);
+
+    rerender(<DateRangePicker onRangeSelect={onRangeSelect} />);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "已選擇範圍：01/01 至 01/10，點擊更改" })
+    );
+  });
+
+  it("does not steal focus back if focus moved elsewhere while disabled", async () => {
+    const user = userEvent.setup();
+    const onRangeSelect = jest.fn();
+    const { rerender } = render(
+      <>
+        <DateRangePicker onRangeSelect={onRangeSelect} />
+        <button type="button">outside</button>
+      </>
+    );
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    rerender(
+      <>
+        <DateRangePicker onRangeSelect={onRangeSelect} disabled />
+        <button type="button">outside</button>
+      </>
+    );
+    await user.click(screen.getByRole("button", { name: "pick-end" }));
+    const outside = screen.getByRole("button", { name: "outside" });
+    outside.focus();
+
+    rerender(
+      <>
+        <DateRangePicker onRangeSelect={onRangeSelect} />
+        <button type="button">outside</button>
+      </>
+    );
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("outside click closes without ever focusing the trigger", async () => {
+    const user = userEvent.setup();
+    const onFocus = jest.fn();
+    render(
+      <>
+        <div onFocus={onFocus}>
+          <DateRangePicker onRangeSelect={jest.fn()} />
+        </div>
+        <button type="button">outside</button>
+      </>
+    );
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    onFocus.mockClear();
+    const outside = screen.getByRole("button", { name: "outside" });
+    await user.click(outside);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(outside);
+    expect(onFocus).not.toHaveBeenCalled();
+  });
+
+  it("closes without restoring when focus leaves the container", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <DateRangePicker onRangeSelect={jest.fn()} />
+        <button type="button">outside</button>
+      </>
+    );
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+
+    await user.click(trigger);
+    const outside = screen.getByRole("button", { name: "outside" });
+    // 真 Tab 移出（程式 focus() 的 relatedTarget 為 null，刻意不關）
+    for (let i = 0; i < 6 && document.activeElement !== outside; i += 1) {
+      await user.tab();
+    }
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(outside);
+    expect(document.activeElement).not.toBe(trigger);
+  });
+
+  it("toggling disabled while open does not pull focus back into the dialog", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DateRangePicker onRangeSelect={jest.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "選擇自訂日期範圍" }));
+    const pickStart = screen.getByRole("button", { name: "pick-start" });
+    pickStart.focus();
+    rerender(<DateRangePicker onRangeSelect={jest.fn()} disabled />);
+    rerender(<DateRangePicker onRangeSelect={jest.fn()} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.activeElement).toBe(pickStart);
+  });
 });

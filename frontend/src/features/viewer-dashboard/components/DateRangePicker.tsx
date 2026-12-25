@@ -1,6 +1,16 @@
 "use client";
 
-import { useState, useRef, useEffect, useId } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useId,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
 import { format, subDays, addDays, startOfDay, isBefore, differenceInCalendarDays } from "date-fns";
 import { zhTW, enUS } from "date-fns/locale";
@@ -30,6 +40,102 @@ export function nextRange(prev: DateRange | undefined, clicked: Date): DateRange
   return { from, to };
 }
 
+// ABU：彈出層開關＋焦點管理（主函式行數已近上限，抽 hook）。
+// 開啟焦點移入彈出層容器本身（比照 DialogPanel 聚焦 panel；不聚焦特定
+// 日期——defaultMonth 是 30 天前、今天不在畫面，且長按 Enter repeat
+// 可能誤選起點）。關閉還原分兩類：Esc/選完自動關/清除/trigger 連點
+// 記 pendingRestore，焦點掉 body 才還原 trigger；點外部/焦點移出
+// （onBlur relatedTarget 在容器外）一律不還原——外部 mousedown 的
+// setState 在瀏覽器移動焦點的預設動作前就 commit，只看 body 會搶
+// 焦點害點擊落空。選完日期父層同 render 進 loading、trigger 變
+// disabled，對 disabled 鈕 focus() 無效，故 pending 等 disabled
+// 解除再還原；等待期間點外部或焦點已移別處（body 守衛）就放棄。
+// 兩支 layout effect 不可合併：合併後彈出層開著時 disabled 變動
+// 會把焦點搶回彈出層。Esc 組字中/repeat 不關（比照 DialogPanel）；
+// 焦點在元件外時 Esc 不關（非 modal，不掛 document listener）。
+function useDateRangePopup(disabled: boolean) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pendingRestoreRef = useRef(false);
+
+  // 點擊外部關閉、不還原焦點；常駐 listener 兼取消待還原
+  // （loading 等待期間使用者已點別處，解除後不可搶回）。
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        pendingRestoreRef.current = false;
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    pendingRestoreRef.current = false;
+    dialogRef.current?.focus({ preventScroll: true });
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (isOpen || disabled || !pendingRestoreRef.current) return;
+    pendingRestoreRef.current = false;
+    if (document.activeElement === document.body) {
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [isOpen, disabled]);
+
+  const closeWithRestore = useCallback(() => {
+    pendingRestoreRef.current = true;
+    setIsOpen(false);
+  }, []);
+
+  const toggle = useCallback(() => {
+    if (isOpen) closeWithRestore();
+    else setIsOpen(true);
+  }, [isOpen, closeWithRestore]);
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      if (!isOpen || event.key !== "Escape") return;
+      if (event.nativeEvent.isComposing || event.repeat) return;
+      event.stopPropagation();
+      event.preventDefault();
+      closeWithRestore();
+    },
+    [isOpen, closeWithRestore]
+  );
+
+  // 焦點 Tab 移出容器就關閉、不還原（彈出層留著蓋內容且 Esc 失效）。
+  // relatedTarget 為 null（視窗失焦、Safari 點按鈕不聚焦）不關。
+  const handleBlur = useCallback(
+    (event: FocusEvent) => {
+      if (!isOpen) return;
+      const next = event.relatedTarget as Node | null;
+      if (next && containerRef.current && !containerRef.current.contains(next)) {
+        pendingRestoreRef.current = false;
+        setIsOpen(false);
+      }
+    },
+    [isOpen]
+  );
+
+  return {
+    isOpen,
+    containerRef,
+    dialogRef,
+    triggerRef,
+    toggle,
+    closeWithRestore,
+    handleKeyDown,
+    handleBlur,
+  };
+}
+
 interface DateRangePickerProps {
   onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
   disabled?: boolean;
@@ -46,26 +152,21 @@ export function DateRangePicker({
   const localeStr = useLocale();
   const dateFnsLocale = localeStr === "zh-TW" ? zhTW : enUS;
 
-  const [isOpen, setIsOpen] = useState(false);
   // ABP：trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
   // aria-controls 指向（useId 避免多實例撞 id）。非 modal（無 trap），
-  // 不加 aria-modal；Esc/焦點還原列殘餘，本批不改開關/焦點行為。
+  // 不加 aria-modal。ABU：Esc/焦點移入與還原見 useDateRangePopup。
   const dialogId = useId();
   const [range, setRange] = useState<DateRange | undefined>(undefined);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // 點擊外部關閉
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
+  const {
+    isOpen,
+    containerRef,
+    dialogRef,
+    triggerRef,
+    toggle,
+    closeWithRestore,
+    handleKeyDown,
+    handleBlur,
+  } = useDateRangePopup(disabled);
 
   // 第 6 輪審查 BH：callback 用 ref 保存、同一範圍只觸發一次。舊寫法
   // deps 含 onRangeSelect，父層每次 render 都是新函式且 setCustomRange
@@ -84,9 +185,9 @@ export function DateRangePicker({
         lastEmittedRef.current = key;
         onRangeSelectRef.current({ startDate, endDate });
       }
-      setIsOpen(false);
+      closeWithRestore();
     }
-  }, [range]);
+  }, [range, closeWithRestore]);
 
   // 第 6 輪審查 BW：父層切到預設範圍後，選擇器仍顯示舊範圍，且 lastEmittedRef
   // 去重會讓「再選回同一段」不觸發 callback。active 變 false 時清掉兩者。
@@ -102,21 +203,24 @@ export function DateRangePicker({
   const defaultMonth = subDays(today, 30);
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative" ref={containerRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
       <DateRangeTrigger
         range={range}
         disabled={disabled}
         isOpen={isOpen}
         dialogId={dialogId}
-        onToggle={() => setIsOpen(!isOpen)}
+        onToggle={toggle}
+        buttonRef={triggerRef}
       />
 
       {isOpen && (
         <div
+          ref={dialogRef}
           id={dialogId}
           role="dialog"
           aria-label={t("selectRange")}
-          className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px]"
+          tabIndex={-1}
+          className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px] outline-none"
         >
           {/* ABH：舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
               style 內，瀏覽器不認得整條丟棄，深色規則從未生效（僅 caption_label
@@ -187,7 +291,8 @@ export function DateRangePicker({
             fixedWeeks
           />
           <div className="mt-3 pt-3 border-t border-gray-700 flex justify-between items-center">
-            <span className="text-xs text-gray-500">
+            {/* ABU：hint 深色 gray-500 疊 #1a1b26 僅約 3.5:1，補 dark:gray-400（約 6.6:1）比照清除鈕；淺色不變 */}
+            <span className="text-xs text-gray-500 dark:text-gray-400">
               {range?.from
                 ? range?.to
                   ? t("selectedDays", {
@@ -200,7 +305,7 @@ export function DateRangePicker({
               type="button"
               onClick={() => {
                 setRange(undefined);
-                setIsOpen(false);
+                closeWithRestore();
               }}
               // ABP：舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
               // （videos/ThemeToggle/ChannelVideosSection）淺色 gray-500→hover
@@ -222,16 +327,25 @@ interface DateRangeTriggerProps {
   isOpen: boolean;
   dialogId: string;
   onToggle: () => void;
+  buttonRef: RefObject<HTMLButtonElement | null>;
 }
 
 // 第 6 輪審查 ABB：trigger 按鈕抽同檔子元件（主函式 complexity 26/182 行
 // 超基準 20/150，只抽 trigger 即達標，DayPicker/style/footer 零 diff）。
 // JSX 逐字搬移；className 模板字串內容不重新縮排，避免 class 屬性變樣。
-function DateRangeTrigger({ range, disabled, isOpen, dialogId, onToggle }: DateRangeTriggerProps) {
+function DateRangeTrigger({
+  range,
+  disabled,
+  isOpen,
+  dialogId,
+  onToggle,
+  buttonRef,
+}: DateRangeTriggerProps) {
   const t = useTranslations("datePicker");
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onToggle}
       disabled={disabled}

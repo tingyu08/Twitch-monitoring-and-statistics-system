@@ -145,3 +145,30 @@ describe("SubscriptionTrendChart legend keyboard entry (ABP)", () => {
     expect(screen.getByTestId("line-subsTotal")).toHaveAttribute("data-hide", "false");
   });
 });
+
+describe("SubscriptionTrendChart estimate badge (ABU)", () => {
+  // ABU：⚠️ 舊 aria-label="estimate" 寫死英文；旁邊文字已走 i18n 完整
+  // 表達，圖示改 aria-hidden 裝飾，避免 SR 重複唸估算。
+  it("shows the i18n estimate text with a decorative warning icon", () => {
+    render(<SubscriptionTrendChart data={mockData} range="90d" currentDataDays={30} isEstimated />);
+
+    expect(screen.getByText("估算值（資料僅 30 天）")).toBeInTheDocument();
+    const icon = screen.getByText("⚠️");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).not.toHaveAttribute("role");
+    expect(icon).not.toHaveAttribute("aria-label");
+    expect(screen.queryByRole("img", { name: "estimate" })).not.toBeInTheDocument();
+  });
+
+  it("hides the badge with full 90 days of data or a shorter range", () => {
+    const { rerender } = render(
+      <SubscriptionTrendChart data={mockData} range="90d" currentDataDays={90} isEstimated />
+    );
+    expect(screen.queryByText(/估算值/)).not.toBeInTheDocument();
+
+    rerender(
+      <SubscriptionTrendChart data={mockData} range="30d" currentDataDays={10} isEstimated />
+    );
+    expect(screen.queryByText(/估算值/)).not.toBeInTheDocument();
+  });
+});
