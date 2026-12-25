@@ -9,8 +9,10 @@
  * 邊界：prisma/佇列/ingest 結果，被斷言欄位由真程式組裝），錯誤案例
  * 一律同時斷言 status 與 code（Error.code 只是任意字串，只過 schema
  * 幾乎沒有意義）。其餘端點的狀態碼文件化由 openapi-routes.test.ts
- * 靜態鎖定；83 個無 body schema 的根治（components/responses 共用）
- * 留待下一批，本批只補有碰到的操作。
+ * 靜態鎖定；無 body schema 已由 YJ 以 components/responses 共用
+ * 元件根治（111 個 $ref + 4 個 inline 特殊，稽核在
+ * test-helpers/openapi-error-audit.ts，401 全掃與非 401 真回應在
+ * openapi-unauthorized-scan / openapi-error-real-app 兩檔）。
  */
 
 jest.mock("../db/prisma", () => ({
@@ -101,11 +103,13 @@ import request from "supertest";
 
 import { healthRoutes, resetHealthCacheForTests } from "../modules/admin/health.routes";
 import { performanceRoutes } from "../modules/admin/performance.routes";
-import { requireAdmin, resolveLogoutUser } from "../modules/auth/auth.middleware";
+import { requireAdmin, requireAuth, resolveLogoutUser } from "../modules/auth/auth.middleware";
 import { postHeartbeatHandler } from "../modules/extension/extension.controller";
 import type { ExtensionAuthRequest } from "../modules/extension/extension.middleware";
 import { ingestHeartbeat } from "../modules/extension/heartbeat-ingest.service";
 import { prisma } from "../db/prisma";
+import { getViewerTokenVersion } from "../services/viewer-auth-snapshot.service";
+import { signAccessToken } from "../utils/jwt.utils";
 import { performanceMonitor } from "../utils/performance-monitor";
 import {
   expectResponseMatchesSchema,
@@ -221,6 +225,28 @@ describe("admin performance health/reset 回應符合 openapi schema（YE）", (
     const res = await request(perfApp).get("/api/admin/performance/health");
     expect(res.status).toBe(503);
     expect(res.body.data.status).toBe("degraded");
+    expectResponseMatchesSchema(doc, "get", "/api/admin/performance/health", 503, res.body);
+  });
+
+  it("requireAuth 基礎設施例外回 503 Error，符合 perf health 503 anyOf 第二分支（YJ）", async () => {
+    (getViewerTokenVersion as jest.Mock).mockRejectedValue(new Error("db down"));
+    const token = signAccessToken({
+      viewerId: "viewer-1",
+      twitchUserId: "111",
+      displayName: "Streamer",
+      role: "streamer",
+      tokenVersion: 1,
+    });
+    const res = mockRes();
+    const next = jest.fn() as NextFunction;
+    await requireAuth(
+      { cookies: { auth_token: token } } as unknown as Request,
+      res as unknown as Response,
+      next
+    );
+    expect(res.statusCode).toBe(503);
+    expect(next).not.toHaveBeenCalled();
+    expect((res.body as { code: string }).code).toBe("SERVICE_UNAVAILABLE");
     expectResponseMatchesSchema(doc, "get", "/api/admin/performance/health", 503, res.body);
   });
 

@@ -27,6 +27,12 @@ info:
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
     與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）。
     各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
+    錯誤回應一律 $ref 共用 components/responses（BadRequest、Unauthorized
+    等，body 皆為 Error schema），專屬 code 與條件寫在各操作 description
+    的「錯誤回應：」段；形狀非 Error 者（health 503、效能 health 503、
+    reset 403、營收匯出 400 的 suggestion）才 inline 特殊 schema。
+    未預期錯誤回 500（code 多為 `INTERNAL_ERROR`，不逐操作文件化；
+    admin 與 health/detailed 另有欄位，故不建 InternalError 共用元件）。
   version: 0.3.0
   contact:
     name: API Support
@@ -73,7 +79,7 @@ paths:
       tags:
         - Auth
       summary: Twitch OAuth 回調處理
-      description: 處理 Twitch OAuth 授權回調，設定 JWT Cookie
+      description: 處理 Twitch OAuth 授權回調，設定 JWT Cookie。錯誤回應：400 缺少 code（AUTH_CODE_MISSING）；403 state 缺少或不符（AUTH_STATE_INVALID）
       parameters:
         - name: code
           in: query
@@ -91,9 +97,9 @@ paths:
         "302":
           description: 重導向至前端儀表板
         "400":
-          description: 缺少 code/state 或參數無效
+          $ref: "#/components/responses/BadRequest"
         "403":
-          description: state 不符
+          $ref: "#/components/responses/Forbidden"
 
   /api/auth/me:
     get:
@@ -111,18 +117,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuthMeResponse"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
 
   /api/auth/logout:
     post:
       tags:
         - Auth
       summary: 登出
-      description: 清除 JWT Cookie（access 或 refresh cookie 任一）
+      description: 清除 JWT Cookie（access 或 refresh cookie 任一）。錯誤回應：401 access 與 refresh cookie 皆無效（UNAUTHORIZED，前端視為已撤銷）
       security:
         - cookieAuth: []
         - refreshCookieAuth: []
@@ -134,19 +136,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
         "401":
-          description: access 與 refresh cookie 皆無效（前端視為已撤銷）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
+          $ref: "#/components/responses/Unauthorized"
   # ==================== Viewer APIs ====================
   /api/viewer/consent:
     post:
       tags:
         - Viewer
       summary: 記錄用戶同意
-      description: 記錄觀眾的隱私同意狀態
+      description: 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法（VALIDATION_ERROR）或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       requestBody:
@@ -175,30 +172,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/ViewerConsentResponse"
         "400":
-          description: 缺少必要參數
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 無權限
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
 
   /api/viewer/channels:
     get:
       tags:
         - Viewer
       summary: 取得觀眾追蹤的頻道列表
-      description: 返回當前觀眾追蹤的所有頻道及其摘要統計
+      description: 返回當前觀眾追蹤的所有頻道及其摘要統計。錯誤回應：403 沒有 viewer 身分（FORBIDDEN）
       security:
         - cookieAuth: []
       responses:
@@ -211,17 +196,9 @@ paths:
                 items:
                   $ref: "#/components/schemas/FollowedChannel"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 無權限
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
 
   /api/viewer/stats/{channelId}:
     get:
@@ -235,6 +212,7 @@ paths:
         - 使用 `days` 參數查詢過去 N 天的資料
         - 或使用 `startDate` + `endDate` 指定精確日期範圍
         - 兩種方式二選一，若同時提供則優先使用 startDate/endDate
+        錯誤回應：400 channelId 或日期參數不合法（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；404 頻道不存在（CHANNEL_NOT_FOUND，故 200 的 channel 非 null）
       security:
         - cookieAuth: []
       parameters:
@@ -277,35 +255,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ViewerChannelStatsResponse"
         "400":
-          description: 缺少 channelId 或參數格式錯誤
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 無權限
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
         "404":
-          description: 頻道不存在（channel 為 null 時回 404，故 200 的 channel 非 null）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
+          $ref: "#/components/responses/NotFound"
   # ==================== UA 補齊其餘現行路由；VL 補前端在用端點 schema ====================
   /auth/twitch/exchange:
     post:
       tags: [Auth]
       summary: 交換 OAuth code，以 JSON 回傳 accessToken/refreshToken（不設登入 cookie）
+      description: 錯誤回應：400 body 不合法（VALIDATION_ERROR）、code 無效或過期（INVALID_GRANT）、redirectUri 不合法（AUTH_REDIRECT_URI_INVALID）；403 state 不符（AUTH_STATE_INVALID）；409 登入途中帳號狀態改變，需重新登入（ACCOUNT_STATE_CHANGED）；504 Twitch 逾時，可重試（AUTH_EXCHANGE_TIMEOUT）
       requestBody:
         required: true
         content:
@@ -333,29 +295,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenPairResponse"
         "400":
-          description: code 缺失/無效（INVALID_GRANT）或 redirectUri 不合法
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/BadRequest"
         "403":
-          description: state 不符（CSRF 偵測）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
         "409":
-          description: 登入途中帳號狀態改變（刪帳競態），需重新登入
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Conflict"
         "504":
-          description: Twitch token 交換逾時（AUTH_EXCHANGE_TIMEOUT，可重試）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/GatewayTimeout"
+
   /api/auth/socket-token:
     post:
       tags: [Auth]
@@ -370,7 +317,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/auth/refresh:
     post:
       tags: [Auth]
@@ -385,11 +333,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/channel-detail/{channelId}:
     get:
       tags: [Viewer]
       summary: 觀眾對單一頻道的詳細統計
+      description: 錯誤回應：404 頻道不存在（CHANNEL_NOT_FOUND）；503 主統計查詢失敗（SERVICE_UNAVAILABLE，故 200 的 channelStats 非 null）；504 查詢逾時（GATEWAY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -421,25 +371,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ChannelDetailResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: 頻道不存在（channelStats.channel 為 null）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/NotFound"
         "503":
-          description: 主統計查詢失敗（故 200 的 channelStats 非 null）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/ServiceUnavailable"
         "504":
-          description: 查詢逾時
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/GatewayTimeout"
+
   /api/viewer/{viewerId}/channels/{channelId}/message-stats:
     get:
       tags: [Viewer]
@@ -475,7 +414,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ViewerMessageStatsResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/{viewerId}/channels/{channelId}/lifetime-stats:
     get:
       tags: [Viewer]
@@ -501,7 +441,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LifetimeStatsResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/listen-channels:
     post:
       tags: [Viewer]
@@ -533,7 +474,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListenChannelsResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/dashboard-layout:
     post:
       tags: [Viewer]
@@ -562,7 +504,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/dashboard-layout/{channelId}:
     get:
       tags: [Viewer]
@@ -583,7 +526,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/DashboardLayoutResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
     delete:
       tags: [Viewer]
       summary: 刪除頻道儀表板版面
@@ -603,7 +546,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/pref/status:
     get:
       tags: [Viewer]
@@ -618,10 +562,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConsentSettingsResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
     patch:
       tags: [Viewer]
       summary: 更新收集偏好（collect* 欄位，至少一個；暫停收集走 PUT /api/viewer/privacy/settings）
+      description: 錯誤回應：400 未知欄位或未提供任何欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       requestBody:
@@ -651,13 +596,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConsentUpdateResponse"
         "400":
-          description: 驗證失敗（未知欄位或未提供任何欄位）
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/pref/opt-all:
     post:
       tags: [Viewer]
       summary: 一鍵接受全部收集偏好（僅全開，無全關；不接受任何 body 欄位）
+      description: 錯誤回應：400 帶有 body 欄位（VALIDATION_ERROR）
       security:
         - cookieAuth: []
       responses:
@@ -668,9 +615,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConsentAcceptAllResponse"
         "400":
-          description: 驗證失敗（帶有 body 欄位）
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/settings:
     get:
       tags: [Viewer]
@@ -685,7 +633,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrivacySettingsResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
     put:
       tags: [Viewer]
       summary: 更新隱私設定
@@ -709,7 +657,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrivacySettingsUpdateResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/data-summary:
     get:
       tags: [Viewer]
@@ -724,7 +673,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DataSummaryResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/deletion-status:
     get:
       tags: [Viewer]
@@ -739,7 +689,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeletionStatusResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/messages:
     delete:
       tags: [Viewer]
@@ -754,7 +705,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClearMessagesResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/messages/{channelId}:
     delete:
       tags: [Viewer]
@@ -775,7 +727,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClearMessagesResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/export:
     post:
       tags: [Viewer]
@@ -798,7 +751,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ExportJobCreateResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/export/{jobId}:
     get:
       tags: [Viewer]
@@ -819,11 +773,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ExportJobStatusResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/export/{jobId}/download:
     get:
       tags: [Viewer]
       summary: 下載匯出檔
+      description: 錯誤回應：400 jobId 不合法（VALIDATION_ERROR）或尚未完成（BAD_REQUEST）；403 無權存取此任務（FORBIDDEN）；404 找不到任務或檔案遺失（NOT_FOUND）；410 已過期（GONE）
       security:
         - cookieAuth: []
       parameters:
@@ -841,35 +797,16 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: jobId 缺失或匯出尚未完成
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 無權存取此匯出任務
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
         "404":
-          description: 找不到匯出任務或匯出檔案已遺失
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/NotFound"
         "410":
-          description: 匯出檔案已過期（GONE）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Gone"
+
   /api/viewer/privacy/delete-account:
     post:
       tags: [Viewer]
@@ -892,7 +829,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeleteAccountResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/viewer/privacy/cancel-deletion:
     post:
       tags: [Viewer]
@@ -907,7 +845,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/summary:
     get:
       tags: [Streamer]
@@ -928,7 +867,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/StreamerSummary"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/time-series:
     get:
       tags: [Streamer]
@@ -954,7 +894,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/TimeSeriesResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/heatmap:
     get:
       tags: [Streamer]
@@ -975,7 +916,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/HeatmapResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/subscription-trend:
     get:
       tags: [Streamer]
@@ -996,7 +938,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionTrendResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/game-stats:
     get:
       tags: [Streamer]
@@ -1019,7 +962,8 @@ paths:
                 items:
                   $ref: "#/components/schemas/GameStats"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/videos:
     get:
       tags: [Streamer]
@@ -1045,7 +989,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/VideoResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/me/clips:
     get:
       tags: [Streamer]
@@ -1071,11 +1016,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClipResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/settings:
     get:
       tags: [Streamer]
       summary: 取得頻道設定
+      description: 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；404 找不到頻道設定（SETTINGS_NOT_FOUND）
       security:
         - cookieAuth: []
       responses:
@@ -1086,26 +1033,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ChannelSettings"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 非實況主或未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
         "404":
-          description: 找不到頻道設定（SETTINGS_NOT_FOUND）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/NotFound"
     post:
       tags: [Streamer]
       summary: 更新頻道設定
+      description: 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
       security:
         - cookieAuth: []
       requestBody:
@@ -1122,17 +1058,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: 非實況主，或 Twitch 授權失效（TWITCH_REAUTH_REQUIRED，需重新登入）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
+
   /api/streamer/templates:
     get:
       tags: [Streamer]
@@ -1149,7 +1078,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/StreamTemplate"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
     post:
       tags: [Streamer]
       summary: 建立範本
@@ -1169,7 +1098,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/StreamTemplate"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/templates/{id}:
     put:
       tags: [Streamer]
@@ -1196,7 +1126,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StreamTemplate"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
     delete:
       tags: [Streamer]
       summary: 刪除範本
@@ -1216,7 +1146,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/games/search:
     get:
       tags: [Streamer]
@@ -1239,11 +1170,13 @@ paths:
                 items:
                   $ref: "#/components/schemas/GameSearchResult"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/revenue/overview:
     get:
       tags: [Streamer]
       summary: 營收總覽
+      description: 錯誤回應：504 收益查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       responses:
@@ -1254,17 +1187,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/RevenueOverview"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "504":
-          description: 收益查詢逾時
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/GatewayTimeout"
+
   /api/streamer/revenue/subscriptions:
     get:
       tags: [Streamer]
@@ -1287,7 +1213,8 @@ paths:
                 items:
                   $ref: "#/components/schemas/SubscriptionRevenuePoint"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/revenue/bits:
     get:
       tags: [Streamer]
@@ -1310,7 +1237,8 @@ paths:
                 items:
                   $ref: "#/components/schemas/BitsRevenuePoint"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/revenue/top-supporters:
     get:
       tags: [Streamer]
@@ -1333,7 +1261,8 @@ paths:
                 items:
                   $ref: "#/components/schemas/TopSupporter"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/revenue/export:
     get:
       tags: [Streamer]
@@ -1371,13 +1300,19 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天）
+          description: 參數不合法（format 非 csv/pdf、days 超出範圍或 PDF 超過 90 天，PDF 超限分支另帶 suggestion）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevenueExportErrorResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/streamer/revenue/sync:
     post:
       tags: [Streamer]
       summary: 同步營收資料
+      description: 錯誤回應：403 非實況主（FORBIDDEN）、Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴（TWITCH_PERMISSION_DENIED）；504 同步逾時，可稍後重試（GATEWAY_TIMEOUT）；507 訂閱數超過上限（SUBSCRIPTION_LIMIT_EXCEEDED）
       security:
         - cookieAuth: []
       responses:
@@ -1388,33 +1323,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Forbidden"
         "504":
-          description: 同步逾時（GATEWAY_TIMEOUT，可稍後重試）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/GatewayTimeout"
         "507":
-          description: 訂閱數超過同步上限（SUBSCRIPTION_LIMIT_EXCEEDED）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/InsufficientStorage"
+
   /api/streamer/{streamerId}/videos:
     get:
       tags: [Streamer]
       summary: 公開影片列表（參數實為 channelId；忽略 page/limit，固定回最新 6 筆，total 為本次筆數）
+      description: 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1429,15 +1350,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicVideoResponse"
         "404":
-          description: 頻道不存在（查無影片/剪輯且頻道不存在時）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/NotFound"
+
   /api/streamer/{streamerId}/clips:
     get:
       tags: [Streamer]
       summary: 公開剪輯列表（參數實為 channelId；忽略 page/limit，固定回熱門 6 筆，total 為本次筆數）
+      description: 錯誤回應：404 查無資料且頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1452,11 +1371,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicClipResponse"
         "404":
-          description: 頻道不存在（查無影片/剪輯且頻道不存在時）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/NotFound"
+
   /api/streamer/{streamerId}/game-stats:
     get:
       tags: [Streamer]
@@ -1481,6 +1397,7 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/GameStats"
+
   /api/streamer/{streamerId}/viewer-trends:
     get:
       tags: [Streamer]
@@ -1505,10 +1422,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ViewerTrendPoint"
+
   /api/streamer/{streamerId}/stream-hourly:
     get:
       tags: [Streamer]
       summary: 公開每小時直播統計（參數實為 channelId）
+      description: 錯誤回應：400 sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
       parameters:
         - name: streamerId
           in: path
@@ -1537,9 +1456,10 @@ paths:
                 items:
                   $ref: "#/components/schemas/HourlyViewerStat"
         "400":
-          description: sessionId 與 date 皆缺，或格式不合法
+          $ref: "#/components/responses/BadRequest"
         "404":
-          description: 場次不存在或不屬於此頻道
+          $ref: "#/components/responses/NotFound"
+
   /api/streamer/{streamerId}/summary:
     get:
       tags: [Streamer]
@@ -1562,6 +1482,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamerSummary"
+
   /api/extension/auth-token:
     post:
       tags: [Extension]
@@ -1576,11 +1497,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenWithExpiryResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/extension/heartbeat:
     post:
       tags: [Extension]
       summary: extension 觀看心跳
+      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或時間戳超前（BAD_REQUEST）；503 關機中或緩衝已滿，可重試（SERVICE_UNAVAILABLE）
       security:
         - extensionBearerAuth: []
       requestBody:
@@ -1607,23 +1530,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/HeartbeatResponse"
         "400":
-          description: 心跳內容不合法（時間戳超前等，BAD_REQUEST）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "503":
-          description: 伺服器關機中或心跳緩衝已滿（SERVICE_UNAVAILABLE，可重試）
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/health:
     get:
       tags: [Health]
@@ -1641,6 +1553,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthUnhealthyResponse"
+
   /api/health/ping:
     get:
       tags: [Health]
@@ -1652,10 +1565,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PingResponse"
+
   /api/client-error:
     post:
       tags: [Health]
       summary: 前端 render 錯誤回報（無 auth，專屬限流，寫入後端 logger）
+      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 JSON（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）
       requestBody:
         required: true
         content:
@@ -1684,13 +1599,14 @@ paths:
         "204":
           description: 已記錄
         "400":
-          description: payload 型別錯誤
+          $ref: "#/components/responses/BadRequest"
         "413":
-          description: payload 超過 16kb
+          $ref: "#/components/responses/PayloadTooLarge"
         "415":
-          description: Content-Type 非 JSON
+          $ref: "#/components/responses/UnsupportedMediaType"
         "429":
-          description: 超過回報限流（每 key 20 次/分、全站 60 次/分）
+          $ref: "#/components/responses/RateLimited"
+
   /api/health/detailed:
     get:
       tags: [Health]
@@ -1705,7 +1621,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DetailedHealthResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/health/listeners:
     get:
       tags: [Health]
@@ -1720,7 +1637,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListenersResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/health/distributed:
     get:
       tags: [Health]
@@ -1735,7 +1653,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DistributedHealthResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/performance/stats:
     get:
       tags: [Admin]
@@ -1750,7 +1669,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/performance/slow:
     get:
       tags: [Admin]
@@ -1765,7 +1685,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/performance/queues:
     get:
       tags: [Admin]
@@ -1780,7 +1701,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/performance/queues/failed:
     get:
       tags: [Admin]
@@ -1795,7 +1717,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessDataResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/performance/health:
     get:
       tags: [Admin]
@@ -1810,17 +1733,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/PerformanceHealthResponse"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "503":
-          description: degraded（延遲超標或記憶體 critical），body 形狀同 200
+          description: degraded（延遲超標或記憶體 critical，body 形狀同 200），或 requireAuth 基礎設施例外（Error 形狀，SERVICE_UNAVAILABLE）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PerformanceHealthResponse"
+                anyOf:
+                  - $ref: "#/components/schemas/PerformanceHealthResponse"
+                  - $ref: "#/components/schemas/Error"
+
   /api/admin/performance/reset:
     post:
       tags: [Admin]
@@ -1835,11 +1757,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
           description: 非管理員（Error 形狀）或 production 禁止重置（AdminErrorResponse 形狀）
           content:
@@ -1848,6 +1766,7 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/Error"
                   - $ref: "#/components/schemas/AdminErrorResponse"
+
   /api/admin/tokens/stats:
     get:
       tags: [Admin]
@@ -1862,7 +1781,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/last-validation:
     get:
       tags: [Admin]
@@ -1877,7 +1797,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/needs-refresh:
     get:
       tags: [Admin]
@@ -1892,7 +1813,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/validate-all:
     post:
       tags: [Admin]
@@ -1907,7 +1829,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/recover-invalid:
     post:
       tags: [Admin]
@@ -1922,7 +1845,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/{tokenId}/validate:
     post:
       tags: [Admin]
@@ -1943,7 +1867,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/tokens/{tokenId}/status:
     patch:
       tags: [Admin]
@@ -1974,7 +1899,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/performance:
     get:
       tags: [Monitoring]
@@ -1989,7 +1915,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/cache:
     get:
       tags: [Monitoring]
@@ -2004,7 +1931,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/memory:
     get:
       tags: [Monitoring]
@@ -2019,7 +1947,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/slow-requests:
     get:
       tags: [Monitoring]
@@ -2034,7 +1963,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/health:
     get:
       tags: [Monitoring]
@@ -2049,7 +1979,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /api/monitoring/reset:
     post:
       tags: [Monitoring]
@@ -2064,7 +1995,8 @@ paths:
               schema:
                 type: string
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /eventsub/status:
     get:
       tags: [EventSub]
@@ -2079,7 +2011,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/EventSubStatusResponse"
         "401":
-          description: 未認證
+          $ref: "#/components/responses/Unauthorized"
+
   /:
     get:
       tags: [Auth]
@@ -2110,6 +2043,120 @@ components:
       bearerFormat: JWT
       description: Extension 專用 JWT（POST /api/extension/auth-token 核發）
 
+  # YJ：共用錯誤回應。錯誤回應一律 $ref 此處（body 皆 Error），
+  # 專屬 code/條件寫 operation description 的「錯誤回應：」段；
+  # 形狀非 Error 的 4 處才 inline（health 503、效能 health 503、
+  # reset 403、營收匯出 400）。500 形狀不一致不建 InternalError。
+  responses:
+    BadRequest:
+      description: 請求參數不合法
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Bad Request"
+            code: "BAD_REQUEST"
+    Unauthorized:
+      description: 登入憑證缺少、無效或已失效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Unauthorized"
+            code: "UNAUTHORIZED"
+    Forbidden:
+      description: 無權限
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Forbidden"
+            code: "FORBIDDEN"
+    NotFound:
+      description: 資源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Not Found"
+            code: "NOT_FOUND"
+    Conflict:
+      description: 資源狀態衝突
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Conflict"
+            code: "ACCOUNT_STATE_CHANGED"
+    Gone:
+      description: 資源已過期
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Gone"
+            code: "GONE"
+    PayloadTooLarge:
+      description: 請求內容過大
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Payload too large"
+            code: "PAYLOAD_TOO_LARGE"
+    UnsupportedMediaType:
+      description: 不支援的內容類型
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Unsupported Media Type"
+            code: "UNSUPPORTED_MEDIA_TYPE"
+    RateLimited:
+      description: 超過請求限流
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Too many requests, please try again later."
+            code: "RATE_LIMITED"
+    ServiceUnavailable:
+      description: 服務暫時不可用（可重試）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Service unavailable"
+            code: "SERVICE_UNAVAILABLE"
+    GatewayTimeout:
+      description: 上游逾時（可重試）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Gateway timeout"
+            code: "GATEWAY_TIMEOUT"
+    InsufficientStorage:
+      description: 超過容量上限
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "Insufficient storage"
+            code: "SUBSCRIPTION_LIMIT_EXCEEDED"
+
   schemas:
     Error:
       type: object
@@ -2124,7 +2171,23 @@ components:
           type: string
           example: "UNAUTHORIZED"
         details:
-          description: 選填的結構化補充（陣列或物件）
+          description: 選填的結構化補充（字串、陣列或物件；如驗證錯誤清單、sync 說明字串）
+
+    # YJ：營收匯出 400 攤平形狀。PDF 超過天數上限分支多 suggestion，
+    # 其餘分支純 {error, code}；不把 suggestion 加進 Error（其他端點
+    # 誤帶時要抓得到），也不用 allOf 繼承（嚴格 validator 會互斥）。
+    RevenueExportErrorResponse:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          example: "BAD_REQUEST"
+        suggestion:
+          type: string
+          description: 僅 PDF 超過天數上限分支帶（建議改用 CSV 或縮小範圍）
 
     # WU：/api/auth/me 單一形狀（原 StreamerInfo/ViewerInfo oneOf 不成立：
     # 登入 JWT 一律 role streamer 且同時帶 streamerId/viewerId，真回應

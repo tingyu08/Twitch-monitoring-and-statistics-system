@@ -7,6 +7,14 @@
 import fs from "fs";
 import path from "path";
 
+import {
+  auditErrorResponses,
+  ERROR_RESPONSE_COMPONENTS,
+  listErrorResponses,
+} from "../../test-helpers/openapi-error-audit";
+import { loadOpenApi, responseSchema } from "../../test-helpers/openapi-schema";
+import type { OpenApiDoc } from "../../test-helpers/openapi-schema";
+
 const BACKEND_ROOT = path.resolve(__dirname, "../..");
 const OPENAPI = path.resolve(BACKEND_ROOT, "../docs/technical/api/openapi.yaml");
 
@@ -177,87 +185,247 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
   });
 });
 
-// 第 6 輪審查 YE：handler 專屬狀態碼（客戶端有分流者優先）必須文件化
-// 且帶 body schema；只寫 description 的錯誤回應在產生型別是
-// content?: never，等於宣稱無 body。本批補齊下列操作，其餘操作
-// 仍有無 body schema 的錯誤回應，根治（components/responses 共用）
-// 留待下一批——此清單只增不減，刪文件化狀態碼即紅。
-describe("openapi.yaml handler 專屬錯誤狀態碼（YE）", () => {
-  const yaml = fs.readFileSync(OPENAPI, "utf8");
+// 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema：
+// 錯誤回應一律 $ref components/responses 共用元件（111 個），形狀非
+// Error 的 4 處 inline 特殊（雙向鎖 schema）。稽核邏輯在
+// test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異測試
+// 鎖其本身不假綠）；本檔另鎖真文件數量下限與 YE 非 401 清單不被刪。
+const INLINE_EXCEPTIONS = {
+  "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
+  "get /api/admin/performance/health 503": {
+    anyOf: [
+      { $ref: "#/components/schemas/PerformanceHealthResponse" },
+      { $ref: "#/components/schemas/Error" },
+    ],
+  },
+  "post /api/admin/performance/reset 403": {
+    anyOf: [
+      { $ref: "#/components/schemas/Error" },
+      { $ref: "#/components/schemas/AdminErrorResponse" },
+    ],
+  },
+  "get /api/streamer/revenue/export 400": {
+    $ref: "#/components/schemas/RevenueExportErrorResponse",
+  },
+};
 
-  const documentedWithSchema: Array<[string, string, string]> = [
-    ["post", "/auth/twitch/exchange", "400"],
-    ["post", "/auth/twitch/exchange", "403"],
-    ["post", "/auth/twitch/exchange", "409"],
-    ["post", "/auth/twitch/exchange", "504"],
-    ["post", "/api/auth/logout", "401"],
-    ["post", "/api/viewer/consent", "401"],
-    ["get", "/api/viewer/channels", "401"],
-    ["get", "/api/viewer/channels", "403"],
-    ["get", "/api/viewer/stats/{channelId}", "400"],
-    ["get", "/api/viewer/stats/{channelId}", "401"],
-    ["get", "/api/viewer/stats/{channelId}", "403"],
-    ["get", "/api/viewer/privacy/export/{jobId}/download", "400"],
-    ["get", "/api/viewer/privacy/export/{jobId}/download", "401"],
-    ["get", "/api/viewer/privacy/export/{jobId}/download", "403"],
-    ["get", "/api/viewer/privacy/export/{jobId}/download", "404"],
-    ["get", "/api/viewer/privacy/export/{jobId}/download", "410"],
-    ["get", "/api/streamer/settings", "401"],
-    ["get", "/api/streamer/settings", "403"],
-    ["get", "/api/streamer/settings", "404"],
-    ["post", "/api/streamer/settings", "401"],
-    ["post", "/api/streamer/settings", "403"],
-    ["post", "/api/streamer/revenue/sync", "401"],
-    ["post", "/api/streamer/revenue/sync", "403"],
-    ["post", "/api/streamer/revenue/sync", "504"],
-    ["post", "/api/streamer/revenue/sync", "507"],
-    ["post", "/api/extension/heartbeat", "400"],
-    ["post", "/api/extension/heartbeat", "401"],
-    ["post", "/api/extension/heartbeat", "503"],
-    ["get", "/api/health", "503"],
-    ["get", "/api/admin/performance/health", "401"],
-    ["get", "/api/admin/performance/health", "503"],
-    ["post", "/api/admin/performance/reset", "401"],
-    ["post", "/api/admin/performance/reset", "403"],
-  ];
+describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
+  const doc = loadOpenApi();
 
-  it("清單內每個回應都已文件化且帶 application/json schema", () => {
-    const lines = yaml.split("\n");
-    const missing: string[] = [];
-    for (const [method, pathName, status] of documentedWithSchema) {
-      const pathIdx = lines.findIndex((line) => line === `  ${pathName}:`);
-      expect(pathIdx).toBeGreaterThanOrEqual(0);
-      let methodIdx = -1;
-      for (let i = pathIdx + 1; i < lines.length; i++) {
-        if (/^ {2}\S/.test(lines[i])) break;
-        if (lines[i] === `    ${method}:`) {
-          methodIdx = i;
-          break;
-        }
-      }
-      expect(methodIdx).toBeGreaterThanOrEqual(0);
-      let hasSchema = false;
-      for (let i = methodIdx + 1; i < lines.length; i++) {
-        if (/^ {2,4}\S/.test(lines[i])) break;
-        if (lines[i] === `        "${status}":`) {
-          for (let j = i + 1; j < lines.length; j++) {
-            if (/^ {8}"\d{3}":$/.test(lines[j]) || /^ {2,6}\S/.test(lines[j])) break;
-            if (/^ {10}content:$/.test(lines[j])) hasSchema = true;
-          }
-          break;
-        }
-      }
-      if (!hasSchema) missing.push(`${method} ${pathName} ${status}`);
+  it("全部 4xx/5xx 恰為共用 $ref 或明列 inline 特殊，無 body schema 歸零", () => {
+    expect(auditErrorResponses(doc, { inlineExceptions: INLINE_EXCEPTIONS })).toEqual([]);
+    const entries = listErrorResponses(doc);
+    expect(entries.length).toBeGreaterThanOrEqual(115);
+    expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
+    expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(111);
+    expect(Object.keys(doc.responses).sort()).toEqual(
+      Object.values(ERROR_RESPONSE_COMPONENTS).sort()
+    );
+  });
+
+  it("YE handler 專屬非 401 狀態碼清單只增不減（42 個全受刪除保護）", () => {
+    const documented = new Set(
+      listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
+    );
+    const required = [
+      "get /auth/twitch/callback 400",
+      "get /auth/twitch/callback 403",
+      "post /api/viewer/consent 400",
+      "post /api/viewer/consent 403",
+      "get /api/viewer/channels 403",
+      "get /api/viewer/stats/{channelId} 400",
+      "get /api/viewer/stats/{channelId} 403",
+      "get /api/viewer/stats/{channelId} 404",
+      "post /auth/twitch/exchange 400",
+      "post /auth/twitch/exchange 403",
+      "post /auth/twitch/exchange 409",
+      "post /auth/twitch/exchange 504",
+      "get /api/viewer/channel-detail/{channelId} 404",
+      "get /api/viewer/channel-detail/{channelId} 503",
+      "get /api/viewer/channel-detail/{channelId} 504",
+      "patch /api/viewer/pref/status 400",
+      "post /api/viewer/pref/opt-all 400",
+      "get /api/viewer/privacy/export/{jobId}/download 400",
+      "get /api/viewer/privacy/export/{jobId}/download 403",
+      "get /api/viewer/privacy/export/{jobId}/download 404",
+      "get /api/viewer/privacy/export/{jobId}/download 410",
+      "get /api/streamer/settings 403",
+      "get /api/streamer/settings 404",
+      "post /api/streamer/settings 403",
+      "get /api/streamer/revenue/overview 504",
+      "get /api/streamer/revenue/export 400",
+      "post /api/streamer/revenue/sync 403",
+      "post /api/streamer/revenue/sync 504",
+      "post /api/streamer/revenue/sync 507",
+      "get /api/streamer/{streamerId}/videos 404",
+      "get /api/streamer/{streamerId}/clips 404",
+      "get /api/streamer/{streamerId}/stream-hourly 400",
+      "get /api/streamer/{streamerId}/stream-hourly 404",
+      "post /api/extension/heartbeat 400",
+      "post /api/extension/heartbeat 503",
+      "get /api/health 503",
+      "post /api/client-error 400",
+      "post /api/client-error 413",
+      "post /api/client-error 415",
+      "post /api/client-error 429",
+      "get /api/admin/performance/health 503",
+      "post /api/admin/performance/reset 403",
+    ];
+    expect(required).toHaveLength(42);
+    expect(required.filter((key) => !documented.has(key))).toEqual([]);
+    for (const key of required) {
+      const [method, pathName, status] = key.split(" ");
+      expect(responseSchema(doc, method, pathName, Number(status))).toBeTruthy();
     }
-    expect(missing).toEqual([]);
   });
 
   it("components schema 無未引用者（YE 刪 AdminObjectResponse）", () => {
+    const yaml = fs.readFileSync(OPENAPI, "utf8");
     const schemasIdx = yaml.indexOf("\n  schemas:");
     expect(schemasIdx).toBeGreaterThanOrEqual(0);
     const defined = [...yaml.slice(schemasIdx).matchAll(/^ {4}(\w+):$/gm)].map((m) => m[1]);
     const refs = new Set([...yaml.matchAll(/#\/components\/schemas\/(\w+)/g)].map((m) => m[1]));
     expect(defined.length).toBeGreaterThan(20);
     expect(defined.filter((name) => !refs.has(name))).toEqual([]);
+  });
+});
+
+// YJ 變異自測：合成文件逐一破壞，稽核與 responseSchema 必須紅。
+describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
+  const errorContent = {
+    "application/json": { schema: { $ref: "#/components/schemas/Error" } },
+  };
+  function syntheticDoc(): OpenApiDoc {
+    return {
+      paths: {
+        "/x": {
+          get: {
+            security: [{ cookieAuth: [] }],
+            description: "錯誤回應：400 參數不合法（BAD_REQUEST）",
+            responses: {
+              "200": { description: "ok", content: errorContent },
+              "400": { $ref: "#/components/responses/BadRequest" },
+              "401": { $ref: "#/components/responses/Unauthorized" },
+            },
+          },
+        },
+      },
+      schemas: { Error: { type: "object" } },
+      responses: {
+        BadRequest: { description: "請求參數不合法", content: errorContent },
+        Unauthorized: { description: "登入憑證缺少、無效或已失效", content: errorContent },
+      },
+    } as unknown as OpenApiDoc;
+  }
+  type MutableDoc = {
+    paths: Record<string, Record<string, Record<string, unknown>>>;
+    responses: Record<string, unknown>;
+  };
+  const audit = (doc: OpenApiDoc) => auditErrorResponses(doc, { inlineExceptions: {} });
+  const responsesOf = (doc: MutableDoc) => doc.paths["/x"].get.responses as Record<string, unknown>;
+
+  it("合成基準文件通過稽核且 responseSchema 解析 $ref", () => {
+    const doc = syntheticDoc();
+    expect(audit(doc)).toEqual([]);
+    expect(responseSchema(doc, "get", "/x", 401)).toEqual({
+      $ref: "#/components/schemas/Error",
+    });
+  });
+
+  it.each([
+    [
+      "401 改回只有 description（無 body）",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["401"] = { description: "未認證" };
+      },
+    ],
+    [
+      "$ref 旁加 description sibling",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["401"] = {
+          $ref: "#/components/responses/Unauthorized",
+          description: "未認證",
+        };
+      },
+    ],
+    [
+      "400 指向錯誤元件 Unauthorized",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["400"] = { $ref: "#/components/responses/Unauthorized" };
+      },
+    ],
+    [
+      "刪掉整個 401（security 還在）",
+      (doc: MutableDoc) => {
+        delete responsesOf(doc)["401"];
+      },
+    ],
+    [
+      "400 inline 空 schema 假綠",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["400"] = {
+          description: "參數不合法",
+          content: { "application/json": { schema: {} } },
+        };
+      },
+    ],
+    [
+      "跨區引用 #/components/schemas/Unauthorized",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["401"] = { $ref: "#/components/schemas/Unauthorized" };
+      },
+    ],
+    [
+      "新增未引用元件",
+      (doc: MutableDoc) => {
+        doc.responses.NotFound = { description: "資源不存在", content: errorContent };
+      },
+    ],
+    [
+      "description 缺錯誤回應段",
+      (doc: MutableDoc) => {
+        doc.paths["/x"].get.description = "沒有說明";
+      },
+    ],
+    [
+      "狀態鍵 4XX",
+      (doc: MutableDoc) => {
+        responsesOf(doc)["4XX"] = { $ref: "#/components/responses/BadRequest" };
+      },
+    ],
+    [
+      "元件內容被改成非 Error",
+      (doc: MutableDoc) => {
+        doc.responses.Unauthorized = {
+          description: "登入憑證缺少、無效或已失效",
+          content: { "application/json": { schema: { type: "object" } } },
+        };
+      },
+    ],
+  ])("變異：%s 會紅", (_name, mutate) => {
+    const doc = syntheticDoc();
+    mutate(doc as unknown as MutableDoc);
+    expect(audit(doc).length).toBeGreaterThan(0);
+  });
+
+  it("變異：responseSchema 對 sibling/不存在/跨區 $ref throw", () => {
+    const sibling = syntheticDoc();
+    responsesOf(sibling as unknown as MutableDoc)["401"] = {
+      $ref: "#/components/responses/Unauthorized",
+      description: "未認證",
+    };
+    expect(() => responseSchema(sibling, "get", "/x", 401)).toThrow(/sibling/);
+
+    const missing = syntheticDoc();
+    responsesOf(missing as unknown as MutableDoc)["401"] = {
+      $ref: "#/components/responses/Nope",
+    };
+    expect(() => responseSchema(missing, "get", "/x", 401)).toThrow(/不存在/);
+
+    const cross = syntheticDoc();
+    responsesOf(cross as unknown as MutableDoc)["401"] = {
+      $ref: "#/components/schemas/Error",
+    };
+    expect(() => responseSchema(cross, "get", "/x", 401)).toThrow(/不支援/);
   });
 });

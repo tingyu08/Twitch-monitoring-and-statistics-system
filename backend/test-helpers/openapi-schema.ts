@@ -282,6 +282,8 @@ export function parseYaml(src: string): YamlValue {
 export interface OpenApiDoc {
   paths: Record<string, Record<string, YamlValue>>;
   schemas: Record<string, YamlValue>;
+  /** 第 6 輪審查 YJ：components/responses 共用錯誤回應。 */
+  responses: Record<string, YamlValue>;
 }
 
 let cachedDoc: OpenApiDoc | null = null;
@@ -291,11 +293,47 @@ export function loadOpenApi(): OpenApiDoc {
   const file = path.resolve(__dirname, "../../docs/technical/api/openapi.yaml");
   const doc = parseYaml(fs.readFileSync(file, "utf8")) as Record<string, YamlValue>;
   const components = doc.components as Record<string, YamlValue>;
+  // YJ：共用 responses 是錯誤回應的唯一合法形狀（特殊 inline 除外），
+  // 缺席代表文件被改壞，直接 throw 不給 {} 假綠。
+  if (!components.responses || typeof components.responses !== "object") {
+    throw new Error("openapi.yaml 缺少 components/responses（YJ 共用錯誤回應）");
+  }
   cachedDoc = {
     paths: doc.paths as OpenApiDoc["paths"],
     schemas: components.schemas as Record<string, YamlValue>,
+    responses: components.responses as Record<string, YamlValue>,
   };
   return cachedDoc;
+}
+
+/**
+ * YJ：解析 response 層 $ref（只允許 #/components/responses/<name>）。
+ * OpenAPI 3.0 的 $ref sibling 會被工具忽略，寫了等於假文件化，一律
+ * throw；元件本身再 $ref（鏈式）也 throw，形狀必須攤平在元件內。
+ * 用 `in` 判斷而非 typeof：未加引號的 `$ref: #/...` 會被 YAML 註解
+ * 吃成 null，typeof 判斷會漏掉。
+ */
+export function resolveResponseRef(
+  doc: OpenApiDoc,
+  response: Record<string, YamlValue>,
+  at: string
+): Record<string, YamlValue> {
+  if (!("$ref" in response)) return response;
+  const siblings = Object.keys(response).filter((key) => key !== "$ref");
+  if (siblings.length > 0) {
+    throw new Error(
+      `openapi.yaml ${at} $ref 有 sibling 欄位 ${siblings.join(",")}（3.0 會被忽略，專屬說明改寫 operation description）`
+    );
+  }
+  const ref = response.$ref;
+  const match = typeof ref === "string" ? ref.match(/^#\/components\/responses\/(\w+)$/) : null;
+  if (!match) throw new Error(`openapi.yaml ${at} 不支援的 response $ref "${String(ref)}"`);
+  const target = doc.responses[match[1]] as Record<string, YamlValue> | undefined;
+  if (!target) throw new Error(`openapi.yaml ${at} $ref 指向不存在的 responses/${match[1]}`);
+  if ("$ref" in target) {
+    throw new Error(`openapi.yaml components/responses/${match[1]} 不可再 $ref（形狀須攤平）`);
+  }
+  return target;
 }
 
 /** 取某 operation 某 status 的回應 schema；文件沒寫就 throw（不假綠）。 */
@@ -308,8 +346,9 @@ export function responseSchema(
   const op = doc.paths[pathName]?.[method] as Record<string, YamlValue> | undefined;
   if (!op) throw new Error(`openapi.yaml 沒有 ${method.toUpperCase()} ${pathName}`);
   const responses = op.responses as Record<string, YamlValue> | undefined;
-  const response = responses?.[String(status)] as Record<string, YamlValue> | undefined;
-  if (!response) throw new Error(`openapi.yaml ${method} ${pathName} 沒有 ${status} 回應`);
+  const rawResponse = responses?.[String(status)] as Record<string, YamlValue> | undefined;
+  if (!rawResponse) throw new Error(`openapi.yaml ${method} ${pathName} 沒有 ${status} 回應`);
+  const response = resolveResponseRef(doc, rawResponse, `${method} ${pathName} ${status}`);
   const content = response.content as Record<string, YamlValue> | undefined;
   const json = content?.["application/json"] as Record<string, YamlValue> | undefined;
   const schema = json?.schema as Record<string, YamlValue> | undefined;
