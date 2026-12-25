@@ -197,6 +197,203 @@ function finalizeAccumulator(
 }
 
 /**
+ * XH（QUA-6 豁免拆分）：以下三個 helper 由 updateViewerWatchTime 的
+ * tx 箭頭函式逐字搬出（SQL、參數順序、await 順序不變），鎖與資格、
+ * 待辦 DELETE、提早 return 仍留在原處。呼叫順序由測試 XH 順序護欄鎖住。
+ */
+async function loadStreamSessions(params: {
+  tx: Prisma.TransactionClient;
+  channelId: string;
+  dayStart: Date;
+  dayEnd: Date;
+}): Promise<StreamSessionBounds[]> {
+  const { tx, channelId, dayStart, dayEnd } = params;
+  // 取當天所有重疊的直播 session（不只第一場）。
+  // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
+  // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
+  const streamSessions = await tx.streamSession.findMany({
+    where: {
+      channelId,
+      startedAt: {
+        lt: dayEnd,
+      },
+      OR: [{ endedAt: null }, { endedAt: { gte: dayStart } }],
+    },
+    select: {
+      startedAt: true,
+      endedAt: true,
+    },
+    orderBy: {
+      startedAt: "asc",
+    },
+  });
+
+  // 新場 session 由 stream-status 每 5 分鐘建立，
+  // 但 channel.isLive/currentStreamStartedAt 由 EventSub 即時或
+  // update-live-status 每分鐘先更新。session 尚未建立時留言會被
+  // findSessionFor 歸到同日上一場、終點截到上一場 endedAt 算成
+  // 0 秒，且重算只由新留言觸發、可能永不修正。尚無對應 session
+  //（startedAt >= 開台時間者）時補虛擬場次（endedAt null）再算。
+  const channel = await tx.channel.findUnique({
+    where: { id: channelId },
+    select: { isLive: true, currentStreamStartedAt: true },
+  });
+  const liveStartedAt = channel?.isLive ? channel.currentStreamStartedAt : null;
+  if (
+    liveStartedAt &&
+    liveStartedAt.getTime() < dayEnd.getTime() &&
+    !streamSessions.some((s) => s.startedAt.getTime() >= liveStartedAt.getTime())
+  ) {
+    streamSessions.push({ startedAt: liveStartedAt, endedAt: null });
+    streamSessions.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  }
+  return streamSessions;
+}
+
+async function loadMessageSegments(params: {
+  tx: Prisma.TransactionClient;
+  viewerId: string;
+  channelId: string;
+  dayStart: Date;
+  dayEnd: Date;
+}): Promise<MessageSegment[]> {
+  const { tx, viewerId, channelId, dayStart, dayEnd } = params;
+  // WH（PERF-8）：分段在 DB 端用 window function 算（gaps-and-islands），
+  // 只回每段首末則與則數。以前 findMany 拉當天全部留言 timestamp 回 JS
+  // 逐則累加，沒裝 extension 的活躍觀眾每 60 秒重讀整天留言（一天累計
+  // O(n^2) 筆傳輸與物件配置）；段間隔 >10 分鐘，一天最多 144 段。
+  // DB 端仍掃 (viewerId, channelId, timestamp) 索引範圍，未消除該掃描。
+  // 等價性：切段條件只看相鄰 timestamp 間隔（不受 clamp 影響），段內
+  // 訊息只更新 lastMessage/lastSession（只取決於末則），currentStart
+  // 不變；所以每段餵首則進 accumulateWatchTime（切段/重疊修正/clamp
+  // 全沿用原邏輯）再把 lastMessage/lastSession 換成末則，與逐則累加
+  // 數學等價。不可把首末兩則都餵進去：段內間隔各 <10 分鐘但首末相距
+  // 可達數小時，會被誤切成兩段。
+  // timestamp 是不帶時區的 timestamp，用 UTC 字串 ::timestamp 解析，
+  // 不依賴 session TimeZone（比照 aggregate-daily-messages.job）。
+  // ORDER BY 只用 timestamp（同 timestamp 間隔 0、不切段，首末值與
+  // session 相同）；id 不在複合索引裡，加了多一次排序與回表。SUM()
+  // OVER 用預設 RANGE frame：同 timestamp 的 peer 列拿到相同 grp。
+  // COUNT(*) 必須 ::integer，否則 pg 回 BigInt、與 number 相加丟錯。
+  const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
+  const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
+  return tx.$queryRaw<MessageSegment[]>(Prisma.sql`
+    WITH ordered AS (
+      SELECT "timestamp" AS ts,
+             LAG("timestamp") OVER (ORDER BY "timestamp") AS prev_ts
+      FROM viewer_channel_messages
+      WHERE "viewerId" = ${viewerId}::text
+        AND "channelId" = ${channelId}::text
+        AND "timestamp" >= ${dayStartStr}::timestamp
+        AND "timestamp" < ${dayEndStr}::timestamp
+    ), grouped AS (
+      SELECT ts,
+             SUM(CASE
+               WHEN prev_ts IS NULL
+                 OR ts - prev_ts > ${POST_MESSAGE_BUFFER_MIN}::integer * interval '1 minute'
+               THEN 1 ELSE 0 END
+             ) OVER (ORDER BY ts) AS grp
+      FROM ordered
+    )
+    SELECT MIN(ts) AS "firstAt", MAX(ts) AS "lastAt",
+           COUNT(*)::integer AS "messageCount"
+    FROM grouped
+    GROUP BY grp
+    ORDER BY grp
+  `);
+}
+
+async function upsertDailyAndSyncTotals(params: {
+  tx: Prisma.TransactionClient;
+  viewerId: string;
+  channelId: string;
+  dayStart: Date;
+  totalWatchSeconds: number;
+  totalMessages: number;
+  prevWatchSeconds: number | null;
+}): Promise<void> {
+  const { tx, viewerId, channelId, dayStart, totalWatchSeconds, totalMessages, prevWatchSeconds } =
+    params;
+  // 更新資料庫
+  // 訊息推算的 watchSeconds 是估算值，不能覆寫 extension
+  // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
+  // 列再寫（read-then-write 會競爭；SX 起本 tx 已先 lockViewerWrites
+  // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
+  // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
+  // 6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
+  // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
+  // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
+  const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
+  // 只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
+  const clearMarker = await tx.viewerMessageClearMarker.findFirst({
+    where: {
+      viewerId,
+      clearedAt: { gte: dayStart },
+      OR: [{ channelId }, { channelId: null }],
+    },
+    select: { id: true },
+  });
+  const watchSecondsExpr = clearMarker
+    ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
+    : Prisma.sql`excluded."watchSeconds"`;
+  await tx.$executeRaw(Prisma.sql`
+    INSERT INTO viewer_channel_daily_stats
+      (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
+    VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
+      "watchSeconds" = ${watchSecondsExpr},
+      source = excluded.source,
+      "updatedAt" = CURRENT_TIMESTAMP
+    WHERE viewer_channel_daily_stats.source <> 'extension'
+  `);
+  // 訊息路徑同步 lifetime 與摘要（prevDaily 為 extension 時呼叫端已
+  // 提早 return，不必再查 source）：
+  // - 下修（SX）：無清除標記且新秒數較低時，以 daily 總和精確
+  //   覆寫，lifetime/summary 跟著降。
+  // - 其餘（WN，ARC-11 方案 C-1）：無條件只升不降同步。以前上修
+  //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
+  //   （三者 GREATEST）差約一天。只升不降不牴觸 UL 決策 §5-2
+  //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
+  //   時，順帶治癒既有落後（如清除流程刪掉 lifetime 列、flush
+  //   以 0 分重建後，清除標記日走 GREATEST 不算上修的情境）。
+  //   col < minutes 條件讓無變化時不寫入；列不存在時 UPDATE
+  //   0 列不建列（建列是 flush/follow-sync 的事）。足跡當天起
+  //   含估算值，第一筆心跳取代估算時可能當天下降，屬決策 §5-1。
+  const isDownwardRevision =
+    !clearMarker && prevWatchSeconds !== null && totalWatchSecondsRounded < prevWatchSeconds;
+  for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
+    const isLifetime = table.endsWith("lifetime_stats");
+    const col = isLifetime ? "totalWatchTimeMinutes" : "totalWatchMin";
+    if (isDownwardRevision) {
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE ${Prisma.raw(table)} SET ${Prisma.raw(`"${col}"`)} = COALESCE((
+          SELECT FLOOR(SUM("watchSeconds") / 60)::integer FROM viewer_channel_daily_stats
+          WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+        ), 0)
+        WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+      `);
+    } else {
+      // lifetime 一併更新 updatedAt（同心跳路徑），summary 不動。
+      const touchUpdatedAt = isLifetime
+        ? Prisma.sql`, "updatedAt" = CURRENT_TIMESTAMP`
+        : Prisma.empty;
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE ${Prisma.raw(table)} t
+        SET ${Prisma.raw(`"${col}"`)} = e.minutes${touchUpdatedAt}
+        FROM (
+          SELECT FLOOR(SUM("watchSeconds") / 60)::integer AS minutes
+          FROM viewer_channel_daily_stats
+          WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
+        ) e
+        WHERE t."viewerId" = ${viewerId}::text
+          AND t."channelId" = ${channelId}::text
+          AND t.${Prisma.raw(`"${col}"`)} < e.minutes
+      `);
+    }
+  }
+}
+
+/**
  * 更新使用者在特定頻道特定日期的觀看時間
  *
  * 目前觀看時數採用留言驅動的重算模式：
@@ -271,7 +468,7 @@ export async function updateViewerWatchTime(
       `);
         if (eligible.length === 0) return;
 
-        // 當日列已是 extension 實測時，下方 upsert 的
+        // 當日列已是 extension 實測時，upsertDailyAndSyncTotals 內 upsert 的
         // WHERE source <> 'extension' 保證不更新任何列，讀 session、
         // 全部訊息與計算都是白做（裝了 extension 的觀眾發言後每 60 秒
         // debounce 重算一次，訊息越多讀得越多）。先讀 prevDaily 提早
@@ -284,45 +481,12 @@ export async function updateViewerWatchTime(
         });
         if (prevDaily?.source === DailyStatSource.EXTENSION) return;
 
-        // 取當天所有重疊的直播 session（不只第一場）。
-        // 跨午夜的場（前一天開始、今天結束）與仍在進行的場（endedAt null）
-        // 都要算進來；同一天第二場的訊息不再被第一場的 endedAt 壓到 0。
-        const streamSessions = await tx.streamSession.findMany({
-          where: {
-            channelId,
-            startedAt: {
-              lt: dayEnd,
-            },
-            OR: [{ endedAt: null }, { endedAt: { gte: dayStart } }],
-          },
-          select: {
-            startedAt: true,
-            endedAt: true,
-          },
-          orderBy: {
-            startedAt: "asc",
-          },
+        const streamSessions = await loadStreamSessions({
+          tx,
+          channelId,
+          dayStart,
+          dayEnd,
         });
-
-        // 新場 session 由 stream-status 每 5 分鐘建立，
-        // 但 channel.isLive/currentStreamStartedAt 由 EventSub 即時或
-        // update-live-status 每分鐘先更新。session 尚未建立時留言會被
-        // findSessionFor 歸到同日上一場、終點截到上一場 endedAt 算成
-        // 0 秒，且重算只由新留言觸發、可能永不修正。尚無對應 session
-        //（startedAt >= 開台時間者）時補虛擬場次（endedAt null）再算。
-        const channel = await tx.channel.findUnique({
-          where: { id: channelId },
-          select: { isLive: true, currentStreamStartedAt: true },
-        });
-        const liveStartedAt = channel?.isLive ? channel.currentStreamStartedAt : null;
-        if (
-          liveStartedAt &&
-          liveStartedAt.getTime() < dayEnd.getTime() &&
-          !streamSessions.some((s) => s.startedAt.getTime() >= liveStartedAt.getTime())
-        ) {
-          streamSessions.push({ startedAt: liveStartedAt, endedAt: null });
-          streamSessions.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
-        }
 
         let accumulator: WatchTimeAccumulator = {
           currentStart: null,
@@ -331,51 +495,13 @@ export async function updateViewerWatchTime(
         };
         let totalMessages = 0;
 
-        // WH（PERF-8）：分段在 DB 端用 window function 算（gaps-and-islands），
-        // 只回每段首末則與則數。以前 findMany 拉當天全部留言 timestamp 回 JS
-        // 逐則累加，沒裝 extension 的活躍觀眾每 60 秒重讀整天留言（一天累計
-        // O(n^2) 筆傳輸與物件配置）；段間隔 >10 分鐘，一天最多 144 段。
-        // DB 端仍掃 (viewerId, channelId, timestamp) 索引範圍，未消除該掃描。
-        // 等價性：切段條件只看相鄰 timestamp 間隔（不受 clamp 影響），段內
-        // 訊息只更新 lastMessage/lastSession（只取決於末則），currentStart
-        // 不變；所以每段餵首則進 accumulateWatchTime（切段/重疊修正/clamp
-        // 全沿用原邏輯）再把 lastMessage/lastSession 換成末則，與逐則累加
-        // 數學等價。不可把首末兩則都餵進去：段內間隔各 <10 分鐘但首末相距
-        // 可達數小時，會被誤切成兩段。
-        // timestamp 是不帶時區的 timestamp，用 UTC 字串 ::timestamp 解析，
-        // 不依賴 session TimeZone（比照 aggregate-daily-messages.job）。
-        // ORDER BY 只用 timestamp（同 timestamp 間隔 0、不切段，首末值與
-        // session 相同）；id 不在複合索引裡，加了多一次排序與回表。SUM()
-        // OVER 用預設 RANGE frame：同 timestamp 的 peer 列拿到相同 grp。
-        // COUNT(*) 必須 ::integer，否則 pg 回 BigInt、與 number 相加丟錯。
-        const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
-        const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
-        const segments = await tx.$queryRaw<
-          Array<{ firstAt: Date; lastAt: Date; messageCount: number }>
-        >(Prisma.sql`
-          WITH ordered AS (
-            SELECT "timestamp" AS ts,
-                   LAG("timestamp") OVER (ORDER BY "timestamp") AS prev_ts
-            FROM viewer_channel_messages
-            WHERE "viewerId" = ${viewerId}::text
-              AND "channelId" = ${channelId}::text
-              AND "timestamp" >= ${dayStartStr}::timestamp
-              AND "timestamp" < ${dayEndStr}::timestamp
-          ), grouped AS (
-            SELECT ts,
-                   SUM(CASE
-                     WHEN prev_ts IS NULL
-                       OR ts - prev_ts > ${POST_MESSAGE_BUFFER_MIN}::integer * interval '1 minute'
-                     THEN 1 ELSE 0 END
-                   ) OVER (ORDER BY ts) AS grp
-            FROM ordered
-          )
-          SELECT MIN(ts) AS "firstAt", MAX(ts) AS "lastAt",
-                 COUNT(*)::integer AS "messageCount"
-          FROM grouped
-          GROUP BY grp
-          ORDER BY grp
-        `);
+        const segments = await loadMessageSegments({
+          tx,
+          viewerId,
+          channelId,
+          dayStart,
+          dayEnd,
+        });
 
         for (const segment of segments) {
           totalMessages += segment.messageCount;
@@ -396,83 +522,15 @@ export async function updateViewerWatchTime(
 
         totalWatchSeconds = accumulator.totalSeconds;
 
-        // 更新資料庫
-        // 訊息推算的 watchSeconds 是估算值，不能覆寫 extension
-        // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
-        // 列再寫（read-then-write 會競爭；SX 起本 tx 已先 lockViewerWrites
-        // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
-        // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
-        // 6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
-        // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
-        // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
-        const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-        // 只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
-        const clearMarker = await tx.viewerMessageClearMarker.findFirst({
-          where: {
-            viewerId,
-            clearedAt: { gte: dayStart },
-            OR: [{ channelId }, { channelId: null }],
-          },
-          select: { id: true },
+        await upsertDailyAndSyncTotals({
+          tx,
+          viewerId,
+          channelId,
+          dayStart,
+          totalWatchSeconds,
+          totalMessages,
+          prevWatchSeconds: prevDaily?.watchSeconds ?? null,
         });
-        const watchSecondsExpr = clearMarker
-          ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
-          : Prisma.sql`excluded."watchSeconds"`;
-        await tx.$executeRaw(Prisma.sql`
-        INSERT INTO viewer_channel_daily_stats
-          (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
-        VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-          "watchSeconds" = ${watchSecondsExpr},
-          source = excluded.source,
-          "updatedAt" = CURRENT_TIMESTAMP
-        WHERE viewer_channel_daily_stats.source <> 'extension'
-      `);
-        // 訊息路徑同步 lifetime 與摘要（prevDaily 為 extension 已在
-        // 上方提早 return，不必再查 source）：
-        // - 下修（SX）：無清除標記且新秒數較低時，以 daily 總和精確
-        //   覆寫，lifetime/summary 跟著降。
-        // - 其餘（WN，ARC-11 方案 C-1）：無條件只升不降同步。以前上修
-        //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
-        //   （三者 GREATEST）差約一天。只升不降不牴觸 UL 決策 §5-2
-        //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
-        //   時，順帶治癒既有落後（如清除流程刪掉 lifetime 列、flush
-        //   以 0 分重建後，清除標記日走 GREATEST 不算上修的情境）。
-        //   col < minutes 條件讓無變化時不寫入；列不存在時 UPDATE
-        //   0 列不建列（建列是 flush/follow-sync 的事）。足跡當天起
-        //   含估算值，第一筆心跳取代估算時可能當天下降，屬決策 §5-1。
-        const isDownwardRevision =
-          !clearMarker && prevDaily && totalWatchSecondsRounded < prevDaily.watchSeconds;
-        for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
-          const isLifetime = table.endsWith("lifetime_stats");
-          const col = isLifetime ? "totalWatchTimeMinutes" : "totalWatchMin";
-          if (isDownwardRevision) {
-            await tx.$executeRaw(Prisma.sql`
-            UPDATE ${Prisma.raw(table)} SET ${Prisma.raw(`"${col}"`)} = COALESCE((
-              SELECT FLOOR(SUM("watchSeconds") / 60)::integer FROM viewer_channel_daily_stats
-              WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-            ), 0)
-            WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-          `);
-          } else {
-            // lifetime 一併更新 updatedAt（同心跳路徑），summary 不動。
-            const touchUpdatedAt = isLifetime
-              ? Prisma.sql`, "updatedAt" = CURRENT_TIMESTAMP`
-              : Prisma.empty;
-            await tx.$executeRaw(Prisma.sql`
-            UPDATE ${Prisma.raw(table)} t
-            SET ${Prisma.raw(`"${col}"`)} = e.minutes${touchUpdatedAt}
-            FROM (
-              SELECT FLOOR(SUM("watchSeconds") / 60)::integer AS minutes
-              FROM viewer_channel_daily_stats
-              WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-            ) e
-            WHERE t."viewerId" = ${viewerId}::text
-              AND t."channelId" = ${channelId}::text
-              AND t.${Prisma.raw(`"${col}"`)} < e.minutes
-          `);
-          }
-        }
       },
       { maxWait: 6000, timeout: 15000 }
     );

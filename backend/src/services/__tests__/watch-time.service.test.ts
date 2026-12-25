@@ -282,6 +282,95 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).not.toContain("INSERT INTO viewer_channel_daily_stats");
   });
 
+  // XH：拆分重構的順序護欄。WN 的 DELETE 位置（advisory lock →
+  // FOR SHARE 資格 → DELETE 待辦 → 提早 return 判斷）移錯會與刪帳
+  // tx 死鎖或讓待辦被補撈無限重排，只驗存在擋不住，須驗呼叫順序。
+  it("runs lock, eligibility, queue delete and writes in order (XH)", async () => {
+    const txMock = setupTxMock();
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z")]);
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    const events: Array<[number, string]> = [];
+    const collectRaw = (mock: jest.Mock, label: (text: string) => string) => {
+      mock.mock.calls.forEach((args: unknown[], i: number) => {
+        events.push([mock.mock.invocationCallOrder[i], label(JSON.stringify(args))]);
+      });
+    };
+    collectRaw(txMock.$executeRaw as jest.Mock, (text) =>
+      text.includes("pg_advisory_xact_lock")
+        ? "advisory"
+        : text.includes("DELETE FROM watch_time_recalc_queue")
+          ? "deleteQueue"
+          : text.includes("INSERT INTO viewer_channel_daily_stats")
+            ? "insertDaily"
+            : text.includes("viewer_channel_lifetime_stats")
+              ? "lifetime"
+              : "summary"
+    );
+    collectRaw(txMock.$queryRaw as jest.Mock, (text) =>
+      text.includes("FOR SHARE") ? "eligibility" : "segments"
+    );
+    events.push([txMock.viewerChannelDailyStat.findFirst.mock.invocationCallOrder[0], "prevDaily"]);
+    events.push([
+      (prisma.streamSession.findMany as jest.Mock).mock.invocationCallOrder[0],
+      "sessions",
+    ]);
+    events.push([txMock.channel.findUnique.mock.invocationCallOrder[0], "channel"]);
+    events.push([
+      txMock.viewerMessageClearMarker.findFirst.mock.invocationCallOrder[0],
+      "clearMarker",
+    ]);
+    events.sort((a, b) => a[0] - b[0]);
+    expect(events.map(([, label]) => label)).toEqual([
+      "advisory",
+      "eligibility",
+      "deleteQueue",
+      "prevDaily",
+      "sessions",
+      "channel",
+      "segments",
+      "clearMarker",
+      "insertDaily",
+      "lifetime",
+      "summary",
+    ]);
+  });
+
+  // XH：下修判斷用捨入後秒數且嚴格小於。同值（1500）與捨入前
+  // 1499.6（捨入後 1500）都不得走精確覆寫下修，否則 lifetime 被拉低。
+  it("does not revise down when rounded seconds equal prevDaily (XH)", async () => {
+    const setupEqual = async (firstMessage: string) => {
+      const txMock = setupTxMock();
+      txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+        watchSeconds: 1500,
+        source: "message",
+      });
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        {
+          startedAt: new Date("2026-02-26T09:00:00.000Z"),
+          endedAt: new Date("2026-02-26T12:00:00.000Z"),
+        },
+      ]);
+      mockMessageSegments([new Date(firstMessage), new Date("2026-02-26T10:10:00.000Z")]);
+      await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+      return (txMock.$executeRaw as jest.Mock).mock.calls
+        .map((args: unknown[]) => JSON.stringify(args))
+        .join(" ");
+    };
+
+    for (const first of ["2026-02-26T10:00:00.000Z", "2026-02-26T10:00:00.400Z"]) {
+      const sqlText = await setupEqual(first);
+      expect(sqlText).not.toContain("= COALESCE((");
+      expect(sqlText).toContain("< e.minutes");
+    }
+  });
+
   // UO：同日第二場 session 尚未建立（stream-status 每 5 分鐘）但
   // channel 已標記直播中時，補虛擬場次，留言不再被上一場截成 0 秒
   it("uses virtual session for live stream without session row yet (UO)", async () => {
