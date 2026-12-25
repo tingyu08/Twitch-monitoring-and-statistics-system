@@ -92,7 +92,8 @@ export class DataRetentionJob {
           () =>
             prisma.$executeRaw(
               buildStreamMetricDownsampleSql(windowStart, to, STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE)
-            )
+            ),
+          { bulkDelete: true }
         );
 
         totalMerged += merged;
@@ -152,9 +153,11 @@ export class DataRetentionJob {
     let totalDeleted = 0;
 
     while (true) {
-      const deleted = await runWithWriteGuard(WriteGuardKeys.DATA_RETENTION_DELETE, () =>
-        prisma.$executeRaw(
-          Prisma.sql`
+      const deleted = await runWithWriteGuard(
+        WriteGuardKeys.DATA_RETENTION_DELETE,
+        () =>
+          prisma.$executeRaw(
+            Prisma.sql`
             DELETE FROM viewer_channel_messages
             WHERE id IN (
               SELECT id FROM viewer_channel_messages
@@ -163,7 +166,8 @@ export class DataRetentionJob {
               LIMIT ${this.MESSAGE_DELETE_BATCH_SIZE}
             )
           `
-        )
+          ),
+        { bulkDelete: true }
       );
 
       if (deleted === 0) {

@@ -24,3 +24,13 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # SEC-4：Dockerfile 的 base image（node:22）也要有更新 PR，
+  # 否則浮動 tag 只會在 build 時默默漂移、沒人審查版本變化。
+  # Actions 釘 commit SHA、base image 釘 digest 尚未做：repo 內沒有
+  # 可查證的 SHA/digest 值，不編造；待能查證官方值時再釘，屆時
+  # dependabot 會自動更新釘住的 SHA/digest。
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2

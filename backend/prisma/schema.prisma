@@ -114,7 +114,6 @@ model Channel {
   viewerClips              ViewerChannelClip[] // 觀眾追蹤名單用的剪輯
 
   @@index([isLive]) // P0: 優化直播狀態篩選查詢
-  @@index([lastLiveCheckAt]) // P0: 優化最後檢查時間排序
   @@index([channelName]) // P0: hot path lookup by normalized channel name
   @@index([isMonitored, id]) // 優化監控頻道 cursor scan (isMonitored + orderBy id)
   @@index([isMonitored, twitchChannelId]) // 優化 update-live-status 監控頻道掃描
@@ -390,7 +389,6 @@ model ViewerChannelLifetimeStats {
 
   @@unique([viewerId, channelId])
   @@index([channelId]) // 優化：支援 updatePercentileRankings 查詢
-  @@index([viewerId, lastWatchedAt]) // 優化：支援按最後觀看時間排序
   @@map("viewer_channel_lifetime_stats")
 }
 
@@ -416,7 +414,6 @@ model ViewerChannelSummary {
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@id([viewerId, channelId])
-  @@index([viewerId, isLive])
   @@index([channelId])
   @@map("viewer_channel_summary")
 }
@@ -624,9 +621,10 @@ model Clip {
 
   streamer Streamer @relation(fields: [streamerId], references: [id], onDelete: Cascade)
 
-  @@index([streamerId])
   @@index([createdAt])
-  @@index([viewCount])
+  // getStreamerClips：where streamerId + orderBy viewCount desc, id asc，
+  // 複合索引同時涵蓋 streamerId 前綴（count/deleteMany 也走它）
+  @@index([streamerId, viewCount(sort: Desc), id])
   @@map("clips")
 }
 

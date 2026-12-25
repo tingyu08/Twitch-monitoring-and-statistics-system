@@ -30,10 +30,12 @@ export class CleanupExtensionHeartbeatDedupJob {
     try {
       let deletedTotal = 0;
       while (true) {
-        const deletedCount = await runWithWriteGuard(WriteGuardKeys.CLEANUP_HEARTBEAT_DEDUP, () =>
-          retryDatabaseOperation(() =>
-            prisma.$executeRaw(
-              Prisma.sql`
+        const deletedCount = await runWithWriteGuard(
+          WriteGuardKeys.CLEANUP_HEARTBEAT_DEDUP,
+          () =>
+            retryDatabaseOperation(() =>
+              prisma.$executeRaw(
+                Prisma.sql`
                 DELETE FROM extension_heartbeat_dedups
                 WHERE id IN (
                   SELECT id
@@ -42,8 +44,9 @@ export class CleanupExtensionHeartbeatDedupJob {
                   LIMIT ${HEARTBEAT_DEDUP_CLEANUP_BATCH_SIZE}
                 )
               `
-            )
-          )
+              )
+            ),
+          { bulkDelete: true }
         );
 
         const deletedInBatch = Number(deletedCount);

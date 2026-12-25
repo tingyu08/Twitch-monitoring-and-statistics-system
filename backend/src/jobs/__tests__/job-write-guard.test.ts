@@ -26,6 +26,7 @@ describe("runWithWriteGuard", () => {
     }
     delete process.env.JOB_WRITE_GUARD_MODE;
     delete process.env.JOB_WRITE_GAP_MS;
+    delete process.env.JOB_BULK_DELETE_WRITE_GAP_MS;
   });
 
   it("應執行 operation 並回傳結果", async () => {
@@ -85,6 +86,46 @@ describe("runWithWriteGuard", () => {
     // 兩個 job 都應執行
     expect(started).toContain("A");
     expect(started).toContain("B");
+  });
+
+  it("未設 JOB_WRITE_GAP_MS 時預設間隔為 0，同 key 第二次寫入不等待", async () => {
+    jest.resetModules();
+    delete process.env.JOB_WRITE_GAP_MS;
+    ({ runWithWriteGuard } = await import("../job-write-guard"));
+
+    await runWithWriteGuard("resource:op", async () => undefined);
+    const startedAt: number[] = [];
+    const promise = runWithWriteGuard("resource:op", async () => {
+      startedAt.push(Date.now());
+    });
+    // 不推進任何 timer，第二個 operation 也應已開始
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(startedAt).toHaveLength(1);
+    await promise;
+  });
+
+  it("bulkDelete 保留節流：同 key 第二次大量刪除至少間隔 300ms", async () => {
+    jest.resetModules();
+    delete process.env.JOB_WRITE_GAP_MS;
+    delete process.env.JOB_BULK_DELETE_WRITE_GAP_MS;
+    ({ runWithWriteGuard } = await import("../job-write-guard"));
+
+    await runWithWriteGuard("cleanup:delete", async () => undefined, { bulkDelete: true });
+    const startedAt: number[] = [];
+    const promise = runWithWriteGuard(
+      "cleanup:delete",
+      async () => {
+        startedAt.push(Date.now());
+      },
+      { bulkDelete: true }
+    );
+    await jest.advanceTimersByTimeAsync(299);
+    expect(startedAt).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(1);
+    await promise;
+    expect(startedAt).toHaveLength(1);
   });
 
   it("global mode 下應使用全域鎖", async () => {

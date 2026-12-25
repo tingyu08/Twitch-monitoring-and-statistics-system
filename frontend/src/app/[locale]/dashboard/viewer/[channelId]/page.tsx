@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 
+import dynamic from "next/dynamic";
 import { useRouter, useParams } from "next/navigation";
 
 import Image from "next/image";
@@ -16,9 +17,6 @@ import { isViewer } from "@/lib/api/auth";
 
 import { MessageStatsSummary } from "@/features/viewer-dashboard/components/MessageStatsSummary";
 
-import { MessageTrendChart } from "@/features/viewer-dashboard/components/MessageTrendChart";
-
-import { InteractionBreakdownChart } from "@/features/viewer-dashboard/components/InteractionBreakdownChart";
 import {
   TimeRangeSelector,
   getRangeDays,
@@ -27,15 +25,53 @@ import {
   type CustomDateRange,
 } from "@/features/viewer-dashboard/components/TimeRangeSelector";
 
-import { GameStatsChart } from "@/features/streamer-dashboard/charts/GameStatsChart";
-
 import { ChannelVideosSection } from "@/features/viewer-dashboard/components/ChannelVideosSection";
-import { ViewerTrendsChart } from "@/features/viewer-dashboard/components/ViewerTrendsChart";
-import { StreamHourlyDialog } from "@/features/viewer-dashboard/components/StreamHourlyDialog";
 import { DaySessionsDialog } from "@/features/viewer-dashboard/components/DaySessionsDialog";
 import type { ViewerTrendPoint } from "@/lib/api/viewer";
-import { WatchTimeTrendChart } from "@/features/viewer-dashboard/components/WatchTimeTrendChart";
 import { useChannelDetail } from "@/hooks/useViewer";
+
+// 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
+// （比照 streamer/page.tsx 的寫法）。
+const MessageTrendChart = dynamic(
+  () =>
+    import("@/features/viewer-dashboard/components/MessageTrendChart").then(
+      (mod) => mod.MessageTrendChart
+    ),
+  { ssr: false }
+);
+const InteractionBreakdownChart = dynamic(
+  () =>
+    import("@/features/viewer-dashboard/components/InteractionBreakdownChart").then(
+      (mod) => mod.InteractionBreakdownChart
+    ),
+  { ssr: false }
+);
+const GameStatsChart = dynamic(
+  () =>
+    import("@/features/streamer-dashboard/charts/GameStatsChart").then((mod) => mod.GameStatsChart),
+  { ssr: false }
+);
+const ViewerTrendsChart = dynamic(
+  () =>
+    import("@/features/viewer-dashboard/components/ViewerTrendsChart").then(
+      (mod) => mod.ViewerTrendsChart
+    ),
+  { ssr: false }
+);
+const StreamHourlyDialog = dynamic(
+  () =>
+    import("@/features/viewer-dashboard/components/StreamHourlyDialog").then(
+      (mod) => mod.StreamHourlyDialog
+    ),
+  { ssr: false }
+);
+const WatchTimeTrendChart = dynamic(
+  () =>
+    import("@/features/viewer-dashboard/components/WatchTimeTrendChart").then(
+      (mod) => mod.WatchTimeTrendChart
+    ),
+  { ssr: false }
+);
 
 export default function ViewerChannelStatsPage() {
   const t = useTranslations();

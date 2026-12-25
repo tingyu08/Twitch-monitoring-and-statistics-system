@@ -3,14 +3,33 @@
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, Download, RefreshCw, Loader2, ChevronDown } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { SubscriptionStats } from "@/features/streamer-dashboard/charts/SubscriptionStats";
-import { BitsStats } from "@/features/streamer-dashboard/charts/BitsStats";
-import { RevenueOverview } from "@/features/streamer-dashboard/charts/RevenueOverview";
 import { getApiUrl } from "@/lib/api/getApiUrl";
 import { fetchWithRefresh } from "@/lib/api/httpClient";
+
+// 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
+// （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
+const SubscriptionStats = dynamic(
+  () =>
+    import("@/features/streamer-dashboard/charts/SubscriptionStats").then(
+      (mod) => mod.SubscriptionStats
+    ),
+  { ssr: false }
+);
+const BitsStats = dynamic(
+  () => import("@/features/streamer-dashboard/charts/BitsStats").then((mod) => mod.BitsStats),
+  { ssr: false }
+);
+const RevenueOverview = dynamic(
+  () =>
+    import("@/features/streamer-dashboard/charts/RevenueOverview").then(
+      (mod) => mod.RevenueOverview
+    ),
+  { ssr: false }
+);
 
 export default function RevenuePage() {
   const t = useTranslations("streamer.revenue");

@@ -454,17 +454,20 @@ export class TwurpleVideoService {
       // 跳過一支，無寬限會把還存在的 VOD 誤刪到下一輪同步才回來。
       if (completedFetch && syncedCount > 0) {
         const graceCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-        const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_CLEANUP, () =>
-          retryDatabaseOperation(() =>
-            prisma.video.deleteMany({
-              where: {
-                streamerId,
-                type: "archive",
-                twitchVideoId: { notIn: fetchedIds },
-                scrapedAt: { lt: graceCutoff },
-              },
-            })
-          )
+        const diffDelete = await runWithWriteGuard(
+          WriteGuardKeys.SYNC_VIDEOS_CLEANUP,
+          () =>
+            retryDatabaseOperation(() =>
+              prisma.video.deleteMany({
+                where: {
+                  streamerId,
+                  type: "archive",
+                  twitchVideoId: { notIn: fetchedIds },
+                  scrapedAt: { lt: graceCutoff },
+                },
+              })
+            ),
+          { bulkDelete: true }
         );
         if (diffDelete.count > 0) {
           logger.debug(
@@ -478,15 +481,18 @@ export class TwurpleVideoService {
       const ninetyDaysAgo = new Date();
       ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
-      const deleteResult = await runWithWriteGuard(WriteGuardKeys.SYNC_VIDEOS_CLEANUP, () =>
-        retryDatabaseOperation(() =>
-          prisma.video.deleteMany({
-            where: {
-              streamerId: streamerId,
-              publishedAt: { lt: ninetyDaysAgo },
-            },
-          })
-        )
+      const deleteResult = await runWithWriteGuard(
+        WriteGuardKeys.SYNC_VIDEOS_CLEANUP,
+        () =>
+          retryDatabaseOperation(() =>
+            prisma.video.deleteMany({
+              where: {
+                streamerId: streamerId,
+                publishedAt: { lt: ninetyDaysAgo },
+              },
+            })
+          ),
+        { bulkDelete: true }
       );
 
       if (deleteResult.count > 0) {
@@ -734,16 +740,19 @@ export class TwurpleVideoService {
       // 未再出現的列，避免分頁期間排名變動跳過的剪輯被誤刪。
       if (completedFetch && syncedCount > 0 && fetchedIds.length < 1000) {
         const graceCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-        const diffDelete = await runWithWriteGuard(WriteGuardKeys.SYNC_CLIPS_UPSERT, () =>
-          retryDatabaseOperation(() =>
-            prisma.clip.deleteMany({
-              where: {
-                streamerId,
-                twitchClipId: { notIn: fetchedIds },
-                scrapedAt: { lt: graceCutoff },
-              },
-            })
-          )
+        const diffDelete = await runWithWriteGuard(
+          WriteGuardKeys.SYNC_CLIPS_UPSERT,
+          () =>
+            retryDatabaseOperation(() =>
+              prisma.clip.deleteMany({
+                where: {
+                  streamerId,
+                  twitchClipId: { notIn: fetchedIds },
+                  scrapedAt: { lt: graceCutoff },
+                },
+              })
+            ),
+          { bulkDelete: true }
         );
         if (diffDelete.count > 0) {
           logger.debug(

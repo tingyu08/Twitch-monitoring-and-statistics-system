@@ -330,7 +330,8 @@ describe("DataRetentionJob", () => {
 
       expect(runWithWriteGuard).toHaveBeenCalledWith(
         "data-retention:downsample-stream-metrics",
-        expect.any(Function)
+        expect.any(Function),
+        { bulkDelete: true }
       );
     });
 

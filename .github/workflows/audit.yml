@@ -1,6 +1,10 @@
 name: Dependency Audit
-# 第 6 輪審查 UC：每週相依漏洞掃描。獨立 workflow（不加 schedule 到 ci.yml，
-# 避免排程 run 干擾 ci.yml 部署基準查詢）。先只警告不擋版，清完既有漏洞後再收緊門檻。
+# 每週相依漏洞掃描。獨立 workflow（不加 schedule 到 ci.yml，
+# 避免排程 run 干擾 ci.yml 部署基準查詢）。
+# SEC-3：掃描失敗或有未豁免的 high 以上漏洞就變紅，不再只警告；
+# 例外走 .github/audit-allowlist.json 的有期限豁免（expires + reason，
+# 過期自動失效），格式見 scripts/audit-production-deps.mjs。
+# PR 與部署的阻擋在 ci.yml 的 audit job（deploy-backend 的 needs）。
 on:
   schedule:
     - cron: "17 3 * * 1" # 每週一 03:17 UTC
@@ -16,7 +20,4 @@ jobs:
         with:
           node-version: 22
       - name: npm audit (production deps, high+)
-        run: |
-          if ! npm audit --package-lock-only --omit=dev --audit-level=high; then
-            echo "::warning title=npm audit::production 相依有 high 以上漏洞或 audit 執行失敗，請查看上方輸出"
-          fi
+        run: node scripts/audit-production-deps.mjs

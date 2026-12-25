@@ -1,11 +1,31 @@
 import { logger } from "../utils/logger";
 
-const DEFAULT_WRITE_GAP_MS = 300;
+// 預設不加間隔：同 key 串行已保證不並發寫同一資源，固定等待只會讓
+// 開關台等即時寫入排隊。大量刪除（bulkDelete）例外，保留節流避免
+// 連續大批 DELETE 壓垮 DB；兩者都可用環境變數調整（設 0 關閉）。
+const DEFAULT_WRITE_GAP_MS = 0;
+const DEFAULT_BULK_DELETE_WRITE_GAP_MS = 300;
 const DEFAULT_GUARD_MODE = "keyed";
 
-const parsedGapMs = Number.parseInt(process.env.JOB_WRITE_GAP_MS || `${DEFAULT_WRITE_GAP_MS}`, 10);
-const WRITE_GAP_MS =
-  Number.isFinite(parsedGapMs) && parsedGapMs >= 0 ? parsedGapMs : DEFAULT_WRITE_GAP_MS;
+function parseGapMs(raw: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(raw || `${fallback}`, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+const WRITE_GAP_MS = parseGapMs(process.env.JOB_WRITE_GAP_MS, DEFAULT_WRITE_GAP_MS);
+const BULK_DELETE_WRITE_GAP_MS = parseGapMs(
+  process.env.JOB_BULK_DELETE_WRITE_GAP_MS,
+  DEFAULT_BULK_DELETE_WRITE_GAP_MS
+);
+
+export interface WriteGuardOptions {
+  /** 大量刪除類寫入：與前一次同 key 寫入至少間隔 BULK_DELETE_WRITE_GAP_MS。 */
+  bulkDelete?: boolean;
+}
+
+function resolveGapMs(options?: WriteGuardOptions): number {
+  return Math.max(WRITE_GAP_MS, options?.bulkDelete ? BULK_DELETE_WRITE_GAP_MS : 0);
+}
 const GUARD_KEY_RETENTION_MS = Number.parseInt(
   process.env.JOB_WRITE_GUARD_KEY_RETENTION_MS || "600000",
   10
@@ -51,12 +71,14 @@ function cleanupStaleGuardKeys(now: number): void {
 
 export async function runWithWriteGuard<T>(
   jobName: string,
-  operation: () => Promise<T>
+  operation: () => Promise<T>,
+  options?: WriteGuardOptions
 ): Promise<T> {
   const guardKey = resolveGuardKey(jobName);
+  const gapMs = resolveGapMs(options);
 
   if (!guardKey) {
-    return runWithGlobalGuard(jobName, operation);
+    return runWithGlobalGuard(jobName, operation, gapMs);
   }
 
   let releaseCurrent: (() => void) | null = null;
@@ -72,8 +94,8 @@ export async function runWithWriteGuard<T>(
 
   const lastCompletedAt = lastWriteCompletedAtByKey.get(guardKey) || 0;
   const sinceLastWrite = Date.now() - lastCompletedAt;
-  if (sinceLastWrite < WRITE_GAP_MS) {
-    await wait(WRITE_GAP_MS - sinceLastWrite);
+  if (sinceLastWrite < gapMs) {
+    await wait(gapMs - sinceLastWrite);
   }
 
   try {
@@ -101,7 +123,11 @@ function resolveGuardKey(jobName: string): string | null {
   return resource || null;
 }
 
-async function runWithGlobalGuard<T>(jobName: string, operation: () => Promise<T>): Promise<T> {
+async function runWithGlobalGuard<T>(
+  jobName: string,
+  operation: () => Promise<T>,
+  gapMs: number
+): Promise<T> {
   let releaseCurrent: (() => void) | null = null;
   const previous = writeTail;
 
@@ -112,8 +138,8 @@ async function runWithGlobalGuard<T>(jobName: string, operation: () => Promise<T
   await previous;
 
   const sinceLastWrite = Date.now() - lastWriteCompletedAt;
-  if (sinceLastWrite < WRITE_GAP_MS) {
-    await wait(WRITE_GAP_MS - sinceLastWrite);
+  if (sinceLastWrite < gapMs) {
+    await wait(gapMs - sinceLastWrite);
   }
 
   try {
