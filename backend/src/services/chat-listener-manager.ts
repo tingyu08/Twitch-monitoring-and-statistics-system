@@ -176,41 +176,7 @@ export class ChatListenerManager {
 
     // 檢查是否已在監聽
     if (this.channels.has(normalizedName)) {
-      // 更新資訊
-      const info = this.channels.get(normalizedName);
-      if (info) {
-        const joinedChannels = new Set(twurpleChatService.getStatus().channels);
-        if (!joinedChannels.has(normalizedName)) {
-          // rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
-          const wasHeld = ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
-          if (
-            ENABLE_DISTRIBUTED_MODE &&
-            !(await distributedCoordinator.tryAcquireChannel(normalizedName))
-          ) {
-            this.channels.delete(normalizedName);
-            return false;
-          }
-          const rejoined = await twurpleChatService.joinChannel(normalizedName);
-          if (!rejoined) {
-            logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
-            // 剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手
-            if (ENABLE_DISTRIBUTED_MODE && !wasHeld) {
-              await distributedCoordinator.releaseChannel(normalizedName);
-              this.channels.delete(normalizedName);
-            }
-            return false;
-          }
-        }
-
-        info.lastActivity = new Date();
-        if (options?.isLive !== undefined) {
-          info.isLive = options.isLive;
-        }
-        if (options?.priority !== undefined) {
-          info.priority = options.priority;
-        }
-      }
-      return true;
+      return this.refreshExistingChannel(normalizedName, options);
     }
 
     // 檢查是否超過最大限制（JT：含預留名額）
@@ -270,6 +236,52 @@ export class ChatListenerManager {
     } finally {
       this.reservedSlots -= 1;
     }
+  }
+
+  // XA：已在監聽頻道的 rejoin 與資訊更新（原 requestListenInner 分支原樣抽出，
+  // 呼叫仍在後段 try 之外，rejoin 拋錯照舊往外傳）
+  private async refreshExistingChannel(
+    normalizedName: string,
+    options?: {
+      priority?: number;
+      isLive?: boolean;
+    }
+  ): Promise<boolean> {
+    // 更新資訊
+    const info = this.channels.get(normalizedName);
+    if (info) {
+      const joinedChannels = new Set(twurpleChatService.getStatus().channels);
+      if (!joinedChannels.has(normalizedName)) {
+        // rejoin 前確認仍持有分散式鎖，遺失就刪 map 不 join
+        const wasHeld = ENABLE_DISTRIBUTED_MODE && distributedCoordinator.isHeld(normalizedName);
+        if (
+          ENABLE_DISTRIBUTED_MODE &&
+          !(await distributedCoordinator.tryAcquireChannel(normalizedName))
+        ) {
+          this.channels.delete(normalizedName);
+          return false;
+        }
+        const rejoined = await twurpleChatService.joinChannel(normalizedName);
+        if (!rejoined) {
+          logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
+          // 剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手
+          if (ENABLE_DISTRIBUTED_MODE && !wasHeld) {
+            await distributedCoordinator.releaseChannel(normalizedName);
+            this.channels.delete(normalizedName);
+          }
+          return false;
+        }
+      }
+
+      info.lastActivity = new Date();
+      if (options?.isLive !== undefined) {
+        info.isLive = options.isLive;
+      }
+      if (options?.priority !== undefined) {
+        info.priority = options.priority;
+      }
+    }
+    return true;
   }
 
   /**

@@ -109,6 +109,114 @@ export function getActiveDaysWindowStarts(now: Date = new Date()): {
   };
 }
 
+// XA：calculateStats 結果組裝原樣抽出（complexity/行數豁免），
+// 所有 || / ?? / ternary 語意不改寫。
+interface DailyStatsAggregate {
+  _sum: { watchSeconds: number | null };
+  _count: number;
+  _min: { date: Date | null };
+  _max: { date: Date | null };
+}
+
+interface MessageStatsAggregate {
+  _sum: {
+    totalMessages: number | null;
+    chatMessages: number | null;
+    subscriptions: number | null;
+    cheers: number | null;
+    totalBits: number | null;
+  };
+}
+
+function buildBaseLifetimeStats(
+  dailyStatsAgg: DailyStatsAggregate,
+  messageAggsAgg: MessageStatsAggregate
+): Pick<
+  LifetimeStatsResult,
+  | "totalWatchTimeMinutes"
+  | "totalSessions"
+  | "avgSessionMinutes"
+  | "firstWatchedAt"
+  | "lastWatchedAt"
+  | "totalMessages"
+  | "totalChatMessages"
+  | "totalSubscriptions"
+  | "totalCheers"
+  | "totalBits"
+> {
+  // ========== 基礎統計 ==========
+
+  const totalWatchTimeSeconds = dailyStatsAgg._sum.watchSeconds || 0;
+  const totalWatchTimeMinutes = Math.floor(totalWatchTimeSeconds / 60);
+  const totalSessions = dailyStatsAgg._count || 0;
+  const avgSessionMinutes =
+    totalSessions > 0 ? Math.floor(totalWatchTimeMinutes / totalSessions) : 0;
+
+  const firstWatchedAt = dailyStatsAgg._min.date || null;
+  const lastWatchedAt = dailyStatsAgg._max.date || null;
+
+  // ========== 訊息統計 ==========
+
+  const totalMessages = messageAggsAgg._sum.totalMessages || 0;
+  const totalChatMessages = messageAggsAgg._sum.chatMessages || 0;
+  const totalSubscriptions = messageAggsAgg._sum.subscriptions || 0;
+  const totalCheers = messageAggsAgg._sum.cheers || 0;
+  const totalBits = messageAggsAgg._sum.totalBits || 0;
+
+  return {
+    totalWatchTimeMinutes,
+    totalSessions,
+    avgSessionMinutes,
+    firstWatchedAt,
+    lastWatchedAt,
+    totalMessages,
+    totalChatMessages,
+    totalSubscriptions,
+    totalCheers,
+    totalBits,
+  };
+}
+
+function buildActivityLifetimeStats(
+  activitySummary: ActivitySummaryRow | undefined,
+  streakSummary: StreakSummaryRow | undefined
+): Pick<
+  LifetimeStatsResult,
+  | "trackingStartedAt"
+  | "trackingDays"
+  | "longestStreakDays"
+  | "currentStreakDays"
+  | "activeDaysLast30"
+  | "activeDaysLast90"
+  | "mostActiveMonth"
+  | "mostActiveMonthCount"
+> {
+  // ========== 忠誠度與連續簽到 ==========
+  const trackingStartedAt = normalizeDateToDay(activitySummary?.trackingStartedAt)
+    ? new Date(normalizeDateToDay(activitySummary?.trackingStartedAt) as string)
+    : new Date();
+  const trackingDays = Number(activitySummary?.trackingDays || 0);
+  const longestStreak = Number(streakSummary?.longestStreakDays || 0);
+  const currentStreak = Number(streakSummary?.currentStreakDays || 0);
+
+  // ========== 活躍度 (最近 30/90 天 + 最活躍月份) ==========
+  const activeDaysLast30 = Number(activitySummary?.activeDaysLast30 || 0);
+  const activeDaysLast90 = Number(activitySummary?.activeDaysLast90 || 0);
+  const mostActiveMonth = activitySummary?.mostActiveMonth || null;
+  const mostActiveMonthCount = Number(activitySummary?.mostActiveMonthCount || 0);
+
+  return {
+    trackingStartedAt,
+    trackingDays,
+    longestStreakDays: longestStreak,
+    currentStreakDays: currentStreak,
+    activeDaysLast30,
+    activeDaysLast90,
+    mostActiveMonth,
+    mostActiveMonthCount,
+  };
+}
+
 export class LifetimeStatsAggregatorService {
   private readonly percentileRecomputeWindowHours = Math.max(
     1,
@@ -518,60 +626,9 @@ export class LifetimeStatsAggregatorService {
         `),
       ]);
 
-    // ========== 基礎統計 ==========
-
-    const totalWatchTimeSeconds = dailyStatsAgg._sum.watchSeconds || 0;
-    const totalWatchTimeMinutes = Math.floor(totalWatchTimeSeconds / 60);
-    const totalSessions = dailyStatsAgg._count || 0;
-    const avgSessionMinutes =
-      totalSessions > 0 ? Math.floor(totalWatchTimeMinutes / totalSessions) : 0;
-
-    const firstWatchedAt = dailyStatsAgg._min.date || null;
-    const lastWatchedAt = dailyStatsAgg._max.date || null;
-
-    // ========== 訊息統計 ==========
-
-    const totalMessages = messageAggsAgg._sum.totalMessages || 0;
-    const totalChatMessages = messageAggsAgg._sum.chatMessages || 0;
-    const totalSubscriptions = messageAggsAgg._sum.subscriptions || 0;
-    const totalCheers = messageAggsAgg._sum.cheers || 0;
-    const totalBits = messageAggsAgg._sum.totalBits || 0;
-
-    // ========== 忠誠度與連續簽到 ==========
-    const activitySummary = activitySummaryRows[0];
-    const streakSummary = streakSummaryRows[0];
-    const trackingStartedAt = normalizeDateToDay(activitySummary?.trackingStartedAt)
-      ? new Date(normalizeDateToDay(activitySummary?.trackingStartedAt) as string)
-      : new Date();
-    const trackingDays = Number(activitySummary?.trackingDays || 0);
-    const longestStreak = Number(streakSummary?.longestStreakDays || 0);
-    const currentStreak = Number(streakSummary?.currentStreakDays || 0);
-
-    // ========== 活躍度 (最近 30/90 天 + 最活躍月份) ==========
-    const activeDaysLast30 = Number(activitySummary?.activeDaysLast30 || 0);
-    const activeDaysLast90 = Number(activitySummary?.activeDaysLast90 || 0);
-    const mostActiveMonth = activitySummary?.mostActiveMonth || null;
-    const mostActiveMonthCount = Number(activitySummary?.mostActiveMonthCount || 0);
-
     return {
-      totalWatchTimeMinutes,
-      totalSessions,
-      avgSessionMinutes,
-      firstWatchedAt,
-      lastWatchedAt,
-      totalMessages,
-      totalChatMessages,
-      totalSubscriptions,
-      totalCheers,
-      totalBits,
-      trackingStartedAt,
-      trackingDays,
-      longestStreakDays: longestStreak,
-      currentStreakDays: currentStreak,
-      activeDaysLast30,
-      activeDaysLast90,
-      mostActiveMonth,
-      mostActiveMonthCount,
+      ...buildBaseLifetimeStats(dailyStatsAgg, messageAggsAgg),
+      ...buildActivityLifetimeStats(activitySummaryRows[0], streakSummaryRows[0]),
     };
   }
 

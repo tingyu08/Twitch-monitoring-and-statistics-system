@@ -298,6 +298,60 @@ export async function handleStreamerTwitchCallback(
   }
 }
 
+// XA：以下兩個 helper 由 completeStreamerLogin 原樣抽出（行數豁免拆分），
+// 呼叫點位置與時序不變。
+function revokeReplacedTokensIfDifferent(
+  replacedEncryptedTokens: string[],
+  tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>
+): void {
+  // /LB：commit 後背景撤銷被取代的舊 token，不擋登入。
+  // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
+  // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
+  // 解密失敗無法確認不同值，保守不撤（與 LA 前行為相同）。
+  if (replacedEncryptedTokens.length > 0) {
+    const newTokenValues = new Set(
+      [tokenData.access_token, tokenData.refresh_token].filter(
+        (value): value is string => typeof value === "string" && value.length > 0
+      )
+    );
+    const tokensToRevoke = replacedEncryptedTokens.filter((encrypted) => {
+      try {
+        return !newTokenValues.has(decryptToken(encrypted));
+      } catch {
+        return false;
+      }
+    });
+    if (tokensToRevoke.length > 0) {
+      void revokeTwitchTokensBestEffort(tokensToRevoke).catch((err) => {
+        logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
+      });
+    }
+  }
+}
+
+function schedulePostLoginTasks(viewerId: string, accessTokenValue: string): void {
+  // 立即預熱快取（不阻塞登入回應）
+  // 這樣當前端請求 /api/viewer/channels 時，快取已經準備好了
+  if (process.env.NODE_ENV !== "test") {
+    setImmediate(() => {
+      warmupFollowedChannelsCache(viewerId);
+    });
+  }
+
+  // 延遲執行後台任務，避免阻塞登入回應或讓回應被代理逾時切斷
+  setTimeout(() => {
+    // 非同步觸發追蹤名單同步（不阻塞登入流程）
+    triggerFollowSyncForUser(viewerId, accessTokenValue).catch((err: unknown) =>
+      logger.error("Auth", "Follow sync failed after login", err)
+    );
+
+    // 非同步觸發聊天室服務重新初始化（不阻塞登入流程）
+    if (process.env.NODE_ENV !== "test") {
+      reinitializeChatServiceAfterLogin();
+    }
+  }, 30000); // 延遲 30 秒，避開 Dashboard 初次載入高峰，讓登入回應先完成
+}
+
 async function completeStreamerLogin(
   tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>,
   startTime: number,
@@ -456,29 +510,7 @@ async function completeStreamerLogin(
 
   cacheManager.delete(CacheKeys.viewerLookup(user.id));
 
-  // /LB：commit 後背景撤銷被取代的舊 token，不擋登入。
-  // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
-  // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
-  // 解密失敗無法確認不同值，保守不撤（與 LA 前行為相同）。
-  if (replacedEncryptedTokens.length > 0) {
-    const newTokenValues = new Set(
-      [tokenData.access_token, tokenData.refresh_token].filter(
-        (value): value is string => typeof value === "string" && value.length > 0
-      )
-    );
-    const tokensToRevoke = replacedEncryptedTokens.filter((encrypted) => {
-      try {
-        return !newTokenValues.has(decryptToken(encrypted));
-      } catch {
-        return false;
-      }
-    });
-    if (tokensToRevoke.length > 0) {
-      void revokeTwitchTokensBestEffort(tokensToRevoke).catch((err) => {
-        logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
-      });
-    }
-  }
+  revokeReplacedTokensIfDifferent(replacedEncryptedTokens, tokenData);
 
   const result = { streamerRecord, viewerRecord };
 
@@ -520,26 +552,7 @@ async function completeStreamerLogin(
     });
   });
 
-  // 立即預熱快取（不阻塞登入回應）
-  // 這樣當前端請求 /api/viewer/channels 時，快取已經準備好了
-  if (process.env.NODE_ENV !== "test") {
-    setImmediate(() => {
-      warmupFollowedChannelsCache(result.viewerRecord.id);
-    });
-  }
-
-  // 延遲執行後台任務，避免阻塞登入回應或讓回應被代理逾時切斷
-  setTimeout(() => {
-    // 非同步觸發追蹤名單同步（不阻塞登入流程）
-    triggerFollowSyncForUser(result.viewerRecord.id, tokenData.access_token).catch((err: unknown) =>
-      logger.error("Auth", "Follow sync failed after login", err)
-    );
-
-    // 非同步觸發聊天室服務重新初始化（不阻塞登入流程）
-    if (process.env.NODE_ENV !== "test") {
-      reinitializeChatServiceAfterLogin();
-    }
-  }, 30000); // 延遲 30 秒，避開 Dashboard 初次載入高峰，讓登入回應先完成
+  schedulePostLoginTasks(result.viewerRecord.id, tokenData.access_token);
 
   return { streamer, accessToken, refreshToken };
 }

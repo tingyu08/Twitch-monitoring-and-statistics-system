@@ -145,7 +145,13 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
     const body = await callHandler(
       getVideosHandler as never,
       {
-        user: { streamerId: "streamer-1" },
+        user: {
+          streamerId: "streamer-1",
+          twitchUserId: "twitch-1",
+          displayName: "Streamer",
+          role: "streamer",
+          tokenType: "access",
+        },
         query: {},
       } satisfies Partial<AuthRequest> as Record<string, unknown>
     );

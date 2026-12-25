@@ -117,6 +117,85 @@ export function clearAuthCookies(res: Response) {
   res.cookie("refresh_token", "deleted", expireOptions);
 }
 
+// XA：exchange 的錯誤分類與回應由 catch 原樣抽出（complexity 豁免），
+// 錯誤 code 與 log 順序不變。
+function isInvalidGrantError(
+  error: unknown,
+  statusCode: number | undefined,
+  twitchResponse: unknown
+): boolean {
+  const requestUrl = axios.isAxiosError(error) ? error.config?.url : undefined;
+  const twitchMessage =
+    twitchResponse && typeof twitchResponse === "object"
+      ? (twitchResponse as { message?: unknown }).message
+      : undefined;
+  return (
+    statusCode === 400 &&
+    typeof requestUrl === "string" &&
+    requestUrl.includes("/oauth2/token") &&
+    typeof twitchMessage === "string" &&
+    /invalid authorization code/i.test(twitchMessage)
+  );
+}
+
+function handleExchangeError(
+  res: Response,
+  error: unknown,
+  code: string | undefined,
+  redirectUri: string | undefined
+) {
+  const errorMessage = error instanceof Error ? error.message : "Unknown error";
+  const statusCode = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const errorCode = axios.isAxiosError(error) ? error.code : undefined;
+  const twitchResponse = axios.isAxiosError(error) ? error.response?.data : undefined;
+  const isTimeout =
+    axios.isAxiosError(error) &&
+    (error.code === "ECONNABORTED" || errorMessage.toLowerCase().includes("timeout"));
+
+  const logContext = {
+    errorMessage,
+    statusCode,
+    errorCode,
+    requestRedirectUri: redirectUri || env.twitchRedirectUri,
+    codeLength: code?.length,
+    twitchResponse,
+  };
+
+  // 第 6 輪審查 CN：Twitch 回 code 無效（過期、已使用、重複送出），
+  // 是使用者端可重試的情況，不是伺服器錯誤：回 400 INVALID_GRANT 讓前端提示重新
+  // 登入，log 降為 warn。
+  // 第 6 輪審查 CO：只有 token 端點回 400 且 message 為 "Invalid authorization code"
+  // 才是 code 無效；redirect_uri 不一致、client_id 無效、userinfo 401 等設定錯誤
+  // 維持 error log + 500，避免被誤導成 code 過期而讓維運看不到。
+  const isInvalidGrant = isInvalidGrantError(error, statusCode, twitchResponse);
+
+  if (isInvalidGrant) {
+    authLogger.warn("Twitch Exchange Invalid Grant", logContext);
+    // INVALID_GRANT 不可改名：前端 callback route 靠它分流
+    return sendError(res, 400, "INVALID_GRANT", "Authorization code is invalid or expired");
+  }
+
+  // 第 6 輪審查 FA：登入與刪帳競態，帳號狀態在登入途中改變。
+  // 不是伺服器錯誤，回 409 讓前端提示重新登入（重新授權會建新列）。
+  if (error instanceof LoginAccountStateError) {
+    authLogger.warn("Twitch Exchange Account State Changed", logContext);
+    return sendError(
+      res,
+      409,
+      error.code,
+      "Account state changed during login, please sign in again"
+    );
+  }
+
+  authLogger.error("Twitch Exchange Error", logContext);
+
+  if (isTimeout) {
+    return sendError(res, 504, "AUTH_EXCHANGE_TIMEOUT", "Token exchange timeout, please retry");
+  }
+
+  return sendError(res, 500, "AUTH_EXCHANGE_FAILED", "Token exchange failed");
+}
+
 export class AuthController {
   private twitchClient: TwitchOAuthClient;
 
@@ -250,66 +329,7 @@ export class AuthController {
       res.setHeader("Cache-Control", "no-store");
       return res.json({ accessToken, refreshToken });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : "Unknown error";
-      const statusCode = axios.isAxiosError(error) ? error.response?.status : undefined;
-      const errorCode = axios.isAxiosError(error) ? error.code : undefined;
-      const twitchResponse = axios.isAxiosError(error) ? error.response?.data : undefined;
-      const isTimeout =
-        axios.isAxiosError(error) &&
-        (error.code === "ECONNABORTED" || errorMessage.toLowerCase().includes("timeout"));
-
-      const logContext = {
-        errorMessage,
-        statusCode,
-        errorCode,
-        requestRedirectUri: redirectUri || env.twitchRedirectUri,
-        codeLength: code?.length,
-        twitchResponse,
-      };
-
-      // 第 6 輪審查 CN：Twitch 回 code 無效（過期、已使用、重複送出），
-      // 是使用者端可重試的情況，不是伺服器錯誤：回 400 INVALID_GRANT 讓前端提示重新
-      // 登入，log 降為 warn。
-      // 第 6 輪審查 CO：只有 token 端點回 400 且 message 為 "Invalid authorization code"
-      // 才是 code 無效；redirect_uri 不一致、client_id 無效、userinfo 401 等設定錯誤
-      // 維持 error log + 500，避免被誤導成 code 過期而讓維運看不到。
-      const requestUrl = axios.isAxiosError(error) ? error.config?.url : undefined;
-      const twitchMessage =
-        twitchResponse && typeof twitchResponse === "object"
-          ? (twitchResponse as { message?: unknown }).message
-          : undefined;
-      const isInvalidGrant =
-        statusCode === 400 &&
-        typeof requestUrl === "string" &&
-        requestUrl.includes("/oauth2/token") &&
-        typeof twitchMessage === "string" &&
-        /invalid authorization code/i.test(twitchMessage);
-
-      if (isInvalidGrant) {
-        authLogger.warn("Twitch Exchange Invalid Grant", logContext);
-        // INVALID_GRANT 不可改名：前端 callback route 靠它分流
-        return sendError(res, 400, "INVALID_GRANT", "Authorization code is invalid or expired");
-      }
-
-      // 第 6 輪審查 FA：登入與刪帳競態，帳號狀態在登入途中改變。
-      // 不是伺服器錯誤，回 409 讓前端提示重新登入（重新授權會建新列）。
-      if (error instanceof LoginAccountStateError) {
-        authLogger.warn("Twitch Exchange Account State Changed", logContext);
-        return sendError(
-          res,
-          409,
-          error.code,
-          "Account state changed during login, please sign in again"
-        );
-      }
-
-      authLogger.error("Twitch Exchange Error", logContext);
-
-      if (isTimeout) {
-        return sendError(res, 504, "AUTH_EXCHANGE_TIMEOUT", "Token exchange timeout, please retry");
-      }
-
-      return sendError(res, 500, "AUTH_EXCHANGE_FAILED", "Token exchange failed");
+      return handleExchangeError(res, error, code, redirectUri);
     }
   };
 

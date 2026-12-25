@@ -513,4 +513,112 @@ describe("ChatListenerManager", () => {
       jest.resetModules();
     }
   });
+
+  // XA：分散式模式 rejoin 分支（已在 channels 但未 joined）先補覆蓋再拆分
+  describe("distributed rejoin of existing channel", () => {
+    function setupDistributedRejoin() {
+      const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
+      process.env.ENABLE_DISTRIBUTED_MODE = "true";
+      jest.resetModules();
+
+      let freshManager: InstanceType<typeof ChatListenerManager> | undefined;
+      let freshCoordinator: typeof distributedCoordinator | undefined;
+      let freshChat: typeof twurpleChatService | undefined;
+      jest.isolateModules(() => {
+        const freshModule =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        freshCoordinator = require("../distributed-coordinator").distributedCoordinator;
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        freshChat = require("../twitch-chat.service").twurpleChatService;
+        freshManager = new freshModule.ChatListenerManager();
+      });
+
+      (freshChat!.getStatus as jest.Mock).mockReturnValue({ connected: true, channels: [] });
+      (freshChat!.joinChannel as jest.Mock).mockResolvedValue(true);
+      (freshCoordinator!.isHeld as jest.Mock).mockReturnValue(false);
+      (freshCoordinator!.tryAcquireChannel as jest.Mock).mockResolvedValue(true);
+      (freshCoordinator!.releaseChannel as jest.Mock).mockResolvedValue(undefined);
+      (freshManager as any).channels.set("demo", {
+        channelName: "demo",
+        isLive: false,
+        lastActivity: new Date(0),
+        priority: 1,
+        viewerCount: 0,
+      });
+
+      return {
+        manager: freshManager!,
+        coordinator: freshCoordinator!,
+        chat: freshChat!,
+        restore: () => {
+          freshManager!.stop();
+          if (previousMode === undefined) delete process.env.ENABLE_DISTRIBUTED_MODE;
+          else process.env.ENABLE_DISTRIBUTED_MODE = previousMode;
+          jest.resetModules();
+        },
+      };
+    }
+
+    it("returns false without joining when the lock cannot be acquired", async () => {
+      const ctx = setupDistributedRejoin();
+      try {
+        (ctx.coordinator.tryAcquireChannel as jest.Mock).mockResolvedValue(false);
+
+        await expect(ctx.manager.requestListen("demo")).resolves.toBe(false);
+
+        expect(ctx.chat.joinChannel).not.toHaveBeenCalled();
+        expect(ctx.manager.getChannels()).toHaveLength(0);
+      } finally {
+        ctx.restore();
+      }
+    });
+
+    it("releases a newly acquired lock and drops the channel when rejoin fails", async () => {
+      const ctx = setupDistributedRejoin();
+      try {
+        (ctx.chat.joinChannel as jest.Mock).mockResolvedValue(false);
+
+        await expect(ctx.manager.requestListen("demo")).resolves.toBe(false);
+
+        expect(ctx.coordinator.releaseChannel).toHaveBeenCalledWith("demo");
+        expect(ctx.manager.getChannels()).toHaveLength(0);
+      } finally {
+        ctx.restore();
+      }
+    });
+
+    it("keeps a previously held lock and the channel when rejoin fails", async () => {
+      const ctx = setupDistributedRejoin();
+      try {
+        (ctx.coordinator.isHeld as jest.Mock).mockReturnValue(true);
+        (ctx.chat.joinChannel as jest.Mock).mockResolvedValue(false);
+
+        await expect(ctx.manager.requestListen("demo")).resolves.toBe(false);
+
+        expect(ctx.coordinator.releaseChannel).not.toHaveBeenCalled();
+        expect(ctx.manager.getChannels()).toHaveLength(1);
+      } finally {
+        ctx.restore();
+      }
+    });
+
+    it("updates channel info and returns true when rejoin succeeds", async () => {
+      const ctx = setupDistributedRejoin();
+      try {
+        await expect(
+          ctx.manager.requestListen("demo", { priority: 5, isLive: true })
+        ).resolves.toBe(true);
+
+        expect(ctx.chat.joinChannel).toHaveBeenCalledWith("demo");
+        const [info] = ctx.manager.getChannels();
+        expect(info.priority).toBe(5);
+        expect(info.isLive).toBe(true);
+        expect(info.lastActivity.getTime()).toBeGreaterThan(0);
+      } finally {
+        ctx.restore();
+      }
+    });
+  });
 });

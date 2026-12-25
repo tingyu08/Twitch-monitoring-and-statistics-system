@@ -45,55 +45,72 @@ apiRouter.post("/refresh", refreshLimiter, authController.refresh);
 apiRouter.post("/socket-token", requireAuth(), authController.getSocketToken);
 
 // Handler 函數（保留原有函數供測試使用）
+// XA：getMeHandler 拆分（complexity 豁免）。兩個 helper 依序 await，
+// 不可合併 Promise.all：streamer 查詢失敗時不可再查 snapshot/啟動預熱。
+async function resolveStreamerProfile(user: AuthRequest["user"]) {
+  let displayName = user?.displayName;
+  let avatarUrl = user?.avatarUrl;
+  let channelUrl = user?.channelUrl;
+
+  // US：displayName/avatarUrl/channelUrl 是登入時寫進 JWT 的快取副本，
+  // refresh 又把舊 claims 原樣重簽延 7 天，改名/換頭像後永不過期。
+  // 比照 consentedAt 以 DB 為準；查無 streamer 列才退回 JWT 值。
+  // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
+  // channelUrl 欄位本身也會是舊值）。
+  if (user?.streamerId) {
+    const [streamerRecord, ownChannel] = await Promise.all([
+      prisma.streamer.findUnique({
+        where: { id: user.streamerId },
+        select: { displayName: true, avatarUrl: true },
+      }),
+      user.twitchUserId
+        ? prisma.channel.findFirst({
+            where: { streamerId: user.streamerId, twitchChannelId: user.twitchUserId },
+            select: { channelName: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (streamerRecord) {
+      displayName = streamerRecord.displayName;
+      avatarUrl = streamerRecord.avatarUrl ?? "";
+    }
+    if (ownChannel) {
+      channelUrl = `https://www.twitch.tv/${ownChannel.channelName}`;
+    }
+  }
+
+  return { displayName, avatarUrl, channelUrl };
+}
+
+async function resolveViewerConsent(viewerId: string | undefined) {
+  if (!viewerId) {
+    return { consentedAt: null as string | null, consentVersion: null as number | null };
+  }
+
+  const viewerRecord = await getViewerAuthSnapshotById(viewerId);
+
+  // snapshot 經 Redis 快取 JSON 化後 consentedAt 會是字串，不能直接 .toISOString()
+  const consentedAt = viewerRecord?.consentedAt
+    ? new Date(viewerRecord.consentedAt).toISOString()
+    : null;
+  const consentVersion = viewerRecord?.consentVersion ?? null;
+
+  return { consentedAt, consentVersion };
+}
+
 export async function getMeHandler(req: AuthRequest, res: Response): Promise<void> {
   try {
-    let consentedAt: string | null = null;
-    let consentVersion: number | null = null;
-    let displayName = req.user?.displayName;
-    let avatarUrl = req.user?.avatarUrl;
-    let channelUrl = req.user?.channelUrl;
-
-    // US：displayName/avatarUrl/channelUrl 是登入時寫進 JWT 的快取副本，
-    // refresh 又把舊 claims 原樣重簽延 7 天，改名/換頭像後永不過期。
-    // 比照 consentedAt 以 DB 為準；查無 streamer 列才退回 JWT 值。
-    // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
-    // channelUrl 欄位本身也會是舊值）。
-    if (req.user?.streamerId) {
-      const [streamerRecord, ownChannel] = await Promise.all([
-        prisma.streamer.findUnique({
-          where: { id: req.user.streamerId },
-          select: { displayName: true, avatarUrl: true },
-        }),
-        req.user.twitchUserId
-          ? prisma.channel.findFirst({
-              where: { streamerId: req.user.streamerId, twitchChannelId: req.user.twitchUserId },
-              select: { channelName: true },
-            })
-          : Promise.resolve(null),
-      ]);
-      if (streamerRecord) {
-        displayName = streamerRecord.displayName;
-        avatarUrl = streamerRecord.avatarUrl ?? "";
-      }
-      if (ownChannel) {
-        channelUrl = `https://www.twitch.tv/${ownChannel.channelName}`;
-      }
-    }
+    const { displayName, avatarUrl, channelUrl } = await resolveStreamerProfile(req.user);
 
     // 第 4 輪審查 X：JWT 一律 role "streamer" 帶 viewerId，舊條件
     // role === "viewer" 永遠不成立，consentedAt/consentVersion 永遠回 JWT 裡的舊值。
-    if (req.user?.viewerId) {
-      const viewerRecord = await getViewerAuthSnapshotById(req.user.viewerId);
+    const viewerId = req.user?.viewerId;
+    const { consentedAt, consentVersion } = await resolveViewerConsent(viewerId);
 
-      // snapshot 經 Redis 快取 JSON 化後 consentedAt 會是字串，不能直接 .toISOString()
-      consentedAt = viewerRecord?.consentedAt
-        ? new Date(viewerRecord.consentedAt).toISOString()
-        : null;
-      consentVersion = viewerRecord?.consentVersion ?? null;
-
+    if (viewerId) {
       // P1 優化：預熱 channels 快取，讓使用者進入 dashboard 時資料已經準備好
       // 使用 Promise 但不等待，讓它在背景執行，不阻塞回應
-      getFollowedChannels(req.user.viewerId)
+      getFollowedChannels(viewerId)
         .then(() => {
           // 第 6 輪審查 DP：info log 不帶 viewerId，只記事件
           logger.info("AuthAPI", "Preheated channels cache");
@@ -112,8 +129,8 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
       channelUrl,
       role: req.user?.role,
       // QN：有 viewerId 時以 DB snapshot 為準（撤回同意不退回 JWT 舊值）
-      consentedAt: req.user?.viewerId ? consentedAt : (req.user?.consentedAt ?? null),
-      consentVersion: req.user?.viewerId ? consentVersion : (req.user?.consentVersion ?? null),
+      consentedAt: viewerId ? consentedAt : (req.user?.consentedAt ?? null),
+      consentVersion: viewerId ? consentVersion : (req.user?.consentVersion ?? null),
     };
 
     res.json(response);
