@@ -83,11 +83,11 @@ describe("env example coverage (DOC-5)", () => {
   });
 });
 
-// WA/WM/XX（ARC-5）防退化：已集中宣告的變數不得再被直接讀取，
+// WA/WM/XX/YF（ARC-5）防退化：已集中宣告的變數不得再被直接讀取，
 // schema 的每個 key 都要有人讀，動態 key 讀取只允許 env.ts 本身。
 // XX 收尾後直讀殘餘全部分類列入下方清單：新增未分類直讀會失敗，
 // 逼新增 env 先決定遷移或刻意保留（理由見 config/env-schema.ts 檔頭）。
-describe("env schema migration guard (WA/WM/XX)", () => {
+describe("env schema migration guard (WA/WM/XX/YF)", () => {
   function backendSourceFiles(): string[] {
     return collectSourceFiles(path.join(BACKEND_ROOT, "src")).filter(
       (file) => path.basename(file) !== "setupTests.ts"
@@ -187,29 +187,17 @@ describe("env schema migration guard (WA/WM/XX)", () => {
     "LIFETIME_RANKING_MAX_DELTA_MB",
   ]);
 
-  // 平行批次檔案內的真殘餘，待 XR/XS 或後續批次遷移；允許先消失
-  // （平行批次合併時不誤紅），但不允許新增未分類直讀。
-  // XR 分類建議（XX 辯論）：REVENUE_TWURPLE TTL/MAX_ENTRIES strict
-  // （NaN 讓清理/上限失效）、CLEANUP_INTERVAL lenient+TIMER_MAX 上限
-  // （現有防護沒擋溢位變 ~1ms 迴圈）。
-  const PENDING_MIGRATION_DIRECT_READS = new Set([
-    "REVENUE_TWURPLE_CLIENT_TTL_MS",
-    "REVENUE_TWURPLE_CLIENT_MAX_ENTRIES",
-    "REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS",
-    "TWITCH_CHAT_BOT_STREAMER_ID",
-    "TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN",
-  ]);
-
-  it("every remaining direct read is classified retained or pending migration", () => {
+  // YF 已遷移最後 5 個待遷移直讀（REVENUE_TWURPLE_* 3 個、
+  // TWITCH_CHAT_BOT_* 2 個），待遷移清單清空移除；剩餘直讀全為
+  // 上方刻意保留，新增未分類直讀即失敗。
+  it("every remaining direct read is classified retained", () => {
     const actual = new Set<string>();
     for (const file of backendSourceFiles()) {
       const rel = path.relative(path.join(BACKEND_ROOT, "src"), file);
       if (rel === path.join("config", "env-schema.ts")) continue;
       for (const key of directReadKeys(fs.readFileSync(file, "utf8"))) actual.add(key);
     }
-    const unclassified = [...actual]
-      .filter((key) => !RETAINED_DIRECT_READS.has(key) && !PENDING_MIGRATION_DIRECT_READS.has(key))
-      .sort();
+    const unclassified = [...actual].filter((key) => !RETAINED_DIRECT_READS.has(key)).sort();
     const staleRetained = [...RETAINED_DIRECT_READS].filter((key) => !actual.has(key)).sort();
     expect({ unclassified, staleRetained }).toEqual({ unclassified: [], staleRetained: [] });
   });

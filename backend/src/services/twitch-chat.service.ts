@@ -262,10 +262,11 @@ export class TwurpleChatService {
   // 表示停用聊天監聽（warn 已在此印出）；dev 模式 botStreamerId 可為 null，
   // 呼叫端必須以回傳值是否為 null 判斷、不可看 botStreamerId。
   private resolveBotConfig(): { botStreamerId: string | null; devAllowAnyOwner: boolean } | null {
-    const botStreamerId = process.env.TWITCH_CHAT_BOT_STREAMER_ID?.trim() || null;
+    // YF：改走 env-schema（STREAMER_ID 已 trim、DEV 開關寬鬆布林）；
+    // 每次 initialize 讀取的時機不變，NODE_ENV 檢查留在此處。
+    const botStreamerId = readEnv("TWITCH_CHAT_BOT_STREAMER_ID") ?? null;
     const devAllowAnyOwner =
-      process.env.NODE_ENV !== "production" &&
-      process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN === "true";
+      process.env.NODE_ENV !== "production" && readEnv("TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN");
     if (!botStreamerId) {
       if (!devAllowAnyOwner) {
         logger.warn(

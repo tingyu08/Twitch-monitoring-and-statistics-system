@@ -1,8 +1,9 @@
 /**
- * 第 6 輪審查 WA/WM/XX（ARC-5）：後端環境變數集中宣告與驗證。
+ * 第 6 輪審查 WA/WM/XX/YF（ARC-5）：後端環境變數集中宣告與驗證。
  * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等；
  * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
- * 殘餘數值與 4 個字串 identity/path，總計 114 個）。
+ * 殘餘數值與 4 個字串 identity/path）；YF 遷移最後 5 個直讀
+ * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 119 個）。
  * 刻意不進 schema（XX 盤點結論，殘餘清單由 env-example-coverage
  * 測試守護）：NODE_ENV（framework 變數，strict enum 會擋 staging 等
  * 合法部署）、secrets（只驗存在/格式，env.ts 已有 production 檢查，
@@ -595,6 +596,43 @@ const FIELDS = {
   // 預設（cwd/tmp/...）與隨機產生分別留在呼叫端，未設回 undefined。
   FOLLOW_SYNC_STATE_PATH: strict(z.string().optional(), "字串"),
   INSTANCE_ID: strict(z.string().optional(), "字串"),
+
+  // ── YF：revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
+  // 推翻 XX 的 strict 建議）────────────────────────────────────────────
+  // TTL/MAX 非法（NaN）只讓快取永不過期/上限失效，不弄壞同步功能；
+  // Infinity 今天等於永不過期、負數等同立即過期，strict 會擋下今天
+  // 能運作的值並可能擋部署。寬鬆退預設+警告：非法值改用合理預設，
+  // 0 保留（立即過期/不保留 client）；MAX 小數不 floor，size 比較
+  // 與現行等價。純空白由 normalizeRaw 視同未設（以前 Number(" ")=0）。
+  REVENUE_TWURPLE_CLIENT_TTL_MS: lenient(
+    numericField(15 * 60 * 1000, { min: 0 }),
+    NON_NEGATIVE_HINT,
+    15 * 60 * 1000
+  ),
+  REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: lenient(
+    numericField(200, { min: 0 }),
+    NON_NEGATIVE_HINT,
+    200
+  ),
+  // 原本呼叫端 finite>0 退 300000，寬鬆保留；補 TIMER_MAX 上限，
+  // 超大值以前 setInterval 溢位成約 1ms 忙碌迴圈，現在退預設+警告。
+  REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS: lenient(
+    numericField(5 * 60 * 1000, { positive: true, max: TIMER_MAX_MS }),
+    POSITIVE_HINT,
+    5 * 60 * 1000
+  ),
+
+  // ── YF：chat bot ────────────────────────────────────────────────────
+  // trim 在 schema 做（呼叫端以前 ?.trim()||null，語意等價且可測）；
+  // 未設/純空白回 undefined，呼叫端轉 null 表示停用聊天監聽。
+  TWITCH_CHAT_BOT_STREAMER_ID: strict(
+    z.union([z.undefined(), z.string().transform((value) => value.trim())]),
+    "字串"
+  ),
+  // 只收小寫 true（現行 === "true" 語意）；TRUE/1/yes 今天是 false
+  // （安全方向），寬鬆退 false+警告。strict 會讓 production 設了
+  // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
+  TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
 } as const;
 
 export type EnvKey = keyof typeof FIELDS;

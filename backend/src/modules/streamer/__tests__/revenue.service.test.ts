@@ -1090,19 +1090,47 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
 
-  it("startTwurpleCleanupTimer falls back to default interval and handles missing unref", () => {
+  // YF：interval 合法性改由 env-schema 保證（非法退預設），呼叫端守衛移除，
+  // 這裡改驗證設定值原樣傳給 setInterval 且缺 unref 不 throw。
+  it("startTwurpleCleanupTimer uses configured interval and handles missing unref", () => {
     const timerObj = {} as NodeJS.Timeout;
     const setIntervalSpy = jest
       .spyOn(global, "setInterval")
       .mockReturnValue(timerObj as unknown as ReturnType<typeof setInterval>);
 
     (service as any).twurpleCleanupTimer = null;
-    (service as any).twurpleCleanupIntervalMs = 0;
+    (service as any).twurpleCleanupIntervalMs = 12345;
 
     (service as any).startTwurpleCleanupTimer();
 
-    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 5 * 60 * 1000);
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 12345);
     setIntervalSpy.mockRestore();
+  });
+
+  // YF 接線測試：三個 env 各設不同值，欄位不可對調 key。
+  it("reads twurple cache settings from env on construction", () => {
+    const keys = [
+      "REVENUE_TWURPLE_CLIENT_TTL_MS",
+      "REVENUE_TWURPLE_CLIENT_MAX_ENTRIES",
+      "REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS",
+    ] as const;
+    const prev = keys.map((key) => process.env[key]);
+    process.env.REVENUE_TWURPLE_CLIENT_TTL_MS = "111000";
+    process.env.REVENUE_TWURPLE_CLIENT_MAX_ENTRIES = "42";
+    process.env.REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS = "222000";
+    try {
+      const local = new RevenueService();
+      expect((local as any).twurpleClientTtlMs).toBe(111000);
+      expect((local as any).twurpleClientMaxEntries).toBe(42);
+      expect((local as any).twurpleCleanupIntervalMs).toBe(222000);
+      const timer = (local as any).twurpleCleanupTimer;
+      if (timer) clearInterval(timer);
+    } finally {
+      keys.forEach((key, i) => {
+        if (prev[i] === undefined) delete process.env[key];
+        else process.env[key] = prev[i];
+      });
+    }
   });
 
   it("cleanupTwurpleClients supports default now argument", () => {

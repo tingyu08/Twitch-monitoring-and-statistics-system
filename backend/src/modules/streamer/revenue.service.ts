@@ -24,6 +24,7 @@ import {
   SUBSCRIPTION_SYNC,
   QUERY_LIMITS,
 } from "../../config/revenue.config";
+import { readEnv } from "../../config/env-schema";
 import { AccountType, TokenStatus } from "../../types/db-values";
 
 export interface SubscriptionStats {
@@ -77,15 +78,10 @@ export class RevenueService {
     string,
     { authProvider: unknown; apiClient: unknown; tokenId: string; lastUsedAt: number }
   >();
-  private readonly twurpleClientTtlMs = Number(
-    process.env.REVENUE_TWURPLE_CLIENT_TTL_MS || 15 * 60 * 1000
-  );
-  private readonly twurpleClientMaxEntries = Number(
-    process.env.REVENUE_TWURPLE_CLIENT_MAX_ENTRIES || 200
-  );
-  private readonly twurpleCleanupIntervalMs = Number(
-    process.env.REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS || 5 * 60 * 1000
-  );
+  // YF：改走 env-schema（寬鬆，非法退預設+啟動警告）；實例建立時讀取，時機不變。
+  private readonly twurpleClientTtlMs = readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS");
+  private readonly twurpleClientMaxEntries = readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES");
+  private readonly twurpleCleanupIntervalMs = readEnv("REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS");
   private twurpleCleanupTimer: NodeJS.Timeout | null = null;
 
   constructor() {
@@ -97,14 +93,10 @@ export class RevenueService {
       return;
     }
 
-    const intervalMs =
-      Number.isFinite(this.twurpleCleanupIntervalMs) && this.twurpleCleanupIntervalMs > 0
-        ? this.twurpleCleanupIntervalMs
-        : 5 * 60 * 1000;
-
+    // YF：interval 已由 env-schema 保證 >0 且不溢位，舊 finite>0 守衛移除。
     this.twurpleCleanupTimer = setInterval(() => {
       this.cleanupTwurpleClients(Date.now());
-    }, intervalMs);
+    }, this.twurpleCleanupIntervalMs);
 
     if (this.twurpleCleanupTimer.unref) {
       this.twurpleCleanupTimer.unref();

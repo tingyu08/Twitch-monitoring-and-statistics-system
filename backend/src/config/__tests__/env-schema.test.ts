@@ -7,7 +7,7 @@
 
 import { ENV_SCHEMA_KEYS, readEnv, validateEnv, type EnvKey } from "../env-schema";
 
-describe("env-schema defaults (WA/WM/XX)", () => {
+describe("env-schema defaults (WA/WM/XX/YF)", () => {
   // 未設時的預設值，逐一對照 WA 遷移前的現行行為。
   const DEFAULTS: Record<EnvKey, unknown> = {
     PORT: 4000,
@@ -130,6 +130,12 @@ describe("env-schema defaults (WA/WM/XX)", () => {
     EXPORT_STORAGE_PATH: "./exports",
     FOLLOW_SYNC_STATE_PATH: undefined,
     INSTANCE_ID: undefined,
+    // ── YF ──
+    REVENUE_TWURPLE_CLIENT_TTL_MS: 15 * 60 * 1000,
+    REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: 200,
+    REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS: 5 * 60 * 1000,
+    TWITCH_CHAT_BOT_STREAMER_ID: undefined,
+    TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
   };
 
   it("covers every declared key in the defaults table", () => {
@@ -462,5 +468,82 @@ describe("env-schema XX 第三批", () => {
     expect(warnings).toHaveLength(2);
     expect(warnings.join("\n")).toContain("WATCH_TIME_DEBUG_LOGS");
     expect(warnings.join("\n")).toContain("VIEWER_MESSAGE_BUFFER_MAX");
+  });
+});
+
+describe("env-schema YF 最後 5 變數", () => {
+  it("revenue twurple cache fields are lenient and keep 0", () => {
+    // 合法值照用；0 保留（立即過期/不保留 client）
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS", { REVENUE_TWURPLE_CLIENT_TTL_MS: "60000" })
+    ).toBe(60000);
+    expect(readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS", { REVENUE_TWURPLE_CLIENT_TTL_MS: "0" })).toBe(
+      0
+    );
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES", { REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: "0" })
+    ).toBe(0);
+    // MAX 小數不 floor（size 比較與現行等價）
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES", { REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: "2.5" })
+    ).toBe(2.5);
+    // 非法退預設不 throw：NaN 以前讓過期/上限失效，Infinity 以前等於永不過期、
+    // 負數等同立即過期，現在一律退預設並由 validateEnv 警告
+    expect(readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS", { REVENUE_TWURPLE_CLIENT_TTL_MS: "abc" })).toBe(
+      15 * 60 * 1000
+    );
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS", { REVENUE_TWURPLE_CLIENT_TTL_MS: "Infinity" })
+    ).toBe(15 * 60 * 1000);
+    expect(readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS", { REVENUE_TWURPLE_CLIENT_TTL_MS: "-1" })).toBe(
+      15 * 60 * 1000
+    );
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES", { REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: "abc" })
+    ).toBe(200);
+    expect(
+      readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES", { REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: "-1" })
+    ).toBe(200);
+  });
+
+  it("cleanup interval keeps old fallback and caps timer overflow", () => {
+    const key = "REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS" as const;
+    expect(readEnv(key, { [key]: "60000" })).toBe(60000);
+    // 舊呼叫端 finite>0 守衛的 fallback 語意
+    expect(readEnv(key, { [key]: "0" })).toBe(5 * 60 * 1000);
+    expect(readEnv(key, { [key]: "-1" })).toBe(5 * 60 * 1000);
+    expect(readEnv(key, { [key]: "abc" })).toBe(5 * 60 * 1000);
+    // 超 TIMER_MAX 以前 setInterval 溢位約 1ms，現在退預設；上限本身合法
+    expect(readEnv(key, { [key]: "2147483648" })).toBe(5 * 60 * 1000);
+    expect(readEnv(key, { [key]: "2147483647" })).toBe(2147483647);
+  });
+
+  it("bot streamer id is trimmed in schema, blank means unset", () => {
+    expect(readEnv("TWITCH_CHAT_BOT_STREAMER_ID", { TWITCH_CHAT_BOT_STREAMER_ID: " id-1 " })).toBe(
+      "id-1"
+    );
+    expect(
+      readEnv("TWITCH_CHAT_BOT_STREAMER_ID", { TWITCH_CHAT_BOT_STREAMER_ID: "  " })
+    ).toBeUndefined();
+  });
+
+  it("dev allow-any-token only accepts lowercase true, others fall back false", () => {
+    const key = "TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN" as const;
+    expect(readEnv(key, { [key]: "true" })).toBe(true);
+    expect(readEnv(key, { [key]: "false" })).toBe(false);
+    // 現行 === "true" 語意：大小寫/帶空白/1 都不是開啟，寬鬆退 false 不擋啟動
+    expect(readEnv(key, { [key]: "TRUE" })).toBe(false);
+    expect(readEnv(key, { [key]: " true " })).toBe(false);
+    expect(readEnv(key, { [key]: "1" })).toBe(false);
+  });
+
+  it("validateEnv warns (not throws) for YF lenient fallbacks", () => {
+    const warnings = validateEnv({
+      REVENUE_TWURPLE_CLIENT_TTL_MS: "abc",
+      TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: "TRUE",
+    });
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join("\n")).toContain("REVENUE_TWURPLE_CLIENT_TTL_MS");
+    expect(warnings.join("\n")).toContain("TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN");
   });
 });
