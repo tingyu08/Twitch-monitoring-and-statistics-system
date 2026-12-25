@@ -396,8 +396,13 @@ export class TwurpleChatService {
           }
 
           // 最後一次嘗試失敗或非可重試錯誤：排背景重試，不再無限期停擺。
+          // ZN：不設 isConnected=false——addUserForToken 等換 client
+          // 前的失敗時舊 client 仍連著，假紅會讓健康檢查放掉所有
+          // 分散式鎖卻仍在監聽；真的換了 client 時重建路徑已設
+          // false，斷線由 onDisconnect 設。currentTokenId 同理
+          // 只在換上新 client 時才換（見 initializeInternal），
+          // 否則重試會被「已連線且新 token active」守衛擋下永不重建。
           logger.error("Twurple Chat", "連接 Twitch Chat 失敗", error);
-          this.isConnected = false;
           this.scheduleRetry();
           return;
         }
@@ -456,8 +461,6 @@ export class TwurpleChatService {
     tokenRecord: NonNullable<Awaited<ReturnType<typeof pickActiveStreamerToken>>>
   ): Promise<void> {
     const { ChatClient } = await importTwurpleChat();
-
-    this.currentTokenId = tokenRecord.id;
 
     const clientId = process.env.TWITCH_CLIENT_ID || "";
     const clientSecret = process.env.TWITCH_CLIENT_SECRET || "";
@@ -541,30 +544,33 @@ export class TwurpleChatService {
       channels: [], // 初始為空，稍後動態加入
       logger: twurpleLoggerOptions("Twurple Chat"),
     }) as unknown as ChatClientInterface;
+    // ZN：換上新 client 才換 currentTokenId（setupEventHandlers
+    // 以它綁定 handler 身分）；換 client 前失敗時舊 token/client
+    // 仍是現行狀態，重試不會被已連線守衛誤擋。
+    this.currentTokenId = tokenRecord.id;
+    // 自動加入自己的頻道（即使未開台也能監聽），驗證成功後由
+    // onAuthenticationSuccess 補做；無頻道時清掉舊值，避免換
+    // token 後加入舊頻道。channelName 為英文 login，非 displayName。
+    this.ownChannelName = tokenRecord.streamer?.channels?.[0]?.channelName ?? null;
 
     this.setupEventHandlers();
 
-    await this.chatClient.connect();
-    this.isConnected = true;
+    // ZN：Twurple connect() 是同步 void，只啟動連線；IRC 驗證
+    // 完成前不可宣稱已連線（原介面誤寫 Promise<void>、await 後
+    // 立刻 isConnected=true 造成 health 假綠與提早 join）。
+    // isConnected 只由 onAuthenticationSuccess 設 true。
+    this.chatClient.connect();
     this.notInitializedWarned = false; // 重設警告 flag
     // 不記 displayName 明文，改記 hashLogId。
     logger.info(
       "Twurple Chat",
-      `已連接至 Twitch Chat: streamer=${hashLogId(tokenRecord.streamerId)} (自動刷新)`
+      `正在連接 Twitch Chat: streamer=${hashLogId(tokenRecord.streamerId)} (自動刷新)`
     );
 
     // disconnect 會清掉 cleanup interval；背景重試後重新初始化時要重開，
     // 否則熱度追蹤的 Map 會無限增長。
     if (!this.cleanupInterval) {
       this.startCleanupInterval();
-    }
-
-    // 自動加入自己的頻道（即使未開台也能監聽）
-    // 注意：必須使用英文 channelName (login)，而非中文 displayName
-    const channelName = tokenRecord.streamer?.channels?.[0]?.channelName;
-    if (channelName) {
-      this.ownChannelName = channelName;
-      await this.ensureOwnChannelJoined();
     }
   }
 
@@ -578,8 +584,25 @@ export class TwurpleChatService {
     const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
     if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
       logger.info("Twurple Chat", "自己頻道取鎖失敗（其他實例持有或協調器未就緒），略過自動加入");
-    } else if (!(await this.joinChannel(channelName)) && distributed && !wasHeld) {
-      await distributedCoordinator.releaseChannel(channelName);
+      return;
+    }
+    if (!(await this.joinChannel(channelName))) {
+      if (distributed && !wasHeld) {
+        await distributedCoordinator.releaseChannel(channelName);
+      }
+      return;
+    }
+    // ZN：join 期間健康檢查可能 releaseAllChannels（未連線判定），
+    // join 成功後複查鎖，重新取不到就離開，避免無鎖監聽且被
+    // channels.has 守衛擋住永不自癒；leave 前再確認 isHeld，
+    // 防誤踢期間已重新取鎖的頻道
+    if (
+      distributed &&
+      !distributedCoordinator.isHeld(channelName) &&
+      !(await distributedCoordinator.tryAcquireChannel(channelName)) &&
+      !distributedCoordinator.isHeld(channelName)
+    ) {
+      await this.leaveChannel(channelName);
     }
   }
 
@@ -658,12 +681,27 @@ export class TwurpleChatService {
       }
     });
 
-    // 監聽重連事件
+    // 監聽連線事件。ZN：onConnect 只是 socket 連上，IRC 驗證
+    // 尚未完成，不可設 isConnected；設 false 確保驗證成功是
+    // false→true 轉換（重連時舊狀態不可殘留）
     client.onConnect(() => {
       if (!isCurrent()) return;
+      this.isConnected = false;
+      logger.info("Twurple Chat", "已連接，等待驗證");
+    });
+
+    // ZN：驗證成功（ircv3 onRegister）才是可用連線，isConnected
+    // 只在此設 true；只在 false→true 時 rejoin，避免同連線重複
+    // 觸發重送 JOIN。先 rejoin 再補 own channel（並行時 own
+    // 可能因已在集合被跳過、rejoin 失敗後要等健康檢查才補）
+    client.onAuthenticationSuccess(() => {
+      if (!isCurrent() || this.isConnected) return;
       this.isConnected = true;
       logger.info("Twurple Chat", "已連接/重連");
-      void this.rejoinTrackedChannels();
+      void (async () => {
+        await this.rejoinTrackedChannels();
+        await this.ensureOwnChannelJoined();
+      })().catch((err) => logger.error("Twurple Chat", "驗證成功後重新加入頻道失敗", err));
     });
 
     // 監聽驗證失敗（5：`connect` 在驗證完成前就回傳，IRC
@@ -840,7 +878,8 @@ export class TwurpleChatService {
       // disconnect/重連（新世代已重新追蹤）時，舊流程不可刪新追蹤、
       // 不可對新 client 送 PART、也不放鎖（新世代沿用）。
       if (generation !== this.connectionGeneration) return false;
-      if (needsReacquire && !reacquired) {
+      // ZN：part 前再確認 isHeld，防誤踢期間已重新取鎖的頻道
+      if (needsReacquire && !reacquired && !distributedCoordinator.isHeld(channelName)) {
         this.channels.delete(channelName);
         try {
           this.chatClient?.part(channelName);

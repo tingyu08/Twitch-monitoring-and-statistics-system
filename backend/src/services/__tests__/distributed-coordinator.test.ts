@@ -95,7 +95,7 @@ describe("DistributedListenerCoordinator", () => {
       await coordinator.stop();
 
       expect(mockedPrisma.channelListenerLock.deleteMany).not.toHaveBeenCalled();
-      expect(mockedPrisma.listenerInstance.delete).not.toHaveBeenCalled();
+      expect(mockedPrisma.listenerInstance.deleteMany).not.toHaveBeenCalled();
     });
 
     it("stop releases all channels and unregisters the instance", async () => {
@@ -109,14 +109,19 @@ describe("DistributedListenerCoordinator", () => {
       await coordinator.stop();
 
       expect(coordinator.getAcquiredChannels()).toEqual([]);
+      // ZN：刪除帶 lastHeartbeat lte 條件，防晚到刪新鎖/新註冊列
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith({
         where: {
           instanceId: coordinator.getInstanceId(),
           channelId: { in: ["alpha", "beta"] },
+          lastHeartbeat: { lte: expect.any(Date) },
         },
       });
-      expect(mockedPrisma.listenerInstance.delete).toHaveBeenCalledWith({
-        where: { instanceId: coordinator.getInstanceId() },
+      expect(mockedPrisma.listenerInstance.deleteMany).toHaveBeenCalledWith({
+        where: {
+          instanceId: coordinator.getInstanceId(),
+          lastHeartbeat: { lte: expect.any(Date) },
+        },
       });
       expect(coordinator.heartbeatInterval).toBeNull();
     });
@@ -159,6 +164,8 @@ describe("DistributedListenerCoordinator", () => {
       const sql = (mockedPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
       expect(sql).toContain("ON CONFLICT");
       expect(sql).toContain('"lastHeartbeat" <');
+      // ZN：晚到的自有分支不可把較新的續約心跳改舊
+      expect(sql).toContain("GREATEST");
       expect(coordinator.getAcquiredChannels()).toContain("alpha");
     });
 
@@ -234,6 +241,7 @@ describe("DistributedListenerCoordinator", () => {
         where: {
           channelId: "alpha",
           instanceId: coordinator.getInstanceId(),
+          lastHeartbeat: { lte: expect.any(Date) },
         },
       });
       expect(coordinator.getAcquiredChannels()).toEqual([]);
@@ -489,7 +497,11 @@ describe("DistributedListenerCoordinator", () => {
 
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledTimes(1);
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith({
-        where: { channelId: "alpha", instanceId: coordinator.getInstanceId() },
+        where: {
+          channelId: "alpha",
+          instanceId: coordinator.getInstanceId(),
+          lastHeartbeat: { lte: expect.any(Date) },
+        },
       });
       expect(cleanupSpy).toHaveBeenCalledTimes(1);
       expect(coordinator.lastCleanupAt).toBeGreaterThan(0);
@@ -571,6 +583,234 @@ describe("DistributedListenerCoordinator", () => {
           coordinator as unknown as { cleanupExpiredLocks: () => Promise<void> }
         ).cleanupExpiredLocks()
       ).resolves.toBeUndefined();
+    });
+  });
+
+  // ZN：心跳每段 5 秒逾時、重搶預算/錯誤即停、release 逾時。
+  // 不做時間式 fencing：DB 中斷期間保留頻道，恢復後心跳判定遺失。
+  describe("heartbeat timeouts (ZN)", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("renew 永不返回：5 秒逾時重試一次，再逾時跳過其餘段且下一輪可恢復", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.lastCleanupAt = 0;
+      mockedPrisma.channelListenerLock.updateMany
+        .mockImplementationOnce(() => new Promise(() => undefined))
+        .mockImplementationOnce(() => new Promise(() => undefined));
+
+      const heartbeat = coordinator.performHeartbeat();
+      await jest.advanceTimersByTimeAsync(5_000);
+      // 第一次逾時立即重試
+      expect(mockedPrisma.channelListenerLock.updateMany).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(5_000);
+      await heartbeat;
+
+      // 跳過 instance/cleanup，避免被放棄查詢逐段占池；頻道保留不 fence
+      expect(mockedPrisma.listenerInstance.upsert).not.toHaveBeenCalled();
+      expect(mockedPrisma.channelListenerLock.deleteMany).not.toHaveBeenCalled();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+      expect(coordinator.heartbeatInFlight).toBe(false);
+
+      // DB 恢復後下一輪心跳正常續約
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 1 });
+      await coordinator.performHeartbeat();
+      expect(mockedPrisma.listenerInstance.upsert).toHaveBeenCalled();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+    });
+
+    it("renew 逾時重試成功：其餘段照跑", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.lastCleanupAt = Date.now();
+      mockedPrisma.channelListenerLock.updateMany
+        .mockImplementationOnce(() => new Promise(() => undefined))
+        .mockResolvedValueOnce({ count: 1 });
+
+      const heartbeat = coordinator.performHeartbeat();
+      await jest.advanceTimersByTimeAsync(5_000);
+      await heartbeat;
+
+      expect(mockedPrisma.channelListenerLock.updateMany).toHaveBeenCalledTimes(2);
+      expect(mockedPrisma.listenerInstance.upsert).toHaveBeenCalled();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+    });
+
+    it("instance upsert 永不返回：5 秒逾時跳過 cleanup", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.lastCleanupAt = 0;
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 1 });
+      mockedPrisma.listenerInstance.upsert.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+
+      const heartbeat = coordinator.performHeartbeat();
+      await jest.advanceTimersByTimeAsync(5_000);
+      await heartbeat;
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Instance heartbeat failed",
+        expect.objectContaining({ message: "instance heartbeat timed out" })
+      );
+      expect(mockedPrisma.channelListenerLock.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("重搶遇 DB error 即停，不逐台等待；其餘段照跑", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquiredChannels.add("beta");
+      coordinator.lastCleanupAt = Date.now();
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.$queryRaw.mockRejectedValueOnce(new Error("db down"));
+
+      await coordinator.performHeartbeat();
+
+      expect(mockedPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha", "beta"]);
+      expect(mockedPrisma.listenerInstance.upsert).toHaveBeenCalled();
+    });
+
+    it("重搶逾時：跳過其餘段，頻道保留", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.lastCleanupAt = 0;
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.$queryRaw.mockImplementationOnce(() => new Promise(() => undefined));
+
+      const heartbeat = coordinator.performHeartbeat();
+      await jest.advanceTimersByTimeAsync(5_000);
+      await heartbeat;
+
+      expect(mockedPrisma.listenerInstance.upsert).not.toHaveBeenCalled();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+    });
+
+    it("重搶超過總預算：剩餘頻道留下一輪", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      for (const ch of ["alpha", "beta", "gamma"]) coordinator.acquiredChannels.add(ch);
+      coordinator.lastCleanupAt = Date.now();
+      const lost: string[] = [];
+      coordinator.setOnLockLost((ch: string) => lost.push(ch));
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      // 每台重搶花 6 秒且回 held，第三台開始前已超過 10 秒預算
+      mockedPrisma.$queryRaw.mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 6_000);
+        return [];
+      });
+
+      await coordinator.performHeartbeat();
+
+      expect(mockedPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(lost).toEqual(["alpha", "beta"]);
+      expect(coordinator.getAcquiredChannels()).toEqual(["gamma"]);
+    });
+
+    it("重搶期間世代不同（已被重新取得）不刪新鎖", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquireGenerations.set("alpha", 1);
+      coordinator.lastCleanupAt = Date.now();
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.$queryRaw.mockImplementationOnce(async () => {
+        coordinator.acquireGenerations.set("alpha", 99);
+        return [{ id: "lock-1" }];
+      });
+
+      await coordinator.performHeartbeat();
+
+      expect(mockedPrisma.channelListenerLock.deleteMany).not.toHaveBeenCalled();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+      expect(coordinator.acquireGenerations.get("alpha")).toBe(99);
+    });
+
+    it("DB 中斷保留頻道，恢復後發現被接管才 onLockLost（不 fence）", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      coordinator.acquireGenerations.set("alpha", 1);
+      coordinator.lastCleanupAt = Date.now();
+      const lost: string[] = [];
+      coordinator.setOnLockLost((ch: string) => lost.push(ch));
+
+      // 中斷輪：續約失敗，保留頻道不退出
+      mockedPrisma.channelListenerLock.updateMany.mockRejectedValueOnce(new Error("db down"));
+      await coordinator.performHeartbeat();
+      expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
+      expect(lost).toEqual([]);
+
+      // 恢復輪：鎖已被接管，重搶 held，觸發遺失
+      mockedPrisma.channelListenerLock.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockedPrisma.channelListenerLock.findMany.mockResolvedValueOnce([]);
+      mockedPrisma.$queryRaw.mockResolvedValueOnce([]);
+      await coordinator.performHeartbeat();
+      expect(coordinator.getAcquiredChannels()).toEqual([]);
+      expect(lost).toEqual(["alpha"]);
+    });
+
+    it("releaseLock 永不返回：5 秒逾時脫困並 warn", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      mockedPrisma.channelListenerLock.deleteMany.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+
+      const releasing = coordinator.releaseChannel("alpha");
+      await jest.advanceTimersByTimeAsync(5_000);
+      await releasing;
+
+      expect(coordinator.getAcquiredChannels()).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Failed to release lock for channel alpha",
+        expect.objectContaining({ message: "releaseLock timed out" })
+      );
+    });
+
+    it("releaseAllChannels 永不返回：5 秒逾時脫困", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      coordinator.acquiredChannels.add("alpha");
+      mockedPrisma.channelListenerLock.deleteMany.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+
+      const releasing = coordinator.releaseAllChannels();
+      await jest.advanceTimersByTimeAsync(5_000);
+      await releasing;
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Failed to release all channels",
+        expect.objectContaining({ message: "releaseAllChannels timed out" })
+      );
+    });
+
+    it("cleanup 永不返回：5 秒逾時脫困且不打第二支刪除", async () => {
+      const coordinator = new DistributedListenerCoordinator() as any;
+      mockedPrisma.channelListenerLock.deleteMany.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+
+      const cleaning = coordinator.cleanupExpiredLocks();
+      await jest.advanceTimersByTimeAsync(5_000);
+      await cleaning;
+
+      expect(mockedPrisma.listenerInstance.deleteMany).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "DistributedCoordinator",
+        "Cleanup of expired locks failed",
+        expect.objectContaining({ message: "cleanupExpiredLocks timed out" })
+      );
     });
   });
 

@@ -69,10 +69,11 @@ function scheduleStartupImmediate(callback: () => void | Promise<void>): NodeJS.
 // health 看得見、不中斷啟動；晚到成功 markStartupSuccess 清除。
 // backgroundInit 合法上限約 warmup 22 秒＋initRedis 總時限 30 秒
 // （ZE 新增）＋動態 import，2 分鐘只抓未知卡點（LOADING 已被
-// 30 秒總時限封頂、觸發不到這支）。twitch 非分散式最壞約 214 秒
-// （token 查詢／addUserForToken 各有逾時×3 attempt＋退避＋join
-// 15 秒＋Helix healthCheck 15 秒），分散式頂滿約 304 秒可能短暫
-// 誤報、成功自動清除。eventsub 的 markAsReady 失敗路徑約 26 分鐘
+// 30 秒總時限封頂、觸發不到這支）。twitch init 路徑最壞為
+// token 查詢／addUserForToken 逾時×3 attempt＋退避＋Helix
+// healthCheck（ZN 後 own channel join 已移出 init、驗證成功
+// 後非同步補做，不再擋看門狗），5 分鐘門檻覆蓋；分散式另有
+// 協調器啟動逾時，頂滿可能短暫誤報、成功自動清除。eventsub 的 markAsReady 失敗路徑約 26 分鐘
 // （5 attempt×undici 約 300 秒＋退避），10 分鐘讓它在連卡兩次時
 // 先可見，單卡一次後成功（約 411 秒）不誤報。
 const BACKGROUND_INIT_STUCK_MS = 2 * 60 * 1000;
@@ -223,9 +224,10 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       // （快取降級是既有模式，公開 health 不因此 degraded；
       // admin performance 的 circuit breaker stats 含 ready 旗標
       // 可分辨 LOADING 卡住）。啟動看門狗（ZE）另覆蓋三元件慢/
-      // 卡的可見性，殘餘：chat IRC connect 本身無明確上限、
-      // 協調器心跳 DB 操作不包逾時（卡住時鎖過期被接管但本實例
-      // 仍在 IRC，雙監聽靠訊息唯一鍵去重）、releaseLock 無逾時。
+      // 卡的可見性。ZN 後殘餘：IRC socket 已開但一直未註冊
+      // （驗證成功事件不來）無自動恢復，靠 isUnavailable 可見；
+      // 分散式單邊連不到 DB 時雙監聽持續到恢復後約 30 秒心跳
+      // 判定遺失，訊息靠唯一鍵去重、heat/raid 推播不去重。
       const { initRedis } = await import("./utils/redis-client");
       await initRedis();
 

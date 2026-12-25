@@ -215,6 +215,19 @@ export class ChatListenerManager {
         if (lockAcquired) await distributedCoordinator.releaseChannel(normalizedName);
         return false;
       }
+      // ZN：join 期間健康檢查可能 releaseAllChannels（未連線
+      // 判定，首次驗證中或斷線重連時），join 成功後複查鎖，
+      // 重新取不到就離開，避免無鎖監聽且 refreshExistingChannel
+      // 看到已加入永不補取；leave 前再確認 isHeld 防誤踢
+      if (
+        ENABLE_DISTRIBUTED_MODE &&
+        !distributedCoordinator.isHeld(normalizedName) &&
+        !(await distributedCoordinator.tryAcquireChannel(normalizedName)) &&
+        !distributedCoordinator.isHeld(normalizedName)
+      ) {
+        await twurpleChatService.leaveChannel(normalizedName);
+        return false;
+      }
 
       this.channels.set(normalizedName, {
         channelName: normalizedName,
@@ -262,6 +275,19 @@ export class ChatListenerManager {
           return false;
         }
         const rejoined = await twurpleChatService.joinChannel(normalizedName);
+        // ZN：join 後複查鎖（同 requestListenInner），重新取
+        // 不到就離開並刪 map，避免無鎖監聽
+        if (
+          rejoined &&
+          ENABLE_DISTRIBUTED_MODE &&
+          !distributedCoordinator.isHeld(normalizedName) &&
+          !(await distributedCoordinator.tryAcquireChannel(normalizedName)) &&
+          !distributedCoordinator.isHeld(normalizedName)
+        ) {
+          await twurpleChatService.leaveChannel(normalizedName);
+          this.channels.delete(normalizedName);
+          return false;
+        }
         if (!rejoined) {
           logger.warn("ListenerManager", `頻道 ${normalizedName} 狀態不一致且重新加入失敗`);
           // 剛取得的鎖要放掉並刪 map，避免幽靈鎖續約擋接手

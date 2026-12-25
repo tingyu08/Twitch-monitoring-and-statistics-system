@@ -82,7 +82,9 @@ export interface TwitchRaidInfo {
  * ChatClient 介面定義
  */
 export interface ChatClientInterface {
-  connect(): Promise<void>;
+  // ZN：Twurple ChatClient.connect() 實際回傳 void（同步啟動
+  // 連線），原誤寫 Promise<void> 造成 await 後假設已連線
+  connect(): void;
   join(channel: string): Promise<void>;
   part(channel: string): void;
   // XY：Twurple ChatClient.quit() 實際回傳 void（@twurple/chat 型別），
@@ -128,6 +130,9 @@ export interface ChatClientInterface {
   ): void;
   onDisconnect(callback: (manually: boolean, reason: Error | undefined) => void): void;
   onConnect(callback: () => void): void;
+  // ZN：IRC 驗證成功事件（ircv3 onRegister），isConnected 的
+  // 唯一來源；必填，缺方法不可靜默變成永久未連線
+  onAuthenticationSuccess(callback: () => void): void;
   // 第 3 輪審查 M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
   // fake client 沒有這個方法，呼叫端以 typeof 檢查。
   onAuthenticationFailure?(callback: (text: string, retryCount: number) => void): void;

@@ -604,6 +604,23 @@ describe("ChatListenerManager", () => {
       }
     });
 
+    // ZN：rejoin 期間鎖被 releaseAll 放掉，join 後複查取不到就離開刪 map
+    it("leaves and drops channel when lock lost during rejoin (ZN)", async () => {
+      const ctx = setupDistributedRejoin();
+      try {
+        (ctx.coordinator.tryAcquireChannel as jest.Mock)
+          .mockResolvedValueOnce(true)
+          .mockResolvedValueOnce(false);
+
+        await expect(ctx.manager.requestListen("demo")).resolves.toBe(false);
+
+        expect(ctx.chat.leaveChannel).toHaveBeenCalledWith("demo");
+        expect(ctx.manager.getChannels()).toHaveLength(0);
+      } finally {
+        ctx.restore();
+      }
+    });
+
     it("updates channel info and returns true when rejoin succeeds", async () => {
       const ctx = setupDistributedRejoin();
       try {
@@ -618,6 +635,47 @@ describe("ChatListenerManager", () => {
         expect(info.lastActivity.getTime()).toBeGreaterThan(0);
       } finally {
         ctx.restore();
+      }
+    });
+  });
+  // ZN：新頻道 join 期間鎖被 releaseAll 放掉，join 後複查取不到就離開
+  describe("distributed requestListen post-join lock recheck (ZN)", () => {
+    it("leaves without tracking when lock lost during join", async () => {
+      const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
+      process.env.ENABLE_DISTRIBUTED_MODE = "true";
+      jest.resetModules();
+      let freshManager: InstanceType<typeof ChatListenerManager> | undefined;
+      let freshCoordinator: typeof distributedCoordinator | undefined;
+      let freshChat: typeof twurpleChatService | undefined;
+      try {
+        jest.isolateModules(() => {
+          const freshModule =
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            require("../chat-listener-manager") as typeof import("../chat-listener-manager");
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          freshCoordinator = require("../distributed-coordinator").distributedCoordinator;
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          freshChat = require("../twitch-chat.service").twurpleChatService;
+          freshManager = new freshModule.ChatListenerManager();
+        });
+        (freshChat!.joinChannel as jest.Mock).mockResolvedValue(true);
+        (freshChat!.leaveChannel as jest.Mock).mockResolvedValue(undefined);
+        (freshCoordinator!.isHeld as jest.Mock).mockReturnValue(false);
+        (freshCoordinator!.tryAcquireChannel as jest.Mock)
+          .mockResolvedValueOnce(true)
+          .mockResolvedValueOnce(false);
+        (freshCoordinator!.getAcquiredChannels as jest.Mock).mockReturnValue([]);
+
+        await expect(freshManager!.requestListen("demo")).resolves.toBe(false);
+
+        expect(freshCoordinator!.tryAcquireChannel).toHaveBeenCalledTimes(2);
+        expect(freshChat!.leaveChannel).toHaveBeenCalledWith("demo");
+        expect(freshManager!.getChannels()).toHaveLength(0);
+      } finally {
+        freshManager?.stop();
+        if (previousMode === undefined) delete process.env.ENABLE_DISTRIBUTED_MODE;
+        else process.env.ENABLE_DISTRIBUTED_MODE = previousMode;
+        jest.resetModules();
       }
     });
   });

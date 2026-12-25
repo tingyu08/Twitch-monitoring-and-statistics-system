@@ -405,6 +405,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         onRaid: jest.fn(),
         onDisconnect: jest.fn(),
         onConnect: jest.fn(),
+        onAuthenticationSuccess: jest.fn(),
         connect: jest.fn().mockResolvedValue(undefined),
         join: jest.fn().mockResolvedValue(undefined),
         part: jest.fn().mockResolvedValue(undefined),
@@ -492,6 +493,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initializes chat client, registers handlers, and auto-joins owner channel", async () => {
     const service = new TwurpleChatService();
+    let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
       onMessage: jest.fn(),
       onSub: jest.fn(),
@@ -500,6 +502,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn((cb: () => void) => {
+        onAuthSuccess = cb;
+      }),
       connect: jest.fn().mockResolvedValue(undefined),
       join: jest.fn().mockResolvedValue(undefined),
       part: jest.fn().mockResolvedValue(undefined),
@@ -521,8 +526,16 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.initialize();
 
     expect(fakeChatClient.connect).toHaveBeenCalledTimes(1);
-    expect(fakeChatClient.join).toHaveBeenCalledWith("owner_channel");
     expect(provider.addUserForToken).toHaveBeenCalledTimes(1);
+    // ZN：connect() 同步返回不代表已連線，驗證成功前不可宣稱
+    // connected、不可提早 join own channel
+    expect(service.getStatus().connected).toBe(false);
+    expect(fakeChatClient.join).not.toHaveBeenCalled();
+
+    onAuthSuccess?.();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(fakeChatClient.join).toHaveBeenCalledWith("owner_channel");
     expect(service.getStatus().connected).toBe(true);
     expect(service.getStatus().channels).toContain("owner_channel");
     expect(decryptToken).toHaveBeenCalledWith("a1");
@@ -530,6 +543,71 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     await service.disconnect();
     expect(fakeChatClient.quit).toHaveBeenCalledTimes(1);
+  });
+
+  // ZN：換 client 前失敗（addUserForToken）不可把舊連線標假紅、
+  // 不可先換 currentTokenId，否則重試被已連線守衛擋下永不重建
+  it("addUserForToken failure keeps old client connected and currentTokenId (ZN)", async () => {
+    const service = new TwurpleChatService();
+    const oldClient = { quit: jest.fn() };
+    (service as any).chatClient = oldClient;
+    (service as any).isConnected = true;
+    (service as any).currentTokenId = "old-token";
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
+    (importTwurpleAuth as jest.Mock).mockResolvedValue({
+      RefreshingAuthProvider: jest.fn().mockImplementation(() => ({
+        onRefresh: jest.fn(),
+        onRefreshFailure: jest.fn(),
+        addUserForToken: jest.fn().mockRejectedValue(new Error("boom")),
+      })),
+    });
+
+    await service.initialize();
+
+    expect(service.getStatus().connected).toBe(true);
+    expect((service as any).currentTokenId).toBe("old-token");
+    expect((service as any).chatClient).toBe(oldClient);
+    expect((service as any).retryTimer).not.toBeNull();
+    await service.disconnect();
+  });
+
+  // ZN：ensureOwn join 期間鎖被放掉，join 後複查重新取不到就離開
+  it("ensureOwnChannelJoined leaves when lock lost during join (ZN)", async () => {
+    const coordinator = distributedCoordinator as unknown as {
+      isHeld: jest.Mock;
+      tryAcquireChannel: jest.Mock;
+      releaseChannel: jest.Mock;
+    };
+    process.env.ENABLE_DISTRIBUTED_MODE = "true";
+    try {
+      coordinator.isHeld.mockReset().mockReturnValue(false);
+      coordinator.tryAcquireChannel
+        .mockReset()
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      coordinator.releaseChannel.mockReset().mockResolvedValue(undefined);
+      const service = new TwurpleChatService();
+      const part = jest.fn();
+      (service as any).chatClient = {
+        join: jest.fn().mockResolvedValue(undefined),
+        part,
+        quit: jest.fn(),
+      };
+      (service as any).isConnected = true;
+      (service as any).ownChannelName = "owner_channel";
+
+      await service.ensureOwnChannelJoined();
+
+      expect(coordinator.tryAcquireChannel).toHaveBeenCalledTimes(2);
+      expect(part).toHaveBeenCalledWith("owner_channel");
+      expect(service.getStatus().channels).not.toContain("owner_channel");
+      await service.disconnect();
+    } finally {
+      delete process.env.ENABLE_DISTRIBUTED_MODE;
+      coordinator.isHeld.mockReset().mockReturnValue(false);
+      coordinator.tryAcquireChannel.mockReset().mockResolvedValue(true);
+      coordinator.releaseChannel.mockReset().mockResolvedValue(undefined);
+    }
   });
 
   // XY：expiresIn 為剩餘秒數，obtainmentTimestamp 須配現在時刻，
@@ -615,6 +693,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     let onDisconnect: ((manually: boolean, reason: Error | undefined) => void) | undefined;
     let onConnect: (() => void) | undefined;
+    let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
       onMessage: jest.fn(),
       onSub: jest.fn(),
@@ -626,6 +705,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       }),
       onConnect: jest.fn((cb: () => void) => {
         onConnect = cb;
+      }),
+      onAuthenticationSuccess: jest.fn((cb: () => void) => {
+        onAuthSuccess = cb;
       }),
       connect: jest.fn(),
       join: jest.fn(),
@@ -640,9 +722,18 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(service.getStatus().connected).toBe(false);
     expect(logger.warn).toHaveBeenCalledWith("Twurple Chat", expect.stringContaining("已斷線"));
 
+    // ZN：onConnect 只是 socket 連上，驗證成功才算 connected
     onConnect?.();
+    expect(service.getStatus().connected).toBe(false);
+
+    onAuthSuccess?.();
     expect(service.getStatus().connected).toBe(true);
     expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "已連接/重連");
+
+    // 同連線重複觸發不可重跑 rejoin（false→true 才觸發）
+    (logger.info as jest.Mock).mockClear();
+    onAuthSuccess?.();
+    expect(logger.info).not.toHaveBeenCalledWith("Twurple Chat", "已連接/重連");
 
     await service.disconnect();
   });
@@ -660,6 +751,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
       onTokenFetchFailure: jest.fn((cb: (error: Error) => void) => {
         onTokenFetchFailure = cb;
       }),
@@ -915,6 +1007,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
       connect: jest.fn().mockResolvedValue(undefined),
       join: jest.fn().mockResolvedValue(undefined),
       part: jest.fn().mockResolvedValue(undefined),
@@ -989,6 +1082,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       ),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
       connect: jest.fn(),
       join: jest.fn(),
       part: jest.fn(),
@@ -1212,6 +1306,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
       connect: jest.fn().mockResolvedValue(undefined),
       join: jest.fn().mockResolvedValue(undefined),
       part: jest.fn().mockResolvedValue(undefined),
@@ -1262,6 +1357,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         onDisconnect = cb;
       }),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
       connect: jest.fn(),
       join: jest.fn(),
       part: jest.fn(),
@@ -1293,6 +1389,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("re-joins tracked channels after reconnect", async () => {
     const service = new TwurpleChatService();
     let onConnect: (() => void) | undefined;
+    let onAuthSuccess: (() => void) | undefined;
     const join = jest.fn().mockResolvedValue(undefined);
     const fakeChatClient = {
       onMessage: jest.fn(),
@@ -1303,6 +1400,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onDisconnect: jest.fn(),
       onConnect: jest.fn((cb: () => void) => {
         onConnect = cb;
+      }),
+      onAuthenticationSuccess: jest.fn((cb: () => void) => {
+        onAuthSuccess = cb;
       }),
       connect: jest.fn(),
       join,
@@ -1315,7 +1415,12 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     (service as any).channels.add("def");
     (service as any).setupEventHandlers();
 
+    // ZN：socket 連上不 rejoin，驗證成功才 rejoin
     onConnect?.();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(join).not.toHaveBeenCalled();
+
+    onAuthSuccess?.();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(join).toHaveBeenCalledWith("abc");
@@ -1716,6 +1821,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initializeInternal passes null expiresIn and skips auto-join when no channel", async () => {
     const service = new TwurpleChatService();
+    // ZN：舊 ownChannelName 殘留也要清掉，驗證成功後不可 join 舊頻道
+    (service as any).ownChannelName = "stale_channel";
+    let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
       onMessage: jest.fn(),
       onSub: jest.fn(),
@@ -1724,6 +1832,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn((cb: () => void) => {
+        onAuthSuccess = cb;
+      }),
       connect: jest.fn().mockResolvedValue(undefined),
       join: jest.fn(),
       part: jest.fn(),
@@ -1758,6 +1869,14 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       expect.objectContaining({ expiresIn: null }),
       ["chat"]
     );
+    expect((service as any).ownChannelName).toBeNull();
+
+    // ZN：真的觸發驗證成功，仍不可 join（無頻道）。
+    // 用微任務 flush：本檔有 fake timers 洩漏的既有測試，
+    // setImmediate 在此會被 fake 擋住
+    onAuthSuccess?.();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(service.getStatus().connected).toBe(true);
     expect(fakeChatClient.join).not.toHaveBeenCalled();
     await service.disconnect();
   });
@@ -1922,6 +2041,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         onRaid: jest.fn(),
         onDisconnect: jest.fn(),
         onConnect: jest.fn(),
+        onAuthenticationSuccess: jest.fn(),
         onAuthenticationFailure: jest.fn(),
         connect: jest.fn().mockResolvedValue(undefined),
         join: jest.fn().mockResolvedValue(undefined),
@@ -2247,6 +2367,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
   it("onAuthenticationFailure marks the token INVALID and schedules a retry", async () => {
     const service = new TwurpleChatService();
     let onAuthFailure: ((text: string, retryCount: number) => void) | undefined;
+    let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
       onMessage: jest.fn(),
       onSub: jest.fn(),
@@ -2255,6 +2376,9 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       onRaid: jest.fn(),
       onDisconnect: jest.fn(),
       onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn((cb: () => void) => {
+        onAuthSuccess = cb;
+      }),
       onAuthenticationFailure: jest.fn((cb: (text: string, retryCount: number) => void) => {
         onAuthFailure = cb;
       }),
@@ -2268,6 +2392,10 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
 
     await service.initialize();
+    // ZN：驗證成功前未連線，成功後才 connected
+    expect(service.getStatus().connected).toBe(false);
+    onAuthSuccess?.();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(service.getStatus().connected).toBe(true);
     expect(onAuthFailure).toBeDefined();
 
@@ -2299,6 +2427,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         onRaid: jest.fn(),
         onDisconnect: jest.fn(),
         onConnect: jest.fn(),
+        onAuthenticationSuccess: jest.fn(),
         onAuthenticationFailure: jest.fn((cb: (text: string, retryCount: number) => void) => {
           onAuthFailure = cb;
         }),
