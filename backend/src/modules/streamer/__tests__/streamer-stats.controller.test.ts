@@ -2,55 +2,77 @@
  * streamer-stats.controller.ts 單元測試
  */
 
-jest.mock("../../../db/prisma", () => ({
-  prisma: {
-    viewerChannelVideo: {
-      findMany: jest.fn().mockResolvedValue([
-        {
-          id: "v1",
-          twitchVideoId: "tv1",
-          title: "Video 1",
-          url: "https://twitch.tv/v/1",
-          thumbnailUrl: null,
-          viewCount: 100,
-          duration: 3600,
-          publishedAt: new Date().toISOString(),
-        },
-      ]),
+jest.mock("../../../db/prisma", () => {
+  // WE/TYP-2：mock 依 handler 的 select 挑欄位，select 刪欄位時
+  // 回應形狀會跟著變，合約斷言才抓得到漂移（先前不管 select 回固定
+  // 資料，刪欄位也不會紅）。
+  const pickSelected = (
+    row: Record<string, unknown>,
+    args?: { select?: Record<string, boolean> }
+  ) =>
+    args?.select
+      ? Object.fromEntries(Object.keys(args.select).map((key) => [key, row[key]]))
+      : row;
+  return {
+    prisma: {
+      viewerChannelVideo: {
+        findMany: jest.fn().mockImplementation((args?: { select?: Record<string, boolean> }) =>
+          Promise.resolve([
+            pickSelected(
+              {
+                id: "v1",
+                twitchVideoId: "tv1",
+                title: "Video 1",
+                url: "https://twitch.tv/v/1",
+                thumbnailUrl: null,
+                viewCount: 100,
+                duration: "1h0m0s",
+                publishedAt: new Date().toISOString(),
+              },
+              args
+            ),
+          ])
+        ),
+      },
+      viewerChannelClip: {
+        findMany: jest.fn().mockImplementation((args?: { select?: Record<string, boolean> }) =>
+          Promise.resolve([
+            pickSelected(
+              {
+                id: "c1",
+                twitchClipId: "tc1",
+                creatorName: "creator",
+                title: "Clip 1",
+                url: "https://clips.twitch.tv/1",
+                thumbnailUrl: null,
+                viewCount: 50,
+                duration: 30,
+                createdAt: new Date().toISOString(),
+              },
+              args
+            ),
+          ])
+        ),
+      },
+      channel: {
+        findUnique: jest.fn().mockResolvedValue({ id: "ch1" }),
+      },
+      streamSession: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            startedAt: new Date(),
+            title: "Stream",
+            category: "Gaming",
+            avgViewers: 100,
+            peakViewers: 150,
+            durationSeconds: 3600,
+          },
+        ]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     },
-    viewerChannelClip: {
-      findMany: jest.fn().mockResolvedValue([
-        {
-          id: "c1",
-          twitchClipId: "tc1",
-          creatorName: "creator",
-          title: "Clip 1",
-          url: "https://clips.twitch.tv/1",
-          thumbnailUrl: null,
-          viewCount: 50,
-          duration: 30,
-          createdAt: new Date().toISOString(),
-        },
-      ]),
-    },
-    channel: {
-      findUnique: jest.fn().mockResolvedValue({ id: "ch1" }),
-    },
-    streamSession: {
-      findMany: jest.fn().mockResolvedValue([
-        {
-          startedAt: new Date(),
-          title: "Stream",
-          category: "Gaming",
-          avgViewers: 100,
-          peakViewers: 150,
-          durationSeconds: 3600,
-        },
-      ]),
-      findFirst: jest.fn().mockResolvedValue(null),
-    },
-  },
-}));
+  };
+});
 
 jest.mock("../streamer.service", () => ({
   getStreamerGameStats: jest.fn().mockResolvedValue([{ game: "Minecraft", hours: 10 }]),
@@ -433,6 +455,22 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicVideosHandler(req, res);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1 }));
+      // WE/TYP-2：鎖住與前端 PublicChannelVideo/PublicVideoResponse
+      // 一致的完整 key 集合（公開端點不回 type/createdAt）。
+      const body = (res.json as jest.Mock).mock.calls[0][0];
+      expect(Object.keys(body).sort()).toEqual(["data", "limit", "page", "total", "totalPages"]);
+      expect(Object.keys(body.data[0]).sort()).toEqual(
+        [
+          "duration",
+          "id",
+          "publishedAt",
+          "thumbnailUrl",
+          "title",
+          "twitchVideoId",
+          "url",
+          "viewCount",
+        ].sort()
+      );
     });
 
     it("returns 400 when channelId missing", async () => {
@@ -466,6 +504,22 @@ describe("streamer-stats.controller", () => {
       // TY：creatorName 固定 null，不回傳刪帳者名稱
       const body = (res.json as jest.Mock).mock.calls[0][0];
       expect(body.data[0].creatorName).toBeNull();
+      // WE/TYP-2：鎖住與前端 PublicChannelClip/PublicClipResponse
+      // 一致的完整 key 集合（公開端點不回 embedUrl/gameId）。
+      expect(Object.keys(body).sort()).toEqual(["data", "limit", "page", "total", "totalPages"]);
+      expect(Object.keys(body.data[0]).sort()).toEqual(
+        [
+          "createdAt",
+          "creatorName",
+          "duration",
+          "id",
+          "thumbnailUrl",
+          "title",
+          "twitchClipId",
+          "url",
+          "viewCount",
+        ].sort()
+      );
     });
 
     it("returns 400 when channelId missing", async () => {

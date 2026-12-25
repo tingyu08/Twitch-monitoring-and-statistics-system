@@ -629,7 +629,7 @@ describe("viewer api", () => {
     });
 
     it("gets channel videos", async () => {
-      const payload = { videos: [], pagination: { page: 1, limit: 2, total: 0, totalPages: 0 } };
+      const payload = { data: [], total: 0, page: 1, limit: 6, totalPages: 1 };
       mockHttpClient.mockResolvedValueOnce(payload);
 
       const result = await viewerApi.getChannelVideos("ch-v", 2, 9);
@@ -647,7 +647,7 @@ describe("viewer api", () => {
     });
 
     it("gets channel clips", async () => {
-      const payload = { clips: [], pagination: { page: 1, limit: 2, total: 0, totalPages: 0 } };
+      const payload = { data: [], total: 0, page: 1, limit: 6, totalPages: 1 };
       mockHttpClient.mockResolvedValueOnce(payload);
 
       const result = await viewerApi.getChannelClips("ch-c", 3, 4);

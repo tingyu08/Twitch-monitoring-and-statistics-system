@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
-import { updateConsentSetting } from "@/lib/api/privacy";
+import { updateConsentSetting, type ConsentCollectKey } from "@/lib/api/privacy";
 import type { PrivacySettings, SetSettingsMessage } from "../types";
 import type { PrivacyDataSource } from "./usePrivacyData";
 
@@ -75,7 +75,7 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   });
 
   // 切換設定
-  const handleToggle = async (key: string) => {
+  const handleToggle = async (key: ConsentCollectKey) => {
     // 狀態未載入成功時不可切換（不知道目前值）。
     if (!consentLoaded) return;
     const newValue = !settings[key];

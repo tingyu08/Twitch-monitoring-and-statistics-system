@@ -131,7 +131,12 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
   // 頻道現值覆蓋，卻已跳「已套用」提示，儲存送出的是原設定）。
   const applyTemplate = (template: Template): boolean => {
     if (loading) return false;
-    setTitle(template.title);
+    // WE/TYP-2：舊模板 title 可為 null，語意是「未指定標題」，
+    // 保留目前標題不覆寫（設成 "" 會觸發空白標題停用儲存，
+    // 設成 null 會讓下面 title.trim() 丟錯）。
+    if (template.title) {
+      setTitle(template.title);
+    }
     // 只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
     // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
     if (template.gameId) {

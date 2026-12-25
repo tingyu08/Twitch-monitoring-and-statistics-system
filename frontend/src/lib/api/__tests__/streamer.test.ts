@@ -320,7 +320,6 @@ describe("streamer.ts", () => {
             viewCount: 42,
             duration: 30,
             createdAt: "2025-01-01T00:00:00Z",
-            gameId: null,
             creatorName: null,
           },
         ],

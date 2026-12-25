@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { privacyCategories } from "../config/privacyCategories.config";
 import type { PrivacySettings } from "../types";
+import type { ConsentCollectKey } from "@/lib/api/privacy";
 import { PrivacyToggleRow } from "./PrivacyToggleRow";
 
 interface PrivacyCategoriesSectionProps {
@@ -10,7 +11,7 @@ interface PrivacyCategoriesSectionProps {
   isSaving: boolean;
   consentLoaded: boolean;
   consentLoadError: boolean;
-  onToggle: (key: string) => void;
+  onToggle: (key: ConsentCollectKey) => void;
 }
 
 /** Privacy Settings Section (New 2.5 Features)；8 個尚未生效開關原樣搬移。 */

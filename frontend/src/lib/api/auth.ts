@@ -10,6 +10,10 @@ export interface StreamerInfo {
   channelUrl: string;
   role: UserRole;
   viewerId?: string; // 實況主現在同時也是觀眾
+  // WE/TYP-2：/api/auth/me 對 streamer 也必回這兩欄（無 viewer 身分時
+  // 為 null），先前只有 ViewerInfo 有宣告。
+  consentedAt?: string | null;
+  consentVersion?: number | null;
 }
 
 export interface ViewerInfo {

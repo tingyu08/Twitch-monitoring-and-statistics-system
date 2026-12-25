@@ -7,10 +7,31 @@ import { httpClient } from "./httpClient";
  * 後端改欄位名時，前端使用處會先在編譯期爆掉，不再靠 any 默默吃掉。
  */
 
+/**
+ * 後端 PRIVACY_COLLECT_FIELDS（privacy-consent.service.ts）的 10 個
+ * collect* 開關。WE/TYP-2：settings 實際還含字串 consentVersion，
+ * 先前標 Record<string, boolean> 是漂移。
+ */
+export type ConsentCollectKey =
+  | "collectDailyWatchTime"
+  | "collectWatchTimeDistribution"
+  | "collectMonthlyAggregates"
+  | "collectChatMessages"
+  | "collectInteractions"
+  | "collectInteractionFrequency"
+  | "collectBadgeProgress"
+  | "collectFootprintData"
+  | "collectRankings"
+  | "collectRadarAnalysis";
+
+export type ConsentSettings = Record<ConsentCollectKey, boolean> & {
+  consentVersion: string;
+};
+
 /** GET /api/viewer/pref/status */
 export interface ConsentSettingsResponse {
   success: boolean;
-  settings: Record<string, boolean>;
+  settings: ConsentSettings;
   hasConsent: boolean;
   consentGivenAt: string | null;
 }
@@ -25,13 +46,13 @@ export interface DeletionStatusResponse {
   canCancel?: boolean;
 }
 
-/** POST /api/viewer/privacy/export */
+/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，WE/TYP-2 改必填） */
 export interface ExportJobCreateResponse {
   success: boolean;
   message: string;
-  jobId?: string;
-  status?: string;
-  expiresAt?: string | null;
+  jobId: string;
+  status: string;
+  expiresAt: string | null;
 }
 
 /** GET /api/viewer/privacy/export/:jobId */
@@ -47,11 +68,12 @@ export interface ExportJobStatusResponse {
   };
 }
 
-/** POST /api/viewer/privacy/delete-account */
+/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，WE/TYP-2 改必填） */
 export interface DeleteAccountResponse {
   success: boolean;
   message: string;
-  scheduledAt?: string;
+  scheduledAt: string;
+  coolingPeriodDays: number;
 }
 
 /**

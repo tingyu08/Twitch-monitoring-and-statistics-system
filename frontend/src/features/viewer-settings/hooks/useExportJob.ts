@@ -62,7 +62,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
           nextDelayMs = EXPORT_POLL_INTERVAL_MS;
           let statusData: ExportJobStatusResponse;
           try {
-            statusData = await getExportJobStatus(data.jobId as string);
+            statusData = await getExportJobStatus(data.jobId);
           } catch (pollError) {
             if (unmountedRef.current) return;
             const { status, retryAfterMs } = (pollError ?? {}) as {

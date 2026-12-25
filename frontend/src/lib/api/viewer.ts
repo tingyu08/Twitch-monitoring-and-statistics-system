@@ -1,5 +1,9 @@
 import { httpClient } from "./httpClient";
-import type { VideoResponse, ClipResponse, GameStats as StreamerGameStats } from "./streamer";
+import type {
+  PublicVideoResponse,
+  PublicClipResponse,
+  GameStats as StreamerGameStats,
+} from "./streamer";
 // 自訂範圍日期用本地年月日格式化，避免 toISOString
 // 在 UTC+8 把本地午夜轉成前一天。
 function formatLocalDate(date: Date): string {
@@ -431,9 +435,9 @@ export const viewerApi = {
   /**
    * 取得頻道的 VOD 列表 (公開)
    */
-  async getChannelVideos(channelId: string, page = 1, limit = 6): Promise<VideoResponse> {
+  async getChannelVideos(channelId: string, page = 1, limit = 6): Promise<PublicVideoResponse> {
     try {
-      return await httpClient<VideoResponse>(
+      return await httpClient<PublicVideoResponse>(
         `/api/streamer/${channelId}/videos?page=${page}&limit=${limit}`
       );
     } catch (err) {
@@ -446,9 +450,9 @@ export const viewerApi = {
   /**
    * 取得頻道的 Clip 列表 (公開)
    */
-  async getChannelClips(channelId: string, page = 1, limit = 6): Promise<ClipResponse> {
+  async getChannelClips(channelId: string, page = 1, limit = 6): Promise<PublicClipResponse> {
     try {
-      return await httpClient<ClipResponse>(
+      return await httpClient<PublicClipResponse>(
         `/api/streamer/${channelId}/clips?page=${page}&limit=${limit}`
       );
     } catch (err) {

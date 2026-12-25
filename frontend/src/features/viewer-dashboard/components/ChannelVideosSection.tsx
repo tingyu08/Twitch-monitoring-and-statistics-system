@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { viewerApi } from "@/lib/api/viewer";
-import type { StreamerVideo, StreamerClip } from "@/lib/api/streamer";
+import type { PublicChannelVideo, PublicChannelClip } from "@/lib/api/streamer";
 import Image from "next/image";
 
 interface Props {
@@ -16,8 +16,8 @@ export function ChannelVideosSection({ channelId }: Props) {
   const locale = useLocale();
 
   const [activeTab, setActiveTab] = useState<"vods" | "clips">("vods");
-  const [videos, setVideos] = useState<StreamerVideo[]>([]);
-  const [clips, setClips] = useState<StreamerClip[]>([]);
+  const [videos, setVideos] = useState<PublicChannelVideo[]>([]);
+  const [clips, setClips] = useState<PublicChannelClip[]>([]);
   const [loading, setLoading] = useState(false);
   // 第 6 輪審查 CF：記錄失敗的 `${channelId}:${tab}`，只在目前分頁顯示錯誤；
   // retryToken 變動會重新觸發 effect（失敗時不寫 loadedDataRef，所以不會被略過）

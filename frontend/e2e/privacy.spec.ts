@@ -111,7 +111,17 @@ test.describe("Viewer Privacy Settings", () => {
     // 直到 completed 才顯示完成，mock 要一併提供狀態查詢
     await page.route("**/api/viewer/privacy/export/job1", async (route) => {
       await route.fulfill({
-        json: { job: { jobId: "job1", status: "completed", downloadReady: true } },
+        json: {
+          success: true,
+          job: {
+            id: "job1",
+            status: "completed",
+            createdAt: "2025-01-01T00:00:00.000Z",
+            expiresAt: null,
+            errorMessage: null,
+            downloadReady: true,
+          },
+        },
       });
     });
     await page.route("**/api/viewer/privacy/export", async (route) => {

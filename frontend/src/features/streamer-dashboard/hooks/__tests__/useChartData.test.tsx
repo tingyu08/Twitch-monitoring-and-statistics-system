@@ -159,6 +159,7 @@ describe("useChartData Hooks", () => {
         estimateSource: "daily_snapshot",
         currentDataDays: 30,
         minDataDays: 7,
+        availableDays: 30,
       });
 
       const { result } = renderHook(() => useSubscriptionTrendData("30d"), { wrapper });
@@ -185,6 +186,7 @@ describe("useChartData Hooks", () => {
         estimateSource: "daily_snapshot",
         currentDataDays: 3,
         minDataDays: 7,
+        availableDays: 3,
       });
 
       const { result } = renderHook(() => useSubscriptionTrendData("7d"), { wrapper });
