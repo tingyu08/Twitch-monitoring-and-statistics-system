@@ -30,6 +30,7 @@ jest.mock("../../utils/esm-import", () => ({
 import { readFile, rename, writeFile } from "fs/promises";
 import { logger } from "../../utils/logger";
 import { isRedisEnabled, redisMergeFollowSyncState } from "../../utils/redis-client";
+import { importPLimit } from "../../utils/esm-import";
 
 type QueueModule = typeof import("../summary-refresh-queue.service");
 
@@ -376,5 +377,192 @@ describe("summary-refresh-queue 無進展看門狗 (ZF)", () => {
     expect(entryOf(js)?.lastOutcome).toBe("failure");
     expect(entryOf(js)?.lastFailed).toBe(1);
     await q.flushPendingFollowSyncMaintenance();
+  });
+});
+
+// ZL：載入有界等待、persist 獨立記帳/看門狗、importPLimit 失敗
+// 不遺失 pending。job-status 必須與 queue 同在 isolate registry。
+describe("summary-refresh-queue 載入/persist/import 殘餘 (ZL)", () => {
+  type JobStatusModule = typeof import("../../utils/job-status");
+
+  async function loadFresh(): Promise<{ q: QueueModule; js: JobStatusModule }> {
+    let q: QueueModule | undefined;
+    let js: JobStatusModule | undefined;
+    await jest.isolateModulesAsync(async () => {
+      q = await import("../summary-refresh-queue.service");
+      js = await import("../../utils/job-status");
+    });
+    return { q: q as QueueModule, js: js as JobStatusModule };
+  }
+
+  const entryOf = (js: JobStatusModule, name: string) =>
+    js.getJobStatusSnapshot().find((j) => j.jobName === name);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("載入卡住 10 秒後 flush 先行、不寫檔覆寫未讀待辦，晚到載入補刷舊待辦", async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseRead!: (raw: string) => void;
+      (readFile as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            releaseRead = resolve;
+          })
+      );
+      const { q, js } = await loadFresh();
+      const refreshSummary = jest.fn().mockResolvedValue(undefined);
+      q.registerSummaryRefreshHandlers({
+        refreshSummary,
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      q.queueViewerSummaryRefresh("v-new");
+      const flushing = q.__followSyncMaintenanceTestables.flushPendingSummaryRefreshes();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(refreshSummary).not.toHaveBeenCalled();
+
+      // 10 秒有界等待後 flush 先行完成新待辦
+      await jest.advanceTimersByTimeAsync(10 * 1000);
+      await flushing;
+      expect(refreshSummary).toHaveBeenCalledWith("v-new");
+      // 未載入時 persist 跳過檔案（不覆寫未讀舊待辦）並記 failure
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("failure");
+      expect(entryOf(js, "summary-refresh")?.lastOutcome).toBe("success");
+
+      // 晚到載入：舊待辦補入、補 persist 落盤、排 timer 補刷
+      releaseRead(JSON.stringify({ pendingSummaryViewerIds: ["v-old"] }));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(writeFile).toHaveBeenCalled();
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("success");
+      await jest.advanceTimersByTimeAsync(30 * 1000);
+      expect(refreshSummary).toHaveBeenCalledWith("v-old");
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("persist 檔案失敗記 summary-refresh-persist failure，下次成功恢復且不污染 flush", async () => {
+    const { q, js } = await loadFresh();
+    q.registerSummaryRefreshHandlers({
+      refreshSummary: jest.fn().mockResolvedValue(undefined),
+      refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+    });
+    await q.flushPendingFollowSyncMaintenance();
+    jest.clearAllMocks();
+
+    (writeFile as jest.Mock).mockRejectedValueOnce(new Error("disk full"));
+    q.queueViewerSummaryRefresh("v1");
+    await settle();
+    expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("failure");
+    expect(entryOf(js, "summary-refresh-persist")?.lastFailed).toBe(1);
+    expect(entryOf(js, "summary-refresh")?.lastOutcome).toBe("unknown");
+
+    q.queueViewerSummaryRefresh("v2");
+    await settle();
+    expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("success");
+    expect(entryOf(js, "summary-refresh-persist")?.consecutiveUnsuccessfulRuns).toBe(0);
+    await q.flushPendingFollowSyncMaintenance();
+  });
+
+  it("Redis merge 回 null 算 persist 目標失敗（partial），不假成功", async () => {
+    (isRedisEnabled as jest.Mock).mockReturnValue(true);
+    (redisMergeFollowSyncState as jest.Mock).mockResolvedValue(null);
+    try {
+      const { q, js } = await loadFresh();
+      q.registerSummaryRefreshHandlers({
+        refreshSummary: jest.fn().mockResolvedValue(undefined),
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      await q.flushPendingFollowSyncMaintenance();
+      jest.clearAllMocks();
+      (redisMergeFollowSyncState as jest.Mock).mockResolvedValue(null);
+
+      q.queueViewerSummaryRefresh("v1");
+      await settle();
+      // 檔案成功 + Redis 失敗 = partial
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("partial");
+      expect(entryOf(js, "summary-refresh-persist")?.lastSucceeded).toBe(1);
+      expect(entryOf(js, "summary-refresh-persist")?.lastFailed).toBe(1);
+
+      (redisMergeFollowSyncState as jest.Mock).mockResolvedValue({
+        pendingSummaryViewerIds: [],
+        updatedAt: Date.now(),
+      });
+      q.queueViewerSummaryRefresh("v2");
+      await settle();
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("success");
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      (isRedisEnabled as jest.Mock).mockReturnValue(false);
+    }
+  });
+
+  it("persist 卡住 30 秒記 JOB_STUCK，完成後覆寫 success", async () => {
+    jest.useFakeTimers();
+    try {
+      const { q, js } = await loadFresh();
+      q.registerSummaryRefreshHandlers({
+        refreshSummary: jest.fn().mockResolvedValue(undefined),
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      await q.flushPendingFollowSyncMaintenance();
+      jest.clearAllMocks();
+
+      let releaseWrite!: () => void;
+      (writeFile as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseWrite = resolve;
+          })
+      );
+      q.queueViewerSummaryRefresh("v-hang");
+      await jest.advanceTimersByTimeAsync(0);
+      await jest.advanceTimersByTimeAsync(30 * 1000 - 1);
+      expect(entryOf(js, "summary-refresh-persist")?.lastError?.code).not.toBe("JOB_STUCK");
+      await jest.advanceTimersByTimeAsync(1);
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("failure");
+      expect(entryOf(js, "summary-refresh-persist")?.lastError?.code).toBe("JOB_STUCK");
+
+      releaseWrite();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(entryOf(js, "summary-refresh-persist")?.lastOutcome).toBe("success");
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("importPLimit 失敗 pending 原封不動、最小退避 30 秒後重試成功（debounce=0）", async () => {
+    process.env.SUMMARY_REFRESH_DEBOUNCE_MS = "0";
+    jest.useFakeTimers();
+    try {
+      const { q, js } = await loadFresh();
+      const refreshSummary = jest.fn().mockResolvedValue(undefined);
+      q.registerSummaryRefreshHandlers({
+        refreshSummary,
+        refreshLiveStatus: jest.fn().mockResolvedValue(undefined),
+      });
+      (importPLimit as jest.Mock).mockRejectedValueOnce(new Error("esm load failed"));
+      q.queueViewerSummaryRefresh("v1");
+      const t = q.__followSyncMaintenanceTestables;
+      await expect(t.flushPendingSummaryRefreshes()).rejects.toThrow("esm load failed");
+      // 未出隊：pending 保留、inFlight 為空、timer 已排（錯誤退避）
+      expect(t.pendingSummaryRefreshViewerIds.has("v1")).toBe(true);
+      expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
+      expect(t.hasSummaryRefreshTimer()).toBe(true);
+      expect(entryOf(js, "summary-refresh")?.lastOutcome).toBe("failure");
+
+      await jest.advanceTimersByTimeAsync(30 * 1000 - 1);
+      expect(refreshSummary).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(refreshSummary).toHaveBeenCalledWith("v1");
+      expect(t.pendingSummaryRefreshViewerIds.size).toBe(0);
+      await q.flushPendingFollowSyncMaintenance();
+    } finally {
+      jest.useRealTimers();
+      delete process.env.SUMMARY_REFRESH_DEBOUNCE_MS;
+    }
   });
 });

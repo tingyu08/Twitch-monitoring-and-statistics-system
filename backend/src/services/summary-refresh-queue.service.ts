@@ -73,9 +73,37 @@ const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 // invalidateTag），5 分鐘約 3.5 倍。每位 viewer 結束（成功或失敗）
 // 重新 arm；不釋放守衛、不包 per-viewer 逾時（寫入 race+被放棄
 // 查詢占連線池，YY 先例），卡住靠 health degraded 讓人重啟。
-// ensureMaintenanceStateLoaded（flush 入口、守衛取得前）與
-// schedule 路徑的 void persist 不在此涵蓋範圍（殘餘）。
+// ZL：ensureMaintenanceStateLoaded 與 persist 的卡住/失敗可見性
+// 由下方有界等待 + summary-refresh-persist 獨立記帳涵蓋。
 const SUMMARY_REFRESH_NO_PROGRESS_MS = 5 * 60 * 1000;
+
+// ZL：維護狀態載入有界等待。Redis 命令有 commandTimeout 2 秒，
+// 但 readFile（volume 卡住）無界；載入永不 settle 時 flush 入口
+// （看門狗未 arm）、live flush、關機、persist 全無限等。不取消
+// 底層載入（標 loaded 會讓 persist 覆寫未讀舊待辦），只讓
+// awaiter 10 秒後先行；晚到載入照常補入 pending 並排 timer。
+const MAINTENANCE_STATE_LOAD_WAIT_MS = 10 * 1000;
+// 關機總期限 10 秒且 stopAllJobs 是 void 呼叫，載入/persist
+// 等待要更短，否則期限到先被砍、persist 根本沒執行。
+const MAINTENANCE_STATE_SHUTDOWN_LOAD_WAIT_MS = 2 * 1000;
+const MAINTENANCE_STATE_SHUTDOWN_PERSIST_WAIT_MS = 5 * 1000;
+// ZL：flush/live 結尾 persist 有界等待，寫入卡住不永久佔守衛；
+// 底層續跑，persisting 旗標只由底層放（同 pid tmp 檔不可併發寫）。
+const MAINTENANCE_STATE_PERSIST_WAIT_MS = 10 * 1000;
+// ZL：persist 卡住看門狗。合法最壞約載入等待 10 秒 + Redis
+// commandTimeout 2 秒 + 檔案寫入，30 秒不誤報；schedule 路徑
+// void persist 原本無任何涵蓋。
+const MAINTENANCE_STATE_PERSIST_STUCK_MS = 30 * 1000;
+// ZL：flush 本體拋錯（如 importPLimit）的重排最小退避。
+// debounce 允許 0，無下限會熱迴圈重試 + 洗 log。
+const SUMMARY_REFRESH_ERROR_BACKOFF_MS = 30 * 1000;
+
+function delayUnref(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
 
 interface SummaryFlushCounts {
   succeeded: number;
@@ -99,74 +127,111 @@ let liveStatusClearedAt = 0;
 const adoptedSummaryViewerAddedAt = new Map<string, number>();
 let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
+// ZL：與本次載入綁定的有界等待（逾時 resolve 並 warn 一次）；
+// 之後 awaiter 直接先行，不再每次重等 10 秒。
+let maintenanceStateLoadWait: Promise<void> | null = null;
+// ZL：載入未完成時 persist 跳過檔案寫入（見 persist），載入
+// 完成後補 persist 一次，待辦不靠下次 flush 才落盤。
+let maintenanceStatePersistSkippedWhileLoading = false;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
+// ZL：persist 進行中時呼叫者等 queued 重跑完成才 resolve，
+// flush 結尾/關機的 persist 才真的含自己狀態落盤。
+let maintenanceStatePersistWaiters: Array<() => void> = [];
 // 本實例上次寫出的 payload 快照，只採用遠端新增的 id
 // 本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
 const completedSummaryViewerAt = new Map<string, number>();
 const completedSinceWriteSummaryViewerIds = new Map<string, number>();
 
-async function ensureMaintenanceStateLoaded(): Promise<void> {
+async function ensureMaintenanceStateLoaded(maxWaitMs?: number): Promise<void> {
   if (maintenanceStateLoaded) {
     return;
   }
 
-  if (maintenanceStateLoading) {
-    await maintenanceStateLoading;
-    return;
+  if (!maintenanceStateLoading) {
+    const loading = (async () => {
+      try {
+        let parsed: {
+          pendingSummaryViewerIds?: string[];
+          liveStatusRefreshPending?: boolean;
+        } | null = null;
+
+        if (isRedisEnabled()) {
+          parsed = await redisGetJsonRaw<{
+            pendingSummaryViewerIds?: string[];
+            liveStatusRefreshPending?: boolean;
+          }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
+        }
+
+        if (!parsed) {
+          const raw = await readFile(FOLLOW_SYNC_MAINTENANCE_STATE_PATH, "utf8");
+          parsed = JSON.parse(raw) as {
+            pendingSummaryViewerIds?: string[];
+            liveStatusRefreshPending?: boolean;
+          };
+        }
+
+        for (const viewerId of Array.isArray(parsed.pendingSummaryViewerIds)
+          ? parsed.pendingSummaryViewerIds
+          : []) {
+          if (viewerId) {
+            pendingSummaryRefreshViewerIds.add(viewerId);
+          }
+        }
+
+        if (parsed.liveStatusRefreshPending) {
+          scheduleLiveStatusRefresh();
+        }
+
+        // 關機存下的 summary 待辦重啟後要排 flush，
+        // 否則要等之後別人的追蹤變動才會一起刷新，summary 一直是舊的。
+        if (pendingSummaryRefreshViewerIds.size > 0) {
+          scheduleSummaryFlushTimer();
+        }
+      } catch (error) {
+        // 檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          logger.warn("SyncUserFollows", "Failed to load maintenance state", error);
+        }
+      } finally {
+        maintenanceStateLoaded = true;
+      }
+    })();
+    maintenanceStateLoading = loading;
+    // ZL：有界等待與本次載入綁定，逾時只 warn 一次、awaiter
+    // 先行；底層載入不取消，loaded 只在底層 finally 設。
+    maintenanceStateLoadWait = Promise.race([
+      loading,
+      delayUnref(MAINTENANCE_STATE_LOAD_WAIT_MS).then(() => {
+        if (!maintenanceStateLoaded) {
+          logger.warn(
+            "Jobs",
+            `維護狀態載入超過 ${MAINTENANCE_STATE_LOAD_WAIT_MS}ms 未完成，先行處理（底層載入續跑）`
+          );
+        }
+      }),
+    ]);
+    const onSettled = (): void => {
+      if (maintenanceStateLoading === loading) {
+        maintenanceStateLoading = null;
+        maintenanceStateLoadWait = null;
+      }
+      if (maintenanceStatePersistSkippedWhileLoading) {
+        maintenanceStatePersistSkippedWhileLoading = false;
+        void persistMaintenanceState().catch((err) =>
+          logger.warn("Jobs", "persistMaintenanceState failed after maintenance state load", err)
+        );
+      }
+    };
+    void loading.then(onSettled, onSettled);
   }
 
-  maintenanceStateLoading = (async () => {
-    try {
-      let parsed: {
-        pendingSummaryViewerIds?: string[];
-        liveStatusRefreshPending?: boolean;
-      } | null = null;
-
-      if (isRedisEnabled()) {
-        parsed = await redisGetJsonRaw<{
-          pendingSummaryViewerIds?: string[];
-          liveStatusRefreshPending?: boolean;
-        }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
-      }
-
-      if (!parsed) {
-        const raw = await readFile(FOLLOW_SYNC_MAINTENANCE_STATE_PATH, "utf8");
-        parsed = JSON.parse(raw) as {
-          pendingSummaryViewerIds?: string[];
-          liveStatusRefreshPending?: boolean;
-        };
-      }
-
-      for (const viewerId of Array.isArray(parsed.pendingSummaryViewerIds)
-        ? parsed.pendingSummaryViewerIds
-        : []) {
-        if (viewerId) {
-          pendingSummaryRefreshViewerIds.add(viewerId);
-        }
-      }
-
-      if (parsed.liveStatusRefreshPending) {
-        scheduleLiveStatusRefresh();
-      }
-
-      // 關機存下的 summary 待辦重啟後要排 flush，
-      // 否則要等之後別人的追蹤變動才會一起刷新，summary 一直是舊的。
-      if (pendingSummaryRefreshViewerIds.size > 0) {
-        scheduleSummaryFlushTimer();
-      }
-    } catch (error) {
-      // 檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        logger.warn("SyncUserFollows", "Failed to load maintenance state", error);
-      }
-    } finally {
-      maintenanceStateLoaded = true;
-    }
-  })();
-
-  await maintenanceStateLoading;
-  maintenanceStateLoading = null;
+  const wait = maintenanceStateLoadWait ?? Promise.resolve();
+  if (maxWaitMs !== undefined) {
+    await Promise.race([wait, delayUnref(maxWaitMs)]);
+  } else {
+    await wait;
+  }
 }
 
 // WI 整合：自 persistMaintenanceState 抽出（complexity 合規），語意不變——
@@ -196,16 +261,73 @@ function adoptMergedPendingSummaryIds(merged: {
 async function persistMaintenanceState(): Promise<void> {
   if (maintenanceStatePersisting) {
     maintenanceStatePersistQueued = true;
-    return;
+    // ZL：等 queued 重跑完成才 resolve（重跑快照才含呼叫者
+    // 當下狀態）；舊寫法立刻 return，flush/關機誤以為已落盤。
+    return new Promise<void>((resolve) => {
+      maintenanceStatePersistWaiters.push(resolve);
+    });
   }
 
   maintenanceStatePersisting = true;
   try {
+    await persistMaintenanceStateOnce();
+  } finally {
+    maintenanceStatePersisting = false;
+    if (maintenanceStatePersistQueued) {
+      maintenanceStatePersistQueued = false;
+      const waiters = maintenanceStatePersistWaiters;
+      maintenanceStatePersistWaiters = [];
+      try {
+        await persistMaintenanceState();
+      } finally {
+        for (const resolve of waiters) {
+          resolve();
+        }
+      }
+    }
+  }
+}
+
+// ZL：flush/live/關機結尾有界等待 persist；逾時先行釋放守衛，
+// 底層續跑並由 summary-refresh-persist 記帳/看門狗呈現結果。
+async function persistMaintenanceStateBounded(
+  waitMs: number = MAINTENANCE_STATE_PERSIST_WAIT_MS
+): Promise<void> {
+  let timedOut = false;
+  await Promise.race([
+    persistMaintenanceState(),
+    delayUnref(waitMs).then(() => {
+      timedOut = true;
+    }),
+  ]);
+  if (timedOut) {
+    logger.warn("Jobs", `維護狀態持久化超過 ${waitMs}ms 未完成，先行處理（底層續跑）`);
+  }
+}
+
+async function persistMaintenanceStateOnce(): Promise<void> {
+  // ZL：每次實際執行獨立記帳（summary-refresh-persist）：
+  // Redis/檔案各計一目標，merged===null（Redis 失敗回 null
+  // 不 throw）算失敗；全成功 success、壞一個 partial、全壞
+  // failure，下次成功自動恢復，不污染 summary-refresh 結果。
+  const disarmWatchdog = armJobStuckWatchdog(
+    "summary-refresh-persist",
+    MAINTENANCE_STATE_PERSIST_STUCK_MS,
+    () =>
+      `pending=${pendingSummaryRefreshViewerIds.size} ` +
+      `inFlight=${inFlightSummaryRefreshViewerIds.size} loaded=${maintenanceStateLoaded}`
+  );
+  let succeeded = 0;
+  let failed = 0;
+  let lastError: unknown;
+  try {
     // YG：載入未完成就快照會漏掉檔案/Redis 裡的舊待辦，寫回後舊待辦
     // 被蓋掉（此時被 kill 就遺失）。等載入完成再快照；載入路徑呼叫
-    // persist 都是 void 不 await，不會死鎖。
-    if (maintenanceStateLoading) {
-      await maintenanceStateLoading;
+    // persist 都是 void 不 await，不會死鎖。ZL：等待有界（10 秒），
+    // 逾時仍未載入時只做 Redis merge、跳過檔案——寫入目標與卡住的
+    // readFile 同目錄多半也卡，且慢讀時 rename 會毀掉未讀舊待辦。
+    if (maintenanceStateLoadWait) {
+      await maintenanceStateLoadWait;
     }
     const statePayload = {
       pendingSummaryViewerIds: Array.from(
@@ -234,6 +356,7 @@ async function persistMaintenanceState(): Promise<void> {
         FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
       );
       if (merged) {
+        succeeded += 1;
         for (const { id, completedAt } of completedSnapshot) {
           if (completedSinceWriteSummaryViewerIds.get(id) === completedAt) {
             completedSinceWriteSummaryViewerIds.delete(id);
@@ -243,27 +366,44 @@ async function persistMaintenanceState(): Promise<void> {
         if (pendingSummaryRefreshViewerIds.size > 0) {
           scheduleSummaryFlushTimer();
         }
+      } else {
+        failed += 1;
+        lastError ??= new Error("Redis maintenance state merge unavailable");
+        logger.warn("Jobs", "無法持久化 follow-sync 維護狀態至 Redis（merge 回 null）");
       }
     }
 
     if (!isRedisEnabled()) {
       completedSinceWriteSummaryViewerIds.clear();
     }
-    await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
-    // 原子寫入（暫存檔 + rename）。直接 writeFile 時程序
-    // 在寫入中途被 kill（部署強制退出/OOM）會留下半截 JSON，下次啟動
-    // 解析失敗、整份待刷新狀態遺失（無 Redis 時檔案是唯一持久化來源）。
-    const tmpPath = `${FOLLOW_SYNC_MAINTENANCE_STATE_PATH}.tmp-${process.pid}`;
-    await writeFile(tmpPath, JSON.stringify(statePayload, null, 2), "utf8");
-    await rename(tmpPath, FOLLOW_SYNC_MAINTENANCE_STATE_PATH);
+    if (!maintenanceStateLoaded) {
+      failed += 1;
+      maintenanceStatePersistSkippedWhileLoading = true;
+      lastError ??= new Error("Maintenance state not loaded yet, file persist skipped");
+      logger.warn("Jobs", "維護狀態尚未載入完成，跳過檔案持久化（載入完成後補寫）");
+    } else {
+      try {
+        await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
+        // 原子寫入（暫存檔 + rename）。直接 writeFile 時程序
+        // 在寫入中途被 kill（部署強制退出/OOM）會留下半截 JSON，下次啟動
+        // 解析失敗、整份待刷新狀態遺失（無 Redis 時檔案是唯一持久化來源）。
+        const tmpPath = `${FOLLOW_SYNC_MAINTENANCE_STATE_PATH}.tmp-${process.pid}`;
+        await writeFile(tmpPath, JSON.stringify(statePayload, null, 2), "utf8");
+        await rename(tmpPath, FOLLOW_SYNC_MAINTENANCE_STATE_PATH);
+        succeeded += 1;
+      } catch (error) {
+        failed += 1;
+        lastError = error;
+        logger.warn("Jobs", "無法持久化 follow-sync 維護狀態", error);
+      }
+    }
   } catch (error) {
+    failed += 1;
+    lastError = error;
     logger.warn("Jobs", "無法持久化 follow-sync 維護狀態", error);
   } finally {
-    maintenanceStatePersisting = false;
-    if (maintenanceStatePersistQueued) {
-      maintenanceStatePersistQueued = false;
-      await persistMaintenanceState();
-    }
+    disarmWatchdog();
+    recordJobRun("summary-refresh-persist", { succeeded, failed, error: lastError });
   }
 }
 
@@ -279,7 +419,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   }
 
   if (pendingSummaryRefreshViewerIds.size === 0) {
-    await persistMaintenanceState();
+    await persistMaintenanceStateBounded();
     return;
   }
 
@@ -295,6 +435,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   // 守衛內，一併涵蓋。每位 viewer 完成時 noteProgress 重新 arm。
   const counts: SummaryFlushCounts = { succeeded: 0, abandoned: 0, retried: 0 };
   let flushFinished = false;
+  let flushFailed = false;
   const armWatchdog = (): (() => void) =>
     armJobStuckWatchdog(
       "summary-refresh",
@@ -327,6 +468,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   } catch (error) {
     // flush 本體拋錯（如 importPLimit）也要 record，否則舊的
     // JOB_STUCK 殘留、或卡住被誤認已恢復。記錄後照舊往外拋。
+    flushFailed = true;
     recordJobRun("summary-refresh", {
       succeeded: counts.succeeded,
       failed: counts.abandoned + 1,
@@ -338,12 +480,13 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
     flushFinished = true;
     disarmWatchdog();
     isSummaryRefreshFlushing = false;
-  }
-
-  // 有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
-  // debounce 間隔同時當作重試退避。
-  if (pendingSummaryRefreshViewerIds.size > 0) {
-    scheduleSummaryFlushTimer();
+    // ZL：重排 timer 移進 finally，拋錯路徑也走得到（舊寫法在
+    // try/catch 之後，rethrow 時不可達，pending 卡到下個事件）。
+    // 有失敗放回（或刷新期間新加入）的 viewer 時重排；debounce
+    // 當重試退避，本體拋錯另加最小退避防 debounce=0 熱迴圈。
+    if (pendingSummaryRefreshViewerIds.size > 0) {
+      scheduleSummaryFlushTimer(flushFailed ? SUMMARY_REFRESH_ERROR_BACKOFF_MS : 0);
+    }
   }
 }
 
@@ -357,14 +500,18 @@ async function runSummaryRefreshFlush(
     warnUnregisteredOnce();
     return;
   }
+  // ZL：先 import 並建好 limiter 再取快照出隊。舊順序先 clear
+  // 移入 inFlight 才 import，拋錯時逐筆 finally 永不跑，inFlight
+  // 永不清除、pending 為空不排 timer，id 在程序內永久遺失。
+  // import 期間新加入的 id 也一起進這輪。
+  const { default: pLimit } = await importPLimit();
+  const limit = pLimit(Math.max(1, SUMMARY_REFRESH_CONCURRENCY));
+
   const viewerIds = Array.from(pendingSummaryRefreshViewerIds);
   pendingSummaryRefreshViewerIds.clear();
   for (const viewerId of viewerIds) {
     inFlightSummaryRefreshViewerIds.add(viewerId);
   }
-
-  const { default: pLimit } = await importPLimit();
-  const limit = pLimit(Math.max(1, SUMMARY_REFRESH_CONCURRENCY));
 
   for (let i = 0; i < viewerIds.length; i += SUMMARY_REFRESH_BATCH_SIZE) {
     const batch = viewerIds.slice(i, i + SUMMARY_REFRESH_BATCH_SIZE);
@@ -440,25 +587,34 @@ async function runSummaryRefreshFlush(
     );
   }
 
-  await persistMaintenanceState();
+  await persistMaintenanceStateBounded();
 }
 
-function scheduleSummaryFlushTimer(): void {
-  if (summaryRefreshTimer) {
-    return;
-  }
+function scheduleSummaryFlushTimer(minDelayMs: number = 0): void {
   // WI：handler 未註冊不排 timer（persist 的 Redis 合併也會走到這裡，
   // 不擋會每 debounce 空轉）；註冊時 register 會補排。
   if (!handlers) {
     warnUnregisteredOnce();
     return;
   }
-  summaryRefreshTimer = setTimeout(() => {
+  if (summaryRefreshTimer) {
+    // ZL：錯誤退避比既有 timer 晚時改排，否則 debounce=0 的
+    // 既有 timer 會繞過最小退避熱迴圈。
+    if (minDelayMs <= SUMMARY_REFRESH_DEBOUNCE_MS) {
+      return;
+    }
+    clearTimeout(summaryRefreshTimer);
     summaryRefreshTimer = null;
-    void flushPendingSummaryRefreshes().catch((err) =>
-      logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
-    );
-  }, SUMMARY_REFRESH_DEBOUNCE_MS);
+  }
+  summaryRefreshTimer = setTimeout(
+    () => {
+      summaryRefreshTimer = null;
+      void flushPendingSummaryRefreshes().catch((err) =>
+        logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
+      );
+    },
+    Math.max(SUMMARY_REFRESH_DEBOUNCE_MS, minDelayMs)
+  );
   summaryRefreshTimer.unref?.();
 }
 
@@ -512,7 +668,7 @@ async function flushLiveStatusRefresh(): Promise<void> {
     if (liveStatusRefreshPendingFlag) {
       scheduleLiveStatusRefresh();
     }
-    await persistMaintenanceState();
+    await persistMaintenanceStateBounded();
   }
 }
 
@@ -553,7 +709,8 @@ export function scheduleLiveStatusRefresh(): void {
  * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。
  */
 export async function flushPendingFollowSyncMaintenance(): Promise<void> {
-  await ensureMaintenanceStateLoaded();
+  // ZL：關機期限 10 秒，載入/persist 等待縮短（見常數註解）。
+  await ensureMaintenanceStateLoaded(MAINTENANCE_STATE_SHUTDOWN_LOAD_WAIT_MS);
 
   if (summaryRefreshTimer) {
     clearTimeout(summaryRefreshTimer);
@@ -566,7 +723,7 @@ export async function flushPendingFollowSyncMaintenance(): Promise<void> {
     liveStatusRefreshPendingFlag = true;
   }
 
-  await persistMaintenanceState();
+  await persistMaintenanceStateBounded(MAINTENANCE_STATE_SHUTDOWN_PERSIST_WAIT_MS);
 }
 
 // 測試用，驗證摘要刷新失敗重試與關機時進行中 id 的持久化。

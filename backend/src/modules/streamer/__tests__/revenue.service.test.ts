@@ -377,7 +377,7 @@ describe("RevenueService", () => {
     await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
     expect(refreshSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenNthCalledWith(1, "streamer-1", "2025-01-01");
+    expect(refreshSpy).toHaveBeenNthCalledWith(1, "streamer-1", "2025-01-01", expect.any(Function));
   });
 
   // 第 6 輪審查 DG：先查短範圍再查長範圍時，長範圍的 bootstrap 不能因為短範圍
@@ -408,7 +408,7 @@ describe("RevenueService", () => {
     refreshSpy.mockClear();
     await (service as any).ensureBitsDailyAggFresh("streamer-1", daysAgoKey(90));
 
-    expect(refreshSpy).toHaveBeenCalledWith("streamer-1", daysAgoKey(90));
+    expect(refreshSpy).toHaveBeenCalledWith("streamer-1", daysAgoKey(90), expect.any(Function));
   });
 
   // 第 6 輪審查 DF：cheer_daily_agg 只由重算寫入，聚合表最新一天早於 3 天前時
@@ -436,7 +436,7 @@ describe("RevenueService", () => {
 
       await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
-      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-03-01");
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-03-01", expect.any(Function));
     });
 
     it("never refreshes earlier than the requested start date", async () => {
@@ -447,7 +447,7 @@ describe("RevenueService", () => {
 
       await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
-      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-01-01");
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-01-01", expect.any(Function));
     });
 
     it("keeps the 3-day window when the agg table is up to date", async () => {
@@ -460,7 +460,7 @@ describe("RevenueService", () => {
 
       await (service as any).ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
-      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", recentKey());
+      expect(refreshSpy).toHaveBeenCalledWith("streamer-1", recentKey(), expect.any(Function));
     });
 
     it("getLatestBitsDailyAggDateKey returns null when no rows", async () => {
@@ -1159,6 +1159,50 @@ describe("RevenueService", () => {
 
     expect((service as any).bitsDailyAggRefreshLocks.get("lk")).toBeDefined();
     (service as any).bitsDailyAggRefreshLocks.delete("lk");
+  });
+
+  // ZL：holder 卡死時 lease 120 秒釋放鎖丟 QUERY_TIMEOUT，
+  // waiter 才進得來；isExpired 讓被放棄 operation 停止 retry。
+  it("withBitsDailyAggRefreshLock lease releases stuck holder and waiter proceeds (ZL)", async () => {
+    jest.useFakeTimers();
+    try {
+      let holderExpired: (() => boolean) | undefined;
+      const holder = (service as any).withBitsDailyAggRefreshLock(
+        "lk-lease",
+        (isExpired: () => boolean) => {
+          holderExpired = isExpired;
+          return new Promise<void>(() => {});
+        }
+      );
+      const holderAssertion = expect(holder).rejects.toThrow("QUERY_TIMEOUT");
+      const waiterOp = jest.fn().mockResolvedValue(undefined);
+      const waiter = (service as any).withBitsDailyAggRefreshLock("lk-lease", waiterOp);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(holderExpired?.()).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(120 * 1000 - 1);
+      expect(waiterOp).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await holderAssertion;
+      await waiter;
+      expect(holderExpired?.()).toBe(true);
+      expect(waiterOp).toHaveBeenCalledTimes(1);
+      expect((service as any).bitsDailyAggRefreshLocks.has("lk-lease")).toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(
+        "RevenueService",
+        expect.stringContaining("lease expired")
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("refreshBitsDailyAgg stops retrying after lease expiry (ZL)", async () => {
+    (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("db down"));
+    await expect(
+      (service as any).refreshBitsDailyAgg("streamer-1", "2025-01-01", () => true)
+    ).rejects.toThrow("db down");
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it("ensureBitsDailyAggFresh skips bootstrap refresh when bootstrap cache hits", async () => {

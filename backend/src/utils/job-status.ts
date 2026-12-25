@@ -62,6 +62,8 @@ export const JOB_STATUS_EXPECTED_NAMES = [
   "stream-status",
   // ZF：summary-refresh 自製佇列（非 cron），flush 卡住無其他可見性
   "summary-refresh",
+  // ZL：維護狀態持久化獨立記帳，persist 失敗/卡住不污染 flush 結果
+  "summary-refresh-persist",
   "sync-subscriptions",
   "sync-user-follows",
   "sync-videos",

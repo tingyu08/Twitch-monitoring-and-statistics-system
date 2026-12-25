@@ -71,6 +71,17 @@ const BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS = 24 * 60 * 60;
 const BITS_DAILY_AGG_RECENT_REFRESH_DAYS = 3;
 const BITS_DAILY_AGG_MAX_RETRIES = 3;
 const BITS_DAILY_AGG_RETRY_BASE_MS = 250;
+// ZL：agg 刷新鎖 holder lease。合法最壞約 retry 3×(maxWait 6 秒
+// +tx timeout 15 秒)+退避 ≈63 秒，加無逾時的 latest 查詢餘裕取
+// 120 秒。holder 卡死（prisma 查詢永不返回）時舊寫法鎖與
+// getOrSetWithTags pendingPromises 永不釋放、同 key 請求全接到
+// 卡死 factory 到重啟；lease 逾時丟 QUERY_TIMEOUT（晚加入者
+// 在自己 20 秒逾時前收到也要回 504/overview stale 回退），
+// 鎖與 pending 一起釋放，下個請求重來。被放棄 operation 以
+// isExpired 停止後續 retry，不與新一輪疊加；已在跑的語句
+// 不受 Prisma tx timeout 取消，仍可能佔連線（殘餘，見
+// pool-config statement_timeout 量測前不設的取捨）。
+const BITS_DAILY_AGG_LOCK_LEASE_MS = 120 * 1000;
 
 export class RevenueService {
   private bitsDailyAggRefreshLocks = new Map<string, Promise<void>>();
@@ -142,7 +153,8 @@ export class RevenueService {
 
   private async runBitsDailyAggWithRetry(
     operationName: string,
-    operation: () => Promise<void>
+    operation: () => Promise<void>,
+    isExpired?: () => boolean
   ): Promise<void> {
     // VW（QUA-7）：手刻重試迴圈收斂到 retryDatabaseOperation；
     // 語意不變：共 3 次嘗試、所有錯誤都重試、退避 250→500ms、逐次 warn。
@@ -152,7 +164,8 @@ export class RevenueService {
       backoffMultiplier: 2,
       jitterMs: 0,
       silent: true,
-      shouldRetry: () => true,
+      // ZL：lease 逾時後不再 retry 被放棄的 operation
+      shouldRetry: () => !(isExpired?.() ?? false),
       onRetry: (error, attempt, delayMs) =>
         logger.warn(
           "RevenueService",
@@ -164,7 +177,7 @@ export class RevenueService {
 
   private async withBitsDailyAggRefreshLock(
     lockKey: string,
-    operation: () => Promise<void>
+    operation: (isExpired: () => boolean) => Promise<void>
   ): Promise<void> {
     const previous = this.bitsDailyAggRefreshLocks.get(lockKey) || Promise.resolve();
 
@@ -177,9 +190,30 @@ export class RevenueService {
 
     await previous;
 
+    // ZL：holder lease（見 BITS_DAILY_AGG_LOCK_LEASE_MS）。
+    // waiter 不另設逾時：每代 holder 至多佔 lease，佇列逐代排空。
+    let expired = false;
+    let leaseTimer: NodeJS.Timeout | undefined;
     try {
-      await operation();
+      await Promise.race([
+        operation(() => expired),
+        new Promise<never>((_resolve, reject) => {
+          leaseTimer = setTimeout(() => {
+            expired = true;
+            logger.warn(
+              "RevenueService",
+              `bitsDailyAgg refresh lock lease expired (${BITS_DAILY_AGG_LOCK_LEASE_MS}ms), ` +
+                `releasing lock key=${hashLogId(lockKey)}`
+            );
+            reject(new TimeoutError(REVENUE_QUERY_TIMEOUT, BITS_DAILY_AGG_LOCK_LEASE_MS));
+          }, BITS_DAILY_AGG_LOCK_LEASE_MS);
+          leaseTimer.unref?.();
+        }),
+      ]);
     } finally {
+      if (leaseTimer) {
+        clearTimeout(leaseTimer);
+      }
       releaseCurrent();
       if (this.bitsDailyAggRefreshLocks.get(lockKey) === current) {
         this.bitsDailyAggRefreshLocks.delete(lockKey);
@@ -187,22 +221,28 @@ export class RevenueService {
     }
   }
 
-  private async refreshBitsDailyAgg(streamerId: string, startDateKey: string): Promise<void> {
+  private async refreshBitsDailyAgg(
+    streamerId: string,
+    startDateKey: string,
+    isExpired?: () => boolean
+  ): Promise<void> {
     // WHERE 用 DATE("cheeredDate") 會讓 (streamerId, cheeredDate) 索引
     // 只能用到 streamerId，每次重算都掃該實況主全部歷史 cheer。cheeredDate 寫入時即為
     // UTC 午夜，直接拿欄位跟 startDateKey::timestamp 比較就能走索引範圍掃描；
     // date 欄位是字串，輸出用 to_char 維持 YYYY-MM-DD 格式。
     // GROUP BY 用同一個 to_char 運算式：萬一有非午夜的舊資料也只會併成同一天，
     // 不會讓 ON CONFLICT 在同一句裡更新同一列兩次而整句失敗。
-    await this.runBitsDailyAggWithRetry("refreshBitsDailyAgg", async () => {
-      // 重算在 tx 內先鎖 streamer 資格，與刪帳 tx 互斥，
-      // 否則刪帳刪掉 agg 後重算以舊 snapshot 把收益彙總寫回匿名 streamer
-      await prisma.$transaction(
-        async (tx) => {
-          if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) {
-            return;
-          }
-          await tx.$executeRaw`
+    await this.runBitsDailyAggWithRetry(
+      "refreshBitsDailyAgg",
+      async () => {
+        // 重算在 tx 內先鎖 streamer 資格，與刪帳 tx 互斥，
+        // 否則刪帳刪掉 agg 後重算以舊 snapshot 把收益彙總寫回匿名 streamer
+        await prisma.$transaction(
+          async (tx) => {
+            if (!(await lockFollowOwnerEligible(tx, streamerId, "streamer"))) {
+              return;
+            }
+            await tx.$executeRaw`
         INSERT INTO cheer_daily_agg ("streamerId", date, "totalBits", "eventCount", "updatedAt")
         SELECT
           "streamerId",
@@ -219,10 +259,12 @@ export class RevenueService {
           "eventCount" = excluded."eventCount",
           "updatedAt" = CURRENT_TIMESTAMP
           `;
-        },
-        { maxWait: 6000, timeout: 15000 }
-      );
-    });
+          },
+          { maxWait: 6000, timeout: 15000 }
+        );
+      },
+      isExpired
+    );
   }
 
   // cheer_daily_agg 改為只由這裡從 cheer_events 重算（單一寫入者），
@@ -246,11 +288,11 @@ export class RevenueService {
       async () => {
         await this.withBitsDailyAggRefreshLock(
           `bootstrap:${streamerId}:${startDateKey}`,
-          async () => {
+          async (isExpired) => {
             // 不再以「範圍內有沒有任何一筆」判斷要不要 bootstrap。
             // 先看 7 天再看 90 天時，7 天的資料會讓 90 天誤判已有資料而永久少算。
             // 重算是覆寫冪等，且每個範圍受 24h 快取限制最多一次，直接重算即可。
-            await this.refreshBitsDailyAgg(streamerId, startDateKey);
+            await this.refreshBitsDailyAgg(streamerId, startDateKey, isExpired);
           }
         );
         return true;
@@ -270,7 +312,7 @@ export class RevenueService {
       async () => {
         await this.withBitsDailyAggRefreshLock(
           `recent:${streamerId}:${recentStartKey}`,
-          async () => {
+          async (isExpired) => {
             // 聚合表最新一天早於 3 天前時，從那天起重算，補上空窗。
             // 重算是覆寫（不是累加），範圍放寬只多掃描 cheer_events，不會重複計數。
             // 放在快取 resolver 內：命中快取時不多打這次查詢。
@@ -279,7 +321,10 @@ export class RevenueService {
               latestAggKey && latestAggKey < recentStartKey
                 ? this.maxDateKey(startDateKey, latestAggKey)
                 : recentStartKey;
-            await this.refreshBitsDailyAgg(streamerId, refreshFromKey);
+            // ZL：latest 查詢卡到 lease 逾時就不再啟動重算
+            if (!isExpired()) {
+              await this.refreshBitsDailyAgg(streamerId, refreshFromKey, isExpired);
+            }
           }
         );
         return true;
