@@ -93,10 +93,30 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
+  // 3 秒清訊息計時器（ABI）：保存以便新訊息/新匯出/卸載時取消，
+  // 否則舊 timer 會清掉後來的新訊息（如重試中的 processing）。
+  const clearMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelMessageClear = () => {
+    if (clearMessageTimerRef.current !== null) {
+      clearTimeout(clearMessageTimerRef.current);
+      clearMessageTimerRef.current = null;
+    }
+  };
+  const scheduleMessageClear = () => {
+    cancelMessageClear();
+    clearMessageTimerRef.current = setTimeout(() => {
+      clearMessageTimerRef.current = null;
+      setMessage(null);
+    }, 3000);
+  };
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      if (clearMessageTimerRef.current !== null) {
+        clearTimeout(clearMessageTimerRef.current);
+        clearMessageTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -107,6 +127,8 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     setExportStatus({ isExporting: true });
     try {
       const data = await exportJobMutation.mutateAsync();
+      // 建立中卸載：resolve 後不再 setState/送訊息（比照輪詢 aborted）。
+      if (unmountedRef.current) return;
 
       if (data.status === "completed") {
         setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
@@ -115,6 +137,9 @@ export function useExportJob(setMessage: SetSettingsMessage) {
         // 新建 job 是 processing，不能顯示完成；
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
+        // processing 訊息沒有自己的清除排程，先取消舊 timer 免得被清掉；
+        // 不在 handleExport 開頭取消，否則重試 POST 期間舊失敗訊息會一直留著。
+        cancelMessageClear();
         setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
         const outcome = await pollExportJob(data.jobId, () => unmountedRef.current);
         if (outcome === "aborted") return;
@@ -132,12 +157,13 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
     }
     if (unmountedRef.current) return;
-    setTimeout(() => setMessage(null), 3000);
+    scheduleMessageClear();
   };
 
   // 下載匯出檔案
   const handleDownload = async () => {
     if (!exportStatus.jobId) return;
+    cancelMessageClear();
     setMessage(null); // 清掉舊失敗訊息
     try {
       const res = await fetchWithRefresh(
@@ -160,8 +186,10 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch {
+      // 下載中卸載後失敗：不再送訊息、也不新設無人取消的 timer。
+      if (unmountedRef.current) return;
       setMessage({ type: "error", text: t("settings.dataManagement.exportFailed") });
-      setTimeout(() => setMessage(null), 3000);
+      scheduleMessageClear();
     }
   };
 
