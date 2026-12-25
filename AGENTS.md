@@ -32,7 +32,7 @@ Backend (backend/)
 
 Backend single test
 - Run a file: `cd backend && npm test -- src/modules/viewer/__tests__/viewer.routes.test.ts`
-- Run by name: `cd backend && npx jest -t "AuthController"`
+- Run by name: `cd backend && npm test -- -t "AuthController"` (use `npm test`, not bare `npx jest`: the script adds `--experimental-vm-modules`, without it dynamic-import mocks break)
 
 Frontend (frontend/)
 - Build: `cd frontend && npm run build`

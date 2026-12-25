@@ -300,6 +300,10 @@ describe("health.routes", () => {
     });
 
     // 第 6 輪審查 JO（JJ regression）：併發請求 single-flight
+    // ZA：原走 HTTP + 固定等 50ms 再 resolve，負載下請求未進 handler 時
+    // resolveQuery 還是空函式、查詢永不完成而逾時 503（全套整合驗證實測），
+    // 且晚到請求命中成功快取也會空過。改同步直呼 handler 三次（比照上方
+    // timer 測試取 stack handler），resolve 前先斷言只打一次 DB。
     it("concurrent health checks share one DB query (JJ)", async () => {
       let resolveQuery: (v: unknown) => void = () => undefined;
       (prisma.$queryRaw as jest.Mock).mockImplementation(
@@ -308,18 +312,30 @@ describe("health.routes", () => {
             resolveQuery = resolve;
           })
       );
+      const rootLayer = (
+        healthRoutes as unknown as {
+          stack: Array<{
+            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+          }>;
+        }
+      ).stack.find((layer) => layer.route?.path === "/");
+      const handler = rootLayer?.route?.stack?.[0]?.handle as
+        ((req: Request, res: Response) => Promise<void>) | undefined;
+      expect(handler).toBeDefined();
 
-      const pending = Promise.all([
-        request(app).get("/api/health/"),
-        request(app).get("/api/health/"),
-        request(app).get("/api/health/"),
-      ]);
-      await new Promise((r) => setTimeout(r, 50));
-      resolveQuery([{ "1": 1 }]);
-      const results = await pending;
-
+      const responses = [0, 1, 2].map(() => ({
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn().mockReturnThis(),
+      }));
+      const pending = responses.map((res) => handler?.({} as Request, res as unknown as Response));
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      for (const res of results) expect(res.status).toBe(200);
+      resolveQuery([{ "1": 1 }]);
+      await Promise.all(pending);
+
+      for (const res of responses) {
+        expect(res.status).not.toHaveBeenCalled();
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ cached: false }));
+      }
     });
   });
 

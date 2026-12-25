@@ -4,19 +4,27 @@
  * 分辨是否補完；現在 completed=0、其餘 outcome=1、缺旗標=2。
  */
 
-jest.mock("../../db/prisma", () => ({
-  prisma: { $disconnect: jest.fn().mockResolvedValue(undefined) },
-}));
-jest.mock("../../jobs/update-lifetime-stats.job", () => ({
-  runLifetimeStatsUpdate: jest.fn(),
-}));
+// ZA：main() 以動態 import 載入 prisma/job，jest 帶 --experimental-vm-modules
+// 時動態 import 走 ESM registry，只註冊 jest.mock 會掃到未轉譯的真檔 TS 而
+// 拋 Unexpected import statement in CJS module。比照 server.test.ts 雙重註冊、
+// 共用同一組 mock fn；不靜態 import 被 mock 模組，避免 factory 在 const
+// 初始化前執行。
+const runMock = jest.fn();
+const disconnectMock = jest.fn().mockResolvedValue(undefined);
+const mockPrismaModule = () => ({
+  prisma: { $disconnect: (...args: unknown[]) => disconnectMock(...args) },
+});
+const mockJobModule = () => ({
+  runLifetimeStatsUpdate: (...args: unknown[]) => runMock(...args),
+});
+jest.mock("../../db/prisma", () => mockPrismaModule());
+jest.mock("../../jobs/update-lifetime-stats.job", () => mockJobModule());
+if (typeof (jest as any).unstable_mockModule === "function") {
+  (jest as any).unstable_mockModule("../../db/prisma", mockPrismaModule);
+  (jest as any).unstable_mockModule("../../jobs/update-lifetime-stats.job", mockJobModule);
+}
 
-import { prisma } from "../../db/prisma";
-import { runLifetimeStatsUpdate } from "../../jobs/update-lifetime-stats.job";
 import { main } from "../recompute-lifetime-stats";
-
-const runMock = runLifetimeStatsUpdate as jest.Mock;
-const disconnectMock = prisma.$disconnect as jest.Mock;
 
 describe("recompute-lifetime-stats main (review-r6-YG)", () => {
   beforeEach(() => {

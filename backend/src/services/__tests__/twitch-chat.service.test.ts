@@ -1232,7 +1232,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     // WI（QUA-4）：refresh 缺失不再把初始化抓到的舊加密值寫回（可能蓋掉
     // 較新的 token），統一 undefined 不覆寫；expiresAt 仍寫 null
-    const written = (prisma.twitchToken.updateMany as jest.Mock).mock.calls.at(-1)[0].data;
+    const updateManyCalls = (prisma.twitchToken.updateMany as jest.Mock).mock.calls;
+    const written = updateManyCalls[updateManyCalls.length - 1][0].data;
     expect(written.refreshToken).toBeUndefined();
     expect(written.expiresAt).toBeNull();
     expect(written.status).toBe("active");

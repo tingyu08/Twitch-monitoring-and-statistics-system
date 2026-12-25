@@ -3,23 +3,7 @@
  * log 帶 viewerId / userId / twitchUserId 明文（GDPR：production log 刪帳清不到）。
  * CI 的 `npm run lint` 靠這條規則擋回歸；這裡確認 selector 真的會觸發、也不誤擋合法寫法。
  */
-import { spawnSync } from "child_process";
-import path from "path";
-
-const BACKEND_ROOT = path.resolve(__dirname, "../..");
-const ESLINT_BIN = path.join(BACKEND_ROOT, "node_modules", ".bin", "eslint");
-
-type LintMessage = { ruleId: string | null; message: string };
-
-function lintSource(source: string): LintMessage[] {
-  const result = spawnSync(
-    ESLINT_BIN,
-    ["--stdin", "--stdin-filename", "src/__dp_probe__.ts", "--format", "json"],
-    { cwd: BACKEND_ROOT, input: source, encoding: "utf8" }
-  );
-  const parsed = JSON.parse(result.stdout) as Array<{ messages: LintMessage[] }>;
-  return parsed[0].messages.filter((m) => m.ruleId === "no-restricted-syntax");
-}
+import { lintProbe } from "../../test-helpers/lint-probe";
 
 describe("log PII lint rule (DP)", () => {
   jest.setTimeout(30000);
@@ -46,7 +30,7 @@ describe("log PII lint rule (DP)", () => {
       userName: string, username: string, viewerIds: string[], i: number,
       row: Record<string, string>, event: { broadcasterDisplayName: string },
       userDisplayName: string;\n${call}\n`;
-    const messages = lintSource(source);
+    const messages = lintProbe("src/__dp_probe__.ts", source);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0].message).toContain("DP");
   });
@@ -67,6 +51,6 @@ describe("log PII lint rule (DP)", () => {
       batch: string[], index: number, row: Record<string, string>,
       event: { broadcasterId: string; broadcasterDisplayName: string };
       declare function hashLogId(id: string): string;\n${call}\n`;
-    expect(lintSource(source)).toHaveLength(0);
+    expect(lintProbe("src/__dp_probe__.ts", source)).toHaveLength(0);
   });
 });

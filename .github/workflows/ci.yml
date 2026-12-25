@@ -114,9 +114,9 @@ jobs:
       # 無 PostgreSQL/Redis 時照常 skip。
       # 第 6 輪審查 UJ：覆蓋率 ratchet 門檻（只升不降）。門檻寫在這裡而非
       # backend/jest.config.js，避免改 backend/ 觸發部署判定。
-      # 2026-12-25 XO 批次依 XL 合併後本機實測調升（基底 0174e9c0，
-      # pg/redis 測試本機 skip、CI 會跑，覆蓋率只會更高、此為下限）：
-      # statements 91.95 / branches 84.74 / functions 92.24 / lines 92.75；
+      # 2026-12-25 ZA 批次全套整合驗證本機實測調升（基底 f45172b5，
+      # pg/redis 測試本機 skip 72 支、CI 會跑，覆蓋率只會更高、此為下限）：
+      # statements 93.15 / branches 86.97 / functions 92.94 / lines 93.90；
       # 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3
       # （與 frontend/extension 同一公式，緩衝吸收正當重構的比例變動）。
       # deploy 依賴本 job，不因 CI 實測更高就收緊緩衝；下次取 CI 實測
@@ -129,7 +129,7 @@ jobs:
           TEST_REDIS_URL: redis://127.0.0.1:6379
         run: >-
           npm test -- --coverage
-          --coverageThreshold='{"global":{"statements":89,"branches":81,"functions":90,"lines":90}}'
+          --coverageThreshold='{"global":{"statements":91,"branches":83,"functions":90,"lines":91}}'
           --reporters=default --reporters=github-actions
           --reporters=../scripts/no-skipped-tests-reporter.cjs
 
