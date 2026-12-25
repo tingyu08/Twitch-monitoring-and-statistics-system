@@ -1,4 +1,13 @@
-FROM node:22
+# 第 6 輪審查 YX：多階段建置。舊單階段在 build 後 npm prune，prune 只在
+# 後續層加刪除標記，devDependencies 的層仍留在映像內（註解誤稱縮小映像）。
+# 改為 build stage 完成安裝/建置/prune，runtime stage 只複製 prune 後的
+# /src 內容，dev 層不進正式映像。runtime 檔案系統與舊映像 prune 後相同
+# （含 backend 原始碼與 prisma/migrations），不做 runtime 重裝 prod 相依，
+# 避免 hoisting/prisma generate 產物位置的差異無法本機驗證（無 Docker，
+# 以 CI docker-build 的 smoke 與離線 prisma 檢查為驗證點）。
+# 注意：VPS 自建映像，build stage 層會留在 BuildKit 快取，映像變小不代表
+# VPS 磁碟立刻釋放（deploy_entry 只做 docker image prune，不清 build cache）。
+FROM node:22 AS base
 LABEL "language"="nodejs"
 LABEL "framework"="express"
 
@@ -12,6 +21,8 @@ ENV TZ=UTC
 
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
+FROM base AS build
+
 # 第 6 輪審查 BB：正式映像必須依 root lockfile 安裝。backend 沒有自己的
 # package-lock.json，舊寫法只複製 backend/package*.json 後 npm install，
 # 會在每次 build 重新解析 semver 範圍，正式環境版本不可重現。
@@ -23,6 +34,7 @@ COPY frontend/package.json ./frontend/
 COPY extension/package.json ./extension/
 
 # 只安裝 backend workspace（含 root）；建置階段需要 devDependencies。
+# NODE_ENV=production 不可設在 base/build，否則 npm ci 會略過 dev 相依。
 RUN npm ci --workspace backend --include-workspace-root --loglevel=error
 
 # 複製 backend 原始碼
@@ -31,10 +43,24 @@ COPY backend ./backend
 # 建構 backend
 RUN cd backend && npm run build
 
-# 建構完成後移除 devDependencies，縮小正式映像。
+# 建構完成後移除 devDependencies，決定 runtime stage 要複製的相依樹。
 # prune 必須限定 backend workspace：在 root 直接 prune 會依完整 lockfile
 # 把 frontend 的 production dependencies（例如 next）也裝進正式映像。
 RUN npm prune --omit=dev --workspace backend --include-workspace-root --loglevel=error
+
+FROM base AS runtime
+
+# node_modules 獨立一層：lock 與 schema 不變時 BuildKit 可重用此層，
+# 後端原始碼變更只重寫 backend 層。schema-engine 由 @prisma/engines
+# postinstall 下載到 node_modules/@prisma/engines/ 內（failSilent，
+# 下載失敗 build 不會紅），隨此層進映像，不需複製 /root/.cache；
+# 引擎是否真的在映像內且離線可用，由 CI docker-build 的
+# prisma migrate diff --from-empty 步驟（--network none）驗證。
+COPY --from=build /src/node_modules ./node_modules
+COPY --from=build /src/package.json /src/package-lock.json ./
+COPY --from=build /src/frontend ./frontend
+COPY --from=build /src/extension ./extension
+COPY --from=build /src/backend ./backend
 
 # 第 6 輪審查 BF：deploy 健康檢查寫死 8080，程式預設 PORT=4000；
 # 映像內固定 8080，VPS compose 仍可覆蓋。

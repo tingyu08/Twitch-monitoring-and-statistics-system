@@ -328,6 +328,7 @@ jobs:
           # 比照 frontend next build，第二次沿用已完成的 layer，
           # 真的建置錯誤第二次仍會紅。
           docker build --pull -t twitch-ci . || docker build --pull -t twitch-ci .
+          docker image inspect -f 'image size: {{.Size}} bytes' twitch-ci
       # smoke 不重跑：假 env 只為通過 env.ts 驗證，--network none 連不到
       # 任何 DB；腳本由 stdin 餵入，不進映像。見 deploy/vps/image_smoke.cjs。
       - name: Image smoke test
@@ -340,6 +341,24 @@ jobs:
             -e APP_JWT_SECRET=ci-jwt-secret-at-least-32-characters \
             -e VIEWER_TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
             twitch-ci node - < deploy/vps/image_smoke.cjs
+      # 第 6 輪審查 YX：image_smoke 只載入 dist 模組，不驗 prisma CLI。
+      # migrate deploy 需要 schema-engine binary，它由 @prisma/engines
+      # postinstall 下載到 node_modules/@prisma/engines/（failSilent，
+      # 下載失敗 build 不會紅）；多階段建置若漏複製、或引擎根本沒下載，
+      # 要等 VPS 套 migration 才炸。這步與正式指令同形（-w /src/backend
+      # npx prisma），--network none + --from-empty 不連 DB，驗引擎在
+      # 映像內且離線可用、prisma.config.ts 可載入、schema 可解析。
+      # CHECKPOINT_DISABLE 只關遙測/更新檢查（斷網下避免無謂等待），
+      # 不掩蓋引擎或 config 問題。先擷取輸出再 grep：直接 pipe 給
+      # grep -q 會在無 pipefail 時吞掉 prisma 先印 SQL 後失敗的 exit code。
+      - name: Prisma CLI offline migrate diff
+        run: |
+          out=$(docker run --rm --network none -w /src/backend \
+            -e DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/ci \
+            -e CHECKPOINT_DISABLE=1 \
+            twitch-ci npx prisma migrate diff --from-empty \
+              --to-schema prisma/schema.prisma --script)
+          printf '%s\n' "$out" | grep -q 'CREATE TABLE'
 
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'

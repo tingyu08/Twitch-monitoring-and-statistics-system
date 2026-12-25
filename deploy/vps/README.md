@@ -137,7 +137,8 @@ volumes:
 3. 用現行映像試寫：
    `docker compose run --rm --no-deps -T -u 1000:1000 twitch-backend sh -c 'touch /data/.w && rm /data/.w'`
    （匯出目錄若有掛載也要試寫；另試以 node 身分跑 `npx prisma migrate status`。）
-4. 通過後才改 Dockerfile（prune 之後、CMD 之前）並推 main：
+4. 通過後才改 Dockerfile（YX 多階段建置後，放在 runtime stage 內、
+   COPY 之後、CMD 之前；放進 build stage 會靜默無效）並推 main：
 
    ```dockerfile
    RUN mkdir -p exports tmp /data && chown node:node exports tmp /data
