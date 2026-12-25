@@ -22,7 +22,7 @@ const defaultNativeImport = new Function(
 let nativeImport: NativeImport = defaultNativeImport;
 const moduleCache = new Map<string, Promise<unknown>>();
 
-type LimitRunner = <T>(task: () => Promise<T>) => Promise<T>;
+export type LimitRunner = <T>(task: () => Promise<T>) => Promise<T>;
 type PLimitModule = {
   default: (concurrency: number) => LimitRunner;
 };

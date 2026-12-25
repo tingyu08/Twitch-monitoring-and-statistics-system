@@ -4,7 +4,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
-import { importPLimit } from "../utils/esm-import";
+import { importPLimit, type LimitRunner } from "../utils/esm-import";
 import {
   getActiveDaysWindowStarts,
   lifetimeStatsAggregator,
@@ -288,6 +288,429 @@ export const updateLifetimeStatsJob = (): ScheduledTask => {
   });
 };
 
+// 第 6 輪審查 XK：runLifetimeStatsUpdate 拆分（eslint complexity/max-lines
+// 豁免移除）。跨階段可變狀態封裝為 state（每輪新建、建在 try 外供 catch
+// 讀計數）；limit 在 try 內 importPLimit 後以參數傳入，不可移出 try
+// （載入失敗時 isRunning 須能重置、failed 須 +1）。集合欄位 readonly，
+// 防 DO 的同參照清空被換參照回退。各階段 log/await 順序逐字搬移。
+interface LifetimeRunState {
+  readonly fullUpdate: boolean;
+  readonly startTime: number;
+  readonly shouldStop: () => boolean;
+  readonly affectedChannels: Set<string>;
+  readonly affectedViewers: Set<string>;
+  // fresh/backfill 處理到的頻道（stale 加入前快照）：排名失敗只有這些
+  // 頻道擋推進，stale-only 頻道擋了下輪也不會再被選中、沒有好處。
+  readonly changedChannels: Set<string>;
+  // 第 6 輪審查 WS：檢查點不推進的原因（僅增量模式使用）。fresh/backfill
+  // 收集或處理截斷、配對失敗、changed 頻道排名失敗/截斷都會擋推進；
+  // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗已排
+  // follow-sync 重試佇列）不擋。
+  readonly checkpointBlockReasons: string[];
+  checkpointState: CheckpointState | null;
+  // WV（ERR-2）：job-status 計數（單位=配對）。排名/摘要失敗、stale
+  // 未跑完、檢查點寫入失敗不混入 failed 單位，改以 incomplete 降 partial。
+  processed: number;
+  pairFailed: number;
+  timedOut: boolean;
+  rankingOrSummaryFailed: boolean;
+  staleIncomplete: boolean;
+  checkpointWriteFailed: boolean;
+  lastError: unknown;
+}
+
+// 第 6 輪審查 WS：回傳失敗數與是否截斷，供檢查點推進判定；
+// 全域 timedOut 維持既有 log 語意（stale/backfill 截斷也算部分完成）。
+async function processTargets(
+  state: LifetimeRunState,
+  limit: LimitRunner,
+  targetSet: Set<string>,
+  totalHint?: number,
+  stopCheck: () => boolean = state.shouldStop
+): Promise<{ failedCount: number; truncated: boolean }> {
+  const targetArray = Array.from(targetSet);
+  let failedCount = 0;
+  let truncated = false;
+  if (targetArray.length === 0) {
+    return { failedCount, truncated };
+  }
+
+  for (let i = 0; i < targetArray.length; i += BATCH_SIZE) {
+    if (stopCheck()) {
+      state.timedOut = true;
+      truncated = true;
+      logger.warn(
+        "CronJob",
+        `Lifetime Stats 更新達到執行時間上限，已處理 ${state.processed}/${totalHint ?? state.processed + (targetArray.length - i)}`
+      );
+      break;
+    }
+
+    const batch = targetArray.slice(i, i + BATCH_SIZE);
+
+    // 第 4 輪審查 AA：allSettled——一個配對失敗不要中止整個 job
+    // （目標含 stale 配對後變多，影響範圍更大），記錄失敗筆數即可。
+    const results = await Promise.allSettled(
+      batch.map((target) =>
+        limit(async () => {
+          const [viewerId, channelId] = target.split("|");
+          await lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
+            preventDecreases: !state.fullUpdate,
+          });
+          state.affectedChannels.add(channelId);
+          state.affectedViewers.add(viewerId);
+        })
+      )
+    );
+    const batchFailed = results.filter((r) => r.status === "rejected").length;
+    failedCount += batchFailed;
+    state.pairFailed += batchFailed;
+    const firstRejected = results.find((r) => r.status === "rejected");
+    if (firstRejected?.status === "rejected") {
+      state.lastError = firstRejected.reason;
+    }
+    if (batchFailed > 0) {
+      logger.warn(
+        "CronJob",
+        `Lifetime Stats 本批 ${batchFailed}/${batch.length} 組配對更新失敗，繼續處理其餘配對`
+      );
+    }
+
+    state.processed += batch.length;
+    if (state.processed % 100 === 0 || i + BATCH_SIZE >= targetArray.length) {
+      logger.info(
+        "CronJob",
+        `已處理 ${state.processed}${totalHint ? `/${totalHint}` : ""} 組配對...`
+      );
+    }
+
+    // P0 Fix: 批次間延遲，讓系統喘息
+    if (i + BATCH_SIZE < targetArray.length) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  return { failedCount, truncated };
+}
+
+async function runFullUpdate(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
+  const targets = new Set<string>();
+  const processedPairs = new Set<string>();
+  const flushTargets = async (): Promise<void> => {
+    if (targets.size === 0 || state.shouldStop()) {
+      return;
+    }
+    // 第 6 輪審查 DO：collector 持有的是同一個 targets 參照，換新 Set 會讓
+    // collector 之後繼續寫進已被取走的舊 Set，第一次 flush 之後的配對全被丟掉；
+    // 改為複製後清空同一個 Set。
+    const toProcess = new Set(targets);
+    targets.clear();
+    for (const t of toProcess) processedPairs.add(t);
+    await processTargets(state, limit, toProcess);
+  };
+
+  // 全量更新：分段收集與分段處理，避免 targets 無上限累積
+  await collectTargetsFromDailyStats(
+    targets,
+    undefined,
+    state.shouldStop,
+    () => flushTargets(),
+    processedPairs
+  );
+  await collectTargetsFromMessageAgg(
+    targets,
+    undefined,
+    state.shouldStop,
+    () => flushTargets(),
+    processedPairs
+  );
+  await flushTargets();
+}
+
+async function runFreshPhase(
+  state: LifetimeRunState,
+  limit: LimitRunner,
+  freshFrom: Date
+): Promise<Set<string>> {
+  const targets = new Set<string>();
+  await Promise.all([
+    collectTargetsFromDailyStats(targets, { updatedAt: { gte: freshFrom } }, state.shouldStop),
+    collectTargetsFromMessageAgg(targets, { updatedAt: { gte: freshFrom } }, state.shouldStop),
+  ]);
+  // 收集器被 shouldStop 截斷是靜默 break；收集後檢查時限是否已到
+  // （零配對但收集被截斷的情況只有這個檢查抓得到）。
+  if (state.shouldStop()) {
+    state.checkpointBlockReasons.push("fresh 收集逾時截斷");
+  }
+
+  logger.info("CronJob", `找到 ${targets.size} 組觀眾-頻道配對需要更新`);
+  const freshResult = await processTargets(state, limit, targets, targets.size);
+  if (freshResult.failedCount > 0) {
+    state.checkpointBlockReasons.push(`fresh 配對失敗 ${freshResult.failedCount} 組`);
+  }
+  if (freshResult.truncated) {
+    state.checkpointBlockReasons.push("fresh 處理逾時截斷");
+  }
+  return targets;
+}
+
+async function runBackfillPhase(
+  state: LifetimeRunState,
+  limit: LimitRunner,
+  checkpointState: CheckpointState,
+  targets: Set<string>,
+  freshFrom: Date
+): Promise<Set<string>> {
+  // backfill：[lookbackFrom, freshFrom) 區間，截止於總時限 40%。
+  // 正常日 lookbackFrom == freshFrom（檢查點約 24 小時前），不發查詢。
+  const backfillTargets = new Set<string>();
+  const { lookbackFrom } = checkpointState;
+  if (lookbackFrom && lookbackFrom.getTime() < freshFrom.getTime()) {
+    const backfillShouldStop = () =>
+      Date.now() - state.startTime > MAX_RUNTIME_MS * BACKFILL_BUDGET_RATIO;
+    const backfillWhere = { updatedAt: { gte: lookbackFrom, lt: freshFrom } };
+    await Promise.all([
+      collectTargetsFromDailyStats(backfillTargets, backfillWhere, backfillShouldStop),
+      collectTargetsFromMessageAgg(backfillTargets, backfillWhere, backfillShouldStop),
+    ]);
+    if (backfillShouldStop()) {
+      state.checkpointBlockReasons.push("backfill 收集逾時截斷");
+    }
+    for (const target of targets) {
+      backfillTargets.delete(target);
+    }
+    if (backfillTargets.size > 0) {
+      logger.info(
+        "CronJob",
+        `找到 ${backfillTargets.size} 組 backfill 配對需要補跑` +
+          `（${lookbackFrom.toISOString()} ~ ${freshFrom.toISOString()}）`
+      );
+      const backfillResult = await processTargets(
+        state,
+        limit,
+        backfillTargets,
+        backfillTargets.size,
+        backfillShouldStop
+      );
+      if (backfillResult.failedCount > 0) {
+        state.checkpointBlockReasons.push(`backfill 配對失敗 ${backfillResult.failedCount} 組`);
+      }
+      if (backfillResult.truncated) {
+        state.checkpointBlockReasons.push("backfill 處理逾時截斷");
+      }
+    }
+  }
+  return backfillTargets;
+}
+
+async function runStalePhase(
+  state: LifetimeRunState,
+  limit: LimitRunner,
+  targets: Set<string>,
+  backfillTargets: Set<string>
+): Promise<void> {
+  // 第 4 輪審查 AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
+  // 隨時間下降）在 changed 配對之後處理，但只用總時間上限的 60%：
+  // 排名與摘要刷新共用同一個 shouldStop，stale 把時間吃完會害
+  // changed 配對的排名/摘要也被截斷。stale 沒處理完的部分值仍
+  // 不一致，隔天還會被選中（updatedAt 舊的優先），不會遺失。
+  const staleShouldStop = () => Date.now() - state.startTime > MAX_RUNTIME_MS * STALE_BUDGET_RATIO;
+  const staleTargets = new Set<string>();
+  try {
+    if (staleShouldStop()) {
+      // WV（ERR-2）：已過 60% 預算直接不查 stale，不可算完整成功。
+      state.staleIncomplete = true;
+    }
+    if (await collectStaleTargets(staleTargets, staleShouldStop)) {
+      state.staleIncomplete = true;
+    }
+  } catch (error) {
+    state.staleIncomplete = true;
+    state.lastError = error;
+    // 第 6 輪審查 WS：stale 收集拋錯不可跳過後續排名/摘要/檢查點
+    // 寫入；stale 本就不擋推進，記 warn 後跳過本輪 stale 階段。
+    staleTargets.clear();
+    logger.warn("CronJob", "Lifetime Stats stale 配對收集失敗，跳過本輪 stale 階段", error);
+  }
+  for (const target of targets) {
+    staleTargets.delete(target);
+  }
+  for (const target of backfillTargets) {
+    staleTargets.delete(target);
+  }
+  if (staleTargets.size > 0) {
+    logger.info("CronJob", `找到 ${staleTargets.size} 組 stale 配對需要更新`);
+    const staleResult = await processTargets(
+      state,
+      limit,
+      staleTargets,
+      staleTargets.size,
+      staleShouldStop
+    );
+    if (staleResult.truncated) {
+      state.staleIncomplete = true;
+    }
+  }
+}
+
+async function runIncrementalUpdate(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
+  // 增量更新（第 6 輪審查 WS）：fresh 窗口照舊回看 26 小時，之後
+  // 再補跑檢查點涵蓋的 backfill 區間。分段而非單一加寬窗口：
+  // 配對依 id 順序處理，單一加寬窗口逾時後下輪從同一段開頭重做、
+  // 尾端更輪不到，且補跑吃滿時限會害當天 fresh 配對也沒排名。
+  const freshFrom = new Date(state.startTime - FRESH_WINDOW_MS);
+  const checkpointState = await readCheckpoint(state.startTime, freshFrom);
+  state.checkpointState = checkpointState;
+  if (checkpointState.readFailed) {
+    state.checkpointBlockReasons.push("檢查點讀取失敗");
+  }
+
+  const targets = await runFreshPhase(state, limit, freshFrom);
+  const backfillTargets = await runBackfillPhase(state, limit, checkpointState, targets, freshFrom);
+  // stale 加入前快照 changed 頻道，供排名擋推進判定。
+  for (const channelId of state.affectedChannels) {
+    state.changedChannels.add(channelId);
+  }
+  await runStalePhase(state, limit, targets, backfillTargets);
+}
+
+async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
+  // 批次更新受影響頻道的 Ranking
+  // P0 Fix: 使用 p-limit 限制並行度
+  logger.info("CronJob", `正在更新 ${state.affectedChannels.size} 個頻道的排名...`);
+  const channelArray = Array.from(state.affectedChannels);
+
+  for (let i = 0; i < channelArray.length; i += BATCH_SIZE) {
+    if (state.shouldStop()) {
+      state.timedOut = true;
+      logger.warn("CronJob", `Ranking 更新達到執行時間上限，已處理 ${i}/${channelArray.length}`);
+      // 第 6 輪審查 WS：截斷時只剩 stale-only 頻道未處理不擋推進。
+      if (channelArray.slice(i).some((channelId) => state.changedChannels.has(channelId))) {
+        state.checkpointBlockReasons.push("changed 頻道排名逾時截斷");
+      }
+      break;
+    }
+
+    const batch = channelArray.slice(i, i + BATCH_SIZE);
+    // 第 6 輪審查 CK：allSettled——單一頻道排名失敗不可跳過後續排名與摘要刷新
+    const rankingResults = await Promise.allSettled(
+      batch.map((channelId) =>
+        limit(() => lifetimeStatsAggregator.updatePercentileRankings(channelId))
+      )
+    );
+    const rankingFailed = rankingResults.filter((r) => r.status === "rejected").length;
+    // 第 6 輪審查 WS：只有 fresh/backfill 頻道的排名失敗擋推進。
+    const changedRankingFailed = rankingResults.filter(
+      (r, idx) => r.status === "rejected" && state.changedChannels.has(batch[idx])
+    ).length;
+    if (changedRankingFailed > 0) {
+      state.checkpointBlockReasons.push(`changed 頻道排名失敗 ${changedRankingFailed} 個`);
+    }
+    if (rankingFailed > 0) {
+      state.rankingOrSummaryFailed = true;
+      const firstRejected = rankingResults.find((r) => r.status === "rejected");
+      if (firstRejected?.status === "rejected") {
+        state.lastError = firstRejected.reason;
+      }
+      logger.warn(
+        "CronJob",
+        `Ranking 本批 ${rankingFailed}/${batch.length} 個頻道更新失敗，繼續處理其餘頻道`
+      );
+    }
+
+    // P0 Fix: 批次間延遲
+    if (i + BATCH_SIZE < channelArray.length) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
+async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
+  // 刷新受影響觀眾的摘要表（viewer_channel_summary）
+  const viewerArray = Array.from(state.affectedViewers);
+  logger.info("CronJob", `正在刷新 ${viewerArray.length} 位觀眾的頻道摘要...`);
+
+  for (let i = 0; i < viewerArray.length; i += BATCH_SIZE) {
+    if (state.shouldStop()) {
+      state.timedOut = true;
+      logger.warn("CronJob", `摘要刷新達到執行時間上限，已處理 ${i}/${viewerArray.length}`);
+      break;
+    }
+
+    const batch = viewerArray.slice(i, i + BATCH_SIZE);
+    // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試
+    const summaryResults = await Promise.allSettled(
+      batch.map((viewerId) => limit(() => refreshViewerChannelSummaryForViewer(viewerId)))
+    );
+    let summaryFailed = 0;
+    summaryResults.forEach((r, idx) => {
+      if (r.status === "rejected") {
+        summaryFailed += 1;
+        queueViewerSummaryRefresh(batch[idx]);
+      }
+    });
+    if (summaryFailed > 0) {
+      state.rankingOrSummaryFailed = true;
+      const firstRejected = summaryResults.find((r) => r.status === "rejected");
+      if (firstRejected?.status === "rejected") {
+        state.lastError = firstRejected.reason;
+      }
+      logger.warn(
+        "CronJob",
+        `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
+      );
+    }
+
+    if (i + BATCH_SIZE < viewerArray.length) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
+async function advanceCheckpoint(state: LifetimeRunState): Promise<void> {
+  // 第 6 輪審查 WS：檢查點只在增量輪次完整成功時推進，值為本輪開始
+  // 時刻（執行期間被更新的列 updatedAt 較晚，下輪窗口必涵蓋；用結束
+  // 時刻會跳過收集後、結束前更新的列）。無條件 upsert 不做單調防護：
+  // 未來/損壞值必須被覆寫自癒，寫回較舊值也只是讓下輪窗口變寬。
+  // fullUpdate 不讀不寫檢查點：全量本就涵蓋一切，手動 full 修完缺口
+  // 後下輪增量回看重處理一次無害。
+  const { checkpointState } = state;
+  if (!state.fullUpdate && checkpointState) {
+    if (state.checkpointBlockReasons.length === 0) {
+      try {
+        const value = new Date(state.startTime).toISOString();
+        await prisma.systemSetting.upsert({
+          where: { key: LIFETIME_STATS_CHECKPOINT_KEY },
+          create: { key: LIFETIME_STATS_CHECKPOINT_KEY, value },
+          update: { value },
+        });
+        logger.info("CronJob", `Lifetime Stats 檢查點已推進至 ${value}`);
+      } catch (error) {
+        state.checkpointWriteFailed = true;
+        state.lastError = error;
+        // 寫入失敗不中斷 job：下輪回看窗口較寬，自動重覆蓋。
+        logger.error("CronJob", "Lifetime Stats 檢查點寫入失敗，下輪將回看補跑:", error);
+      }
+    } else {
+      logger.warn(
+        "CronJob",
+        `Lifetime Stats 檢查點不推進（${state.checkpointBlockReasons.join("、")}），` +
+          `現有檢查點 ${checkpointState.checkpoint?.toISOString() ?? "無"}，` +
+          `下輪回看起點約 ${checkpointState.lookbackFrom?.toISOString() ?? "未知（讀取失敗）"}`
+      );
+    }
+  }
+}
+
+function isRunIncomplete(state: LifetimeRunState): boolean {
+  return (
+    state.timedOut ||
+    state.checkpointBlockReasons.length > 0 ||
+    state.rankingOrSummaryFailed ||
+    state.staleIncomplete ||
+    state.checkpointWriteFailed
+  );
+}
+
 export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
   if (lifetimeStatsState.isRunning) {
     logger.warn("CronJob", "Lifetime Stats 更新正在執行中，跳過...");
@@ -297,382 +720,48 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
   lifetimeStatsState.isRunning = true;
   logger.info("CronJob", `開始執行 Lifetime Stats 更新 (完整更新: ${fullUpdate})...`);
   const startTime = Date.now();
-  const shouldStop = () => Date.now() - startTime > MAX_RUNTIME_MS;
-  let timedOut = false;
-  // 第 6 輪審查 WS：檢查點不推進的原因（僅增量模式使用）。fresh/backfill
-  // 收集或處理截斷、配對失敗、changed 頻道排名失敗/截斷都會擋推進；
-  // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗已排
-  // follow-sync 重試佇列）不擋。
-  const checkpointBlockReasons: string[] = [];
-  // fresh/backfill 處理到的頻道（stale 加入前快照）：排名失敗只有這些
-  // 頻道擋推進，stale-only 頻道擋了下輪也不會再被選中、沒有好處。
-  const changedChannels = new Set<string>();
-  let checkpointState: CheckpointState | null = null;
-  // WV（ERR-2）：job-status 計數（單位=配對）。排名/摘要失敗、stale
-  // 未跑完、檢查點寫入失敗不混入 failed 單位，改以 incomplete 降 partial。
-  let processed = 0;
-  let pairFailed = 0;
-  let rankingOrSummaryFailed = false;
-  let staleIncomplete = false;
-  let checkpointWriteFailed = false;
-  let lastError: unknown;
+  const state: LifetimeRunState = {
+    fullUpdate,
+    startTime,
+    shouldStop: () => Date.now() - startTime > MAX_RUNTIME_MS,
+    affectedChannels: new Set<string>(),
+    affectedViewers: new Set<string>(),
+    changedChannels: new Set<string>(),
+    checkpointBlockReasons: [],
+    checkpointState: null,
+    processed: 0,
+    pairFailed: 0,
+    timedOut: false,
+    rankingOrSummaryFailed: false,
+    staleIncomplete: false,
+    checkpointWriteFailed: false,
+    lastError: undefined,
+  };
 
   try {
-    const targets = new Set<string>();
-    const affectedChannels = new Set<string>();
-    const affectedViewers = new Set<string>();
-
     // 批次並行處理 Stats（修復 N+1 問題）
     // P0 Fix: 使用 p-limit 限制並行度
     const { default: pLimit } = await importPLimit();
     const limit = pLimit(CONCURRENCY_LIMIT);
 
-    // 第 6 輪審查 WS：回傳失敗數與是否截斷，供檢查點推進判定；
-    // 全域 timedOut 維持既有 log 語意（stale/backfill 截斷也算部分完成）。
-    const processTargets = async (
-      targetSet: Set<string>,
-      totalHint?: number,
-      stopCheck: () => boolean = shouldStop
-    ): Promise<{ failedCount: number; truncated: boolean }> => {
-      const targetArray = Array.from(targetSet);
-      let failedCount = 0;
-      let truncated = false;
-      if (targetArray.length === 0) {
-        return { failedCount, truncated };
-      }
-
-      for (let i = 0; i < targetArray.length; i += BATCH_SIZE) {
-        if (stopCheck()) {
-          timedOut = true;
-          truncated = true;
-          logger.warn(
-            "CronJob",
-            `Lifetime Stats 更新達到執行時間上限，已處理 ${processed}/${totalHint ?? processed + (targetArray.length - i)}`
-          );
-          break;
-        }
-
-        const batch = targetArray.slice(i, i + BATCH_SIZE);
-
-        // 第 4 輪審查 AA：allSettled——一個配對失敗不要中止整個 job
-        // （目標含 stale 配對後變多，影響範圍更大），記錄失敗筆數即可。
-        const results = await Promise.allSettled(
-          batch.map((target) =>
-            limit(async () => {
-              const [viewerId, channelId] = target.split("|");
-              await lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
-                preventDecreases: !fullUpdate,
-              });
-              affectedChannels.add(channelId);
-              affectedViewers.add(viewerId);
-            })
-          )
-        );
-        const batchFailed = results.filter((r) => r.status === "rejected").length;
-        failedCount += batchFailed;
-        pairFailed += batchFailed;
-        const firstRejected = results.find((r) => r.status === "rejected");
-        if (firstRejected?.status === "rejected") {
-          lastError = firstRejected.reason;
-        }
-        if (batchFailed > 0) {
-          logger.warn(
-            "CronJob",
-            `Lifetime Stats 本批 ${batchFailed}/${batch.length} 組配對更新失敗，繼續處理其餘配對`
-          );
-        }
-
-        processed += batch.length;
-        if (processed % 100 === 0 || i + BATCH_SIZE >= targetArray.length) {
-          logger.info(
-            "CronJob",
-            `已處理 ${processed}${totalHint ? `/${totalHint}` : ""} 組配對...`
-          );
-        }
-
-        // P0 Fix: 批次間延遲，讓系統喘息
-        if (i + BATCH_SIZE < targetArray.length) {
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
-      }
-      return { failedCount, truncated };
-    };
-
-    const processedPairs = new Set<string>();
-    const flushTargets = async (totalHint?: number): Promise<void> => {
-      if (targets.size === 0 || shouldStop()) {
-        return;
-      }
-      // 第 6 輪審查 DO：collector 持有的是同一個 targets 參照，換新 Set 會讓
-      // collector 之後繼續寫進已被取走的舊 Set，第一次 flush 之後的配對全被丟掉；
-      // 改為複製後清空同一個 Set。
-      const toProcess = new Set(targets);
-      targets.clear();
-      for (const t of toProcess) processedPairs.add(t);
-      await processTargets(toProcess, totalHint);
-    };
-
     if (fullUpdate) {
-      // 全量更新：分段收集與分段處理，避免 targets 無上限累積
-      await collectTargetsFromDailyStats(
-        targets,
-        undefined,
-        shouldStop,
-        () => flushTargets(),
-        processedPairs
-      );
-      await collectTargetsFromMessageAgg(
-        targets,
-        undefined,
-        shouldStop,
-        () => flushTargets(),
-        processedPairs
-      );
-      await flushTargets();
+      await runFullUpdate(state, limit);
     } else {
-      // 增量更新（第 6 輪審查 WS）：fresh 窗口照舊回看 26 小時，之後
-      // 再補跑檢查點涵蓋的 backfill 區間。分段而非單一加寬窗口：
-      // 配對依 id 順序處理，單一加寬窗口逾時後下輪從同一段開頭重做、
-      // 尾端更輪不到，且補跑吃滿時限會害當天 fresh 配對也沒排名。
-      const freshFrom = new Date(startTime - FRESH_WINDOW_MS);
-      checkpointState = await readCheckpoint(startTime, freshFrom);
-      if (checkpointState.readFailed) {
-        checkpointBlockReasons.push("檢查點讀取失敗");
-      }
-
-      await Promise.all([
-        collectTargetsFromDailyStats(targets, { updatedAt: { gte: freshFrom } }, shouldStop),
-        collectTargetsFromMessageAgg(targets, { updatedAt: { gte: freshFrom } }, shouldStop),
-      ]);
-      // 收集器被 shouldStop 截斷是靜默 break；收集後檢查時限是否已到
-      // （零配對但收集被截斷的情況只有這個檢查抓得到）。
-      if (shouldStop()) {
-        checkpointBlockReasons.push("fresh 收集逾時截斷");
-      }
-
-      logger.info("CronJob", `找到 ${targets.size} 組觀眾-頻道配對需要更新`);
-      const freshResult = await processTargets(targets, targets.size);
-      if (freshResult.failedCount > 0) {
-        checkpointBlockReasons.push(`fresh 配對失敗 ${freshResult.failedCount} 組`);
-      }
-      if (freshResult.truncated) {
-        checkpointBlockReasons.push("fresh 處理逾時截斷");
-      }
-
-      // backfill：[lookbackFrom, freshFrom) 區間，截止於總時限 40%。
-      // 正常日 lookbackFrom == freshFrom（檢查點約 24 小時前），不發查詢。
-      const backfillTargets = new Set<string>();
-      const { lookbackFrom } = checkpointState;
-      if (lookbackFrom && lookbackFrom.getTime() < freshFrom.getTime()) {
-        const backfillShouldStop = () =>
-          Date.now() - startTime > MAX_RUNTIME_MS * BACKFILL_BUDGET_RATIO;
-        const backfillWhere = { updatedAt: { gte: lookbackFrom, lt: freshFrom } };
-        await Promise.all([
-          collectTargetsFromDailyStats(backfillTargets, backfillWhere, backfillShouldStop),
-          collectTargetsFromMessageAgg(backfillTargets, backfillWhere, backfillShouldStop),
-        ]);
-        if (backfillShouldStop()) {
-          checkpointBlockReasons.push("backfill 收集逾時截斷");
-        }
-        for (const target of targets) {
-          backfillTargets.delete(target);
-        }
-        if (backfillTargets.size > 0) {
-          logger.info(
-            "CronJob",
-            `找到 ${backfillTargets.size} 組 backfill 配對需要補跑` +
-              `（${lookbackFrom.toISOString()} ~ ${freshFrom.toISOString()}）`
-          );
-          const backfillResult = await processTargets(
-            backfillTargets,
-            backfillTargets.size,
-            backfillShouldStop
-          );
-          if (backfillResult.failedCount > 0) {
-            checkpointBlockReasons.push(`backfill 配對失敗 ${backfillResult.failedCount} 組`);
-          }
-          if (backfillResult.truncated) {
-            checkpointBlockReasons.push("backfill 處理逾時截斷");
-          }
-        }
-      }
-      // stale 加入前快照 changed 頻道，供排名擋推進判定。
-      for (const channelId of affectedChannels) {
-        changedChannels.add(channelId);
-      }
-
-      // 第 4 輪審查 AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
-      // 隨時間下降）在 changed 配對之後處理，但只用總時間上限的 60%：
-      // 排名與摘要刷新共用同一個 shouldStop，stale 把時間吃完會害
-      // changed 配對的排名/摘要也被截斷。stale 沒處理完的部分值仍
-      // 不一致，隔天還會被選中（updatedAt 舊的優先），不會遺失。
-      const staleShouldStop = () => Date.now() - startTime > MAX_RUNTIME_MS * STALE_BUDGET_RATIO;
-      const staleTargets = new Set<string>();
-      try {
-        if (staleShouldStop()) {
-          // WV（ERR-2）：已過 60% 預算直接不查 stale，不可算完整成功。
-          staleIncomplete = true;
-        }
-        if (await collectStaleTargets(staleTargets, staleShouldStop)) {
-          staleIncomplete = true;
-        }
-      } catch (error) {
-        staleIncomplete = true;
-        lastError = error;
-        // 第 6 輪審查 WS：stale 收集拋錯不可跳過後續排名/摘要/檢查點
-        // 寫入；stale 本就不擋推進，記 warn 後跳過本輪 stale 階段。
-        staleTargets.clear();
-        logger.warn("CronJob", "Lifetime Stats stale 配對收集失敗，跳過本輪 stale 階段", error);
-      }
-      for (const target of targets) {
-        staleTargets.delete(target);
-      }
-      for (const target of backfillTargets) {
-        staleTargets.delete(target);
-      }
-      if (staleTargets.size > 0) {
-        logger.info("CronJob", `找到 ${staleTargets.size} 組 stale 配對需要更新`);
-        const staleResult = await processTargets(staleTargets, staleTargets.size, staleShouldStop);
-        if (staleResult.truncated) {
-          staleIncomplete = true;
-        }
-      }
+      await runIncrementalUpdate(state, limit);
     }
 
-    // 批次更新受影響頻道的 Ranking
-    // P0 Fix: 使用 p-limit 限制並行度
-    logger.info("CronJob", `正在更新 ${affectedChannels.size} 個頻道的排名...`);
-    const channelArray = Array.from(affectedChannels);
-
-    for (let i = 0; i < channelArray.length; i += BATCH_SIZE) {
-      if (shouldStop()) {
-        timedOut = true;
-        logger.warn("CronJob", `Ranking 更新達到執行時間上限，已處理 ${i}/${channelArray.length}`);
-        // 第 6 輪審查 WS：截斷時只剩 stale-only 頻道未處理不擋推進。
-        if (channelArray.slice(i).some((channelId) => changedChannels.has(channelId))) {
-          checkpointBlockReasons.push("changed 頻道排名逾時截斷");
-        }
-        break;
-      }
-
-      const batch = channelArray.slice(i, i + BATCH_SIZE);
-      // 第 6 輪審查 CK：allSettled——單一頻道排名失敗不可跳過後續排名與摘要刷新
-      const rankingResults = await Promise.allSettled(
-        batch.map((channelId) =>
-          limit(() => lifetimeStatsAggregator.updatePercentileRankings(channelId))
-        )
-      );
-      const rankingFailed = rankingResults.filter((r) => r.status === "rejected").length;
-      // 第 6 輪審查 WS：只有 fresh/backfill 頻道的排名失敗擋推進。
-      const changedRankingFailed = rankingResults.filter(
-        (r, idx) => r.status === "rejected" && changedChannels.has(batch[idx])
-      ).length;
-      if (changedRankingFailed > 0) {
-        checkpointBlockReasons.push(`changed 頻道排名失敗 ${changedRankingFailed} 個`);
-      }
-      if (rankingFailed > 0) {
-        rankingOrSummaryFailed = true;
-        const firstRejected = rankingResults.find((r) => r.status === "rejected");
-        if (firstRejected?.status === "rejected") {
-          lastError = firstRejected.reason;
-        }
-        logger.warn(
-          "CronJob",
-          `Ranking 本批 ${rankingFailed}/${batch.length} 個頻道更新失敗，繼續處理其餘頻道`
-        );
-      }
-
-      // P0 Fix: 批次間延遲
-      if (i + BATCH_SIZE < channelArray.length) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-    }
-
-    // 刷新受影響觀眾的摘要表（viewer_channel_summary）
-    const viewerArray = Array.from(affectedViewers);
-    logger.info("CronJob", `正在刷新 ${viewerArray.length} 位觀眾的頻道摘要...`);
-
-    for (let i = 0; i < viewerArray.length; i += BATCH_SIZE) {
-      if (shouldStop()) {
-        timedOut = true;
-        logger.warn("CronJob", `摘要刷新達到執行時間上限，已處理 ${i}/${viewerArray.length}`);
-        break;
-      }
-
-      const batch = viewerArray.slice(i, i + BATCH_SIZE);
-      // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試
-      const summaryResults = await Promise.allSettled(
-        batch.map((viewerId) => limit(() => refreshViewerChannelSummaryForViewer(viewerId)))
-      );
-      let summaryFailed = 0;
-      summaryResults.forEach((r, idx) => {
-        if (r.status === "rejected") {
-          summaryFailed += 1;
-          queueViewerSummaryRefresh(batch[idx]);
-        }
-      });
-      if (summaryFailed > 0) {
-        rankingOrSummaryFailed = true;
-        const firstRejected = summaryResults.find((r) => r.status === "rejected");
-        if (firstRejected?.status === "rejected") {
-          lastError = firstRejected.reason;
-        }
-        logger.warn(
-          "CronJob",
-          `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
-        );
-      }
-
-      if (i + BATCH_SIZE < viewerArray.length) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-    }
-
-    // 第 6 輪審查 WS：檢查點只在增量輪次完整成功時推進，值為本輪開始
-    // 時刻（執行期間被更新的列 updatedAt 較晚，下輪窗口必涵蓋；用結束
-    // 時刻會跳過收集後、結束前更新的列）。無條件 upsert 不做單調防護：
-    // 未來/損壞值必須被覆寫自癒，寫回較舊值也只是讓下輪窗口變寬。
-    // fullUpdate 不讀不寫檢查點：全量本就涵蓋一切，手動 full 修完缺口
-    // 後下輪增量回看重處理一次無害。
-    if (!fullUpdate && checkpointState) {
-      if (checkpointBlockReasons.length === 0) {
-        try {
-          const value = new Date(startTime).toISOString();
-          await prisma.systemSetting.upsert({
-            where: { key: LIFETIME_STATS_CHECKPOINT_KEY },
-            create: { key: LIFETIME_STATS_CHECKPOINT_KEY, value },
-            update: { value },
-          });
-          logger.info("CronJob", `Lifetime Stats 檢查點已推進至 ${value}`);
-        } catch (error) {
-          checkpointWriteFailed = true;
-          lastError = error;
-          // 寫入失敗不中斷 job：下輪回看窗口較寬，自動重覆蓋。
-          logger.error("CronJob", "Lifetime Stats 檢查點寫入失敗，下輪將回看補跑:", error);
-        }
-      } else {
-        logger.warn(
-          "CronJob",
-          `Lifetime Stats 檢查點不推進（${checkpointBlockReasons.join("、")}），` +
-            `現有檢查點 ${checkpointState.checkpoint?.toISOString() ?? "無"}，` +
-            `下輪回看起點約 ${checkpointState.lookbackFrom?.toISOString() ?? "未知（讀取失敗）"}`
-        );
-      }
-    }
+    await updateRankings(state, limit);
+    await refreshSummaries(state, limit);
+    await advanceCheckpoint(state);
 
     if (!fullUpdate) {
-      const incomplete =
-        timedOut ||
-        checkpointBlockReasons.length > 0 ||
-        rankingOrSummaryFailed ||
-        staleIncomplete ||
-        checkpointWriteFailed;
+      const incomplete = isRunIncomplete(state);
       recordJobRun(JOB_STATUS_NAME, {
-        succeeded: Math.max(0, processed - pairFailed),
-        failed: pairFailed,
+        succeeded: Math.max(0, state.processed - state.pairFailed),
+        failed: state.pairFailed,
         incomplete,
         error:
-          lastError ??
+          state.lastError ??
           (incomplete
             ? Object.assign(new Error("lifetime stats incomplete"), {
                 code: "LIFETIME_INCOMPLETE",
@@ -682,7 +771,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     }
 
     const duration = Date.now() - startTime;
-    if (timedOut) {
+    if (state.timedOut) {
       logger.warn("CronJob", `Lifetime Stats 部分完成（超時中止），耗時 ${duration}ms`);
     } else {
       logger.info("CronJob", `Lifetime Stats 更新完成，耗時 ${duration}ms`);
@@ -691,14 +780,9 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     logger.error("CronJob", "Lifetime Stats 更新失敗:", error);
     if (!fullUpdate) {
       recordJobRun(JOB_STATUS_NAME, {
-        succeeded: Math.max(0, processed - pairFailed),
-        failed: pairFailed + 1,
-        incomplete:
-          timedOut ||
-          checkpointBlockReasons.length > 0 ||
-          rankingOrSummaryFailed ||
-          staleIncomplete ||
-          checkpointWriteFailed,
+        succeeded: Math.max(0, state.processed - state.pairFailed),
+        failed: state.pairFailed + 1,
+        incomplete: isRunIncomplete(state),
         error,
       });
     }

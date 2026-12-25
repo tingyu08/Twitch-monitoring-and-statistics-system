@@ -994,6 +994,56 @@ describe("update-lifetime-stats.job", () => {
       );
     });
 
+    // XK 拆分護欄：changedChannels 快照必須在 backfill 之後、stale 之前，
+    // backfill-only 頻道的排名失敗同樣擋推進（快照提早到 backfill 前會漏）。
+    it("backfill-only channel ranking failure blocks advancement (XK guard)", async () => {
+      setCheckpoint(new Date(START.getTime() - 48 * HOUR).toISOString());
+      dailyFindMany()
+        .mockResolvedValueOnce([]) // fresh
+        .mockResolvedValueOnce([{ id: "2", viewerId: "v-old", channelId: "ch-old" }]); // backfill
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockRejectedValueOnce(
+        new Error("ranking boom")
+      );
+
+      await run(false);
+
+      expect(upsert()).not.toHaveBeenCalled();
+    });
+
+    // XK 拆分護欄：stale 配對失敗計入 job-status failed，但不擋檢查點推進。
+    it("stale pair failure counts as failed but does not block advancement (XK guard)", async () => {
+      setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
+      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+        { viewerId: "v-stale", channelId: "ch-stale" },
+      ]);
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+        new Error("aggregate boom")
+      );
+
+      await run(false);
+
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(1);
+      // 唯一配對失敗、succeeded=0，outcome 為 failure（非 partial）
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("failure");
+    });
+
+    // XK 拆分護欄：fullUpdate 成功與拋錯都不記 job-status（WV）。
+    it("full update records no job-status on success or error (XK guard)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
+
+      await run(true);
+
+      expect(jobEntry("update-lifetime-stats")?.lastRunAt).toBeNull();
+
+      dailyFindMany().mockRejectedValueOnce(new Error("DB down"));
+
+      await run(true);
+
+      expect(jobEntry("update-lifetime-stats")?.lastRunAt).toBeNull();
+    });
+
     it("full update does not touch the checkpoint", async () => {
       jest.setSystemTime(START);
 
