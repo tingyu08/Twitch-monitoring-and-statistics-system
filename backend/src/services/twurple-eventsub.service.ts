@@ -239,18 +239,47 @@ type EventSubListenerMiddleware = {
 // XF：遠端訂閱以 callback 後綴（即 Twurple subscription id，
 // topic.channelId；channel.update 的 id 是 channel.update.v2.<channelId>）
 // 索引，只收本服務 callback 前綴、且後綴不含路徑分隔的列。
+// YH：健康列（enabled/pending）與壞狀態列分開索引。同一後綴可能
+// 同時有死列與健康列（撤銷後重建成功、死列未清），單一 Map 後者
+// 覆蓋前者會讓 queueMissing 誤判遺失、丟掉健康 entry 重建後 409
+// 不收斂；健康列優先，壞列另列清單由 sweep 刪除。
 function indexRemoteSubscriptions(
   remote: EventSubSubscription[],
   callbackUrlPrefix: string
-): Map<string, EventSubSubscription> {
-  const remoteById = new Map<string, EventSubSubscription>();
+): {
+  healthyById: Map<string, EventSubSubscription>;
+  brokenRows: Array<{ remoteId: string; sub: EventSubSubscription }>;
+} {
+  const healthyById = new Map<string, EventSubSubscription>();
+  const brokenRows: Array<{ remoteId: string; sub: EventSubSubscription }> = [];
   for (const sub of remote) {
     const callback = sub._transport?.callback ?? sub.transport?.callback;
     if (!callback?.startsWith(callbackUrlPrefix)) continue;
     const id = callback.slice(callbackUrlPrefix.length);
-    if (!id.includes("/")) remoteById.set(id, sub);
+    if (id.includes("/")) continue;
+    if (sub.status === "enabled" || sub.status === "webhook_callback_verification_pending") {
+      healthyById.set(id, sub);
+    } else {
+      brokenRows.push({ remoteId: id, sub });
+    }
   }
-  return remoteById;
+  return { healthyById, brokenRows };
+}
+
+// YH：遠端列是否屬本服務且為該頻道（callback 前綴相符、後綴末段
+// 為頻道 id、condition 有值時相符）。退訂逐列比對用，不用 Map 索引，
+// 同後綴重複列也要全刪。
+function isOwnSubscriptionRow(
+  sub: EventSubSubscription,
+  callbackUrlPrefix: string,
+  twitchChannelId: string
+): boolean {
+  const callback = sub._transport?.callback ?? sub.transport?.callback;
+  if (!callback?.startsWith(callbackUrlPrefix)) return false;
+  const suffix = callback.slice(callbackUrlPrefix.length);
+  if (suffix.includes("/") || suffix.split(".").pop() !== twitchChannelId) return false;
+  const condition = sub.condition as { broadcaster_user_id?: string } | undefined;
+  return !condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId;
 }
 
 class TwurpleEventSubService {
@@ -302,6 +331,11 @@ class TwurpleEventSubService {
   private reconcileRerunRequested = false;
   // 取消訂閱時非 404 的 deleteSubscription 失敗累計數（getStatus 公開）。
   private unsubscribeDeleteFailures = 0;
+  // YH：退訂未完成的頻道（遠端列刪除非 404 失敗或列表查詢失敗）。
+  // unsubscribeFromChannel 已 stop 本地物件並移出 subscribedChannels，
+  // 不記下來 reconcile 退訂迴圈看不到、遠端列佔 quota 永不重試；
+  // 下輪 reconcile 對仍未監控者重跑退訂，恢復監控或退訂成功即移除。
+  private pendingUnsubscribeChannels = new Set<string>();
   // middleware 已 apply 旗標，重試初始化不重複掛路由
   private middlewareApplied = false;
   // 本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
@@ -522,7 +556,13 @@ class TwurpleEventSubService {
       const retryable =
         status === "notification_failures_exceeded" ||
         status === "webhook_callback_verification_failed";
-      if (retryable) {
+      if (revokedTopic === "channel.cheer" && status === "authorization_revoked") {
+        // YH：cheer 授權被撤銷只影響 cheer，比照建立失敗 403 路徑
+        // 只節流 cheer 1 小時；標記整個頻道會連核心 topic 的補訂與
+        // 遺失偵測一起停 1 小時（健康核心訂閱本身不受影響）。
+        this.cheerForbiddenAt.set(broadcasterId, Date.now());
+        this.addPendingTopic(broadcasterId, revokedTopic);
+      } else if (retryable) {
         this.revokedChannels.delete(broadcasterId);
         const topic = topicOf(subscription);
         if (topic) this.addPendingTopic(broadcasterId, topic);
@@ -644,16 +684,22 @@ class TwurpleEventSubService {
     // 抓取失敗（null）跳過本輪比對；遠端回空陣列是「全部遺失」，
     // 不可與失敗混為一談。
     if (remote === null) return;
-    const remoteById = indexRemoteSubscriptions(remote, this.callbackUrlPrefix);
+    const { healthyById, brokenRows } = indexRemoteSubscriptions(remote, this.callbackUrlPrefix);
     // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
     // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
     // stop，避免下方遺失比對把它排入 pending 補訂。
     if (!EVENTSUB_WRITES_SESSION) {
-      await this.deleteJobModeChannelUpdateSubscriptions(apiClient, remoteById, monitored);
+      await this.deleteJobModeChannelUpdateSubscriptions(apiClient, healthyById, monitored);
     }
+    const failedBrokenIds = await this.sweepBrokenRemoteSubscriptions(
+      apiClient,
+      brokenRows,
+      healthyById,
+      monitored
+    );
     for (const twitchChannelId of monitored) {
       if (!this.subscribedChannels.has(twitchChannelId)) continue;
-      await this.queueMissingRemoteTopics(twitchChannelId, apiClient, remoteById);
+      this.queueMissingRemoteTopics(twitchChannelId, healthyById, failedBrokenIds);
     }
   }
 
@@ -686,21 +732,22 @@ class TwurpleEventSubService {
     }
   }
 
-  // XF：job 模式刪除遠端既有 channel.update 訂閱（WL）。刪除成功才
-  // 從 remoteById 移除並 stop 本地物件；失敗下輪 reconcile 再試，
-  // 不擋本輪其他比對。
+  // XF：job 模式刪除遠端既有 channel.update 訂閱（WL）。只處理健康
+  // 列，壞狀態列由 sweepBrokenRemoteSubscriptions 刪，避免同輪刪兩次。
+  // 刪除成功才從 healthyById 移除並 stop 本地物件；失敗保留健康索引
+  // （queueMissing 視存活不排 pending），下輪 reconcile 再試。
   private async deleteJobModeChannelUpdateSubscriptions(
     apiClient: ApiClientWithEventSub,
-    remoteById: Map<string, EventSubSubscription>,
+    healthyById: Map<string, EventSubSubscription>,
     monitored: Set<string>
   ): Promise<void> {
-    for (const [remoteId, remoteSub] of Array.from(remoteById)) {
+    for (const [remoteId, remoteSub] of Array.from(healthyById)) {
       if (!remoteId.startsWith("channel.update.")) continue;
       const twitchChannelId = remoteId.split(".").pop() ?? "";
       if (!monitored.has(twitchChannelId)) continue;
       try {
         await apiClient.eventSub.deleteSubscription(remoteSub.id);
-        remoteById.delete(remoteId);
+        healthyById.delete(remoteId);
         this.stopSubscriptions(twitchChannelId, new Set(["channel.update"]));
         this.dropTwurpleSubscription(remoteId);
         logger.info(
@@ -713,13 +760,76 @@ class TwurpleEventSubService {
     }
   }
 
-  // XF：單一頻道本機認為存活、但遠端缺少或狀態非 enabled/pending 的
-  // topic，移除本機物件、清 Twurple 舊快取，排入 pending 補訂。
-  private async queueMissingRemoteTopics(
-    twitchChannelId: string,
+  // YH：刪除監控頻道的遠端壞狀態列（notification_failures_exceeded /
+  // webhook_callback_verification_failed / authorization_revoked 等
+  // 終態）。Twurple 收到 revocation 只清本地快取、不打
+  // deleteSubscription，壞列遠端留存（其 start(resumeFrom) 對壞列
+  // 先 delete 再重建即為此故）；不刪則重建可能 409。原 queueMissing
+  // 只迭代本地 entry，onRevoke 已先移除 entry、或 409 後新 entry 無
+  // _twitchSubscriptionData 時壞列永不刪——改以遠端列為準 sweep，
+  // 與本地 entry 無關。回傳本輪刪除失敗（非 404）的 remoteId 集合，
+  // queueMissing 對其保留本地 entry 下輪重試（YA 語意）。
+  // 未監控頻道的列不在此刪：停機期間停止監控的孤兒清理頻率屬產品
+  // 決策，且 monitored 清單異常（空/錯 DB）時全刪前綴風險過大。
+  private async sweepBrokenRemoteSubscriptions(
     apiClient: ApiClientWithEventSub,
-    remoteById: Map<string, EventSubSubscription>
-  ): Promise<void> {
+    brokenRows: Array<{ remoteId: string; sub: EventSubSubscription }>,
+    healthyById: Map<string, EventSubSubscription>,
+    monitored: Set<string>
+  ): Promise<Set<string>> {
+    const failedIds = new Set<string>();
+    let failures = 0;
+    let firstError: unknown;
+    for (const { remoteId, sub } of brokenRows) {
+      const twitchChannelId = remoteId.split(".").pop() ?? "";
+      if (!monitored.has(twitchChannelId)) continue;
+      try {
+        await apiClient.eventSub.deleteSubscription(sub.id);
+      } catch (error) {
+        const status =
+          (error as { statusCode?: number; status?: number })?.statusCode ??
+          (error as { status?: number })?.status;
+        if (status !== 404) {
+          failedIds.add(remoteId);
+          failures += 1;
+          firstError ??= error;
+          continue;
+        }
+        // 404 代表已被 Twitch 清掉，視同刪除成功
+      }
+      // 同後綴另有健康列時不可清 Twurple 快取（快取指向健康列）
+      if (!healthyById.has(remoteId)) {
+        try {
+          this.dropTwurpleSubscription(remoteId);
+        } catch {
+          // 私有 API 不存在或改版時忽略；補訂 409 仍有既有重試路徑
+        }
+      }
+      // 壞列已清，重置建立失敗計數，否則先前 409 累計達上限後
+      // 下次暫時性失敗失去 60 秒快速補訂
+      const topic = remoteId.slice(0, remoteId.length - twitchChannelId.length - 1);
+      this.createFailureRetries.delete(`${twitchChannelId}:${topic}`);
+    }
+    if (failures > 0) {
+      // callback 中斷後壞列可能一次上千，彙總一筆避免淹沒 log
+      logger.warn(
+        "TwurpleEventSub",
+        `遠端壞訂閱刪除失敗 ${failures} 筆，下輪 reconcile 重試`,
+        firstError
+      );
+    }
+    return failedIds;
+  }
+
+  // XF：單一頻道本機認為存活、但遠端無健康列的 topic，移除本機
+  // 物件、清 Twurple 舊快取，排入 pending 補訂。壞列刪除由 sweep
+  // 負責；本輪刪除失敗者保留本地 entry（YA：移除後新 entry 無
+  // _twitchSubscriptionData、壞列永不再刪且重建反覆 409）。
+  private queueMissingRemoteTopics(
+    twitchChannelId: string,
+    healthyById: Map<string, EventSubSubscription>,
+    failedBrokenIds: Set<string>
+  ): void {
     const entries = this.subscriptionObjects.get(twitchChannelId) ?? [];
     for (const entry of [...entries]) {
       const sub = entry.subscription as { _twitchSubscriptionData?: unknown };
@@ -729,37 +839,8 @@ class TwurpleEventSubService {
         entry.topic === "channel.update"
           ? `channel.update.v2.${twitchChannelId}`
           : `${entry.topic}.${twitchChannelId}`;
-      const remoteSub = remoteById.get(remoteId);
-      if (
-        remoteSub &&
-        (remoteSub.status === "enabled" ||
-          remoteSub.status === "webhook_callback_verification_pending")
-      ) {
-        continue;
-      }
-      // 遠端還留著壞狀態的列時先刪，否則重建會 409
-      if (remoteSub) {
-        try {
-          await apiClient.eventSub.deleteSubscription(remoteSub.id);
-        } catch (error) {
-          // YA：404 代表已被 Twitch 清掉，照常補訂；非 404（5xx/429/網路）
-          // 壞列還在，此時移除本地 entry 重建只會反覆 409，且新 entry 無
-          // _twitchSubscriptionData、之後每輪都在上方 continue，壞列永不再
-          // 刪。保留本地 entry，下輪 reconcile 重刪（同 job mode 刪
-          // channel.update 失敗的處理），同頻道其他 topic 照常比對。
-          const status =
-            (error as { statusCode?: number; status?: number })?.statusCode ??
-            (error as { status?: number })?.status;
-          if (status !== 404) {
-            logger.warn(
-              "TwurpleEventSub",
-              `遠端壞訂閱刪除失敗，保留本地物件下輪重試：${entry.topic} ${hashLogId(twitchChannelId)}`,
-              error
-            );
-            continue;
-          }
-        }
-      }
+      if (healthyById.has(remoteId)) continue;
+      if (failedBrokenIds.has(remoteId)) continue;
       logger.warn(
         "TwurpleEventSub",
         `遠端訂閱遺失或失效，排補訂：${entry.topic} ${hashLogId(twitchChannelId)}`
@@ -793,12 +874,17 @@ class TwurpleEventSubService {
       await this.processPendingTopicResubscribes(monitored, channelById);
       await this.processMonitoredChannelSubscriptions(channels);
       // 撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
-      // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度
+      // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度；
+      // YH：上輪退訂未完成者（pendingUnsubscribeChannels）一併重試，
+      // 已恢復監控者移除待退訂標記（訂閱由上方流程維持/補訂）
       for (const twitchChannelId of new Set([
         ...this.subscribedChannels,
         ...this.subscriptionObjects.keys(),
+        ...this.pendingUnsubscribeChannels,
       ])) {
-        if (!monitored.has(twitchChannelId)) {
+        if (monitored.has(twitchChannelId)) {
+          this.pendingUnsubscribeChannels.delete(twitchChannelId);
+        } else {
           await this.unsubscribeFromChannel(twitchChannelId);
         }
       }
@@ -1657,40 +1743,55 @@ class TwurpleEventSubService {
       return;
     }
 
+    let completed = false;
     try {
+      // YH：只刪本服務 callback 前綴的列。多環境共用 client ID 時
+      // getSubscriptionsForUserPaginated 會回別環境的訂閱，舊寫法不
+      // 檢查 callback 就刪；前綴未知（initialize 完成前）fail-closed
+      // 跳過遠端刪除（stop 已按 id 刪已知訂閱），不可盲刪。
+      if (!this.callbackUrlPrefix) {
+        logger.warn(
+          "TwurpleEventSub",
+          `callback 前綴未知，跳過遠端退訂清理：${hashLogId(twitchChannelId)}`
+        );
+        return;
+      }
+      const prefix = this.callbackUrlPrefix;
       const apiClient = this.apiClient as ApiClientWithEventSub;
       // getSubscriptions 只回第一頁，改用 per-user 分頁。
       const subs = apiClient.eventSub.getSubscriptionsForUserPaginated
         ? await apiClient.eventSub.getSubscriptionsForUserPaginated(twitchChannelId).getAll()
         : (await apiClient.eventSub.getSubscriptions()).data;
 
+      completed = true;
       for (const sub of subs) {
-        const condition = sub.condition as { broadcaster_user_id?: string };
-        if (!condition?.broadcaster_user_id || condition.broadcaster_user_id === twitchChannelId) {
-          try {
-            await apiClient.eventSub.deleteSubscription(sub.id);
-            logger.info(
+        if (!isOwnSubscriptionRow(sub, prefix, twitchChannelId)) continue;
+        try {
+          await apiClient.eventSub.deleteSubscription(sub.id);
+          logger.info(
+            "TwurpleEventSub",
+            `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`
+          );
+        } catch (deleteError) {
+          // stop 已在背景刪除時這裡會 404，忽略。
+          // 其他 status（401/429/5xx）代表訂閱可能還留在
+          // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數，
+          // 並記入待退訂集合由下輪 reconcile 重試（YH）。
+          const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
+          if (status !== 404) {
+            completed = false;
+            this.unsubscribeDeleteFailures += 1;
+            logger.warn(
               "TwurpleEventSub",
-              `Unsubscribed: ${sub.type} for ${hashLogId(twitchChannelId)}`
+              `Delete subscription failed: type=${sub.type} status=${
+                typeof status === "number" ? status : "unknown"
+              } channel=${hashLogId(twitchChannelId)} (total failures: ${this.unsubscribeDeleteFailures})`
             );
-          } catch (deleteError) {
-            // stop 已在背景刪除時這裡會 404，忽略。
-            // 其他 status（401/429/5xx）代表訂閱可能還留在
-            // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數。
-            const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
-            if (status !== 404) {
-              this.unsubscribeDeleteFailures += 1;
-              logger.warn(
-                "TwurpleEventSub",
-                `Delete subscription failed: type=${sub.type} status=${
-                  typeof status === "number" ? status : "unknown"
-                } channel=${hashLogId(twitchChannelId)} (total failures: ${this.unsubscribeDeleteFailures})`
-              );
-            }
           }
         }
       }
     } catch (error) {
+      // 列表查詢失敗同樣記入待退訂，下輪 reconcile 重試（YH）
       logger.error(
         "TwurpleEventSub",
         `Failed to unsubscribe from ${hashLogId(twitchChannelId)}`,
@@ -1698,6 +1799,8 @@ class TwurpleEventSubService {
       );
     } finally {
       this.subscribedChannels.delete(twitchChannelId);
+      if (completed) this.pendingUnsubscribeChannels.delete(twitchChannelId);
+      else if (this.callbackUrlPrefix) this.pendingUnsubscribeChannels.add(twitchChannelId);
     }
   }
 
