@@ -19,9 +19,14 @@ info:
     ## 錯誤回應格式
     ```json
     {
-      "error": "錯誤描述訊息"
+      "error": "錯誤描述訊息",
+      "code": "MACHINE_READABLE_CODE"
     }
     ```
+    共通規則（不逐操作重複文件化）：限流回 429（code `RATE_LIMITED`）；
+    認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
+    與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）。
+    各操作 responses 只列 handler 專屬狀態碼與主要認證錯誤。
   version: 0.3.0
   contact:
     name: API Support
@@ -128,6 +133,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
+        "401":
+          description: access 與 refresh cookie 皆無效（前端視為已撤銷）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   # ==================== Viewer APIs ====================
   /api/viewer/consent:
@@ -169,6 +180,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "401":
+          description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: 無權限
           content:
@@ -193,8 +210,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/FollowedChannel"
+        "401":
+          description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: 無權限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/viewer/stats/{channelId}:
     get:
@@ -251,8 +278,22 @@ paths:
                 $ref: "#/components/schemas/ViewerChannelStatsResponse"
         "400":
           description: 缺少 channelId 或參數格式錯誤
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: 無權限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: 頻道不存在（channel 為 null 時回 404，故 200 的 channel 非 null）
           content:
@@ -292,9 +333,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenPairResponse"
         "400":
-          description: code 缺失/無效或 redirectUri 不合法
+          description: code 缺失/無效（INVALID_GRANT）或 redirectUri 不合法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: state 不符（CSRF 偵測）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: 登入途中帳號狀態改變（刪帳競態），需重新登入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: Twitch token 交換逾時（AUTH_EXCHANGE_TIMEOUT，可重試）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/auth/socket-token:
     post:
       tags: [Auth]
@@ -779,8 +840,36 @@ paths:
               schema:
                 type: string
                 format: binary
+        "400":
+          description: jobId 缺失或匯出尚未完成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: 無權存取此匯出任務
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: 找不到匯出任務或匯出檔案已遺失
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: 匯出檔案已過期（GONE）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/viewer/privacy/delete-account:
     post:
       tags: [Viewer]
@@ -998,6 +1087,22 @@ paths:
                 $ref: "#/components/schemas/ChannelSettings"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: 非實況主或未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: 找不到頻道設定（SETTINGS_NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       tags: [Streamer]
       summary: 更新頻道設定
@@ -1018,6 +1123,16 @@ paths:
                 $ref: "#/components/schemas/SuccessResponse"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: 非實況主，或 Twitch 授權失效（TWITCH_REAUTH_REQUIRED，需重新登入）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/streamer/templates:
     get:
       tags: [Streamer]
@@ -1274,6 +1389,28 @@ paths:
                 $ref: "#/components/schemas/SuccessMessageResponse"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: 同步逾時（GATEWAY_TIMEOUT，可稍後重試）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          description: 訂閱數超過同步上限（SUBSCRIPTION_LIMIT_EXCEEDED）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/streamer/{streamerId}/videos:
     get:
       tags: [Streamer]
@@ -1469,19 +1606,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HeartbeatResponse"
+        "400":
+          description: 心跳內容不合法（時間戳超前等，BAD_REQUEST）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: 伺服器關機中或心跳緩衝已滿（SERVICE_UNAVAILABLE，可重試）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/health:
     get:
       tags: [Health]
       summary: 健康檢查
       responses:
         "200":
-          description: 成功
+          description: 成功（degraded 時仍回 200，只以 degraded 欄位表示）
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: 資料庫不通或有未套用 migration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthUnhealthyResponse"
   /api/health/ping:
     get:
       tags: [Health]
@@ -1645,13 +1804,23 @@ paths:
         - cookieAuth: []
       responses:
         "200":
-          description: 成功
+          description: 成功（healthy）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessDataResponse"
+                $ref: "#/components/schemas/PerformanceHealthResponse"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: degraded（延遲超標或記憶體 critical），body 形狀同 200
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PerformanceHealthResponse"
   /api/admin/performance/reset:
     post:
       tags: [Admin]
@@ -1667,6 +1836,18 @@ paths:
                 $ref: "#/components/schemas/AdminSuccessResponse"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: 非管理員（Error 形狀）或 production 禁止重置（AdminErrorResponse 形狀）
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/AdminErrorResponse"
   /api/admin/tokens/stats:
     get:
       tags: [Admin]
@@ -2928,10 +3109,24 @@ components:
       type: object
       required: [status, degraded, timestamp, uptime, cached]
       properties:
-        status: { type: string, enum: [healthy, unhealthy] }
+        # YE：200 只回 healthy（degraded 以 degraded 欄位表示），
+        # unhealthy 只出現在 503 的 HealthUnhealthyResponse。
+        status: { type: string, enum: [healthy] }
         degraded: { type: boolean }
         timestamp: { type: string, format: date-time }
         uptime: { type: number }
+        cached: { type: boolean }
+    HealthUnhealthyResponse:
+      type: object
+      # YE：GET /api/health 503 形狀。首次 DB 檢查失敗不帶 cached，
+      # 5 秒失敗快取命中才帶 cached: true，故 cached 選填。
+      required: [status, degraded, timestamp, error, code]
+      properties:
+        status: { type: string, enum: [unhealthy] }
+        degraded: { type: boolean }
+        timestamp: { type: string, format: date-time }
+        error: { type: string }
+        code: { type: string, enum: [SERVICE_UNAVAILABLE] }
         cached: { type: boolean }
     DetailedHealthResponse:
       type: object
@@ -2994,10 +3189,57 @@ components:
       properties:
         success: { type: boolean }
         data: { type: object, additionalProperties: true }
-    AdminObjectResponse:
+    AdminErrorResponse:
       type: object
-      additionalProperties: true
-      description: 管理員監控診斷物件，欄位見 backend/src/routes/monitoring.routes.ts
+      # YE：admin handler 手寫錯誤 envelope（刻意保留，見
+      # backend/src/utils/error-response.ts 例外說明），攤平寫不繼承 Error。
+      required: [success, error, code]
+      properties:
+        success: { type: boolean, enum: [false] }
+        error: { type: string }
+        code: { type: string }
+    PerformanceHealthResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          required: [status, metrics, thresholds, memory, jobs, checkedAt]
+          properties:
+            status: { type: string, enum: [healthy, degraded] }
+            metrics:
+              type: object
+              required: [averageResponseTime, p95, slowRequestsRatio]
+              properties:
+                averageResponseTime: { type: number }
+                p95: { type: number }
+                slowRequestsRatio: { type: number }
+            thresholds:
+              type: object
+              required: [averageResponseTime, p95]
+              properties:
+                averageResponseTime: { type: number }
+                p95: { type: number }
+            memory:
+              type: object
+              required: [status, heapUsedMB, rssMB, thresholds]
+              properties:
+                status: { type: string, enum: [normal, warning, critical] }
+                heapUsedMB: { type: number }
+                rssMB: { type: number }
+                thresholds:
+                  type: object
+                  required: [warningMB, criticalMB]
+                  properties:
+                    warningMB: { type: number }
+                    criticalMB: { type: number }
+            jobs:
+              type: object
+              required: [circuitBreaker]
+              properties:
+                circuitBreaker: { type: object, additionalProperties: true }
+            checkedAt: { type: string, format: date-time }
     EventSubStatusResponse:
       type: object
       required: [enabled]

@@ -176,6 +176,15 @@ export interface paths {
                         "application/json": components["schemas"]["MessageResponse"];
                     };
                 };
+                /** @description access 與 refresh cookie 皆無效（前端視為已撤銷） */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -233,6 +242,15 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description 未認證 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description 無權限 */
                 403: {
                     headers: {
@@ -279,12 +297,23 @@ export interface paths {
                         "application/json": components["schemas"]["FollowedChannel"][];
                     };
                 };
+                /** @description 未認證 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description 無權限 */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -345,14 +374,27 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 未認證 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
                 /** @description 無權限 */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
                 /** @description 頻道不存在（channel 為 null 時回 404，故 200 的 channel 非 null） */
                 404: {
@@ -409,19 +451,41 @@ export interface paths {
                         "application/json": components["schemas"]["TokenPairResponse"];
                     };
                 };
-                /** @description code 缺失/無效或 redirectUri 不合法 */
+                /** @description code 缺失/無效（INVALID_GRANT）或 redirectUri 不合法 */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
                 /** @description state 不符（CSRF 偵測） */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 登入途中帳號狀態改變（刪帳競態），需重新登入 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Twitch token 交換逾時（AUTH_EXCHANGE_TIMEOUT，可重試） */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -1382,12 +1446,50 @@ export interface paths {
                         "application/zip": string;
                     };
                 };
+                /** @description jobId 缺失或匯出尚未完成 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description 未認證 */
                 401: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 無權存取此匯出任務 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 找不到匯出任務或匯出檔案已遺失 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 匯出檔案已過期（GONE） */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -1848,7 +1950,27 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 非實況主或未認證 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 找不到頻道設定（SETTINGS_NOT_FOUND） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -1881,7 +2003,18 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 非實況主，或 Twitch 授權失效（TWITCH_REAUTH_REQUIRED，需重新登入） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -2370,7 +2503,36 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Twitch 授權失效（TWITCH_REAUTH_REQUIRED）或非聯盟/合作夥伴 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 同步逾時（GATEWAY_TIMEOUT，可稍後重試） */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 訂閱數超過同步上限（SUBSCRIPTION_LIMIT_EXCEEDED） */
+                507: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -2736,12 +2898,32 @@ export interface paths {
                         "application/json": components["schemas"]["HeartbeatResponse"];
                     };
                 };
+                /** @description 心跳內容不合法（時間戳超前等，BAD_REQUEST） */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description 未認證 */
                 401: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 伺服器關機中或心跳緩衝已滿（SERVICE_UNAVAILABLE，可重試） */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -2768,13 +2950,22 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
+                /** @description 成功（degraded 時仍回 200，只以 degraded 欄位表示） */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["HealthResponse"];
+                    };
+                };
+                /** @description 資料庫不通或有未套用 migration */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HealthUnhealthyResponse"];
                     };
                 };
             };
@@ -3218,13 +3409,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
+                /** @description 成功（healthy） */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessDataResponse"];
+                        "application/json": components["schemas"]["PerformanceHealthResponse"];
                     };
                 };
                 /** @description 未認證 */
@@ -3232,7 +3423,18 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description degraded（延遲超標或記憶體 critical），body 形狀同 200 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PerformanceHealthResponse"];
+                    };
                 };
             };
         };
@@ -3277,7 +3479,18 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 非管理員（Error 形狀）或 production 禁止重置（AdminErrorResponse 形狀） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"] | components["schemas"]["AdminErrorResponse"];
+                    };
                 };
             };
         };
@@ -3607,7 +3820,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 監控：效能（管理員，條件掛載） */
+        /** 監控舊路徑轉址：效能（管理員，條件掛載） */
         get: {
             parameters: {
                 query?: never;
@@ -3617,14 +3830,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/stats */
+                302: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["AdminObjectResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -3650,7 +3862,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 監控：快取（管理員，條件掛載） */
+        /** 監控舊路徑轉址：快取（管理員，條件掛載） */
         get: {
             parameters: {
                 query?: never;
@@ -3660,14 +3872,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/stats */
+                302: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["AdminObjectResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -3693,7 +3904,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 監控：記憶體（管理員，條件掛載） */
+        /** 監控舊路徑轉址：記憶體（管理員，條件掛載） */
         get: {
             parameters: {
                 query?: never;
@@ -3703,14 +3914,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/stats */
+                302: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["AdminObjectResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -3736,7 +3946,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 監控：慢請求（管理員，條件掛載） */
+        /** 監控舊路徑轉址：慢請求（管理員，條件掛載） */
         get: {
             parameters: {
                 query?: never;
@@ -3746,14 +3956,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/slow */
+                302: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["AdminObjectResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -3779,7 +3988,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 監控：健康（管理員，條件掛載） */
+        /** 監控舊路徑轉址：健康（管理員，條件掛載） */
         get: {
             parameters: {
                 query?: never;
@@ -3789,14 +3998,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/health */
+                302: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["AdminObjectResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -3824,7 +4032,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 監控：重置（管理員；production 403） */
+        /** 監控舊路徑轉址：重置（管理員；307 保留 method，production 403 在目標端點） */
         post: {
             parameters: {
                 query?: never;
@@ -3834,14 +4042,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成功 */
-                200: {
+                /** @description 轉址至 /api/admin/performance/reset */
+                307: {
                     headers: {
+                        Location?: string;
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["MessageResponse"];
-                    };
+                    content?: never;
                 };
                 /** @description 未認證 */
                 401: {
@@ -4569,12 +4776,23 @@ export interface components {
         };
         HealthResponse: {
             /** @enum {string} */
-            status: "healthy" | "unhealthy";
+            status: "healthy";
             degraded: boolean;
             /** Format: date-time */
             timestamp: string;
             uptime: number;
             cached: boolean;
+        };
+        HealthUnhealthyResponse: {
+            /** @enum {string} */
+            status: "unhealthy";
+            degraded: boolean;
+            /** Format: date-time */
+            timestamp: string;
+            error: string;
+            /** @enum {string} */
+            code: "SERVICE_UNAVAILABLE";
+            cached?: boolean;
         };
         DetailedHealthResponse: {
             status: string;
@@ -4632,9 +4850,44 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** @description 管理員監控診斷物件，欄位見 backend/src/routes/monitoring.routes.ts */
-        AdminObjectResponse: {
-            [key: string]: unknown;
+        AdminErrorResponse: {
+            /** @enum {boolean} */
+            success: false;
+            error: string;
+            code: string;
+        };
+        PerformanceHealthResponse: {
+            success: boolean;
+            data: {
+                /** @enum {string} */
+                status: "healthy" | "degraded";
+                metrics: {
+                    averageResponseTime: number;
+                    p95: number;
+                    slowRequestsRatio: number;
+                };
+                thresholds: {
+                    averageResponseTime: number;
+                    p95: number;
+                };
+                memory: {
+                    /** @enum {string} */
+                    status: "normal" | "warning" | "critical";
+                    heapUsedMB: number;
+                    rssMB: number;
+                    thresholds: {
+                        warningMB: number;
+                        criticalMB: number;
+                    };
+                };
+                jobs: {
+                    circuitBreaker: {
+                        [key: string]: unknown;
+                    };
+                };
+                /** Format: date-time */
+                checkedAt: string;
+            };
         };
         /** @description Twurple EventSub 狀態（getStatus 展開）加 enabled/callbackUrl */
         EventSubStatusResponse: {
