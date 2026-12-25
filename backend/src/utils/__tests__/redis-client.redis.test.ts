@@ -158,7 +158,20 @@ describeRedis("redis-client – real Redis Lua (TEST-8)", () => {
     expect(await raw.ttl(`bmad:cache-tag:${t}`)).toBeGreaterThan(0);
 
     // 較短 TTL 的後續寫入不可縮短 tag 索引壽命
-    const [, tagzKeys] = await raw.scan("0", "MATCH", `bmad:cache-tagz:*${t}`, "COUNT", 10);
+    // SCAN 單次不保證掃完（COUNT 只是提示），迴圈掃到 cursor 為 0 為止
+    const tagzKeys: string[] = [];
+    let scanCursor = "0";
+    do {
+      const [nextCursor, batch] = await raw.scan(
+        scanCursor,
+        "MATCH",
+        `bmad:cache-tagz:*${t}`,
+        "COUNT",
+        10
+      );
+      scanCursor = nextCursor;
+      tagzKeys.push(...batch);
+    } while (scanCursor !== "0");
     expect(tagzKeys).toHaveLength(1);
     const pttlBefore = await raw.pttl(tagzKeys[0]);
     expect(pttlBefore).toBeGreaterThan(3500_000);

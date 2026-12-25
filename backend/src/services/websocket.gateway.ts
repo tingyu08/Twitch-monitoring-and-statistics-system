@@ -101,11 +101,6 @@ export function attachRedisStateLogging(
   });
 }
 
-interface ViewerChannelStats {
-  channelId: string;
-  messageCount: number;
-}
-
 /**
  * P1 Memory: Optimized WebSocket Gateway with room-based broadcasting
  * - Uses Socket.IO rooms to reduce O(n×m) traffic to O(n)

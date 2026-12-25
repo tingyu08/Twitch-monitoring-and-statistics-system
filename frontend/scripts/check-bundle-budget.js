@@ -148,6 +148,13 @@ function main() {
     console.log("::warning::build-manifest.json 無 rootMainFiles，跳過 rootMain/逐路由檢查");
   } else {
     console.log(`rootMain（gzip）：${measured.rootMainKb.toFixed(1)}KB / ${BUDGETS.rootMainKb}KB`);
+    if (measured.routes.length === 0) {
+      // 第 6 輪審查 WO：Turbopack chunk 命名與 webpack 不同，逐路由推導
+      // 可能零路由而靜默通過；明示此時只有總量與 rootMain 生效。
+      console.log(
+        "::warning::逐路由推導為零路由（chunk 命名不符），本次只有總量與 rootMain 檢查生效"
+      );
+    }
     for (const { route, firstLoadKb } of measured.routes) {
       const budget = BUDGETS.routeFirstLoadKb[route] ?? BUDGETS.defaultRouteFirstLoadKb;
       console.log(`  ${route} first-load ~${firstLoadKb.toFixed(1)}KB / ${budget}KB`);

@@ -94,7 +94,9 @@ export default [
   },
   {
     // 第 6 輪審查 VJ（QUA-6）：complexity>20 或函式>150 行的既有檔案豁免清單
-    // （2026-12-25 量測共 25 檔 44 處）。拆分修好後必須把該檔從清單移除，
+    // （2026-12-25 量測共 25 檔 44 處；WO 批次 account-deletion.service.ts、
+    // extension.controller.ts、revenue.controller.ts 拆分後實測合規，已移除，剩 22 檔）。
+    // 拆分修好後必須把該檔從清單移除，
     // 不可新增豁免；清單外的新程式碼一律受門檻約束。
     files: [
       "src/jobs/stream-status.job.ts",
@@ -105,14 +107,11 @@ export default [
       "src/modules/auth/auth.controller.ts",
       "src/modules/auth/auth.routes.ts",
       "src/modules/auth/auth.service.ts",
-      "src/modules/extension/extension.controller.ts",
-      "src/modules/streamer/revenue.controller.ts",
       "src/modules/streamer/revenue.service.ts",
       "src/modules/viewer/viewer-message-stats.controller.ts",
       "src/modules/viewer/viewer-message-stats.service.ts",
       "src/modules/viewer/viewer.controller.ts",
       "src/modules/viewer/viewer.service.ts",
-      "src/services/account-deletion.service.ts",
       "src/services/chat-listener-manager.ts",
       "src/services/distributed-coordinator.ts",
       "src/services/follow-sync.service.ts",

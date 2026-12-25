@@ -12,7 +12,6 @@ import { logger } from "../utils/logger";
 
 // Job 配置
 const JOB_NAME = "ValidateTokensJob";
-const DEFAULT_INTERVAL_HOURS = 24; // 預設每 24 小時執行一次
 
 interface JobResult {
   success: boolean;

@@ -16,7 +16,6 @@ const PERFORMANCE_THRESHOLDS = {
   BATCH_INSERT_PER_RECORD_MS: 5, // 批量插入每筆記錄 < 5ms
 };
 
-const databaseUrl = process.env.DATABASE_URL || "";
 const shouldRunPerfTests = process.env.RUN_PERF_TESTS === "true";
 
 interface PerformanceResult {

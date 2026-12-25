@@ -58,6 +58,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # 第 6 輪審查 WO（WJ TEST-8 接線）：真 Redis Lua 整合測試
+      # （redis-client.redis.test.ts）需要真的 Redis；只在 Test step 設
+      # TEST_REDIS_URL，不要在 job 層設 REDIS_URL，否則其他測試行為會變。
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       # 與正式環境的 Dockerfile（FROM node:22，每次 build 拿最新的 22.x）一致。
@@ -107,6 +119,7 @@ jobs:
         env:
           # 用 127.0.0.1 而非 localhost：Node 17+ 可能先解析成 ::1，service container 未必綁 IPv6
           TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+          TEST_REDIS_URL: redis://127.0.0.1:6379
         run: >-
           npm test -- --coverage
           --coverageThreshold='{"global":{"statements":87,"branches":79,"functions":87,"lines":88}}'
@@ -154,6 +167,16 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx next build || npx next build
+      # 第 6 輪審查 WO（VY PERF-4 接線）：bundle 預算防線。預算以本機
+      # webpack build 實測訂定，CI 的 next build 是 Turbopack，chunk 切分
+      # 與命名不同，量測值可能系統性偏移、逐路由推導甚至可能零路由
+      # （腳本會印 ::warning::，此時只有總量與 rootMain 生效）。
+      # 首次紅燈先看量測值校準一次預算並註明，不要直接調高數字求綠；
+      # 校準後維持只降不升。frontend 不在 deploy needs，本 step 是警報
+      # 而非部署閘門。
+      - name: Bundle budget
+        working-directory: frontend
+        run: node scripts/check-bundle-budget.js
 
   # 第 6 輪審查 IF：Playwright e2e 之前從未在 CI 跑，spec 會無聲漂移。
   # 先跑不依賴後端的 security-headers 與 privacy（API 全 mock）。
@@ -220,9 +243,11 @@ jobs:
       - name: Lint
         working-directory: extension
         run: npm run lint
+      # 第 6 輪審查 WO（VZ TEST-6 接線）：--coverage 啟用
+      # extension/vitest.config.ts 的 thresholds ratchet 門檻（只升不降）。
       - name: Test
         working-directory: extension
-        run: npm test
+        run: npm test -- --coverage
       # build 含 tsc -b，先把型別錯誤擋在 CI，不要等手動打包才發現。
       - name: Build
         working-directory: extension

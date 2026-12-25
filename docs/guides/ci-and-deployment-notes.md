@@ -12,9 +12,9 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | Job              | 內容                                                                 |
 | ---------------- | -------------------------------------------------------------------- |
 | `format`         | Prettier 格式檢查（獨立 job，不擋 deploy 的 needs）                  |
-| `backend`        | 型別檢查、lint、Jest（含真 PostgreSQL service 的 pg 測試）、覆蓋率 |
-| `frontend`       | 型別檢查、lint、Jest、Playwright e2e（阻擋與非阻擋分組見 workflow） |
-| `extension`      | 型別檢查、lint、Vitest                                               |
+| `backend`        | 型別檢查、lint、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率 |
+| `frontend`       | 型別檢查、lint、Jest、next build、bundle 預算檢查（警報，非部署閘門） |
+| `extension`      | 型別檢查、lint、Vitest（含覆蓋率 ratchet 門檻）                       |
 | `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry）                     |
 | `deploy-backend` | 僅 `main` 的 push / 手動觸發；前置 job 全綠才部署後端到 VPS          |
 
