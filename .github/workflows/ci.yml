@@ -194,7 +194,7 @@ jobs:
           e2e/display-preferences.spec.ts
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces-e2e
           path: frontend/test-results/
@@ -235,7 +235,7 @@ jobs:
           e2e/dashboard-navigation.spec.ts e2e/dashboard-charts.spec.ts
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces-e2e-extended
           path: frontend/test-results/
