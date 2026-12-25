@@ -27,7 +27,7 @@
 
 ### 通用 HTTP：Axios
 
-**Axios** 用於非 Twitch 的 HTTP 請求：
+**Axios** 用於直接呼叫 Twitch OAuth／token 端點（其餘 Twitch API 走 Twurple）：
 
 | 用途        | 說明                           |
 | ----------- | ------------------------------ |
@@ -68,11 +68,13 @@
 ## 服務層架構
 
 ```
-backend/src/services/
+backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 ├── twurple-auth.service.ts      # Token 管理
 ├── twitch-helix.service.ts      # Helix API (使用 @twurple/api)
 ├── twitch-chat.service.ts       # 聊天監聽 (使用 @twurple/chat)
 ├── twurple-eventsub.service.ts  # EventSub Webhook (使用 @twurple/eventsub-http)
+├── twitch-auth-provider.ts      # chat/helix/revenue 共用 auth provider 工廠
+├── token-persistence.ts         # token 刷新落庫唯一入口
 └── unified-twitch.service.ts    # 統一服務層
 ```
 
@@ -84,6 +86,8 @@ backend/src/services/
 | `twitch-helix.service.ts`   | 用戶、頻道、直播、追蹤者 API   |
 | `twitch-chat.service.ts`    | 聊天室連接、訊息監聽、事件處理 |
 | `twurple-eventsub.service.ts` | EventSub 訂閱與 webhook 事件處理 |
+| `twitch-auth-provider.ts`   | 統一 onRefresh 落庫與失敗處理   |
+| `token-persistence.ts`      | access/refresh 落庫唯一入口     |
 | `unified-twitch.service.ts` | 整合所有服務，提供高階 API     |
 
 ---
@@ -100,6 +104,11 @@ backend/src/services/
 ---
 
 ## 環境變數
+
+完整清單以 `backend/.env.example` 為準；多數調校變數集中宣告於
+`backend/src/config/env-schema.ts` 並在啟動時驗證（嚴格欄位非法
+fail-fast）。secrets、cron 表達式、redirect URI 與 admin 白名單
+刻意不進 schema（理由見該檔檔頭）。
 
 ```bash
 # Twitch OAuth（Twurple 和舊 OAuth 共用）

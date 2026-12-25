@@ -1,5 +1,8 @@
 # Epic 10: 瀏覽器擴充功能 - 真實觀看時長追蹤
 
+> 歷史規劃文件，不代表現況；現況見 `docs/technical/architecture/` 與根目錄 `README.md`。
+
+
 ## 1. 目標
 
 開發 Chrome

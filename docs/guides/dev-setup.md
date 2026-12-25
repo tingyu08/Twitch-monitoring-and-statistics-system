@@ -44,7 +44,7 @@ cd backend && npx prisma generate   # 套件無 postinstall，漏了後端啟動
 
 | 範圍      | 指令（在對應目錄或加 `--workspace`）                        |
 | --------- | ----------------------------------------------------------- |
-| 後端單元  | `npm --workspace backend test`（Jest；真 PG 測試需資料庫）  |
+| 後端單元  | `npm --workspace backend test`（Jest；真 PG/Redis 整合測試需設 `TEST_POSTGRES_URL` / `TEST_REDIS_URL`，未設會靜默 skip，CI 有 service 並禁止 skip） |
 | 前端單元  | `npm --workspace frontend test`（Jest）                     |
 | E2E       | `npm --workspace frontend run test:e2e`（Playwright）       |
 | extension | `npm --workspace extension test`（Vitest）                  |
@@ -63,4 +63,6 @@ CI 實際跑什麼以 `.github/workflows/ci.yml` 為準，見
   `frontend/src/lib/api/openapi-types.ts` 由它產生，改 schema 後跑
   `npm --workspace frontend run generate:api-types`）
 - 部署：`deploy/vps/README.md`
-- 規劃期文件（`docs/planning/`、`docs/epics/`）是歷史紀錄，不代表現況。
+- 歷史文件（不代表現況）：`docs/planning/`、`docs/epics/`，以及
+  `docs/technical/front-end-spec.md`、`twitch-api-gap-analysis.md`、
+  `design/` 兩份（各檔檔頭亦有標示）。

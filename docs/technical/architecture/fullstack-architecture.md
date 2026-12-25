@@ -32,7 +32,10 @@
 - 觀看時數來源：聊天訊息推算 + extension 心跳（合併規則與已知限制見
   `docs/technical/watch-time-single-source.md`）。
 - 認證：Twitch OAuth 後核發 JWT，httpOnly cookie（`auth_token` /
-  `refresh_token`）；extension 與 Socket.IO 各有專用短期 token 端點。
+  `refresh_token`）；extension token 效期 7 天、Socket.IO token 60 秒，
+  各有專用端點。Refresh token 採 family + 代次輪換：每次換發代次遞增，
+  重用舊代次依差距分級撤銷（刪 family 或 bump tokenVersion 全裝置撤銷），
+  舊版無 family 的 token 一律拒絕。
 
 ## 3. 後端模組切分（現況）
 
@@ -45,7 +48,8 @@ backend/src/
     streamer/    # 實況主統計、頻道設定/範本、營收（revenue.*）
     extension/   # extension token 與心跳
     admin/       # 健康檢查、效能、token 管理（管理員）
-  routes/        # monitoring（條件掛載）、eventsub 狀態
+  config/        # env-schema（集中宣告與啟動驗證）、env
+  routes/        # client-error 回報、eventsub 狀態
   services/      # 跨模組服務（聊天監聽、EventSub、觀看時數、佇列等）
   jobs/          # node-cron 排程（同步、彙總、清理）
   middlewares/   # Zod 驗證（validate.middleware）、cache-control
@@ -57,6 +61,19 @@ backend/src/
   實際路由的一致性由 `backend/src/__tests__/openapi-routes.test.ts` 守住。
 - 請求驗證用 Zod schema（`modules/*/*.schema.ts`）+ validation middleware；
   OpenAPI 的 request schema 對照這些 Zod schema 手寫。
+- 監控已併入 `modules/admin/performance.routes.ts`（`/api/admin/performance`，
+  admin 白名單）；舊 `/api/monitoring/*` 僅在 `ENABLE_MONITORING=true` 時
+  302/307 轉址至新路徑，監控本體不受該開關影響。
+- JSON 錯誤回應統一 `{ error, code, details? }`：後端一律經
+  `utils/error-response.ts` 的 `sendError`（限流用同檔共用 body），
+  前端 route handler 經 `lib/server/error-response.ts` 的 `errorResponse`；
+  兩邊都有 eslint 守門擋手寫錯誤形狀。
+- 摘要刷新佇列在 `services/summary-refresh-queue.service.ts`
+  （handler 由 `jobs/summary-refresh-wiring` 注入註冊）；
+  token 刷新落庫統一經 `services/token-persistence.ts`。
+- 依賴方向（ARC-2）由 backend eslint `no-restricted-imports` 強制：
+  utils 不得 import modules/services/jobs，services 不得 import
+  modules/jobs，jobs 不得 import modules。
 - 前後端 TypeScript 皆開 `strict`（後端 `backend/tsconfig.json` 第 6 輪審查 VT 開啟）。
 
 ## 4. 部署拓樸

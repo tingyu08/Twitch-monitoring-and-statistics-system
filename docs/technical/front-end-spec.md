@@ -1,5 +1,8 @@
 # Twitch 實況監控與統計平台 UI/UX Specification
 
+> 歷史規劃文件，不代表現況；現況見 `docs/technical/architecture/` 與根目錄 `README.md`。
+
+
 ## 1. Introduction
 
 This document defines the user experience goals, information architecture, user flows, and visual

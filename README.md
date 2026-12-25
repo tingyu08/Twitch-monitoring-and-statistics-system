@@ -74,6 +74,7 @@
 - **JWT Token** 搭配 HttpOnly Cookie
 - **雙重角色機制**：實況主自動獲得觀眾身份
 - **同意紀錄**：目前登入即寫入同意時間（`consentedAt`）；同意是否需獨立明確流程屬待使用者決策的 GDPR 事項，尚未定案
+- **Refresh token 輪換**：family + 代次輪換與重用撤銷，舊版 refresh token 一律拒絕（上線後需重新登入）；CSP nonce 以 Report-Only 先行。機制見 [`docs/technical/architecture/fullstack-architecture.md`](./docs/technical/architecture/fullstack-architecture.md) 與 [`front-end-architecture.md`](./docs/technical/architecture/front-end-architecture.md)，部署影響見 [`deploy/vps/README.md`](./deploy/vps/README.md)
 
 ---
 
@@ -104,7 +105,7 @@
 │                          ▼                                  │
 │                Prisma ORM + PostgreSQL (VPS)                │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │ 34 Models: Streamer, Viewer, Channel, Stats,        │   │
+│  │ Models 見 backend/prisma/schema.prisma（不寫死數量）│   │
 │  │ LifetimeStats, Privacy, ExportJob, AuditLog...       │   │
 │  └──────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────┘
@@ -237,13 +238,14 @@ Twitch-Analytics/
 │   │   │   │       ├── [channelId]/   # 頻道詳情
 │   │   │   │       ├── footprint/     # 足跡總覽
 │   │   │   │       └── settings/      # 隱私設定
-│   │   │   ├── auth/            # 認證回調
+│   │   │   ├── auth/            # 登入/錯誤頁
 │   │   │   └── privacy-policy/  # 隱私政策
+│   │   ├── api/                 # Next route handlers（auth 代理等）
+│   │   ├── auth/                # OAuth callback route handler
 │   │   ├── features/            # 功能模組
-│   │   │   ├── auth/            # 認證邏輯
-│   │   │   ├── privacy/         # 隱私元件
+│   │   │   ├── auth/、privacy/、socket/、theme/
 │   │   │   ├── streamer-dashboard/
-│   │   │   └── viewer-dashboard/
+│   │   │   └── viewer-dashboard/、viewer-settings/
 │   │   ├── components/          # 共用元件
 │   │   └── lib/                 # 工具函式
 │   ├── e2e/                     # Playwright E2E 測試
@@ -297,17 +299,12 @@ cd Twitch-monitoring-and-statistics-system
 ### 2. 安裝依賴
 
 ```bash
-# 安裝前端依賴
-cd frontend
-npm install
-
-# 安裝後端依賴
-cd ../backend
+# 根目錄 workspaces 一次裝齊（backend/frontend/extension）
 npm install
 
 # 產生 Prisma Client（套件沒有 postinstall，漏了這步後端會啟動失敗；
 # CI 也是在 typecheck/test 前先跑這步）
-npx prisma generate
+cd backend && npx prisma generate && cd ..
 ```
 
 ### 3. 環境變數設定
@@ -348,7 +345,9 @@ NODE_ENV=development
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:4000
 NEXT_PUBLIC_BACKEND_URL=http://localhost:4000
-NEXT_PUBLIC_TWITCH_CLIENT_ID=your_twitch_client_id
+# 登入必填擇一：建議 TWITCH_CLIENT_ID（server-only），
+# NEXT_PUBLIC_TWITCH_CLIENT_ID 僅作 fallback，兩者皆未設登入會失敗
+TWITCH_CLIENT_ID=your_twitch_client_id
 ```
 
 ### 4. 資料庫初始化
@@ -461,6 +460,9 @@ Chrome 擴充功能（觀看時長追蹤）的建置、載入、權限與除錯�
 ## 🔌 API 端點
 
 > 下表為節錄；完整路由清單（method/path/認證）見 [docs/technical/api/openapi.yaml](docs/technical/api/openapi.yaml)，並有測試比對實際路由防過期。
+> JSON 錯誤回應統一為 `{ error, code, details? }`（`code` 為機器可讀錯誤碼）。
+> 監控已併入 `/api/admin/performance`（admin 白名單）；舊 `/api/monitoring/*`
+> 僅在 `ENABLE_MONITORING=true` 時轉址至新路徑，不再是獨立實作。
 
 ### 認證
 
@@ -560,7 +562,7 @@ chore: 建置/工具相關
 
 | 類型         | 路徑                  | 說明              |
 | ------------ | --------------------- | ----------------- |
-| User Stories | `/docs/planning/stories/`      | 12 份詳細需求文件 |
+| User Stories | `/docs/planning/stories/`      | 歷史需求文件（不代表現況） |
 | 進度追蹤     | `PROJECT-STATUS.md`   | 專案狀態報告      |
 | 架構文件     | `/docs/technical/architecture/` | 系統架構說明      |
 | 技術文件     | `/docs/technical/`    | 技術與除錯紀錄    |

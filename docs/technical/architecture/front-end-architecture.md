@@ -21,25 +21,28 @@ frontend/src/
     [locale]/        # 頁面：landing、auth、dashboard/{streamer,viewer}、privacy-policy
     api/             # Next route handlers（auth logout/refresh 代理、streamer dashboard BFF）
     layout.tsx / global-error.tsx / page.tsx
-  features/          # auth、privacy、socket、streamer-dashboard、viewer-dashboard、theme
+  features/          # auth、privacy、socket、streamer-dashboard、viewer-dashboard、viewer-settings、theme
   components/        # 共用 UI 與圖表容器
   hooks/             # useViewer、useWebSocket、useExtensionSync 等
   lib/
     api/             # httpClient + 各領域 API 函式與回應型別（auth/viewer/streamer/privacy…）
+    server/          # server-only helper（errorResponse、backend-url、cache-control）
     utils/
-  proxy.ts           # next-intl locale middleware
+  proxy.ts           # next-intl locale middleware + CSP nonce（見下）
 ```
 
 ## 3. 資料取得原則
 
 - API 呼叫集中在 `lib/api`，經 `httpClient`（逾時、refresh 換發、錯誤型別）
   或 `fetchWithRefresh`；元件不直接組後端 URL，基底網址走 `lib/api/getApiUrl.ts`。
-- 回應型別以 `docs/technical/api/openapi.yaml` 為基準：`streamer.ts`、
-  `revenue.ts` 已改用 openapi-typescript 產生的
-  `lib/api/openapi-types.ts` 別名（WQ，勿手改產生檔；改 schema 後跑
-  `npm --workspace frontend run generate:api-types`），其餘
-  `lib/api/*.ts` 仍手寫、逐檔遷移中；改欄位時後端 controller 與
-  OpenAPI 要一起改。
+- 回應型別以 `docs/technical/api/openapi.yaml` 為基準：`lib/api/*.ts`
+  已全數改用 openapi-typescript 產生的 `lib/api/openapi-types.ts`
+  別名（勿手改產生檔；改 schema 後跑
+  `npm --workspace frontend run generate:api-types`，CI 有 drift 檢查）；
+  改欄位時後端 controller 與 OpenAPI 要一起改。
+- CSP：既有強制 CSP 不變，另由 `proxy.ts` 每請求產生 nonce 送
+  `Content-Security-Policy-Report-Only`（nonce + strict-dynamic）先行驗證，
+  `/auth/error` 繞過 next-intl 但仍帶 Report-Only；何時轉強制待決策。
 - 認證狀態由 `features/auth/AuthContext.tsx` 管理；登入 cookie 為
   httpOnly，前端不保存 token（extension token 經 postMessage 同步）。
 - 即時更新走 Socket.IO（`hooks/useWebSocket.ts`），輪詢為退路。

@@ -2,7 +2,7 @@
 
 ## 開發環境
 
-- Node.js 20+（見 README），根目錄 npm workspaces：`backend`、`frontend`、`extension`。
+- Node.js `^20.19.0 || >=22.12.0`（CI 用 22），根目錄 npm workspaces：`backend`、`frontend`、`extension`。
 - 快速開始、環境變數與資料庫初始化見 [`README.md`](./README.md)；
   各 package 的指令見 [`AGENTS.md`](./AGENTS.md)。
 

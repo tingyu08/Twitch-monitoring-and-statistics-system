@@ -87,10 +87,15 @@ postgresql://<user>:<password>@<host>:<port>/<db>
 ## 三、啟動後端
 
 ```bash
-cd backend
-npm install
-npm run dev
+npm install   # 根目錄 workspaces 一次裝齊
+cd backend && npx prisma generate && cd ..
+npm run dev:backend
 ```
+
+多數調校變數集中宣告於 `src/config/env-schema.ts` 並在啟動時驗證：
+嚴格欄位非法會 fail-fast（錯誤訊息只列變數名與預期格式），
+寬鬆欄位非法退回預設並警告；secrets、cron 表達式、redirect URI
+與 admin 白名單刻意不進 schema（理由見該檔檔頭）。
 
 啟動後終端不應出現以下警告：
 - `TWITCH_CLIENT_ID 或 TWITCH_CLIENT_SECRET 尚未設定`
@@ -118,7 +123,7 @@ npm run dev
 | `REDIS_URI` / `REDIS_CONNECTION_STRING` | `REDIS_URL` 的舊平台別名（優先序較低） | — |
 | `ENABLE_DISTRIBUTED_MODE` | `true` 時聊天監聽用資料庫分散式鎖協調多實例 | 單實例模式（預設）；單實例部署不要開 |
 | `SESSION_WRITE_AUTHORITY` | 直播 session 寫入權威：`shared` / `job`（預設）/ `eventsub` | `job` |
-| `ENABLE_MONITORING` | `true` 時開放 `/api/monitoring`（仍需 admin 白名單） | 不開放 |
+| `ENABLE_MONITORING` | `true` 時開放舊 `/api/monitoring` 轉址至 `/api/admin/performance`（仍需 admin 白名單）；監控本體不受此開關影響 | 不開放舊路徑 |
 | `TWITCH_VIEWER_REDIRECT_URI` | 僅作 OAuth `redirect_uri` 白名單的額外允許值；後端沒有 `/auth/viewer/callback` 路由 | 一般不用設 |
 
 本機啟用 Redis 範例（需自行安裝/啟動 Redis）：

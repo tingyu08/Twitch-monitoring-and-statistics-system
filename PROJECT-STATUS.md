@@ -14,12 +14,23 @@
   PostgreSQL（VPS Docker）、Chrome 擴充功能（30 秒心跳）皆已上線運作。
 - 2026-12 起進行第 6 輪逐項 code review 修復（commit 前綴
   `fix(review-r6-*)`），含安全（CSP、限流）、文件與 OpenAPI 合約、
-  真 PostgreSQL/Redis 整合測試、覆蓋率門檻、阻擋 e2e job 與 OpenAPI 型別 drift 檢查。
+  真 PostgreSQL/Redis 整合測試、覆蓋率門檻、阻擋 e2e job 與 OpenAPI 型別 drift 檢查；
+  另含錯誤格式統一 `{ error, code }`、env 集中宣告與啟動驗證
+  （`backend/src/config/env-schema.ts`，secrets/cron 等刻意不進 schema）、
+  前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
+  （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
 - 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
   條款未定（repo 無 LICENSE 檔）、GDPR 同意流程待決策、隱私開關
   10 項中 8 項尚未生效、容器非 root 待確認 volume 權限、
-  refresh token family migration（`20261225120000_add_refresh_token_families`）
-  是否已在 VPS 套用待確認（未套用部署會中止；上線後全員需重新登入一次）。
+  隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
+  觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
+  CSP nonce 何時由 Report-Only 轉強制（及是否設報告收集端點）待決策。
+- 近期 migration 是否已在 VPS 套用待確認（repo 無法證明，以部署 log 的
+  `pending migrations:` 或 `prisma migrate status` 為準；未套用部署會中止）：
+  `20261225010000_drop_redundant_indexes`、
+  `20261225110000_drop_unused_indexes_add_clips_composite`、
+  `20261225120000_add_refresh_token_families`（上線後舊 refresh token
+  被拒，使用者陸續需重新登入）、`20261225180000_add_watch_time_recalc_queue`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。
 

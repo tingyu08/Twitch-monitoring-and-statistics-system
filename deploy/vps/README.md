@@ -5,8 +5,8 @@
   `docker compose build/up`、健康檢查、觀察期，失敗回滾。所有部署邏輯只在這一份。
 - `deploy.sh`：手動重新部署的薄包裝，把 release 目錄打成 tar 餵給已安裝的入口，
   本身不含部署邏輯。
-- `__tests__/deploy_entry.test.sh`：用假 `docker` 跑入口腳本的 shell 測試（CI 的 `deploy-scripts` job 會跑）
-  （`sh deploy/vps/__tests__/deploy_entry.test.sh`）。
+- `__tests__/*.test.sh`：部署守衛 shell 測試（入口腳本、latest-main、
+  部署決策、release tar；CI 的 `deploy-scripts` job 會跑）。
 - `release_tar.sh`：release tar 清單的唯一來源（tar 輸出到 stdout，含 REVISION、
   排除 `backend/exports`）。ci.yml 的 Deploy step 與 `docker-build` job 共用；
   清單變更要同步 ci.yml「Detect backend changes」的 diff 路徑。
@@ -59,7 +59,7 @@ CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署�
 
 **此行為需要人工把新版 `deploy_entry.sh` 安裝到 VPS 才會生效**（步驟同上）。
 
-CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的四支 shell 測試（deploy_entry、latest-main 守衛、部署決策、release tar），但只驗 repo 內的
+CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的 shell 測試（deploy_entry、latest-main 守衛、部署決策、release tar），但只驗 repo 內的
 版本，不會驗證 VPS 上已安裝的那份。
 
 ## 部署前檢查清單（第 6 輪審查 CN）
@@ -72,6 +72,18 @@ VPS 上的 `~/twitch/.env`（不在 repo 裡）部署前確認：
   `degraded` 不影響部署健康檢查（仍回 200），所以漏設不會擋下部署，部署後請確認
   `/api/health` 的 `degraded` 為 `false`。
 - production 不要設 `TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN`（production 下本來就會忽略）。
+- **refresh token family 上線影響**：舊版 refresh token 一律拒絕，
+  access token 最長約 1 小時到期後換發被拒，使用者會陸續被登出需重新
+  登入（不是部署當下同時登出），上線前先預告。
+- **回滾注意**：新版 Twitch token 密文帶 `v1:<金鑰指紋>:` 前綴，
+  舊版程式解不了；新版上線後登入/刷新過的 token 在回滾後不可用，
+  需重新登入。回滾不是無痛切換，先評估再退版。
+- **env 設錯會偽裝成 migration 問題**：env 嚴格欄位非法時，換版前
+  一次性檢查容器會失敗，log 顯示未套用 migration 或檢查失敗，
+  真正原因看 `~/twitch-deploy.log` 內的 env 驗證錯誤，先修 env 再部署。
+- `EXCHANGE_CLIENT_IP_SECRET` 若有設，VPS 與 Vercel 必須同值
+  （exchange 限流以客戶端 IP 計數的共用密鑰）；未設時以來源 IP 計數
+  且 production 啟動會 warn。
 
 ## 手動重新部署
 

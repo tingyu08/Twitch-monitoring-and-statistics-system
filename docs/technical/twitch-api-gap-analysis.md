@@ -1,5 +1,8 @@
 # Twitch API 功能缺口分析
 
+> 歷史規劃文件，不代表現況；現況見 `docs/technical/architecture/` 與根目錄 `README.md`。
+
+
 **文件版本**: v1.0  
 **最後更新**: 2025-12-11  
 **目的**: 識別 Twitch API 支援但專案尚未使用的功能，評估優先級與可行性

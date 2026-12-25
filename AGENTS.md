@@ -11,7 +11,7 @@ Repository Layout (Monorepo)
 - Root uses npm workspaces for running scripts in each package.
 
 Runtime and Tooling
-- Node.js 20+ is expected (see project README).
+- Node.js `^20.19.0 || >=22.12.0` (package.json engines; CI uses 22).
 - Use npm workspaces for scripts when possible; otherwise `cd` into the package.
 - Do not edit generated files in `dist/`, `.next/`, or `coverage/`.
 
@@ -83,7 +83,7 @@ Naming Conventions
 - Test files: `*.test.ts` or `*.test.tsx` under `__tests__/`.
 
 Backend Patterns
-- Controllers should handle errors with try/catch and respond with `res.status(...).json(...)`.
+- Controllers should handle errors with try/catch and respond via `sendError` (`utils/error-response.ts`) with the unified `{ error, code, details? }` shape; hand-written error JSON is blocked by lint.
 - Use the shared logger utilities where available (`utils/logger.ts`).
 - Validate request payloads with Zod schemas in `modules/*/*.schema.ts` and validation middleware.
 - Avoid throwing raw errors from controllers; wrap and return a stable error payload.
@@ -133,7 +133,7 @@ Security and Error Handling
 - Use `HttpOnly` cookies for auth; avoid client-side token storage.
 
 Docs and Stories
-- Product docs live in `docs/technical/architecture`, `docs/planning/stories`, and `docs/technical`.
+- Current docs live in `docs/technical/architecture` and `docs/guides`; `docs/planning/` (incl. stories) and `docs/epics/` are historical records, not current state.
 - Follow existing story templates and update related docs when behavior changes.
 
 Cursor / Copilot Rules
