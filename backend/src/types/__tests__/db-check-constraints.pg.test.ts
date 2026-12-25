@@ -1,0 +1,211 @@
+/**
+ * DB CHECK 約束真 PostgreSQL 整合測試（第 6 輪審查 ZU / TYP-5）。
+ *
+ * 靜態一致性由 db-values.test.ts 重放 migration 解析鎖定；這支在
+ * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres service），
+ * 用 test-helpers/pg-test-db 在獨立 schema 重放全部 migration 後：
+ * - 查 pg_constraint 斷言 9 個約束存在、convalidated、值集合等於
+ *   db-values 常數（稽核兩表 action 與 videos.type 刻意無約束，
+ *   由完整集合相等一併涵蓋）；
+ * - 非法寫入回 23514 且 constraint 名稱正確，合法對照可寫入；
+ * - 非法既有值情境：整支重跑 20261226020000 migration，該欄約束
+ *   不建立、其餘 8 個不受影響、非法列仍可 UPDATE（guarded add，
+ *   不留 NOT VALID）；修正非法列後再重跑，9 個全部恢復——這就是
+ *   migrations/README.md 寫的正式環境復原流程。
+ * 重跑情境只斷言存在與 convalidated，不比對值集合：日後放寬值
+ * 集合的新 migration 之後，重跑舊檔會還原舊值，比對會誤紅。
+ */
+
+jest.mock("../../db/prisma", () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../../test-helpers/pg-test-db").mockPrismaModule("db_check_pg")
+);
+
+import { readFileSync } from "fs";
+import { join } from "path";
+
+import { prisma } from "../../db/prisma";
+import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
+import {
+  AccountType,
+  ChannelSource,
+  DailyStatSource,
+  DeletionRequestStatus,
+  ExportJobStatus,
+  HourlyStatRange,
+  MessageType,
+  TokenStatus,
+} from "../db-values";
+
+const pg = createPgTestDb("db_check_pg");
+
+const EXPECTED = [
+  {
+    table: "channels",
+    column: "source",
+    constraint: "channels_source_check",
+    group: ChannelSource,
+  },
+  {
+    table: "viewer_channel_daily_stats",
+    column: "source",
+    constraint: "viewer_channel_daily_stats_source_check",
+    group: DailyStatSource,
+  },
+  {
+    table: "viewer_channel_messages",
+    column: "messageType",
+    constraint: "viewer_channel_messages_messageType_check",
+    group: MessageType,
+  },
+  {
+    table: "twitch_tokens",
+    column: "ownerType",
+    constraint: "twitch_tokens_ownerType_check",
+    group: AccountType,
+  },
+  {
+    table: "twitch_tokens",
+    column: "status",
+    constraint: "twitch_tokens_status_check",
+    group: TokenStatus,
+  },
+  {
+    table: "user_follows",
+    column: "userType",
+    constraint: "user_follows_userType_check",
+    group: AccountType,
+  },
+  {
+    table: "deletion_requests",
+    column: "status",
+    constraint: "deletion_requests_status_check",
+    group: DeletionRequestStatus,
+  },
+  {
+    table: "export_jobs",
+    column: "status",
+    constraint: "export_jobs_status_check",
+    group: ExportJobStatus,
+  },
+  {
+    table: "channel_hourly_stats",
+    column: "range",
+    constraint: "channel_hourly_stats_range_check",
+    group: HourlyStatRange,
+  },
+] as const;
+
+interface ConstraintRow {
+  table: string;
+  constraint: string;
+  column: string;
+  validated: boolean;
+  definition: string;
+}
+
+async function listCheckConstraints(): Promise<ConstraintRow[]> {
+  return pg.query<ConstraintRow>(
+    `SELECT rel.relname AS table, con.conname AS constraint,
+            att.attname AS column, con.convalidated AS validated,
+            pg_get_constraintdef(con.oid) AS definition
+       FROM pg_constraint con
+       JOIN pg_class rel ON rel.oid = con.conrelid
+       JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+       JOIN pg_attribute att
+         ON att.attrelid = rel.oid AND att.attnum = ANY (con.conkey)
+      WHERE nsp.nspname = $1 AND con.contype = 'c'
+      ORDER BY rel.relname, con.conname`,
+    [pg.schema]
+  );
+}
+
+function valuesOf(definition: string): string[] {
+  // pg_get_constraintdef 形如 CHECK ((source = ANY (ARRAY['a'::text, ...])))
+  return [...definition.matchAll(/'([^']*)'::text/g)].map((m) => m[1]);
+}
+
+describePg("DB CHECK 約束（PostgreSQL）", () => {
+  beforeAll(() => pg.init());
+  afterAll(() => pg.teardown(prisma));
+
+  it("9 個約束存在、已驗證、欄位與值集合等於常數", async () => {
+    const rows = await listCheckConstraints();
+    expect(new Set(rows.map((r) => `${r.table}.${r.constraint}`))).toEqual(
+      new Set(EXPECTED.map((f) => `${f.table}.${f.constraint}`))
+    );
+    for (const field of EXPECTED) {
+      const row = rows.find((r) => r.table === field.table && r.constraint === field.constraint);
+      expect(row?.column).toBe(field.column);
+      expect(row?.validated).toBe(true);
+      expect(new Set(valuesOf(row?.definition ?? ""))).toEqual(new Set(Object.values(field.group)));
+    }
+  });
+
+  it("非法 channels.source 寫入回 23514，合法值可寫入", async () => {
+    await expect(
+      pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "updatedAt")
+         VALUES ('ch-bad', 'tc-bad', 'bad', 'bogus', NOW())`
+      )
+    ).rejects.toMatchObject({ code: "23514", constraint: "channels_source_check" });
+
+    await pg.exec(
+      `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "updatedAt")
+       VALUES ('ch-ok', 'tc-ok', 'ok', $1, NOW())`,
+      [ChannelSource.EXTERNAL]
+    );
+  });
+
+  it("非法 deletion_requests.status 寫入回 23514", async () => {
+    await pg.exec(
+      `INSERT INTO viewers (id, "twitchUserId", "updatedAt") VALUES ('viewer-1', 'tu-1', NOW())`
+    );
+    await expect(
+      pg.exec(
+        `INSERT INTO deletion_requests (id, "viewerId", "executionScheduledAt", status)
+         VALUES ('dr-bad', 'viewer-1', NOW(), 'bogus')`
+      )
+    ).rejects.toMatchObject({ code: "23514", constraint: "deletion_requests_status_check" });
+  });
+
+  it("非法既有值時重跑 migration 只跳過該欄，修正後重跑全部恢復", async () => {
+    const migrationSql = readFileSync(
+      join(
+        __dirname,
+        "../../../prisma/migrations/20261226020000_add_db_value_check_constraints/migration.sql"
+      ),
+      "utf8"
+    );
+
+    // 製造非法既有列（先拿掉約束，模擬正式環境的歷史資料）
+    await pg.exec(`ALTER TABLE twitch_tokens DROP CONSTRAINT "twitch_tokens_status_check"`);
+    await pg.exec(
+      `INSERT INTO twitch_tokens (id, "ownerType", "accessToken", status, "updatedAt")
+       VALUES ('tok-bad', $1, 'secret', 'bogus', NOW())`,
+      [AccountType.STREAMER]
+    );
+
+    await pg.exec(migrationSql);
+    let rows = await listCheckConstraints();
+    expect(rows.map((r) => r.constraint)).not.toContain("twitch_tokens_status_check");
+    // 同表的 ownerType 與其餘 7 個不受影響
+    expect(rows).toHaveLength(EXPECTED.length - 1);
+    expect(rows.map((r) => r.constraint)).toContain("twitch_tokens_ownerType_check");
+    expect(rows.every((r) => r.validated)).toBe(true);
+
+    // 不留 NOT VALID：非法列仍可 UPDATE（不改 status 也行）
+    await pg.exec(`UPDATE twitch_tokens SET "failureCount" = 1 WHERE id = 'tok-bad'`);
+
+    // 清理非法值後重跑（README 復原流程），9 個全部恢復
+    await pg.exec(`UPDATE twitch_tokens SET status = $1 WHERE id = 'tok-bad'`, [
+      TokenStatus.ACTIVE,
+    ]);
+    await pg.exec(migrationSql);
+    rows = await listCheckConstraints();
+    expect(new Set(rows.map((r) => `${r.table}.${r.constraint}`))).toEqual(
+      new Set(EXPECTED.map((f) => `${f.table}.${f.constraint}`))
+    );
+    expect(rows.every((r) => r.validated)).toBe(true);
+  });
+});

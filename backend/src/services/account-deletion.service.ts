@@ -801,7 +801,7 @@ export class AccountDeletionService {
     await tx.privacyAuditLog.create({
       data: {
         viewerId: ctx.viewerId,
-        action: "account_deleted",
+        action: PrivacyAuditAction.ACCOUNT_DELETED,
         details: JSON.stringify({
           anonymizedUserId: ctx.anonymizedUserId,
           deletedMessages: ctx.preDeletedMessages + deleted.messages,
@@ -816,7 +816,7 @@ export class AccountDeletionService {
     // count=0 代表狀態被外部改動，throw 回滾。
     const claimed = await tx.deletionRequest.updateMany({
       where: { viewerId: ctx.viewerId, status: DeletionRequestStatus.EXECUTING },
-      data: { status: "executed" },
+      data: { status: DeletionRequestStatus.EXECUTED },
     });
     if (claimed.count === 0) {
       throw new DeletionRequestNotPendingError("刪除請求已撤銷或尚未到期");

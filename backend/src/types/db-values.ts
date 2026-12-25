@@ -1,11 +1,25 @@
 /**
  * DB String 狀態／來源欄位的集中常數（第 6 輪審查 VW / TYP-5）。
  *
- * schema.prisma 這些欄位仍是 String（enum／CHECK migration 需先盤點
- * 正式資料的既有值與鎖表影響，留待後續評估）；as const 聯集只保護
- * 有改用常數的寫入／比較處，Prisma 型別本身仍是 string。
+ * schema.prisma 這些欄位維持 String（不用 Prisma enum：改型別會讓
+ * 非法舊值在 migration cast 時整支失敗）；DB 層由 migration
+ * 20261226020000_add_db_value_check_constraints 的 CHECK 約束強制
+ * 值集合（第 6 輪審查 ZU），Prisma 型別本身仍是 string，as const
+ * 聯集保護寫入／比較處。
  * schema 註解格式固定為 `// GroupName: "a" | "b"`，由
- * __tests__/db-values.test.ts 比對集合相等，避免註解再漂移。
+ * __tests__/db-values.test.ts 比對集合相等，並重放全部 migration
+ * 解析 CHECK 最終定義與常數比對，避免任一邊漂移。
+ *
+ * 新增值：先用新的 migration 放寬 CHECK（DROP 後以新集合 ADD，
+ * 寫法比照 20261226020000）再部署寫入新值的程式，順序反了寫入
+ * 會被約束擋下並回滾交易。移除值：先部署不再寫入的程式、確認
+ * 既有列已無該值，再用新 migration 收緊。不要改已套用的
+ * migration 檔（checksum 不符）。
+ *
+ * 例外：DataRetentionAction 與 PrivacyAuditAction 刻意不加 CHECK
+ * （理由見 20261226020000 檔頭：無依它分支的邏輯，約束錯會讓
+ * 刪帳/同意/匯出交易回滾）；videos.type 是 Twitch API 原樣寫入
+ * 的外部值集合，同樣不加。這三處只靠本檔常數與 schema 註解鎖定。
  */
 
 export const ChannelSource = {
@@ -65,8 +79,8 @@ export const ExportJobStatus = {
 } as const;
 export type ExportJobStatusValue = (typeof ExportJobStatus)[keyof typeof ExportJobStatus];
 
-// auto_archive／auto_delete 從未有寫入處，已自 schema 註解移除；
-// 若正式資料有歷史列，補 CHECK 前須先盤點。
+// auto_archive／auto_delete 從未有寫入處，已自 schema 註解移除。
+// 本組與 PrivacyAuditAction 刻意不加 DB CHECK（見檔頭例外）。
 export const DataRetentionAction = {
   USER_DELETE: "user_delete",
   USER_CANCEL: "user_cancel",

@@ -142,3 +142,50 @@ migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW Time
    RN 起 deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages）/SM（20261224030000_clear_audit_ip_ua_anonymized）清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。
+
+## CHECK 約束 migration（20261226020000，ZU）套用與復原
+
+`20261226020000_add_db_value_check_constraints` 為 9 個有限集合欄位加
+CHECK 約束（值集合見 `backend/src/types/db-values.ts`）。Prisma schema
+不建模 CHECK，`migrate diff` 查不出約束缺失，「migration 已套用」不等於
+「約束存在」，套用前後都要人工確認：
+
+1. 套用前唯讀盤點（舊版 app 服務中可跑）：先
+   `SET max_parallel_workers_per_gather = 0;` 再 `\timing on`，逐欄
+   `SELECT <欄位>, COUNT(*) FROM <表> GROUP BY 1;`（channels.source、
+   viewer_channel_daily_stats.source、viewer_channel_messages."messageType"、
+   twitch_tokens."ownerType"/status、user_follows."userType"、
+   deletion_requests.status、export_jobs.status、
+   channel_hourly_stats."range"）。出現集合外的值先由人決定清理方式，
+   不要自動 UPDATE；盤點耗時可粗估 ADD CONSTRAINT 的持鎖時間
+   （migration 內 statement_timeout 8 秒封頂）。
+2. 照「部署限制」順序套用（排在先前待套 migration 之後）。每張表一個
+   獨立交易；某欄有非法既有值時該約束不建立、只留 WARNING（psql 以外
+   的輸出多半看不到，PostgreSQL server log 會記），其餘約束照常建立，
+   migration 本身仍算套用成功。
+3. 套用後確認 9 個約束都在且已驗證：
+
+   ```sql
+   SELECT rel.relname, con.conname, con.convalidated
+     FROM pg_constraint con
+     JOIN pg_class rel ON rel.oid = con.conrelid
+     JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public' AND con.contype = 'c'
+    ORDER BY 1, 2;
+   ```
+
+   缺哪個約束：清理該欄非法值後，用 psql 執行 migration.sql 中該表
+   的區塊（BEGIN 到 COMMIT）補建，再重跑上面的查詢。Prisma 不會重跑
+   已套用的 migration；日後若有新 migration 改過同一約束，補跑最新
+   那支的區塊。
+4. 套用中途失敗（等鎖逾時 55P03、掃描逾時 57014）：錯誤可能被
+   「current transaction is aborted」（25P02）蓋掉，先看 PostgreSQL
+   log 找真正原因。已提交的表不會回滾（每表獨立交易），執行
+   `npx prisma migrate resolve --rolled-back 20261226020000_add_db_value_check_constraints`
+   後重跑 migrate deploy 即可，區塊冪等（DROP IF EXISTS 後重建）。
+   若 viewer_channel_messages 因掃描逾時反覆失敗，改以 psql 手動
+   三段式建該約束（ADD ... NOT VALID 後 VALIDATE，VALIDATE 掃描不擋
+   寫入；驗證失敗代表有非法值，先清理再 VALIDATE，不要留下
+   NOT VALID 約束），建好後
+   `npx prisma migrate resolve --applied 20261226020000_add_db_value_check_constraints`
+   並以第 3 步查詢確認 9 個齊全。

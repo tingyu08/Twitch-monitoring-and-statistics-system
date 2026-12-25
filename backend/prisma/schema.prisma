@@ -117,7 +117,7 @@ model Channel {
   currentGameName          String? // 優化: 快取遊戲名稱
   currentTitle             String? // 優化: 快取標題
   lastLiveCheckAt          DateTime? // 優化: 最後檢查時間
-  source                   String                         @default("platform") // ChannelSource: "platform" | "external"
+  source                   String                         @default("platform") // ChannelSource: "platform" | "external" (CHECK channels_source_check)
   createdAt                DateTime                       @default(now())
   updatedAt                DateTime                       @updatedAt
   dailyStats               ChannelDailyStat[]
@@ -210,7 +210,7 @@ model ViewerChannelDailyStat {
   watchSeconds Int      @default(0)
   messageCount Int      @default(0)
   emoteCount   Int      @default(0)
-  source       String   @default("chat") // DailyStatSource: "chat" | "message" | "extension"（chat=flush 建的 0 秒列、message=訊息推算估算、extension=實測優先）
+  source       String   @default("chat") // DailyStatSource: "chat" | "message" | "extension" (CHECK viewer_channel_daily_stats_source_check)（chat=flush 建的 0 秒列、message=訊息推算估算、extension=實測優先）
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   channel      Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -247,7 +247,7 @@ model ViewerChannelMessage {
   viewerId    String
   channelId   String
   messageText String
-  messageType String // MessageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "GIFT_SUBSCRIPTION" | "RAID"
+  messageType String // MessageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "GIFT_SUBSCRIPTION" | "RAID" (CHECK viewer_channel_messages_messageType_check)
   timestamp   DateTime
   badges      String? // JSON string
   emotesUsed  String? // JSON string
@@ -306,14 +306,14 @@ model ViewerChannelMessageDailyAgg {
 
 model TwitchToken {
   id              String    @id @default(uuid())
-  ownerType       String // AccountType: "streamer" | "viewer"（現行只寫 streamer）
+  ownerType       String // AccountType: "streamer" | "viewer" (CHECK twitch_tokens_ownerType_check)（現行只寫 streamer）
   streamerId      String?
   viewerId        String?
   accessToken     String
   refreshToken    String?
   expiresAt       DateTime?
   scopes          String    @default("[]")
-  status          String    @default("active") // TokenStatus: "active" | "expired" | "revoked" | "invalid"
+  status          String    @default("active") // TokenStatus: "active" | "expired" | "revoked" | "invalid" (CHECK twitch_tokens_status_check)
   lastValidatedAt DateTime? // 最後一次驗證成功的時間
   failureCount    Int       @default(0) // 連續驗證失敗次數
   createdAt       DateTime  @default(now())
@@ -373,7 +373,7 @@ model ChannelListenerLock {
 model UserFollow {
   id         String   @id @default(uuid())
   userId     String // Can be streamerId or viewerId
-  userType   String // AccountType: "streamer" | "viewer"
+  userType   String // AccountType: "streamer" | "viewer" (CHECK user_follows_userType_check)
   channelId  String
   followedAt DateTime @default(now())
   createdAt  DateTime @default(now())
@@ -465,7 +465,7 @@ model ChannelHourlyStat {
   dayOfWeek  Int
   hour       Int
   totalHours Float
-  range      String // HourlyStatRange: "7d" | "30d" | "90d"
+  range      String // HourlyStatRange: "7d" | "30d" | "90d" (CHECK channel_hourly_stats_range_check)
   updatedAt  DateTime @updatedAt
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -526,7 +526,7 @@ model DeletionRequest {
   viewerId             String   @unique
   requestedAt          DateTime @default(now())
   executionScheduledAt DateTime
-  status               String   @default("pending") // DeletionRequestStatus: "pending" | "executing" | "cancelled" | "executed"
+  status               String   @default("pending") // DeletionRequestStatus: "pending" | "executing" | "cancelled" | "executed" (CHECK deletion_requests_status_check)
   executionStartedAt   DateTime? // 第 6 輪審查 GH：claim executing 時寫入，逾時殘留可重試
 
   viewer Viewer @relation(fields: [viewerId], references: [id], onDelete: Cascade)
@@ -538,7 +538,7 @@ model DeletionRequest {
 model ExportJob {
   id           String    @id @default(uuid())
   viewerId     String
-  status       String    @default("pending") // ExportJobStatus: "pending" | "processing" | "completed" | "failed" | "expired"
+  status       String    @default("pending") // ExportJobStatus: "pending" | "processing" | "completed" | "failed" | "expired" (CHECK export_jobs_status_check)
   downloadPath String?
   expiresAt    DateTime?
   errorMessage String?
@@ -554,7 +554,7 @@ model ExportJob {
 model DataRetentionLog {
   id         String   @id @default(uuid())
   viewerId   String
-  action     String // DataRetentionAction: "user_delete" | "user_cancel"
+  action     String // DataRetentionAction: "user_delete" | "user_cancel"（刻意無 CHECK，理由見 types/db-values.ts 檔頭）
   reason     String
   executedAt DateTime @default(now())
 
@@ -566,7 +566,7 @@ model DataRetentionLog {
 model PrivacyAuditLog {
   id        String   @id @default(uuid())
   viewerId  String
-  action    String // PrivacyAuditAction: "consent_updated" | "consent_accepted" | "consent_recorded" | "collection_paused" | "collection_resumed" | "data_exported" | "deletion_requested" | "deletion_cancelled" | "account_deleted"
+  action    String // PrivacyAuditAction: "consent_updated" | "consent_accepted" | "consent_recorded" | "collection_paused" | "collection_resumed" | "data_exported" | "deletion_requested" | "deletion_cancelled" | "account_deleted"（刻意無 CHECK，理由見 types/db-values.ts 檔頭）
   details   String // JSON string
   ipAddress String?
   userAgent String?
@@ -632,7 +632,7 @@ model Video {
   viewCount     Int
   duration      String
   language      String?
-  type          String // 'upload', 'archive', 'highlight'
+  type          String // 'upload', 'archive', 'highlight'（Twitch API 原樣寫入的外部值集合，刻意無 CHECK）
   createdAt     DateTime // Video creation time on Twitch
   publishedAt   DateTime // When it was published
   scrapedAt     DateTime @default(now())

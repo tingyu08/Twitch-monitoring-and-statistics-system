@@ -90,9 +90,17 @@ export function createPgTestDb(prefix: string): PgTestDb {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-    for (const name of migrationNames) {
-      const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
-      await client.query(sql);
+    try {
+      for (const name of migrationNames) {
+        const sql = readFileSync(join(migrationsDir, name, "migration.sql"), "utf8");
+        await client.query(sql);
+      }
+    } catch (error) {
+      // 第 6 輪審查 ZU：含 BEGIN/COMMIT 的 migration 中途失敗會把
+      // 連線留在已中止的交易，teardown 的 DROP SCHEMA 會撞 25P02
+      // 且 client.end() 不執行。先 ROLLBACK 再拋原錯誤。
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
     }
   }
 
