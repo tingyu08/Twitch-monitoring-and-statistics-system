@@ -75,8 +75,8 @@ backend/src/
   utils 不得 import modules/services/jobs，services 不得 import
   modules/jobs，jobs 不得 import modules；HTTP 層（controller/routes/
   middleware）只做 HTTP，不得 import `db/prisma` 直查，查詢一律放
-  `*.service.ts`（ZT/ZY 預設禁止；viewer-privacy/health 已清完，
-  僅剩 auth.middleware 1 處殘餘逐行標明）。
+  `*.service.ts`（ZT/ZY 預設禁止；viewer-privacy/health/auth.middleware
+  已全數清完，不得新增逐行 disable 放行直查）。
 - 前後端 TypeScript 皆開 `strict`（後端 `backend/tsconfig.json` 第 6 輪審查 VT 開啟）。
 
 ## 4. 部署拓樸

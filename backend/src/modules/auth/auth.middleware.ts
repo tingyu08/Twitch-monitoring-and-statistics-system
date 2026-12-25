@@ -7,11 +7,7 @@ import {
   type UserRole,
 } from "../../utils/jwt.utils";
 import { env } from "../../config/env";
-// ZY 殘餘：tokenVersion 刻意繞過 snapshot 快取直查 DB（見下方說明），
-// 1 處直查待後續批次評估抽 service；先以逐行 disable 標明。
-// eslint-disable-next-line no-restricted-imports
-import { prisma } from "../../db/prisma";
-import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
+import { checkLogoutTokenVersion } from "./logout-token-version.service";
 import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 
@@ -113,14 +109,13 @@ export const authMiddleware = requireAuth;
  * 背景：access cookie 只有 1 小時效期，過期後 requireAuth 一律 401，tokenVersion
  * 永遠遞增不了、7 天 extension token 繼續有效。所以先試 access token，版本不符
  * 或過期再試 refresh token（7 天）；任一通過就把 decoded 寫進 req.user，兩者皆
- * 失敗才 401。logout_pending 重試在 proxy 清掉兩個 cookie 後永遠不可能成功，
- * 這是已知限制（主登出路徑在 refresh cookie 有效期內都會成功）。
+ * 失敗才 401。前端 proxy 只在後端 200/401 時清掉兩個 cookie，5xx/逾時回 502
+ * 保留 refresh cookie 供 logout_pending 重試（主登出路徑在 refresh cookie
+ * 有效期內都會成功）。
  *
  * 安全要點（第 2 輪辯論共識）：
- * - tokenVersion 直接查 DB（prisma.viewer.findUnique），不走
- *   getViewerTokenVersion 的 60 秒本機快取：多實例時其他實例的本機快取仍可能讓剛撤銷的
- *   舊 token 可能在 10 分鐘內仍比對通過，重放就能把剛登入的新 session 再 bump
- *   掉一次。登出很少發生，DB 成本可忽略。
+ * - tokenVersion 由 checkLogoutTokenVersion（logout-token-version.service）
+ *   直查 DB，不走 getViewerTokenVersion 的 60 秒本機快取；理由見該檔。
  * - 沒帶 tokenVersion 的 access token 視為不符（落到 refresh），不要照
  *   requireAuth 寬鬆放行：目前登入流程一律簽 tokenVersion，沒帶的只會是舊版
  *   簽發、早已過期的 token。
@@ -132,31 +127,6 @@ export const authMiddleware = requireAuth;
  * - req.user 放 refresh payload 時 tokenType 會是 "refresh"，logoutHandler 不檢查
  *   它，沒問題。
  */
-async function checkLogoutTokenVersion(
-  viewerId: string,
-  tokenVersion: number | undefined
-): Promise<boolean> {
-  if (tokenVersion === undefined) return false;
-  // AAA：有界逾時，但刻意用 LONG 不用 SHORT——前端 logout proxy
-  // 4 秒就 abort，後端原本會在 DB 慢 5–30 秒時仍跑完並補上撤銷
-  // （交易帶版本條件、晚到也安全）；SHORT 會丟掉這次撤銷，只能靠
-  // 同瀏覽器 logout_pending 重試。LONG 防永久掛住，也符合
-  // pool-config「唯讀 30 秒大於 lock_timeout 20 秒」設計。
-  // 逾時 throw 維持 resolveLogoutUser 既有 500、不 fallthrough 試
-  // refresh、更不可回 false：false 落到 401，proxy 把 401 當先前
-  // 已撤銷回 200 清 cookie，使用者看到登出成功但什麼都沒撤銷。
-  const viewer = await withTimeout(
-    prisma.viewer.findUnique({
-      where: { id: viewerId },
-      select: { tokenVersion: true },
-    }),
-    API_TIMEOUT_MS.LONG,
-    "checkLogoutTokenVersion timed out"
-  );
-  if (!viewer) return false;
-  return viewer.tokenVersion === tokenVersion;
-}
-
 export async function resolveLogoutUser(
   req: Request,
   res: Response,
