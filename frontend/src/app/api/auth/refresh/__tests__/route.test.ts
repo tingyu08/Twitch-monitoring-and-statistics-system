@@ -1,15 +1,39 @@
 // 第 6 輪審查 BX：上游失敗要留 server log，但不能記 cookie/body。
-jest.mock("next/server", () => ({
-  NextResponse: {
-    json: jest.fn(
+jest.mock("next/server", () => {
+  class MockNextResponse {
+    body: unknown;
+    status: number;
+    headers: {
+      values: Record<string, string>;
+      set: (name: string, value: string) => void;
+      append: (name: string, value: string) => void;
+    };
+
+    constructor(body?: unknown, init?: { status?: number; headers?: Record<string, string> }) {
+      this.body = body;
+      this.status = init?.status ?? 200;
+      const values: Record<string, string> = { ...init?.headers };
+      this.headers = {
+        values,
+        set: (name, value) => {
+          values[name] = value;
+        },
+        append: (name, value) => {
+          values[name] = value;
+        },
+      };
+    }
+
+    static json = jest.fn(
       (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({
         body,
         status: init?.status ?? 200,
         headers: init?.headers,
       })
-    ),
-  },
-}));
+    );
+  }
+  return { NextResponse: MockNextResponse };
+});
 
 jest.mock("@/lib/server/backend-url", () => ({
   resolveBackendOrigin: jest.fn(() => "https://backend.example"),
@@ -68,6 +92,26 @@ describe("POST /api/auth/refresh proxy logging", () => {
       code: "AUTH_REFRESH_TOKEN_MISSING",
     });
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  // YC：轉送上游回應須帶 no-store（字面量鎖 wire 值）
+  it("forwards upstream response with no-store Cache-Control", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      text: jest.fn().mockResolvedValue("{}"),
+      headers: {
+        get: (name: string) => (name === "content-type" ? "application/json" : null),
+        getSetCookie: () => [],
+      },
+    }) as never;
+
+    const response = (await POST(makeRequest())) as unknown as {
+      status: number;
+      headers: { values: Record<string, string> };
+    };
+
+    expect(response.status).toBe(200);
+    expect(response.headers.values["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 
   it("returns 502 with BAD_GATEWAY when backend URL is not configured", async () => {

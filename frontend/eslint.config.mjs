@@ -105,6 +105,29 @@ const errorHelperSelectors = [
   },
 ];
 
+// 第 6 輪審查 YC（XW 殘餘）：NO_STORE Cache-Control 副本守門。值統一在
+// lib/server/cache-control.ts，src 內不得再抄字面量。selector 用「同一字串
+// 同時含 private 與 no-store」雙條件：抓少空格/換順序/大小寫/template
+// literal 變體，又不誤擋刻意不同值（單獨 no-store、public, max-age=…、
+// private, max-age=60）與 fetch 的 cache: "no-store" 選項；註解非 AST
+// 節點不誤擋。字串拼接/join() 守不到，列殘餘。範圍含 src 全域（不只
+// server 層）：同層 helper（如 app/auth/error/navigation.ts 先例）不在
+// server glob 內，只守 server 層會有破口。next.config.mjs/csp.js 不守：
+// next.config 無法 import TS util，真需要時比照 rewrites 互相註明同步。
+// cache-control.ts 本身以單行 eslint-disable 豁免（同檔再抄一份仍被抓，
+// 且 selector 失效時 unused directive 會讓 lint 紅）。測試檔沿用既有
+// ignores：斷言保留字面量鎖 wire 值。
+const cacheControlMessage =
+  "第 6 輪審查 YC：NO_STORE Cache-Control 請 import lib/server/cache-control.ts 的 " +
+  "NO_STORE_CACHE_CONTROL，不要再抄一份字面量。";
+const cacheControlSelectors = [
+  { selector: "Literal[value=/private/i][value=/no-store/i]", message: cacheControlMessage },
+  {
+    selector: "TemplateElement[value.raw=/private/i][value.raw=/no-store/i]",
+    message: cacheControlMessage,
+  },
+];
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -202,6 +225,8 @@ const eslintConfig = [
             `ObjectExpression${missingErrorCode}`,
           message: errorCodeMessage,
         },
+        // YC：src 全域 NO_STORE 副本守門（見上方說明）
+        ...cacheControlSelectors,
       ],
     },
   },
@@ -216,15 +241,22 @@ const eslintConfig = [
     ],
     ignores: errorCodeTestFiles,
     rules: {
-      "no-restricted-syntax": ["error", ...serverErrorCodeSelectors, ...errorHelperSelectors],
+      "no-restricted-syntax": [
+        "error",
+        ...serverErrorCodeSelectors,
+        ...errorHelperSelectors,
+        ...cacheControlSelectors,
+      ],
     },
   },
   {
     // XW：errorResponse helper 本身是唯一可手寫 { error, code } 的地方，
     // 豁免第 3 層、保留第 2 層（flat config 後者整條取代，須放最後）。
+    // YC：整條取代也須帶上 cacheControlSelectors，否則實際寫入
+    // Cache-Control 的這個檔反而沒守到。
     files: ["src/lib/server/error-response.ts"],
     rules: {
-      "no-restricted-syntax": ["error", ...serverErrorCodeSelectors],
+      "no-restricted-syntax": ["error", ...serverErrorCodeSelectors, ...cacheControlSelectors],
     },
   },
 ];

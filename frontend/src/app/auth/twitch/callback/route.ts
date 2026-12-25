@@ -2,8 +2,7 @@ import { createHmac } from "crypto";
 import { isIP } from "net";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
 // 第 6 輪審查 DB：交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
 // 第 6 輪審查 DC：原本 10 秒短於後端正常的慢路徑（Twitch token 端點 20 秒 x 最多 3 次

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
 export async function GET(request: NextRequest) {
   const canonicalCallbackUrl = new URL("/auth/twitch/callback", request.url);

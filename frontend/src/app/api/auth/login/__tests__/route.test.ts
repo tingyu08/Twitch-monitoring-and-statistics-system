@@ -46,11 +46,16 @@ describe("GET /api/auth/login", () => {
   it("redirects to Twitch authorize when the client ID is configured", async () => {
     process.env.TWITCH_CLIENT_ID = "cid";
 
-    const response = (await GET(makeRequest())) as unknown as { location: string };
+    const response = (await GET(makeRequest())) as unknown as {
+      location: string;
+      headers: Map<string, string>;
+    };
 
     const location = new URL(response.location);
     expect(location.origin + location.pathname).toBe("https://id.twitch.tv/oauth2/authorize");
     expect(location.searchParams.get("client_id")).toBe("cid");
+    // YC：成功導向也須帶 no-store（字面量鎖 wire 值）
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(console.error).not.toHaveBeenCalled();
   });
 });

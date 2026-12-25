@@ -52,9 +52,27 @@ describe("GET /auth/twitch/callback exchange errors", () => {
   it("redirects with authError=invalid_grant when backend reports INVALID_GRANT", async () => {
     mockFetchResponse(400, { code: "INVALID_GRANT", message: "invalid" });
 
-    const response = (await GET(makeRequest())) as unknown as { location: string };
+    const response = (await GET(makeRequest())) as unknown as {
+      location: string;
+      headers: Map<string, string>;
+    };
 
     expect(response.location).toBe("https://app.example/?authError=invalid_grant");
+    // YC：錯誤導向也須帶 no-store（字面量鎖 wire 值）
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+  });
+
+  // YC：交換成功（帶 token cookie 的回應）同樣須帶 no-store
+  it("redirects to dashboard with no-store when token exchange succeeds", async () => {
+    mockFetchResponse(200, { accessToken: "at", refreshToken: "rt" });
+
+    const response = (await GET(makeRequest())) as unknown as {
+      location: string;
+      headers: Map<string, string>;
+    };
+
+    expect(response.location).toBe("https://app.example/dashboard/viewer");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
   });
 
   it("keeps exchange_failed for other backend failures", async () => {

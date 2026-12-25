@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { TWITCH_LOGIN_SCOPES } from "@/lib/auth/twitch-scopes";
+import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
 const OAUTH_SCOPES = TWITCH_LOGIN_SCOPES;
-
-const NO_STORE_CACHE_CONTROL = "private, no-store, max-age=0";
 
 function getCookieOptions() {
   const isProd = process.env.NODE_ENV === "production";
