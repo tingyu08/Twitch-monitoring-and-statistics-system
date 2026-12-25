@@ -16,7 +16,6 @@ import {
   markStreamOnlineTransition,
   shouldEmitStreamOffline,
   shouldEmitStreamOnline as shouldEmitSharedStreamOnline,
-  streamOnlineLastEmittedAt,
 } from "../utils/stream-transition-tracker";
 import {
   recordJobFailure,
@@ -57,8 +56,17 @@ const CHANNEL_UPDATE_MIN_INTERVAL_MS = readEnv("CHANNEL_UPDATE_MIN_INTERVAL_MS")
 const STREAM_TRANSITION_GRACE_MS = readEnv("STREAM_TRANSITION_GRACE_MS"); // 預設 3 分鐘
 let slowPollIndex = 0;
 const channelUpdateLastEmittedAt = new Map<string, number>();
-// 重啟後第一輪掃描跳過 stream.online 通知，避免 server 重啟對所有已在播頻道發送 toast
-let isFirstRun = true;
+// XG：重啟抑制改看開台時間，不再用「第一輪」旗標。server 入口靜態
+// 載入 jobs/index 再載入本模組（listen 之前求值），故模組載入時間
+// 約等於程序啟動時間；startedAt 不晚於此的場次是停機前/停機期間就
+// 已開台，偵測到時只推狀態不通知（notify:false），避免重啟 toast
+// 爆炸。舊旗標在 finally 無條件翻掉：DB 未就緒、groupBy 失敗、
+// 空清單、慢速組未命中等沒真掃描也翻，且首輪只掃一個慢速輪詢組，
+// 其他組停機期間開台的頻道後幾輪仍補發通知。以 startedAt 判定與
+// 掃描成功與否、分組、adaptive 組數變動都無關；啟動後才開台的場次
+// 即使晚幾輪才被掃到也照常通知。代價：部署前幾分鐘才開台、慢速
+// 輪詢還沒掃到的頻道也會被抑制，符合「不補發」意圖。
+export const MODULE_LOADED_AT_MS = Date.now();
 
 type MonitoredChannelRow = {
   id: string;
@@ -205,10 +213,26 @@ export function getApiBatchSize(scannedCount: number): number {
   return scannedCount > 2000 ? 60 : scannedCount > 1000 ? 80 : BASE_API_BATCH_SIZE;
 }
 
-function shouldEmitStreamOnline(channelId: string, nowMs: number): boolean {
-  // 重啟後第一輪：把目前已在播的頻道記入 Map（不送通知），避免重啟時 toast 爆炸
-  if (isFirstRun) {
-    streamOnlineLastEmittedAt.set(channelId, nowMs);
+/**
+ * XG：場次是否在模組載入（約程序啟動）之前就已開台。邊界含等號、
+ * 不加寬限：寬限往少抑制方向加等於補發停機最後幾分鐘的開台；
+ * Helix started_at 與本機時鐘 skew 的影響窗口約 1 秒。null/undefined/
+ * Invalid Date 回 false（不抑制、走共用防抖）：開台分支型別上必為
+ * Date，萬一上游欄位壞掉，多幾則 toast 好過永久靜音沒人發現。
+ */
+export function isStreamStartedBeforeModuleLoad(
+  startedAt: Date | null | undefined,
+  cutoffMs: number = MODULE_LOADED_AT_MS
+): boolean {
+  const startedAtMs = startedAt?.getTime();
+  return startedAtMs !== undefined && startedAtMs <= cutoffMs;
+}
+
+function shouldEmitStreamOnline(channelId: string, nowMs: number, startedAt: Date | null): boolean {
+  // XG：重啟前已開台的場次不通知，且不 seed 防抖 Map——同一場再被
+  // 偵測到時 startedAt 判定本來就會再擋，seed 只會誤擋防抖窗口內
+  // 真的重開台與 EventSub 真事件（使用者從沒收過這個頻道的通知）。
+  if (isStreamStartedBeforeModuleLoad(startedAt)) {
     return false;
   }
   // 防抖本體與 EventSub 共用
@@ -829,7 +853,7 @@ function broadcastLiveTransitions(
       }
       // 防抖只擋 toast，不擋狀態；被擋下時仍推 stream.online
       // 但帶 notify:false，前端照常套用開台狀態、不跳通知（與 EventSub 一致）。
-      const notify = shouldEmitStreamOnline(update.channelId, nowMs);
+      const notify = shouldEmitStreamOnline(update.channelId, nowMs, update.startedAt);
       webSocketGateway.broadcastStreamStatus("stream.online", {
         channelId: update.channelId,
         channelName: update.channelName,
@@ -845,7 +869,9 @@ function broadcastLiveTransitions(
       } else {
         logger.debug(
           "Jobs",
-          `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
+          isStreamStartedBeforeModuleLoad(update.startedAt)
+            ? `stream.online 重啟前已開台（只推狀態不通知）: ${update.channelName}`
+            : `stream.online 防抖（只推狀態不通知）: ${update.channelName} (距上次通知未滿 ${STREAM_ONLINE_DEBOUNCE_MS / 1000}s)`
         );
       }
     } else if (update.wasLive && !update.isLive) {
@@ -984,7 +1010,7 @@ export async function updateLiveStatusFn() {
   const startTime = Date.now();
   logger.debug("Jobs", "🔄 開始執行直播狀態更新任務...");
 
-  // 熔斷略過在 try 外：不翻 isFirstRun、不記成功也不記失敗
+  // 熔斷略過在 try 外：不記成功也不記失敗（XG：重啟抑制看 startedAt，不受略過影響）
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Jobs", "直播狀態更新任務暫停中（circuit breaker），跳過本輪");
     isRunning = false;
@@ -1139,9 +1165,5 @@ export async function updateLiveStatusFn() {
   } finally {
     // 確保解鎖，即使發生錯誤
     isRunning = false;
-    // 第一輪完成後解除限制，後續正常發送通知
-    if (isFirstRun) {
-      isFirstRun = false;
-    }
   }
 }

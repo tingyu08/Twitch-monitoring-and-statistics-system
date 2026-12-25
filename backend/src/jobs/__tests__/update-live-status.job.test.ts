@@ -121,6 +121,7 @@ import {
   hasStreamMetadataChanged,
   isHelixTransitionWithinGrace,
   mergeChannelUpdates,
+  MODULE_LOADED_AT_MS,
   selectCheckUpdateCandidates,
   startUpdateLiveStatusJob,
   updateLiveStatusFn,
@@ -585,8 +586,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
       pendingStreams.filter((s) => ids.includes(s.userId))
     );
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
-    // 確保已過「重啟後第一輪」（第一輪不推 stream.online）
-    await runOnce([channelRow("warmup", false)], []);
+    // XG：重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
     broadcast().mockClear();
   });
 
@@ -848,8 +848,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     mockGetStreamsByUserIdsStrict.mockReset();
     mockGetStreamsByUserIdsStrict.mockImplementation(async () => []);
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
-    // 過掉「重啟後第一輪」
-    await runFullSlowRound([], []);
+    // XG：重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
     resetStreamTransitionTracker();
     broadcast().mockClear();
     (prisma.$executeRaw as jest.Mock).mockClear();
@@ -879,7 +878,8 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   it("still applies a real restart that began after the EventSub offline", async () => {
     recordEventSubStreamOffline("ei3", Date.now() - 60 * 1000);
-    const newStart = new Date(Date.now() - 10 * 1000);
+    // XG：startedAt 須晚於模組載入時間，否則被重啟抑制擋下而非驗證本案例
+    const newStart = new Date(Math.max(Date.now() - 10 * 1000, MODULE_LOADED_AT_MS + 1000));
     await runFullSlowRound(
       [row("ei3", false, null)],
       [{ userId: "tw-ei3", viewerCount: 10, title: "T", gameName: "G", startedAt: newStart }]
@@ -891,9 +891,11 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   it("shares the online debounce with EventSub so Helix does not toast again", async () => {
     recordEventSubStreamOnline("ei4");
+    // XG：startedAt 須晚於模組載入時間，否則擋下它的是重啟抑制而非共用防抖
+    const postLoadStart = new Date(Math.max(Date.now() - 10 * 1000, MODULE_LOADED_AT_MS + 1000));
     await runFullSlowRound(
       [row("ei4", false, null)],
-      [{ userId: "tw-ei4", viewerCount: 10, title: "T", gameName: "G", startedAt: oldStart }]
+      [{ userId: "tw-ei4", viewerCount: 10, title: "T", gameName: "G", startedAt: postLoadStart }]
     );
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
