@@ -134,94 +134,14 @@ export function ChannelVideosSection({ channelId }: Props) {
           </div>
         ) : activeTab === "vods" ? (
           videos.length > 0 ? (
-            videos.map((v) => (
-              <a
-                key={v.twitchVideoId}
-                href={v.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group relative block overflow-hidden theme-card hover:shadow-lg hover:shadow-purple-500/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
-              >
-                <div className="aspect-video relative">
-                  {v.thumbnailUrl ? (
-                    <Image
-                      src={v.thumbnailUrl.replace("%{width}", "320").replace("%{height}", "180")}
-                      alt={v.title}
-                      fill
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
-                      No Thumbnail
-                    </div>
-                  )}
-                  <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
-                    {v.duration}
-                  </div>
-                </div>
-                <div className="p-3">
-                  <h3
-                    className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
-                    title={v.title}
-                  >
-                    {v.title}
-                  </h3>
-                  <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-                    <span>{new Date(v.publishedAt).toLocaleDateString(locale)}</span>
-                    <span className="flex items-center gap-1">
-                      👁️ {v.viewCount.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </a>
-            ))
+            videos.map((v) => <VideoCard key={v.twitchVideoId} video={v} locale={locale} />)
           ) : (
             <p className="col-span-full text-center py-10 theme-text-muted bg-gray-50 dark:bg-white/5 rounded-xl border border-dashed border-gray-200 dark:border-white/10">
               {t("noVideos")}
             </p>
           )
         ) : clips.length > 0 ? (
-          clips.map((c) => (
-            <a
-              key={c.twitchClipId}
-              href={c.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group relative block overflow-hidden theme-card hover:shadow-lg hover:shadow-purple-500/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
-            >
-              <div className="aspect-video relative">
-                {c.thumbnailUrl ? (
-                  <Image
-                    src={c.thumbnailUrl}
-                    alt={c.title}
-                    fill
-                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
-                    No Thumbnail
-                  </div>
-                )}
-                <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
-                  {Math.round(c.duration)}s
-                </div>
-              </div>
-              <div className="p-3">
-                <h3
-                  className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
-                  title={c.title}
-                >
-                  {c.title}
-                </h3>
-                <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-                  <span>{new Date(c.createdAt).toLocaleDateString(locale)}</span>
-                  <span className="flex items-center gap-1">👁️ {c.viewCount.toLocaleString()}</span>
-                </div>
-              </div>
-            </a>
-          ))
+          clips.map((c) => <ClipCard key={c.twitchClipId} clip={c} locale={locale} />)
         ) : (
           <p className="col-span-full text-center py-10 theme-text-muted bg-gray-50 dark:bg-white/5 rounded-xl border border-dashed border-gray-200 dark:border-white/10">
             {t("noClips")}
@@ -229,5 +149,92 @@ export function ChannelVideosSection({ channelId }: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+// 第 6 輪審查 ABB：卡片抽同檔子元件（主函式 197 行超基準 150），JSX 逐字
+// 搬移、key 移到子元件上；兩卡 duration/日期/縮圖處理不同，不合併共用卡。
+// 必須同檔：image-hosts.test.ts 鎖定 import next/image 的檔案清單。
+function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: string }) {
+  return (
+    <a
+      href={video.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group relative block overflow-hidden theme-card hover:shadow-lg hover:shadow-purple-500/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+    >
+      <div className="aspect-video relative">
+        {video.thumbnailUrl ? (
+          <Image
+            src={video.thumbnailUrl.replace("%{width}", "320").replace("%{height}", "180")}
+            alt={video.title}
+            fill
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : (
+          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
+            No Thumbnail
+          </div>
+        )}
+        <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
+          {video.duration}
+        </div>
+      </div>
+      <div className="p-3">
+        <h3
+          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
+          title={video.title}
+        >
+          {video.title}
+        </h3>
+        <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
+          <span>{new Date(video.publishedAt).toLocaleDateString(locale)}</span>
+          <span className="flex items-center gap-1">👁️ {video.viewCount.toLocaleString()}</span>
+        </div>
+      </div>
+    </a>
+  );
+}
+
+function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string }) {
+  return (
+    <a
+      href={clip.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group relative block overflow-hidden theme-card hover:shadow-lg hover:shadow-purple-500/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+    >
+      <div className="aspect-video relative">
+        {clip.thumbnailUrl ? (
+          <Image
+            src={clip.thumbnailUrl}
+            alt={clip.title}
+            fill
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : (
+          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
+            No Thumbnail
+          </div>
+        )}
+        <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
+          {Math.round(clip.duration)}s
+        </div>
+      </div>
+      <div className="p-3">
+        <h3
+          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
+          title={clip.title}
+        >
+          {clip.title}
+        </h3>
+        <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
+          <span>{new Date(clip.createdAt).toLocaleDateString(locale)}</span>
+          <span className="flex items-center gap-1">👁️ {clip.viewCount.toLocaleString()}</span>
+        </div>
+      </div>
+    </a>
   );
 }

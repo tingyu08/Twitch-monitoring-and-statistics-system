@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { BADGE_CONFIG } from "../config/badges.config";
 import { Badge } from "@/lib/api/lifetime-stats";
@@ -85,58 +85,88 @@ export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDispl
 
       {/* Tooltip */}
       {isHovered && (
-        <div
-          className={cn(
-            "absolute left-1/2 transform -translate-x-1/2 w-48 p-3 bg-slate-950/95 backdrop-blur-md border border-slate-700/50 rounded-xl shadow-2xl text-xs",
-            tooltipPosition === "top" ? "bottom-full mb-2" : "top-full mt-2"
-          )}
-          style={{ zIndex: 9999 }}
-        >
-          <div className="font-bold text-white mb-1.5 flex items-center justify-between gap-2">
-            <span className="truncate">{badgeName}</span>
-            {isLocked ? (
-              <span className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 whitespace-nowrap border border-slate-700">
-                {t("badgeStatus.locked")}
-              </span>
-            ) : (
-              <span className="text-[10px] bg-emerald-950/50 px-1.5 py-0.5 rounded text-emerald-400 whitespace-nowrap border border-emerald-900/50">
-                {t("badgeStatus.unlocked")}
-              </span>
-            )}
-          </div>
-          <div className="text-slate-300 mb-3 leading-relaxed border-b border-slate-800 pb-2">
-            {badgeDesc}
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[10px]">
-              <span className="text-slate-400">{t("badgeStatus.progress")}</span>
-              <span className={cn("font-medium", isLocked ? "text-blue-400" : "text-emerald-400")}>
-                {Math.floor(badge.progress)}%
-              </span>
-            </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div
-                className={cn(
-                  "h-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-500",
-                  !isLocked ? "bg-emerald-500" : "bg-blue-500"
-                )}
-                style={{ width: `${Math.min(100, badge.progress)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Arrow */}
-          <div
-            className={cn(
-              "absolute left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent",
-              tooltipPosition === "top"
-                ? "top-full border-t-[6px] border-t-slate-700/50"
-                : "bottom-full border-b-[6px] border-b-slate-700/50"
-            )}
-          />
-        </div>
+        <BadgeTooltip
+          badge={badge}
+          badgeName={badgeName}
+          badgeDesc={badgeDesc}
+          isLocked={isLocked}
+          tooltipPosition={tooltipPosition}
+        />
       )}
     </div>
   );
 };
+
+interface BadgeTooltipProps {
+  badge: Badge;
+  badgeName: string;
+  badgeDesc: string;
+  isLocked: boolean;
+  tooltipPosition: "top" | "bottom";
+}
+
+// 第 6 輪審查 ABB：tooltip 抽同檔子元件（complexity 21 超基準 20），
+// JSX 逐字搬移；badgeName/badgeDesc 仍由主元件算，t() 呼叫時機不變。
+function BadgeTooltip({
+  badge,
+  badgeName,
+  badgeDesc,
+  isLocked,
+  tooltipPosition,
+}: BadgeTooltipProps) {
+  const t = useTranslations("footprint");
+
+  return (
+    <div
+      className={cn(
+        "absolute left-1/2 transform -translate-x-1/2 w-48 p-3 bg-slate-950/95 backdrop-blur-md border border-slate-700/50 rounded-xl shadow-2xl text-xs",
+        tooltipPosition === "top" ? "bottom-full mb-2" : "top-full mt-2"
+      )}
+      style={{ zIndex: 9999 }}
+    >
+      <div className="font-bold text-white mb-1.5 flex items-center justify-between gap-2">
+        <span className="truncate">{badgeName}</span>
+        {isLocked ? (
+          <span className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 whitespace-nowrap border border-slate-700">
+            {t("badgeStatus.locked")}
+          </span>
+        ) : (
+          <span className="text-[10px] bg-emerald-950/50 px-1.5 py-0.5 rounded text-emerald-400 whitespace-nowrap border border-emerald-900/50">
+            {t("badgeStatus.unlocked")}
+          </span>
+        )}
+      </div>
+      <div className="text-slate-300 mb-3 leading-relaxed border-b border-slate-800 pb-2">
+        {badgeDesc}
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex justify-between text-[10px]">
+          <span className="text-slate-400">{t("badgeStatus.progress")}</span>
+          <span className={cn("font-medium", isLocked ? "text-blue-400" : "text-emerald-400")}>
+            {Math.floor(badge.progress)}%
+          </span>
+        </div>
+        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+          <div
+            className={cn(
+              "h-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-500",
+              !isLocked ? "bg-emerald-500" : "bg-blue-500"
+            )}
+            style={{ width: `${Math.min(100, badge.progress)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Arrow */}
+      <div
+        className={cn(
+          "absolute left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent",
+          tooltipPosition === "top"
+            ? "top-full border-t-[6px] border-t-slate-700/50"
+            : "bottom-full border-b-[6px] border-b-slate-700/50"
+        )}
+      />
+    </div>
+  );
+}

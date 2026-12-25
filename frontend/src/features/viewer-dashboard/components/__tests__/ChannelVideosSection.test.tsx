@@ -12,14 +12,21 @@ jest.mock("@/lib/api/viewer", () => ({
   },
 }));
 
+// ABB：locale 可切換，驗證日期有帶 locale、viewCount 千分位沒帶
+let mockLocale = "zh-TW";
+
 jest.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
-  useLocale: () => "en",
+  useLocale: () => mockLocale,
 }));
 
+// ABB：mock 暴露 src/sizes/fill/className，縮圖替換與版面 props 改壞會紅
 jest.mock("next/image", () => ({
   __esModule: true,
-  default: ({ alt }: { alt: string }) => <span>{alt}</span>,
+  default: ({ fill, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { fill?: boolean }) => (
+    // eslint-disable-next-line @next/next/no-img-element -- 測試 mock next/image 本體
+    <img {...props} data-fill={fill ? "true" : undefined} alt={props.alt || ""} />
+  ),
 }));
 
 const video = {
@@ -37,6 +44,7 @@ describe("ChannelVideosSection", () => {
   beforeEach(() => {
     mockGetVideos.mockReset();
     mockGetClips.mockReset();
+    mockLocale = "zh-TW";
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -135,5 +143,123 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(1);
     resolveClips({ data: [] });
+  });
+
+  // ABB：拆 VideoCard/ClipCard 前補卡片欄位配對特徵測試
+  it("renders VOD cards in order with paired fields and thumbnail size substitution", async () => {
+    mockGetVideos.mockResolvedValueOnce({
+      data: [
+        {
+          ...video,
+          twitchVideoId: "v2",
+          url: "https://twitch.tv/videos/v2",
+          title: "Second VOD",
+          thumbnailUrl: "https://static-cdn.jtvnw.net/cf_vods/v2-%{width}x%{height}.jpg",
+          duration: "2h3m",
+          publishedAt: "2026-03-11T12:00:00.000Z",
+          viewCount: 12345,
+        },
+        video,
+      ],
+    });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+
+    const links = await screen.findAllByRole("link");
+    expect(links).toHaveLength(2);
+    // 未排序輸入不重排
+    expect(links[0]).toHaveAttribute("href", "https://twitch.tv/videos/v2");
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
+    expect(links[0]).toHaveTextContent("Second VOD");
+    expect(links[0]).toHaveTextContent("2h3m");
+    expect(links[0]).toHaveTextContent(
+      new Date("2026-03-11T12:00:00.000Z").toLocaleDateString("zh-TW")
+    );
+    expect(links[0]).toHaveTextContent("12,345");
+    const img = screen.getByRole("img", { name: "Second VOD" });
+    expect(img).toHaveAttribute("src", "https://static-cdn.jtvnw.net/cf_vods/v2-320x180.jpg");
+    expect(img).toHaveAttribute("data-fill", "true");
+    expect(img).toHaveAttribute(
+      "sizes",
+      "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+    );
+    // null 縮圖顯示 No Thumbnail、不渲染 img
+    expect(links[1]).toHaveTextContent("No Thumbnail");
+    expect(screen.queryByRole("img", { name: "My VOD" })).not.toBeInTheDocument();
+    expect(mockGetVideos).toHaveBeenCalledWith("ch1", 1, 6);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "streamer.pages.videos.latestVods"
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("renders clip cards with rounded duration and unsubstituted thumbnail URL", async () => {
+    mockLocale = "de-DE";
+    mockGetVideos.mockResolvedValueOnce({ data: [] });
+    mockGetClips.mockResolvedValueOnce({
+      data: [
+        {
+          twitchClipId: "c1",
+          url: "https://clips.twitch.tv/c1",
+          title: "Clip One",
+          thumbnailUrl: "https://clips-media-assets2.twitch.tv/c1-%{width}.jpg",
+          duration: 29.6,
+          createdAt: "2026-03-10T12:00:00.000Z",
+          viewCount: 12345,
+        },
+        {
+          twitchClipId: "c2",
+          url: "https://clips.twitch.tv/c2",
+          title: "Clip Two",
+          thumbnailUrl: null,
+          duration: 12.4,
+          createdAt: "2026-03-09T12:00:00.000Z",
+          viewCount: 5,
+        },
+      ],
+    });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+    expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clips" }));
+
+    const links = await screen.findAllByRole("link");
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveTextContent("30s");
+    expect(links[1]).toHaveTextContent("12s");
+    // 日期帶 locale（de-DE），viewCount 千分位不帶（仍是 12,345 不是 12.345）
+    expect(links[0]).toHaveTextContent(
+      new Date("2026-03-10T12:00:00.000Z").toLocaleDateString("de-DE")
+    );
+    expect(links[0]).toHaveTextContent("12,345");
+    // clips 縮圖 URL 原樣、不做 %{width} 替換
+    expect(screen.getByRole("img", { name: "Clip One" })).toHaveAttribute(
+      "src",
+      "https://clips-media-assets2.twitch.tv/c1-%{width}.jpg"
+    );
+    expect(links[1]).toHaveTextContent("No Thumbnail");
+    expect(mockGetClips).toHaveBeenCalledWith("ch1", 1, 6);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "streamer.pages.videos.topClips"
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("shows three loading skeletons while the first fetch is pending", async () => {
+    let resolveVideos!: (value: { data: (typeof video)[] }) => void;
+    mockGetVideos.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveVideos = resolve;
+      })
+    );
+
+    const { container } = render(<ChannelVideosSection channelId="ch1" />);
+    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(3);
+
+    resolveVideos({ data: [] });
+    expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
+    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
 });

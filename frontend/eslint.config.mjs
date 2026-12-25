@@ -132,16 +132,13 @@ const cacheControlSelectors = [
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// 逐批移除列後剩 6 檔 7 處；不得新增列、不得調高數值，只降不升。
+// 逐批移除列後剩 3 檔 3 處；不得新增列、不得調高數值，只降不升。
 // AAZ 補回整合時誤刪的 dashboard/callback 兩列（現值 25/21），
-// 並移除 StreamSettingsEditor 列（拆分後降回基準）。
+// ABB 移除 BadgeDisplay/ChannelVideosSection/DateRangePicker 三列。
 // 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
 const frozenComplexityCaps = [
   ["src/app/api/streamer/dashboard/route.ts", 25, undefined],
   ["src/app/auth/twitch/callback/route.ts", 21, undefined],
-  ["src/features/viewer-dashboard/components/BadgeDisplay.tsx", 21, undefined],
-  ["src/features/viewer-dashboard/components/ChannelVideosSection.tsx", undefined, 197],
-  ["src/features/viewer-dashboard/components/DateRangePicker.tsx", 26, 182],
   ["src/features/viewer-settings/hooks/useExportJob.ts", 23, undefined],
 ].map(([file, complexityCap, linesCap]) => ({
   files: [file],

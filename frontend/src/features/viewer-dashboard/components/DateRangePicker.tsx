@@ -99,55 +99,12 @@ export function DateRangePicker({
 
   return (
     <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
+      <DateRangeTrigger
+        range={range}
         disabled={disabled}
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-        aria-label={
-          range?.from && range?.to
-            ? t("selected", {
-                start: format(range.from, "MM/dd"),
-                end: format(range.to, "MM/dd"),
-              })
-            : t("selectRange")
-        }
-        className={`
-          px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200
-          border
-          ${
-            range?.from && range?.to
-              ? "bg-purple-600 border-purple-600 text-white shadow-md"
-              : "bg-white dark:bg-white/5 border-purple-200 dark:border-white/10 text-purple-700 dark:text-gray-400 hover:text-purple-900 dark:hover:text-white hover:bg-purple-50 dark:hover:bg-white/10"
-          }
-          ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
-        `}
-      >
-        {range?.from && range?.to ? (
-          <>
-            {format(range.from, "MM/dd")} - {format(range.to, "MM/dd")}
-          </>
-        ) : (
-          <>
-            <svg
-              className="inline-block w-4 h-4 mr-1 -mt-0.5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
-            </svg>
-            {t("custom")}
-          </>
-        )}
-      </button>
+        isOpen={isOpen}
+        onToggle={() => setIsOpen(!isOpen)}
+      />
 
       {isOpen && (
         <div className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px]">
@@ -235,5 +192,71 @@ export function DateRangePicker({
         </div>
       )}
     </div>
+  );
+}
+
+interface DateRangeTriggerProps {
+  range: DateRange | undefined;
+  disabled: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+// 第 6 輪審查 ABB：trigger 按鈕抽同檔子元件（主函式 complexity 26/182 行
+// 超基準 20/150，只抽 trigger 即達標，DayPicker/style/footer 零 diff）。
+// JSX 逐字搬移；className 模板字串內容不重新縮排，避免 class 屬性變樣。
+function DateRangeTrigger({ range, disabled, isOpen, onToggle }: DateRangeTriggerProps) {
+  const t = useTranslations("datePicker");
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={disabled}
+      aria-expanded={isOpen}
+      aria-haspopup="dialog"
+      aria-label={
+        range?.from && range?.to
+          ? t("selected", {
+              start: format(range.from, "MM/dd"),
+              end: format(range.to, "MM/dd"),
+            })
+          : t("selectRange")
+      }
+      className={`
+          px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200
+          border
+          ${
+            range?.from && range?.to
+              ? "bg-purple-600 border-purple-600 text-white shadow-md"
+              : "bg-white dark:bg-white/5 border-purple-200 dark:border-white/10 text-purple-700 dark:text-gray-400 hover:text-purple-900 dark:hover:text-white hover:bg-purple-50 dark:hover:bg-white/10"
+          }
+          ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
+        `}
+    >
+      {range?.from && range?.to ? (
+        <>
+          {format(range.from, "MM/dd")} - {format(range.to, "MM/dd")}
+        </>
+      ) : (
+        <>
+          <svg
+            className="inline-block w-4 h-4 mr-1 -mt-0.5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+            />
+          </svg>
+          {t("custom")}
+        </>
+      )}
+    </button>
   );
 }
