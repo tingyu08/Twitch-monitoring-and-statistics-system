@@ -4206,8 +4206,6 @@ export interface components {
         HeatmapResponse: {
             range: string;
             data: components["schemas"]["HeatmapCell"][];
-            maxValue: number;
-            minValue: number;
             isEstimated: boolean;
         };
         SubscriptionDataPoint: {

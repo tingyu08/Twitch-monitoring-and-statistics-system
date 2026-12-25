@@ -110,8 +110,12 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
     // 10 天前場次的星期/小時格在 7d 內沒有其他場次時為 0（與昨天同星期才可能非 0，
     // 10 天前與 3 天前同星期，本測試 3 天前無場次）
     expect(cellValue(heatmap.data, 10, 10)).toBe(0);
-    expect(heatmap.maxValue).toBe(1);
-    expect(heatmap.minValue).toBe(0.5);
+    // ABN：max/min 已移除合約，改驗非零 cells 全集（比極值更強）
+    const nonzero = heatmap.data
+      .map((cell) => cell.value)
+      .filter((value) => value > 0)
+      .sort((a, b) => a - b);
+    expect(nonzero).toEqual([0.5, 0.5, 0.5, 1]);
 
     const persisted = await pg.query<{ count: string }>(
       `SELECT COUNT(*)::text AS count FROM channel_hourly_stats
@@ -163,8 +167,6 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
     expect(empty).toEqual({
       range: "30d",
       data: [],
-      maxValue: 0,
-      minValue: 0,
       isEstimated: false,
     });
   });

@@ -91,8 +91,6 @@ export function isHeatmapResponse(data: unknown): data is HeatmapResponse {
     isRecord(data) &&
     arrayField(data, "data", true) &&
     optionalString(data, "range") &&
-    optionalNumber(data, "maxValue") &&
-    optionalNumber(data, "minValue") &&
     optionalBoolean(data, "isEstimated")
   );
 }

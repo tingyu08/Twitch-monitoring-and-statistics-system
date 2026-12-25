@@ -9,6 +9,7 @@ import debounce from "lodash.debounce";
 import { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 import {
   DashboardLayout,
+  DashboardLayoutItem,
   saveDashboardLayout,
   resetDashboardLayout,
 } from "@/lib/api/dashboard-layout";
@@ -26,22 +27,10 @@ import { AvgSessionCard } from "./cards/AvgSessionCard";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
-// Default Layout
-// Define a local interface that matches what we need and what react-grid-layout expects
-interface DashboardGridItem {
-  i: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  minW?: number;
-  maxW?: number;
-  minH?: number;
-  maxH?: number;
-  static?: boolean;
-  isDraggable?: boolean;
-  isResizable?: boolean;
-}
+// ABN：與後端存/讀的九欄佈局同形，直接別名 openapi 產生型別。
+// RGL per-item 的 static/isDraggable/isResizable 從未寫入（normalize
+// 剝除、後端存讀剝除），拖曳/縮放由 grid-level props 控制，不再宣告。
+type DashboardGridItem = DashboardLayoutItem;
 
 const DEFAULT_LAYOUT: DashboardGridItem[] = [
   { i: "total-watch-time", x: 0, y: 0, w: 3, h: 1, minW: 2, minH: 1 },
@@ -247,9 +236,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
   // Ensure initialLayout is compatible or fallback to default
   const [layout, setLayout] = useState<DashboardGridItem[]>(() => {
     if (initialLayout && Array.isArray(initialLayout) && initialLayout.length > 0) {
-      // Cast the initial layout to Layout[] after validation if needed,
-      // or ensure DashboardLayout type is effectively Layout[]
-      return initialLayout as unknown as DashboardGridItem[];
+      return initialLayout;
     }
     return DEFAULT_LAYOUT;
   });

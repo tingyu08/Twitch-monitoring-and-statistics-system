@@ -265,8 +265,6 @@ describe("Streamer Integration Tests", () => {
         { dayOfWeek: 1, hour: 20, value: 3.5 },
         { dayOfWeek: 2, hour: 21, value: 2.0 },
       ],
-      maxValue: 3.5,
-      minValue: 2.0,
       isEstimated: false,
     };
 
@@ -321,16 +319,13 @@ describe("Streamer Integration Tests", () => {
       const emptyHeatmap = {
         range: "30d",
         data: [],
-        maxValue: 0,
-        minValue: 0,
         isEstimated: false,
       };
       (streamerService.getStreamerHeatmap as jest.Mock).mockResolvedValue(emptyHeatmap);
 
       const response = await request(app).get("/api/streamer/me/heatmap").expect(200);
 
-      expect(response.body.data).toEqual([]);
-      expect(response.body.maxValue).toBe(0);
+      expect(response.body).toEqual(emptyHeatmap);
     });
   });
 

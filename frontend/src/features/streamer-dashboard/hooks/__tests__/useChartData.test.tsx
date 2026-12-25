@@ -108,8 +108,6 @@ describe("useChartData Hooks", () => {
       mockedStreamerApi.getStreamerHeatmap.mockResolvedValue({
         data: mockData,
         range: "7d",
-        maxValue: 80,
-        minValue: 50,
         isEstimated: false,
       });
 
@@ -317,8 +315,6 @@ describe("useChartData Hooks", () => {
     mockedStreamerApi.getStreamerHeatmap.mockResolvedValue({
       data: [],
       range: "7d",
-      maxValue: 0,
-      minValue: 0,
       isEstimated: false,
     });
     onlineManager.setOnline(false);

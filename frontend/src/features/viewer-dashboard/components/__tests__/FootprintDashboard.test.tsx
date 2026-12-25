@@ -649,6 +649,7 @@ describe("FootprintDashboard", () => {
           maxH: 4,
           static: true,
           isDraggable: false,
+          isResizable: false,
         },
       ]);
     });

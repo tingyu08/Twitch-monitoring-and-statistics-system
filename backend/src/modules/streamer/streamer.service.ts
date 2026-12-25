@@ -36,8 +36,6 @@ export interface HeatmapCell {
 export interface HeatmapResponse {
   range: string;
   data: HeatmapCell[];
-  maxValue: number;
-  minValue: number;
   isEstimated?: boolean;
 }
 
@@ -137,26 +135,12 @@ async function getChannelIdByStreamerId(streamerId: string): Promise<string | nu
   );
 }
 
+// ABN：maxValue/minValue 前端無消費者（ABJ 移除最後的 prop/回傳），
+// 合約一併移除；需要極值時由 data cells 自行計算。
 function buildHeatmapResponseFromCells(range: string, cells: HeatmapCell[]): HeatmapResponse {
-  let maxValue = 0;
-  let minValue = Number.MAX_VALUE;
-
-  for (const cell of cells) {
-    if (cell.value > 0) {
-      maxValue = Math.max(maxValue, cell.value);
-      minValue = Math.min(minValue, cell.value);
-    }
-  }
-
-  if (minValue === Number.MAX_VALUE) {
-    minValue = 0;
-  }
-
   return {
     range,
     data: cells,
-    maxValue,
-    minValue,
     isEstimated: false,
   };
 }
@@ -662,13 +646,7 @@ export async function getStreamerHeatmap(
   });
 
   if (!channel) {
-    return {
-      range,
-      data: [],
-      maxValue: 0,
-      minValue: 0,
-      isEstimated: false,
-    };
+    return buildHeatmapResponseFromCells(range, []);
   }
 
   // 先讀取預聚合結果（命中則直接回傳）

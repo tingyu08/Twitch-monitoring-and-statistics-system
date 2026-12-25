@@ -3312,15 +3312,13 @@ components:
         value: { type: number }
     HeatmapResponse:
       type: object
-      required: [range, data, maxValue, minValue, isEstimated]
+      required: [range, data, isEstimated]
       properties:
         range: { type: string }
         data:
           type: array
           items:
             $ref: "#/components/schemas/HeatmapCell"
-        maxValue: { type: number }
-        minValue: { type: number }
         isEstimated: { type: boolean }
     SubscriptionDataPoint:
       type: object

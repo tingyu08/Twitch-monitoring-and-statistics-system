@@ -123,8 +123,6 @@ describe("streamer.ts", () => {
           { dayOfWeek: 0, hour: 14, value: 3.5 },
           { dayOfWeek: 1, hour: 15, value: 4.0 },
         ],
-        maxValue: 8.5,
-        minValue: 0,
         isEstimated: false,
       };
 
@@ -142,8 +140,6 @@ describe("streamer.ts", () => {
       const mockResponse = {
         range: "7d",
         data: [{ dayOfWeek: 5, hour: 20, value: 2.5 }],
-        maxValue: 6.0,
-        minValue: 0,
         isEstimated: false,
       };
 

@@ -475,9 +475,8 @@ describe("StreamerService", () => {
     it("should return empty data when channel not found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerHeatmap("s1", "30d");
-      expect(res.data).toHaveLength(0);
-      expect(res.maxValue).toBe(0);
-      expect(res.minValue).toBe(0);
+      // ABN：精確形狀鎖合約（maxValue/minValue 已移除）
+      expect(res).toEqual({ range: "30d", data: [], isEstimated: false });
     });
 
     it("should generate 7*24 heatmap matrix with zero data", async () => {
@@ -486,8 +485,9 @@ describe("StreamerService", () => {
 
       const res = await getStreamerHeatmap("s1", "30d");
       expect(res.data).toHaveLength(7 * 24);
-      expect(res.minValue).toBe(0);
-      expect(res.maxValue).toBe(0);
+      expect(res.data.every((cell) => cell.value === 0)).toBe(true);
+      // ABN：cells 路徑形狀同樣鎖死，不帶 maxValue/minValue
+      expect(Object.keys(res).sort()).toEqual(["data", "isEstimated", "range"]);
     });
 
     it("should build heatmap matrix with session data (fallback path)", async () => {
@@ -506,7 +506,9 @@ describe("StreamerService", () => {
 
       const res = await getStreamerHeatmap("s1", "30d");
       expect(res.data).toHaveLength(7 * 24);
-      expect(res.maxValue).toBeGreaterThan(0);
+      // ABN：fallback 唯一數值斷言改驗 cells 本身（週日 10 時 1 小時）
+      const nonzero = res.data.filter((cell) => cell.value !== 0);
+      expect(nonzero).toEqual([{ dayOfWeek: 0, hour: 10, value: 1 }]);
     });
 
     it("should ignore non-numeric SQL heatmap rows and keep valid cells", async () => {
@@ -537,8 +539,8 @@ describe("StreamerService", () => {
 
       const res = await getStreamerHeatmap("s1_zero_duration", "30d");
 
-      expect(res.maxValue).toBe(0);
-      expect(res.minValue).toBe(0);
+      expect(res.data).toHaveLength(7 * 24);
+      expect(res.data.every((cell) => cell.value === 0)).toBe(true);
     });
 
     it("should treat null duration as 0 in fallback sessions", async () => {
@@ -554,8 +556,8 @@ describe("StreamerService", () => {
 
       const res = await getStreamerHeatmap("s1_null_duration", "30d");
 
-      expect(res.maxValue).toBe(0);
-      expect(res.minValue).toBe(0);
+      expect(res.data).toHaveLength(7 * 24);
+      expect(res.data.every((cell) => cell.value === 0)).toBe(true);
     });
 
     it("should continue when aggregate query throws and fall back to SQL build", async () => {
@@ -731,7 +733,8 @@ describe("StreamerService", () => {
       const res = await getStreamerHeatmap("s1_agg_ls", "30d");
 
       expect(res.data).toHaveLength(7 * 24);
-      expect(res.maxValue).toBe(0);
+      // ABN：聚合值 9 全被忽略的唯一證明改驗 cells 全零
+      expect(res.data.every((cell) => cell.value === 0)).toBe(true);
     });
 
     it("should fallback to SQL query when aggregate is stale (old updatedAt)", async () => {

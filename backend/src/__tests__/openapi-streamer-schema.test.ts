@@ -71,7 +71,16 @@ jest.mock("../db/prisma", () => {
             Promise.resolve([pickSelected(clipRow, args)])
           ),
       },
-      channel: { findUnique: jest.fn().mockResolvedValue({ id: "ch1" }) },
+      channel: {
+        findUnique: jest.fn().mockResolvedValue({ id: "ch1" }),
+        findFirst: jest.fn().mockResolvedValue({ id: "ch1" }),
+      },
+      // ABN heatmap：聚合表 miss -> SQL cells -> 落盤
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ dayOfWeek: 1, hour: 10, totalHours: 2 }]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
       streamer: { findUnique: jest.fn().mockResolvedValue(null) },
     },
   };
@@ -103,6 +112,7 @@ import {
   getPublicVideosHandler,
   getVideosHandler,
 } from "../modules/streamer/streamer-stats.controller";
+import { getHeatmapHandler } from "../modules/streamer/streamer.controller";
 import type { AuthRequest } from "../modules/auth/auth.middleware";
 import {
   expectResponseMatchesSchema,
@@ -205,6 +215,19 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
     renamed.data[0].headline = renamed.data[0].title;
     delete renamed.data[0].title;
     expect(validateAgainstSchema(doc, schema, renamed).length).toBeGreaterThan(0);
+  });
+});
+
+describe("streamer heatmap 回應符合 openapi schema（ABN）", () => {
+  it("GET /api/streamer/me/heatmap 符合 HeatmapResponse（無 maxValue/minValue）", async () => {
+    const body = await callHandler(getHeatmapHandler as never, {
+      user: { streamerId: "streamer-1" },
+      query: { range: "30d" },
+    });
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/heatmap", 200, body);
+    expect(body).not.toHaveProperty("maxValue");
+    expect(body).not.toHaveProperty("minValue");
+    expect(body.data).toContainEqual({ dayOfWeek: 1, hour: 10, value: 2 });
   });
 });
 
