@@ -1,4 +1,14 @@
 import { httpClient } from "./httpClient";
+import {
+  arrayField,
+  isRecord,
+  isRecordArray,
+  optionalBoolean,
+  optionalNullableString,
+  optionalNumber,
+  optionalString,
+  optionalStringArray,
+} from "./response-guards";
 import type { components } from "./openapi-types";
 import type {
   PublicVideoResponse,
@@ -220,12 +230,129 @@ export type MessageStatsSummary = Schemas["MessageStatsSummary"];
 export type MessageDailyStat = Schemas["MessageDailyStat"];
 export type ViewerMessageStatsResponse = Schemas["ViewerMessageStatsResponse"];
 
+/**
+ * ZQ（TYP-4）：viewer 回應守衛。channels 非陣列以前 normalize 成 []
+ * 當成功、清空頻道清單（與 getFollowedChannels 註解想避免的同一件事）；
+ * 其餘端點形狀錯誤以前靜默變假零/假空或 render 爆掉。錨點欄位必驗、
+ * 其餘存在才驗（子集 mock 相容）；catch→null/fallback 的端點守衛
+ * 失敗走既有錯誤路徑，不新增失敗模式。
+ */
+export function isFollowedChannelsResponse(data: unknown): data is unknown[] {
+  return Array.isArray(data);
+}
+
+export function isViewerConsentResponse(data: unknown): data is ViewerConsentResponse {
+  // 後端已寫入同意才回 200；守衛寧寬，只擋形狀全錯，避免已同意卻顯示失敗。
+  return (
+    isRecord(data) &&
+    (typeof data.viewerId === "string" || typeof data.consentedAt === "string") &&
+    optionalString(data, "viewerId") &&
+    optionalString(data, "consentedAt") &&
+    optionalNumber(data, "consentVersion")
+  );
+}
+
+export function isViewerChannelStatsResponse(
+  data: unknown
+): data is Schemas["ViewerChannelStatsResponse"] {
+  return (
+    isRecord(data) &&
+    arrayField(data, "dailyStats", true) &&
+    (data.channel === undefined || data.channel === null || isRecord(data.channel)) &&
+    (data.summary === undefined || isRecord(data.summary))
+  );
+}
+
+export function isPrivacySettingsResponse(
+  data: unknown
+): data is Schemas["PrivacySettingsResponse"] {
+  return (
+    isRecord(data) &&
+    typeof data.pauseCollection === "boolean" &&
+    optionalNullableString(data, "consentGivenAt")
+  );
+}
+
+export function isPrivacySettingsUpdateResponse(
+  data: unknown
+): data is Schemas["PrivacySettingsUpdateResponse"] {
+  return (
+    isRecord(data) &&
+    optionalBoolean(data, "success") &&
+    optionalString(data, "message") &&
+    optionalBoolean(data, "pauseCollection") &&
+    (data.success !== undefined || data.pauseCollection !== undefined)
+  );
+}
+
+export function isDataSummaryResponse(data: unknown): data is Schemas["DataSummaryResponse"] {
+  return (
+    isRecord(data) &&
+    (typeof data.totalMessages === "number" || typeof data.channelCount === "number") &&
+    optionalNumber(data, "totalMessages") &&
+    optionalNumber(data, "totalAggregations") &&
+    optionalNumber(data, "channelCount") &&
+    (data.dateRange === undefined || isRecord(data.dateRange))
+  );
+}
+
+export function isListenChannelsResponse(data: unknown): data is Schemas["ListenChannelsResponse"] {
+  return (
+    isRecord(data) &&
+    optionalBoolean(data, "success") &&
+    optionalString(data, "message") &&
+    optionalStringArray(data, "listening") &&
+    (data.success !== undefined || data.listening !== undefined)
+  );
+}
+
+function isPublicPagedResponse(data: unknown): boolean {
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    optionalNumber(data, "total") &&
+    optionalNumber(data, "page") &&
+    optionalNumber(data, "limit") &&
+    optionalNumber(data, "totalPages")
+  );
+}
+
+export function isPublicVideoResponse(data: unknown): data is PublicVideoResponse {
+  return isPublicPagedResponse(data);
+}
+
+export function isPublicClipResponse(data: unknown): data is PublicClipResponse {
+  return isPublicPagedResponse(data);
+}
+
+export function isHourlyViewerStatArray(data: unknown): data is HourlyViewerStat[] {
+  return isRecordArray(data);
+}
+
+export function isChannelDetailResponse(data: unknown): data is Schemas["ChannelDetailResponse"] {
+  if (!isRecord(data)) return false;
+  const channelStats = data.channelStats;
+  return (
+    (channelStats === null ||
+      (isRecord(channelStats) && arrayField(channelStats, "dailyStats", true))) &&
+    (data.messageStats === undefined ||
+      data.messageStats === null ||
+      isRecord(data.messageStats)) &&
+    (data.gameStats === undefined || data.gameStats === null || isRecordArray(data.gameStats)) &&
+    (data.viewerTrends === undefined ||
+      data.viewerTrends === null ||
+      isRecordArray(data.viewerTrends))
+  );
+}
+
 // ========== API Functions ==========
 
 export async function getFollowedChannels(): Promise<FollowedChannel[]> {
   // 錯誤要拋給 React Query，保留舊資料並重試；
   // 回 [] 會被當成功，暫時性錯誤就把頻道清單清空。
-  const response = await httpClient<unknown>("/api/viewer/channels");
+  const response = await httpClient<unknown>("/api/viewer/channels", {
+    validate: isFollowedChannelsResponse,
+  });
   return normalizeFollowedChannelsResponse(response);
 }
 
@@ -234,6 +361,7 @@ export const viewerApi = {
     return httpClient<ViewerConsentResponse>("/api/viewer/consent", {
       method: "POST",
       body: JSON.stringify({ consented, consentVersion }),
+      validate: isViewerConsentResponse,
     });
   },
 
@@ -251,7 +379,8 @@ export const viewerApi = {
     try {
       // P1 Perf: 直接查詢後端，後端現在會回傳 channel 資訊，無需先拉取 getFollowedChannels
       response = await httpClient<Schemas["ViewerChannelStatsResponse"]>(
-        `/api/viewer/stats/${channelId}?days=${days}`
+        `/api/viewer/stats/${channelId}?days=${days}`,
+        { validate: isViewerChannelStatsResponse }
       );
     } catch (err) {
       console.warn("Failed to fetch real stats", err);
@@ -270,7 +399,9 @@ export const viewerApi = {
 
   async getPrivacySettings(): Promise<Schemas["PrivacySettingsResponse"] | null> {
     try {
-      return await httpClient<Schemas["PrivacySettingsResponse"]>("/api/viewer/privacy/settings");
+      return await httpClient<Schemas["PrivacySettingsResponse"]>("/api/viewer/privacy/settings", {
+        validate: isPrivacySettingsResponse,
+      });
     } catch (err) {
       console.warn("Failed to fetch privacy settings", err);
       return null;
@@ -287,6 +418,7 @@ export const viewerApi = {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ pauseCollection }),
+          validate: isPrivacySettingsUpdateResponse,
         }
       );
     } catch (err) {
@@ -297,7 +429,9 @@ export const viewerApi = {
 
   async getDataSummary(): Promise<Schemas["DataSummaryResponse"] | null> {
     try {
-      return await httpClient<Schemas["DataSummaryResponse"]>("/api/viewer/privacy/data-summary");
+      return await httpClient<Schemas["DataSummaryResponse"]>("/api/viewer/privacy/data-summary", {
+        validate: isDataSummaryResponse,
+      });
     } catch (err) {
       console.warn("Failed to fetch data summary", err);
       return null;
@@ -316,6 +450,7 @@ export const viewerApi = {
         // 上限 15 秒），httpClient 預設 15 秒會先中止並觸發重送；90 秒
         // 涵蓋後端上限 80 個頻道的排隊時間。
         timeout: 90_000,
+        validate: isListenChannelsResponse,
       });
     } catch (err) {
       console.warn("Failed to set listen channels", err);
@@ -329,7 +464,8 @@ export const viewerApi = {
   async getChannelVideos(channelId: string, page = 1, limit = 6): Promise<PublicVideoResponse> {
     try {
       return await httpClient<PublicVideoResponse>(
-        `/api/streamer/${channelId}/videos?page=${page}&limit=${limit}`
+        `/api/streamer/${channelId}/videos?page=${page}&limit=${limit}`,
+        { validate: isPublicVideoResponse }
       );
     } catch (err) {
       // 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
@@ -344,7 +480,8 @@ export const viewerApi = {
   async getChannelClips(channelId: string, page = 1, limit = 6): Promise<PublicClipResponse> {
     try {
       return await httpClient<PublicClipResponse>(
-        `/api/streamer/${channelId}/clips?page=${page}&limit=${limit}`
+        `/api/streamer/${channelId}/clips?page=${page}&limit=${limit}`,
+        { validate: isPublicClipResponse }
       );
     } catch (err) {
       // 拋錯，讓元件顯示錯誤與重試；回 null 會誤顯示「無資料」
@@ -378,7 +515,8 @@ export const viewerApi = {
     }
     try {
       return await httpClient<HourlyViewerStat[]>(
-        `/api/streamer/${channelId}/stream-hourly?${params.toString()}`
+        `/api/streamer/${channelId}/stream-hourly?${params.toString()}`,
+        { validate: isHourlyViewerStatArray }
       );
     } catch (err) {
       // 拋錯，讓對話框顯示錯誤與重試；回 null 會誤顯示「無資料」
@@ -407,7 +545,8 @@ export const viewerApi = {
           customRange
             ? `&startDate=${formatLocalDate(customRange.startDate)}&endDate=${formatLocalDate(customRange.endDate)}`
             : ""
-        }`
+        }`,
+        { validate: isChannelDetailResponse }
       );
 
       const channelStats = response.channelStats

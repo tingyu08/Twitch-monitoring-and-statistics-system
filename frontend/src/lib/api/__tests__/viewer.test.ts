@@ -148,7 +148,9 @@ describe("viewer api", () => {
 
       const result = await getFollowedChannels();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual([
         expect.objectContaining({
           id: "a1",
@@ -181,6 +183,7 @@ describe("viewer api", () => {
       expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/consent", {
         method: "POST",
         body: JSON.stringify({ consented: true, consentVersion: 3 }),
+        validate: expect.any(Function),
       });
     });
 
@@ -196,6 +199,7 @@ describe("viewer api", () => {
       expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/consent", {
         method: "POST",
         body: JSON.stringify({ consented: false, consentVersion: 1 }),
+        validate: expect.any(Function),
       });
     });
 
@@ -208,7 +212,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getFollowedChannels();
 
       expect(result).toHaveLength(2);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels", {
+        validate: expect.any(Function),
+      });
     });
 
     it("computes channel stats summary and uses fallback channel info", async () => {
@@ -221,7 +227,9 @@ describe("viewer api", () => {
 
       const result = await viewerApi.getChannelStats("ch-1", 14);
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/stats/ch-1?days=14");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/stats/ch-1?days=14", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual({
         channel: {
           id: "ch-1",
@@ -381,7 +389,9 @@ describe("viewer api", () => {
 
       const result = await viewerApi.getChannelDetailAll("ch-3", 7);
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channel-detail/ch-3?days=7");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channel-detail/ch-3?days=7", {
+        validate: expect.any(Function),
+      });
       expect(result?.channelStats).toEqual({
         channel: {
           id: "ch-3",
@@ -543,7 +553,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getPrivacySettings();
 
       expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/settings");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/settings", {
+        validate: expect.any(Function),
+      });
     });
 
     it("returns null when privacy settings request fails", async () => {
@@ -566,6 +578,7 @@ describe("viewer api", () => {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pauseCollection: false }),
+        validate: expect.any(Function),
       });
     });
 
@@ -590,7 +603,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getDataSummary();
 
       expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/data-summary");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/privacy/data-summary", {
+        validate: expect.any(Function),
+      });
     });
 
     it("returns null when data summary request fails", async () => {
@@ -616,6 +631,7 @@ describe("viewer api", () => {
         body: JSON.stringify({ channels }),
         // UV：後端依序 JOIN 可能超過 httpClient 預設 15 秒
         timeout: 90_000,
+        validate: expect.any(Function),
       });
     });
 
@@ -635,7 +651,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getChannelVideos("ch-v", 2, 9);
 
       expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-v/videos?page=2&limit=9");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-v/videos?page=2&limit=9", {
+        validate: expect.any(Function),
+      });
     });
 
     // 第 6 輪審查 CF：失敗要拋錯（元件顯示錯誤+重試），不再回 null 誤顯示無資料
@@ -653,7 +671,9 @@ describe("viewer api", () => {
       const result = await viewerApi.getChannelClips("ch-c", 3, 4);
 
       expect(result).toEqual(payload);
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-c/clips?page=3&limit=4");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/ch-c/clips?page=3&limit=4", {
+        validate: expect.any(Function),
+      });
     });
 
     // 第 6 輪審查 CF：失敗要拋錯
@@ -672,7 +692,8 @@ describe("viewer api", () => {
 
       expect(result).toEqual(payload);
       expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/ch-h/stream-hourly?date=2025-01-01"
+        "/api/streamer/ch-h/stream-hourly?date=2025-01-01",
+        { validate: expect.any(Function) }
       );
     });
 
@@ -686,7 +707,8 @@ describe("viewer api", () => {
       });
 
       expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/ch-h/stream-hourly?sessionId=sess-2"
+        "/api/streamer/ch-h/stream-hourly?sessionId=sess-2",
+        { validate: expect.any(Function) }
       );
     });
 
@@ -695,7 +717,8 @@ describe("viewer api", () => {
 
       await viewerApi.getChannelStreamHourlyStats("ch-h", { date: "2025-01-01T18:00:00.000Z" });
       expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/ch-h/stream-hourly?date=2025-01-01T18%3A00%3A00.000Z"
+        "/api/streamer/ch-h/stream-hourly?date=2025-01-01T18%3A00%3A00.000Z",
+        { validate: expect.any(Function) }
       );
 
       mockHttpClient.mockClear();

@@ -1,4 +1,5 @@
 import { httpClient } from "./httpClient";
+import { isRecord, optionalString } from "./response-guards";
 import type { components } from "./openapi-types";
 
 /**
@@ -11,12 +12,24 @@ type Schemas = components["schemas"];
 export type Badge = Schemas["LifetimeBadge"];
 export type LifetimeStatsResponse = Schemas["LifetimeStatsResponse"];
 
+/** ZQ（TYP-4）：錨點為 lifetimeStats 巢狀物件，形狀錯誤以前在 render 時爆掉。 */
+export function isLifetimeStatsResponse(data: unknown): data is LifetimeStatsResponse {
+  return (
+    isRecord(data) &&
+    isRecord(data.lifetimeStats) &&
+    optionalString(data, "channelId") &&
+    optionalString(data, "channelName") &&
+    optionalString(data, "channelDisplayName")
+  );
+}
+
 export const getLifetimeStats = async (
   viewerId: string,
   channelId: string
 ): Promise<LifetimeStatsResponse> => {
   const data = await httpClient<LifetimeStatsResponse>(
-    `/api/viewer/${viewerId}/channels/${channelId}/lifetime-stats`
+    `/api/viewer/${viewerId}/channels/${channelId}/lifetime-stats`,
+    { validate: isLifetimeStatsResponse }
   );
   return data;
 };

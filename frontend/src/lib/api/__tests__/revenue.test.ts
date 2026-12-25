@@ -42,18 +42,22 @@ describe("revenue api", () => {
     expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/overview", {
       signal,
       timeout: 30_000,
+      validate: expect.any(Function),
     });
     expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/subscriptions?days=7", {
       signal,
       timeout: 30_000,
+      validate: expect.any(Function),
     });
     expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/bits?days=90", {
       signal,
       timeout: 30_000,
+      validate: expect.any(Function),
     });
     expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/top-supporters?limit=5", {
       signal,
       timeout: 30_000,
+      validate: expect.any(Function),
     });
   });
 

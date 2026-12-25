@@ -103,6 +103,7 @@ describe("useExtensionSync", () => {
 
     expect(mockedHttpClient).toHaveBeenCalledWith("/api/extension/auth-token", {
       method: "POST",
+      validate: expect.any(Function),
     });
     expect(postMessageSpy).toHaveBeenCalledWith(
       {
@@ -170,6 +171,7 @@ describe("useExtensionSync", () => {
       expect(result.current.isInstalled).toBe(true);
       expect(mockedHttpClient).toHaveBeenCalledWith("/api/extension/auth-token", {
         method: "POST",
+        validate: expect.any(Function),
       });
     });
   });

@@ -22,7 +22,9 @@ describe("dashboard-layout api", () => {
     const result = await getDashboardLayout("channel-1");
 
     expect(result).toEqual(layout);
-    expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/dashboard-layout/channel-1");
+    expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/dashboard-layout/channel-1", {
+      validate: expect.any(Function),
+    });
   });
 
   it("saves a dashboard layout", async () => {

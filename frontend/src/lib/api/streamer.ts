@@ -1,5 +1,15 @@
 import { getApiUrl } from "./getApiUrl";
 import { httpClient } from "./httpClient";
+import {
+  arrayField,
+  isRecord,
+  isRecordArray,
+  optionalBoolean,
+  optionalNumber,
+  optionalNullableString,
+  optionalString,
+  optionalStringArray,
+} from "./response-guards";
 import type { components } from "./openapi-types";
 
 /**
@@ -50,6 +60,110 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
   Required<Pick<CreateTemplateRequest, "tags">>;
 
 /**
+ * ZQ（TYP-4）：統計/設定/模板回應守衛。錨點欄位（data 陣列、title/
+ * tags）形狀錯誤時以前會靜默變成空圖表/空表單，存檔甚至可能清掉
+ * tags；守衛擋下走既有錯誤路徑。其餘欄位存在才驗（子集 mock 相容）。
+ */
+export function isStreamerSummary(data: unknown): data is StreamerSummary {
+  return (
+    isRecord(data) &&
+    (typeof data.range === "string" || typeof data.totalStreamHours === "number") &&
+    optionalString(data, "range") &&
+    optionalNumber(data, "totalStreamHours") &&
+    optionalNumber(data, "totalStreamSessions") &&
+    optionalNumber(data, "avgStreamDurationMinutes") &&
+    optionalBoolean(data, "isEstimated")
+  );
+}
+
+export function isTimeSeriesResponse(data: unknown): data is TimeSeriesResponse {
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    optionalString(data, "range") &&
+    optionalString(data, "granularity") &&
+    optionalBoolean(data, "isEstimated")
+  );
+}
+
+export function isHeatmapResponse(data: unknown): data is HeatmapResponse {
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    optionalString(data, "range") &&
+    optionalNumber(data, "maxValue") &&
+    optionalNumber(data, "minValue") &&
+    optionalBoolean(data, "isEstimated")
+  );
+}
+
+export function isSubscriptionTrendResponse(data: unknown): data is SubscriptionTrendResponse {
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    optionalString(data, "range") &&
+    optionalBoolean(data, "hasExactData") &&
+    optionalBoolean(data, "isEstimated") &&
+    optionalString(data, "estimateSource") &&
+    optionalNumber(data, "minDataDays") &&
+    optionalNumber(data, "currentDataDays") &&
+    optionalNumber(data, "availableDays")
+  );
+}
+
+export function isGameStatsArray(data: unknown): data is GameStats[] {
+  return isRecordArray(data);
+}
+
+function isPagedDataResponse(data: unknown): boolean {
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    optionalNumber(data, "total") &&
+    optionalNumber(data, "page") &&
+    optionalNumber(data, "limit") &&
+    optionalNumber(data, "totalPages")
+  );
+}
+
+export function isVideoResponse(data: unknown): data is VideoResponse {
+  return isPagedDataResponse(data);
+}
+
+export function isClipResponse(data: unknown): data is ClipResponse {
+  return isPagedDataResponse(data);
+}
+
+export function isChannelSettings(data: unknown): data is ChannelSettings {
+  return (
+    isRecord(data) &&
+    (typeof data.title === "string" || Array.isArray(data.tags)) &&
+    optionalString(data, "title") &&
+    optionalString(data, "gameId") &&
+    optionalString(data, "gameName") &&
+    optionalStringArray(data, "tags") &&
+    optionalString(data, "language")
+  );
+}
+
+export function isGameSearchResultArray(data: unknown): data is GameSearchResult[] {
+  return isRecordArray(data);
+}
+
+export function isStreamTemplateArray(data: unknown): data is StreamTemplate[] {
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        optionalString(item, "id") &&
+        optionalString(item, "templateName") &&
+        optionalNullableString(item, "title") &&
+        optionalStringArray(item, "tags")
+    )
+  );
+}
+
+/**
  * 取得實況主在指定期間的開台統計總覽
  * @param range - 時間範圍 ('7d' | '30d' | '90d')
  * @returns 開台統計總覽
@@ -57,7 +171,9 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
 export async function getStreamerSummary(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<StreamerSummary> {
-  return httpClient<StreamerSummary>(`/api/streamer/me/summary?range=${range}`);
+  return httpClient<StreamerSummary>(`/api/streamer/me/summary?range=${range}`, {
+    validate: isStreamerSummary,
+  });
 }
 
 /**
@@ -71,7 +187,8 @@ export async function getStreamerTimeSeries(
   granularity: "day" | "week" = "day"
 ): Promise<TimeSeriesResponse> {
   return httpClient<TimeSeriesResponse>(
-    `/api/streamer/me/time-series?range=${range}&granularity=${granularity}`
+    `/api/streamer/me/time-series?range=${range}&granularity=${granularity}`,
+    { validate: isTimeSeriesResponse }
   );
 }
 
@@ -83,7 +200,9 @@ export async function getStreamerTimeSeries(
 export async function getStreamerHeatmap(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<HeatmapResponse> {
-  return httpClient<HeatmapResponse>(`/api/streamer/me/heatmap?range=${range}`);
+  return httpClient<HeatmapResponse>(`/api/streamer/me/heatmap?range=${range}`, {
+    validate: isHeatmapResponse,
+  });
 }
 
 /**
@@ -95,7 +214,8 @@ export async function getStreamerSubscriptionTrend(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<SubscriptionTrendResponse> {
   return httpClient<SubscriptionTrendResponse>(
-    `/api/streamer/me/subscription-trend?range=${range}`
+    `/api/streamer/me/subscription-trend?range=${range}`,
+    { validate: isSubscriptionTrendResponse }
   );
 }
 
@@ -105,21 +225,27 @@ export async function getStreamerSubscriptionTrend(
 export async function getStreamerGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
-  return httpClient<GameStats[]>(`/api/streamer/me/game-stats?range=${range}`);
+  return httpClient<GameStats[]>(`/api/streamer/me/game-stats?range=${range}`, {
+    validate: isGameStatsArray,
+  });
 }
 
 /**
  * 取得實況主 VOD 列表
  */
 export async function getStreamerVideos(page = 1, limit = 20): Promise<VideoResponse> {
-  return httpClient<VideoResponse>(`/api/streamer/me/videos?page=${page}&limit=${limit}`);
+  return httpClient<VideoResponse>(`/api/streamer/me/videos?page=${page}&limit=${limit}`, {
+    validate: isVideoResponse,
+  });
 }
 
 /**
  * 取得實況主 Clip 列表
  */
 export async function getStreamerClips(page = 1, limit = 20): Promise<ClipResponse> {
-  return httpClient<ClipResponse>(`/api/streamer/me/clips?page=${page}&limit=${limit}`);
+  return httpClient<ClipResponse>(`/api/streamer/me/clips?page=${page}&limit=${limit}`, {
+    validate: isClipResponse,
+  });
 }
 
 /**
@@ -134,6 +260,7 @@ export function getStreamSettings(signal?: AbortSignal): Promise<ChannelSettings
   return httpClient<ChannelSettings>(getApiUrl("/api/streamer/settings"), {
     signal,
     timeout: STREAM_SETTINGS_TIMEOUT_MS,
+    validate: isChannelSettings,
   });
 }
 
@@ -151,7 +278,7 @@ export function searchStreamGames(
 ): Promise<GameSearchResult[]> {
   return httpClient<GameSearchResult[]>(
     getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
-    { signal, timeout: STREAM_SETTINGS_TIMEOUT_MS }
+    { signal, timeout: STREAM_SETTINGS_TIMEOUT_MS, validate: isGameSearchResultArray }
   );
 }
 
@@ -159,6 +286,7 @@ export function getStreamTemplates(signal?: AbortSignal): Promise<StreamTemplate
   return httpClient<StreamTemplate[]>(getApiUrl("/api/streamer/templates"), {
     signal,
     timeout: STREAM_SETTINGS_TIMEOUT_MS,
+    validate: isStreamTemplateArray,
   });
 }
 

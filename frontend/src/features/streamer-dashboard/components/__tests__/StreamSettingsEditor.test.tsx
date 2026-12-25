@@ -161,17 +161,27 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("covers fallback state initialization and unknown load errors", async () => {
-    (global.fetch as jest.Mock)
-      .mockRejectedValueOnce({})
-      .mockResolvedValueOnce(
-        createJsonResponse({
-          title: "",
-          gameId: "",
-          gameName: "",
-          language: "zh-tw",
-        })
-      )
-      .mockResolvedValueOnce(createJsonResponse([]));
+    // ZQ（TYP-4）：settings/templates 查詢並行，mock 依 URL 回正確
+    // 形狀；舊寫法靠順序把 [] 餵給 settings、形狀錯誤仍渲染空表單，
+    // 守衛上線後該路徑改走 loadError（空表單存檔可能清掉 tags）。
+    let firstCall = true;
+    (global.fetch as jest.Mock).mockImplementation(async (input: RequestInfo | URL) => {
+      if (firstCall) {
+        firstCall = false;
+        throw {};
+      }
+      const url = String(input);
+      if (url.endsWith("/api/streamer/templates")) {
+        return createJsonResponse([]);
+      }
+      return createJsonResponse({
+        title: "",
+        gameId: "",
+        gameName: "",
+        tags: [],
+        language: "zh-tw",
+      });
+    });
 
     const { rerender } = render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     expect(await screen.findByText("loadError (generic)")).toBeInTheDocument();

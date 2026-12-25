@@ -1,6 +1,7 @@
 import { getApiUrl } from "./getApiUrl";
 import type { components } from "./openapi-types";
 import { fetchWithRefresh, httpClient, HttpClientError, resolveErrorMessage } from "./httpClient";
+import { isRecord, isRecordArray, optionalBoolean, optionalNumber } from "./response-guards";
 
 /**
  * 收益端點 API（第 6 輪審查 VQ / ARC-6）。
@@ -49,10 +50,41 @@ export type SubscriptionRevenueDataPoint = Schemas["SubscriptionRevenuePoint"];
 export type BitsRevenueDataPoint = Schemas["BitsRevenuePoint"];
 export type TopSupporter = Schemas["TopSupporter"];
 
+/**
+ * ZQ（TYP-4）：收益回應守衛。overview 錨點為 subscriptions/bits
+ * 巢狀物件與 totalEstimatedRevenue，形狀錯誤以前在 render 時爆掉
+ * 或顯示假零；陣列端點只驗陣列與每筆物件（子集 mock 相容）。
+ */
+export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
+  if (!isRecord(data)) return false;
+  const subs = data.subscriptions;
+  const bits = data.bits;
+  return (
+    (isRecord(subs) || isRecord(bits) || typeof data.totalEstimatedRevenue === "number") &&
+    (subs === undefined || isRecord(subs)) &&
+    (bits === undefined || isRecord(bits)) &&
+    optionalNumber(data, "totalEstimatedRevenue") &&
+    optionalBoolean(data, "stale")
+  );
+}
+
+export function isSubscriptionRevenueArray(data: unknown): data is SubscriptionRevenueDataPoint[] {
+  return isRecordArray(data);
+}
+
+export function isBitsRevenueArray(data: unknown): data is BitsRevenueDataPoint[] {
+  return isRecordArray(data);
+}
+
+export function isTopSupporterArray(data: unknown): data is TopSupporter[] {
+  return isRecordArray(data);
+}
+
 export function getRevenueOverview(signal?: AbortSignal): Promise<RevenueOverviewData> {
   return httpClient<RevenueOverviewData>(getApiUrl("/api/streamer/revenue/overview"), {
     signal,
     timeout: REVENUE_QUERY_TIMEOUT_MS,
+    validate: isRevenueOverview,
   });
 }
 
@@ -62,7 +94,7 @@ export function getRevenueSubscriptions(
 ): Promise<SubscriptionRevenueDataPoint[]> {
   return httpClient<SubscriptionRevenueDataPoint[]>(
     getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`),
-    { signal, timeout: REVENUE_QUERY_TIMEOUT_MS }
+    { signal, timeout: REVENUE_QUERY_TIMEOUT_MS, validate: isSubscriptionRevenueArray }
   );
 }
 
@@ -73,6 +105,7 @@ export function getRevenueBits(
   return httpClient<BitsRevenueDataPoint[]>(getApiUrl(`/api/streamer/revenue/bits?days=${days}`), {
     signal,
     timeout: REVENUE_QUERY_TIMEOUT_MS,
+    validate: isBitsRevenueArray,
   });
 }
 
@@ -82,6 +115,7 @@ export function getTopSupporters(limit = 5, signal?: AbortSignal): Promise<TopSu
     {
       signal,
       timeout: REVENUE_QUERY_TIMEOUT_MS,
+      validate: isTopSupporterArray,
     }
   );
 }

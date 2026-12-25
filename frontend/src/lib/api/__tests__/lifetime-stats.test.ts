@@ -71,7 +71,8 @@ describe("lifetime-stats api", () => {
 
     expect(result).toEqual(response);
     expect(mockHttpClient).toHaveBeenCalledWith(
-      "/api/viewer/viewer-1/channels/channel-1/lifetime-stats"
+      "/api/viewer/viewer-1/channels/channel-1/lifetime-stats",
+      { validate: expect.any(Function) }
     );
   });
 

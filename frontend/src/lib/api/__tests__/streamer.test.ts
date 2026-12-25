@@ -32,7 +32,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSummary();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/summary?range=30d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/summary?range=30d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockSummary);
     });
 
@@ -49,7 +51,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSummary("7d");
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/summary?range=7d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/summary?range=7d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockSummary);
     });
 
@@ -78,7 +82,8 @@ describe("streamer.ts", () => {
       const result = await getStreamerTimeSeries();
 
       expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/me/time-series?range=30d&granularity=day"
+        "/api/streamer/me/time-series?range=30d&granularity=day",
+        { validate: expect.any(Function) }
       );
       expect(result).toEqual(mockResponse);
     });
@@ -96,7 +101,8 @@ describe("streamer.ts", () => {
       const result = await getStreamerTimeSeries("90d", "week");
 
       expect(mockHttpClient).toHaveBeenCalledWith(
-        "/api/streamer/me/time-series?range=90d&granularity=week"
+        "/api/streamer/me/time-series?range=90d&granularity=week",
+        { validate: expect.any(Function) }
       );
       expect(result).toEqual(mockResponse);
     });
@@ -126,7 +132,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerHeatmap();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/heatmap?range=30d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/heatmap?range=30d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -143,7 +151,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerHeatmap("7d");
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/heatmap?range=7d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/heatmap?range=7d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -174,7 +184,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSubscriptionTrend();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=30d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=30d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -193,7 +205,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerSubscriptionTrend("90d");
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=90d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/subscription-trend?range=90d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -222,7 +236,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerGameStats();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/game-stats?range=30d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/game-stats?range=30d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -242,7 +258,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerGameStats("7d");
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/game-stats?range=7d");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/game-stats?range=7d", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -279,7 +297,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerVideos();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/videos?page=1&limit=20");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/videos?page=1&limit=20", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -295,7 +315,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerVideos(3, 50);
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/videos?page=3&limit=50");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/videos?page=3&limit=50", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -332,7 +354,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerClips();
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/clips?page=1&limit=20");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/clips?page=1&limit=20", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 
@@ -348,7 +372,9 @@ describe("streamer.ts", () => {
 
       const result = await getStreamerClips(2, 10);
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/clips?page=2&limit=10");
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/me/clips?page=2&limit=10", {
+        validate: expect.any(Function),
+      });
       expect(result).toEqual(mockResponse);
     });
 

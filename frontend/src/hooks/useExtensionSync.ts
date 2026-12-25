@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
 import { captureAuthEpoch, isAuthEpochCurrent } from "@/lib/api/auth";
 import { httpClient } from "@/lib/api/httpClient";
+import { isRecord, optionalNumber } from "@/lib/api/response-guards";
 
 interface ExtensionStatus {
   isInstalled: boolean;
@@ -131,6 +132,13 @@ export function useExtensionSync(userId: string | null) {
         // Fetch dedicated extension JWT from backend
         const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
           method: "POST",
+          // ZQ（TYP-4）：token 必須是非空字串才送進 extension，
+          // 以前只看 truthy，形狀錯誤的非字串也會被 postMessage 過去。
+          validate: (data): data is ExtensionTokenResponse =>
+            isRecord(data) &&
+            typeof data.token === "string" &&
+            data.token.length > 0 &&
+            optionalNumber(data, "expiresIn"),
         });
 
         // 2 + AV：fetch 期間登出或換人了，不再把舊 token
