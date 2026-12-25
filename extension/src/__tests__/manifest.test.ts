@@ -62,6 +62,21 @@ describe("manifest host_permissions (DH)", () => {
     expect(build(true).minimum_chrome_version).toBe("103");
   });
 
+  // 第 6 輪審查 VR（SEC-8）：只注入 www 頻道頁（心跳目標），
+  // 不涵蓋登入頁等其他 *.twitch.tv 子網域。
+  it("only matches www.twitch.tv, not all twitch subdomains (VR)", () => {
+    for (const isDev of [false, true]) {
+      const manifest = build(isDev);
+      const all = [
+        ...(manifest.host_permissions ?? []),
+        ...(manifest.content_scripts ?? []).flatMap((cs) => cs.matches ?? []),
+      ];
+      expect(all).toContain("https://www.twitch.tv/*");
+      expect(all.some((p) => p.includes("*.twitch.tv"))).toBe(false);
+      expect(all.some((p) => p.startsWith("*://"))).toBe(false);
+    }
+  });
+
   it("only trusts localhost in development builds", () => {
     expect(build(false).host_permissions).not.toContain("http://localhost:3000/*");
     expect(build(true).host_permissions).toContain("http://localhost:3000/*");

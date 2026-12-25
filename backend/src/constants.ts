@@ -29,6 +29,7 @@ export const CacheTags = {
   REVENUE_SUBSCRIPTIONS: "revenue:subscriptions",
   REVENUE_BITS: "revenue:bits",
   REVENUE_OVERVIEW: "revenue:overview",
+  REVENUE_TOP_SUPPORTERS: "revenue:top-supporters",
 
   // Streamer public stats
   STREAMER_PUBLIC_GAME_STATS: "streamer:public-game-stats",

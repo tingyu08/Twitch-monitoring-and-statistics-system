@@ -446,6 +446,78 @@ describe("env - production environment (NODE_ENV=production)", () => {
     jest.restoreAllMocks();
   });
 
+  // 第 6 輪審查 VR（SEC-5）：exchange 共用密鑰未設只 warn 不擋啟動，
+  // 有設時比照 EVENTSUB_SECRET 檢查長度與佔位值。
+  const STRONG_EXCHANGE_SECRET = "Zq8nR2vL6tW0xC4bM9hJ3kP7sD5fG1aB2";
+
+  it.each([undefined, ""])(
+    "warns but does not throw when EXCHANGE_CLIENT_IP_SECRET is unset/empty in production (VR)",
+    (secret) => {
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+      expect(() =>
+        loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: secret })
+      ).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("EXCHANGE_CLIENT_IP_SECRET 尚未設定")
+      );
+      warnSpy.mockRestore();
+    }
+  );
+
+  it("accepts a strong EXCHANGE_CLIENT_IP_SECRET in production without warning (VR)", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: STRONG_EXCHANGE_SECRET })
+    ).not.toThrow();
+    expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("EXCHANGE_CLIENT_IP_SECRET"));
+    warnSpy.mockRestore();
+  });
+
+  it("throws when EXCHANGE_CLIENT_IP_SECRET is shorter than 32 chars in production (VR)", () => {
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: "a7f3c9e1b5d2048f" })
+    ).toThrow("EXCHANGE_CLIENT_IP_SECRET 長度不足");
+  });
+
+  it.each([
+    "your_exchange_secret_at_least_10_chars",
+    "your_random_secret_string_padding_to_32",
+    "change-me-change-me-change-me-change-me",
+    "placeholder-exchange-secret-00000000000",
+  ])("throws when EXCHANGE_CLIENT_IP_SECRET is a placeholder (%s) (VR)", (secret) => {
+    expect(() => loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: secret })).toThrow(
+      "佔位值"
+    );
+  });
+
+  it("rejects the EXCHANGE_CLIENT_IP_SECRET template value from frontend/.env.example (VR)", () => {
+    const templateSecret = (
+      fs
+        .readFileSync(
+          path.resolve(__dirname, "..", "..", "..", "..", "frontend", ".env.example"),
+          "utf8"
+        )
+        .match(/^#\s*EXCHANGE_CLIENT_IP_SECRET=(.+)$/m) as RegExpMatchArray
+    )[1].trim();
+    expect(() =>
+      loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: templateSecret })
+    ).toThrow("EXCHANGE_CLIENT_IP_SECRET");
+  });
+
+  it("does not warn or enforce EXCHANGE_CLIENT_IP_SECRET outside production (VR)", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      loadEnvModule({
+        ...prodWithJwt,
+        NODE_ENV: "development",
+        ADMIN_TWITCH_USER_IDS: "12345",
+        EXCHANGE_CLIENT_IP_SECRET: undefined,
+      })
+    ).not.toThrow();
+    expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("EXCHANGE_CLIENT_IP_SECRET"));
+    warnSpy.mockRestore();
+  });
+
   it("does not enforce encryption key format outside production (EN)", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     expect(() =>

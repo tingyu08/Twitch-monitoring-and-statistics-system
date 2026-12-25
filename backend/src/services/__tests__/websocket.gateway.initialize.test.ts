@@ -24,7 +24,7 @@ import { Server } from "socket.io";
 import { env } from "../../config/env";
 import * as redisClient from "../../utils/redis-client";
 import { logger } from "../../utils/logger";
-import { attachRedisStateLogging, WebSocketGateway } from "../websocket.gateway";
+import { attachRedisStateLogging, socketHandshakeIp, WebSocketGateway } from "../websocket.gateway";
 
 describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   const createIo = () => ({
@@ -103,6 +103,82 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       );
     } finally {
       env.frontendOrigin = original;
+    }
+  });
+
+  // 第 6 輪審查 VR（SEC-7）：connectTimeout 縮短 + allowRequest IP 限流，
+  // 正常額度內不擋、超過才拒、不同 IP 互不影響。
+  it("initialize sets connectTimeout and allowRequest IP rate limit (VR)", async () => {
+    const io = createIo();
+    (Server as unknown as jest.Mock).mockReturnValue(io);
+    const gateway = new WebSocketGateway();
+    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
+    gateway.initialize({} as any);
+
+    const options = (Server as unknown as jest.Mock).mock.calls[0][1];
+    expect(options.connectTimeout).toBe(10_000);
+    expect(typeof options.allowRequest).toBe("function");
+
+    const allow = (remoteAddress: string) =>
+      new Promise<{ err: string | null; success: boolean }>((resolve) => {
+        options.allowRequest(
+          { headers: {}, socket: { remoteAddress } },
+          (err: string | null, success: boolean) => resolve({ err, success })
+        );
+      });
+
+    for (let i = 0; i < 120; i++) {
+      await expect(allow("203.0.113.7")).resolves.toEqual({ err: null, success: true });
+    }
+    await expect(allow("203.0.113.7")).resolves.toEqual({
+      err: "too many socket handshakes",
+      success: false,
+    });
+    await expect(allow("203.0.113.8")).resolves.toEqual({ err: null, success: true });
+  });
+
+  it("allowRequest fails open when the rate limit store throws (VR)", async () => {
+    const io = createIo();
+    (Server as unknown as jest.Mock).mockReturnValue(io);
+    const gateway = new WebSocketGateway();
+    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
+    (gateway as any).handshakeIpStore = {
+      init: jest.fn(),
+      increment: jest.fn().mockRejectedValue(new Error("store down")),
+    };
+    gateway.initialize({} as any);
+
+    const options = (Server as unknown as jest.Mock).mock.calls[0][1];
+    const result = await new Promise<{ err: string | null; success: boolean }>((resolve) => {
+      options.allowRequest(
+        { headers: {}, socket: { remoteAddress: "203.0.113.9" } },
+        (err: string | null, success: boolean) => resolve({ err, success })
+      );
+    });
+    expect(result).toEqual({ err: null, success: true });
+  });
+
+  it("socketHandshakeIp trusts only the nearest proxy hop in production (VR)", () => {
+    const req = (headers: Record<string, string>, remoteAddress: string) =>
+      ({ headers, socket: { remoteAddress } }) as any;
+    const original = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      // trust proxy 1：XFF 最右一筆是代理記錄的客戶端，左邊可偽造不取
+      expect(
+        socketHandshakeIp(req({ "x-forwarded-for": "198.51.100.1, 203.0.113.7" }, "10.0.0.1"))
+      ).toBe("203.0.113.7");
+      expect(socketHandshakeIp(req({ "x-forwarded-for": "not-an-ip" }, "10.0.0.1"))).toBe(
+        "10.0.0.1"
+      );
+      expect(socketHandshakeIp(req({}, "10.0.0.1"))).toBe("10.0.0.1");
+
+      process.env.NODE_ENV = "development";
+      expect(socketHandshakeIp(req({ "x-forwarded-for": "203.0.113.7" }, "127.0.0.1"))).toBe(
+        "127.0.0.1"
+      );
+    } finally {
+      process.env.NODE_ENV = original;
     }
   });
 

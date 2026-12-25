@@ -35,14 +35,16 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
     // 第 6 輪審查 DH：dashboard origins 也明列（與 content_scripts.matches 同一份），
     // 不依賴 matches 隱含授權，確保 onInstalled 能 tabs.query / executeScript 重新注入
     // 已開的 dashboard 分頁；否則舊分頁的登出/同步 token 會無聲遺失。
-    host_permissions: ["*://*.twitch.tv/*", ...dashboardMatches, `${backendOrigin}/*`],
+    // 第 6 輪審查 VR（SEC-8）：只注入 www 頻道頁（心跳偵測的唯一
+    // 目標），不再涵蓋登入頁等其他 *.twitch.tv 子網域。
+    host_permissions: ["https://www.twitch.tv/*", ...dashboardMatches, `${backendOrigin}/*`],
     background: {
       service_worker: "src/background/index.ts",
       type: "module",
     },
     content_scripts: [
       {
-        matches: ["*://*.twitch.tv/*", ...dashboardMatches],
+        matches: ["https://www.twitch.tv/*", ...dashboardMatches],
         js: ["src/content/index.ts"],
         run_at: "document_end",
       },

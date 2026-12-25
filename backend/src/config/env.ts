@@ -158,6 +158,32 @@ if (isProduction && eventsubSecret) {
   }
 }
 
+// 第 6 輪審查 VR（SEC-5）：exchange 共用密鑰（VH）未設時 exchange 限流
+// 退回共用 egress IP 計數，匿名灌流量可耗盡正常登入額度；不擋啟動
+// （維持 VH 退回行為，Vercel 與 VPS 需同步設定才能啟用），只在
+// production warn 提醒。有設時比照 EVENTSUB_SECRET：至少 32 字元且非
+// 範本佔位值，否則任何人都能照範本簽出合法 HMAC 偽造客戶端 IP 桶。
+const EXCHANGE_SECRET_MIN_LENGTH = 32;
+const EXCHANGE_SECRET_PLACEHOLDER_PATTERN =
+  /your[_-]?(exchange|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+
+const exchangeSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
+if (isProduction) {
+  if (!exchangeSecret) {
+    console.warn(
+      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 尚未設定，exchange 限流將以共用來源 IP 計數；請與前端 Vercel 設定相同隨機密鑰（至少 32 字元）。"
+    );
+  } else if (exchangeSecret.length < EXCHANGE_SECRET_MIN_LENGTH) {
+    throw new Error(
+      `[backend/env] EXCHANGE_CLIENT_IP_SECRET 長度不足（production 需至少 ${EXCHANGE_SECRET_MIN_LENGTH} 字元）。`
+    );
+  } else if (EXCHANGE_SECRET_PLACEHOLDER_PATTERN.test(exchangeSecret)) {
+    throw new Error(
+      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 仍是範本佔位值，production 請改用隨機密鑰。"
+    );
+  }
+}
+
 // 驗證加密金鑰格式（測試環境中跳過，因為環境變數在 setupTests.ts 中設置）
 if (!isTest) {
   if (!env.viewerTokenEncryptionKey) {

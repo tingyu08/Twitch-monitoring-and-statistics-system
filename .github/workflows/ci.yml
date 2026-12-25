@@ -280,6 +280,10 @@ jobs:
         run: sh deploy/vps/__tests__/deploy_entry.test.sh
       - name: Test latest-main guard
         run: sh deploy/vps/__tests__/ci_latest_guard.test.sh
+      # 第 6 輪審查 VR（TEST-10）：部署決策（Detect backend changes）的
+      # shell 邏輯用假 curl 測結論組合，沒過同樣不部署。
+      - name: Test deploy changes detection
+        run: sh deploy/vps/__tests__/ci_deploy_changes.test.sh
 
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'

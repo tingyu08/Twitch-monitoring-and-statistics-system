@@ -32,7 +32,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 // ============ Token Sync ============
-// 第 1 輪審查次要項目：這個 content script 同時注入 dashboard 與 *.twitch.tv。
+// 第 1 輪審查次要項目：這個 content script 同時注入 dashboard 與 www.twitch.tv。
 // 只在頁面本身就是白名單來源（dashboard）時才註冊 token listener；在
 // Twitch 頁面不註冊，否則 Twitch 頁面上的任意 script 都能 postMessage 偽造
 // BMAD_SYNC_TOKEN，background 只驗 JWT 格式，會被拿來劫持追蹤資料。

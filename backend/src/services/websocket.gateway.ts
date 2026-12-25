@@ -1,5 +1,7 @@
-import { Server as HttpServer } from "http";
+import { Server as HttpServer, type IncomingMessage } from "http";
+import { isIP } from "net";
 import { Server, Socket } from "socket.io";
+import { ipKeyGenerator } from "express-rate-limit";
 import { createAdapter } from "@socket.io/redis-adapter";
 import type Redis from "ioredis";
 import { env } from "../config/env";
@@ -21,6 +23,34 @@ const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
 // 兩項檢查都在查 DB 之前。
 const MAX_SOCKETS_PER_VIEWER = 10;
 const MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE = 30;
+
+// 第 6 輪審查 VR（SEC-7）：上面的上限都在 token 驗證後才生效，匿名
+// 底層連線（engine.io handshake）沒有 IP 上限，可大量開連線耗資源。
+// allowRequest 只在新 handshake（無 sid）觸發，以 IP 限流；額度刻意
+// 寬鬆（同 NAT 多人多分頁 + 部署後重連風暴都不該被擋），只擋灌爆。
+// connectTimeout 從預設 45 秒縮到 10 秒：正常 client 在 engine 連線後
+// 立即送 namespace CONNECT，半開連線不需留那麼久。
+const MAX_HANDSHAKES_PER_IP_PER_MINUTE = 120;
+const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * 取 handshake 來源 IP。production 比照 app.ts 的 trust proxy 1：
+ * 只信任最靠近的一層反向代理，取 X-Forwarded-For 最右一筆（代理
+ * 記錄的客戶端）；非 production 不信任 XFF，避免本機直連偽造。
+ * 格式不對就退回 socket remoteAddress。
+ */
+export function socketHandshakeIp(req: IncomingMessage): string {
+  if (process.env.NODE_ENV === "production") {
+    const forwarded = req.headers["x-forwarded-for"];
+    const chain = (Array.isArray(forwarded) ? forwarded.join(",") : (forwarded ?? ""))
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const clientIp = chain[chain.length - 1];
+    if (clientIp && isIP(clientIp)) return clientIp;
+  }
+  return req.socket?.remoteAddress ?? "";
+}
 
 // join/leave-channel 的 channelId 可能是 DB uuid 或
 // Twitch 數字 ID，只接受 1..64 字元的英數與 -_，擋超長字串佔記憶體與灌 log。
@@ -103,6 +133,9 @@ export class WebSocketGateway {
     "Socket handshake auth failed"
   );
   private readonly handshakeStore = createRateLimitStore("rl:ws:handshake:");
+  // VR（SEC-7）：匿名 handshake 的 IP 限流，沿用既有限流 store
+  // （Redis 就緒時跨實例計數，故障退回記憶體）。
+  private readonly handshakeIpStore = createRateLimitStore("rl:ws:handshake-ip:");
   private readonly warnRevalidationFailed = createThrottledWarn(
     "WebSocket",
     "Socket token revalidation failed, disconnecting"
@@ -153,7 +186,28 @@ export class WebSocketGateway {
     });
   }
 
+  // VR（SEC-7）：engine.io allowRequest，token 驗證前的匿名連線先過
+  // IP 限流。store 故障時放行（fail open）：限流是縱深防禦，不可讓
+  // Redis/計數故障擋下正常連線，後面還有 token 與 viewer 上限把關。
+  private allowHandshakeRequest = (
+    req: IncomingMessage,
+    callback: (err: string | null, success: boolean) => void
+  ): void => {
+    const key = ipKeyGenerator(socketHandshakeIp(req));
+    Promise.resolve()
+      .then(() => this.handshakeIpStore.increment(key))
+      .then(({ totalHits }) => {
+        if (totalHits > MAX_HANDSHAKES_PER_IP_PER_MINUTE) {
+          callback("too many socket handshakes", false);
+        } else {
+          callback(null, true);
+        }
+      })
+      .catch(() => callback(null, true));
+  };
+
   public initialize(httpServer: HttpServer) {
+    this.handshakeIpStore.init?.({ windowMs: 60_000 } as never);
     this.io = new Server(httpServer, {
       cors: {
         origin: this.CORS_ORIGIN,
@@ -165,6 +219,9 @@ export class WebSocketGateway {
       pingTimeout: 60000,
       pingInterval: 25000,
       maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
+      // VR（SEC-7）：半開連線逾時縮短 + 匿名 handshake IP 限流
+      connectTimeout: SOCKET_CONNECT_TIMEOUT_MS,
+      allowRequest: this.allowHandshakeRequest,
     });
 
     this.registerAuthMiddleware();

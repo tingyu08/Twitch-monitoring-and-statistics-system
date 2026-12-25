@@ -59,4 +59,21 @@ function buildCsp({ isDev = false, backendUrl = null, gaId = null } = {}) {
   return directives.map(([name, values]) => `${name} ${values.join(" ")}`).join("; ");
 }
 
-module.exports = { buildCsp };
+// 第 6 輪審查 VR（SEC-8）：全站安全標頭集中在此純函式，next.config 與
+// 測試共用同一份，避免標頭寫在 config 裡測不到。Permissions-Policy 只
+// 關本站用不到的功能（相機/麥克風/定位/付款/USB 全站無使用點）；
+// clipboard、fullscreen 等預設 self 的功能不動，避免擋正常操作。
+function buildSecurityHeaders(options = {}) {
+  return [
+    { key: "X-Frame-Options", value: "DENY" },
+    { key: "Content-Security-Policy", value: buildCsp(options) },
+    { key: "X-Content-Type-Options", value: "nosniff" },
+    { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+    {
+      key: "Permissions-Policy",
+      value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    },
+  ];
+}
+
+module.exports = { buildCsp, buildSecurityHeaders };

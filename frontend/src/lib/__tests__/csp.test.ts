@@ -1,8 +1,13 @@
 /**
  * 第 6 輪審查 UB：CSP 純函式測試（e2e 只看得到 dev header，production 字串在此驗）。
  */
-const { buildCsp } = require("../../../csp.js") as {
+const { buildCsp, buildSecurityHeaders } = require("../../../csp.js") as {
   buildCsp: (opts: { isDev?: boolean; backendUrl?: string | null; gaId?: string | null }) => string;
+  buildSecurityHeaders: (opts?: {
+    isDev?: boolean;
+    backendUrl?: string | null;
+    gaId?: string | null;
+  }) => { key: string; value: string }[];
 };
 
 function directives(csp: string): Map<string, string[]> {
@@ -45,5 +50,26 @@ describe("buildCsp (UB)", () => {
     const csp = buildCsp({ backendUrl: "not a url" });
     expect(csp).not.toContain("not a url");
     expect(directives(csp).get("connect-src")).toEqual(["'self'"]);
+  });
+});
+
+// 第 6 輪審查 VR（SEC-8）：next.config 全站標頭清單
+describe("buildSecurityHeaders (VR)", () => {
+  it("含 nosniff / Referrer-Policy / Permissions-Policy 與既有標頭", () => {
+    const headers = buildSecurityHeaders({ backendUrl: "https://api.example.com" });
+    const byKey = new Map(headers.map((h) => [h.key, h.value]));
+
+    expect(byKey.get("X-Frame-Options")).toBe("DENY");
+    expect(byKey.get("Content-Security-Policy")).toBe(
+      buildCsp({ backendUrl: "https://api.example.com" })
+    );
+    expect(byKey.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(byKey.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    const permissions = byKey.get("Permissions-Policy") ?? "";
+    for (const feature of ["camera", "microphone", "geolocation", "payment", "usb"]) {
+      expect(permissions).toContain(`${feature}=()`);
+    }
+    // 標頭 key 不重複（重複時 Next 只送一份，會默默蓋掉）
+    expect(new Set(headers.map((h) => h.key)).size).toBe(headers.length);
   });
 });

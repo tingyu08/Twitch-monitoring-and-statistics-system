@@ -27,21 +27,17 @@ const nextConfig = {
   // 第 6 輪審查 CI：防點擊劫持（X-Frame-Options + frame-ancestors）。
   // 第 6 輪審查 UB：完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 取
   // NEXT_PUBLIC_BACKEND_URL（Socket.IO 直連用，改 env 需重新 build 才生效）。
+  // 第 6 輪審查 VR（SEC-8）：nosniff / Referrer-Policy / Permissions-Policy
+  // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
   async headers() {
     return [
       {
         source: "/:path*",
-        headers: [
-          { key: "X-Frame-Options", value: "DENY" },
-          {
-            key: "Content-Security-Policy",
-            value: csp.buildCsp({
-              isDev: process.env.NODE_ENV !== "production",
-              backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
-              gaId: process.env.NEXT_PUBLIC_GA_ID,
-            }),
-          },
-        ],
+        headers: csp.buildSecurityHeaders({
+          isDev: process.env.NODE_ENV !== "production",
+          backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
+          gaId: process.env.NEXT_PUBLIC_GA_ID,
+        }),
       },
     ];
   },

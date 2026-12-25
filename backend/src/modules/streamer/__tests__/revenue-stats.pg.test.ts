@@ -192,4 +192,44 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
       percentage: 50,
     });
   });
+
+  // 第 6 輪審查 VR（PERF-9）：Top 贊助者一條 SQL（分組彙總 + LATERAL
+  // 最新名稱），語意同舊 groupBy + 逐人 findFirst。
+  it("Top 贊助者：改名不拆列、匿名不計入彙總、limit 生效", async () => {
+    const streamerId = "streamer-top-pg";
+    await seedStreamer(streamerId);
+    const cheer = async (
+      id: string,
+      twitchUserId: string | null,
+      userName: string | null,
+      bits: number,
+      isAnonymous: boolean,
+      cheeredAt: string
+    ): Promise<void> => {
+      await pg.exec(
+        `INSERT INTO cheer_events
+           (id, "streamerId", "twitchUserId", "userName", bits, "isAnonymous", "cheeredAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamp)`,
+        [id, streamerId, twitchUserId, userName, bits, isAnonymous, cheeredAt]
+      );
+    };
+    // u1 改名：舊名 100 + 新名 50，顯示最新名稱、合併一列
+    await cheer("top-u1-old", "u1", "OldName", 100, false, "2026-01-01 10:00:00");
+    await cheer("top-u1-new", "u1", "NewName", 50, false, "2026-01-02 10:00:00");
+    // u2 只有匿名事件：不進排行榜
+    await cheer("top-u2-anon", "u2", "Anon", 9999, true, "2026-01-03 10:00:00");
+    // 無 twitchUserId：不進排行榜
+    await cheer("top-null", null, "NoId", 8888, false, "2026-01-03 11:00:00");
+    // u3 無名稱：顯示 Unknown
+    await cheer("top-u3", "u3", null, 10, false, "2026-01-03 12:00:00");
+
+    const service = new RevenueService();
+    await expect(service.getTopSupporters(streamerId, 10)).resolves.toEqual([
+      { userName: "NewName", totalBits: 150, eventCount: 2 },
+      { userName: "Unknown", totalBits: 10, eventCount: 1 },
+    ]);
+    await expect(service.getTopSupporters(streamerId, 1)).resolves.toEqual([
+      { userName: "NewName", totalBits: 150, eventCount: 2 },
+    ]);
+  });
 });

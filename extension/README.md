@@ -57,7 +57,7 @@ Chrome 會先停用擴充功能，直到使用者重新同意授權才恢復。
 | `storage` | 保存同步進來的 token、進行中 session 與待上傳清單 |
 | `alarms` | 週期性重試待上傳 session（service worker 被回收後仍能醒來） |
 | `scripting` | 擴充功能更新/重載後，重新注入已開啟分頁的 content script |
-| host: `*://*.twitch.tv/*` | 在 Twitch 頁面偵測頻道與播放狀態 |
+| host: `https://www.twitch.tv/*` | 在 Twitch 頁面偵測頻道與播放狀態 |
 | host: dashboard 網域（正式版僅 `twitch-monitoring-and-statistics-sy.vercel.app`；開發版另加 `localhost:3000`） | 接收 token 同步/登出訊息 |
 | host: 後端 origin（`VITE_API_BASE_URL`） | 上傳心跳（繞過 CORS） |
 

@@ -981,33 +981,58 @@ export class RevenueService {
       );
     }
 
-    // 以 twitchUserId 分組，改名不拆列；顯示最新名稱
-    const supporters = await prisma.cheerEvent.groupBy({
-      by: ["twitchUserId"],
-      where: {
-        streamerId,
-        isAnonymous: false,
-        twitchUserId: { not: null },
+    // 第 6 輪審查 VR（PERF-9）：原本每次彙總全歷史再逐人查最新名稱
+    // （limit 上限 100 人 = 101 條查詢）且無快取。改一條 SQL：先以
+    // twitchUserId 分組（改名不拆列）取前 limit 名，再 LATERAL 取每人
+    // 最新名稱（語意同舊 findFirst：不濾 isAnonymous）；結果快取
+    // 3 分鐘（CacheTTL.MEDIUM），tag 比照其他 revenue 查詢掛 streamer
+    // tag，deleteRevenueCache / invalidateTag 都清得到。
+    return cacheManager.getOrSetWithTags(
+      CacheKeys.revenueTopSupporters(streamerId, limit),
+      async () => {
+        const rows = await prisma.$queryRaw<
+          Array<{
+            userName: string | null;
+            totalBits: bigint | number;
+            eventCount: bigint | number;
+          }>
+        >`
+          SELECT
+            latest."userName" AS "userName",
+            agg."totalBits" AS "totalBits",
+            agg."eventCount" AS "eventCount"
+          FROM (
+            SELECT
+              "twitchUserId",
+              COALESCE(SUM(bits), 0) AS "totalBits",
+              COUNT(*) AS "eventCount"
+            FROM cheer_events
+            WHERE "streamerId" = ${streamerId}
+              AND "isAnonymous" = false
+              AND "twitchUserId" IS NOT NULL
+            GROUP BY "twitchUserId"
+            ORDER BY "totalBits" DESC, "twitchUserId" ASC
+            LIMIT ${limit}
+          ) agg
+          LEFT JOIN LATERAL (
+            SELECT "userName"
+            FROM cheer_events
+            WHERE "streamerId" = ${streamerId}
+              AND "twitchUserId" = agg."twitchUserId"
+              AND "userName" IS NOT NULL
+            ORDER BY "cheeredAt" DESC
+            LIMIT 1
+          ) latest ON true
+          ORDER BY agg."totalBits" DESC, agg."twitchUserId" ASC
+        `;
+        return rows.map((row) => ({
+          userName: row.userName || "Unknown",
+          totalBits: Number(row.totalBits),
+          eventCount: Number(row.eventCount),
+        }));
       },
-      _sum: { bits: true },
-      _count: true,
-      orderBy: { _sum: { bits: "desc" } },
-      take: limit,
-    });
-
-    return Promise.all(
-      supporters.map(async (s) => {
-        const latest = await prisma.cheerEvent.findFirst({
-          where: { streamerId, twitchUserId: s.twitchUserId, userName: { not: null } },
-          orderBy: { cheeredAt: "desc" },
-          select: { userName: true },
-        });
-        return {
-          userName: latest?.userName || "Unknown",
-          totalBits: s._sum.bits || 0,
-          eventCount: s._count,
-        };
-      })
+      CacheTTL.MEDIUM,
+      [`streamer:${streamerId}`, CacheTags.REVENUE_TOP_SUPPORTERS]
     );
   }
 }

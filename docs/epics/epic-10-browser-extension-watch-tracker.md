@@ -10,7 +10,7 @@
 | 上傳端點 | `POST /api/extension/heartbeat` | `POST /api/extension/heartbeat`（background 累積 session 後上傳，非每則心跳即打） |
 | 打包工具 | Webpack | Vite + `@crxjs/vite-plugin`，manifest 由 `extension/manifest.config.ts` 程式產生 |
 | 檔案結構 | `service-worker.ts` / `twitch-detector.ts` / `popup.*` | `src/background/index.ts`、`src/content/index.ts`、React popup（`src/App.tsx`） |
-| 權限 | `storage`、`alarms` | `storage`、`alarms`、`scripting`（更新後重新注入已開分頁）；host_permissions 含 `*.twitch.tv`、dashboard 網域與後端 origin（`VITE_API_BASE_URL`） |
+| 權限 | `storage`、`alarms` | `storage`、`alarms`、`scripting`（更新後重新注入已開分頁）；host_permissions 含 `www.twitch.tv`、dashboard 網域與後端 origin（`VITE_API_BASE_URL`） |
 | 計時條件 | 前台標籤 | 頻道可辨識 + 影片播放中 + 分頁在前台；切背景停計、靜音仍計 |
 | 建置/載入/除錯 | — | 見 [`extension/README.md`](../../extension/README.md) |
 

@@ -56,10 +56,13 @@ jest.mock("../../../utils/cache-manager", () => ({
       (streamerId: string, days: number) => `revenue:bits:${streamerId}:${days}`
     ),
     revenueOverview: jest.fn((streamerId: string) => `revenue:overview:${streamerId}`),
+    revenueTopSupporters: jest.fn(
+      (streamerId: string, limit: number) => `revenue:${streamerId}:top-supporters:${limit}`
+    ),
   },
   CacheTTL: {
-    SHORT: 60,
-    MEDIUM: 300,
+    SHORT: 30,
+    MEDIUM: 180,
   },
 }));
 
@@ -271,13 +274,31 @@ describe("RevenueService", () => {
       "Limit must be between"
     );
 
-    (prisma.cheerEvent.groupBy as jest.Mock).mockResolvedValue([
-      { twitchUserId: "u1", _sum: { bits: null }, _count: 2 },
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { userName: null, totalBits: BigInt(0), eventCount: BigInt(2) },
+      { userName: "Alice", totalBits: BigInt(1500), eventCount: BigInt(3) },
     ]);
 
     const rows = await service.getTopSupporters("streamer-1", 10);
 
-    expect(rows).toEqual([{ userName: "Unknown", totalBits: 0, eventCount: 2 }]);
+    expect(rows).toEqual([
+      { userName: "Unknown", totalBits: 0, eventCount: 2 },
+      { userName: "Alice", totalBits: 1500, eventCount: 3 },
+    ]);
+    // VR（PERF-9）：一條 SQL 取代 groupBy + 逐人 findFirst
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.cheerEvent.groupBy).not.toHaveBeenCalled();
+    expect(prisma.cheerEvent.findFirst).not.toHaveBeenCalled();
+    const sql = (prisma.$queryRaw as jest.Mock).mock.calls[0][0].join("?");
+    expect(sql).toContain("GROUP BY");
+    expect(sql).toContain("LEFT JOIN LATERAL");
+    // 3 分鐘快取（MEDIUM=180），tag 掛 streamer 供既有失效路徑清除
+    expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+      "revenue:streamer-1:top-supporters:10",
+      expect.any(Function),
+      180,
+      ["streamer:streamer-1", "revenue:top-supporters"]
+    );
   });
 
   it("withQueryTimeout returns operation result", async () => {
@@ -1320,10 +1341,15 @@ describe("RevenueService", () => {
   });
 
   it("getTopSupporters uses default limit argument", async () => {
-    (prisma.cheerEvent.groupBy as jest.Mock).mockResolvedValue([]);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
     const rows = await service.getTopSupporters("streamer-1");
     expect(rows).toEqual([]);
-    expect(prisma.cheerEvent.groupBy).toHaveBeenCalled();
+    expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
+      "revenue:streamer-1:top-supporters:10",
+      expect.any(Function),
+      180,
+      ["streamer:streamer-1", "revenue:top-supporters"]
+    );
   });
 
   it("getRevenueOverview rethrows unexpected errors", async () => {
