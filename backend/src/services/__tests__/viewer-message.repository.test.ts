@@ -82,11 +82,22 @@ describe("ViewerMessageRepository flush batch emits", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
-      id: "viewer-1",
-      consentedAt: new Date("2026-02-01T00:00:00.000Z"),
-    });
-    (prisma.viewer.findMany as jest.Mock).mockResolvedValue([]);
+    // WH（PERF-3）：lookup 改微批次 findMany，與 resolveViewerIds 共用同一
+    // mock，依 select 是否含 consentedAt 分流。lookup 預設每個 id 都已同意，
+    // resolve 預設查無（訊息 viewerId 已解析時不會被呼叫）。
+    (prisma.viewer.findMany as jest.Mock).mockImplementation(
+      async (args: { where: { twitchUserId: { in: string[] } }; select: object }) => {
+        if ("consentedAt" in args.select) {
+          return args.where.twitchUserId.in.map((twitchUserId) => ({
+            id: "viewer-1",
+            twitchUserId,
+            consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+            privacyConsent: null,
+          }));
+        }
+        return [];
+      }
+    );
     (prisma.viewer.upsert as jest.Mock).mockResolvedValue({ id: "viewer-1" });
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "channel-1" });
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
@@ -407,9 +418,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("saveMessage buffers message when viewer lookup fails, without writing sentinel (review-r4-Y)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
+    (prisma.viewer.findMany as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
 
-    await repo.saveMessage("demo", {
+    const savePromise = repo.saveMessage("demo", {
       twitchUserId: "tu-unknown",
       username: "user",
       displayName: "User",
@@ -420,6 +431,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       emotes: null,
       bits: 0,
     });
+    await jest.advanceTimersByTimeAsync(100);
+    await savePromise;
 
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBeNull();
@@ -474,12 +487,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("treats viewer without consentedAt as skip in cached lookup", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({
-      id: "viewer-no-consent",
-      consentedAt: null,
-    });
+    (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "viewer-no-consent", twitchUserId: "tu-no-consent", consentedAt: null },
+    ]);
 
-    const lookup = await (repo as any).getCachedViewerId("tu-no-consent");
+    const lookupPromise = (repo as any).getCachedViewerId("tu-no-consent");
+    await jest.advanceTimersByTimeAsync(100);
+    const lookup = await lookupPromise;
 
     expect(lookup).toEqual({ kind: "skip" });
     // 第 6 輪審查 BL：viewer sentinel 10 分鐘且只寫本機快取
@@ -493,9 +507,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
     (cacheManager.getKeyEpoch as jest.Mock).mockReturnValueOnce(0).mockReturnValueOnce(1);
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "v1", consentedAt: null });
+    (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "v1", twitchUserId: "tu-epoch", consentedAt: null },
+    ]);
 
-    const lookup = await (repo as any).getCachedViewerId("tu-epoch");
+    const lookupPromise = (repo as any).getCachedViewerId("tu-epoch");
+    await jest.advanceTimersByTimeAsync(100);
+    const lookup = await lookupPromise;
 
     expect(lookup).toEqual({ kind: "unknown" });
     expect(cacheManager.set).not.toHaveBeenCalledWith(
@@ -677,7 +695,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
 
-    await repo.saveMessage("demo", {
+    const savePromise = repo.saveMessage("demo", {
       twitchUserId: "tu-3",
       username: "user",
       displayName: "User",
@@ -688,6 +706,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       emotes: ["Kappa"],
       bits: 100,
     });
+    await jest.advanceTimersByTimeAsync(100);
+    await savePromise;
 
     expect((repo as any).messageBuffer).toHaveLength(1);
     const queued = (repo as any).messageBuffer[0];
@@ -705,9 +725,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("saveMessage logs error when lookup throws non-retryable error", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
+    (prisma.viewer.findMany as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
 
-    await repo.saveMessage("demo", {
+    const savePromise = repo.saveMessage("demo", {
       twitchUserId: "tu-4",
       username: "user",
       displayName: "User",
@@ -718,6 +738,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       emotes: null,
       bits: 0,
     });
+    await jest.advanceTimersByTimeAsync(100);
+    await savePromise;
 
     // IJ：節流 warn（可能被前一測試的節流窗抑制），不記 twitchUserId 明文
     const allLogArgs = [
@@ -795,29 +817,33 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("retries transient viewer lookup errors and succeeds", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock)
+    (prisma.viewer.findMany as jest.Mock)
       .mockRejectedValueOnce(
         Object.assign(new Error("Can't reach database server"), { code: "P1001" })
       )
-      .mockResolvedValueOnce({
-        id: "viewer-retry",
-        consentedAt: new Date("2026-02-01T00:00:00.000Z"),
-      });
+      .mockResolvedValueOnce([
+        {
+          id: "viewer-retry",
+          twitchUserId: "tu-retry",
+          consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+          privacyConsent: null,
+        },
+      ]);
 
     const promise = (repo as any).getCachedViewerId("tu-retry");
     await jest.advanceTimersByTimeAsync(5000);
     const lookup = await promise;
 
     expect(lookup).toEqual({ kind: "found", viewerId: "viewer-retry" });
-    expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
   });
 
   // 第 6 輪審查 IN（IL regression）：持續失敗只打 2 次（maxRetries=1），
   // 且不出現 db-retry 內建 warn（silent）
-  it("persistent DB failure calls findUnique exactly twice, no DB Retry warn (IL)", async () => {
+  it("persistent DB failure calls findMany exactly twice, no DB Retry warn (IL)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    (prisma.viewer.findUnique as jest.Mock).mockRejectedValue(
+    (prisma.viewer.findMany as jest.Mock).mockRejectedValue(
       Object.assign(new Error("Can't reach database server"), { code: "P1001" })
     );
     (logger.warn as jest.Mock).mockClear();
@@ -826,7 +852,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await jest.advanceTimersByTimeAsync(5000);
     await expect(promise).resolves.toEqual({ kind: "unknown" });
 
-    expect(prisma.viewer.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
     // VE：持續查詢失敗不得寫 sentinel，否則該觀眾留言被靜默丟棄 10 分鐘
     expect(
       (cacheManager.set as jest.Mock).mock.calls.some(
@@ -857,7 +883,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       bits: 0,
     });
 
-    expect(prisma.viewer.findUnique).not.toHaveBeenCalled();
+    expect(prisma.viewer.findMany).not.toHaveBeenCalled();
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
     expect((repo as any).messageBuffer).toHaveLength(1);
     expect((repo as any).messageBuffer[0].viewerId).toBe("viewer-cached");
@@ -1989,5 +2015,195 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(insertJson).not.toContain("old-cleared-msg");
     expect(insertJson).toContain("new-after-clear-msg");
     expect(insertJson).toContain("other-channel-msg");
+  });
+
+  // WH（PERF-3）：100ms 窗口內多位陌生聊天者合併成一次 findMany IN 查，
+  // 同 id 重複留言共用同一條目；undefined id 直接 unknown 不毒化整批。
+  it("micro-batches concurrent viewer lookups into one IN query (WH)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    (prisma.viewer.findMany as jest.Mock).mockImplementationOnce(
+      async (args: { where: { twitchUserId: { in: string[] } } }) =>
+        args.where.twitchUserId.in
+          .filter((id) => id !== "tu-stranger")
+          .map((twitchUserId) => ({
+            id: `v-${twitchUserId}`,
+            twitchUserId,
+            consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+            privacyConsent: null,
+          }))
+    );
+
+    const p1 = (repo as any).getCachedViewerId("tu-a");
+    const p2 = (repo as any).getCachedViewerId("tu-b");
+    const p3 = (repo as any).getCachedViewerId("tu-a");
+    const p4 = (repo as any).getCachedViewerId("tu-stranger");
+    const p5 = (repo as any).getCachedViewerId(undefined);
+    expect(prisma.viewer.findMany).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(100);
+
+    await expect(p1).resolves.toEqual({ kind: "found", viewerId: "v-tu-a" });
+    await expect(p2).resolves.toEqual({ kind: "found", viewerId: "v-tu-b" });
+    await expect(p3).resolves.toEqual({ kind: "found", viewerId: "v-tu-a" });
+    await expect(p4).resolves.toEqual({ kind: "skip" });
+    await expect(p5).resolves.toEqual({ kind: "unknown" });
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.viewer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          twitchUserId: { in: ["tu-a", "tu-b", "tu-stranger"] },
+          collectionPaused: false,
+        }),
+      })
+    );
+  });
+
+  // WH（PERF-3）：查詢進行中失效（同意）後才進來的同 id 留言不可併入舊
+  // 快照——否則會把未同意結果寫成 10 分鐘 sentinel（GP/GS 舊 bug 微批次版）。
+  it("does not merge lookups into an in-flight query after invalidation (WH)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    let epoch = 0;
+    (cacheManager.getKeyEpoch as jest.Mock).mockImplementation(() => epoch);
+    let resolveFirst!: (rows: unknown[]) => void;
+    let resolveSecond!: (rows: unknown[]) => void;
+    (prisma.viewer.findMany as jest.Mock)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    const first = (repo as any).getCachedViewerId("tu-consent");
+    await jest.advanceTimersByTimeAsync(100);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
+
+    epoch = 1; // 使用者在查詢期間按下同意，lookup 快取失效
+    const second = (repo as any).getCachedViewerId("tu-consent");
+    await jest.advanceTimersByTimeAsync(100);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
+
+    resolveFirst([{ id: "v1", twitchUserId: "tu-consent", consentedAt: null }]);
+    resolveSecond([
+      {
+        id: "v1",
+        twitchUserId: "tu-consent",
+        consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+        privacyConsent: null,
+      },
+    ]);
+
+    await expect(first).resolves.toEqual({ kind: "unknown" });
+    await expect(second).resolves.toEqual({ kind: "found", viewerId: "v1" });
+    expect(
+      (cacheManager.set as jest.Mock).mock.calls.some(
+        (c: unknown[]) => c[0] === "lookup:viewer:tu-consent" && c[1] === "__NULL__"
+      )
+    ).toBe(false);
+  });
+
+  // WH（PERF-3）：批次查詢卡死 10 秒逾時回 unknown、不寫 sentinel，
+  // 下一則留言重新查詢（不黏在卡死的 promise 上）。
+  it("times out a stuck lookup batch and re-queries on next message (WH)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    (prisma.viewer.findMany as jest.Mock).mockImplementationOnce(
+      () => new Promise(() => undefined)
+    );
+
+    const stuck = (repo as any).getCachedViewerId("tu-stuck");
+    await jest.advanceTimersByTimeAsync(100);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(10_000);
+    await expect(stuck).resolves.toEqual({ kind: "unknown" });
+    expect(
+      (cacheManager.set as jest.Mock).mock.calls.some(
+        (c: unknown[]) => c[0] === "lookup:viewer:tu-stuck" && c[1] === "__NULL__"
+      )
+    ).toBe(false);
+
+    const retry = (repo as any).getCachedViewerId("tu-stuck");
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(retry).resolves.toEqual({ kind: "found", viewerId: "viewer-1" });
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  // WH（PERF-3）：在途批次上限 2——DB 變慢時第三批留在佇列累積，
+  // 前批完成且窗口已滿才派送，不讓查詢打滿連線池。
+  it("caps in-flight lookup batches at two (WH)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    const resolvers: Array<(rows: unknown[]) => void> = [];
+    (prisma.viewer.findMany as jest.Mock).mockImplementation(
+      (args: { where: { twitchUserId: { in: string[] } } }) =>
+        new Promise((resolve) => {
+          resolvers.push(() =>
+            resolve(
+              args.where.twitchUserId.in.map((twitchUserId) => ({
+                id: `v-${twitchUserId}`,
+                twitchUserId,
+                consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+                privacyConsent: null,
+              }))
+            )
+          );
+        })
+    );
+
+    const pa = (repo as any).getCachedViewerId("tu-cap-a");
+    await jest.advanceTimersByTimeAsync(100);
+    const pb = (repo as any).getCachedViewerId("tu-cap-b");
+    await jest.advanceTimersByTimeAsync(100);
+    const pc = (repo as any).getCachedViewerId("tu-cap-c");
+    await jest.advanceTimersByTimeAsync(100);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
+
+    resolvers[0]([]);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(3);
+
+    resolvers[1]([]);
+    resolvers[2]([]);
+    await expect(pa).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-a" });
+    await expect(pb).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-b" });
+    await expect(pc).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-c" });
+  });
+
+  // WH（PERF-3）：關機排水立即派送佇列中的 lookup（不等 100ms 窗口），
+  // 不 mock getCachedViewerId 的完整路徑 dropped 為 0。
+  it("drainForShutdown dispatches queued lookups immediately (WH)", async () => {
+    const repo = new ViewerMessageRepository();
+    (cacheManager.get as jest.Mock).mockReturnValue(null);
+    const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+
+    const savePromise = repo.saveMessage("demo", {
+      twitchUserId: "tu-drain",
+      username: "user",
+      displayName: "User",
+      messageText: "hi",
+      messageType: "CHAT",
+      timestamp: new Date("2026-02-26T10:00:00.000Z"),
+      badges: null,
+      emotes: null,
+      bits: 0,
+    } as any);
+    const drainPromise = repo.drainForShutdown(5000);
+    // 未推進任何 timer，lookup 已派送
+    expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(300);
+    await savePromise;
+    await expect(drainPromise).resolves.toEqual({ dropped: 0 });
+    expect(flushBatch).toHaveBeenCalledWith([
+      expect.objectContaining({ viewerId: "viewer-1" }),
+    ]);
   });
 });

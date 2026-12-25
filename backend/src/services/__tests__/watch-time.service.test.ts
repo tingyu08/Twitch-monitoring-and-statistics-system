@@ -3,9 +3,6 @@ jest.mock("../../db/prisma", () => ({
     streamSession: {
       findMany: jest.fn(),
     },
-    viewerChannelMessage: {
-      findMany: jest.fn(),
-    },
     $transaction: jest.fn(),
   },
 }));
@@ -27,16 +24,52 @@ import { updateViewerWatchTime, __watchTimeTestables } from "../watch-time.servi
 // 用一個 spy 記錄每次 upsert 的 watchSeconds/messageCount，讓既有的斷言形狀不變。
 const upsertSpy = jest.fn();
 
+// WH（PERF-8）：訊息改由 DB 端 window function 分段回傳。測試以逐則
+// timestamp 描述案例、由 mockMessageSegments 用獨立的間隔邏輯轉成段列
+// （相鄰間隔 >10 分鐘切段），SQL 本身的分段語意由 pg 整合測試驗證。
+interface SegmentRow {
+  firstAt: Date;
+  lastAt: Date;
+  messageCount: number;
+}
+let segmentRows: SegmentRow[] = [];
+let lastTxMock: { $queryRaw: jest.Mock } | null = null;
+
+function mockMessageSegments(timestamps: Date[]): void {
+  const sorted = [...timestamps].sort((a, b) => a.getTime() - b.getTime());
+  segmentRows = [];
+  for (const ts of sorted) {
+    const current = segmentRows[segmentRows.length - 1];
+    if (current && ts.getTime() - current.lastAt.getTime() <= 10 * 60 * 1000) {
+      current.lastAt = ts;
+      current.messageCount += 1;
+    } else {
+      segmentRows.push({ firstAt: ts, lastAt: ts, messageCount: 1 });
+    }
+  }
+}
+
+function segmentQueryCalls(): unknown[][] {
+  if (!lastTxMock) return [];
+  return lastTxMock.$queryRaw.mock.calls.filter((call: unknown[]) =>
+    JSON.stringify(call).includes("LAG(")
+  );
+}
+
 function setupTxMock(eligible = true) {
   const txMock = {
     // 第 6 輪審查 GB：讀取搬進 tx，tx client 委派同一組 mock
     streamSession: prisma.streamSession,
-    viewerChannelMessage: prisma.viewerChannelMessage,
     // UO：虛擬場次補償讀 channel live 狀態，預設非直播
     channel: { findUnique: jest.fn().mockResolvedValue(null) },
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
     viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
-    $queryRaw: jest.fn().mockResolvedValue(eligible ? [{ id: "viewer-1" }] : []),
+    // 資格查詢（FROM viewers）與 WH 段查詢（LAG(）依 SQL 文字分流
+    $queryRaw: jest.fn(async (sql: { strings?: string[] }) => {
+      const text = sql.strings ? sql.strings.join("?") : JSON.stringify(sql);
+      if (text.includes("LAG(")) return segmentRows;
+      return eligible ? [{ id: "viewer-1" }] : [];
+    }),
     $executeRaw: jest.fn(async (sql: { strings: string[]; values: unknown[] }) => {
       if (JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")) {
         // VALUES 順序：viewerId, channelId, dayStart, watchSeconds, messageCount, source
@@ -60,6 +93,7 @@ function setupTxMock(eligible = true) {
   (prisma.$transaction as jest.Mock).mockImplementation(
     async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
   );
+  lastTxMock = txMock;
   return txMock;
 }
 
@@ -71,6 +105,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     upsertSpy.mockClear();
+    segmentRows = [];
     setupTxMock();
   });
 
@@ -94,7 +129,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ).resolves.toBe(true);
 
     expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
-    expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
+    expect(segmentQueryCalls()).toHaveLength(0);
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
@@ -105,10 +140,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:10:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
     (upsertSpy as jest.Mock).mockResolvedValue({});
 
     await expect(
@@ -116,7 +148,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ).resolves.toBe(true);
 
     expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
+    expect(segmentQueryCalls()).toHaveLength(1);
     expect(upsertSpy).toHaveBeenCalledTimes(1);
     expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -145,9 +177,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z")]);
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
     const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
       .map((args: unknown[]) => JSON.stringify(args))
@@ -174,10 +204,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
           endedAt: new Date("2026-02-26T12:00:00.000Z"),
         },
       ]);
-      (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-        { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-        { timestamp: new Date("2026-02-26T10:10:00.000Z") },
-      ]);
+      mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
       await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
       return (txMock.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
@@ -212,9 +239,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T04:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T12:02:30.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T12:02:30.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -228,21 +253,18 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("does not upsert when no messages found", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
     expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.viewerChannelMessage.findMany).toHaveBeenCalledTimes(1);
+    expect(segmentQueryCalls()).toHaveLength(1);
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("splits sessions when message gap exceeds post buffer", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T11:00:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T11:00:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -266,10 +288,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T09:20:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T09:05:00.000Z") },
-      { timestamp: new Date("2026-02-26T09:06:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T09:05:00.000Z"), new Date("2026-02-26T09:06:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -305,10 +324,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T09:20:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T09:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T09:40:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T09:00:00.000Z"), new Date("2026-02-26T09:40:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -329,10 +345,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: null,
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T09:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T09:40:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T09:00:00.000Z"), new Date("2026-02-26T09:40:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -363,10 +376,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T15:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T09:30:00.000Z") },
-      { timestamp: new Date("2026-02-26T14:30:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T09:30:00.000Z"), new Date("2026-02-26T14:30:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -388,10 +398,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-27T01:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-27T00:02:00.000Z") },
-      { timestamp: new Date("2026-02-27T00:20:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-27T00:02:00.000Z"), new Date("2026-02-27T00:20:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, nextDay, { allowOverwrite: true });
 
@@ -423,9 +430,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-27T01:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T23:55:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T23:55:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -446,9 +451,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T22:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T22:03:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T22:03:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -469,9 +472,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T22:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T19:50:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T19:50:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -491,10 +492,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T20:45:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T20:30:00.000Z") },
-      { timestamp: new Date("2026-02-26T20:40:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T20:30:00.000Z"), new Date("2026-02-26T20:40:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -520,10 +518,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T22:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T20:58:00.000Z") },
-      { timestamp: new Date("2026-02-26T21:06:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T20:58:00.000Z"), new Date("2026-02-26T21:06:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -548,10 +543,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:12:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:12:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -565,11 +557,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("keeps segments contiguous without overlap at 14- and 15-minute gaps (BM N1)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:14:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:29:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:14:00.000Z"), new Date("2026-02-26T10:29:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -595,10 +583,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:12:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:12:00.000Z")]);
 
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
@@ -619,10 +604,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:10:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
 
     const txMock = setupTxMock();
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
@@ -656,7 +638,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ).resolves.toBe(true);
 
     expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
-    expect(prisma.viewerChannelMessage.findMany).not.toHaveBeenCalled();
+    expect(segmentQueryCalls()).toHaveLength(0);
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
@@ -667,14 +649,105 @@ describe("watch-time.service updateViewerWatchTime", () => {
         endedAt: new Date("2026-02-26T12:00:00.000Z"),
       },
     ]);
-    (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
-      { timestamp: new Date("2026-02-26T10:00:00.000Z") },
-      { timestamp: new Date("2026-02-26T10:10:00.000Z") },
-    ]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z"), new Date("2026-02-26T10:10:00.000Z")]);
 
     setupTxMock(false);
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
     expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
+  // WH（PERF-8）：段查詢 SQL 形狀——window function 分段、COUNT 轉 integer
+  //（否則 pg 回 BigInt 相加丟錯）、GROUP BY 後 ORDER BY grp 保證段序。
+  it("queries message segments with window function instead of all timestamps (WH)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T10:09:00.000Z"),
+      new Date("2026-02-26T11:00:00.000Z"),
+    ]);
+
+    await expect(
+      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
+    ).resolves.toBe(true);
+
+    const calls = segmentQueryCalls();
+    expect(calls).toHaveLength(1);
+    const sqlText = JSON.stringify(calls[0]);
+    expect(sqlText).toContain("COUNT(*)::integer");
+    expect(sqlText).toContain("ORDER BY grp");
+    expect(sqlText).toContain("viewer_channel_messages");
+    // 段一 09:55-10:19=1440、段二 10:55-11:10=900，messageCount 為段則數總和
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 2340, messageCount: 3 }),
+      })
+    );
+  });
+
+  // WH（PERF-8）：段累加與逐則累加等價的性質測試。隨機留言（間隔含 0、
+  // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（含未關閉場），
+  // 兩邊秒數必須完全相等（浮點路徑相同，不用近似比對）。
+  it("segment accumulation equals per-message accumulation on randomized cases (WH)", () => {
+    const { accumulateWatchTime, accumulateSegment, finalizeAccumulator } =
+      __watchTimeTestables;
+    // 固定種子 LCG，失敗可重現
+    let seed = 20261225;
+    const rand = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const dayStart = new Date("2026-02-26T00:00:00.000Z");
+    const dayEnd = new Date("2026-02-27T00:00:00.000Z");
+    const gapChoicesMs = [
+      0,
+      60_000,
+      9 * 60_000,
+      10 * 60_000,
+      10 * 60_000 + 1,
+      12 * 60_000,
+      15 * 60_000,
+      45 * 60_000,
+    ];
+
+    for (let trial = 0; trial < 300; trial++) {
+      const sessionCount = Math.floor(rand() * 3);
+      const sessions = Array.from({ length: sessionCount }, (_, i) => {
+        const startedAt = new Date(dayStart.getTime() + (i * 6 + rand() * 3) * 3600_000);
+        const endedAt =
+          rand() < 0.25
+            ? null
+            : new Date(startedAt.getTime() + (1 + rand() * 4) * 3600_000);
+        return { startedAt, endedAt };
+      }).sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+
+      const messageCount = 1 + Math.floor(rand() * 40);
+      const timestamps: Date[] = [];
+      let cursor = dayStart.getTime() + Math.floor(rand() * 3600_000);
+      for (let i = 0; i < messageCount; i++) {
+        timestamps.push(new Date(cursor));
+        cursor += gapChoicesMs[Math.floor(rand() * gapChoicesMs.length)];
+        if (cursor >= dayEnd.getTime()) break;
+      }
+
+      let perMessage = { currentStart: null, lastMessage: null, totalSeconds: 0 } as Parameters<
+        typeof accumulateWatchTime
+      >[0];
+      for (const ts of timestamps) {
+        perMessage = accumulateWatchTime(perMessage, ts, sessions, dayStart, dayEnd);
+      }
+      const expected = finalizeAccumulator(perMessage, dayStart, dayEnd).totalSeconds;
+
+      mockMessageSegments(timestamps);
+      let perSegment = { currentStart: null, lastMessage: null, totalSeconds: 0 } as Parameters<
+        typeof accumulateSegment
+      >[0];
+      for (const segment of segmentRows) {
+        perSegment = accumulateSegment(perSegment, segment, sessions, dayStart, dayEnd);
+      }
+      const actual = finalizeAccumulator(perSegment, dayStart, dayEnd).totalSeconds;
+
+      expect(actual).toBe(expected);
+    }
   });
 });

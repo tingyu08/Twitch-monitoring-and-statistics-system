@@ -135,6 +135,40 @@ function accumulateWatchTime(
   };
 }
 
+interface MessageSegment {
+  firstAt: Date;
+  lastAt: Date;
+  messageCount: number;
+}
+
+/**
+ * WH（PERF-8）：把 DB 端分好的段（相鄰間隔 >10 分鐘切段）餵進逐則累加器。
+ * 首則走 accumulateWatchTime（切段、10-15 分鐘重疊修正、session/day clamp
+ * 全沿用），再把 lastMessage/lastSession 換成末則——段內訊息在逐則版只改
+ * 這兩個欄位且只取決於末則，故與逐則累加等價。不可把末則也餵進
+ * accumulateWatchTime：段內首末相距可達數小時，會被誤切。
+ */
+function accumulateSegment(
+  accumulator: WatchTimeAccumulator,
+  segment: MessageSegment,
+  sessions: StreamSessionBounds[],
+  dayStart?: Date,
+  dayEnd?: Date
+): WatchTimeAccumulator {
+  const started = accumulateWatchTime(
+    accumulator,
+    segment.firstAt,
+    sessions,
+    dayStart,
+    dayEnd
+  );
+  return {
+    ...started,
+    lastMessage: segment.lastAt,
+    lastSession: findSessionFor(sessions, segment.lastAt),
+  };
+}
+
 function finalizeAccumulator(
   accumulator: WatchTimeAccumulator,
   dayStart?: Date,
@@ -283,27 +317,57 @@ export async function updateViewerWatchTime(
         };
         let totalMessages = 0;
 
-        // B4 優化：單次查詢取代分頁 + OR keyset 條件，降低 DB round-trip
-        const messages = await tx.viewerChannelMessage.findMany({
-          where: {
-            viewerId,
-            channelId,
-            timestamp: {
-              gte: dayStart,
-              lt: dayEnd,
-            },
-          },
-          select: {
-            timestamp: true,
-          },
-          orderBy: [{ timestamp: "asc" }, { id: "asc" }],
-        });
+        // WH（PERF-8）：分段在 DB 端用 window function 算（gaps-and-islands），
+        // 只回每段首末則與則數。以前 findMany 拉當天全部留言 timestamp 回 JS
+        // 逐則累加，沒裝 extension 的活躍觀眾每 60 秒重讀整天留言（一天累計
+        // O(n^2) 筆傳輸與物件配置）；段間隔 >10 分鐘，一天最多 144 段。
+        // DB 端仍掃 (viewerId, channelId, timestamp) 索引範圍，未消除該掃描。
+        // 等價性：切段條件只看相鄰 timestamp 間隔（不受 clamp 影響），段內
+        // 訊息只更新 lastMessage/lastSession（只取決於末則），currentStart
+        // 不變；所以每段餵首則進 accumulateWatchTime（切段/重疊修正/clamp
+        // 全沿用原邏輯）再把 lastMessage/lastSession 換成末則，與逐則累加
+        // 數學等價。不可把首末兩則都餵進去：段內間隔各 <10 分鐘但首末相距
+        // 可達數小時，會被誤切成兩段。
+        // timestamp 是不帶時區的 timestamp，用 UTC 字串 ::timestamp 解析，
+        // 不依賴 session TimeZone（比照 aggregate-daily-messages.job）。
+        // ORDER BY 只用 timestamp（同 timestamp 間隔 0、不切段，首末值與
+        // session 相同）；id 不在複合索引裡，加了多一次排序與回表。SUM()
+        // OVER 用預設 RANGE frame：同 timestamp 的 peer 列拿到相同 grp。
+        // COUNT(*) 必須 ::integer，否則 pg 回 BigInt、與 number 相加丟錯。
+        const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
+        const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
+        const segments = await tx.$queryRaw<
+          Array<{ firstAt: Date; lastAt: Date; messageCount: number }>
+        >(Prisma.sql`
+          WITH ordered AS (
+            SELECT "timestamp" AS ts,
+                   LAG("timestamp") OVER (ORDER BY "timestamp") AS prev_ts
+            FROM viewer_channel_messages
+            WHERE "viewerId" = ${viewerId}::text
+              AND "channelId" = ${channelId}::text
+              AND "timestamp" >= ${dayStartStr}::timestamp
+              AND "timestamp" < ${dayEndStr}::timestamp
+          ), grouped AS (
+            SELECT ts,
+                   SUM(CASE
+                     WHEN prev_ts IS NULL
+                       OR ts - prev_ts > ${POST_MESSAGE_BUFFER_MIN}::integer * interval '1 minute'
+                     THEN 1 ELSE 0 END
+                   ) OVER (ORDER BY ts) AS grp
+            FROM ordered
+          )
+          SELECT MIN(ts) AS "firstAt", MAX(ts) AS "lastAt",
+                 COUNT(*)::integer AS "messageCount"
+          FROM grouped
+          GROUP BY grp
+          ORDER BY grp
+        `);
 
-        for (const message of messages) {
-          totalMessages++;
-          accumulator = accumulateWatchTime(
+        for (const segment of segments) {
+          totalMessages += segment.messageCount;
+          accumulator = accumulateSegment(
             accumulator,
-            message.timestamp,
+            segment,
             streamSessions,
             dayStart,
             dayEnd
@@ -388,5 +452,6 @@ export async function updateViewerWatchTime(
 
 export const __watchTimeTestables = {
   accumulateWatchTime,
+  accumulateSegment,
   finalizeAccumulator,
 };

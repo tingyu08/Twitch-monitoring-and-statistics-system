@@ -464,6 +464,54 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeAndSummaryMinutes()).toEqual(before);
     });
 
+    // WH（PERF-8）：window function 分段的真 SQL 語意。密集留言（每 9 分鐘
+    // 一則、跨 1 小時）是一段而非逐段；恰 10 分鐘間隔不切段、多 1 秒切段；
+    // 同 timestamp 不切段但計入 messageCount。
+    it("段聚合：密集段、恰10分鐘、多1秒切段、同timestamp（WH）", async () => {
+      const viewer = "viewer-seg-pg";
+      const channel = "channel-seg-pg";
+      await insertViewer(viewer);
+      await pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+         VALUES ($1, 'twitch-channel-seg-pg', 'segpgchannel', CURRENT_TIMESTAMP)`,
+        [channel]
+      );
+      const times = [
+        "10:00:00",
+        "10:00:00", // 同 timestamp
+        "10:09:00",
+        "10:18:00",
+        "10:27:00",
+        "10:36:00",
+        "10:45:00",
+        "10:54:00",
+        "11:03:00",
+        "11:13:00", // 恰 10 分鐘，不切段
+        "11:23:01", // 10 分 1 秒，切段
+      ];
+      for (const [i, time] of times.entries()) {
+        await pg.exec(
+          `INSERT INTO viewer_channel_messages
+           (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
+           VALUES ($1, $2, $3, $4, 'hi', 'CHAT', $5::timestamp)`,
+          [`seg-msg-${i}`, `dedup-seg-${i}`, viewer, channel, `${dayKey(1)} ${time}`]
+        );
+      }
+
+      const ok = await updateViewerWatchTime(viewer, channel, day, {
+        allowOverwrite: true,
+      });
+      expect(ok).toBe(true);
+      const rows = await pg.query<{ watchSeconds: number; messageCount: number }>(
+        `SELECT "watchSeconds", "messageCount" FROM viewer_channel_daily_stats
+         WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,
+        [viewer, channel, `${dayKey(1)} 00:00:00`]
+      );
+      // 段一 09:55-11:23 = 5280 秒；段二起點 max(11:18:01, 段一終點 11:23)
+      // 至 11:33:01 = 601 秒；合計 5881 秒、11 則
+      expect(rows).toEqual([{ watchSeconds: 5881, messageCount: 11 }]);
+    });
+
     it("無訊息日不建列；allowOverwrite=false 不動既有列", async () => {
       const ok = await updateViewerWatchTime(WATCH_VIEWER, WATCH_CHANNEL, dayOffset(3), {
         allowOverwrite: true,
