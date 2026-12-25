@@ -49,6 +49,7 @@ import { decryptToken } from "../../utils/crypto.utils";
 import { tokenValidationService, TokenStatus } from "../token-validation.service";
 import { refreshAndPersistToken } from "../token-refresh";
 import { RefreshTokenInvalidError } from "../../utils/errors";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 const mockedRefreshAndPersistToken = refreshAndPersistToken as jest.Mock;
 
@@ -455,6 +456,23 @@ describe("validateAndUpdateToken", () => {
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
 
+  // AAO：refresh owner 查詢逾時原樣 rethrow（批次旗標中止整批、
+  // 單顆 admin 500），不吞成 transient、不寫 DB。
+  it("rethrows TimeoutError from refresh instead of returning transient (AAO)", async () => {
+    const token = makeToken({ refreshToken: "enc-refresh", failureCount: 1 });
+    mockedFindUnique.mockResolvedValue(token);
+    mockedAxios.get.mockResolvedValue({
+      status: 401,
+      data: { message: "Invalid access token" },
+    });
+    const timeout = new TimeoutError("refreshAndPersistToken owner lookup timed out", 30_000);
+    mockedRefreshAndPersistToken.mockRejectedValue(timeout);
+
+    await expect(tokenValidationService.validateAndUpdateToken("token-1")).rejects.toBe(timeout);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("does not touch the DB on transient validation failure and keeps DB status", async () => {
     const token = makeToken({ failureCount: 2 });
     mockedFindUnique.mockResolvedValue(token);
@@ -712,6 +730,71 @@ describe("validateAllActiveTokens", () => {
       expect(mockedUpdate).toHaveBeenCalledTimes(1);
       expect(mockedFindUnique).toHaveBeenCalledTimes(2);
       expect(mockedFindMany).toHaveBeenCalledTimes(1);
+    } finally {
+      process.env.TOKEN_VALIDATION_CONCURRENCY = originalConcurrency;
+      jest.useRealTimers();
+    }
+  });
+
+  // AAO：refresh owner 逾時同樣走批次旗標——等其他 worker 收尾後
+  // 才 throw，不再拿新 token（t3 從未查詢）。
+  it("aborts batch on refresh TimeoutError after other workers finish (AAO)", async () => {
+    jest.useFakeTimers();
+    const originalConcurrency = process.env.TOKEN_VALIDATION_CONCURRENCY;
+    process.env.TOKEN_VALIDATION_CONCURRENCY = "2";
+    try {
+      mockedFindMany.mockResolvedValueOnce([
+        { id: "t1", ownerType: "streamer", streamerId: "s1", viewerId: null },
+        { id: "t2", ownerType: "streamer", streamerId: "s2", viewerId: null },
+        { id: "t3", ownerType: "streamer", streamerId: "s3", viewerId: null },
+      ]);
+      mockedFindUnique
+        .mockResolvedValueOnce(makeToken({ id: "t1", refreshToken: "enc-r1" }))
+        .mockResolvedValueOnce(makeToken({ id: "t2" }));
+      mockedAxios.get
+        .mockResolvedValueOnce({ status: 401, data: { message: "Invalid access token" } })
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    status: 200,
+                    data: { expires_in: 100, client_id: "c", login: "l", scopes: [], user_id: "u" },
+                  }),
+                40_000
+              )
+            )
+        );
+      mockedRefreshAndPersistToken.mockRejectedValueOnce(
+        new TimeoutError("refreshAndPersistToken owner lookup timed out", 30_000)
+      );
+      mockedUpdate.mockResolvedValue({});
+
+      let settled = false;
+      const pending = tokenValidationService.validateAllActiveTokens();
+      void pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        timeoutMs: 30_000,
+      });
+
+      await jest.advanceTimersByTimeAsync(1_000);
+      // t1 已逾時但 t2 未收尾，整批不得先 reject
+      expect(settled).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(41_000);
+      await assertion;
+      expect(mockedUpdate).toHaveBeenCalledTimes(1);
+      expect(mockedFindUnique).toHaveBeenCalledTimes(2);
+      expect(mockedRefreshAndPersistToken).toHaveBeenCalledTimes(1);
     } finally {
       process.env.TOKEN_VALIDATION_CONCURRENCY = originalConcurrency;
       jest.useRealTimers();
@@ -1263,5 +1346,97 @@ describe("recoverInvalidTokensWithRefresh", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  // AAO：一般 refresh 失敗放中間仍續跑（skipped 不中止）。
+  it("continues after a generic refresh failure in the middle (AAO)", async () => {
+    mockedFindMany.mockResolvedValue([
+      { id: "t1", refreshToken: "enc-r1" },
+      { id: "t2", refreshToken: "enc-r2" },
+      { id: "t3", refreshToken: "enc-r3" },
+    ]);
+    mockedRefreshAndPersistToken
+      .mockRejectedValueOnce(new Error("Failed to refresh access token"))
+      .mockResolvedValueOnce({ accessToken: "new-a2", expiresIn: 14400 })
+      .mockRejectedValueOnce(new RefreshTokenInvalidError());
+
+    const result = await tokenValidationService.recoverInvalidTokensWithRefresh();
+
+    expect(result).toEqual({ total: 3, recovered: 1, stillInvalid: 1, skipped: 1 });
+    expect(mockedRefreshAndPersistToken).toHaveBeenCalledTimes(3);
+  });
+
+  // AAO：逾時／基礎設施 DB 錯誤中止整輪，後面的 token 不再刷新，
+  // 中止前統計記 log（recovered=1）。
+  it.each([
+    ["TimeoutError", new TimeoutError("refreshAndPersistToken owner lookup timed out", 30_000)],
+    ["infrastructure 55P03", Object.assign(new Error("lock"), { code: "55P03" })],
+  ])("aborts the whole run on %s and does not refresh the rest (AAO)", async (_label, failure) => {
+    mockedFindMany.mockResolvedValue([
+      { id: "t1", refreshToken: "enc-r1" },
+      { id: "t2", refreshToken: "enc-r2" },
+      { id: "t3", refreshToken: "enc-r3" },
+    ]);
+    mockedRefreshAndPersistToken
+      .mockResolvedValueOnce({ accessToken: "new-a1", expiresIn: 14400 })
+      .mockRejectedValueOnce(failure);
+
+    await expect(tokenValidationService.recoverInvalidTokensWithRefresh()).rejects.toBe(failure);
+    expect(mockedRefreshAndPersistToken).toHaveBeenCalledTimes(2);
+    expect(logger.error).toHaveBeenCalledWith(
+      "Token Validation",
+      "Recover invalid tokens aborted",
+      expect.objectContaining({ processed: 1, total: 3, recovered: 1 })
+    );
+  });
+
+  // AAO 防重入：同步連呼只查一次清單、共用同一輪結果；完成後
+  // 守衛清除，第三次重查。
+  it("joins the in-flight run instead of starting a second one (AAO)", async () => {
+    let resolveLookup: (value: unknown) => void = () => undefined;
+    mockedFindMany.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve;
+        })
+    );
+
+    const first = tokenValidationService.recoverInvalidTokensWithRefresh();
+    const second = tokenValidationService.recoverInvalidTokensWithRefresh();
+    expect(mockedFindMany).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Token Validation",
+      "Recover invalid tokens already running, joining",
+      expect.objectContaining({ startedAt: expect.any(String) })
+    );
+
+    resolveLookup([]);
+    await expect(first).resolves.toEqual({ total: 0, recovered: 0, stillInvalid: 0, skipped: 0 });
+    await expect(second).resolves.toEqual({ total: 0, recovered: 0, stillInvalid: 0, skipped: 0 });
+
+    mockedFindMany.mockResolvedValueOnce([]);
+    await tokenValidationService.recoverInvalidTokensWithRefresh();
+    expect(mockedFindMany).toHaveBeenCalledTimes(2);
+  });
+
+  // AAO 防重入：進行中失敗時加入者同樣 reject，守衛清除後可重跑。
+  it("rejects joiners when the in-flight run fails, then allows a rerun (AAO)", async () => {
+    const failure = new Error("lookup failed");
+    mockedFindMany.mockRejectedValueOnce(failure);
+
+    const first = tokenValidationService.recoverInvalidTokensWithRefresh();
+    const second = tokenValidationService.recoverInvalidTokensWithRefresh();
+    await expect(first).rejects.toBe(failure);
+    await expect(second).rejects.toBe(failure);
+    expect(mockedFindMany).toHaveBeenCalledTimes(1);
+
+    mockedFindMany.mockResolvedValueOnce([]);
+    await expect(tokenValidationService.recoverInvalidTokensWithRefresh()).resolves.toEqual({
+      total: 0,
+      recovered: 0,
+      stillInvalid: 0,
+      skipped: 0,
+    });
+    expect(mockedFindMany).toHaveBeenCalledTimes(2);
   });
 });

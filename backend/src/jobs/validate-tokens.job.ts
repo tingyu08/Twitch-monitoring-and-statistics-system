@@ -67,29 +67,16 @@ async function executeValidateTokensJob(): Promise<JobResult> {
     const endTime = new Date();
     const durationMs = endTime.getTime() - startTime.getTime();
 
-    const jobResult: JobResult = {
-      success: true,
-      startTime,
-      endTime,
-      durationMs,
-      stats: {
-        total: result.total,
-        valid: result.valid,
-        invalid: result.invalid,
-        transient: result.transient,
-        errored: result.errored ?? 0,
-      },
-      errors: result.errors,
-    };
-
-    lastRunResult = jobResult;
-
     // WV（ERR-2）：transient（無法判定）與 errored（解密/DB 拋錯）算
     // failed；已判定失效（invalid-errored）是 job 的正常發現，算
     // notFound 不降級。errors 字串含 token id，不可傳入 job-status。
+    // AAO：success 由 recordJobRun outcome 推導（只有 outcome ===
+    // "success" 才 true），不再恆 true——全 errored／transient 時
+    // admin 與 cron 不可看到假成功；partial 亦非完整成功。兩處共用
+    // 同一判定，避免日後分歧。
     const errored = result.errored ?? 0;
     const failedCount = result.transient + errored;
-    recordJobRun(JOB_STATUS_NAME, {
+    const outcome = recordJobRun(JOB_STATUS_NAME, {
       succeeded: result.valid,
       failed: failedCount,
       notFound: Math.max(0, result.invalid - errored),
@@ -100,6 +87,23 @@ async function executeValidateTokensJob(): Promise<JobResult> {
             })
           : undefined,
     });
+
+    const jobResult: JobResult = {
+      success: outcome === "success",
+      startTime,
+      endTime,
+      durationMs,
+      stats: {
+        total: result.total,
+        valid: result.valid,
+        invalid: result.invalid,
+        transient: result.transient,
+        errored,
+      },
+      errors: result.errors,
+    };
+
+    lastRunResult = jobResult;
 
     logger.info(
       JOB_NAME,

@@ -84,8 +84,10 @@ describe("validateTokensJob", () => {
       errors: ["Token t1: decrypt failed"],
     });
 
-    await validateTokensJob();
+    const result = (await validateTokensJob()) as { success: boolean };
 
+    // AAO：全 errored 不可 success:true 假成功
+    expect(result.success).toBe(false);
     expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
     expect(jobEntry("validate-tokens")?.lastFailed).toBe(3);
     expect(jobEntry("validate-tokens")?.lastNotFound).toBe(0);
@@ -102,9 +104,41 @@ describe("validateTokensJob", () => {
       errors: [],
     });
 
-    await validateTokensJob();
+    const result = (await validateTokensJob()) as { success: boolean };
 
+    expect(result.success).toBe(false);
     expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
+  });
+
+  // AAO：partial（有 valid 也有 errored/transient）同樣非完整成功，
+  // success 由 recordJobRun outcome 推導；lastRunResult 同步。
+  it.each([
+    ["errored", { total: 2, valid: 1, invalid: 1, transient: 0, errored: 1, errors: [] }],
+    ["transient", { total: 2, valid: 1, invalid: 0, transient: 1, errored: 0, errors: [] }],
+  ])("partial run with %s returns success=false (AAO)", async (_label, stats) => {
+    (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue(stats);
+
+    const result = (await validateTokensJob()) as { success: boolean };
+
+    expect(result.success).toBe(false);
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("partial");
+    expect((getLastRunResult() as { success: boolean }).success).toBe(false);
+  });
+
+  it("total=0 returns success=true (AAO)", async () => {
+    (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
+      total: 0,
+      valid: 0,
+      invalid: 0,
+      transient: 0,
+      errored: 0,
+      errors: [],
+    });
+
+    const result = (await validateTokensJob()) as { success: boolean };
+
+    expect(result.success).toBe(true);
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("success");
   });
 
   it("logs warning when invalid rate > 10%", async () => {
@@ -134,7 +168,8 @@ describe("validateTokensJob", () => {
       success: boolean;
       stats: { transient: number };
     };
-    expect(result.success).toBe(true);
+    // AAO：transient>0 為 partial，success=false（本案主題仍是分母）
+    expect(result.success).toBe(false);
     expect(result.stats.transient).toBe(1);
     expect(logger.warn).toHaveBeenCalled();
   });

@@ -157,7 +157,16 @@ export function startAllJobs(): void {
       logger.info("Jobs", "開始執行 Token 驗證任務...");
       try {
         const result = await validateTokensJob();
-        logger.info("Jobs", `Token 驗證完成：${result.stats.valid}/${result.stats.total} 個有效`);
+        // AAO：job 自行吞錯不 throw，success=false（partial/failure）
+        // 不可記成完成；stats 照記供判讀。
+        if (result.success) {
+          logger.info("Jobs", `Token 驗證完成：${result.stats.valid}/${result.stats.total} 個有效`);
+        } else {
+          logger.warn(
+            "Jobs",
+            `Token 驗證未完整完成：${result.stats.valid}/${result.stats.total} 個有效`
+          );
+        }
       } catch (error) {
         logger.error("Jobs", "Token 驗證失敗", error);
       }

@@ -288,9 +288,14 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     m.startAllJobs();
     const callback = m.cronSchedule.mock.calls[0][1] as () => Promise<void>;
 
-    m.validateTokensJob.mockResolvedValue({ stats: { valid: 3, total: 5 } });
+    m.validateTokensJob.mockResolvedValue({ success: true, stats: { valid: 3, total: 5 } });
     await callback();
     expect(m.logger.info).toHaveBeenCalledWith("Jobs", expect.stringContaining("3/5"));
+
+    // AAO：success=false（partial/failure）記 warn，不可記成完成
+    m.validateTokensJob.mockResolvedValue({ success: false, stats: { valid: 0, total: 5 } });
+    await callback();
+    expect(m.logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("未完整完成"));
 
     const failure = new Error("twitch down");
     m.validateTokensJob.mockRejectedValue(failure);

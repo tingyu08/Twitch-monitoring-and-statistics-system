@@ -7,7 +7,12 @@
  * Twurple provider 的 onRefresh 落庫走 twitch-auth-provider.ts 工廠，
  * 最終都進 persistRefreshedToken。
  *
- * Error semantics (from `TwitchOAuthClient.refreshAccessToken`):
+ * Error semantics:
+ * - owner 查詢失敗（AAO，含 LONG 逾時）：在呼叫 Twitch 前原樣拋出、
+ *   不旋轉 refresh token。查詢與 persist 同表同池，查詢失敗時寫入
+ *   多半也失敗，先旋轉只會讓新 pair 既沒存下也沒撤銷；四個呼叫端
+ *   都把非 invalid 錯誤當暫時失敗，不會誤標 INVALID。查詢成功但
+ *   列已消失（owner=null）維持續行，count=0 撤銷路徑照舊。
  * - 400/401 from Twitch -> RefreshTokenInvalidError: the refresh token
  *   itself is dead, the user must re-authenticate.
  * - anything else -> "Failed to refresh access token": transient, the DB
@@ -18,6 +23,7 @@ import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
 import { decryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
 import { RefreshTokenInvalidError } from "../utils/errors";
+import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import type { TokenOwnerRef } from "./twitch-token-revocation";
 import { persistRefreshedToken } from "./token-persistence";
 
@@ -40,17 +46,19 @@ export async function refreshAndPersistToken(
 ): Promise<{ accessToken: string; expiresIn: number }> {
   const refreshToken = decryptToken(encryptedRefreshToken);
   // 第 6 輪審查 UZ：刷新前先記下擁有者，寫回 count=0（列被重新登入換掉）
-  // 時才能查現存列濾同值再撤銷；查不到/失敗不擋刷新（owner=null 時
-  // 撤銷端只撤 access）。
-  let owner: TokenOwnerRef | null = null;
-  try {
-    owner = await prisma.twitchToken.findUnique({
+  // 時才能查現存列濾同值再撤銷（owner=null 時撤銷端只撤 access）。
+  // AAO：純讀包 LONG（與批次 job 共用尺寸、比照 AAF 首查與 chat ZE
+  // 同表 PK 查詢；大於 lock_timeout 20 秒，等鎖時 DB 先回 55P03
+  // 釋放連線，SHORT 只會反覆放棄占池連線），且查詢任何失敗都在
+  // 呼叫 Twitch 前拋出、不吞成 owner=null 照樣旋轉（理由見檔頭）。
+  const owner: TokenOwnerRef | null = await withTimeout(
+    prisma.twitchToken.findUnique({
       where: { id: tokenId },
       select: { streamerId: true, viewerId: true },
-    });
-  } catch {
-    owner = null;
-  }
+    }),
+    API_TIMEOUT_MS.LONG,
+    "refreshAndPersistToken owner lookup timed out"
+  );
   const newTokenData = await twitchClient.refreshAccessToken(refreshToken);
 
   const count = await persistRefreshedToken(

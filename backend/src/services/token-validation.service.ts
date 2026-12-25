@@ -15,6 +15,7 @@ import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
+import { isInfrastructureError } from "../utils/db-errors";
 
 // Token 狀態常量集中於 types/db-values（VW / TYP-5），此處 re-export 保持既有匯入不變
 export { TokenStatus, type TokenStatusType };
@@ -52,6 +53,14 @@ class TokenValidationService {
   private readonly TOKENS_NEEDING_REFRESH_LIMIT = readEnv("TOKENS_NEEDING_REFRESH_LIMIT");
   private readonly ACTIVE_TOKEN_TOUCH_INTERVAL_MS =
     readEnv("ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS") * 60 * 60 * 1000;
+  // AAO：recover-invalid 防重入守衛（見 recoverInvalidTokensWithRefresh）
+  private currentRecoverPromise: Promise<{
+    total: number;
+    recovered: number;
+    stillInvalid: number;
+    skipped: number;
+  }> | null = null;
+  private recoverStartedAt: Date | null = null;
 
   private getValidationConcurrencyLimit(): number {
     // WM：每次呼叫讀的時機不變；未設/非法回 undefined，套 prod/dev 預設。
@@ -75,8 +84,9 @@ class TokenValidationService {
     // worker 收尾後才拋出——不可在 worker 內直接 rethrow，否則
     // Promise.all 立刻 reject 釋放 currentRunPromise，其他 worker
     // 還在背景寫入與新輪重疊。能逸出 validateAndUpdateToken 的
-    // TimeoutError 只有首查包裝（validateToken 與 refresh 分支都
-    // 自行吞錯）；55P03／池逾時／解密錯誤不留被放棄連線，照舊
+    // TimeoutError 有首查包裝與 AAO 的 refresh owner 查詢（refresh
+    // catch 對 TimeoutError rethrow，其餘 refresh 錯誤仍吞成
+    // transient）；55P03／池逾時／解密錯誤不留被放棄連線，照舊
     // 計 errored 繼續。代價：單一死連線中止當天驗證，health 記
     // failure、管理員可手動重跑。
     let dbTimeout: TimeoutError | undefined;
@@ -271,6 +281,12 @@ class TokenValidationService {
           transient: false,
         };
       } catch (refreshError) {
+        // AAO：owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
+        // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
+        // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
+        if (refreshError instanceof TimeoutError) {
+          throw refreshError;
+        }
         if (isRefreshTokenInvalidError(refreshError)) {
           // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
           // 讓 getTokensNeedingRefresh() 不會再撈到它。
@@ -443,8 +459,11 @@ class TokenValidationService {
    *
    * 正式環境裡已經被這個 bug 誤標成 invalid 的 token，排程不會自己恢復
    * （只掃 active）。由 admin 端點手動觸發：對有 refreshToken 的 invalid
-   * token 逐筆試刷新，成功就改回 active。刷新失敗本來就是 INVALID，
-   * 所以這樣做沒有風險。不要放進每日排程。
+   * token 逐筆試刷新，成功就改回 active。不要放進每日排程。
+   * AAO 防重入：進行中第二次呼叫回傳同一輪 promise（比照
+   * validateTokensJob dedupe）——最多 200 顆循序刷新易超過反向代理
+   * 逾時，管理員重按應接回同一輪拿結果，而非兩輪重複刷新同一批、
+   * 統計失真、多占連線。單機程序內守衛，多實例不防。
    */
   async recoverInvalidTokensWithRefresh(): Promise<{
     total: number;
@@ -452,10 +471,36 @@ class TokenValidationService {
     stillInvalid: number;
     skipped: number;
   }> {
+    if (this.currentRecoverPromise) {
+      logger.warn("Token Validation", "Recover invalid tokens already running, joining", {
+        startedAt: this.recoverStartedAt?.toISOString(),
+      });
+      return this.currentRecoverPromise;
+    }
+    // 同步設定守衛（第一個 await 前），同 tick 連呼也擋得住。
+    this.recoverStartedAt = new Date();
+    const promise = this.executeRecoverInvalidTokensWithRefresh();
+    this.currentRecoverPromise = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.currentRecoverPromise === promise) {
+        this.currentRecoverPromise = null;
+        this.recoverStartedAt = null;
+      }
+    }
+  }
+
+  private async executeRecoverInvalidTokensWithRefresh(): Promise<{
+    total: number;
+    recovered: number;
+    stillInvalid: number;
+    skipped: number;
+  }> {
     // AAF：開頭純讀包 SHORT（整體含逐筆 refresh 寫入不包外層）。
-    // admin 手動單次查詢、不在迴圈內、逾時 throw 時尚無任何寫入，
-    // 路由回 500 重試安全，比照 needs-refresh SHORT，不必比照
-    // validate-all 分頁 LONG。
+    // admin 手動單次查詢、不在迴圈內、此查詢逾時 throw 時尚無任何
+    // 寫入，路由回 500 重試安全，比照 needs-refresh SHORT，不必
+    // 比照 validate-all 分頁 LONG。
     const tokens = await withTimeout(
       prisma.twitchToken.findMany({
         where: {
@@ -479,6 +524,23 @@ class TokenValidationService {
         await refreshAndPersistToken(token.id, token.refreshToken as string);
         recovered++;
       } catch (error) {
+        // AAO：逾時（被放棄連線仍占池）或基礎設施 DB 錯誤（鎖表
+        // 55P03／池逾時等）中止整輪，不逐筆 skipped 繼續——鎖表時
+        // 200 顆各等 20 秒超過一小時，persist 失敗續跑還可能再
+        // 丟一組已旋轉 pair。已 recovered 的列不會再被撈到，重跑
+        // 安全；統計隨 throw 遺失，先記 log。Twitch 端失敗是無
+        // code 的一般 Error，照舊 skipped 續跑。
+        if (error instanceof TimeoutError || isInfrastructureError(error)) {
+          logger.error("Token Validation", "Recover invalid tokens aborted", {
+            processed: recovered + stillInvalid + skipped,
+            total: tokens.length,
+            recovered,
+            stillInvalid,
+            skipped,
+            message: error instanceof Error ? error.message : "Unknown error",
+          });
+          throw error;
+        }
         if (isRefreshTokenInvalidError(error)) {
           stillInvalid++;
         } else {
@@ -509,10 +571,9 @@ class TokenValidationService {
     // 副作用。等鎖由 lock_timeout 20 秒封頂回 55P03；語句執行
     // 本身無上限是 pool-config 不設 statement_timeout 的取捨，
     // 日後要設上限應在交易內 SET LOCAL statement_timeout 讓 DB
-    // 真的取消。validateAndUpdateToken 內三處寫入與
-    // refreshAndPersistToken 的 owner 查詢（吞錯設 owner=null，
-    // 包逾時會讓 DB 卡死時照樣旋轉 refresh token）同理不動，
-    // validate 路徑不宣稱完全有界。
+    // 真的取消。validateAndUpdateToken 內三處寫入同理不動，
+    // validate 路徑不宣稱完全有界（AAO 後 refresh owner 純讀已
+    // 包 LONG 且失敗在旋轉前拋出）。
     await prisma.twitchToken.update({
       where: { id: tokenId },
       data: {

@@ -93,6 +93,72 @@ describe("refreshAndPersistToken (H2)", () => {
     });
   });
 
+  // AAO：owner 查詢卡死 LONG 逾時，在呼叫 Twitch 前拋出不旋轉；
+  // 晚到 resolve 也不得補跑刷新/寫入。
+  it("throws TimeoutError (LONG) when owner lookup hangs and never rotates (AAO)", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveLookup: (value: unknown) => void = () => undefined;
+      (prisma.twitchToken.findUnique as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLookup = resolve;
+          })
+      );
+      let settled = false;
+      const pending = refreshAndPersistToken("token-1", "enc-refresh");
+      void pending.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "refreshAndPersistToken owner lookup timed out",
+        timeoutMs: 30_000,
+      });
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await assertion;
+
+      resolveLookup({ streamerId: "s1", viewerId: "v1" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mockRefreshAccessToken).not.toHaveBeenCalled();
+      expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // AAO：owner 查詢非逾時 DB 錯誤（鎖表 55P03／池逾時）同樣在
+  // 旋轉前中止——查詢失敗時 persist 多半也失敗，先旋轉會丟 pair。
+  it.each([
+    ["lock timeout 55P03", Object.assign(new Error("lock"), { code: "55P03" })],
+    ["pool acquire timeout", new Error("timeout exceeded when trying to connect")],
+  ])("does not rotate when owner lookup fails: %s (AAO)", async (_label, failure) => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockRejectedValueOnce(failure);
+
+    await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toBe(failure);
+    expect(mockRefreshAccessToken).not.toHaveBeenCalled();
+    expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
+  });
+
+  // AAO：查詢成功但列已消失（owner=null）維持續行，count=0 撤銷
+  // 路徑以 owner=null 呼叫（只撤 access）。
+  it("still refreshes with owner=null when the row is already gone (AAO)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValueOnce(null);
+    (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(/revoked/);
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", null);
+  });
+
   it("does not touch the DB when the refresh call fails", async () => {
     mockRefreshAccessToken.mockRejectedValue(new Error("Failed to refresh access token"));
 
