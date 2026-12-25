@@ -92,13 +92,13 @@ describe("TemplateService", () => {
       updatedAt: now,
     });
 
-    const result = await service.create("streamer-1", { templateName: "No Tags" });
+    const result = await service.create("streamer-1", { templateName: "No Tags", title: "Title" });
 
     expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledWith({
       data: {
         streamerId: "streamer-1",
         templateName: "No Tags",
-        title: undefined,
+        title: "Title",
         gameId: undefined,
         gameName: undefined,
         tags: null,
@@ -183,12 +183,15 @@ describe("TemplateService", () => {
   it("update returns null when template is missing", async () => {
     (prisma.streamerSettingTemplate.update as jest.Mock).mockRejectedValue(p2025());
 
-    const result = await service.update("tpl-missing", "streamer-1", { templateName: "Updated" });
+    const result = await service.update("tpl-missing", "streamer-1", {
+      templateName: "Updated",
+      title: "Title",
+    });
 
     expect(result).toBeNull();
     expect(prisma.streamerSettingTemplate.update).toHaveBeenCalledWith({
       where: { id: "tpl-missing", streamerId: "streamer-1" },
-      data: expect.objectContaining({ templateName: "Updated" }),
+      data: expect.objectContaining({ templateName: "Updated", title: "Title" }),
     });
   });
 
@@ -289,7 +292,9 @@ describe("TemplateService", () => {
   it("rethrows prisma errors from create", async () => {
     (prisma.streamerSettingTemplate.create as jest.Mock).mockRejectedValue(new Error("db failed"));
 
-    await expect(service.create("streamer-1", { templateName: "X" })).rejects.toThrow("db failed");
+    await expect(
+      service.create("streamer-1", { templateName: "X", title: "Title" })
+    ).rejects.toThrow("db failed");
   });
 
   // 第 6 輪審查 CG N2：language 要真的寫進 DB 並回傳。
@@ -335,7 +340,7 @@ describe("TemplateService", () => {
       MAX_TEMPLATES_PER_STREAMER
     );
 
-    const promise = service.create("streamer-1", { templateName: "Over" });
+    const promise = service.create("streamer-1", { templateName: "Over", title: "Title" });
 
     await expect(promise).rejects.toBeInstanceOf(BadRequestError);
     await expect(promise).rejects.toMatchObject({ code: "TEMPLATE_LIMIT_REACHED" });
@@ -361,7 +366,7 @@ describe("TemplateService", () => {
       updatedAt: now,
     });
 
-    const result = await service.create("streamer-1", { templateName: "Last" });
+    const result = await service.create("streamer-1", { templateName: "Last", title: "Title" });
 
     expect(result.id).toBe("tpl-last");
     expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledTimes(1);
@@ -382,7 +387,7 @@ describe("TemplateService", () => {
       updatedAt: now,
     });
 
-    await service.create("streamer-1", { templateName: "Lock" });
+    await service.create("streamer-1", { templateName: "Lock", title: "Title" });
 
     const executeRaw = (prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw;
     expect(executeRaw).toHaveBeenCalledTimes(1);
@@ -397,7 +402,9 @@ describe("TemplateService", () => {
   it("rejects create when streamer no longer eligible", async () => {
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
 
-    await expect(service.create("streamer-1", { templateName: "Ghost" })).rejects.toMatchObject({
+    await expect(
+      service.create("streamer-1", { templateName: "Ghost", title: "Title" })
+    ).rejects.toMatchObject({
       code: "STREAMER_NOT_ELIGIBLE",
     });
     expect(prisma.streamerSettingTemplate.create).not.toHaveBeenCalled();

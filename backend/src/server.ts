@@ -4,6 +4,7 @@ import { unifiedTwitchService } from "./services/unified-twitch.service";
 import { chatListenerManager } from "./services/chat-listener-manager";
 import { webSocketGateway } from "./services/websocket.gateway";
 import { startAllJobs, stopAllJobs } from "./jobs";
+import { startWorkers } from "./workers";
 import {
   createGracefulShutdownTrigger,
   registerShutdownProcessHandlers,
@@ -29,6 +30,9 @@ const httpServer = http.createServer(app);
 
 // 初始化 WebSocket
 webSocketGateway.initialize(httpServer);
+
+// 佇列 worker 集中啟動（import API 模組本身不啟動 worker）
+startWorkers();
 
 // ========== 優雅關閉處理 ==========
 const startupTimeoutHandles = new Set<NodeJS.Timeout>();

@@ -132,3 +132,37 @@ volumes:
 
 compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執行而寫不了
 `/src`）；緊急時可暫設 `user: "0:0"` 退回 root。
+
+## 未套用 migration 會中止部署
+
+部署**不會**自動跑 migration。入口腳本在換版前用新映像一次性容器
+檢查未套用 migration（`migration-guard`）：有未套用、或檢查本身失敗，
+就中止部署——舊容器不動、`latest` 標籤與 src 還原舊版，log 會印
+`pending migrations: ...` 與套用指令。處理方式：
+
+1. 先備份 DB，確認 migration 內容可套用。
+2. 依 log 印的指令套用（掛新 release 的 prisma 目錄，不要用舊目錄，
+   否則誤報無待套用）：
+   `docker compose run --rm --no-deps -v <release>/backend/prisma:/src/backend/prisma:ro -w /src/backend <service> npx prisma migrate deploy`
+3. 套完再重新部署（重跑 CI 或手動重新部署）。
+
+所以 schema 變更的提交推上 main 後、migration 套用前，後續部署都會
+被擋下，這是預期行為，不要繞過檢查直接 `docker compose up` 新映像。
+
+## 入口腳本版本比對（sha256）
+
+入口腳本需人工安裝、CI 無法驗證 VPS 上那份。每次部署 log 第一行會印
+`開始部署 <revision>（入口腳本 sha256:<前 12 碼>）`，CI 也會印 repo 版
+`deploy_entry.sh` 的 sha256 前 12 碼。兩者不一致就是 VPS 上還是舊版：
+依「人工步驟：安裝／更新入口腳本」重裝後再部署。`deploy_entry.sh`
+有任何變更都要重複人工更新，否則新行為（例如 migration 中止檢查）
+不會生效。
+
+## 後端單實例（cron 無 leader lock）
+
+後端目前僅支援**單一實例**：多數 cron job 只靠程序內 `isRunning`
+旗標防重入，沒有跨實例 leader lock；`ENABLE_DISTRIBUTED_MODE` 的
+分散式鎖只協調聊天監聽，不涵蓋 cron。開第二個實例會讓排程重複執行
+（快照、聚合、清理等）。啟動時若 `BACKEND_INSTANCE_COUNT` 宣告 > 1
+或開了分散式模式，`startAllJobs` 會寫 error/warn log 提醒；
+要水平擴充前必須先為 cron 加 leader lock。

@@ -14,6 +14,7 @@ import {
   TwitchReauthRequiredError,
 } from "../../utils/errors";
 import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import {
   REVENUE_SHARE,
   BITS_TO_USD_RATE,
@@ -121,13 +122,11 @@ export class RevenueService {
   }
 
   private toDateKey(date: Date): string {
-    return date.toISOString().split("T")[0];
+    return toUtcDateKey(date);
   }
 
   private addDays(date: Date, days: number): Date {
-    const next = new Date(date);
-    next.setDate(next.getDate() + days);
-    return next;
+    return addUtcDays(date, days);
   }
 
   private maxDateKey(a: string, b: string): string {
@@ -277,8 +276,9 @@ export class RevenueService {
       [`streamer:${streamerId}`, CacheTags.REVENUE_BITS_AGG]
     );
 
-    const recentStartDate = this.addDays(new Date(), -BITS_DAILY_AGG_RECENT_REFRESH_DAYS);
-    recentStartDate.setHours(0, 0, 0, 0);
+    const recentStartDate = startOfUtcDay(
+      this.addDays(new Date(), -BITS_DAILY_AGG_RECENT_REFRESH_DAYS)
+    );
     const recentStartKey = this.maxDateKey(startDateKey, this.toDateKey(recentStartDate));
     const refreshKey = `revenue:${streamerId}:bits_daily_agg_recent_refresh:${recentStartKey}`;
 
@@ -396,8 +396,7 @@ export class RevenueService {
       subscriptions.tier3 * REVENUE_SHARE.tier3;
 
     // 儲存或更新今日快照
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = startOfUtcDay(new Date());
 
     // 抓訂閱資料最長約 60 秒（且整體逾時後內部流程仍在
     // 背景跑），期間刪帳 commit 會先刪掉快照，晚到的 upsert 會把訂閱
@@ -722,16 +721,14 @@ export class RevenueService {
       async () => {
         // N 天視窗含今天共 N 個日曆日（往回 N-1 天），
         // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
-        const startDate = new Date();
-        startDate.setDate(startDate.getDate() - (effectiveDays - 1));
-        startDate.setHours(0, 0, 0, 0);
+        const startDate = startOfUtcDay(addUtcDays(new Date(), -(effectiveDays - 1)));
 
         try {
           const snapshots = await this.withQueryTimeout(
             () =>
               prisma.$queryRaw<
                 Array<{
-                  snapshotDate: string;
+                  snapshotDate: Date;
                   tier1Count: number;
                   tier2Count: number;
                   tier3Count: number;
@@ -755,7 +752,7 @@ export class RevenueService {
           );
 
           return snapshots.map((snap) => ({
-            date: new Date(snap.snapshotDate).toISOString().split("T")[0],
+            date: toUtcDateKey(snap.snapshotDate),
             tier1Count: snap.tier1Count,
             tier2Count: snap.tier2Count,
             tier3Count: snap.tier3Count,
@@ -798,9 +795,7 @@ export class RevenueService {
       async () => {
         // N 天視窗含今天共 N 個日曆日（往回 N-1 天），
         // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
-        const startDate = new Date();
-        startDate.setDate(startDate.getDate() - (effectiveDays - 1));
-        startDate.setHours(0, 0, 0, 0);
+        const startDate = startOfUtcDay(addUtcDays(new Date(), -(effectiveDays - 1)));
         const startDateKey = this.toDateKey(startDate);
 
         try {
@@ -901,9 +896,8 @@ export class RevenueService {
       cacheKey,
       async () => {
         // 獲取本月 Bits 統計的起始時間
-        const startOfMonth = new Date();
-        startOfMonth.setDate(1);
-        startOfMonth.setHours(0, 0, 0, 0);
+        const now = new Date();
+        const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
         const startOfMonthKey = this.toDateKey(startOfMonth);
 
         // 重算納入逾時保護（同 getBitsStats）

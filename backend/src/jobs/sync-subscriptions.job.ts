@@ -17,10 +17,10 @@ import {
 const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
 
 /**
- * 初始化佇列處理器
- * 使用 MemoryQueue 進行併發控制和重試
+ * revenue-sync 佇列處理器。註冊集中在 workers.ts 的 startWorkers()，
+ * import 本模組不啟動 worker。
  */
-revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
+export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<void> {
   const { streamerId } = data;
 
   // 使用 Promise.race 實現超時保護
@@ -55,7 +55,7 @@ revenueSyncQueue.process(async (data: RevenueSyncJobData) => {
   await revenueService.prewarmRevenueCache(streamerId);
 
   logger.debug("Jobs", `已同步 ${streamerId} 的訂閱快照`);
-});
+}
 
 /**
  * Sync Subscriptions Job

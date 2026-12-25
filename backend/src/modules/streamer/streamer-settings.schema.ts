@@ -67,3 +67,12 @@ export const searchGamesSchema = {
     q: z.string().max(100).optional(),
   }),
 };
+
+/**
+ * DTO 由 schema 推導（z.infer），與驗證規則單一來源：
+ * 以前手寫 interface 與 schema 各寫一份，createTemplate 的 title
+ * 在 schema 必填、DTO 卻標選填，已經不一致。
+ */
+export type UpdateChannelInfoDto = z.infer<typeof updateSettingsSchema.body>;
+export type CreateTemplateDto = z.infer<typeof createTemplateSchema.body>;
+export type UpdateTemplateDto = z.infer<typeof updateTemplateSchema.body>;

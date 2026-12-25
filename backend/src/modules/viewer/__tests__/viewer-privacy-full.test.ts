@@ -223,25 +223,13 @@ describe("ViewerPrivacyController – getViewerFromRequest null path (line 28)",
   });
 });
 
-describe("ViewerPrivacyController – export queue process callback (line 40)", () => {
-  it("invokes dataExportService.processExportJob when queue processes a job", () => {
-    // dataExportQueue.process was called during controller instantiation.
-    // We need to capture and invoke the callback.
-    const processMock = dataExportQueue.process as jest.Mock;
-    expect(processMock).toHaveBeenCalled();
-
-    // Get the callback that was passed to process()
-    const processCallback = processMock.mock.calls[0][0];
-    expect(processCallback).toBeInstanceOf(Function);
-
-    // Invoke it with a mock job
-    (dataExportService.processExportJob as jest.Mock).mockResolvedValue(undefined);
-    processCallback({ exportJobId: "test-export-job-123" }, { isFinalAttempt: false });
-
-    // 第 6 輪審查 BQ：最後一次嘗試資訊要傳到 service。
-    expect(dataExportService.processExportJob).toHaveBeenCalledWith("test-export-job-123", {
-      isFinalAttempt: false,
-    });
+describe("ViewerPrivacyController – export worker registration", () => {
+  it("does not start the export worker on import or instantiation", async () => {
+    // worker 集中由 server.ts 的 startWorkers() 註冊（見 workers.test.ts），
+    // import 路由／建立 controller 不可啟動 worker。
+    const { ViewerPrivacyController } = await import("../viewer-privacy.controller");
+    new ViewerPrivacyController();
+    expect(dataExportQueue.process).not.toHaveBeenCalled();
   });
 });
 

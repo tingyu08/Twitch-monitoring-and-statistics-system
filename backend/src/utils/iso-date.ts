@@ -40,3 +40,26 @@ export function isSupportedStatsYear(date: Date): boolean {
   const year = date.getUTCFullYear();
   return year >= STATS_YEAR_MIN && year <= STATS_YEAR_MAX;
 }
+
+/**
+ * UTC 日期 key（YYYY-MM-DD）。所有以「日」為單位的統計／快照 key
+ * 一律用 UTC，不可混本地時間（setHours/getDate）——以前靠映像
+ * TZ=UTC 才碰巧正確，TZ 一改 key 就漂移一天。
+ */
+export function toUtcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** UTC 午夜起算（不改傳入的物件）。 */
+export function startOfUtcDay(date: Date): Date {
+  const start = new Date(date.getTime());
+  start.setUTCHours(0, 0, 0, 0);
+  return start;
+}
+
+/** UTC 日曆日加減（不改傳入的物件；不用本地 setDate，避免 DST 漂移）。 */
+export function addUtcDays(date: Date, days: number): Date {
+  const next = new Date(date.getTime());
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}

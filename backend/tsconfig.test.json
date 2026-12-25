@@ -5,6 +5,5 @@
     "rootDir": ".",
     "noImplicitAny": false
   },
-  "include": ["src"],
-  "exclude": ["src/scripts/**"]
+  "include": ["src", "scripts"]
 }

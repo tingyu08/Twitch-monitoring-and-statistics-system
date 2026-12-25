@@ -343,14 +343,14 @@ describe("data-export-queue", () => {
       delete process.env.EXPORT_QUEUE_MAX_WAITING;
     });
 
-    it("returns null when enqueue throws", async () => {
+    it("throws when enqueue fails (unified with revenue-sync queue)", async () => {
       const { logger } = jest.requireMock("../logger") as {
         logger: { error: jest.Mock };
       };
       const { dataExportQueue } = await setupBullModule();
       mockQueueGetJobCounts.mockRejectedValue(new Error("counts fail"));
 
-      await expect(dataExportQueue.add({ exportJobId: "exp-3" })).resolves.toBeNull();
+      await expect(dataExportQueue.add({ exportJobId: "exp-3" })).rejects.toThrow("counts fail");
       expect(logger.error).toHaveBeenCalled();
     });
 

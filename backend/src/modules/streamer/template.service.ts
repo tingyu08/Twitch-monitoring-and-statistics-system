@@ -2,26 +2,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { BadRequestError } from "../../utils/errors";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
+import type { CreateTemplateDto, UpdateTemplateDto } from "./streamer-settings.schema";
 
-export interface CreateTemplateDto {
-  templateName: string;
-  title?: string;
-  gameId?: string;
-  gameName?: string;
-  tags?: string[];
-  // 第 6 輪審查 CG N2：schema 已收 language，接進 DTO 才會存進 DB。
-  language?: string;
-}
-
-export interface UpdateTemplateDto {
-  templateName?: string;
-  title?: string;
-  gameId?: string;
-  gameName?: string;
-  tags?: string[];
-  // 第 6 輪審查 CG N2：schema 已收 language，接進 DTO 才會存進 DB。
-  language?: string;
-}
+// DTO 由 streamer-settings.schema 的 z.infer 推導，此處轉出供既有 import 使用。
+export type { CreateTemplateDto, UpdateTemplateDto };
 
 export interface TemplateResponse {
   id: string;

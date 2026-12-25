@@ -137,7 +137,7 @@ describe("RevenueService", () => {
   it("getSubscriptionStats maps snapshot rows", async () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       {
-        snapshotDate: "2025-01-01T00:00:00.000Z",
+        snapshotDate: new Date("2025-01-01T00:00:00.000Z"),
         tier1Count: 3,
         tier2Count: 1,
         tier3Count: 0,

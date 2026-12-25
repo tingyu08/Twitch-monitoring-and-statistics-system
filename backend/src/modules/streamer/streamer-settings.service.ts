@@ -12,6 +12,9 @@ import {
   type UpdateTemplateDto,
   templateService,
 } from "./template.service";
+import type { UpdateChannelInfoDto } from "./streamer-settings.schema";
+
+export type { UpdateChannelInfoDto };
 
 export interface ChannelInfo {
   title: string;
@@ -19,13 +22,6 @@ export interface ChannelInfo {
   gameName: string;
   tags: string[];
   language: string;
-}
-
-export interface UpdateChannelInfoDto {
-  title?: string;
-  gameId?: string;
-  tags?: string[];
-  language?: string;
 }
 
 export class StreamerSettingsService {

@@ -11,6 +11,7 @@ import {
   BITS_TO_USD_RATE,
 } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
+import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import { TimeoutError } from "../../utils/timeout.utils";
 import {
   SubscriptionLimitExceededError,
@@ -379,10 +380,7 @@ export class RevenueController {
     const BATCH_SIZE = 50;
 
     // N 天含今天共 N 個日曆日，與 PDF/service 口徑一致
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - (days - 1));
-    startDate.setHours(0, 0, 0, 0);
-    const startDateOnly = new Date(startDate.toISOString().split("T")[0]);
+    const startDateOnly = startOfUtcDay(addUtcDays(new Date(), -(days - 1)));
 
     // 先把資料全部讀完才寫 header/BOM。以前先 write 再查 DB，
     // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。
@@ -431,7 +429,7 @@ export class RevenueController {
       const subs = await prisma.subscriptionSnapshot.findMany({
         where: {
           streamerId,
-          snapshotDate: { gte: startDate },
+          snapshotDate: { gte: startDateOnly },
         },
         orderBy: { snapshotDate: "asc" },
         skip: offset,

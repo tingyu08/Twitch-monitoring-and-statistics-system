@@ -60,15 +60,14 @@ import {
 } from "../../utils/job-circuit-breaker";
 
 import {
+  processRevenueSyncJob,
   startSyncSubscriptionsJob,
   __resetSyncSubscriptionsRetryForTesting,
 } from "../sync-subscriptions.job";
 
 startSyncSubscriptionsJob();
-// 第 6 輪審查 LU：processor 在 import 時註冊，beforeEach clearAllMocks 前先捕捉
-const queueProcessor = (revenueSyncQueue.process as jest.Mock).mock.calls[0]?.[0] as (data: {
-  streamerId: string;
-}) => Promise<void>;
+// processor 由 workers.ts 的 startWorkers() 註冊，import job 模組不註冊
+const queueProcessor = processRevenueSyncJob;
 
 describe("sync-subscriptions resilience", () => {
   const scheduleMock = cron.schedule as jest.Mock;

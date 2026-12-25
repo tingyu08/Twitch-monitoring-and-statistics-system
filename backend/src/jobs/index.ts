@@ -77,7 +77,32 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
 /**
  * 啟動所有定時任務
  */
+/**
+ * cron 單實例宣告：多數 job 只靠程序內 isRunning 旗標防重入，
+ * 沒有跨實例 leader lock。後端只能跑單一實例；要水平擴充前
+ * 必須先為 cron 加 leader lock（聊天監聽的分散式鎖不涵蓋 cron）。
+ * 啟動時檢查宣告的實例數與分散式模式，設定矛盾就大聲警告。
+ */
+function warnIfMultiInstanceCron(): void {
+  const declared = Number(process.env.BACKEND_INSTANCE_COUNT || 1);
+  if (Number.isFinite(declared) && declared > 1) {
+    logger.error(
+      "Jobs",
+      `BACKEND_INSTANCE_COUNT=${declared}：cron job 無跨實例 leader lock，` +
+        "多實例會重複執行排程。後端目前僅支援單實例部署。"
+    );
+  }
+  if (process.env.ENABLE_DISTRIBUTED_MODE === "true") {
+    logger.warn(
+      "Jobs",
+      "ENABLE_DISTRIBUTED_MODE=true 只協調聊天監聽，不涵蓋 cron；" +
+        "多實例時只能有一個實例啟動定時任務。"
+    );
+  }
+}
+
 export function startAllJobs(): void {
+  warnIfMultiInstanceCron();
   logger.info("Jobs", "正在啟動定時任務（分階段啟動以降低記憶體壓力）...");
   initializeFollowSyncMaintenance();
 

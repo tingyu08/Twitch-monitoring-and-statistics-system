@@ -1,4 +1,11 @@
-import { isValidIsoDate, parseStatsDate, isSupportedStatsYear } from "../iso-date";
+import {
+  addUtcDays,
+  isValidIsoDate,
+  parseStatsDate,
+  isSupportedStatsYear,
+  startOfUtcDay,
+  toUtcDateKey,
+} from "../iso-date";
 
 describe("iso-date（第 6 輪審查 EX）", () => {
   describe("isValidIsoDate", () => {
@@ -45,6 +52,27 @@ describe("iso-date（第 6 輪審查 EX）", () => {
       expect(isSupportedStatsYear(new Date("2026-06-01T00:00:00.000Z"))).toBe(true);
       expect(isSupportedStatsYear(new Date("-100000-01-01"))).toBe(false);
       expect(isSupportedStatsYear(new Date("9999-12-31T00:00:00.000Z"))).toBe(false);
+    });
+  });
+  describe("UTC date key helpers", () => {
+    it("toUtcDateKey uses the UTC calendar day", () => {
+      expect(toUtcDateKey(new Date("2026-01-01T23:59:59.999Z"))).toBe("2026-01-01");
+      expect(toUtcDateKey(new Date("2026-01-02T00:00:00.000Z"))).toBe("2026-01-02");
+    });
+
+    it("startOfUtcDay truncates to UTC midnight without mutating the input", () => {
+      const input = new Date("2026-01-02T15:04:05.006Z");
+      expect(startOfUtcDay(input).toISOString()).toBe("2026-01-02T00:00:00.000Z");
+      expect(input.toISOString()).toBe("2026-01-02T15:04:05.006Z");
+    });
+
+    it("addUtcDays crosses month boundaries in UTC", () => {
+      expect(addUtcDays(new Date("2026-01-31T12:00:00.000Z"), 1).toISOString()).toBe(
+        "2026-02-01T12:00:00.000Z"
+      );
+      expect(addUtcDays(new Date("2026-03-01T00:00:00.000Z"), -1).toISOString()).toBe(
+        "2026-02-28T00:00:00.000Z"
+      );
     });
   });
 });

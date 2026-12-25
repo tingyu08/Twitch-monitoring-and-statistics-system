@@ -1,29 +1,31 @@
-﻿# E2E Testing with Playwright
+# E2E Testing with Playwright
 
 This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 
 ## Test Files
 
-### 1. `auth.spec.ts` - Authentication Flow Tests
+| File | Coverage | Tests |
+| --- | --- | --- |
+| `auth.spec.ts` | Streamer login page, protected-route redirects | 4 |
+| `viewer-auth.spec.ts` | Viewer login and consent flow | 14 |
+| `dashboard-navigation.spec.ts` | Dashboard loading, profile, logout (mocked auth) | 3 |
+| `dashboard-charts.spec.ts` | Summary, time-series, heatmap, tooltips, errors | 6 |
+| `viewer-stats.spec.ts` | Viewer stats and charts | 4 |
+| `viewer-footprint.spec.ts` | Viewer footprint dashboard | 5 |
+| `privacy.spec.ts` | Viewer privacy settings | 4 |
+| `display-preferences.spec.ts` | Display preferences | 7 |
+| `security-headers.spec.ts` | Security response headers | 1 |
+| `cross-browser.spec.ts` | Cross-browser rendering smoke checks | 15 |
 
-- Login page display and accessibility
-- Protected route redirects
-- Loading states during authentication
+Total: **10 spec files, 63 tests** (counts are `test(` occurrences; update
+this table when adding specs).
 
-### 2. `dashboard-navigation.spec.ts` - Dashboard Navigation Tests
+CI split (`.github/workflows/ci.yml`):
 
-- Dashboard loading with mocked authentication
-- User profile information display
-- Logout functionality
-
-### 3. `dashboard-charts.spec.ts` - Charts and Data Visualization Tests
-
-- Summary statistics rendering
-- Time series chart visualization
-- Heatmap chart rendering
-- Tooltip interactions
-- Error handling
-- Loading states
+- Blocking `e2e` job: `security-headers`, `privacy`, `auth`, `viewer-auth`,
+  `viewer-footprint`, `viewer-stats`, `display-preferences` (chromium).
+- Non-blocking `e2e-extended` job: `dashboard-navigation`,
+  `dashboard-charts`, `cross-browser` (still use `networkidle` waits).
 
 ## Running Tests
 
@@ -84,23 +86,15 @@ All external API calls are mocked using Playwright's route interception:
 
 ### Test Coverage
 
-Current E2E tests cover:
-
-- Authentication flow (4 tests)
-- Dashboard navigation (3 tests)
-- Chart rendering and interactions (7 tests)
-- Error handling
-- Loading states
-- Accessibility checks
-
-Total: **14 E2E tests**
+See the Test Files table above. All specs mock API calls; none need a real
+backend or Twitch OAuth.
 
 ## Configuration
 
 See `playwright.config.ts` in the root directory for configuration details:
 
 - Base URL: `http://localhost:3000`
-- Browser: Chromium (Desktop Chrome)
+- Projects: `chromium`, `firefox`, `webkit` (CI runs chromium; see CI split above)
 - Automatic dev server start
 - Screenshot on failure
 - Trace on first retry

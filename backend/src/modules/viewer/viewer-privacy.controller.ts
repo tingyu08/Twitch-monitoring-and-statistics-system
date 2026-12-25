@@ -201,17 +201,8 @@ const clearMessageData = async (
 };
 
 export class ViewerPrivacyController {
-  private static exportQueueInitialized = false;
-
-  constructor() {
-    if (!ViewerPrivacyController.exportQueueInitialized) {
-      // 把佇列的最後一次嘗試資訊傳下去，只有最後一次才標 failed。
-      dataExportQueue.process(async ({ exportJobId }, { isFinalAttempt }) => {
-        await dataExportService.processExportJob(exportJobId, { isFinalAttempt });
-      });
-      ViewerPrivacyController.exportQueueInitialized = true;
-    }
-  }
+  // data-export worker 由 server.ts 呼叫 startWorkers() 註冊，
+  // import 路由／建立 controller 不啟動 worker。
 
   // ==================== 細粒度隱私設定 ====================
 
@@ -380,7 +371,14 @@ export class ViewerPrivacyController {
       }
 
       if (result.queued) {
-        const queuedId = await dataExportQueue.add({ exportJobId: result.job.id }, 5);
+        // 入列連線錯誤會 throw（與 backlog 滿回 null 區分），
+        // 兩者都要把匯出標 failed，不能留 pending 讓使用者一直等。
+        const queuedId = await dataExportQueue
+          .add({ exportJobId: result.job.id }, 5)
+          .catch((error: unknown): null => {
+            logger.error("ViewerPrivacy", "匯出任務入列失敗", error);
+            return null;
+          });
         if (!queuedId) {
           await prisma.exportJob.update({
             where: { id: result.job.id },

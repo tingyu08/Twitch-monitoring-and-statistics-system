@@ -36,7 +36,13 @@ describe("revenue-sync-queue", () => {
       const { revenueSyncQueue } = await import("../revenue-sync-queue");
       const processor = jest.fn();
       revenueSyncQueue.process(processor);
-      expect(mockRevProcess).toHaveBeenCalledWith(processor);
+      // 泛型 adapter 包一層傳 isFinalAttempt，不再原樣傳 processor
+      const wrapped = mockRevProcess.mock.calls[0][0] as (
+        data: unknown,
+        ctx: { retries: number; maxRetries: number }
+      ) => Promise<void>;
+      await wrapped({ streamerId: "s1" }, { retries: 0, maxRetries: 7 });
+      expect(processor).toHaveBeenCalledWith({ streamerId: "s1" }, { isFinalAttempt: false });
 
       await expect(revenueSyncQueue.add({ streamerId: "s1" }, 3)).resolves.toBe("rev-job-id");
       await expect(revenueSyncQueue.getStatus()).resolves.toEqual({
@@ -67,7 +73,12 @@ describe("revenue-sync-queue", () => {
       const adapter = new mod.__revenueSyncQueueTestables.MemoryRevenueSyncQueueAdapter();
       const processor = jest.fn();
       adapter.process(processor);
-      expect(mockRevProcess).toHaveBeenCalledWith(processor);
+      const wrapped = mockRevProcess.mock.calls[0][0] as (
+        data: unknown,
+        ctx: { retries: number; maxRetries: number }
+      ) => Promise<void>;
+      await wrapped({ streamerId: "s1" }, { retries: 7, maxRetries: 7 });
+      expect(processor).toHaveBeenCalledWith({ streamerId: "s1" }, { isFinalAttempt: true });
       await expect(adapter.add({ streamerId: "s-default" })).resolves.toBe("rev-job-id");
       await expect(adapter.add({ streamerId: "s-direct" }, 2)).resolves.toBe("rev-job-id");
     });
@@ -201,7 +212,7 @@ describe("revenue-sync-queue", () => {
         ((job: { data: { streamerId: string } }) => Promise<void>) | undefined;
 
       await workerProcessor?.({ data: { streamerId: "s-pass" } });
-      expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass" });
+      expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass" }, { isFinalAttempt: true });
     });
 
     // 第 6 輪審查 LQ：不可重試錯誤轉 UnrecoverableError，一般錯誤原樣丟

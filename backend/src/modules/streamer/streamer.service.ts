@@ -3,6 +3,7 @@ import { prisma } from "../../db/prisma";
 import { twurpleVideoService } from "../../services/twitch-video.service";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
+import { startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 
 export interface StreamerSummary {
   totalStreamHours: number;
@@ -63,7 +64,7 @@ interface TimeSeriesAggregateRow {
 // 整段 time-series 會全是 0。先正規化成 YYYY-MM-DD 字串。
 function toDateKey(value: string | Date): string {
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
+    return toUtcDateKey(value);
   }
   return value.slice(0, 10);
 }
@@ -104,9 +105,7 @@ const WEEK_MS = 7 * DAY_MS;
  * 一部分、最後一天（今天）不在 key 裡，圖表永遠漏掉今天。
  */
 function startOfUTCDay(date: Date): Date {
-  const d = new Date(date.getTime());
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
+  return startOfUtcDay(date);
 }
 
 /** 該日期所在週的週一（UTC 午夜起算，不改傳入的物件）。 */
@@ -270,12 +269,12 @@ async function buildHeatmapFromSessionsFallback(
     let cursor = new Date(session.startedAt);
 
     while (remainingSeconds > 0) {
-      const dayOfWeek = cursor.getDay();
-      const hour = cursor.getHours();
+      const dayOfWeek = cursor.getUTCDay();
+      const hour = cursor.getUTCHours();
 
       const hourEnd = new Date(cursor);
-      hourEnd.setMinutes(0, 0, 0);
-      hourEnd.setHours(hour + 1);
+      hourEnd.setUTCMinutes(0, 0, 0);
+      hourEnd.setUTCHours(hour + 1);
 
       const maxSegmentSeconds = Math.max(
         1,
