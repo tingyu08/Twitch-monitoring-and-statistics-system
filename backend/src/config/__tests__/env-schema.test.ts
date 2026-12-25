@@ -97,6 +97,8 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     JOB_CIRCUIT_BREAKER_PAUSE_MS: 300000,
     DB_POOL_MAX: 10,
     DB_POOL_TIMEOUT_MS: 4000,
+    DB_LOCK_TIMEOUT_MS: 20000,
+    DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: 60000,
     CHANNEL_UPDATE_MIN_INTERVAL_MS: 15000,
     STREAM_ONLINE_DEBOUNCE_MS: 10 * 60 * 1000,
     STREAM_OFFLINE_DEBOUNCE_MS: 3 * 60 * 1000,
@@ -338,6 +340,20 @@ describe("env-schema WM 第二批", () => {
     // DB_POOL 正整數：1.5 退預設不 floor
     expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "1.5" })).toBe(10);
     expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "20" })).toBe(20);
+    // YU：DB timeout 0 合法（不送參數）；太小（秒當毫秒）/超上限退預設
+    expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "0" })).toBe(0);
+    expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "30" })).toBe(20000);
+    expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "5000" })).toBe(5000);
+    expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "2147483648" })).toBe(20000);
+    expect(
+      readEnv("DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", { DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: "0" })
+    ).toBe(0);
+    expect(
+      readEnv("DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", { DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: "15000" })
+    ).toBe(60000);
+    expect(
+      readEnv("DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", { DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: "abc" })
+    ).toBe(60000);
     // retention 有限數字直通（0/負數語意由呼叫端 ||14 與 clamp 處理）
     expect(readEnv("HEARTBEAT_DEDUP_RETENTION_DAYS", { HEARTBEAT_DEDUP_RETENTION_DAYS: "0" })).toBe(
       0

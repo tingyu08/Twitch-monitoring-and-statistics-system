@@ -460,6 +460,25 @@ const FIELDS = {
     "必須是正整數",
     4000
   ),
+  // ── YU：DB 語句層 timeout（YL 殘餘：guard 內寫入等鎖永不返回）。
+  // 0 = app 不送 startup 參數、沿用 role/DB 預設（不是保證停用）；
+  // 下限擋把秒當毫秒填（lock 30）與 idle 小於交易 timeout 上限 15s
+  // 誤殺合法交易；上限 TIMER_MAX_MS 是 PG 接受的 int4 毫秒上限，
+  // 超過會讓每條新連線被拒。非法退預設（寬鬆，不擋部署）。─────────
+  DB_LOCK_TIMEOUT_MS: lenient(
+    numericField(20000)
+      .pipe(z.number().int("必須是整數").min(0).max(TIMER_MAX_MS))
+      .refine((value) => value === 0 || value >= 1000, "必須是 0 或 >= 1000"),
+    "必須是 0 或 1000..2147483647 的整數",
+    20000
+  ),
+  DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: lenient(
+    numericField(60000)
+      .pipe(z.number().int("必須是整數").min(0).max(TIMER_MAX_MS))
+      .refine((value) => value === 0 || value >= 20000, "必須是 0 或 >= 20000"),
+    "必須是 0 或 20000..2147483647 的整數",
+    60000
+  ),
 
   // ── WM：其他 ────────────────────────────────────────────────────────
   CHANNEL_UPDATE_MIN_INTERVAL_MS: strict(numericField(15000, { min: 0 }), NON_NEGATIVE_HINT),

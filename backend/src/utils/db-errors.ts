@@ -127,6 +127,11 @@ export function isPoolAcquireTimeout(error: unknown): boolean {
 export function isInfrastructureError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === "string" && INFRASTRUCTURE_ERROR_CODES.has(code)) return true;
+  // YU：lock_timeout（55P03）整表被鎖時逐筆二分只會每筆再等一次
+  // lock_timeout（200 筆約 399 次），必須提早中止。raw query 外層
+  // code 是 P2010、SQLSTATE 藏在 meta/cause，故走 sqlStateCode；
+  // 只認 55P03 不放寬其他 SQLSTATE（毒丸仍要拆到單筆）。
+  if (code === "55P03" || sqlStateCode(error) === "55P03") return true;
   return isPoolAcquireTimeout(error);
 }
 
@@ -136,13 +141,19 @@ export function errorCodeOf(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** 可重試的暫時性錯誤代碼（連線類 + transaction 衝突/逾時）。 */
+/**
+ * 可重試的暫時性錯誤代碼（連線類 + transaction 衝突/逾時）。
+ * YU：刻意不含 57014（query_canceled）：statement timeout 多為確定性、
+ * pg_cancel_backend 也是此碼，加進來會把剛砍掉的語句再跑數次；
+ * 日後啟用 statement_timeout 時連同此分類一起重評（見 pool-config）。
+ */
 const TRANSIENT_ERROR_CODES = new Set([
   ...INFRASTRUCTURE_ERROR_CODES,
   "P2028", // transaction 逾時/已關閉
   "P2034", // 寫入衝突/死鎖（Prisma 映射）
   "40001", // serialization_failure
   "40P01", // deadlock_detected
+  "55P03", // lock_not_available（YU lock_timeout；該句確定未寫入，重試安全同死鎖）
   "57P03", // cannot_connect_now（DB 啟動/關機中）
   "57P01", // admin_shutdown
   "53300", // too_many_connections

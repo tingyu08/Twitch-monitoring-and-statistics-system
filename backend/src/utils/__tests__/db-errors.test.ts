@@ -91,6 +91,26 @@ describe("isTransientDbError", () => {
   it("does not match plain errors", () => {
     expect(isTransientDbError(new Error("tx boom"))).toBe(false);
   });
+
+  // YU：lock_timeout 55P03 該句確定未寫入，transient（不消耗丟棄
+  // 上限、冪等寫入可重試）且 infrastructure（bisect 提早中止）；
+  // raw query 外層 P2010、SQLSTATE 在 meta/cause 兩種形狀都要認。
+  // 57014 刻意不認（見 db-errors 註解）。
+  it("matches lock_timeout 55P03 as transient and infrastructure (YU)", () => {
+    const shapes = [
+      prismaError("P2010", { code: "55P03" }),
+      prismaError("P2010", { driverAdapterError: { cause: { code: "55P03" } } }),
+      Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }),
+    ];
+    for (const error of shapes) {
+      expect(isTransientDbError(error)).toBe(true);
+      expect(isInfrastructureError(error)).toBe(true);
+      expect(isDataError(error)).toBe(false);
+    }
+    const canceled = prismaError("P2010", { code: "57014" });
+    expect(isTransientDbError(canceled)).toBe(false);
+    expect(isInfrastructureError(canceled)).toBe(false);
+  });
 });
 
 describe("errorCodeOf", () => {
