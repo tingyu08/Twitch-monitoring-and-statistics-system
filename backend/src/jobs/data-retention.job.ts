@@ -18,6 +18,11 @@ import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
 import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
 import { readEnv } from "../config/env-schema";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "data-retention";
+/** execute 的步驟總數（job-status 以步驟為單位） */
+const DATA_RETENTION_STEP_COUNT = 6;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -57,7 +62,9 @@ export class DataRetentionJob {
    * - 截止點往下取整點：原本截止落在小時中間，該小時會被拆成兩次合併、
    *   第二次把「已合併的平均」和原始列再平均，權重失真。
    */
-  private async batchDownsampleStreamMetrics(before: Date): Promise<number> {
+  private async batchDownsampleStreamMetrics(
+    before: Date
+  ): Promise<{ merged: number; hasRemaining: boolean }> {
     const end = floorToHour(before);
     let from = await this.readDownsampleWatermark();
     if (!from) {
@@ -68,7 +75,7 @@ export class DataRetentionJob {
       if (!oldest) {
         // 表是空的：直接記下水印，之後不必再查最舊一筆
         await this.writeDownsampleWatermark(end);
-        return 0;
+        return { merged: 0, hasRemaining: false };
       }
       from = floorToHour(oldest.timestamp);
     }
@@ -115,14 +122,15 @@ export class DataRetentionJob {
           "DataRetention",
           "stream_metrics 降採樣視窗仍有未合併區段（可能他實例處理中），水印不推進"
         );
-        break;
+        // WV（ERR-2）：沒做完正常返回也要讓 job-status 看見 incomplete。
+        return { merged: totalMerged, hasRemaining: true };
       }
 
       await this.writeDownsampleWatermark(to);
       from = to;
     }
 
-    return totalMerged;
+    return { merged: totalMerged, hasRemaining: false };
   }
 
   private async readDownsampleWatermark(): Promise<Date | null> {
@@ -227,11 +235,17 @@ export class DataRetentionJob {
     // 第 6 輪審查 CU：4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
     // 不再跳過 90 天訊息清除與降採樣；最後依失敗步驟總結，有失敗記 error。
     const failedSteps: string[] = [];
+    // WV（ERR-2）：帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
+    // 筆數單位）；降採樣有剩餘算 incomplete。
+    let accountDeletionFailed = false;
+    let downsampleIncomplete = false;
+    let lastError: unknown;
     const runStep = async (name: string, step: () => Promise<void>): Promise<void> => {
       try {
         await step();
       } catch (error) {
         failedSteps.push(name);
+        lastError = error;
         logger.error("DataRetention", `步驟「${name}」失敗:`, error);
       }
     };
@@ -241,6 +255,12 @@ export class DataRetentionJob {
       await runStep("帳號刪除", async () => {
         logger.info("DataRetention", "檢查到期的刪除請求...");
         const deletionResult = await accountDeletionService.executeExpiredDeletions();
+        if (deletionResult.failed > 0) {
+          accountDeletionFailed = true;
+          lastError ??= Object.assign(new Error("account deletion partially failed"), {
+            code: "ACCOUNT_DELETION_FAILED",
+          });
+        }
         logger.info(
           "DataRetention",
           `處理了 ${deletionResult.processed} 個刪除請求 (成功: ${deletionResult.success}, 失敗: ${deletionResult.failed})`
@@ -283,7 +303,14 @@ export class DataRetentionJob {
       // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
       await runStep("stream_metrics 降採樣", async () => {
         const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);
-        const mergedMetricHours = await this.batchDownsampleStreamMetrics(metricCutoff);
+        const { merged: mergedMetricHours, hasRemaining } =
+          await this.batchDownsampleStreamMetrics(metricCutoff);
+        if (hasRemaining) {
+          downsampleIncomplete = true;
+          lastError ??= Object.assign(new Error("downsample incomplete"), {
+            code: "DOWNSAMPLE_INCOMPLETE",
+          });
+        }
         logger.info(
           "DataRetention",
           `stream_metrics 降採樣：合併了 ${mergedMetricHours} 個小時區段（${STREAM_METRIC_RAW_RETENTION_DAYS} 天前）`
@@ -298,6 +325,13 @@ export class DataRetentionJob {
       } else {
         logger.info("DataRetention", "Job 執行完成");
       }
+      const failedCount = failedSteps.length + (accountDeletionFailed ? 1 : 0);
+      recordJobRun(JOB_STATUS_NAME, {
+        succeeded: Math.max(0, DATA_RETENTION_STEP_COUNT - failedCount),
+        failed: failedCount,
+        incomplete: downsampleIncomplete,
+        error: lastError,
+      });
     } finally {
       this.isRunning = false;
     }

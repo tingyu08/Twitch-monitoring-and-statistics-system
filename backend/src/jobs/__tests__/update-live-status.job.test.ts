@@ -136,6 +136,10 @@ import {
   shouldSkipForCircuitBreaker,
 } from "../../utils/job-circuit-breaker";
 import { memoryMonitor } from "../../utils/memory-monitor";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
+
 import { webSocketGateway } from "../../services/websocket.gateway";
 import {
   recordEventSubStreamOffline,
@@ -147,6 +151,7 @@ import {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  resetJobStatusForTests();
 
   // Restore pass-through implementations wiped by resetAllMocks
   (retryDatabaseOperation as jest.Mock).mockImplementation((fn: () => unknown) => fn());
@@ -212,6 +217,8 @@ describe("updateLiveStatusFn", () => {
         expect.stringContaining("找不到受監控的頻道")
       );
       expect(prisma.channel.findMany).not.toHaveBeenCalled();
+      // WV：scanned=0 記 0/0 success
+      expect(jobEntry("update-live-status")?.lastOutcome).toBe("success");
     });
 
     it("resets isRunning to false after early exit so next run can proceed", async () => {
@@ -251,6 +258,9 @@ describe("updateLiveStatusFn", () => {
         "Jobs",
         expect.stringContaining("尚未就緒且預熱失敗")
       );
+      // WV：DB 未就緒整輪沒跑記 failure
+      expect(jobEntry("update-live-status")?.lastOutcome).toBe("failure");
+      expect(jobEntry("update-live-status")?.lastError?.code).toBe("DB_NOT_READY");
     });
 
     it("heals itself when warmup succeeds and continues to the first query", async () => {
@@ -505,6 +515,22 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
       expect.anything()
     );
   });
+
+  it("整批查詢失敗記 failure，processed=0 輪次不掩蓋（WV ERR-2）", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
+    mockGetStreamsByUserIdsStrict.mockRejectedValueOnce(new Error("helix down"));
+
+    await updateLiveStatusFn();
+
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("failure");
+    expect(jobEntry("update-live-status")?.lastFailed).toBe(1);
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBe(0);
+
+    // 下一輪 processed=0（頻道已消失）不記錄，failure 保留
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([]);
+    await updateLiveStatusFn();
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("failure");
+  });
 });
 
 describe("updateLiveStatusFn stream status push only after DB write (review-r6-CZ)", () => {
@@ -593,6 +619,10 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     await runOnce([channelRow("mem1", true)], []);
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
     expect(emittedFor("stream.offline", "mem1")).toHaveLength(0);
+    // WV：記憶體 break 跳過者算 skipped、不可算成功，整輪 partial
+    expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
+    expect(jobEntry("update-live-status")?.lastSkipped).toBe(1);
+    expect(jobEntry("update-live-status")?.lastSucceeded).toBe(0);
   });
 
   it("still pushes when the unchanged-channel check-time updateMany fails", async () => {

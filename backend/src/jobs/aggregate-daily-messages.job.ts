@@ -57,6 +57,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 
 const LAST_CLOSED_DAY_KEY = "message_agg_last_closed_day";
 const LEGACY_LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
@@ -439,6 +440,9 @@ export async function aggregateDailyMessages(): Promise<void> {
     return;
   }
 
+  // WV（ERR-2）：計數提到 try 外，外層 catch 也能如實記錄。
+  let processedDays = 0;
+  let incomplete = false;
   try {
     const now = new Date();
     const lastClosedDayStart = getLastClosedDayStart(now);
@@ -453,7 +457,6 @@ export async function aggregateDailyMessages(): Promise<void> {
       startDay = firstIntactDayStart;
     }
 
-    let processedDays = 0;
     let upsertCount = 0;
     let dayCursor = startDay;
 
@@ -479,6 +482,7 @@ export async function aggregateDailyMessages(): Promise<void> {
       );
 
       if (!lockAcquired) {
+        incomplete = true;
         logger.warn(
           "Cron",
           `訊息聚合：${dayStart.toISOString().slice(0, 10)} 已有其他實例在處理，跳過本輪剩下的日子`
@@ -497,6 +501,11 @@ export async function aggregateDailyMessages(): Promise<void> {
       dayCursor = addUtcDays(dayCursor, 1);
     }
 
+    // WV（ERR-2）：還有已關閉日沒處理（鎖被占/達 MAX_DAYS_PER_RUN
+    // 上限）算 incomplete，不可記完整成功。
+    if (dayCursor.getTime() <= lastClosedDayStart.getTime()) {
+      incomplete = true;
+    }
     const duration = Date.now() - startTime;
     if (processedDays === 0) {
       logger.info("Cron", `沒有需要聚合的已關閉日期 (耗時 ${duration}ms)`);
@@ -506,9 +515,20 @@ export async function aggregateDailyMessages(): Promise<void> {
         `訊息聚合完成: ${processedDays} 天、${upsertCount} 筆記錄已變更 (耗時 ${duration}ms)`
       );
     }
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: processedDays,
+      failed: 0,
+      incomplete,
+    });
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Cron", "訊息聚合失敗:", error);
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: processedDays,
+      failed: 1,
+      incomplete,
+      error,
+    });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
     throw error;
   } finally {

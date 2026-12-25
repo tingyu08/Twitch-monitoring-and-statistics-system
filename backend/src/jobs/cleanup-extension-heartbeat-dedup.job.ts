@@ -8,6 +8,9 @@ import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "cleanup-extension-heartbeat-dedup";
 
 const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
 // 第 6 輪審查 VZ：保留天數要有下限。設 0/負數會刪光 dedup 列，24h 內
@@ -32,8 +35,8 @@ export class CleanupExtensionHeartbeatDedupJob {
     this.isRunning = true;
     const cutoff = new Date(Date.now() - HEARTBEAT_DEDUP_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 
+    let deletedTotal = 0;
     try {
-      let deletedTotal = 0;
       while (true) {
         const deletedCount = await runWithWriteGuard(
           WriteGuardKeys.CLEANUP_HEARTBEAT_DEDUP,
@@ -68,8 +71,10 @@ export class CleanupExtensionHeartbeatDedupJob {
           `Heartbeat dedup cleanup 完成，刪除 ${deletedTotal} 筆（保留 ${HEARTBEAT_DEDUP_RETENTION_DAYS} 天）`
         );
       }
+      recordJobRun(JOB_STATUS_NAME, { succeeded: deletedTotal, failed: 0 });
     } catch (error) {
       logger.error("Jobs", "Heartbeat dedup cleanup 失敗", error);
+      recordJobRun(JOB_STATUS_NAME, { succeeded: deletedTotal, failed: 1, error });
     } finally {
       this.isRunning = false;
     }

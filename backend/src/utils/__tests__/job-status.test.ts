@@ -13,9 +13,22 @@ describe("job-status", () => {
   it("reports expected jobs as unknown before first run", () => {
     const snapshot = getJobStatusSnapshot();
     const names = snapshot.map((j) => j.jobName);
-    expect(names).toContain("sync-videos");
-    expect(names).toContain("channel-stats-sync");
-    expect(names).toContain("sync-user-follows");
+    // WV：13 個主要 job 全接上，expected 清單精確鎖定
+    expect(names).toEqual([
+      "aggregate-daily-messages",
+      "auto-join-live-channels",
+      "channel-stats-sync",
+      "cleanup-extension-heartbeat-dedup",
+      "data-retention",
+      "stream-status",
+      "sync-subscriptions",
+      "sync-user-follows",
+      "sync-videos",
+      "update-lifetime-stats",
+      "update-live-status",
+      "validate-tokens",
+      "watch-time-reconciliation",
+    ]);
     for (const entry of snapshot) {
       expect(entry.lastOutcome).toBe("unknown");
       expect(entry.lastRunAt).toBeNull();

@@ -23,6 +23,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 
 // 每 5 分鐘執行（第 0 秒觸發）
 const STREAM_STATUS_CRON = process.env.STREAM_STATUS_CRON || "20 */5 * * * *";
@@ -87,6 +88,13 @@ export interface StreamStatusResult {
   degraded: boolean;
 }
 
+/** WV（ERR-2）：job-status 計數，不進 StreamStatusResult（回傳形狀不變）。 */
+interface StreamStatusRunStats {
+  channelFailures: number;
+  timeoutSkipped: number;
+  lastError: unknown;
+}
+
 export class StreamStatusJob {
   private isRunning = false;
   private timeoutHandle: NodeJS.Timeout | null = null;
@@ -143,6 +151,13 @@ export class StreamStatusJob {
       // 跳過本輪不可靜默回全 0 + degraded:false（看起來像「全部離線」），
       // 標記 degraded 並留 warn log。
       logger.warn("JOB", "記憶體超限，跳過本輪開播狀態檢查（degraded）");
+      // WV（ERR-2）：整輪沒跑記 failure；記 partial 會蓋掉上一輪
+      // failure 讓整體健康變回 healthy，不記則停在舊 success。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: 0,
+        failed: 1,
+        error: Object.assign(new Error("memory limit"), { code: "MEMORY_LIMIT" }),
+      });
       return {
         checked: 0,
         online: 0,
@@ -188,8 +203,13 @@ export class StreamStatusJob {
       timeoutTriggered = true;
     }, JOB_TIMEOUT_MS);
 
+    const runStats: StreamStatusRunStats = {
+      channelFailures: 0,
+      timeoutSkipped: 0,
+      lastError: undefined,
+    };
     try {
-      await this.doExecute(result, () => timeoutTriggered);
+      await this.doExecute(result, () => timeoutTriggered, runStats);
 
       const duration = Date.now() - startTime;
       const skippedNote = result.skipped > 0 ? `、${result.skipped} 個跳過` : "";
@@ -214,10 +234,25 @@ export class StreamStatusJob {
         );
       }
 
+      // WV（ERR-2）：查詢失敗跳過的頻道算 failed（全部 stale 查詢
+      // 失敗且無 fresh 成功時整輪 failure，不可假成功）；逐頻道
+      // 處理 catch 另計；逾時未處理者 incomplete。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.online + result.offline,
+        failed: result.skipped + runStats.channelFailures,
+        incomplete: runStats.timeoutSkipped > 0,
+        error: runStats.lastError,
+      });
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
       return result;
     } catch (error) {
       logger.error("JOB", "開播狀態任務執行失敗", error);
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: result.online + result.offline,
+        failed: result.skipped + runStats.channelFailures + 1,
+        incomplete: runStats.timeoutSkipped > 0,
+        error,
+      });
       recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
       throw error;
     } finally {
@@ -236,7 +271,8 @@ export class StreamStatusJob {
    */
   private async doExecute(
     result: StreamStatusResult,
-    isTimedOut: () => boolean = () => false
+    isTimedOut: () => boolean = () => false,
+    runStats: StreamStatusRunStats = { channelFailures: 0, timeoutSkipped: 0, lastError: undefined }
   ): Promise<void> {
     // 不先做資料庫連線檢查：每個 Prisma 查詢都有自己的錯誤處理和重試，
     // DB 真的無法連線時後續查詢會失敗並被捕獲，先檢查只是多一次等待。
@@ -284,8 +320,14 @@ export class StreamStatusJob {
       staleTwitchChannelIds.push(channel.twitchChannelId);
     }
 
-    const { streams: liveStreams, failedChannelIds } =
-      await this.fetchStreamStatuses(staleTwitchChannelIds);
+    const {
+      streams: liveStreams,
+      failedChannelIds,
+      lastError: fetchError,
+    } = await this.fetchStreamStatuses(staleTwitchChannelIds);
+    if (fetchError !== undefined) {
+      runStats.lastError = fetchError;
+    }
     for (const stream of liveStreams) {
       liveStreamMap.set(stream.userId, stream);
     }
@@ -334,7 +376,10 @@ export class StreamStatusJob {
       }
 
       // 檢查是否已超時
-      if (isTimedOut()) return;
+      if (isTimedOut()) {
+        runStats.timeoutSkipped++;
+        return;
+      }
 
       const stream = liveStreamMap.get(channel.twitchChannelId);
       const isLive = !!stream;
@@ -435,6 +480,8 @@ export class StreamStatusJob {
           result.offline++;
         }
       } catch (err) {
+        runStats.channelFailures++;
+        runStats.lastError = err;
         logger.error("JOB", `處理頻道狀態失敗：${channel.channelName}`, err);
       }
     });
@@ -523,9 +570,10 @@ export class StreamStatusJob {
       startedAt: Date;
     }>;
     failedChannelIds: string[];
+    lastError: unknown;
   }> {
     if (twitchChannelIds.length === 0) {
-      return { streams: [], failedChannelIds: [] };
+      return { streams: [], failedChannelIds: [], lastError: undefined };
     }
 
     const allStreams: Array<{
@@ -538,6 +586,7 @@ export class StreamStatusJob {
       startedAt: Date;
     }> = [];
     const failedChannelIds: string[] = [];
+    let lastError: unknown;
 
     // 分批查詢 (每批最多 100 個)
     for (let i = 0; i < twitchChannelIds.length; i += MAX_CHANNELS_PER_BATCH) {
@@ -553,6 +602,7 @@ export class StreamStatusJob {
           const streams = await unifiedTwitchService.getStreamsByUserIdsStrict(batch);
           allStreams.push(...streams);
         } catch (retryError) {
+          lastError = retryError;
           logger.error("JOB", `批次查詢重試失敗，跳過 ${batch.length} 個頻道`, retryError);
           failedChannelIds.push(...batch);
         }
@@ -564,7 +614,7 @@ export class StreamStatusJob {
       }
     }
 
-    return { streams: allStreams, failedChannelIds };
+    return { streams: allStreams, failedChannelIds, lastError };
   }
 
   private hasFreshChannelStatus(channel: MonitoredChannel, now: Date): boolean {

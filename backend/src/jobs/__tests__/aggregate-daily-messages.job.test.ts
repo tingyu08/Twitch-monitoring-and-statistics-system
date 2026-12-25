@@ -1,6 +1,9 @@
 import { aggregateDailyMessages, rebuildDailyMessageAggs } from "../aggregate-daily-messages.job";
 import { prisma } from "../../db/prisma";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 jest.mock("node-cron", () => ({
   __esModule: true,
@@ -95,6 +98,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     mockTx = createMockTx();
@@ -271,6 +275,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
     expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+    // WV：拿不到鎖 incomplete，整輪 partial 不可假成功
+    expect(jobEntry("aggregate-daily-messages")?.lastOutcome).toBe("partial");
+    expect(jobEntry("aggregate-daily-messages")?.lastSucceeded).toBe(0);
   });
 
   // VY（PERF-2）：diff 一致就整日跳過，不 DELETE/INSERT、不鎖 viewer，

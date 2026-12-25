@@ -53,6 +53,10 @@ import { logger } from "../../utils/logger";
 import { revenueSyncQueue } from "../../utils/revenue-sync-queue";
 import { revenueService } from "../../modules/streamer/revenue.service";
 import { cacheManager } from "../../utils/cache-manager";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
+
 import {
   shouldSkipForCircuitBreaker,
   recordJobFailure,
@@ -75,6 +79,7 @@ describe("sync-subscriptions resilience", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     __resetSyncSubscriptionsRetryForTesting();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
@@ -99,6 +104,9 @@ describe("sync-subscriptions resilience", () => {
 
     const warnCalls = (logger.warn as jest.Mock).mock.calls.map((c) => String(c[1]));
     expect(warnCalls.some((m) => m.includes("佇列已滿"))).toBe(true);
+    // WV：佇列滿被拒算 skipped，整輪 partial
+    expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("partial");
+    expect(jobEntry("sync-subscriptions")?.lastSkipped).toBe(1);
     expect(warnCalls.join("\n")).not.toContain("SecretDisplayName");
   });
 
@@ -130,6 +138,20 @@ describe("sync-subscriptions resilience", () => {
 
     expect(recordJobFailure).toHaveBeenCalled();
     expect(recordJobSuccess).not.toHaveBeenCalled();
+    // WV：全部入列拋錯整輪 failure
+    expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("failure");
+    expect(jobEntry("sync-subscriptions")?.lastFailed).toBe(1);
+  });
+
+  it("getStatus 失敗但入列全成功仍記 success（WV：getStatus 只供 log）", async () => {
+    (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{ id: "s1", displayName: "Name" }]);
+    (revenueSyncQueue.add as jest.Mock).mockResolvedValueOnce("job-1");
+    (revenueSyncQueue.getStatus as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+
+    await handler();
+
+    expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("success");
+    expect(jobEntry("sync-subscriptions")?.lastSucceeded).toBe(1);
   });
 
   // 第 6 輪審查 IC（HY regression）：熔斷跳過也要排補跑

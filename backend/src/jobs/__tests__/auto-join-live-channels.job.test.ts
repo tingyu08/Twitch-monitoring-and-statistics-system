@@ -31,6 +31,9 @@ import { prisma } from "../../db/prisma";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { twurpleChatService } from "../../services/twitch-chat.service";
 import { logger } from "../../utils/logger";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 function listenerInfo(channelName: string) {
   return { channelName, isLive: true, lastActivity: new Date(), priority: 10, viewerCount: 0 };
@@ -39,6 +42,7 @@ function listenerInfo(channelName: string) {
 describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    resetJobStatusForTests();
     (chatListenerManager.requestListen as jest.Mock).mockResolvedValue(true);
     (chatListenerManager.stopListening as jest.Mock).mockResolvedValue(undefined);
     (twurpleChatService.getStatus as jest.Mock).mockReturnValue({ channels: ["livea"] });
@@ -70,6 +74,20 @@ describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
     await new AutoJoinLiveChannelsJob().execute();
 
     expect(chatListenerManager.stopListening).toHaveBeenCalledWith("orphan");
+    expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("success");
+  });
+
+  it("空清單且停止孤兒失敗不可記 success（WV ERR-2）", async () => {
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    (chatListenerManager.getChannels as jest.Mock).mockReturnValue([listenerInfo("orphan")]);
+    (chatListenerManager.stopListening as jest.Mock).mockRejectedValueOnce(
+      new Error("leave failed")
+    );
+
+    await new AutoJoinLiveChannelsJob().execute();
+
+    expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("failure");
+    expect(jobEntry("auto-join-live-channels")?.lastFailed).toBe(1);
   });
 
   it("keeps going when stopping one orphan fails", async () => {
@@ -98,6 +116,7 @@ describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
 describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    resetJobStatusForTests();
     jest.useFakeTimers();
     (chatListenerManager.stopListening as jest.Mock).mockResolvedValue(undefined);
     (chatListenerManager.getChannels as jest.Mock).mockReturnValue([]);
@@ -120,6 +139,9 @@ describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
     await new AutoJoinLiveChannelsJob().execute();
 
     expect(chatListenerManager.requestListen).toHaveBeenCalledTimes(2);
+    // WV：requestListen 回 false 算 skipped，整輪 partial
+    expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("partial");
+    expect(jobEntry("auto-join-live-channels")?.lastSkipped).toBe(2);
     expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 600);
     setTimeoutSpy.mockRestore();
   });

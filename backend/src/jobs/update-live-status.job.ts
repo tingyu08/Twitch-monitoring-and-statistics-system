@@ -23,6 +23,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
@@ -129,6 +130,11 @@ type LiveStatusRunState = {
   onlineChanges: number;
   offlineChanges: number;
   skippedBatchCount: number;
+  /** WV（ERR-2）：整批查詢/處理失敗跳過的頻道數（skippedBatchCount 是批數） */
+  skippedChannelCount: number;
+  /** WV（ERR-2）：記憶體超限 break 未寫入的頻道數，不可算成功 */
+  memorySkippedCount: number;
+  lastError: unknown;
 };
 
 /**
@@ -417,9 +423,17 @@ async function updateChannelsWithChanges(
   checkUpdateCandidates: Array<{ id: string; twitchChannelId: string }>,
   changedTwitchIds: Set<string>,
   now: Date
-): Promise<{ successCount: number; failCount: number; succeededTwitchIds: Set<string> }> {
+): Promise<{
+  successCount: number;
+  failCount: number;
+  memorySkippedCount: number;
+  lastError: unknown;
+  succeededTwitchIds: Set<string>;
+}> {
   let successCount = 0;
   let failCount = 0;
+  let memorySkippedCount = 0;
+  let lastError: unknown;
   // 回傳實際寫入成功的 twitchId，呼叫端只對這些頻道推播開/關台。
   // 批次失敗或記憶體超限跳過的頻道 DB 仍是舊狀態，下一輪會再偵測到同一個變化；
   // 若此輪照樣推播，DB 持續寫不進去時就會每分鐘重複 toast。
@@ -431,7 +445,8 @@ async function updateChannelsWithChanges(
   for (let i = 0; i < combinedUpdates.length; i += TX_BATCH_SIZE) {
     // 記憶體保護：如果記憶體過高，中止剩餘更新
     if (memoryMonitor.isOverLimit()) {
-      logger.warn("Jobs", `記憶體超限，跳過剩餘 ${combinedUpdates.length - i} 個頻道的 DB 更新`);
+      memorySkippedCount = combinedUpdates.length - i;
+      logger.warn("Jobs", `記憶體超限，跳過剩餘 ${memorySkippedCount} 個頻道的 DB 更新`);
       break;
     }
 
@@ -470,6 +485,7 @@ async function updateChannelsWithChanges(
       }
     } catch (error) {
       failCount += batch.length;
+      lastError = error;
       logger.error(
         "Jobs",
         `批次更新失敗 (${batchIndex}/${totalBatches}):`,
@@ -521,7 +537,7 @@ async function updateChannelsWithChanges(
     }
   }
 
-  return { successCount, failCount, succeededTwitchIds };
+  return { successCount, failCount, memorySkippedCount, lastError, succeededTwitchIds };
 }
 
 export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.sql>[]) {
@@ -889,6 +905,10 @@ async function processLiveStatusBatch(
       );
       state.updateSuccessCount += result.successCount;
       state.updateFailCount += result.failCount;
+      state.memorySkippedCount += result.memorySkippedCount;
+      if (result.lastError !== undefined) {
+        state.lastError = result.lastError;
+      }
       state.totalChangedUpdates += changedUpdates.length;
       succeededTwitchIds = result.succeededTwitchIds;
     }
@@ -905,6 +925,8 @@ async function processLiveStatusBatch(
     // 查詢失敗：整批跳過，不寫狀態、不推播、不更新 lastLiveCheckAt，
     // 下次執行再查。絕對不能把查不到的頻道當成離線。
     state.skippedBatchCount++;
+    state.skippedChannelCount += batch.length;
+    state.lastError = err;
     logger.error("Jobs", `批次取得直播狀態失敗（cursor=${cursorId ?? "start"}），整批跳過`, err);
   }
 }
@@ -951,6 +973,9 @@ export async function updateLiveStatusFn() {
     return;
   }
 
+  // WV（ERR-2）：state/processedCount 提到 try 外，外層 catch 也能記錄。
+  let state: LiveStatusRunState | null = null;
+  let processedCount = 0;
   try {
     // 守衛要放在第一次 DB 查詢之前。以前 groupBy 已經跑完
     // 才檢查 isConnectionReady，等於 DB 明明通了還跳過本輪；且失敗時
@@ -958,6 +983,12 @@ export async function updateLiveStatusFn() {
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
     if (!isConnectionReady() && !(await warmupConnection(1, 5000))) {
       logger.warn("Jobs", "資料庫連線尚未就緒且預熱失敗，跳過本輪直播狀態更新");
+      // WV（ERR-2）：整輪沒跑記 failure，不可停在舊 success。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+        succeeded: 0,
+        failed: 1,
+        error: Object.assign(new Error("database not ready"), { code: "DB_NOT_READY" }),
+      });
       return;
     }
 
@@ -965,6 +996,9 @@ export async function updateLiveStatusFn() {
 
     if (scannedCount === 0) {
       logger.warn("Jobs", "⚠️ 找不到受監控的頻道（isMonitored=true），請檢查頻道是否正確同步");
+      // WV（ERR-2）：空清單記 0/0 success（比照 channel-stats-sync），
+      // 否則新部署永遠 partial、也清不掉上一輪 failure。
+      recordJobRun(JOB_CIRCUIT_BREAKER_NAME, { succeeded: 0, failed: 0 });
       return;
     }
 
@@ -987,7 +1021,7 @@ export async function updateLiveStatusFn() {
       slowPollIndex,
     };
     // 整輪累積，結束時最多失效一次 channels_list（批次轉換時另先清一次）
-    const state: LiveStatusRunState = {
+    state = {
       checkUpdateBudget: MAX_UNCHANGED_CHECK_WRITES_PER_CYCLE,
       followedChannelsListDirty: false,
       updateSuccessCount: 0,
@@ -998,8 +1032,10 @@ export async function updateLiveStatusFn() {
       onlineChanges: 0,
       offlineChanges: 0,
       skippedBatchCount: 0,
+      skippedChannelCount: 0,
+      memorySkippedCount: 0,
+      lastError: undefined,
     };
-    let processedCount = 0;
     let cursorId: string | undefined;
 
     // 分頁串流處理，避免累積全量頻道資料
@@ -1055,14 +1091,34 @@ export async function updateLiveStatusFn() {
     }
 
     if (processedCount === 0) {
+      // WV（ERR-2）：慢速輪詢未命中不記錄，否則每分鐘 0/0 success
+      // 會掩蓋上一輪 failure（比照不記 circuit success）。
       logger.debug("Jobs", "本輪慢速輪詢未命中任何頻道，略過更新");
       return;
     }
 
     logRunSummary(state, processedCount, startTime);
+    // WV（ERR-2）：succeeded 以 processed 扣掉寫入失敗/整批跳過/
+    // 記憶體 break 未寫入者；記憶體跳過算 skipped 降 partial。
+    const failedCount = Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: Math.max(0, processedCount - failedCount - state.memorySkippedCount),
+      failed: failedCount,
+      skipped: state.memorySkippedCount,
+      error: state.lastError,
+    });
     recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);
   } catch (error) {
     logger.error("Jobs", "直播狀態更新任務執行失敗", error);
+    const failedCount = state
+      ? Math.min(processedCount, state.updateFailCount + state.skippedChannelCount)
+      : 0;
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: state ? Math.max(0, processedCount - failedCount - state.memorySkippedCount) : 0,
+      failed: failedCount + 1,
+      skipped: state?.memorySkippedCount ?? 0,
+      error,
+    });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
   } finally {
     // 確保解鎖，即使發生錯誤

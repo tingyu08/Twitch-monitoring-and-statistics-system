@@ -42,16 +42,29 @@ export interface JobStatusEntry {
 }
 
 /**
- * 已接上 job-status 的 job 名稱（與各 job 的 JOB_CIRCUIT_BREAKER_NAME
- * 相同字串）。尚未跑過的顯示 unknown，不可當 healthy——重啟後
- * sync-videos 最久約 6 小時才有第一筆。
- * 其餘 job 逐步遷移時把名稱加進來並在結尾呼叫 recordJobRun。
+ * 已接上 job-status 的 job 名稱（有熔斷器者與 JOB_CIRCUIT_BREAKER_NAME
+ * 相同字串）。尚未跑過的顯示 unknown，不可當 healthy——重啟後每日
+ * job 最久約 24 小時才有第一筆（WV 接齊其餘主要 job）。
+ * 新增 job 時把名稱加進來並在結尾呼叫 recordJobRun；jobName 型別
+ * 收窄為本清單聯集，拼錯名稱編譯期就擋下。
  */
 export const JOB_STATUS_EXPECTED_NAMES = [
-  "sync-videos",
+  "aggregate-daily-messages",
+  "auto-join-live-channels",
   "channel-stats-sync",
+  "cleanup-extension-heartbeat-dedup",
+  "data-retention",
+  "stream-status",
+  "sync-subscriptions",
   "sync-user-follows",
+  "sync-videos",
+  "update-lifetime-stats",
+  "update-live-status",
+  "validate-tokens",
+  "watch-time-reconciliation",
 ] as const;
+
+export type JobStatusName = (typeof JOB_STATUS_EXPECTED_NAMES)[number];
 
 type MutableEntry = Omit<JobStatusEntry, "lastOutcome"> & {
   lastOutcome: JobRunOutcome;
@@ -75,7 +88,7 @@ function sanitizeError(error: unknown): JobStatusEntry["lastError"] {
   return result;
 }
 
-export function recordJobRun(jobName: string, counts: JobRunCounts): JobRunOutcome {
+export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobRunOutcome {
   const skipped = counts.skipped ?? 0;
   const notFound = counts.notFound ?? 0;
   let outcome: JobRunOutcome;

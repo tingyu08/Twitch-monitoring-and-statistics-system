@@ -9,6 +9,9 @@
 
 import { tokenValidationService } from "../services/token-validation.service";
 import { logger } from "../utils/logger";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "validate-tokens";
 
 // Job 配置
 const JOB_NAME = "ValidateTokensJob";
@@ -23,6 +26,7 @@ interface JobResult {
     valid: number;
     invalid: number;
     transient: number;
+    errored: number;
   };
   errors: string[];
 }
@@ -69,11 +73,29 @@ async function executeValidateTokensJob(): Promise<JobResult> {
         valid: result.valid,
         invalid: result.invalid,
         transient: result.transient,
+        errored: result.errored ?? 0,
       },
       errors: result.errors,
     };
 
     lastRunResult = jobResult;
+
+    // WV（ERR-2）：transient（無法判定）與 errored（解密/DB 拋錯）算
+    // failed；已判定失效（invalid-errored）是 job 的正常發現，算
+    // notFound 不降級。errors 字串含 token id，不可傳入 job-status。
+    const errored = result.errored ?? 0;
+    const failedCount = result.transient + errored;
+    recordJobRun(JOB_STATUS_NAME, {
+      succeeded: result.valid,
+      failed: failedCount,
+      notFound: Math.max(0, result.invalid - errored),
+      error:
+        failedCount > 0
+          ? Object.assign(new Error("token validation incomplete"), {
+              code: "TOKEN_VALIDATION_INCOMPLETE",
+            })
+          : undefined,
+    });
 
     logger.info(
       JOB_NAME,
@@ -104,12 +126,22 @@ async function executeValidateTokensJob(): Promise<JobResult> {
       startTime,
       endTime,
       durationMs,
-      stats: { total: 0, valid: 0, invalid: 0, transient: 0 },
+      stats: { total: 0, valid: 0, invalid: 0, transient: 0, errored: 0 },
       errors: [error instanceof Error ? error.message : "Unknown error"],
     };
 
     lastRunResult = jobResult;
 
+    recordJobRun(JOB_STATUS_NAME, {
+      succeeded: 0,
+      failed: 1,
+      error:
+        error instanceof Error
+          ? error
+          : Object.assign(new Error("token validation failed"), {
+              code: "TOKEN_VALIDATION_FAILED",
+            }),
+    });
     logger.error(JOB_NAME, "任務執行失敗", error);
     return jobResult;
   }

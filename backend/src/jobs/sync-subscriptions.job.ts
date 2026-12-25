@@ -16,6 +16,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { recordJobRun } from "../utils/job-status";
 import { AccountType, TokenStatus } from "../types/db-values";
 
 // 每個實況主的超時時間（毫秒）- 60 秒
@@ -111,6 +112,12 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
 
   logger.info("Jobs", "開始執行 Sync Subscriptions Job...");
 
+  // WV（ERR-2）：計數提到 try 外，外層 catch 也能如實記錄。
+  // 本 job 只負責入列，success 代表入列成功（實際同步在 queue worker）。
+  let addedCount = 0;
+  let rejectedCount = 0;
+  let errorCount = 0;
+  let lastEnqueueError: unknown;
   try {
     // 獲取所有有效 Token 的實況主
     const streamers = await retryDatabaseOperation(() =>
@@ -131,10 +138,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
     );
 
     const targetStreamers = onlyIds ? streamers.filter((s) => onlyIds.includes(s.id)) : streamers;
-    let addedCount = 0;
-    let rejectedCount = 0;
     const rejectedIds: string[] = [];
-    let errorCount = 0;
 
     // 將所有實況主加入佇列
     for (const streamer of targetStreamers) {
@@ -153,6 +157,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       } catch (error) {
         // Redis 連線錯誤與佇列已滿區分，整批失敗要記 failure
         errorCount++;
+        lastEnqueueError = error;
         logger.error("Jobs", `加入同步任務失敗: streamer=${hashLogId(streamer.id)}`, error);
       }
     }
@@ -173,6 +178,14 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       // 佇列滿被拒者 30 分鐘後只補這些（整批重跑會再被塞滿）
       scheduleCatchUp(rejectedIds);
     }
+    // WV（ERR-2）：佇列滿被拒算 skipped（已排補跑，整輪 partial）；
+    // getStatus 失敗只供 log、不降級，否則每日 job 黃一整天。
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: addedCount,
+      failed: errorCount,
+      skipped: rejectedCount,
+      error: lastEnqueueError,
+    });
     if (errorCount > 0) {
       recordJobFailure(
         JOB_CIRCUIT_BREAKER_NAME,
@@ -188,6 +201,12 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
     }
   } catch (error) {
     logger.error("Jobs", "Sync Subscriptions Job 執行失敗", error);
+    recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
+      succeeded: addedCount,
+      failed: errorCount + 1,
+      skipped: rejectedCount,
+      error,
+    });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
     scheduleCatchUp();
   }

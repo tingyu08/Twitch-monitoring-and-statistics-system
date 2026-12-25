@@ -26,6 +26,9 @@ jest.mock("../../utils/logger", () => ({
 
 import { tokenValidationService } from "../../services/token-validation.service";
 import { logger } from "../../utils/logger";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 // Import after mocks
 let validateTokensJob: () => Promise<unknown>;
@@ -44,6 +47,7 @@ beforeAll(async () => {
 describe("validateTokensJob", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
       total: 10,
       valid: 8,
@@ -65,6 +69,42 @@ describe("validateTokensJob", () => {
     expect(result.stats.valid).toBe(8);
     expect(result.stats.invalid).toBe(2);
     expect(logger.info).toHaveBeenCalled();
+    // WV：已判定失效算 notFound 不降級
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("success");
+    expect(jobEntry("validate-tokens")?.lastNotFound).toBe(2);
+  });
+
+  it("全部 errored（解密/DB 拋錯）記 failure，不可假成功（WV ERR-2）", async () => {
+    (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
+      total: 3,
+      valid: 0,
+      invalid: 3,
+      transient: 0,
+      errored: 3,
+      errors: ["Token t1: decrypt failed"],
+    });
+
+    await validateTokensJob();
+
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
+    expect(jobEntry("validate-tokens")?.lastFailed).toBe(3);
+    expect(jobEntry("validate-tokens")?.lastNotFound).toBe(0);
+    expect(JSON.stringify(jobEntry("validate-tokens"))).not.toContain("t1");
+  });
+
+  it("全部 transient 記 failure（WV ERR-2）", async () => {
+    (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
+      total: 2,
+      valid: 0,
+      invalid: 0,
+      transient: 2,
+      errored: 0,
+      errors: [],
+    });
+
+    await validateTokensJob();
+
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
   });
 
   it("logs warning when invalid rate > 10%", async () => {
@@ -120,6 +160,7 @@ describe("validateTokensJob", () => {
       errors: string[];
     };
     expect(result.success).toBe(false);
+    expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
     expect(result.errors[0]).toContain("DB crash");
     expect(logger.error).toHaveBeenCalled();
   });

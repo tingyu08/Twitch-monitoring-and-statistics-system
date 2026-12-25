@@ -558,6 +558,8 @@ describe("validateAllActiveTokens", () => {
 
     expect(result.total).toBe(1);
     expect(result.invalid).toBe(1);
+    // WV：拋錯另計 errored，供 job 區分已判定失效
+    expect(result.errored).toBe(1);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors[0]).toContain("t-err");
   });
@@ -581,7 +583,14 @@ describe("validateAllActiveTokens", () => {
 
     try {
       const result = await tokenValidationService.validateAllActiveTokens();
-      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, transient: 0, errors: [] });
+      expect(result).toEqual({
+        total: 1,
+        valid: 1,
+        invalid: 0,
+        transient: 0,
+        errored: 0,
+        errors: [],
+      });
       expect(validateSpy).toHaveBeenCalledWith("t1");
     } finally {
       validateSpy.mockRestore();
@@ -641,7 +650,14 @@ describe("validateAllActiveTokens", () => {
       expect(isolatedService.getValidationConcurrencyLimit()).toBe(3);
 
       const result = await isolatedService.validateAllActiveTokens();
-      expect(result).toEqual({ total: 1, valid: 1, invalid: 0, transient: 0, errors: [] });
+      expect(result).toEqual({
+        total: 1,
+        valid: 1,
+        invalid: 0,
+        transient: 0,
+        errored: 0,
+        errors: [],
+      });
       expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1);
 
       validateSpy.mockRestore();

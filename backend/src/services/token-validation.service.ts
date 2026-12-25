@@ -306,11 +306,16 @@ class TokenValidationService {
     valid: number;
     invalid: number;
     transient: number;
+    /** WV（ERR-2）：validateAndUpdateToken 拋錯（解密/DB 等）筆數；
+     *  這些也計入 invalid（既有語意不變），但呼叫端須與「已判定失效」
+     *  區分，否則金鑰設錯會被 job-status 記成成功。 */
+    errored: number;
     errors: string[];
   }> {
     let valid = 0;
     let invalid = 0;
     let transient = 0;
+    let errored = 0;
     let total = 0;
     const errors: string[] = [];
 
@@ -361,6 +366,7 @@ class TokenValidationService {
         },
         (errorMessage) => {
           invalid++;
+          errored++;
           errors.push(errorMessage);
 
           if (errors.length > 200) {
@@ -385,6 +391,7 @@ class TokenValidationService {
       valid,
       invalid,
       transient,
+      errored,
       errors,
     };
   }

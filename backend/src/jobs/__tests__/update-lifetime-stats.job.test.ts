@@ -4,6 +4,9 @@ import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregato
 import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
 import { logger } from "../../utils/logger";
 import { queueViewerSummaryRefresh } from "../sync-user-follows.job";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -86,6 +89,7 @@ describe("update-lifetime-stats.job", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     jest.useFakeTimers();
 
     // Default: both findMany return empty arrays (no targets)
@@ -246,6 +250,10 @@ describe("update-lifetime-stats.job", () => {
         "Lifetime Stats 更新失敗:",
         expect.any(Error)
       );
+      // WV：配對 2 成功 1 失敗整輪 partial
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-lifetime-stats")?.lastSucceeded).toBe(2);
+      expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(1);
     });
 
     it("also processes stale pairs whose streak/activeDays decay over time (review-r4-AA)", async () => {
@@ -629,6 +637,26 @@ describe("update-lifetime-stats.job", () => {
         expect.stringContaining("Ranking 本批 1/2")
       );
       expect(logger.error).not.toHaveBeenCalled();
+      // WV：只有排名失敗也 partial（incomplete，不混配對單位）
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+      expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(0);
+    });
+
+    it("stale 收集拋錯與檢查點寫入失敗都記 partial（WV ERR-2）", async () => {
+      ((prisma as any).$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("stale down"));
+
+      await run(false);
+
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+
+      resetJobStatusForTests();
+      ((prisma as any).systemSetting.upsert as jest.Mock).mockRejectedValueOnce(
+        new Error("checkpoint write down")
+      );
+
+      await run(false);
+
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
     });
 
     it("queues only failed viewers for summary retry and keeps going", async () => {

@@ -14,6 +14,9 @@ jest.mock("../../utils/logger", () => ({
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { WatchTimeReconciliationJob } from "../watch-time-reconciliation.job";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 const queryRaw = prisma.$queryRaw as jest.Mock;
 
@@ -32,6 +35,7 @@ function tableRow(overrides: Record<string, unknown> = {}): Record<string, unkno
 describe("WatchTimeReconciliationJob", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
   });
 
   it("無漂移時回傳彙總並記 info，不記 warn", async () => {
@@ -81,6 +85,8 @@ describe("WatchTimeReconciliationJob", () => {
     expect(message).toContain("偏高 3（最大 120 分）");
     expect(message).toContain("有訊息但從未重算的已關閉日 4 筆");
     expect(message).toContain("未修改資料");
+    // WV：drift 是資料發現不是 job 失敗，仍記 success
+    expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("success");
   });
 
   it("查詢失敗時回傳 null 並記 error，不拋出", async () => {
@@ -90,6 +96,7 @@ describe("WatchTimeReconciliationJob", () => {
 
     expect(result).toBeNull();
     expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
   });
 
   it("執行中重入直接跳過", async () => {

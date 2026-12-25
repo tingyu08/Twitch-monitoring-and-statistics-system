@@ -63,6 +63,9 @@ import { dataExportService } from "../../services/data-export.service";
 import { logger } from "../../utils/logger";
 import { runWithWriteGuard } from "../../utils/job-write-guard";
 import { DataRetentionJob } from "../data-retention.job";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 type FakeSql = { text: string; values: unknown[] };
 
@@ -119,6 +122,7 @@ function expectDateNear(actual: unknown, expectedMs: number): void {
 describe("DataRetentionJob", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     (accountDeletionService.executeExpiredDeletions as jest.Mock).mockResolvedValue({
       processed: 0,
       success: 0,
@@ -201,6 +205,25 @@ describe("DataRetentionJob", () => {
         "Job 執行完成，但 1 個步驟失敗: 帳號刪除"
       );
       expect(logger.info).not.toHaveBeenCalledWith("DataRetention", "Job 執行完成");
+      // WV：一步失敗整輪 partial（成功 5/6 步）
+      expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(5);
+      expect(jobEntry("data-retention")?.lastFailed).toBe(1);
+    });
+
+    it("WV：帳號刪除 inner failed>0 讓該步驟算失敗一步", async () => {
+      (accountDeletionService.executeExpiredDeletions as jest.Mock).mockResolvedValueOnce({
+        processed: 3,
+        success: 1,
+        failed: 2,
+      });
+      mockExecuteRaw([0]);
+
+      await new DataRetentionJob().execute();
+
+      expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
+      expect(jobEntry("data-retention")?.lastFailed).toBe(1);
+      expect(jobEntry("data-retention")?.lastError?.code).toBe("ACCOUNT_DELETION_FAILED");
     });
 
     it("第 6 輪審查 CU：全部步驟成功時以 info 總結，不記 error", async () => {
@@ -210,6 +233,8 @@ describe("DataRetentionJob", () => {
 
       expect(logger.error).not.toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith("DataRetention", "Job 執行完成");
+      expect(jobEntry("data-retention")?.lastOutcome).toBe("success");
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(6);
     });
   });
 
@@ -241,6 +266,9 @@ describe("DataRetentionJob", () => {
       await new DataRetentionJob().execute();
 
       expect(watermarkWrites()).toEqual([]);
+      // WV：降採樣沒做完 incomplete，整輪 partial
+      expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
+      expect(jobEntry("data-retention")?.lastError?.code).toBe("DOWNSAMPLE_INCOMPLETE");
     });
 
     it("第 6 輪審查 BT：水印已到截止整點時完全不掃 stream_metrics", async () => {

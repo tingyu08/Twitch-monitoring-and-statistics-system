@@ -13,6 +13,9 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { queueViewerSummaryRefresh } from "./sync-user-follows.job";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "update-lifetime-stats";
 
 // 批次處理大小
 const BATCH_SIZE = 50;
@@ -157,7 +160,9 @@ async function collectTargetsFromMessageAgg(
 async function collectStaleTargets(
   targets: Set<string>,
   shouldStop: () => boolean = () => false
-): Promise<void> {
+): Promise<boolean> {
+  // WV（ERR-2）：回傳是否達 STALE_TARGET_LIMIT（可能還有剩餘未收集）。
+  let limitReached = false;
   const now = new Date();
   const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const yesterdayUtcMidnight = new Date(todayUtcMidnight - 24 * 60 * 60 * 1000);
@@ -203,6 +208,7 @@ async function collectStaleTargets(
       LIMIT ${STALE_TARGET_LIMIT}
     `);
     if (mismatched.length >= STALE_TARGET_LIMIT) {
+      limitReached = true;
       logger.warn(
         "CronJob",
         `Lifetime Stats stale 配對達上限 ${STALE_TARGET_LIMIT}，可能還有剩餘，隔天依 updatedAt 優先處理`
@@ -212,6 +218,7 @@ async function collectStaleTargets(
       appendPairTarget(targets, row.viewerId, row.channelId);
     }
   }
+  return limitReached;
 }
 
 interface CheckpointState {
@@ -300,6 +307,14 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
   // 頻道擋推進，stale-only 頻道擋了下輪也不會再被選中、沒有好處。
   const changedChannels = new Set<string>();
   let checkpointState: CheckpointState | null = null;
+  // WV（ERR-2）：job-status 計數（單位=配對）。排名/摘要失敗、stale
+  // 未跑完、檢查點寫入失敗不混入 failed 單位，改以 incomplete 降 partial。
+  let processed = 0;
+  let pairFailed = 0;
+  let rankingOrSummaryFailed = false;
+  let staleIncomplete = false;
+  let checkpointWriteFailed = false;
+  let lastError: unknown;
 
   try {
     const targets = new Set<string>();
@@ -310,7 +325,6 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     // P0 Fix: 使用 p-limit 限制並行度
     const { default: pLimit } = await importPLimit();
     const limit = pLimit(CONCURRENCY_LIMIT);
-    let processed = 0;
 
     // 第 6 輪審查 WS：回傳失敗數與是否截斷，供檢查點推進判定；
     // 全域 timedOut 維持既有 log 語意（stale/backfill 截斷也算部分完成）。
@@ -355,6 +369,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
         );
         const batchFailed = results.filter((r) => r.status === "rejected").length;
         failedCount += batchFailed;
+        pairFailed += batchFailed;
+        const firstRejected = results.find((r) => r.status === "rejected");
+        if (firstRejected?.status === "rejected") {
+          lastError = firstRejected.reason;
+        }
         if (batchFailed > 0) {
           logger.warn(
             "CronJob",
@@ -489,8 +508,16 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       const staleShouldStop = () => Date.now() - startTime > MAX_RUNTIME_MS * STALE_BUDGET_RATIO;
       const staleTargets = new Set<string>();
       try {
-        await collectStaleTargets(staleTargets, staleShouldStop);
+        if (staleShouldStop()) {
+          // WV（ERR-2）：已過 60% 預算直接不查 stale，不可算完整成功。
+          staleIncomplete = true;
+        }
+        if (await collectStaleTargets(staleTargets, staleShouldStop)) {
+          staleIncomplete = true;
+        }
       } catch (error) {
+        staleIncomplete = true;
+        lastError = error;
         // 第 6 輪審查 WS：stale 收集拋錯不可跳過後續排名/摘要/檢查點
         // 寫入；stale 本就不擋推進，記 warn 後跳過本輪 stale 階段。
         staleTargets.clear();
@@ -504,7 +531,10 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       }
       if (staleTargets.size > 0) {
         logger.info("CronJob", `找到 ${staleTargets.size} 組 stale 配對需要更新`);
-        await processTargets(staleTargets, staleTargets.size, staleShouldStop);
+        const staleResult = await processTargets(staleTargets, staleTargets.size, staleShouldStop);
+        if (staleResult.truncated) {
+          staleIncomplete = true;
+        }
       }
     }
 
@@ -540,6 +570,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
         checkpointBlockReasons.push(`changed 頻道排名失敗 ${changedRankingFailed} 個`);
       }
       if (rankingFailed > 0) {
+        rankingOrSummaryFailed = true;
+        const firstRejected = rankingResults.find((r) => r.status === "rejected");
+        if (firstRejected?.status === "rejected") {
+          lastError = firstRejected.reason;
+        }
         logger.warn(
           "CronJob",
           `Ranking 本批 ${rankingFailed}/${batch.length} 個頻道更新失敗，繼續處理其餘頻道`
@@ -576,6 +611,11 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
         }
       });
       if (summaryFailed > 0) {
+        rankingOrSummaryFailed = true;
+        const firstRejected = summaryResults.find((r) => r.status === "rejected");
+        if (firstRejected?.status === "rejected") {
+          lastError = firstRejected.reason;
+        }
         logger.warn(
           "CronJob",
           `摘要刷新本批 ${summaryFailed}/${batch.length} 位觀眾失敗，已排入重試佇列`
@@ -604,6 +644,8 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
           });
           logger.info("CronJob", `Lifetime Stats 檢查點已推進至 ${value}`);
         } catch (error) {
+          checkpointWriteFailed = true;
+          lastError = error;
           // 寫入失敗不中斷 job：下輪回看窗口較寬，自動重覆蓋。
           logger.error("CronJob", "Lifetime Stats 檢查點寫入失敗，下輪將回看補跑:", error);
         }
@@ -617,6 +659,27 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
       }
     }
 
+    if (!fullUpdate) {
+      const incomplete =
+        timedOut ||
+        checkpointBlockReasons.length > 0 ||
+        rankingOrSummaryFailed ||
+        staleIncomplete ||
+        checkpointWriteFailed;
+      recordJobRun(JOB_STATUS_NAME, {
+        succeeded: Math.max(0, processed - pairFailed),
+        failed: pairFailed,
+        incomplete,
+        error:
+          lastError ??
+          (incomplete
+            ? Object.assign(new Error("lifetime stats incomplete"), {
+                code: "LIFETIME_INCOMPLETE",
+              })
+            : undefined),
+      });
+    }
+
     const duration = Date.now() - startTime;
     if (timedOut) {
       logger.warn("CronJob", `Lifetime Stats 部分完成（超時中止），耗時 ${duration}ms`);
@@ -625,6 +688,19 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false) => {
     }
   } catch (error) {
     logger.error("CronJob", "Lifetime Stats 更新失敗:", error);
+    if (!fullUpdate) {
+      recordJobRun(JOB_STATUS_NAME, {
+        succeeded: Math.max(0, processed - pairFailed),
+        failed: pairFailed + 1,
+        incomplete:
+          timedOut ||
+          checkpointBlockReasons.length > 0 ||
+          rankingOrSummaryFailed ||
+          staleIncomplete ||
+          checkpointWriteFailed,
+        error,
+      });
+    }
   } finally {
     lifetimeStatsState.isRunning = false;
   }

@@ -4,6 +4,9 @@ import { unifiedTwitchService } from "../../services/unified-twitch.service";
 import { chatListenerManager } from "../../services/chat-listener-manager";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { cacheManager } from "../../utils/cache-manager";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
+
+const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
 
 jest.mock("node-cron", () => ({
   __esModule: true,
@@ -84,6 +87,7 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 describe("StreamStatusJob resilience", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resetJobStatusForTests();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null); // UP
@@ -115,6 +119,8 @@ describe("StreamStatusJob resilience", () => {
       degraded: false,
     });
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
+    // WV：熔斷跳過不記錄，保留 unknown
+    expect(jobEntry("stream-status")?.lastOutcome).toBe("unknown");
   });
 
   it("marks result degraded when skipped for memory pressure (review-r6-BZ)", async () => {
@@ -127,6 +133,9 @@ describe("StreamStatusJob resilience", () => {
     expect(result.degraded).toBe(true);
     expect(result.checked).toBe(0);
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
+    // WV：整輪沒跑記 failure，不停在舊 success
+    expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
+    expect(jobEntry("stream-status")?.lastError?.code).toBe("MEMORY_LIMIT");
   });
 
   it("reuses recent channel snapshots before calling Twitch API", async () => {
@@ -273,6 +282,9 @@ describe("StreamStatusJob resilience", () => {
 
     expect(result.skipped).toBe(1);
     expect(result.degraded).toBe(true);
+    // WV：Helix 全掛（無 fresh 成功）整輪 failure，不可假成功
+    expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
+    expect(jobEntry("stream-status")?.lastFailed).toBe(1);
     expect(result.endedSessions).toBe(0);
     expect(result.offline).toBe(0);
     expect(prisma.streamSession.update).not.toHaveBeenCalled();

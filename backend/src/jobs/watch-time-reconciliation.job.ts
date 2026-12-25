@@ -4,6 +4,9 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "watch-time-reconciliation";
 
 /**
  * 第 6 輪審查 UL：觀看時數每日唯讀對帳（方案見
@@ -169,9 +172,13 @@ export class WatchTimeReconciliationJob {
       } else {
         logger.info("Jobs", `${message}（容忍 ${RECONCILIATION_TOLERANCE_MINUTES} 分內無漂移）`);
       }
+      // WV（ERR-2）：drift 是資料發現不是 job 失敗（偏高不自癒，降級
+      // 會永久 partial）；對帳跑完即 success，計數以 1 輪為單位。
+      recordJobRun(JOB_STATUS_NAME, { succeeded: 1, failed: 0 });
       return result;
     } catch (error) {
       logger.error("Jobs", "Watch time reconciliation 失敗", error);
+      recordJobRun(JOB_STATUS_NAME, { succeeded: 0, failed: 1, error });
       return null;
     } finally {
       this.isRunning = false;

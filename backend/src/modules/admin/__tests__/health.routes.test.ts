@@ -441,8 +441,22 @@ describe("health.routes", () => {
         (j: { jobName: string }) => j.jobName === "channel-stats-sync"
       );
       expect(unknown.lastOutcome).toBe("unknown");
+      // WV：13 個 job 全列出，每日 job 未跑過顯示 unknown
+      expect(res.body.components.jobs.runs).toHaveLength(13);
+      const daily = res.body.components.jobs.runs.find(
+        (j: { jobName: string }) => j.jobName === "data-retention"
+      );
+      expect(daily.lastOutcome).toBe("unknown");
       expect(Array.isArray(res.body.components.jobs.circuitBreaker)).toBe(true);
       resetJobStatusForTests();
+    });
+
+    it("unknown jobs do not degrade overall health (WV ERR-2)", async () => {
+      resetJobStatusForTests();
+      const res = await request(app).get("/api/health/detailed");
+      expect(res.status).toBe(200);
+      expect(res.body.components.jobs.status).toBe("unknown");
+      expect(res.body.status).toBe("healthy");
     });
   });
 

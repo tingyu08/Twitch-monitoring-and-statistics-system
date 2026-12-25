@@ -4,6 +4,9 @@ import { prisma } from "../db/prisma";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { twurpleChatService } from "../services/twitch-chat.service";
 import { logger } from "../utils/logger";
+import { recordJobRun } from "../utils/job-status";
+
+const JOB_STATUS_NAME = "auto-join-live-channels";
 
 // 每 5 分鐘執行，在第 2 分鐘觸發（錯開 Stream Status Job）
 const CHECK_LIVE_CRON = process.env.CHECK_LIVE_CRON || "0 2-59/5 * * * *";
@@ -46,6 +49,12 @@ export class AutoJoinLiveChannelsJob {
     this.isRunning = true;
     logger.debug("Jobs", "開始同步聊天室監聽狀態...");
 
+    // WV（ERR-2）：無需動作的離線頻道也算成功，否則單一重查失敗
+    // 就整輪 failure；requestListen 回 false（名額滿/JOIN 失敗）算 skipped。
+    let succeeded = 0;
+    let failed = 0;
+    let skipped = 0;
+    let lastError: unknown;
     try {
       // 直接從 DB 讀取已知的直播狀態（reconciliation 用途）
       // update-live-status.job 每分鐘已維護此狀態，無需重複呼叫 Twitch API
@@ -70,7 +79,10 @@ export class AutoJoinLiveChannelsJob {
         if (!monitoredNames.has(info.channelName.toLowerCase())) {
           try {
             await chatListenerManager.stopListening(info.channelName);
+            succeeded++;
           } catch (error) {
+            failed++;
+            lastError = error;
             logger.warn("Jobs", `停止未受監控頻道的監聽失敗：${info.channelName}`, error);
           }
         }
@@ -78,6 +90,8 @@ export class AutoJoinLiveChannelsJob {
 
       if (monitoredChannels.length === 0) {
         logger.debug("Jobs", "沒有受監控的頻道");
+        // WV（ERR-2）：空清單也要記累計值，不可 0/0 蓋掉孤兒停止失敗。
+        recordJobRun(JOB_STATUS_NAME, { succeeded, failed, skipped, error: lastError });
         return;
       }
 
@@ -94,6 +108,11 @@ export class AutoJoinLiveChannelsJob {
             isLive: true,
             priority: 10,
           });
+          if (ok) {
+            succeeded++;
+          } else {
+            skipped++;
+          }
           // 第 6 輪審查 EG：requestListen 回 false（例如名額已滿沒送 JOIN）時不等待，
           // 否則超額頻道多時每個都空等 600ms，整輪會超過排程間隔。
           if (ok && !alreadyJoined) {
@@ -112,13 +131,20 @@ export class AutoJoinLiveChannelsJob {
             if (!current?.isLive || !current.isMonitored) {
               await chatListenerManager.stopListening(channel.channelName);
             }
+            succeeded++;
           } catch (error) {
+            failed++;
+            lastError = error;
             logger.warn("Jobs", `重查頻道狀態失敗：${channel.channelName}`, error);
           }
+        } else {
+          succeeded++;
         }
       }
+      recordJobRun(JOB_STATUS_NAME, { succeeded, failed, skipped, error: lastError });
     } catch (error) {
       logger.error("Jobs", "❌ Auto Join Job 執行失敗", error);
+      recordJobRun(JOB_STATUS_NAME, { succeeded, failed: failed + 1, skipped, error });
     } finally {
       this.isRunning = false;
     }

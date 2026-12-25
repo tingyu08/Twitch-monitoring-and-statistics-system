@@ -103,6 +103,13 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
       expect.stringContaining("刪除 5 筆（保留 14 天）")
     );
     expect(mockLogger.error).not.toHaveBeenCalled();
+    // WV：刪除筆數記 succeeded
+    const { getJobStatusSnapshot } = require("../../utils/job-status");
+    const entry = getJobStatusSnapshot().find(
+      (j: { jobName: string }) => j.jobName === "cleanup-extension-heartbeat-dedup"
+    );
+    expect(entry?.lastOutcome).toBe("success");
+    expect(entry?.lastSucceeded).toBe(5);
   });
 
   it("剛好刪滿一批時再跑一批確認歸零才停", async () => {
@@ -149,6 +156,12 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
 
     await expect(job.run()).resolves.toBeUndefined();
     expect(mockLogger.error).toHaveBeenCalledWith("Jobs", "Heartbeat dedup cleanup 失敗", failure);
+    // WV：第一批就拋錯記 failure
+    const { getJobStatusSnapshot } = require("../../utils/job-status");
+    const entry = getJobStatusSnapshot().find(
+      (j: { jobName: string }) => j.jobName === "cleanup-extension-heartbeat-dedup"
+    );
+    expect(entry?.lastOutcome).toBe("failure");
 
     mockExecuteRaw.mockResolvedValueOnce(0);
     await job.run();
