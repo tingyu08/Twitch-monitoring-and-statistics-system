@@ -1,0 +1,11 @@
+{
+  "subscriptions": {
+    "current": 120,
+    "estimatedMonthlyRevenue": 612.5,
+    "tier1": 100,
+    "tier2": 15,
+    "tier3": 5
+  },
+  "bits": { "totalBits": 8750, "estimatedRevenue": 87.5, "eventCount": 42 },
+  "totalEstimatedRevenue": 700
+}

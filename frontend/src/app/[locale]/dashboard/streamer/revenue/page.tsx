@@ -82,13 +82,17 @@ export default function RevenuePage() {
   const syncing = syncMutation.isPending;
   const handleSync = () => syncMutation.mutate();
 
+  // WD（TEST-5）：days 必須跟 format 一起當 mutation variables。原寫法
+  // onSuccess 讀 render 當下的 days state，匯出進行中改天數會讓檔名
+  // 變新天數、內容仍是請求當下的天數。
   const exportMutation = useMutation({
-    mutationFn: (format: "csv" | "pdf") => exportRevenue(format, days),
-    onSuccess: (blob, format) => {
+    mutationFn: ({ format, days: exportDays }: { format: "csv" | "pdf"; days: number }) =>
+      exportRevenue(format, exportDays),
+    onSuccess: (blob, { format, days: exportDays }) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `revenue-report-${days}days.${format}`;
+      a.download = `revenue-report-${exportDays}days.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -104,7 +108,7 @@ export default function RevenuePage() {
   const exporting = exportMutation.isPending;
   const handleExport = (format: "csv" | "pdf" = "csv") => {
     setShowExportMenu(false);
-    exportMutation.mutate(format);
+    exportMutation.mutate({ format, days });
   };
 
   return (

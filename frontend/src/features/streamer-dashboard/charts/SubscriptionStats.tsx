@@ -7,6 +7,7 @@ import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveConta
 import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-react";
 import { getRevenueSubscriptions, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { subscriptionGrowthRate } from "./revenueAggregates";
 
 interface SubscriptionStatsProps {
   days?: number;
@@ -26,17 +27,8 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
   const error = subscriptionsQuery.isError ? apiErrorMessage(subscriptionsQuery.error) : null;
 
-  // 計算摘要統計
   const latestData = data[data.length - 1];
-  const firstData = data[0];
-  const growthRate =
-    latestData && firstData && firstData.totalSubscribers > 0
-      ? (
-          ((latestData.totalSubscribers - firstData.totalSubscribers) /
-            firstData.totalSubscribers) *
-          100
-        ).toFixed(1)
-      : "0";
+  const growthRate = subscriptionGrowthRate(data);
 
   if (loading) {
     return (

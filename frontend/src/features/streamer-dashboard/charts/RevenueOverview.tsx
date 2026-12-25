@@ -7,6 +7,7 @@ import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveConta
 import { Loader2, DollarSign, Users, Zap, TrendingUp, AlertCircle } from "lucide-react";
 import { getRevenueOverview, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { revenueBreakdown } from "./revenueAggregates";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
@@ -41,26 +42,13 @@ export function RevenueOverview() {
     );
   }
 
-  // 計算餅圖資料
-  const pieData = [
-    {
-      name: t("subscriptions"),
-      value: data.subscriptions.estimatedMonthlyRevenue,
-      color: COLORS[0],
-    },
-    {
-      name: t("bits"),
-      value: data.bits.estimatedRevenue,
-      color: COLORS[1],
-    },
-  ].filter((item) => item.value > 0);
-
-  // 計算百分比
-  const totalRevenue = data.totalEstimatedRevenue || 1;
-  const subPercentage = ((data.subscriptions.estimatedMonthlyRevenue / totalRevenue) * 100).toFixed(
-    1
-  );
-  const bitsPercentage = ((data.bits.estimatedRevenue / totalRevenue) * 100).toFixed(1);
+  const breakdown = revenueBreakdown(data);
+  const pieData = breakdown.slices.map((slice) => ({
+    name: t(slice.key),
+    value: slice.value,
+    color: slice.key === "subscriptions" ? COLORS[0] : COLORS[1],
+  }));
+  const { subPercentage, bitsPercentage } = breakdown;
 
   return (
     <div className="space-y-6">

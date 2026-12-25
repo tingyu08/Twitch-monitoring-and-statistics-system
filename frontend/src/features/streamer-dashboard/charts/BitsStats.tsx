@@ -12,6 +12,7 @@ import {
   revenueQueryOptions,
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { summarizeBits } from "./revenueAggregates";
 
 interface BitsStatsProps {
   days?: number;
@@ -41,10 +42,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
       ? apiErrorMessage(bitsQuery.error ?? supportersQuery.error)
       : null;
 
-  // 計算總計
-  const totalBits = data.reduce((sum, d) => sum + d.totalBits, 0);
-  const totalRevenue = totalBits * 0.01;
-  const totalEvents = data.reduce((sum, d) => sum + d.eventCount, 0);
+  const { totalBits, totalRevenue, totalEvents } = summarizeBits(data);
 
   if (loading) {
     return (

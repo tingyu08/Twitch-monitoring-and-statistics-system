@@ -171,8 +171,16 @@ paths:
                 $ref: "#/components/schemas/ViewerConsentResponse"
         "400":
           description: 缺少必要參數
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: 無權限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/viewer/channels:
     get:
@@ -329,7 +337,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: days
           in: query
           required: false
@@ -371,7 +378,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: startDate
           in: query
           required: false
@@ -1116,6 +1122,16 @@ paths:
                 $ref: "#/components/schemas/RevenueOverview"
         "401":
           description: 未認證
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: 收益查詢逾時
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/streamer/revenue/subscriptions:
     get:
       tags: [Streamer]
@@ -1250,7 +1266,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: page
           in: query
           required: false
@@ -1278,7 +1293,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: page
           in: query
           required: false
@@ -1306,7 +1320,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: range
           in: query
           required: false
@@ -1331,7 +1344,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: range
           in: query
           required: false
@@ -1391,7 +1403,6 @@ paths:
           required: true
           schema:
             type: string
-      parameters:
         - name: range
           in: query
           required: false
@@ -1911,6 +1922,7 @@ components:
   schemas:
     Error:
       type: object
+      required: [error]
       # VU（ERR-3）：統一錯誤格式 { error, code, details? }。
       # code/details 在全端點遷移完成前為選填（部分舊端點只回 error）。
       properties:
@@ -1972,6 +1984,7 @@ components:
 
     ViewerConsentResponse:
       type: object
+      required: [viewerId, consentedAt, consentVersion]
       properties:
         viewerId:
           type: string
@@ -2604,6 +2617,7 @@ components:
       properties:
         subscriptions:
           type: object
+          required: [current, estimatedMonthlyRevenue, tier1, tier2, tier3]
           properties:
             current: { type: integer }
             estimatedMonthlyRevenue: { type: number }
@@ -2612,6 +2626,7 @@ components:
             tier3: { type: integer }
         bits:
           type: object
+          required: [totalBits, estimatedRevenue, eventCount]
           properties:
             totalBits: { type: integer }
             estimatedRevenue: { type: number }
@@ -2620,6 +2635,7 @@ components:
         stale: { type: boolean, description: 查詢逾時回最後成功舊值時為 true }
     SubscriptionRevenuePoint:
       type: object
+      required: [date, tier1Count, tier2Count, tier3Count, totalSubscribers, estimatedRevenue]
       properties:
         date: { type: string, format: date }
         tier1Count: { type: integer }
@@ -2629,6 +2645,7 @@ components:
         estimatedRevenue: { type: number }
     BitsRevenuePoint:
       type: object
+      required: [date, totalBits, estimatedRevenue, eventCount]
       properties:
         date: { type: string, format: date }
         totalBits: { type: integer }
@@ -2636,6 +2653,7 @@ components:
         eventCount: { type: integer }
     TopSupporter:
       type: object
+      required: [userName, totalBits, eventCount]
       properties:
         userName: { type: string }
         totalBits: { type: integer }
