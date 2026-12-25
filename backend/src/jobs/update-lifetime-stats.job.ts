@@ -304,8 +304,10 @@ interface LifetimeRunState {
   readonly changedChannels: Set<string>;
   // 第 6 輪審查 WS：檢查點不推進的原因（僅增量模式使用）。fresh/backfill
   // 收集或處理截斷、配對失敗、changed 頻道排名失敗/截斷都會擋推進；
-  // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗已排
-  // follow-sync 重試佇列）不擋。
+  // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗或
+  // 逾時未處理者皆已排 follow-sync 重試佇列，YB）不擋。排名無重試
+  // 佇列所以擋，摘要有佇列所以不擋：擋推進只會讓 backfill 逐日累積
+  // 到 4 天上限丟缺口，且 stale-only 觀眾不會因擋推進被再選中。
   readonly checkpointBlockReasons: string[];
   checkpointState: CheckpointState | null;
   // WV（ERR-2）：job-status 計數（單位=配對）。排名/摘要失敗、stale
@@ -651,7 +653,27 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
   for (let i = 0; i < viewerArray.length; i += BATCH_SIZE) {
     if (state.shouldStop()) {
       state.timedOut = true;
-      logger.warn("CronJob", `摘要刷新達到執行時間上限，已處理 ${i}/${viewerArray.length}`);
+      // 第 6 輪審查 YB（XU 殘餘）：逾時剩餘觀眾比照失敗路徑全排重試
+      // 佇列，否則檢查點照推進、下輪 fresh 窗口/stale mismatch 都不
+      // 保證再選中（stale-only 更不會），摘要停在舊值。佇列 Set 去重、
+      // 同步逐筆排入時持久化合併為至多兩次寫入，不設上限（超過上限的
+      // 部分等於把洞開回來）。不擋檢查點推進、不設
+      // rankingOrSummaryFailed：這是延後不是失敗，timedOut 已降 partial。
+      // 例外：fullUpdate 唯一呼叫端是離線腳本 recompute-lifetime-stats，
+      // 佇列 timer unref 且腳本結束後不保證執行（待辦只落檔案、伺服器
+      // 啟動未必讀），該路徑靠調高時限重跑，log 明示不可誤認已補完。
+      const remaining = viewerArray.slice(i);
+      for (const viewerId of remaining) {
+        queueViewerSummaryRefresh(viewerId);
+      }
+      logger.warn(
+        "CronJob",
+        `摘要刷新達到執行時間上限，已處理 ${i}/${viewerArray.length}，` +
+          `其餘 ${remaining.length} 位已排入重試佇列` +
+          (state.fullUpdate
+            ? "（離線腳本結束後佇列不保證執行，請調高 LIFETIME_UPDATE_MAX_RUNTIME_MS 重跑）"
+            : "")
+      );
       break;
     }
 

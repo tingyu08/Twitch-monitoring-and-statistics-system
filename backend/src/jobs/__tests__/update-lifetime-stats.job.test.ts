@@ -1353,4 +1353,191 @@ describe("update-lifetime-stats.job", () => {
       expect(warnText).not.toContain("backfill 收集逾時截斷");
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 摘要刷新逾時剩餘觀眾排入重試佇列（review-r6-YB，XU 殘餘）
+  // -------------------------------------------------------------------------
+  describe("summary refresh timeout remainder queueing (review-r6-YB)", () => {
+    const START = new Date("2026-12-25T02:00:00.000Z");
+    const HOUR = 60 * 60 * 1000;
+    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
+    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
+    const queryRaw = () => (prisma as any).$queryRaw as jest.Mock;
+    const refreshMock = () => refreshViewerChannelSummaryForViewer as jest.Mock;
+    const queueMock = () => queueViewerSummaryRefresh as jest.Mock;
+    const queuedIds = () => queueMock().mock.calls.map(([v]: [string]) => v);
+    const refreshedIds = () => refreshMock().mock.calls.map(([v]: [string]) => v);
+    const warnText = () => (logger.warn as jest.Mock).mock.calls.map(([, m]) => m).join("\n");
+
+    function setCheckpoint(hoursAgo: number) {
+      jest.setSystemTime(START);
+      findUnique().mockResolvedValue({
+        value: new Date(START.getTime() - hoursAgo * HOUR).toISOString(),
+      });
+    }
+
+    // 同一頻道多位觀眾：排名只有 1 個頻道，逾時點精確落在摘要階段。
+    function viewerRows(count: number, channelId = "ch1") {
+      return Array.from({ length: count }, (_, i) => ({
+        id: `r${i}`,
+        viewerId: `v${i}`,
+        channelId,
+      }));
+    }
+
+    function expireDuringRefresh() {
+      refreshMock().mockImplementation(async () => {
+        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+      });
+    }
+
+    // 剩餘 70 位（> 一批 50）才能分辨 slice(i) 與 slice(i, i+50)／
+    // 只排 viewerArray[i]／漏 break 等錯誤實作（Claude 辯論指出）。
+    it("queues all 70 remaining viewers on summary timeout and still advances (YB)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(120));
+      expireDuringRefresh();
+
+      await run(false);
+
+      const refreshed = refreshedIds();
+      const queued = queuedIds();
+      expect(refreshed).toHaveLength(50);
+      expect(queued).toHaveLength(70);
+      // 每筆只傳 viewerId 一個參數（forEach(queueFn) 多傳 index/array 會紅）
+      expect(queueMock().mock.calls.every((call: unknown[]) => call.length === 1)).toBe(true);
+      expect(new Set([...refreshed, ...queued])).toEqual(
+        new Set(viewerRows(120).map((r) => r.viewerId))
+      );
+      expect(refreshed.filter((v) => queued.includes(v))).toEqual([]);
+      // 不擋推進：檢查點照常推進至本輪開始時刻
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(upsert()).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { value: START.toISOString() } })
+      );
+      expect(warnText()).toContain(
+        "摘要刷新達到執行時間上限，已處理 50/120，其餘 70 位已排入重試佇列"
+      );
+      // timedOut 降 partial（「部分完成」log 區分 timedOut 與
+      // rankingOrSummaryFailed 兩種 partial 來源）
+      expect(warnText()).toContain("部分完成（超時中止）");
+      expect(jobEntry("update-lifetime-stats")).toMatchObject({
+        lastOutcome: "partial",
+        lastSucceeded: 120,
+        lastFailed: 0,
+        lastError: { name: "Error", code: "LIFETIME_INCOMPLETE" },
+      });
+    });
+
+    // XU 殘餘：stale-only 排名逾時截斷不擋推進。用 50 fresh + 1 stale
+    // （各自不同頻道）才能殺掉漏 slice(i) 的 some() 變異（純 stale 時
+    // 整個 channelArray 都不是 changed，漏 slice 也假綠）。排名逾時
+    // 同時使摘要 i=0 全排，含 stale-only 觀眾。
+    it("stale-only ranking timeout truncation does not block; all summaries queued (YB)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(makeRows(50, "fresh"));
+      queryRaw().mockResolvedValueOnce([{ viewerId: "v-stale", channelId: "ch-stale" }]);
+      (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockImplementation(
+        async () => {
+          jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+        }
+      );
+
+      await run(false);
+
+      expect(lifetimeStatsAggregator.updatePercentileRankings).toHaveBeenCalledTimes(50);
+      expect(warnText()).toContain("Ranking 更新達到執行時間上限，已處理 50/51");
+      expect(warnText()).not.toContain("changed 頻道排名逾時截斷");
+      expect(refreshMock()).not.toHaveBeenCalled();
+      expect(new Set(queuedIds())).toEqual(
+        new Set([...makeRows(50, "fresh").map((r) => r.viewerId), "v-stale"])
+      );
+      expect(warnText()).toContain(
+        "摘要刷新達到執行時間上限，已處理 0/51，其餘 51 位已排入重試佇列"
+      );
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+    });
+
+    // 邊界：恰好一批 50 位、最後一批執行中逾時——迴圈自然結束、
+    // 不排入、timedOut 未設，整輪 success（正常完成不排）。
+    it("exactly one batch expiring mid-refresh queues nothing and succeeds (YB)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(50));
+      expireDuringRefresh();
+
+      await run(false);
+
+      expect(refreshMock()).toHaveBeenCalledTimes(50);
+      expect(queueMock()).not.toHaveBeenCalled();
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(jobEntry("update-lifetime-stats")).toMatchObject({
+        lastOutcome: "success",
+        lastSucceeded: 50,
+        lastFailed: 0,
+        lastError: null,
+      });
+    });
+
+    // 檢查點已因配對失敗被擋時仍排入（stale-only 觀眾不靠擋推進
+    // 再選中）；不推進原因完整字串同時殺 B/C（摘要逾時也擋）變異。
+    it("still queues remainder when checkpoint already blocked by pair failure (YB)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(120));
+      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(
+        async (viewerId: string) => {
+          if (viewerId === "v0") throw new Error("aggregate boom");
+        }
+      );
+      expireDuringRefresh();
+
+      await run(false);
+
+      // v0 配對失敗不在 affectedViewers：119 位中刷新 50、排入 69
+      expect(refreshedIds()).toHaveLength(50);
+      expect(queuedIds()).toHaveLength(69);
+      expect(queuedIds()).not.toContain("v0");
+      expect(upsert()).not.toHaveBeenCalled();
+      // 原因清單完整等於配對失敗一項（摘要逾時不追加擋推進原因）
+      expect(warnText()).toContain("檢查點不推進（fresh 配對失敗 1 組），現有檢查點");
+    });
+
+    // 同批失敗 + 逾時：失敗者與剩餘者各排一次、不重複。
+    it("failed viewer in expiring batch and remainder each queued once (YB)", async () => {
+      setCheckpoint(24);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(120));
+      refreshMock().mockImplementation(async (viewerId: string) => {
+        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+        if (viewerId === "v0") throw new Error("summary boom");
+      });
+
+      await run(false);
+
+      const queued = queuedIds();
+      expect(queued).toHaveLength(71);
+      expect(new Set(queued).size).toBe(71);
+      expect(queued).toContain("v0");
+      expect(warnText()).toContain("摘要刷新本批 1/50 位觀眾失敗，已排入重試佇列");
+      expect(upsert()).toHaveBeenCalledTimes(1);
+      expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
+    });
+
+    // fullUpdate（離線腳本）逾時同樣排入，但 log 明示佇列不保證
+    // 執行；不碰檢查點、不記 job-status。
+    it("full update timeout queues remainder with offline-script caveat (YB)", async () => {
+      jest.setSystemTime(START);
+      dailyFindMany().mockResolvedValueOnce(viewerRows(120));
+      expireDuringRefresh();
+
+      await run(true);
+
+      expect(refreshedIds()).toHaveLength(50);
+      expect(queuedIds()).toHaveLength(70);
+      expect(warnText()).toContain("其餘 70 位已排入重試佇列（離線腳本結束後佇列不保證執行");
+      expect(findUnique()).not.toHaveBeenCalled();
+      expect(upsert()).not.toHaveBeenCalled();
+      expect(jobEntry("update-lifetime-stats")?.lastRunAt).toBeNull();
+    });
+  });
 });
