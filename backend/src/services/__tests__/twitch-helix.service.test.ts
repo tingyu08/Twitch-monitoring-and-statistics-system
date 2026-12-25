@@ -513,17 +513,19 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
+      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
-      ) => Promise<void>;
+      ) => void;
 
       const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-      await onRefreshCallback("ignored-user", {
+      onRefreshCallback("ignored-user", {
         accessToken: "new-access",
         refreshToken: "new-refresh",
         expiresIn: 120,
       });
+      await new Promise((resolve) => setImmediate(resolve));
       nowSpy.mockRestore();
 
       expect(logger.info).toHaveBeenCalledWith(
@@ -544,17 +546,19 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
+      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
-      ) => Promise<void>;
+      ) => void;
       (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
 
-      await onRefreshCallback("ignored-user", {
+      onRefreshCallback("ignored-user", {
         accessToken: "new-access",
         refreshToken: "new-refresh",
         expiresIn: 120,
       });
+      await new Promise((resolve) => setImmediate(resolve));
 
       expect(revokeRefreshedTokensAfterRowDeleted).toHaveBeenCalledWith(
         "new-access",
@@ -578,14 +582,16 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
+      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
-      ) => Promise<void>;
+      ) => void;
 
-      await onRefreshCallback("ignored-user", {
+      onRefreshCallback("ignored-user", {
         accessToken: "fresh-access-token",
       });
+      await new Promise((resolve) => setImmediate(resolve));
 
       expect(encryptToken).toHaveBeenCalledWith("fresh-access-token");
       expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
@@ -614,16 +620,18 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
+      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
-      ) => Promise<void>;
+      ) => void;
 
       (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("db-failed"));
 
-      await onRefreshCallback("ignored-user", {
+      onRefreshCallback("ignored-user", {
         accessToken: "new-access-no-refresh",
       });
+      await new Promise((resolve) => setImmediate(resolve));
 
       const refreshDbErrorCall = (logger.error as jest.Mock).mock.calls.find(
         (call) => call[1] === "刷新後 Token 寫入 DB 失敗"
@@ -642,9 +650,8 @@ describe("TwurpleHelixService", () => {
         tokenId: "token-dj",
       };
 
-      async function getFailureCallback(): Promise<
-        (userId: string, error: Error) => Promise<void>
-      > {
+      // XV：onRefreshFailure 回調為 sync void，呼叫後以 setImmediate flush
+      async function getFailureCallback(): Promise<(userId: string, error: Error) => void> {
         await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
         const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
           onRefreshFailure: jest.Mock;
@@ -658,7 +665,8 @@ describe("TwurpleHelixService", () => {
         expect((twurpleHelixService as any).userApiClients.size).toBe(1);
 
         const authError = Object.assign(new Error("Bad Request"), { statusCode: 400 });
-        await onFailure("user-dj", authError);
+        onFailure("user-dj", authError);
+        await new Promise((resolve) => setImmediate(resolve));
 
         expect(prisma.twitchToken.update).toHaveBeenCalledWith({
           where: { id: "token-dj" },
@@ -682,7 +690,8 @@ describe("TwurpleHelixService", () => {
           ),
           { name: "HttpStatusCodeError", statusCode: 503 }
         );
-        await onFailure("user-dj", twurpleError);
+        onFailure("user-dj", twurpleError);
+        await new Promise((resolve) => setImmediate(resolve));
 
         expect(prisma.twitchToken.update).not.toHaveBeenCalled();
         expect((twurpleHelixService as any).userApiClients.size).toBe(0);
@@ -700,13 +709,32 @@ describe("TwurpleHelixService", () => {
         const onFailure = await getFailureCallback();
         (prisma.twitchToken.update as jest.Mock).mockRejectedValue(new Error("db down"));
 
-        await expect(
-          onFailure("user-dj", Object.assign(new Error("x"), { name: "InvalidTokenError" }))
-        ).resolves.toBeUndefined();
+        onFailure("user-dj", Object.assign(new Error("x"), { name: "InvalidTokenError" }));
+        await new Promise((resolve) => setImmediate(resolve));
         expect(logger.error).toHaveBeenCalledWith(
           "Twurple Helix",
-          expect.stringContaining("token-dj"),
+          "標記 token token-dj 為 invalid 失敗",
           expect.any(Error)
+        );
+      });
+
+      // XV：回調內部同步 throw（logger.warn）須被外層 catch 接住記 log，
+      // 不得變 unhandledRejection；拿掉外層 try 本支應變紅。
+      it("logs instead of rejecting when the failure handler itself throws", async () => {
+        const onFailure = await getFailureCallback();
+        const boom = new Error("logger down");
+        (logger.warn as jest.Mock).mockImplementationOnce(() => {
+          throw boom;
+        });
+
+        onFailure("user-dj", Object.assign(new Error("x"), { statusCode: 503 }));
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+        expect(logger.error).toHaveBeenCalledWith(
+          "Twurple Helix",
+          expect.stringContaining("處理 Token 刷新失敗回調時發生錯誤"),
+          boom
         );
       });
     });

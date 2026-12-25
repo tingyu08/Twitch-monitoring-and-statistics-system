@@ -502,29 +502,47 @@ class TwurpleHelixService {
       // ApiClient 打 API 噴 ERROR。auth 類錯誤（400/401）立即標 invalid
       // （follow-sync 只挑 active token）並清掉快取的 ApiClient；其他錯誤
       // （網路/5xx）只清快取，下一輪重建 provider 再試。
-      authProvider.onRefreshFailure(async (_userId: string, error: Error) => {
-        this.userApiClients.delete(cacheKey);
-        if (!isAuthError(error)) {
-          logger.warn(
-            "Twurple Helix",
-            `Token 刷新失敗（非 auth 錯誤，下輪重試）TokenID: ${tokenInfo.tokenId}`,
-            // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
-            describeTwitchError(error)
-          );
-          return;
-        }
+      // XV（XJ ratchet）：onRefreshFailure 回調型別回傳 void，async
+      // 函式須全包 try/catch 內部處理錯誤才加 void 明示不 await
+      // （Twurple 本就不 await 回調）；刪快取在第一個 await 前同步執行。
+      const handleRefreshFailure = async (error: Error): Promise<void> => {
         try {
-          await prisma.twitchToken.update({
-            where: { id: tokenInfo.tokenId },
-            data: { status: TokenStatus.INVALID },
-          });
-          logger.warn(
+          this.userApiClients.delete(cacheKey);
+          if (!isAuthError(error)) {
+            logger.warn(
+              "Twurple Helix",
+              `Token 刷新失敗（非 auth 錯誤，下輪重試）TokenID: ${tokenInfo.tokenId}`,
+              // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
+              describeTwitchError(error)
+            );
+            return;
+          }
+          try {
+            await prisma.twitchToken.update({
+              where: { id: tokenInfo.tokenId },
+              data: { status: TokenStatus.INVALID },
+            });
+            logger.warn(
+              "Twurple Helix",
+              `Token 刷新 auth 失敗，已標記為 invalid（TokenID: ${tokenInfo.tokenId}）`
+            );
+          } catch (dbError) {
+            logger.error(
+              "Twurple Helix",
+              `標記 token ${tokenInfo.tokenId} 為 invalid 失敗`,
+              dbError
+            );
+          }
+        } catch (handlerError) {
+          logger.error(
             "Twurple Helix",
-            `Token 刷新 auth 失敗，已標記為 invalid（TokenID: ${tokenInfo.tokenId}）`
+            `處理 Token 刷新失敗回調時發生錯誤（TokenID: ${tokenInfo.tokenId}）`,
+            handlerError
           );
-        } catch (dbError) {
-          logger.error("Twurple Helix", `標記 token ${tokenInfo.tokenId} 為 invalid 失敗`, dbError);
         }
+      };
+      authProvider.onRefreshFailure((_userId: string, error: Error) => {
+        void handleRefreshFailure(error);
       });
 
       // addUserForToken 會打 token 驗證/刷新（網路請求），比照

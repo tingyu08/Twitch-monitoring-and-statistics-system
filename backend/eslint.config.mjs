@@ -230,7 +230,7 @@ export default [
     // 關閉、未違規的規則照開。合併各平行批次後必須逐檔修掉違規並
     // 移除本區塊（ratchet，不可新增檔案）：
     // twitch-chat.service.ts floating 7 + misused 2、
-    // twitch-helix.service.ts misused 2、revenue.service.ts misused 1、
+    // revenue.service.ts misused 1、
     // sync-user-follows.job.ts floating 2（cron stop/destroy，
     // 改用 utils/cron-task stopCronTask 即可）。
     files: ["src/services/twitch-chat.service.ts"],
@@ -240,7 +240,7 @@ export default [
     },
   },
   {
-    files: ["src/services/twitch-helix.service.ts", "src/modules/streamer/revenue.service.ts"],
+    files: ["src/modules/streamer/revenue.service.ts"],
     rules: {
       "@typescript-eslint/no-misused-promises": "off",
     },

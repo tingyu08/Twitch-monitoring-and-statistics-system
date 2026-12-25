@@ -135,7 +135,9 @@ describe("createRefreshingAuthProvider (WI/QUA-4)", () => {
       logTag: "Test",
     });
     const cb = mockOnRefresh.mock.calls[0][0] as (userId: string, data: unknown) => Promise<void>;
-    await expect(cb("u1", { accessToken: "na" })).resolves.toBeUndefined();
+    // XJ：工廠 onRefresh 回調為 void wrapper，呼叫後等微任務完成
+    void cb("u1", { accessToken: "na" });
+    await new Promise((resolve) => setImmediate(resolve));
     expect(logger.error).toHaveBeenCalledWith(
       "Test",
       "刷新後 Token 寫入 DB 失敗",
