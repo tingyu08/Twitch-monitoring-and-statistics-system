@@ -11,12 +11,11 @@
 import { createHash } from "crypto";
 import type { ApiClient, HelixStream } from "@twurple/api";
 import { prisma } from "../db/prisma";
-import { encryptToken } from "../utils/crypto.utils";
 import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
-import { revokeRefreshedTokensAfterRowDeleted } from "./twitch-token-revocation";
+import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 import { TokenStatus } from "../types/db-values";
@@ -484,53 +483,19 @@ class TwurpleHelixService {
       }
 
       const { ApiClient } = await importTwurpleApi();
-      const { RefreshingAuthProvider } = await importTwurpleAuth();
       const clientId = twurpleAuthService.getClientId();
       const clientSecret = twurpleAuthService.getClientSecret();
 
-      const authProvider = new RefreshingAuthProvider({
+      // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence）；
+      // 列消失時先刪快取 client 再撤銷（onRowDeleted 在撤銷前執行）
+      const authProvider = await createRefreshingAuthProvider({
         clientId,
         clientSecret,
+        tokenId: tokenInfo.tokenId,
+        owner: { twitchUserId: userId },
+        logTag: "Twurple Helix",
+        onRowDeleted: () => this.userApiClients.delete(cacheKey),
       });
-
-      authProvider.onRefresh(
-        async (
-          _userId: string,
-          newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
-        ) => {
-          // info log 不帶 userId，只留 TokenID
-          logger.info("Twurple Helix", `Token 已自動刷新 (TokenID: ${tokenInfo.tokenId})`);
-
-          try {
-            const updated = await prisma.twitchToken.updateMany({
-              where: { id: tokenInfo.tokenId },
-              data: {
-                accessToken: encryptToken(newTokenData.accessToken),
-                refreshToken: newTokenData.refreshToken
-                  ? encryptToken(newTokenData.refreshToken)
-                  : undefined,
-                expiresAt: newTokenData.expiresIn
-                  ? new Date(Date.now() + newTokenData.expiresIn * 1000)
-                  : null,
-                status: TokenStatus.ACTIVE,
-                failureCount: 0,
-                lastValidatedAt: new Date(),
-              },
-            });
-            if (updated.count === 0) {
-              // 列已被登出/刪帳刪除，撤銷新 token 並清快取 client
-              this.userApiClients.delete(cacheKey);
-              await revokeRefreshedTokensAfterRowDeleted(
-                newTokenData.accessToken,
-                newTokenData.refreshToken,
-                { twitchUserId: userId }
-              );
-            }
-          } catch (dbError) {
-            logger.error("Twurple Helix", `Token 刷新後更新資料庫失敗`, dbError);
-          }
-        }
-      );
 
       // 之前沒有註冊刷新失敗回調，觀眾撤銷授權後 token 要等
       // 隔天驗證排程才標 invalid，期間每輪 follow-sync 都用同一個死掉的

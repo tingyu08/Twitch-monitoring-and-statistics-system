@@ -1,7 +1,5 @@
-import {
-  SyncUserFollowsJob,
-  flushPendingFollowSyncMaintenance,
-} from "../../jobs/sync-user-follows.job";
+import { SyncUserFollowsJob } from "../../jobs/sync-user-follows.job";
+import { flushPendingFollowSyncMaintenance } from "../../services/summary-refresh-queue.service";
 import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
 import { logger } from "../../utils/logger";

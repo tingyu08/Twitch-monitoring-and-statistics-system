@@ -71,7 +71,8 @@ describe("refreshAndPersistToken (H2)", () => {
         status: "active",
         failureCount: 0,
         expiresAt: expect.any(Date),
-        updatedAt: expect.any(Date),
+        // WI（QUA-4）：落庫統一補 lastValidatedAt，updatedAt 交給 Prisma @updatedAt
+        lastValidatedAt: expect.any(Date),
       },
     });
     // expiresAt is now + expires_in (4h), not the stale value from before.

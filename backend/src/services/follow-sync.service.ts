@@ -2,9 +2,10 @@
  * 追蹤名單同步核心（第 6 輪審查 UF）
  *
  * cron 版（SyncUserFollowsJob 每小時）與登入版（triggerFollowSyncForUser）
- * 原本各有一份近乎重複的實作且行為分歧，合併至此。兩個入口留在
- * jobs/sync-user-follows.job.ts 當薄包裝：token 取得方式、統計/熔斷/
- * 孤兒清理/EventSub（cron）與開台狀態刷新（登入）仍由包裝負責。
+ * 原本各有一份近乎重複的實作且行為分歧，合併至此。cron 入口留在
+ * jobs/sync-user-follows.job.ts 當薄包裝（token 取得方式、統計/熔斷/
+ * 孤兒清理/EventSub）；登入版 trigger 已於 WI（ARC-7）移入本檔，
+ * auth.service 不再需要 import jobs 的 ARC-2 例外。
  *
  * 合併時統一的行為：
  * - 先讀 DB 既有追蹤、再抓 Twitch（OJ 競態修正，順序不可變），
@@ -31,7 +32,8 @@ import { hashLogId } from "../utils/log-hash";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
-import type { AccountTypeValue } from "../types/db-values";
+import { AccountType, type AccountTypeValue } from "../types/db-values";
+import { scheduleLiveStatusRefresh, scheduleSummaryRefresh } from "./summary-refresh-queue.service";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -599,6 +601,76 @@ export async function syncFollowsForOwner(
     // 已嘗試寫入後中途拋錯也要排摘要刷新，否則摘要停在舊狀態（合併前
     // 登入版中途拋錯已寫入卻不排刷新）；gate 在 notifyWritten 內。
     notifyWritten();
+    throw error;
+  }
+}
+
+/**
+ * 為單一使用者觸發追蹤名單同步（登入時使用，薄包裝：核心在
+ * syncFollowsForOwner；登入版用靜態 access token，另排開台狀態刷新）
+ * @param viewerId - Viewer ID
+ * @param accessToken - 使用者的 Twitch Access Token (已解密)
+ */
+export async function triggerFollowSyncForUser(
+  viewerId: string,
+  accessToken: string
+): Promise<void> {
+  try {
+    // info log 不帶 viewerId，只記事件
+    logger.info("Jobs", "🔄 登入後同步使用者追蹤名單");
+
+    const viewer = await retryDatabaseOperation(
+      () =>
+        prisma.viewer.findUnique({
+          where: { id: viewerId },
+          select: { twitchUserId: true },
+        }),
+      DB_RETRY_OPTIONS
+    );
+
+    if (!viewer) {
+      // viewerId 以 hashLogId 短 hash 記錄
+      logger.warn("Jobs", `找不到 Viewer: viewer=${hashLogId(viewerId)}`);
+      return;
+    }
+
+    const result = await syncFollowsForOwner({
+      ownerId: viewerId,
+      ownerType: AccountType.VIEWER,
+      twitchUserId: viewer.twitchUserId,
+      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（OJ 順序）；
+      // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
+      fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
+      onFollowsWritten: () => scheduleSummaryRefresh(viewerId),
+      // WI（VY 殘餘接線）：登入一律 force 摘要刷新。cron force 只覆蓋
+      // ACTIVE token，失效/久未登入者靠登入這次兜底；已匿名化者核心
+      // 仍不排（ownerIneligible gate）。
+      forceSummaryRefresh: true,
+    });
+
+    logger.info("Jobs", `📋 從 Twitch 取得 ${result.fetchedCount} 個追蹤頻道`);
+
+    if (result.ownerIneligible) {
+      // 已刪除/匿名化：核心已停止且未排摘要刷新，開台刷新也不必排
+      return;
+    }
+
+    if (result.followStatus !== "complete") {
+      logger.info(
+        "Jobs",
+        `✅ 追蹤同步完成（清單不完整，未刪除）: 新增 ${result.followsCreated}, 移除 0`
+      );
+    } else {
+      logger.info(
+        "Jobs",
+        `✅ 追蹤同步完成: 新增 ${result.followsCreated}, 移除 ${result.followsRemoved}`
+      );
+    }
+
+    // 延遲合併觸發開台狀態更新，避免大量登入造成重複壓力
+    scheduleLiveStatusRefresh();
+  } catch (error) {
+    logger.error("Jobs", "追蹤同步失敗", error);
     throw error;
   }
 }

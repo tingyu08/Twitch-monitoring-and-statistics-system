@@ -18,6 +18,7 @@ import { getPendingMigrations } from "../../utils/migration-guard";
 import { getJobStatusSnapshot } from "../../utils/job-status";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 import { readEnv } from "../../config/env-schema";
+import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
 
 const healthRoutes = Router();
 
@@ -221,9 +222,17 @@ healthRoutes.get(
       // 5. 快取統計
       const cacheStats = cacheManager.getStats();
 
-      // 記憶體警告檢查（heapUsed 門檻，僅供 health 回應判讀）
+      // 記憶體警告檢查（WI/ARC-7：門檻與 admin performance health 統一
+      // 走 resolveHeapThresholdsMB，不再寫死 400/300；僅供回應判讀，
+      // 不影響整體 status，jobs 區塊不動）
       const heapUsedMB = memUsage.heapUsed / 1024 / 1024;
-      const memoryWarning = heapUsedMB > 400 ? "high" : heapUsedMB > 300 ? "medium" : "normal";
+      const heapThresholds = resolveHeapThresholdsMB();
+      const memoryWarning =
+        heapUsedMB >= heapThresholds.criticalMB
+          ? "high"
+          : heapUsedMB >= heapThresholds.warningMB
+            ? "medium"
+            : "normal";
 
       res.json({
         status: overallStatus,

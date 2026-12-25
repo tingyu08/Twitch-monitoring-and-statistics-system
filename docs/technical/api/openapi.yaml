@@ -9,7 +9,7 @@ info:
     > 前端與 extension 在用端點已補 request/response schema（WQ 起前端型別由本文件以 openapi-typescript 產生至 frontend/src/lib/api/openapi-types.ts，改 schema 後須跑 npm --workspace frontend run generate:api-types；request 對照後端 Zod schema、
     > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
-    > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
+    > `/api/monitoring/*` 為舊路徑轉址至 `/api/admin/performance/*`，需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
     > Twurple 動態路由（EventSub 啟用後）：`POST /api/eventsub/event/{id}`（HMAC 簽章）、
     > `GET /api/eventsub`（公開）；`POST /api/eventsub/{id}` 固定 404（legacy guard）。
 
@@ -47,7 +47,7 @@ tags:
   - name: Admin
     description: 管理員 API（cookie 加 ADMIN_TWITCH_USER_IDS）
   - name: Monitoring
-    description: 監控 API（管理員；ENABLE_MONITORING=true 才掛載）
+    description: 監控 API 舊路徑轉址（管理員；ENABLE_MONITORING=true 才掛載，實作在 admin performance）
   - name: EventSub
     description: Twitch EventSub webhook
 
@@ -1797,91 +1797,91 @@ paths:
   /api/monitoring/performance:
     get:
       tags: [Monitoring]
-      summary: 監控：效能（管理員，條件掛載）
+      summary: 監控舊路徑轉址：效能（管理員，條件掛載）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "302":
+          description: 轉址至 /api/admin/performance/stats
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/AdminObjectResponse"
+                type: string
         "401":
           description: 未認證
   /api/monitoring/cache:
     get:
       tags: [Monitoring]
-      summary: 監控：快取（管理員，條件掛載）
+      summary: 監控舊路徑轉址：快取（管理員，條件掛載）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "302":
+          description: 轉址至 /api/admin/performance/stats
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/AdminObjectResponse"
+                type: string
         "401":
           description: 未認證
   /api/monitoring/memory:
     get:
       tags: [Monitoring]
-      summary: 監控：記憶體（管理員，條件掛載）
+      summary: 監控舊路徑轉址：記憶體（管理員，條件掛載）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "302":
+          description: 轉址至 /api/admin/performance/stats
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/AdminObjectResponse"
+                type: string
         "401":
           description: 未認證
   /api/monitoring/slow-requests:
     get:
       tags: [Monitoring]
-      summary: 監控：慢請求（管理員，條件掛載）
+      summary: 監控舊路徑轉址：慢請求（管理員，條件掛載）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "302":
+          description: 轉址至 /api/admin/performance/slow
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/AdminObjectResponse"
+                type: string
         "401":
           description: 未認證
   /api/monitoring/health:
     get:
       tags: [Monitoring]
-      summary: 監控：健康（管理員，條件掛載）
+      summary: 監控舊路徑轉址：健康（管理員，條件掛載）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "302":
+          description: 轉址至 /api/admin/performance/health
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/AdminObjectResponse"
+                type: string
         "401":
           description: 未認證
   /api/monitoring/reset:
     post:
       tags: [Monitoring]
-      summary: 監控：重置（管理員；production 403）
+      summary: 監控舊路徑轉址：重置（管理員；307 保留 method，production 403 在目標端點）
       security:
         - cookieAuth: []
       responses:
-        "200":
-          description: 成功
-          content:
-            application/json:
+        "307":
+          description: 轉址至 /api/admin/performance/reset
+          headers:
+            Location:
               schema:
-                $ref: "#/components/schemas/MessageResponse"
+                type: string
         "401":
           description: 未認證
   /eventsub/status:

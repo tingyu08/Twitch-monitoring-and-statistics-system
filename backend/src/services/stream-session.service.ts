@@ -17,7 +17,7 @@
  * 查詢 open session 與寫入才同在一次閘門內序列化。
  *
  * sync-user-follows cleanup 的 bulk 版在下方
- * endOpenSessionsForDisabledChannels，呼叫端切換待 WI 批次合併後補上
+ * endOpenSessionsForDisabledChannels（WI 合併後呼叫端已切換）
  * （該檔正被平行批次修改）；在此之前停用頻道灌大時長尚未修完。
  */
 
@@ -148,8 +148,7 @@ export async function endStreamSession(input: {
 }
 
 /**
- * bulk 版：關閉已停用頻道仍開著的場次（sync-user-follows cleanup 用，
- * 呼叫端切換待 WI 合併後補）。語意同 resolveStreamSessionEnd 上限版：
+ * bulk 版：關閉已停用頻道仍開著的場次（sync-user-follows cleanup 用）。語意同 resolveStreamSessionEnd 上限版：
  * 中斷超過門檻以最後一筆 metric 結束，無 metric 則以 NOW 結束（無上限
  * 可套），avgViewers 以 metrics 真平均覆寫、無 metrics 保留原值。
  * 必須在停用頻道的同一交易內呼叫；isMonitored=false 篩選確保只關

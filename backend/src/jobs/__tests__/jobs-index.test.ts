@@ -39,6 +39,8 @@ jest.mock("../channel-stats-sync.job", () => ({
 }));
 jest.mock("../sync-user-follows.job", () => ({
   syncUserFollowsJob: { start: jest.fn(() => mockMakeTask()) },
+}));
+jest.mock("../../services/summary-refresh-queue.service", () => ({
   flushPendingFollowSyncMaintenance: jest.fn().mockResolvedValue(undefined),
   initializeFollowSyncMaintenance: jest.fn(),
 }));
@@ -125,9 +127,9 @@ function loadJobs(): Loaded {
       .startCleanupExtensionHeartbeatDedupJob,
     reconciliationStart: require("../watch-time-reconciliation.job")
       .startWatchTimeReconciliationJob,
-    initializeFollowSyncMaintenance: require("../sync-user-follows.job")
+    initializeFollowSyncMaintenance: require("../../services/summary-refresh-queue.service")
       .initializeFollowSyncMaintenance,
-    flushPendingFollowSyncMaintenance: require("../sync-user-follows.job")
+    flushPendingFollowSyncMaintenance: require("../../services/summary-refresh-queue.service")
       .flushPendingFollowSyncMaintenance,
     autoJoinStop: require("../auto-join-live-channels.job").autoJoinLiveChannelsJob.stop,
   };

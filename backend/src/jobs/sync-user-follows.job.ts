@@ -4,19 +4,22 @@
  *
  * Story 3.6: 使用者追蹤頻道與全域監控
  *
- * cron 版與登入版的同步核心已合併至
- * services/follow-sync.service.ts，本檔只留兩個薄包裝與摘要/開台
- * 刷新維護狀態、孤兒頻道清理。
+ * cron 版與登入版的同步核心在 services/follow-sync.service.ts
+ * （登入版 triggerFollowSyncForUser 亦在該檔）；摘要刷新佇列與
+ * 維護狀態在 services/summary-refresh-queue.service.ts（WI/ARC-7），
+ * handler 由 ./summary-refresh-wiring 註冊。本檔只留 cron 包裝：
+ * token 取得、統計/熔斷、孤兒頻道清理。
  */
 
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
-import { mkdir, readFile, rename, writeFile } from "fs/promises";
-import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { twurpleHelixService, type FollowedChannelsStatus } from "../services/twitch-helix.service";
 import { DB_RETRY_OPTIONS, syncFollowsForOwner } from "../services/follow-sync.service";
+import { scheduleSummaryRefresh } from "../services/summary-refresh-queue.service";
+import { endOpenSessionsForDisabledChannels } from "../services/stream-session.service";
+import "./summary-refresh-wiring";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import { decryptToken } from "../utils/crypto.utils";
@@ -30,10 +33,6 @@ import {
 } from "../utils/job-circuit-breaker";
 import { recordJobRun } from "../utils/job-status";
 import { importPLimit } from "../utils/esm-import";
-import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
-// ARC-2 例外：摘要刷新實作在 modules/viewer/viewer.service（與 viewer 查詢共用快取），暫留。
-// eslint-disable-next-line no-restricted-imports
-import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
 import { twurpleEventSubService } from "../services/twurple-eventsub.service";
 import { AccountType, ChannelSource, TokenStatus, type AccountTypeValue } from "../types/db-values";
 
@@ -50,428 +49,9 @@ const DB_JITTER_MAX_MS = Number.parseInt(
   10
 );
 const JOB_CIRCUIT_BREAKER_NAME = "sync-user-follows";
-const SUMMARY_REFRESH_DEBOUNCE_MS = Number(process.env.SUMMARY_REFRESH_DEBOUNCE_MS || 30000);
-const SUMMARY_REFRESH_BATCH_SIZE = Number(process.env.SUMMARY_REFRESH_BATCH_SIZE || 50);
-const SUMMARY_REFRESH_CONCURRENCY = Number(process.env.SUMMARY_REFRESH_CONCURRENCY || 4);
-const LIVE_STATUS_REFRESH_DEBOUNCE_MS = Number(
-  process.env.LIVE_STATUS_REFRESH_DEBOUNCE_MS || 20000
-);
-// 部署重建容器會丟棄容器內 tmp；正式環境以 FOLLOW_SYNC_STATE_PATH
-// 指向 volume 掛載路徑（見 deploy/vps/README.md），未設才用 cwd/tmp
-const FOLLOW_SYNC_MAINTENANCE_STATE_PATH =
-  process.env.FOLLOW_SYNC_STATE_PATH ||
-  path.join(process.cwd(), "tmp", "follow-sync-maintenance-state.json");
-const FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY = "jobs:follow-sync:maintenance-state";
-const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
-
-// 單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
-const SUMMARY_REFRESH_MAX_ATTEMPTS = Math.max(
-  1,
-  Number(process.env.SUMMARY_REFRESH_MAX_ATTEMPTS || 3) || 3
-);
-
-const pendingSummaryRefreshViewerIds = new Set<string>();
-// 已從 pending 取出、正在刷新的 viewer。持久化時與 pending
-// 合併寫入，關機 flush 時進行中的 id 不會遺失；每筆成功或放回/放棄後才移除。
-const inFlightSummaryRefreshViewerIds = new Set<string>();
-const summaryRefreshFailureCounts = new Map<string, number>();
-let summaryRefreshTimer: NodeJS.Timeout | null = null;
-let liveStatusRefreshTimer: NodeJS.Timeout | null = null;
-let isLiveStatusRefreshing = false;
-let liveStatusRefreshPendingFlag = false;
-let liveStatusClearedAt = 0;
-const adoptedSummaryViewerAddedAt = new Map<string, number>();
-let maintenanceStateLoaded = false;
-let maintenanceStateLoading: Promise<void> | null = null;
-let maintenanceStatePersisting = false;
-let maintenanceStatePersistQueued = false;
-// 本實例上次寫出的 payload 快照，只採用遠端新增的 id
-// 本實例完成時間，遠端快照比完成舊的 id 不再採用（防多實例乒乓）
-const completedSummaryViewerAt = new Map<string, number>();
-const completedSinceWriteSummaryViewerIds = new Map<string, number>();
-
-async function ensureMaintenanceStateLoaded(): Promise<void> {
-  if (maintenanceStateLoaded) {
-    return;
-  }
-
-  if (maintenanceStateLoading) {
-    await maintenanceStateLoading;
-    return;
-  }
-
-  maintenanceStateLoading = (async () => {
-    try {
-      let parsed: {
-        pendingSummaryViewerIds?: string[];
-        liveStatusRefreshPending?: boolean;
-      } | null = null;
-
-      if (isRedisEnabled()) {
-        parsed = await redisGetJsonRaw<{
-          pendingSummaryViewerIds?: string[];
-          liveStatusRefreshPending?: boolean;
-        }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
-      }
-
-      if (!parsed) {
-        const raw = await readFile(FOLLOW_SYNC_MAINTENANCE_STATE_PATH, "utf8");
-        parsed = JSON.parse(raw) as {
-          pendingSummaryViewerIds?: string[];
-          liveStatusRefreshPending?: boolean;
-        };
-      }
-
-      for (const viewerId of Array.isArray(parsed.pendingSummaryViewerIds)
-        ? parsed.pendingSummaryViewerIds
-        : []) {
-        if (viewerId) {
-          pendingSummaryRefreshViewerIds.add(viewerId);
-        }
-      }
-
-      if (parsed.liveStatusRefreshPending) {
-        scheduleLiveStatusRefresh();
-      }
-
-      // 關機存下的 summary 待辦重啟後要排 flush，
-      // 否則要等之後別人的追蹤變動才會一起刷新，summary 一直是舊的。
-      if (pendingSummaryRefreshViewerIds.size > 0) {
-        scheduleSummaryFlushTimer();
-      }
-    } catch (error) {
-      // 檔案不存在屬正常；其他錯誤（權限/損壞）要留 log
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        logger.warn("SyncUserFollows", "Failed to load maintenance state", error);
-      }
-    } finally {
-      maintenanceStateLoaded = true;
-    }
-  })();
-
-  await maintenanceStateLoading;
-  maintenanceStateLoading = null;
-}
-
-async function persistMaintenanceState(): Promise<void> {
-  if (maintenanceStatePersisting) {
-    maintenanceStatePersistQueued = true;
-    return;
-  }
-
-  maintenanceStatePersisting = true;
-  try {
-    const statePayload = {
-      pendingSummaryViewerIds: Array.from(
-        new Set([...pendingSummaryRefreshViewerIds, ...inFlightSummaryRefreshViewerIds])
-      ),
-      liveStatusRefreshPending:
-        liveStatusRefreshPendingFlag || Boolean(liveStatusRefreshTimer) || isLiveStatusRefreshing,
-      updatedAt: Date.now(),
-    };
-
-    if (isRedisEnabled()) {
-      // Lua 原子合併，避免並發覆蓋其他實例的待刷新 id
-      const completedSnapshot = Array.from(
-        completedSinceWriteSummaryViewerIds,
-        ([id, completedAt]) => ({ id, completedAt })
-      );
-      const merged = await redisMergeFollowSyncState(
-        FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
-        statePayload.pendingSummaryViewerIds.map((id) => ({
-          id,
-          addedAt: adoptedSummaryViewerAddedAt.get(id),
-        })),
-        completedSnapshot,
-        statePayload.liveStatusRefreshPending,
-        liveStatusClearedAt,
-        FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS
-      );
-      if (merged) {
-        for (const { id, completedAt } of completedSnapshot) {
-          if (completedSinceWriteSummaryViewerIds.get(id) === completedAt) {
-            completedSinceWriteSummaryViewerIds.delete(id);
-          }
-        }
-        for (const viewerId of Array.isArray(merged.pendingSummaryViewerIds)
-          ? merged.pendingSummaryViewerIds
-          : []) {
-          if (
-            viewerId &&
-            (completedSummaryViewerAt.get(viewerId) ?? 0) <
-              (merged.pendingSummaryViewerAddedAt?.[viewerId] ?? merged.updatedAt) &&
-            !pendingSummaryRefreshViewerIds.has(viewerId) &&
-            !inFlightSummaryRefreshViewerIds.has(viewerId)
-          ) {
-            pendingSummaryRefreshViewerIds.add(viewerId);
-            const addedAt = merged.pendingSummaryViewerAddedAt?.[viewerId];
-            if (addedAt) adoptedSummaryViewerAddedAt.set(viewerId, addedAt);
-          }
-        }
-        if (pendingSummaryRefreshViewerIds.size > 0) {
-          scheduleSummaryFlushTimer();
-        }
-      }
-    }
-
-    if (!isRedisEnabled()) {
-      completedSinceWriteSummaryViewerIds.clear();
-    }
-    await mkdir(path.dirname(FOLLOW_SYNC_MAINTENANCE_STATE_PATH), { recursive: true });
-    // 原子寫入（暫存檔 + rename）。直接 writeFile 時程序
-    // 在寫入中途被 kill（部署強制退出/OOM）會留下半截 JSON，下次啟動
-    // 解析失敗、整份待刷新狀態遺失（無 Redis 時檔案是唯一持久化來源）。
-    const tmpPath = `${FOLLOW_SYNC_MAINTENANCE_STATE_PATH}.tmp-${process.pid}`;
-    await writeFile(tmpPath, JSON.stringify(statePayload, null, 2), "utf8");
-    await rename(tmpPath, FOLLOW_SYNC_MAINTENANCE_STATE_PATH);
-  } catch (error) {
-    logger.warn("Jobs", "無法持久化 follow-sync 維護狀態", error);
-  } finally {
-    maintenanceStatePersisting = false;
-    if (maintenanceStatePersistQueued) {
-      maintenanceStatePersistQueued = false;
-      await persistMaintenanceState();
-    }
-  }
-}
-
-// flush in-flight 旗標，避免 timer 在上一輪尚未跑完時觸發第二輪重疊執行
-let isSummaryRefreshFlushing = false;
-
-async function flushPendingSummaryRefreshes(): Promise<void> {
-  await ensureMaintenanceStateLoaded();
-
-  // 已有一輪在跑就直接返回；新加入的 pending 由進行中那輪結束時重排 timer。
-  if (isSummaryRefreshFlushing) {
-    return;
-  }
-
-  if (pendingSummaryRefreshViewerIds.size === 0) {
-    await persistMaintenanceState();
-    return;
-  }
-
-  isSummaryRefreshFlushing = true;
-  try {
-    await runSummaryRefreshFlush();
-  } finally {
-    isSummaryRefreshFlushing = false;
-  }
-
-  // 有失敗放回（或刷新期間新加入）的 viewer 時重排 timer；
-  // debounce 間隔同時當作重試退避。
-  if (pendingSummaryRefreshViewerIds.size > 0) {
-    scheduleSummaryFlushTimer();
-  }
-}
-
-async function runSummaryRefreshFlush(): Promise<void> {
-  const viewerIds = Array.from(pendingSummaryRefreshViewerIds);
-  pendingSummaryRefreshViewerIds.clear();
-  for (const viewerId of viewerIds) {
-    inFlightSummaryRefreshViewerIds.add(viewerId);
-  }
-
-  const { default: pLimit } = await importPLimit();
-  const limit = pLimit(Math.max(1, SUMMARY_REFRESH_CONCURRENCY));
-
-  for (let i = 0; i < viewerIds.length; i += SUMMARY_REFRESH_BATCH_SIZE) {
-    const batch = viewerIds.slice(i, i + SUMMARY_REFRESH_BATCH_SIZE);
-    await Promise.all(
-      batch.map((viewerId) =>
-        limit(async () => {
-          try {
-            await refreshViewerChannelSummaryForViewer(viewerId);
-            await cacheManager.invalidateTag(`viewer:${viewerId}`);
-            summaryRefreshFailureCounts.delete(viewerId);
-            // 先 delete 再 set 更新插入序，上限淘汰不刪剛完成的項目
-            completedSummaryViewerAt.delete(viewerId);
-            completedSummaryViewerAt.set(viewerId, Date.now());
-            completedSinceWriteSummaryViewerIds.delete(viewerId);
-            completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
-            // Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
-            // 避免 Map 無限長且每次 persist 全量序列化
-            while (completedSinceWriteSummaryViewerIds.size > 10000) {
-              const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
-              if (!oldest) break;
-              completedSinceWriteSummaryViewerIds.delete(oldest);
-            }
-            adoptedSummaryViewerAddedAt.delete(viewerId);
-            if (completedSummaryViewerAt.size > 10000) {
-              // 依插入順序從頭淘汰，避免每筆全掃
-              for (const id of completedSummaryViewerAt.keys()) {
-                if (completedSummaryViewerAt.size <= 10000) break;
-                completedSummaryViewerAt.delete(id);
-              }
-            }
-          } catch (error) {
-            // 失敗不再直接丟掉，放回 pending 等下一輪重試，
-            // 超過嘗試上限才放棄（避免永久失敗的 viewer 無限重排）。
-            // viewerId 以 hashLogId 短 hash 記錄，不留明文。
-            const attempts = (summaryRefreshFailureCounts.get(viewerId) ?? 0) + 1;
-            if (attempts < SUMMARY_REFRESH_MAX_ATTEMPTS) {
-              summaryRefreshFailureCounts.set(viewerId, attempts);
-              pendingSummaryRefreshViewerIds.add(viewerId);
-              logger.warn(
-                "Jobs",
-                `刷新 viewer summary 失敗（第 ${attempts}/${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，稍後重試）: viewer=${hashLogId(viewerId)}`,
-                error
-              );
-            } else {
-              summaryRefreshFailureCounts.delete(viewerId);
-              completedSummaryViewerAt.set(viewerId, Date.now());
-              completedSinceWriteSummaryViewerIds.set(viewerId, Date.now());
-              // Redis 長期不健康時比照 completedSummaryViewerAt 加上限，
-              // 避免 Map 無限長且每次 persist 全量序列化
-              while (completedSinceWriteSummaryViewerIds.size > 10000) {
-                const oldest = completedSinceWriteSummaryViewerIds.keys().next().value;
-                if (!oldest) break;
-                completedSinceWriteSummaryViewerIds.delete(oldest);
-              }
-              adoptedSummaryViewerAddedAt.delete(viewerId);
-              logger.warn(
-                "Jobs",
-                `刷新 viewer summary 失敗，已達嘗試上限 ${SUMMARY_REFRESH_MAX_ATTEMPTS} 次，放棄: viewer=${hashLogId(viewerId)}`,
-                error
-              );
-            }
-          } finally {
-            inFlightSummaryRefreshViewerIds.delete(viewerId);
-          }
-        })
-      )
-    );
-  }
-
-  await persistMaintenanceState();
-}
-
-function scheduleSummaryFlushTimer(): void {
-  if (summaryRefreshTimer) {
-    return;
-  }
-  summaryRefreshTimer = setTimeout(() => {
-    summaryRefreshTimer = null;
-    void flushPendingSummaryRefreshes().catch((err) =>
-      logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
-    );
-  }, SUMMARY_REFRESH_DEBOUNCE_MS);
-  summaryRefreshTimer.unref?.();
-}
-
-function scheduleSummaryRefresh(viewerId: string): void {
-  void ensureMaintenanceStateLoaded().catch((err) =>
-    logger.warn("Jobs", "ensureMaintenanceStateLoaded failed in scheduleSummaryRefresh", err)
-  );
-  adoptedSummaryViewerAddedAt.delete(viewerId);
-  pendingSummaryRefreshViewerIds.add(viewerId);
-  void persistMaintenanceState().catch((err) =>
-    logger.warn("Jobs", "persistMaintenanceState failed in scheduleSummaryRefresh", err)
-  );
-
-  scheduleSummaryFlushTimer();
-}
-
-/**
- * 讓其他 job（lifetime stats）把摘要刷新失敗的 viewer 交給
- * 這裡的 pending 佇列重試（沿用 debounce、嘗試上限與關機持久化）。
- */
-export function queueViewerSummaryRefresh(viewerId: string): void {
-  scheduleSummaryRefresh(viewerId);
-}
-
-async function flushLiveStatusRefresh(): Promise<void> {
-  await ensureMaintenanceStateLoaded();
-
-  if (isLiveStatusRefreshing) {
-    return;
-  }
-
-  isLiveStatusRefreshing = true;
-  liveStatusRefreshPendingFlag = false;
-  liveStatusClearedAt = Date.now();
-  try {
-    const { updateLiveStatusFn } = await import("./update-live-status.job");
-    await updateLiveStatusFn();
-    logger.info("Jobs", "✅ 已批次觸發開台狀態更新");
-  } catch (error) {
-    logger.warn("Jobs", "批次開台狀態更新失敗（不影響主流程）", error);
-  } finally {
-    isLiveStatusRefreshing = false;
-    // 刷新期間又有新變動（pending flag 被重新設起、timer 已提前返回）時
-    // 重排一次，不等每分鐘 cron 或重啟才接手
-    if (liveStatusRefreshPendingFlag) {
-      scheduleLiveStatusRefresh();
-    }
-    await persistMaintenanceState();
-  }
-}
-
-function scheduleLiveStatusRefresh(): void {
-  liveStatusRefreshPendingFlag = true;
-  void ensureMaintenanceStateLoaded().catch((err) =>
-    logger.warn("Jobs", "ensureMaintenanceStateLoaded failed in scheduleLiveStatusRefresh", err)
-  );
-
-  if (liveStatusRefreshTimer) {
-    return;
-  }
-
-  void persistMaintenanceState().catch((err) =>
-    logger.warn("Jobs", "persistMaintenanceState failed in scheduleLiveStatusRefresh", err)
-  );
-
-  liveStatusRefreshTimer = setTimeout(() => {
-    liveStatusRefreshTimer = null;
-    void flushLiveStatusRefresh().catch((err) =>
-      logger.warn("Jobs", "flushLiveStatusRefresh failed in timer callback", err)
-    );
-  }, LIVE_STATUS_REFRESH_DEBOUNCE_MS);
-
-  liveStatusRefreshTimer.unref?.();
-}
-
-/**
- * 關機路徑（stopAllJobs 呼叫）：只持久化待辦狀態，不執行刷新。
- * 舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WS）
- * 與 summary 刷新，和 shutdown 排水搶連線池且不受期限控管，每次部署
- * 都多打一輪並在半途被砍。待辦寫入 state，下次啟動由
- * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。
- */
-export async function flushPendingFollowSyncMaintenance(): Promise<void> {
-  await ensureMaintenanceStateLoaded();
-
-  if (summaryRefreshTimer) {
-    clearTimeout(summaryRefreshTimer);
-    summaryRefreshTimer = null;
-  }
-
-  if (liveStatusRefreshTimer) {
-    clearTimeout(liveStatusRefreshTimer);
-    liveStatusRefreshTimer = null;
-    liveStatusRefreshPendingFlag = true;
-  }
-
-  await persistMaintenanceState();
-}
-
-// 測試用，驗證摘要刷新失敗重試與關機時進行中 id 的持久化。
-export const __followSyncMaintenanceTestables = {
-  flushPendingSummaryRefreshes,
-  pendingSummaryRefreshViewerIds,
-  inFlightSummaryRefreshViewerIds,
-  hasSummaryRefreshTimer: (): boolean => summaryRefreshTimer !== null,
-};
-
-export function initializeFollowSyncMaintenance(): void {
-  void ensureMaintenanceStateLoaded().catch((err) =>
-    logger.warn(
-      "Jobs",
-      "ensureMaintenanceStateLoaded failed in initializeFollowSyncMaintenance",
-      err
-    )
-  );
-}
+// WI（VY 殘餘接線）：摘要強制刷新間隔。用 23.5 小時而非 24：cron 每小時
+// 一輪且帶 0-5 秒 jitter，24 小時門檻可能差幾秒拖到第 25 小時才 force。
+const SUMMARY_FORCE_REFRESH_INTERVAL_MS = 23.5 * 60 * 60 * 1000;
 
 export interface SyncUserFollowsResult {
   usersProcessed: number;
@@ -489,6 +69,9 @@ export interface SyncUserFollowsResult {
 
 export class SyncUserFollowsJob {
   private isRunning = false;
+  // WI：上次 force 摘要刷新的時間（記憶體即可：重啟首輪 force 一次，
+  // 成本上限回到 VY 前每小時全刷；持久化會被維護狀態 Lua 丟欄位）。
+  private lastForceSummaryRefreshAt: number | null = null;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
     return retryDatabaseOperation(operation, DB_RETRY_OPTIONS);
@@ -527,7 +110,7 @@ export class SyncUserFollowsJob {
   /**
    * 執行追蹤名單同步
    */
-  async execute(): Promise<SyncUserFollowsResult> {
+  async execute(options?: { forceSummaryRefresh?: boolean }): Promise<SyncUserFollowsResult> {
     if (this.isRunning) {
       logger.debug("Jobs", "Sync User Follows Job 正在執行中，跳過...");
       return {
@@ -580,6 +163,21 @@ export class SyncUserFollowsJob {
       const usersWithFollowScope = await this.getUsersWithFollowScope();
       logger.debug("Jobs", `找到 ${usersWithFollowScope.length} 個有追蹤權限的使用者`);
 
+      // WI（VY 殘餘接線）：首輪（啟動後第一次）與距上次 force 超過
+      // 23.5 小時的那輪，無差異也強制排摘要刷新當兜底（刷新失敗放棄/
+      // commit 後當機遺失時，gate 後看不到差異不會自行補排）。時間戳
+      // 在使用者清單讀取成功後才更新：清單讀取失敗（DB 錯誤）不消耗
+      // 本次 force，下一輪仍會 force；熔斷跳過在更前面，也不消耗。
+      // 覆蓋範圍僅 ACTIVE 且有 follows scope 的 token，失效者靠登入 force。
+      const nowMs = Date.now();
+      const forceSummaryRefresh =
+        options?.forceSummaryRefresh ??
+        (this.lastForceSummaryRefreshAt === null ||
+          nowMs - this.lastForceSummaryRefreshAt >= SUMMARY_FORCE_REFRESH_INTERVAL_MS);
+      if (forceSummaryRefresh) {
+        this.lastForceSummaryRefreshAt = nowMs;
+      }
+
       // 2. 對每個使用者同步追蹤名單 (使用並發控制)
       const { default: pLimit } = await importPLimit();
       const limit = pLimit(CONCURRENCY_LIMIT);
@@ -591,7 +189,7 @@ export class SyncUserFollowsJob {
           userChunk.map((user) =>
             limit(async () => {
               try {
-                const userResult = await this.syncUserFollows(user);
+                const userResult = await this.syncUserFollows(user, forceSummaryRefresh);
                 return {
                   success: true,
                   followStatus: userResult.followStatus,
@@ -809,15 +407,18 @@ export class SyncUserFollowsJob {
    * 同步單一使用者的追蹤名單（薄包裝：核心在 follow-sync.service，
    * cron 版用完整 token 資訊以支援自動刷新）
    */
-  private async syncUserFollows(user: {
-    id: string;
-    twitchUserId: string;
-    userType: AccountTypeValue;
-    accessToken: string;
-    refreshToken: string | null;
-    expiresAt: Date | null;
-    tokenId: string;
-  }): Promise<{
+  private async syncUserFollows(
+    user: {
+      id: string;
+      twitchUserId: string;
+      userType: AccountTypeValue;
+      accessToken: string;
+      refreshToken: string | null;
+      expiresAt: Date | null;
+      tokenId: string;
+    },
+    forceSummaryRefresh: boolean
+  ): Promise<{
     channelsCreated: number;
     followsCreated: number;
     followsRemoved: number;
@@ -843,6 +444,7 @@ export class SyncUserFollowsJob {
           }
         ),
       onFollowsWritten: () => scheduleSummaryRefresh(user.id),
+      forceSummaryRefresh,
     });
 
     return {
@@ -897,30 +499,9 @@ export class SyncUserFollowsJob {
           },
         });
         if (result.count > 0) {
-          // 關閉 session 時以 stream_metrics（stream-session-avg）
-          // 真平均覆寫 EMA 近似值；沒有 metrics 時保留原 avgViewers。
-          await tx.$executeRaw(Prisma.sql`
-            UPDATE stream_sessions
-            SET "endedAt" = GREATEST(NOW(), "startedAt"),
-              "durationSeconds" = GREATEST(
-                0, FLOOR(EXTRACT(EPOCH FROM (NOW() - "startedAt")))
-              )::integer,
-              "avgViewers" = COALESCE(
-                (
-                  SELECT ROUND(AVG(m."viewerCount"))::integer
-                  FROM stream_metrics m
-                  WHERE m."streamSessionId" = stream_sessions.id
-                ),
-                "avgViewers"
-              ),
-              "updatedAt" = NOW()
-            WHERE "endedAt" IS NULL
-              AND "channelId" IN (
-                SELECT id FROM channels
-                WHERE id IN (${Prisma.join(orphanedIds)})
-                  AND "isMonitored" = false
-              )
-          `);
+          // WL（ARC-3）：關 session 統一走 stream-session.service 上限版
+          // （中斷過久以最後 metric 結束，avgViewers 以真平均覆寫）。
+          await endOpenSessionsForDisabledChannels(tx, orphanedIds);
         }
         return result;
       })
@@ -967,69 +548,3 @@ export class SyncUserFollowsJob {
 
 // 匯出單例
 export const syncUserFollowsJob = new SyncUserFollowsJob();
-
-/**
- * 為單一使用者觸發追蹤名單同步（登入時使用，薄包裝：核心在
- * follow-sync.service；登入版用靜態 access token，另排開台狀態刷新）
- * @param viewerId - Viewer ID
- * @param accessToken - 使用者的 Twitch Access Token (已解密)
- */
-export async function triggerFollowSyncForUser(
-  viewerId: string,
-  accessToken: string
-): Promise<void> {
-  try {
-    // info log 不帶 viewerId，只記事件
-    logger.info("Jobs", "🔄 登入後同步使用者追蹤名單");
-
-    const viewer = await retryDatabaseOperation(
-      () =>
-        prisma.viewer.findUnique({
-          where: { id: viewerId },
-          select: { twitchUserId: true },
-        }),
-      DB_RETRY_OPTIONS
-    );
-
-    if (!viewer) {
-      // viewerId 以 hashLogId 短 hash 記錄
-      logger.warn("Jobs", `找不到 Viewer: viewer=${hashLogId(viewerId)}`);
-      return;
-    }
-
-    const result = await syncFollowsForOwner({
-      ownerId: viewerId,
-      ownerType: AccountType.VIEWER,
-      twitchUserId: viewer.twitchUserId,
-      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（OJ 順序）；
-      // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
-      fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
-      onFollowsWritten: () => scheduleSummaryRefresh(viewerId),
-    });
-
-    logger.info("Jobs", `📋 從 Twitch 取得 ${result.fetchedCount} 個追蹤頻道`);
-
-    if (result.ownerIneligible) {
-      // 已刪除/匿名化：核心已停止且未排摘要刷新，開台刷新也不必排
-      return;
-    }
-
-    if (result.followStatus !== "complete") {
-      logger.info(
-        "Jobs",
-        `✅ 追蹤同步完成（清單不完整，未刪除）: 新增 ${result.followsCreated}, 移除 0`
-      );
-    } else {
-      logger.info(
-        "Jobs",
-        `✅ 追蹤同步完成: 新增 ${result.followsCreated}, 移除 ${result.followsRemoved}`
-      );
-    }
-
-    // 延遲合併觸發開台狀態更新，避免大量登入造成重複壓力
-    scheduleLiveStatusRefresh();
-  } catch (error) {
-    logger.error("Jobs", "追蹤同步失敗", error);
-    throw error;
-  }
-}

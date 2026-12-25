@@ -369,6 +369,9 @@ describe("health.routes", () => {
     });
 
     it("returns memory warning high and disconnected chat branch", async () => {
+      // WI（ARC-7）：門檻改走 resolveHeapThresholdsMB，測試以 env 指定
+      process.env.MEMORY_WARNING_MB = "300";
+      process.env.MEMORY_CRITICAL_MB = "400";
       const memorySpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
         rss: 700 * 1024 * 1024,
         heapTotal: 500 * 1024 * 1024,
@@ -386,9 +389,13 @@ describe("health.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.components.twitchChat.status).toBe("unhealthy");
       expect(res.body.system.memory.warning).toBe("high");
+      delete process.env.MEMORY_WARNING_MB;
+      delete process.env.MEMORY_CRITICAL_MB;
     });
 
     it("returns memory warning medium and default env branch", async () => {
+      process.env.MEMORY_WARNING_MB = "300";
+      process.env.MEMORY_CRITICAL_MB = "400";
       const memorySpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
         rss: 500 * 1024 * 1024,
         heapTotal: 400 * 1024 * 1024,
@@ -405,6 +412,8 @@ describe("health.routes", () => {
       memorySpy.mockRestore();
       expect(res.status).toBe(200);
       expect(res.body.system.memory.warning).toBe("medium");
+      delete process.env.MEMORY_WARNING_MB;
+      delete process.env.MEMORY_CRITICAL_MB;
       expect(res.body.system.env).toBe("development");
     });
 

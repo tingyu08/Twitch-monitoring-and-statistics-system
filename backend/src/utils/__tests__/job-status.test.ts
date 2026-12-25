@@ -103,6 +103,16 @@ describe("job-status", () => {
     expect(JSON.stringify(entry)).not.toContain("secret");
   });
 
+  it("clears lastError on a successful run but keeps it on partial without error", () => {
+    recordJobRun("sync-videos", { succeeded: 0, failed: 1, error: new Error("boom") });
+    recordJobRun("sync-videos", { succeeded: 1, failed: 1 });
+    expect(getJobStatusSnapshot().find((j) => j.jobName === "sync-videos")?.lastError).toEqual({
+      name: "Error",
+    });
+    recordJobRun("sync-videos", { succeeded: 1, failed: 0 });
+    expect(getJobStatusSnapshot().find((j) => j.jobName === "sync-videos")?.lastError).toBeNull();
+  });
+
   it("rejects unsafe error name/code tokens", () => {
     const error = { name: "Evil\nName", code: "x".repeat(200) };
     recordJobRun("sync-videos", { succeeded: 0, failed: 1, error });

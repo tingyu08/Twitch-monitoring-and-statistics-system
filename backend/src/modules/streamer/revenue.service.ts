@@ -1,7 +1,7 @@
 import { prisma } from "../../db/prisma";
-import { revokeRefreshedTokensAfterRowDeleted } from "../../services/twitch-token-revocation";
-import { importTwurpleApi, importTwurpleAuth } from "../../utils/esm-import";
-import { decryptToken, encryptToken } from "../../utils/crypto.utils";
+import { createRefreshingAuthProvider } from "../../services/twitch-auth-provider";
+import { importTwurpleApi } from "../../utils/esm-import";
+import { decryptToken } from "../../utils/crypto.utils";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
 import { logger, redactSecrets } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
@@ -438,7 +438,6 @@ export class RevenueService {
   ): Promise<{ total: number; tier1: number; tier2: number; tier3: number }> {
     // 使用型別安全的動態 import 載入 ES Module
     const { ApiClient } = await importTwurpleApi();
-    const { RefreshingAuthProvider } = await importTwurpleAuth();
 
     // 直接從環境變數獲取 Twitch 憑證（避免動態載入模組的問題）
     const clientId = process.env.TWITCH_CLIENT_ID;
@@ -471,51 +470,15 @@ export class RevenueService {
         throw new TwitchReauthRequiredError("No refresh token available for revenue sync");
       }
 
-      const authProvider = new RefreshingAuthProvider({
+      // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence；
+      // 本路徑因此新增 status=ACTIVE/failureCount=0 寫入）
+      const authProvider = await createRefreshingAuthProvider({
         clientId,
         clientSecret,
+        tokenId: tokenData.id,
+        owner: { streamerId: tokenData.streamerId, viewerId: tokenData.viewerId },
+        logTag: "RevenueService",
       });
-
-      // 設定刷新回調（含錯誤處理）
-      authProvider.onRefresh(
-        async (
-          _userId: string,
-          newTokenData: import("../../types/twitch.types").TwurpleRefreshCallbackData
-        ) => {
-          try {
-            logger.info(
-              "RevenueService",
-              `Token refreshed for streamer ${hashLogId(broadcasterId)}`
-            );
-            const updated = await prisma.twitchToken.updateMany({
-              where: { id: tokenData.id },
-              data: {
-                accessToken: encryptToken(newTokenData.accessToken),
-                refreshToken: newTokenData.refreshToken
-                  ? encryptToken(newTokenData.refreshToken)
-                  : undefined,
-                expiresAt: newTokenData.expiresIn
-                  ? new Date(Date.now() + newTokenData.expiresIn * 1000)
-                  : null,
-                lastValidatedAt: new Date(),
-              },
-            });
-            if (updated.count === 0) {
-              // 列已被登出/刪帳刪除，撤銷新 token
-              await revokeRefreshedTokensAfterRowDeleted(
-                newTokenData.accessToken,
-                newTokenData.refreshToken,
-                { streamerId: tokenData.streamerId, viewerId: tokenData.viewerId }
-              );
-              return;
-            }
-            logger.info("RevenueService", "Token successfully saved to database");
-          } catch (error) {
-            // Token 刷新成功但儲存失敗 - 記錄錯誤但不中斷流程
-            logger.error("RevenueService", "Failed to save refreshed token to database:", error);
-          }
-        }
-      );
 
       // addUserForToken 會打 token 驗證/刷新，包逾時
       // 401/403 比照下方分類轉 NonRetryableError，不讓佇列無謂重試

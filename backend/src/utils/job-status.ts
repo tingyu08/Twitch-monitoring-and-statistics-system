@@ -116,7 +116,14 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
     lastNotFound: notFound,
     consecutiveUnsuccessfulRuns:
       outcome === "success" ? 0 : (prev?.consecutiveUnsuccessfulRuns ?? 0) + 1,
-    lastError: counts.error !== undefined ? sanitizeError(counts.error) : (prev?.lastError ?? null),
+    // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
+    // partial/failure 且未帶 error 時保留上次錯誤供診斷。
+    lastError:
+      outcome === "success"
+        ? null
+        : counts.error !== undefined
+          ? sanitizeError(counts.error)
+          : (prev?.lastError ?? null),
   });
   return outcome;
 }

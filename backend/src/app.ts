@@ -12,10 +12,9 @@ import { oauthRoutes, apiRoutes } from "./modules/auth/auth.routes";
 import { streamerRoutes } from "./modules/streamer/streamer.routes";
 import { viewerApiRoutes } from "./modules/viewer/viewer.routes";
 import { normalizeRoutePath, performanceMonitor } from "./utils/performance-monitor";
-import { performanceRoutes } from "./modules/admin/performance.routes";
+import { monitoringCompatRoutes, performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
-import monitoringRoutes from "./routes/monitoring.routes";
 import clientErrorRoutes from "./routes/client-error.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
@@ -186,15 +185,15 @@ class App {
     // 健康檢查路由（提供給 UptimeRobot 等監控服務使用）
     this.express.use("/api/health", healthRoutes);
 
-    // 條件啟用的監控 API
-    // 只有在設定 ENABLE_MONITORING=true 時才開放。
+    // 舊 /api/monitoring 相容轉址（WI/ARC-7：實作已併入 admin
+    // performance，舊路徑只轉址）。只有 ENABLE_MONITORING=true 時開放。
     if (readEnv("ENABLE_MONITORING")) {
       this.express.use(
         "/api/monitoring",
         requireAuth(["streamer"]),
         requireAdmin,
         noCache, // 管理資料不可進瀏覽器快取（同 PS/QC）
-        monitoringRoutes
+        monitoringCompatRoutes
       );
     }
 

@@ -67,7 +67,8 @@ import { prisma as prismaClient } from "../../db/prisma";
 import {
   __followSyncMaintenanceTestables as t,
   flushPendingFollowSyncMaintenance,
-} from "../sync-user-follows.job";
+} from "../../services/summary-refresh-queue.service";
+import "../summary-refresh-wiring";
 
 const prisma = prismaClient as unknown as {
   $queryRaw: jest.Mock;

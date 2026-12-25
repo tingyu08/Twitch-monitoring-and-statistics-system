@@ -32,7 +32,7 @@ jest.mock("../../../utils/logger", () => ({
   authLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-jest.mock("../../../jobs/sync-user-follows.job", () => ({
+jest.mock("../../../services/follow-sync.service", () => ({
   triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),
 }));
 

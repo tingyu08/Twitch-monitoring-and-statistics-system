@@ -50,7 +50,8 @@ import {
   __followSyncMaintenanceTestables as t,
   flushPendingFollowSyncMaintenance,
   queueViewerSummaryRefresh,
-} from "../sync-user-follows.job";
+} from "../../services/summary-refresh-queue.service";
+import "../summary-refresh-wiring";
 
 const refreshMock = refreshViewerChannelSummaryForViewer as jest.Mock;
 const writeFileMock = writeFile as unknown as jest.Mock;

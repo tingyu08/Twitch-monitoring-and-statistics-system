@@ -11,14 +11,12 @@ import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 import { hashLogId } from "../utils/log-hash";
 import { TimeoutError, withTimeout } from "../utils/timeout.utils";
-import { retryDatabaseOperation } from "../utils/db-retry";
 import { viewerMessageRepository } from "../services/viewer-message.repository";
 import { prisma } from "../db/prisma";
-import { decryptToken, encryptToken } from "../utils/crypto.utils";
+import { decryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
 import { isRefreshTokenInvalidError, refreshAndPersistToken } from "./token-refresh";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
-import { revokeRefreshedTokensAfterRowDeleted } from "./twitch-token-revocation";
 import type {
   ChatClientInterface,
   TwitchChatMessage,
@@ -26,7 +24,8 @@ import type {
   TwitchGiftSubInfo,
   TwitchRaidInfo,
 } from "../types/twurple-chat.types";
-import { importTwurpleAuth, importTwurpleChat } from "../utils/esm-import";
+import { importTwurpleChat } from "../utils/esm-import";
+import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 
 // ========== 服務實作 ==========
@@ -419,60 +418,14 @@ export class TwurpleChatService {
     const accessToken = decryptToken(tokenRecord.accessToken);
     const refreshToken = decryptToken(tokenRecord.refreshToken);
 
-    const { RefreshingAuthProvider } = await importTwurpleAuth();
-
-    const authProvider = new RefreshingAuthProvider({
+    // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence）
+    const authProvider = await createRefreshingAuthProvider({
       clientId,
       clientSecret,
+      tokenId: tokenRecord.id,
+      owner: { streamerId: tokenRecord.streamerId, viewerId: tokenRecord.viewerId },
+      logTag: "Twurple Chat",
     });
-
-    // 設定 Token 刷新回調（刷新後更新資料庫）
-    authProvider.onRefresh(
-      async (
-        userId: string,
-        newTokenData: import("../types/twitch.types").TwurpleRefreshCallbackData
-      ) => {
-        // Twurple 不 await 回調，DB 失敗不可變
-        // unhandledRejection；寫入走 retryDatabaseOperation
-        try {
-          // info log 不帶 userId，只記事件
-          logger.info("Twurple Chat", "Token 已刷新");
-
-          // 更新資料庫中的 Token（列可能已被重新登入換掉，P2025 不要炸掉）
-          const updated = await retryDatabaseOperation(() =>
-            prisma.twitchToken.updateMany({
-              where: { id: tokenRecord.id },
-              data: {
-                accessToken: encryptToken(newTokenData.accessToken),
-                // WF（SEC-6）：刷新回應沒帶 refresh token 時不可把記憶體裡的
-                // 舊密文寫回，否則重加密腳本跑完後仍會退回舊金鑰密文。
-                // undefined = 不更新該欄，與 revenue/helix 一致。
-                refreshToken: newTokenData.refreshToken
-                  ? encryptToken(newTokenData.refreshToken)
-                  : undefined,
-                expiresAt: newTokenData.expiresIn
-                  ? new Date(Date.now() + newTokenData.expiresIn * 1000)
-                  : null,
-                // 刷新成功也要把狀態寫回 active、failureCount
-                // 歸零，否則驗證排程之前標的 invalid 會一直留在 DB 上。
-                status: TokenStatus.ACTIVE,
-                failureCount: 0,
-              },
-            })
-          );
-          if (updated.count === 0) {
-            // 列已被登出/刪帳刪除，撤銷新 token
-            await revokeRefreshedTokensAfterRowDeleted(
-              newTokenData.accessToken,
-              newTokenData.refreshToken,
-              { streamerId: tokenRecord.streamerId, viewerId: tokenRecord.viewerId }
-            );
-          }
-        } catch (error) {
-          logger.error("Twurple Chat", "刷新後 Token 寫入 DB 失敗", error);
-        }
-      }
-    );
 
     // 刷新失敗回調。之前 provider 沒有註冊這個，刷新失敗
     // 時只會靜默斷線、DB 狀態不更新。

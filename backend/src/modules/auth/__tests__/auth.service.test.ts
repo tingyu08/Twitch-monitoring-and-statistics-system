@@ -6,7 +6,7 @@ import {
 import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 import { retryDatabaseOperation } from "../../../utils/db-retry";
-import { triggerFollowSyncForUser } from "../../../jobs/sync-user-follows.job";
+import { triggerFollowSyncForUser } from "../../../services/follow-sync.service";
 import {
   exchangeCodeForToken,
   fetchTwitchUser,
@@ -79,7 +79,7 @@ jest.mock("../../../utils/twitch-oauth.client", () => ({
   fetchTwitchUser: jest.fn(),
 }));
 
-jest.mock("../../../jobs/sync-user-follows.job", () => ({
+jest.mock("../../../services/follow-sync.service", () => ({
   triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),
 }));
 

@@ -528,7 +528,7 @@ describe("TwurpleHelixService", () => {
 
       expect(logger.info).toHaveBeenCalledWith(
         "Twurple Helix",
-        expect.stringContaining("Token 已自動刷新")
+        expect.stringContaining("Token 已刷新")
       );
     });
 
@@ -626,7 +626,7 @@ describe("TwurpleHelixService", () => {
       });
 
       const refreshDbErrorCall = (logger.error as jest.Mock).mock.calls.find(
-        (call) => call[1] === "Token 刷新後更新資料庫失敗"
+        (call) => call[1] === "刷新後 Token 寫入 DB 失敗"
       );
       expect(refreshDbErrorCall).toBeDefined();
       expect(refreshDbErrorCall?.[0]).toBe("Twurple Helix");

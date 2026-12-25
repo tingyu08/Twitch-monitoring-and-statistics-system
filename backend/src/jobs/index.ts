@@ -10,11 +10,11 @@ import { updateLifetimeStatsJob } from "./update-lifetime-stats.job";
 import { dataRetentionJob } from "./data-retention.job";
 import { streamStatusJob } from "./stream-status.job";
 import { channelStatsSyncJob } from "./channel-stats-sync.job";
+import { syncUserFollowsJob } from "./sync-user-follows.job";
 import {
-  syncUserFollowsJob,
   flushPendingFollowSyncMaintenance,
   initializeFollowSyncMaintenance,
-} from "./sync-user-follows.job";
+} from "../services/summary-refresh-queue.service";
 import { validateTokensJob } from "./validate-tokens.job";
 import { startSyncVideosJob } from "./sync-videos.job";
 import { startSyncSubscriptionsJob } from "./sync-subscriptions.job";

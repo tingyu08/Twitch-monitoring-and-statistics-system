@@ -1,11 +1,11 @@
 import { prisma } from "../../db/prisma";
 import { twurpleHelixService } from "../../services/twitch-helix.service";
+import { SyncUserFollowsJob } from "../sync-user-follows.job";
+import { triggerFollowSyncForUser } from "../../services/follow-sync.service";
 import {
-  SyncUserFollowsJob,
   __followSyncMaintenanceTestables,
   flushPendingFollowSyncMaintenance,
-  triggerFollowSyncForUser,
-} from "../sync-user-follows.job";
+} from "../../services/summary-refresh-queue.service";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
 import { cacheManager } from "../../utils/cache-manager";
@@ -258,7 +258,8 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(text).toContain("UPDATE stream_sessions");
     expect(text).toContain('"endedAt" IS NULL');
     expect(text).toContain('"isMonitored" = false');
-    expect(sql.values).toEqual(["ch-live"]);
+    // WL（ARC-3）：上限版 SQL 帶 SESSION_END_CAP_MS 參數
+    expect(sql.values).toEqual([1800000, "ch-live"]);
     // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消殘留訂閱（fire-and-forget，輪詢等待）
     const reconcile = twurpleEventSubService.reconcileSubscriptions as jest.Mock;
     for (let i = 0; i < 100 && reconcile.mock.calls.length === 0; i++) {
@@ -359,5 +360,97 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(insertCalls).toHaveLength(0);
     const lockSql = tx.$queryRaw.mock.calls[0][0] as { strings: string[] };
     expect(lockSql.strings.join("?")).toContain("FOR SHARE");
+  });
+
+  // WI（VY 殘餘接線）：登入一律 force 摘要刷新，追蹤沒變也排
+  it("queues summary refresh on login even when follows are unchanged (force)", async () => {
+    // 前一測試把 $transaction mock 改成匿名化（$queryRaw 回 []），clearAllMocks
+    // 不還原 implementation，這裡重置回合格版
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: any) => Promise<unknown>) =>
+        cb({
+          $executeRaw: jest.fn().mockResolvedValue(1),
+          $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
+          streamer: { findMany: jest.fn().mockResolvedValue([]) },
+          channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+        })
+    );
+    __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.clear();
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    await triggerFollowSyncForUser("viewer-1", "access-token");
+    expect(__followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.has("viewer-1")).toBe(
+      true
+    );
+    __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.clear();
+  });
+
+  describe("cron force summary refresh (WI/VY)", () => {
+    function mockOneStreamerUser() {
+      (prisma.twitchToken.findMany as jest.Mock).mockImplementation(
+        ({ where }: { where: { ownerType: string } }) =>
+          Promise.resolve(
+            where.ownerType === "streamer"
+              ? [
+                  {
+                    id: "token-1",
+                    accessToken: "a",
+                    refreshToken: "r",
+                    expiresAt: null,
+                    streamerId: "streamer-1",
+                    viewerId: null,
+                    streamer: { twitchUserId: "twitch-streamer-1" },
+                    viewer: null,
+                  },
+                ]
+              : []
+          )
+      );
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.channel.count as jest.Mock).mockResolvedValue(0);
+    }
+
+    it("forces on first round, not second, again after 23.5h", async () => {
+      const job = new SyncUserFollowsJob();
+      mockOneStreamerUser();
+      const pending = __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds;
+
+      pending.clear();
+      await job.execute();
+      expect(pending.has("streamer-1")).toBe(true);
+
+      pending.clear();
+      await job.execute();
+      expect(pending.has("streamer-1")).toBe(false);
+
+      const realNow = Date.now();
+      const nowSpy = jest.spyOn(Date, "now").mockReturnValue(realNow + 24 * 60 * 60 * 1000);
+      try {
+        await job.execute();
+        expect(pending.has("streamer-1")).toBe(true);
+      } finally {
+        nowSpy.mockRestore();
+        pending.clear();
+      }
+    });
+
+    it("user-list read failure and circuit breaker do not consume the force", async () => {
+      const job = new SyncUserFollowsJob();
+      const pending = __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds;
+      pending.clear();
+
+      (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(true);
+      await job.execute();
+      (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
+
+      (prisma.twitchToken.findMany as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+      const failed = await job.execute();
+      expect(failed.usersFailed).toBeGreaterThan(0);
+      expect(pending.has("streamer-1")).toBe(false);
+
+      mockOneStreamerUser();
+      await job.execute();
+      expect(pending.has("streamer-1")).toBe(true);
+      pending.clear();
+    });
   });
 });

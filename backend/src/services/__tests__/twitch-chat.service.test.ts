@@ -865,7 +865,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
 
     // 第 6 輪審查 DP：info log 不帶 userId
-    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", "Token 已刷新");
+    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", expect.stringContaining("Token 已刷新"));
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("u1");
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledTimes(1);
     expect(encryptToken).toHaveBeenCalledWith("new-access");
@@ -1108,7 +1108,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  it("onRefresh leaves refreshToken untouched (undefined) and null expiresAt when fields missing (WF SEC-6)", async () => {
+  it("onRefresh leaves refreshToken untouched and nulls expiresAt when fields missing (WI/QUA-4)", async () => {
     const service = new TwurpleChatService();
     let refreshCallback:
       | ((
@@ -1156,14 +1156,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       accessToken: "new-access-2",
     });
 
-    expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          refreshToken: undefined,
-          expiresAt: null,
-        }),
-      })
-    );
+    // WI（QUA-4）：refresh 缺失不再把初始化抓到的舊加密值寫回（可能蓋掉
+    // 較新的 token），統一 undefined 不覆寫；expiresAt 仍寫 null
+    const written = (prisma.twitchToken.updateMany as jest.Mock).mock.calls.at(-1)[0].data;
+    expect(written.refreshToken).toBeUndefined();
+    expect(written.expiresAt).toBeNull();
+    expect(written.status).toBe("active");
+    expect(written.lastValidatedAt).toEqual(expect.any(Date));
     await service.disconnect();
   });
 

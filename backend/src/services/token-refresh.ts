@@ -2,10 +2,10 @@
  * Shared Twitch token refresh helper (Round 3 review, stage P).
  *
  * Both the daily token-validation job and the streamer-settings channel API
- * need "refresh this token and persist the result". Previously each wrote
- * its own copy; the streamer-settings copy forgot `expiresAt`, so the chat
- * bot read a stale expiry from the DB. There is exactly one implementation
- * now, and it writes `expiresAt = now + expires_in`.
+ * need "refresh this token and persist the result". 落庫欄位統一在
+ * token-persistence.ts（WI/QUA-4：先前四份分歧，本檔註解卻說只有一份）；
+ * Twurple provider 的 onRefresh 落庫走 twitch-auth-provider.ts 工廠，
+ * 最終都進 persistRefreshedToken。
  *
  * Error semantics (from `TwitchOAuthClient.refreshAccessToken`):
  * - 400/401 from Twitch -> RefreshTokenInvalidError: the refresh token
@@ -15,14 +15,11 @@
  */
 import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
-import { decryptToken, encryptToken } from "../utils/crypto.utils";
+import { decryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
 import { RefreshTokenInvalidError } from "../utils/errors";
-import {
-  revokeRefreshedTokensAfterRowDeleted,
-  type TokenOwnerRef,
-} from "./twitch-token-revocation";
-import { TokenStatus } from "../types/db-values";
+import type { TokenOwnerRef } from "./twitch-token-revocation";
+import { persistRefreshedToken } from "./token-persistence";
 
 const twitchClient = new TwitchOAuthClient();
 
@@ -56,24 +53,17 @@ export async function refreshAndPersistToken(
   }
   const newTokenData = await twitchClient.refreshAccessToken(refreshToken);
 
-  const updated = await prisma.twitchToken.updateMany({
-    where: { id: tokenId },
-    data: {
-      accessToken: encryptToken(newTokenData.access_token),
-      refreshToken: encryptToken(newTokenData.refresh_token),
-      status: TokenStatus.ACTIVE,
-      failureCount: 0,
-      expiresAt: new Date(Date.now() + newTokenData.expires_in * 1000),
-      updatedAt: new Date(),
+  const count = await persistRefreshedToken(
+    tokenId,
+    {
+      accessToken: newTokenData.access_token,
+      refreshToken: newTokenData.refresh_token,
+      expiresIn: newTokenData.expires_in,
     },
-  });
-  // 第 6 輪審查 GK：列已被登出/刪帳刪除，新 token 立即撤銷且不回傳使用
-  if (updated.count === 0) {
-    await revokeRefreshedTokensAfterRowDeleted(
-      newTokenData.access_token,
-      newTokenData.refresh_token,
-      owner
-    );
+    owner
+  );
+  // 第 6 輪審查 GK：列已被登出/刪帳刪除，新 token 已撤銷且不回傳使用
+  if (count === 0) {
     throw new Error("Token row deleted during refresh; new token revoked");
   }
 

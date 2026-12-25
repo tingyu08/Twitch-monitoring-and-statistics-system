@@ -949,7 +949,7 @@ describe("RevenueService", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
-      "Failed to save refreshed token to database:",
+      "刷新後 Token 寫入 DB 失敗",
       expect.any(Error)
     );
 
@@ -1176,7 +1176,14 @@ describe("RevenueService", () => {
 
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ refreshToken: undefined, expiresAt: null }),
+        // WI（QUA-4）：revenue 落庫補齊 status/failureCount/lastValidatedAt
+        data: expect.objectContaining({
+          refreshToken: undefined,
+          expiresAt: null,
+          status: "active",
+          failureCount: 0,
+          lastValidatedAt: expect.any(Date),
+        }),
       })
     );
 
@@ -1221,7 +1228,7 @@ describe("RevenueService", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "RevenueService",
-      "Failed to save refreshed token to database:",
+      "刷新後 Token 寫入 DB 失敗",
       expect.any(Error)
     );
 

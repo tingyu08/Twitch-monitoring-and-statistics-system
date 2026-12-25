@@ -13,9 +13,7 @@ import { logger } from "../../utils/logger";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { isDataError } from "../../utils/db-errors";
 import { AccountType, ChannelSource, TokenStatus } from "../../types/db-values";
-// ARC-2 例外：登入後觸發追蹤同步，觸發函式與摘要刷新佇列同住 job 檔（ARC-7 抽佇列時一併處理）。
-// eslint-disable-next-line no-restricted-imports
-import { triggerFollowSyncForUser } from "../../jobs/sync-user-follows.job";
+import { triggerFollowSyncForUser } from "../../services/follow-sync.service";
 import { cacheManager } from "../../utils/cache-manager";
 import { CacheKeys } from "../../constants";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";

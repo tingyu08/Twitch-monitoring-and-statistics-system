@@ -3,7 +3,7 @@ import { prisma } from "../../db/prisma";
 import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregator.service";
 import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
 import { logger } from "../../utils/logger";
-import { queueViewerSummaryRefresh } from "../sync-user-follows.job";
+import { queueViewerSummaryRefresh } from "../../services/summary-refresh-queue.service";
 import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
 
 const jobEntry = (name: string) => getJobStatusSnapshot().find((j) => j.jobName === name);
@@ -52,9 +52,12 @@ jest.mock("../../modules/viewer/viewer.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../sync-user-follows.job", () => ({
+jest.mock("../../services/summary-refresh-queue.service", () => ({
   queueViewerSummaryRefresh: jest.fn(),
 }));
+// WI：update-lifetime side-effect import wiring 註冊 handler；測試 mock 掉
+// 避免真 wiring 載入（viewer 已 mock，但註冊會污染佇列 mock 斷言）
+jest.mock("../summary-refresh-wiring", () => ({}));
 
 jest.mock("node-cron", () => ({
   __esModule: true,

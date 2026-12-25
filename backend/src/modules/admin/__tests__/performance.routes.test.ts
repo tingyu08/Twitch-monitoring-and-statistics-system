@@ -27,6 +27,7 @@ jest.mock("../../../utils/performance-monitor", () => ({
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
     getStats: jest.fn().mockReturnValue({ hits: 50, misses: 10, size: 60 }),
+    resetStats: jest.fn(),
   },
 }));
 
@@ -68,7 +69,8 @@ jest.mock("../../../utils/job-circuit-breaker", () => ({
 
 import request from "supertest";
 import express from "express";
-import { performanceRoutes } from "../performance.routes";
+import { monitoringCompatRoutes, performanceRoutes } from "../performance.routes";
+import { cacheManager } from "../../../utils/cache-manager";
 import { revenueSyncQueue } from "../../../utils/revenue-sync-queue";
 import { dataExportQueue } from "../../../utils/data-export-queue";
 import { performanceMonitor, performanceLogger } from "../../../utils/performance-monitor";
@@ -76,6 +78,7 @@ import { performanceMonitor, performanceLogger } from "../../../utils/performanc
 const app = express();
 app.use(express.json());
 app.use("/api/admin/performance", performanceRoutes);
+app.use("/api/monitoring", monitoringCompatRoutes);
 
 describe("performance.routes", () => {
   beforeEach(() => {
@@ -258,6 +261,8 @@ describe("performance.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(performanceMonitor.reset).toHaveBeenCalled();
+      // WI（ARC-7）：舊 monitoring reset 的快取統計重置合併後不遺失
+      expect(cacheManager.resetStats).toHaveBeenCalled();
     });
 
     it("returns 403 in production", async () => {
@@ -325,6 +330,85 @@ describe("performance.routes", () => {
       const res = await request(app).get("/api/admin/performance/health");
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
+    });
+
+    // WI（ARC-7）：記憶體判定併入 health，門檻走 MEMORY_*_MB（heapUsed）
+    describe("memory thresholds", () => {
+      const origWarn = process.env.MEMORY_WARNING_MB;
+      const origCrit = process.env.MEMORY_CRITICAL_MB;
+      afterEach(() => {
+        if (origWarn === undefined) delete process.env.MEMORY_WARNING_MB;
+        else process.env.MEMORY_WARNING_MB = origWarn;
+        if (origCrit === undefined) delete process.env.MEMORY_CRITICAL_MB;
+        else process.env.MEMORY_CRITICAL_MB = origCrit;
+        jest.restoreAllMocks();
+      });
+
+      function mockMemory(heapMB: number, rssMB: number) {
+        jest.spyOn(process, "memoryUsage").mockReturnValue({
+          rss: rssMB * 1024 * 1024,
+          heapTotal: 500 * 1024 * 1024,
+          heapUsed: heapMB * 1024 * 1024,
+          external: 0,
+          arrayBuffers: 0,
+        });
+        (performanceMonitor.getStats as jest.Mock).mockReturnValue({
+          totalRequests: 100,
+          averageResponseTime: 100,
+          p95: 200,
+          slowRequests: 0,
+        });
+      }
+
+      it("heap 達 critical 回 503 degraded（延遲正常也一樣）", async () => {
+        process.env.MEMORY_WARNING_MB = "300";
+        process.env.MEMORY_CRITICAL_MB = "400";
+        mockMemory(450, 500);
+        const res = await request(app).get("/api/admin/performance/health");
+        expect(res.status).toBe(503);
+        expect(res.body.data.memory.status).toBe("critical");
+        expect(res.body.data.jobs).toBeDefined();
+      });
+
+      it("heap 達 warning 回 200 healthy 並標 memory.status=warning", async () => {
+        process.env.MEMORY_WARNING_MB = "300";
+        process.env.MEMORY_CRITICAL_MB = "400";
+        mockMemory(350, 500);
+        const res = await request(app).get("/api/admin/performance/health");
+        expect(res.status).toBe(200);
+        expect(res.body.data.memory.status).toBe("warning");
+      });
+
+      it("rss 高但 heap 正常回 200（舊 rss 門檻已廢）", async () => {
+        process.env.MEMORY_WARNING_MB = "300";
+        process.env.MEMORY_CRITICAL_MB = "400";
+        mockMemory(100, 900);
+        const res = await request(app).get("/api/admin/performance/health");
+        expect(res.status).toBe(200);
+        expect(res.body.data.memory.status).toBe("normal");
+        expect(res.body.data.memory.rssMB).toBe(900);
+      });
+    });
+  });
+
+  // WI（ARC-7）：舊 /api/monitoring/* 只轉址到 admin performance
+  describe("monitoring compat redirects", () => {
+    it.each([
+      ["/api/monitoring/performance", "/api/admin/performance/stats"],
+      ["/api/monitoring/cache", "/api/admin/performance/stats"],
+      ["/api/monitoring/memory", "/api/admin/performance/stats"],
+      ["/api/monitoring/slow-requests", "/api/admin/performance/slow"],
+      ["/api/monitoring/health", "/api/admin/performance/health"],
+    ])("GET %s 302 -> %s", async (from, to) => {
+      const res = await request(app).get(from);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(to);
+    });
+
+    it("POST /api/monitoring/reset 307 -> admin reset（保留 method）", async () => {
+      const res = await request(app).post("/api/monitoring/reset");
+      expect(res.status).toBe(307);
+      expect(res.headers.location).toBe("/api/admin/performance/reset");
     });
   });
 });
