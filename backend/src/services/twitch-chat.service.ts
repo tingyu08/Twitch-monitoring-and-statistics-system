@@ -51,6 +51,21 @@ const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
 // 最後一次重試也失敗）後 5 分鐘再試一次，讓主播重新登入後不用重啟就能恢復。
 const CHAT_RETRY_DELAY_MS = 5 * 60 * 1000;
 
+// XS：initialize 的 timeout 類錯誤判定抽為模組層純函式。
+// withTimeout 丟 TimeoutError（訊息 "timed out" 不含
+// "timeout"），以型別判斷才走退避重試而非等 5 分鐘背景重試
+function isRetryableInitError(error: unknown): boolean {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  return (
+    error instanceof TimeoutError ||
+    errorMessage.includes("timeout") ||
+    errorMessage.includes("ETIMEDOUT") ||
+    errorMessage.includes("ECONNRESET") ||
+    errorMessage.includes("Connect Timeout") ||
+    errorMessage.includes("UND_ERR")
+  );
+}
+
 export class TwurpleChatService {
   private chatClient: ChatClientInterface | null = null;
   private channels: Set<string> = new Set();
@@ -234,6 +249,40 @@ export class TwurpleChatService {
 
   // ... (保留 initialize method)
 
+  // XS：initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
+  private async isTokenActive(tokenId: string): Promise<boolean> {
+    const current = await prisma.twitchToken.findUnique({
+      where: { id: tokenId },
+      select: { status: true },
+    });
+    return current?.status === TokenStatus.ACTIVE;
+  }
+
+  // XS：initialize 抽出。未設定 bot 擁有者且非 dev 便利模式時回 null
+  // 表示停用聊天監聽（warn 已在此印出）；dev 模式 botStreamerId 可為 null，
+  // 呼叫端必須以回傳值是否為 null 判斷、不可看 botStreamerId。
+  private resolveBotConfig(): { botStreamerId: string | null; devAllowAnyOwner: boolean } | null {
+    const botStreamerId = process.env.TWITCH_CHAT_BOT_STREAMER_ID?.trim() || null;
+    const devAllowAnyOwner =
+      process.env.NODE_ENV !== "production" &&
+      process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN === "true";
+    if (!botStreamerId) {
+      if (!devAllowAnyOwner) {
+        logger.warn(
+          "Twurple Chat",
+          "未設定 TWITCH_CHAT_BOT_STREAMER_ID，聊天室監聽已停用（不會借用任何登入使用者的 token）。"
+        );
+        return null;
+      }
+      logger.warn(
+        "Twurple Chat",
+        "TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true：開發模式下改用任一登入者的 token 連聊天室，" +
+          "請勿對含真實使用者的資料庫開啟。"
+      );
+    }
+    return { botStreamerId, devAllowAnyOwner };
+  }
+
   /**
    * 初始化並連接到 Twitch 聊天（帶重試機制）
    * auth 失敗的 token 標 INVALID 後換下一筆再試；沒有可用
@@ -253,38 +302,24 @@ export class TwurpleChatService {
       // 每次登入都呼叫 initialize，舊寫法每次多開一條 IRC 連線、舊的不關，
       // 訊息被多條連線重複計數。token 列被重新登入 deleteMany 換掉時，
       // currentTokenId 指向不存在的列，必須重建。
-      if (this.isConnected && this.chatClient && this.currentTokenId) {
-        const current = await prisma.twitchToken.findUnique({
-          where: { id: this.currentTokenId },
-          select: { status: true },
-        });
-        if (current?.status === TokenStatus.ACTIVE) {
-          return;
-        }
+      if (
+        this.isConnected &&
+        this.chatClient &&
+        this.currentTokenId &&
+        (await this.isTokenActive(this.currentTokenId))
+      ) {
+        return;
       }
       // 統一登入下每位登入者的 token 都是 ownerType "streamer"，
       // 未指定 bot 擁有者時舊寫法會任挑一位使用者的 token 連 IRC 並加入最多 80 個頻道
       // （冒用身分、未揭露）。現在必須設 TWITCH_CHAT_BOT_STREAMER_ID；未設定時停用聊天監聽。
       // 非 production 可用 TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true 顯式開啟舊的便利行為
       //（僅限本機開發資料庫，勿對含真實使用者的資料庫開啟）。env 不會在執行中改變，不排重試。
-      const botStreamerId = process.env.TWITCH_CHAT_BOT_STREAMER_ID?.trim() || null;
-      const devAllowAnyOwner =
-        process.env.NODE_ENV !== "production" &&
-        process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN === "true";
-      if (!botStreamerId) {
-        if (!devAllowAnyOwner) {
-          logger.warn(
-            "Twurple Chat",
-            "未設定 TWITCH_CHAT_BOT_STREAMER_ID，聊天室監聽已停用（不會借用任何登入使用者的 token）。"
-          );
-          return;
-        }
-        logger.warn(
-          "Twurple Chat",
-          "TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=true：開發模式下改用任一登入者的 token 連聊天室，" +
-            "請勿對含真實使用者的資料庫開啟。"
-        );
+      const botConfig = this.resolveBotConfig();
+      if (botConfig === null) {
+        return;
       }
+      const { botStreamerId, devAllowAnyOwner } = botConfig;
 
       const triedTokenIds: string[] = [];
       let timeoutAttempts = 0;
@@ -325,15 +360,7 @@ export class TwurpleChatService {
           }
 
           const errorMessage = error instanceof Error ? error.message : String(error);
-          // withTimeout 丟 TimeoutError（訊息 "timed out" 不含
-          // "timeout"），以型別判斷才走退避重試而非等 5 分鐘背景重試
-          const isRetryable =
-            error instanceof TimeoutError ||
-            errorMessage.includes("timeout") ||
-            errorMessage.includes("ETIMEDOUT") ||
-            errorMessage.includes("ECONNRESET") ||
-            errorMessage.includes("Connect Timeout") ||
-            errorMessage.includes("UND_ERR");
+          const isRetryable = isRetryableInitError(error);
 
           if (isRetryable && timeoutAttempts < maxRetries - 1) {
             timeoutAttempts += 1;
@@ -694,65 +721,10 @@ export class TwurpleChatService {
       const trackedChannels = Array.from(this.channels);
 
       for (const channelName of trackedChannels) {
-        // 斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
-        if (generation !== this.connectionGeneration) return;
-        // 迴圈進行中被 leave 的頻道不可加回去
-        if (!this.channels.has(channelName)) continue;
-        // 斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
-        // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
-        const distributed = readEnv("ENABLE_DISTRIBUTED_MODE");
-        const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
-        if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
-          if (generation !== this.connectionGeneration) return; // MQ
-          this.channels.delete(channelName);
-          continue;
-        }
-        // 取鎖期間被 stopListening 移除，本次新取得的鎖要放掉
-        if (distributed && !wasHeld && !this.channels.has(channelName)) {
-          await distributedCoordinator.releaseChannel(channelName);
-          continue;
-        }
-        try {
-          await this.joinWithTimeout(channelName);
-          if (generation !== this.connectionGeneration) return; // 新世代接手
-          // join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
-          // 重新取不到就離開，避免無鎖監聽
-          if (
-            readEnv("ENABLE_DISTRIBUTED_MODE") &&
-            this.channels.has(channelName) &&
-            !distributedCoordinator.isHeld(channelName) &&
-            !(await distributedCoordinator.tryAcquireChannel(channelName))
-          ) {
-            this.channels.delete(channelName);
-            try {
-              this.chatClient.part(channelName);
-            } catch {
-              /* ignore */
-            }
-            continue;
-          }
-          if (!this.channels.has(channelName)) {
-            // Twurple part 回傳 void，不可 .catch
-            try {
-              this.chatClient.part(channelName);
-            } catch {
-              // PART 已同步送出，忽略
-            }
-            // join 期間被 stop，本次新取得的鎖一併放掉
-            if (distributed && !wasHeld) {
-              await distributedCoordinator.releaseChannel(channelName);
-            }
-          }
-        } catch (error) {
-          // 舊世代逾時不可刪新連線已加入的頻道/放鎖
-          if (generation !== this.connectionGeneration) return;
-          logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
-          // 加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
-          // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
-          this.channels.delete(channelName);
-          if (readEnv("ENABLE_DISTRIBUTED_MODE")) {
-            await distributedCoordinator.releaseChannel(channelName);
-          }
+        // XS：單頻道流程抽至 rejoinChannel；回傳 false 對應原 return
+        // （世代已變、中止迴圈），true 對應原 continue/正常結束。
+        if (!(await this.rejoinChannel(channelName, generation))) {
+          return;
         }
       }
     } finally {
@@ -760,6 +732,81 @@ export class TwurpleChatService {
         this.reconnectInFlight = false;
       }
     }
+  }
+
+  // XS：rejoinTrackedChannels 抽出（join 前階段：世代/追蹤檢查與取鎖）。
+  private async rejoinChannel(channelName: string, generation: number): Promise<boolean> {
+    // 斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
+    if (generation !== this.connectionGeneration) return false;
+    // 迴圈進行中被 leave 的頻道不可加回去
+    if (!this.channels.has(channelName)) return true;
+    // 斷線期間健康檢查可能已放鎖，重連 rejoin 前須重新取鎖，
+    // 取不到（其他實例接手）就移除不 join，避免無鎖重複監聽
+    const distributed = readEnv("ENABLE_DISTRIBUTED_MODE");
+    const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
+    if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
+      if (generation !== this.connectionGeneration) return false; // MQ
+      this.channels.delete(channelName);
+      return true;
+    }
+    // 取鎖期間被 stopListening 移除，本次新取得的鎖要放掉
+    if (distributed && !wasHeld && !this.channels.has(channelName)) {
+      await distributedCoordinator.releaseChannel(channelName);
+      return true;
+    }
+    return this.joinTrackedChannel(channelName, generation, distributed && !wasHeld);
+  }
+
+  // XS：rejoinTrackedChannels 抽出（join 與 join 後複查/失敗清理，
+  // 整個 try/catch 不拆開）。newlyLocked = 本次新取得鎖（原 distributed && !wasHeld）。
+  private async joinTrackedChannel(
+    channelName: string,
+    generation: number,
+    newlyLocked: boolean
+  ): Promise<boolean> {
+    try {
+      await this.joinWithTimeout(channelName);
+      if (generation !== this.connectionGeneration) return false; // 新世代接手
+      // join 期間健康檢查放鎖可能清掉集合，事後再確認持有，
+      // 重新取不到就離開，避免無鎖監聽
+      if (
+        readEnv("ENABLE_DISTRIBUTED_MODE") &&
+        this.channels.has(channelName) &&
+        !distributedCoordinator.isHeld(channelName) &&
+        !(await distributedCoordinator.tryAcquireChannel(channelName))
+      ) {
+        this.channels.delete(channelName);
+        try {
+          this.chatClient?.part(channelName);
+        } catch {
+          /* ignore */
+        }
+        return true;
+      }
+      if (!this.channels.has(channelName)) {
+        // Twurple part 回傳 void，不可 .catch
+        try {
+          this.chatClient?.part(channelName);
+        } catch {
+          // PART 已同步送出，忽略
+        }
+        // join 期間被 stop，本次新取得的鎖一併放掉
+        if (newlyLocked) {
+          await distributedCoordinator.releaseChannel(channelName);
+        }
+      }
+    } catch (error) {
+      // 舊世代逾時不可刪新連線已加入的頻道/放鎖
+      if (generation !== this.connectionGeneration) return false;
+      logger.warn("Twurple Chat", `重連後重新加入頻道失敗：${channelName}`, error);
+      // 加入失敗要移除追蹤並放鎖，否則幽靈頻道續約擋其他實例，
+      // CLM 也因 getStatus 看得到而不重加；下輪 requestListen 會補
+      this.channels.delete(channelName);
+      if (readEnv("ENABLE_DISTRIBUTED_MODE")) {
+        await distributedCoordinator.releaseChannel(channelName);
+      }
+    }
+    return true;
   }
 
   /** join 包 15 秒逾時，排隊請求被清掉時不永久卡死 */

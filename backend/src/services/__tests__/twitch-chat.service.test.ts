@@ -53,6 +53,15 @@ jest.mock("../../utils/esm-import", () => ({
   importTwurpleChat: jest.fn(),
 }));
 
+// XS：rejoin 分散式取鎖路徑鎖定測試需可控協調器（非分散式路徑不呼叫）
+jest.mock("../distributed-coordinator", () => ({
+  distributedCoordinator: {
+    isHeld: jest.fn().mockReturnValue(false),
+    tryAcquireChannel: jest.fn().mockResolvedValue(true),
+    releaseChannel: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
 import { prisma } from "../../db/prisma";
 import { viewerMessageRepository } from "../../services/viewer-message.repository";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
@@ -60,6 +69,7 @@ import { importTwurpleAuth, importTwurpleChat } from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
+import { distributedCoordinator } from "../distributed-coordinator";
 import { refreshAndPersistToken } from "../token-refresh";
 import { RefreshTokenInvalidError } from "../../utils/errors";
 import { TimeoutError } from "../../utils/timeout.utils";
@@ -865,7 +875,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
 
     // 第 6 輪審查 DP：info log 不帶 userId
-    expect(logger.info).toHaveBeenCalledWith("Twurple Chat", expect.stringContaining("Token 已刷新"));
+    expect(logger.info).toHaveBeenCalledWith(
+      "Twurple Chat",
+      expect.stringContaining("Token 已刷新")
+    );
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("u1");
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledTimes(1);
     expect(encryptToken).toHaveBeenCalledWith("new-access");
@@ -1246,6 +1259,132 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(join).toHaveBeenCalledWith("abc");
     expect(join).toHaveBeenCalledWith("def");
     await service.disconnect();
+  });
+
+  // XS：rejoinTrackedChannels 拆分前鎖定分散式取鎖/世代/stop 競態語意
+  describe("rejoinTrackedChannels distributed locking (XS)", () => {
+    const coordinator = distributedCoordinator as unknown as {
+      isHeld: jest.Mock;
+      tryAcquireChannel: jest.Mock;
+      releaseChannel: jest.Mock;
+    };
+
+    function makeService(join: jest.Mock, part: jest.Mock = jest.fn()) {
+      const service = new TwurpleChatService();
+      (service as any).chatClient = { join, part, quit: jest.fn() };
+      (service as any).channels.add("abc");
+      return service;
+    }
+
+    beforeEach(() => {
+      process.env.ENABLE_DISTRIBUTED_MODE = "true";
+      coordinator.isHeld.mockReset().mockReturnValue(false);
+      coordinator.tryAcquireChannel.mockReset().mockResolvedValue(true);
+      coordinator.releaseChannel.mockReset().mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      delete process.env.ENABLE_DISTRIBUTED_MODE;
+    });
+
+    it("removes channel without joining when lock acquisition fails", async () => {
+      coordinator.tryAcquireChannel.mockResolvedValue(false);
+      const join = jest.fn().mockResolvedValue(undefined);
+      const service = makeService(join);
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).not.toHaveBeenCalled();
+      expect((service as any).channels.has("abc")).toBe(false);
+      expect((service as any).reconnectInFlight).toBe(false);
+      await service.disconnect();
+    });
+
+    it("aborts without deleting channel when generation changes during lock acquisition", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const service = makeService(join);
+      coordinator.tryAcquireChannel.mockImplementation(async () => {
+        (service as any).connectionGeneration += 1;
+        return false;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).not.toHaveBeenCalled();
+      expect((service as any).channels.has("abc")).toBe(true);
+      // 舊世代 finally 不可清新世代的旗標
+      expect((service as any).reconnectInFlight).toBe(true);
+      await service.disconnect();
+    });
+
+    it("releases newly acquired lock when channel stopped during lock acquisition", async () => {
+      const join = jest.fn().mockResolvedValue(undefined);
+      const service = makeService(join);
+      coordinator.tryAcquireChannel.mockImplementation(async () => {
+        (service as any).channels.delete("abc");
+        return true;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).not.toHaveBeenCalled();
+      expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
+      await service.disconnect();
+    });
+
+    it("deletes channel and releases lock when join fails", async () => {
+      const join = jest.fn().mockRejectedValue(new Error("join failed"));
+      const service = makeService(join);
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect((service as any).channels.has("abc")).toBe(false);
+      expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
+      expect((service as any).reconnectInFlight).toBe(false);
+      await service.disconnect();
+    });
+
+    it("aborts and keeps channel when generation changes during join", async () => {
+      const service = makeService(jest.fn());
+      (service as any).chatClient.join = jest.fn(async () => {
+        (service as any).connectionGeneration += 1;
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect((service as any).channels.has("abc")).toBe(true);
+      expect(coordinator.releaseChannel).not.toHaveBeenCalled();
+      expect((service as any).reconnectInFlight).toBe(true);
+      await service.disconnect();
+    });
+
+    it("deletes channel and parts when lock is lost after join", async () => {
+      coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      const join = jest.fn().mockResolvedValue(undefined);
+      const part = jest.fn();
+      const service = makeService(join, part);
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(join).toHaveBeenCalledWith("abc");
+      expect((service as any).channels.has("abc")).toBe(false);
+      expect(part).toHaveBeenCalledWith("abc");
+      await service.disconnect();
+    });
+
+    it("parts and releases newly acquired lock when channel stopped during join", async () => {
+      const part = jest.fn();
+      const service = makeService(jest.fn(), part);
+      (service as any).chatClient.join = jest.fn(async () => {
+        (service as any).channels.delete("abc");
+      });
+
+      await (service as any).rejoinTrackedChannels();
+
+      expect(part).toHaveBeenCalledWith("abc");
+      expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
+      await service.disconnect();
+    });
   });
 
   it("leaveChannel returns early when chat client is missing", async () => {
@@ -1883,14 +2022,14 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
 
     await service.initialize();
-    await expect(
-      onRefresh!("user-1", {
-        accessToken: "na",
-        refreshToken: "nr",
-        expiresIn: 3600,
-        obtainmentTimestamp: Date.now(),
-      })
-    ).resolves.toBeUndefined();
+    // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
+    onRefresh!("user-1", {
+      accessToken: "na",
+      refreshToken: "nr",
+      expiresIn: 3600,
+      obtainmentTimestamp: Date.now(),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
     await service.disconnect();
   });
 
@@ -1913,14 +2052,14 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     );
 
     await service.initialize();
-    await expect(
-      onRefresh!("user-1", {
-        accessToken: "na",
-        refreshToken: "nr",
-        expiresIn: 3600,
-        obtainmentTimestamp: Date.now(),
-      })
-    ).resolves.toBeUndefined();
+    // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
+    onRefresh!("user-1", {
+      accessToken: "na",
+      refreshToken: "nr",
+      expiresIn: 3600,
+      obtainmentTimestamp: Date.now(),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
     expect(logger.error).toHaveBeenCalledWith(
       "Twurple Chat",
       "刷新後 Token 寫入 DB 失敗",

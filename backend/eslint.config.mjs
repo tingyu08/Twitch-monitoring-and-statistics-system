@@ -133,16 +133,16 @@ export default [
     // 已移除，其餘 7 檔仍超標（XC 逐檔以 --rule 覆寫實測共 15 處警告）；
     // XH/XF 批次拆分 watch-time.service.ts 與 twurple-eventsub.service.ts、
     // XK 批次拆分 update-lifetime-stats.job.ts、XQ 批次拆分
-    // follow-sync.service.ts 後實測合規，已移除；sync-user-follows.job.ts
-    // 原唯一超標的 persistMaintenanceState 已由 WI 移至
-    // summary-refresh-queue.service.ts 並拆分，XT 實測合規後補移除豁免
-    // （XT 未拆函式），其餘 2 檔仍超標（逐檔實測共 4 處警告）。
+    // follow-sync.service.ts、XS 批次拆分 twitch-chat.service.ts 後實測
+    // 合規，已移除；sync-user-follows.job.ts 原唯一超標的
+    // persistMaintenanceState 已由 WI 移至 summary-refresh-queue.service.ts
+    // 並拆分，XT 實測合規後補移除豁免（XT 未拆函式），其餘 1 檔仍超標
+    // （逐檔實測共 2 處警告）。
     // 拆分修好後必須把該檔從清單移除，
     // 不可新增豁免；清單外的新程式碼一律受門檻約束。緊急情況可用單行
     // disable 註解（指定規則並寫理由），不得把檔案加進本清單。
     files: [
       "src/modules/streamer/revenue.service.ts",
-      "src/services/twitch-chat.service.ts",
     ],
     rules: {
       complexity: "off",
