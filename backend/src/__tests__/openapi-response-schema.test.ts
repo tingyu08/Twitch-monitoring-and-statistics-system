@@ -58,7 +58,7 @@ jest.mock("../utils/viewer-eligibility", () => ({
 jest.mock("../utils/viewer-write-lock", () => ({
   lockViewerWrites: jest.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../utils/dynamic-import", () => ({
+jest.mock("../utils/esm-import", () => ({
   importTwurpleApi: jest.fn(),
   importTwurpleAuth: jest.fn(),
 }));

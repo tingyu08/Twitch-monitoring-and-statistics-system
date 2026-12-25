@@ -96,8 +96,8 @@ describe("env schema migration guard (WA)", () => {
   }
 
   it("migrated keys are not read directly outside the allowlist", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { ENV_SCHEMA_KEYS } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       require("../config/env-schema") as typeof import("../config/env-schema");
     const violations: string[] = [];
     for (const file of backendSourceFiles()) {
@@ -116,8 +116,8 @@ describe("env schema migration guard (WA)", () => {
   });
 
   it("every schema key has a readEnv call site", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { ENV_SCHEMA_KEYS } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       require("../config/env-schema") as typeof import("../config/env-schema");
     const read = new Set<string>();
     for (const file of backendSourceFiles()) {
