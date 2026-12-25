@@ -45,11 +45,13 @@ afterAll(() => {
 });
 
 function Consumer() {
-  const { user, loading, error, logout, refresh } = useAuthSession();
+  const { user, loading, error, authUnknown, authRateLimited, logout, refresh } = useAuthSession();
   return (
     <div>
       <span data-testid="loading">{loading ? "true" : "false"}</span>
       <span data-testid="error">{error ?? ""}</span>
+      <span data-testid="authUnknown">{authUnknown ? "true" : "false"}</span>
+      <span data-testid="authRateLimited">{authRateLimited ? "true" : "false"}</span>
       <span data-testid="user">{user ? user.displayName : ""}</span>
       <button onClick={logout} data-testid="logout-btn">
         Logout
@@ -64,9 +66,21 @@ function Consumer() {
 describe("AuthContext / AuthProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // clearAllMocks 不清 mockImplementation 與 Once 佇列，逐一 reset 防外洩
+    // （如 refresh 進行中測試留下的永不 resolve getMe）
+    mockGetMe.mockReset();
+    mockLogout.mockReset();
+    mockCaptureAuthEpoch.mockReset();
+    mockIsAuthEpochCurrent.mockReset();
     mockCaptureAuthEpoch.mockReturnValue(0);
     mockIsAuthEpochCurrent.mockReturnValue(true);
     mockUseExtensionSync.mockReset();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("在載入期間會先顯示 loading=true", async () => {
@@ -188,8 +202,17 @@ describe("AuthContext / AuthProvider", () => {
       });
       expect(mockGetMe).toHaveBeenCalledTimes(4);
       expect(screen.getByTestId("user").textContent).toBe("");
+      // 重試上限若改成 4，此刻仍在迴圈內 loading；背景排程下限 15 秒
+      // 未到前不得再打（第 5 次呼叫必須是背景重抓、不是迴圈內重試）
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(15000);
+        await jest.advanceTimersByTimeAsync(14999);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1);
       });
       expect(mockGetMe).toHaveBeenCalledTimes(5);
       expect(screen.getByTestId("user").textContent).toBe("Background Retry User");
@@ -724,5 +747,433 @@ describe("AuthContext / AuthProvider", () => {
       "streamer-1"
     );
     expect(resolveViewerId({ role: "guest" } as any)).toBeNull();
+  });
+
+  // 第 6 輪審查 AAM：拆 AuthContext 前補特徵測試，鎖住 429/epoch/
+  // 跨分頁重驗的邊界，拆後一字不改仍須綠。
+  const makeViewer = (twitchUserId = "t1", displayName = "Tab User") => ({
+    viewerId: `v-${twitchUserId}`,
+    twitchUserId,
+    displayName,
+    avatarUrl: "https://example.com/avatar.png",
+    role: "viewer",
+  });
+
+  it("429 retryAfterMs=10000 時等滿才重試，成功後旗標歸 false (AAM)", async () => {
+    jest.useFakeTimers();
+    mockGetMe
+      .mockRejectedValueOnce(new HttpClientError("rate limited", 429, 10_000))
+      .mockResolvedValueOnce(makeViewer("t1", "Rate Limited User"));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(9999);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("user").textContent).toBe("");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("user").textContent).toBe("Rate Limited User");
+    expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+    expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+  });
+
+  it("429 retryAfterMs=10001 時立即進錯誤 UI 不重試 (AAM)", async () => {
+    jest.useFakeTimers();
+    mockGetMe.mockRejectedValueOnce(new HttpClientError("rate limited", 429, 10_001));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+    expect(screen.getByTestId("authRateLimited").textContent).toBe("true");
+  });
+
+  it("429 retryAfterMs 過大時背景重抓夾在 120 秒，成功後旗標歸 false (AAM)", async () => {
+    jest.useFakeTimers();
+    mockGetMe
+      .mockRejectedValueOnce(new HttpClientError("rate limited", 429, 900_000))
+      .mockResolvedValueOnce(makeViewer("t1", "Recovered User"));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+    expect(screen.getByTestId("authRateLimited").textContent).toBe("true");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(119_999);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("user").textContent).toBe("Recovered User");
+    expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+    expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+  });
+
+  it.each([
+    ["TypeError 網路錯誤", new TypeError("Failed to fetch")],
+    ["只有 code 的逾時錯誤", Object.assign(new Error("boom"), { code: "REQUEST_TIMEOUT" })],
+    ["只有訊息開頭的逾時錯誤", new Error("Request timed out after 15000ms")],
+  ])("getMe %s 時退避重試 (AAM)", async (_label, failure) => {
+    jest.useFakeTimers();
+    mockGetMe.mockRejectedValueOnce(failure).mockResolvedValueOnce(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+  });
+
+  it("epoch 在 catch 時已失效的暫時錯誤清 authUnknown 且不排背景重抓 (AAM)", async () => {
+    jest.useFakeTimers();
+    for (let i = 0; i < 4; i++) {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
+    }
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(7000);
+    });
+    expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+    expect(mockGetMe).toHaveBeenCalledTimes(4);
+
+    // 背景重抓開始前 epoch 已被 logout 失效；重抓再遇暫時錯誤耗盡後
+    // 必須清 authUnknown（SF）且不再排下一輪背景重抓
+    mockIsAuthEpochCurrent.mockReturnValue(false);
+    for (let i = 0; i < 4; i++) {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
+    }
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15000 + 7000);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(8);
+    expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120000);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(8);
+  });
+
+  it("epoch 開始與成功時都是 null 時不寫入 user (AAM)", async () => {
+    mockCaptureAuthEpoch.mockReturnValue(null);
+    mockGetMe.mockResolvedValueOnce(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+    expect(screen.getByTestId("user").textContent).toBe("");
+  });
+
+  it("authUnknown 後背景重抓遇 401 時旗標歸 false (AAM)", async () => {
+    jest.useFakeTimers();
+    for (let i = 0; i < 4; i++) {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
+    }
+    mockGetMe.mockRejectedValueOnce(new HttpClientError("unauthorized", 401));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(7000);
+    });
+    expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15000);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(5);
+    expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+    expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+    expect(screen.getByTestId("error").textContent).toContain("unauthorized");
+    expect(screen.getByTestId("user").textContent).toBe("");
+  });
+
+  async function renderLoggedInThenFocus(revalidate: () => void) {
+    mockGetMe.mockResolvedValueOnce(makeViewer());
+    revalidate();
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  }
+
+  it.each([
+    ["401", new HttpClientError("unauthorized", 401)],
+    ["403", new HttpClientError("forbidden", 403)],
+    ["Logging out", new Error("Logging out")],
+  ])("回前景重驗遇 %s 時清除 user (AAM)", async (_label, failure) => {
+    await renderLoggedInThenFocus(() => mockGetMe.mockRejectedValueOnce(failure));
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("");
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+  });
+
+  it("回前景重驗同帳號時保留 user (AAM)", async () => {
+    await renderLoggedInThenFocus(() => mockGetMe.mockResolvedValueOnce(makeViewer()));
+    await act(async () => {});
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+  });
+
+  it("回前景重驗遇非暫時且非登出錯誤時保留 user (AAM)", async () => {
+    // loggedOut 判斷不等於 !transient：400 這類錯誤不踢人
+    await renderLoggedInThenFocus(() =>
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("bad request", 400))
+    );
+    await act(async () => {});
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+  });
+
+  it("回前景重驗 3 秒去重窗內不重打，滿 3 秒才再打 (AAM)", async () => {
+    jest.useFakeTimers();
+    mockGetMe.mockResolvedValue(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2999);
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(3);
+  });
+
+  it("回前景重驗進行中超過 3 秒時第二次 focus 不重打 (AAM)", async () => {
+    jest.useFakeTimers();
+    let resolveCheck!: (value: unknown) => void;
+    mockGetMe.mockResolvedValueOnce(makeViewer()).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        })
+    );
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5000);
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveCheck(makeViewer());
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+  });
+
+  it("visibilitychange 在 hidden 時不重驗、visible 時重驗 (AAM)", async () => {
+    mockGetMe.mockResolvedValue(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {});
+      expect(mockGetMe).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    }
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => {
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("storage 事件 key 或 value 不符時不清除 user (AAM)", async () => {
+    mockGetMe.mockResolvedValueOnce(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "other", newValue: "true" }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "logout_pending", newValue: null }));
+    });
+    expect(screen.getByTestId("user").textContent).toBe("Tab User");
+  });
+
+  it("storage 登出事件在 user 為 null 時不動作、保留既有 error (AAM)", async () => {
+    mockGetMe.mockRejectedValueOnce(new HttpClientError("unauthorized", 401));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("error").textContent).toContain("unauthorized");
+    });
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
+      );
+    });
+    expect(screen.getByTestId("error").textContent).toContain("unauthorized");
+  });
+
+  it("跨分頁 listener 只註冊一次，卸載後不再觸發 (AAM)", async () => {
+    const addSpy = jest.spyOn(window, "addEventListener");
+    const removeSpy = jest.spyOn(window, "removeEventListener");
+    const docAddSpy = jest.spyOn(document, "addEventListener");
+    const docRemoveSpy = jest.spyOn(document, "removeEventListener");
+    try {
+      mockGetMe.mockResolvedValue(makeViewer());
+      const { rerender, unmount } = render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("user").textContent).toBe("Tab User");
+      });
+      rerender(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      expect(addSpy.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
+      expect(addSpy.mock.calls.filter(([type]) => type === "focus")).toHaveLength(1);
+      expect(docAddSpy.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
+
+      unmount();
+      expect(removeSpy.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
+      expect(removeSpy.mock.calls.filter(([type]) => type === "focus")).toHaveLength(1);
+      expect(docRemoveSpy.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(
+        1
+      );
+
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
+        );
+      });
+      await act(async () => {});
+      expect(mockGetMe).toHaveBeenCalledTimes(1);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+      docAddSpy.mockRestore();
+      docRemoveSpy.mockRestore();
+    }
+  });
+
+  it("logout 清除 localStorage/sessionStorage 但保留 logout_pending (AAM)", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("foo", "bar");
+    sessionStorage.setItem("foo", "bar");
+    mockGetMe.mockResolvedValueOnce(makeViewer());
+    mockLogout.mockResolvedValueOnce({ message: "Logged out" });
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+    await user.click(screen.getByTestId("logout-btn"));
+    await waitFor(() => {
+      expect(mockLogout).toHaveBeenCalled();
+    });
+    expect(localStorage.getItem("foo")).toBeNull();
+    expect(localStorage.getItem("logout_pending")).toBe("true");
+    expect(sessionStorage.getItem("foo")).toBeNull();
   });
 });
