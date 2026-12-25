@@ -59,6 +59,8 @@ CI 實際跑什麼以 `.github/workflows/ci.yml` 為準，見
 - 架構現況：`docs/technical/architecture/fullstack-architecture.md`、
   `front-end-architecture.md`
 - API 合約：`docs/technical/api/openapi.yaml`（與路由一致性由
-  `backend/src/__tests__/openapi-routes.test.ts` 守住）
+  `backend/src/__tests__/openapi-routes.test.ts` 守住；前端型別
+  `frontend/src/lib/api/openapi-types.ts` 由它產生，改 schema 後跑
+  `npm --workspace frontend run generate:api-types`）
 - 部署：`deploy/vps/README.md`
 - 規劃期文件（`docs/planning/`、`docs/epics/`）是歷史紀錄，不代表現況。

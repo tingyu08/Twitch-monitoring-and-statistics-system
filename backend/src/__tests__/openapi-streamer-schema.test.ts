@@ -1,0 +1,234 @@
+/**
+ * 第 6 輪審查 WQ（TEST-7/TYP-2 殘餘）：前端型別改由 openapi.yaml
+ * 產生後，yaml 寫錯就會變成「產生出來的錯誤」。本測試用同一份
+ * schema 驗證 streamer videos/clips（/me 與公開）真 handler 回應
+ * （mock 只到 prisma，select 挑欄位比照 WE 的 pickSelected：後端
+ * select 刪/改欄位時回應形狀跟著變、合約斷言會紅），並鎖住
+ * validator 兩個洞（additionalProperties-only 物件不驗、
+ * nullable+allOf 遇 null 誤報）與 creatorName 固定 null。
+ */
+jest.mock("../db/prisma", () => {
+  const pickSelected = (
+    row: Record<string, unknown>,
+    args?: { select?: Record<string, boolean> }
+  ) =>
+    args?.select ? Object.fromEntries(Object.keys(args.select).map((key) => [key, row[key]])) : row;
+  const videoRow = {
+    id: "v1",
+    twitchVideoId: "tv1",
+    title: "Video 1",
+    description: null,
+    url: "https://twitch.tv/v/1",
+    thumbnailUrl: null,
+    viewCount: 100,
+    duration: "1h0m0s",
+    language: "zh",
+    type: "archive",
+    createdAt: new Date("2026-03-01T00:00:00Z"),
+    publishedAt: new Date("2026-03-01T00:00:00Z"),
+  };
+  const clipRow = {
+    id: "c1",
+    twitchClipId: "tc1",
+    creatorName: "creator",
+    title: "Clip 1",
+    url: "https://clips.twitch.tv/1",
+    embedUrl: "https://clips.twitch.tv/embed?clip=tc1",
+    thumbnailUrl: null,
+    viewCount: 50,
+    duration: 30,
+    createdAt: new Date("2026-03-01T00:00:00Z"),
+  };
+  return {
+    prisma: {
+      video: {
+        findMany: jest
+          .fn()
+          .mockImplementation((args?: { select?: Record<string, boolean> }) =>
+            Promise.resolve([pickSelected(videoRow, args)])
+          ),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      clip: {
+        findMany: jest
+          .fn()
+          .mockImplementation((args?: { select?: Record<string, boolean> }) =>
+            Promise.resolve([pickSelected(clipRow, args)])
+          ),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      viewerChannelVideo: {
+        findMany: jest
+          .fn()
+          .mockImplementation((args?: { select?: Record<string, boolean> }) =>
+            Promise.resolve([pickSelected(videoRow, args)])
+          ),
+      },
+      viewerChannelClip: {
+        findMany: jest
+          .fn()
+          .mockImplementation((args?: { select?: Record<string, boolean> }) =>
+            Promise.resolve([pickSelected(clipRow, args)])
+          ),
+      },
+      channel: { findUnique: jest.fn().mockResolvedValue({ id: "ch1" }) },
+      streamer: { findUnique: jest.fn().mockResolvedValue(null) },
+    },
+  };
+});
+
+jest.mock("../utils/cache-manager", () => ({
+  cacheManager: {
+    getOrSetWithTags: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
+    getOrSet: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
+    get: jest.fn().mockReturnValue(undefined),
+    set: jest.fn(),
+    setWithTags: jest.fn(),
+    delete: jest.fn(),
+  },
+  CacheKeys: {},
+  CacheTTL: { SHORT: 30, MEDIUM: 180 },
+  getAdaptiveTTL: jest.fn().mockReturnValue(60),
+}));
+
+jest.mock("../services/twitch-video.service", () => ({
+  twurpleVideoService: { syncVideos: jest.fn(), syncClips: jest.fn() },
+}));
+
+import type { Request, Response } from "express";
+
+import {
+  getClipsHandler,
+  getPublicClipsHandler,
+  getPublicVideosHandler,
+  getVideosHandler,
+} from "../modules/streamer/streamer-stats.controller";
+import type { AuthRequest } from "../modules/auth/auth.middleware";
+import {
+  expectResponseMatchesSchema,
+  loadOpenApi,
+  responseSchema,
+  validateAgainstSchema,
+} from "../../test-helpers/openapi-schema";
+
+const doc = loadOpenApi();
+
+/** 模擬 res.json 的 JSON 序列化（Date -> ISO 字串）。 */
+function mockRes() {
+  const res = {
+    statusCode: 200,
+    body: undefined as unknown,
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body: unknown) {
+      this.body = JSON.parse(JSON.stringify(body)) as unknown;
+      return this;
+    },
+  };
+  return res;
+}
+
+async function callHandler(
+  handler: (req: never, res: Response) => Promise<void>,
+  req: Record<string, unknown>
+) {
+  const res = mockRes();
+  await handler(req as never, res as unknown as Response);
+  expect(res.statusCode).toBe(200);
+  return res.body as Record<string, unknown>;
+}
+
+describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
+  it("GET /api/streamer/me/videos 符合 VideoResponse（含 id/description/language）", async () => {
+    const body = await callHandler(
+      getVideosHandler as never,
+      {
+        user: { streamerId: "streamer-1" },
+        query: {},
+      } satisfies Partial<AuthRequest> as Record<string, unknown>
+    );
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/videos", 200, body);
+  });
+
+  it("GET /api/streamer/me/clips 符合 ClipResponse（無 gameId）", async () => {
+    const body = await callHandler(getClipsHandler as never, {
+      user: { streamerId: "streamer-1" },
+      query: {},
+    });
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/clips", 200, body);
+    expect(body.data).toEqual([expect.not.objectContaining({ gameId: expect.anything() })]);
+  });
+
+  it("GET /api/streamer/{streamerId}/videos 符合 PublicVideoResponse（精簡表）", async () => {
+    const body = await callHandler(
+      getPublicVideosHandler as never,
+      {
+        params: { streamerId: "ch1" },
+        query: {},
+      } satisfies Partial<Request> as Record<string, unknown>
+    );
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/{streamerId}/videos", 200, body);
+  });
+
+  it("GET /api/streamer/{streamerId}/clips 符合 PublicClipResponse（creatorName 固定 null）", async () => {
+    const body = await callHandler(getPublicClipsHandler as never, {
+      params: { streamerId: "ch1" },
+      query: {},
+    });
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/{streamerId}/clips", 200, body);
+    expect((body.data as Array<Record<string, unknown>>)[0].creatorName).toBeNull();
+  });
+
+  it("變異自測：公開 clip creatorName 改回字串、欄位改名都會紅", async () => {
+    const body = await callHandler(getPublicClipsHandler as never, {
+      params: { streamerId: "ch1" },
+      query: {},
+    });
+    const schema = responseSchema(doc, "get", "/api/streamer/{streamerId}/clips", 200);
+    const leaked = JSON.parse(JSON.stringify(body)) as {
+      data: Array<Record<string, unknown>>;
+    };
+    leaked.data[0].creatorName = "creator";
+    expect(validateAgainstSchema(doc, schema, leaked).length).toBeGreaterThan(0);
+
+    const renamed = JSON.parse(JSON.stringify(body)) as {
+      data: Array<Record<string, unknown>>;
+    };
+    renamed.data[0].headline = renamed.data[0].title;
+    delete renamed.data[0].title;
+    expect(validateAgainstSchema(doc, schema, renamed).length).toBeGreaterThan(0);
+  });
+});
+
+describe("openapi validator 洞修復（WQ）", () => {
+  it("只有 additionalProperties 的物件也驗值型別", () => {
+    const schema = {
+      type: "object",
+      additionalProperties: { type: "boolean" },
+    } as Parameters<typeof validateAgainstSchema>[1];
+    expect(validateAgainstSchema(doc, schema, { collectChatMessages: true })).toEqual([]);
+    expect(validateAgainstSchema(doc, schema, { consentVersion: "v1.0" }).length).toBeGreaterThan(
+      0
+    );
+  });
+
+  it("additionalProperties: false 且無 properties 時任何欄位都紅", () => {
+    const schema = {
+      type: "object",
+      additionalProperties: false,
+    } as unknown as Parameters<typeof validateAgainstSchema>[1];
+    expect(validateAgainstSchema(doc, schema, {})).toEqual([]);
+    expect(validateAgainstSchema(doc, schema, { extra: 1 }).length).toBeGreaterThan(0);
+  });
+
+  it("nullable + allOf 遇 null 不誤報、非 null 仍驗子 schema", () => {
+    const schema = {
+      nullable: true,
+      allOf: [{ $ref: "#/components/schemas/GameStats" }],
+    } as Parameters<typeof validateAgainstSchema>[1];
+    expect(validateAgainstSchema(doc, schema, null)).toEqual([]);
+    expect(validateAgainstSchema(doc, schema, { gameName: "x" }).length).toBeGreaterThan(0);
+  });
+});

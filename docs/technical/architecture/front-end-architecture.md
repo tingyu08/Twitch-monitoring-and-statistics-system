@@ -34,9 +34,12 @@ frontend/src/
 
 - API 呼叫集中在 `lib/api`，經 `httpClient`（逾時、refresh 換發、錯誤型別）
   或 `fetchWithRefresh`；元件不直接組後端 URL，基底網址走 `lib/api/getApiUrl.ts`。
-- 回應型別手寫在 `lib/api/*.ts`，與後端合約的對照基準是
-  `docs/technical/api/openapi.yaml` 的 response schema；改欄位時三處
-  （後端 controller、OpenAPI、前端型別）要一起改。
+- 回應型別以 `docs/technical/api/openapi.yaml` 為基準：`streamer.ts`、
+  `revenue.ts` 已改用 openapi-typescript 產生的
+  `lib/api/openapi-types.ts` 別名（WQ，勿手改產生檔；改 schema 後跑
+  `npm --workspace frontend run generate:api-types`），其餘
+  `lib/api/*.ts` 仍手寫、逐檔遷移中；改欄位時後端 controller 與
+  OpenAPI 要一起改。
 - 認證狀態由 `features/auth/AuthContext.tsx` 管理；登入 cookie 為
   httpOnly，前端不保存 token（extension token 經 postMessage 同步）。
 - 即時更新走 Socket.IO（`hooks/useWebSocket.ts`），輪詢為退路。

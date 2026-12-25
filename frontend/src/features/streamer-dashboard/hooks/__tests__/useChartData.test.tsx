@@ -44,6 +44,7 @@ describe("useChartData Hooks", () => {
         data: mockData,
         range: "7d",
         granularity: "day",
+        isEstimated: false,
       });
 
       const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
@@ -75,6 +76,7 @@ describe("useChartData Hooks", () => {
         data: mockData,
         range: "7d",
         granularity: "day",
+        isEstimated: false,
       });
 
       const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
@@ -108,6 +110,7 @@ describe("useChartData Hooks", () => {
         range: "7d",
         maxValue: 80,
         minValue: 50,
+        isEstimated: false,
       });
 
       const { result } = renderHook(() => useHeatmapData("7d"), { wrapper });
@@ -292,7 +295,12 @@ describe("useChartData Hooks", () => {
   it("背景重抓失敗時保留既有資料且不回報 error（UQ）", async () => {
     const mockData = [{ date: "2025-12-01", totalHours: 4.5, sessionCount: 2 }];
     mockedStreamerApi.getStreamerTimeSeries
-      .mockResolvedValueOnce({ data: mockData, range: "7d", granularity: "day" })
+      .mockResolvedValueOnce({
+        data: mockData,
+        range: "7d",
+        granularity: "day",
+        isEstimated: false,
+      })
       .mockRejectedValue(new Error("refetch failed"));
     const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual(mockData));
@@ -311,6 +319,7 @@ describe("useChartData Hooks", () => {
       range: "7d",
       maxValue: 0,
       minValue: 0,
+      isEstimated: false,
     });
     onlineManager.setOnline(false);
     try {
@@ -329,7 +338,8 @@ describe("useChartData Hooks", () => {
     mockedStreamerApi.getStreamerTimeSeries.mockImplementation(async (range) => ({
       data: [{ date: "2025-12-01", totalHours: range === "7d" ? 7 : 30, sessionCount: 1 }],
       range: range ?? "30d",
-      granularity: "day",
+      granularity: "day" as const,
+      isEstimated: false,
     }));
     const { result, rerender } = renderHook(
       ({ range }: { range: "7d" | "30d" }) => useTimeSeriesData(range, "day"),

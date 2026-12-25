@@ -1,4 +1,5 @@
 import { getApiUrl } from "./getApiUrl";
+import type { components } from "./openapi-types";
 import { fetchWithRefresh, httpClient, HttpClientError, resolveErrorMessage } from "./httpClient";
 
 /**
@@ -35,45 +36,17 @@ export const revenueQueryOptions = {
   retry: false,
 } as const;
 
-export interface RevenueOverviewData {
-  subscriptions: {
-    current: number;
-    estimatedMonthlyRevenue: number;
-    tier1: number;
-    tier2: number;
-    tier3: number;
-  };
-  bits: {
-    totalBits: number;
-    estimatedRevenue: number;
-    eventCount: number;
-  };
-  totalEstimatedRevenue: number;
-  // 後端查詢逾時時回最後一次成功的舊值並標 stale: true
-  stale?: boolean;
-}
+/**
+ * WQ（TEST-7/TYP-2 殘餘）：型別由 openapi.yaml 產生（見 streamer.ts
+ * 說明），本檔保留前端名稱別名。overview 與後端共用 fixture
+ * （docs/technical/api/fixtures/revenue-overview.json）由合約測試鎖住。
+ */
+type Schemas = components["schemas"];
 
-export interface SubscriptionRevenueDataPoint {
-  date: string;
-  tier1Count: number;
-  tier2Count: number;
-  tier3Count: number;
-  totalSubscribers: number;
-  estimatedRevenue: number;
-}
-
-export interface BitsRevenueDataPoint {
-  date: string;
-  totalBits: number;
-  estimatedRevenue: number;
-  eventCount: number;
-}
-
-export interface TopSupporter {
-  userName: string;
-  totalBits: number;
-  eventCount: number;
-}
+export type RevenueOverviewData = Schemas["RevenueOverview"];
+export type SubscriptionRevenueDataPoint = Schemas["SubscriptionRevenuePoint"];
+export type BitsRevenueDataPoint = Schemas["BitsRevenuePoint"];
+export type TopSupporter = Schemas["TopSupporter"];
 
 export function getRevenueOverview(signal?: AbortSignal): Promise<RevenueOverviewData> {
   return httpClient<RevenueOverviewData>(getApiUrl("/api/streamer/revenue/overview"), {

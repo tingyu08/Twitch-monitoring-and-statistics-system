@@ -6,7 +6,7 @@ info:
 
     > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
     > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
-    > 前端與 extension 在用端點已補 request/response schema（request 對照後端 Zod schema、
+    > 前端與 extension 在用端點已補 request/response schema（WQ 起前端型別由本文件以 openapi-typescript 產生至 frontend/src/lib/api/openapi-types.ts，改 schema 後須跑 npm --workspace frontend run generate:api-types；request 對照後端 Zod schema、
     > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
     > `/api/monitoring/*` 需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
@@ -587,7 +587,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessMessageResponse"
+                $ref: "#/components/schemas/ConsentAcceptAllResponse"
         "400":
           description: 驗證失敗（帶有 body 欄位）
         "401":
@@ -628,7 +628,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessMessageResponse"
+                $ref: "#/components/schemas/PrivacySettingsUpdateResponse"
         "401":
           description: 未認證
   /api/viewer/privacy/data-summary:
@@ -920,16 +920,6 @@ paths:
       security:
         - cookieAuth: []
       parameters:
-        - name: page
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, default: 1 }
-          description: 頁碼
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1 }
-          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
@@ -946,16 +936,6 @@ paths:
       security:
         - cookieAuth: []
       parameters:
-        - name: page
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, default: 1 }
-          description: 頁碼
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1 }
-          description: 每頁筆數（上限由後端 parsePagination 夾取）
       responses:
         "200":
           description: 成功
@@ -1259,7 +1239,7 @@ paths:
   /api/streamer/{streamerId}/videos:
     get:
       tags: [Streamer]
-      summary: 公開影片列表（參數實為 channelId）
+      summary: 公開影片列表（參數實為 channelId；忽略 page/limit，固定回最新 6 筆，total 為本次筆數）
       parameters:
         - name: streamerId
           in: path
@@ -1282,11 +1262,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VideoResponse"
+                $ref: "#/components/schemas/PublicVideoResponse"
+        "404":
+          description: 頻道不存在（查無影片/剪輯且頻道不存在時）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/streamer/{streamerId}/clips:
     get:
       tags: [Streamer]
-      summary: 公開剪輯列表（參數實為 channelId）
+      summary: 公開剪輯列表（參數實為 channelId；忽略 page/limit，固定回熱門 6 筆，total 為本次筆數）
       parameters:
         - name: streamerId
           in: path
@@ -1309,7 +1295,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClipResponse"
+                $ref: "#/components/schemas/PublicClipResponse"
+        "404":
+          description: 頻道不存在（查無影片/剪輯且頻道不存在時）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/streamer/{streamerId}/game-stats:
     get:
       tags: [Streamer]
@@ -1935,12 +1927,20 @@ components:
         details:
           description: 選填的結構化補充（陣列或物件）
 
+    # WQ：/api/auth/me 同一 handler 回兩種角色，欄位來自 JWT claims 與 DB
+    # snapshot；displayName/avatarUrl/channelUrl/twitchUserId 可能缺席
+    # （JSON 省略 undefined，WJ 守衛同理），故只 role/consentedAt/
+    # consentVersion 必填（後兩者可為 null）。
     StreamerInfo:
       type: object
+      required: [role, consentedAt, consentVersion]
       properties:
         streamerId:
           type: string
           example: "str_123"
+        viewerId:
+          type: string
+          description: 實況主同時也是觀眾時的 viewer id
         twitchUserId:
           type: string
           example: "12345678"
@@ -1950,17 +1950,30 @@ components:
         avatarUrl:
           type: string
           example: "https://static-cdn.jtvnw.net/..."
+        channelUrl:
+          type: string
+          example: "https://www.twitch.tv/shroud"
         role:
           type: string
           enum: [streamer]
           example: "streamer"
+        consentedAt:
+          type: string
+          format: date-time
+          nullable: true
+        consentVersion:
+          type: integer
+          nullable: true
 
     ViewerInfo:
       type: object
+      required: [role, consentedAt, consentVersion]
       properties:
         viewerId:
           type: string
           example: "vwr_123"
+        streamerId:
+          type: string
         twitchUserId:
           type: string
           example: "87654321"
@@ -1970,9 +1983,11 @@ components:
         avatarUrl:
           type: string
           example: "https://ui-avatars.com/api/?name=Test"
+        channelUrl:
+          type: string
         role:
           type: string
-          enum: [viewer]
+          enum: [viewer, streamer]
           example: "viewer"
         consentedAt:
           type: string
@@ -2153,9 +2168,8 @@ components:
         minH: { type: integer, minimum: 1, maximum: 50 }
         maxW: { type: integer, minimum: 1, maximum: 24 }
         maxH: { type: integer, minimum: 1, maximum: 50 }
-        static: { type: boolean }
-        isDraggable: { type: boolean }
-        isResizable: { type: boolean }
+        # WQ/WE：static/isDraggable/isResizable 路由 schema 接受但
+        # dashboard-layout.service 存/讀都剝掉，不文件化。
     DashboardLayoutResponse:
       type: object
       required: [layout]
@@ -2165,14 +2179,76 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DashboardLayoutItem"
+    # WQ：GET pref/status 的 settings 是 consentVersion 字串 + 10 個
+    # collect* boolean（privacy-consent.service getAllConsentStatus）；
+    # PATCH 回的是整列 ViewerPrivacyConsent（ConsentRecord），兩者不同形。
+    ConsentSettings:
+      type: object
+      required:
+        - consentVersion
+        - collectDailyWatchTime
+        - collectWatchTimeDistribution
+        - collectMonthlyAggregates
+        - collectChatMessages
+        - collectInteractions
+        - collectInteractionFrequency
+        - collectBadgeProgress
+        - collectFootprintData
+        - collectRankings
+        - collectRadarAnalysis
+      properties:
+        consentVersion: { type: string }
+        collectDailyWatchTime: { type: boolean }
+        collectWatchTimeDistribution: { type: boolean }
+        collectMonthlyAggregates: { type: boolean }
+        collectChatMessages: { type: boolean }
+        collectInteractions: { type: boolean }
+        collectInteractionFrequency: { type: boolean }
+        collectBadgeProgress: { type: boolean }
+        collectFootprintData: { type: boolean }
+        collectRankings: { type: boolean }
+        collectRadarAnalysis: { type: boolean }
+    ConsentRecord:
+      type: object
+      required:
+        - id
+        - viewerId
+        - consentVersion
+        - consentGivenAt
+        - collectDailyWatchTime
+        - collectWatchTimeDistribution
+        - collectMonthlyAggregates
+        - collectChatMessages
+        - collectInteractions
+        - collectInteractionFrequency
+        - collectBadgeProgress
+        - collectFootprintData
+        - collectRankings
+        - collectRadarAnalysis
+        - updatedAt
+      properties:
+        id: { type: string }
+        viewerId: { type: string }
+        consentVersion: { type: string }
+        consentGivenAt: { type: string, format: date-time }
+        collectDailyWatchTime: { type: boolean }
+        collectWatchTimeDistribution: { type: boolean }
+        collectMonthlyAggregates: { type: boolean }
+        collectChatMessages: { type: boolean }
+        collectInteractions: { type: boolean }
+        collectInteractionFrequency: { type: boolean }
+        collectBadgeProgress: { type: boolean }
+        collectFootprintData: { type: boolean }
+        collectRankings: { type: boolean }
+        collectRadarAnalysis: { type: boolean }
+        updatedAt: { type: string, format: date-time }
     ConsentSettingsResponse:
       type: object
       required: [success, settings, hasConsent, consentGivenAt]
       properties:
         success: { type: boolean }
         settings:
-          type: object
-          additionalProperties: { type: boolean }
+          $ref: "#/components/schemas/ConsentSettings"
         hasConsent: { type: boolean }
         consentGivenAt: { type: string, format: date-time, nullable: true }
     ConsentUpdateResponse:
@@ -2182,8 +2258,22 @@ components:
         success: { type: boolean }
         message: { type: string }
         settings:
-          type: object
-          additionalProperties: { type: boolean }
+          $ref: "#/components/schemas/ConsentRecord"
+    ConsentAcceptAllResponse:
+      type: object
+      required: [success, message, consent]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        consent:
+          $ref: "#/components/schemas/ConsentRecord"
+    PrivacySettingsUpdateResponse:
+      type: object
+      required: [success, message, pauseCollection]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        pauseCollection: { type: boolean }
     PrivacySettingsResponse:
       type: object
       required: [pauseCollection, consentGivenAt]
@@ -2227,7 +2317,7 @@ components:
             aggregations: { type: integer }
     ExportJobCreateResponse:
       type: object
-      required: [success, message]
+      required: [success, message, jobId, status, expiresAt]
       properties:
         success: { type: boolean }
         message: { type: string }
@@ -2251,7 +2341,7 @@ components:
             downloadReady: { type: boolean }
     DeleteAccountResponse:
       type: object
-      required: [success, message]
+      required: [success, message, scheduledAt, coolingPeriodDays]
       properties:
         success: { type: boolean }
         message: { type: string }
@@ -2440,71 +2530,135 @@ components:
         totalStreamSessions: { type: integer }
         avgStreamDurationMinutes: { type: number }
         isEstimated: { type: boolean }
+    TimeSeriesDataPoint:
+      type: object
+      required: [date, totalHours, sessionCount]
+      properties:
+        date: { type: string, format: date }
+        totalHours: { type: number }
+        sessionCount: { type: integer }
     TimeSeriesResponse:
       type: object
-      required: [range, granularity, data]
+      required: [range, granularity, data, isEstimated]
       properties:
         range: { type: string }
         granularity: { type: string, enum: [day, week] }
         data:
           type: array
           items:
-            type: object
-            required: [date, totalHours, sessionCount]
-            properties:
-              date: { type: string, format: date }
-              totalHours: { type: number }
-              sessionCount: { type: integer }
+            $ref: "#/components/schemas/TimeSeriesDataPoint"
         isEstimated: { type: boolean }
+    HeatmapCell:
+      type: object
+      required: [dayOfWeek, hour, value]
+      properties:
+        dayOfWeek: { type: integer, minimum: 0, maximum: 6 }
+        hour: { type: integer, minimum: 0, maximum: 23 }
+        value: { type: number }
     HeatmapResponse:
       type: object
-      required: [range, data, maxValue, minValue]
+      required: [range, data, maxValue, minValue, isEstimated]
       properties:
         range: { type: string }
         data:
           type: array
           items:
-            type: object
-            required: [dayOfWeek, hour, value]
-            properties:
-              dayOfWeek: { type: integer, minimum: 0, maximum: 6 }
-              hour: { type: integer, minimum: 0, maximum: 23 }
-              value: { type: number }
+            $ref: "#/components/schemas/HeatmapCell"
         maxValue: { type: number }
         minValue: { type: number }
         isEstimated: { type: boolean }
+    SubscriptionDataPoint:
+      type: object
+      required: [date, subsTotal, subsDelta]
+      properties:
+        date: { type: string, format: date }
+        subsTotal: { type: integer, nullable: true }
+        subsDelta: { type: integer, nullable: true }
     SubscriptionTrendResponse:
       type: object
       required:
-        [range, data, hasExactData, isEstimated, estimateSource, minDataDays, currentDataDays]
+        - range
+        - data
+        - hasExactData
+        - isEstimated
+        - estimateSource
+        - minDataDays
+        - currentDataDays
+        - availableDays
       properties:
         range: { type: string, enum: [7d, 30d, 90d] }
         data:
           type: array
           items:
-            type: object
-            required: [date, subsTotal, subsDelta]
-            properties:
-              date: { type: string, format: date }
-              subsTotal: { type: integer, nullable: true }
-              subsDelta: { type: integer, nullable: true }
+            $ref: "#/components/schemas/SubscriptionDataPoint"
         hasExactData: { type: boolean }
         isEstimated: { type: boolean }
         estimateSource: { type: string }
         minDataDays: { type: integer }
         currentDataDays: { type: integer }
+        availableDays: { type: integer }
+    # WQ：對照 getStreamerVideos select（含 id/description/language，
+    # 前端手寫型別先前漏寫）；公開端點是精簡表 PublicChannelVideo。
     StreamerVideo:
       type: object
+      required:
+        - id
+        - twitchVideoId
+        - title
+        - description
+        - url
+        - thumbnailUrl
+        - viewCount
+        - duration
+        - language
+        - type
+        - createdAt
+        - publishedAt
       properties:
+        id: { type: string }
+        twitchVideoId: { type: string }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        url: { type: string }
+        thumbnailUrl: { type: string, nullable: true }
+        viewCount: { type: integer }
+        duration: { type: string }
+        language: { type: string, nullable: true }
+        type: { type: string }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time }
+    PublicChannelVideo:
+      type: object
+      required:
+        - id
+        - twitchVideoId
+        - title
+        - url
+        - thumbnailUrl
+        - viewCount
+        - duration
+        - publishedAt
+      properties:
+        id: { type: string }
         twitchVideoId: { type: string }
         title: { type: string }
         url: { type: string }
         thumbnailUrl: { type: string, nullable: true }
         viewCount: { type: integer }
         duration: { type: string }
-        type: { type: string }
-        createdAt: { type: string, format: date-time }
         publishedAt: { type: string, format: date-time }
+    PublicVideoResponse:
+      type: object
+      required: [data, total, page, limit, totalPages]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicChannelVideo"
+        total: { type: integer }
+        page: { type: integer }
+        limit: { type: integer }
+        totalPages: { type: integer }
     VideoResponse:
       type: object
       required: [data, total, page, totalPages]
@@ -2516,10 +2670,25 @@ components:
         total: { type: integer }
         page: { type: integer }
         totalPages: { type: integer }
+    # WQ：對照 getStreamerClips select（含 id、無 gameId）；公開端點
+    # 是精簡表 PublicChannelClip（無 embedUrl、creatorName 固定 null）。
     StreamerClip:
       type: object
+      required:
+        - id
+        - twitchClipId
+        - creatorName
+        - title
+        - url
+        - embedUrl
+        - thumbnailUrl
+        - viewCount
+        - duration
+        - createdAt
       properties:
+        id: { type: string }
         twitchClipId: { type: string }
+        creatorName: { type: string, nullable: true }
         title: { type: string }
         url: { type: string }
         embedUrl: { type: string, nullable: true }
@@ -2527,8 +2696,41 @@ components:
         viewCount: { type: integer }
         duration: { type: number }
         createdAt: { type: string, format: date-time }
-        gameId: { type: string, nullable: true }
-        creatorName: { type: string, nullable: true }
+    PublicChannelClip:
+      type: object
+      required:
+        - id
+        - twitchClipId
+        - title
+        - url
+        - thumbnailUrl
+        - viewCount
+        - duration
+        - createdAt
+        - creatorName
+      properties:
+        id: { type: string }
+        twitchClipId: { type: string }
+        title: { type: string }
+        url: { type: string }
+        thumbnailUrl: { type: string, nullable: true }
+        viewCount: { type: integer }
+        duration: { type: number }
+        createdAt: { type: string, format: date-time }
+        # 後端為隱私固定回 null；enum [null] 使產生型別為 null 而非 string|null
+        creatorName: { type: string, nullable: true, enum: [null] }
+    PublicClipResponse:
+      type: object
+      required: [data, total, page, limit, totalPages]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicChannelClip"
+        total: { type: integer }
+        page: { type: integer }
+        limit: { type: integer }
+        totalPages: { type: integer }
     ClipResponse:
       type: object
       required: [data, total, page, totalPages]
@@ -2607,6 +2809,7 @@ components:
         updatedAt: { type: string, format: date-time }
     GameSearchResult:
       type: object
+      required: [id, name, boxArtUrl]
       properties:
         id: { type: string }
         name: { type: string }

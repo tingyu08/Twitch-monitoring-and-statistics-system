@@ -397,15 +397,13 @@ export function validateAgainstSchema(
     return validateAgainstSchema(doc, target as Record<string, YamlValue>, value, at);
   }
 
-  errors.push(...validateComposite(doc, schema, value, at));
-
+  // WQ：nullable 必須先於 allOf/oneOf 判斷，否則 nullable+allOf
+  // （ChannelDetailResponse 等）遇 null 會被子 schema 誤報。
   if (value === null || value === undefined) {
-    if (schema.nullable === true) return errors;
-    if (schema.type !== undefined || schema.properties !== undefined) {
-      errors.push(`${at}: 值為 ${value === null ? "null" : "undefined"}，schema 不允許`);
-    }
-    return errors;
+    return validateNullValue(schema, value, at);
   }
+
+  errors.push(...validateComposite(doc, schema, value, at));
 
   if (Array.isArray(schema.enum) && !schema.enum.includes(value as YamlValue)) {
     errors.push(`${at}: 值 ${JSON.stringify(value)} 不在 enum ${JSON.stringify(schema.enum)}`);
@@ -425,11 +423,31 @@ export function validateAgainstSchema(
   }
 
   const properties = schema.properties as Record<string, YamlValue> | undefined;
-  if (properties && typeof value === "object" && !Array.isArray(value)) {
-    errors.push(...validateObjectProperties(doc, schema, properties, value, at));
+  if (typeof value === "object" && !Array.isArray(value)) {
+    if (properties) {
+      errors.push(...validateObjectProperties(doc, schema, properties, value, at));
+    } else if (schema.additionalProperties !== undefined && schema.additionalProperties !== true) {
+      // WQ：只有 additionalProperties、沒有 properties 的物件先前完全
+      // 不驗（ConsentSettings 的 consentVersion 漂移因此驗不出來）。
+      errors.push(...validateObjectProperties(doc, schema, {}, value, at));
+    }
   }
 
   return errors;
+}
+
+function validateNullValue(
+  schema: Record<string, YamlValue>,
+  value: null | undefined,
+  at: string
+): string[] {
+  if (schema.nullable === true) return [];
+  const constrained = ["type", "properties", "allOf", "oneOf", "anyOf"].some(
+    (key) => schema[key] !== undefined
+  );
+  return constrained
+    ? [`${at}: 值為 ${value === null ? "null" : "undefined"}，schema 不允許`]
+    : [];
 }
 
 function assertKnownKeywords(schema: Record<string, YamlValue>, at: string): void {

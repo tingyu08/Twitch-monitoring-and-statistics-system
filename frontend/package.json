@@ -17,7 +17,8 @@
     "test:e2e:firefox": "playwright test --project=firefox",
     "test:e2e:safari": "playwright test --project=webkit",
     "test:e2e:all": "playwright test --project=chromium --project=firefox --project=webkit",
-    "test:e2e:cross-browser": "playwright test cross-browser.spec.ts"
+    "test:e2e:cross-browser": "playwright test cross-browser.spec.ts",
+    "generate:api-types": "openapi-typescript ../docs/technical/api/openapi.yaml -o src/lib/api/openapi-types.ts"
   },
   "dependencies": {
     "@next/third-parties": "^16.5.3",
@@ -60,6 +61,7 @@
     "handlebars": "^4.7.9",
     "jest": "^30.3.0",
     "jest-environment-jsdom": "^30.3.0",
+    "openapi-typescript": "7.13.0",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.2.1",
     "ts-jest": "^29.2.5",

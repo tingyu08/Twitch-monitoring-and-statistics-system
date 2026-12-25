@@ -10,3 +10,4 @@ yarn.lock
 backend/exports
 frontend/next-env.d.ts
 *.md
+frontend/src/lib/api/openapi-types.ts
