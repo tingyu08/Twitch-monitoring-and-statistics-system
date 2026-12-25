@@ -156,7 +156,7 @@ export function StreamerHeatmapSection({
           />
         ) : (
           <div data-testid="heatmap-chart">
-            <HeatmapChart data={heatmap.data} maxValue={heatmap.maxValue} range={chartRange} />
+            <HeatmapChart data={heatmap.data} range={chartRange} />
           </div>
         )}
       </div>

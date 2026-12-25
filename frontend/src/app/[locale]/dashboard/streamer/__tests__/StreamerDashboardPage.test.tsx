@@ -193,8 +193,6 @@ describe("StreamerDashboardPage", () => {
         showSubscriptionChart: true,
       },
       togglePreference: mockTogglePreference,
-      showAll: jest.fn(),
-      resetToDefault: jest.fn(),
       isLoaded: true,
       visibleCount: 4,
     };
@@ -204,7 +202,6 @@ describe("StreamerDashboardPage", () => {
       isLoading: false,
       error: null,
       refresh: jest.fn(),
-      maxValue: 1,
     };
     mockSubscriptionTrend = {
       data: [{ x: 1 }],
@@ -370,7 +367,6 @@ describe("StreamerDashboardPage", () => {
       isLoading: false,
       error: "heatmap-error",
       refresh: jest.fn(),
-      maxValue: 0,
     };
     mockSubscriptionTrend = {
       data: [],
@@ -395,7 +391,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByText("noSubData")).toBeInTheDocument();
 
     mockTimeSeries = { data: [], isLoading: false, error: "time-error", refresh: jest.fn() };
-    mockHeatmap = { data: [], isLoading: false, error: null, refresh: jest.fn(), maxValue: 0 };
+    mockHeatmap = { data: [], isLoading: false, error: null, refresh: jest.fn() };
     mockSubscriptionTrend = {
       data: [{ x: 1 }],
       isLoading: false,
@@ -437,9 +433,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.queryByTestId("user-avatar")).not.toBeInTheDocument();
   });
 
-  it("covers preference fallback, bootstrap null summary, and remaining chart states", async () => {
-    mockUiPreferences.preferences = undefined;
-    mockUiPreferences.visibleCount = undefined;
+  it("covers bootstrap null summary and remaining chart states", async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -450,7 +444,7 @@ describe("StreamerDashboardPage", () => {
       }),
     });
     mockTimeSeries = { data: [], isLoading: false, error: null, refresh: jest.fn() };
-    mockHeatmap = { data: [], isLoading: true, error: null, refresh: jest.fn(), maxValue: 0 };
+    mockHeatmap = { data: [], isLoading: true, error: null, refresh: jest.fn() };
     mockSubscriptionTrend = {
       data: [],
       isLoading: true,
@@ -477,25 +471,6 @@ describe("StreamerDashboardPage", () => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
     });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(1);
-  });
-
-  it("counts visible sections from preference values when visibleCount is unavailable", async () => {
-    mockUiPreferences.preferences = {
-      showSummaryCards: true,
-      showTimeSeriesChart: true,
-      showHeatmapChart: false,
-      showSubscriptionChart: false,
-    };
-    mockUiPreferences.visibleCount = undefined;
-
-    render(<StreamerDashboard />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("summary-section")).toBeInTheDocument();
-      expect(screen.getByTestId("timeseries-section")).toBeInTheDocument();
-    });
-
-    expect(screen.queryByText("allHidden")).not.toBeInTheDocument();
   });
 
   // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 query 自行重抓）
@@ -599,7 +574,7 @@ describe("StreamerDashboardPage", () => {
     );
     // 時序已有快取資料：bootstrap 未完成也不得閃 loading
     mockTimeSeries = { data: [{ x: 1 }], isLoading: false, error: null, refresh: jest.fn() };
-    mockHeatmap = { data: [], isLoading: false, error: null, refresh: jest.fn(), maxValue: 0 };
+    mockHeatmap = { data: [], isLoading: false, error: null, refresh: jest.fn() };
     mockSubscriptionTrend = {
       data: [],
       isLoading: false,
@@ -670,7 +645,6 @@ describe("StreamerDashboardPage", () => {
       isLoading: false,
       error: "heatmap-error",
       refresh: heatRefresh,
-      maxValue: 0,
     };
     mockSubscriptionTrend = {
       data: [],

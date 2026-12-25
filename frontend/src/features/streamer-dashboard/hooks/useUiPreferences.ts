@@ -95,7 +95,7 @@ export const __uiPreferencesTestables = {
  *
  * @example
  * ```tsx
- * const { preferences, togglePreference, resetToDefault } = useUiPreferences();
+ * const { preferences, togglePreference } = useUiPreferences();
  *
  * // 切換某個設定
  * togglePreference('showSummaryCards');
@@ -133,47 +133,6 @@ export function useUiPreferences() {
   }, []);
 
   /**
-   * 設定單一偏好
-   */
-  const setPreference = useCallback((key: keyof UiPreferences, value: boolean) => {
-    setPreferences((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
-  }, []);
-
-  /**
-   * 重置為預設值
-   */
-  const resetToDefault = useCallback(() => {
-    setPreferences(DEFAULT_PREFERENCES);
-  }, []);
-
-  /**
-   * 全部顯示
-   */
-  const showAll = useCallback(() => {
-    setPreferences({
-      showSummaryCards: true,
-      showTimeSeriesChart: true,
-      showHeatmapChart: true,
-      showSubscriptionChart: true,
-    });
-  }, []);
-
-  /**
-   * 全部隱藏
-   */
-  const hideAll = useCallback(() => {
-    setPreferences({
-      showSummaryCards: false,
-      showTimeSeriesChart: false,
-      showHeatmapChart: false,
-      showSubscriptionChart: false,
-    });
-  }, []);
-
-  /**
    * 計算當前顯示的區塊數量
    */
   const visibleCount = Object.values(preferences).filter(Boolean).length;
@@ -182,10 +141,6 @@ export function useUiPreferences() {
     preferences,
     isLoaded,
     togglePreference,
-    setPreference,
-    resetToDefault,
-    showAll,
-    hideAll,
     visibleCount,
   };
 }

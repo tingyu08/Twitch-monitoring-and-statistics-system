@@ -74,7 +74,8 @@ function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
         <div className="space-y-3">
           {supporters.map((supporter, index) => (
             <div
-              key={supporter.userName}
+              // ABJ：排名列無狀態，userName 可能重複（無名贊助者一律 Unknown）
+              key={index}
               className="flex items-center justify-between p-3 bg-gray-900/50 rounded-lg"
             >
               <div className="flex items-center gap-3">

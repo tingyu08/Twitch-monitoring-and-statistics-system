@@ -111,8 +111,6 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
 
   return {
     data: data?.data || [],
-    maxValue: data?.maxValue || 0,
-    minValue: data?.minValue || 0,
     // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
     error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,

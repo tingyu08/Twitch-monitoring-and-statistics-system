@@ -260,19 +260,9 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     () =>
       debounce(async (newLayout: DashboardGridItem[]) => {
         try {
-          // Clean layout data before saving to avoid circular references or extra junk
-          const cleanLayout = newLayout.map(({ i, x, y, w, h, minW, maxW, minH, maxH }) => ({
-            i,
-            x,
-            y,
-            w,
-            h,
-            minW,
-            maxW,
-            minH,
-            maxH,
-          }));
-          await saveDashboardLayout(channelId, cleanLayout);
+          // ABJ：欄位已由 handleLayoutChange 的 normalizeLayoutItems 正規化
+          // （只留九欄位），不再重複 map 清理
+          await saveDashboardLayout(channelId, newLayout);
         } catch (err) {
           console.error("Failed to save layout", err);
           // VK（ERR-6）：只有 console 使用者看不到，補 toast；

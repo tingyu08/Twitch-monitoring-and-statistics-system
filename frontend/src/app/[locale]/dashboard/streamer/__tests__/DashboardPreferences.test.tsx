@@ -60,7 +60,6 @@ jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
     isLoading: false,
     error: null,
     refresh: jest.fn(),
-    maxValue: 0,
   }),
   useSubscriptionTrendData: () => ({
     data: [],
@@ -119,8 +118,6 @@ describe("StreamerDashboard - preferences gating", () => {
       },
       togglePreference: jest.fn(),
       isLoaded: true,
-      showAll: jest.fn(),
-      resetToDefault: jest.fn(),
       visibleCount: 0,
     });
   });

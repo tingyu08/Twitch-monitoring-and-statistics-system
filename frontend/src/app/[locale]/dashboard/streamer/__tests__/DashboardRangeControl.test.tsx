@@ -146,8 +146,6 @@ jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
     },
     togglePreference: jest.fn(),
     isLoaded: true,
-    showAll: jest.fn(),
-    resetToDefault: jest.fn(),
     visibleCount: 4,
   }),
 }));
@@ -173,7 +171,6 @@ describe("StreamerDashboard - range controls", () => {
       isLoading: false,
       error: null,
       refresh: jest.fn(),
-      maxValue: 1,
     });
     mockUseSubscriptionTrendData.mockReturnValue({
       data: [{ date: "2026-03-01", totalSubs: 1, newSubs: 1, giftedSubs: 0, cancelledSubs: 0 }],

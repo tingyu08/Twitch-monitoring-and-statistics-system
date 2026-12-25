@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 
 interface HeatmapChartProps {
   data: HeatmapCell[];
-  maxValue?: number;
   range?: "7d" | "30d" | "90d";
 }
 
@@ -94,7 +93,7 @@ function summarizeHeatmap(localData: HeatmapCell[]): HeatmapSummary | null {
   };
 }
 
-export function HeatmapChart({ data, maxValue = 4, range = "30d" }: HeatmapChartProps) {
+export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
   const t = useTranslations("streamer.charts.heatmap");
 
   const DAYS = [

@@ -208,6 +208,33 @@ describe("BitsStats", () => {
     expect(screen.queryByText("找不到請求的資料。")).not.toBeInTheDocument();
   });
 
+  // ABJ：後端無名贊助者 userName 一律 "Unknown"，兩位同名時 key 不可重複
+  it("renders two Unknown supporters without duplicate key warnings", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mockHttpClient.mockImplementation(async (url: string) =>
+        url.includes("top-supporters")
+          ? [
+              { userName: "Unknown", totalBits: 500, eventCount: 3 },
+              { userName: "Unknown", totalBits: 300, eventCount: 2 },
+            ]
+          : [{ date: "2026-03-10", totalBits: 800, estimatedRevenue: 8, eventCount: 5 }]
+      );
+
+      render(<BitsStats days={30} />);
+
+      expect(await screen.findAllByText("Unknown")).toHaveLength(2);
+      expect(screen.getByText("500 Bits")).toBeInTheDocument();
+      expect(screen.getByText("300 Bits")).toBeInTheDocument();
+      const duplicateKeyWarnings = consoleError.mock.calls.filter((args) =>
+        args.some((arg) => typeof arg === "string" && arg.includes("same key"))
+      );
+      expect(duplicateKeyWarnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("keeps the spinner while one query is pending even if the other failed", async () => {
     mockHttpClient.mockImplementation((url: string) => {
       if (url.includes("top-supporters")) return Promise.reject(httpError());

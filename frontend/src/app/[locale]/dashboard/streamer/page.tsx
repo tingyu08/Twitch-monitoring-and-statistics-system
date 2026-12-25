@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 
@@ -52,28 +52,8 @@ export default function StreamerDashboard() {
   const heatmap = useHeatmapData(chartRange, canFetch);
   const subscriptionTrend = useSubscriptionTrendData(chartRange, canFetch);
 
-  const visibleSectionCount = useMemo(() => {
-    if (typeof visibleCount === "number") return visibleCount;
-    const prefs = preferences ?? {};
-    return [
-      "showSummaryCards",
-      "showTimeSeriesChart",
-      "showHeatmapChart",
-      "showSubscriptionChart",
-    ].reduce((acc, key) => (prefs[key as keyof typeof prefs] ? acc + 1 : acc), 0);
-  }, [preferences, visibleCount]);
-
-  const uiPrefs = useMemo(
-    () =>
-      preferences ?? {
-        showSummaryCards: true,
-        showTimeSeriesChart: true,
-        showHeatmapChart: true,
-        showSubscriptionChart: true,
-      },
-    [preferences]
-  );
-
+  // ABJ：useUiPreferences 必回非 null preferences 與數字 visibleCount，
+  // 原 useMemo fallback 永遠走不到，已移除直接用 hook 回傳值
   if (loading) {
     return (
       // ZZ：補 main 地標（原 div，版面不變）
@@ -111,11 +91,11 @@ export default function StreamerDashboard() {
         <StreamerProfileHeader t={t} user={user} onLogout={logout} />
 
         <div className="mb-6 flex justify-end">
-          <DisplayPreferences preferences={uiPrefs} onToggle={togglePreference} compact />
+          <DisplayPreferences preferences={preferences} onToggle={togglePreference} compact />
         </div>
 
         {/* Story 1.2: 開台統計總覽 */}
-        {uiPrefs.showSummaryCards && (
+        {preferences.showSummaryCards && (
           <div className="mb-8" data-testid="summary-section">
             <StreamSummaryCards
               enabled={canFetch}
@@ -126,7 +106,7 @@ export default function StreamerDashboard() {
         )}
 
         {/* Story 1.3: 時間與頻率圖表 */}
-        {uiPrefs.showTimeSeriesChart && (
+        {preferences.showTimeSeriesChart && (
           <StreamerTimeSeriesSection
             t={t}
             chartRange={chartRange}
@@ -138,7 +118,7 @@ export default function StreamerDashboard() {
         )}
 
         {/* Story 1.3: 熱力圖 */}
-        {uiPrefs.showHeatmapChart && (
+        {preferences.showHeatmapChart && (
           <StreamerHeatmapSection
             t={t}
             chartRange={chartRange}
@@ -148,7 +128,7 @@ export default function StreamerDashboard() {
         )}
 
         {/* Story 1.4: 訂閱趨勢 */}
-        {uiPrefs.showSubscriptionChart && (
+        {preferences.showSubscriptionChart && (
           <StreamerSubscriptionSection
             t={t}
             chartRange={chartRange}
@@ -162,7 +142,7 @@ export default function StreamerDashboard() {
           <GameStatsChart range={chartRange} />
         </div>
 
-        {visibleSectionCount === 0 && (
+        {visibleCount === 0 && (
           <div className="mb-8 p-6 rounded-2xl border border-dashed border-white/20 bg-white/5 text-center text-purple-300/70">
             {t("allHidden")}
           </div>
