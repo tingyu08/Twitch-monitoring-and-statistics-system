@@ -4,9 +4,13 @@
 // 欄位與對話框拆至子元件，本體只組裝，行為與畫面不變。
 // hook 呼叫順序：form（settings）→ templates → gameSearch，與拆分前
 // 的抓取順序相同。
+// 第 6 輪審查 AAZ（ZV 殘餘）：Header/TemplateLoader/Footer 拆為同檔
+// 未匯出子元件（模組層定義，避免重掛載掉焦點），主函式降回行數
+// 基準內；state/hooks 全留主函式，DialogPanel 焦點行為不變。
 import { useTranslations } from "next-intl";
 import { X, Save, Loader2, AlertCircle, FolderOpen, Plus } from "lucide-react";
 import { DialogPanel } from "@/components/ui/DialogPanel";
+import type { StreamTemplate } from "@/lib/api/streamer";
 import { useStreamSettingsForm } from "../hooks/useStreamSettingsForm";
 import { useStreamTemplates } from "../hooks/useStreamTemplates";
 import { useGameSearch } from "../hooks/useGameSearch";
@@ -23,7 +27,6 @@ interface StreamSettingsEditorProps {
 
 export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorProps) {
   const t = useTranslations("streamer.settingsEditor");
-  const tCommon = useTranslations("common");
 
   const form = useStreamSettingsForm({ isOpen, onClose });
   const {
@@ -54,8 +57,6 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     templatesState;
   const { gameResults, searchingGames, gameSearchFailed } = useGameSearch(gameQuery, isOpen);
 
-  const handleSave = form.handleSave;
-
   if (!isOpen) return null;
 
   return (
@@ -65,29 +66,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         onClose={onClose}
         className="bg-gray-900 rounded-2xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-hidden shadow-2xl border border-gray-700"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-700">
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-semibold text-white">{t("title")}</h2>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowManageTemplatesDialog(true)}
-                disabled={loading}
-                className="p-1.5 text-gray-400 hover:text-purple-400 hover:bg-purple-500/10 rounded-lg transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                title={t("manageTemplates")}
-              >
-                <FolderOpen className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label={tCommon("close")}
-            className="p-2 rounded-lg hover:bg-gray-800 transition-colors"
-          >
-            <X className="w-5 h-5 text-gray-400" />
-          </button>
-        </div>
+        <StreamSettingsHeader
+          loading={loading}
+          onManageTemplates={() => setShowManageTemplatesDialog(true)}
+          onClose={onClose}
+        />
 
         {/* Content */}
         <div className="p-6 overflow-y-auto max-h-[calc(90vh-180px)]">
@@ -104,28 +87,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             <div className="space-y-6">
               {/* Template Loader */}
               {templates.length > 0 && (
-                <div className="flex items-center gap-3 p-3 bg-purple-500/10 border border-purple-500/20 rounded-lg">
-                  <FolderOpen className="w-4 h-4 text-purple-400" />
-                  <select
-                    aria-label={t("loadTemplate")}
-                    className="bg-transparent text-sm text-purple-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-purple-400 rounded w-full cursor-pointer"
-                    onChange={(e) => {
-                      const template = templates.find((t) => t.id === e.target.value);
-                      if (template) loadTemplate(template);
-                      e.target.value = ""; // Reset selection
-                    }}
-                    defaultValue=""
-                  >
-                    <option value="" disabled className="bg-gray-800">
-                      {t("loadTemplate")}
-                    </option>
-                    {templates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id} className="bg-gray-800">
-                        {tpl.templateName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <TemplateLoaderField templates={templates} onLoadTemplate={loadTemplate} />
               )}
 
               <StreamTitleField
@@ -161,56 +123,19 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between p-6 border-t border-gray-700 bg-gray-800/50">
-          <button
-            onClick={() => setShowSaveTemplateDialog(true)}
-            disabled={loading || isTitleBlank}
-            title={isTitleBlank ? t("titleRequired") : undefined}
-            className="text-sm text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1.5
-                       disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Plus className="w-4 h-4" />
-            {t("saveAsTemplate")}
-          </button>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 text-gray-300 hover:text-white transition-colors"
-            >
-              {tCommon("cancel")}
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={
-                saving ||
-                loading ||
-                isSaveBlockedByTitle ||
-                isGameUnselected ||
-                isTagPending ||
-                !!error ||
-                !settings
-              }
-              title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
-              className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
-                       text-white rounded-lg font-medium transition-colors disabled:opacity-50
-                       disabled:cursor-not-allowed"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  {t("saving")}
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  {tCommon("save")}
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        <StreamSettingsFooter
+          loading={loading}
+          isTitleBlank={isTitleBlank}
+          isSaveBlockedByTitle={isSaveBlockedByTitle}
+          isGameUnselected={isGameUnselected}
+          isTagPending={isTagPending}
+          error={error}
+          settings={settings}
+          saving={saving}
+          onSaveAsTemplate={() => setShowSaveTemplateDialog(true)}
+          onClose={onClose}
+          onSave={form.handleSave}
+        />
       </DialogPanel>
 
       <SaveTemplateDialog
@@ -236,6 +161,161 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         onLoadTemplate={loadTemplate}
         onDeleteTemplate={templatesState.handleDeleteTemplate}
       />
+    </div>
+  );
+}
+
+interface StreamSettingsHeaderProps {
+  loading: boolean;
+  onManageTemplates: () => void;
+  onClose: () => void;
+}
+
+function StreamSettingsHeader({ loading, onManageTemplates, onClose }: StreamSettingsHeaderProps) {
+  const t = useTranslations("streamer.settingsEditor");
+  const tCommon = useTranslations("common");
+
+  return (
+    <div className="flex items-center justify-between p-6 border-b border-gray-700">
+      <div className="flex items-center gap-3">
+        <h2 className="text-xl font-semibold text-white">{t("title")}</h2>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onManageTemplates}
+            disabled={loading}
+            className="p-1.5 text-gray-400 hover:text-purple-400 hover:bg-purple-500/10 rounded-lg transition-colors disabled:opacity-40 disabled:pointer-events-none"
+            title={t("manageTemplates")}
+          >
+            <FolderOpen className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+      <button
+        onClick={onClose}
+        aria-label={tCommon("close")}
+        className="p-2 rounded-lg hover:bg-gray-800 transition-colors"
+      >
+        <X className="w-5 h-5 text-gray-400" />
+      </button>
+    </div>
+  );
+}
+
+interface TemplateLoaderFieldProps {
+  templates: StreamTemplate[];
+  onLoadTemplate: (template: StreamTemplate) => void;
+}
+
+function TemplateLoaderField({ templates, onLoadTemplate }: TemplateLoaderFieldProps) {
+  const t = useTranslations("streamer.settingsEditor");
+
+  return (
+    <div className="flex items-center gap-3 p-3 bg-purple-500/10 border border-purple-500/20 rounded-lg">
+      <FolderOpen className="w-4 h-4 text-purple-400" />
+      <select
+        aria-label={t("loadTemplate")}
+        className="bg-transparent text-sm text-purple-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-purple-400 rounded w-full cursor-pointer"
+        onChange={(e) => {
+          const template = templates.find((tpl) => tpl.id === e.target.value);
+          if (template) onLoadTemplate(template);
+          e.target.value = ""; // Reset selection
+        }}
+        defaultValue=""
+      >
+        <option value="" disabled className="bg-gray-800">
+          {t("loadTemplate")}
+        </option>
+        {templates.map((tpl) => (
+          <option key={tpl.id} value={tpl.id} className="bg-gray-800">
+            {tpl.templateName}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+type StreamSettingsFooterProps = Pick<
+  ReturnType<typeof useStreamSettingsForm>,
+  | "loading"
+  | "isTitleBlank"
+  | "isSaveBlockedByTitle"
+  | "isGameUnselected"
+  | "isTagPending"
+  | "error"
+  | "settings"
+  | "saving"
+> & {
+  onSaveAsTemplate: () => void;
+  onClose: () => void;
+  onSave: () => void;
+};
+
+function StreamSettingsFooter({
+  loading,
+  isTitleBlank,
+  isSaveBlockedByTitle,
+  isGameUnselected,
+  isTagPending,
+  error,
+  settings,
+  saving,
+  onSaveAsTemplate,
+  onClose,
+  onSave,
+}: StreamSettingsFooterProps) {
+  const t = useTranslations("streamer.settingsEditor");
+  const tCommon = useTranslations("common");
+
+  return (
+    <div className="flex items-center justify-between p-6 border-t border-gray-700 bg-gray-800/50">
+      <button
+        onClick={onSaveAsTemplate}
+        disabled={loading || isTitleBlank}
+        title={isTitleBlank ? t("titleRequired") : undefined}
+        className="text-sm text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1.5
+                       disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        <Plus className="w-4 h-4" />
+        {t("saveAsTemplate")}
+      </button>
+
+      <div className="flex items-center gap-3">
+        <button
+          onClick={onClose}
+          className="px-4 py-2 text-gray-300 hover:text-white transition-colors"
+        >
+          {tCommon("cancel")}
+        </button>
+        <button
+          onClick={onSave}
+          disabled={
+            saving ||
+            loading ||
+            isSaveBlockedByTitle ||
+            isGameUnselected ||
+            isTagPending ||
+            !!error ||
+            !settings
+          }
+          title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
+          className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
+                       text-white rounded-lg font-medium transition-colors disabled:opacity-50
+                       disabled:cursor-not-allowed"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              {t("saving")}
+            </>
+          ) : (
+            <>
+              <Save className="w-4 h-4" />
+              {tCommon("save")}
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

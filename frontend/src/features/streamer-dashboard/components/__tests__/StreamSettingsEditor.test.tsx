@@ -19,11 +19,19 @@ import { StreamSettingsEditor } from "../StreamSettingsEditor";
 const mockToastSuccess = jest.fn();
 const mockToastError = jest.fn();
 const mockGetApiUrl = jest.fn((path: string) => `http://api.test${path}`);
-const mockTranslate = jest.fn((key: string) => key);
+// 第 6 輪審查 AAZ：可切換 namespace 感知 mock。預設只回 key（既有
+// 斷言不動）；開啟後回 `${namespace}.${key}`，子元件 namespace 寫錯
+// 或與 common 對調時逐元素斷言會抓到。
+let mockNamespacedTranslations = false;
 
 jest.mock("next-intl", () => ({
-  useTranslations: () => mockTranslate,
+  useTranslations: (namespace: string) => (key: string) =>
+    mockNamespacedTranslations ? `${namespace}.${key}` : key,
 }));
+
+afterEach(() => {
+  mockNamespacedTranslations = false;
+});
 
 jest.mock("next/image", () => ({
   __esModule: true,
@@ -991,6 +999,287 @@ describe("StreamSettingsEditor", () => {
     await user.tab();
     expect(screen.getByTitle("manageTemplates")).toHaveFocus();
   });
+
+  // 第 6 輪審查 AAZ：Header/TemplateLoader/Footer 拆分前特徵測試
+  it("uses the settingsEditor/common namespaces for header, loader, and footer (AAZ)", async () => {
+    const user = userEvent.setup();
+    mockNamespacedTranslations = true;
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    expect(
+      screen.getByRole("dialog", { name: "streamer.settingsEditor.title" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "streamer.settingsEditor.title" })
+    ).toBeInTheDocument();
+    expect(screen.getByTitle("streamer.settingsEditor.manageTemplates")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
+    expect(screen.getByLabelText("streamer.settingsEditor.loadTemplate")).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "streamer.settingsEditor.loadTemplate" })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "streamer.settingsEditor.saveAsTemplate" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.save" })).toBeInTheDocument();
+
+    await user.clear(screen.getByPlaceholderText("streamer.settingsEditor.streamTitlePlaceholder"));
+    expect(screen.getByRole("button", { name: "common.save" })).toHaveAttribute(
+      "title",
+      "streamer.settingsEditor.titleRequired"
+    );
+    expect(
+      screen.getByRole("button", { name: "streamer.settingsEditor.saveAsTemplate" })
+    ).toHaveAttribute("title", "streamer.settingsEditor.titleRequired");
+  });
+
+  it("disables manage-templates while settings first load, close stays enabled (AAZ)", async () => {
+    let resolveSettings: ((value: unknown) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSettings = resolve;
+        })
+    );
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    expect(screen.getByTitle("manageTemplates")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "close" })).toBeEnabled();
+
+    resolveSettings?.(
+      createJsonResponse({
+        title: "Current title",
+        gameId: "game-1",
+        gameName: "Old Game",
+        tags: [],
+        language: "zh-tw",
+      })
+    );
+    await screen.findByDisplayValue("Current title");
+    expect(screen.getByTitle("manageTemplates")).toBeEnabled();
+  });
+
+  it("disables footer actions while reopening refetch is pending (AAZ)", async () => {
+    // 重開時快取資料還在（title 已填、settings 非 null），save 的
+    // disabled 只剩 loading 一項能解釋；handleSave 不擋 loading，
+    // Footer 的 disabled 是防重複送出的唯一防線。
+    let settingsMode: "ok" | "pending" = "ok";
+    let resolveSettings: ((value: unknown) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          if (settingsMode === "pending") {
+            return new Promise((resolve) => {
+              resolveSettings = resolve;
+            });
+          }
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        return Promise.resolve(createJsonResponse([]));
+      }
+    );
+
+    const { rerender } = render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+    expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+
+    rerender(<StreamSettingsEditor isOpen={false} onClose={mockOnClose} />);
+    settingsMode = "pending";
+    rerender(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    expect(screen.getByTitle("manageTemplates")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "saveAsTemplate" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+
+    resolveSettings?.(
+      createJsonResponse({
+        title: "Current title",
+        gameId: "game-1",
+        gameName: "Old Game",
+        tags: ["alpha"],
+        language: "zh-tw",
+      })
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+    });
+  });
+
+  it("disables save when reopening refetch fails but cached settings remain (AAZ)", async () => {
+    // 同上，error 是 save disabled 的唯一解釋（settings 快取非 null）。
+    let settingsMode: "ok" | "fail" = "ok";
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          if (settingsMode === "fail") {
+            return Promise.resolve({
+              ok: false,
+              status: 500,
+              statusText: "Broken",
+              json: async () => ({}),
+            });
+          }
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        return Promise.resolve(createJsonResponse([]));
+      }
+    );
+
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    rerender(<StreamSettingsEditor isOpen={false} onClose={mockOnClose} />);
+    settingsMode = "fail";
+    rerender(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    expect(await screen.findByText("loadError (serverError)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+    errorSpy.mockRestore();
+  });
+
+  it("header close and footer cancel each call onClose (AAZ)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByRole("button", { name: "close" }));
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "cancel" }));
+    expect(mockOnClose).toHaveBeenCalledTimes(2);
+    // cancel 接錯成 onSave 時儲存成功也會呼叫 onClose，次數測不出；
+    // 須同時斷言沒有送出儲存。
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(
+        ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+          String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+      )
+    ).toBe(false);
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("resets the template loader select after loading a template (AAZ)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    const select = screen.getByRole("combobox");
+    expect(select).toHaveValue("");
+    await user.selectOptions(select, "tpl-1");
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Template title")).toBeInTheDocument();
+    });
+    expect(select).toHaveValue("");
+  });
+
+  it("renders no template loader when there are no templates (AAZ)", async () => {
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: [],
+              language: "zh-tw",
+            })
+          );
+        }
+        return Promise.resolve(createJsonResponse([]));
+      }
+    );
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("shows saving state and disables save while the save POST is pending (AAZ)", async () => {
+    const user = userEvent.setup();
+    mockNamespacedTranslations = true;
+    let resolveSave: ((value: unknown) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/settings") && init?.method === "POST") {
+          return new Promise((resolve) => {
+            resolveSave = resolve;
+          });
+        }
+        return Promise.resolve(createJsonResponse([]));
+      }
+    );
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByRole("button", { name: "common.save" }));
+    const savingButton = await screen.findByRole("button", {
+      name: "streamer.settingsEditor.saving",
+    });
+    expect(savingButton).toBeDisabled();
+    // 儲存鈕停用後焦點由 DialogPanel 拉回 panel，不掉到 body。
+    expect(screen.getByRole("dialog", { name: "streamer.settingsEditor.title" })).toHaveFocus();
+
+    resolveSave?.(createJsonResponse({ success: true }));
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith("streamer.settingsEditor.saveSuccess");
+    });
+  });
+
+  it("disables save while a tag is pending or a game query is unselected (AAZ)", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+    const saveButton = screen.getByRole("button", { name: "save" });
+    expect(saveButton).toBeEnabled();
+
+    await user.type(screen.getByPlaceholderText("tagsPlaceholder"), "beta");
+    expect(saveButton).toBeDisabled();
+    await user.clear(screen.getByPlaceholderText("tagsPlaceholder"));
+    expect(saveButton).toBeEnabled();
+
+    // 只打一個字避開遊戲搜尋（短查詢不搜尋），未選分類仍停用儲存。
+    await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
+    await user.type(screen.getByPlaceholderText("gameCategoryPlaceholder"), "x");
+    expect(saveButton).toBeDisabled();
+    await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
+    expect(saveButton).toBeEnabled();
+  });
 });
 
 describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
@@ -1091,6 +1380,14 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
     // 建模板 title 必填，仍停用
     expect(screen.getByRole("button", { name: "saveAsTemplate" })).toBeDisabled();
+    // AAZ：title 屬性只掛在 saveAsTemplate（isTitleBlank），save 的
+    // title 屬性看 isSaveBlockedByTitle，此情境為 false 不掛；
+    // 兩旗標對調時這組斷言會紅（標題清空情境兩者皆 true 測不出）。
+    expect(screen.getByRole("button", { name: "saveAsTemplate" })).toHaveAttribute(
+      "title",
+      "titleRequired"
+    );
+    expect(screen.getByRole("button", { name: "save" })).not.toHaveAttribute("title");
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));

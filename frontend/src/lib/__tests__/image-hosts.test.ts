@@ -150,6 +150,8 @@ describe("image-hosts remotePatterns (AAV)", () => {
     walk(srcDir);
     expect(found.sort()).toEqual(
       [
+        // AAZ：AAL 拆分後 avatar Image 移至 StreamerProfileHeader，
+        // 同一 avatarUrl 來源，盤點清單同步更新（main 整合殘留）。
         "app/[locale]/dashboard/streamer/StreamerProfileHeader.tsx",
         "app/[locale]/dashboard/streamer/videos/ClipCards.tsx",
         "app/[locale]/dashboard/streamer/videos/VideoCards.tsx",
