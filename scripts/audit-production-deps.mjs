@@ -8,6 +8,24 @@
 // 可能沒修到。npm ci 照 lock 裝、不會替我們抓這種不一致，所以在這裡逐節點
 // 比對，違規一樣讓 CI 變紅。修法見 main() 的錯誤訊息。
 //
+// engine.io-client 刻意不加 override（第 6 輪 YT，2026-12-25 查證）：lock 鎖
+// 6.6.4，是 frontend production 相依（socket.io-client 4.8.4 宣告 ~6.6.1），
+// registry 最新為 6.6.9。engine.io 6.6.13 修的 GHSA-c8pq-854x-25q2
+// （CVE-2026-144306，server polling POST chunk buffering）與
+// GHSA-v775-f652-7rv6（CVE-2026-137200，server upgrade error）affected
+// 只列 npm engine.io；GitHub Advisory API 以 affects=engine.io-client@6.6.4
+// 查詢回空陣列，截至查證日未見 client 被列為 affected（本機 npm audit
+// 端點 403，未以 audit 結果宣稱）。間接的 ws GHSA-37g9-w4hg-h9qr
+// （8.x <8.23.0）實際安裝已是 root override 的 ws 8.23.4，且
+// socket.io-adapter 同樣宣告 ws ~8.18.3，升 client 也拿不掉 ws override；
+// 瀏覽器走 native WebSocket 不用 ws。6.6.4→6.6.9 瀏覽器版 diff 的修正
+// （parseqs 的「=」、cookie jar、timer 上限）不在本站 websocket-first
+// 路徑上（cookie jar 瀏覽器版為空函式、未傳 query），且含 Socket 類別
+// 重構，無效益的 churn 不做。^6.6.9 override 還會把上游 ~6.6.1 的上限
+// <6.7.0 放寬到 <7.0.0；日後真有 client advisory 需要地板時用精確版，
+// 不要用 caret。prod 相依若出現 high 以上 advisory，CI audit 本來就會擋；
+// moderate 以下不擋，是既有門檻。
+//
 // 例外機制（有期限 allowlist）：.github/audit-allowlist.json，格式為陣列，
 // 每筆必須有 expires（YYYY-MM-DD）與 reason，且至少指定 package 或 advisory
 // （npm advisory 的 source id，優先用 advisory，範圍最小）：
