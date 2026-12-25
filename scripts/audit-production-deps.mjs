@@ -1,6 +1,13 @@
 // SEC-3：production 相依漏洞掃描，high 以上未豁免者讓 CI 變紅並擋部署
 // （ci.yml 的 audit job 是 deploy-backend 的 needs；audit.yml 每週也跑同一支）。
 //
+// 另外檢查 root package.json 的 overrides 是否真的反映在 package-lock.json
+// （第 6 輪 YP）：VS 批次加入的 engine.io/socket.io-parser/es-toolkit/postcss
+// 四項 override 曾未進 lock，增量 `npm install --package-lock-only` 與
+// `npm update` 都回 up to date 不修正（機制未定論），等於宣稱修掉的 advisory
+// 可能沒修到。npm ci 照 lock 裝、不會替我們抓這種不一致，所以在這裡逐節點
+// 比對，違規一樣讓 CI 變紅。修法見 main() 的錯誤訊息。
+//
 // 例外機制（有期限 allowlist）：.github/audit-allowlist.json，格式為陣列，
 // 每筆必須有 expires（YYYY-MM-DD）與 reason，且至少指定 package 或 advisory
 // （npm advisory 的 source id，優先用 advisory，範圍最小）：
@@ -72,12 +79,101 @@ export function evaluateAudit(report, allowlist, today) {
   return { blocking, allowed, expired };
 }
 
+// overrides 檢查刻意只支援目前實際用到的兩種寫法：精確版（"4.7.9"）與
+// major >= 1 的 caret（"^6.6.13"）。audit job 沒有跑 npm ci、import 不到
+// semver，與其自寫一套近似 semver，不如遇到 ~、>=、||、prerelease、巢狀
+// 物件、$ref 等未支援寫法直接 throw，逼人擴充這裡而不是默默漏檢。
+function parseVersion(version, where) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "");
+  if (!match) {
+    throw new Error(
+      `${where} 的版本「${version}」不是 x.y.z，overrides 檢查未支援，請擴充檢查邏輯`
+    );
+  }
+  return match.slice(1).map(Number);
+}
+
+function satisfiesOverride(version, override, where) {
+  const actual = parseVersion(version, where);
+  if (override.startsWith("^")) {
+    const base = parseVersion(override.slice(1), where);
+    if (base[0] < 1) {
+      throw new Error(
+        `${where} 的 override「${override}」是 ^0.x，overrides 檢查未支援，請擴充檢查邏輯`
+      );
+    }
+    if (actual[0] !== base[0]) return false;
+    if (actual[1] !== base[1]) return actual[1] > base[1];
+    return actual[2] >= base[2];
+  }
+  parseVersion(override, where);
+  return version === override;
+}
+
+// override key 可能是 "engine.io"、"@types/react" 或帶 selector 的
+// "brace-expansion@2"（只約束解析到該 major 的實例）。selector 語意是近似：
+// npm 看的是要求方範圍與 selector 是否有交集，這裡以 lock 節點的 major
+// 判斷，不會誤報、但可能漏報（例如要求 >=2 卻解析到 5.x 時不會檢查）；
+// 目前 lock 沒有這種情況。
+function parseOverrideKey(key) {
+  const at = key.lastIndexOf("@");
+  if (at > 0) {
+    const selector = key.slice(at + 1);
+    if (/^\d+$/.test(selector)) {
+      return { name: key.slice(0, at), major: Number(selector) };
+    }
+    throw new Error(
+      `override「${key}」的 selector 不是單一 major，overrides 檢查未支援，請擴充檢查邏輯`
+    );
+  }
+  return { name: key, major: null };
+}
+
+export function findOverrideViolations(overrides, lockPackages) {
+  const violations = [];
+  const warnings = [];
+  for (const [key, override] of Object.entries(overrides ?? {})) {
+    if (typeof override !== "string") {
+      throw new Error(
+        `override「${key}」不是字串（巢狀物件/$ref），overrides 檢查未支援，請擴充檢查邏輯`
+      );
+    }
+    const { name, major } = parseOverrideKey(key);
+    for (const [path, entry] of Object.entries(lockPackages ?? {})) {
+      // 節點名稱取路徑 node_modules 之後的部分，不要用 entry.name（alias 節點的 name 與路徑不同）
+      const marker = "node_modules/";
+      const index = path.lastIndexOf(marker);
+      if (index === -1 || path.slice(index + marker.length) !== name) continue;
+      if (entry?.link) continue;
+      if (major !== null && parseVersion(entry?.version, path)[0] !== major) continue;
+      if (entry?.inBundle) {
+        warnings.push(
+          `${path}@${entry.version} 是 inBundle 節點，未檢查 override「${key}: ${override}」`
+        );
+        continue;
+      }
+      if (!satisfiesOverride(entry?.version, override, path)) {
+        violations.push({ path, name, version: entry?.version, override: `${key}: ${override}` });
+      }
+    }
+  }
+  return { violations, warnings };
+}
+
 function parseArgs(argv) {
-  const args = { allowlist: ".github/audit-allowlist.json", auditJson: null, today: null };
+  const args = {
+    allowlist: ".github/audit-allowlist.json",
+    auditJson: null,
+    today: null,
+    packageJson: "package.json",
+    lockfile: "package-lock.json",
+  };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--allowlist") args.allowlist = argv[++i];
     else if (argv[i] === "--audit-json") args.auditJson = argv[++i];
     else if (argv[i] === "--today") args.today = argv[++i];
+    else if (argv[i] === "--package-json") args.packageJson = argv[++i];
+    else if (argv[i] === "--lockfile") args.lockfile = argv[++i];
     else throw new Error(`未知參數：${argv[i]}`);
   }
   return args;
@@ -110,11 +206,45 @@ function loadReport(auditJsonPath) {
   return report;
 }
 
+function checkOverrides(args) {
+  const packageJson = JSON.parse(readFileSync(args.packageJson, "utf8"));
+  const lockfile = JSON.parse(readFileSync(args.lockfile, "utf8"));
+  const { violations, warnings } = findOverrideViolations(packageJson.overrides, lockfile.packages);
+  for (const warning of warnings) {
+    console.log(`::warning title=overrides 檢查略過::${warning}`);
+  }
+  if (violations.length === 0) {
+    console.log("overrides 檢查：package-lock.json 所有節點都滿足 root overrides");
+    return true;
+  }
+  console.error(
+    "::error title=overrides 未反映於 lockfile::以下 lock 節點不滿足 root package.json 的 overrides："
+  );
+  for (const violation of violations) {
+    console.error(`- ${violation.path}@${violation.version}（override ${violation.override}）`);
+  }
+  console.error(
+    "注意：增量 npm install / npm update 可能回 up to date 而不修正（第 6 輪 YP 實測）。" +
+      "修法：在乾淨複本刪掉 package-lock.json 全量重產 npm install --package-lock-only，" +
+      "只把違規套件的條目（含其相依增刪造成的孤兒節點）移植回現行 lock，逐項 diff 確認無其他版本漂移，" +
+      "再跑本檢查與 npm ci 驗證；不要直接提交全量重產的 lock（會夾帶大量無關升級）。"
+  );
+  return false;
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const today = args.today ?? new Date().toISOString().slice(0, 10);
+  // overrides 檢查先跑、且不因 audit 端點失敗而被跳過；兩邊結果都收集完才決定 exit code
+  const overridesOk = checkOverrides(args);
   const allowlist = JSON.parse(readFileSync(args.allowlist, "utf8"));
-  const report = loadReport(args.auditJson);
+  let report;
+  try {
+    report = loadReport(args.auditJson);
+  } catch (error) {
+    console.error(`::error title=npm audit::${error.message}`);
+    process.exit(1);
+  }
   const { blocking, allowed, expired } = evaluateAudit(report, allowlist, today);
 
   for (const entry of expired) {
@@ -139,6 +269,7 @@ function main() {
     process.exit(1);
   }
   console.log("npm audit：production 相依無未豁免的 high 以上漏洞");
+  if (!overridesOk) process.exit(1);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
