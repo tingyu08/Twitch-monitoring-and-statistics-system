@@ -91,6 +91,7 @@ export function ChannelVideosSection({ channelId }: Props) {
         <div className="flex bg-gray-100 dark:bg-white/5 rounded-lg p-1">
           <button
             onClick={() => setActiveTab("vods")}
+            aria-pressed={activeTab === "vods"}
             className={`px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
               activeTab === "vods"
                 ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
@@ -101,6 +102,7 @@ export function ChannelVideosSection({ channelId }: Props) {
           </button>
           <button
             onClick={() => setActiveTab("clips")}
+            aria-pressed={activeTab === "clips"}
             className={`px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
               activeTab === "clips"
                 ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"

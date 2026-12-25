@@ -1,6 +1,7 @@
 import React from "react";
 
 // 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，JSX 與文案不變。
+// ABO：目前頁碼鈕以 aria-current="page" 標示，不只靠紫底顏色（導覽語意、非 toggle，不用 aria-pressed）。
 export function ChannelPagination({
   t,
   totalPages,
@@ -40,6 +41,7 @@ export function ChannelPagination({
               <button
                 type="button"
                 onClick={() => onPageChange(page)}
+                aria-current={effectivePage === page ? "page" : undefined}
                 className={`w-10 h-10 rounded-lg text-sm font-medium transition-all ${
                   effectivePage === page
                     ? "bg-purple-600 text-white shadow-lg shadow-purple-900/30"

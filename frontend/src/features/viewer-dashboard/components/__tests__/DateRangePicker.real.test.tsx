@@ -116,14 +116,68 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
         (rule) => (rule as CSSStyleRule).selectorText
       );
       // :global 規則會被 CSS parser 丟棄、進不了 cssRules，條數不足即紅
-      expect(selectors.length).toBeGreaterThanOrEqual(6);
+      // （ABO 加淺/深箭頭 hover 各一條，6→8 條）
+      expect(selectors.length).toBeGreaterThanOrEqual(8);
       for (const selector of selectors) {
-        const probe = selector.replace(/:hover/g, "");
-        expect(document.querySelector(probe)).not.toBeNull();
+        // ABO：逗號 selector 拆開逐個 probe，兩箭頭共用一條規則時
+        // 改錯其中一個 class 也會紅（CSS 內不可寫 :not(a, b) 免切壞）
+        for (const part of selector.split(",")) {
+          const probe = part.trim().replace(/:hover/g, "");
+          expect(document.querySelector(probe)).not.toBeNull();
+        }
       }
       const caption = container.querySelector(".rdp-caption_label");
       if (!caption) throw new Error("caption label not rendered");
       expect(getComputedStyle(caption).color).toBe("rgb(243, 244, 246)");
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+  });
+
+  // ABO：月份箭頭深淺色 hover。淺色 selector 在深色 DOM 也命中，只驗存在
+  // 不夠——驗 2 主題 × 2 箭頭「最後一條命中該鈕的 hover 規則」顏色（深色
+  // 規則寫在淺色之後，最後一條即實際生效者），深色另驗 accent 調亮；
+  // aria-disabled 時不得有任何 hover 規則命中（v9 停用用 aria-disabled）。
+  it("applies month-arrow hover colors per theme and skips aria-disabled (ABO)", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+
+    const styleEl = container.querySelector("style");
+    if (!styleEl?.sheet) throw new Error("style element not rendered");
+    const rules = Array.from(styleEl.sheet.cssRules) as CSSStyleRule[];
+    const effectiveHover = (button: Element) => {
+      let found: CSSStyleRule | undefined;
+      for (const rule of rules) {
+        for (const part of rule.selectorText.split(",")) {
+          const selector = part.trim();
+          if (!selector.includes(":hover")) continue;
+          if (button.matches(selector.replace(/:hover/g, ""))) found = rule;
+        }
+      }
+      return found;
+    };
+    const prev = container.querySelector(".rdp-button_previous");
+    const next = container.querySelector(".rdp-button_next");
+    if (!prev || !next) throw new Error("month arrow buttons not rendered");
+
+    try {
+      // 淺色：中性灰底
+      for (const arrow of [prev, next]) {
+        expect(effectiveHover(arrow)?.style.getPropertyValue("background-color")).toBe("#f3f4f6");
+      }
+      // 深色：#374151 底＋accent 調亮 #c084fc（紫箭頭對比）
+      document.documentElement.classList.add("dark");
+      for (const arrow of [prev, next]) {
+        const rule = effectiveHover(arrow);
+        expect(rule?.style.getPropertyValue("background-color")).toBe("#374151");
+        expect(rule?.style.getPropertyValue("--rdp-accent-color")).toBe("#c084fc");
+      }
+      // 停用箭頭：深淺色都不得命中 hover 規則
+      prev.setAttribute("aria-disabled", "true");
+      expect(effectiveHover(prev)).toBeUndefined();
+      document.documentElement.classList.remove("dark");
+      expect(effectiveHover(prev)).toBeUndefined();
     } finally {
       document.documentElement.classList.remove("dark");
     }

@@ -262,4 +262,23 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
+
+  // ABO：分頁鈕選取狀態以 aria-pressed 表達（比照 streamer 影片頁 AAG），
+  // 不只靠顏色；兩鈕 pressed 隨選取翻轉。
+  it("marks the selected tab with aria-pressed and flips it on switch (ABO)", async () => {
+    mockGetVideos.mockResolvedValueOnce({ data: [] });
+    mockGetClips.mockResolvedValueOnce({ data: [] });
+
+    render(<ChannelVideosSection channelId="ch1" />);
+    const vods = screen.getByRole("button", { name: "streamer.pages.videos.vods" });
+    const clips = screen.getByRole("button", { name: "streamer.pages.videos.clips" });
+    expect(vods).toHaveAttribute("aria-pressed", "true");
+    expect(clips).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByText("streamer.pages.videos.noVideos")).toBeInTheDocument();
+
+    fireEvent.click(clips);
+    expect(clips).toHaveAttribute("aria-pressed", "true");
+    expect(vods).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByText("streamer.pages.videos.noClips")).toBeInTheDocument();
+  });
 });
