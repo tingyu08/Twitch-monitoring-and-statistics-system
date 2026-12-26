@@ -143,7 +143,7 @@ B 階段仍待 §5 決策。）
 
 ## 6. 對帳防護（UL 已上線）
 
-`backend/src/jobs/watch-time-reconciliation.job.ts`：每日台北時間 10:40
+`backend/src/jobs/watch-time-reconciliation.job.ts`：每日台北時間 06:10
 （lifetime 每日 job 之後）唯讀比對 lifetime、summary 與
 `FLOOR(SUM(daily.watchSeconds)/60)`，統計偏高/偏低筆數與最大差異
 （容忍 1 分鐘 floor 誤差），另查「有訊息但從未重算的已關閉日」筆數

@@ -705,7 +705,7 @@ const FIELDS = {
   // ── AEX（rescore-2 #63/#32/#33/#31/#27）：待使用者拍板項的工程準備。
   // 全部預設不改變現行行為：告警預設關、session 絕對上限與保留天數
   // 未設=不啟用、頻道清除預設關、exchange secret 預設不強制。
-  // 決定點與建議值見 docs/pending-decisions.md。
+  // 決定點與建議值見 docs/technical/pending-decisions.md。
   ALERT_ENABLED: strict(booleanField(), BOOLEAN_HINT),
   ALERT_WEBHOOK_URL: strict(z.string().optional(), "https URL 字串"),
   ALERT_EVALUATION_INTERVAL_MS: strict(
@@ -839,7 +839,7 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): string[] {
   // 未設 secret 直接 fail-fast。放 validateEnv（db/prisma import 時也
   // 呼叫）而非 env.ts：deploy 換版前預檢只載入 db/prisma，放 env.ts
   // 會等舊容器被換掉才崩。預設 false 維持現行 warn，不掛現行部署；
-  // 啟用順序見 docs/pending-decisions.md（先兩邊設 secret 再開此旗標）。
+  // 啟用順序見 docs/technical/pending-decisions.md（先兩邊設 secret 再開此旗標）。
   if (
     source.NODE_ENV === "production" &&
     normalizeRaw(source.EXCHANGE_CLIENT_IP_SECRET_REQUIRED) === "true" &&

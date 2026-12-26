@@ -11,7 +11,7 @@
  *   payload 同時帶 content（Discord）/ text（Slack）/ alerts（通用）。
  * 節流去重：同 key 冷卻期內不重送；送出失敗不消耗冷卻（下輪重送）；
  * 訊號恢復後清除狀態，之後再發生可立即再報。
- * 程序本身掛掉時發不出告警，仍需外部監控（見 docs/pending-decisions.md）。
+ * 程序本身掛掉時發不出告警，仍需外部監控（見 docs/technical/pending-decisions.md）。
  */
 import { logger } from "../utils/logger";
 import type { JobStatusEntry } from "../utils/job-status";

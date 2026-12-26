@@ -13,7 +13,7 @@
  *   NOT EXISTS 與刪除同 statement，不 cascade 刪任何人的歷史。
  *   有參照的殘留列不動，保留政策待使用者拍板（文件列選項）。
  * 分批更新的 WHERE 含「欄位仍非 null」，每批必收斂、不無限迴圈。
- * 建議天數與啟用前檢查（備份、影響筆數查詢）見 docs/pending-decisions.md。
+ * 建議天數與啟用前檢查（備份、影響筆數查詢）見 docs/technical/pending-decisions.md。
  */
 import { Prisma } from "@prisma/client";
 

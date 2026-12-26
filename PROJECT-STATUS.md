@@ -22,7 +22,7 @@
 - 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
   條款未定（repo 無 LICENSE 檔）、GDPR 同意流程待決策、隱私開關
   10 項中 8 項尚未生效（盤點與其餘待決工程準備見
-  `docs/pending-decisions.md`）、容器非 root 待確認 volume 權限、
+  `docs/technical/pending-decisions.md`）、容器非 root 待確認 volume 權限、
   隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
   觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
   CSP nonce 何時由 Report-Only 轉強制待決策（AEY 已備 report-uri
@@ -30,7 +30,7 @@
   （`AUTH_EXCHANGE_TIMEOUT_MS`）是否被 Vercel 函式上限與 VPS 反向
   代理逾時容許待確認（AEY 已把後端登入 OAuth 總預算壓到 35 秒）、
   上述與 GA 同意閘門、scope 拆分、部署 environment、CI 閘門等
-  待拍板項的工程準備與決定點見 `docs/technical/pending-decisions.md`、收益
+  待拍板項（共 22 項）的工程準備與決定點同見該文件、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
@@ -39,8 +39,10 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底，ABZ）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 近期 migration 是否已在 VPS 套用待確認（repo 無法證明，以部署 log 的
-  `pending migrations:` 或 `prisma migrate status` 為準；未套用部署會中止）：
+- 近期 migration 是否已在 VPS 套用待確認（後 5 支只在未 push 的本地
+  commit、正常部署不可能已上 VPS，舊映像跑 `prisma migrate status` 會
+  誤報無待套用；前 2 支以部署 log 的 `pending migrations:` 為準；
+  未套用部署會中止，詳見 `docs/technical/pending-decisions.md` #19）：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token

@@ -45,7 +45,7 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | `sync-subscriptions.job.ts` | `20 0 * * *`（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步（入列後 worker 以 attempts 12、30s 指數退避約 17 小時窗當天補跑；實際成敗記 job-status `sync-subscriptions-worker`，producer 只代表入列） |
 | `data-retention.job.ts` | `0 3 * * *`（每日） | `DATA_RETENTION_CRON_EXPRESSION` | 分級保留政策與過期刪除 |
 | `cleanup-extension-heartbeat-dedup.job.ts` | `20 5 * * *`（每日） | `CLEANUP_HEARTBEAT_DEDUP_CRON` | 清理 heartbeat dedup 舊資料（保留天數下限 2 天） |
-| `watch-time-reconciliation.job.ts` | `40 10 * * *` Asia/Taipei（每日） | `WATCH_TIME_RECONCILIATION_CRON` | 觀看時數唯讀對帳（只 log 不改資料） |
+| `watch-time-reconciliation.job.ts` | `10 6 * * *` Asia/Taipei（每日） | `WATCH_TIME_RECONCILIATION_CRON` | 觀看時數唯讀對帳（只 log 不改資料） |
 
 注意：`CHECK_LIVE_CRON` 調慢時，auto-join 的卡住看門狗
 （5 分鐘週期的 2.5 倍）須一併放大；`UPDATE_LIVE_STATUS_CRON`

@@ -1,114 +1,440 @@
-# 待使用者拍板事項：工程準備與決定點（第 6 輪審查 AEY，rescore-2）
+# 待使用者拍板事項：工程準備與決定點（第 6 輪審查 rescore-2）
 
-本文件集中記錄「工程已備、決定未做」的項目。每項寫明現況、已備
-機制（預設行為不變）、使用者要拍板的點與切換步驟。未拍板前不要
-自行切換任何一項。
+本文件是「工程已備、決定未做」事項的**單一權威清單**（AFA 合併 AEX 與 AEY
+兩份重疊清單，舊的 docs 根目錄副本已刪除）。共 22 項，
+編號為 rescore-2 扣分項編號。每項寫明：現況、已做的工程準備（開關/env
+名與預設）、需使用者決定的選項、建議值、啟用順序與風險。所有機制預設
+不啟用或維持現行行為；未拍板前不要自行切換任何一項。數字與檔名以
+2026-12-26 base `6947a990` 的 repo 實際內容為準，會隨後續批次變動的
+數字（#19、#40）附查法、不要當固定值引用。
+
+## 總覽
+
+| #   | 主題                             | 類型       | 建議（待確認）                       |
+| --- | -------------------------------- | ---------- | ------------------------------------ |
+| 19  | 待套 migration 套用              | VPS 操作   | 離峰依 README 順序先套再部署         |
+| 21  | GDPR 同意模式                    | 產品/法遵  | 先決定登入是否算同意                 |
+| 22  | CSP nonce 強制切換               | 安全       | 先看 CSP_REPORT 違規再三選一         |
+| 23  | 容器非 root                      | VPS 操作   | volume 確認通過後切 node             |
+| 24  | OAuth scope 拆分                 | 安全/產品  | bot 專用授權 + 觀眾最小 scope        |
+| 25  | 隱私政策聯絡信箱                 | 法遵       | 換真實可收信信箱或站內表單           |
+| 26  | DB 備份機制                      | VPS 操作   | 每日備份 + 異地 + 還原演練           |
+| 27  | 刪帳 channels 殘留               | 產品/隱私  | 先開零參照清除                       |
+| 28  | GA 同意閘門                      | 法遵/產品  | 啟用 GA 前先開閘門並補缺口           |
+| 29  | 隱私開關 10 項語意               | 產品/隱私  | 逐項定語意，前端先加隱藏欄位         |
+| 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | cheer 365 天、稽核 IP 90 天          |
+| 32  | EXCHANGE secret 強制             | 安全       | 兩邊設好 secret 後開 REQUIRED        |
+| 33  | session 絕對上限                 | 安全       | 30 天                                |
+| 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 依三步驟遷移並刪 repo secret         |
+| 37  | git 歷史中的匯出 zip             | 法遵/操作  | 先確認內容性質再決定是否改寫歷史     |
+| 40  | 本地 commit 未 push              | 操作       | migration/env 核對後 push 並盯 CI    |
+| 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 維持或只加 frontend（待選）          |
+| 52  | 觀看時數單一來源                 | 資料模型   | 先 C 後 B，§5 六項逐項拍板           |
+| 63  | 主動告警通道                     | 可觀測性   | 選一個 webhook 通道 + 外部 uptime    |
+| 69  | 登入逾時預算                     | 平台確認   | 先確認 Vercel/代理上限再調前端       |
+| 96  | LICENSE 條款                     | 法務       | 依公開意圖選 MIT/Apache/保留權利     |
+| 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | 文案先誠實標示，拍板後同步修訂       |
+
+跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 push 部署的
+前置；#37 若要改寫歷史，應在 #40 大批 push 前後擇一規劃（見各節）；
+#21、#28、#29、#25 拍板後要同步 #97 的文件宣稱。
+
+## #19 待套 migration 套用（VPS 操作）
+
+- 現況：`PROJECT-STATUS.md`（2026-12-26）列 7 支近期 migration 是否已在
+  VPS 套用待確認。其中後 5 支（`20261225120000` 起）只在未 push 的
+  本地 commit 裡（#40）、正常部署不可能已送上 VPS；前 2 支是否已套以
+  部署 log 的 `pending migrations:` 為準。注意：用現行舊映像跑
+  `prisma migrate status` 看不到後 5 支，會誤報「無待套用」：
+  `20261225010000_drop_redundant_indexes`、
+  `20261225110000_drop_unused_indexes_add_clips_composite`、
+  `20261225120000_add_refresh_token_families`、
+  `20261225180000_add_watch_time_recalc_queue`、
+  `20261226020000_add_db_value_check_constraints`（9 欄 CHECK）、
+  `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
+  CHECK，排在前一支之後）、`20261226120000_aeq_dead_fields_phase1`
+  （只加 `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換是 phase 2，
+  待本批上線穩定後另一個部署，不可合併）。
+- 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
+  migration 並中止；production 健康檢查比對映像內 migrations 目錄與
+  `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
+  套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
+  盤點查詢與 `migrate resolve` 復原、AEQ phase 2 前置盤點）。
+- 待決選項：(a) 離峰一次依序套完 7 支再部署；(b) 分批套（先索引/佇列/
+  family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
+  （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並回滾），且
+  #40 的 commit 繼續累積。後 5 支套用做法二選一：手動把新版 git
+  archive 解到 VPS（`~/twitch-release`）再依 migrations README 套用；
+  或先 push 讓部署中止、套用後再重新部署。
+- 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
+  migrations README 盤點約束齊全（第二支套完共 70 個 CHECK）。
+- 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
+  拒絕、全員需重新登入一次；先套 CHECK、還沒換新碼的窗口內，舊碼未夾
+  負時長的關台寫入可能被 CHECK 擋下，套用與換版間隔要短；回滾只換
+  映像、不倒回 schema。
+
+## #21 GDPR 同意模式
+
+- 現況：登入即寫 `consentedAt`，同意橫幅永遠不出現，`collect*` 預設全開
+  （opt-out）。聊天訊息、心跳、觀看時數重算已檢查 `consentedAt`（未同意
+  即停收）；追蹤名單同步與 cheer 寫入**沒有** `consentedAt` 閘門
+  （cheer 只看 collectionPaused），切 `explicit` 後未同意者的追蹤清單
+  照樣同步、cheer 仍以實名寫入，兩者都要列入待決子項。
+- 已備：後端 `CONSENT_MODE=login|explicit`（env-schema strict，預設
+  `login` 不變，打錯字 fail-fast）。`explicit` 時登入不寫 `consentedAt`，
+  橫幅出現、主動接受才寫；橫幅改 API 優先（換帳號/自訂設定後未同意仍會
+  再看到）。
+- 待決選項：登入是否算有效同意（維持 `login` / 切 `explicit`）。若切
+  `explicit`，還需一併決定：既有使用者（已自動寫入、版本同為 1，僅
+  `privacy_audit_logs` 可區分主動同意）是否升版重新徵求；「自訂設定」
+  路徑不寫 `consentedAt`（設定頁只改 `collect*`）要不要補；追蹤同步
+  閘門；`collect*` 預設是否改關；同意頁 `[locale]/auth/viewer/consent`
+  （已有、無連結）是否作為正式流程。
+- 建議：先拍板「登入是否算同意」這個前提，其餘子項再逐項定；不要只切
+  env 就上線。
+- 風險：切回 `login` 不是無害回滾——未同意者下次登入會被補寫成已同意。
 
 ## #22 CSP nonce 強制切換
 
-- 現況：nonce + strict-dynamic 以 Report-Only 送出，強制版仍是靜態
-  CSP（`'unsafe-inline'`）。三選一未定：強制 nonce 維持全站動態／
-  放棄 nonce 改靜態／等 Next 免 nonce 嚴格 CSP 機制穩定（見
-  `frontend/csp.js` 檔頭）。
+- 現況：nonce + strict-dynamic 以 Report-Only 送出，強制版仍是靜態 CSP
+  （`'unsafe-inline'`）。三選一未定：強制 nonce 維持全站動態／放棄 nonce
+  改靜態／等 Next 免 nonce 嚴格 CSP 機制穩定（見 `frontend/csp.js` 檔頭）。
 - 已備：Report-Only 加 `report-uri /api/csp-report`，後端收集端點
   （專屬限流、簽名彙總節流、logger `CSP_REPORT` 分類；狀態碼
   204/400/413/415/429 分開回，解析壞掉不會假裝零報告）。
-- 拍板點：三選一；若選強制，先看一段時間 `CSP_REPORT` log 確認
+- 待決選項：上述三選一；若選強制，先看一段時間 `CSP_REPORT` log 確認
   script 類違規為零，並先手動 POST 一筆假報告確認收集有效。
-- 切換步驟：`frontend/src/proxy.ts` 改送強制
-  `Content-Security-Policy`（nonce 版），靜態版保留作底線；
-  GA 開/關各驗一次（見 #28）。
-
-## #28 GA 同意閘門
-
-- 現況：有 `NEXT_PUBLIC_GA_ID` 就載入 GA，不看同意。GA 是否啟用
-  本身也待確認。
-- 已備：`NEXT_PUBLIC_GA_REQUIRE_CONSENT=true`（build-time）時，
-  GA 等同意訊號（橫幅「接受全部」寫入 `ga_consent=granted`）才
-  載入；未設時行為與現行完全相同。**預設未改變。**
-- 拍板點：是否啟用 GA、是否要求同意後才載入（與 #21 連動）。
-  開啟閘門的已知缺口：匿名訪客看不到橫幅、永遠不載 GA；
-  「自訂設定」路徑不寫同意訊號；撤回同意不清除訊號；橫幅文案
-  未提 GA。這些要在開啟前一併決定（是否需要匿名同意 UI 等）。
-
-## #69 登入逾時預算
-
-- 現況：前端交換逾時預設 75 秒（`AUTH_EXCHANGE_TIMEOUT_MS` 可調）。
-- 已備（本批已生效，非開關）：後端登入 OAuth 總預算 35 秒
-  （token 交換 + userinfo 共用 deadline），35 + DB 交易最壞約
-  21 = 56 秒，一般情況下 60 秒代理也放得下。代價：OAuth 花
-  35–60 秒才會成功的登入改為失敗。
-- 待確認（使用者/VPS）：Vercel 函式上限、VPS 反向代理
-  `proxy_read_timeout` 實際值。若代理是 60 秒，前端調高逾時
-  無效；平台上限若落在 75–90 秒，調高預設會把友善導回變成
-  平台錯誤頁。確認前不調高前端預設。
+- 建議：先累積報告數據再選；切換步驟為 `frontend/src/proxy.ts` 改送強制
+  `Content-Security-Policy`（nonce 版），靜態版保留作底線，GA 開/關各
+  驗一次（見 #28）。
+- 風險：強制 nonce 讓全站動態渲染（效能/快取代價）；違規未清就強制會
+  直接擋掉 script。
 
 ## #23 容器非 root
 
 - 現況：正式映像以 root 執行。
-- 已備：Dockerfile `ARG RUNTIME_USER=root`（預設不變）、可寫
-  目錄（`exports`、`tmp`、`/data`）chown node、程式碼留 root
-  擁有；CI 另建 `RUNTIME_USER=node` 映像驗證。
-- 拍板/前置：VPS volume 權限確認（步驟見 `deploy/vps/README.md`
-  「容器非 root」：查掛載、chown 1000、`-u 1000` 試寫、prisma
-  試跑）。通過後在 VPS compose `build.args` 設
-  `RUNTIME_USER: node` 重新部署；不要在 compose 加 `user:`
-  （回滾舊映像會受影響），緊急退回用 `user: "0:0"`。
+- 已備：Dockerfile `ARG RUNTIME_USER=root`（預設不變）、可寫目錄
+  （`exports`、`tmp`、`/data`）chown node、程式碼留 root 擁有；CI 另建
+  `RUNTIME_USER=node` 映像驗證可寫目錄可寫、程式碼不可寫。
+- 待決/前置：VPS volume 權限確認（步驟見 `deploy/vps/README.md`
+  「容器非 root」：查掛載、chown 1000、`-u 1000` 試寫、prisma 試跑）。
+- 建議：確認通過後在 VPS compose `build.args` 設 `RUNTIME_USER: node`
+  重新部署；不要在 compose 加 `user:`（回滾舊映像會受影響），緊急退回
+  用 `user: "0:0"`。
+- 風險：volume 權限未對齊就切，啟動與健康檢查仍全綠、不會自動回滾
+  （錯誤只寫 log），但狀態檔寫入與匯出會失敗、過期 ZIP 刪不掉
+  （個資留在磁碟）——出錯看不見，所以確認步驟不可跳過。
 
 ## #24 OAuth scope 拆分
 
-- 現況：所有登入者（純觀眾也是）請求全部 6 個 scope。
-- 已備：前後端清單依用途拆三組常數（streamer／bot／viewer），
-  登入仍請求聯集，順序與內容不變。本批刻意不加模式開關：
-  登入 URL 由前端清單產生，後端開關切不到實際登入；半套開關
-  誤開會刪除並撤銷舊 token、逐人重登才恢復。
-- 拍板點與切換設計：(1) 純觀眾只給 `user:read:follows`；
-  (2) 實況主升級授權流程——進 streamer dashboard 時偵測缺
-  streamer scope、導向 re-auth 補授權；(3) bot 專用授權——
-  管理員 bot 帳號獨立 OAuth callback，`chat:read/chat:edit`
-  只給 bot，一般登入移除。切換前需實測 ChatClient readOnly
-  與 EventSub bits 前提。
+- 現況：所有登入者（純觀眾也是）請求全部 6 個 scope（含
+  `chat:read/chat:edit`，實際只有 bot 實況主的 token 用來連 IRC）。
+- 已備：前後端清單依用途拆三組常數（streamer／bot／viewer），登入仍請求
+  聯集，順序與內容不變。本批刻意不加模式開關：登入 URL 由前端清單產生，
+  後端開關切不到實際登入；半套開關誤開會刪除並撤銷舊 token、逐人重登
+  才恢復。
+- 待決選項與切換設計：(1) 純觀眾只給 `user:read:follows`；(2) 實況主
+  升級授權流程——進 streamer dashboard 時偵測缺 streamer scope、導向
+  re-auth 補授權；(3) bot 專用授權——管理員 bot 帳號獨立 OAuth
+  callback，`chat:read/chat:edit` 只給 bot，一般登入移除。
+- 建議：(3) 先行（收益最大、影響面最小），(1)(2) 隨後；切換前需實測
+  ChatClient readOnly 與 EventSub bits 前提。
+- 風險：scope 變更會使既有 token 與新請求不一致，處理不當會逐人被登出
+  或 bot 斷線。
 
-## #21 GDPR 同意模式
+## #25 隱私政策聯絡信箱
 
-- 現況：登入即寫 `consentedAt`，同意橫幅永遠不出現，`collect*`
-  預設全開（opt-out）。聊天訊息、心跳、觀看時數重算已檢查
-  `consentedAt`（未同意即停收）；追蹤名單同步**沒有**閘門，
-  登入 30 秒後照樣收。
-- 已備：後端 `CONSENT_MODE=login|explicit`（預設 `login` 不變）。
-  `explicit` 時登入不寫 `consentedAt`，橫幅出現、主動接受才寫；
-  橫幅改 API 優先（換帳號/自訂設定後未同意仍會再看到）。
-- 拍板點：登入是否算有效同意。若切 `explicit`，還需一併決定：
-  既有使用者（已自動寫入、版本同為 1，僅 `privacy_audit_logs`
-  可區分主動同意）是否升版重新徵求；「自訂設定」路徑不寫
-  `consentedAt`（設定頁只改 `collect*`）要不要補；追蹤同步
-  閘門；`collect*` 預設是否改關；同意頁
-  `[locale]/auth/viewer/consent`（已有、無連結）是否作為正式
-  流程。注意切回 `login` 不是無害回滾：未同意者下次登入會被
-  補寫成已同意。
+- 現況：`frontend/src/app/[locale]/privacy-policy/page.tsx` 聯絡段寫
+  `privacy@twitch-analytics.example.com`，是寄不出去的佔位地址
+  （`PROJECT-STATUS.md` 亦標示待處理）。README 雖已公開作者 Email 與
+  Issues/Discussions，但隱私政策指向的專用管道仍是佔位地址。
+- 已備：無工程開關；換地址只需改該頁文案（或改走站內表單需新做）。
+- 待決選項：(a) 換真實專用信箱；(b) 站內聯絡/請求表單（需新做，含
+  防濫用與通知）；(c) 移除聯絡段——不建議，隱私請求（匯出/刪除）需要
+  可達管道，且與 #97 宣稱連動。
+- 建議：(a)，且確認該信箱有人定期收信；若不想公開個人信箱，用專用
+  別名信箱。
+- 風險：佔位地址留在正式站，隱私請求寄不到、政策宣稱與實際不符。
+
+## #26 DB 備份機制
+
+- 現況：repo 內無自動備份排程/腳本（`.github/workflows/`、`deploy/`、
+  `backend/scripts/` 皆無）；VPS 現行備份機制待使用者確認，文件不假裝
+  已有備份（`deploy/vps/README.md`「DB 備份與還原」、`PROJECT-STATUS.md`
+  資料安全表均標 ⚠️ 待確認）。歷史上 GitHub Actions 每日備份與 Turso PITR
+  已隨遷移失效，不可再引用。
+- 已備：`deploy/vps/README.md` 有可執行的建議步驟（`pg_dump -Fc`、
+  `pg_restore -l` 驗可讀、還原到 `twitch_restore_check` 演練、還原後
+  對齊 migration），但是否已在 VPS 設定排程無 repo 證據。
+- 待決選項：(a) VPS cron 每日 `pg_dump` + 保留份數 + 異地複本；
+  (b) 託管/物件儲存備份；(c) 維持手動（只在 migration 前備份）。
+- 建議：(a) 起步並實際還原演練一次——「沒有演練過的備份不要當成可用
+  備份」；備份不要只放同一台 VPS。
+- 風險：#19 migration、#31 不可逆清除都以備份為前置；無備份時 DB 損壞
+  即資料全失。
+
+## #27 刪帳 channels 殘留
+
+- 現況：刪帳把 streamer 頻道改 external、streamerId=null；有追蹤者繼續
+  監控，無追蹤者由同步 job 停用但列與歷史殘留。
+- 已備：`ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=true`（預設關）時，
+  data-retention 只刪 streamerId IS NULL、external、已停用、且全部關聯
+  零參照的 channel 列（不 cascade 刪任何歷史）。有參照的殘留列不動。
+- 待決選項三選一：(1) 保留現行（其他觀眾歷史完整）；(2) 只刪零參照列
+  （已備，開啟即可）；(3) 匿名化頻道名等識別欄位（需另做，影響其他觀眾
+  看到的歷史名稱）。
+- 建議：先開 (2)；(3) 視隱私預期再議。直接刪有參照的列會連帶刪其他
+  觀眾的統計/訊息/摘要，不建議。
+- 風險：(3) 會改動其他使用者看到的歷史名稱；(1) 則刪帳者頻道名長期
+  殘留。
+
+## #28 GA 同意閘門
+
+- 現況：有 `NEXT_PUBLIC_GA_ID` 就載入 GA，不看同意。GA 是否啟用本身也
+  待確認（repo 無證據證明正式環境已設）。
+- 已備：`NEXT_PUBLIC_GA_REQUIRE_CONSENT=true`（build-time）時，GA 等同意
+  訊號（橫幅「接受全部」寫入 `ga_consent=granted`）才載入；未設時行為
+  與現行完全相同。**預設未改變。**
+- 待決選項：是否啟用 GA、是否要求同意後才載入（與 #21 連動）。開啟
+  閘門的已知缺口：匿名訪客看不到橫幅、永遠不載 GA；「自訂設定」路徑
+  不寫同意訊號；撤回同意不清除訊號；橫幅文案未提 GA。這些要在開啟前
+  一併決定（是否需要匿名同意 UI 等）。
+- 建議：啟用 GA 前先開閘門並處理缺口，且同步修訂隱私政策「不使用第三
+  方追蹤 Cookie」宣稱（#97）。
+- 風險：未開閘門就啟用 GA，與隱私政策宣稱直接矛盾。
+
+## #29 隱私開關 10 項語意
+
+- 現況盤點：
+
+  | 開關                           | 狀態                                           |
+  | ------------------------------ | ---------------------------------------------- |
+  | collectDailyWatchTime          | 生效（心跳寫入與觀看時數對帳排除）             |
+  | collectChatMessages            | 生效（訊息 lookup 不收）                        |
+  | collectWatchTimeDistribution   | 未生效：無獨立收集表，分布由 daily 衍生        |
+  | collectMonthlyAggregates       | 未生效：文案指雷達圖觀看維度，非最活躍月份     |
+  | collectInteractions            | 未生效：無獨立收集表                           |
+  | collectInteractionFrequency    | 未生效：雷達互動分數由訊息總量衍生             |
+  | collectBadgeProgress           | 未生效：徽章為讀取時衍生計算                   |
+  | collectFootprintData           | 未生效：文案指整個足跡儀表板                   |
+  | collectRankings               | 未生效：百分位讀取/彙總衍生，母體仍含本人      |
+  | collectRadarAnalysis           | 未生效：雷達分數讀取時衍生計算                 |
+
+- 已備：暫停收集（collectionPaused）已生效於心跳、聊天訊息、cheer，
+  以及追蹤清單同步（cron 與登入觸發皆停，寫入交易內重查；既有追蹤
+  不刪）。設定頁文案目前只承諾停收觀看時間與聊天記錄，是否同步更新
+  文案待決。
+- 未直接遮罩其餘 8 項的原因：回傳 null 會被前端 response guard 拒收
+  整包、回 0 是假資訊（如百分位 0 顯示「前 100%」）；只遮
+  lifetime-stats 還漏匯出檔與排名母體；且介面開關目前停用，已存 false
+  的使用者上線當下畫面會變且改不回來。
+- 待決選項：每項的正確語意（停收集 / 停顯示 / 停衍生計算）、前端先加
+  「隱藏區塊」欄位再啟用遮罩、匯出與排名母體是否同步排除。
+- 建議：逐項定語意後，前端隱藏欄位先行、後端遮罩隨後，匯出與排名
+  母體一併處理，避免只遮一半。
+- 風險：語意未定就遮罩，會出現假數字或整包被拒；已存 false 者畫面
+  突變且無法改回。
+
+## #31 贊助者姓名 / 稽核 IP 保留期限
+
+- 現況：cheer 明細的贊助者身分與 `privacy_audit_logs` 的 IP/User-Agent
+  無保留期限、永久保存。
+- 已備（data-retention 每日步驟，env 未設不發 SQL）：
+  `CHEER_IDENTITY_RETENTION_DAYS` 有設時，過期 cheer 明細清贊助者身分
+  （twitchUserId/userName）並標匿名，bits 與列保留；
+  `PRIVACY_AUDIT_IP_RETENTION_DAYS` 有設時，過期稽核列清
+  ipAddress/userAgent，稽核 action 保留。兩者皆為 1–36500 整數。
+- 待決選項：天數（建議 cheer 身分 365 天、稽核 IP 90 天，保守起點）、
+  是否啟用。
+- 建議：先確認 #26 備份，再查影響筆數（`SELECT count(*) FROM
+cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
+("twitchUserId" IS NOT NULL OR "userName" IS NOT NULL)`，稽核同理換表
+  與欄位），確認後才設 env。
+- 風險：清除不可逆；Top 贊助者排行由全歷史變近 N 天、本人匯出的 cheer
+  紀錄身分變少。
+
+## #32 EXCHANGE_CLIENT_IP_SECRET 未設限流共用一桶
+
+- 現況：未設 secret 時 exchange 限流退回共用 IP 一桶；現行只 warn。
+- 已備：`EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true`（預設 false）時
+  production 未設 secret 啟動 fail-fast（在 env-schema `validateEnv`，
+  deploy 換版前預檢載入 db/prisma 時就會擋，不會換掉舊容器才崩）。
+  預設 false 維持現行 warn，現行部署不會無預警全掛。
+- 待決選項：是否開啟 REQUIRED；是否加「已設但驗簽失敗」的節流警告
+  （REQUIRED 只證明後端有 secret；Vercel 沒設或不同值時仍會退回共用
+  IP）。
+- 建議啟用順序（重要）：先在 Vercel 與 VPS 兩邊設好相同 secret 並確認
+  exchange 限流以客戶端 IP 計數生效，最後才開 REQUIRED。
+- 風險：回滾用同一份 .env，順序錯可能連舊版都起不來。
+
+## #33 session 絕對上限
+
+- 現況：refresh family 滑動 7 天、無絕對上限，理論上可無限續期。
+- 已備：`SESSION_ABSOLUTE_MAX_DAYS` 未設 = 現行行為；有設（1–3650
+  整數）時 refresh family 自登入起超過上限不可再換發，正常到期回
+  invalid 不誤判盜用。
+- 待決選項：天數（建議 30 天待確認）、是否啟用。
+- 建議：30 天；啟用前先公告或選低流量時段。
+- 風險：回溯既有 session，超齡者在 access token 過期（約 1 小時內）後
+  被登出；擴充功能 token 效期 7 天且不綁 family，最多可再活 7 天。
 
 ## #35 部署金鑰綁 GitHub Environment
 
-- 已備：`deploy-backend` job 宣告 `environment: vps-production`
-  （避開 Vercel 可能建立的 `Production`，名稱不分大小寫）。
-  GitHub 會自動建立環境，repo secrets 仍可用，不擋部署。
-- 使用者後續（順序不可顛倒）：(1) 本宣告合併後，在 GitHub
-  Settings → Environments → `vps-production` 新增 environment
-  secret `VPS_DEPLOY_KEY`（同值）；(2) 驗證一次部署成功；
-  (3) 刪除 repo secret `VPS_DEPLOY_KEY`——不刪就沒有安全收益。
-  建議只限制 main 分支、不要設人工核准（每次 push 都要核准，
-  等待 job 可能佔部署佇列）。只改文件的 push 也會留下部署
-  紀錄（既有行為的延伸）。
+- 現況：`VPS_DEPLOY_KEY` 為 repo secret，任何 workflow 都可讀。
+- 已備：`deploy-backend` job 宣告 `environment: vps-production`（避開
+  Vercel 可能建立的 `Production`，名稱不分大小寫）。GitHub 會自動建立
+  環境，repo secrets 仍可用，不擋部署。
+- 待決/使用者後續（順序不可顛倒）：(1) 本宣告合併後，在 GitHub
+  Settings → Environments → `vps-production` 新增 environment secret
+  `VPS_DEPLOY_KEY`（同值）；(2) 驗證一次部署成功；(3) 刪除 repo secret
+  `VPS_DEPLOY_KEY`——不刪就沒有安全收益。
+- 建議：只限制 main 分支、不要設人工核准（每次 push 都要核准，等待
+  job 可能佔部署佇列）。只改文件的 push 也會留下部署紀錄（既有行為的
+  延伸）。
+- 風險：先刪 repo secret 再建 environment secret，部署會因缺金鑰失敗。
+
+## #37 git 歷史中的匯出 zip
+
+- 現況：`backend/exports/` 下兩個 viewer 匯出 zip
+  （`viewer-data-export-33a406f3-2025-12-17T07-32-20-281Z.zip` 6,202
+  bytes、`...T07-48-28-731Z.zip` 6,204 bytes）自 commit `620c1efd`
+  （2025-12-17）起在公開 GitHub repo 歷史中；階段 BJ（`975d222d`）已從
+  HEAD 版控移除且**未打開檢視內容**，無法確認是否真為個資。
+- 已備：HEAD 已無此二檔（`git ls-files backend/exports/` 為空）；歷史
+  清除工具未執行。
+- 待決選項：(a) 先授權確認內容性質，再決定；(b) 直接 `git filter-repo`
+  清除歷史 + force-push，並檢查 fork/cache；(c) 確認非個資後保留歷史
+  並記錄理由。若為真個資，還需評估 GDPR 通知義務。
+- 建議：(a)——內容性質未確認前不假設是或不是個資；若決定 (b)，與 #40
+  的 push 時機一併規劃，避免 force-push 與大批新 commit 互相干擾，且
+  所有 clone 需重新同步。
+- 風險：force-push 改寫公開歷史，fork 與快取中的副本清不掉；不處理則
+  疑似個資持續公開。
+
+## #40 本地 commit 未 push
+
+- 現況：審查 commit 累積在本地、未 push（push 只依使用者當次指示）。
+  快照：2026-12-26 base `6947a990` 時 `git rev-list --count
+origin/main..HEAD` = 239（origin/main = `3144a469`）；此數字隨批次
+  增加，引用時以指令當下結果為準。
+- 已備：無開關；push main 會觸發 CI，`deploy-backend` 會部署後端
+  （backend/ 文件與 root package.json 變更也會觸發後端重部署）。
+- 待決選項：(a) 一次全 push；(b) 分批 push；(c) 繼續累積到審查結案。
+- 建議順序：先套 #19 migration、核對 VPS `.env` 與 env-schema 新增
+  strict 欄位（非法值會 fail-fast 中止部署）、確認 deploy_entry.sh 是否
+  需人工重裝（CI 不會自動更新入口），再 push 並盯 CI（audit、e2e、
+  deploy-backend）結果；#35 的 environment secret 遷移若要做，排在
+  push 驗證部署成功之後。
+- 風險：大批一次 push，CI 紅燈定位成本高；migration 未套先部署，新版
+  入口換版前中止（舊入口則健康檢查擋下並回滾）；env 非法值會讓新版
+  起不來。
 
 ## #42 前端/e2e 紅燈擋部署
 
-- 現況：`deploy-backend` needs 不含 frontend/e2e，這是既有記錄
-  決定（frontend/e2e 用 check-latest Node、新版 Node 不該擋
-  部署；bundle 預算是警報非閘門；e2e 全 mock、紅燈擋合併不擋
-  已合併部署）。本批**不改 needs**，改了等於替使用者推翻記錄。
-- 拍板選項：(a) 維持現況；(b) 只加 `frontend`（部署等待變長、
-  e2e flaky 不影響）；(c) 加 `e2e-fullstack`（真後端串接，與
-  後端部署最相關，但耗時最長）；(d) 分支保護 + Vercel checks
-  擋合併與前端部署。注意 Vercel 前端部署不等此 workflow：
-  擋住後端反而可能出現新前端配舊後端；要擋前端須在 Vercel
-  設定（Ignored Build Step / required checks），屬使用者操作。
+- 現況：`deploy-backend` needs 不含 frontend/e2e，這是既有記錄決定
+  （frontend/e2e 用 check-latest Node、新版 Node 不該擋部署；bundle
+  預算是警報非閘門；e2e 全 mock、紅燈擋合併不擋已合併部署）。工程端
+  **不改 needs**，改了等於替使用者推翻記錄。
+- 已備：無開關，改 CI workflow `needs` 即可（`.github/workflows/ci.yml`
+  註解已指向本文件）。
+- 待決選項：(a) 維持現況；(b) 只加 `frontend`（部署等待變長、e2e
+  flaky 不影響）；(c) 加 `e2e-fullstack`（真後端串接，與後端部署最
+  相關，但耗時最長）；(d) 分支保護 + Vercel checks 擋合併與前端部署。
+- 建議：若要加強，(b) 成本最低；(d) 才是擋前端部署的正確位置。
+- 風險：Vercel 前端部署不等此 workflow——擋住後端反而可能出現新前端配
+  舊後端；要擋前端須在 Vercel 設定（Ignored Build Step / required
+  checks），屬使用者操作。
+
+## #52 觀看時數單一來源
+
+- 現況：觀看時數有 daily／lifetime／summary 三份儲存、多個寫入者，讀取
+  面不一致（頻道列表取三者 GREATEST，足跡/徽章只讀 lifetime）。完整
+  方案、現況表與分階段步驟見 `docs/technical/watch-time-single-source.md`。
+- 已備：C 階段（收斂寫入）已完成——C-1 chat 上修同步（WN）、C-2 全量
+  重算受控入口（`backend/src/scripts/recompute-lifetime-stats.ts`，需
+  `--confirm-full-recompute`）、C-3 重算佇列落 DB（migration 見 #19）；
+  每日唯讀對帳 job（台北時間 06:10，`WATCH_TIME_RECONCILIATION_CRON`
+  可覆寫）只 log 不改資料。B 階段（daily 唯一權威 + measured/estimated
+  拆欄）未做，需 migration 與回填。
+- 待決選項（方案文件 §5 六項）：(1) 同日 chat 估算 vs extension 實測以
+  誰為準（建議取較大 `MAX(measured, estimated)`）；(2) 歷史總數可否
+  下降（建議允許，但只透過受控全量重算）；(3) 舊 `source` 標籤處理
+  （建議回填分類、B-4 後改導出值）；(4) 清訊息是否刪推算時數（建議
+  維持保留，需確認與 GDPR 刪除預期一致）；(5) 多頻道同時觀看計法
+  （建議各頻道獨立計）；(6) UI 是否標示估算/實測（建議 B-2 後足跡頁
+  標示）。
+- 建議：先 C 後 B（C 已完成）；§5 逐項拍板後才做 B-1 拆欄 migration。
+- 風險：B 需回填歷史列（舊列依 `source` 分類）；合併規則選錯會讓使用者
+  看到的總數跳動或下降。
+
+## #63 主動告警通道
+
+- 現況：job/佇列異常只有 log 與 admin performance 路由可查，無主動通知。
+- 已備：`ALERT_ENABLED=true`（預設關）後每 `ALERT_EVALUATION_INTERVAL_MS`
+  （預設 5 分鐘）評估 job 狀態與收益/匯出佇列，告警經 log 通道，
+  `ALERT_WEBHOOK_URL` 有設時另送 webhook（只接受 https、不跟隨轉址、
+  10 秒逾時；payload 同時帶 Discord `content`、Slack `text` 與通用
+  `alerts`）。同 key 冷卻 `ALERT_COOLDOWN_MS`（預設 1 小時）去重，送出
+  失敗不消耗冷卻、下輪重送，恢復後清除狀態。規則：job 卡住
+  （JOB_STUCK）立即 critical；job 連續 `ALERT_JOB_CONSECUTIVE_FAILURES`
+  （預設 3，每日 job 為 1）輪 `failed>0` 告警（只截斷/跳過的 partial
+  不計）；佇列等待/active 年齡與失敗率門檻與 admin performance 路由共用。
+- 待決選項：通道選 Discord / Slack / 其他 webhook，或只留 log；是否需要
+  內網 http webhook（目前 https only，URL 常含 token）；門檻與冷卻是否
+  調整。
+- 建議：選一個常用通道開 webhook，並另設外部 uptime 檢查——程序本身
+  掛掉時發不出告警。
+- 風險：webhook URL 含 token，勿進版控/log；門檻太敏感會告警疲勞。
+
+## #69 登入逾時預算
+
+- 現況：前端交換逾時預設 75 秒（`AUTH_EXCHANGE_TIMEOUT_MS` 可調，
+  1000–300000 整數，非法值 fallback 75000 並 warn）。
+- 已備（已生效，非開關）：後端登入 OAuth 總預算 35 秒（token 交換 +
+  userinfo 共用 deadline），35 + DB 交易最壞約 21 = 56 秒，一般情況下
+  60 秒代理也放得下。代價：OAuth 花 35–60 秒才會成功的登入改為失敗。
+- 待確認（使用者/VPS）：Vercel 函式上限、VPS 反向代理
+  `proxy_read_timeout` 實際值。若代理是 60 秒，前端調高逾時無效；平台
+  上限若落在 75–90 秒，調高預設會把友善導回變成平台錯誤頁。
+- 建議：確認兩個上限前不調高前端預設；同類待確認還有收益查詢 25 秒、
+  串流設定 90 秒、匯出 zip 下載 180 秒是否被 Vercel rewrite 與代理
+  容許（見 `PROJECT-STATUS.md`）。
+- 風險：逾時鏈任一層先切斷，友善錯誤文案就看不到。
+
+## #96 LICENSE 條款
+
+- 現況：repo 無 `LICENSE` 檔；`README.md`「授權」段已誠實標示「授權
+  條款待使用者確認，在補上之前不宣稱任何授權條款」（不再宣稱 MIT）。
+  `package.json` 等亦無 license 欄位宣稱。
+- 已備：無；補檔只需新增 `LICENSE` 並同步 README。
+- 待決選項：(a) MIT（寬鬆、允許商用再散布）；(b) Apache-2.0（多專利
+  授權條款）；(c) 保留所有權利（公開可看、不可再利用，README 明示）；
+  (d) 其他（GPL 等 copyleft）。
+- 建議：依公開意圖選——想讓人自由使用選 (a)/(b)，只想展示作品選 (c)
+  並明示；未選前維持不宣稱。
+- 風險：公開 repo 無 LICENSE 時預設為版權保留，他人使用權利不明；
+  選了寬鬆條款後對已散布版本不可撤回。相依套件各自的授權不受本項
+  影響。
+
+## #97 GDPR/隱私文件宣稱與現況對齊
+
+- 現況：多處文件宣稱與實際行為有落差，逐項如下（細節見各對應項）：
+  隱私政策寫「不使用第三方追蹤 Cookie」，但 GA 只要設
+  `NEXT_PUBLIC_GA_ID` 就會載入（#28，同意閘門已備、預設關）；同意流程
+  是登入即寫 `consentedAt`、橫幅不出現（#21）；隱私開關 10 項中 8 項
+  未生效（#29）；聯絡信箱為佔位地址（#25）；`README.md` 功能表
+  「2.5 隱私與授權控制 (GDPR) ✅」未標示上述待決事項。
+- 已備：`README.md` 已部分誠實標示（同意紀錄待決策、GA 啟用須先修訂
+  隱私政策、自動備份待確認）；隱私政策已揭露審計 IP/UA 與擴充功能
+  收集（逐段去重紀錄保留 14 天、彙整時數長期保存）。AFA 已修正
+  README「同意橫幅不控制」過時敘述
+  （閘門已備、預設未開）。
+- 待決選項：(a) 文案先行——把宣稱改到與現況一致（標示待決/未生效），
+  功能拍板後再改回；(b) 功能先行——#21/#28/#29/#25 全部拍板實作後一次
+  修文案，期間落差保留。
+- 建議：(a)；文件誠實標示不需等功能，且避免使用者依宣稱做隱私決定。
+  #21、#25、#28、#29、#31 任一拍板上線時，同步更新隱私政策與 README
+  對應
+  段落（列入該批驗收）。
+- 風險：(b) 期間宣稱與實際不符持續存在；(a) 文案改動需注意不要把
+  「未生效」寫成已承諾的時程。

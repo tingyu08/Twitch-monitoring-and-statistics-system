@@ -216,7 +216,8 @@ Epic 文件本身是歷史規劃紀錄（檔內有現況標頭），
 
 深色/淺色主題與多語言（next-intl）已實作；PWA 目前僅 manifest，
 無 service worker，離線支援未實作。Google Analytics 程式已實作，
-僅在 build 時設定 `NEXT_PUBLIC_GA_ID` 時載入、同意橫幅不控制；
+僅在 build 時設定 `NEXT_PUBLIC_GA_ID` 時載入；同意閘門
+`NEXT_PUBLIC_GA_REQUIRE_CONSENT=true` 已備但預設未開，未開時同意橫幅不控制；
 是否啟用待使用者決策，若啟用須先修訂隱私政策「僅使用必要的
 Cookie」敘述，見 `PROJECT-STATUS.md` 待使用者事項。自動備份：
 repo 內無自動備份排程／腳本，VPS 現行備份機制待確認

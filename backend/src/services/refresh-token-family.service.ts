@@ -34,7 +34,7 @@ const REFRESH_FAMILY_TTL_DAYS = 7;
  * 未設 = 無上限（現行滑動 7 天）；有設時 family 自 createdAt 起
  * 超過上限即不可再換發（expiresAt 取兩者較小值，診斷分支同樣擋，
  * 避免正常到期被誤判重用）。建議值 30 天待使用者確認，見
- * docs/pending-decisions.md。每次呼叫讀 env（與其他 readEnv 一致）。
+ * docs/technical/pending-decisions.md。每次呼叫讀 env（與其他 readEnv 一致）。
  */
 function absoluteMaxDays(): number | undefined {
   return readEnv("SESSION_ABSOLUTE_MAX_DAYS");
