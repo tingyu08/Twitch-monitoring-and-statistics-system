@@ -34,7 +34,8 @@ const FootprintDashboard = withChartBoundary(
     }
   ),
   "footprint",
-  "theme-card min-h-[500px]"
+  "theme-card min-h-[500px]",
+  ["stats"]
 );
 
 export default function ViewerFootprintPage() {

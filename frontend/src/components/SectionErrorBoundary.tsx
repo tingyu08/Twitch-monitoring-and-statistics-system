@@ -10,10 +10,18 @@
 // lazy 元件上，reset/remount 只會再 throw 同一個快取 error、loader
 // 永遠不再呼叫（見 ChartChunkBoundary 的重新整理按鈕）。
 //
+// ACB：render throw 被接住後，原本卡到整頁 reload——channel 頁換
+// 範圍/channelId 時資料以 placeholder 保留、區段不卸載，新資料到
+// 了錯誤卡還在。resetKeys 讓呼叫端宣告「這些值變了就值得重試」
+// （withChartBoundary 的 resetProps 明列 prop 名稱傳入）：新資料
+// 到達自動重置 remount 子樹。chunk 類錯誤不重置（remount 只再
+// throw 快取 rejection、還會重複回報），維持錯誤卡等 reload。
+//
 // 不要拿來包整頁或路由子樹：它會攔下 Next 的 redirect/notFound
 // 控制流例外。只包 dynamic 圖表/dialog/banner 這類局部區段。
 import { Component, type ReactNode } from "react";
 
+import { isChunkLoadError } from "@/lib/chunk-load-error";
 import { reportClientError } from "@/lib/report-client-error";
 
 interface SectionErrorBoundaryProps {
@@ -25,22 +33,31 @@ interface SectionErrorBoundaryProps {
    * ConsentBanner 傳 "global"。不擴後端 enum，避免舊後端 400 遺失回報。
    */
   boundary?: "locale" | "global";
+  /**
+   * ACB：這些值（淺比較）變化時，若目前卡在 render 錯誤就自動
+   * 重置重試。只放身分穩定的資料參照（如 query data 陣列）：放
+   * 每次 render 新產生的物件會變成父層每 render 重試一次。
+   */
+  resetKeys?: readonly unknown[];
   fallback: ReactNode;
   children: ReactNode;
 }
 
 interface SectionErrorBoundaryState {
   hasError: boolean;
+  // ACB：保留錯誤物件供 chunk 分類；hasError 另存是因為 throw null
+  // 之類的非 Error 值也算錯誤、不能只看 error 是否為 null。
+  error: unknown;
 }
 
 export class SectionErrorBoundary extends Component<
   SectionErrorBoundaryProps,
   SectionErrorBoundaryState
 > {
-  state: SectionErrorBoundaryState = { hasError: false };
+  state: SectionErrorBoundaryState = { hasError: false, error: null };
 
-  static getDerivedStateFromError(): SectionErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): SectionErrorBoundaryState {
+    return { hasError: true, error };
   }
 
   componentDidCatch(error: Error & { digest?: string }): void {
@@ -48,6 +65,28 @@ export class SectionErrorBoundary extends Component<
     // production 回報走既有第一方端點（函式內含 prod-only、去重與上限，
     // chunk 類錯誤跨區段合併去重，見 report-client-error）。
     reportClientError(error, this.props.boundary ?? "locale", this.props.section);
+  }
+
+  componentDidUpdate(
+    prevProps: SectionErrorBoundaryProps,
+    prevState: SectionErrorBoundaryState
+  ): void {
+    // ACB 三條件：上一 commit 已在錯誤狀態（同 commit 剛出錯不立刻
+    // 重置，避免新資料與 throw 同批時 componentDidCatch 重複觸發）、
+    // resetKeys 有變、且不是 chunk 錯誤。用 componentDidUpdate 而非
+    // getDerivedStateFromProps：後者在 render 期重置，新資料也壞時
+    // 錯誤可能越過這層 boundary 冒到整頁。
+    if (!prevState.hasError || !this.state.hasError || isChunkLoadError(this.state.error)) {
+      return;
+    }
+    const prevKeys = prevProps.resetKeys;
+    const nextKeys = this.props.resetKeys;
+    if (!prevKeys || !nextKeys || prevKeys.length !== nextKeys.length) {
+      return;
+    }
+    if (prevKeys.some((key, index) => !Object.is(key, nextKeys[index]))) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   render(): ReactNode {

@@ -1,6 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+import { reloadPage } from "@/lib/reload-page";
 
 import ErrorBoundary from "../error";
+
+jest.mock("@/lib/reload-page", () => ({
+  reloadPage: jest.fn(),
+}));
 
 jest.mock("next-intl", () => ({
   useTranslations: () => (_key: string, values?: { defaultValue?: string }) =>
@@ -32,5 +38,17 @@ describe("[locale] error boundary", () => {
     renderWith("development");
     expect(screen.getByText("internal detail")).toBeInTheDocument();
     expect(screen.getByText("Error ID: digest-456")).toBeInTheDocument();
+  });
+});
+
+// ACB：主按鈕一律整頁 reload（chunk 失敗時 reset 只再 throw
+// 模組層快取的 rejection、畫面不動），不呼叫 Next 的 reset。
+describe("[locale] error boundary reload (ACB)", () => {
+  it("點重新整理呼叫 reloadPage、不呼叫 reset", () => {
+    const reset = jest.fn();
+    render(<ErrorBoundary error={new Error("Loading chunk failed")} reset={reset} />);
+    fireEvent.click(screen.getByRole("button", { name: "重新整理" }));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    expect(reset).not.toHaveBeenCalled();
   });
 });

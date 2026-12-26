@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { useRouter, useParams } from "next/navigation";
 
@@ -45,6 +45,18 @@ export default function ViewerChannelStatsPage() {
     handleCustomRangeChange,
   } = useChannelDetailRange(t, channelId);
 
+  const dailyStats = stats?.dailyStats;
+  const chartData = useMemo(
+    () =>
+      (dailyStats ?? []).map((stat) => ({
+        date: stat.date.slice(5),
+        watchHours: stat.watchHours,
+        messageCount: stat.messageCount,
+        emoteCount: stat.emoteCount,
+      })),
+    [dailyStats]
+  );
+
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
   const error = queryError ? apiErrorMessage(queryError) : null;
@@ -83,17 +95,7 @@ export default function ViewerChannelStatsPage() {
     );
   }
 
-  const { channel, dailyStats, summary } = stats;
-
-  const chartData = dailyStats.map((stat) => ({
-    date: stat.date.slice(5),
-
-    watchHours: stat.watchHours,
-
-    messageCount: stat.messageCount,
-
-    emoteCount: stat.emoteCount,
-  }));
+  const { channel, summary } = stats;
 
   return (
     <div className="theme-main-bg theme-text-primary">

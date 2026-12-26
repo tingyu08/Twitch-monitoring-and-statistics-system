@@ -33,7 +33,8 @@ const MessageTrendChart = withChartBoundary(
     }
   ),
   "message-trend",
-  "h-[466px] rounded-xl border bg-card text-card-foreground shadow"
+  "h-[466px] rounded-xl border bg-card text-card-foreground shadow",
+  ["data"]
 );
 const InteractionBreakdownChart = withChartBoundary(
   dynamic(
@@ -50,7 +51,8 @@ const InteractionBreakdownChart = withChartBoundary(
     }
   ),
   "interaction-breakdown",
-  "h-[466px] rounded-xl border bg-card text-card-foreground shadow"
+  "h-[466px] rounded-xl border bg-card text-card-foreground shadow",
+  ["data"]
 );
 const GameStatsChart = withChartBoundary(
   dynamic(
@@ -63,7 +65,8 @@ const GameStatsChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="theme-card h-[352px]" /> }
   ),
   "channel-game-stats",
-  "theme-card h-[352px]"
+  "theme-card h-[352px]",
+  ["data"]
 );
 const WatchTimeTrendChart = withChartBoundary(
   dynamic(
@@ -75,7 +78,8 @@ const WatchTimeTrendChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="h-80" /> }
   ),
   "watch-time-trend",
-  "h-80"
+  "h-80",
+  ["data"]
 );
 
 // 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。

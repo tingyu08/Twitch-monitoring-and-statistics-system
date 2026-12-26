@@ -44,7 +44,8 @@ const GameStatsChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading /> }
   ),
   "streamer-game-stats",
-  "h-[300px]"
+  "h-[300px]",
+  ["range"]
 );
 
 export default function StreamerDashboard() {

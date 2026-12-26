@@ -37,7 +37,8 @@ const TimeSeriesChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading /> }
   ),
   "timeseries",
-  "h-[300px]"
+  "h-[300px]",
+  ["data"]
 );
 
 const HeatmapChart = withChartBoundary(
@@ -49,7 +50,8 @@ const HeatmapChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="h-[320px]" /> }
   ),
   "heatmap",
-  "h-[320px]"
+  "h-[320px]",
+  ["data"]
 );
 
 const SubscriptionTrendChart = withChartBoundary(
@@ -67,7 +69,8 @@ const SubscriptionTrendChart = withChartBoundary(
     }
   ),
   "subscription-trend",
-  "h-[364px] sm:h-[348px] lg:h-[332px]"
+  "h-[364px] sm:h-[348px] lg:h-[332px]",
+  ["data"]
 );
 
 // AAG：自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，

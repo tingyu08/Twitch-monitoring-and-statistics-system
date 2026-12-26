@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
 
+import { reloadPage } from "@/lib/reload-page";
 import { reportClientError } from "@/lib/report-client-error";
 
 interface ErrorProps {
@@ -15,7 +16,14 @@ interface ErrorProps {
  * Error Boundary for [locale] routes
  * Catches and displays errors in a user-friendly way
  */
-export default function Error({ error, reset }: ErrorProps) {
+// ACB：主按鈕一律整頁 reload、不呼叫 Next 的 reset。chunk 載入
+// 失敗時 React.lazy 的 rejected 狀態快取在模組層，reset 只再
+// throw 同一個快取 error、畫面不動；一般 render 錯誤時子樹已
+// 卸載、頁面 state 本來就沒了，reset 只多保住 query 快取——
+// 而壞資料若在快取裡，reset 用同一份資料再錯一次。文案本來就
+// 是 error.retry「重新整理」、description 也寫請重新整理。
+// props 型別保留 reset（Next 會傳），但不解構使用。
+export default function Error({ error }: ErrorProps) {
   const t = useTranslations();
 
   useEffect(() => {
@@ -67,7 +75,7 @@ export default function Error({ error, reset }: ErrorProps) {
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button
             type="button"
-            onClick={reset}
+            onClick={reloadPage}
             className="px-6 py-2.5 theme-btn-primary rounded-xl font-medium transition-all transform hover:-translate-y-0.5 flex items-center justify-center gap-2"
           >
             <RefreshCw className="w-4 h-4" />

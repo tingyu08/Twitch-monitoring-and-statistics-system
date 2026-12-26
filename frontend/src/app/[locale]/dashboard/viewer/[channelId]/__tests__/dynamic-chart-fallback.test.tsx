@@ -113,12 +113,15 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         messageStats={{ summary: {}, dailyBreakdown: [], interactionBreakdown: [] } as never}
       />
     );
-    const cards = screen.getAllByRole("alert");
+    // ACB：兩張錯誤卡同高 466，但共用 chunk 失敗只播報一次，
+    // 只有第一張 role=alert（其餘仍在 a11y tree、按鈕可達）
+    const cards = screen.getAllByText("streamer.charts.states.errorTitle");
     expect(cards).toHaveLength(2);
-    cards.forEach((card) => {
-      expect(card).toHaveClass("h-[466px]");
-      expect(card).toHaveClass("rounded-xl");
+    cards.forEach((title) => {
+      expect(title.parentElement).toHaveClass("h-[466px]");
+      expect(title.parentElement).toHaveClass("rounded-xl");
     });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.getByText("stats.chatAnalysis")).toBeInTheDocument();
   });
 
@@ -191,9 +194,61 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
       />
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    // ACB：dialog 內錯誤卡不帶 role=alert（DialogPanel ariaLabel
+    // 已是同一句文案），文案仍可見
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("streamer.charts.states.errorTitle")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "common.close" }));
     expect(setIsHourlyModalOpen).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("StreamHourlyDialog boundary key (ACB)", () => {
+  it("一場失敗後換另一場 boundary 重置，同場不重置", () => {
+    mockChunkFails = true;
+    const base = {
+      handleDayClick: jest.fn(),
+      isDaySessionsOpen: false,
+      setIsDaySessionsOpen: jest.fn(),
+      daySessionsDate: null,
+      daySessionsList: [],
+      handleSelectSession: jest.fn(),
+      isHourlyModalOpen: true,
+      setIsHourlyModalOpen: jest.fn(),
+    };
+    const { container, rerender } = render(
+      <ChannelViewerTrendsSection
+        viewerTrends={null}
+        loading={false}
+        channelId="c1"
+        dialogs={{ ...base, selectedStream: { sessionId: "s1", date: "2026-12-25" } } as never}
+      />
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // chunk 恢復後同場仍卡錯誤（key 不變），換場才重置
+    mockChunkFails = false;
+    rerender(
+      <ChannelViewerTrendsSection
+        viewerTrends={null}
+        loading={false}
+        channelId="c1"
+        dialogs={{ ...base, selectedStream: { sessionId: "s1", date: "2026-12-25" } } as never}
+      />
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    rerender(
+      <ChannelViewerTrendsSection
+        viewerTrends={null}
+        loading={false}
+        channelId="c1"
+        dialogs={{ ...base, selectedStream: { sessionId: "s2", date: "2026-12-26" } } as never}
+      />
+    );
+    // 新場次 boundary 重置、dialog chunk 正常（mock loading null）
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -131,9 +131,12 @@ jest.mock("@/features/viewer-dashboard/components/DaySessionsDialog", () => ({
   ),
 }));
 jest.mock("@/features/viewer-dashboard/components/WatchTimeTrendChart", () => ({
-  WatchTimeTrendChart: ({ data }: { data: unknown }) => (
-    <div data-testid="watch-trend-chart" data-points={JSON.stringify(data)} />
-  ),
+  WatchTimeTrendChart: ({ data }: { data: unknown }) => {
+    // ACB：記錄 data 參照，驗 chartData useMemo 身分穩定
+    const g = globalThis as { __watchTrendData?: unknown[] };
+    g.__watchTrendData = [...(g.__watchTrendData ?? []), data];
+    return <div data-testid="watch-trend-chart" data-points={JSON.stringify(data)} />;
+  },
 }));
 
 const mockGetChannelDetailAll = viewerApi.getChannelDetailAll as jest.Mock;
@@ -577,5 +580,42 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
 
     renderPage();
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
+  });
+});
+
+// ACB：chartData 以 useMemo 穩定身分——watch-time-trend boundary
+// 以 data 身分判斷新資料自動恢復 render 錯誤，每次 render 新陣列
+// 會讓錯誤卡在父層每 render 重試一次。
+describe("ViewerChannelStatsPage chartData identity (ACB)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: { viewerId: "v1", role: "viewer" },
+      loading: false,
+    });
+    (globalThis as { __watchTrendData?: unknown[] }).__watchTrendData = [];
+  });
+
+  it("父層 re-render 時 chartData 參照不變", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(
+      makeDetail(12, (detail) => {
+        detail.channelStats.dailyStats = [
+          { date: "2026-12-25", watchHours: 1, messageCount: 2, emoteCount: 3 },
+        ];
+      })
+    );
+    const { rerender, queryClient } = renderPage();
+    expect(await screen.findByTestId("watch-trend-chart")).toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+
+    const seen = (globalThis as { __watchTrendData?: unknown[] }).__watchTrendData ?? [];
+    const nonEmpty = seen.filter((d) => Array.isArray(d) && d.length > 0);
+    expect(nonEmpty.length).toBeGreaterThanOrEqual(2);
+    expect(nonEmpty[nonEmpty.length - 1]).toBe(nonEmpty[0]);
   });
 });

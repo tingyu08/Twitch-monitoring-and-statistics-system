@@ -30,7 +30,8 @@ const ViewerTrendsChart = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="theme-card h-[422px]" /> }
   ),
   "viewer-trends",
-  "theme-card h-[422px]"
+  "theme-card h-[422px]",
+  ["data"]
 );
 const StreamHourlyDialog = dynamic(
   () =>
@@ -72,7 +73,7 @@ function StreamHourlyDialogError({ onClose }: { onClose: () => void }) {
         >
           <X className="w-5 h-5 text-gray-500" />
         </button>
-        <ChartChunkErrorCard className="py-6" />
+        <ChartChunkErrorCard className="py-6" announce={false} />
       </DialogPanel>
     </div>
   );
@@ -114,7 +115,10 @@ export function ChannelViewerTrendsSection({
       />
 
       {/* 小時分析對話框（ABX：局部 boundary，見 StreamHourlyDialogError） */}
+      {/* ACB：key 隨場次換 boundary，一場壞資料 render throw 不會
+          讓之後每一場都卡錯誤對話框到整頁 reload */}
       <SectionErrorBoundary
+        key={dialogs.selectedStream?.sessionId ?? dialogs.selectedStream?.date ?? "none"}
         section="stream-hourly-dialog"
         fallback={
           dialogs.isHourlyModalOpen ? (

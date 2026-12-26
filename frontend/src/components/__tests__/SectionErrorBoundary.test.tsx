@@ -88,3 +88,99 @@ describe("SectionErrorBoundary (ABX)", () => {
     expect(mockReport.mock.calls[0][2]).toBe("timeseries");
   });
 });
+
+// ACB：render 錯誤卡住到 reload 的修復——resetKeys 變化（新資料
+// 到達）自動重置；chunk 錯誤不重置（remount 只再 throw 快取
+// rejection）；resetKeys 不變時父層 re-render 不重試。
+describe("SectionErrorBoundary resetKeys (ACB)", () => {
+  let consoleError: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockReport.mockClear();
+    consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+  });
+
+  it("render 錯誤後 resetKeys 變化自動恢復，key 不變不重試", () => {
+    let shouldThrow = true;
+    const renderSpy = jest.fn();
+    function Flaky() {
+      renderSpy();
+      if (shouldThrow) throw new Error("bad data shape");
+      return <div>chart-ok</div>;
+    }
+    const dataA = [1];
+    const dataB = [2];
+    const { rerender } = render(
+      <SectionErrorBoundary section="heatmap" resetKeys={[dataA]} fallback={<div>fallback</div>}>
+        <Flaky />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    const rendersAfterError = renderSpy.mock.calls.length;
+
+    // 父層 re-render 但 resetKeys 不變：不重試（避免每 render throw）
+    shouldThrow = false;
+    rerender(
+      <SectionErrorBoundary section="heatmap" resetKeys={[dataA]} fallback={<div>fallback</div>}>
+        <Flaky />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    expect(renderSpy.mock.calls.length).toBe(rendersAfterError);
+
+    // 新資料到達（resetKeys 變化）：自動重置恢復
+    rerender(
+      <SectionErrorBoundary section="heatmap" resetKeys={[dataB]} fallback={<div>fallback</div>}>
+        <Flaky />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("chart-ok")).toBeInTheDocument();
+  });
+
+  it("chunk 錯誤 resetKeys 變化也不重置（不假恢復、不重複回報）", () => {
+    const renderSpy = jest.fn();
+    function ChunkBroken(): never {
+      renderSpy();
+      throw new Error("Loading chunk 123 failed");
+    }
+    const { rerender } = render(
+      <SectionErrorBoundary section="heatmap" resetKeys={[[1]]} fallback={<div>fallback</div>}>
+        <ChunkBroken />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    const rendersAfterError = renderSpy.mock.calls.length;
+
+    rerender(
+      <SectionErrorBoundary section="heatmap" resetKeys={[[2]]} fallback={<div>fallback</div>}>
+        <ChunkBroken />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    expect(renderSpy.mock.calls.length).toBe(rendersAfterError);
+    expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+
+  it("新資料也壞時仍停在 fallback、回報只多一筆（不冒泡）", () => {
+    function AlwaysBroken(): never {
+      throw new Error("still bad");
+    }
+    const { rerender } = render(
+      <SectionErrorBoundary section="heatmap" resetKeys={[[1]]} fallback={<div>fallback</div>}>
+        <AlwaysBroken />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    rerender(
+      <SectionErrorBoundary section="heatmap" resetKeys={[[2]]} fallback={<div>fallback</div>}>
+        <AlwaysBroken />
+      </SectionErrorBoundary>
+    );
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+    expect(mockReport).toHaveBeenCalledTimes(2);
+  });
+});

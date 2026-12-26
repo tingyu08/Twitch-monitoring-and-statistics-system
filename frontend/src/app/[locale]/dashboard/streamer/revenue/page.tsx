@@ -33,7 +33,8 @@ const SubscriptionStats = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="h-32" /> }
   ),
   "revenue-subscriptions",
-  "h-32"
+  "h-32",
+  ["days"]
 );
 const BitsStats = withChartBoundary(
   dynamic(
@@ -41,7 +42,8 @@ const BitsStats = withChartBoundary(
     { ssr: false, loading: () => <ChartLoading className="h-32" /> }
   ),
   "revenue-bits",
-  "h-32"
+  "h-32",
+  ["days"]
 );
 const RevenueOverview = withChartBoundary(
   dynamic(
