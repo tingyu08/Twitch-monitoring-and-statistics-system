@@ -251,9 +251,12 @@ export async function getStreamerClips(page = 1, limit = 20): Promise<ClipRespon
  * 給 DB。原 30 秒會在 OAuth 端點慢但最終成功時假失敗，且前端
  * abort 不取消後端——使用者重試會拿舊 refresh 再刷一次，輪替
  * 模式下單純 400 標 INVALID 回 reauth，把 token 弄壞。後端
- * TWITCH_OAUTH_* 調高時須同步此值。search（app token、Helix
- * 10 秒＋401 重試 10 秒）與 templates（只碰 DB）維持 30 秒，
- * 避免 httpClient 預設 15 秒先斷。
+ * TWITCH_OAUTH_* 調高時須同步此值。search 與 templates（只碰
+ * DB）維持 30 秒，避免 httpClient 預設 15 秒先斷。ACC：search
+ * 後端取 app token 補 10 秒逾時，最壞取 token 10＋Helix 10＋
+ * 401 強制換新 10＋重試 10＝40 秒超 30 秒，但 app token 無
+ * 輪替傷害、useGameSearch retry:false 不疊加重試，abort 後
+ * 後端完成快取 token 下次受益，故不放寬。
  */
 const STREAM_SETTINGS_TIMEOUT_MS = 90_000;
 const STREAM_EDITOR_AUX_TIMEOUT_MS = 30_000;

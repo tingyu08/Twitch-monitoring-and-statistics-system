@@ -276,6 +276,215 @@ describe("refreshAndPersistToken (H2)", () => {
     );
   });
 
+  // ACC：同 tokenId 並行呼叫（設定 get/save、validate、recover、chat
+  // 同行程撞同一顆）只打一次 Twitch refresh，共用同一結果；輪替模式
+  // 下後到者不再拿舊 refresh 換 400。
+  it("coalesces concurrent refreshes for the same token into one Twitch call (ACC)", async () => {
+    let resolveRefresh: (value: unknown) => void = () => undefined;
+    mockRefreshAccessToken.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        })
+    );
+    const first = refreshAndPersistToken("token-acc-coalesce", "enc-refresh");
+    const second = refreshAndPersistToken("token-acc-coalesce", "enc-refresh");
+    // 讓兩呼叫都跑到 Twitch 呼叫點
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    resolveRefresh({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 14400 });
+    await expect(first).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    await expect(second).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    // 完成後清除 in-flight：下一次呼叫重新刷新，不吃舊結果
+    await refreshAndPersistToken("token-acc-coalesce", "enc-refresh");
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  // ACC：並行失敗共用同一錯誤（呼叫端各自錯誤處理不變），且失敗後
+  // in-flight 必須清除，否則之後永遠回放同一個失敗。
+  it("shares one failure across concurrent callers and clears in-flight (ACC)", async () => {
+    const failure = new RefreshTokenInvalidError();
+    let rejectRefresh: (reason: unknown) => void = () => undefined;
+    mockRefreshAccessToken.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectRefresh = reject;
+        })
+    );
+    const first = refreshAndPersistToken("token-acc-failure", "enc-refresh");
+    const second = refreshAndPersistToken("token-acc-failure", "enc-refresh");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    rejectRefresh(failure);
+    await expect(first).rejects.toBe(failure);
+    await expect(second).rejects.toBe(failure);
+    // 清除後可重試並成功
+    await expect(refreshAndPersistToken("token-acc-failure", "enc-refresh")).resolves.toEqual({
+      accessToken: "new-access",
+      expiresIn: 14400,
+    });
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  // ACC：不同 tokenId 不合併，各自刷新。
+  it("does not coalesce refreshes for different tokens (ACC)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockImplementation(
+      async ({ where }: { where: { id: string } }) => ({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: `enc-${where.id}`,
+      })
+    );
+    await Promise.all([
+      refreshAndPersistToken("token-1", "enc-token-1"),
+      refreshAndPersistToken("token-2", "enc-token-2"),
+    ]);
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  // ACC：同 tokenId 不同參數密文（不同世代）不合併——舊世代
+  // invalid 不可傳播給帶新世代的呼叫端，否則它以新世代 known
+  // 集合誤標從未被試過的新 pair。key 只用 tokenId 時此條紅。
+  it("does not coalesce different refresh generations for the same token (ACC)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: "enc-old",
+      })
+      .mockResolvedValueOnce({
+        streamerId: "s1",
+        viewerId: "v1",
+        status: "active",
+        refreshToken: "enc-new",
+      });
+    mockRefreshAccessToken.mockImplementation(async (plain: string) => {
+      if (plain === "dec:enc-old") {
+        throw new RefreshTokenInvalidError();
+      }
+      return { access_token: "new-access", refresh_token: "new-refresh", expires_in: 14400 };
+    });
+    const stale = refreshAndPersistToken("token-acc-generation", "enc-old");
+    const fresh = refreshAndPersistToken("token-acc-generation", "enc-new");
+    await expect(stale).rejects.toBeInstanceOf(RefreshTokenInvalidError);
+    await expect(fresh).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  // ACC：leader 還在查列時加入，查列與 Twitch 各只一次。
+  it("coalesces a caller joining during the owner lookup (ACC)", async () => {
+    let resolveLookup: (value: unknown) => void = () => undefined;
+    (prisma.twitchToken.findUnique as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve;
+        })
+    );
+    const first = refreshAndPersistToken("token-acc-lookup", "enc-refresh");
+    const second = refreshAndPersistToken("token-acc-lookup", "enc-refresh");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(prisma.twitchToken.findUnique).toHaveBeenCalledTimes(1);
+    resolveLookup({
+      streamerId: "s1",
+      viewerId: "v1",
+      status: "active",
+      refreshToken: "enc-refresh",
+    });
+    await expect(first).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    await expect(second).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+  });
+
+  // ACC：leader 在 persist 時加入（Twitch 已輪替、列上仍舊值，
+  // 合併最有價值的時段），Twitch 仍只一次。
+  it("coalesces a caller joining during persist (ACC)", async () => {
+    let resolveUpdate: (value: unknown) => void = () => undefined;
+    (prisma.twitchToken.updateMany as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdate = resolve;
+        })
+    );
+    const first = refreshAndPersistToken("token-acc-persist", "enc-refresh");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    const second = refreshAndPersistToken("token-acc-persist", "enc-refresh");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
+    resolveUpdate({ count: 1 });
+    await expect(first).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+    await expect(second).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
+  });
+
+  // ACC：共享 REVOKED 預檢結果，查列只一次、不打 Twitch。
+  it("shares the revoked pre-check across concurrent callers (ACC)", async () => {
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
+      streamerId: "s1",
+      viewerId: "v1",
+      status: "revoked",
+      refreshToken: "enc-refresh",
+    });
+    const first = refreshAndPersistToken("token-acc-revoked", "enc-refresh");
+    const second = refreshAndPersistToken("token-acc-revoked", "enc-refresh");
+    await expect(first).rejects.toBeInstanceOf(TokenRevokedError);
+    await expect(second).rejects.toBeInstanceOf(TokenRevokedError);
+    expect(prisma.twitchToken.findUnique).toHaveBeenCalledTimes(1);
+    expect(mockRefreshAccessToken).not.toHaveBeenCalled();
+  });
+
+  // ACC：flight 120 秒上限——底層卡死（persist/撤銷 DB 無
+  // statement_timeout）不可吸住所有後來同 key 呼叫；到期全員
+  // TimeoutError、entry 清除，下一次呼叫可成功。
+  it("caps a stuck flight at 120s and clears it for the next caller (ACC)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockRefreshAccessToken.mockImplementationOnce(() => new Promise(() => undefined));
+      let settled = 0;
+      const first = refreshAndPersistToken("token-acc-stuck", "enc-refresh");
+      const second = refreshAndPersistToken("token-acc-stuck", "enc-refresh");
+      void first.then(
+        () => {
+          settled += 1;
+        },
+        () => {
+          settled += 1;
+        }
+      );
+      void second.then(
+        () => {
+          settled += 1;
+        },
+        () => {
+          settled += 1;
+        }
+      );
+      const firstAssertion = expect(first).rejects.toMatchObject({
+        name: "TimeoutError",
+        message: "refreshAndPersistToken flight timed out",
+        timeoutMs: 120_000,
+      });
+      const secondAssertion = expect(second).rejects.toMatchObject({ name: "TimeoutError" });
+      await jest.advanceTimersByTimeAsync(119_999);
+      expect(settled).toBe(0);
+      await jest.advanceTimersByTimeAsync(1);
+      await firstAssertion;
+      await secondAssertion;
+      expect(settled).toBe(2);
+      // entry 已清除：下一次呼叫重新刷新並成功（被放棄的舊 run
+      // 晚到不影響新 flight，本 mock 永不返回模擬卡死）
+      await expect(refreshAndPersistToken("token-acc-stuck", "enc-refresh")).resolves.toEqual({
+        accessToken: "new-access",
+        expiresIn: 14400,
+      });
+      expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("does not touch the DB when the refresh call fails", async () => {
     mockRefreshAccessToken.mockRejectedValue(new Error("Failed to refresh access token"));
 

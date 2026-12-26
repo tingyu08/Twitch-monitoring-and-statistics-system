@@ -24,6 +24,9 @@
  *   itself is dead, the user must re-authenticate.
  * - anything else -> "Failed to refresh access token": transient, the DB
  *   row must be left untouched.
+ * - ACC：同 tokenId+參數密文並行呼叫合併為 single-flight（見
+ *   refreshAndPersistToken 註解），共享結果/錯誤，flight 120 秒
+ *   上限到期全員收 TimeoutError。
  */
 import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
@@ -44,11 +47,68 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
 }
 
 /**
+ * ACC：同行程 single-flight。設定 get/save、validate、recover、chat
+ * 四路並行撞同一顆 token 時只打一次 Twitch refresh，共用結果/錯誤
+ * （呼叫端各自錯誤處理不變）；輪替模式下後到者不再拿舊 refresh
+ * 換 400 靠守衛兜底。
+ *
+ * key 帶參數密文、不只 tokenId：後到者帶較新世代 refresh（列已被
+ * Twurple onRefresh 等別路徑換新）若加入舊世代 flight 收到 invalid，
+ * 會以自己的 known 集合誤標從未被試過的新 pair，世代守衛擋不住。
+ * 同世代並行各呼叫端讀同一列密文、正常合併；世代不同（或 reencrypt
+ * 只換密文）不合併、維持原行為。Map 檢查與寫入之間無 await，
+ * 查列在 flight 內，joiner 不重查。密文只當 key、不進 log。
+ *
+ * flight 包 120 秒上限（Claude 辯論補強）：查列 LONG 30 秒＋OAuth
+ * 重試約 61.2 秒（TWITCH_OAUTH_* 調高須同步此值）後留約 29 秒給
+ * persist/撤銷（該段 DB 無 statement_timeout）；無上限時卡死的
+ * flight 會吸住所有後來同 key 呼叫直到重啟。到期全員收
+ * TimeoutError（四呼叫端皆不標 INVALID：settings 暫時失敗、
+ * validate/recover 中止整批、chat 保留排重試），entry 清除；
+ * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。
+ *
+ * 殘餘：Twurple RefreshingAuthProvider 路徑（chat addUserForToken、
+ * helix follow-sync、revenue onRefresh）不經此函式不合併，靠
+ * AAR/ABS 守衛；不同 key 仍可能經 AAR 改用列上值同時送同一支
+ * refresh（DB 終態正確、可能誤回一次 reauth）；flight 結束後才
+ * 到的舊密文呼叫會再刷一次（不可直接回列上 access，可能正是
+ * 剛被 401 的那顆）；多實例部署不防。
+ */
+const REFRESH_FLIGHT_TIMEOUT_MS = 120_000;
+const refreshFlights = new Map<string, Promise<{ accessToken: string; expiresIn: number }>>();
+
+/**
  * Refresh the token and persist the new pair.
  * @returns the new access token (decrypted) and its lifetime in seconds.
  * @throws the refresh error unchanged (see module docstring for semantics).
  */
 export async function refreshAndPersistToken(
+  tokenId: string,
+  encryptedRefreshToken: string
+): Promise<{ accessToken: string; expiresIn: number }> {
+  const key = `${tokenId}\0${encryptedRefreshToken}`;
+  const existing = refreshFlights.get(key);
+  if (existing) {
+    return existing;
+  }
+  const flight = withTimeout(
+    runRefreshAndPersistToken(tokenId, encryptedRefreshToken),
+    REFRESH_FLIGHT_TIMEOUT_MS,
+    "refreshAndPersistToken flight timed out"
+  );
+  refreshFlights.set(key, flight);
+  const cleanup = () => {
+    if (refreshFlights.get(key) === flight) {
+      refreshFlights.delete(key);
+    }
+  };
+  // 建立時註冊，先於呼叫端 await 的 continuation：順序 await 後
+  // 立即再呼叫不會吃到已 settle 的舊 flight；失敗也清除不回放。
+  flight.then(cleanup, cleanup);
+  return flight;
+}
+
+async function runRefreshAndPersistToken(
   tokenId: string,
   encryptedRefreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {

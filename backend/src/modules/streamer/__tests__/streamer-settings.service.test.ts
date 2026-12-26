@@ -541,6 +541,97 @@ describe("StreamerSettingsService", () => {
       );
     });
 
+    // ACC：getAppAccessToken 無自有逾時（Twurple 底層 fetch 無 signal，
+    // undici 預設約 300 秒），卡死時 handler 遠超前端 search 30 秒。
+    // 取 token 卡死須在自有逾時內以 unavailable 失敗、不打 categories。
+    it("times out when getting the app access token hangs (ACC)", async () => {
+      jest.useFakeTimers();
+      try {
+        let resolveToken: (value: unknown) => void = () => undefined;
+        mockGetAppAccessToken.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveToken = resolve;
+            })
+        );
+        let settled = false;
+        const pending = service.searchGames("elden ring");
+        void pending.then(
+          () => {
+            settled = true;
+          },
+          () => {
+            settled = true;
+          }
+        );
+        const assertion = expect(pending).rejects.toThrow("Game search unavailable");
+        await jest.advanceTimersByTimeAsync(9_999);
+        expect(settled).toBe(false);
+        await jest.advanceTimersByTimeAsync(1);
+        expect(settled).toBe(true);
+        await assertion;
+        expect(fetchMock).not.toHaveBeenCalled();
+        // 逾時分類進 log（自家 TimeoutError 固定訊息分段），不印原始錯誤
+        expect(logger.warn).toHaveBeenCalledWith("StreamerSettings", "Game search failed", {
+          name: "TimeoutError",
+          message: "Game search app token timed out",
+        });
+        // 晚到 token 不補打 categories、不再記 log
+        const warnCalls = (logger.warn as jest.Mock).mock.calls.length;
+        resolveToken({ accessToken: "late-token" });
+        await jest.advanceTimersByTimeAsync(0);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect((logger.warn as jest.Mock).mock.calls.length).toBe(warnCalls);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    // ACC：401 後強制換新 app token 同樣要有逾時，不可只包第一次。
+    it("times out when the forced app token refresh hangs (ACC)", async () => {
+      jest.useFakeTimers();
+      try {
+        fetchMock.mockResolvedValueOnce(mockResponse({ ok: false, status: 401 }));
+        let rejectToken: (reason: unknown) => void = () => undefined;
+        mockGetAppAccessToken
+          .mockResolvedValueOnce({ accessToken: "app-token-1" })
+          .mockImplementationOnce(
+            () =>
+              new Promise((_resolve, reject) => {
+                rejectToken = reject;
+              })
+          );
+        let settled = false;
+        const pending = service.searchGames("elden ring");
+        void pending.then(
+          () => {
+            settled = true;
+          },
+          () => {
+            settled = true;
+          }
+        );
+        const assertion = expect(pending).rejects.toThrow("Game search unavailable");
+        await jest.advanceTimersByTimeAsync(9_999);
+        expect(settled).toBe(false);
+        await jest.advanceTimersByTimeAsync(1);
+        expect(settled).toBe(true);
+        await assertion;
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(logger.warn).toHaveBeenCalledWith("StreamerSettings", "Game search failed", {
+          name: "TimeoutError",
+          message: "Game search forced app token refresh timed out",
+        });
+        // 晚到 rejection 由 race 接住：不補記 log、不 unhandled
+        const warnCalls = (logger.warn as jest.Mock).mock.calls.length;
+        rejectToken(new Error("late token failure"));
+        await jest.advanceTimersByTimeAsync(0);
+        expect((logger.warn as jest.Mock).mock.calls.length).toBe(warnCalls);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("throws when fetch throws (LP)", async () => {
       fetchMock.mockRejectedValue(new Error("network down"));
 

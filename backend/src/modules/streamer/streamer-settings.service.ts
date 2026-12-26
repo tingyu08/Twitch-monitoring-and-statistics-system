@@ -14,6 +14,7 @@ import { markTokenInvalidIfCurrent } from "../../services/token-persistence";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
 import { twurpleAuthService } from "../../services/twurple-auth.service";
 import { describeTwitchError } from "../../utils/twitch-auth-error";
+import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   type CreateTemplateDto,
   type UpdateTemplateDto,
@@ -303,12 +304,29 @@ export class StreamerSettingsService {
       );
 
     try {
-      const { accessToken } = await provider.getAppAccessToken();
+      // ACC：取 app token 無自有逾時（Twurple 底層 fetch 無 signal，
+      // undici 預設約 300 秒），卡死遠超前端 search 30 秒。兩次都包
+      // MEDIUM 10 秒（與 categories fetch 一致）；最壞
+      // 10+10+10+10=40 秒超前端 30 秒，但 app token 無輪替傷害、
+      // 前端 useGameSearch retry:false 不疊加重試，abort 後後端
+      // 完成會快取 token 下次受益。withTimeout 不取消底層
+      // TokenFetcher，晚到成功快取新 token 無害，晚到 rejection
+      // 由 race 接住不外洩；底層卡住期間每次搜尋各等 10 秒失敗
+      // 為殘餘。getAppAuthProvider 只本地 import/建構、不包。
+      const { accessToken } = await withTimeout(
+        provider.getAppAccessToken(),
+        API_TIMEOUT_MS.MEDIUM,
+        "Game search app token timed out"
+      );
       let response = await fetchCategories(accessToken);
 
       if (response.status === 401) {
-        // 強制換新一次再試；第二次 401 就回空陣列，不無限重試。
-        const { accessToken: freshToken } = await provider.getAppAccessToken(true);
+        // 強制換新一次再試；第二次 401 落下方 !ok 拋錯，不無限重試。
+        const { accessToken: freshToken } = await withTimeout(
+          provider.getAppAccessToken(true),
+          API_TIMEOUT_MS.MEDIUM,
+          "Game search forced app token refresh timed out"
+        );
         response = await fetchCategories(freshToken);
       }
 
@@ -327,8 +345,14 @@ export class StreamerSettingsService {
       });
     } catch (error) {
       // 第 6 輪審查 DK：getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
-      // （client_secret 明文），只記 name/statusCode。
-      logger.warn("StreamerSettings", "Game search failed", describeTwitchError(error));
+      // （client_secret 明文），只記 name/statusCode。ACC：自家
+      // TimeoutError 的 message 是固定字串、多記以分哪段逾時
+      // （categories 的 AbortSignal 逾時 name 同為 TimeoutError，
+      // 但非自家類別、不記其 message）。
+      logger.warn("StreamerSettings", "Game search failed", {
+        ...describeTwitchError(error),
+        ...(error instanceof TimeoutError ? { message: error.message } : {}),
+      });
       throw new Error("Game search unavailable");
     }
   }

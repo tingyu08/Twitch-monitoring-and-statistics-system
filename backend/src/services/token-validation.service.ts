@@ -86,7 +86,8 @@ class TokenValidationService {
     // worker 收尾後才拋出——不可在 worker 內直接 rethrow，否則
     // Promise.all 立刻 reject 釋放 currentRunPromise，其他 worker
     // 還在背景寫入與新輪重疊。能逸出 validateAndUpdateToken 的
-    // TimeoutError 有首查包裝與 AAO 的 refresh owner 查詢（refresh
+    // TimeoutError 有首查包裝、AAO 的 refresh owner 查詢與 ACC 的
+    // refresh flight 120 秒上限（refresh
     // catch 對 TimeoutError rethrow，其餘 refresh 錯誤仍吞成
     // transient）；55P03／池逾時／解密錯誤不留被放棄連線，照舊
     // 計 errored 繼續。代價：單一死連線中止當天驗證，health 記
@@ -302,6 +303,7 @@ class TokenValidationService {
         // AAO：owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
         // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
         // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
+        // ACC flight 120 秒上限同屬 TimeoutError、同路中止。
         if (refreshError instanceof TimeoutError) {
           throw refreshError;
         }
