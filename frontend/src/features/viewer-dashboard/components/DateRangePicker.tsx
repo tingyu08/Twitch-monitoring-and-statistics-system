@@ -144,6 +144,10 @@ interface DateRangePickerProps {
   // ACA：載入失敗退回時父層遞增；清舊選取與去重（原 key 重掛的目的），
   // 但不重掛、不碰 pendingRestore，焦點還原得以存活。
   resetKey?: number;
+  // ACI：父層目前生效的自訂範圍（顯示專用）。失敗退回清內部選取後，
+  // trigger 標籤顯示生效日期而非「自訂日期」；不灌回內部 range state，
+  // 否則 emit effect 會觸發 onRangeSelect 清掉父層的失敗訊息。
+  appliedRange?: { startDate: Date; endDate: Date } | null;
 }
 
 export function DateRangePicker({
@@ -151,6 +155,7 @@ export function DateRangePicker({
   disabled = false,
   active = true,
   resetKey = 0,
+  appliedRange = null,
 }: DateRangePickerProps) {
   const t = useTranslations("datePicker");
   const localeStr = useLocale();
@@ -213,10 +218,20 @@ export function DateRangePicker({
   const today = new Date();
   const defaultMonth = subDays(today, 30);
 
+  // ACI：trigger 顯示範圍——內部選取完整時優先（載入中的新目標）；半選
+  // （只點起點後 Esc/點外部，range={from,to:undefined} 非 nullish）或已清
+  // 時顯示仍生效的 appliedRange，active=false（預設範圍）不顯示。
+  const shownRange =
+    range?.from && range?.to
+      ? range
+      : active && appliedRange
+        ? { from: appliedRange.startDate, to: appliedRange.endDate }
+        : undefined;
+
   return (
     <div className="relative" ref={containerRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
       <DateRangeTrigger
-        range={range}
+        range={shownRange}
         disabled={disabled}
         isOpen={isOpen}
         dialogId={dialogId}

@@ -295,13 +295,21 @@ describe("ViewerChannelStatsPage range errors", () => {
       )
     );
 
-    // 再選 3-12 失敗：退回 3-10、行內錯誤、標籤重設、焦點回 trigger
+    // 再選 3-12 失敗：退回 3-10、行內錯誤、焦點回 trigger。
+    // ACI：標籤顯示仍生效的 3-10（appliedRange），非「自訂日期」；
+    // 翻譯 mock 名稱失敗前後同為 selected，須 waitFor 驗文字 A-B 非 A-C，
+    // 且 alert 仍在（appliedRange 灌回內部 state 會清掉錯誤訊息）。
     await user.click(screen.getByRole("button", { name: "selected" }));
     await user.click(dayButton(container, DAY_A));
     await user.click(dayButton(container, DAY_C));
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
-    const trigger = await screen.findByRole("button", { name: "selectRange" });
+    const trigger = screen.getByRole("button", { name: "selected" });
+    await waitFor(() =>
+      expect(trigger).toHaveTextContent(`${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`)
+    );
+    expect(trigger).not.toHaveTextContent(format(DAY_C, "MM/dd"));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
     expect(failedRangeCalls).toBe(1);
 
     // 去重已清：再選同一段 3-12 重新呼叫 API（再次失敗）
@@ -310,6 +318,116 @@ describe("ViewerChannelStatsPage range errors", () => {
     await user.click(dayButton(container, DAY_C));
     await waitFor(() => expect(failedRangeCalls).toBe(2));
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
+  });
+
+  // ACI：custom → preset 失敗退回 custom——清內部選取的是 active effect
+  // 而非 resetKey，標籤同樣須顯示生效範圍。
+  it("shows the applied custom range after a preset range fails and reverts", async () => {
+    const user = userEvent.setup();
+    mockGetChannelDetailAll.mockImplementation((_id: string, days: number) =>
+      days === 7 ? Promise.reject(new Error("boom")) : Promise.resolve(makeDetail(12))
+    );
+    const { container } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_B));
+    const trigger = await screen.findByRole("button", { name: "selected" });
+    await waitFor(() =>
+      expect(trigger).toHaveTextContent(`${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`)
+    );
+
+    await user.click(screen.getByRole("radio", { name: "days7" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "selected" })).toHaveTextContent(
+        `${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`
+      )
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
+  });
+
+  // ACI：authUnknown 背景重試（user=null、loading=true）不得早退卸載
+  // 選擇器；身分確定未登入（authUnknown=false）才擋內容並導頁。
+  // 必須先看到內容再 rerender，否則 spinner 可能來自 showSpinner 假綠。
+  it("keeps the selector mounted during auth-unknown retry, blocks when logged out", async () => {
+    mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
+    const { rerender, queryClient } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    const radiogroup = screen.getByRole("radiogroup");
+    const days30 = screen.getByRole("radio", { name: "days30" });
+    days30.focus();
+    expect(document.activeElement).toBe(days30);
+
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: true,
+      authUnknown: true,
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("radiogroup")).toBe(radiogroup);
+    expect(document.activeElement).toBe(days30);
+    expect(screen.getByText("12")).toBeInTheDocument();
+
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: false,
+      authUnknown: false,
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(screen.queryByText("12")).not.toBeInTheDocument();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
+  });
+
+  // ACI：自訂範圍載入中遇 auth 背景重試，選擇器不卸載，載入完成標籤
+  // 仍是所選日期、焦點還原 trigger（pendingRestore 跨重試存活）。
+  it("keeps pending focus restore across auth retry during custom load", async () => {
+    const user = userEvent.setup();
+    let resolveCustom: ((detail: unknown) => void) | null = null;
+    mockGetChannelDetailAll.mockImplementation(
+      (_id: string, _days: number, customRange?: { startDate: Date; endDate: Date } | null) =>
+        customRange
+          ? new Promise((resolve) => {
+              resolveCustom = resolve;
+            })
+          : Promise.resolve(makeDetail(12))
+    );
+    const { container, rerender, queryClient } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_B));
+    const trigger = screen.getByRole("button", { name: "selected" });
+    expect(trigger).toBeDisabled(); // 載入中
+
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: true,
+      authUnknown: true,
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ViewerChannelStatsPage />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button", { name: "selected" })).toBe(trigger);
+
+    await act(async () => {
+      resolveCustom?.(makeDetail(12));
+    });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(trigger).toHaveTextContent(`${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`);
   });
 
   // 第 6 輪審查 KB（JU regression）：背景重抓失敗保留畫面
@@ -511,7 +629,8 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     await user.click(await screen.findByRole("button", { name: "trend-single" }));
     expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
 
-    // auth 背景重抓閃 spinner（早退卸載子樹）後對話框仍開著：狀態須住頁面層
+    // ACI：auth 背景重抓不再早退卸載子樹，對話框同一節點全程掛載且開著
+    const dialogNode = screen.getByTestId("stream-hourly-dialog");
     (useAuthSession as jest.Mock).mockReturnValue({
       user: { viewerId: "v1", role: "viewer" },
       loading: true,
@@ -521,7 +640,8 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
         <ViewerChannelStatsPage />
       </QueryClientProvider>
     );
-    expect(screen.queryByTestId("stream-hourly-dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("stream-hourly-dialog")).toBe(dialogNode);
+    expect(dialogNode).toHaveAttribute("data-open", "true");
     (useAuthSession as jest.Mock).mockReturnValue({
       user: { viewerId: "v1", role: "viewer" },
       loading: false,

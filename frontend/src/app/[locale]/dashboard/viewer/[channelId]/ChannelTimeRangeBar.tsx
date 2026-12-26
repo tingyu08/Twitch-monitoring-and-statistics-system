@@ -32,6 +32,7 @@ export function ChannelTimeRangeBar({
       <TimeRangeSelector
         resetKey={selectorResetKey}
         currentRange={timeRange}
+        customRange={customRange}
         onRangeChange={onRangeChange}
         onCustomRangeChange={onCustomRangeChange}
         disabled={loading}

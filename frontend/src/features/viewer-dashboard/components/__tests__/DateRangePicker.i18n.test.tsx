@@ -405,4 +405,93 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(document.activeElement).toBe(pickStart);
   });
+
+  // ACI：appliedRange（父層生效範圍）顯示於 trigger 標籤與 aria-label；
+  // 失敗退回清內部選取後不再只顯示「自訂日期」。
+  it("shows appliedRange on the trigger when there is no internal selection", () => {
+    render(
+      <DateRangePicker
+        onRangeSelect={jest.fn()}
+        active
+        appliedRange={{ startDate: new Date(2025, 1, 3), endDate: new Date(2025, 1, 5) }}
+      />
+    );
+    const trigger = screen.getByRole("button", {
+      name: "已選擇範圍：02/03 至 02/05，點擊更改",
+    });
+    expect(trigger).toHaveTextContent("02/03 - 02/05");
+  });
+
+  it("does not show appliedRange when not active (preset range)", () => {
+    render(
+      <DateRangePicker
+        onRangeSelect={jest.fn()}
+        active={false}
+        appliedRange={{ startDate: new Date(2025, 1, 3), endDate: new Date(2025, 1, 5) }}
+      />
+    );
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+    expect(trigger).toHaveTextContent("自訂日期");
+  });
+
+  // ACI：半選（只點起點）後 Esc 關閉，內部 range={from,to:undefined}
+  // 非 nullish，標籤仍須顯示生效範圍而非「自訂日期」。
+  it("keeps showing appliedRange after a half selection closed with Escape", async () => {
+    const user = userEvent.setup();
+    render(
+      <DateRangePicker
+        onRangeSelect={jest.fn()}
+        active
+        appliedRange={{ startDate: new Date(2025, 1, 3), endDate: new Date(2025, 1, 5) }}
+      />
+    );
+    const trigger = screen.getByRole("button", {
+      name: "已選擇範圍：02/03 至 02/05，點擊更改",
+    });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveTextContent("02/03 - 02/05");
+  });
+
+  // ACI：清除只清內部選取、生效範圍不變，標籤顯示 appliedRange
+  it("keeps showing appliedRange after clear", async () => {
+    const user = userEvent.setup();
+    render(
+      <DateRangePicker
+        onRangeSelect={jest.fn()}
+        active
+        appliedRange={{ startDate: new Date(2025, 1, 3), endDate: new Date(2025, 1, 5) }}
+      />
+    );
+    const trigger = screen.getByRole("button", {
+      name: "已選擇範圍：02/03 至 02/05，點擊更改",
+    });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "清除" }));
+    expect(trigger).toHaveTextContent("02/03 - 02/05");
+  });
+
+  // ACI：內部完整選取優先於 appliedRange（兩段日期不同才驗得出）
+  it("prefers a complete internal selection over appliedRange", async () => {
+    const user = userEvent.setup();
+    const onRangeSelect = jest.fn();
+    render(
+      <DateRangePicker
+        onRangeSelect={onRangeSelect}
+        active
+        appliedRange={{ startDate: new Date(2025, 1, 3), endDate: new Date(2025, 1, 5) }}
+      />
+    );
+    const trigger = screen.getByRole("button", {
+      name: "已選擇範圍：02/03 至 02/05，點擊更改",
+    });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "pick-start" })); // 2025-01-01
+    await user.click(screen.getByRole("button", { name: "pick-end" })); // 2025-01-10
+    expect(onRangeSelect).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveTextContent("01/01 - 01/10");
+    expect(trigger).toHaveAccessibleName("已選擇範圍：01/01 至 01/10，點擊更改");
+  });
 });

@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   TimeRangeSelector,
   getRangeDays,
@@ -15,16 +16,20 @@ jest.mock("../DateRangePicker", () => ({
     disabled,
     active,
     resetKey,
+    appliedRange,
   }: {
     onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
     disabled?: boolean;
     active?: boolean;
     resetKey?: number;
+    appliedRange?: { startDate: Date; endDate: Date } | null;
   }) => (
     <button
       data-testid="date-range-picker"
       data-active={String(active)}
       data-reset-key={String(resetKey)}
+      data-applied-start={appliedRange?.startDate.toISOString() ?? ""}
+      data-applied-end={appliedRange?.endDate.toISOString() ?? ""}
       disabled={disabled}
       onClick={() =>
         onRangeSelect({
@@ -228,6 +233,174 @@ describe("TimeRangeSelector", () => {
       />
     );
     expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-active", "false");
+  });
+
+  // ACI：customRange 須透傳 DateRangePicker appliedRange（標籤顯示生效範圍）
+  it("passes customRange through as appliedRange", () => {
+    const customRange = { startDate: new Date("2025-03-03"), endDate: new Date("2025-03-10") };
+    const { rerender } = render(
+      <TimeRangeSelector
+        currentRange="custom"
+        customRange={customRange}
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute(
+      "data-applied-start",
+      customRange.startDate.toISOString()
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute(
+      "data-applied-end",
+      customRange.endDate.toISOString()
+    );
+    rerender(
+      <TimeRangeSelector
+        currentRange="30"
+        customRange={null}
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-applied-start", "");
+  });
+
+  // ACI：roving tabindex——已選顆唯一 Tab 停點（已選非第一顆才分得出
+  // fallback）；custom 無已選時第一顆為停點。
+  it("uses roving tabindex with the checked radio (or first when custom) as tab stop", () => {
+    const { rerender } = render(
+      <TimeRangeSelector
+        currentRange="90"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, 0, -1]);
+
+    rerender(
+      <TimeRangeSelector
+        currentRange="custom"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1]);
+    radios.forEach((radio) => expect(radio).toHaveAttribute("aria-checked", "false"));
+  });
+
+  // ACI：方向鍵移動並選取（有 state 的 harness 才驗得到 aria-checked 同步），
+  // wrap/Home/End，每次按鍵 callback 只呼叫一次。
+  it("moves focus and selection with arrow keys, Home and End", async () => {
+    const user = userEvent.setup();
+    const onRangeChange = jest.fn();
+    function Harness() {
+      const [range, setRange] = React.useState<TimeRange>("30");
+      return (
+        <TimeRangeSelector
+          currentRange={range}
+          onRangeChange={(next) => {
+            onRangeChange(next);
+            setRange(next);
+          }}
+          onCustomRangeChange={jest.fn()}
+        />
+      );
+    }
+    render(<Harness />);
+    const days7 = screen.getByRole("radio", { name: /days7/ });
+    const days30 = screen.getByRole("radio", { name: /days30/ });
+    const days90 = screen.getByRole("radio", { name: /days90/ });
+    const all = screen.getByRole("radio", { name: /all/ });
+
+    days30.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(days90);
+    expect(days90).toHaveAttribute("aria-checked", "true");
+    expect(days30).toHaveAttribute("aria-checked", "false");
+    expect(onRangeChange).toHaveBeenCalledTimes(1);
+    expect(onRangeChange).toHaveBeenLastCalledWith("90");
+
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(all);
+    await user.keyboard("{ArrowRight}"); // wrap 回第一顆
+    expect(document.activeElement).toBe(days7);
+    expect(days7).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowLeft}"); // wrap 回最後一顆
+    expect(document.activeElement).toBe(all);
+    await user.keyboard("{Home}");
+    expect(document.activeElement).toBe(days7);
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(all);
+    expect(all).toHaveAttribute("aria-checked", "true");
+    expect(onRangeChange).toHaveBeenCalledTimes(6);
+  });
+
+  // ACI：起算點是有焦點那顆而非已選顆（失敗退回後焦點≠已選，從已選起算
+  // 再按右鍵永遠回到同一顆、到不了更右選項）。
+  it("starts arrow navigation from the focused radio, not the checked one", async () => {
+    const user = userEvent.setup();
+    render(
+      <TimeRangeSelector
+        currentRange="7"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    const days30 = screen.getByRole("radio", { name: /days30/ });
+    days30.focus(); // 焦點在 30、已選退回 7 的狀態
+    await user.keyboard("{ArrowRight}");
+    expect(mockOnRangeChange).toHaveBeenCalledTimes(1);
+    expect(mockOnRangeChange).toHaveBeenCalledWith("90");
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /days90/ }));
+  });
+
+  // ACI：修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定時 preventDefault
+  // 防捲頁但不移焦不選。
+  it("ignores modified arrow keys and locks navigation while disabled", () => {
+    const { rerender } = render(
+      <TimeRangeSelector
+        currentRange="30"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    const days30 = screen.getByRole("radio", { name: /days30/ });
+    days30.focus();
+    // fireEvent 回傳 false 表示 defaultPrevented
+    expect(fireEvent.keyDown(days30, { key: "ArrowLeft", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(days30, { key: "ArrowRight", ctrlKey: true })).toBe(true);
+    expect(mockOnRangeChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(days30);
+
+    rerender(
+      <TimeRangeSelector
+        currentRange="30"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+        disabled={true}
+      />
+    );
+    expect(fireEvent.keyDown(days30, { key: "ArrowDown" })).toBe(false);
+    expect(fireEvent.keyDown(days30, { key: "End" })).toBe(false);
+    expect(mockOnRangeChange).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(days30);
+  });
+
+  // ACI：Tab 只停已選 radio 一顆，下一停是日期選擇器
+  it("tabs from the checked radio straight to the date picker", async () => {
+    const user = userEvent.setup();
+    render(
+      <TimeRangeSelector
+        currentRange="90"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+      />
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /days90/ }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByTestId("date-range-picker"));
   });
 });
 

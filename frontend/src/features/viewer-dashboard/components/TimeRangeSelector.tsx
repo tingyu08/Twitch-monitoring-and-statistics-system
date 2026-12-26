@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef, type KeyboardEvent } from "react";
+
 import { useTranslations } from "next-intl";
 import { differenceInCalendarDays } from "date-fns";
 import { DateRangePicker } from "./DateRangePicker";
@@ -13,6 +15,9 @@ export interface CustomDateRange {
 
 export interface TimeRangeSelectorProps {
   currentRange: TimeRange;
+  // ACI：目前生效的自訂範圍，透傳 DateRangePicker appliedRange 顯示標籤
+  // （失敗退回清內部選取後標籤仍顯示生效日期，非「自訂日期」）。
+  customRange?: CustomDateRange | null;
   onRangeChange: (range: TimeRange) => void;
   onCustomRangeChange: (range: CustomDateRange) => void;
   disabled?: boolean;
@@ -31,12 +36,14 @@ export const RANGE_OPTIONS = [
 
 export function TimeRangeSelector({
   currentRange,
+  customRange = null,
   onRangeChange,
   onCustomRangeChange,
   disabled = false,
   resetKey = 0,
 }: TimeRangeSelectorProps) {
   const t = useTranslations("timeRange");
+  const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // Dynamic options with translations
   const displayOptions = [
@@ -45,6 +52,41 @@ export function TimeRangeSelector({
     { value: "90", label: t("days90") },
     { value: "all", label: t("all") },
   ];
+
+  // ACI：WAI-ARIA radio pattern——roving tabindex（已選顆為唯一 Tab 停點，
+  // custom 無已選時第一顆）＋方向鍵移動並選取（selection follows focus）。
+  // 起算點是有焦點那顆而非已選顆：失敗退回後焦點≠已選，從已選起算會卡死
+  // 到不了更右的選項。修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定
+  // 時先 preventDefault 防捲頁、但不移焦不選（ACA 焦點保留語意）。
+  const checkedIndex = displayOptions.findIndex((option) => option.value === currentRange);
+  const tabStopIndex = checkedIndex >= 0 ? checkedIndex : 0;
+  const handleRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const last = displayOptions.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        next = index === last ? 0 : index + 1;
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = index === 0 ? last : index - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (disabled) return;
+    radioRefs.current[next]?.focus();
+    onRangeChange(displayOptions[next].value as TimeRange);
+  };
 
   return (
     <div
@@ -62,12 +104,17 @@ export function TimeRangeSelector({
           role="radiogroup"
           aria-labelledby="time-range-label"
         >
-          {displayOptions.map((option) => (
+          {displayOptions.map((option, index) => (
             <button
               key={option.value}
+              ref={(el) => {
+                radioRefs.current[index] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={currentRange === option.value}
+              tabIndex={index === tabStopIndex ? 0 : -1}
+              onKeyDown={(event) => handleRadioKeyDown(event, index)}
               // ACA：loading 用 aria-disabled 而非原生 disabled——被聚焦的鈕
               // 變原生 disabled 會掉焦點到 body 且無還原；aria-disabled 保留
               // 焦點與 tab 位置，onClick guard 擋觸發（鍵盤 Enter/Space 同走 click）。
@@ -97,6 +144,7 @@ export function TimeRangeSelector({
             disabled={disabled}
             active={currentRange === "custom"}
             resetKey={resetKey}
+            appliedRange={customRange}
           />
         </div>
       </div>

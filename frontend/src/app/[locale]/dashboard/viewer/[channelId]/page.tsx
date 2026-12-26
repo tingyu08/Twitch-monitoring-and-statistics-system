@@ -68,7 +68,13 @@ export default function ViewerChannelStatsPage() {
     }
   }, [authLoading, user, authUnknown, router]);
 
-  if (authLoading || showSpinner) {
+  // ACI：authLoading 不再早退卸載選擇器。真實路徑是 getMe 暫時失敗進
+  // authUnknown 後的背景重試（user 仍 null、loading 翻 true），舊早退整頁
+  // spinner 卸載子樹、焦點與 DateRangePicker 狀態遺失。改以身分封鎖判斷：
+  // 未登入且非 authUnknown（初載/登出/401）才 spinner 擋內容（登出導頁前
+  // 也不再閃舊資料）；authUnknown 重試中續顯內容（比照 ACA reverting 續顯）。
+  const authBlocked = !user && !authUnknown;
+  if (authBlocked || showSpinner) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
