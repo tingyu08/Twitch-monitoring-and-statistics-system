@@ -49,7 +49,19 @@ describe("TwitchOAuthClient", () => {
 
       const res = await client.getAccessToken("code123");
       expect(res.access_token).toBe("at");
-      expect(mockedAxios.post).toHaveBeenCalled();
+      // AEL #34：secret/code 走 form body，不進 URL query
+      const [url, body, config] = mockedAxios.post.mock.calls[0] as unknown as [
+        string,
+        URLSearchParams,
+        { params?: unknown; headers?: Record<string, string> },
+      ];
+      expect(url).toBe("https://id.twitch.tv/oauth2/token");
+      expect(body).toBeInstanceOf(URLSearchParams);
+      expect(body.get("code")).toBe("code123");
+      expect(body.get("grant_type")).toBe("authorization_code");
+      expect(body.has("client_secret")).toBe(true);
+      expect(config.params).toBeUndefined();
+      expect(config.headers?.["Content-Type"]).toBe("application/x-www-form-urlencoded");
     });
 
     it("should throw error on failure", async () => {
@@ -251,6 +263,17 @@ describe("TwitchOAuthClient", () => {
 
       const res = await client.refreshAccessToken("refresh-token");
       expect(res.access_token).toBe("new-at");
+      // AEL #34：secret/refresh_token 走 form body，不進 URL query
+      const [url, body, config] = mockedAxios.post.mock.calls[0] as unknown as [
+        string,
+        URLSearchParams,
+        { params?: unknown },
+      ];
+      expect(url).not.toContain("?");
+      expect(body.get("refresh_token")).toBe("refresh-token");
+      expect(body.get("grant_type")).toBe("refresh_token");
+      expect(body.has("client_secret")).toBe(true);
+      expect(config.params).toBeUndefined();
     });
 
     it("maps 400/401 errors to re-authenticate message", async () => {

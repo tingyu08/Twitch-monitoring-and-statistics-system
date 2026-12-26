@@ -34,7 +34,8 @@
 // ^8.23.0，非突破不可），tilde 只是不再往 minor 擴大突破。日後真有
 // engine.io-client advisory 需要地板時，比照此原則用 ~6.6.x、不要 caret。
 // prod 相依若出現 high 以上 advisory，CI audit 本來就會擋；
-// moderate 以下不擋，是既有門檻。
+// moderate 不擋（既有門檻），但第 6 輪 AEL 起逐筆列為 warning 輸出，
+// 不再完全無聲——只擋不報會讓 moderate 長期累積沒人知道。
 //
 // 例外機制（有期限 allowlist）：.github/audit-allowlist.json，格式為陣列，
 // 每筆必須有 expires（YYYY-MM-DD）與 reason，且至少指定 package 或 advisory
@@ -87,8 +88,10 @@ export function evaluateAudit(report, allowlist, today) {
 
   const blocking = [];
   const allowed = [];
+  const warnings = [];
   for (const [name, vuln] of Object.entries(report.vulnerabilities)) {
-    if (!BLOCKING_SEVERITIES.has(vuln?.severity)) continue;
+    // AEL #38：moderate 不擋部署，但要收集輸出；low/info 維持不報。
+    if (!BLOCKING_SEVERITIES.has(vuln?.severity) && vuln?.severity !== "moderate") continue;
     const advisories = (vuln.via ?? []).filter((via) => via && typeof via === "object");
     const isAllowed =
       allowedPackages.has(name) ||
@@ -102,9 +105,11 @@ export function evaluateAudit(report, allowlist, today) {
         url: via.url,
       })),
     };
-    (isAllowed ? allowed : blocking).push(item);
+    if (isAllowed) allowed.push(item);
+    else if (vuln.severity === "moderate") warnings.push(item);
+    else blocking.push(item);
   }
-  return { blocking, allowed, expired };
+  return { blocking, allowed, warnings, expired };
 }
 
 // overrides 檢查刻意只支援目前實際用到的三種寫法：精確版（"4.7.9"）、
@@ -355,11 +360,13 @@ function parseArgs(argv) {
 // 設定（.npmrc 或 npm_config_offline）下不連 registry、直接回一份
 // auditReportVersion 2 的零漏洞合法報告（2026-12-26 本機實測），格式
 // 斷言全過、等於假綠；明寫 false 讓參數壓過環境設定、強制真的掃。
+// AEL #38：不帶 --audit-level。exit code 本就由本腳本依 evaluateAudit
+// 自決（npm 非零被忽略、JSON 有效才算掃描成功），audit-level 只會讓
+// npm 端的門檻與腳本分級重複且可能不一致；moderate 要能進報告輸出。
 export const NPM_AUDIT_ARGS = [
   "audit",
   "--package-lock-only",
   "--omit=dev",
-  "--audit-level=high",
   "--offline=false",
   "--json",
 ];
@@ -397,7 +404,8 @@ export function validateAuditReport(report) {
   if (!counts || typeof counts !== "object") {
     throw new Error("npm audit 報告缺 metadata.vulnerabilities，格式不符 auditReportVersion 2");
   }
-  for (const level of BLOCKING_SEVERITIES) {
+  // AEL #38：moderate 也進輸出，計數一併比對，漏算一樣不可信。
+  for (const level of [...BLOCKING_SEVERITIES, "moderate"]) {
     const parsed = Object.values(report.vulnerabilities).filter(
       (vuln) => vuln?.severity === level
     ).length;
@@ -501,7 +509,7 @@ function main() {
     console.error(`::error title=npm audit::${error.message}`);
     process.exit(1);
   }
-  const { blocking, allowed, expired } = evaluateAudit(report, allowlist, today);
+  const { blocking, allowed, warnings, expired } = evaluateAudit(report, allowlist, today);
 
   for (const entry of expired) {
     console.log(
@@ -510,6 +518,21 @@ function main() {
   }
   for (const item of allowed) {
     console.log(`allowlist 豁免中：${item.name}（${item.severity}）`);
+  }
+  // AEL #38：moderate 彙總成一則 ::warning::（逐筆會擠掉其他警告的
+  // 顯示額度），明細走一般 log；不擋部署，blocking 存在時也要先印
+  // 再 exit。套件名跳脫 %/CR/LF 防 workflow command 注入。
+  if (warnings.length > 0) {
+    const names = warnings.map((item) => item.name.replace(/[%\r\n]/g, " ")).join(", ");
+    console.log(
+      `::warning title=production 相依 moderate 漏洞::${warnings.length} 筆 moderate（不擋部署）：${names}`
+    );
+    for (const item of warnings) {
+      const detail = item.advisories
+        .map((a) => `advisory ${a.source} ${a.title ?? ""} ${a.url ?? ""}`.trim())
+        .join("; ");
+      console.log(`- moderate：${item.name}${detail ? `（${detail}）` : ""}`);
+    }
   }
   if (blocking.length > 0) {
     console.error("production 相依有未豁免的 high 以上漏洞：");

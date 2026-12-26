@@ -158,6 +158,23 @@ function isDashboardSender(sender: chrome.runtime.MessageSender): boolean {
   }
 }
 
+// AEL #34：storage.local 預設 access level 是
+// TRUSTED_AND_UNTRUSTED_CONTEXTS，注入 twitch.tv / dashboard 的 content
+// script 也能讀 bmadToken。content script 與 popup 都不直接讀 storage
+// （只經 sendMessage），收緊為 TRUSTED_CONTEXTS 只剩 SW 與 popup 能讀，
+// 行為不變。SW 每次啟動都評估模組，top-level 呼叫即可覆蓋冷啟動；
+// 不放進 ready 鏈，失敗也不擋狀態載入。舊版 Chrome 無此 API 時 warn
+// 留痕（此時 token 仍是預設存取層級，不假裝受保護）。
+if (typeof chrome.storage.local.setAccessLevel === "function") {
+  chrome.storage.local
+    .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+    .catch((error) => console.warn("[Bmad BG] Failed to restrict storage access level", error));
+} else {
+  console.warn(
+    "[Bmad BG] chrome.storage.local.setAccessLevel unavailable; token storage not restricted"
+  );
+}
+
 // ============ 初始化 ============
 // loadState 只做 storage 讀取 + 寫回；重試 pending 與設定 alarm
 // 不在裡面——retryPendingSessions 在後端掛掉時可能跑好幾分鐘，冷啟動的

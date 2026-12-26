@@ -18,7 +18,7 @@ const TODAY = "2026-12-25";
 const reportWith = (vulnerabilities) => ({
   auditReportVersion: 2,
   vulnerabilities,
-  metadata: { vulnerabilities: { high: 1, critical: 0, total: 1 } },
+  metadata: { vulnerabilities: { moderate: 0, high: 1, critical: 0, total: 1 } },
 });
 const highVuln = {
   severity: "high",
@@ -49,9 +49,27 @@ test("package 豁免涵蓋傳遞相依（via 為字串）", () => {
   assert.equal(evaluateAudit(report, [entry], TODAY).blocking.length, 0);
 });
 
-test("moderate 以下不擋", () => {
+test("moderate 不擋但進 warnings 輸出（AEL #38，不再無聲）", () => {
+  const report = reportWith({
+    foo: {
+      severity: "moderate",
+      via: [{ source: 7654321, title: "範例 moderate", url: "https://example.invalid/2" }],
+    },
+    bar: { severity: "low", via: [] },
+  });
+  const { blocking, warnings } = evaluateAudit(report, [], TODAY);
+  assert.equal(blocking.length, 0);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].name, "foo");
+  assert.equal(warnings[0].advisories[0].source, 7654321);
+});
+
+test("moderate 被 allowlist 豁免時進 allowed、不重複警告", () => {
   const report = reportWith({ foo: { severity: "moderate", via: [] } });
-  assert.equal(evaluateAudit(report, [], TODAY).blocking.length, 0);
+  const entry = { package: "foo", expires: "2027-01-31", reason: "評估不可利用" };
+  const { allowed, warnings } = evaluateAudit(report, [entry], TODAY);
+  assert.equal(allowed.length, 1);
+  assert.equal(warnings.length, 0);
 });
 
 test("allowlist 缺 expires 或 reason 直接失敗，不接受無期限豁免", () => {
@@ -337,7 +355,7 @@ test("validateAuditReport：版號 2 且計數相符時通過", () => {
   const empty = {
     auditReportVersion: 2,
     vulnerabilities: {},
-    metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+    metadata: { vulnerabilities: { moderate: 0, high: 0, critical: 0, total: 0 } },
   };
   assert.equal(validateAuditReport(empty), empty);
 });
@@ -362,7 +380,7 @@ test("validateAuditReport：metadata 筆數與實際 high/critical 不符 throw"
   const unknownSeverity = {
     auditReportVersion: 2,
     vulnerabilities: { foo: { severity: "severe", via: [] } },
-    metadata: { vulnerabilities: { high: 1, critical: 0, total: 1 } },
+    metadata: { vulnerabilities: { moderate: 0, high: 1, critical: 0, total: 1 } },
   };
   assert.throws(() => validateAuditReport(unknownSeverity), /筆數/);
   const undercounted = reportWith({ foo: highVuln, bar: { severity: "critical", via: [] } });
@@ -371,6 +389,8 @@ test("validateAuditReport：metadata 筆數與實際 high/critical 不符 throw"
 
 test("npm audit 參數明寫 --offline=false，防 offline 零漏洞假綠", () => {
   assert.ok(NPM_AUDIT_ARGS.includes("--offline=false"));
+  // AEL #38：不帶 --audit-level，門檻由腳本分級自決，moderate 要進報告
+  assert.ok(!NPM_AUDIT_ARGS.some((arg) => arg.startsWith("--audit-level")));
 });
 
 // 接線測試：函式測試抓不到 loadReport 漏呼叫 validateAuditReport，
@@ -384,7 +404,7 @@ test("CLI：--audit-json 版號 3 時 exit 1 且 stderr 指名 auditReportVersio
     JSON.stringify({
       auditReportVersion: 3,
       vulnerabilities: {},
-      metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+      metadata: { vulnerabilities: { moderate: 0, high: 0, critical: 0, total: 0 } },
     })
   );
   const bad = spawnSync(
@@ -404,7 +424,7 @@ test("CLI：--audit-json 版號 3 時 exit 1 且 stderr 指名 auditReportVersio
     JSON.stringify({
       auditReportVersion: 2,
       vulnerabilities: {},
-      metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+      metadata: { vulnerabilities: { moderate: 0, high: 0, critical: 0, total: 0 } },
     })
   );
   const good = spawnSync(
@@ -413,4 +433,32 @@ test("CLI：--audit-json 版號 3 時 exit 1 且 stderr 指名 auditReportVersio
     { cwd: new URL("..", import.meta.url), encoding: "utf8" }
   );
   assert.equal(good.status, 0, good.stderr);
+});
+
+// AEL #38 接線：moderate 報告跑 CLI 要 exit 0 且 stdout 有 warning 輸出，
+// 不能只在 evaluateAudit 收集、main() 漏印。
+test("CLI：moderate 漏洞 exit 0 且輸出 ::warning::", () => {
+  const dir = mkdtempSync(join(tmpdir(), "audit-moderate-test-"));
+  const reportPath = join(dir, "moderate.json");
+  writeFileSync(
+    reportPath,
+    JSON.stringify({
+      auditReportVersion: 2,
+      vulnerabilities: {
+        foo: {
+          severity: "moderate",
+          via: [{ source: 7654321, title: "範例 moderate", url: "https://example.invalid/2" }],
+        },
+      },
+      metadata: { vulnerabilities: { moderate: 1, high: 0, critical: 0, total: 1 } },
+    })
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["scripts/audit-production-deps.mjs", "--audit-json", reportPath],
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" }
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /::warning title=production 相依 moderate 漏洞::1 筆 moderate/);
+  assert.match(result.stdout, /- moderate：foo/);
 });

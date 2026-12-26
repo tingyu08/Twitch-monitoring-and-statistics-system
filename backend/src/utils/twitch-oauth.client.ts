@@ -174,16 +174,23 @@ export class TwitchOAuthClient {
   }> {
     const response = await withOAuthRetry(
       () =>
-        axios.post(this.tokenUrl, null, {
-          params: {
+        // AEL #34：secret 改放 form body，不進 URL query（URL 會被
+        // proxy/access log 與錯誤物件的 config.url 記錄）。Twitch token
+        // 端點官方形狀即 application/x-www-form-urlencoded POST body。
+        axios.post(
+          this.tokenUrl,
+          new URLSearchParams({
             client_id: this.clientId,
             client_secret: this.clientSecret,
             code,
             grant_type: "authorization_code",
             redirect_uri: options?.redirectUri ?? this.redirectUri,
-          },
-          timeout: OAUTH_REQUEST_TIMEOUT_MS,
-        }),
+          }),
+          {
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            timeout: OAUTH_REQUEST_TIMEOUT_MS,
+          }
+        ),
       isPreSendOAuthError
     );
     return response.data;
@@ -221,15 +228,20 @@ export class TwitchOAuthClient {
     try {
       const response = await withOAuthRetry(async () => {
         try {
-          return await axios.post(this.tokenUrl, null, {
-            params: {
+          // AEL #34：同 getAccessToken，secret/refresh_token 走 form body。
+          return await axios.post(
+            this.tokenUrl,
+            new URLSearchParams({
               client_id: this.clientId,
               client_secret: this.clientSecret,
               grant_type: "refresh_token",
               refresh_token: refreshToken,
-            },
-            timeout: OAUTH_REQUEST_TIMEOUT_MS,
-          });
+            }),
+            {
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              timeout: OAUTH_REQUEST_TIMEOUT_MS,
+            }
+          );
         } catch (error: unknown) {
           if (state.ambiguous === null && isAmbiguousOAuthError(error)) {
             state.ambiguous = describeOAuthError(error);

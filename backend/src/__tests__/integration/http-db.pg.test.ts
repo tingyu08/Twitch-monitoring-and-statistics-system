@@ -79,11 +79,12 @@ let originalFetch: typeof fetch;
 function installTwitchNetworkMocks(): void {
   jest
     .spyOn(axios, "post")
-    .mockImplementation(async (url: string, _data?: unknown, config?: unknown) => {
+    .mockImplementation(async (url: string, data?: unknown, _config?: unknown) => {
       if (!String(url).includes("/oauth2/token")) {
         throw new Error(`未預期的 axios.post：${String(url)}`);
       }
-      const params = (config as { params?: Record<string, string> } | undefined)?.params ?? {};
+      // AEL #34：token 參數改走 form body，不再是 query params。
+      const params = Object.fromEntries(new URLSearchParams(String(data ?? "")));
       const user = usersByCode.get(params.code ?? "");
       if (!user) {
         throw new Error(`未登記的 authorization code：${params.code ?? ""}`);

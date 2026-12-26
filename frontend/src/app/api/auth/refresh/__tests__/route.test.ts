@@ -44,8 +44,10 @@ import { resolveBackendOrigin } from "@/lib/server/backend-url";
 
 const SECRET_REFRESH = "secret-refresh-token";
 
-function makeRequest() {
+function makeRequest(headers: Record<string, string> = {}) {
   return {
+    nextUrl: new URL("https://app.example/api/auth/refresh"),
+    headers: new Headers(headers),
     cookies: {
       get: (name: string) => (name === "refresh_token" ? { value: SECRET_REFRESH } : undefined),
     },
@@ -81,7 +83,11 @@ describe("POST /api/auth/refresh proxy logging", () => {
   });
 
   it("does not log when the refresh token cookie is missing", async () => {
-    const request = { cookies: { get: () => undefined } } as never;
+    const request = {
+      nextUrl: new URL("https://app.example/api/auth/refresh"),
+      headers: new Headers(),
+      cookies: { get: () => undefined },
+    } as never;
 
     const response = (await POST(request)) as unknown as { status: number; body: unknown };
 

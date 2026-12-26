@@ -11,9 +11,9 @@ jest.mock("next/server", () => ({
 
 import { GET } from "../route";
 
-function makeRequest() {
+function makeRequest(headers: Record<string, string> = {}) {
   const url = new URL("https://app.example/api/auth/login");
-  return { url: url.toString(), nextUrl: url } as never;
+  return { url: url.toString(), nextUrl: url, headers: new Headers(headers) } as never;
 }
 
 describe("GET /api/auth/login", () => {
@@ -57,5 +57,28 @@ describe("GET /api/auth/login", () => {
     // YC：成功導向也須帶 no-store（字面量鎖 wire 值）
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(console.error).not.toHaveBeenCalled();
+  });
+
+  // AEL #36：跨站頂層導航觸發的 GET 不可清 auth cookie（登出 CSRF）；
+  // 自本站點擊登入才清（RU）。
+  it("does not clear auth cookies on cross-site navigation", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    const response = (await GET(makeRequest({ "sec-fetch-site": "cross-site" }))) as unknown as {
+      cookies: { set: jest.Mock };
+    };
+    const cleared = response.cookies.set.mock.calls.map(([name]) => name);
+    expect(cleared).toContain("twitch_auth_state");
+    expect(cleared).not.toContain("auth_token");
+    expect(cleared).not.toContain("refresh_token");
+  });
+
+  it("clears auth cookies on same-origin navigation", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    const response = (await GET(makeRequest({ "sec-fetch-site": "same-origin" }))) as unknown as {
+      cookies: { set: jest.Mock };
+    };
+    const cleared = response.cookies.set.mock.calls.map(([name]) => name);
+    expect(cleared).toContain("auth_token");
+    expect(cleared).toContain("refresh_token");
   });
 });

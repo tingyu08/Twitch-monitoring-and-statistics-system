@@ -20,6 +20,7 @@ import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
 import { noCache } from "./middlewares/cache-control.middleware";
+import { createCsrfOriginGuard } from "./middlewares/csrf.middleware";
 import {
   createRateLimitStore,
   shouldSkipApiRateLimit,
@@ -129,6 +130,11 @@ class App {
     // 2. 先解析 Cookies，讓 rate limiter keyGenerator 與 requireAuth
     // 讀同一份 req.cookies（同名 cookie 重複時取捨一致）。
     this.express.use(cookieParser());
+
+    // 2.1 CSRF Origin 檢查（AEL #36）：SameSite=Lax 之外再擋跨 origin
+    // 帶登入 cookie 的狀態改變請求；allowlist 與 CORS 同一份。掛在
+    // rate limiter 之前，攻擊請求不消耗受害者的限流額度。
+    this.express.use(createCsrfOriginGuard(corsOrigins));
 
     // 2.5 前端 render 錯誤回報（VV ERR-1）：自帶專屬 limiter 與 16kb
     // JSON parser，須掛在全域 apiLimiter 與全域 parser 之前，才不吃

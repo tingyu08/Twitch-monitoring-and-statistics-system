@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 import { errorResponse } from "@/lib/server/error-response";
+import { isCrossSiteRequest } from "@/lib/server/csrf";
 
 // 強制動態渲染
 export const dynamic = "force-dynamic";
@@ -13,6 +14,10 @@ export const dynamic = "force-dynamic";
  * cookie 原樣寫回。後端 cookie 沒有 Domain 屬性，寫回時 host 就是前端網域。
  */
 export async function POST(request: NextRequest) {
+  // AEL #36：同 logout，跨站請求先擋（refresh 會輪換並重設 cookie）。
+  if (isCrossSiteRequest(request)) {
+    return errorResponse(403, "CSRF_ORIGIN_REJECTED", "Cross-origin request rejected");
+  }
   const refreshToken = request.cookies.get("refresh_token")?.value;
   if (!refreshToken) {
     return errorResponse(401, "AUTH_REFRESH_TOKEN_MISSING", "Missing refresh token");

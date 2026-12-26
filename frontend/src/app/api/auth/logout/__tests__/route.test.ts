@@ -17,10 +17,13 @@ jest.mock("@/lib/server/backend-url", () => ({
 
 import { POST } from "../route";
 
-function makeRequest() {
+function makeRequest(headers: Record<string, string> = {}, withCookies = true) {
   return {
+    nextUrl: new URL("https://app.example/api/auth/logout"),
+    headers: new Headers(headers),
     cookies: {
-      get: (name: string) => ({ value: name === "auth_token" ? "access" : "refresh" }),
+      get: (name: string) =>
+        withCookies ? { value: name === "auth_token" ? "access" : "refresh" } : undefined,
     },
   } as never;
 }
@@ -142,5 +145,35 @@ describe("POST /api/auth/logout proxy", () => {
     expect(response.status).toBe(502);
     expect(response.headers["Clear-Site-Data"]).toBeUndefined();
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+  });
+});
+
+describe("POST /api/auth/logout CSRF (AEL #36)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("rejects cross-site POST without cookies and sets no cookie", async () => {
+    global.fetch = jest.fn() as never;
+    const response = (await POST(
+      makeRequest({ origin: "https://evil.example" }, false)
+    )) as unknown as { status: number; body: unknown; cookies: { set: jest.Mock } };
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({
+      error: "Cross-origin request rejected",
+      code: "CSRF_ORIGIN_REJECTED",
+    });
+    expect(response.cookies.set).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("allows same-origin POST", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200 }) as never;
+    const response = (await POST(makeRequest({ origin: "https://app.example" }))) as unknown as {
+      status: number;
+    };
+    expect(response.status).toBe(200);
   });
 });

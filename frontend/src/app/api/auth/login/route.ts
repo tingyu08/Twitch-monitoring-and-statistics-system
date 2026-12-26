@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { TWITCH_LOGIN_SCOPES } from "@/lib/auth/twitch-scopes";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
+import { shouldClearAuthCookiesOnLogin } from "@/lib/server/csrf";
 
 const OAUTH_SCOPES = TWITCH_LOGIN_SCOPES;
 
@@ -45,9 +46,13 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(authUrl.toString());
   response.cookies.set("twitch_auth_state", state, getCookieOptions());
-  // RU：登入導向時清舊 auth/refresh cookie，取消登入維持登出
-  for (const name of ["auth_token", "refresh_token"]) {
-    response.cookies.set(name, "", { ...getCookieOptions(), maxAge: 0 });
+  // RU：登入導向時清舊 auth/refresh cookie，取消登入維持登出。
+  // AEL #36：跨站頂層導航也能觸發此 GET，無條件清等於登出 CSRF；
+  // 只在自本站/手動輸入（Sec-Fetch-Site same-origin/none）時清。
+  if (shouldClearAuthCookiesOnLogin(request)) {
+    for (const name of ["auth_token", "refresh_token"]) {
+      response.cookies.set(name, "", { ...getCookieOptions(), maxAge: 0 });
+    }
   }
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
   return response;

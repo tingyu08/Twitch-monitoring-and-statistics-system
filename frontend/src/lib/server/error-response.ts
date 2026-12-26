@@ -33,7 +33,8 @@ export type KnownErrorCode =
   | "INTERNAL_ERROR"
   | "BAD_GATEWAY"
   | "GATEWAY_TIMEOUT"
-  | "AUTH_REFRESH_TOKEN_MISSING";
+  | "AUTH_REFRESH_TOKEN_MISSING"
+  | "CSRF_ORIGIN_REJECTED";
 
 declare const upstreamErrorCodeBrand: unique symbol;
 

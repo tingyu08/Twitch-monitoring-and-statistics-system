@@ -24,6 +24,8 @@ info:
     }
     ```
     共通規則（不逐操作重複文件化）：限流回 429（code `RATE_LIMITED`）；
+    帶登入 cookie 的狀態改變請求 Origin 非前端 allowlist 時回 403
+    （`CSRF_ORIGIN_REJECTED`，AEL #36，SameSite=Lax 之外的第二層）；
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
     與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）；
     共用解析層：JSON 損壞回 400（`INVALID_JSON`）、body 過大回 413

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 import { errorResponse } from "@/lib/server/error-response";
+import { isCrossSiteRequest } from "@/lib/server/csrf";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,12 @@ export const dynamic = "force-dynamic";
 const CLEAR_SITE_DATA = '"cache"';
 
 export async function POST(request: NextRequest) {
+  // AEL #36：跨站 POST 不帶 Lax cookie，但下方把後端 401 當已撤銷並
+  // 清 cookie，頂層導航回應的 Set-Cookie 會被接受——無 cookie 也要擋。
+  // 403 不設任何 cookie、不送 Clear-Site-Data。
+  if (isCrossSiteRequest(request)) {
+    return errorResponse(403, "CSRF_ORIGIN_REJECTED", "Cross-origin request rejected");
+  }
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);
   let backendRevoked = false;

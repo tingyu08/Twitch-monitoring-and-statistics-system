@@ -106,6 +106,8 @@ function installChromeMock(): void {
           for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key);
           return Promise.resolve();
         }),
+        // AEL #34：記錄 access level 收緊呼叫供斷言
+        setAccessLevel: vi.fn(() => Promise.resolve()),
       },
     },
     runtime: {
@@ -241,6 +243,15 @@ describe("background service worker (stage Q)", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.resetModules();
+  });
+
+  // AEL #34：token 所在 storage.local 須收緊為 trusted contexts，
+  // content script（untrusted）讀不到。
+  it("restricts storage.local access level to TRUSTED_CONTEXTS on startup", async () => {
+    await importBackground();
+    expect(chrome.storage.local.setAccessLevel).toHaveBeenCalledWith({
+      accessLevel: "TRUSTED_CONTEXTS",
+    });
   });
 
   describe("H3: cold start must not overwrite logout / account switch", () => {
