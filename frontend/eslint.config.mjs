@@ -267,7 +267,12 @@ const eslintConfig = [
     // XD：e2e 漏 await expect 會假綠，同樣 type-aware。e2e 不在主
     // tsconfig（WY 獨立 tsconfig.e2e.json），projectService 只認
     // tsconfig.json，這裡改指 project。
-    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    files: [
+      "e2e/**/*.ts",
+      "e2e-fullstack/**/*.ts",
+      "playwright.config.ts",
+      "playwright.fullstack.config.ts",
+    ],
     languageOptions: {
       parserOptions: {
         project: "./tsconfig.e2e.json",

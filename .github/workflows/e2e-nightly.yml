@@ -1,0 +1,84 @@
+# 第 6 輪審查 AEB（rescore-2 #47）：firefox/webkit 以前只在本機跑、
+# CI 從不驗，spec 與瀏覽器漂移無聲累積。本 workflow 每日以正式建置
+# （E2E_PROD=1，同 ci.yml e2e job）跑全部 mocked spec 的 firefox 與
+# webkit project；不放進 ci.yml 的 PR/push 全跑（加兩瀏覽器拖慢每個
+# PR，且 webkit 首跑穩定性未驗證、不該擋合併），改為每日排程一天內
+# 抓到漂移，e2e 相關路徑變更時 PR/push 也跑（改 spec 的當下就驗）。
+# 排程失敗 GitHub 預設通知最後改 cron 的人。
+# 釘版規則同 ci.yml 檔頭（uses 釘 SHA、image 釘 digest 且與
+# @playwright/test 同版、runs-on 釘 ubuntu-26.04），format job 守衛
+# 與 pin-check.yml 都掃全部 workflow，改版須與 ci.yml 同批。
+name: E2E Nightly (Firefox/WebKit)
+
+on:
+  schedule:
+    - cron: "17 19 * * *" # 每日 19:17 UTC（台北 03:17）
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/e2e/**"
+      - "frontend/playwright.config.ts"
+      - ".github/workflows/e2e-nightly.yml"
+  pull_request:
+    paths:
+      - "frontend/e2e/**"
+      - "frontend/playwright.config.ts"
+      - ".github/workflows/e2e-nightly.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-cross-browser:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      # 一個瀏覽器紅不要取消另一個，兩邊結果都要看到。
+      fail-fast: false
+      matrix:
+        project: [firefox, webkit]
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci --workspace frontend --include-workspace-root
+      # 正式建置獨立 step，env 與 E2E step 一致（同 ci.yml e2e job）。
+      - name: Build frontend (production)
+        working-directory: frontend
+        env:
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx next build || npx next build
+      - name: E2E (${{ matrix.project }})
+        working-directory: frontend
+        env:
+          E2E_PROD: "1"
+          # container job 的 HOME=/github/home 不屬於執行者，Firefox
+          # 會拒絕啟動；指回 /root（webkit 不受影響）。
+          HOME: /root
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx playwright test --project=${{ matrix.project }}
+      - name: Report flaky e2e
+        if: always()
+        run: node scripts/report-flaky-e2e.mjs frontend/test-results/results.json
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-e2e-${{ matrix.project }}
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -104,7 +104,7 @@ Testing Notes
 - Backend tests live under `src/**/__tests__` and `src/__tests__`.
 - Frontend unit tests live under `src/**/__tests__`.
 - E2E tests live under `frontend/e2e` and mock API calls via Playwright route interception.
-- Playwright auto-starts the dev server via `npm run dev:next` (see config).
+- Playwright auto-starts the dev server via `npm run dev:next` locally; CI sets `E2E_PROD=1` to run against a production build (see config). Full-stack specs live in `frontend/e2e-fullstack/` (`playwright.fullstack.config.ts`, real backend + DB, no mocks).
 - Prefer `getByRole` and accessible names in Playwright and Testing Library.
 - Frontend Jest config maps `@/` and uses `jest.setup.ts` for RTL matchers.
 - Backend Jest config uses `src/setupTests.ts` for test setup.

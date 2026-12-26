@@ -20,16 +20,19 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 Total: **10 spec files, 65 tests** (counts are `test(` occurrences; update
 this table when adding specs).
 
-CI split (`.github/workflows/ci.yml`):
+CI split:
 
-- Blocking `e2e` job: every spec in this directory, including
-  `cross-browser.spec.ts` (chromium only; specs wait with `expect`
-  auto-waiting, not `networkidle`).
+- Blocking `e2e` job (`.github/workflows/ci.yml`): every spec in this
+  directory, including `cross-browser.spec.ts`, on chromium against a
+  production build (`next build` + `E2E_PROD=1 next start`; specs wait
+  with `expect` auto-waiting, not `networkidle`).
   New specs are picked up automatically; do not list files in ci.yml.
-- `cross-browser` firefox/webkit projects are local-only and not verified
-  in CI; run `npx playwright install firefox webkit` first, then
-  `npm run test:e2e:cross-browser` (all three projects) or
-  `test:e2e:firefox` / `test:e2e:safari`.
+- `e2e-nightly.yml`: the same specs on firefox and webkit (production
+  build), daily on schedule plus on push/PR touching `frontend/e2e/**`
+  or `playwright.config.ts`.
+- `e2e-fullstack` job (`.github/workflows/ci.yml`): real backend +
+  PostgreSQL/Redis + seed data + production frontend, no mocks; see
+  "Full-stack E2E" below.
 
 ## Running Tests
 
@@ -104,14 +107,15 @@ interception:
 
 The `page.route()` calls in each spec are authoritative; update this list
 when adding mocks. Requests a spec does not mock go to the configured
-backend and may fail (CI points it at a fake host), so do not rely on
-them. `security-headers.spec.ts` mocks nothing and checks response
-headers directly.
+backend and may fail (CI points it at `localhost:4000` with nothing
+listening), so do not rely on them. `security-headers.spec.ts` mocks
+nothing and checks response headers directly.
 
 ### Test Coverage
 
-See the Test Files table above. No spec needs a real backend or Twitch
-OAuth.
+See the Test Files table above. No spec in this directory needs a real
+backend or Twitch OAuth; the full-stack suite in `../e2e-fullstack/`
+covers the real-backend path.
 
 ## Configuration
 
@@ -119,8 +123,10 @@ See `playwright.config.ts` in the `frontend/` directory for configuration
 details:
 
 - Base URL: `http://localhost:3000`
-- Projects: `chromium`, `firefox`, `webkit` (CI runs chromium; see CI split above)
-- Automatic dev server start
+- Projects: `chromium`, `firefox`, `webkit` (see CI split above)
+- Automatic dev server start locally; `E2E_PROD=1` runs `next start`
+  against an existing production build instead (run `npm run build`
+  first; CI does this as a separate step)
 - Screenshot on failure
 - Trace on first retry (local retries are 0, so pass `--trace on` locally)
 
@@ -160,9 +166,41 @@ npx playwright show-trace trace.zip
 
 The tests are configured to run in CI environments:
 
-- `retries: 2` - Retry failed tests twice in CI
+- `retries: 1` - Retry failed tests once in CI; flaky tests (pass on
+  retry) are reported as `::warning::` annotations and in the step
+  summary by `scripts/report-flaky-e2e.mjs`, not hidden by retries
 - `workers: 1` - Run tests serially in CI to avoid conflicts
 - Screenshots and traces are automatically captured on failure
+
+## Full-stack E2E
+
+`../e2e-fullstack/fullstack.spec.ts` runs against a real backend
+(production mode), real PostgreSQL/Redis, seed data, and a production
+frontend build, with no mocks: health check through the frontend
+origin, unauthenticated home with a real 401, public game-stats from
+seeded sessions, and a logged-in streamer dashboard showing real
+summary data (cookie self-signed with `APP_JWT_SECRET`).
+
+CI runs it in the `e2e-fullstack` job on every push/PR. To run locally
+you need a throwaway PostgreSQL database whose name contains `test`
+(the config refuses anything else, so it cannot point at a real DB):
+
+```bash
+# 1. Database: create e2e_test, then from backend/
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/e2e_test
+npx prisma generate
+npx prisma migrate deploy
+NODE_ENV=test npm run db:seed
+export E2E_STREAMER_ID=$(node scripts/e2e-streamer-id.mjs)
+export APP_JWT_SECRET=$(openssl rand -hex 32)
+npm run build            # backend dist/
+
+# 2. Frontend production build (from frontend/)
+BACKEND_URL=http://127.0.0.1:4000 NEXT_PUBLIC_BACKEND_URL=http://localhost:4000 npm run build
+
+# 3. Run (from frontend/; REDIS_URL optional, empty = in-memory)
+npx playwright test --config playwright.fullstack.config.ts
+```
 
 ## Adding New Tests
 

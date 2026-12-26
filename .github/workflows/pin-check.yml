@@ -1,7 +1,9 @@
 # SEC-4（第 6 輪審查 ADE）：workflow 內 image digest 的月查自動化。
 # Dependabot 不更新 workflow image，人工月查又沒有可靠觸發點（action
 # 只有三個，Dependabot 不一定每月開 PR），改由本 workflow 每月比對
-# ci.yml 釘住的 digest 與 registry 現行 digest，漂移就變紅並印出應
+# 全部 workflow 釘住的 digest 與 registry 現行 digest（AEB 起 playwright
+# image 散在 ci.yml 與 e2e-nightly.yml，去重後仍預期 3 個唯一 ref），
+# 漂移就變紅並印出應
 # 改成的值；更新方式與其餘月查項目（runner label 公告、Node 22 到期、
 # playwright 新版）見 ci.yml 檔頭。獨立 workflow 的理由同 audit.yml：
 # 不加 schedule 到 ci.yml，避免排程 run 干擾部署基準查詢；也不併入
@@ -21,10 +23,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check workflow image digests
         run: |
-          refs=$(grep -E '^[[:space:]]*image:' .github/workflows/ci.yml | sed -E 's/^[[:space:]]*image:[[:space:]]*//')
+          refs=$(grep -hE '^[[:space:]]*image:' .github/workflows/*.yml | sed -E 's/^[[:space:]]*image:[[:space:]]*//' | sort -u)
           count=$(printf '%s\n' "$refs" | grep -c .)
           echo "workflow images: $count"
-          [ "$count" = 3 ] || { echo "::error::預期 3 個 workflow image，實際 $count；新增/移除 image 時同步更新本 workflow 與 ci.yml 檔頭"; exit 1; }
+          [ "$count" = 3 ] || { echo "::error::預期 3 個唯一 workflow image，實際 $count；新增/移除 image 時同步更新本 workflow 與 ci.yml 檔頭"; exit 1; }
           fail=0
           for ref in $refs; do
             pinned=${ref##*@}
@@ -49,7 +51,7 @@ jobs:
               echo "::error::$name_tag 查不到合法的現行 digest（查法見 ci.yml 檔頭）"
               fail=1
             elif [ "$current" != "$pinned" ]; then
-              echo "::error::$name_tag digest 已漂移，將 ci.yml 改為 $name_tag@$current"
+              echo "::error::$name_tag digest 已漂移，將各 workflow 內該 image 改為 $name_tag@$current"
               fail=1
             fi
           done

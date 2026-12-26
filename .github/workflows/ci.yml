@@ -4,8 +4,8 @@
 #   --jq .object（type 若為 tag 而非 commit，須再解參照）。
 # - image: 釘 digest，tag 與 digest 必須一起改：兩者並存時只有 digest
 #   生效，只改 tag 不會換版也不報錯。Dependabot 不更新 workflow 內的
-#   image（postgres/redis/playwright），由 pin-check.yml 每月排程比對
-#   現行 digest、漂移就變紅並印出新值，人工改回這裡（最後查證
+#   image（postgres/redis/playwright），由 pin-check.yml 每月排程掃全部
+#   workflow 比對現行 digest、漂移就變紅並印出新值，人工改回各檔（最後查證
 #   2026-12-26，三者皆與釘住值一致）。查法（本機無 Docker 也可）：
 #   Docker Hub 頂層 digest 用 hub.docker.com/v2/repositories/library/
 #   <repo>/tags/<tag> 的 JSON 頂層 digest 欄位（勿取 images[] 內的
@@ -20,10 +20,12 @@
 #   job 的 Runner image notice 供追查。label 被 GitHub deprecate 時
 #   須人工升版，pin-check 月查順便看 runner-images 公告）。
 # - Node 版本跟執行目標走：backend 讀 Dockerfile 精確版；frontend/
-#   e2e/extension 不進映像，用 22+check-latest 提早暴露新 22.x；
+#   e2e/e2e-fullstack/extension 不進映像，用 22+check-latest 提早暴露新
+#   22.x（e2e-fullstack 內的 backend 亦同，理由見該 job 註解）；
 #   format/audit 是純工具且 audit 擋部署，用 runner toolcache 的 22.x，
 #   不加 check-latest（新版 Node 不該擋住不跑該版本的部署，ACS 共識）。
-#   Node 22 維護至 2027-04-30，升版時改 6 處 node-version: 22 與
+#   Node 22 維護至 2027-04-30，升版時改 ci.yml 6 處與 e2e-nightly.yml
+#   1 處 node-version: 22 與
 #   Dockerfile（backend 自動跟上），2027 年初起月查追蹤。
 # - 不引入 Renovate（ADE 評估）：雖能更新 workflow image digest，但需
 #   contents+workflows 寫入權，能改 workflow 的 bot 有機會取走 repo
@@ -64,17 +66,20 @@ jobs:
       # SEC-4（ADE）：釘版守衛，擋 *-latest runner、未釘 SHA 的 uses:、
       # 未釘 digest 的 image: 寫回 workflow（規則見檔頭）。ADI 追加：
       # @playwright/test 精確版必須與 e2e image tag 同版（只改一邊
-      # 瀏覽器 revision 對不上、e2e 才會紅，這裡先擋）。
+      # 瀏覽器 revision 對不上、e2e 才會紅，這裡先擋）。AEB：playwright
+      # image 現在散在 ci.yml 與 e2e-nightly.yml，版本檢查掃全部 workflow
+      # 並 sort -u（多版本時字串自然不等、變紅）；uses: 守衛補上無 dash
+      # 的寫法（upload-artifact 那種 step 內 uses: 以前沒被守到）。
       - name: Check workflow pinning
         run: |
           fail=0
           for f in .github/workflows/*.yml; do
             grep -HnE '^[[:space:]]*runs-on:[[:space:]]*[^[:space:]]*-latest' "$f" && fail=1
-            grep -HnE '^[[:space:]]*- uses:' "$f" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' && fail=1
+            grep -HnE '^[[:space:]]*(-[[:space:]]+)?uses:' "$f" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' && fail=1
             grep -HnE '^[[:space:]]*image:' "$f" | grep -vE '@sha256:[0-9a-f]{64}([[:space:]]|$)' && fail=1
           done
           pw_pkg=$(sed -nE 's/.*"@playwright\/test":[[:space:]]*"([^"]+)".*/\1/p' frontend/package.json)
-          pw_img=$(sed -nE 's|.*playwright:v([0-9]+\.[0-9]+\.[0-9]+)-.*|\1|p' .github/workflows/ci.yml | head -1)
+          pw_img=$(grep -hE '^[[:space:]]*image:' .github/workflows/*.yml | sed -nE 's|.*playwright:v([0-9]+\.[0-9]+\.[0-9]+)-.*|\1|p' | sort -u)
           if [ -z "$pw_pkg" ] || [ "$pw_pkg" != "$pw_img" ]; then
             echo "::error::@playwright/test（$pw_pkg）與 e2e image tag（$pw_img）不同版，升級須 package+lockfile+image 同批改"
             fail=1
@@ -92,8 +97,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Test audit allowlist logic
-        run: node --test scripts/audit-production-deps.test.mjs
+      - name: Test audit allowlist and flaky report logic
+        run: node --test scripts/audit-production-deps.test.mjs scripts/report-flaky-e2e.test.mjs
       - name: npm audit (production deps, high+)
         run: node scripts/audit-production-deps.mjs
   backend:
@@ -302,8 +307,13 @@ jobs:
   # e2e-extended 非阻擋 job 移除。
   # 第 6 輪審查 WY/ZR：不再逐一列 spec 檔名（新增 spec 不會跑、改名無聲
   # 消失），跑 e2e/ 下全部。cross-browser 曾因 mock 缺 contentType 被
-  # testIgnore 排除，ZR 修好後 chromium 一併進本阻擋 job；firefox/webkit
-  # 只在本機跑，CI 不驗（加三瀏覽器拖慢且本機未安裝無法驗證）。
+  # testIgnore 排除，ZR 修好後 chromium 一併進本阻擋 job。
+  # 第 6 輪審查 AEB（rescore-2 #47/#48）：改跑正式建置（build 獨立 step、
+  # E2E_PROD=1 用 next start，不再測 dev server）；後端 origin 由假主機
+  # 改為 localhost:4000（無後端在聽，未 mock 請求快速失敗、不等 DNS）；
+  # retries 降為 1，flaky 由 report-flaky-e2e.mjs 標記。firefox/webkit
+  # 由 e2e-nightly.yml 每日全跑（PR 只在 e2e 相關路徑變更時跑），不拖慢
+  # 每個 PR；真後端全端路徑見下方 e2e-fullstack job。
   e2e:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -322,19 +332,135 @@ jobs:
           cache: npm
       - name: Install frontend dependencies
         run: npm ci --workspace frontend --include-workspace-root
+      # AEB：正式建置獨立 step（build 失敗 log 才看得到，不塞 webServer）；
+      # next/font/google 連網抓字型曾暫時性失敗，失敗重跑一次（同 KN）。
+      # env 與下方 E2E step 必須一致：NEXT_PUBLIC_* 在 build 時烘進產物。
+      - name: Build frontend (production)
+        working-directory: frontend
+        env:
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx next build || npx next build
       - name: E2E (blocking specs)
         working-directory: frontend
         env:
-          BACKEND_URL: https://api.ci.example.invalid
-          NEXT_PUBLIC_BACKEND_URL: https://api.ci.example.invalid
-          NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
+          E2E_PROD: "1"
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx playwright test --project=chromium
+      # AEB：flaky（重試後通過）標記成 warning + step summary，不靠重試藏。
+      - name: Report flaky e2e
+        if: always()
+        run: node scripts/report-flaky-e2e.mjs frontend/test-results/results.json
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces-e2e
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # 第 6 輪審查 AEB（rescore-2 #41）：全端 e2e。真 backend（production
+  # 模式）+ 真 PostgreSQL/Redis（service container，digest 同 backend
+  # job）+ seed 資料 + frontend 正式建置，spec 完全不 mock
+  # （frontend/e2e-fullstack/，設定 playwright.fullstack.config.ts）。
+  # push/PR 都跑；不進 deploy needs（與 e2e job 同級，紅燈擋合併不擋
+  # 已合併的部署）。job 在 playwright container 內跑（KQ 理由同 e2e
+  # job），service 以 hostname postgres/redis 連、ports 不生效。
+  # Node 用 22+check-latest 而非 Dockerfile 精確版：本 job 驗的是前後端
+  # 串接，正式 Node 版本已由 backend/docker-build job 守（檔頭例外）。
+  # 密鑰每次隨機產生寫入 GITHUB_ENV（拋棄式 CI DB，不寫死進 repo）；
+  # NODE_ENV/PORT 只放單一 step 或 webServer env，不放 job 層
+  # （job 層 production 會讓 npm ci 略過 devDependencies、seed-guard 拒絕）。
+  e2e-fullstack:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --ipc=host
+    services:
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: e2e_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend and backend dependencies
+        run: npm ci --workspace frontend --workspace backend --include-workspace-root
+      # 順序不可換：npm ci 不產生 Prisma client，seed 直接 import 它。
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+      - name: Migrate and seed test database
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:e2e@postgres:5432/e2e_test
+          DIRECT_DATABASE_URL: postgresql://postgres:e2e@postgres:5432/e2e_test
+          NODE_ENV: test
+        run: |
+          npx prisma migrate deploy
+          npm run db:seed
+          echo "E2E_STREAMER_ID=$(node scripts/e2e-streamer-id.mjs)" >> "$GITHUB_ENV"
+      - name: Generate ephemeral secrets
+        run: |
+          jwt_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$jwt_secret"
+          echo "APP_JWT_SECRET=$jwt_secret" >> "$GITHUB_ENV"
+          enc_key=$(openssl rand -base64 32)
+          echo "::add-mask::$enc_key"
+          echo "VIEWER_TOKEN_ENCRYPTION_KEY=$enc_key" >> "$GITHUB_ENV"
+      - name: Build backend
+        working-directory: backend
+        run: npm run build
+      - name: Build frontend (production)
+        working-directory: frontend
+        env:
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx next build || npx next build
+      - name: Full-stack E2E (real backend)
+        working-directory: frontend
+        env:
+          DATABASE_URL: postgresql://postgres:e2e@postgres:5432/e2e_test
+          REDIS_URL: redis://redis:6379
+          BACKEND_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx playwright test --config playwright.fullstack.config.ts
+      - name: Report flaky e2e
+        if: always()
+        run: node scripts/report-flaky-e2e.mjs frontend/test-results/results.json
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-e2e-fullstack
           path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7

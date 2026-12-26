@@ -226,7 +226,7 @@ repo 內無自動備份排程／腳本，VPS 現行備份機制待確認
 
 ## 🧪 測試覆蓋
 
-測試套件涵蓋後端、前端、extension 與 Playwright E2E。CI 的阻擋 `e2e` job 跑 `frontend/e2e/` 下全部 spec（含 cross-browser）的 chromium 專案（清單見 [`frontend/e2e/README.md`](./frontend/e2e/README.md)）；cross-browser 的 firefox/webkit 專案只在本機跑，CI 不驗。實際數量以 CI 結果為準，不在此寫死。
+測試套件涵蓋後端、前端、extension 與 Playwright E2E。CI 的阻擋 `e2e` job 以正式建置跑 `frontend/e2e/` 下全部 spec（含 cross-browser）的 chromium 專案（清單見 [`frontend/e2e/README.md`](./frontend/e2e/README.md)）；firefox/webkit 由 `e2e-nightly.yml` 每日全跑，`e2e-fullstack` job 另以真後端 + PostgreSQL/Redis + seed 資料跑全端路徑。實際數量以 CI 結果為準，不在此寫死。
 
 ---
 
