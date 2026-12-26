@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import {
+  NPM_AUDIT_ARGS,
   evaluateAudit,
   findHeldBackOverrides,
   findOverrideViolations,
   validateAllowlist,
+  validateAuditReport,
 } from "./audit-production-deps.mjs";
 
 const TODAY = "2026-12-25";
 const reportWith = (vulnerabilities) => ({
+  auditReportVersion: 2,
   vulnerabilities,
   metadata: { vulnerabilities: { high: 1, critical: 0, total: 1 } },
 });
@@ -322,4 +328,89 @@ test("對照組：真實 lock 把 engine.io 改回 6.6.5 時剛好一筆違規",
     violations.map((v) => v.path),
     ["node_modules/engine.io"]
   );
+});
+
+// 第 6 輪 ADI：報告格式守門。npm 改格式或掃描未完成時不能假綠。
+test("validateAuditReport：版號 2 且計數相符時通過", () => {
+  const report = reportWith({ foo: highVuln });
+  assert.equal(validateAuditReport(report), report);
+  const empty = {
+    auditReportVersion: 2,
+    vulnerabilities: {},
+    metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+  };
+  assert.equal(validateAuditReport(empty), empty);
+});
+
+test("validateAuditReport：缺版號、版號 3、error、形狀不符皆 throw", () => {
+  const base = reportWith({ foo: highVuln });
+  const { auditReportVersion: _omit, ...noVersion } = base;
+  assert.throws(() => validateAuditReport(noVersion), /auditReportVersion/);
+  assert.throws(
+    () => validateAuditReport({ ...base, auditReportVersion: 3 }),
+    /auditReportVersion/
+  );
+  assert.throws(() => validateAuditReport({ ...base, error: { code: "E403" } }), /掃描失敗/);
+  assert.throws(() => validateAuditReport(null), /不是物件/);
+  assert.throws(() => validateAuditReport({ ...base, vulnerabilities: [] }), /vulnerabilities/);
+  assert.throws(() => validateAuditReport({ ...base, metadata: {} }), /metadata/);
+});
+
+test("validateAuditReport：metadata 筆數與實際 high/critical 不符 throw", () => {
+  // severity 不認得（未來 npm 新增等級）會被 evaluateAudit 靜默跳過，
+  // metadata 計數對不上是唯一抓得到的訊號。
+  const unknownSeverity = {
+    auditReportVersion: 2,
+    vulnerabilities: { foo: { severity: "severe", via: [] } },
+    metadata: { vulnerabilities: { high: 1, critical: 0, total: 1 } },
+  };
+  assert.throws(() => validateAuditReport(unknownSeverity), /筆數/);
+  const undercounted = reportWith({ foo: highVuln, bar: { severity: "critical", via: [] } });
+  assert.throws(() => validateAuditReport(undercounted), /critical 筆數/);
+});
+
+test("npm audit 參數明寫 --offline=false，防 offline 零漏洞假綠", () => {
+  assert.ok(NPM_AUDIT_ARGS.includes("--offline=false"));
+});
+
+// 接線測試：函式測試抓不到 loadReport 漏呼叫 validateAuditReport，
+// 用 --audit-json 真跑 CLI。overrides 檢查失敗也會 exit 1，所以
+// 版號錯誤案必須比對 stderr 內容、不能只看 exit code。
+test("CLI：--audit-json 版號 3 時 exit 1 且 stderr 指名 auditReportVersion", () => {
+  const dir = mkdtempSync(join(tmpdir(), "audit-report-test-"));
+  const badPath = join(dir, "bad.json");
+  writeFileSync(
+    badPath,
+    JSON.stringify({
+      auditReportVersion: 3,
+      vulnerabilities: {},
+      metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+    })
+  );
+  const bad = spawnSync(
+    process.execPath,
+    ["scripts/audit-production-deps.mjs", "--audit-json", badPath],
+    {
+      cwd: new URL("..", import.meta.url),
+      encoding: "utf8",
+    }
+  );
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /auditReportVersion/);
+
+  const goodPath = join(dir, "good.json");
+  writeFileSync(
+    goodPath,
+    JSON.stringify({
+      auditReportVersion: 2,
+      vulnerabilities: {},
+      metadata: { vulnerabilities: { high: 0, critical: 0, total: 0 } },
+    })
+  );
+  const good = spawnSync(
+    process.execPath,
+    ["scripts/audit-production-deps.mjs", "--audit-json", goodPath],
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" }
+  );
+  assert.equal(good.status, 0, good.stderr);
 });

@@ -87,7 +87,7 @@ export function evaluateAudit(report, allowlist, today) {
 
   const blocking = [];
   const allowed = [];
-  for (const [name, vuln] of Object.entries(report?.vulnerabilities ?? {})) {
+  for (const [name, vuln] of Object.entries(report.vulnerabilities)) {
     if (!BLOCKING_SEVERITIES.has(vuln?.severity)) continue;
     const advisories = (vuln.via ?? []).filter((via) => via && typeof via === "object");
     const isAllowed =
@@ -351,20 +351,79 @@ function parseArgs(argv) {
   return args;
 }
 
+// npm audit 參數（第 6 輪 ADI）：--offline=false 不可省。npm 在 offline
+// 設定（.npmrc 或 npm_config_offline）下不連 registry、直接回一份
+// auditReportVersion 2 的零漏洞合法報告（2026-12-26 本機實測），格式
+// 斷言全過、等於假綠；明寫 false 讓參數壓過環境設定、強制真的掃。
+export const NPM_AUDIT_ARGS = [
+  "audit",
+  "--package-lock-only",
+  "--omit=dev",
+  "--audit-level=high",
+  "--offline=false",
+  "--json",
+];
+
+// 報告格式守門（第 6 輪 ADI，ADE 交接）：evaluateAudit 只認
+// auditReportVersion 2 的 vulnerabilities/metadata 形狀（npm 7+；本機
+// npm 10.9.4 arborist audit-report.js 的 getter 回 2）。npm 未來改格式
+// （版號 3、欄位改名）時若只查 metadata 存在，vulnerabilities 讀不到
+// 會被當零漏洞假綠，所以版號與形狀不符一律 throw、人工更新解析邏輯
+// 後再放行。另比對 metadata 的 high/critical 筆數與實際解析筆數：
+// evaluateAudit 遇到不認得的 severity 會靜默跳過，計數對不上就代表
+// 有條目沒被正確分類（total 出自同一個 Map、比對近乎恆真，不比）。
+export function validateAuditReport(report) {
+  if (!report || typeof report !== "object" || Array.isArray(report)) {
+    throw new Error("npm audit 輸出不是物件，掃描失敗");
+  }
+  if (report.error) {
+    throw new Error(`npm audit 掃描失敗：${JSON.stringify(report.error).slice(0, 500)}`);
+  }
+  if (report.auditReportVersion !== 2) {
+    throw new Error(
+      `npm audit 報告 auditReportVersion=${JSON.stringify(report.auditReportVersion)}，` +
+        "不是預期的 2：可能是掃描未完成，或 npm 已改報告格式，" +
+        "請人工確認後更新 scripts/audit-production-deps.mjs 的解析邏輯，不要直接放行"
+    );
+  }
+  if (
+    !report.vulnerabilities ||
+    typeof report.vulnerabilities !== "object" ||
+    Array.isArray(report.vulnerabilities)
+  ) {
+    throw new Error("npm audit 報告缺 vulnerabilities 物件，格式不符 auditReportVersion 2");
+  }
+  const counts = report.metadata?.vulnerabilities;
+  if (!counts || typeof counts !== "object") {
+    throw new Error("npm audit 報告缺 metadata.vulnerabilities，格式不符 auditReportVersion 2");
+  }
+  for (const level of BLOCKING_SEVERITIES) {
+    const parsed = Object.values(report.vulnerabilities).filter(
+      (vuln) => vuln?.severity === level
+    ).length;
+    if (counts[level] !== parsed) {
+      throw new Error(
+        `npm audit 報告 metadata 的 ${level} 筆數（${counts[level]}）與 vulnerabilities ` +
+          `實際 ${level} 筆數（${parsed}）不符，可能有不認得的 severity 被漏算，掃描結果不可信`
+      );
+    }
+  }
+  return report;
+}
+
 function loadReport(auditJsonPath) {
   let raw;
   if (auditJsonPath) {
     raw = readFileSync(auditJsonPath, "utf8");
   } else {
-    const result = spawnSync(
-      "npm",
-      ["audit", "--package-lock-only", "--omit=dev", "--audit-level=high", "--json"],
-      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
-    );
+    const result = spawnSync("npm", NPM_AUDIT_ARGS, {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
     if (result.error) throw new Error(`npm audit 執行失敗：${result.error.message}`);
     raw = result.stdout;
     // 有漏洞時 npm audit 本來就回非零，JSON 有效才算掃描成功；
-    // 下面解析失敗或缺 metadata 就視為掃描失敗，一律變紅，不假裝通過。
+    // 下面解析失敗或格式不符就視為掃描失敗，一律變紅，不假裝通過。
   }
   let report;
   try {
@@ -372,10 +431,7 @@ function loadReport(auditJsonPath) {
   } catch {
     throw new Error("npm audit 輸出不是有效 JSON，掃描失敗");
   }
-  if (report.error || !report.metadata?.vulnerabilities) {
-    throw new Error(`npm audit 掃描失敗：${JSON.stringify(report.error ?? report).slice(0, 500)}`);
-  }
-  return report;
+  return validateAuditReport(report);
 }
 
 function checkOverrides(args) {

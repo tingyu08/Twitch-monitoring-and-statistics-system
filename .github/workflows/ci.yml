@@ -62,7 +62,9 @@ jobs:
       - name: Prettier check
         run: npm run format:check
       # SEC-4（ADE）：釘版守衛，擋 *-latest runner、未釘 SHA 的 uses:、
-      # 未釘 digest 的 image: 寫回 workflow（規則見檔頭）。
+      # 未釘 digest 的 image: 寫回 workflow（規則見檔頭）。ADI 追加：
+      # @playwright/test 精確版必須與 e2e image tag 同版（只改一邊
+      # 瀏覽器 revision 對不上、e2e 才會紅，這裡先擋）。
       - name: Check workflow pinning
         run: |
           fail=0
@@ -71,6 +73,12 @@ jobs:
             grep -HnE '^[[:space:]]*- uses:' "$f" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' && fail=1
             grep -HnE '^[[:space:]]*image:' "$f" | grep -vE '@sha256:[0-9a-f]{64}([[:space:]]|$)' && fail=1
           done
+          pw_pkg=$(sed -nE 's/.*"@playwright\/test":[[:space:]]*"([^"]+)".*/\1/p' frontend/package.json)
+          pw_img=$(sed -nE 's|.*playwright:v([0-9]+\.[0-9]+\.[0-9]+)-.*|\1|p' .github/workflows/ci.yml | head -1)
+          if [ -z "$pw_pkg" ] || [ "$pw_pkg" != "$pw_img" ]; then
+            echo "::error::@playwright/test（$pw_pkg）與 e2e image tag（$pw_img）不同版，升級須 package+lockfile+image 同批改"
+            fail=1
+          fi
           [ "$fail" = 0 ] || { echo "::error::workflow 有未釘版的 runner/action/image，見上方行號與 ci.yml 檔頭"; exit 1; }
   # SEC-3：production 相依漏洞掃描，high 以上未豁免就變紅。
   # 例外走 .github/audit-allowlist.json 的有期限豁免（expires + reason，
@@ -289,7 +297,7 @@ jobs:
     # （apt 系統相依安裝），改用 Playwright 官方 image，瀏覽器與系統相依
     # 都預裝；image 版本必須與 @playwright/test 版本一致，升級時一起改。
     container:
-      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
