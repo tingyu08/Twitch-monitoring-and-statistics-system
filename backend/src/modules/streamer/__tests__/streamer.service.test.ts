@@ -76,9 +76,16 @@ describe("StreamerService", () => {
     it("should return empty zeros when channel not found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerSummary("s1", "7d");
-      expect(res).toEqual(
-        expect.objectContaining({ totalStreamSessions: 0, range: "7d", totalStreamHours: 0 })
-      );
+      // ACE：完整五欄鎖合約（isEstimated 必填）。channel 缺失佔位
+      // 是否應回 true 觸發 UI dataSyncing 警告待產品決策，此處鎖
+      // 現況 false、非定論。
+      expect(res).toStrictEqual({
+        range: "7d",
+        totalStreamHours: 0,
+        totalStreamSessions: 0,
+        avgStreamDurationMinutes: 0,
+        isEstimated: false,
+      });
     });
 
     // 第 6 輪審查 LI：LF 零值不快取——頻道接回後第二次呼叫須拿到真資料

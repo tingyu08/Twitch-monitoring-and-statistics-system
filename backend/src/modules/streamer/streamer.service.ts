@@ -11,7 +11,11 @@ export interface StreamerSummary {
   totalStreamSessions: number;
   avgStreamDurationMinutes: number;
   range: string; // '7d' | '30d' | '90d'
-  isEstimated?: boolean;
+  // ACE：必填——唯一產生點 getStreamerSummary 兩分支恆回 false，
+  // 與 openapi.yaml required 及前端產生型別對齊（此前後端 optional
+  // 與 yaml required 不一致）。channel 缺失佔位分支是否應回 true
+  // 讓 UI dataSyncing 警告出現，屬產品決策、現況維持 false。
+  isEstimated: boolean;
 }
 
 export interface TimeSeriesDataPoint {

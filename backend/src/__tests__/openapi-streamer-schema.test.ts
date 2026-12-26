@@ -112,7 +112,11 @@ import {
   getPublicVideosHandler,
   getVideosHandler,
 } from "../modules/streamer/streamer-stats.controller";
-import { getHeatmapHandler, getTimeSeriesHandler } from "../modules/streamer/streamer.controller";
+import {
+  getHeatmapHandler,
+  getSummaryHandler,
+  getTimeSeriesHandler,
+} from "../modules/streamer/streamer.controller";
 import { prisma } from "../db/prisma";
 import type { AuthRequest } from "../modules/auth/auth.middleware";
 import {
@@ -245,6 +249,35 @@ describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
     expectResponseMatchesSchema(doc, "get", "/api/streamer/me/time-series", 200, body);
     expect(body).not.toHaveProperty("isEstimated");
     expect(body.data).toContainEqual(expect.objectContaining({ totalHours: 1, sessionCount: 1 }));
+  });
+
+  // ACE：summary isEstimated 後端改必填，與 yaml required 對齊，補
+  // 合約案（此前 summary 無 200 回應合約測試）。mockReset 清掉
+  // heatmap 案的 Once 佇列殘留，-t 單跑也不受順序影響。
+  it("GET /api/streamer/me/summary 符合 StreamerSummary（isEstimated 必填）", async () => {
+    (prisma.$queryRaw as jest.Mock)
+      .mockReset()
+      .mockResolvedValue([{ totalSeconds: 3600, sessionCount: 1 }]);
+    const body = await callHandler(getSummaryHandler as never, {
+      user: { streamerId: "streamer-1" },
+      query: { range: "30d" },
+    });
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/summary", 200, body);
+    expect(body).toEqual({
+      range: "30d",
+      totalStreamHours: 1,
+      totalStreamSessions: 1,
+      avgStreamDurationMinutes: 60,
+      isEstimated: false,
+    });
+    // 反向鎖 yaml required：刪掉 isEstimated 必須被 validator 抓到
+    //（只拿掉 required 而欄位仍在 properties 時正向案不會紅）。
+    const trimmed = { ...body };
+    delete trimmed.isEstimated;
+    const schema = responseSchema(doc, "get", "/api/streamer/me/summary", 200);
+    expect(validateAgainstSchema(doc, schema, trimmed)).toEqual([
+      expect.stringContaining("isEstimated"),
+    ]);
   });
 });
 
