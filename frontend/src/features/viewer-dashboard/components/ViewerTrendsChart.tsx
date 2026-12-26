@@ -185,7 +185,7 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
           openLabel={t("charts.clickForDetails")}
         />
       )}
-      <div className="h-[300px]">
+      <div className="h-[300px] text-gray-600 dark:text-gray-300">
         <SafeResponsiveContainer width="100%" height="100%">
           <LineChart
             data={dailyData}
@@ -195,10 +195,10 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
           >
             <XAxis
               dataKey="date"
-              tick={{ fill: "#9ca3af", fontSize: 11 }}
+              tick={{ fill: "currentColor", fontSize: 11 }}
               tickFormatter={(value: string) => value.slice(5)} // MM-DD
             />
-            <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} width={40} />
+            <YAxis tick={{ fill: "currentColor", fontSize: 11 }} width={40} />
             <Tooltip
               contentStyle={{
                 backgroundColor: "#1f2937",
@@ -207,6 +207,7 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
                 borderRadius: "8px",
               }}
               wrapperStyle={{ pointerEvents: "none" }}
+              itemStyle={{ color: "#fff" }}
               formatter={(value, name) => [
                 ((value as number) ?? 0).toLocaleString(),
                 name === "avgViewers" ? t("charts.avgViewers") : t("charts.peakViewers"),
@@ -224,9 +225,11 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
               }}
             />
             <Legend
-              formatter={(value) =>
-                value === "avgViewers" ? t("charts.avgViewers") : t("charts.peakViewers")
-              }
+              formatter={(value) => (
+                <span className="text-gray-600 dark:text-gray-300">
+                  {value === "avgViewers" ? t("charts.avgViewers") : t("charts.peakViewers")}
+                </span>
+              )}
             />
             <Line
               type="monotone"

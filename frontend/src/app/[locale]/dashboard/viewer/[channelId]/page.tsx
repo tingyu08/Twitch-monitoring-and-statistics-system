@@ -86,7 +86,7 @@ export default function ViewerChannelStatsPage() {
   if (!stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary">
-        <p className="text-red-500 dark:text-red-400 mb-6 text-xl">
+        <p className="text-red-700 dark:text-red-300 mb-6 text-xl">
           {error || t("channel.noData")}
         </p>
 

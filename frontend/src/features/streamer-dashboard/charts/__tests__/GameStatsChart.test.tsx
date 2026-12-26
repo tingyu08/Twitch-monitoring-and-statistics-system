@@ -15,7 +15,9 @@ jest.mock("recharts", () => ({
   ),
   Bar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   XAxis: () => null,
-  YAxis: () => null,
+  YAxis: ({ tick }: { tick?: { fill?: string } }) => (
+    <div data-testid="y-axis" data-tick-fill={tick?.fill} />
+  ),
   Tooltip: ({ formatter }: { formatter?: (value: number | undefined) => [string, string] }) => {
     if (formatter) {
       formatter(undefined);
@@ -64,6 +66,8 @@ describe("GameStatsChart", () => {
 
     expect(mockedStreamerApi.getStreamerGameStats).not.toHaveBeenCalled();
     expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
+    // ACH：軸字 #9ca3af 改 currentColor＋容器淺/深色
+    expect(screen.getByTestId("y-axis")).toHaveAttribute("data-tick-fill", "currentColor");
   });
 
   it("externalLoading=true 時顯示 loading 狀態", () => {

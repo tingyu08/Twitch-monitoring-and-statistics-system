@@ -79,14 +79,14 @@ export function DataManagementSection({
         {/* Delete Account (Red Zone) */}
         <div className="flex flex-col md:flex-row items-center justify-between p-4 bg-red-50 dark:bg-red-500/10 rounded-xl border border-red-200 dark:border-red-500/20 gap-4">
           <div>
-            <p className="font-medium text-red-600 dark:text-red-400">
+            <p className="font-medium text-red-700 dark:text-red-200">
               {t("settings.dataManagement.delete")}
             </p>
-            <p className="text-sm text-red-500/70 dark:text-red-300/70">
+            <p className="text-sm text-red-700 dark:text-red-200">
               {t("settings.dataManagement.deleteDesc")}
             </p>
             {deletionStatusError && (
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-1">
+              <p role="alert" className="text-sm text-red-700 dark:text-red-200 mt-1">
                 {t("settings.dataManagement.deletionStatusLoadError")}
               </p>
             )}

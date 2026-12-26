@@ -48,7 +48,7 @@ export function ChannelTimeRangeBar({
 
       {/* 第 6 輪審查 CD：換範圍失敗的行內錯誤，頁面與選擇器保留 */}
       {rangeError && (
-        <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="w-full text-sm text-red-700 dark:text-red-200">
           {rangeError}
         </p>
       )}

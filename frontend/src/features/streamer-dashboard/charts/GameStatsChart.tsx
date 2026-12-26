@@ -75,7 +75,7 @@ export function GameStatsChart({
         </h3>
       </div>
 
-      <div className="w-full h-[250px]">
+      <div className="w-full h-[250px] text-gray-600 dark:text-gray-300">
         <SafeResponsiveContainer width="100%" height="100%">
           <BarChart
             layout="vertical"
@@ -87,7 +87,7 @@ export function GameStatsChart({
               type="category"
               dataKey="gameName"
               width={100}
-              tick={{ fill: "#9ca3af", fontSize: 12 }}
+              tick={{ fill: "currentColor", fontSize: 12 }}
               interval={0}
             />
             <Tooltip

@@ -52,14 +52,14 @@ export function ClipCards({
             </div>
             <div className="p-4">
               <h3
-                className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-500 transition-colors"
+                className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors"
                 title={c.title}
               >
                 {c.title}
               </h3>
               <div className="flex items-center justify-between text-xs theme-text-secondary">
                 <span className="line-clamp-1">{c.creatorName}</span>
-                <span className="flex items-center gap-1 font-medium text-purple-500">
+                <span className="flex items-center gap-1 font-medium text-purple-700 dark:text-purple-300">
                   👁️ {c.viewCount.toLocaleString()}
                 </span>
               </div>

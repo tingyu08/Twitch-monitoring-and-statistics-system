@@ -61,7 +61,7 @@ export function SubscriptionTrendChart({
   );
 
   return (
-    <div className="w-full relative">
+    <div className="w-full relative text-gray-600 dark:text-gray-300">
       {/* 估算徽章放在圖表外層，避免跑版 */}
       {showEstimateBadge && (
         <div className="mb-2 flex justify-start">
@@ -87,15 +87,19 @@ export function SubscriptionTrendChart({
       <SafeResponsiveContainer height={300}>
         <LineChart data={chartData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-          <XAxis dataKey="date" stroke="#9CA3AF" tick={{ fill: "#9CA3AF", fontSize: 12 }} />
+          <XAxis
+            dataKey="date"
+            stroke="currentColor"
+            tick={{ fill: "currentColor", fontSize: 12 }}
+          />
           <YAxis
-            stroke="#9CA3AF"
-            tick={{ fill: "#9CA3AF", fontSize: 12 }}
+            stroke="currentColor"
+            tick={{ fill: "currentColor", fontSize: 12 }}
             label={{
               value: t("yAxis"),
               angle: -90,
               position: "insideLeft",
-              fill: "#9CA3AF",
+              fill: "currentColor",
             }}
           />
           <Tooltip
@@ -106,6 +110,7 @@ export function SubscriptionTrendChart({
               color: "#F3F4F6",
             }}
             labelStyle={{ color: "#D1D5DB" }}
+            itemStyle={{ color: "#F3F4F6" }}
             formatter={(value, name) => {
               // name maps to Line's name prop, which is translated
               const val = (value as number) ?? 0;
@@ -116,7 +121,7 @@ export function SubscriptionTrendChart({
             }}
           />
           <Legend
-            wrapperStyle={{ color: "#D1D5DB", paddingTop: "12px" }}
+            wrapperStyle={{ paddingTop: "12px" }}
             iconType="line"
             onClick={handleLegendClick}
             formatter={(value: string, entry: { payload?: { dataKey?: string } }) => {
@@ -125,6 +130,7 @@ export function SubscriptionTrendChart({
               const isHidden = dataKey ? !visibleLines[dataKey] : false;
               return (
                 <span
+                  className="text-gray-600 dark:text-gray-300"
                   style={{
                     cursor: "pointer",
                     opacity: isHidden ? 0.4 : 1,
@@ -161,7 +167,7 @@ export function SubscriptionTrendChart({
           />
         </LineChart>
       </SafeResponsiveContainer>
-      <div className="mt-4 text-xs text-gray-600 dark:text-gray-400 text-center">
+      <div className="mt-4 text-xs text-gray-600 dark:text-gray-300 text-center">
         <p>
           💡 <span id={tipId}>{t("tip")}</span>
         </p>

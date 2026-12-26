@@ -28,12 +28,12 @@ const MessageTrendChart = withChartBoundary(
     {
       ssr: false,
       loading: () => (
-        <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
+        <ChartLoading className="h-[466px] rounded-xl border border-border bg-card text-card-foreground shadow" />
       ),
     }
   ),
   "message-trend",
-  "h-[466px] rounded-xl border bg-card text-card-foreground shadow",
+  "h-[466px] rounded-xl border border-border bg-card text-card-foreground shadow",
   ["data"]
 );
 const InteractionBreakdownChart = withChartBoundary(
@@ -46,12 +46,12 @@ const InteractionBreakdownChart = withChartBoundary(
     {
       ssr: false,
       loading: () => (
-        <ChartLoading className="h-[466px] rounded-xl border bg-card text-card-foreground shadow" />
+        <ChartLoading className="h-[466px] rounded-xl border border-border bg-card text-card-foreground shadow" />
       ),
     }
   ),
   "interaction-breakdown",
-  "h-[466px] rounded-xl border bg-card text-card-foreground shadow",
+  "h-[466px] rounded-xl border border-border bg-card text-card-foreground shadow",
   ["data"]
 );
 const GameStatsChart = withChartBoundary(

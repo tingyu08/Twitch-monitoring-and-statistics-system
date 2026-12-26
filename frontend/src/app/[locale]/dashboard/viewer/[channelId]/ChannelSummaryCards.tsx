@@ -23,9 +23,7 @@ export function ChannelSummaryCards({
               {summary.totalWatchHours}
             </p>
 
-            <p className="text-xs text-blue-600/70 dark:text-blue-300/70">
-              {t("stats.totalWatchHours")}
-            </p>
+            <p className="text-xs text-blue-700 dark:text-blue-300">{t("stats.totalWatchHours")}</p>
           </div>
 
           <Clock className="absolute -right-4 -bottom-4 w-20 h-20 sm:w-24 sm:h-24 text-blue-500/5 group-hover:text-blue-500/10 transition-colors rotate-12 hidden sm:block" />
@@ -39,9 +37,7 @@ export function ChannelSummaryCards({
               {summary.sessionCount}
             </p>
 
-            <p className="text-xs text-cyan-600/70 dark:text-cyan-300/70">
-              {t("stats.watchCount")}
-            </p>
+            <p className="text-xs text-cyan-700 dark:text-cyan-300">{t("stats.watchCount")}</p>
           </div>
 
           <Eye className="absolute -right-4 -bottom-4 w-20 h-20 sm:w-24 sm:h-24 text-cyan-500/5 group-hover:text-cyan-500/10 transition-colors rotate-12 hidden sm:block" />
@@ -55,9 +51,7 @@ export function ChannelSummaryCards({
               {summary.totalMessages}
             </p>
 
-            <p className="text-xs text-green-600/70 dark:text-green-300/70">
-              {t("stats.totalMessages")}
-            </p>
+            <p className="text-xs text-green-700 dark:text-green-300">{t("stats.totalMessages")}</p>
           </div>
 
           <MessageSquare className="absolute -right-4 -bottom-4 w-20 h-20 sm:w-24 sm:h-24 text-green-500/5 group-hover:text-green-500/10 transition-colors rotate-12 hidden sm:block" />
@@ -71,9 +65,7 @@ export function ChannelSummaryCards({
               {summary.totalEmotes}
             </p>
 
-            <p className="text-xs text-yellow-600/70 dark:text-yellow-300/70">
-              {t("stats.emotes")}
-            </p>
+            <p className="text-xs text-yellow-700 dark:text-yellow-300">{t("stats.emotes")}</p>
           </div>
 
           <Smile className="absolute -right-4 -bottom-4 w-20 h-20 sm:w-24 sm:h-24 text-yellow-500/5 group-hover:text-yellow-500/10 transition-colors rotate-12 hidden sm:block" />
@@ -87,7 +79,7 @@ export function ChannelSummaryCards({
               {summary.averageWatchMinutesPerDay}
             </p>
 
-            <p className="text-xs text-purple-600/70 dark:text-purple-300/70">
+            <p className="text-xs text-purple-700 dark:text-purple-300">
               {t("stats.dailyAvgMinutes")}
             </p>
           </div>

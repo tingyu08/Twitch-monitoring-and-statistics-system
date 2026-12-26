@@ -152,7 +152,7 @@ export function InteractionDetailModal({
         ariaLabel={typeInfo.name}
         onClose={onClose}
         initialFocusRef={footerCloseRef}
-        className="relative z-10 w-full max-w-md rounded-2xl bg-card border shadow-2xl p-6 mx-4"
+        className="relative z-10 w-full max-w-md rounded-2xl bg-white dark:bg-[#1a1b26] border border-gray-200 dark:border-gray-800 shadow-2xl p-6 mx-4"
       >
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
@@ -187,10 +187,7 @@ export function InteractionDetailModal({
         {/* Stats */}
         <div className="space-y-4">
           {details.map((detail, index) => (
-            <div
-              key={index}
-              className="flex items-center justify-between p-4 rounded-xl bg-muted/50"
-            >
+            <div key={index} className="flex items-center justify-between p-4 rounded-xl bg-muted">
               <span className="text-muted-foreground">{detail.label}</span>
               <span className="font-semibold text-lg">{detail.value}</span>
             </div>
@@ -198,11 +195,11 @@ export function InteractionDetailModal({
         </div>
 
         {/* Footer */}
-        <div className="mt-6 pt-4 border-t">
+        <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-800">
           <button
             ref={footerCloseRef}
             onClick={onClose}
-            className="w-full py-3 px-4 rounded-xl bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
+            className="w-full py-3 px-4 rounded-xl bg-purple-600 text-white font-medium hover:bg-purple-700 transition-colors"
           >
             {t("stats.interactionModal.close")}
           </button>

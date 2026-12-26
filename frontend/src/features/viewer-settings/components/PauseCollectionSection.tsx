@@ -33,7 +33,7 @@ export function PauseCollectionSection({
         onToggle={onToggle}
       >
         {pauseLoadError && (
-          <div role="alert" className="text-red-600 dark:text-red-400 text-xs mt-1">
+          <div role="alert" className="text-red-700 dark:text-red-200 text-xs mt-1">
             {t("settings.privacy.pauseLoadError")}
           </div>
         )}

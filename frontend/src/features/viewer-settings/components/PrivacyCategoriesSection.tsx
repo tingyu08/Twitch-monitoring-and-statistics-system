@@ -30,7 +30,7 @@ export function PrivacyCategoriesSection({
       </h2>
       {/* 同意設定載入失敗提示 */}
       {consentLoadError && (
-        <div role="alert" className="text-red-600 dark:text-red-400 text-sm mb-4">
+        <div role="alert" className="text-red-700 dark:text-red-200 text-sm mb-4">
           {t("settings.privacy.consentLoadError")}
         </div>
       )}
@@ -63,7 +63,7 @@ export function PrivacyCategoriesSection({
                     </div>
                   )}
                   {consentLoaded && !settings[setting.key] && (
-                    <div className="text-yellow-600 dark:text-yellow-400/80 text-xs mt-1">
+                    <div className="text-yellow-800 dark:text-yellow-400 text-xs mt-1">
                       ⚠️ {t(`settings.privacy.${setting.key}Impact`)}
                     </div>
                   )}

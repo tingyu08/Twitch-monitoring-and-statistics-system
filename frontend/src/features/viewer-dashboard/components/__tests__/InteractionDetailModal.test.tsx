@@ -45,11 +45,16 @@ describe("InteractionDetailModal (AAN)", () => {
 
     const dialog = screen.getByRole("dialog", { name: "stats.interactionModal.chatName" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    // ACH：bg-card 原無定義（透明）且深色僅白 10%，改不透明底；
+    // 關閉鈕 bg-primary 同為無定義，改 purple-600/白字
+    expect(dialog).toHaveClass("bg-white", "dark:bg-[#1a1b26]");
+    expect(dialog.className).not.toContain("bg-card");
     // 原本 X 與 footer 都有 autoFocus、footer 後掛載勝出；遷移後鎖同一落點。
     const [, footerClose] = screen.getAllByRole("button", {
       name: "stats.interactionModal.close",
     });
     expect(footerClose).toHaveFocus();
+    expect(footerClose).toHaveClass("bg-purple-600", "text-white", "hover:bg-purple-700");
   });
 
   it("Escape closes and restores focus to the opener", async () => {

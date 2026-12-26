@@ -54,7 +54,7 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
   if (chartData.length === 0) {
     // ABX：空狀態同有資料卡片高 466，理由見 MessageTrendChart
     return (
-      <div className="flex h-[466px] w-full items-center justify-center rounded-xl border bg-card text-card-foreground shadow p-4">
+      <div className="flex h-[466px] w-full items-center justify-center rounded-xl border border-border bg-card text-card-foreground shadow p-4">
         <p className="text-muted-foreground">{t("stats.noInteractionData")}</p>
       </div>
     );
@@ -74,7 +74,7 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
   return (
     <>
       <div
-        className="rounded-xl border bg-card text-card-foreground shadow relative"
+        className="rounded-xl border border-border bg-card text-card-foreground shadow relative"
         aria-label="Interaction Breakdown Chart"
       >
         <div className="p-6 flex flex-col space-y-1.5">
@@ -128,8 +128,12 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
                   borderRadius: "8px",
                   border: "1px solid #e2e8f0",
                 }}
+                itemStyle={{ color: "#1e293b" }}
               />
               <Legend
+                formatter={(value) => (
+                  <span className="text-gray-600 dark:text-gray-300">{value}</span>
+                )}
                 verticalAlign="bottom"
                 height={36}
                 onClick={(e) => {

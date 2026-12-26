@@ -13,12 +13,22 @@ jest.mock("recharts", () => ({
     <div data-testid="line-chart">{children}</div>
   ),
   Line: () => null,
-  XAxis: ({ tickFormatter }: { tickFormatter?: (v: string) => string }) => {
+  XAxis: ({
+    tickFormatter,
+    tick,
+    stroke,
+  }: {
+    tickFormatter?: (v: string) => string;
+    tick?: { fill?: string };
+    stroke?: string;
+  }) => {
     // Exercise tickFormatter to cover formatXAxis
     if (tickFormatter) tickFormatter("2025-12-01");
-    return null;
+    return <div data-testid="x-axis" data-tick-fill={tick?.fill} data-stroke={stroke} />;
   },
-  YAxis: () => null,
+  YAxis: ({ tick, stroke }: { tick?: { fill?: string }; stroke?: string }) => (
+    <div data-testid="y-axis" data-tick-fill={tick?.fill} data-stroke={stroke} />
+  ),
   CartesianGrid: () => null,
   Tooltip: ({
     labelFormatter,
@@ -37,14 +47,15 @@ jest.mock("recharts", () => ({
     }
     return null;
   },
-  Legend: ({ formatter }: { formatter?: (value: string) => string }) => {
+  Legend: ({ formatter }: { formatter?: (value: string) => React.ReactNode }) => {
     // Exercise legend formatter to cover line 84-88
-    if (formatter) {
-      formatter("totalHours");
-      formatter("sessionCount");
-      formatter("unknownLegend");
-    }
-    return null;
+    return (
+      <div data-testid="legend">
+        {formatter?.("totalHours")}
+        {formatter?.("sessionCount")}
+        {formatter?.("unknownLegend")}
+      </div>
+    );
   },
 }));
 
@@ -59,6 +70,16 @@ describe("TimeSeriesChart", () => {
     render(<TimeSeriesChart data={mockData} granularity="day" />);
     expect(screen.getByTestId("safe-responsive-container")).toBeInTheDocument();
     expect(screen.getByTestId("line-chart")).toBeInTheDocument();
+  });
+
+  it("軸字走 currentColor、圖例 span 自帶淺/深色（ACH）", () => {
+    const { container } = render(<TimeSeriesChart data={mockData} granularity="day" />);
+    for (const id of ["x-axis", "y-axis"]) {
+      expect(screen.getByTestId(id)).toHaveAttribute("data-tick-fill", "currentColor");
+      expect(screen.getByTestId(id)).toHaveAttribute("data-stroke", "currentColor");
+    }
+    expect(container.querySelector("figure")).toHaveClass("text-gray-600", "dark:text-gray-300");
+    expect(screen.getByText("legendHours")).toHaveClass("text-gray-600", "dark:text-gray-300");
   });
 
   it("應該以 figure 元素包裝並有 role=img", () => {

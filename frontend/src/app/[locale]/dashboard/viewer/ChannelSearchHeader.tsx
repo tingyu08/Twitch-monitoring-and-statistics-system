@@ -22,7 +22,7 @@ export function ChannelSearchHeader({
         <h2 className="text-xl font-semibold theme-text-gradient">
           {t("viewer.followedChannels")}
         </h2>
-        <span className="text-sm text-purple-600/60 dark:text-purple-500">
+        <span className="text-sm text-purple-700 dark:text-purple-300">
           ({t("viewer.channelCount", { count: filteredCount })}
           {totalPages > 1
             ? ` · ${t("viewer.pageInfo", {
@@ -42,10 +42,11 @@ export function ChannelSearchHeader({
           placeholder={t("viewer.searchPlaceholder")}
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="w-full sm:w-64 px-4 py-2 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-xl theme-text-primary placeholder-purple-400 dark:placeholder-purple-300/50 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all backdrop-blur-sm"
+          className="w-full sm:w-64 px-4 py-2 bg-white/50 dark:bg-white/10 border border-purple-200 dark:border-white/10 rounded-xl theme-text-primary placeholder-purple-600 dark:placeholder-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all backdrop-blur-sm"
         />
         <svg
-          className="absolute right-3 top-2.5 h-5 w-5 text-purple-400 dark:text-purple-300/50"
+          aria-hidden="true"
+          className="absolute right-3 top-2.5 h-5 w-5 text-purple-600 dark:text-purple-300"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

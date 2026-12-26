@@ -1,6 +1,17 @@
 @config "../../tailwind.config.js";
 @import "tailwindcss";
 
+/* ACH：shadcn 類 token（bg-card/text-muted-foreground 等）原本無 @theme
+   映射、編譯後不存在，底色透明。inline 讓 var 在使用處解析，
+   巢狀 .dark（revenue 頁）才拿得到深色值。 */
+@theme inline {
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+}
+
 /* ========== 主題 CSS 變數 ========== */
 @layer base {
   :root {
@@ -16,7 +27,7 @@
     --input: #e5e7eb;
     --ring: #9333ea;
     --muted: rgba(147, 51, 234, 0.05);
-    --muted-foreground: #6b7280;
+    --muted-foreground: #4b5563;
     --accent: #9333ea;
     --accent-foreground: #ffffff;
     --success: #22c55e;
@@ -41,7 +52,7 @@
     --input: #2d2d2d;
     --ring: #a855f7;
     --muted: rgba(255, 255, 255, 0.05);
-    --muted-foreground: #adadb8;
+    --muted-foreground: #d1d5db;
     --accent: #a855f7;
     --accent-foreground: #ffffff;
     --success: #22c55e;
@@ -91,22 +102,11 @@
     @apply bg-white/60 dark:bg-white/10 backdrop-blur-md border border-purple-300 dark:border-white/10 rounded-2xl shadow-sm;
   }
 
-  /* 文字顏色工具 */
-  .theme-text-primary {
-    @apply text-purple-900 dark:text-purple-50 font-bold;
-  }
-
-  .theme-text-secondary {
-    @apply text-purple-800 dark:text-purple-200;
-  }
-
-  .theme-text-muted {
-    @apply text-purple-700/60 dark:text-purple-300/60;
-  }
-
+  /* 文字顏色工具（ACH：原有兩組重複定義、後者覆蓋前者，合併為下方
+     一組；primary 的 font-bold 來自前一組、未被後組覆蓋，須保留） */
   /* 漸層標題文字 (還原設計) */
   .theme-text-gradient {
-    @apply text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-pink-600 dark:from-purple-400 dark:to-pink-400 font-bold;
+    @apply text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-pink-700 dark:from-purple-300 dark:to-pink-300 font-bold;
   }
 
   /* 按鈕樣式 (還原為紫粉色漸層) */
@@ -130,15 +130,17 @@
 
   /* 文字樣式 */
   .theme-text-primary {
-    @apply text-gray-900 dark:text-gray-100;
+    @apply text-gray-900 dark:text-gray-100 font-bold;
   }
 
+  /* ACH：secondary/muted 原淺色 alpha 與深色階在 theme-card 上僅
+     2.7-3.3:1；改不透明深一至兩階（疊 white/5、white/10 亦達 AA） */
   .theme-text-secondary {
-    @apply text-gray-600 dark:text-gray-400;
+    @apply text-gray-600 dark:text-gray-200;
   }
 
   .theme-text-muted {
-    @apply text-gray-600/60 dark:text-purple-400;
+    @apply text-gray-600 dark:text-purple-200;
   }
 }
 

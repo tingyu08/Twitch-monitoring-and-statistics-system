@@ -57,14 +57,14 @@ export function VideoCards({
             </div>
             <div className="p-4">
               <h3
-                className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-500 transition-colors"
+                className="font-medium text-sm line-clamp-2 h-10 mb-2 theme-text-primary group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors"
                 title={v.title}
               >
                 {v.title}
               </h3>
               <div className="flex items-center justify-between text-xs theme-text-secondary">
                 <span>{new Date(v.createdAt).toLocaleDateString(locale)}</span>
-                <span className="flex items-center gap-1 font-medium text-purple-500">
+                <span className="flex items-center gap-1 font-medium text-purple-700 dark:text-purple-300">
                   👁️ {v.viewCount.toLocaleString()}
                 </span>
               </div>

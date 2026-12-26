@@ -28,7 +28,11 @@ jest.mock("recharts", () => ({
 describe("Message/Interaction 空狀態高度 (ABX)", () => {
   it("MessageTrendChart 無資料空狀態高 466", () => {
     render(<MessageTrendChart data={[]} />);
-    expect(screen.getByText("noTrendData").parentElement).toHaveClass("h-[466px]");
+    expect(screen.getByText("noTrendData").parentElement).toHaveClass(
+      "h-[466px]",
+      "bg-card",
+      "border-border"
+    );
   });
 
   it("InteractionBreakdownChart 無互動空狀態高 466", () => {
@@ -37,6 +41,10 @@ describe("Message/Interaction 空狀態高度 (ABX)", () => {
         data={{ chatMessages: 0, subscriptions: 0, cheers: 0, giftSubs: 0, raids: 0 } as never}
       />
     );
-    expect(screen.getByText("stats.noInteractionData").parentElement).toHaveClass("h-[466px]");
+    expect(screen.getByText("stats.noInteractionData").parentElement).toHaveClass(
+      "h-[466px]",
+      "bg-card",
+      "border-border"
+    );
   });
 });

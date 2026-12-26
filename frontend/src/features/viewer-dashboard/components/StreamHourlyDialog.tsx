@@ -108,7 +108,7 @@ export function StreamHourlyDialog({
           ) : error ? (
             <div
               role="alert"
-              className="h-[300px] flex flex-col items-center justify-center gap-3 text-gray-500 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10"
+              className="h-[300px] flex flex-col items-center justify-center gap-3 text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10"
             >
               <p>{t("charts.hourlyLoadFailed")}</p>
               <button
@@ -122,7 +122,7 @@ export function StreamHourlyDialog({
           ) : data.length > 0 ? (
             <HourlyAreaChart data={data} viewersLabel={t("charts.viewers")} />
           ) : (
-            <div className="h-[300px] flex items-center justify-center text-gray-500 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10">
+            <div className="h-[300px] flex items-center justify-center text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-black/20 rounded-xl border border-dashed border-gray-200 dark:border-white/10">
               {t("charts.noHourlyData")}
             </div>
           )}
@@ -142,7 +142,7 @@ function HourlyAreaChart({
   viewersLabel: string;
 }) {
   return (
-    <div className="h-[300px] w-full">
+    <div className="h-[300px] w-full text-gray-600 dark:text-gray-300">
       <SafeResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <defs>
@@ -153,7 +153,7 @@ function HourlyAreaChart({
           </defs>
           <XAxis
             dataKey="timestamp"
-            tick={{ fill: "#9ca3af", fontSize: 11 }}
+            tick={{ fill: "currentColor", fontSize: 11 }}
             tickMargin={10}
             tickFormatter={(timestamp) => {
               const date = new Date(timestamp);
@@ -161,7 +161,7 @@ function HourlyAreaChart({
             }}
           />
           <YAxis
-            tick={{ fill: "#9ca3af", fontSize: 11 }}
+            tick={{ fill: "currentColor", fontSize: 11 }}
             tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
             width={40}
           />
@@ -173,6 +173,7 @@ function HourlyAreaChart({
               borderRadius: "8px",
               boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
             }}
+            itemStyle={{ color: "#fff" }}
             cursor={{
               stroke: "#8b5cf6",
               strokeWidth: 1,

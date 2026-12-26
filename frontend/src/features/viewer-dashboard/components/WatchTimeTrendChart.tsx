@@ -28,7 +28,7 @@ export function WatchTimeTrendChart({ data }: WatchTimeTrendChartProps) {
             dataKey="date"
             tick={{ fontSize: 12, fill: "currentColor" }}
             stroke="currentColor"
-            className="text-purple-600 dark:text-purple-300/70"
+            className="text-gray-600 dark:text-gray-300"
             axisLine={{
               stroke: "currentColor",
               className: "text-purple-200 dark:text-white/20",
@@ -39,7 +39,7 @@ export function WatchTimeTrendChart({ data }: WatchTimeTrendChartProps) {
           <YAxis
             tick={{ fontSize: 12, fill: "currentColor" }}
             stroke="currentColor"
-            className="text-purple-600 dark:text-purple-300/70"
+            className="text-gray-600 dark:text-gray-300"
             axisLine={false}
             tickLine={false}
             dx={-10}
@@ -54,7 +54,10 @@ export function WatchTimeTrendChart({ data }: WatchTimeTrendChartProps) {
             }}
             itemStyle={{ color: "#F3F4F6" }}
           />
-          <Legend iconType="circle" />
+          <Legend
+            iconType="circle"
+            formatter={(value) => <span className="text-gray-600 dark:text-gray-300">{value}</span>}
+          />
           <Line
             type="monotone"
             dataKey="watchHours"

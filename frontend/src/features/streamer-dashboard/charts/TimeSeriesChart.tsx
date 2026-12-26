@@ -39,7 +39,7 @@ export function TimeSeriesChart({ data, granularity }: TimeSeriesChartProps) {
 
   return (
     <figure
-      className="w-full"
+      className="w-full text-gray-600 dark:text-gray-300"
       role="img"
       aria-label={t("ariaLabel", { summary: generateDataSummary() })}
     >
@@ -49,17 +49,19 @@ export function TimeSeriesChart({ data, granularity }: TimeSeriesChartProps) {
           <XAxis
             dataKey="date"
             tickFormatter={formatXAxis}
-            stroke="#9ca3af"
+            stroke="currentColor"
+            tick={{ fill: "currentColor" }}
             style={{ fontSize: "12px" }}
           />
           <YAxis
-            stroke="#9ca3af"
+            stroke="currentColor"
+            tick={{ fill: "currentColor" }}
             style={{ fontSize: "12px" }}
             label={{
               value: t("yAxis"),
               angle: -90,
               position: "insideLeft",
-              style: { fill: "#9ca3af" },
+              style: { fill: "currentColor" },
             }}
           />
           <Tooltip
@@ -78,15 +80,19 @@ export function TimeSeriesChart({ data, granularity }: TimeSeriesChartProps) {
                 return [t("tooltipSessions", { value: val }), t("labelSessions")];
               return [val, name];
             }}
+            itemStyle={{ color: "#f9fafb" }}
             animationDuration={300}
             animationEasing="ease-in-out"
           />
           <Legend
-            wrapperStyle={{ color: "#9ca3af" }}
             formatter={(value) => {
-              if (value === "totalHours") return t("legendHours");
-              if (value === "sessionCount") return t("legendSessions");
-              return value;
+              const label =
+                value === "totalHours"
+                  ? t("legendHours")
+                  : value === "sessionCount"
+                    ? t("legendSessions")
+                    : value;
+              return <span className="text-gray-600 dark:text-gray-300">{label}</span>;
             }}
           />
           <Line

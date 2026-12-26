@@ -17,7 +17,7 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="rounded-xl border bg-card text-card-foreground shadow p-6 animate-pulse h-32"
+            className="rounded-xl border border-border bg-card text-card-foreground shadow p-6 animate-pulse h-32"
           />
         ))}
       </div>
@@ -62,7 +62,10 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
       aria-label="Message Statistics Summary"
     >
       {items.map((item, index) => (
-        <div key={index} className="rounded-xl border bg-card text-card-foreground shadow">
+        <div
+          key={index}
+          className="rounded-xl border border-border bg-card text-card-foreground shadow"
+        >
           <div className="p-6 flex flex-row items-center justify-between space-y-0 pb-2">
             <h3 className="tracking-tight text-sm font-medium">{item.title}</h3>
             <item.icon className="h-4 w-4 text-muted-foreground" />
