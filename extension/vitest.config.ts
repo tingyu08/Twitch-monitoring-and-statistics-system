@@ -18,7 +18,8 @@ export default defineConfig({
     // 現行全域與 glob 門檻已是公式值，不調升也不調低。
     // background/content 各只有一檔，單獨設門檻避免互相平均掉退步；
     // glob 內的檔案仍計入全域，glob 也不繼承全域門檻。
-    // popup 的 App.tsx 沒有測試，不納入 include。
+    // popup 畫面/輪詢與打包產物有測試（AEO），但 App.tsx/popup-status.ts
+    // 仍不納入 coverage include，門檻維持 background/content 既有公式。
     coverage: {
       provider: "v8",
       include: ["src/background/**/*.ts", "src/content/**/*.ts"],

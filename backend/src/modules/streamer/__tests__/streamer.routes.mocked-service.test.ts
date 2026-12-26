@@ -1,3 +1,11 @@
+/**
+ * AEO（rescore-2 #51）：原名 streamer.integration.test.ts，但
+ * streamer.service、subscription-sync.service 與 auth middleware
+ * 全 mock——只驗 HTTP 路由 + controller 的請求/回應形狀，不是整合
+ * 測試，故改名 mocked-service。streamer HTTP 到真 DB 目前無後端
+ * 測試（*.pg.test.ts 只驗 service/SQL，不打 /api/streamer/*）；
+ * 路由接線本身另有 streamer.routes.test.ts（controller mock）。
+ */
 import request from "supertest";
 import express from "express";
 import { streamerRoutes } from "../streamer.routes";
@@ -18,7 +26,7 @@ jest.mock("../../auth/auth.middleware", () => ({
   },
 }));
 
-describe("Streamer Integration Tests", () => {
+describe("Streamer routes（mocked service，非整合）", () => {
   let app: express.Application;
 
   beforeEach(() => {

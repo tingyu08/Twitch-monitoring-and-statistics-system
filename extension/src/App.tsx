@@ -1,33 +1,22 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+import { subscribeStatus, type PopupStatus } from "./popup-status";
 
-interface Status {
-  isAuthenticated: boolean;
-  currentChannel: string | null;
-  heartbeatCount: number;
-}
-
-function App() {
-  const [status, setStatus] = useState<Status | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // 從 Background 獲取狀態
-    chrome.runtime.sendMessage({ type: "GET_STATUS" }, (response: Status) => {
-      setStatus(response);
-      setLoading(false);
-    });
-
-    // 定時更新狀態
-    const interval = setInterval(() => {
-      chrome.runtime.sendMessage({ type: "GET_STATUS" }, (response: Status) => {
-        setStatus(response);
-      });
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, []);
-
+/**
+ * AEO（rescore-2 #50）：畫面拆成 presentational PopupView，node 環境
+ * 以 renderToStaticMarkup 測各狀態（extension 無 jsdom/RTL 依賴）；
+ * chrome 訊息輪詢在 popup-status.ts 另測。React 掛載/卸載真的呼叫
+ * subscribe/清理、以及真 Chrome 載入，仍未驗。
+ */
+export function PopupView({
+  status,
+  loading,
+  version,
+}: {
+  status: PopupStatus | null | undefined;
+  loading: boolean;
+  version: string;
+}) {
   if (loading) {
     return (
       <div className="popup">
@@ -74,9 +63,27 @@ function App() {
       )}
 
       <div className="footer">
-        <span>v{chrome.runtime.getManifest().version}</span>
+        <span>v{version}</span>
       </div>
     </div>
+  );
+}
+
+function App() {
+  const [status, setStatus] = useState<PopupStatus | null | undefined>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(
+    () =>
+      subscribeStatus((response) => {
+        setStatus(response);
+        setLoading(false);
+      }),
+    []
+  );
+
+  return (
+    <PopupView status={status} loading={loading} version={chrome.runtime.getManifest().version} />
   );
 }
 

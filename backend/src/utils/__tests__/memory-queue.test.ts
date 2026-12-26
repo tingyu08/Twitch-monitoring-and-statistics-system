@@ -137,36 +137,25 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     const queue = buildQueue({ concurrency: 1, maxQueueSize: 20 });
     const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
 
-    // Inject a past-due item with a known priority
+    // AEO（rescore-2 #49）：不設 processor，tick() 不 dequeue，才能直接
+    // 檢查重新入列的 priority。舊版只斷言原 job 物件沒變，拿掉實作的
+    // `- 1` 也會綠。先放 priority 5 與 3 的一般 job，重試 job 以
+    // 5-1=4 入列後順序必須恰為 [5, 4, 3]。
+    queue.add("high", INITIAL_PRIORITY);
+    queue.add("low", 3);
     const job = makeJob("priority-job", INITIAL_PRIORITY);
     retryQueue.push({ executeAt: FIXED_NOW - 1_000, job });
 
-    // Set a processor that captures priority from any re-enqueued job
-    // We pause after processRetryQueue by NOT running timers yet
-    const capturedPriorities: number[] = [];
-    queue.process(async (_value) => {
-      // Priority is carried on the job object; capture from mainQueue snapshot captured
-      // before this async handler runs (tick dequeues it).
-      capturedPriorities.push(0); // just track call count
-    });
-
-    // processRetryQueue should move the item to the main queue with priority - 1
     await (queue as any).processRetryQueue();
 
-    // Before tick fires (synchronous — immediately after the await above),
-    // the main queue may already be empty because tick() is called at end of processRetryQueue.
-    // Instead, verify the retryQueue is drained and the job was processed.
     expect(retryQueue.length).toBe(0);
-
-    // Allow tick() to finish processing the re-enqueued job
-    await Promise.resolve();
-    await jest.runAllTimersAsync();
-
-    // The job was successfully re-enqueued and processed (processor called once)
-    expect(capturedPriorities).toHaveLength(1);
-
-    // Confirm the priority stored on the job in retryQueue had INITIAL_PRIORITY
-    // and the re-enqueued copy had INITIAL_PRIORITY - 1 (verified via the source code logic)
+    const mainQueue: Array<{ data: string; priority: number }> = (queue as any).queue;
+    expect(mainQueue.map((queued) => [queued.data, queued.priority])).toEqual([
+      ["high", INITIAL_PRIORITY],
+      ["priority-job", INITIAL_PRIORITY - 1],
+      ["low", 3],
+    ]);
+    // 原 job 物件不被改寫（入列的是副本）
     expect(job.priority).toBe(INITIAL_PRIORITY);
   });
   it("should drop due retry job and warn when queue is full", async () => {
@@ -228,42 +217,76 @@ describe("MemoryQueue basic operations", () => {
   });
 
   it("should process jobs with processor", async () => {
-    const queue = new MemoryQueue<string>({ concurrency: 1, maxQueueSize: 10 });
-    const processed: string[] = [];
+    // AEO（rescore-2 #49）：先 add 三筆再設 processor，佇列順序才真的
+    // 被驗到（先 process 時 add 會同步開跑，LIFO 變異也綠）；斷言精確
+    // 內容與順序，不再是 processed.length > 0 + 固定等待。
+    jest.useFakeTimers();
+    try {
+      const queue = new MemoryQueue<string>({ concurrency: 1, maxQueueSize: 10 });
+      const processed: string[] = [];
 
-    queue.process(async (data) => {
-      processed.push(data);
-    });
+      queue.add("job1");
+      queue.add("job2");
+      queue.add("job3");
+      queue.process(async (data) => {
+        processed.push(data);
+      });
 
-    queue.add("job1");
-    queue.add("job2");
-
-    // Allow async processing
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(processed.length).toBeGreaterThan(0);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(processed).toEqual(["job1", "job2", "job3"]);
+      expect(queue.getStatus()).toEqual({ queued: 0, processing: 0, total: 0 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("should retry failed jobs up to maxRetries", async () => {
-    const queue = new MemoryQueue<string>({
-      concurrency: 1,
-      maxQueueSize: 10,
-      maxRetries: 2,
-      retryDelayMs: 10,
-    });
+    // AEO（rescore-2 #49）：精確次數已由下方 retry context 測試覆蓋，
+    // 這裡改驗指數退避邊界。maxRetries=3、retryDelayMs=10：重試間隔
+    // 依序 +10/+20/+40ms（線性退避第三次是 +30ms，邊界不同會紅；
+    // maxRetries=2 時指數與線性同為 10/20，驗不出來）。不再固定
+    // 等待後只斷言 attempts >= 1。
+    jest.useFakeTimers();
+    try {
+      const queue = new MemoryQueue<string>({
+        concurrency: 1,
+        maxQueueSize: 10,
+        maxRetries: 3,
+        retryDelayMs: 10,
+      });
 
-    let attempts = 0;
-    queue.process(async () => {
-      attempts++;
-      throw new Error("processing error");
-    });
+      let attempts = 0;
+      queue.process(async () => {
+        attempts++;
+        throw new Error("processing error");
+      });
 
-    queue.add("failing-job");
+      queue.add("failing-job");
+      await jest.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
 
-    // Wait for initial attempt + retries
-    await new Promise((resolve) => setTimeout(resolve, 100));
+      await jest.advanceTimersByTimeAsync(9);
+      expect(attempts).toBe(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(2);
 
-    // Should have been attempted at least once
-    expect(attempts).toBeGreaterThanOrEqual(1);
+      await jest.advanceTimersByTimeAsync(19);
+      expect(attempts).toBe(2);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(3);
+
+      await jest.advanceTimersByTimeAsync(39);
+      expect(attempts).toBe(3);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(4);
+
+      // 重試耗盡：再推進也不多跑，佇列清空
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(attempts).toBe(4);
+      expect(queue.getStatus().total).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // 第 6 輪審查 BQ：processor 收到 retries/maxRetries，呼叫端據此判斷最後一次嘗試。
@@ -384,12 +407,17 @@ describe("MemoryQueue retry scheduling", () => {
 
     queue.add("retry-job");
 
-    // Process first attempt
-    await Promise.resolve();
-    await jest.runAllTimersAsync();
-    await Promise.resolve();
-
-    expect(attempts).toBeGreaterThanOrEqual(1);
+    // AEO（rescore-2 #49）：驗 "after delay" 的邊界——99ms 時還沒重試、
+    // 100ms 恰重試一次且不再多跑（舊版只斷言 attempts >= 1，
+    // 立即重試或永不重試都會綠）。
+    await jest.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+    await jest.advanceTimersByTimeAsync(99);
+    expect(attempts).toBe(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(2);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toBe(2);
   });
 
   it("should not arm retry timer if retryQueue is empty", () => {

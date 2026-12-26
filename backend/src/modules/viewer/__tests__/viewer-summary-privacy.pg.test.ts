@@ -37,6 +37,19 @@ import {
   refreshViewerChannelSummaryForViewer,
   syncSummaryStatsFromLifetime,
 } from "../viewer.service";
+import { scheduleSummaryStatsSync } from "../viewer-summary-refresh.service";
+
+/**
+ * AEO（rescore-2 #51）：等 getFollowedChannels 觸發的背景
+ * scheduleSummaryStatsSync 落地，避免 teardown 競態。取代固定
+ * setTimeout(100)：scheduleSummaryStatsSync 有 pending 去重，進行中
+ * 回同一 promise、已完成則落在 5 分鐘節流窗內直接 resolve；就算
+ * 背景同步未被觸發，這裡啟動的一次也冪等且被等完。注意同步內部
+ * 吞錯，await 只保證落地、不證明同步成功或有被觸發。
+ */
+async function waitForBackgroundSummarySync(viewerId: string): Promise<void> {
+  await scheduleSummaryStatsSync(viewerId);
+}
 
 const pg = createPgTestDb("summary_pg");
 
@@ -259,8 +272,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       expect(byId.get(CH_B)).toMatchObject({ totalWatchMinutes: 45, messageCount: 9 });
       // daily 3720 秒 FLOOR 取整 62 分
       expect(byId.get(CH_C)).toMatchObject({ totalWatchMinutes: 62 });
-      // 背景 scheduleSummaryStatsSync 是 fire-and-forget，等它落地避免 teardown 競態
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await waitForBackgroundSummarySync(viewer);
     });
 
     // 第 6 輪審查 WB（PERF-1）：daily 加總獨立快取只掛 viewer tag；
@@ -294,7 +306,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       await cacheManager.invalidateTag(`viewer:${viewer}`);
       const third = await getFollowedChannels(viewer);
       expect(third.find((c) => c.id === CH_A)).toMatchObject({ totalWatchMinutes: 122 });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await waitForBackgroundSummarySync(viewer);
     });
 
     it("匿名化 viewer 重建不寫 summary；無來源時清掉過期 summary 列", async () => {
