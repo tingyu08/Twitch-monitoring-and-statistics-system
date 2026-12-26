@@ -15,3 +15,18 @@ export function stopCronTask(task: ScheduledTask | null | undefined): void {
     logger.warn("Jobs", "停止 cron 任務失敗", error)
   );
 }
+
+/**
+ * AED（rescore-2 #5）：cron 錯峰抖動共用（原 7 份逐字重複，本批改 6 處；
+ * update-live-status 拆分中未改）。分布 [0, maxMs)、maxMs<=0 關閉、
+ * 抽到 0 不睡。呼叫端 await 本函式，maxMs=0 時比原 inline 版多讓出
+ * 一次 microtask（已逐點核對重入判斷不跨越此點）。
+ */
+export async function awaitCronJitter(maxMs: number): Promise<void> {
+  if (maxMs > 0) {
+    const jitterMs = Math.floor(Math.random() * maxMs);
+    if (jitterMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, jitterMs));
+    }
+  }
+}

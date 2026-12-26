@@ -4,7 +4,7 @@
  */
 
 import { readEnv } from "../../config/env-schema";
-import { prisma } from "../../db/prisma";
+import { findChannelIdByName } from "../../services/channel-lookup.service";
 
 const CHANNEL_ID_CACHE_TTL_MS = 5 * 60 * 1000;
 const CHANNEL_ID_CACHE_MAX_SIZE = readEnv("CHANNEL_ID_CACHE_MAX_SIZE");
@@ -44,17 +44,9 @@ export async function getCachedChannelId(channelName: string): Promise<string | 
     return cached.channelId;
   }
 
-  const channel = await prisma.channel.findFirst({
-    where: {
-      channelName: normalized,
-    },
-    orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // 同名舊頻道不可搶先
-    select: {
-      id: true,
-    },
-  });
+  const channelId = await findChannelIdByName(normalized);
 
-  if (!channel) {
+  if (!channelId) {
     channelIdCache.delete(normalized);
     return null;
   }
@@ -66,11 +58,11 @@ export async function getCachedChannelId(channelName: string): Promise<string | 
   }
 
   channelIdCache.set(normalized, {
-    channelId: channel.id,
+    channelId,
     expiresAt: now + CHANNEL_ID_CACHE_TTL_MS,
   });
 
-  return channel.id;
+  return channelId;
 }
 
 /* istanbul ignore next -- test-only helper to reset module-level state between tests */

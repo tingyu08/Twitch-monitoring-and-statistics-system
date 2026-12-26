@@ -9,13 +9,7 @@
  */
 
 import { logger } from "./logger";
-import { readEnv } from "../config/env-schema";
 import { isNonRetryableError } from "./non-retryable-error";
-import { appendFile, mkdir, open, rename, stat, unlink } from "fs/promises";
-import { appendFileSync, createReadStream, createWriteStream, mkdirSync } from "fs";
-import path from "path";
-import { createInterface } from "readline";
-import { once } from "events";
 
 export interface QueueJob<T = unknown> {
   id: string;
@@ -30,7 +24,6 @@ export interface QueueOptions {
   maxRetries?: number;
   maxQueueSize?: number;
   retryDelayMs?: number;
-  overflowFilePath?: string;
 }
 
 /**
@@ -45,12 +38,6 @@ export interface JobAttemptContext {
 
 type JobProcessor<T> = (data: T, context: JobAttemptContext) => Promise<void>;
 
-const OVERFLOW_LOCK_WAIT_MS = 25;
-const OVERFLOW_LOCK_MAX_WAIT_MS = 250;
-const OVERFLOW_LOCK_MAX_ATTEMPTS = 120;
-const OVERFLOW_LOCK_STALE_MS = 2 * 60 * 1000;
-const SYNC_OVERFLOW_PRIORITY_THRESHOLD = readEnv("QUEUE_SYNC_OVERFLOW_PRIORITY");
-
 export class MemoryQueue<T = unknown> {
   private queue: QueueJob<T>[] = [];
   private retryQueue: Array<{ executeAt: number; job: QueueJob<T> }> = [];
@@ -58,35 +45,17 @@ export class MemoryQueue<T = unknown> {
   private processing = 0;
   private processor: JobProcessor<T> | null = null;
   private jobIdCounter = 0;
-  private overflowRecovering = false;
-  private overflowPersisted = 0;
-  private overflowRecovered = 0;
-  private overflowFileOpChain: Promise<void> = Promise.resolve();
 
   private readonly concurrency: number;
   private readonly maxRetries: number;
   private readonly maxQueueSize: number;
   private readonly retryDelayMs: number;
-  private readonly overflowFilePath: string | null;
 
   constructor(options: QueueOptions = {}) {
     this.concurrency = options.concurrency ?? 2;
     this.maxRetries = options.maxRetries ?? 2;
     this.maxQueueSize = options.maxQueueSize ?? 50;
     this.retryDelayMs = options.retryDelayMs ?? 5000;
-    this.overflowFilePath = options.overflowFilePath ?? null;
-
-    if (this.overflowFilePath) {
-      const recoveryTimer = setInterval(() => {
-        this.recoverOverflowJobs().catch((error) => {
-          logger.error("MemoryQueue", "Overflow recovery failed", error);
-        });
-      }, 30 * 1000);
-
-      if (recoveryTimer.unref) {
-        recoveryTimer.unref();
-      }
-    }
   }
 
   /**
@@ -96,9 +65,6 @@ export class MemoryQueue<T = unknown> {
     this.processor = processor;
     // 開始處理佇列中的任務
     this.tick();
-    this.recoverOverflowJobs().catch((error) => {
-      logger.error("MemoryQueue", "Initial overflow recovery failed", error);
-    });
   }
 
   private createJob(data: T, priority: number): QueueJob<T> {
@@ -194,21 +160,7 @@ export class MemoryQueue<T = unknown> {
       };
 
       if (!this.enqueueJob(retryJob)) {
-        if (this.overflowFilePath) {
-          if (retryJob.priority >= SYNC_OVERFLOW_PRIORITY_THRESHOLD) {
-            await this.persistOverflowJob(retryJob);
-          } else {
-            void this.persistOverflowJob(retryJob).catch((err) =>
-              logger.warn(
-                "MemoryQueue",
-                `persistOverflowJob failed for retry job ${retryJob.id}`,
-                err
-              )
-            );
-          }
-        } else {
-          logger.warn("MemoryQueue", `Retry queue full, dropping job ${retryJob.id}`);
-        }
+        logger.warn("MemoryQueue", `Retry queue full, dropping job ${retryJob.id}`);
       }
     }
 
@@ -219,241 +171,6 @@ export class MemoryQueue<T = unknown> {
     this.armRetryTimer();
   }
 
-  private async persistOverflowJob(job: QueueJob<T>): Promise<void> {
-    const overflowFilePath = this.overflowFilePath;
-    if (!overflowFilePath) {
-      return;
-    }
-
-    await this.withOverflowFileLock(async () => {
-      try {
-        await mkdir(path.dirname(overflowFilePath), { recursive: true });
-        const serialized = JSON.stringify({
-          id: job.id,
-          data: job.data,
-          priority: job.priority,
-          retries: job.retries,
-          createdAt: job.createdAt.toISOString(),
-        });
-        await appendFile(overflowFilePath, `${serialized}\n`, "utf8");
-        this.overflowPersisted += 1;
-        logger.warn("MemoryQueue", `Queue full, persisted overflow job ${job.id}`);
-      } catch (error) {
-        logger.error("MemoryQueue", `Failed to persist overflow job ${job.id}`, error);
-      }
-    });
-  }
-
-  private persistOverflowJobSync(job: QueueJob<T>): void {
-    if (!this.overflowFilePath) {
-      return;
-    }
-
-    mkdirSync(path.dirname(this.overflowFilePath), { recursive: true });
-    const serialized = JSON.stringify({
-      id: job.id,
-      data: job.data,
-      priority: job.priority,
-      retries: job.retries,
-      createdAt: job.createdAt.toISOString(),
-    });
-    appendFileSync(this.overflowFilePath, `${serialized}\n`, "utf8");
-    this.overflowPersisted += 1;
-  }
-
-  private async withOverflowFileLock(work: () => Promise<void>): Promise<void> {
-    const run = this.overflowFileOpChain.then(
-      async () => this.runWithOptionalCrossProcessLock(work),
-      async () => this.runWithOptionalCrossProcessLock(work)
-    );
-    this.overflowFileOpChain = run.then(
-      (): void => undefined,
-      (): void => undefined
-    );
-    await run;
-  }
-
-  private async runWithOptionalCrossProcessLock(work: () => Promise<void>): Promise<void> {
-    if (!this.overflowFilePath) {
-      await work();
-      return;
-    }
-
-    const lockPath = `${this.overflowFilePath}.lock`;
-    let lockHandle: Awaited<ReturnType<typeof open>> | null = null;
-
-    try {
-      lockHandle = await this.acquireOverflowLock(lockPath);
-      await work();
-    } finally {
-      if (lockHandle) {
-        try {
-          await lockHandle.close();
-        } catch {
-          // noop
-        }
-        try {
-          await unlink(lockPath);
-        } catch {
-          // noop
-        }
-      }
-    }
-  }
-
-  private async acquireOverflowLock(
-    lockPath: string
-  ): Promise<Awaited<ReturnType<typeof open>> | null> {
-    for (let attempt = 1; attempt <= OVERFLOW_LOCK_MAX_ATTEMPTS; attempt += 1) {
-      try {
-        return await open(lockPath, "wx");
-      } catch (error) {
-        const nodeError = error as NodeJS.ErrnoException;
-        if (nodeError.code !== "EEXIST") {
-          logger.warn("MemoryQueue", `Overflow lock unexpected error: ${nodeError.message}`);
-          return null;
-        }
-
-        const removedStale = await this.tryRemoveStaleOverflowLock(lockPath);
-        if (removedStale) {
-          continue;
-        }
-
-        if (attempt < OVERFLOW_LOCK_MAX_ATTEMPTS) {
-          const waitMs = Math.min(
-            OVERFLOW_LOCK_WAIT_MS * 2 ** Math.floor(attempt / 20),
-            OVERFLOW_LOCK_MAX_WAIT_MS
-          );
-          await new Promise((resolve) => setTimeout(resolve, waitMs));
-        }
-      }
-    }
-
-    logger.warn("MemoryQueue", "Overflow lock acquire timeout, fallback to in-process lock only");
-    return null;
-  }
-
-  private async tryRemoveStaleOverflowLock(lockPath: string): Promise<boolean> {
-    try {
-      const lockStat = await stat(lockPath);
-      const lockAgeMs = Date.now() - lockStat.mtimeMs;
-
-      if (lockAgeMs < OVERFLOW_LOCK_STALE_MS) {
-        return false;
-      }
-
-      await unlink(lockPath);
-      logger.warn("MemoryQueue", `Removed stale overflow lock: ${lockPath}`);
-      return true;
-    } catch (error) {
-      const nodeError = error as NodeJS.ErrnoException;
-      if (nodeError.code === "ENOENT") {
-        return true;
-      }
-      return false;
-    }
-  }
-
-  private async recoverOverflowJobs(): Promise<void> {
-    const overflowFilePath = this.overflowFilePath;
-    if (!overflowFilePath || this.overflowRecovering) {
-      return;
-    }
-
-    if (this.queue.length >= this.maxQueueSize) {
-      return;
-    }
-
-    this.overflowRecovering = true;
-
-    try {
-      await this.withOverflowFileLock(async () => {
-        try {
-          await stat(overflowFilePath);
-        } catch (error) {
-          const nodeError = error as NodeJS.ErrnoException;
-          if (nodeError.code === "ENOENT") {
-            return;
-          }
-          throw error;
-        }
-
-        const tempPath = `${overflowFilePath}.tmp`;
-        const readStream = createReadStream(overflowFilePath, { encoding: "utf8" });
-        const writeStream = createWriteStream(tempPath, { encoding: "utf8" });
-        const lineReader = createInterface({ input: readStream, crlfDelay: Infinity });
-
-        try {
-          for await (const rawLine of lineReader) {
-            const line = rawLine.trim();
-            if (line.length === 0) {
-              continue;
-            }
-
-            if (this.queue.length >= this.maxQueueSize) {
-              await this.writeOverflowLine(writeStream, line);
-              continue;
-            }
-
-            try {
-              const parsed = JSON.parse(line) as {
-                data?: T;
-                priority?: number;
-                retries?: number;
-                createdAt?: string;
-              };
-
-              if (typeof parsed.priority !== "number") {
-                continue;
-              }
-
-              const recoveredJob: QueueJob<T> = {
-                id: `job_${++this.jobIdCounter}`,
-                data: parsed.data as T,
-                priority: parsed.priority,
-                retries: typeof parsed.retries === "number" ? parsed.retries : 0,
-                createdAt: parsed.createdAt ? new Date(parsed.createdAt) : new Date(),
-              };
-
-              if (this.enqueueJob(recoveredJob)) {
-                this.overflowRecovered += 1;
-              } else {
-                await this.writeOverflowLine(writeStream, line);
-              }
-            } catch {
-              logger.warn("MemoryQueue", "Skipped invalid overflow payload line");
-            }
-          }
-
-          await new Promise<void>((resolve, reject) => {
-            writeStream.on("error", reject);
-            writeStream.end(() => resolve());
-          });
-        } finally {
-          lineReader.close();
-        }
-
-        await rename(tempPath, overflowFilePath);
-      });
-
-      if (this.processor && this.queue.length > 0) {
-        this.tick();
-      }
-    } finally {
-      this.overflowRecovering = false;
-    }
-  }
-
-  private async writeOverflowLine(
-    stream: ReturnType<typeof createWriteStream>,
-    line: string
-  ): Promise<void> {
-    if (stream.write(`${line}\n`)) {
-      return;
-    }
-    await once(stream, "drain");
-  }
-
   /**
    * 新增任務到佇列
    * @returns 任務 ID 或 null（如果佇列已滿）
@@ -462,22 +179,6 @@ export class MemoryQueue<T = unknown> {
     const job = this.createJob(data, priority);
 
     if (!this.enqueueJob(job)) {
-      if (this.overflowFilePath) {
-        if (priority >= SYNC_OVERFLOW_PRIORITY_THRESHOLD) {
-          try {
-            this.persistOverflowJobSync(job);
-          } catch (error) {
-            logger.error("MemoryQueue", `同步寫入 overflow 失敗 (job=${job.id})`, error);
-            return null;
-          }
-        } else {
-          void this.persistOverflowJob(job).catch((err) =>
-            logger.warn("MemoryQueue", `persistOverflowJob failed for job ${job.id}`, err)
-          );
-        }
-        return job.id;
-      }
-
       logger.warn("MemoryQueue", `Queue is full (${this.maxQueueSize} jobs). Job rejected.`);
       return null;
     }
@@ -497,16 +198,12 @@ export class MemoryQueue<T = unknown> {
     queued: number;
     processing: number;
     total: number;
-    overflowPersisted: number;
-    overflowRecovered: number;
   } {
     return {
       // 退避等待中的重試計入 queued（比照 BullMQ delayed）
       queued: this.queue.length + this.retryQueue.length,
       processing: this.processing,
       total: this.queue.length + this.retryQueue.length + this.processing,
-      overflowPersisted: this.overflowPersisted,
-      overflowRecovered: this.overflowRecovered,
     };
   }
 

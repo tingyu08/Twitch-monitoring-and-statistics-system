@@ -10,7 +10,7 @@ import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { logger } from "../utils/logger";
-import { stopCronTask } from "../utils/cron-task";
+import { awaitCronJitter, stopCronTask } from "../utils/cron-task";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { chatListenerManager } from "../services/chat-listener-manager";
@@ -183,12 +183,7 @@ export class StreamStatusJob {
     logger.info("JOB", `開播狀態任務已排程：${STREAM_STATUS_CRON}`);
 
     this.scheduledTask = cron.schedule(STREAM_STATUS_CRON, async () => {
-      if (CRON_JITTER_MAX_MS > 0) {
-        const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-        if (jitterMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, jitterMs));
-        }
-      }
+      await awaitCronJitter(CRON_JITTER_MAX_MS);
       await this.execute();
     });
     return this.scheduledTask;

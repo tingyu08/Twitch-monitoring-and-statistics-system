@@ -50,16 +50,6 @@ export interface TwitchStream {
   isMature: boolean;
 }
 
-export interface TwitchChannel {
-  broadcasterId: string;
-  broadcasterLogin: string;
-  broadcasterName: string;
-  broadcasterLanguage: string;
-  gameId: string;
-  gameName: string;
-  title: string;
-}
-
 export interface TwitchChannelSnapshot {
   broadcasterId: string;
   broadcasterLogin: string;
@@ -225,26 +215,6 @@ class TwurpleHelixService {
   }
 
   /**
-   * 透過用戶 ID 獲取用戶資訊
-   */
-  async getUserById(id: string): Promise<TwitchUser | null> {
-    try {
-      const api = await this.getApiClient();
-      const user = await withTimeout(
-        api.users.getUserById(id),
-        15000,
-        "Helix getUserById timed out"
-      );
-      if (!user) return null;
-
-      return toTwitchUser(user);
-    } catch (error) {
-      logger.error("Twurple Helix", `透過 ID 獲取用戶失敗: ${id}`, error);
-      return null;
-    }
-  }
-
-  /**
    * 批量獲取用戶資訊（嚴格版）：任一批失敗即 throw。
    * VU（ERR-2）：需要區分「帳號不存在」與「Twitch API 故障」的呼叫端
    * （channel-stats-sync 經 getChannelSnapshotsByIds）必須用這個版本，
@@ -306,59 +276,7 @@ class TwurpleHelixService {
     }
   }
 
-  // ========== 頻道相關 API ==========
-
-  /**
-   * 獲取頻道資訊
-   */
-  async getChannelInfo(broadcasterId: string): Promise<TwitchChannel | null> {
-    try {
-      const api = await this.getApiClient();
-      const channel = await withTimeout(
-        api.channels.getChannelInfoById(broadcasterId),
-        15000,
-        "Helix getChannelInfoById timed out"
-      );
-      if (!channel) return null;
-
-      return {
-        broadcasterId: channel.id,
-        broadcasterLogin: channel.name,
-        broadcasterName: channel.displayName,
-        broadcasterLanguage: channel.language,
-        gameId: channel.gameId,
-        gameName: channel.gameName,
-        title: channel.title,
-      };
-    } catch (error) {
-      // broadcasterId 以 hashLogId 記錄，不寫明文
-      logger.error("Twurple Helix", `獲取頻道資訊失敗: ${hashLogId(broadcasterId)}`, error);
-      return null;
-    }
-  }
-
   // ========== 直播相關 API ==========
-
-  /**
-   * 獲取直播狀態
-   */
-  async getStream(userId: string): Promise<TwitchStream | null> {
-    try {
-      const api = await this.getApiClient();
-      const stream = await withTimeout(
-        api.streams.getStreamByUserId(userId),
-        15000,
-        "Helix getStreamByUserId timed out"
-      );
-      if (!stream) return null;
-
-      return toTwitchStream(stream);
-    } catch (error) {
-      // 錯誤關聯改用 hashLogId 短 hash
-      logger.error("Twurple Helix", `獲取直播狀態失敗: user=${hashLogId(userId)}`, error);
-      return null;
-    }
-  }
 
   /**
    * 批量獲取直播狀態（嚴格版）：失敗時 throw，由呼叫端決定如何處理。
@@ -397,36 +315,6 @@ class TwurpleHelixService {
     } catch (error) {
       logger.error("Twurple Helix", "批量獲取直播狀態失敗", error);
       return [];
-    }
-  }
-
-  /**
-   * 檢查頻道是否在線
-   */
-  async isChannelLive(userId: string): Promise<boolean> {
-    const stream = await this.getStream(userId);
-    return stream !== null && stream.type === "live";
-  }
-
-  // ========== 追蹤者相關 API ==========
-
-  /**
-   * 獲取頻道追蹤者數量
-   * 注意：使用 App Access Token 只能獲取公開的追蹤者數據
-   */
-  async getFollowerCount(broadcasterId: string): Promise<number> {
-    try {
-      const api = await this.getApiClient();
-      const result = await withTimeout(
-        api.channels.getChannelFollowerCount(broadcasterId),
-        15000,
-        "Helix getChannelFollowerCount timed out"
-      );
-      return result;
-    } catch (error) {
-      // broadcasterId 以 hashLogId 記錄，不寫明文
-      logger.error("Twurple Helix", `獲取追蹤者數量失敗: ${hashLogId(broadcasterId)}`, error);
-      return 0;
     }
   }
 

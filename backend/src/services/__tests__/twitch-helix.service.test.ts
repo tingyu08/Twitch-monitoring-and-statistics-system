@@ -8,18 +8,14 @@ import { revokeRefreshedTokensAfterRowDeleted } from "../twitch-token-revocation
 
 const mockUsersApi = {
   getUserByName: jest.fn(),
-  getUserById: jest.fn(),
   getUsersByIds: jest.fn(),
 };
 
 const mockChannelsApi = {
-  getChannelInfoById: jest.fn(),
-  getChannelFollowerCount: jest.fn(),
   getFollowedChannelsPaginated: jest.fn(),
 };
 
 const mockStreamsApi = {
-  getStreamByUserId: jest.fn(),
   getStreamsByUserIds: jest.fn(),
 };
 
@@ -174,52 +170,6 @@ describe("TwurpleHelixService", () => {
       expect(logger.error).toHaveBeenCalled();
     });
 
-    it("returns null when getUserById does not find user", async () => {
-      mockUsersApi.getUserById.mockResolvedValue(null);
-
-      const result = await twurpleHelixService.getUserById("missing-id");
-
-      expect(result).toBeNull();
-    });
-
-    it("maps getUserById response", async () => {
-      const creationDate = new Date();
-      mockUsersApi.getUserById.mockResolvedValue({
-        id: "2",
-        name: "bob",
-        displayName: "Bob",
-        type: "",
-        broadcasterType: "affiliate",
-        description: "desc-bob",
-        profilePictureUrl: "profile-bob",
-        offlinePlaceholderUrl: "offline-bob",
-        creationDate,
-      });
-
-      const result = await twurpleHelixService.getUserById("2");
-
-      expect(result).toEqual({
-        id: "2",
-        login: "bob",
-        displayName: "Bob",
-        type: "",
-        broadcasterType: "affiliate",
-        description: "desc-bob",
-        profileImageUrl: "profile-bob",
-        offlineImageUrl: "offline-bob",
-        createdAt: creationDate,
-      });
-    });
-
-    it("returns null when getUserById throws", async () => {
-      mockUsersApi.getUserById.mockRejectedValue(new Error("boom"));
-
-      const result = await twurpleHelixService.getUserById("broken-id");
-
-      expect(result).toBeNull();
-      expect(logger.error).toHaveBeenCalled();
-    });
-
     it("returns users array", async () => {
       mockUsersApi.getUsersByIds.mockResolvedValue([
         {
@@ -268,99 +218,29 @@ describe("TwurpleHelixService", () => {
   });
 
   describe("channel and stream APIs", () => {
-    it("getChannelInfo returns info", async () => {
-      mockChannelsApi.getChannelInfoById.mockResolvedValue({
-        id: "1",
-        name: "a",
-        displayName: "A",
-        language: "en",
-        gameId: "g1",
-        gameName: "G",
-        title: "T",
-      });
+    it("getStreamsByUserIdsStrict clamps negative viewers to 0 (AAD 非負 CHECK 前置防護)", async () => {
+      mockStreamsApi.getStreamsByUserIds.mockResolvedValue([
+        {
+          id: "s-neg",
+          userId: "1",
+          userName: "a",
+          userDisplayName: "A",
+          gameId: "g1",
+          gameName: "G",
+          type: "live",
+          title: "T",
+          viewers: -3,
+          startDate: new Date(),
+          language: "en",
+          thumbnailUrl: "url",
+          isMature: false,
+        },
+      ]);
 
-      const result = await twurpleHelixService.getChannelInfo("1");
+      const result = await twurpleHelixService.getStreamsByUserIdsStrict(["1"]);
 
-      expect(result?.broadcasterId).toBe("1");
-    });
-
-    it("getChannelInfo returns null when channel missing", async () => {
-      mockChannelsApi.getChannelInfoById.mockResolvedValue(null);
-
-      const result = await twurpleHelixService.getChannelInfo("404");
-
-      expect(result).toBeNull();
-    });
-
-    it("getChannelInfo returns null on exception", async () => {
-      mockChannelsApi.getChannelInfoById.mockRejectedValue(new Error("boom"));
-
-      const result = await twurpleHelixService.getChannelInfo("1");
-
-      expect(result).toBeNull();
-      expect(logger.error).toHaveBeenCalled();
-    });
-
-    it("getStream returns info", async () => {
-      mockStreamsApi.getStreamByUserId.mockResolvedValue({
-        id: "s1",
-        userId: "1",
-        userName: "a",
-        userDisplayName: "A",
-        gameId: "g1",
-        gameName: "G",
-        type: "live",
-        title: "T",
-        viewers: 10,
-        startDate: new Date(),
-        language: "en",
-        thumbnailUrl: "url",
-        isMature: false,
-      });
-
-      const result = await twurpleHelixService.getStream("1");
-
-      expect(result?.id).toBe("s1");
-    });
-
-    it("getStream clamps negative viewers to 0 (AAD 非負 CHECK 前置防護)", async () => {
-      mockStreamsApi.getStreamByUserId.mockResolvedValue({
-        id: "s-neg",
-        userId: "1",
-        userName: "a",
-        userDisplayName: "A",
-        gameId: "g1",
-        gameName: "G",
-        type: "live",
-        title: "T",
-        viewers: -3,
-        startDate: new Date(),
-        language: "en",
-        thumbnailUrl: "url",
-        isMature: false,
-      });
-
-      const result = await twurpleHelixService.getStream("1");
-
-      expect(result?.viewerCount).toBe(0);
+      expect(result[0]?.viewerCount).toBe(0);
       expect(logger.warn).toHaveBeenCalled();
-    });
-
-    it("getStream returns null when stream missing", async () => {
-      mockStreamsApi.getStreamByUserId.mockResolvedValue(null);
-
-      const result = await twurpleHelixService.getStream("offline");
-
-      expect(result).toBeNull();
-    });
-
-    it("getStream returns null on exception", async () => {
-      mockStreamsApi.getStreamByUserId.mockRejectedValue(new Error("boom"));
-
-      const result = await twurpleHelixService.getStream("broken");
-
-      expect(result).toBeNull();
-      expect(logger.error).toHaveBeenCalled();
     });
 
     it("getStreamsByUserIds returns empty when ids are empty", async () => {
@@ -432,61 +312,6 @@ describe("TwurpleHelixService", () => {
 
       expect(result).toEqual([]);
       expect(mockStreamsApi.getStreamsByUserIds).not.toHaveBeenCalled();
-    });
-
-    it("isChannelLive returns true only for live stream type", async () => {
-      mockStreamsApi.getStreamByUserId.mockResolvedValueOnce({
-        id: "s1",
-        userId: "1",
-        userName: "a",
-        userDisplayName: "A",
-        gameId: "g1",
-        gameName: "G",
-        type: "live",
-        title: "T",
-        viewers: 10,
-        startDate: new Date(),
-        language: "en",
-        thumbnailUrl: "url",
-        isMature: false,
-      });
-      mockStreamsApi.getStreamByUserId.mockResolvedValueOnce({
-        id: "s2",
-        userId: "2",
-        userName: "b",
-        userDisplayName: "B",
-        gameId: "g1",
-        gameName: "G",
-        type: "rerun",
-        title: "T",
-        viewers: 10,
-        startDate: new Date(),
-        language: "en",
-        thumbnailUrl: "url",
-        isMature: false,
-      });
-      mockStreamsApi.getStreamByUserId.mockResolvedValueOnce(null);
-
-      await expect(twurpleHelixService.isChannelLive("1")).resolves.toBe(true);
-      await expect(twurpleHelixService.isChannelLive("2")).resolves.toBe(false);
-      await expect(twurpleHelixService.isChannelLive("3")).resolves.toBe(false);
-    });
-
-    it("getFollowerCount returns fallback 0 on exception", async () => {
-      mockChannelsApi.getChannelFollowerCount.mockRejectedValue(new Error("boom"));
-
-      const result = await twurpleHelixService.getFollowerCount("1");
-
-      expect(result).toBe(0);
-      expect(logger.error).toHaveBeenCalled();
-    });
-
-    it("getFollowerCount returns count on success", async () => {
-      mockChannelsApi.getChannelFollowerCount.mockResolvedValue(777);
-
-      const result = await twurpleHelixService.getFollowerCount("1");
-
-      expect(result).toBe(777);
     });
   });
 

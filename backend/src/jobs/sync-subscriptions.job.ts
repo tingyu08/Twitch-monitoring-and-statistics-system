@@ -7,6 +7,7 @@ import { prisma } from "../db/prisma";
 import { revenueService } from "../modules/streamer/revenue.service";
 import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
+import { awaitCronJitter } from "../utils/cron-task";
 import { hashLogId } from "../utils/log-hash";
 import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync-queue";
 import { retryDatabaseOperation } from "../utils/db-retry";
@@ -133,12 +134,7 @@ function scheduleCatchUp(onlyIds?: string[]): void {
 }
 
 async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
-  if (CRON_JITTER_MAX_MS > 0) {
-    const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-    if (jitterMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, jitterMs));
-    }
-  }
+  await awaitCronJitter(CRON_JITTER_MAX_MS);
 
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Jobs", "Sync Subscriptions Job 暫停中（circuit breaker），跳過本輪");
@@ -212,8 +208,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       logger.info(
         "Jobs",
         `Sync Subscriptions Job: 已加入 ${addedCount} 個任務到佇列, ${rejectedCount} 個被拒絕。` +
-          `佇列狀態: ${status.queued} 排隊中, ${status.processing} 處理中, ` +
-          `overflow 已持久化 ${status.overflowPersisted} / 回補 ${status.overflowRecovered}`
+          `佇列狀態: ${status.queued} 排隊中, ${status.processing} 處理中`
       );
     } catch (error) {
       logger.warn("Jobs", "取得佇列狀態失敗（不影響補跑排程）", error);

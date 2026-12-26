@@ -51,6 +51,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
+import { awaitCronJitter } from "../utils/cron-task";
 import { isTransientDbError } from "../utils/db-errors";
 import { RAW_MESSAGE_RETENTION_DAYS } from "../constants";
 import {
@@ -654,12 +655,7 @@ export async function rebuildDailyMessageAggs(
 export function startMessageAggregationJob(): ScheduledTask {
   // 每小時執行一次（預設每小時第 15 分鐘）
   const task = cron.schedule(AGGREGATE_DAILY_MESSAGES_CRON, async () => {
-    if (CRON_JITTER_MAX_MS > 0) {
-      const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-      if (jitterMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, jitterMs));
-      }
-    }
+    await awaitCronJitter(CRON_JITTER_MAX_MS);
     try {
       await aggregateDailyMessages();
     } catch (error) {

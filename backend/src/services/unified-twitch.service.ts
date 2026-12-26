@@ -38,7 +38,6 @@ export class UnifiedTwitchService {
     string,
     { value: ChannelInfo | null; expiresAt: number }
   >();
-  private channelInfoByIdPending = new Map<string, Promise<ChannelInfo | null>>();
   private cacheCleanupTimer: NodeJS.Timeout | null = null;
   private readonly channelInfoByIdTtlMs = readEnv("CHANNEL_INFO_BY_ID_TTL_MS");
   private readonly channelInfoByIdMaxEntries = readEnv("CHANNEL_INFO_BY_ID_MAX_ENTRIES");
@@ -129,107 +128,6 @@ export class UnifiedTwitchService {
 
   // ========== 頻道資訊 ==========
 
-  /**
-   * 獲取頻道完整資訊（整合多個 API）
-   */
-  async getChannelInfo(channelLogin: string): Promise<ChannelInfo | null> {
-    try {
-      // 使用 Twurple Helix API 獲取準確資訊
-      const user = await twurpleHelixService.getUserByLogin(channelLogin);
-      if (!user) {
-        logger.warn("Twitch Service", `Helix 找不到用戶: ${channelLogin}`);
-        return null;
-      }
-
-      // 並行獲取直播狀態和追蹤者數量
-      const [stream, followerCount] = await Promise.all([
-        twurpleHelixService.getStream(user.id),
-        twurpleHelixService.getFollowerCount(user.id).catch(() => 0),
-      ]);
-
-      return {
-        id: user.id,
-        login: user.login,
-        displayName: user.displayName,
-        avatarUrl: user.profileImageUrl,
-        isLive: stream?.type === "live",
-        currentGame: stream?.gameName,
-        streamTitle: stream?.title,
-        viewerCount: stream?.viewerCount,
-        followerCount,
-      };
-    } catch (error) {
-      logger.error("Twitch Service", `獲取頻道資訊失敗: ${channelLogin}`, error);
-      return null;
-    }
-  }
-
-  /**
-   * 透過 Twitch ID 獲取頻道完整資訊（推薦使用，ID 永不改變）
-   */
-  async getChannelInfoById(twitchId: string): Promise<ChannelInfo | null> {
-    const now = Date.now();
-    const cached = this.channelInfoByIdCache.get(twitchId);
-    if (cached && cached.expiresAt > now) {
-      return cached.value;
-    }
-
-    if (cached && cached.expiresAt <= now) {
-      this.channelInfoByIdCache.delete(twitchId);
-    }
-
-    const pending = this.channelInfoByIdPending.get(twitchId);
-    if (pending) {
-      return pending;
-    }
-
-    const loadPromise = (async (): Promise<ChannelInfo | null> => {
-      try {
-        const user = await twurpleHelixService.getUserById(twitchId);
-        if (!user) {
-          // 降為 debug：帳號可能被封禁/刪除，這是正常情況
-          logger.debug("Twitch Service", `Helix 找不到用戶 ID: ${twitchId}（可能已封禁或刪除）`);
-          this.setChannelInfoCache(
-            twitchId,
-            null,
-            now + Math.min(this.channelInfoByIdTtlMs, 10000)
-          );
-          return null;
-        }
-
-        // 並行獲取直播狀態和追蹤者數量
-        const [stream, followerCount] = await Promise.all([
-          twurpleHelixService.getStream(user.id),
-          twurpleHelixService.getFollowerCount(user.id).catch(() => 0),
-        ]);
-
-        const payload: ChannelInfo = {
-          id: user.id,
-          login: user.login,
-          displayName: user.displayName,
-          avatarUrl: user.profileImageUrl,
-          isLive: stream?.type === "live",
-          currentGame: stream?.gameName,
-          streamTitle: stream?.title,
-          viewerCount: stream?.viewerCount,
-          followerCount,
-        };
-
-        this.setChannelInfoCache(twitchId, payload, now + this.channelInfoByIdTtlMs);
-
-        return payload;
-      } catch (error) {
-        logger.error("Twitch Service", `透過 ID 獲取頻道資訊失敗: ${twitchId}`, error);
-        return null;
-      } finally {
-        this.channelInfoByIdPending.delete(twitchId);
-      }
-    })();
-
-    this.channelInfoByIdPending.set(twitchId, loadPromise);
-    return loadPromise;
-  }
-
   async getChannelInfoByIds(twitchIds: string[]): Promise<Map<string, ChannelInfo>> {
     if (twitchIds.length === 0) {
       return new Map();
@@ -237,7 +135,6 @@ export class UnifiedTwitchService {
 
     const now = Date.now();
     const result = new Map<string, ChannelInfo>();
-    const pendingPairs: Array<{ twitchId: string; promise: Promise<ChannelInfo | null> }> = [];
     const missing = new Set<string>();
 
     for (const twitchId of new Set(twitchIds)) {
@@ -251,22 +148,7 @@ export class UnifiedTwitchService {
         this.channelInfoByIdCache.delete(twitchId);
       }
 
-      const pending = this.channelInfoByIdPending.get(twitchId);
-      if (pending) {
-        pendingPairs.push({ twitchId, promise: pending });
-        continue;
-      }
-
       missing.add(twitchId);
-    }
-
-    if (pendingPairs.length > 0) {
-      const pendingResults = await Promise.all(pendingPairs.map((pair) => pair.promise));
-      pendingResults.forEach((value, index) => {
-        if (value) {
-          result.set(pendingPairs[index].twitchId, value);
-        }
-      });
     }
 
     if (missing.size === 0) {
@@ -304,23 +186,6 @@ export class UnifiedTwitchService {
     }
 
     return result;
-  }
-
-  /**
-   * 批量獲取頻道資訊
-   */
-  async getChannelsInfo(channelLogins: string[]): Promise<ChannelInfo[]> {
-    const results: ChannelInfo[] = [];
-
-    // 分批處理，每批最多 20 個
-    const batchSize = 20;
-    for (let i = 0; i < channelLogins.length; i += batchSize) {
-      const batch = channelLogins.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map((login) => this.getChannelInfo(login)));
-      results.push(...batchResults.filter((r): r is ChannelInfo => r !== null));
-    }
-
-    return results;
   }
 
   // ========== 直播狀態 ==========

@@ -5,10 +5,7 @@ import { unifiedTwitchService } from "../../services/unified-twitch.service";
 
 jest.mock("../../services/unified-twitch.service", () => ({
   unifiedTwitchService: {
-    getStreamsByUserIds: jest.fn(),
     getStreamsByUserIdsStrict: jest.fn(),
-    getChannelInfo: jest.fn(),
-    getChannelInfoById: jest.fn(),
     getChannelInfoByIds: jest.fn(),
   },
 }));

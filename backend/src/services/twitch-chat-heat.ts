@@ -1,5 +1,5 @@
 import { logger } from "../utils/logger";
-import { prisma } from "../db/prisma";
+import { findChannelIdByName } from "./channel-lookup.service";
 import { webSocketGateway } from "./websocket.gateway";
 
 // ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
@@ -157,13 +157,9 @@ export class ChatHeatTracker {
 
     const query = (async (): Promise<string | null> => {
       try {
-        const channel = await prisma.channel.findFirst({
-          where: { channelName: normalizedName },
-          orderBy: [{ isMonitored: "desc" }, { updatedAt: "desc" }], // 同名舊頻道不可搶先
-          select: { id: true },
-        });
+        const channelId = await findChannelIdByName(normalizedName);
 
-        if (channel) {
+        if (channelId) {
           this.channelIdNegativeCache.delete(normalizedName);
           // P1 Fix: Evict oldest entries if cache is full (LRU eviction)
           if (this.channelIdCache.size >= MAX_CHANNEL_ID_CACHE_SIZE) {
@@ -172,8 +168,8 @@ export class ChatHeatTracker {
               this.channelIdCache.delete(oldestKey);
             }
           }
-          this.channelIdCache.set(normalizedName, channel.id);
-          return channel.id;
+          this.channelIdCache.set(normalizedName, channelId);
+          return channelId;
         }
 
         // 查無頻道：寫 60 秒負快取（DB 錯誤不寫，見 catch）

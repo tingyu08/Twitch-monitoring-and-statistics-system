@@ -38,8 +38,6 @@ export interface QueueStatus {
   queued: number;
   processing: number;
   total: number;
-  overflowPersisted?: number;
-  overflowRecovered?: number;
   failed?: number;
   oldestWaitingMs?: number;
   /**
@@ -105,8 +103,6 @@ export interface QueueAdapterConfig<T> {
    * 提早放棄會讓匯出永遠停在 pending。
    */
   convertNonRetryable?: boolean;
-  /** status 是否帶 overflowPersisted/overflowRecovered（revenue-sync 用）。 */
-  includeOverflowCounters?: boolean;
 }
 
 export function percentile(values: number[], ratio: number): number {
@@ -156,9 +152,6 @@ export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
       this.activeStartedAt.size > 0
         ? Math.max(0, Date.now() - Math.min(...this.activeStartedAt.values()))
         : 0;
-    if (this.config.includeOverflowCounters) {
-      return { ...status, oldestActiveMs };
-    }
     return {
       queued: status.queued,
       processing: status.processing,
@@ -378,9 +371,6 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
       queued,
       processing,
       total: queued + processing,
-      ...(this.config.includeOverflowCounters
-        ? { overflowPersisted: 0, overflowRecovered: 0 }
-        : {}),
       failed: counts.failed || 0,
       oldestWaitingMs,
       oldestActiveMs,

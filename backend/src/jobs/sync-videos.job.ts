@@ -5,6 +5,7 @@ import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { readEnv } from "../config/env-schema";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
+import { awaitCronJitter } from "../utils/cron-task";
 import { hashLogId } from "../utils/log-hash";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
 import { resolveHeapThresholdsMB } from "../utils/memory-monitor";
@@ -331,12 +332,7 @@ async function runSyncVideosJob(): Promise<void> {
 
   isRunning = true;
 
-  if (CRON_JITTER_MAX_MS > 0) {
-    const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-    if (jitterMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, jitterMs));
-    }
-  }
+  await awaitCronJitter(CRON_JITTER_MAX_MS);
   logger.info("Jobs", "開始執行 Sync Videos Job (記憶體優化版)...");
 
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {

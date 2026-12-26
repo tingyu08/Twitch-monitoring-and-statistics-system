@@ -5,7 +5,7 @@ jest.mock("../logger", () => ({
 }));
 
 import { logger } from "../logger";
-import { stopCronTask } from "../cron-task";
+import { awaitCronJitter, stopCronTask } from "../cron-task";
 
 // XZ：鎖定 stopCronTask 承諾（XJ 抽出、XZ 起 sync-user-follows 亦用）：
 // stop/destroy 同步依序呼叫、Promise reject 只記 warn 不外漏、
@@ -45,5 +45,39 @@ describe("stopCronTask", () => {
     const destroy = jest.fn();
     expect(() => stopCronTask({ stop, destroy } as unknown as ScheduledTask)).toThrow("sync boom");
     expect(destroy).not.toHaveBeenCalled();
+  });
+});
+
+// AED（rescore-2 #5）：鎖定抖動分布與關閉語意（原 6 處 inline 版相同）。
+describe("awaitCronJitter", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it("maxMs<=0 或抽到 0 時不睡", async () => {
+    const timeoutSpy = jest.spyOn(global, "setTimeout");
+    jest.spyOn(Math, "random").mockReturnValue(0);
+    await awaitCronJitter(0);
+    await awaitCronJitter(-5);
+    await awaitCronJitter(3000);
+    expect(timeoutSpy).not.toHaveBeenCalled();
+  });
+
+  it("睡 floor(random * maxMs) 毫秒", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, "random").mockReturnValue(0.999);
+    const promise = awaitCronJitter(3000);
+    expect(jest.getTimerCount()).toBe(1);
+    jest.advanceTimersByTime(2996);
+    let done = false;
+    void promise.then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    jest.advanceTimersByTime(1);
+    await promise;
+    expect(done).toBe(true);
   });
 });

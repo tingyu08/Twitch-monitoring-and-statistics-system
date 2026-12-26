@@ -24,7 +24,7 @@ import "./summary-refresh-wiring";
 import { hashLogId } from "../utils/log-hash";
 import { readEnv } from "../config/env-schema";
 import { logger } from "../utils/logger";
-import { stopCronTask } from "../utils/cron-task";
+import { awaitCronJitter, stopCronTask } from "../utils/cron-task";
 import { decryptToken } from "../utils/crypto.utils";
 import { cacheManager } from "../utils/cache-manager";
 import { CacheTags } from "../constants";
@@ -110,12 +110,7 @@ export class SyncUserFollowsJob {
     logger.info("Jobs", `📋 Sync User Follows Job 已排程: ${SYNC_FOLLOWS_CRON}`);
 
     this.scheduledTask = cron.schedule(SYNC_FOLLOWS_CRON, async () => {
-      if (DB_JITTER_MAX_MS > 0) {
-        const jitterMs = Math.floor(Math.random() * DB_JITTER_MAX_MS);
-        if (jitterMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, jitterMs));
-        }
-      }
+      await awaitCronJitter(DB_JITTER_MAX_MS);
       await this.execute();
     });
     return this.scheduledTask;

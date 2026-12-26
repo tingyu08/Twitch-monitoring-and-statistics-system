@@ -24,8 +24,6 @@ jest.mock("../../utils/revenue-sync-queue", () => ({
     getStatus: jest.fn().mockResolvedValue({
       queued: 0,
       processing: 0,
-      overflowPersisted: 0,
-      overflowRecovered: 0,
     }),
   },
 }));

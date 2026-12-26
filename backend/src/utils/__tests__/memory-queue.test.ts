@@ -1,7 +1,3 @@
-import { access, mkdtemp, readFile, rm, utimes, writeFile } from "fs/promises";
-import os from "os";
-import path from "path";
-
 import { MemoryQueue } from "../memory-queue";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -14,68 +10,6 @@ jest.mock("../logger", () => ({
     error: jest.fn(),
   },
 }));
-
-describe("MemoryQueue overflow lock", () => {
-  it("should recover overflow jobs under burst writes", async () => {
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), "memory-queue-test-"));
-    const overflowFilePath = path.join(tempDir, "overflow.log");
-    const queue = new MemoryQueue<number>({
-      concurrency: 1,
-      maxQueueSize: 1,
-      maxRetries: 0,
-      retryDelayMs: 5,
-      overflowFilePath,
-    });
-
-    const processed: number[] = [];
-    queue.process(async (value) => {
-      processed.push(value);
-      await sleep(5);
-    });
-
-    for (let i = 0; i < 12; i += 1) {
-      queue.add(i);
-    }
-
-    for (let i = 0; i < 80; i += 1) {
-      await (queue as any).recoverOverflowJobs();
-      if (processed.length >= 12) {
-        break;
-      }
-      await sleep(10);
-    }
-
-    expect(processed.length).toBe(12);
-    const status = queue.getStatus();
-    expect(status.overflowPersisted).toBeGreaterThan(0);
-    expect(status.overflowRecovered).toBeGreaterThan(0);
-  });
-
-  it("should remove stale lock file before overflow operation", async () => {
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), "memory-queue-lock-"));
-    const overflowFilePath = path.join(tempDir, "overflow.log");
-    const lockPath = `${overflowFilePath}.lock`;
-
-    const queue = new MemoryQueue<number>({
-      concurrency: 1,
-      maxQueueSize: 1,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    await writeFile(lockPath, "stale", "utf8");
-    const staleDate = new Date(Date.now() - 5 * 60 * 1000);
-    await utimes(lockPath, staleDate, staleDate);
-
-    await (queue as any).withOverflowFileLock(async () => {
-      await writeFile(overflowFilePath, "ok\n", "utf8");
-    });
-
-    const content = await readFile(overflowFilePath, "utf8");
-    expect(content).toContain("ok");
-    await expect(access(lockPath)).rejects.toBeTruthy();
-  });
-});
 
 describe("processRetryQueue - batch splice boundary conditions", () => {
   // Helper to create a minimal QueueJob-like object for direct retryQueue injection
@@ -235,6 +169,22 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     // and the re-enqueued copy had INITIAL_PRIORITY - 1 (verified via the source code logic)
     expect(job.priority).toBe(INITIAL_PRIORITY);
   });
+  it("should drop due retry job and warn when queue is full", async () => {
+    const queue = buildQueue({ concurrency: 1, maxQueueSize: 1 });
+    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    queue.add("filler");
+    retryQueue.push({ executeAt: Date.now() - 1000, job: makeJob("retry-dropped") });
+
+    await (queue as any).processRetryQueue();
+
+    expect(retryQueue).toHaveLength(0);
+    expect(queue.getStatus().queued).toBe(1);
+    const { logger } = jest.requireMock("../logger") as { logger: { warn: jest.Mock } };
+    expect(logger.warn).toHaveBeenCalledWith(
+      "MemoryQueue",
+      "Retry queue full, dropping job retry-dropped"
+    );
+  });
 });
 
 // ========== Basic add / getStatus / clear ==========
@@ -270,10 +220,10 @@ describe("MemoryQueue basic operations", () => {
     expect(status.queued).toBe(0);
   });
 
-  it("should return null when queue is full and no overflow file", () => {
+  it("should return null when queue is full", () => {
     const queue = new MemoryQueue<string>({ maxQueueSize: 1 });
     queue.add("first");
-    const id = queue.add("overflow");
+    const id = queue.add("rejected");
     expect(id).toBeNull();
   });
 
@@ -464,241 +414,6 @@ describe("MemoryQueue retry scheduling", () => {
     // Call again - should not replace the existing timer
     (queue as any).armRetryTimer();
     expect((queue as any).retryTimer).toBe(firstTimer);
-  });
-});
-
-// ========== overflow with high-priority sync write ==========
-
-describe("MemoryQueue overflow - high priority sync write", () => {
-  let tempDir: string;
-  let overflowFilePath: string;
-
-  beforeEach(async () => {
-    jest.useRealTimers();
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "mq-hipri-"));
-    overflowFilePath = path.join(tempDir, "overflow.log");
-  });
-
-  afterEach(async () => {
-    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
-  });
-
-  it("should persist job synchronously when queue full and priority >= threshold", () => {
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 1,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    queue.add("first"); // fill queue
-
-    // QUEUE_SYNC_OVERFLOW_PRIORITY defaults to 10
-    const id = queue.add("high-prio", 10);
-    // Should be persisted (returns job ID)
-    expect(id).toBeTruthy();
-
-    const status = queue.getStatus();
-    expect(status.overflowPersisted).toBeGreaterThanOrEqual(1);
-  });
-
-  it("should persist job asynchronously when queue full and priority < threshold", async () => {
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 1,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    queue.add("first"); // fill queue
-
-    // priority < 10, uses async persist
-    const id = queue.add("low-prio", 0);
-    expect(id).toBeTruthy();
-
-    // Wait for async persist to complete (avoid timing flakes on CI/Windows FS)
-    for (let i = 0; i < 40; i++) {
-      const status = queue.getStatus();
-      if (status.overflowPersisted >= 1) {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-
-    const status = queue.getStatus();
-    expect(status.overflowPersisted).toBeGreaterThanOrEqual(1);
-  });
-
-  it("should recover persisted overflow jobs on demand", async () => {
-    const queue = new MemoryQueue<string>({
-      concurrency: 1,
-      maxQueueSize: 2,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    const processed: string[] = [];
-    queue.process(async (data) => {
-      processed.push(data as string);
-      await new Promise((r) => setTimeout(r, 10));
-    });
-
-    // Fill queue to force overflow
-    for (let i = 0; i < 5; i++) {
-      queue.add(`item-${i}`);
-    }
-
-    // Trigger recovery multiple times
-    for (let i = 0; i < 20; i++) {
-      await (queue as any).recoverOverflowJobs();
-      if (processed.length >= 5) break;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-
-    expect(processed.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("should skip recovery when queue is full", async () => {
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 1,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    queue.add("fill"); // fill to maxQueueSize
-
-    // recoverOverflowJobs should return early
-    const recovered = (queue as any).overflowRecovered;
-    await (queue as any).recoverOverflowJobs();
-    expect((queue as any).overflowRecovered).toBe(recovered);
-  });
-
-  it("should skip recovery when already recovering", async () => {
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 10,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    (queue as any).overflowRecovering = true;
-    // Should return without doing anything
-    await (queue as any).recoverOverflowJobs();
-    expect((queue as any).overflowRecovered).toBe(0);
-    (queue as any).overflowRecovering = false;
-  });
-
-  it("should handle missing overflow file gracefully", async () => {
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 10,
-      maxRetries: 0,
-      overflowFilePath: path.join(tempDir, "nonexistent.log"),
-    });
-
-    await expect((queue as any).recoverOverflowJobs()).resolves.not.toThrow();
-  });
-
-  it("should skip invalid JSON lines during recovery", async () => {
-    await writeFile(overflowFilePath, 'invalid-json\n{"priority": 5, "data": "valid"}\n', "utf8");
-
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 10,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    // Call recovery directly to avoid racing with process() auto-recovery
-    await (queue as any).recoverOverflowJobs();
-
-    // Valid job should be recovered
-    expect(queue.getStatus().overflowRecovered).toBe(1);
-  });
-
-  it("should skip lines without priority field", async () => {
-    await writeFile(overflowFilePath, '{"data": "no-priority"}\n', "utf8");
-
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 10,
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    queue.process(async () => undefined);
-    await (queue as any).recoverOverflowJobs();
-
-    expect(queue.getStatus().overflowRecovered).toBe(0);
-  });
-
-  it("should write remaining lines back when queue fills during recovery", async () => {
-    // Create an overflow file with many jobs
-    const lines =
-      Array.from({ length: 10 }, (_, i) =>
-        JSON.stringify({
-          priority: i,
-          data: `item-${i}`,
-          retries: 0,
-          createdAt: new Date().toISOString(),
-        })
-      ).join("\n") + "\n";
-    await writeFile(overflowFilePath, lines, "utf8");
-
-    const queue = new MemoryQueue<string>({
-      maxQueueSize: 3, // small queue to force partial recovery
-      maxRetries: 0,
-      overflowFilePath,
-    });
-
-    // Call recovery directly without setting a processor first (avoids race with process() auto-recovery)
-    await (queue as any).recoverOverflowJobs();
-
-    // Some items should be recovered (up to maxQueueSize=3), some written back
-    const status = queue.getStatus();
-    expect(status.overflowRecovered).toBeGreaterThan(0);
-    expect(status.overflowRecovered).toBeLessThanOrEqual(3);
-  });
-
-  it("should handle retry overflow to file when retry queue is full", async () => {
-    const queue = new MemoryQueue<string>({
-      concurrency: 1,
-      maxQueueSize: 1,
-      maxRetries: 1,
-      retryDelayMs: 10,
-      overflowFilePath,
-    });
-
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
-
-    // Inject a past-due job directly
-    const job = {
-      id: "retry-overflow",
-      data: "test",
-      priority: 0,
-      retries: 0,
-      createdAt: new Date(),
-    };
-
-    queue.add("filler"); // fill queue
-
-    retryQueue.push({ executeAt: Date.now() - 1000, job });
-    await (queue as any).processRetryQueue();
-
-    await new Promise((r) => setTimeout(r, 100));
-    const status = queue.getStatus();
-    expect(status.overflowPersisted).toBeGreaterThanOrEqual(0);
-  });
-});
-
-// ========== persistOverflowJobSync ==========
-
-describe("MemoryQueue persistOverflowJobSync", () => {
-  it("should do nothing when overflowFilePath is null", () => {
-    const queue = new MemoryQueue<string>({ maxQueueSize: 10 });
-    const job = {
-      id: "j1",
-      data: "x",
-      priority: 0,
-      retries: 0,
-      createdAt: new Date(),
-    };
-    // Should not throw
-    expect(() => (queue as any).persistOverflowJobSync(job)).not.toThrow();
   });
 });
 

@@ -28,7 +28,6 @@ const config: QueueAdapterConfig<RevenueSyncJobData> = {
   buildJobId: (data) => `revenue:${data.streamerId}:${new Date().toISOString().slice(0, 13)}`,
   dedupeByJobId: true,
   convertNonRetryable: true,
-  includeOverflowCounters: true,
 };
 
 export const revenueSyncQueue: QueueAdapter<RevenueSyncJobData> = createQueueAdapter(config);

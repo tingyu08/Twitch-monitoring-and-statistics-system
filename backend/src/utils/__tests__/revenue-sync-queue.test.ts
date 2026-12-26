@@ -15,8 +15,6 @@ describe("revenue-sync-queue", () => {
       queued: 2,
       processing: 1,
       total: 3,
-      overflowPersisted: 0,
-      overflowRecovered: 0,
     });
 
     beforeEach(() => {
@@ -49,8 +47,6 @@ describe("revenue-sync-queue", () => {
         queued: 2,
         processing: 1,
         total: 3,
-        overflowPersisted: 0,
-        overflowRecovered: 0,
         oldestActiveMs: 0,
       });
       await expect(revenueSyncQueue.getDiagnostics()).resolves.toEqual({
@@ -58,8 +54,6 @@ describe("revenue-sync-queue", () => {
           queued: 2,
           processing: 1,
           total: 3,
-          overflowPersisted: 0,
-          overflowRecovered: 0,
           oldestActiveMs: 0,
         },
         failedJobs: [],
@@ -488,8 +482,6 @@ describe("revenue-sync-queue", () => {
         queued: 8,
         processing: 2,
         total: 10,
-        overflowPersisted: 0,
-        overflowRecovered: 0,
         failed: 1,
         oldestWaitingMs: 4000,
         oldestActiveMs: 6000,
@@ -564,8 +556,6 @@ describe("revenue-sync-queue", () => {
         queued: 0,
         processing: 0,
         total: 0,
-        overflowPersisted: 0,
-        overflowRecovered: 0,
         failed: 0,
         oldestWaitingMs: 0,
         oldestActiveMs: 0,

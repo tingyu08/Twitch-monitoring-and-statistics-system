@@ -14,7 +14,7 @@ import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
-import { stopCronTask } from "../utils/cron-task";
+import { awaitCronJitter, stopCronTask } from "../utils/cron-task";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
@@ -120,12 +120,7 @@ export class ChannelStatsSyncJob {
     logger.info("ChannelStatsSync", `頻道統計同步任務已排程：${CHANNEL_STATS_CRON}`);
 
     this.scheduledTask = cron.schedule(CHANNEL_STATS_CRON, async () => {
-      if (CRON_JITTER_MAX_MS > 0) {
-        const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-        if (jitterMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, jitterMs));
-        }
-      }
+      await awaitCronJitter(CRON_JITTER_MAX_MS);
       await this.execute();
     });
     return this.scheduledTask;

@@ -3,7 +3,7 @@
  * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等；
  * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
  * 殘餘數值與 4 個字串 identity/path）；YF 遷移最後 5 個直讀
- * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 119 個）。
+ * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 123 個）。
  * 刻意不進 schema（XX 盤點結論，殘餘清單由 env-example-coverage
  * 測試守護）：NODE_ENV（framework 變數，strict enum 會擋 staging 等
  * 合法部署）、secrets（只驗存在/格式，env.ts 已有 production 檢查，
@@ -341,8 +341,6 @@ const FIELDS = {
   REVENUE_MEMORY_QUEUE_MAX_SIZE: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
   REVENUE_QUEUE_MAX_WAITING: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
   EXPORT_QUEUE_MAX_WAITING: strict(numericField(200, { min: 1 }), "必須是 >= 1 的數字"),
-  // 正式環境無 overflowFilePath、屬死變數，比照 MEMORY_GC_TRIGGER_MB 寬鬆。
-  QUEUE_SYNC_OVERFLOW_PRIORITY: lenient(numericField(10), "必須是數字", 10),
 
   // ── WM：cron jitter（原本 parseInt，NaN 靜默關閉錯峰；寬鬆退預設
   // 仍保有錯峰，比 fail-fast 合理。0=關閉合法）────────────────────────
