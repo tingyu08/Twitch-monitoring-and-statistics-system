@@ -7,7 +7,7 @@ import { getSessionWriteAuthority } from "../config/session-write-authority";
 import { readEnv } from "../config/env-schema";
 
 // 每 5 分鐘執行（預設第 20 秒觸發，另加 CRON_JITTER 抖動）
-export const STREAM_STATUS_CRON = process.env.STREAM_STATUS_CRON || "20 */5 * * * *";
+export const STREAM_STATUS_CRON = readEnv("STREAM_STATUS_CRON") ?? "20 */5 * * * *";
 export const CRON_JITTER_MAX_MS = readEnv("STREAM_STATUS_CRON_JITTER_MAX_MS");
 export const JOB_CIRCUIT_BREAKER_NAME = "stream-status";
 

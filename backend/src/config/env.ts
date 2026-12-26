@@ -67,6 +67,18 @@ function getRequiredEnv(key: string, defaultValue?: string): string {
   return value || "";
 }
 
+// AER（#59）：TWITCH_CLIENT_* 已收進 env-schema，統一 readEnv 讀法
+// （空/純空白視同未設）；production 必填 throw、其餘回 "" 語意不變。
+function getRequiredTwitchEnv(key: "TWITCH_CLIENT_ID" | "TWITCH_CLIENT_SECRET"): string {
+  const value = readEnv(key);
+  if (isProduction && !value) {
+    throw new Error(
+      `[backend/env] Missing required environment variable: ${key} (production mode)`
+    );
+  }
+  return value ?? "";
+}
+
 // 輔助函數：解析逗號分隔的清單（去除空白與空項目）
 function parseCommaSeparatedList(value: string | undefined): string[] {
   if (!value) {
@@ -88,8 +100,8 @@ const frontendOrigin = new URL(frontendUrl).origin;
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: readEnv("PORT"), // WA：集中驗證（空字串視同未設、非法啟動即 throw）
-  twitchClientId: getRequiredEnv("TWITCH_CLIENT_ID"),
-  twitchClientSecret: getRequiredEnv("TWITCH_CLIENT_SECRET"),
+  twitchClientId: getRequiredTwitchEnv("TWITCH_CLIENT_ID"),
+  twitchClientSecret: getRequiredTwitchEnv("TWITCH_CLIENT_SECRET"),
   // 第 6 輪審查 BF：預設值修正為實際 callback 路徑。暫不改 production
   // 必填：VPS .env 是否有設此變數未確認，改必填可能讓部署直接起不來；
   // 先修正預設並列入 VPS 確認事項。

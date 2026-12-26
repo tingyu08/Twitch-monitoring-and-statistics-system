@@ -108,6 +108,7 @@ jest.mock("../utils/data-export-queue", () => ({
 }));
 jest.mock("../modules/extension/heartbeat-ingest.service", () => ({
   drainHeartbeatsForShutdown: (...args: unknown[]) => mockDrainHeartbeats(...args),
+  initHeartbeatBufferWal: jest.fn(),
   stopAcceptingHeartbeats: (...args: unknown[]) => mockStopAcceptingHeartbeats(...args),
 }));
 

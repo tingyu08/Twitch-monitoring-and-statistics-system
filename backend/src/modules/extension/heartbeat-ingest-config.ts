@@ -5,6 +5,7 @@
  */
 
 import { readEnv } from "../../config/env-schema";
+import { HEARTBEAT_RETRY_WINDOW_MS as CONTRACT_RETRY_WINDOW_MS } from "../../types/heartbeat-contract";
 
 export const HEARTBEAT_FLUSH_INTERVAL_MS = readEnv("HEARTBEAT_FLUSH_INTERVAL_MS");
 export const HEARTBEAT_FLUSH_BATCH_SIZE = readEnv("HEARTBEAT_FLUSH_BATCH_SIZE");
@@ -27,7 +28,8 @@ export const HEARTBEAT_FUTURE_SLACK_MS = 60 * 1000;
 // 超過 24h 視同沒送（雙系統 RTC 解讀差 8 小時在可校正範圍內）。
 export const HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS = 10 * 1000;
 export const HEARTBEAT_SKEW_MAX_MS = 24 * 60 * 60 * 1000;
-export const HEARTBEAT_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+// AER（#62）：24h 視窗以契約常數為準，與 extension pending 淘汰一致。
+export const HEARTBEAT_RETRY_WINDOW_MS = CONTRACT_RETRY_WINDOW_MS;
 export const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = readEnv("HEARTBEAT_DAILY_VIEWER_CAP_SECONDS");
 export const HEARTBEAT_BUFFER_MAX_SIZE = readEnv("HEARTBEAT_BUFFER_MAX_SIZE");
 // 連續失敗這麼多次後，二分拆批重試以隔離毒丸（見 attemptFlushWithBisect）。

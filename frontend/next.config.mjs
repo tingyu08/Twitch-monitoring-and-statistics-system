@@ -1,5 +1,6 @@
 import createNextIntlPlugin from "next-intl/plugin";
 import csp from "./csp.js";
+import backendUrlModule from "./backend-url.js";
 import imageHosts from "./image-hosts.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,33 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const withNextIntl = createNextIntlPlugin("./src/i18n.ts");
+
+// AER（#61）：後端位址統一解析（backend-url.js，與 src/lib/backend-url
+// 同一份）。公開順序供 CSP/socket，server 順序多 BACKEND_URL 優先。
+const publicBackendUrl = backendUrlModule.resolveBackendUrl(
+  [
+    process.env.NEXT_PUBLIC_BACKEND_URL,
+    process.env.NEXT_PUBLIC_API_BASE_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ],
+  process.env.NODE_ENV
+);
+const serverBackendUrl = backendUrlModule.resolveBackendUrl(
+  [
+    process.env.BACKEND_URL,
+    process.env.NEXT_PUBLIC_BACKEND_URL,
+    process.env.NEXT_PUBLIC_API_BASE_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ],
+  process.env.NODE_ENV
+);
+// production 缺設定要在建置/啟動期就看見，不要等推播無聲失效才發現。
+if (process.env.NODE_ENV === "production" && !serverBackendUrl) {
+  console.warn(
+    "[backend-url] production 未設定後端位址（BACKEND_URL / NEXT_PUBLIC_BACKEND_URL / " +
+      "NEXT_PUBLIC_API_BASE_URL / NEXT_PUBLIC_API_URL）：/api rewrites 與即時推播將失效。"
+  );
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -26,8 +54,8 @@ const nextConfig = {
     root: path.join(__dirname, ".."),
   },
   // 第 6 輪審查 CI：防點擊劫持（X-Frame-Options + frame-ancestors）。
-  // 第 6 輪審查 UB：完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 取
-  // NEXT_PUBLIC_BACKEND_URL（Socket.IO 直連用，改 env 需重新 build 才生效）。
+  // 第 6 輪審查 UB：完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 走
+  // AER 統一公開順序（與 socket 一致，改 env 需重新 build 才生效）。
   // 第 6 輪審查 VR（SEC-8）：nosniff / Referrer-Policy / Permissions-Policy
   // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
   // 第 6 輪審查 WR（SEC-1）：nonce 版 CSP 以 Report-Only 由 src/proxy.ts
@@ -38,36 +66,16 @@ const nextConfig = {
         source: "/:path*",
         headers: csp.buildSecurityHeaders({
           isDev: process.env.NODE_ENV !== "production",
-          backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
+          backendUrl: publicBackendUrl,
           gaId: process.env.NEXT_PUBLIC_GA_ID,
         }),
       },
     ];
   },
   async rewrites() {
-    // 與 src/lib/server/backend-url.ts 的 resolveBackendOrigin 保持相同順序
-    // 與 origin 正規化（next.config 無法 import TS util，兩邊互相註明）。
-    const candidates = [
-      process.env.BACKEND_URL,
-      process.env.NEXT_PUBLIC_BACKEND_URL,
-      process.env.NEXT_PUBLIC_API_BASE_URL,
-      process.env.NEXT_PUBLIC_API_URL,
-    ];
-    let backendUrl = "";
-    for (const candidate of candidates) {
-      const value = candidate?.trim();
-      if (!value) continue;
-      try {
-        backendUrl = new URL(value).origin;
-        break;
-      } catch {
-        continue;
-      }
-    }
-    if (!backendUrl && process.env.NODE_ENV !== "production") {
-      backendUrl = "http://localhost:4000";
-    }
-
+    // AER（#61）：統一解析 serverBackendUrl（見檔頭），production
+    // 缺設定已在載入期 console.warn，此處回空 rewrites。
+    const backendUrl = serverBackendUrl;
     if (!backendUrl) {
       return [];
     }

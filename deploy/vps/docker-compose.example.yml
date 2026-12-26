@@ -32,6 +32,8 @@ services:
       # 未啟用 Redis 時待刷新狀態存檔，掛具名 volume 才不會在
       # 部署重建容器時遺失（見 README「追蹤摘要待刷新狀態」）。
       FOLLOW_SYNC_STATE_PATH: /data/follow-sync-maintenance-state.json
+      # 心跳 WAL 同 volume（未設也會用 FOLLOW_SYNC_STATE_PATH 同目錄）
+      HEARTBEAT_BUFFER_STATE_PATH: /data/heartbeat-buffer-wal.jsonl
       EXPORT_STORAGE_PATH: /data/exports
     volumes:
       - follow-sync-state:/data

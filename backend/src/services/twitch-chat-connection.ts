@@ -377,8 +377,8 @@ export class ChatConnectionManager {
   ): Promise<void> {
     const { ChatClient } = await importTwurpleChat();
 
-    const clientId = process.env.TWITCH_CLIENT_ID || "";
-    const clientSecret = process.env.TWITCH_CLIENT_SECRET || "";
+    const clientId = readEnv("TWITCH_CLIENT_ID") ?? "";
+    const clientSecret = readEnv("TWITCH_CLIENT_SECRET") ?? "";
 
     if (!clientId || !clientSecret) {
       logger.warn(

@@ -23,4 +23,10 @@ process.env.FOLLOW_SYNC_STATE_PATH ??= join(
 );
 
 // SI：明確設定 cron（同預設值）停用 SG 啟動補跑，避免測試受執行時刻影響
+// AER：心跳 WAL 同理指到每 worker 暫存路徑（init 後才啟用，防污染）
+process.env.HEARTBEAT_BUFFER_STATE_PATH ??= join(
+  tmpdir(),
+  `heartbeat-buffer-wal-test-${process.env.JEST_WORKER_ID ?? "1"}.jsonl`
+);
+
 process.env.SYNC_SUBSCRIPTIONS_CRON ??= "20 0 * * *";

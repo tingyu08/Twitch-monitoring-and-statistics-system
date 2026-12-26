@@ -25,6 +25,12 @@ import {
   isDuplicateHeartbeat,
 } from "./heartbeat-ingest-dedup";
 import { flushEntries } from "./heartbeat-ingest.repository";
+import {
+  appendHeartbeatWal,
+  initHeartbeatWal,
+  resetHeartbeatWalForTesting,
+  rewriteHeartbeatWal,
+} from "./heartbeat-ingest-wal";
 import type {
   HeartbeatIngestResult,
   HeartbeatSegment,
@@ -269,6 +275,9 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     return written;
   } finally {
     heartbeatInFlightCount = 0;
+    // AER（#60）：flush 結束以 buffer 快照重寫 WAL（written/dropped
+    // 移除、requeue 與 flush 期間新入列保留）；同步區塊不與入列交錯。
+    rewriteHeartbeatWal([...heartbeatBuffer.values()]);
     if (heartbeatAccepting && heartbeatBuffer.size > 0) {
       scheduleHeartbeatFlush(cleanSuccess);
     }
@@ -418,7 +427,7 @@ export function enqueueHeartbeat(
     existing.receivedAt = new Date();
     return { kind: "deduped" };
   }
-  heartbeatBuffer.set(heartbeatKey, {
+  const pending: PendingHeartbeat = {
     dedupKey,
     viewerId,
     channelId,
@@ -428,7 +437,12 @@ export function enqueueHeartbeat(
     watchSeconds: segment.countableDuration,
     lastWatchedAt: watchedUntil,
     receivedAt: new Date(),
-  });
+  };
+  heartbeatBuffer.set(heartbeatKey, pending);
+
+  // AER（#60）：回 200 前先 append WAL 落盤，強制終止後可復原；
+  // 失敗只 log（保留記憶體 buffer，下次 flush 快照重寫補回）。
+  appendHeartbeatWal(pending);
 
   scheduleHeartbeatFlush();
 
@@ -442,8 +456,29 @@ export function enqueueHeartbeat(
   return { kind: "accepted" };
 }
 
+/**
+ * AER（#60）：啟用 WAL 並把上次強制終止遺留的心跳復原進 buffer。
+ * server.ts 必須在 listen 前呼叫（復原晚於第一次 flush 快照重寫
+ * 會蓋掉舊資料）；未呼叫時 WAL 停用，行為與舊版相同。
+ */
+export function initHeartbeatBufferWal(): void {
+  const recovered = initHeartbeatWal();
+  let restored = 0;
+  for (const pending of recovered) {
+    if (!heartbeatBuffer.has(pending.dedupKey)) {
+      heartbeatBuffer.set(pending.dedupKey, pending);
+      restored += 1;
+    }
+  }
+  if (restored > 0) {
+    logger.warn("EXTENSION", `Heartbeat WAL 復原 ${restored} 筆未寫入心跳，排入 flush`);
+    scheduleHeartbeatFlush(true);
+  }
+}
+
 /* istanbul ignore next -- test-only helper to reset module-level state between tests */
 export function resetHeartbeatBuffer(): void {
+  resetHeartbeatWalForTesting();
   if (heartbeatFlushTimer) {
     clearTimeout(heartbeatFlushTimer);
     heartbeatFlushTimer = null;

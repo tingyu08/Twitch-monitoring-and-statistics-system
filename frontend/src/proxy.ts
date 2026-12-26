@@ -1,6 +1,7 @@
 import createMiddleware from "next-intl/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildReportOnlyCsp } from "../csp.js";
+import { resolvePublicBackendUrl } from "./lib/backend-url";
 import { locales, defaultLocale } from "./i18n";
 
 const intlMiddleware = createMiddleware({
@@ -22,7 +23,7 @@ export default function proxy(request: NextRequest) {
   const reportOnlyCsp = buildReportOnlyCsp({
     nonce,
     isDev: process.env.NODE_ENV !== "production",
-    backendUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
+    backendUrl: resolvePublicBackendUrl(),
     gaId: process.env.NEXT_PUBLIC_GA_ID,
   });
 

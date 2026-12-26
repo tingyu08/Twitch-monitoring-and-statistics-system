@@ -36,11 +36,11 @@ describe("getApiUrl", () => {
   });
 
   it("adds a leading slash when endpoint has none", () => {
-    expect(getApiUrl("api/viewer")).toBe("http://127.0.0.1:4000/api/viewer");
+    expect(getApiUrl("api/viewer")).toBe("http://localhost:4000/api/viewer");
   });
 
   it("keeps endpoint slash when already present", () => {
-    expect(getApiUrl("/api/viewer")).toBe("http://127.0.0.1:4000/api/viewer");
+    expect(getApiUrl("/api/viewer")).toBe("http://localhost:4000/api/viewer");
   });
 
   it("prefers NEXT_PUBLIC_BACKEND_URL over NEXT_PUBLIC_API_BASE_URL", () => {
@@ -107,7 +107,7 @@ describe("getApiUrl", () => {
     setBrowserRuntime(false);
     setNodeEnv("development");
 
-    expect(getApiUrl("api/server")).toBe("http://127.0.0.1:4000/api/server");
+    expect(getApiUrl("api/server")).toBe("http://localhost:4000/api/server");
   });
 
   it("uses API base URL in server runtime when backend URL is empty", () => {
@@ -137,12 +137,12 @@ describe("getApiUrl", () => {
   });
 
   it("handles empty endpoint as root path", () => {
-    expect(getApiUrl("")).toBe("http://127.0.0.1:4000/");
+    expect(getApiUrl("")).toBe("http://localhost:4000/");
   });
 
   it("treats missing NODE_ENV as non-production", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = undefined;
 
-    expect(getApiUrl("api/viewer")).toBe("http://127.0.0.1:4000/api/viewer");
+    expect(getApiUrl("api/viewer")).toBe("http://localhost:4000/api/viewer");
   });
 });

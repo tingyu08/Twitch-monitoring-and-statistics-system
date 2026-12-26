@@ -34,7 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // ADP（rescore-2 #13）：台北時間每日凌晨 3 點執行。程序 TZ=UTC，
 // 自訂 DATA_RETENTION_CRON_EXPRESSION 亦以 Asia/Taipei 解讀
 // （部署前確認 VPS 未以 UTC 語意自訂此值）。
-const DATA_RETENTION_CRON = process.env.DATA_RETENTION_CRON_EXPRESSION || "0 3 * * *";
+const DATA_RETENTION_CRON = readEnv("DATA_RETENTION_CRON_EXPRESSION") ?? "0 3 * * *";
 const DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE = readEnv(
   "DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE"
 );

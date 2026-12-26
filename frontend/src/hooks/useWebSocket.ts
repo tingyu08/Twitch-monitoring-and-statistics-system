@@ -21,8 +21,8 @@ import {
 import { io } from "socket.io-client";
 import type { AppSocket } from "@/lib/socket";
 import { httpClient } from "@/lib/api/httpClient";
-
-const SOCKET_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
+import { SOCKET_URL } from "@/lib/socket";
+import { warnMissingBackendUrlOnce } from "@/lib/backend-url";
 
 // 第 2 輪審查 H1：向後端換取 60 秒短效 socket token（POST /api/auth/socket-token，
 // 同源 rewrite，帶 HttpOnly cookie）。每次連線都重新取，不要快取。
@@ -202,6 +202,13 @@ function createSocketConnection(deps: CreateSocketDeps): AppSocket | null {
     scheduleReconnect,
   } = deps;
   if (typeof window === "undefined") return null;
+
+  // AER（#61）：production 缺後端位址不連線（同源無 /socket.io，
+  // 連 localhost 只會無聲失效），明確警告一次。
+  if (SOCKET_URL === null) {
+    warnMissingBackendUrlOnce("WebSocket");
+    return null;
+  }
 
   console.log("[WebSocket] Creating new socket connection");
 
@@ -453,6 +460,12 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       setState((prev) => ({
         ...prev,
         socket,
+      }));
+    } else {
+      // 無 socket（缺後端位址設定）不要永遠停在連線中
+      setState((prev) => ({
+        ...prev,
+        connecting: false,
       }));
     }
   }, [createSocket]);

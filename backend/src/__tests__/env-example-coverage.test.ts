@@ -157,8 +157,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     "NODE_ENV",
     "JEST_WORKER_ID",
     // secrets/identity：只驗存在/格式，env.ts 已有 production 檢查
-    "TWITCH_CLIENT_ID",
-    "TWITCH_CLIENT_SECRET",
+    // （TWITCH_CLIENT_* 已於 AER 收進 env-schema，不在此清單）
     "APP_JWT_SECRET",
     "VIEWER_TOKEN_ENCRYPTION_KEY",
     "VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS",
@@ -171,17 +170,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     "TWITCH_VIEWER_REDIRECT_URI",
     "ADMIN_TWITCH_USER_IDS",
     "TWITCH_ALLOWED_REDIRECT_URIS",
-    // cron 表達式：schema 驗不了 cron 語法，由 jobs/index 啟動預檢
-    "AGGREGATE_DAILY_MESSAGES_CRON",
-    "CHECK_LIVE_CRON",
-    "CHANNEL_STATS_CRON",
-    "CLEANUP_HEARTBEAT_DEDUP_CRON",
-    "DATA_RETENTION_CRON_EXPRESSION",
-    "STREAM_STATUS_CRON",
-    "SYNC_SUBSCRIPTIONS_CRON",
-    "SYNC_FOLLOWS_CRON",
-    "UPDATE_LIVE_STATUS_CRON",
-    "WATCH_TIME_RECONCILIATION_CRON",
+    // cron 表達式已於 AER 收進 env-schema（語法仍由 jobs/index 預檢）
     // 一次性驗證 script（src/scripts，update-lifetime 鄰近）
     "LIFETIME_RANKING_VERIFY_CHANNELS",
     "LIFETIME_RANKING_MAX_DELTA_MB",
@@ -203,19 +192,24 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
   });
 
   it("jobs/index cron precheck list matches cron env vars read by jobs", () => {
+    // AER：cron 改走 readEnv，兩邊都掃 readEnv 字面寫法；並斷言
+    // 數量為 10，避免兩邊同時掃不到的空轉通過。
     const jobsDir = path.join(BACKEND_ROOT, "src", "jobs");
     const readByJobs = new Set<string>();
     for (const file of collectSourceFiles(jobsDir)) {
       if (path.basename(file) === "index.ts") continue;
-      for (const key of directReadKeys(fs.readFileSync(file, "utf8"))) {
-        if (/_CRON(_EXPRESSION)?$/.test(key)) readByJobs.add(key);
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_]+_CRON(?:_EXPRESSION)?)"/g)) {
+        readByJobs.add(m[1]);
       }
     }
     const indexSrc = fs.readFileSync(path.join(jobsDir, "index.ts"), "utf8");
     const prechecked = new Set<string>();
-    for (const m of indexSrc.matchAll(/\["([A-Z_]+_CRON(?:_EXPRESSION)?)",\s*process\.env\./g)) {
+    for (const m of indexSrc.matchAll(/\["([A-Z_]+_CRON(?:_EXPRESSION)?)",\s*readEnv\("\1"\)\]/g)) {
       prechecked.add(m[1]);
     }
+    expect(readByJobs.size).toBe(10);
+    expect(prechecked.size).toBe(10);
     expect([...prechecked].sort()).toEqual([...readByJobs].sort());
   });
 });

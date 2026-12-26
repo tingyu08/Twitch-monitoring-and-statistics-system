@@ -124,6 +124,12 @@ volumes:
   - follow-sync-state:/data
 ```
 
+心跳 buffer WAL（`HEARTBEAT_BUFFER_STATE_PATH`，已回 200 的心跳落盤、
+強制終止後下次啟動復原）同理：未設時用 `FOLLOW_SYNC_STATE_PATH`
+同目錄（上例即 `/data/heartbeat-buffer-wal.jsonl`），兩者都未設才用
+容器內 `cwd/tmp`——只撐得過同一容器原地重啟（如 OOM），部署重建
+容器會遺失。WAL 只支援單一後端實例（與 cron 限制一致）。
+
 ## 容器非 root（UK，待 VPS 確認後才改 Dockerfile）
 
 後端容器目前以 root 執行。改 `USER node`（uid 1000）前必須先確認 volume

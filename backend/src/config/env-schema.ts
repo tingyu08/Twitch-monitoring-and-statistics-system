@@ -4,12 +4,15 @@
  * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
  * 殘餘數值與 4 個字串 identity/path）；YF 遷移最後 5 個直讀
  * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 123 個）。
+ * AER（rescore-2 #59）：TWITCH_CLIENT_ID/SECRET 與 10 個 cron 表達式
+ * 亦收進 schema（字串直通、空/純空白視同未設），消費端一律 readEnv，
+ * 不再三種讀法並存；cron 語法仍由 jobs/index 啟動預檢（schema 只
+ * import zod 驗不了），secret 的 production 必填仍由 env.ts 把關。
  * 刻意不進 schema（XX 盤點結論，殘餘清單由 env-example-coverage
  * 測試守護）：NODE_ENV（framework 變數，strict enum 會擋 staging 等
- * 合法部署）、secrets（只驗存在/格式，env.ts 已有 production 檢查，
- * 字串直通無增益）、cron 表達式（schema 只 import zod 驗不了 cron
- * 語法，改由 jobs/index 啟動預檢）、redirect URI/admin 白名單
- * （空值語意已安全處理）、scripts 專用變數。
+ * 合法部署）、其餘 secrets（只驗存在/格式，env.ts 已有 production
+ * 檢查）、redirect URI/admin 白名單（空值語意已安全處理）、
+ * scripts 專用變數。
  * 分級原則不變：非法值現在會弄壞功能才嚴格，有明確 fallback 的寬鬆，
  * 今天能正常運作的值不因遷移被擋（大小寫布林、LOG_LEVEL 大寫等照舊）。
  *
@@ -649,6 +652,8 @@ const FIELDS = {
   ),
   // 預設（cwd/tmp/...）與隨機產生分別留在呼叫端，未設回 undefined。
   FOLLOW_SYNC_STATE_PATH: strict(z.string().optional(), "字串"),
+  // AER（#60）：心跳 WAL 路徑，未設時用 FOLLOW_SYNC_STATE_PATH 同目錄或 cwd/tmp。
+  HEARTBEAT_BUFFER_STATE_PATH: strict(z.string().optional(), "字串"),
   INSTANCE_ID: strict(z.string().optional(), "字串"),
 
   // ── YF：revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
@@ -687,6 +692,37 @@ const FIELDS = {
   // （安全方向），寬鬆退 false+警告。strict 會讓 production 設了
   // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
   TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
+
+  // ── AER（#59）：Twitch 憑證與 cron 表達式，字串直通 ──────────────
+  // 未設/空/純空白回 undefined，預設與必填語意留呼叫端（cron 預設在
+  // 各 job、production 必填在 env.ts）。純空白 cron 以前在 jobs/index
+  // 預檢就聚合 throw 擋啟動，現在視同未設用預設——刻意反轉：空白
+  // 等同 compose 留空變數，不該讓部署起不來（與其他欄位一致）。
+  // cron 語法由 jobs/index 啟動預檢，schema 不驗。
+  TWITCH_CLIENT_ID: strict(z.string().optional(), "字串"),
+  TWITCH_CLIENT_SECRET: strict(z.string().optional(), "字串"),
+  AGGREGATE_DAILY_MESSAGES_CRON: strict(
+    z.string().optional(),
+    "cron 表達式（語法由 jobs/index 預檢）"
+  ),
+  CHECK_LIVE_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  CHANNEL_STATS_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  CLEANUP_HEARTBEAT_DEDUP_CRON: strict(
+    z.string().optional(),
+    "cron 表達式（語法由 jobs/index 預檢）"
+  ),
+  DATA_RETENTION_CRON_EXPRESSION: strict(
+    z.string().optional(),
+    "cron 表達式（語法由 jobs/index 預檢）"
+  ),
+  STREAM_STATUS_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  SYNC_SUBSCRIPTIONS_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  SYNC_FOLLOWS_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  UPDATE_LIVE_STATUS_CRON: strict(z.string().optional(), "cron 表達式（語法由 jobs/index 預檢）"),
+  WATCH_TIME_RECONCILIATION_CRON: strict(
+    z.string().optional(),
+    "cron 表達式（語法由 jobs/index 預檢）"
+  ),
 } as const;
 
 export type EnvKey = keyof typeof FIELDS;

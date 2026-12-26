@@ -15,7 +15,7 @@ const JOB_STATUS_NAME = "cleanup-extension-heartbeat-dedup";
 
 // ADP（rescore-2 #13）：台北時間每日 05:20（程序 TZ=UTC 須明示
 // timezone；自訂 CLEANUP_HEARTBEAT_DEDUP_CRON 亦以台北解讀）。
-const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
+const CLEANUP_HEARTBEAT_DEDUP_CRON = readEnv("CLEANUP_HEARTBEAT_DEDUP_CRON") ?? "20 5 * * *";
 // 第 6 輪審查 VZ：保留天數要有下限。設 0/負數會刪光 dedup 列，24h 內
 // 重送失去 DB 去重與區間裁剪、重複計時；非數字變 Invalid Date 讓清理
 // 永遠失敗。下限 2 天涵蓋 pending 24h 重試窗加時鐘誤差。

@@ -11,6 +11,12 @@
 // 與 manifest 的 host_permissions 同一個正規化過的 origin，不再寫死也不 fallback。
 // 正式建置沒設 VITE_API_BASE_URL 會直接失敗。
 // __API_ORIGIN__ 由 vite.config.ts 以 define 注入，型別見 src/vite-env.d.ts。
+import {
+  HEARTBEAT_PATH,
+  HEARTBEAT_RETRY_WINDOW_MS,
+  type HeartbeatRequestPayload,
+} from "../heartbeat-contract";
+
 const API_BASE_URL = __API_ORIGIN__;
 const SUBMIT_ALARM_NAME = "bmad-submit-session";
 const SUBMIT_INTERVAL_MINUTES = 1; // chrome.alarms 最小間隔為 1 分鐘
@@ -23,7 +29,7 @@ const LOGOUT_PENDING_KEY = "bmadLogoutPending";
  * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts:99）一致，超過這個
  * 年齡後端也不收了。淘汰改以年齡為準，不再是 3-strike。
  */
-const PENDING_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const PENDING_SESSION_MAX_AGE_MS = HEARTBEAT_RETRY_WINDOW_MS;
 // 上限要裝得下 24h 重試視窗（每分鐘一筆 = 1440），
 // 原本 100 筆在 token 過期約 100 分鐘後就開始無聲丟資料。
 const MAX_PENDING_SESSIONS = 1500;
@@ -613,20 +619,21 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
   }
 
   try {
-    const response = await fetch(`${API_BASE_URL}/api/extension/heartbeat`, {
+    const payload: HeartbeatRequestPayload = {
+      channelName: session.channel,
+      timestamp: session.startTime,
+      duration: durationSeconds,
+      // 送出當下的電腦時間，後端據此校正時鐘誤差；
+      // 每次嘗試重新取（pending 重試也一樣，skew 與 session 年齡無關）。
+      sentAt: new Date().toISOString(),
+    };
+    const response = await fetch(`${API_BASE_URL}${HEARTBEAT_PATH}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${tokenUsed}`,
       },
-      body: JSON.stringify({
-        channelName: session.channel,
-        timestamp: session.startTime,
-        duration: durationSeconds,
-        // 送出當下的電腦時間，後端據此校正時鐘誤差；
-        // 每次嘗試重新取（pending 重試也一樣，skew 與 session 年齡無關）。
-        sentAt: new Date().toISOString(),
-      }),
+      body: JSON.stringify(payload),
       // 半開 TCP 連線會讓 fetch 永不 settle，重試與
       // pending 流程都走不到、觀看時數遺失。逾時拋 TimeoutError 進
       // catch 判 transient，走既有待送清單（後端 dedup，重送安全）。

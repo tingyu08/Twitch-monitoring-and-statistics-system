@@ -134,6 +134,7 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     EVENTSUB_CALLBACK_URL: undefined,
     EXPORT_STORAGE_PATH: "./exports",
     FOLLOW_SYNC_STATE_PATH: undefined,
+    HEARTBEAT_BUFFER_STATE_PATH: undefined,
     INSTANCE_ID: undefined,
     // ── YF ──
     REVENUE_TWURPLE_CLIENT_TTL_MS: 15 * 60 * 1000,
@@ -141,6 +142,19 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS: 5 * 60 * 1000,
     TWITCH_CHAT_BOT_STREAMER_ID: undefined,
     TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
+    // ── AER ──
+    TWITCH_CLIENT_ID: undefined,
+    TWITCH_CLIENT_SECRET: undefined,
+    AGGREGATE_DAILY_MESSAGES_CRON: undefined,
+    CHECK_LIVE_CRON: undefined,
+    CHANNEL_STATS_CRON: undefined,
+    CLEANUP_HEARTBEAT_DEDUP_CRON: undefined,
+    DATA_RETENTION_CRON_EXPRESSION: undefined,
+    STREAM_STATUS_CRON: undefined,
+    SYNC_SUBSCRIPTIONS_CRON: undefined,
+    SYNC_FOLLOWS_CRON: undefined,
+    UPDATE_LIVE_STATUS_CRON: undefined,
+    WATCH_TIME_RECONCILIATION_CRON: undefined,
   };
 
   it("covers every declared key in the defaults table", () => {

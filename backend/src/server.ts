@@ -23,6 +23,7 @@ import { revenueSyncQueue } from "./utils/revenue-sync-queue";
 import { dataExportQueue } from "./utils/data-export-queue";
 import {
   drainHeartbeatsForShutdown,
+  initHeartbeatBufferWal,
   stopAcceptingHeartbeats,
 } from "./modules/extension/heartbeat-ingest.service";
 import { TokenStatus } from "./types/db-values";
@@ -191,6 +192,10 @@ const shutdownTrigger = createGracefulShutdownTrigger({
 
 // 註冊信號處理器與未捕獲錯誤處理（SIGTERM/SIGINT → 0、uncaughtException → 1）
 registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
+
+// AER（#60）：listen 前啟用心跳 WAL 並復原遺留心跳，第一次 flush
+// 的快照重寫才不會蓋掉舊資料。
+initHeartbeatBufferWal();
 
 httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`伺服器運行於 http://0.0.0.0:${PORT}`);

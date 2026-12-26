@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
+import type { HeartbeatRequestPayload } from "../../types/heartbeat-contract";
 
 /**
  * Extension API 路由的 Zod 驗證 schemas
@@ -29,3 +30,14 @@ export const heartbeatSchema = {
     sentAt: z.string().max(40).datetime({ offset: true }).optional(),
   }),
 };
+
+// AER（#62）：zod 形狀與契約嚴格相等——契約新增 optional 欄位而
+// schema 沒加時 validateRequest 會剝掉未知欄位、後端靜默讀不到，
+// 單向可指派抓不到，必須 Equal。改契約先改這裡讓它紅。
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const _heartbeatContractCheck: Equal<
+  z.infer<typeof heartbeatSchema.body>,
+  HeartbeatRequestPayload
+> = true;
+void _heartbeatContractCheck;

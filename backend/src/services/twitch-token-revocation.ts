@@ -13,11 +13,12 @@
  * 函式本身不會 reject（每筆 token 各包 try/catch，clientId 缺失時直接 return）。
  */
 import { logger } from "../utils/logger";
+import { readEnv } from "../config/env-schema";
 import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 
 export async function revokeTwitchTokensBestEffort(encryptedAccessTokens: string[]): Promise<void> {
-  const clientId = process.env.TWITCH_CLIENT_ID;
+  const clientId = readEnv("TWITCH_CLIENT_ID");
   if (!clientId) {
     logger.warn("TwitchTokenRevocation", "TWITCH_CLIENT_ID 未設定，跳過 Twitch 端 token 撤銷");
     return;

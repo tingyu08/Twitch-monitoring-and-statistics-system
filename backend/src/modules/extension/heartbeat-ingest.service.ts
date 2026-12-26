@@ -43,6 +43,7 @@ export {
 export {
   drainHeartbeatsForShutdown,
   flushHeartbeatBuffer,
+  initHeartbeatBufferWal,
   stopAcceptingHeartbeats,
 } from "./heartbeat-ingest-buffer";
 export { evictChannelIdCache } from "./heartbeat-ingest-channel.service";

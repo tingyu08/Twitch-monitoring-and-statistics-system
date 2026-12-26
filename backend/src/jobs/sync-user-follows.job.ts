@@ -43,7 +43,7 @@ import { AccountType, ChannelSource, TokenStatus, type AccountTypeValue } from "
 type TransactionClient = Prisma.TransactionClient;
 
 // P1 Fix: 每小時第 30 分鐘執行（錯開 channelStatsSyncJob 的第 10 分鐘執行）
-const SYNC_FOLLOWS_CRON = process.env.SYNC_FOLLOWS_CRON || "50 * * * *";
+const SYNC_FOLLOWS_CRON = readEnv("SYNC_FOLLOWS_CRON") ?? "50 * * * *";
 
 // 並發控制：同時最多處理 5 個使用者
 const CONCURRENCY_LIMIT = 5;

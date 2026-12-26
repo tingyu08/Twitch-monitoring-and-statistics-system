@@ -28,7 +28,7 @@ import { armJobStuckWatchdog, HOURLY_JOB_STUCK_MS, recordJobRun } from "../utils
 import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 // P1 Fix: 每小時第 10 分鐘執行（錯開 syncUserFollowsJob 的整點執行）
-const CHANNEL_STATS_CRON = process.env.CHANNEL_STATS_CRON || "35 * * * *";
+const CHANNEL_STATS_CRON = readEnv("CHANNEL_STATS_CRON") ?? "35 * * * *";
 
 // P0 Fix: 加入批次處理配置
 const BATCH_SIZE = 20;

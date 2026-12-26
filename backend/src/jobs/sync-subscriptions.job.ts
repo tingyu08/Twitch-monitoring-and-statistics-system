@@ -95,7 +95,7 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
  * - 重試機制（預設最多重試 2 次）
  * - 優先級排序
  */
-const SYNC_SUBSCRIPTIONS_CRON = process.env.SYNC_SUBSCRIPTIONS_CRON || "20 0 * * *";
+const SYNC_SUBSCRIPTIONS_CRON = readEnv("SYNC_SUBSCRIPTIONS_CRON") ?? "20 0 * * *";
 const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 // YY：卡住看門狗。本 job 無重入守衛，入列迴圈卡住時不
@@ -264,7 +264,7 @@ export function startSyncSubscriptionsJob(): ScheduledTask {
   // 任務延遲 10 分鐘才註冊，00:10-00:20 UTC 重啟會錯過當天 cron
   // 且無補跑；預設 cron 下，啟動落在 00:20-02:00 UTC 補跑一次
   // （快照同日覆寫冪等）。
-  if (!process.env.SYNC_SUBSCRIPTIONS_CRON) {
+  if (readEnv("SYNC_SUBSCRIPTIONS_CRON") === undefined) {
     if (shouldCatchUpOnStart(new Date())) {
       logger.info("Jobs", "Sync Subscriptions 啟動補跑（可能錯過 00:20 UTC cron）");
       void runSyncSubscriptionsOnce();

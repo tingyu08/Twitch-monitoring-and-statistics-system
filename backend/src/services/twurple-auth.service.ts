@@ -11,6 +11,7 @@
  */
 
 import type { AppTokenAuthProvider } from "@twurple/auth";
+import { readEnv } from "../config/env-schema";
 import { logger } from "../utils/logger";
 import { importTwurpleAuth } from "../utils/esm-import";
 
@@ -20,8 +21,8 @@ class TwurpleAuthService {
   private appAuthProvider: AppTokenAuthProvider | null = null;
 
   constructor() {
-    this.clientId = process.env.TWITCH_CLIENT_ID || "";
-    this.clientSecret = process.env.TWITCH_CLIENT_SECRET || "";
+    this.clientId = readEnv("TWITCH_CLIENT_ID") ?? "";
+    this.clientSecret = readEnv("TWITCH_CLIENT_SECRET") ?? "";
   }
 
   /**

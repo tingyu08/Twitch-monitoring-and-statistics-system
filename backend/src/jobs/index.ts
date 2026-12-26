@@ -121,27 +121,26 @@ function shouldRefuseCronForMultiInstance(): boolean {
  * 非法表達式要到那時才 throw，遠超過部署觀察期；startAllJobs 開頭先驗
  * 使用者實際設的值（未設用各 job 內建預設、已知合法），非法聚合 throw。
  * 清單靜態列出（防退化測試禁止動態 key 讀取），新增 cron env
- * 必須同步加進來。cron 字串本身不進 env-schema（只 import zod 的設計，
- * XX 辯論維持此決策：純字串欄位驗不了 cron 語法，只會誤導）。
- * XX：純空白值也要擋——使用端 `|| 預設` 的讀法對空白取到
- * 空白字串，cron.schedule 會在階段 2/3（啟動後 5/10 分鐘）才 throw，
- * 超出部署觀察期；預檢與使用端語意一致，只跳過未設/空字串。
+ * 必須同步加進來。AER（#59）：cron 字串已收進 env-schema 統一
+ * readEnv 讀法（語法仍由此處預檢，schema 只 import zod 驗不了）；
+ * 空/純空白視同未設用各 job 預設（刻意反轉 XX 的空白擋啟動，
+ * 與其他欄位一致），預檢與使用端同走 readEnv、語意一致。
  */
 function validateCronExpressions(): void {
   const configured: Array<[string, string | undefined]> = [
-    ["AGGREGATE_DAILY_MESSAGES_CRON", process.env.AGGREGATE_DAILY_MESSAGES_CRON],
-    ["CHECK_LIVE_CRON", process.env.CHECK_LIVE_CRON],
-    ["CHANNEL_STATS_CRON", process.env.CHANNEL_STATS_CRON],
-    ["CLEANUP_HEARTBEAT_DEDUP_CRON", process.env.CLEANUP_HEARTBEAT_DEDUP_CRON],
-    ["DATA_RETENTION_CRON_EXPRESSION", process.env.DATA_RETENTION_CRON_EXPRESSION],
-    ["STREAM_STATUS_CRON", process.env.STREAM_STATUS_CRON],
-    ["SYNC_SUBSCRIPTIONS_CRON", process.env.SYNC_SUBSCRIPTIONS_CRON],
-    ["SYNC_FOLLOWS_CRON", process.env.SYNC_FOLLOWS_CRON],
-    ["UPDATE_LIVE_STATUS_CRON", process.env.UPDATE_LIVE_STATUS_CRON],
-    ["WATCH_TIME_RECONCILIATION_CRON", process.env.WATCH_TIME_RECONCILIATION_CRON],
+    ["AGGREGATE_DAILY_MESSAGES_CRON", readEnv("AGGREGATE_DAILY_MESSAGES_CRON")],
+    ["CHECK_LIVE_CRON", readEnv("CHECK_LIVE_CRON")],
+    ["CHANNEL_STATS_CRON", readEnv("CHANNEL_STATS_CRON")],
+    ["CLEANUP_HEARTBEAT_DEDUP_CRON", readEnv("CLEANUP_HEARTBEAT_DEDUP_CRON")],
+    ["DATA_RETENTION_CRON_EXPRESSION", readEnv("DATA_RETENTION_CRON_EXPRESSION")],
+    ["STREAM_STATUS_CRON", readEnv("STREAM_STATUS_CRON")],
+    ["SYNC_SUBSCRIPTIONS_CRON", readEnv("SYNC_SUBSCRIPTIONS_CRON")],
+    ["SYNC_FOLLOWS_CRON", readEnv("SYNC_FOLLOWS_CRON")],
+    ["UPDATE_LIVE_STATUS_CRON", readEnv("UPDATE_LIVE_STATUS_CRON")],
+    ["WATCH_TIME_RECONCILIATION_CRON", readEnv("WATCH_TIME_RECONCILIATION_CRON")],
   ];
   const invalid = configured
-    .filter(([, value]) => value !== undefined && value !== "" && !cron.validate(value))
+    .filter(([, value]) => value !== undefined && !cron.validate(value))
     .map(([name]) => name);
   if (invalid.length > 0) {
     throw new Error(`[backend/env] cron 表達式無效，請修正後重新啟動：${invalid.join(", ")}`);

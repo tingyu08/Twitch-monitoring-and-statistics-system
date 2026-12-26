@@ -131,7 +131,10 @@ describe("runGracefulShutdown (H4)", () => {
     expect(heartbeatStep?.ok).toBe(false);
     expect(heartbeatStep?.detail).toContain("2");
     expect(logger.error).toHaveBeenCalledWith("Server", expect.stringContaining("丟棄 3 筆訊息"));
-    expect(logger.error).toHaveBeenCalledWith("Server", expect.stringContaining("丟棄 2 筆心跳"));
+    expect(logger.error).toHaveBeenCalledWith(
+      "Server",
+      expect.stringContaining("未寫入 2 筆心跳（已保留於 WAL")
+    );
     expect(logger.info).not.toHaveBeenCalledWith("Server", expect.stringContaining("丟棄"));
   });
 

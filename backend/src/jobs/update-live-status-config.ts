@@ -5,7 +5,7 @@ export const LAST_CHECK_UPDATE_INTERVAL_MS = 5 * 60 * 1000; // 5 分鐘
 
 // 每分鐘第 30 秒執行（不是每 30 秒）。
 // 目的：錯開多數整分鐘觸發的 job，降低同秒 DB/Twitch API 峰值競爭。
-export const UPDATE_LIVE_STATUS_CRON = process.env.UPDATE_LIVE_STATUS_CRON || "30 * * * * *";
+export const UPDATE_LIVE_STATUS_CRON = readEnv("UPDATE_LIVE_STATUS_CRON") ?? "30 * * * * *";
 export const CRON_JITTER_MAX_MS = readEnv("UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS");
 export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 

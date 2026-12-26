@@ -173,7 +173,7 @@ export async function runGracefulShutdown(
       record(
         "drain-heartbeats",
         dropped === 0,
-        dropped > 0 ? `期限內丟棄 ${dropped} 筆心跳` : undefined
+        dropped > 0 ? `期限內未寫入 ${dropped} 筆心跳（已保留於 WAL，下次啟動復原）` : undefined
       );
     } else {
       record("drain-heartbeats", false, errorDetail(heartbeatResult.reason));

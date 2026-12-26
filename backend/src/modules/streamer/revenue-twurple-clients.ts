@@ -70,8 +70,8 @@ export class RevenueTwurpleClients {
     const { ApiClient } = await importTwurpleApi();
 
     // 直接從環境變數獲取 Twitch 憑證（避免動態載入模組的問題）
-    const clientId = process.env.TWITCH_CLIENT_ID;
-    const clientSecret = process.env.TWITCH_CLIENT_SECRET;
+    const clientId = readEnv("TWITCH_CLIENT_ID");
+    const clientSecret = readEnv("TWITCH_CLIENT_SECRET");
 
     if (!clientId || !clientSecret) {
       throw new Error("Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET environment variables");

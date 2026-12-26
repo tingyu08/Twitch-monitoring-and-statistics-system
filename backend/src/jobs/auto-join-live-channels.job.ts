@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
 import { chatListenerManager } from "../services/chat-listener-manager";
@@ -16,7 +17,7 @@ const JOB_STATUS_NAME = "auto-join-live-channels";
 const JOB_STUCK_MS = 12.5 * 60 * 1000;
 
 // 每 5 分鐘執行，在第 2 分鐘觸發（錯開 Stream Status Job）
-const CHECK_LIVE_CRON = process.env.CHECK_LIVE_CRON || "0 2-59/5 * * * *";
+const CHECK_LIVE_CRON = readEnv("CHECK_LIVE_CRON") ?? "0 2-59/5 * * * *";
 
 export class AutoJoinLiveChannelsJob {
   private isRunning = false;

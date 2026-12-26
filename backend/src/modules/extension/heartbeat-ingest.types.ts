@@ -4,12 +4,11 @@
  * facade 不 re-export。
  */
 
-export interface HeartbeatBody {
-  channelName: string;
-  timestamp: string;
-  duration: number; // seconds
-  sentAt?: string; // 送出當下的客戶端時間（時鐘校正）
-}
+// AER（#62）：wire 形狀以 types/heartbeat-contract 契約為準（與
+// extension 鏡像逐字相同），此處只留既有名稱別名。
+import type { HeartbeatRequestPayload } from "../../types/heartbeat-contract";
+
+export type HeartbeatBody = HeartbeatRequestPayload;
 
 export interface PendingHeartbeat {
   dedupKey: string;

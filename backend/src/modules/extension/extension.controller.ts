@@ -17,6 +17,7 @@ import {
 import type { ExtensionAuthRequest } from "./extension.middleware";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { ingestHeartbeat, type HeartbeatBody } from "./heartbeat-ingest.service";
+import type { HeartbeatSuccessResponse } from "../../types/heartbeat-contract";
 
 /**
  * POST /api/extension/auth-token
@@ -98,25 +99,28 @@ export async function postHeartbeatHandler(
         sendError(res, 503, "SERVICE_UNAVAILABLE", "Server is shutting down, please retry later");
         return;
       case "paused":
-        res.json({ success: true, ignored: "paused" });
+        res.json({ success: true, ignored: "paused" } satisfies HeartbeatSuccessResponse);
         return;
       case "invalid":
         sendError(res, 400, "BAD_REQUEST", result.message);
         return;
       case "stale":
-        res.json({ success: true, ignored: "stale" });
+        res.json({ success: true, ignored: "stale" } satisfies HeartbeatSuccessResponse);
         return;
       case "deduped":
-        res.json({ success: true, deduped: true });
+        res.json({ success: true, deduped: true } satisfies HeartbeatSuccessResponse);
         return;
       case "channel-not-tracked":
-        res.json({ success: true, message: "Channel not tracked" });
+        res.json({
+          success: true,
+          message: "Channel not tracked",
+        } satisfies HeartbeatSuccessResponse);
         return;
       case "buffer-full":
         sendError(res, 503, "SERVICE_UNAVAILABLE", "Heartbeat buffer is full, please retry later");
         return;
       case "accepted":
-        res.json({ success: true });
+        res.json({ success: true } satisfies HeartbeatSuccessResponse);
         return;
       default: {
         // 窮盡檢查：漏接一種結果時請求不可掛住

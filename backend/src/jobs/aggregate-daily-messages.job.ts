@@ -65,7 +65,7 @@ import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
 const LAST_CLOSED_DAY_KEY = "message_agg_last_closed_day";
 const LEGACY_LAST_AGGREGATED_AT_KEY = "message_agg_last_aggregated_at";
-const AGGREGATE_DAILY_MESSAGES_CRON = process.env.AGGREGATE_DAILY_MESSAGES_CRON || "15 * * * *";
+const AGGREGATE_DAILY_MESSAGES_CRON = readEnv("AGGREGATE_DAILY_MESSAGES_CRON") ?? "15 * * * *";
 const CRON_JITTER_MAX_MS = readEnv("AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
 
