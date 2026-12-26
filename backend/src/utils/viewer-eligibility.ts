@@ -39,10 +39,23 @@ export async function lockViewerEligible(
 export async function lockFollowOwnerEligible(
   tx: Prisma.TransactionClient,
   userId: string,
-  userType: AccountTypeValue
+  userType: AccountTypeValue,
+  options?: { requireCollectionActive?: boolean }
 ): Promise<boolean> {
   if (userType === AccountType.VIEWER) {
-    return lockViewerEligible(tx, userId);
+    if (!options?.requireCollectionActive) {
+      return lockViewerEligible(tx, userId);
+    }
+    // AEX #29：追蹤同步寫入交易內重查暫停狀態（抓取途中暫停也不寫入）。
+    // 只給 follow-sync 用；登入/彙總等其他呼叫端不加此條件。
+    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM viewers
+      WHERE id = ${userId}::text
+        AND "isAnonymized" = false
+        AND "collectionPaused" = false
+      FOR SHARE
+    `);
+    return rows.length > 0;
   }
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT id FROM streamers

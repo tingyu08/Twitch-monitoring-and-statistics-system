@@ -21,7 +21,8 @@
   （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
 - 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
   條款未定（repo 無 LICENSE 檔）、GDPR 同意流程待決策、隱私開關
-  10 項中 8 項尚未生效、容器非 root 待確認 volume 權限、
+  10 項中 8 項尚未生效（盤點與其餘待決工程準備見
+  `docs/pending-decisions.md`）、容器非 root 待確認 volume 權限、
   隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
   觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
   CSP nonce 何時由 Report-Only 轉強制（及是否設報告收集端點）待決策、

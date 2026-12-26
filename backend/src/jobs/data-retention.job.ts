@@ -18,13 +18,16 @@ import { stopCronTask } from "../utils/cron-task";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
+import {
+  cleanupCheerIdentityRetention,
+  cleanupPrivacyAuditIpRetention,
+  purgeOrphanChannels,
+} from "../services/retention-cleanup.service";
 import { RAW_MESSAGE_RETENTION_DAYS, WriteGuardKeys } from "../constants";
 import { readEnv } from "../config/env-schema";
 import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "data-retention";
-/** execute 的步驟總數（job-status 以步驟為單位） */
-const DATA_RETENTION_STEP_COUNT = 6;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -246,6 +249,7 @@ export class DataRetentionJob {
     // 第 6 輪審查 CU：4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
     // 不再跳過 90 天訊息清除與降採樣；最後依失敗步驟總結，有失敗記 error。
     const failedSteps: string[] = [];
+    let stepCount = 0;
     // WV（ERR-2）：帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
     // 筆數單位）；降採樣有剩餘算 incomplete。
     let accountDeletionFailed = false;
@@ -256,6 +260,7 @@ export class DataRetentionJob {
     let stage = "初始化";
     const runStep = async (name: string, step: () => Promise<void>): Promise<void> => {
       stage = name;
+      stepCount++;
       try {
         await step();
       } catch (error) {
@@ -341,6 +346,14 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deleted} 筆過期 refresh family`);
       });
 
+      // AEX #31/#27：保留清理與孤兒頻道清除（env 未設/關閉時
+      // 函式直接回 0、不發 SQL，預設行為不變）
+      await runStep("保留清理（cheer 身分/稽核 IP/孤兒頻道）", async () => {
+        await cleanupCheerIdentityRetention();
+        await cleanupPrivacyAuditIpRetention();
+        await purgeOrphanChannels();
+      });
+
       // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
       await runStep("stream_metrics 降採樣", async () => {
         const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);
@@ -369,7 +382,7 @@ export class DataRetentionJob {
       const failedCount =
         failedSteps.length + (accountDeletionFailed ? 1 : 0) + (exportCleanupFailed ? 1 : 0);
       recordJobRun(JOB_STATUS_NAME, {
-        succeeded: Math.max(0, DATA_RETENTION_STEP_COUNT - failedCount),
+        succeeded: Math.max(0, stepCount - failedCount),
         failed: failedCount,
         incomplete: downsampleIncomplete,
         error: lastError,

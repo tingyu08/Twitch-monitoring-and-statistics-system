@@ -143,6 +143,16 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     TWITCH_CHAT_BOT_STREAMER_ID: undefined,
     TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
     // ── AER ──
+    ALERT_ENABLED: false,
+    ALERT_WEBHOOK_URL: undefined,
+    ALERT_EVALUATION_INTERVAL_MS: 5 * 60 * 1000,
+    ALERT_COOLDOWN_MS: 60 * 60 * 1000,
+    ALERT_JOB_CONSECUTIVE_FAILURES: 3,
+    EXCHANGE_CLIENT_IP_SECRET_REQUIRED: false,
+    SESSION_ABSOLUTE_MAX_DAYS: undefined,
+    CHEER_IDENTITY_RETENTION_DAYS: undefined,
+    PRIVACY_AUDIT_IP_RETENTION_DAYS: undefined,
+    ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: false,
     TWITCH_CLIENT_ID: undefined,
     TWITCH_CLIENT_SECRET: undefined,
     AGGREGATE_DAILY_MESSAGES_CRON: undefined,
@@ -578,5 +588,32 @@ describe("env-schema YF 最後 5 變數", () => {
     expect(warnings).toHaveLength(2);
     expect(warnings.join("\n")).toContain("REVENUE_TWURPLE_CLIENT_TTL_MS");
     expect(warnings.join("\n")).toContain("TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN");
+  });
+});
+
+describe("AEX #32 EXCHANGE_CLIENT_IP_SECRET_REQUIRED", () => {
+  it("production + REQUIRED=true + secret 未設：validateEnv fail-fast", () => {
+    expect(() =>
+      validateEnv({ NODE_ENV: "production", EXCHANGE_CLIENT_IP_SECRET_REQUIRED: "true" })
+    ).toThrow("EXCHANGE_CLIENT_IP_SECRET 未設定");
+  });
+  it("預設 false 或已有 secret 或非 production：不擋（現行部署不掛）", () => {
+    expect(() => validateEnv({ NODE_ENV: "production" })).not.toThrow();
+    expect(() =>
+      validateEnv({
+        NODE_ENV: "production",
+        EXCHANGE_CLIENT_IP_SECRET_REQUIRED: "true",
+        EXCHANGE_CLIENT_IP_SECRET: "x".repeat(32),
+      })
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({ NODE_ENV: "development", EXCHANGE_CLIENT_IP_SECRET_REQUIRED: "true" })
+    ).not.toThrow();
+  });
+  it("SESSION_ABSOLUTE_MAX_DAYS 小數非法（make_interval 不收小數）", () => {
+    expect(() =>
+      readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "0.5" })
+    ).toThrow();
+    expect(readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "30" })).toBe(30);
   });
 });

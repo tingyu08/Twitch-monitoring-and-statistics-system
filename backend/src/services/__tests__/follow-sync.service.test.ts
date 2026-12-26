@@ -17,6 +17,7 @@ jest.mock("../../db/prisma", () => ({
     userFollow: { findMany: jest.fn(), deleteMany: jest.fn() },
     channel: { findMany: jest.fn() },
     streamer: { findMany: jest.fn(), update: jest.fn() },
+    viewer: { findUnique: jest.fn() },
     $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx)),
   },
 }));
@@ -64,6 +65,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     (prisma.userFollow.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ collectionPaused: false });
   });
 
   it("skips upsert when followedAt is unchanged and updates when it changed", async () => {
@@ -453,5 +455,22 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
 
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("AEX #29: collectionPaused 略過同步，不抓 Twitch、不刪既有追蹤", async () => {
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ collectionPaused: true });
+    const fetchFollows = jest.fn();
+    const onFollowsWritten = jest.fn();
+    const result = await syncFollowsForOwner({
+      ownerId: "viewer-1",
+      ownerType: "viewer",
+      twitchUserId: "twitch-1",
+      fetchFollows,
+      onFollowsWritten,
+    });
+    expect(result.collectionPaused).toBe(true);
+    expect(fetchFollows).not.toHaveBeenCalled();
+    expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
+    expect(onFollowsWritten).not.toHaveBeenCalled();
   });
 });

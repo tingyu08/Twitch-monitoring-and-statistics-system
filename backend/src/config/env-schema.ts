@@ -693,6 +693,46 @@ const FIELDS = {
   // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
   TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
 
+  // ── AEX（rescore-2 #63/#32/#33/#31/#27）：待使用者拍板項的工程準備。
+  // 全部預設不改變現行行為：告警預設關、session 絕對上限與保留天數
+  // 未設=不啟用、頻道清除預設關、exchange secret 預設不強制。
+  // 決定點與建議值見 docs/pending-decisions.md。
+  ALERT_ENABLED: strict(booleanField(), BOOLEAN_HINT),
+  ALERT_WEBHOOK_URL: strict(z.string().optional(), "https URL 字串"),
+  ALERT_EVALUATION_INTERVAL_MS: strict(
+    numericField(5 * 60 * 1000, { positive: true, max: TIMER_MAX_MS }),
+    POSITIVE_HINT
+  ),
+  ALERT_COOLDOWN_MS: strict(
+    numericField(60 * 60 * 1000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT
+  ),
+  ALERT_JOB_CONSECUTIVE_FAILURES: strict(
+    numericField(3, { min: 1 }).pipe(z.number().int("必須是整數")),
+    "必須是 >= 1 的整數"
+  ),
+  EXCHANGE_CLIENT_IP_SECRET_REQUIRED: strict(booleanField(), BOOLEAN_HINT),
+  // 進 SQL make_interval(days => …)：必須整數，0.5 會讓登入/換發全失敗。
+  SESSION_ABSOLUTE_MAX_DAYS: strict(
+    optionalNumericField({ min: 1, max: 3650 }).pipe(
+      z.union([z.undefined(), z.number().int("必須是整數")])
+    ),
+    "必須是 1–3650 的整數"
+  ),
+  CHEER_IDENTITY_RETENTION_DAYS: strict(
+    optionalNumericField({ min: 1, max: 36500 }).pipe(
+      z.union([z.undefined(), z.number().int("必須是整數")])
+    ),
+    "必須是 1–36500 的整數"
+  ),
+  PRIVACY_AUDIT_IP_RETENTION_DAYS: strict(
+    optionalNumericField({ min: 1, max: 36500 }).pipe(
+      z.union([z.undefined(), z.number().int("必須是整數")])
+    ),
+    "必須是 1–36500 的整數"
+  ),
+  ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: strict(booleanField(), BOOLEAN_HINT),
+
   // ── AER（#59）：Twitch 憑證與 cron 表達式，字串直通 ──────────────
   // 未設/空/純空白回 undefined，預設與必填語意留呼叫端（cron 預設在
   // 各 job、production 必填在 env.ts）。純空白 cron 以前在 jobs/index
@@ -784,6 +824,21 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): string[] {
     } else {
       errors.push(formatIssue(key, field, result.error));
     }
+  }
+
+  // AEX（#32）：EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 時 production
+  // 未設 secret 直接 fail-fast。放 validateEnv（db/prisma import 時也
+  // 呼叫）而非 env.ts：deploy 換版前預檢只載入 db/prisma，放 env.ts
+  // 會等舊容器被換掉才崩。預設 false 維持現行 warn，不掛現行部署；
+  // 啟用順序見 docs/pending-decisions.md（先兩邊設 secret 再開此旗標）。
+  if (
+    source.NODE_ENV === "production" &&
+    normalizeRaw(source.EXCHANGE_CLIENT_IP_SECRET_REQUIRED) === "true" &&
+    !normalizeRaw(source.EXCHANGE_CLIENT_IP_SECRET)
+  ) {
+    errors.push(
+      "EXCHANGE_CLIENT_IP_SECRET 未設定（EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 時 production 必填）"
+    );
   }
 
   if (errors.length > 0) {

@@ -225,10 +225,13 @@ const EXCHANGE_SECRET_PLACEHOLDER_PATTERN =
   /your[_-]?(exchange|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
 
 const exchangeSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
+// AEX #32：REQUIRED 旗標的 fail-fast 在 env-schema validateEnv；
+// 此處讀取讓 env 守衛測試看得到消費端。
+void readEnv("EXCHANGE_CLIENT_IP_SECRET_REQUIRED");
 if (isProduction) {
   if (!exchangeSecret) {
     console.warn(
-      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 尚未設定，exchange 限流將以共用來源 IP 計數；請與前端 Vercel 設定相同隨機密鑰（至少 32 字元）。"
+      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 尚未設定，exchange 限流將以共用來源 IP 計數；請與前端 Vercel 設定相同隨機密鑰（至少 32 字元），兩邊確認生效後可設 EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 改為未設即啟動失敗（AEX #32）。"
     );
   } else if (exchangeSecret.length < EXCHANGE_SECRET_MIN_LENGTH) {
     throw new Error(

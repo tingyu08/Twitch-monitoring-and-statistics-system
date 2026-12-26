@@ -177,6 +177,8 @@ export interface SyncFollowsForOwnerResult {
   fetchedCount: number;
   /** 擁有者已刪除/匿名化而停止同步（未刪除、未排摘要刷新） */
   ownerIneligible: boolean;
+  /** AEX #29：collectionPaused 暫停收集而略過同步（未抓 Twitch、未刪既有追蹤） */
+  collectionPaused: boolean;
   /**
    * AES（rescore-2 #67）：整批 upsert 失敗或找不到頻道而未寫入的
    * 追蹤筆數。>0 代表部分失敗，呼叫端不可記成功；下輪同步冪等
@@ -372,7 +374,9 @@ async function writeChannelsAndStreamers(params: {
   // 為拆分前既有行為，重試會覆寫、最終失敗則整體拋出）。
   return withDbRetry(() =>
     prisma.$transaction(async (tx: TransactionClient) => {
-      const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
+      const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType, {
+        requireCollectionActive: true,
+      });
       if (!eligible) {
         return { ineligible: true, channelsCreated: 0 };
       }
@@ -517,7 +521,9 @@ async function upsertChunkFollows(params: {
       const insertedCount = await withDbRetry(() =>
         prisma.$transaction(
           async (tx: TransactionClient) => {
-            const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType);
+            const eligible = await lockFollowOwnerEligible(tx, ownerId, ownerType, {
+              requireCollectionActive: true,
+            });
             if (!eligible) {
               return null;
             }
@@ -567,6 +573,7 @@ export async function syncFollowsForOwner(
     followStatus: "complete",
     fetchedCount: 0,
     ownerIneligible: false,
+    collectionPaused: false,
     writeFailures: 0,
   };
   let wrote = false;
@@ -586,6 +593,24 @@ export async function syncFollowsForOwner(
   };
 
   try {
+    // AEX（#29）：暫停收集後仍每小時/登入同步追蹤清單是隱私開關
+    // 未生效的一環。viewer 型別先查 collectionPaused，暫停就整輪
+    // 略過（不抓 Twitch、不刪既有追蹤、不排摘要刷新）；寫入交易內
+    // 再以 requireCollectionActive 重查，抓取途中暫停也不寫入。
+    // streamer 型別無對應 viewer 暫停旗標，維持現行。
+    if (ownerType === AccountType.VIEWER) {
+      const viewer = await withDbRetry(() =>
+        prisma.viewer.findUnique({
+          where: { id: ownerId },
+          select: { collectionPaused: true },
+        })
+      );
+      if (viewer?.collectionPaused) {
+        result.collectionPaused = true;
+        logger.debug("Jobs", `暫停收集中，略過追蹤同步：user=${hashLogId(twitchUserId)}`);
+        return result;
+      }
+    }
     // 第 6 輪審查 OJ：先讀 DB 既有追蹤再抓 Twitch。原 cron 順序先抓
     // Twitch（多頁耗時）再讀 DB：抓取期間另一路徑新寫入的追蹤會被讀進
     // existing、又不在舊名單裡，差異刪除把剛追蹤的刪掉。先讀 DB 後，
@@ -672,7 +697,8 @@ export async function syncFollowsForOwner(
     if (!result.ownerIneligible) {
       const eligible = await withDbRetry(() =>
         prisma.$transaction(
-          async (tx: TransactionClient) => lockFollowOwnerEligible(tx, ownerId, ownerType),
+          async (tx: TransactionClient) =>
+            lockFollowOwnerEligible(tx, ownerId, ownerType, { requireCollectionActive: true }),
           { maxWait: 6000, timeout: 15000 }
         )
       );
@@ -763,8 +789,8 @@ export async function triggerFollowSyncForUser(
 
     logger.info("Jobs", `📋 從 Twitch 取得 ${result.fetchedCount} 個追蹤頻道`);
 
-    if (result.ownerIneligible) {
-      // 已刪除/匿名化：核心已停止且未排摘要刷新，開台刷新也不必排
+    if (result.ownerIneligible || result.collectionPaused) {
+      // 已刪除/匿名化/暫停收集：核心已停止且未排摘要刷新，開台刷新也不必排
       return;
     }
 

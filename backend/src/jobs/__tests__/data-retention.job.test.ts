@@ -212,9 +212,9 @@ describe("DataRetentionJob", () => {
         "Job 執行完成，但 1 個步驟失敗: 帳號刪除"
       );
       expect(logger.info).not.toHaveBeenCalledWith("DataRetention", "Job 執行完成");
-      // WV：一步失敗整輪 partial（成功 5/6 步）
+      // WV：一步失敗整輪 partial（AEX 後 7 步，成功 6/7 步）
       expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
-      expect(jobEntry("data-retention")?.lastSucceeded).toBe(5);
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(6);
       expect(jobEntry("data-retention")?.lastFailed).toBe(1);
     });
 
@@ -241,7 +241,7 @@ describe("DataRetentionJob", () => {
       expect(logger.error).not.toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith("DataRetention", "Job 執行完成");
       expect(jobEntry("data-retention")?.lastOutcome).toBe("success");
-      expect(jobEntry("data-retention")?.lastSucceeded).toBe(6);
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(7);
     });
   });
 

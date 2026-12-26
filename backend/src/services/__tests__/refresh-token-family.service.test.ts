@@ -28,6 +28,7 @@ function diagnostic(overrides: Record<string, unknown> = {}) {
   return {
     viewerId: "viewer-1",
     generation: 1,
+    createdAt: new Date(NOW.getTime() - 24 * 3600_000),
     rotatedAt: new Date(NOW.getTime() - 30_000),
     expiresAt: new Date(NOW.getTime() + 7 * 24 * 3600_000),
     dbNow: NOW,
@@ -116,6 +117,26 @@ describe("rotateRefreshTokenFamily", () => {
     await expect(rotateRefreshTokenFamily({ ...input, gen: 5 })).resolves.toEqual({
       kind: "invalid",
     });
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("AEX #33 session 絕對上限", () => {
+  afterEach(() => {
+    delete process.env.SESSION_ABSOLUTE_MAX_DAYS;
+  });
+  it("超過絕對上限且代次相符：invalid，不誤判重用、不 bump", async () => {
+    process.env.SESSION_ABSOLUTE_MAX_DAYS = "30";
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      diagnostic({
+        generation: 0,
+        createdAt: new Date(NOW.getTime() - 31 * 24 * 3600_000),
+      }),
+    ]);
+    await expect(rotateRefreshTokenFamily({ ...input, gen: 0 })).resolves.toEqual({
+      kind: "invalid",
+    });
+    expect(viewerUpdateMany).not.toHaveBeenCalled();
     expect(executeRaw).not.toHaveBeenCalled();
   });
 });

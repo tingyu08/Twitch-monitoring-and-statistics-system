@@ -43,6 +43,8 @@ export interface JobStatusEntry {
   lastSkipped: number | null;
   lastNotFound: number | null;
   consecutiveUnsuccessfulRuns: number;
+  /** AEX #63：連續 failed>0 輪次（partial 截斷/跳過不計，告警用）。 */
+  consecutiveFailedRuns: number;
   lastError: { name: string; code?: string; statusCode?: number } | null;
 }
 
@@ -145,6 +147,7 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
     lastNotFound: notFound,
     consecutiveUnsuccessfulRuns:
       outcome === "success" ? 0 : (prev?.consecutiveUnsuccessfulRuns ?? 0) + 1,
+    consecutiveFailedRuns: counts.failed > 0 ? (prev?.consecutiveFailedRuns ?? 0) + 1 : 0,
     // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
     // partial/failure 且未帶 error 時保留上次錯誤供診斷。
     lastError: resolveLastError(outcome, counts.error, prev?.lastError ?? null),
@@ -169,6 +172,7 @@ export function getJobStatusSnapshot(): JobStatusEntry[] {
         lastSkipped: null,
         lastNotFound: null,
         consecutiveUnsuccessfulRuns: 0,
+        consecutiveFailedRuns: 0,
         lastError: null,
       };
     });

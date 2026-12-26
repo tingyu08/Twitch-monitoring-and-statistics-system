@@ -22,6 +22,7 @@ import { startUpdateLiveStatusJob } from "./update-live-status.job";
 import { startCleanupExtensionHeartbeatDedupJob } from "./cleanup-extension-heartbeat-dedup.job";
 import { startWatchTimeReconciliationJob } from "./watch-time-reconciliation.job";
 import { autoJoinLiveChannelsJob } from "./auto-join-live-channels.job";
+import { startAlertEvaluation, stopAlertEvaluation } from "./alert-evaluation.job";
 import { logger } from "../utils/logger";
 import { stopCronTask } from "../utils/cron-task";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
@@ -150,6 +151,9 @@ function validateCronExpressions(): void {
 /** 回傳是否已排程 cron；多實例宣告拒絕時回 false（AEP #54）。 */
 export function startAllJobs(): boolean {
   validateCronExpressions();
+  // AEX #63：告警評估在多實例拒絕 cron 之前啟動（預設關，啟用時
+  // 多實例正是需要告警的時候）；webhook URL 非 https 在此 throw。
+  startAlertEvaluation();
   if (shouldRefuseCronForMultiInstance()) {
     // 不 throw：production 在啟動 60 秒後 timer 裡跑，throw 會變
     // uncaughtException exit 1 且部署健康檢查已過；改記 startup
@@ -260,6 +264,7 @@ export function startAutoJoinLiveChannelsJob(): void {
  */
 export function stopAllJobs(): void {
   logger.info("Jobs", "正在停止所有定時任務...");
+  stopAlertEvaluation();
 
   for (const task of scheduledTasks) {
     stopCronTask(task);

@@ -203,6 +203,8 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     // validate-tokens 由 index 直接 cron.schedule。其餘 11 個都必須經 index 註冊。
     expect(files).toEqual([
       "aggregate-daily-messages.job.ts",
+      // AEX #63：setInterval 告警評估，由 index 在拒絕 cron 前啟動、stopAllJobs 停
+      "alert-evaluation.job.ts",
       "auto-join-live-channels.job.ts",
       "channel-stats-sync.job.ts",
       "cleanup-extension-heartbeat-dedup.job.ts",

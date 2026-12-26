@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { readEnv } from "../config/env-schema";
 
 /**
  * 第 6 輪審查 WF（SEC-2）：refresh token 輪換與重用偵測。
@@ -28,6 +29,17 @@ import { logger } from "../utils/logger";
 export const REFRESH_ROTATION_GRACE_SECONDS = 60;
 const REFRESH_FAMILY_TTL_DAYS = 7;
 
+/**
+ * AEX（#33）：session 絕對上限（工程準備）。SESSION_ABSOLUTE_MAX_DAYS
+ * 未設 = 無上限（現行滑動 7 天）；有設時 family 自 createdAt 起
+ * 超過上限即不可再換發（expiresAt 取兩者較小值，診斷分支同樣擋，
+ * 避免正常到期被誤判重用）。建議值 30 天待使用者確認，見
+ * docs/pending-decisions.md。每次呼叫讀 env（與其他 readEnv 一致）。
+ */
+function absoluteMaxDays(): number | undefined {
+  return readEnv("SESSION_ABSOLUTE_MAX_DAYS");
+}
+
 export type RefreshRotationOutcome =
   | { kind: "rotated"; gen: number }
   | { kind: "grace"; gen: number }
@@ -44,6 +56,7 @@ export type RefreshRotationOutcome =
 interface FamilyDiagnosticRow {
   viewerId: string;
   generation: number;
+  createdAt: Date;
   rotatedAt: Date;
   expiresAt: Date;
   dbNow: Date;
@@ -63,6 +76,7 @@ export async function createRefreshTokenFamily(
   viewerId: string
 ): Promise<string> {
   const fid = randomUUID();
+  const absDays = absoluteMaxDays();
   await tx.$executeRaw`
     DELETE FROM "refresh_token_families"
     WHERE "viewerId" = ${viewerId} AND "expiresAt" <= now()`;
@@ -70,7 +84,8 @@ export async function createRefreshTokenFamily(
     INSERT INTO "refresh_token_families"
       ("id", "viewerId", "generation", "createdAt", "rotatedAt", "expiresAt")
     VALUES (${fid}, ${viewerId}, 0, now(), now(),
-            now() + make_interval(days => ${REFRESH_FAMILY_TTL_DAYS}))`;
+            LEAST(now() + make_interval(days => ${REFRESH_FAMILY_TTL_DAYS}),
+                  now() + make_interval(days => ${absDays ?? REFRESH_FAMILY_TTL_DAYS})))`;
   return fid;
 }
 
@@ -98,16 +113,19 @@ export async function rotateRefreshTokenFamily(input: {
 }): Promise<RefreshRotationOutcome> {
   const { fid, gen, viewerId, tokenVersion } = input;
 
+  const absDays = absoluteMaxDays();
   const rotated = await prisma.$queryRaw<Array<{ generation: number }>>`
     UPDATE "refresh_token_families" f
     SET "generation" = f."generation" + 1,
         "rotatedAt" = now(),
-        "expiresAt" = now() + make_interval(days => ${REFRESH_FAMILY_TTL_DAYS})
+        "expiresAt" = LEAST(now() + make_interval(days => ${REFRESH_FAMILY_TTL_DAYS}),
+                            f."createdAt" + make_interval(days => ${absDays ?? 36500}))
     FROM "viewers" v
     WHERE f."id" = ${fid}
       AND f."viewerId" = ${viewerId}
       AND f."generation" = ${gen}
       AND f."expiresAt" > now()
+      ${absDays ? Prisma.sql`AND f."createdAt" > now() - make_interval(days => ${absDays})` : Prisma.empty}
       AND v."id" = f."viewerId"
       AND v."tokenVersion" = ${tokenVersion}
       AND NOT v."isAnonymized"
@@ -117,7 +135,7 @@ export async function rotateRefreshTokenFamily(input: {
   }
 
   const rows = await prisma.$queryRaw<FamilyDiagnosticRow[]>`
-    SELECT f."viewerId", f."generation", f."rotatedAt", f."expiresAt",
+    SELECT f."viewerId", f."generation", f."createdAt", f."rotatedAt", f."expiresAt",
            now() AS "dbNow", v."tokenVersion", v."isAnonymized", v."twitchUserId"
     FROM "refresh_token_families" f
     JOIN "viewers" v ON v."id" = f."viewerId"
@@ -129,12 +147,19 @@ export async function rotateRefreshTokenFamily(input: {
     row.tokenVersion !== tokenVersion ||
     row.isAnonymized ||
     row.expiresAt.getTime() <= row.dbNow.getTime() ||
+    // AEX #33：絕對上限到期是正常到期，回 invalid 不可落入重用判定
+    (absDays !== undefined &&
+      row.createdAt.getTime() + absDays * 24 * 60 * 60 * 1000 <= row.dbNow.getTime()) ||
     gen > row.generation
   ) {
     return { kind: "invalid" };
   }
 
   const generationGap = row.generation - gen;
+  if (generationGap < 1) {
+    // 代次相符卻沒輪換成功（到期/上限/競態）：正常失效，不是重用
+    return { kind: "invalid" };
+  }
   const secondsSinceRotation = Math.max(
     0,
     Math.floor((row.dbNow.getTime() - row.rotatedAt.getTime()) / 1000)

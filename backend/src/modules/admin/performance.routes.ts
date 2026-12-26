@@ -24,6 +24,7 @@ import { dataExportQueue } from "../../utils/data-export-queue";
 import { getRedisCircuitBreakerStats } from "../../utils/redis-client";
 import { getJobCircuitBreakerSnapshot } from "../../utils/job-circuit-breaker";
 import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
+import { queueAlerts } from "../../services/alerting.service";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import { failedQueuesSchema, resetPerformanceSchema } from "./performance.schema";
 
@@ -33,32 +34,6 @@ const router = Router();
  * GET /api/admin/performance/stats
  * 取得 API 效能統計（含快取統計）
  */
-// AES（rescore-2 #65）：佇列統計（Redis）失敗只降級該欄位，不整支 500。
-// getStatus 型別永不回 null，null+unavailable+alert 明確標示不可用。
-function queueAlerts(
-  label: string,
-  queue: { oldestWaitingMs?: number; oldestActiveMs?: number; failedRatioPercent?: number } | null,
-  waitingMs: number,
-  activeMs: number,
-  failedRatio: number
-): string[] {
-  if (!queue) return [`${label} queue stats unavailable`];
-  const alerts: string[] = [];
-  if ((queue.oldestWaitingMs || 0) > waitingMs) {
-    alerts.push(`${label} queue waiting oldest > ${waitingMs / 1000}s`);
-  }
-  // ZF：active 年齡告警。revenue 單 job 上限約 120 秒（sync 60 +
-  // 清快取/prewarm 60），180 秒=1.5 倍；export concurrency 1 且無總
-  // 逾時，30 分鐘先告警（無人排隊時 waiting 不響）。
-  if ((queue.oldestActiveMs || 0) > activeMs) {
-    alerts.push(`${label} queue active oldest > ${activeMs / 1000}s`);
-  }
-  if ((queue.failedRatioPercent || 0) > failedRatio) {
-    alerts.push(`${label} queue failed ratio > ${failedRatio}%`);
-  }
-  return alerts;
-}
-
 router.get("/stats", async (_req: Request, res: Response) => {
   try {
     const stats = performanceMonitor.getStats();
