@@ -130,7 +130,7 @@ volumes:
 容器內 `cwd/tmp`——只撐得過同一容器原地重啟（如 OOM），部署重建
 容器會遺失。WAL 只支援單一後端實例（與 cron 限制一致）。
 
-## 容器非 root（UK，待 VPS 確認後才改 Dockerfile）
+## 容器非 root（UK/AEY #23，開關已備、待 VPS 確認後切換）
 
 後端容器目前以 root 執行。改 `USER node`（uid 1000）前必須先確認 volume
 權限：執行期只寫匯出目錄（`EXPORT_STORAGE_PATH`，預設 `/src/exports`）與
@@ -145,15 +145,13 @@ volumes:
 3. 用現行映像試寫：
    `docker compose run --rm --no-deps -T -u 1000:1000 twitch-backend sh -c 'touch /data/.w && rm /data/.w'`
    （匯出目錄若有掛載也要試寫；另試以 node 身分跑 `npx prisma migrate status`。）
-4. 通過後才改 Dockerfile（YX 多階段建置後，放在 runtime stage 內、
-   COPY 之後、CMD 之前；放進 build stage 會靜默無效）並推 main：
-
-   ```dockerfile
-   RUN mkdir -p exports tmp /data && chown node:node exports tmp /data
-   USER node
-   ```
-
-   程式碼不 `COPY --chown`，留給 root 擁有，執行身分才改不了。
+4. 通過後在 VPS compose 的 build.args 設 `RUNTIME_USER: node` 並重新
+   部署（AEY 已把開關做進 Dockerfile：可寫目錄 chown node、
+   `ARG RUNTIME_USER=root` 預設不變、`USER ${RUNTIME_USER}`；
+   deploy_entry 不傳 --build-arg，所以切換點在 compose build.args，
+   USER 固化在映像內、回滾舊映像仍是 root）。程式碼刻意不
+   `COPY --chown`，留給 root 擁有，執行身分才改不了。CI docker-build
+   會另建 RUNTIME_USER=node 映像驗可寫目錄與 prisma 離線指令。
 5. 上線後再 chown 並試寫一次，處理空窗期 root 建立的檔案。
 
 compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執行而寫不了

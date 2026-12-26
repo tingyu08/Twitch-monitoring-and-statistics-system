@@ -111,12 +111,12 @@ export function ConsentBannerWrapper() {
   useEffect(() => {
     const checkConsent = async () => {
       try {
-        const hasShownBanner = localStorage.getItem("consent_banner_shown");
-        if (hasShownBanner) {
-          setIsLoading(false);
-          return;
-        }
-
+        // AEY（#21）：先問 API 再看 localStorage。舊順序下同一瀏覽器
+        // 換帳號、刪帳重註冊、或 explicit 模式按「自訂設定」（不寫
+        // consentedAt）後，橫幅永遠不再出現，使用者卡在未同意狀態。
+        // login 模式 hasConsent 恆 true，行為不變，只是多一次查詢。
+        // Check API for consent record
+        // httpClient handles base URL and credentials automatically
         const data = await httpClient<{ hasConsent: boolean }>("/api/viewer/pref/status", {
           silentStatuses: [401],
           validate: isHasConsentResponse,
@@ -151,6 +151,10 @@ export function ConsentBannerWrapper() {
       });
 
       localStorage.setItem("consent_banner_shown", "true");
+      // AEY（#28）：GA 同意閘門訊號（專屬 key，與 banner_shown 分開；
+      // 自訂設定路徑不寫，見 GoogleAnalyticsGate 檔頭缺口說明）
+      localStorage.setItem("ga_consent", "granted");
+      window.dispatchEvent(new Event("ga-consent-granted"));
       setShowBanner(false);
     } catch (error) {
       console.error("接受同意失敗:", error);

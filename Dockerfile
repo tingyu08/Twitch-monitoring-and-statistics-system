@@ -80,5 +80,16 @@ ENV PORT=8080
 ENV NODE_ENV=production
 EXPOSE 8080
 
+# AEY（rescore-2 #23 工程準備）：非 root 執行開關，預設 root 行為不變。
+# 切換前須完成 deploy/vps/README.md 的 volume 權限前置步驟（查掛載、
+# chown 1000、-u 1000 試寫），再於 VPS compose build.args 設
+# RUNTIME_USER=node（deploy_entry 不傳 --build-arg；USER 固化在映像
+# 內，回滾舊映像仍是 root，不受 compose user: 影響）。
+# 程式碼刻意不 COPY --chown，留 root 擁有，執行身分才改不了；
+# 只有可寫目錄歸 node。
+RUN mkdir -p exports tmp /data && chown node:node exports tmp /data
+ARG RUNTIME_USER=root
+USER ${RUNTIME_USER}
+
 # 啟動（使用記憶體優化參數）
 CMD ["node", "--expose-gc", "--max-old-space-size=460", "backend/dist/server.js"]

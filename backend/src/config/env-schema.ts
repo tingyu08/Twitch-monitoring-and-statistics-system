@@ -285,6 +285,15 @@ const FIELDS = {
     numericField(400, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT
   ),
+  // AEY（rescore-2 #21 工程準備）：GDPR 同意模式。login＝現行（登入即
+  // 寫 consentedAt）；explicit＝登入不寫、等同意橫幅/同意頁主動接受。
+  // 預設 login 不變，是否切換待使用者拍板（陷阱與過渡見
+  // docs/technical/pending-decisions.md）。打錯字 fail-fast，避免
+  // 以為已切 explicit 其實沒有。
+  CONSENT_MODE: strict(
+    z.union([z.undefined(), z.enum(["login", "explicit"])]).transform((value) => value ?? "login"),
+    "只能是 login 或 explicit"
+  ),
 
   // ── 其他高風險數值 ──────────────────────────────────────────────────
   REVENUE_SYNC_TIMEOUT: strict(

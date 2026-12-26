@@ -18,9 +18,11 @@
 // 而破版。script 才是 XSS 主向量，本批只收 script。
 // 殘餘風險：強制版 'unsafe-inline' 仍允許 <script> 注入（目前無注入點，
 // 屬縱深防禦），Report-Only 階段不提供實際防護。
-// 無報告收集端點：違規只進瀏覽器 console（securitypolicyviolation 事件），
-// 線上使用者違規看不到；既有 POST /api/client-error 的 JSON schema 與
-// 限流桶不適合收 CSP 報告，要收集須另開路徑與限流（後續批次/使用者決策）。
+// AEY（rescore-2 #22）：Report-Only 加 report-uri /api/csp-report，
+// 經前端 rewrite 進後端收集端點（backend/src/routes/csp-report.routes.ts，
+// 專屬限流 + 簽名彙總節流 + logger CSP_REPORT 分類）。強制版不加
+// report-uri：靜態版違規量大且無診斷價值。收集只是切換評估的依據，
+// 切換與否仍待使用者拍板（下方三選一）。
 // 切換為強制執行的條件（全部成立才切，由使用者/後續批次執行，不要直接強制）：
 // 1. production build（部署實際用的打包器）啟動後，首頁、/en、dashboard、
 //    /auth/error、404 頁的 HTML script nonce 與 Report-Only header 一致、
@@ -28,12 +30,13 @@
 // 2. 真瀏覽器走過首頁、dashboard、切換主題與語言、登入失敗頁，監聽
 //    securitypolicyviolation（disposition === "report"）script 類違規為零；
 //    先故意觸發一次違規確認監聽有效。console 訊息不可作判準（無
-//    report-uri 時瀏覽器另有提示訊息）。
+//    收集端點上線後改以 CSP_REPORT log 為準；先手動 POST 一筆假報告
+//    確認端點活著，否則「零報告」可能只是收集壞掉）。
 // 3. GA 開與關各 build 一次驗證（NEXT_PUBLIC_GA_ID 於 build 時寫死）；
 //    GA 未定案只能以「關」狀態切換，日後開啟須重驗。
 // 4. 切換方式：proxy 改送強制 Content-Security-Policy（nonce 版），
 //    next.config 靜態版保留作 proxy 覆蓋不到路徑（如含點網址）的底線，
-//    不可移除；切換前先決定是否加報告收集端點。
+//    不可移除；report-uri 收集端點已備（AEY），切換後保留觀察。
 // 分路由 nonce 不做：CSP 於文件載入時固定，軟導航進 dashboard 會沿用
 // 首頁政策而不生效。
 // ADW（rescore-2 #18）：nonce 與靜態 HTML 根本衝突——root layout 讀
@@ -135,7 +138,10 @@ function buildReportOnlyCsp({ nonce, ...options } = {}) {
   if (typeof nonce !== "string" || !NONCE_PATTERN.test(nonce)) {
     throw new Error("buildReportOnlyCsp: nonce 格式不合法（需 base64 字元集、至少 22 字元）");
   }
-  return serialize(buildDirectives({ ...options, nonce }));
+  // AEY（#22）：report-uri 只加在 Report-Only 版（理由見檔頭）。
+  // 同源相對路徑，經 next.config rewrites 轉後端 /api/csp-report；
+  // 後端 origin 未設定（rewrites 為空）時報告會 404，不影響頁面。
+  return `${serialize(buildDirectives({ ...options, nonce }))}; report-uri /api/csp-report`;
 }
 
 // 第 6 輪審查 VR（SEC-8）：全站安全標頭集中在此純函式，next.config 與

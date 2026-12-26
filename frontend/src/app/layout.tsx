@@ -3,8 +3,8 @@ import { headers } from "next/headers";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-// Google Analytics
-import { GoogleAnalytics } from "@next/third-parties/google";
+// Google Analytics（AEY #28：同意閘門機制，預設不啟用、行為不變）
+import { GoogleAnalyticsGate } from "@/components/GoogleAnalyticsGate";
 
 // Font Optimization with next/font
 import { Inter, Noto_Sans_TC } from "next/font/google";
@@ -65,7 +65,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               NextIntlClientProvider 內，文案 i18n 才有 provider。 */}
         </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (
-          <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} nonce={nonce} />
+          <GoogleAnalyticsGate
+            gaId={process.env.NEXT_PUBLIC_GA_ID}
+            nonce={nonce}
+            requireConsent={process.env.NEXT_PUBLIC_GA_REQUIRE_CONSENT === "true"}
+          />
         )}
       </body>
     </html>

@@ -34,6 +34,7 @@ const MOUNTS: Record<string, Record<string, string>> = {
   "src/modules/extension/extension.routes.ts": { router: "/api/extension" },
   "src/routes/eventsub.routes.ts": { router: "/eventsub" },
   "src/routes/client-error.routes.ts": { clientErrorRoutes: "/api/client-error" },
+  "src/routes/csp-report.routes.ts": { cspReportRoutes: "/api/csp-report" },
 };
 
 function actualOperations(): Set<string> {

@@ -1939,6 +1939,53 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/csp-report:
+    post:
+      tags: [Health]
+      summary: CSP 違規報告收集（無 auth，Report-Only report-uri，專屬限流與簽名彙總）
+      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 application/csp-report 或 application/json（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）。同簽名違規只在首次與每累計 100 次寫 log（CSP_REPORT 分類），其餘只計數。
+      requestBody:
+        required: true
+        content:
+          application/csp-report:
+            schema:
+              type: object
+              required: [csp-report]
+              properties:
+                csp-report:
+                  type: object
+                  properties:
+                    document-uri:
+                      type: string
+                    blocked-uri:
+                      type: string
+                      description: 後端只留 origin 或 inline/eval 等關鍵字
+                    effective-directive:
+                      type: string
+                    violated-directive:
+                      type: string
+                    disposition:
+                      type: string
+                    status-code:
+                      type: integer
+                    source-file:
+                      type: string
+                    line-number:
+                      type: integer
+      responses:
+        "204":
+          description: 已記錄或已彙總計數
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/health/detailed:
     get:
       tags: [Health]

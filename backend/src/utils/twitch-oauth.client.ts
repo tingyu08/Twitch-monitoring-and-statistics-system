@@ -78,14 +78,30 @@ function describeOAuthError(error: unknown): string {
 }
 
 async function withOAuthRetry<T>(
-  operation: () => Promise<T>,
-  retryable: (error: unknown) => boolean = isRetryableOAuthError
+  operation: (timeoutMs: number) => Promise<T>,
+  retryable: (error: unknown) => boolean = isRetryableOAuthError,
+  // AEY（rescore-2 #69）：登入路徑總 deadline（epoch ms）。token 交換 +
+  // userinfo 共用同一預算，避免最壞 20 + 61 秒超過前端 75 秒交換逾時、
+  // 使用者看到逾時但後端還在跑。refresh 路徑不傳（背景作業無前端等待）。
+  deadlineAt?: number
 ): Promise<T> {
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= OAUTH_MAX_ATTEMPTS; attempt += 1) {
+    // 每 attempt 的 timeout 取設定值與 deadline 剩餘的較小者；設定 0
+    // （axios 不限時）時以剩餘為準，否則 deadline 形同虛設。剩餘 <= 0
+    // 不再發請求、重拋上一個錯誤（保留 controller 的 504 映射）。
+    let timeoutMs = OAUTH_REQUEST_TIMEOUT_MS;
+    if (deadlineAt !== undefined) {
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 0) {
+        if (lastError !== undefined) throw lastError;
+        throw new TimeoutError("Twitch OAuth login deadline exceeded", 0);
+      }
+      timeoutMs = timeoutMs > 0 ? Math.min(timeoutMs, remainingMs) : remainingMs;
+    }
     try {
-      return await operation();
+      return await operation(timeoutMs);
     } catch (error) {
       lastError = error;
 
@@ -93,7 +109,11 @@ async function withOAuthRetry<T>(
         throw error;
       }
 
+      // 退避等待也計入 deadline：等完沒剩餘就不再重試
       const delayMs = Math.min(OAUTH_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), 3000);
+      if (deadlineAt !== undefined && deadlineAt - Date.now() <= delayMs) {
+        throw error;
+      }
       await wait(delayMs);
     }
   }
@@ -126,16 +146,31 @@ export interface TwitchUser {
 // GET /helix/users 不需任何 scope 就會回 id/login/display_name/
 // profile_image_url，只有 email 欄位需要這個 scope。前端
 // frontend/src/lib/auth/twitch-scopes.ts 要同步。
-export const TWITCH_LOGIN_SCOPES = [
-  // 實況主權限
+// AEY（rescore-2 #24 工程準備）：依用途拆三組，登入仍請求聯集
+// （TWITCH_LOGIN_SCOPES 順序與內容不變，extraScopes warn 仍比聯集）。
+// 拆分切換（純觀眾只給 viewer、實況主升級授權、bot 專用授權流程）
+// 待使用者拍板，設計見 docs/technical/pending-decisions.md；本批不加
+// 開關——登入 URL 由前端清單產生，後端開關切不到實際登入，半套開關
+// 誤開還會撤銷舊 token 且逐人重登才恢復（Claude 辯論結論）。
+export const TWITCH_STREAMER_SCOPES = [
   "channel:read:subscriptions",
   // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤
-  "bits:read", // 讀取 Bits 贊助
-  // 觀眾權限
+  "bits:read", // 讀取 Bits 贊助（EventSub channel.cheer 前提）
+];
+export const TWITCH_BOT_SCOPES = [
+  // bot 帳號連 IRC 用；目前由每個登入者的 token 代替（ChatClient
+  // 非 readOnly 要求 chat:read + chat:edit 同時存在）
   "chat:read",
   "chat:edit",
+];
+export const TWITCH_VIEWER_SCOPES = [
   "user:read:follows", // Story 3.6: 追蹤同步
+];
+export const TWITCH_LOGIN_SCOPES = [
+  ...TWITCH_STREAMER_SCOPES,
+  ...TWITCH_BOT_SCOPES,
+  ...TWITCH_VIEWER_SCOPES,
 ];
 
 export class TwitchOAuthClient {
@@ -164,7 +199,7 @@ export class TwitchOAuthClient {
 
   public async getAccessToken(
     code: string,
-    options?: { redirectUri?: string }
+    options?: { redirectUri?: string; deadlineAt?: number }
   ): Promise<{
     access_token: string;
     refresh_token: string;
@@ -174,7 +209,7 @@ export class TwitchOAuthClient {
     scope?: string[];
   }> {
     const response = await withOAuthRetry(
-      () =>
+      (timeoutMs) =>
         // AEL #34：secret 改放 form body，不進 URL query（URL 會被
         // proxy/access log 與錯誤物件的 config.url 記錄）。Twitch token
         // 端點官方形狀即 application/x-www-form-urlencoded POST body。
@@ -189,23 +224,30 @@ export class TwitchOAuthClient {
           }),
           {
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            timeout: OAUTH_REQUEST_TIMEOUT_MS,
+            timeout: timeoutMs,
           }
         ),
-      isPreSendOAuthError
+      isPreSendOAuthError,
+      options?.deadlineAt
     );
     return response.data;
   }
 
-  public async getUserInfo(accessToken: string): Promise<TwitchUser> {
-    const response = await withOAuthRetry(() =>
-      axios.get(this.userInfoUrl, {
-        headers: {
-          "Client-Id": this.clientId,
-          Authorization: `Bearer ${accessToken}`,
-        },
-        timeout: OAUTH_REQUEST_TIMEOUT_MS,
-      })
+  public async getUserInfo(
+    accessToken: string,
+    options?: { deadlineAt?: number }
+  ): Promise<TwitchUser> {
+    const response = await withOAuthRetry(
+      (timeoutMs) =>
+        axios.get(this.userInfoUrl, {
+          headers: {
+            "Client-Id": this.clientId,
+            Authorization: `Bearer ${accessToken}`,
+          },
+          timeout: timeoutMs,
+        }),
+      isRetryableOAuthError,
+      options?.deadlineAt
     );
     return response.data.data?.[0] as TwitchUser;
   }
@@ -371,7 +413,7 @@ const clientInstance = new TwitchOAuthClient();
 
 export async function exchangeCodeForToken(
   code: string,
-  options?: { redirectUri?: string }
+  options?: { redirectUri?: string; deadlineAt?: number }
 ): Promise<{
   access_token: string;
   refresh_token: string;
@@ -381,6 +423,9 @@ export async function exchangeCodeForToken(
   return clientInstance.getAccessToken(code, options);
 }
 
-export async function fetchTwitchUser(accessToken: string): Promise<TwitchUser> {
-  return clientInstance.getUserInfo(accessToken);
+export async function fetchTwitchUser(
+  accessToken: string,
+  options?: { deadlineAt?: number }
+): Promise<TwitchUser> {
+  return clientInstance.getUserInfo(accessToken, options);
 }

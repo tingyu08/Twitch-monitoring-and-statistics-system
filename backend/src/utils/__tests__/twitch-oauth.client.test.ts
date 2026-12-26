@@ -144,6 +144,23 @@ describe("TwitchOAuthClient", () => {
       );
     });
 
+    // AEY（#69）：deadline 剩餘小於設定 timeout 時，每 attempt 的
+    // axios timeout 以剩餘為準（設定 0 不限時也不例外，見實作註解）
+    it("caps attempt timeout by login deadline remaining (AEY #69)", async () => {
+      mockedAxios.get.mockResolvedValueOnce({ data: { data: [{ id: "1" }] } });
+      await client.getUserInfo("t", { deadlineAt: Date.now() + 5_000 });
+      const config = mockedAxios.get.mock.calls[0][1] as { timeout: number };
+      expect(config.timeout).toBeGreaterThan(0);
+      expect(config.timeout).toBeLessThanOrEqual(5_000);
+    });
+
+    it("does not call Twitch when deadline already passed (AEY #69)", async () => {
+      await expect(client.getUserInfo("t", { deadlineAt: Date.now() - 1 })).rejects.toThrow(
+        /deadline/
+      );
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
     it("should return undefined if no user data", async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: { data: [] } });
       const user = await client.getUserInfo("t");

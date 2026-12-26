@@ -108,7 +108,9 @@ describe("buildReportOnlyCsp (WR)", () => {
     ]) {
       const enforced = directives(buildCsp(opts));
       const reportOnly = directives(buildReportOnlyCsp({ nonce, ...opts }));
-      expect([...reportOnly.keys()]).toEqual([...enforced.keys()]);
+      // AEY（#22）：Report-Only 多 report-uri 收集端點，強制版不加
+      expect([...reportOnly.keys()]).toEqual([...enforced.keys(), "report-uri"]);
+      expect(reportOnly.get("report-uri")).toEqual(["/api/csp-report"]);
       for (const [name, values] of enforced) {
         if (name !== "script-src") {
           expect(reportOnly.get(name)).toEqual(values);

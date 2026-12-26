@@ -18,14 +18,25 @@
  * 第 6 輪審查 CR：移除 user:read:email（email 從未使用；/helix/users 不需
  * 該 scope 也會回 id/login/display_name/profile_image_url），與後端同步。
  */
-export const TWITCH_LOGIN_SCOPES: readonly string[] = [
-  // 實況主權限
+// AEY（rescore-2 #24 工程準備）：與後端同步拆三組，登入仍請求聯集
+// （順序與內容不變）。拆分切換待使用者拍板，見
+// docs/technical/pending-decisions.md。
+export const TWITCH_STREAMER_SCOPES: readonly string[] = [
   "channel:read:subscriptions",
   // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤
   "bits:read", // 讀取 Bits 贊助
-  // 觀眾權限
+];
+export const TWITCH_BOT_SCOPES: readonly string[] = [
+  // bot 帳號連 IRC 用，目前由每個登入者的 token 代替
   "chat:read",
   "chat:edit",
+];
+export const TWITCH_VIEWER_SCOPES: readonly string[] = [
   "user:read:follows", // Story 3.6: 追蹤同步
+];
+export const TWITCH_LOGIN_SCOPES: readonly string[] = [
+  ...TWITCH_STREAMER_SCOPES,
+  ...TWITCH_BOT_SCOPES,
+  ...TWITCH_VIEWER_SCOPES,
 ];

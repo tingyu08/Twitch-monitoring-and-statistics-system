@@ -9,6 +9,7 @@ import { signAccessToken, signRefreshToken, type JWTPayload } from "../../utils/
 import { prisma } from "../../db/prisma";
 import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
+import { readEnv } from "../../config/env-schema";
 import { logger } from "../../utils/logger";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { retryDatabaseOperation } from "../../utils/db-retry";
@@ -45,6 +46,14 @@ export interface Streamer {
 }
 
 const CHANNEL_UPSERT_MAX_ATTEMPTS = 5;
+// AEY（rescore-2 #69）：登入 OAuth（token 交換 + userinfo）總預算 35 秒。
+// 前端交換逾時預設 75 秒（frontend callback route）；後端其後還有
+// upsert 與 token 交易（最壞約 21 秒），OAuth 壓在 35 秒內時
+// 35 + 21 = 56 秒，一般情況下連 60 秒的反向代理都放得下。
+// 代價：OAuth 花 35–60 秒才會成功的登入改為失敗（原本多半也被
+// 前端 75 秒或代理切斷）。Vercel 函式上限與 VPS 代理逾時仍待確認，
+// 見 docs/technical/pending-decisions.md。
+const LOGIN_OAUTH_DEADLINE_MS = 35_000;
 const CHANNEL_UPSERT_BASE_DELAY_MS = 2000;
 
 type ChannelUpsertPayload = {
@@ -280,13 +289,15 @@ export async function handleStreamerTwitchCallback(
   // 1. 交換 code 為 access token
   // 使用前端傳來的 redirectUri（Twitch 要求必須與授權時相同）
   // 如果沒傳則使用後端預設值（向後相容直接後端 callback 的流程）
+  const oauthDeadlineAt = Date.now() + LOGIN_OAUTH_DEADLINE_MS;
   const tokenData = await exchangeCodeForToken(code, {
     redirectUri: redirectUri || env.twitchRedirectUri,
+    deadlineAt: oauthDeadlineAt,
   });
 
   const loginTokenState: LoginTokenState = { persisted: false, twitchUserId: null };
   try {
-    return await completeStreamerLogin(tokenData, startTime, loginTokenState);
+    return await completeStreamerLogin(tokenData, startTime, loginTokenState, oauthDeadlineAt);
   } catch (error) {
     // tx 未 commit 就失敗，背景撤銷新 token，不蓋原錯誤
     if (!loginTokenState.persisted) {
@@ -355,14 +366,15 @@ function schedulePostLoginTasks(viewerId: string, accessTokenValue: string): voi
 async function completeStreamerLogin(
   tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>,
   startTime: number,
-  loginTokenState: LoginTokenState
+  loginTokenState: LoginTokenState,
+  oauthDeadlineAt: number
 ): Promise<{
   streamer: Streamer;
   accessToken: string;
   refreshToken: string;
 }> {
   // 2. 取得 Twitch 使用者資訊
-  const user = await fetchTwitchUser(tokenData.access_token);
+  const user = await fetchTwitchUser(tokenData.access_token, { deadlineAt: oauthDeadlineAt });
   // ABA：登入頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
   warnUnknownImageHost("avatar", user.profile_image_url);
   loginTokenState.twitchUserId = user.id;
@@ -399,8 +411,11 @@ async function completeStreamerLogin(
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        consentedAt: new Date(),
-        consentVersion: 1,
+        // AEY（#21）：CONSENT_MODE=explicit 時登入不寫同意，等橫幅/
+        // 同意頁主動接受才寫（預設 login 行為不變）。
+        ...(readEnv("CONSENT_MODE") === "explicit"
+          ? {}
+          : { consentedAt: new Date(), consentVersion: 1 }),
       },
     }),
   ]);
@@ -466,7 +481,10 @@ async function completeStreamerLogin(
         throw new LoginAccountStateError();
       }
 
-      if (!viewerRecord.consentedAt) {
+      // AEY（#21）：explicit 模式不補寫；切回 login 後下次登入會補寫，
+      // 等於把未同意者記成已同意——切換/回滾都須使用者拍板（見
+      // docs/technical/pending-decisions.md）。
+      if (!viewerRecord.consentedAt && readEnv("CONSENT_MODE") !== "explicit") {
         const consentedAt = new Date();
         await tx.viewer.update({
           where: { id: viewerRecord.id },

@@ -4,7 +4,12 @@
  * 這份清單必須與後端 TWITCH_LOGIN_SCOPES（twitch-oauth.client.ts）一致，
  * 改動時兩邊要一起改。
  */
-import { TWITCH_LOGIN_SCOPES } from "../twitch-scopes";
+import {
+  TWITCH_BOT_SCOPES,
+  TWITCH_LOGIN_SCOPES,
+  TWITCH_STREAMER_SCOPES,
+  TWITCH_VIEWER_SCOPES,
+} from "../twitch-scopes";
 
 describe("TWITCH_LOGIN_SCOPES", () => {
   // 第 6 輪審查 CR：user:read:email 已移除，剩 6 個。
@@ -16,6 +21,20 @@ describe("TWITCH_LOGIN_SCOPES", () => {
       "chat:read",
       "chat:edit",
       "user:read:follows",
+    ]);
+  });
+
+  // AEY（#24）：三組拆分只是工程準備，聯集必須與拆分前完全相同
+  it("splits scopes by purpose without changing the login union", () => {
+    expect([...TWITCH_STREAMER_SCOPES]).toEqual([
+      "channel:read:subscriptions",
+      "channel:manage:broadcast",
+      "bits:read",
+    ]);
+    expect([...TWITCH_BOT_SCOPES]).toEqual(["chat:read", "chat:edit"]);
+    expect([...TWITCH_VIEWER_SCOPES]).toEqual(["user:read:follows"]);
+    expect([...TWITCH_STREAMER_SCOPES, ...TWITCH_BOT_SCOPES, ...TWITCH_VIEWER_SCOPES]).toEqual([
+      ...TWITCH_LOGIN_SCOPES,
     ]);
   });
 

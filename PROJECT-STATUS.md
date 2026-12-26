@@ -25,10 +25,12 @@
   `docs/pending-decisions.md`）、容器非 root 待確認 volume 權限、
   隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
   觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
-  CSP nonce 何時由 Report-Only 轉強制（及是否設報告收集端點）待決策、
-  OAuth callback 前端逾時預設 75 秒（`AUTH_EXCHANGE_TIMEOUT_MS`）是否被
-  Vercel 函式上限與 VPS 反向代理逾時容許待確認（確認後才評估調高或加
-  `maxDuration`；後端慢路徑約 81 秒再加 DB，可超過 75 秒）、收益
+  CSP nonce 何時由 Report-Only 轉強制待決策（AEY 已備 report-uri
+  收集端點）、OAuth callback 前端逾時預設 75 秒
+  （`AUTH_EXCHANGE_TIMEOUT_MS`）是否被 Vercel 函式上限與 VPS 反向
+  代理逾時容許待確認（AEY 已把後端登入 OAuth 總預算壓到 35 秒）、
+  上述與 GA 同意閘門、scope 拆分、部署 environment、CI 閘門等
+  待拍板項的工程準備與決定點見 `docs/technical/pending-decisions.md`、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流

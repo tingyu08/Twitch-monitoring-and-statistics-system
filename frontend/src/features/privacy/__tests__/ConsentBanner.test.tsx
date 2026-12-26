@@ -85,17 +85,29 @@ describe("ConsentBanner", () => {
     });
   });
 
-  it("should not render banner when consent_banner_shown is in localStorage", async () => {
+  // AEY（#21）：API 優先於 localStorage——換帳號/自訂設定後未同意者
+  // 仍要看到橫幅；已同意（hasConsent）才不顯示。
+  it("asks API first: shown flag alone does not suppress banner when not consented", async () => {
     localStorage.setItem("consent_banner_shown", "true");
+    (httpClient as jest.Mock).mockResolvedValueOnce({ hasConsent: false });
+
+    render(<ConsentBannerWrapper />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/接受全部/i)).toBeInTheDocument();
+    });
+    expect(httpClient).toHaveBeenCalled();
+  });
+
+  it("does not render banner when API reports consent", async () => {
+    localStorage.setItem("consent_banner_shown", "true");
+    (httpClient as jest.Mock).mockResolvedValueOnce({ hasConsent: true });
 
     const { container } = render(<ConsentBannerWrapper />);
 
-    // Should not call API since localStorage flag is set
     await waitFor(() => {
       expect(container.firstChild).toBeNull();
     });
-
-    expect(httpClient).not.toHaveBeenCalled();
   });
 
   it("should silently skip banner when API returns 401 HttpClientError", async () => {

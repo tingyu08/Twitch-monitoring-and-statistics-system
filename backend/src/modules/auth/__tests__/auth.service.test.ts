@@ -221,10 +221,14 @@ describe("auth.service", () => {
         refreshToken: "signed-refresh",
       });
 
+      // AEY（#69）：token 交換與 userinfo 共用 35 秒登入 OAuth deadline
       expect(exchangeCodeForToken).toHaveBeenCalledWith("oauth-code", {
         redirectUri: "https://default.example.com/callback",
+        deadlineAt: expect.any(Number),
       });
-      expect(fetchTwitchUser).toHaveBeenCalledWith("access-token");
+      expect(fetchTwitchUser).toHaveBeenCalledWith("access-token", {
+        deadlineAt: expect.any(Number),
+      });
       // ABA 接線：登入頭像攝入點要檢查 host 是否在前端白名單
       expect(warnUnknownImageHost).toHaveBeenCalledWith(
         "avatar",
@@ -260,6 +264,7 @@ describe("auth.service", () => {
 
       expect(exchangeCodeForToken).toHaveBeenCalledWith("oauth-code", {
         redirectUri: "https://custom.example.com/callback",
+        deadlineAt: expect.any(Number),
       });
     });
 

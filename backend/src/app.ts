@@ -21,6 +21,7 @@ import { monitoringCompatRoutes, performanceRoutes } from "./modules/admin/perfo
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
 import clientErrorRoutes from "./routes/client-error.routes";
+import cspReportRoutes from "./routes/csp-report.routes";
 import { eventSubRoutes } from "./routes/eventsub.routes";
 import extensionRoutes from "./modules/extension/extension.routes";
 import { requireAdmin, requireAuth } from "./modules/auth/auth.middleware";
@@ -157,6 +158,9 @@ class App {
     // 共用 API 額度、也不先被 1mb parser 解析；cookieParser 之後
     // 讓其 keyGenerator 能讀 viewer session 分桶。
     this.express.use("/api/client-error", clientErrorRoutes);
+    // 2.6 CSP 違規報告（AEY #22）：同 client-error 的掛載理由；
+    // Report-Only 的 report-uri 經前端 rewrite 進來。
+    this.express.use("/api/csp-report", cspReportRoutes);
 
     // 3. Rate limiting，降低濫用與 DoS 風險
     this.express.use("/api", apiLimiter);
