@@ -15,6 +15,7 @@ import { hashLogId } from "../utils/log-hash";
 import { warnUnknownImageHost } from "../utils/image-host-warn";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { TWURPLE_REQUEST_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
+import { omitUndefined } from "../utils/omit-undefined";
 import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { markTokenInvalidIfCurrent } from "./token-persistence";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
@@ -596,15 +597,18 @@ class TwurpleHelixService {
 
       for (const user of users) {
         const stream = streamByUserId.get(user.id);
-        snapshotsByUserId.set(user.id, {
-          broadcasterId: user.id,
-          broadcasterLogin: user.login,
-          broadcasterName: user.displayName,
-          profileImageUrl: user.profileImageUrl,
-          gameName: stream?.gameName,
-          title: stream?.title,
-          isLive: stream?.type === "live",
-        });
+        snapshotsByUserId.set(
+          user.id,
+          omitUndefined<TwitchChannelSnapshot>({
+            broadcasterId: user.id,
+            broadcasterLogin: user.login,
+            broadcasterName: user.displayName,
+            profileImageUrl: user.profileImageUrl,
+            gameName: stream?.gameName,
+            title: stream?.title,
+            isLive: stream?.type === "live",
+          })
+        );
       }
     }
 

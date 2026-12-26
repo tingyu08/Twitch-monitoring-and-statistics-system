@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
@@ -21,7 +22,7 @@ import { logger } from "../../../utils/logger";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
 import { ViewerMessageStatsController } from "../viewer-message-stats.controller";
 
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     params: {},
     query: {},

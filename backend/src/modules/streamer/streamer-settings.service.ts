@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
+import { omitUndefined } from "../../utils/omit-undefined";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
 import {
@@ -272,10 +273,13 @@ export class StreamerSettingsService {
 
     if (!response.ok) {
       // 上游狀態映射 429/502，不再籠統 500。
-      throw new TwitchUpstreamError(`Twitch API error: ${response.status}`, {
-        upstreamStatus: response.status,
-        retryAfterMs: twitchRetryAfterMs(response.headers),
-      });
+      throw new TwitchUpstreamError(
+        `Twitch API error: ${response.status}`,
+        omitUndefined<{ upstreamStatus?: number; retryAfterMs?: number; cause?: unknown }>({
+          upstreamStatus: response.status,
+          retryAfterMs: twitchRetryAfterMs(response.headers),
+        })
+      );
     }
 
     let raw: unknown;
@@ -356,10 +360,13 @@ export class StreamerSettingsService {
       }
       // 401 已在 executeChannelApiRequest 轉 reauth；403/429/5xx 走上游映射
       // （403→502：本端點 403 已表非實況主/需重新登入，不可再表上游拒絕）。
-      throw new TwitchUpstreamError(`Twitch API error: ${response.status}`, {
-        upstreamStatus: response.status,
-        retryAfterMs: twitchRetryAfterMs(response.headers),
-      });
+      throw new TwitchUpstreamError(
+        `Twitch API error: ${response.status}`,
+        omitUndefined<{ upstreamStatus?: number; retryAfterMs?: number; cause?: unknown }>({
+          upstreamStatus: response.status,
+          retryAfterMs: twitchRetryAfterMs(response.headers),
+        })
+      );
     }
 
     return true;

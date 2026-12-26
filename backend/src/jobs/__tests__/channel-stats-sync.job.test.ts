@@ -362,7 +362,7 @@ describe("ChannelStatsSyncJob", () => {
     });
   });
 
-  describe("channel_daily_stats stopped (AEQ #57)", () => {
+  describe("daily stats aggregation removed", () => {
     it("execute does not query sessions or write daily stats", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel()]);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());

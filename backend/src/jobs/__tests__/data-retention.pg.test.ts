@@ -77,8 +77,8 @@ async function insertMessage(
 ): Promise<void> {
   await pg.exec(
     `INSERT INTO viewer_channel_messages
-       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", "timestamp")
-     VALUES ($1, $2, $3, $4, 'hello', 'CHAT', $5::timestamp)`,
+       (id, "messageDedupKey", "viewerId", "channelId", "messageType", "timestamp")
+     VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
     [id, `dedup-${id}`, viewerId, channelId, timestamp.toISOString()]
   );
 }
@@ -114,7 +114,6 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
     await pg.exec(`DELETE FROM refresh_token_families`);
     await pg.exec(`DELETE FROM cheer_events`);
     await pg.exec(`DELETE FROM privacy_audit_logs`);
-    await pg.exec(`DELETE FROM channel_daily_stats`);
     await pg.exec(`DELETE FROM channels WHERE id LIKE 'channel-orphan-%'`);
     await pg.exec(`DELETE FROM streamers WHERE id = 'streamer-retention-pg'`);
     resetJobStatusForTests();
@@ -240,16 +239,16 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
               ('audit-recent', $1, 'consent_updated', '{}', '203.0.113.2', 'UA-recent', $3::timestamp)`,
       [VIEWER_ID, old, recent]
     );
-    // 零參照孤兒頻道 vs 有 daily stats 參照的孤兒頻道
+    // 零參照孤兒頻道 vs 有 hourly stats 參照的孤兒頻道
     await pg.exec(
       `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "isMonitored", "updatedAt")
        VALUES ('channel-orphan-free', 'twitch-orphan-free', 'orphanfree', 'external', false, CURRENT_TIMESTAMP),
               ('channel-orphan-ref', 'twitch-orphan-ref', 'orphanref', 'external', false, CURRENT_TIMESTAMP)`
     );
     await pg.exec(
-      `INSERT INTO channel_daily_stats (id, "channelId", date, "updatedAt")
-       VALUES ('cds-orphan-ref', 'channel-orphan-ref', $1::timestamp, CURRENT_TIMESTAMP)`,
-      [recent.slice(0, 10) + " 00:00:00"]
+      `INSERT INTO channel_hourly_stats
+         ("channelId", "dayOfWeek", hour, "totalHours", range, "updatedAt")
+       VALUES ('channel-orphan-ref', 1, 0, 1, '7d', CURRENT_TIMESTAMP)`
     );
 
     const envKeys = [

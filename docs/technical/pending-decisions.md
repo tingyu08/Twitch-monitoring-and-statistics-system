@@ -13,7 +13,7 @@
 
 | #   | 主題                             | 類型       | 建議（待確認）                       |
 | --- | -------------------------------- | ---------- | ------------------------------------ |
-| 19  | 待套 migration 套用              | VPS 操作   | 定案：離峰一次依序套完（待親手執行） |
+| 19  | 待套 migration 套用              | VPS 操作   | 定案：分兩段，前 8 支先套、phase 2 另開（待親手執行） |
 | 21  | GDPR 同意模式                    | 產品/法遵  | 先決定登入是否算同意                 |
 | 22  | CSP nonce 強制切換               | 安全       | 先看 CSP_REPORT 違規再三選一         |
 | 23  | 容器非 root                      | VPS 操作   | volume 確認通過後切 node             |
@@ -42,14 +42,15 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：`PROJECT-STATUS.md`（2026-12-27）列 8 支近期 migration 是否已在
+- 現況：`PROJECT-STATUS.md`（2026-12-27）列 9 支近期 migration 是否已在
   VPS 套用待確認。前 7 支已隨審查 commit push 至 origin/main
-  （#40），但 CI/部署結果未確認前，不可假設已送上 VPS；第 8 支
-  `20261227010000` 只在未 push 的本地 commit 裡。是否已套以部署
-  log 的 `pending migrations:` 與 VPS `~/twitch/REVISION` 為準；
-  health 回 200 只代表執行中映像自洽，部署中止時舊容器照樣回
-  200。注意：用舊映像跑 `prisma migrate status` 看不到映像之後
-  新增的 migration（支數依映像版本而定），會誤報「無待套用」：
+  （#40），但 CI/部署結果未確認前，不可假設已送上 VPS；
+  fix_guards 與 phase 2 兩支只在未 push 的本地 commit 裡。
+  是否已套以部署 log 的 `pending migrations:` 與 VPS
+  `~/twitch/REVISION` 為準；health 回 200 只代表執行中映像
+  自洽，部署中止時舊容器照樣回 200。注意：用舊映像跑
+  `prisma migrate status` 看不到映像之後新增的 migration
+  （支數依映像版本而定），會誤報「無待套用」：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`、
@@ -61,18 +62,26 @@
   待本批上線穩定後另一個部署，不可合併）、
   `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
   guard 寫死 public 的漏加 DEFAULT 與 FK guard 只比 conname 的漏建，
-  正式環境等同 no-op，排在前一支之後套）。
+  正式環境等同 no-op，排在前一支之後套）、
+  `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
+  `date`，約束總數 70→64；須待 phase 1 版上線穩定、備份與唯讀
+  盤點後另開離峰窗口，不與 phase 1 同批，排在前一支之後）。
 - 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
-  盤點查詢與 `migrate resolve` 復原、死欄位 phase 2 前置盤點）。
-- 待決選項：(a) 離峰一次依序套完 8 支再部署；(b) 分批套（先索引/佇列/
+  盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序）。
+- 待決選項：(a) 先 push 並部署不含 phase 2 的版本（前 8 支）
+  確認 phase 1 穩定，再 push 含 phase 2 的 commit 離峰套第
+  9 支——含 phase 2 的 release 一旦 `migrate deploy` 就一次
+  套完、不套則部署入口中止，兩批不可一起 push；(b) 分批套
+  （先索引/佇列/
   family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
   （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並回滾），且
-  #40 的 commit 繼續累積。套用做法二選一：手動把新版 git
-  archive 解到 VPS（`~/twitch-release`）再依 migrations README 套用；
-  或先 push 讓部署中止、套用後再重新部署。
+  #40 的 commit 繼續累積。套用做法只依 migrations README
+  「9 支待套 migration 精確套用順序」的兩段式專用目錄流程；
+  不要把未 push 兩支綁成一批套，也不要「先 push 讓部署中止」
+  再套（中止訊息印的指令會一次套完 9 支）。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
   migrations README 盤點約束齊全（第二支套完共 70 個 CHECK）。
 - 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
@@ -80,15 +89,19 @@
   負時長的關台寫入可能被 CHECK 擋下，套用與換版間隔要短；回滾只換
   映像、不倒回 schema。
 - 定案（2026-12-27 依使用者「直接修」指示代為定案，使用者未逐項
-  選擇）：選 (a) 離峰一次依序套完 8 支。精確指令、順序、前置盤點、
-  失敗復原與 phase 2 門檻見 `backend/prisma/migrations/README.md`
-  「8 支待套 migration 精確套用順序」——重點：套用目錄用專用目錄
+  選擇）：選 (a) 分兩段——第一段離峰一次依序套完前 8 支並部署
+  確認 phase 1 穩定，第二段另開離峰套第 9 支 phase 2，兩批
+  不可一起 push。精確指令、順序、前置盤點、失敗復原與
+  phase 2 門檻見 `backend/prisma/migrations/README.md`
+  「9 支待套 migration 精確套用順序」——重點：套用目錄用專用目錄
   （不要用 `~/twitch-release`，其內容停在舊版、照套會假成功）、
-  套前確認目錄含 `20261227010000`、`migrate status` 列出的必須是
-  這 8 支的尾段、備份先行（#26）、不與備份重疊、套後逐名比對
-  70 個 CHECK 且 `convalidated` 為 true。狀態：repo 文件已備；
-  套用本身需使用者在 VPS 親手執行，未執行、未驗證。事後改法：
-  套用前可改選 (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
+  第一段套前確認目錄含 `20261227010000` 且不含
+  `20261227020000`、`migrate status` 列出的必須是前 8 支的
+  尾段、備份先行（#26）、不與備份重疊、第一段套後逐名比對
+  70 個 CHECK 且 `convalidated` 為 true（phase 2 後共 64 個）。
+  狀態：repo 文件已備；套用本身需使用者在 VPS 親手執行，
+  未執行、未驗證。事後改法：套用前可改選 (b) 分批；套用後
+  schema 不可倒回（回滾只換映像）。
 
 ## #21 GDPR 同意模式
 
@@ -366,7 +379,7 @@
   commit；`deploy-backend` needs 含 backend，該次應未部署。
 - 待確認：該次 push 其餘 CI 結果（audit、e2e、deploy-backend 是否
   如預期被擋下）、
-  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 8 支 migration
+  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 9 支 migration（分兩段）
   是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
   （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據

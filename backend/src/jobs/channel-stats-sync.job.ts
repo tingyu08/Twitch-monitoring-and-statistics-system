@@ -184,9 +184,6 @@ export class ChannelStatsSyncJob {
         }
       }
 
-      // channel_daily_stats 為只寫不讀彙總，已停寫（表與
-      // schema @@ignore 先保留，刪表待下一批部署，見 migrations README）。
-
       // 優化日誌：避免 "failed" 關鍵字導致日誌顯示為紅色
       const summary =
         result.failed > 0

@@ -31,6 +31,7 @@ import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import {
   revokeRefreshedTokensAfterRowDeleted,
@@ -48,6 +49,15 @@ export type TokenWriteOutcome = "applied" | "missing" | "revoked" | "superseded"
 /** CAS 重讀上限：count=0 代表讀寫之間列被改，重讀重新分類。 */
 const CAS_MAX_ATTEMPTS = 3;
 
+interface CasTokenData {
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: Date | null;
+  status: TokenStatusType;
+  failureCount?: number;
+  lastValidatedAt?: Date;
+}
+
 interface CasWriteOptions {
   /** 本次寫入的 refresh 密文（persist 用）：retry 時列上已是此值
    *  代表上次其實已 commit（連線在 commit 後中斷），不再重寫。 */
@@ -61,14 +71,7 @@ interface CasWriteOptions {
 async function casUpdateToken(
   tokenId: string,
   knownRefreshTokens: ReadonlySet<string | null>,
-  data: {
-    accessToken?: string;
-    refreshToken?: string;
-    expiresAt?: Date | null;
-    status: TokenStatusType;
-    failureCount?: number;
-    lastValidatedAt?: Date;
-  },
+  data: CasTokenData,
   options: CasWriteOptions = {}
 ): Promise<TokenWriteOutcome> {
   for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt++) {
@@ -142,7 +145,7 @@ export async function persistRefreshedToken(
     casUpdateToken(
       tokenId,
       options.knownRefreshTokens,
-      {
+      omitUndefined<CasTokenData>({
         accessToken: encryptedAccess,
         refreshToken: encryptedRefresh,
         expiresAt:
@@ -152,8 +155,8 @@ export async function persistRefreshedToken(
         status: TokenStatus.ACTIVE,
         failureCount: 0,
         lastValidatedAt: now,
-      },
-      { ownRefreshCipher: encryptedRefresh }
+      }),
+      omitUndefined<CasWriteOptions>({ ownRefreshCipher: encryptedRefresh })
     )
   );
 
@@ -179,8 +182,9 @@ export async function markTokenInvalidIfCurrent(
   knownRefreshTokens: ReadonlySet<string | null>,
   failureCount?: number
 ): Promise<TokenWriteOutcome> {
-  return casUpdateToken(tokenId, knownRefreshTokens, {
-    status: TokenStatus.INVALID,
-    failureCount,
-  });
+  return casUpdateToken(
+    tokenId,
+    knownRefreshTokens,
+    omitUndefined<CasTokenData>({ status: TokenStatus.INVALID, failureCount })
+  );
 }

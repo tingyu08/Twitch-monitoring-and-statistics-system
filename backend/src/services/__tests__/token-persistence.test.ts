@@ -40,6 +40,7 @@ jest.mock("../../utils/esm-import", () => ({
   })),
 }));
 
+import { omitUndefined } from "../../utils/omit-undefined";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { markTokenInvalidIfCurrent, persistRefreshedToken } from "../token-persistence";
@@ -306,15 +307,17 @@ describe("createRefreshingAuthProvider", () => {
   });
 
   async function setup(onRefreshFailure?: jest.Mock) {
-    await createRefreshingAuthProvider({
-      clientId: "cid",
-      clientSecret: "secret",
-      tokenId: "t9",
-      owner: { streamerId: "s1", viewerId: null },
-      logTag: "Test",
-      initialRefreshToken: "r0",
-      onRefreshFailure,
-    });
+    await createRefreshingAuthProvider(
+      omitUndefined<Parameters<typeof createRefreshingAuthProvider>[0]>({
+        clientId: "cid",
+        clientSecret: "secret",
+        tokenId: "t9",
+        owner: { streamerId: "s1", viewerId: null },
+        logTag: "Test",
+        initialRefreshToken: "r0",
+        onRefreshFailure,
+      })
+    );
     return {
       onRefresh: mockOnRefresh.mock.calls[0][0] as (userId: string, data: unknown) => Promise<void>,
       onFailure: mockOnRefreshFailure.mock.calls[0]?.[0] as

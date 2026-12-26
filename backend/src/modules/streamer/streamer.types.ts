@@ -1,30 +1,36 @@
 // streamer 公開型別自 streamer.service.ts 拆出，
 // facade 以 export type re-export，呼叫端零修改。
+// DTO 以 zod schema 為單一來源、型別由 schema 推導；
+// 快取讀回（Redis JSON）用同一 schema 驗證，形狀不漂移。
+import { z } from "zod";
 
-export interface StreamerSummary {
-  totalStreamHours: number;
-  totalStreamSessions: number;
-  avgStreamDurationMinutes: number;
-  range: string; // '7d' | '30d' | '90d'
+export const streamerSummarySchema = z.object({
+  totalStreamHours: z.number(),
+  totalStreamSessions: z.number(),
+  avgStreamDurationMinutes: z.number(),
+  range: z.string(), // '7d' | '30d' | '90d'
   // 必填——唯一產生點 getStreamerSummary 兩分支恆回 false，
   // 與 openapi.yaml required 及前端產生型別對齊（此前後端 optional
   // 與 yaml required 不一致）。channel 缺失佔位分支是否應回 true
   // 讓 UI dataSyncing 警告出現，屬產品決策、現況維持 false。
-  isEstimated: boolean;
-}
+  isEstimated: z.boolean(),
+});
+export type StreamerSummary = z.infer<typeof streamerSummarySchema>;
 
-export interface TimeSeriesDataPoint {
-  date: string; // ISO date string (YYYY-MM-DD)
-  totalHours: number;
-  sessionCount: number;
-}
+export const timeSeriesDataPointSchema = z.object({
+  date: z.string(), // ISO date string (YYYY-MM-DD)
+  totalHours: z.number(),
+  sessionCount: z.number(),
+});
+export type TimeSeriesDataPoint = z.infer<typeof timeSeriesDataPointSchema>;
 
-export interface TimeSeriesResponse {
-  range: string;
-  granularity: "day" | "week";
-  data: TimeSeriesDataPoint[];
+export const timeSeriesResponseSchema = z.object({
+  range: z.string(),
+  granularity: z.enum(["day", "week"]),
+  data: z.array(timeSeriesDataPointSchema),
   // isEstimated 移除——恆 false 且前端無消費者（hook 只讀 data）。
-}
+});
+export type TimeSeriesResponse = z.infer<typeof timeSeriesResponseSchema>;
 
 export interface HeatmapCell {
   dayOfWeek: number; // 0=週日, 1=週一, ..., 6=週六
@@ -38,22 +44,24 @@ export interface HeatmapResponse {
   // isEstimated 移除——恆 false 且前端無消費者（hook 只讀 data）。
 }
 
-export interface GameStats {
-  gameName: string;
-  totalHours: number;
-  avgViewers: number;
-  peakViewers: number;
-  streamCount: number;
-  percentage: number;
-}
+export const gameStatsSchema = z.object({
+  gameName: z.string(),
+  totalHours: z.number(),
+  avgViewers: z.number(),
+  peakViewers: z.number(),
+  streamCount: z.number(),
+  percentage: z.number(),
+});
+export type GameStats = z.infer<typeof gameStatsSchema>;
 
-export interface ViewerTrendPoint {
+export const viewerTrendPointSchema = z.object({
   /** StreamSession id，供 stream-hourly?sessionId= 精準查詢 */
-  sessionId: string;
-  date: string;
-  title: string;
-  avgViewers: number;
-  peakViewers: number;
-  durationHours: number;
-  category: string;
-}
+  sessionId: z.string(),
+  date: z.string(),
+  title: z.string(),
+  avgViewers: z.number(),
+  peakViewers: z.number(),
+  durationHours: z.number(),
+  category: z.string(),
+});
+export type ViewerTrendPoint = z.infer<typeof viewerTrendPointSchema>;

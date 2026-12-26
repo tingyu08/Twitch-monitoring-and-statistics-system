@@ -84,7 +84,7 @@ export function errorResponse(
   status: ErrorStatus,
   code: ErrorCode,
   message: string,
-  options?: { retryAfter?: string | null }
+  options?: { retryAfter?: string | null | undefined }
 ): NextResponse<ApiErrorBody> {
   const headers: Record<string, string> = { "Cache-Control": NO_STORE_CACHE_CONTROL };
   if (options?.retryAfter) {

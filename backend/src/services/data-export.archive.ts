@@ -32,8 +32,9 @@ ${fileList}
   錯誤訊息、觀看時數重算待辦佇列（內容已涵蓋於每日統計）。
 - 他人個人資料：您收到的 Cheer 明細（送出者名稱與留言）、他人在您
   頻道建立的 clip 剪輯者資訊；每日 Cheer 聚合見 streamer.json。
-- 分鐘/小時級頻道聚合（stream metrics、hourly stats）：每日聚合已
-  匯出於 streamer.json。
+- 分鐘/小時級頻道聚合（stream metrics、hourly stats）與已移除的
+  每日頻道聚合表：streamer.json 的 dailyStats 為空陣列（形狀
+  相容保留），訂閱歷史見 streamer.json 的 subscriptionSnapshots。
 
 ## 資料使用說明
 

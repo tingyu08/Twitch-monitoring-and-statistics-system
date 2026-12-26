@@ -103,7 +103,7 @@ export function GameStatsChart({
             />
             <Bar dataKey="totalHours" radius={[0, 4, 4, 0]} barSize={20}>
               {chartData.map((entry, index) => (
-                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length] ?? "#8884d8"} />
               ))}
             </Bar>
           </BarChart>

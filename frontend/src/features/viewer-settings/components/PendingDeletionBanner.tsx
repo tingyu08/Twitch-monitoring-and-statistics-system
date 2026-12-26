@@ -17,7 +17,7 @@ interface PendingDeletionBannerProps {
    * 長按 Enter repeat 會誤開刪除對話框）。必須是穩定 ref（useRef），
    * inline 新物件會讓 layout effect cleanup 在每次 rerender 誤搶焦點。
    */
-  fallbackFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null> | undefined;
 }
 
 export function PendingDeletionBanner({
@@ -43,10 +43,10 @@ function PendingDeletionBannerContent({
   onCancelDeletion,
   fallbackFocusRef,
 }: {
-  remainingDays?: number;
+  remainingDays?: number | undefined;
   deletionActionInFlight: boolean;
   onCancelDeletion: () => void;
-  fallbackFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null> | undefined;
 }) {
   const t = useTranslations();
   const contentRef = useRef<HTMLDivElement>(null);

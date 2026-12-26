@@ -1,3 +1,4 @@
+import { omitUndefined } from "./omit-undefined";
 import { getApiUrl } from "./api/getApiUrl";
 import { isChunkLoadError } from "./chunk-load-error";
 
@@ -68,12 +69,12 @@ interface ParsedClientError {
 function parseClientError(error: unknown): ParsedClientError {
   const record =
     error !== null && typeof error === "object" ? (error as Record<string, unknown>) : null;
-  return {
+  return omitUndefined<ParsedClientError>({
     rawMessage: record && typeof record.message === "string" ? record.message : String(error),
     errorName: record && typeof record.name === "string" ? record.name : "Error",
     digest: record && typeof record.digest === "string" ? record.digest : undefined,
     stack: record && typeof record.stack === "string" ? record.stack : undefined,
-  };
+  });
 }
 
 export function reportClientError(

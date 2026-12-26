@@ -89,7 +89,7 @@ export class TimeoutError extends Error {
   public readonly timeoutMs: number;
   public readonly isTimeout = true;
   /** 區分「哪一層逾時」的穩定錯誤碼，未指定為 undefined。 */
-  public readonly code?: string;
+  public readonly code: string | undefined;
 
   constructor(message: string, timeoutMs: number, code?: string) {
     super(message);

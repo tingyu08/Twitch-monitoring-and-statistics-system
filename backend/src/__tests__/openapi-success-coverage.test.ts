@@ -221,7 +221,6 @@ jest.mock("../db/prisma", () => {
     "channel",
     "streamSession",
     "streamMetric",
-    "channelDailyStat",
     "viewerChannelDailyStat",
     "watchTimeRecalcQueue",
     "viewerChannelMessage",
@@ -381,6 +380,10 @@ jest.mock("../db/prisma", () => {
         },
       ];
     }
+    if (sql.includes("MAX(date)")) return [{ latest: "2026-03-01" }];
+    if (sql.includes("LEFT JOIN LATERAL")) {
+      return [{ userName: "fan1", totalBits: BigInt(1000), eventCount: BigInt(3) }];
+    }
     if (sql.includes("COALESCE(SUM")) return [{ totalBits: BigInt(8750), eventCount: BigInt(42) }];
     if (sql.includes("FROM cheer_daily_agg")) {
       return [{ date: "2026-03-01", totalBits: 5000, eventCount: 30, latest: "2026-03-01" }];
@@ -398,6 +401,9 @@ jest.mock("../db/prisma", () => {
         updatedAt: now,
       }));
     }
+    if (sql.includes('COUNT(*)::integer AS "sessionCount"')) {
+      return [{ bucketDate: now, totalSeconds: 3600, sessionCount: 1 }];
+    }
     if (sql.includes("stream_sessions")) {
       return [
         {
@@ -406,7 +412,7 @@ jest.mock("../db/prisma", () => {
           totalHours: 2,
           maxUpdatedAt: now,
           totalSeconds: 3600,
-          sessionCount: 1,
+          sessionCount: BigInt(1),
           bucketDate: now,
           gameName: "Just Chatting",
           weightedViewersSum: 180000,

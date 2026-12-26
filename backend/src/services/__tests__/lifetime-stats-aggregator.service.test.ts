@@ -83,15 +83,21 @@ describe("LifetimeStatsAggregatorService", () => {
         },
       },
     ]);
-    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
-      {
-        channelId,
-        activeDaysLast30: 0,
-        activeDaysLast90: 0,
-        mostActiveMonth: null,
-        mostActiveMonthCount: 0,
-      },
-    ]);
+    (prisma.$queryRaw as jest.Mock)
+      .mockResolvedValueOnce([
+        {
+          channelId,
+          trackingStartedAt: null,
+          trackingDays: BigInt(0),
+          activeDaysLast30: BigInt(0),
+          activeDaysLast90: BigInt(0),
+          mostActiveMonth: null,
+          mostActiveMonthCount: BigInt(0),
+        },
+      ])
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(0), currentStreakDays: BigInt(0) },
+      ]);
 
     await service.aggregateStats(viewerId, channelId);
 
@@ -124,15 +130,17 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-01",
-          trackingDays: 2,
-          activeDaysLast30: 2,
-          activeDaysLast90: 2,
+          trackingStartedAt: new Date("2025-12-01T00:00:00.000Z"),
+          trackingDays: BigInt(2),
+          activeDaysLast30: BigInt(2),
+          activeDaysLast90: BigInt(2),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 2,
+          mostActiveMonthCount: BigInt(2),
         },
       ])
-      .mockResolvedValueOnce([{ channelId, longestStreakDays: 2, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(2), currentStreakDays: BigInt(0) },
+      ]);
 
     await service.aggregateStats(viewerId, channelId);
 
@@ -169,15 +177,17 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-01",
-          trackingDays: 3,
-          activeDaysLast30: 3,
-          activeDaysLast90: 3,
+          trackingStartedAt: new Date("2025-12-01T00:00:00.000Z"),
+          trackingDays: BigInt(3),
+          activeDaysLast30: BigInt(3),
+          activeDaysLast90: BigInt(3),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 3,
+          mostActiveMonthCount: BigInt(3),
         },
       ])
-      .mockResolvedValueOnce([{ channelId, longestStreakDays: 1, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(1), currentStreakDays: BigInt(0) },
+      ]);
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
@@ -228,15 +238,19 @@ describe("LifetimeStatsAggregatorService", () => {
       },
     ]);
     (prisma.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce(dates.map((d) => ({ d: new Date(d) })))
       .mockResolvedValueOnce([
         {
           channelId,
-          activeDaysLast30: 5,
-          activeDaysLast90: 5,
+          trackingStartedAt: new Date(`${dates[0]}T00:00:00.000Z`),
+          trackingDays: BigInt(5),
+          activeDaysLast30: BigInt(5),
+          activeDaysLast90: BigInt(5),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 5,
+          mostActiveMonthCount: BigInt(5),
         },
+      ])
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(3), currentStreakDays: BigInt(2) },
       ]);
 
     await service.aggregateStats(viewerId, channelId);
@@ -269,15 +283,19 @@ describe("LifetimeStatsAggregatorService", () => {
       },
     ]);
     (prisma.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce(dates.map((d) => ({ d: new Date(d) })))
       .mockResolvedValueOnce([
         {
           channelId,
-          activeDaysLast30: 2,
-          activeDaysLast90: 2,
+          trackingStartedAt: new Date(`${dates[0]}T00:00:00.000Z`),
+          trackingDays: BigInt(2),
+          activeDaysLast30: BigInt(2),
+          activeDaysLast90: BigInt(2),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 2,
+          mostActiveMonthCount: BigInt(2),
         },
+      ])
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(2), currentStreakDays: BigInt(2) },
       ]);
 
     await service.aggregateStats(viewerId, channelId);
@@ -308,15 +326,19 @@ describe("LifetimeStatsAggregatorService", () => {
       },
     ]);
     (prisma.$queryRaw as jest.Mock)
-      .mockResolvedValueOnce([{ d: new Date("2025-12-16") }])
       .mockResolvedValueOnce([
         {
           channelId,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingStartedAt: new Date("2025-12-16T00:00:00.000Z"),
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
+      ])
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(1), currentStreakDays: BigInt(1) },
       ]);
 
     await service.aggregateStats(viewerId, channelId);
@@ -350,15 +372,17 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-16",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingStartedAt: new Date("2025-12-16T00:00:00.000Z"),
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
-      .mockResolvedValueOnce([{ channelId, longestStreakDays: 1, currentStreakDays: 1 }]);
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(1), currentStreakDays: BigInt(1) },
+      ]);
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
@@ -399,19 +423,19 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-16",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingStartedAt: new Date("2025-12-16T00:00:00.000Z"),
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
@@ -462,19 +486,19 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-16",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingStartedAt: new Date("2025-12-16T00:00:00.000Z"),
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue({
@@ -515,19 +539,19 @@ describe("LifetimeStatsAggregatorService", () => {
       .mockResolvedValueOnce([
         {
           channelId,
-          trackingStartedAt: "2025-12-16",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingStartedAt: new Date("2025-12-16T00:00:00.000Z"),
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-12",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue({
@@ -583,14 +607,16 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: null,
-          trackingDays: 0,
-          activeDaysLast30: 0,
-          activeDaysLast90: 0,
+          trackingDays: BigInt(0),
+          activeDaysLast30: BigInt(0),
+          activeDaysLast90: BigInt(0),
           mostActiveMonth: null,
-          mostActiveMonthCount: 0,
+          mostActiveMonthCount: BigInt(0),
         },
       ])
-      .mockResolvedValueOnce([{ channelId, longestStreakDays: 0, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([
+        { channelId, longestStreakDays: BigInt(0), currentStreakDays: BigInt(0) },
+      ]);
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
 
     const result = await service.aggregateStatsWithChannel(viewerId, channelId);
@@ -672,7 +698,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain(viewerId);
   });
 
-  it("normalizes numeric trackingStartedAt in activity summary", async () => {
+  it("rejects numeric trackingStartedAt in activity summary (raw 列形狀漂移)", async () => {
     const ts = Date.parse("2025-11-20T15:30:00Z");
     (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
       {
@@ -700,25 +726,24 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: ts,
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-11",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
-    await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
-
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
-    expect(sqlArg.values).toContainEqual(new Date("2025-11-20T00:00:00.000Z"));
+    await expect(
+      service.aggregateStats(viewerId, channelId, { preventDecreases: false })
+    ).rejects.toThrow("raw SQL 列形狀不符（lifetime-activity-summary）");
   });
 
   it("normalizes Date trackingStartedAt in activity summary", async () => {
@@ -748,18 +773,18 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: new Date("2025-11-21T15:30:00.000Z"),
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-11",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
@@ -769,7 +794,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(sqlArg.values).toContainEqual(new Date("2025-11-21T00:00:00.000Z"));
   });
 
-  it("normalizes non-iso string trackingStartedAt in activity summary", async () => {
+  it("rejects non-iso string trackingStartedAt in activity summary (raw 列形狀漂移)", async () => {
     (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
       {
         channelId,
@@ -796,28 +821,27 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: "Nov 22 2025 15:30:00 UTC",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-11",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
-    await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
-
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
-    expect(sqlArg.values).toContainEqual(new Date("2025-11-22T00:00:00.000Z"));
+    await expect(
+      service.aggregateStats(viewerId, channelId, { preventDecreases: false })
+    ).rejects.toThrow("raw SQL 列形狀不符（lifetime-activity-summary）");
   });
 
-  it("falls back to current time when numeric trackingStartedAt is invalid", async () => {
+  it("rejects NaN trackingStartedAt in activity summary (raw 列形狀漂移)", async () => {
     (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
       {
         channelId,
@@ -844,28 +868,27 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: Number.NaN,
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-11",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
-    await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
-
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
-    expect(sqlArg.values).toContainEqual(mockDate);
+    await expect(
+      service.aggregateStats(viewerId, channelId, { preventDecreases: false })
+    ).rejects.toThrow("raw SQL 列形狀不符（lifetime-activity-summary）");
   });
 
-  it("falls back to current time when non-iso string trackingStartedAt is invalid", async () => {
+  it("rejects invalid string trackingStartedAt in activity summary (raw 列形狀漂移)", async () => {
     (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
       {
         channelId,
@@ -892,25 +915,24 @@ describe("LifetimeStatsAggregatorService", () => {
         {
           channelId,
           trackingStartedAt: "not-a-date-value",
-          trackingDays: 1,
-          activeDaysLast30: 1,
-          activeDaysLast90: 1,
+          trackingDays: BigInt(1),
+          activeDaysLast30: BigInt(1),
+          activeDaysLast90: BigInt(1),
           mostActiveMonth: "2025-11",
-          mostActiveMonthCount: 1,
+          mostActiveMonthCount: BigInt(1),
         },
       ])
       .mockResolvedValueOnce([
         {
           channelId,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
+          longestStreakDays: BigInt(1),
+          currentStreakDays: BigInt(1),
         },
       ]);
 
-    await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
-
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
-    expect(sqlArg.values).toContainEqual(mockDate);
+    await expect(
+      service.aggregateStats(viewerId, channelId, { preventDecreases: false })
+    ).rejects.toThrow("raw SQL 列形狀不符（lifetime-activity-summary）");
   });
 });
 

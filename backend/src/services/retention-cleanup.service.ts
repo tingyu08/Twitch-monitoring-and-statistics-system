@@ -9,7 +9,7 @@
  *   列清 ipAddress/userAgent，action/timestamp 稽核本身保留。
  * - ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS（預設啟用，false 關）：
  *   只刪 streamerId IS NULL（刪帳改 external 的線索）且停用、
- *   無追蹤、且全部 14 個關聯皆零參照的 channel 列。參照過濾在
+ *   無追蹤、且全部 13 個關聯皆零參照的 channel 列。參照過濾在
  *   取批之前，每批必為可刪列，不會被有參照的候選擋住後面的孤兒。
  *   單句 DELETE 的 NOT EXISTS 與刪除同 statement；但 statement
  *   開始後才插入的子列不在檢查範圍，仍可能被外鍵 cascade 連帶
@@ -110,7 +110,6 @@ export async function purgeOrphanChannels(): Promise<number> {
             AND ch.source = 'external'
             AND ch."isMonitored" = false
             AND NOT EXISTS (SELECT 1 FROM user_follows WHERE "channelId" = ch.id)
-            AND NOT EXISTS (SELECT 1 FROM channel_daily_stats WHERE "channelId" = ch.id)
             AND NOT EXISTS (SELECT 1 FROM stream_sessions WHERE "channelId" = ch.id)
             AND NOT EXISTS (SELECT 1 FROM viewer_channel_daily_stats WHERE "channelId" = ch.id)
             AND NOT EXISTS (SELECT 1 FROM viewer_channel_messages WHERE "channelId" = ch.id)

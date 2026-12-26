@@ -167,6 +167,12 @@ function dispatchQueryRaw(sql: string): unknown {
       },
     ];
   }
+  if (sql.includes("MAX(date)")) {
+    return [{ latest: "2026-03-02" }];
+  }
+  if (sql.includes("LEFT JOIN LATERAL")) {
+    return [{ userName: "fan1", totalBits: BigInt(1000), eventCount: BigInt(3) }];
+  }
   if (sql.includes("COALESCE(SUM")) {
     // overview 本月 bits 彙總（對齊共用 fixture）
     return [{ totalBits: BigInt(8750), eventCount: BigInt(42) }];

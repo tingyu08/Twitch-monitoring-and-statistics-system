@@ -12,7 +12,7 @@ describe("getApiUrl", () => {
       return;
     }
 
-    (globalThis as { window?: Window }).window = undefined;
+    (globalThis as { window?: Window | undefined }).window = undefined;
   };
 
   const setNodeEnv = (value: "development" | "production" | "test") => {

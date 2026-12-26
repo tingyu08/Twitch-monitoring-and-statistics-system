@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import { assignPrivate } from "../../../../test-helpers/private-access";
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
@@ -93,7 +94,7 @@ import PDFDocument from "pdfkit";
 import { TimeoutError } from "../../../utils/timeout.utils";
 
 // --- Helpers ---
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     user: { streamerId: "streamer1", viewerId: "v1", role: "streamer" },
     query: {},

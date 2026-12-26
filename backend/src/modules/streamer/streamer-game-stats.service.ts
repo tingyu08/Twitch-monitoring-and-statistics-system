@@ -1,19 +1,29 @@
 // 遊戲/分類統計與觀看趨勢，自 streamer.service.ts 拆出。
 // 注意與 streamer-stats.service.ts（公開頻道統計）不同檔。
 import { Prisma } from "@prisma/client";
+
+import { parseRawRows, rawAggregateNumber } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { HourlyStatRange } from "../../types/db-values";
 import { rangeCutoffDate, toNumber } from "./streamer.helpers";
-import type { GameStats, ViewerTrendPoint } from "./streamer.types";
+import { z } from "zod";
 
-interface GameStatsRow {
-  gameName: string;
-  totalSeconds: number | bigint | string | null;
-  weightedViewersSum: number | bigint | string | null;
-  peakViewers: number | bigint | string | null;
-  streamCount: number | bigint | string | null;
-}
+import {
+  gameStatsSchema,
+  viewerTrendPointSchema,
+  type GameStats,
+  type ViewerTrendPoint,
+} from "./streamer.types";
+
+// SUM(Int) 回 bigint、::float8 回 number，聚合欄位統一轉 number。
+const gameStatsRowSchema = z.object({
+  gameName: z.string(),
+  totalSeconds: rawAggregateNumber.nullable(),
+  weightedViewersSum: rawAggregateNumber.nullable(),
+  peakViewers: rawAggregateNumber.nullable(),
+  streamCount: rawAggregateNumber.nullable(),
+});
 
 interface SessionAnalyticsRow {
   // 帶出場次 id，讓前端以 sessionId 查小時分佈
@@ -31,7 +41,10 @@ async function getGameStatsByChannelId(
   cutoffDate: Date,
   endDateExclusive?: Date
 ): Promise<GameStats[]> {
-  const rows = await prisma.$queryRaw<GameStatsRow[]>(Prisma.sql`
+  const rows = parseRawRows(
+    "game-stats",
+    gameStatsRowSchema,
+    await prisma.$queryRaw(Prisma.sql`
     SELECT
       COALESCE(NULLIF(category, ''), 'Uncategorized') AS "gameName", -- 空字串=未分類
       SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
@@ -45,7 +58,8 @@ async function getGameStatsByChannelId(
       AND "endedAt" IS NOT NULL
     GROUP BY COALESCE(NULLIF(category, ''), 'Uncategorized')
     ORDER BY "totalSeconds" DESC
-  `);
+  `)
+  );
 
   if (rows.length === 0) {
     return [];
@@ -111,7 +125,7 @@ export async function getStreamerGameStats(
     },
     300,
     [`streamer:${streamerId}`],
-    { shouldCache: () => !channelMissing }
+    { shouldCache: () => !channelMissing, schema: z.array(gameStatsSchema) }
   );
 }
 
@@ -136,7 +150,8 @@ export async function getChannelGameStats(
       return getGameStatsByChannelId(channelId, cutoffDate);
     },
     300,
-    [`channel:${channelId}`]
+    [`channel:${channelId}`],
+    { schema: z.array(gameStatsSchema) }
   );
 }
 
@@ -183,6 +198,12 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
       };
     },
     300,
-    [`channel:${channelId}`]
+    [`channel:${channelId}`],
+    {
+      schema: z.object({
+        gameStats: z.array(gameStatsSchema),
+        viewerTrends: z.array(viewerTrendPointSchema),
+      }),
+    }
   );
 }

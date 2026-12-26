@@ -12,10 +12,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-jest.mock("../../db/prisma", () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("../../../test-helpers/pg-test-db").mockPrismaModule("retention_pg")
-);
+jest.mock("../../db/prisma", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const helper =
+    require("../../../test-helpers/pg-test-db") as typeof import("../../../test-helpers/pg-test-db");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return helper.mockPrismaModule("retention_pg");
+});
 
 import { prisma } from "../../db/prisma";
 import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
@@ -209,7 +212,6 @@ describePg("retention cleanup raw SQL（真 PostgreSQL）", () => {
       .sort();
     expect(checkedTables).toEqual(rows.map((row) => row.table_name));
     expect(rows.map((row) => row.table_name)).toEqual([
-      "channel_daily_stats",
       "channel_hourly_stats",
       "extension_heartbeat_dedups",
       "stream_sessions",

@@ -5,6 +5,7 @@ import { readEnv } from "../config/env-schema";
 import { RefreshTokenInvalidError } from "./errors";
 import { TimeoutError } from "./timeout.utils";
 import { logger } from "./logger";
+import { omitUndefined } from "./omit-undefined";
 
 const OAUTH_REQUEST_TIMEOUT_MS = readEnv("TWITCH_OAUTH_TIMEOUT_MS");
 const OAUTH_MAX_ATTEMPTS = Math.max(readEnv("TWITCH_OAUTH_MAX_ATTEMPTS"), 1);
@@ -295,7 +296,7 @@ export class TwitchOAuthClient {
       // throw 走呼叫端 catch（撤 access、回 500）。
       throw new Error("Twitch user info response contained no user");
     }
-    return user;
+    return omitUndefined<TwitchUser>(user);
   }
 
   /**

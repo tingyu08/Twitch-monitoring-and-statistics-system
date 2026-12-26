@@ -332,7 +332,8 @@ describe("RevenueService", () => {
       "revenue:streamer-1:top-supporters:10",
       expect.any(Function),
       180,
-      ["streamer:streamer-1", "revenue:top-supporters"]
+      ["streamer:streamer-1", "revenue:top-supporters"],
+      expect.objectContaining({ schema: expect.anything() })
     );
   });
 
@@ -1407,7 +1408,6 @@ describe("RevenueService", () => {
       expect.objectContaining({
         // revenue 落庫補齊 status/failureCount/lastValidatedAt
         data: expect.objectContaining({
-          refreshToken: undefined,
           expiresAt: null,
           status: "active",
           failureCount: 0,
@@ -1591,7 +1591,8 @@ describe("RevenueService", () => {
       "revenue:streamer-1:top-supporters:10",
       expect.any(Function),
       180,
-      ["streamer:streamer-1", "revenue:top-supporters"]
+      ["streamer:streamer-1", "revenue:top-supporters"],
+      expect.objectContaining({ schema: expect.anything() })
     );
   });
 

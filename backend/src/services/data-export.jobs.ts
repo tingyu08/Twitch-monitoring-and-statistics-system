@@ -6,6 +6,8 @@ import { prisma } from "../db/prisma";
 import type { ExportJob } from "@prisma/client";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
+import type { Prisma } from "@prisma/client";
 import { ExportJobStatus, PrivacyAuditAction } from "../types/db-values";
 import {
   EXPORT_ENQUEUE_FAILED_MESSAGES,
@@ -172,7 +174,11 @@ export async function processExportJob(
     const completed = await prisma.$transaction(async (tx) => {
       const updated = await tx.exportJob.updateMany({
         where: { id: job.id, status: ExportJobStatus.PROCESSING },
-        data: { status: ExportJobStatus.COMPLETED, downloadPath, errorMessage: null },
+        data: omitUndefined<Prisma.ExportJobUpdateManyMutationInput>({
+          status: ExportJobStatus.COMPLETED,
+          downloadPath,
+          errorMessage: null,
+        }),
       });
       if (updated.count === 0) return false;
       // expiresAt 建立 job 時必設定；null 代表資料異常，

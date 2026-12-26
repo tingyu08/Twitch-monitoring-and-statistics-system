@@ -4,17 +4,18 @@
  * 靜態一致性由 db-values.test.ts 重放 migration 解析鎖定；這支在
  * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres service），
  * 用 test-helpers/pg-test-db 在獨立 schema 重放全部 migration 後：
- * - 查 pg_constraint 斷言 70 個約束存在、convalidated：值集合
+ * - 查 pg_constraint 斷言 64 個約束存在、convalidated：值集合
  *   9 個等於 db-values 常數（稽核兩表 action 與 videos.type
- *   刻意無約束，由完整集合相等一併涵蓋），數值範圍 61 個
+ *   刻意無約束，由完整集合相等一併涵蓋），數值範圍 55 個
  *   以 pg_get_expr 取出運算式代入邊界值、邊界外一格、
  *   NULL、NaN、±Infinity 求值，不比對定義字串；
  * - 非法寫入回 23514 且 constraint 名稱正確，合法對照可寫入；
  * - 非法既有值情境：整支重跑 20261226020000 migration，該欄約束
  *   不建立、其餘不受影響、非法列仍可 UPDATE（guarded add，
  *   不留 NOT VALID）；修正非法列後再重跑，全部恢復——這就是
- * migrations/README.md 寫的正式環境復原流程。同理重跑
- *   20261226030000：durationSeconds 歷史負值只跳過該約束
+ *   migrations/README.md 寫的正式環境復原流程。同理重跑
+ *   20261226030000 的 stream_sessions 區塊（整支含已刪欄位
+ *   的區塊、不可重跑）：durationSeconds 歷史負值只跳過該約束
  *   （獨立交易）、WARNING 帶約束名、同表 avg/peak 不受影響。
  * 重跑情境只斷言存在與 convalidated，不比對值集合：日後放寬值
  * 集合的新 migration 之後，重跑舊檔會還原舊值，比對會誤紅。
@@ -143,7 +144,7 @@ describePg("DB CHECK 約束（PostgreSQL）", () => {
   beforeAll(() => pg.init());
   afterAll(() => pg.teardown(prisma));
 
-  it("70 個約束存在、已驗證、值集合欄位與值集合等於常數", async () => {
+  it("64 個約束存在、已驗證、值集合欄位與值集合等於常數", async () => {
     const rows = await listCheckConstraints();
     expect(new Set(rows.map((r) => `${r.table}.${r.constraint}`))).toEqual(
       new Set([
@@ -276,13 +277,21 @@ describePg("DB CHECK 約束（PostgreSQL）", () => {
   });
 
   it("durationSeconds 歷史負值重跑 AAD migration 只跳過該約束，WARNING 帶約束名，修正後恢復", async () => {
-    const migrationSql = readFileSync(
+    // 整支舊 migration 含已移除欄位/表的區塊，重跑會撞不存在的
+    // 物件；只取 stream_sessions 的 BEGIN..COMMIT 區塊重跑，
+    // 驗證的 guarded-add 語意相同。
+    const fullSql = readFileSync(
       join(
         __dirname,
         "../../../prisma/migrations/20261226030000_add_numeric_range_check_constraints/migration.sql"
       ),
       "utf8"
     );
+    const migrationSql = [...fullSql.matchAll(/BEGIN;[\s\S]*?COMMIT;/g)]
+      .map((m) => m[0])
+      .filter((block) => block.includes('"stream_sessions"'))
+      .join("\n");
+    expect(migrationSql).toContain("stream_sessions_durationSeconds_check");
 
     // 製造歷史負時長（先拿掉約束，模擬舊 EventSub 未夾值的資料）
     await pg.exec(
@@ -311,7 +320,7 @@ describePg("DB CHECK 約束（PostgreSQL）", () => {
     // 不留 NOT VALID：負時長列仍可 UPDATE
     await pg.exec(`UPDATE stream_sessions SET title = 'x' WHERE id = 'sess-neg'`);
 
-    // 清理後重跑（README 復原流程），70 個全部恢復
+    // 清理後重跑（README 復原流程），64 個全部恢復
     await pg.exec(`UPDATE stream_sessions SET "durationSeconds" = 0 WHERE id = 'sess-neg'`);
     await pg.exec(migrationSql);
     rows = await listCheckConstraints();

@@ -33,7 +33,7 @@ export function GoogleAnalyticsGate({
   requireConsent,
 }: {
   gaId: string;
-  nonce?: string;
+  nonce?: string | undefined;
   requireConsent: boolean;
 }) {
   const [granted, setGranted] = useState(() => !requireConsent);

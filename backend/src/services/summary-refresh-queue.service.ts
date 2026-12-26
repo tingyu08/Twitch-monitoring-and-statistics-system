@@ -24,10 +24,12 @@
  */
 
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
+import { z } from "zod";
 import path from "path";
 import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { runWithoutRequestContext } from "../utils/request-context";
 import { runWithBackgroundDb } from "../db/db-context";
 import { cacheManager } from "../utils/cache-manager";
@@ -169,7 +171,7 @@ async function ensureMaintenanceStateLoaded(maxWaitMs?: number): Promise<void> {
         let parsed: unknown = null;
 
         if (isRedisEnabled()) {
-          parsed = await redisGetJsonRaw<unknown>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
+          parsed = await redisGetJsonRaw(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY, z.unknown());
         }
 
         if (!parsed) {
@@ -351,10 +353,12 @@ async function persistMaintenanceStateOnce(): Promise<void> {
       );
       const merged = await redisMergeFollowSyncState(
         FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY,
-        statePayload.pendingSummaryViewerIds.map((id) => ({
-          id,
-          addedAt: adoptedSummaryViewerAddedAt.get(id),
-        })),
+        statePayload.pendingSummaryViewerIds.map((id) =>
+          omitUndefined<{ id: string; addedAt?: number }>({
+            id,
+            addedAt: adoptedSummaryViewerAddedAt.get(id),
+          })
+        ),
         completedSnapshot,
         statePayload.liveStatusRefreshPending,
         liveStatusClearedAt,

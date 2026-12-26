@@ -15,7 +15,7 @@ describe("error code lint rule", () => {
     ["health shape without code", 'res.status(503).json({ status: "unhealthy", error: "x" });'],
     ["rate limit message without code", 'rateLimit({ message: { error: "Too many" } });'],
   ])("flags %s", (_name, call) => {
-    const source = `declare const res: any, rateLimit: any;\n${call}\n`;
+    const source = `declare const res: never, rateLimit: never;\n${call}\n`;
     const messages = lintProbe("src/__wx_probe__.ts", source);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages[0]!.message).toContain("必須帶 code");
@@ -32,7 +32,7 @@ describe("error code lint rule", () => {
     ["success payload", "res.json({ success: true });"],
     ["nested error field is not a response body", "res.json({ data: { error: null } });"],
   ])("allows %s", (_name, call) => {
-    const source = `declare const res: any, rateLimit: any;\ndeclare function sendError(...a: any[]): any;\ndeclare function rateLimitBody(m: string): any;\n${call}\n`;
+    const source = `declare const res: never, rateLimit: never;\ndeclare function sendError(...a: never[]): never;\ndeclare function rateLimitBody(m: string): never;\n${call}\n`;
     expect(lintProbe("src/__wx_probe__.ts", source)).toHaveLength(0);
   });
 });

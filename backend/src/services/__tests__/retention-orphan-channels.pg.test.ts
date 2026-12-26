@@ -7,10 +7,13 @@
  * 真碼路徑；只 mock write guard 與 logger。
  */
 
-jest.mock("../../db/prisma", () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("../../../test-helpers/pg-test-db").mockPrismaModule("orphan_pg")
-);
+jest.mock("../../db/prisma", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const helper =
+    require("../../../test-helpers/pg-test-db") as typeof import("../../../test-helpers/pg-test-db");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return helper.mockPrismaModule("orphan_pg");
+});
 jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

@@ -22,6 +22,8 @@
  * - 錯誤 token 解不了鎖要接著驗正確 token 能解且 key 真的消失。
  */
 
+import { z } from "zod";
+
 import Redis from "ioredis";
 
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
@@ -107,7 +109,10 @@ describeRedis("redis-client – real Redis Lua", () => {
     expect([...(first?.pendingSummaryViewerIds ?? [])].sort()).toEqual([a, b].sort());
     expect(first?.pendingSummaryViewerAddedAt).toEqual({ [a]: 1000, [b]: 2000 });
 
-    const rawState = await rc.redisGetJsonRaw<{ liveStatusRefreshPending: boolean }>(stateKey);
+    const rawState = await rc.redisGetJsonRaw(
+      stateKey,
+      z.looseObject({ liveStatusRefreshPending: z.boolean() })
+    );
     expect(rawState?.liveStatusRefreshPending).toBe(true);
 
     // completedAt >= addedAt 才移除；b 的 completedAt 早於 addedAt 必須保留
@@ -138,7 +143,10 @@ describeRedis("redis-client – real Redis Lua", () => {
     const rawAfter = await raw.get(`bmad:cache:raw:${stateKey}`);
     // cjson 空 table 會編成 {}，腳本手動組 JSON 保證空陣列為 []
     expect(rawAfter).toContain('"pendingSummaryViewerIds":[]');
-    const rawStateAfter = await rc.redisGetJsonRaw<{ liveStatusRefreshPending: boolean }>(stateKey);
+    const rawStateAfter = await rc.redisGetJsonRaw(
+      stateKey,
+      z.looseObject({ liveStatusRefreshPending: z.boolean() })
+    );
     expect(rawStateAfter?.liveStatusRefreshPending).toBe(false);
   });
 
@@ -216,14 +224,14 @@ describeRedis("redis-client – real Redis Lua", () => {
 
     const conflict = await rc.redisSetJsonForFill(fillKey, { v: "stale" }, 3600, [t], [0]);
     expect(conflict).toBe("conflict");
-    await expect(rc.redisGetJsonWithTtl(fillKey)).resolves.toBeNull();
+    await expect(rc.redisGetJsonWithTtl(fillKey, z.unknown())).resolves.toBeNull();
 
     // 種無 TTL 的舊版 SET，fill 腳本應補 EXPIRE
     await raw.sadd(`bmad:cache-tag:${t}`, "legacy-member");
 
     const written = await rc.redisSetJsonForFill(fillKey, { v: "fresh" }, 3600, [t], [1]);
     expect(written).toBe("written");
-    const readBack = await rc.redisGetJsonWithTtl<{ v: string }>(fillKey);
+    const readBack = await rc.redisGetJsonWithTtl(fillKey, z.object({ v: z.string() }));
     expect(readBack?.value).toEqual({ v: "fresh" });
     expect(readBack?.ttlSeconds).toBeGreaterThan(0);
     expect(await rc.redisTagGetKeys(t)).toContain(fillKey);
@@ -247,7 +255,7 @@ describeRedis("redis-client – real Redis Lua", () => {
       [currentVersion]
     );
     expect(blocked).toBe("conflict");
-    await expect(rc.redisGetJsonWithTtl(fillKey)).resolves.toBeNull();
+    await expect(rc.redisGetJsonWithTtl(fillKey, z.unknown())).resolves.toBeNull();
 
     await rc.redisBumpTagVersion(t, "end", "marker-1");
     const afterVersion = Number(await raw.get(`bmad:cache-tag-ver:${t}`));

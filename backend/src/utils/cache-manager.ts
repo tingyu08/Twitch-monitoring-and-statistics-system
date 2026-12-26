@@ -111,12 +111,28 @@ export class CacheManager {
   // 無 tag 版 getOrSet 正式碼零呼叫端已刪，統一走
   // getOrSetWithTags（tags 預設 []）。不加 async 包裝：同步登記
   // 語意在 fill 內完成，直接回傳其 promise。
+  // 非 localOnly 會讀 Redis，必須帶 schema 驗證讀回值；
+  // localOnly 只碰本機 L1（同程序寫入，型別可信）免 schema。
+  getOrSetWithTags<T>(
+    key: string,
+    factory: () => Promise<T>,
+    ttlSeconds: number,
+    tags: string[],
+    options: CacheSetOptions<T> & { schema: import("zod").ZodType<T> }
+  ): Promise<T>;
+  getOrSetWithTags<T>(
+    key: string,
+    factory: () => Promise<T>,
+    ttlSeconds: number,
+    tags: string[],
+    options: CacheSetOptions<T> & { localOnly: true }
+  ): Promise<T>;
   getOrSetWithTags<T>(
     key: string,
     factory: () => Promise<T>,
     ttlSeconds: number = 300,
     tags: string[] = [],
-    options: CacheSetOptions = {}
+    options: CacheSetOptions<T> = {}
   ): Promise<T> {
     return this.fill.getOrSetWithTags(key, factory, ttlSeconds, tags, options);
   }

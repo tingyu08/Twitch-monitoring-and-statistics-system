@@ -3,6 +3,9 @@ import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows, rawBigIntToNumber } from "../db/raw-rows";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { withQueryLabel } from "../db/query-label";
@@ -58,23 +61,25 @@ export interface WatchTimeReconciliationResult {
   hasDrift: boolean;
 }
 
-interface ReconciliationRow {
-  totalPairs: bigint | number;
-  higherPairs: bigint | number;
-  lowerPairs: bigint | number;
-  maxHigherDiffMinutes: bigint | number | null;
-  maxLowerDiffMinutes: bigint | number | null;
-  missingStoredPairs: bigint | number;
+// json_build_object 內的 COUNT/MAX 經 JSON 回 number。
+const reconciliationRowSchema = z.object({
+  totalPairs: z.number(),
+  higherPairs: z.number(),
+  lowerPairs: z.number(),
+  maxHigherDiffMinutes: z.number().nullable(),
+  maxLowerDiffMinutes: z.number().nullable(),
+  missingStoredPairs: z.number(),
+});
+type ReconciliationRow = z.infer<typeof reconciliationRowSchema>;
+
+function toNumber(value: number | null): number {
+  return value === null ? 0 : value;
 }
 
-function toNumber(value: bigint | number | null): number {
-  return value === null ? 0 : Number(value);
-}
-
-interface ReconciliationCombinedRow {
-  lifetime: ReconciliationRow;
-  summary: ReconciliationRow;
-}
+const reconciliationCombinedRowSchema = z.object({
+  lifetime: reconciliationRowSchema,
+  summary: reconciliationRowSchema,
+});
 
 function toTableReconciliation(
   table: "lifetime" | "summary",
@@ -103,8 +108,11 @@ async function reconcileTables(): Promise<{
   summary: WatchTimeTableReconciliation;
 }> {
   const tol = RECONCILIATION_TOLERANCE_MINUTES;
-  const rows = await withQueryLabel("watch-time-reconciliation:tables", () =>
-    prisma.$queryRaw<ReconciliationCombinedRow[]>(Prisma.sql`
+  const rows = parseRawRows(
+    "watch-time-reconciliation-tables",
+    reconciliationCombinedRowSchema,
+    await withQueryLabel("watch-time-reconciliation:tables", () =>
+      prisma.$queryRaw(Prisma.sql`
     WITH daily_totals AS (
       SELECT "viewerId", "channelId",
              FLOOR(SUM("watchSeconds") / 60)::integer AS expected_minutes
@@ -143,6 +151,7 @@ async function reconcileTables(): Promise<{
         'missingStoredPairs', COUNT(*) FILTER (WHERE stored_viewer IS NULL)
       ) FROM summary_compared) AS summary
   `)
+    )
   );
   const row = rows[0];
   return {
@@ -176,14 +185,17 @@ export class WatchTimeReconciliationJob {
         QUERY_TIMEOUT_MS,
         "watch-time reconciliation table query timed out"
       );
-      const zeroRows = await withTimeout(
-        // 只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
-        // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
-        // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
-        // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
-        // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
-        withQueryLabel("watch-time-reconciliation:zero-rows", () =>
-          prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+      const zeroRows = parseRawRows(
+        "watch-time-reconciliation-zero-rows",
+        z.object({ count: rawBigIntToNumber }),
+        await withTimeout(
+          // 只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
+          // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
+          // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
+          // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
+          // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
+          withQueryLabel("watch-time-reconciliation:zero-rows", () =>
+            prisma.$queryRaw(Prisma.sql`
           SELECT COUNT(*) AS count
           FROM viewer_channel_daily_stats d
           JOIN viewers v ON v.id = d."viewerId"
@@ -199,9 +211,10 @@ export class WatchTimeReconciliationJob {
               WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false
             )
         `)
-        ),
-        QUERY_TIMEOUT_MS,
-        "watch-time reconciliation zero-watch query timed out"
+          ),
+          QUERY_TIMEOUT_MS,
+          "watch-time reconciliation zero-watch query timed out"
+        )
       );
       const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
       const hasDrift =

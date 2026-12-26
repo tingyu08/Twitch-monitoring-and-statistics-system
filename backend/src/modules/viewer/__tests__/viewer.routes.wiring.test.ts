@@ -31,6 +31,7 @@ describe("viewer.routes wiring", () => {
       const deleteDashboardLayoutSchema = { name: "deleteDashboardLayoutSchema" };
       const channelStatsQuerySchema = { name: "channelStatsQuerySchema" };
       const messageStatsQuerySchema = { name: "messageStatsQuerySchema" };
+      const channelsQuerySchema = { name: "channelsQuerySchema" };
 
       const validateRequest = jest.fn((schema: unknown) => ({ schema }));
       const noCache = { name: "noCache" };
@@ -120,6 +121,7 @@ describe("viewer.routes wiring", () => {
         deleteDashboardLayoutSchema,
         channelStatsQuerySchema,
         messageStatsQuerySchema,
+        channelsQuerySchema,
         listenChannelsSchema,
         acceptAllConsentSchema,
       }));
@@ -255,6 +257,7 @@ describe("viewer.routes wiring", () => {
         "/channels",
         expect.any(Function),
         authMiddleware,
+        { schema: channelsQuerySchema },
         noCache,
         viewerController.getChannels
       );

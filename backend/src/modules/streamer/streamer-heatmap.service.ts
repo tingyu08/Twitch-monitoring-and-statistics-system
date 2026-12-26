@@ -1,17 +1,18 @@
 // heatmap 聚合/降級/持久化，自 streamer.service.ts 拆出。
-import { Prisma } from "@prisma/client";
+import { Prisma, type ChannelHourlyStat } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { HourlyStatRange } from "../../types/db-values";
 import { rangeCutoffDate } from "./streamer.helpers";
 import type { HeatmapCell, HeatmapResponse } from "./streamer.types";
 
-interface HeatmapAggregateRow {
-  dayOfWeek: number;
-  hour: number;
-  totalHours: number | string;
-  updatedAt: string | Date;
-}
+type HeatmapAggregateRow = Pick<
+  ChannelHourlyStat,
+  "dayOfWeek" | "hour" | "totalHours" | "updatedAt"
+>;
 
 const HEATMAP_AGGREGATE_MAX_AGE_MS = 10 * 60 * 1000;
 
@@ -55,18 +56,22 @@ function buildHeatmapResponseFromCells(range: string, cells: HeatmapCell[]): Hea
   };
 }
 
-interface HeatmapSqlRow {
-  dayOfWeek: number | bigint | string;
-  hour: number | bigint | string;
-  totalHours: number | bigint | string;
-}
+// EXTRACT(...)::integer 回 number、SUM(...)::float8 回 number。
+const heatmapSqlRowSchema = z.object({
+  dayOfWeek: z.number(),
+  hour: z.number(),
+  totalHours: z.number(),
+});
 
 async function buildHeatmapFromSessionsSql(
   channelId: string,
   cutoffDate: Date,
   range: string
 ): Promise<HeatmapResponse> {
-  const rows = await prisma.$queryRaw<HeatmapSqlRow[]>(Prisma.sql`
+  const rows = parseRawRows(
+    "heatmap-sessions",
+    heatmapSqlRowSchema,
+    await prisma.$queryRaw(Prisma.sql`
     WITH RECURSIVE expanded("sessionId", "bucketStart", "endedAt") AS (
       SELECT
         id,
@@ -98,7 +103,8 @@ async function buildHeatmapFromSessionsSql(
     SELECT "dayOfWeek", hour, SUM("durationHours")::float8 AS "totalHours"
     FROM hourly
     GROUP BY "dayOfWeek", hour
-  `);
+  `)
+  );
 
   const matrix = new Map<string, number>();
   for (let day = 0; day < 7; day++) {
@@ -233,14 +239,18 @@ async function loadHeatmapAggregate(
     // updatedAt 是寫入時間）。live 場次每輪 poll 都刷新 updatedAt，必須
     // 以 endedAt IS NOT NULL 排除。限制：重開場次離開 ended 集合、刪除
     // 場次都抓不到，最多舊 10 分鐘；raw SQL 改 durationSeconds 須同步 updatedAt。
-    const endedRows = await prisma.$queryRaw<Array<{ maxUpdatedAt: Date | string | null }>>(
-      Prisma.sql`
+    const endedRows = parseRawRows(
+      "heatmap-max-updated-at",
+      z.object({ maxUpdatedAt: z.date().nullable() }),
+      await prisma.$queryRaw(
+        Prisma.sql`
         SELECT MAX("updatedAt") AS "maxUpdatedAt"
         FROM stream_sessions
         WHERE "channelId" = ${channelId}
           AND "startedAt" >= ${cutoffDate}
           AND "endedAt" IS NOT NULL
       `
+      )
     );
     const maxUpdatedRaw = endedRows?.[0]?.maxUpdatedAt;
     const maxUpdated = maxUpdatedRaw ? new Date(maxUpdatedRaw).getTime() : 0;

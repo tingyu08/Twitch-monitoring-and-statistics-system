@@ -110,6 +110,7 @@ jest.mock("../../../utils/request-values", () => ({
   getStringWithDefault: jest.fn((v, def) => (v !== undefined && v !== null ? String(v) : def)),
 }));
 
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Request, Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 import {
@@ -151,7 +152,7 @@ function mockRes() {
   return res;
 }
 
-function mockAuthReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function mockAuthReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     user: { streamerId: "streamer-1", id: "user-1", twitchId: "tid-1", role: "streamer" },
     params: {},

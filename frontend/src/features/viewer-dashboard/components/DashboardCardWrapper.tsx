@@ -4,13 +4,13 @@ import type { DashboardLayoutItem } from "@/lib/api/dashboard-layout";
 
 interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
-  title?: string;
-  className?: string;
+  title?: string | undefined;
+  className?: string | undefined;
   // react-grid-layout props
-  style?: React.CSSProperties;
-  onMouseDown?: React.MouseEventHandler;
-  onMouseUp?: React.MouseEventHandler;
-  onTouchEnd?: React.TouchEventHandler;
+  style?: React.CSSProperties | undefined;
+  onMouseDown?: React.MouseEventHandler | undefined;
+  onMouseUp?: React.MouseEventHandler | undefined;
+  onTouchEnd?: React.TouchEventHandler | undefined;
   "data-grid"?: DashboardLayoutItem; // RGL uses this
 }
 

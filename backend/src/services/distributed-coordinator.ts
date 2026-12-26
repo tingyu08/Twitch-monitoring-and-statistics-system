@@ -10,6 +10,8 @@
  * - 支援 Redis (可選，效能更好)
  */
 
+import type { ChannelListenerLock } from "@prisma/client";
+
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
@@ -370,7 +372,7 @@ export class DistributedListenerCoordinator {
       // 心跳，晚到搶不走別人較新的鎖；自有分支以 GREATEST
       // 避免晚到把較新的續約心跳改舊。
       const rows = await withTimeout(
-        prisma.$queryRaw<Array<{ id: string }>>`
+        prisma.$queryRaw<Array<Pick<ChannelListenerLock, "id">>>`
         INSERT INTO channel_listener_locks
           (id, "channelId", "instanceId", "lastHeartbeat", "acquiredAt", "createdAt", "updatedAt")
         VALUES (${randomUUID()}, ${channelId}, ${this.instanceId}, ${now}, ${now}, ${now}, ${now})

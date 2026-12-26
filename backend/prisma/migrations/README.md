@@ -332,6 +332,7 @@ GROUP BY 1 ORDER BY 1;
 -- 但須由使用者確認。
 SELECT count(*) AS total,
        count(*) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_non_null,
+       count(*) FILTER (WHERE "subsDelta" IS NOT NULL) AS subs_delta_non_null,
        min(date) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_min_date,
        max(date) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_max_date
 FROM channel_daily_stats;
@@ -362,35 +363,51 @@ SELECT count(*) AS bad_cheer_agg_date
 FROM cheer_daily_agg WHERE date !~ '^\d{4}-\d{2}-\d{2}$';
 ```
 
-### phase 2 實作清單（下一批）
+### phase 2（20261227020000_dead_fields_phase2）套用順序
 
-1. 程式：移除匯出 `channel_daily_stats` raw 查詢（改輸出空陣列）、
-   刪帳三處 legacy raw scrub；schema 移除 `@ignore` 欄位、
-   `ChannelDailyStat` model 與 `Channel.dailyStats` relation。
-2. Migration（guarded、離峰、備份後）：先明寫
-   `ALTER TABLE ... DROP CONSTRAINT IF EXISTS ...` 移除將刪欄/表的
-   數值 CHECK（`stream_metrics_chatCount_check`、
-   `channel_daily_stats_streamSeconds_check`、
-   `channel_daily_stats_streamCount_check`、
-   `channel_daily_stats_avgViewers_check`、
-   `channel_daily_stats_peakViewers_check`、
-   `channel_daily_stats_subsTotal_check`），再刪
-   `streamers.email`、`stream_metrics."chatCount"`、
-   `viewer_channel_messages."messageText"/badges/"emotesUsed"`、
-   `cheer_events.message` 與 `channel_daily_stats` 表；同步更新
-   `backend/src/types/db-values.ts` 清單與本 README 約束總數
-   （70 扣掉上述 6 個，`db-values.test.ts` 會鎖定）。
-3. 日期轉型：日欄位統一 `date`，轉換一律 `col::date`（不要
-   `(col AT TIME ZONE 'UTC')::date`，負時區 session 會少一天）；
-   含 `viewer_channel_daily_stats.date`、
-   `viewer_channel_message_daily_aggs.date`、
-   `subscription_snapshots."snapshotDate"`、`cheer_events."cheeredDate"`、
-   `cheer_daily_agg.date`（String 轉 date）。整表重寫/鎖表可能超過
-   8 秒 statement timeout，挑離峰並先以盤點耗時估算；schema 對應
-   加 `@db.Date`。phase 1 raw SQL 已寫成兩種型別都能跑
-   （`::date` 比較/寫入、`date::text`/`MAX(date)::text` 讀取）。
-4. 復原：phase 2 刪欄/刪表不可逆，靠套用前備份還原；不要在未備份、
-   未盤點、phase 1 尚未穩定時執行。
+phase 2 已實作：程式移除匯出 `channel_daily_stats` raw 查詢
+（改輸出空陣列）、刪帳三處 legacy raw scrub、孤兒頻道清除的
+`channel_daily_stats` 參照條件；schema 移除 `@ignore` 欄位、
+`ChannelDailyStat` model 與 `Channel.dailyStats` relation，
+日欄位加 `@db.Date`；`db-values.ts` 清單同步移除 6 個數值
+CHECK，約束總數 70→64（數值範圍 61→55 + 有限集合 9）。
+時間戳排在 `20261227010000_fix_message_text_default_and_fk_guards`
+之後：該支要先對 `messageText` 補 DEFAULT，本支才刪該欄，
+順序不可顛倒。
+
+套用順序（不可跳步）：
+
+1. 確認 phase 1 版已上線穩定（新碼不再讀寫死欄/死表）。
+   注意部署順序：含本支的 release 一旦 `migrate deploy` 就會
+   一次套完所有待套 migration（含本支），不套則部署入口中止；
+   所以必須先 push 並部署不含本支的版本（phase 1 + fix_guards
+   共 8 支）確認穩定，再 push 含本支的 commit 套第 9 支，
+   不可把兩批一起 push。
+2. 備份並確認備份可讀（見「既有正式資料庫」第 1 步）。
+3. 跑上方「phase 2 前唯讀盤點」：死欄非空/非預設須全為 0、
+   日期須全為 UTC 午夜、`cheer_daily_agg.date` 須全為
+   YYYY-MM-DD；`channel_daily_stats` 歷史 `subsTotal`/
+   `subsDelta` 非 NULL 筆數須經使用者確認捨棄（趨勢最多看
+   90 天、太舊的列通常可捨棄，但不可默認）。非 0 先人工
+   決定，不要直接套用——migration 內建同樣守衛（含歷史
+   訂閱數），壞資料會 RAISE 中止整支（不會靜默截斷或丟
+   資料）；確認捨棄後先把 `subsTotal`/`subsDelta` UPDATE
+   成 NULL，處理後先跑
+   `npx prisma migrate resolve --rolled-back 20261227020000_dead_fields_phase2`
+   清掉失敗紀錄（否則 P3009 擋住），再重跑（guarded）。
+4. 離峰套用：照「部署限制」順序，先用含新 migration 的
+   映像一次性容器 `migrate deploy`，再部署新碼。日期轉型
+   整表重寫/鎖表，盤點耗時先估算持鎖時間。套用到換版之間
+   的空窗 phase 1 版仍在服務：其刪帳交易與實況主匯出 raw
+   路徑會因死表已刪而失敗，空窗壓到最短、避開刪帳/匯出
+   高峰。
+5. 套用後確認：約束查詢（數值範圍節第 3 步）共 64 個；
+   `channel_daily_stats` 表與死欄不存在；五個日欄位型別
+   為 `date`（`information_schema.columns` 查 data_type）。
+6. 復原：刪欄/刪表不可逆，靠套用前備份還原。rollback 只
+   換映像救不了 schema，且 phase 1 版的匯出/刪帳 raw 路徑
+   在刪表後會失效——套用後不可 rollback 回 phase 1 以前，
+   出問題往前修或以備份還原整庫。
 
 ## guard 不可假設 schema（20261227010000）
 
@@ -404,9 +421,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 之後寫 migration guard：不可寫死 `'public'`，查約束必須以
 `conrelid` 限定本表；能冪等直寫的就不要 guard。防回歸測試：
 `backend/src/types/__tests__/migration-schema-replay.pg.test.ts`
-（第一個 schema 還在時重放第二個）。
+（第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
+死欄/死表已刪、日欄位為 date）。
 
-## 8 支待套 migration 精確套用順序（2026-12-27 定案）
+## 9 支待套 migration 精確套用順序（分兩段，2026-12-27 定案）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -419,9 +437,14 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 6. `20261226030000_add_numeric_range_check_constraints`（61 個 CHECK）
 7. `20261226120000_aeq_dead_fields_phase1`
 8. `20261227010000_fix_message_text_default_and_fk_guards`
+9. `20261227020000_dead_fields_phase2`（第二段，見下）
 
-定案：離峰一次依序套完。以下指令在 VPS 上執行；`<sha>` 是
-含這 8 支的 commit（本地最新 main，以 push 前確認為準）。
+定案：分兩段——第一段離峰一次依序套完前 8 支並部署確認
+phase 1 穩定，第二段才套第 9 支 phase 2（見上方
+「phase 2 套用順序」與下方門檻）。含 phase 2 的 commit
+不可與前批一起 push，否則 `migrate deploy` 一次套完
+9 支。以下指令是第一段，在 VPS 上執行；`<sha>` 是含前
+8 支、不含 phase 2 的 commit（以 push 前確認為準）。
 
 ### 前置（缺一不可）
 
@@ -446,19 +469,29 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 從本機把該 commit 的 prisma 目錄送過去：
 
 ```sh
-# 本機：送出含 8 支 migration 的 prisma 目錄
+# 本機：送出含前 8 支、不含 phase 2 的 prisma 目錄
 git archive <sha> backend/prisma | ssh ubuntu@<VPS> \
   'mkdir -p ~/twitch-migrate-<sha12> && tar -x -C ~/twitch-migrate-<sha12>'
 
-# VPS：先確認目錄含第 8 支，沒有就停（送錯版本）
-ls ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227010000_fix_message_text_default_and_fk_guards
+# VPS：先確認目錄含第 8 支且不含第 9 支 phase 2，不符就停（送錯版本）。
+# 必須看到 OK 才可往下；看到 STOP 就不要執行後面的 deploy
+ls ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227010000_fix_message_text_default_and_fk_guards \
+  && if [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227020000_dead_fields_phase2 ]; then \
+       echo "STOP: 目錄含 phase 2，送錯版本，不要 deploy"; \
+     else echo "OK: 含第 8 支、不含 phase 2"; fi
 
-# VPS：看待套清單——必須是上面 8 支的尾段（已套幾支就少幾支），
+# VPS：看待套清單——必須是上面前 8 支的尾段（已套幾支就少幾支），
 # 出現清單外的名字或順序不符就停下調查，不要 deploy
 cd ~/twitch && docker compose run --rm --no-deps \
   -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate status
 
+```
+
+確認上面輸出 OK、且待套清單是前 8 支尾段後，才執行套用
+（整段貼上前先停在這裡核對，不要連同上面一起貼）：
+
+```sh
 # VPS：套用（一次性容器掛新版目錄；禁止用舊映像的目錄，
 # 會誤報無待套用且 exit 0）
 cd ~/twitch && docker compose run --rm --no-deps \
@@ -471,10 +504,20 @@ cd ~/twitch && docker compose run --rm --no-deps \
   -w /src/backend twitch-backend npx prisma migrate status
 ```
 
-順序總則：先讓含這 8 支的 commit 通過 CI（PR 或 push 後看
+順序總則：先讓含前 8 支、不含 phase 2 的 commit 通過 CI（PR 或 push 後看
 CI 全綠），再備份、套 migration，最後才合併／部署新碼；
 不要「先 push 讓部署中止」——Vercel 不等 CI，新前端會先
-上線配舊後端。
+上線配舊後端。只推第一段的寫法：phase 2 commit 之後若已
+疊了其他 commit，推它之前那顆：
+`git push origin <phase 2 commit 的父 commit>:main`；
+含 phase 2 的 commit 留在本地，等第一段部署穩定後再推。
+
+第二段（第 9 支）套用同第一段的專用目錄做法，差別只在
+`<sha>` 換成含 phase 2 的 commit、檢查改為目錄必須含
+`20261227020000_dead_fields_phase2`（看到 OK 才 deploy）、
+`migrate status` 待套清單必須只剩第 9 支；不要用
+`~/twitch-release`（第一段部署後它也只有前 8 支，照套
+會誤報 up to date）。
 
 ### 套後驗證
 
@@ -507,8 +550,9 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ### phase 2 門檻（死欄/死表刪除與日期轉型）
 
-phase 2 是另一個 commit、另一次部署，不可與本批合併。
-開工前全數滿足才做：
+phase 2 已實作於未 push 的本地 commit，須另一次部署，
+不可與第一段合併 push（一次套完 9 支就跳過觀察期）。
+套用前全數滿足才做：
 
 1. phase 1（第 7、8 支）已套用且新碼上線穩定運行一段
    觀察期（舊碼不再寫死欄位，flush INSERT 等路徑已驗證）。

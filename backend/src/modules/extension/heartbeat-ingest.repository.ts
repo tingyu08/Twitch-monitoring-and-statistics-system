@@ -5,7 +5,12 @@
  * 覆蓋語意逐字搬移、未做任何調整（合併規則待拍板）。
  */
 
-import { Prisma } from "@prisma/client";
+import {
+  Prisma,
+  type ExtensionHeartbeatDedup,
+  type Viewer,
+  type ViewerChannelDailyStat,
+} from "@prisma/client";
 import { randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
 import { DailyStatSource, MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
@@ -110,7 +115,7 @@ async function filterEligibleHeartbeats(
   // collectDailyWatchTime = false 的 viewer 不寫入。
   // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不影響
   // FOR SHARE 與刪除 tx 的互斥。
-  const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  const eligibleRows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
   SELECT id FROM viewers
   WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
     AND "collectionPaused" = false
@@ -173,7 +178,9 @@ async function insertDedupRows(
         pending.heartbeatTimestamp
       )}::timestamp, ${pending.watchSeconds}::integer)`
   );
-  const insertedRows = await tx.$queryRaw<Array<{ dedupKey: string }>>(Prisma.sql`
+  const insertedRows = await tx.$queryRaw<
+    Array<Pick<ExtensionHeartbeatDedup, "dedupKey">>
+  >(Prisma.sql`
   INSERT INTO extension_heartbeat_dedups
     (id, "dedupKey", "viewerId", "channelId", "heartbeatTimestamp", "durationSeconds")
   VALUES ${Prisma.join(dedupInsertRows)}
@@ -197,13 +204,9 @@ async function clampToDailyCap(
   const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));
   const dailyDates = Array.from(new Set(aggregated.map((p) => p.date.toISOString().slice(0, 10))));
   const existingDailyRows = await tx.$queryRaw<
-    Array<{
-      viewerId: string;
-      channelId: string;
-      date: Date;
-      watchSeconds: number;
-      source: string;
-    }>
+    Array<
+      Pick<ViewerChannelDailyStat, "viewerId" | "channelId" | "date" | "watchSeconds" | "source">
+    >
   >(Prisma.sql`
   SELECT "viewerId", "channelId", date, "watchSeconds", source
   FROM viewer_channel_daily_stats

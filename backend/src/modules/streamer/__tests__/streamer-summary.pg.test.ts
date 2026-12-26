@@ -14,10 +14,13 @@
  * 即足夠；計時器全數 doNotFake，pg driver 不受影響。
  */
 
-jest.mock("../../../db/prisma", () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("../../../../test-helpers/pg-test-db").mockPrismaModule("streamer_summary_pg")
-);
+jest.mock("../../../db/prisma", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const helper =
+    require("../../../../test-helpers/pg-test-db") as typeof import("../../../../test-helpers/pg-test-db");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return helper.mockPrismaModule("streamer_summary_pg");
+});
 
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {

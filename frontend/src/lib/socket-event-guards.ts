@@ -12,6 +12,7 @@
  *   有限數字：undefined/NaN 曾通過 `<= 0` 判斷把 NaN 寫進頻道快取。
  * 守衛回 null 時呼叫端 console.warn 事件名，漂移不靜默。
  */
+import { omitUndefined } from "./omit-undefined";
 import type {
   ChannelUpdatePayload,
   ChatHeatPayload,
@@ -44,7 +45,7 @@ function normalizeStartedAt(value: unknown): string | null {
 
 export function parseStreamOnlinePayload(data: unknown): StreamOnlinePayload | null {
   if (!isRecord(data) || !hasChannelIdentity(data)) return null;
-  return {
+  return omitUndefined<StreamOnlinePayload>({
     channelId: optionalStringField(data.channelId) as string,
     channelName: optionalStringField(data.channelName) as string,
     twitchChannelId: optionalStringField(data.twitchChannelId),
@@ -54,17 +55,17 @@ export function parseStreamOnlinePayload(data: unknown): StreamOnlinePayload | n
     viewerCount: isFiniteNumber(data.viewerCount) ? data.viewerCount : undefined,
     startedAt: normalizeStartedAt(data.startedAt),
     notify: typeof data.notify === "boolean" ? data.notify : undefined,
-  };
+  });
 }
 
 export function parseStreamOfflinePayload(data: unknown): StreamOfflinePayload | null {
   if (!isRecord(data) || !hasChannelIdentity(data)) return null;
-  return {
+  return omitUndefined<StreamOfflinePayload>({
     channelId: optionalStringField(data.channelId) as string,
     channelName: optionalStringField(data.channelName) as string,
     twitchChannelId: optionalStringField(data.twitchChannelId),
     durationSeconds: isFiniteNumber(data.durationSeconds) ? data.durationSeconds : undefined,
-  };
+  });
 }
 
 export function parseChannelUpdatePayload(data: unknown): ChannelUpdatePayload | null {
@@ -74,7 +75,7 @@ export function parseChannelUpdatePayload(data: unknown): ChannelUpdatePayload |
     typeof data.channelName === "string" ||
     typeof data.twitchChannelId === "string";
   if (!hasIdentity) return null;
-  return {
+  return omitUndefined<ChannelUpdatePayload>({
     channelId: optionalStringField(data.channelId),
     channelName: optionalStringField(data.channelName),
     twitchChannelId: optionalStringField(data.twitchChannelId),
@@ -82,7 +83,7 @@ export function parseChannelUpdatePayload(data: unknown): ChannelUpdatePayload |
     gameName: optionalStringField(data.gameName),
     viewerCount: isFiniteNumber(data.viewerCount) ? data.viewerCount : undefined,
     startedAt: normalizeStartedAt(data.startedAt),
-  };
+  });
 }
 
 export function parseStatsUpdatePayload(data: unknown): StatsUpdatePayload | null {

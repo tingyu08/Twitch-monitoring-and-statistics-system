@@ -2,11 +2,12 @@ import { toUtcDateKey } from "../../utils/iso-date";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
-import type {
-  ViewerChannelInfo,
-  ViewerChannelStatsResponse,
-  ViewerChannelStatsSummary,
-  ViewerDailyStat,
+import {
+  viewerChannelStatsResponseSchema,
+  type ViewerChannelInfo,
+  type ViewerChannelStatsResponse,
+  type ViewerChannelStatsSummary,
+  type ViewerDailyStat,
 } from "./viewer.types";
 
 interface ChannelStatsRange {
@@ -289,6 +290,7 @@ export async function getChannelStats(
     // 由 controller 回 404；否則任意 channelId 都會留下一筆假零資料快取。
     {
       shouldCache: (value) => (value as ViewerChannelStatsResponse | null)?.channel !== null,
+      schema: viewerChannelStatsResponseSchema,
     }
   );
 }

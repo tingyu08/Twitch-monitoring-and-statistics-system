@@ -12,6 +12,7 @@ jest.mock("../../../config/revenue.config", () => ({
   PDF_EXPORT: { MAX_DAYS: 90, MAX_RECORDS_PER_TABLE: 10 },
 }));
 
+import { omitUndefined } from "../../../utils/omit-undefined";
 import { buildRevenueCsv, renderRevenuePdf } from "../revenue-export.service";
 import type { RevenueOverview } from "../revenue.types";
 
@@ -175,7 +176,7 @@ describe("renderRevenuePdf（AEP #55）", () => {
     const { doc } = makeDoc(790); // pageBottom = 842-50=792，790+14 > 792
     renderRevenuePdf(
       doc as never,
-      { ...overview, stale: undefined },
+      omitUndefined<RevenueOverview>({ ...overview, stale: undefined }),
       [
         {
           date: "2026-02-01",

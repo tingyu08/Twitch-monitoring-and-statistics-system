@@ -27,7 +27,6 @@ interface MetricRow {
   streamSessionId: string;
   timestamp: string;
   viewerCount: number;
-  chatCount: number | null;
 }
 
 describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
@@ -38,13 +37,12 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     id: string,
     sessionId: string,
     isoTimestamp: string,
-    viewerCount: number,
-    chatCount: number | null = 0
+    viewerCount: number
   ): Promise<void> {
     await client.query(
-      `INSERT INTO stream_metrics (id, "streamSessionId", "timestamp", "viewerCount", "chatCount")
-       VALUES ($1, $2, $3::timestamp, $4, $5)`,
-      [id, sessionId, isoTimestamp, viewerCount, chatCount]
+      `INSERT INTO stream_metrics (id, "streamSessionId", "timestamp", "viewerCount")
+       VALUES ($1, $2, $3::timestamp, $4)`,
+      [id, sessionId, isoTimestamp, viewerCount]
     );
   }
 
@@ -58,7 +56,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     const result = await client.query<MetricRow>(
       `SELECT id, "streamSessionId",
               to_char("timestamp", 'YYYY-MM-DD"T"HH24:MI:SS') AS "timestamp",
-              "viewerCount", "chatCount"
+              "viewerCount"
          FROM stream_metrics WHERE "streamSessionId" = $1 ORDER BY "timestamp", id`,
       [sessionId]
     );
@@ -85,20 +83,18 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
         id text PRIMARY KEY,
         "streamSessionId" text NOT NULL,
         "timestamp" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "viewerCount" integer NOT NULL DEFAULT 0,
-        "chatCount" integer DEFAULT 0
+        "viewerCount" integer NOT NULL DEFAULT 0
       )`);
   });
 
-  it("把截止日前同一場、同一小時的多筆合併成一筆（平均觀眾、取最早時間；chatCount 停寫）", async () => {
+  it("把截止日前同一場、同一小時的多筆合併成一筆（平均觀眾、取最早時間）", async () => {
     const viewers = [10, 20, 30, 40, 50, 60];
     for (const [i, v] of viewers.entries()) {
       await insertMetric(
         `a-${i}`,
         "session-a",
         `2026-09-20T10:${String(i * 10).padStart(2, "0")}:00`,
-        v,
-        1
+        v
       );
     }
 
@@ -110,8 +106,6 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     expect(rows[0]).toMatchObject({
       timestamp: "2026-09-20T10:00:00",
       viewerCount: 35,
-      // chatCount 不再複製/加總，合併列走欄位預設 0
-      chatCount: 0,
     });
   });
 
@@ -190,14 +184,5 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     } finally {
       await client.query(`RESET enable_seqscan`);
     }
-  });
-
-  it("chatCount 全為 NULL 時合併結果走預設 0（AEQ #57 停寫）", async () => {
-    await insertMetric("a-1", "session-a", "2026-09-20T10:00:00", 10, null);
-    await insertMetric("a-2", "session-a", "2026-09-20T10:10:00", 20, null);
-
-    await runDownsample();
-
-    expect((await rowsOf("session-a"))[0]!.chatCount).toBe(0);
   });
 });

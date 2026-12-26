@@ -24,6 +24,7 @@
 
 import { Request, Response, NextFunction } from "express";
 import { logger } from "./logger";
+import { omitUndefined } from "./omit-undefined";
 import { MEMORY_THRESHOLDS } from "./memory-thresholds";
 import { getRequestId } from "./request-context";
 import { getQueryStats } from "../db/query-metrics";
@@ -174,15 +175,17 @@ class PerformanceMonitor {
         }
         recorded = true;
         const durationMs = Number(process.hrtime.bigint() - startTime) / 1_000_000;
-        this.recordMetric({
-          path: normalizedPath,
-          method: req.method,
-          duration: Math.round(durationMs * 100) / 100,
-          statusCode: res.statusCode,
-          timestamp: startDate,
-          requestId,
-          aborted: aborted || undefined,
-        });
+        this.recordMetric(
+          omitUndefined<PerformanceMetric>({
+            path: normalizedPath,
+            method: req.method,
+            duration: Math.round(durationMs * 100) / 100,
+            statusCode: res.statusCode,
+            timestamp: startDate,
+            requestId,
+            aborted: aborted || undefined,
+          })
+        );
       };
 
       res.on("finish", () => record(false));
@@ -256,11 +259,11 @@ class PerformanceMonitor {
    */
   getStats(): PerformanceStats {
     if (!this.statsDirty && this.cachedStatsCore) {
-      return {
+      return omitUndefined<PerformanceStats>({
         ...this.cachedStatsCore,
         memory: this.getMemorySnapshot(),
         dbQueries: getQueryStats() || undefined,
-      };
+      });
     }
 
     const durations = this.metrics.map((m) => m.duration).sort((a, b) => a - b);
@@ -354,11 +357,11 @@ class PerformanceMonitor {
     this.cachedStatsCore = coreStats;
     this.statsDirty = false;
 
-    return {
+    return omitUndefined<PerformanceStats>({
       ...coreStats,
       memory: this.getMemorySnapshot(),
       dbQueries: getQueryStats() || undefined,
-    };
+    });
   }
 
   /**

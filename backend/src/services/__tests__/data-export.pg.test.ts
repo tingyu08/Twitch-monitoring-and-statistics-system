@@ -27,6 +27,9 @@ jest.mock("../../db/prisma", () =>
   require("../../../test-helpers/pg-test-db").mockPrismaModule("export_job_pg")
 );
 
+import { z } from "zod";
+
+import { parseRawRows } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
 import { logger } from "../../utils/logger";
@@ -251,8 +254,10 @@ describePg("exportJob 狀態轉移（PostgreSQL）", () => {
       mark: () => Promise<void>;
     }): Promise<boolean> {
       const holderPid = (await pg.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`))[0]!.pid;
-      const prismaPid = (
-        await prisma.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+      const prismaPid = parseRawRows(
+        "export-job-backend-pid",
+        z.object({ pid: z.number() }),
+        await prisma.$queryRaw`SELECT pg_backend_pid() AS pid`
       )[0]!.pid;
       if (holderPid === prismaPid) {
         // PGlite 單一底層連線：鎖互斥驗不到（CI postgres:17 會跑完整斷言）

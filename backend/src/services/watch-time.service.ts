@@ -6,7 +6,10 @@
  */
 
 import { prisma } from "../db/prisma";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Viewer } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { isTransientDbError } from "../utils/db-errors";
@@ -136,11 +139,12 @@ function accumulateWatchTime(
   };
 }
 
-interface MessageSegment {
-  firstAt: Date;
-  lastAt: Date;
-  messageCount: number;
-}
+const messageSegmentSchema = z.object({
+  firstAt: z.date(),
+  lastAt: z.date(),
+  messageCount: z.number(),
+});
+type MessageSegment = z.infer<typeof messageSegmentSchema>;
 
 /**
  * 把 DB 端分好的段（相鄰間隔 >10 分鐘切段）餵進逐則累加器。
@@ -272,7 +276,10 @@ async function loadMessageSegments(params: {
   // COUNT(*) 必須 ::integer，否則 pg 回 BigInt、與 number 相加丟錯。
   const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
   const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
-  return tx.$queryRaw<MessageSegment[]>(Prisma.sql`
+  return parseRawRows(
+    "watch-time-message-segments",
+    messageSegmentSchema,
+    await tx.$queryRaw(Prisma.sql`
     WITH ordered AS (
       SELECT "timestamp" AS ts,
              LAG("timestamp") OVER (ORDER BY "timestamp") AS prev_ts
@@ -295,7 +302,8 @@ async function loadMessageSegments(params: {
     FROM grouped
     GROUP BY grp
     ORDER BY grp
-  `);
+  `)
+  );
 }
 
 async function upsertDailyAndSyncTotals(params: {
@@ -435,7 +443,7 @@ export async function updateViewerWatchTime(
     await prisma.$transaction(
       async (tx) => {
         await lockViewerWrites(tx, [viewerId]);
-        const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        const eligible = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
         SELECT id FROM viewers
         WHERE id = ${viewerId}::text
           AND "collectionPaused" = false

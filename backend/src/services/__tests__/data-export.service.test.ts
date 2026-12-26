@@ -1521,7 +1521,6 @@ describe("DataExportService", () => {
         Channel: "exported own channels: streamer.json (live cache fields excluded)",
         StreamSession: "exported: stream-sessions.json",
         StreamMetric: "excluded: minute-level channel aggregate, daily exported",
-        ChannelDailyStat: "exported: streamer.json channels.dailyStats",
         ViewerChannelDailyStat: "exported: watch-time-stats.json + csv",
         WatchTimeRecalcQueue: "excluded: transient job queue, content in daily stats",
         ViewerChannelMessage:

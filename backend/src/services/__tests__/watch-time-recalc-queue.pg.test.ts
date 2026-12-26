@@ -75,8 +75,8 @@ async function insertDaily(
 async function insertMessage(viewerId: string, id: string, daysAgo: number, hour: number) {
   await pg.exec(
     `INSERT INTO viewer_channel_messages
-       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-     VALUES ($1, $2, $3, $4, 'hi', 'CHAT', $5::timestamp)`,
+       (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+     VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
     [id, `dedup-${id}`, viewerId, CHANNEL_ID, at(daysAgo, hour)]
   );
 }

@@ -47,7 +47,10 @@
 import cron from "node-cron";
 import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Viewer } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { withQueryLabel } from "../db/query-label";
@@ -238,8 +241,10 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   // （原先每小時鎖兩天內所有 viewer，擋住 viewers 的 UPDATE）。回傳
   // 異常（非 false）一律走修正路徑，寧可多寫不可漏修。
   // 慢查詢歸因標籤（其餘 raw 靠 SQL 指紋分開）。
-  const diffRows = await withQueryLabel("aggregate-daily:diff", () =>
-    tx.$queryRaw<Array<{ mismatch: boolean }>>(buildDailyAggDiffSql(dayStart))
+  const diffRows = parseRawRows(
+    "aggregate-daily-diff",
+    z.object({ mismatch: z.boolean() }),
+    await withQueryLabel("aggregate-daily:diff", () => tx.$queryRaw(buildDailyAggDiffSql(dayStart)))
   );
   if (diffRows[0]?.mismatch === false) {
     return 0;
@@ -254,7 +259,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   // 鎖的範圍涵蓋當日有訊息與當日已有 agg 列的 viewer 聯集（含已
   // 匿名化者，刪帳 tx 同樣先鎖其 viewer 列），ORDER BY id 防多列
   // 鎖序不一致；eligible 只取未匿名化者。
-  const lockedRows = await tx.$queryRaw<Array<{ id: string; isAnonymized: boolean }>>(
+  const lockedRows = await tx.$queryRaw<Array<Pick<Viewer, "id" | "isAnonymized">>>(
     Prisma.sql`
     SELECT id, "isAnonymized" FROM viewers
     WHERE id IN (
@@ -383,8 +388,10 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
  */
 async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boolean> {
   const lockKey = ADVISORY_LOCK_KEY_BASE + Math.floor(dayStart.getTime() / DAY_MS);
-  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
-    Prisma.sql`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`
+  const rows = parseRawRows(
+    "aggregate-daily-lock",
+    z.object({ locked: z.boolean() }),
+    await tx.$queryRaw(Prisma.sql`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`)
   );
   return rows[0]?.locked === true;
 }

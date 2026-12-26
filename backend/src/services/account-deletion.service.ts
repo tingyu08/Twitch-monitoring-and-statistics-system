@@ -8,7 +8,7 @@
 import { prisma } from "../db/prisma";
 import { readEnv } from "../config/env-schema";
 import { Prisma } from "@prisma/client";
-import type { DeletionRequest } from "@prisma/client";
+import type { DeletionRequest, ExportJob, TwitchToken } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { hashLogId } from "../utils/log-hash";
 import { ANONYMIZED_USER_ID_PREFIX } from "../utils/viewer-eligibility";
@@ -573,12 +573,6 @@ export class AccountDeletionService {
           avatarUrl: null,
         },
       });
-      // phase 1：email 已 @ignore 且既有值已由舊 migration 清除；
-      // 刪帳仍以 raw SQL scrub，確保任何殘留值不因停讀寫而留存。
-      // phase 2 刪欄同批移除此句。
-      await tx.$executeRaw(Prisma.sql`
-        UPDATE streamers SET email = NULL WHERE id = ${ctx.streamerId}
-      `);
       streamerAnonymized = true;
 
       // 實況主側的個人資料（設定模板、訂閱快照）streamer 列只匿名化
@@ -607,8 +601,6 @@ export class AccountDeletionService {
       // source 必須一併改 external，否則 cleanup 只處理
       // external，刪帳後頻道仍被永久監控。isMonitored 不動：有追蹤者時
       // 比照一般外部頻道繼續監控，無追蹤者由 cleanup 停用並關 session。
-      // channel_daily_stats 的訂閱數是收益個資，
-      // 改 external 前清掉，否則重新登入會顯示刪帳前趨勢
       const streamerChannels = await tx.channel.findMany({
         where: { streamerId: ctx.streamerId },
         select: { id: true },
@@ -624,13 +616,6 @@ export class AccountDeletionService {
       WHERE vcs."channelId" = c.id
         AND vcs."channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
     `);
-        // phase 1：channel_daily_stats 已 @@ignore/停寫；刪帳仍須
-        // raw SQL 清 legacy 訂閱數，phase 2 刪表同批移除此句。
-        await tx.$executeRaw(Prisma.sql`
-          UPDATE channel_daily_stats
-          SET "subsTotal" = NULL, "subsDelta" = NULL
-          WHERE "channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
-        `);
       }
       await tx.channel.updateMany({
         where: { streamerId: ctx.streamerId },
@@ -656,12 +641,6 @@ export class AccountDeletionService {
     // 觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
     // bits 保留給實況主收益統計（daily agg 總額不變），身分清除；
     // isAnonymous=true 使 getTopSupporters 不再顯示此人
-    // phase 1：message 已 @ignore 且既有值已清除；刪帳仍 raw
-    // scrub 殘留留言，phase 2 刪欄同批移除此句。必須在 updateMany
-    // 把 twitchUserId 清成 null 之前，否則 WHERE 找不到原列。
-    await tx.$executeRaw(Prisma.sql`
-      UPDATE cheer_events SET message = NULL WHERE "twitchUserId" = ${twitchUserId}
-    `);
     const anonymizedCheers = (
       await tx.cheerEvent.updateMany({
         where: { twitchUserId: twitchUserId },
@@ -685,10 +664,10 @@ export class AccountDeletionService {
     //    刪一定會連 streamer 的 token 一併撤銷——這是必然發生且預期的
     //    （使用者已要求刪除帳號），不是邊緣情況。
     const deletedTokenRows = ctx.streamerId
-      ? await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+      ? await tx.$queryRaw<Array<Pick<TwitchToken, "accessToken" | "refreshToken">>>(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${ctx.viewerId} OR "streamerId" = ${ctx.streamerId} RETURNING "accessToken", "refreshToken"`
         )
-      : await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+      : await tx.$queryRaw<Array<Pick<TwitchToken, "accessToken" | "refreshToken">>>(
           Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${ctx.viewerId} RETURNING "accessToken", "refreshToken"`
         );
     const deletedAccessTokens = deletedTokenRows.flatMap((row) => [
@@ -758,9 +737,7 @@ export class AccountDeletionService {
     // 這條語句不是 tx 的第一條，不影響此 invariant（viewer UPDATE
     // 仍是第一條）。
     // 一併 RETURNING id，commit 後刪掉對應的匯出暫存目錄。
-    const deletedExportRows = await tx.$queryRaw<
-      Array<{ id: string; downloadPath: string | null }>
-    >(
+    const deletedExportRows = await tx.$queryRaw<Array<Pick<ExportJob, "id" | "downloadPath">>>(
       Prisma.sql`DELETE FROM "export_jobs" WHERE "viewerId" = ${ctx.viewerId} RETURNING "id", "downloadPath"`
     );
     const deletedExportJobIds = deletedExportRows

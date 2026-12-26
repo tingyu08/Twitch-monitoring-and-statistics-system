@@ -21,7 +21,8 @@ async function runCacheStampedePressure(): Promise<{
           return { value: "ok" };
         },
         120,
-        ["pressure-test"]
+        ["pressure-test"],
+        { localOnly: true }
       )
     )
   );

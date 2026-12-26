@@ -1071,7 +1071,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     );
     const emotes = service["events"].extractEmotes(
       fake({
-        get emoteOffsets() {
+        get emoteOffsets(): Map<string, string[]> {
           throw new Error("emotes error");
         },
       })
@@ -1941,7 +1941,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("cleanupStaleHeatData removes empty timestamp channels", async () => {
     const service = new TwurpleChatService();
 
-    service["heat"].messageTimestamps.set("empty", fake({ length: 0 }));
+    service["heat"].messageTimestamps.set("empty", []);
     service["heat"].lastHeatAlert.set("empty", Date.now());
 
     service["heat"].cleanupStaleHeatData();

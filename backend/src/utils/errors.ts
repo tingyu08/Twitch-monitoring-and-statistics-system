@@ -63,7 +63,7 @@ export class TwitchReauthRequiredError extends ForbiddenError {
   // 佇列以 retryable === false 判斷不可重試（見
   // non-retryable-error.ts）。原本以 NonRetryableError 丟出的路徑傳
   // false 維持不重試；原本一般 Error 的路徑不傳，行為不變。
-  public readonly retryable?: boolean;
+  public readonly retryable: boolean | undefined;
 
   constructor(
     message = "Twitch authorization expired. Please re-authenticate.",
@@ -176,8 +176,8 @@ export class ChannelStatsUnavailableError extends AppError {
  * 本站 DB/解密等內部錯誤不包此型別，維持 500。
  */
 export class TwitchUpstreamError extends AppError {
-  public readonly upstreamStatus?: number;
-  public readonly retryAfterMs?: number;
+  public readonly upstreamStatus: number | undefined;
+  public readonly retryAfterMs: number | undefined;
 
   constructor(
     message: string,

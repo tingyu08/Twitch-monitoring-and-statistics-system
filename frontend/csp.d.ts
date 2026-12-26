@@ -3,8 +3,8 @@
 // 與 jest require 不受影響。簽名與 csp.js 保持一致。
 export interface CspOptions {
   isDev?: boolean;
-  backendUrl?: string | null;
-  gaId?: string | null;
+  backendUrl?: string | null | undefined;
+  gaId?: string | null | undefined;
 }
 
 export declare function buildCsp(options?: CspOptions): string;

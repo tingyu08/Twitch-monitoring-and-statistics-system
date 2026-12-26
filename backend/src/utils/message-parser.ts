@@ -5,6 +5,7 @@
  * 使用 Twurple (@twurple/chat)
  */
 import { MessageType, type MessageTypeValue } from "../types/db-values";
+import { omitUndefined } from "./omit-undefined";
 
 // ========== 類型定義 ==========
 
@@ -41,7 +42,7 @@ export class MessageParser {
    * 將 RawChatMessage 轉換為 ParsedMessage
    */
   static fromRawMessage(raw: RawChatMessage): ParsedMessage {
-    return {
+    return omitUndefined<ParsedMessage>({
       twitchUserId: raw.viewerId,
       displayName: raw.displayName,
       messageText: raw.messageText,
@@ -51,7 +52,7 @@ export class MessageParser {
       emotes: raw.emotesUsed,
       bits: raw.bitsAmount || 0,
       twitchMessageId: raw.twitchMessageId,
-    };
+    });
   }
 
   /**

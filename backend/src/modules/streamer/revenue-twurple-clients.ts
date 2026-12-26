@@ -8,6 +8,8 @@ import { decryptToken } from "../../utils/crypto.utils";
 import { redactSecrets } from "../../utils/logger";
 import { TwitchPermissionDeniedError, TwitchReauthRequiredError } from "../../utils/errors";
 import { TimeoutError, TWURPLE_REQUEST_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
+import { omitUndefined } from "../../utils/omit-undefined";
+import type { TokenOwnerRef } from "../../services/twitch-token-revocation";
 import { readEnv } from "../../config/env-schema";
 import type { TwurpleClientEntry } from "./revenue.types";
 
@@ -106,7 +108,10 @@ export class RevenueTwurpleClients {
         clientId,
         clientSecret,
         tokenId: tokenData.id,
-        owner: { streamerId: tokenData.streamerId, viewerId: tokenData.viewerId },
+        owner: omitUndefined<TokenOwnerRef>({
+          streamerId: tokenData.streamerId,
+          viewerId: tokenData.viewerId,
+        }),
         logTag: "RevenueService",
         initialRefreshToken: refreshToken,
       });

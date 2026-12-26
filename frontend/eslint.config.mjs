@@ -210,15 +210,31 @@ const eslintConfig = [
     },
   },
   {
-    // 測試 mock 慣用 any，與後端一致豁免（flat config 後者覆蓋前者，須放最後）
+    // 測試檔比照 backend：no-explicit-any 一律 error，
+    // 既有違規檔在下方凍結清單（只減不增）。
     files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
     rules: {
-      "@typescript-eslint/no-explicit-any": "off",
       // 測試檔比照 backend 豁免複雜度/行數門檻
       complexity: "off",
       "max-lines-per-function": "off",
       // 測試檔豁免檔案行數門檻（多支 >1000 行）
       "max-lines": "off",
+    },
+  },
+  {
+    // 測試 any 凍結清單（只減不增）：修好一檔就移除，
+    // 新測試檔不得加入清單。
+    files: [
+      "src/app/\\[locale\\]/dashboard/streamer/__tests__/StreamerDashboardPage.test.tsx",
+      "src/app/\\[locale\\]/dashboard/viewer/\\[channelId\\]/__tests__/page.test.tsx",
+      "src/app/\\[locale\\]/dashboard/viewer/__tests__/ViewerDashboardPage.test.tsx",
+      "src/features/auth/__tests__/AuthContext.test.tsx",
+      "src/features/streamer-dashboard/__tests__/StreamSummaryCards.test.tsx",
+      "src/features/viewer-dashboard/components/__tests__/FootprintDashboard.test.tsx",
+      "src/lib/api/__tests__/performance.test.ts",
+    ],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
     },
   },
   {

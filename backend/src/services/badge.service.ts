@@ -1,4 +1,5 @@
 import type { ViewerChannelLifetimeStats } from "@prisma/client";
+import { omitUndefined } from "../utils/omit-undefined";
 
 export interface Badge {
   id: string;
@@ -158,13 +159,15 @@ export class BadgeService {
         progress = 100;
       }
 
-      badges.push({
-        id: def.id,
-        name: def.name,
-        category: def.category,
-        progress,
-        unlockedAt: unlocked ? stats.updatedAt : undefined,
-      });
+      badges.push(
+        omitUndefined<Badge>({
+          id: def.id,
+          name: def.name,
+          category: def.category,
+          progress,
+          unlockedAt: unlocked ? stats.updatedAt : undefined,
+        })
+      );
     }
 
     return badges;

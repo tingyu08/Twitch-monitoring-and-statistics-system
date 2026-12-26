@@ -5,8 +5,9 @@
  * 執行方式：npm run db:seed
  */
 
+import { omitUndefined } from "../src/utils/omit-undefined";
 import { toUtcDateKey } from "../src/utils/iso-date";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { assertSeedTargetAllowed } from "../src/utils/seed-guard";
 
@@ -179,11 +180,11 @@ async function main() {
 
   for (const streamerConfig of streamers) {
     const streamer = await prisma.streamer.create({
-      data: {
+      data: omitUndefined<Prisma.StreamerCreateInput>({
         twitchUserId: streamerConfig.twitchUserId,
         displayName: streamerConfig.displayName,
         avatarUrl: streamerConfig.avatarUrl,
-      },
+      }),
     });
     createdStreamers[streamerConfig.twitchUserId] = streamer.id;
     console.log(`  ✅ 實況主: ${streamer.displayName}`);
@@ -192,11 +193,11 @@ async function main() {
   // 建立 Mock Streamers
   for (const streamerConfig of mockStreamers) {
     const streamer = await prisma.streamer.create({
-      data: {
+      data: omitUndefined<Prisma.StreamerCreateInput>({
         twitchUserId: streamerConfig.twitchUserId,
         displayName: streamerConfig.displayName,
         avatarUrl: streamerConfig.avatarUrl,
-      },
+      }),
     });
     createdStreamers[streamerConfig.twitchUserId] = streamer.id;
     console.log(`  ✅ Mock 實況主: ${streamer.displayName}`);
@@ -208,12 +209,12 @@ async function main() {
   for (const channelConfig of channels) {
     const streamerId = createdStreamers[channelConfig.twitchChannelId];
     const channel = await prisma.channel.create({
-      data: {
+      data: omitUndefined<Prisma.ChannelUncheckedCreateInput>({
         streamerId,
         twitchChannelId: channelConfig.twitchChannelId,
         channelName: channelConfig.channelName,
         channelUrl: channelConfig.channelUrl,
-      },
+      }),
     });
     createdChannels[channelConfig.twitchChannelId] = channel.id;
     console.log(`  ✅ 頻道: ${channel.channelName}`);
@@ -223,13 +224,13 @@ async function main() {
   for (const mockChannel of mockChannels) {
     const streamerId = createdStreamers[`mock_streamer_${mockChannel.id}`];
     await prisma.channel.create({
-      data: {
+      data: omitUndefined<Prisma.ChannelUncheckedCreateInput>({
         id: mockChannel.id, // 使用固定 ID
         streamerId,
         twitchChannelId: mockChannel.twitchChannelId,
         channelName: mockChannel.channelName,
         channelUrl: mockChannel.channelUrl,
-      },
+      }),
     });
     createdChannels[mockChannel.id] = mockChannel.id;
     console.log(`  ✅ Mock 頻道: ${mockChannel.channelName} (${mockChannel.id})`);

@@ -1,5 +1,8 @@
 import { toUtcDateKey } from "../utils/iso-date";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows, rawBigIntToNumber } from "../db/raw-rows";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
 import { lockViewerEligible } from "../utils/viewer-eligibility";
@@ -32,23 +35,25 @@ interface LifetimeStatsResult {
   mostActiveMonthCount: number;
 }
 
-// 依 PG 聚合語意標型別——MIN(date) 回 Date（無列 null）、
-// COUNT/SUM(integer) 回 bigint、COALESCE(...,0) 非 null。
-interface ActivitySummaryRow {
-  channelId: string;
-  trackingStartedAt: Date | null;
-  trackingDays: bigint;
-  activeDaysLast30: bigint;
-  activeDaysLast90: bigint;
-  mostActiveMonth: string | null;
-  mostActiveMonthCount: bigint;
-}
+// 依 PG 聚合語意驗證——MIN(date) 回 Date（無列 null）、
+// COUNT/SUM(integer) 回 bigint（邊界轉 number）、COALESCE(...,0) 非 null。
+const activitySummaryRowSchema = z.object({
+  channelId: z.string(),
+  trackingStartedAt: z.date().nullable(),
+  trackingDays: rawBigIntToNumber,
+  activeDaysLast30: rawBigIntToNumber,
+  activeDaysLast90: rawBigIntToNumber,
+  mostActiveMonth: z.string().nullable(),
+  mostActiveMonthCount: rawBigIntToNumber,
+});
+type ActivitySummaryRow = z.infer<typeof activitySummaryRowSchema>;
 
-interface StreakSummaryRow {
-  channelId: string;
-  longestStreakDays: bigint;
-  currentStreakDays: bigint;
-}
+const streakSummaryRowSchema = z.object({
+  channelId: z.string(),
+  longestStreakDays: rawBigIntToNumber,
+  currentStreakDays: rawBigIntToNumber,
+});
+type StreakSummaryRow = z.infer<typeof streakSummaryRowSchema>;
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -639,7 +644,7 @@ export class LifetimeStatsAggregatorService {
           totalBits: true,
         },
       }),
-      client.$queryRaw<ActivitySummaryRow[]>(Prisma.sql`
+      client.$queryRaw(Prisma.sql`
       WITH input AS (${inputChannels}),
       active_dates AS (
         SELECT "channelId", date AS d
@@ -673,7 +678,7 @@ export class LifetimeStatsAggregatorService {
       LEFT JOIN best_month bm ON bm."channelId" = input."channelId"
       GROUP BY input."channelId", bm.month, bm.cnt
     `),
-      client.$queryRaw<StreakSummaryRow[]>(Prisma.sql`
+      client.$queryRaw(Prisma.sql`
       WITH input AS (${inputChannels}),
       active_dates AS (
         SELECT "channelId", date AS d
@@ -779,8 +784,16 @@ export class LifetimeStatsAggregatorService {
 
     const dailyByChannel = new Map(dailyStatsAggs.map((row) => [row.channelId, row]));
     const messageByChannel = new Map(messageAggsAggs.map((row) => [row.channelId, row]));
-    const activityByChannel = new Map(activitySummaryRows.map((row) => [row.channelId, row]));
-    const streakByChannel = new Map(streakSummaryRows.map((row) => [row.channelId, row]));
+    const activityByChannel = new Map(
+      parseRawRows("lifetime-activity-summary", activitySummaryRowSchema, activitySummaryRows).map(
+        (row) => [row.channelId, row]
+      )
+    );
+    const streakByChannel = new Map(
+      parseRawRows("lifetime-streak-summary", streakSummaryRowSchema, streakSummaryRows).map(
+        (row) => [row.channelId, row]
+      )
+    );
 
     const emptyDaily: DailyStatsAggregate = {
       _sum: { watchSeconds: null },

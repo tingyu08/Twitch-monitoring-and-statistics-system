@@ -154,7 +154,7 @@ export function isTopSupporterArray(data: unknown): data is TopSupporter[] {
 
 export function getRevenueOverview(signal?: AbortSignal): Promise<RevenueOverviewData> {
   return httpClient<RevenueOverviewData>(getApiUrl("/api/streamer/revenue/overview"), {
-    signal,
+    ...(signal ? { signal } : {}),
     timeout: REVENUE_QUERY_TIMEOUT_MS,
     validate: isRevenueOverview,
   });
@@ -166,7 +166,11 @@ export function getRevenueSubscriptions(
 ): Promise<SubscriptionRevenueDataPoint[]> {
   return httpClient<SubscriptionRevenueDataPoint[]>(
     getApiUrl(`/api/streamer/revenue/subscriptions?days=${days}`),
-    { signal, timeout: REVENUE_QUERY_TIMEOUT_MS, validate: isSubscriptionRevenueArray }
+    {
+      ...(signal ? { signal } : {}),
+      timeout: REVENUE_QUERY_TIMEOUT_MS,
+      validate: isSubscriptionRevenueArray,
+    }
   );
 }
 
@@ -175,7 +179,7 @@ export function getRevenueBits(
   signal?: AbortSignal
 ): Promise<BitsRevenueDataPoint[]> {
   return httpClient<BitsRevenueDataPoint[]>(getApiUrl(`/api/streamer/revenue/bits?days=${days}`), {
-    signal,
+    ...(signal ? { signal } : {}),
     timeout: REVENUE_QUERY_TIMEOUT_MS,
     validate: isBitsRevenueArray,
   });
@@ -185,7 +189,7 @@ export function getTopSupporters(limit = 5, signal?: AbortSignal): Promise<TopSu
   return httpClient<TopSupporter[]>(
     getApiUrl(`/api/streamer/revenue/top-supporters?limit=${limit}`),
     {
-      signal,
+      ...(signal ? { signal } : {}),
       timeout: REVENUE_QUERY_TIMEOUT_MS,
       validate: isTopSupporterArray,
     }

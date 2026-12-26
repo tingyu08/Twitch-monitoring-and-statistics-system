@@ -6,6 +6,7 @@ import { isInfrastructureError } from "../utils/db-errors";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { BASE_API_BATCH_SIZE, CHANNEL_QUERY_BATCH_SIZE } from "./update-live-status-config";
@@ -93,14 +94,17 @@ export function mergeChannelUpdates(
     const existing = mergedUpdatesByTwitchId.get(update.twitchId);
 
     if (!existing) {
-      mergedUpdatesByTwitchId.set(update.twitchId, {
-        twitchId: update.twitchId,
-        isLive: nextIsLive,
-        viewerCount: update.viewerCount,
-        title: update.title,
-        gameName: update.gameName,
-        startedAt: update.startedAt,
-      });
+      mergedUpdatesByTwitchId.set(
+        update.twitchId,
+        omitUndefined<MergedChannelUpdate>({
+          twitchId: update.twitchId,
+          isLive: nextIsLive,
+          viewerCount: update.viewerCount,
+          title: update.title,
+          gameName: update.gameName,
+          startedAt: update.startedAt,
+        })
+      );
       continue;
     }
 

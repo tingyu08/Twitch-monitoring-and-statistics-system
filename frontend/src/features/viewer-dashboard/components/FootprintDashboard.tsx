@@ -1,5 +1,6 @@
 "use client";
 
+import { omitUndefined } from "@/lib/omit-undefined";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
@@ -91,7 +92,7 @@ export function toMobileLayout(layout: DashboardGridItem[]): DashboardGridItem[]
   return [...layout]
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((item) => {
-      const mobileItem: DashboardGridItem = {
+      const mobileItem: DashboardGridItem = omitUndefined<DashboardGridItem>({
         i: item.i,
         x: 0,
         y: nextY,
@@ -99,7 +100,7 @@ export function toMobileLayout(layout: DashboardGridItem[]): DashboardGridItem[]
         h: item.h,
         minH: item.minH,
         maxH: item.maxH,
-      };
+      });
       nextY += item.h;
       return mobileItem;
     });
@@ -124,17 +125,19 @@ function normalizeLayoutItems(items: unknown[]): DashboardGridItem[] {
       continue;
     }
 
-    normalized.push({
-      i: candidate.i,
-      x: candidate.x,
-      y: candidate.y,
-      w: candidate.w,
-      h: candidate.h,
-      minW: candidate.minW,
-      maxW: candidate.maxW,
-      minH: candidate.minH,
-      maxH: candidate.maxH,
-    });
+    normalized.push(
+      omitUndefined<DashboardGridItem>({
+        i: candidate.i,
+        x: candidate.x,
+        y: candidate.y,
+        w: candidate.w,
+        h: candidate.h,
+        minW: candidate.minW,
+        maxW: candidate.maxW,
+        minH: candidate.minH,
+        maxH: candidate.maxH,
+      })
+    );
   }
 
   return normalized;

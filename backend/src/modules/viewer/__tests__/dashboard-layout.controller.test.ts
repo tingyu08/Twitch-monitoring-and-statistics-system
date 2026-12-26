@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Response } from "express";
 import { DashboardLayoutController } from "../dashboard-layout.controller";
 import type { AuthRequest } from "../../auth/auth.middleware";
@@ -20,7 +21,7 @@ function makeRes(): jest.Mocked<Partial<Response>> {
   return { status, json } as any;
 }
 
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     params: {},
     body: {},

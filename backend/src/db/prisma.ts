@@ -1,4 +1,7 @@
 import { PrismaClient } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "./raw-rows";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { setupSlowQueryLogger } from "./slow-query-logger";
@@ -98,9 +101,13 @@ let warmupPromise: Promise<boolean> | null = null;
  */
 async function checkSessionTimeZone(): Promise<void> {
   try {
-    const rows = await prisma.$queryRaw<Array<{ timezone?: unknown }>>`
-      SELECT current_setting('TimeZone') AS timezone
-    `;
+    const rows = parseRawRows(
+      "session-timezone",
+      z.object({ timezone: z.string().exactOptional() }),
+      await prisma.$queryRaw`
+        SELECT current_setting('TimeZone') AS timezone
+      `
+    );
     const timezone = Array.isArray(rows) ? rows[0]?.timezone : undefined;
     if (typeof timezone !== "string") {
       logger.debug("Prisma", "無法讀取 session TimeZone，跳過檢查");

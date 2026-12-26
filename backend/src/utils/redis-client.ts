@@ -22,6 +22,7 @@ export {
 export const initRedis = coreInitRedis;
 export const getRedisClient = coreGetRedisClient;
 export {
+  getRedisCacheParseFailureCount,
   redisGetJsonRaw,
   redisGetJsonWithTtl,
   redisMergeFollowSyncState,

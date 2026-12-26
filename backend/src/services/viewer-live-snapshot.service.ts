@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { CacheTags } from "../constants";
 import { prisma } from "../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../utils/cache-manager";
@@ -20,12 +22,13 @@ import { logger } from "../utils/logger";
  * 表維護）；快照查詢失敗時沿用清單快取的直播欄位，不讓清單請求
  * 跟著失敗。
  */
-export interface LiveChannelSnapshotEntry {
-  channelId: string;
-  viewerCount: number | null;
-  streamStartedAt: string | null;
-  category: string | null;
-}
+export const liveChannelSnapshotEntrySchema = z.object({
+  channelId: z.string(),
+  viewerCount: z.number().nullable(),
+  streamStartedAt: z.string().nullable(),
+  category: z.string().nullable(),
+});
+export type LiveChannelSnapshotEntry = z.infer<typeof liveChannelSnapshotEntrySchema>;
 
 const LIVE_SNAPSHOT_CACHE_KEY = "channels:live_snapshot";
 
@@ -53,7 +56,8 @@ export async function getLiveChannelsSnapshot(): Promise<LiveChannelSnapshotEntr
       }));
     },
     ttl,
-    [CacheTags.LIVE_CHANNELS_SNAPSHOT]
+    [CacheTags.LIVE_CHANNELS_SNAPSHOT],
+    { schema: z.array(liveChannelSnapshotEntrySchema) }
   );
 }
 

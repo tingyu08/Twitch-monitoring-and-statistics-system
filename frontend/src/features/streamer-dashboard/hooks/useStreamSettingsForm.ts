@@ -1,11 +1,16 @@
 "use client";
 
+import { omitUndefined } from "@/lib/omit-undefined";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getStreamSettings, saveStreamSettings } from "@/lib/api/streamer";
-import type { GameSearchResult, StreamTemplate } from "@/lib/api/streamer";
+import type {
+  GameSearchResult,
+  SaveStreamSettingsPayload,
+  StreamTemplate,
+} from "@/lib/api/streamer";
 import type { HttpClientError } from "@/lib/api/httpClient";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
@@ -191,14 +196,16 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
 
   const handleSave = () => {
     if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
-    saveMutation.mutate({
-      // 未變更或空白時不送（undefined 會被 JSON 省略）。
-      title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
-      // 原本有分類、現在清空時送 ""，後端轉給 Twitch
-      // 移除分類；原本就沒分類則不送（undefined 會被 JSON 省略）。
-      gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
-      tags,
-    });
+    saveMutation.mutate(
+      omitUndefined<SaveStreamSettingsPayload>({
+        // 未變更或空白時不送。
+        title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
+        // 原本有分類、現在清空時送 ""，後端轉給 Twitch
+        // 移除分類；原本就沒分類則不送。
+        gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
+        tags,
+      })
+    );
   };
 
   return {

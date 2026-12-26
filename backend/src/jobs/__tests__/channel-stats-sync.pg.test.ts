@@ -1,7 +1,6 @@
 /**
- * channel_daily_stats 為只寫不讀彙總，已停寫。
- * 本 pg 測試驗 execute() 不再建/更新該表（既有列原封不動，含訂閱欄位；
- * 刪表待下一批部署，見 prisma/migrations/README.md）。
+ * channel-stats-sync 真 PostgreSQL 整合測試：execute() 同步頻道
+ * 狀態（每日頻道聚合表已移除，不再有該表寫入）。
  * TEST_POSTGRES_URL 未設時整檔 skip（CI 已設）。
  */
 
@@ -27,19 +26,12 @@ const pg = createPgTestDb("chan_stats_pg");
 const getChannelInfoByIds = unifiedTwitchService.getChannelInfoByIds as jest.Mock;
 const MAIN = "channel-cs-main";
 
-describePg("channel-stats-sync 停寫 channel_daily_stats（PostgreSQL）", () => {
+describePg("channel-stats-sync（PostgreSQL）", () => {
   beforeAll(async () => {
     await pg.init();
     await pg.exec(
       `INSERT INTO channels (id, "twitchChannelId", "channelName", "isMonitored", "updatedAt")
        VALUES ($1, 'twitch-cs-main', 'login-cs-main', true, CURRENT_TIMESTAMP)`,
-      [MAIN]
-    );
-    await pg.exec(
-      `INSERT INTO channel_daily_stats
-         (id, "channelId", date, "streamSeconds", "streamCount", "subsTotal", "subsDelta",
-          "updatedAt")
-       VALUES ('cds-cs-existing', $1, CURRENT_TIMESTAMP, 1, 1, 777, 7, CURRENT_TIMESTAMP)`,
       [MAIN]
     );
     getChannelInfoByIds.mockResolvedValue(
@@ -51,13 +43,14 @@ describePg("channel-stats-sync 停寫 channel_daily_stats（PostgreSQL）", () =
     await pg.teardown(prisma);
   });
 
-  it("execute 不建新列、不更新既有列", async () => {
+  it("execute 同步頻道狀態", async () => {
     const result = await new ChannelStatsSyncJob().execute();
     expect(result.synced).toBe(1);
     expect(result.failed).toBe(0);
-    const rows = await pg.query<{ id: string; streamSeconds: number; subsTotal: number }>(
-      `SELECT id, "streamSeconds", "subsTotal" FROM channel_daily_stats`
+    const rows = await pg.query<{ id: string; isLive: boolean }>(
+      `SELECT id, "isLive" FROM channels WHERE id = $1`,
+      [MAIN]
     );
-    expect(rows).toEqual([{ id: "cds-cs-existing", streamSeconds: 1, subsTotal: 777 }]);
+    expect(rows).toEqual([{ id: MAIN, isLive: false }]);
   });
 });

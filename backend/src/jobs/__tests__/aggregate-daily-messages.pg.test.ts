@@ -20,7 +20,12 @@ jest.mock("../../db/prisma", () =>
 
 import { prisma } from "../../db/prisma";
 import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
+import { z } from "zod";
+
+import { parseRawRows } from "../../db/raw-rows";
 import { buildDailyAggDiffSql, rebuildDailyMessageAggs } from "../aggregate-daily-messages.job";
+
+const mismatchRowSchema = z.object({ mismatch: z.boolean() });
 
 const pg = createPgTestDb("agg_daily_pg");
 
@@ -54,9 +59,9 @@ async function insertMessage(
   msgSeq += 1;
   await pg.exec(
     `INSERT INTO viewer_channel_messages
-       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType",
+       (id, "messageDedupKey", "viewerId", "channelId", "messageType",
         "timestamp", "bitsAmount")
-     VALUES ($1, $2, $3, $4, 'hi', $5, $6::timestamp, $7)`,
+     VALUES ($1, $2, $3, $4, $5, $6::timestamp, $7)`,
     [
       `msg-agg-${msgSeq}`,
       `dedup-agg-${msgSeq}`,
@@ -192,8 +197,10 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     expect(first.processedDays).toBe(1);
     // 刪 3（匿名殘列、VIEWER_A 孤兒、VIEWER_D 孤兒）+ 寫 2（VIEWER_A、VIEWER_E1）；VIEWER_B/VIEWER_E2 一致不寫
     expect(first.insertedRows).toBe(5);
-    const diffAfterFirst = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
-      buildDailyAggDiffSql(DAY)
+    const diffAfterFirst = parseRawRows(
+      "daily-agg-diff",
+      mismatchRowSchema,
+      await prisma.$queryRaw(buildDailyAggDiffSql(DAY))
     );
     expect(diffAfterFirst[0]!.mismatch).toBe(false);
 
@@ -278,8 +285,10 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
       chatMessages: 1,
     });
 
-    const diffBefore = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
-      buildDailyAggDiffSql(DAY)
+    const diffBefore = parseRawRows(
+      "daily-agg-diff",
+      mismatchRowSchema,
+      await prisma.$queryRaw(buildDailyAggDiffSql(DAY))
     );
     expect(diffBefore[0]!.mismatch).toBe(true);
 
@@ -290,8 +299,10 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "agg-a-boundary", updatedDay: "2026-01-01" });
 
-    const diffAfter = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
-      buildDailyAggDiffSql(DAY)
+    const diffAfter = parseRawRows(
+      "daily-agg-diff",
+      mismatchRowSchema,
+      await prisma.$queryRaw(buildDailyAggDiffSql(DAY))
     );
     expect(diffAfter[0]!.mismatch).toBe(false);
   });

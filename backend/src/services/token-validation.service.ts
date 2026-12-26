@@ -11,6 +11,8 @@ import { prisma } from "../db/prisma";
 import { readEnv } from "../config/env-schema";
 import axios from "axios";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
+import type { Prisma } from "@prisma/client";
 import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { markTokenInvalidIfCurrent } from "./token-persistence";
@@ -645,10 +647,10 @@ class TokenValidationService {
     // 包 LONG 且失敗在旋轉前拋出）。
     await prisma.twitchToken.update({
       where: { id: tokenId },
-      data: {
+      data: omitUndefined<Prisma.TwitchTokenUpdateInput>({
         status,
         failureCount: status === TokenStatus.ACTIVE ? 0 : undefined,
-      },
+      }),
     });
 
     logger.info("Token Validation", `Token ${tokenId} marked as ${status}`, {

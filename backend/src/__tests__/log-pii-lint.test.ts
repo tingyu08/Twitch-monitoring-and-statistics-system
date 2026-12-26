@@ -25,7 +25,7 @@ describe("log PII lint rule", () => {
     ["userDisplayName shorthand", 'logger.warn("A", "x", { userDisplayName });'],
     ["string-indexed DisplayName", 'logger.info("A", `x ${row["broadcasterDisplayName"]}`);'],
   ])("flags %s", (_name, call) => {
-    const source = `declare const logger: any, authLogger: any, viewerId: string, userId: string,
+    const source = `declare const logger: never, authLogger: never, viewerId: string, userId: string,
       user: { twitchUserId: string }, err: unknown, streamer: { displayName: string },
       userName: string, username: string, viewerIds: string[], i: number,
       row: Record<string, string>, event: { broadcasterDisplayName: string },
@@ -46,7 +46,7 @@ describe("log PII lint rule", () => {
     ["hashed broadcasterId", 'logger.info("A", `x ${hashLogId(event.broadcasterId)}`);'],
     ["debug broadcasterDisplayName", 'logger.debug("A", `x ${event.broadcasterDisplayName}`);'],
   ])("allows %s", (_name, call) => {
-    const source = `declare const logger: any, viewerId: string, streamer: { displayName: string },
+    const source = `declare const logger: never, viewerId: string, streamer: { displayName: string },
       batch: string[], index: number, row: Record<string, string>,
       event: { broadcasterId: string; broadcasterDisplayName: string };
       declare function hashLogId(id: string): string;\n${call}\n`;

@@ -358,8 +358,8 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       for (const [id, channelId, daysAgo] of messages) {
         await pg.exec(
           `INSERT INTO viewer_channel_messages
-             (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-           VALUES ($1, $2, $3, $4, 'secret', 'CHAT', $5::timestamp)`,
+             (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+           VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
           [id, `dedup-${id}`, VIEWER, channelId, `${dayKey(daysAgo)} 10:00:00`]
         );
       }
@@ -512,9 +512,9 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       await insertViewer(VIEWER);
       await insertViewer("viewer-delete-bystander");
       await pg.exec(
-        `INSERT INTO streamers (id, "twitchUserId", "displayName", "avatarUrl", email, "updatedAt")
-         VALUES ($1, $2, 'DelStreamer', 'https://example.com/del.png', 'del@example.com', CURRENT_TIMESTAMP),
-                ($3, 'twitch-streamer-delete-other', 'OtherStreamer', NULL, NULL, CURRENT_TIMESTAMP)`,
+        `INSERT INTO streamers (id, "twitchUserId", "displayName", "avatarUrl", "updatedAt")
+         VALUES ($1, $2, 'DelStreamer', 'https://example.com/del.png', CURRENT_TIMESTAMP),
+                ($3, 'twitch-streamer-delete-other', 'OtherStreamer', NULL, CURRENT_TIMESTAMP)`,
         [STREAMER, `twitch-${VIEWER}`, OTHER_STREAMER]
       );
       await pg.exec(
@@ -530,18 +530,12 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
                  'https://example.com/del.png', false, CURRENT_TIMESTAMP)`,
         [OWN_CHANNEL]
       );
-      await pg.exec(
-        `INSERT INTO channel_daily_stats
-           (id, "channelId", date, "subsTotal", "subsDelta", "updatedAt")
-         VALUES ('cds-delete', $1, $2::timestamp, 100, 5, CURRENT_TIMESTAMP)`,
-        [OWN_CHANNEL, `${dayKey(1)} 00:00:00`]
-      );
       // viewer 側資料
       await pg.exec(
         `INSERT INTO viewer_channel_messages
-           (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-         VALUES ('delete-msg-1', 'dedup-delete-msg-1', $1, $2, 'secret', 'CHAT', CURRENT_TIMESTAMP),
-                ('delete-msg-2', 'dedup-delete-msg-2', $1, $2, 'secret2', 'CHAT', CURRENT_TIMESTAMP)`,
+           (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+         VALUES ('delete-msg-1', 'dedup-delete-msg-1', $1, $2, 'CHAT', CURRENT_TIMESTAMP),
+                ('delete-msg-2', 'dedup-delete-msg-2', $1, $2, 'CHAT', CURRENT_TIMESTAMP)`,
         [VIEWER, OWN_CHANNEL]
       );
       await pg.exec(
@@ -632,9 +626,9 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       );
       await pg.exec(
         `INSERT INTO cheer_events
-           (id, "streamerId", "twitchUserId", "userName", bits, message, "cheeredAt")
-         VALUES ('cheer-delete-own', $1, 'someone', 'Someone', 100, 'hi', CURRENT_TIMESTAMP),
-                ('cheer-delete-viewer', $2, $3, 'DelViewer', 500, 'secret', CURRENT_TIMESTAMP)`,
+           (id, "streamerId", "twitchUserId", "userName", bits, "cheeredAt")
+         VALUES ('cheer-delete-own', $1, 'someone', 'Someone', 100, CURRENT_TIMESTAMP),
+                ('cheer-delete-viewer', $2, $3, 'DelViewer', 500, CURRENT_TIMESTAMP)`,
         [STREAMER, OTHER_STREAMER, `twitch-${VIEWER}`]
       );
       await pg.exec(
@@ -684,22 +678,17 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       });
 
       const streamer = await pg.query<Record<string, unknown>>(
-        `SELECT "twitchUserId", "displayName", email FROM streamers WHERE id = $1`,
+        `SELECT "twitchUserId", "displayName" FROM streamers WHERE id = $1`,
         [STREAMER]
       );
       expect(String(streamer[0]!.twitchUserId)).toMatch(/^DELETED_USER_/);
-      expect(streamer[0]).toMatchObject({ displayName: "已刪除用戶", email: null });
+      expect(streamer[0]).toMatchObject({ displayName: "已刪除用戶" });
 
       const channel = await pg.query<Record<string, unknown>>(
         `SELECT "streamerId", source FROM channels WHERE id = $1`,
         [OWN_CHANNEL]
       );
       expect(channel[0]).toEqual({ streamerId: null, source: "external" });
-      const subs = await pg.query<{ subsTotal: number | null }>(
-        `SELECT "subsTotal" FROM channel_daily_stats WHERE "channelId" = $1`,
-        [OWN_CHANNEL]
-      );
-      expect(subs[0]!.subsTotal).toBeNull();
       const bystander = await summaryRows("viewer-delete-bystander");
       expect(bystander[0]).toMatchObject({ displayName: "ownchannel" });
       const bystanderAvatar = await pg.query<{ avatarUrl: string }>(

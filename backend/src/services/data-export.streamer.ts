@@ -4,9 +4,7 @@
  * 排除（README 明記）：收到的 Cheer 明細（第三方 userName/message）、
  * 自己頻道 clip 的 creatorId/creatorName（第三方）、StreamMetric 與
  * ChannelHourlyStat（分鐘/小時級頻道聚合，每日聚合已匯出）。
- * phase 1：channel_daily_stats 已停寫並在 schema 標 @@ignore，
- * 但刪表（phase 2）前歷史列仍是本人資料，匯出暫以 raw SQL 保留；
- * phase 2 刪表同批須移除此 raw 查詢並改輸出空陣列。
+ * 每日頻道聚合表已移除，匯出保留 dailyStats 空陣列維持形狀相容。
  */
 import { prisma } from "../db/prisma";
 import * as fs from "fs";
@@ -22,17 +20,6 @@ async function findStreamerId(twitchUserId: string | null): Promise<string | nul
   return streamer?.id ?? null;
 }
 
-interface ChannelDailyStatExportRow {
-  channelId: string;
-  date: Date;
-  streamSeconds: number;
-  streamCount: number;
-  avgViewers: number | null;
-  peakViewers: number | null;
-  subsTotal: number | null;
-  subsDelta: number | null;
-}
-
 function exportDateKey(value: unknown): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 }
@@ -41,7 +28,6 @@ async function fetchStreamerExportData(streamerId: string, twitchUserId: string 
   const [
     profile,
     channels,
-    channelDailyStats,
     settingTemplates,
     subscriptionSnapshots,
     videos,
@@ -74,17 +60,6 @@ async function fetchStreamerExportData(streamerId: string, twitchUserId: string 
         updatedAt: true,
       },
     }),
-    // phase 1：見檔頭。date::timestamp 讓現行 timestamp 與
-    // phase 2 的 date 型別都回傳同一種 Date，JSON 形狀不變。
-    prisma.$queryRaw<ChannelDailyStatExportRow[]>`
-      SELECT d."channelId", d.date::timestamp AS date, d."streamSeconds",
-             d."streamCount", d."avgViewers", d."peakViewers",
-             d."subsTotal", d."subsDelta"
-      FROM channel_daily_stats d
-      JOIN channels c ON c.id = d."channelId"
-      WHERE c."streamerId" = ${streamerId}
-      ORDER BY d.date ASC
-    `,
     prisma.streamerSettingTemplate.findMany({
       where: { streamerId },
       orderBy: { createdAt: "asc" },
@@ -174,7 +149,6 @@ async function fetchStreamerExportData(streamerId: string, twitchUserId: string 
   return {
     profile,
     channels,
-    channelDailyStats,
     settingTemplates,
     subscriptionSnapshots,
     videos,
@@ -190,7 +164,6 @@ function buildStreamerExport(data: StreamerExportData) {
   const {
     profile,
     channels,
-    channelDailyStats,
     settingTemplates,
     subscriptionSnapshots,
     videos,
@@ -198,12 +171,6 @@ function buildStreamerExport(data: StreamerExportData) {
     clipsCreated,
     cheerDailyAggs,
   } = data;
-  const dailyStatsByChannel = new Map<string, ChannelDailyStatExportRow[]>();
-  for (const row of channelDailyStats) {
-    const rows = dailyStatsByChannel.get(row.channelId) ?? [];
-    rows.push(row);
-    dailyStatsByChannel.set(row.channelId, rows);
-  }
   // 顯式映射欄位（不 passthrough select 結果），理由同 account-records。
   const clipRow = (c: (typeof clips)[number]) => ({
     twitchClipId: c.twitchClipId,
@@ -238,15 +205,16 @@ function buildStreamerExport(data: StreamerExportData) {
       source: c.source,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
-      dailyStats: (dailyStatsByChannel.get(c.id) ?? []).map((d) => ({
-        date: d.date,
-        streamSeconds: d.streamSeconds,
-        streamCount: d.streamCount,
-        avgViewers: d.avgViewers,
-        peakViewers: d.peakViewers,
-        subsTotal: d.subsTotal,
-        subsDelta: d.subsDelta,
-      })),
+      // 每日頻道聚合表已移除；保留空陣列維持匯出形狀相容。
+      dailyStats: [] as Array<{
+        date: Date;
+        streamSeconds: number;
+        streamCount: number;
+        avgViewers: number | null;
+        peakViewers: number | null;
+        subsTotal: number | null;
+        subsDelta: number | null;
+      }>,
     })),
     settingTemplates: settingTemplates.map((t) => ({
       templateName: t.templateName,
@@ -283,8 +251,7 @@ function buildStreamerExport(data: StreamerExportData) {
     clips: clips.map(clipRow),
     clipsCreatedByMe: clipsCreated.map(clipRow),
     cheerDailyAggs: cheerDailyAggs.map((row) => ({
-      // cheer_daily_agg.date phase 2 由 String 轉 date；
-      // 匯出固定 YYYY-MM-DD，兩種型別輸出一致。
+      // 匯出固定 YYYY-MM-DD。
       date: exportDateKey(row.date),
       totalBits: row.totalBits,
       eventCount: row.eventCount,

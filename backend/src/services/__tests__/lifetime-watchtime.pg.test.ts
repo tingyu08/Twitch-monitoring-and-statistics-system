@@ -459,8 +459,8 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
     async function insertMessage(id: string, hour: number, minute: number): Promise<void> {
       await pg.exec(
         `INSERT INTO viewer_channel_messages
-         (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-       VALUES ($1, $2, $3, $4, 'hi', 'CHAT', $5::timestamp)`,
+         (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+       VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
         [id, `dedup-${id}`, WATCH_VIEWER, WATCH_CHANNEL, at(1, hour, minute)]
       );
     }
@@ -603,8 +603,8 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       for (const [i, time] of times.entries()) {
         await pg.exec(
           `INSERT INTO viewer_channel_messages
-           (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-           VALUES ($1, $2, $3, $4, 'hi', 'CHAT', $5::timestamp)`,
+           (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+           VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
           [`seg-msg-${i}`, `dedup-seg-${i}`, viewer, channel, `${dayKey(1)} ${time}`]
         );
       }

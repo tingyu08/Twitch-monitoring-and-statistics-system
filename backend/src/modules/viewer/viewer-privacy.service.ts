@@ -13,6 +13,7 @@ import {
   type PrivacySettingsUpdate,
 } from "../../services/privacy-consent.service";
 import { PrivacyAuditAction } from "../../types/db-values";
+import { omitUndefined } from "../../utils/omit-undefined";
 
 // tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
 async function runConsentTx<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -38,13 +39,13 @@ export async function updateConsentWithAudit(
   return runConsentTx(async (tx) => {
     const consent = await privacyConsentService.updateConsent(viewerId, settings, tx);
     await tx.privacyAuditLog.create({
-      data: {
+      data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({
         viewerId,
         action: PrivacyAuditAction.CONSENT_UPDATED,
         details: JSON.stringify({ updatedFields: Object.keys(settings), newValues: settings }),
         ipAddress: audit.ipAddress,
         userAgent: audit.userAgent,
-      },
+      }),
     });
     return consent;
   });
@@ -59,13 +60,13 @@ export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditCo
       data: { consentedAt: new Date(), consentVersion: 1 },
     });
     await tx.privacyAuditLog.create({
-      data: {
+      data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({
         viewerId,
         action: PrivacyAuditAction.CONSENT_ACCEPTED,
         details: JSON.stringify({ consentVersion: created.consentVersion, acceptedAll: true }),
         ipAddress: audit.ipAddress,
         userAgent: audit.userAgent,
-      },
+      }),
     });
     return created;
   });
@@ -83,7 +84,7 @@ export async function updateCollectionPausedWithAudit(
       data: { collectionPaused: pauseCollection },
     });
     await tx.privacyAuditLog.create({
-      data: {
+      data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({
         viewerId,
         action: pauseCollection
           ? PrivacyAuditAction.COLLECTION_PAUSED
@@ -91,7 +92,7 @@ export async function updateCollectionPausedWithAudit(
         details: JSON.stringify({ pauseCollection }),
         ipAddress: audit.ipAddress,
         userAgent: audit.userAgent,
-      },
+      }),
     });
   });
 }

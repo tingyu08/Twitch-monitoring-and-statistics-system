@@ -22,12 +22,12 @@ const queryRaw = prisma.$queryRaw as jest.Mock;
 
 function tableRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    totalPairs: BigInt(10),
-    higherPairs: BigInt(0),
-    lowerPairs: BigInt(0),
+    totalPairs: 10,
+    higherPairs: 0,
+    lowerPairs: 0,
     maxHigherDiffMinutes: null,
     maxLowerDiffMinutes: null,
-    missingStoredPairs: BigInt(0),
+    missingStoredPairs: 0,
     ...overrides,
   };
 }
@@ -44,7 +44,7 @@ describe("WatchTimeReconciliationJob", () => {
       .mockResolvedValueOnce([
         {
           lifetime: tableRow(),
-          summary: tableRow({ totalPairs: BigInt(8), missingStoredPairs: BigInt(2) }),
+          summary: tableRow({ totalPairs: 8, missingStoredPairs: 2 }),
         },
       ])
       .mockResolvedValueOnce([{ count: BigInt(0) }]);
@@ -71,12 +71,12 @@ describe("WatchTimeReconciliationJob", () => {
       .mockResolvedValueOnce([
         {
           lifetime: tableRow({
-            higherPairs: BigInt(3),
-            maxHigherDiffMinutes: BigInt(120),
-            lowerPairs: BigInt(1),
-            maxLowerDiffMinutes: BigInt(45),
+            higherPairs: 3,
+            maxHigherDiffMinutes: 120,
+            lowerPairs: 1,
+            maxLowerDiffMinutes: 45,
           }),
-          summary: tableRow({ lowerPairs: BigInt(2), maxLowerDiffMinutes: BigInt(9) }),
+          summary: tableRow({ lowerPairs: 2, maxLowerDiffMinutes: 9 }),
         },
       ])
       .mockResolvedValueOnce([{ count: BigInt(4) }]);
@@ -117,7 +117,9 @@ describe("WatchTimeReconciliationJob", () => {
       await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
       await expect(run).resolves.toBeNull();
       expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
-      queryRaw.mockResolvedValue([tableRow()]);
+      queryRaw
+        .mockResolvedValueOnce([{ lifetime: tableRow(), summary: tableRow() }])
+        .mockResolvedValueOnce([{ count: BigInt(0) }]);
       await expect(job.run()).resolves.not.toBeNull();
     } finally {
       jest.useRealTimers();

@@ -89,9 +89,9 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
       // 昨日 10:00 一則訊息：合格者推算 5+10=15 分鐘（900 秒）
       await pg.exec(
         `INSERT INTO viewer_channel_messages
-           (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType",
+           (id, "messageDedupKey", "viewerId", "channelId", "messageType",
             timestamp)
-         VALUES ($1, $2, $3, $4, 'hi', 'CHAT', $5::timestamp)`,
+         VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
         [
           `msg-wt-elig-${seed.key}`,
           `dedup-wt-elig-${seed.key}`,
@@ -176,8 +176,8 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     // 同 viewer 別頻道：訊息、daily/lifetime/summary 哨兵、待辦
     await pg.exec(
       `INSERT INTO viewer_channel_messages
-         (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-       VALUES ('msg-wt-elig-other-chan', 'dedup-wt-elig-other-chan', $1, $2, 'hi', 'CHAT',
+         (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+       VALUES ('msg-wt-elig-other-chan', 'dedup-wt-elig-other-chan', $1, $2, 'CHAT',
                $3::timestamp)`,
       [viewerId, OTHER_CHANNEL, `${dayKey(1)} 10:00:00`]
     );
@@ -251,8 +251,8 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     );
     await pg.exec(
       `INSERT INTO viewer_channel_messages
-         (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
-       VALUES ('msg-wt-elig-downward', 'dedup-wt-elig-downward', $1, $2, 'hi', 'CHAT',
+         (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+       VALUES ('msg-wt-elig-downward', 'dedup-wt-elig-downward', $1, $2, 'CHAT',
                $3::timestamp)`,
       [viewerId, CHANNEL, `${dayKey(1)} 10:00:00`]
     );

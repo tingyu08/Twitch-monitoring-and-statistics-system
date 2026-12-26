@@ -105,8 +105,8 @@ const mockTwitchHelixModule = () => ({
   },
 });
 jest.mock("../../services/twitch-helix.service", () => mockTwitchHelixModule());
-if (typeof (jest as any).unstable_mockModule === "function") {
-  (jest as any).unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
 }
 
 jest.mock("@prisma/client", () => ({
@@ -119,6 +119,7 @@ jest.mock("@prisma/client", () => ({
 // ── Imports (after jest.mock) ───────────────────────────────────────────────
 
 import cron from "node-cron";
+import { Prisma } from "@prisma/client";
 import {
   affectsFollowedChannelsList,
   buildChangedChannelUpdateQuery,
@@ -372,11 +373,11 @@ describe("updateLiveStatusFn", () => {
 describe("buildChangedChannelUpdateQuery", () => {
   it("includes a no-op guard so unchanged channel rows are not rewritten", () => {
     const values = [
-      ["t1", 1, 100, "Title", "Game", new Date("2026-03-11T00:00:00.000Z"), new Date()],
-    ] as any[];
+      Prisma.sql`(${"t1"}::text, ${1}::boolean, ${100}::integer, ${"Title"}::text, ${"Game"}::text, ${new Date("2026-03-11T00:00:00.000Z")}::timestamptz, ${new Date()}::timestamptz)`,
+    ];
     const query = buildChangedChannelUpdateQuery(values);
 
-    const queryText = (query as any)[0].join(" ");
+    const queryText = (query as unknown as string[][])[0]!.join(" ");
     expect(queryText).toContain("AND EXISTS (");
     expect(queryText).toContain(
       '"currentViewerCount" IS DISTINCT FROM updates."viewerCount"::integer'
@@ -388,9 +389,11 @@ describe("buildChangedChannelUpdateQuery", () => {
   it("only updates monitored channels", () => {
     // Helix 查詢期間被停用的頻道不可被寫回 isLive=true
     const values = [
-      ["t1", true, 100, "Title", "Game", new Date("2026-03-11T00:00:00.000Z"), new Date()],
-    ] as any[];
-    const queryText = (buildChangedChannelUpdateQuery(values) as any)[0].join(" ");
+      Prisma.sql`(${"t1"}::text, ${true}::boolean, ${100}::integer, ${"Title"}::text, ${"Game"}::text, ${new Date("2026-03-11T00:00:00.000Z")}::timestamptz, ${new Date()}::timestamptz)`,
+    ];
+    const queryText = (buildChangedChannelUpdateQuery(values) as unknown as string[][])[0]!.join(
+      " "
+    );
     expect(queryText).toContain('AND "isMonitored" = true');
   });
 });

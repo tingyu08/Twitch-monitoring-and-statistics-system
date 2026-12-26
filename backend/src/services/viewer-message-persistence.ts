@@ -1,4 +1,9 @@
-import { Prisma } from "@prisma/client";
+import {
+  Prisma,
+  type Viewer,
+  type ViewerChannelMessage,
+  type ViewerMessageClearMarker,
+} from "@prisma/client";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { MessageType } from "../types/db-values";
 import {
@@ -214,7 +219,7 @@ async function filterEligible(
   // collectChatMessages = false 的 viewer 不寫入。
   // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不
   // 影響 FOR SHARE 與刪除 tx 的互斥（FOR SHARE 只鎖 FROM 的 viewers）。
-  const eligibleRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  const eligibleRows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
     SELECT id FROM viewers
     WHERE id IN (${Prisma.join(batchViewerIds.map((id) => Prisma.sql`${id}::text`))})
       AND "collectionPaused" = false
@@ -243,7 +248,7 @@ async function filterEligible(
       MARKER_CLOCK_TOLERANCE_MS
   );
   const clearMarkers = await tx.$queryRaw<
-    Array<{ viewerId: string; channelId: string | null; clearedAt: Date }>
+    Array<Pick<ViewerMessageClearMarker, "viewerId" | "channelId" | "clearedAt">>
   >(Prisma.sql`
     SELECT "viewerId", "channelId", "clearedAt"
     FROM viewer_message_clear_markers
@@ -280,7 +285,9 @@ async function insertMessages(
   );
 
   // 先落地原始訊息（DB dedup），與後續聚合在同一個 tx 內
-  const insertedRows = await tx.$queryRaw<Array<{ messageDedupKey: string }>>(Prisma.sql`
+  const insertedRows = await tx.$queryRaw<
+    Array<Pick<ViewerChannelMessage, "messageDedupKey">>
+  >(Prisma.sql`
     WITH src (
       "messageDedupKey",
       "viewerId",

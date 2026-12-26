@@ -122,7 +122,7 @@ describe("Story 3.3: Jobs Integration", () => {
   });
 
   describe("ChannelStatsSyncJob", () => {
-    it("should sync stats without writing channel_daily_stats (AEQ #57)", async () => {
+    it("should sync stats without writing daily stats aggregation", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([
         { id: "c1", channelName: "User", twitchChannelId: "t1" },
       ]);

@@ -1,4 +1,7 @@
+import { z } from "zod";
+
 import { prisma } from "../../db/prisma";
+import { gameStatsSchema, viewerTrendPointSchema } from "./streamer.types";
 import { getChannelGameStats } from "./streamer.service";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import type { CacheSetOptions } from "../../utils/cache-manager";
@@ -22,7 +25,13 @@ export function isViewerTrendRange(value: string): value is ViewerTrendRange {
 
 // getOrSetWithTags 會把 factory 回的 null 照樣寫進 L1/Redis
 // （讀回時才當未命中），公開端點的「找不到」結果要完全不寫入。
-const CACHE_NON_NULL_ONLY: CacheSetOptions = { shouldCache: (value) => value !== null };
+function cacheNonNullOnly<T>(schema: z.ZodType<T>): CacheSetOptions<T> & { schema: z.ZodType<T> } {
+  return { shouldCache: (value) => value !== null, schema };
+}
+
+const hourlyPointsSchema = z
+  .array(z.object({ timestamp: z.string(), viewers: z.number() }))
+  .nullable();
 
 // 公開 VOD/Clips 每個 Channel 最多存 6 部，take 與 envelope limit 同源。
 const PUBLIC_CHANNEL_MEDIA_LIMIT = 6;
@@ -48,7 +57,7 @@ export async function getPublicChannelGameStats(channelId: string, range: "7d" |
     },
     ttl,
     [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_GAME_STATS],
-    CACHE_NON_NULL_ONLY
+    cacheNonNullOnly(z.array(gameStatsSchema).nullable())
   );
 }
 
@@ -187,7 +196,7 @@ export async function getPublicViewerTrends(channelId: string, range: ViewerTren
     },
     ttl,
     [`channel:${channelId}`, CacheTags.STREAMER_PUBLIC_VIEWER_TRENDS],
-    CACHE_NON_NULL_ONLY
+    cacheNonNullOnly(z.array(viewerTrendPointSchema).nullable())
   );
 }
 
@@ -249,7 +258,7 @@ export async function getPublicStreamHourlyBySession(channelId: string, targetSe
       load,
       getAdaptiveTTL(CacheTTL.SHORT, cacheManager),
       tags,
-      CACHE_NON_NULL_ONLY
+      cacheNonNullOnly(hourlyPointsSchema)
     );
   }
   return cacheManager.getOrSetWithTags(
@@ -257,7 +266,7 @@ export async function getPublicStreamHourlyBySession(channelId: string, targetSe
     load,
     ttl,
     tags,
-    CACHE_NON_NULL_ONLY
+    cacheNonNullOnly(hourlyPointsSchema)
   );
 }
 

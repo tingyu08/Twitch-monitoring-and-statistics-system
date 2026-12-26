@@ -60,19 +60,19 @@ interface RequestOptions<T = unknown> extends RequestInit {
 export class HttpClientError extends Error {
   status: number;
   /** 429 時後端 Retry-After 換算的毫秒數（無或無法解析為 undefined） */
-  retryAfterMs?: number;
+  retryAfterMs: number | undefined;
   /** 後端錯誤 body 的 code（如 TWITCH_REAUTH_REQUIRED），呼叫端據此分流訊息。 */
-  code?: string;
+  code: string | undefined;
   /** 後端錯誤 body 的 details（形狀依端點而定）。 */
-  details?: unknown;
+  details: unknown;
   /** HTTP statusText，保留給需要顯示「Error 500: ...」的既有畫面。 */
-  statusText?: string;
+  statusText: string | undefined;
 
   constructor(
     message: string,
     status: number,
     retryAfterMs?: number,
-    extra?: { code?: string; details?: unknown; statusText?: string }
+    extra?: { code?: string | undefined; details?: unknown; statusText?: string | undefined }
   ) {
     super(message);
     this.name = "HttpClientError";

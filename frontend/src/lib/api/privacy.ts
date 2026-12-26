@@ -141,7 +141,7 @@ export function isDeleteAccountResponse(data: unknown): data is DeleteAccountRes
  */
 export function getConsentSettings(signal?: AbortSignal): Promise<ConsentSettingsResponse> {
   return httpClient<ConsentSettingsResponse>("/api/viewer/pref/status", {
-    signal,
+    ...(signal ? { signal } : {}),
     validate: isConsentSettingsResponse,
   });
 }
@@ -155,7 +155,7 @@ export function updateConsentSetting(key: string, value: boolean): Promise<unkno
 
 export function getDeletionStatus(signal?: AbortSignal): Promise<DeletionStatusResponse> {
   return httpClient<DeletionStatusResponse>("/api/viewer/privacy/deletion-status", {
-    signal,
+    ...(signal ? { signal } : {}),
     validate: isDeletionStatusResponse,
   });
 }

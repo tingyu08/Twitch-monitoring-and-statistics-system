@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Response } from "express";
 
 import type { AuthRequest } from "../../auth/auth.middleware";
@@ -16,9 +17,14 @@ jest.mock("../viewer.service", () => ({
   getFollowedChannels: jest.fn(),
 }));
 
-jest.mock("../viewer-message-stats.service", () => ({
-  getViewerMessageStats: jest.fn(),
-}));
+jest.mock("../viewer-message-stats.service", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { z } = require("zod") as typeof import("zod");
+  return {
+    getViewerMessageStats: jest.fn(),
+    viewerMessageStatsResultSchema: z.unknown(),
+  };
+});
 
 jest.mock("../../streamer/streamer.service", () => ({
   getChannelGameStatsAndViewerTrendsForRange: jest.fn(),
@@ -59,7 +65,7 @@ function makeRes(): MockResponse {
   return res;
 }
 
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     params: {},
     query: {},
@@ -709,7 +715,7 @@ describe("ViewerController", () => {
         expect.any(Function),
         120,
         ["viewer:viewer-1", "channel:channel-1", CacheTags.VIEWER_BFF],
-        { shouldCache: expect.any(Function) }
+        { shouldCache: expect.any(Function), schema: expect.anything() }
       );
       // 全部成功時可寫快取
       const options = mockedCacheManager.getOrSetWithTags.mock.calls[0]![4] as {

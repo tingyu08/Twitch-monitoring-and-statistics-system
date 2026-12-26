@@ -12,6 +12,7 @@ import { twurpleChatService } from "./twitch-chat.service";
 import { twurpleHelixService } from "./twitch-helix.service";
 import type { TwitchChannelSnapshot } from "./twitch-helix.service";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { readEnv } from "../config/env-schema";
 
 // ========== 類型定義 ==========
@@ -166,7 +167,7 @@ export class UnifiedTwitchService {
         continue;
       }
 
-      const payload: ChannelInfo = {
+      const payload: ChannelInfo = omitUndefined<ChannelInfo>({
         id: snapshot.broadcasterId,
         login: snapshot.broadcasterLogin,
         displayName: snapshot.broadcasterName,
@@ -175,7 +176,7 @@ export class UnifiedTwitchService {
         currentGame: snapshot.gameName,
         streamTitle: snapshot.title,
         followerCount: 0,
-      };
+      });
 
       this.setChannelInfoCache(twitchId, payload, now + this.channelInfoByIdTtlMs);
 

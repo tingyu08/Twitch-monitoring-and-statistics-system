@@ -1,9 +1,10 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { NextFunction, Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
 import { requireStreamer } from "../streamer.middleware";
 
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     user: { streamerId: "streamer-1" },
     ...overrides,

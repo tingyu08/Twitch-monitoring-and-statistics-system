@@ -134,14 +134,11 @@ jest.mock("../db/prisma", () => mockPrismaModuleFactory());
 jest.mock("../utils/redis-client", () => mockRedisModuleFactory());
 jest.mock("../modules/viewer/viewer.service", () => mockViewerServiceFactory());
 jest.mock("../modules/streamer/revenue.service", () => mockRevenueServiceFactory());
-if (typeof (jest as any).unstable_mockModule === "function") {
-  (jest as any).unstable_mockModule("../db/prisma", mockPrismaModuleFactory);
-  (jest as any).unstable_mockModule("../utils/redis-client", mockRedisModuleFactory);
-  (jest as any).unstable_mockModule("../modules/viewer/viewer.service", mockViewerServiceFactory);
-  (jest as any).unstable_mockModule(
-    "../modules/streamer/revenue.service",
-    mockRevenueServiceFactory
-  );
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../db/prisma", mockPrismaModuleFactory);
+  jest.unstable_mockModule("../utils/redis-client", mockRedisModuleFactory);
+  jest.unstable_mockModule("../modules/viewer/viewer.service", mockViewerServiceFactory);
+  jest.unstable_mockModule("../modules/streamer/revenue.service", mockRevenueServiceFactory);
 }
 
 interface LoadedServer {

@@ -1,23 +1,34 @@
 // 開台總覽與時間序列，自 streamer.service.ts 拆出。
 import { Prisma } from "@prisma/client";
+
+import { parseRawRows, rawAggregateNumber, rawBigIntToNumber } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { rangeCutoffDate, resolveRangeDays, toNumber } from "./streamer.helpers";
-import type { StreamerSummary, TimeSeriesDataPoint, TimeSeriesResponse } from "./streamer.types";
+import { z } from "zod";
 
-interface StreamerSummaryRow {
-  totalSeconds: number | bigint | string | null;
-  sessionCount: number | bigint | string | null;
-}
+import {
+  streamerSummarySchema,
+  timeSeriesResponseSchema,
+  type StreamerSummary,
+  type TimeSeriesDataPoint,
+  type TimeSeriesResponse,
+} from "./streamer.types";
 
-interface TimeSeriesAggregateRow {
-  // 注意：Prisma 的 $queryRaw 會把 Postgres date 欄位反序列化成 JS Date
-  //（UTC 午夜），不是字串；型別要反映實際回傳值。
-  bucketDate: string | Date;
-  totalSeconds: number | bigint | string | null;
-  sessionCount: number | bigint | string | null;
-}
+// SUM(...)::float8 回 number、COUNT(*) 回 bigint，統一轉 number。
+const streamerSummaryRowSchema = z.object({
+  totalSeconds: rawAggregateNumber.nullable(),
+  sessionCount: rawBigIntToNumber,
+});
+
+// bucketDate 是 date 欄位，Prisma 反序列化成 JS Date（UTC 午夜）。
+const timeSeriesAggregateRowSchema = z.object({
+  bucketDate: z.date(),
+  totalSeconds: rawAggregateNumber.nullable(),
+  sessionCount: z.number(),
+});
+type TimeSeriesAggregateRow = z.infer<typeof timeSeriesAggregateRowSchema>;
 
 // 直接拿 Date 當 Map key 永遠比對不到字串 key，
 // 整段 time-series 會全是 0。先正規化成 YYYY-MM-DD 字串。
@@ -64,7 +75,7 @@ async function getChannelIdByStreamerId(streamerId: string): Promise<string | nu
     [`streamer:${streamerId}`],
     // null 本來就等同 miss（get 回 null 視為未命中），
     // 明確不寫入省掉無用寫入，也避免日後 get 語意改變時真的快取到 null
-    { shouldCache: (value) => value !== null }
+    { shouldCache: (value) => value !== null, schema: z.string().nullable() }
   );
 }
 
@@ -106,7 +117,10 @@ export async function getStreamerSummary(
       // 的 durationSeconds 尚未寫入，被算進場次但時長 0，平均時長會被低估。
       // 日/週序列採同一規則，與熱力圖（durationSeconds NOT NULL）及場次列表一致；
       // 不用 now-startedAt 估算，以免未正常關閉的殘留 session 時長無限成長。
-      const rows = await prisma.$queryRaw<StreamerSummaryRow[]>(Prisma.sql`
+      const rows = parseRawRows(
+        "streamer-summary",
+        streamerSummaryRowSchema,
+        await prisma.$queryRaw(Prisma.sql`
         SELECT
           SUM(COALESCE("durationSeconds", 0))::float8 AS "totalSeconds",
           COUNT(*) AS "sessionCount"
@@ -114,7 +128,8 @@ export async function getStreamerSummary(
         WHERE "channelId" = ${channelId}
           AND "startedAt" >= ${cutoffDate}
           AND "endedAt" IS NOT NULL
-      `);
+      `)
+      );
 
       const totalSeconds = toNumber(rows[0]?.totalSeconds);
       const totalStreamSessions = toNumber(rows[0]?.sessionCount);
@@ -132,7 +147,7 @@ export async function getStreamerSummary(
     },
     300, // 5 分鐘
     [`streamer:${streamerId}`],
-    { shouldCache: () => !channelMissing }
+    { shouldCache: () => !channelMissing, schema: streamerSummarySchema }
   );
 }
 
@@ -175,7 +190,10 @@ export async function getStreamerTimeSeries(
 
       // 與 summary 一致，只計已結束場次（見 getStreamerSummary）
       if (granularity === "day") {
-        const rows = await prisma.$queryRaw<TimeSeriesAggregateRow[]>(Prisma.sql`
+        const rows = parseRawRows(
+          "streamer-timeseries-daily",
+          timeSeriesAggregateRowSchema,
+          await prisma.$queryRaw(Prisma.sql`
           SELECT
             "startedAt"::date AS "bucketDate",
             SUM(COALESCE("durationSeconds", 0))::float8 AS "totalSeconds",
@@ -186,12 +204,16 @@ export async function getStreamerTimeSeries(
             AND "endedAt" IS NOT NULL
           GROUP BY "startedAt"::date
           ORDER BY "bucketDate" ASC
-        `);
+        `)
+        );
 
         return buildDailyTimeSeries(rows, range, cutoffDate);
       }
 
-      const rows = await prisma.$queryRaw<TimeSeriesAggregateRow[]>(Prisma.sql`
+      const rows = parseRawRows(
+        "streamer-timeseries-weekly",
+        timeSeriesAggregateRowSchema,
+        await prisma.$queryRaw(Prisma.sql`
         SELECT
           date_trunc('week', "startedAt")::date AS "bucketDate",
           SUM(COALESCE("durationSeconds", 0))::float8 AS "totalSeconds",
@@ -202,13 +224,14 @@ export async function getStreamerTimeSeries(
           AND "endedAt" IS NOT NULL
         GROUP BY date_trunc('week', "startedAt")::date
         ORDER BY "bucketDate" ASC
-      `);
+      `)
+      );
 
       return buildWeeklyTimeSeries(rows, range, cutoffDate, now);
     },
     300, // 5 分鐘
     [`streamer:${streamerId}`],
-    { shouldCache: () => !channelMissing }
+    { shouldCache: () => !channelMissing, schema: timeSeriesResponseSchema }
   );
 }
 

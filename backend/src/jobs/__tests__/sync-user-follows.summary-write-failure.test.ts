@@ -79,7 +79,7 @@ const prisma = prismaClient as unknown as {
 const SOURCE_ROW = {
   id: "c1",
   channelName: "name",
-  isLive: 0,
+  isLive: false,
   hasActiveSession: 0,
   currentViewerCount: 0,
   currentStreamStartedAt: null,

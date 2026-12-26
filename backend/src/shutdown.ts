@@ -11,6 +11,7 @@
  */
 import type { Server } from "http";
 import { logger } from "./utils/logger";
+import { omitUndefined } from "./utils/omit-undefined";
 
 export interface ShutdownDeps {
   /** 關機一開始就停止接受新心跳（heartbeat-ingest.service）。 */
@@ -70,7 +71,7 @@ export async function runGracefulShutdown(
   const startedAt = Date.now();
   const steps: ShutdownStep[] = [];
   const record = (step: string, ok: boolean, detail?: string) => {
-    steps.push({ step, ok, detail });
+    steps.push(omitUndefined<ShutdownStep>({ step, ok, detail }));
     if (ok) {
       logger.info("Server", `優雅關閉：${step}完成${detail ? `（${detail}）` : ""}`);
     } else {

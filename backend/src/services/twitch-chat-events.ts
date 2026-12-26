@@ -1,4 +1,6 @@
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
+import type { RawChatMessage } from "../utils/message-parser";
 import { viewerMessageRepository } from "../services/viewer-message.repository";
 import type {
   TwitchChatMessage,
@@ -187,7 +189,7 @@ export class ChatEventHandlers {
     const channelName = channel.replace(/^#/, "");
 
     try {
-      const parsedMessage = {
+      const parsedMessage = omitUndefined<RawChatMessage>({
         viewerId: msg?.userInfo?.userId || user,
         username: user,
         displayName: subInfo.displayName || user,
@@ -198,7 +200,7 @@ export class ChatEventHandlers {
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
         twitchMessageId: msg?.id,
-      };
+      });
 
       // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
@@ -226,7 +228,7 @@ export class ChatEventHandlers {
     const channelName = channel.replace(/^#/, "");
 
     try {
-      const parsedMessage = {
+      const parsedMessage = omitUndefined<RawChatMessage>({
         viewerId: msg?.userInfo?.userId || user,
         username: user,
         displayName: subInfo.gifterDisplayName || user,
@@ -239,7 +241,7 @@ export class ChatEventHandlers {
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
         twitchMessageId: msg?.id,
-      };
+      });
 
       // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
@@ -267,7 +269,7 @@ export class ChatEventHandlers {
 
     try {
       const viewerCount = raidInfo.viewerCount;
-      const parsedMessage = {
+      const parsedMessage = omitUndefined<RawChatMessage>({
         viewerId: msg?.userInfo?.userId || user,
         username: user,
         displayName: raidInfo.displayName || user,
@@ -278,7 +280,7 @@ export class ChatEventHandlers {
         bitsAmount: null as number | null,
         emotesUsed: null as string[] | null,
         twitchMessageId: msg?.id,
-      };
+      });
 
       // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);

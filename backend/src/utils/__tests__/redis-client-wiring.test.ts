@@ -12,6 +12,8 @@ jest.mock("../logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+import { z } from "zod";
+
 import * as facade from "../redis-client";
 import * as core from "../redis-client.core";
 import * as cache from "../redis-client.cache";
@@ -75,7 +77,7 @@ describe("redis-client characterization (AEH)", () => {
     ]);
     const chain = { get: jest.fn().mockReturnThis(), pttl: jest.fn().mockReturnThis(), exec };
     client.pipeline!.mockReturnValue(chain);
-    await expect(rc.redisGetJsonWithTtl("k")).resolves.toEqual({
+    await expect(rc.redisGetJsonWithTtl("k", z.unknown())).resolves.toEqual({
       value: { v: 2 },
       ttlSeconds: 2,
     });
@@ -93,7 +95,7 @@ describe("redis-client characterization (AEH)", () => {
       pttl: jest.fn().mockReturnThis(),
       exec,
     });
-    await expect(rc.redisGetJsonWithTtl("k")).resolves.toBeNull();
+    await expect(rc.redisGetJsonWithTtl("k", z.unknown())).resolves.toBeNull();
     expect(rc.getRedisCircuitBreakerStats().lastFailureReason).toBeNull();
   });
 
@@ -180,10 +182,11 @@ describe("redis-client characterization (AEH)", () => {
 });
 
 describe("redis-client wiring (AEH)", () => {
-  it("facade export 清單恰為原公開 API 22 個，不外洩內部 helper", () => {
+  it("facade export 清單恰為公開 API 23 個，不外洩內部 helper", () => {
     expect(Object.keys(facade).sort()).toEqual(
       [
         "getBullMQConnectionOptions",
+        "getRedisCacheParseFailureCount",
         "getRedisCircuitBreakerStats",
         "getRedisClient",
         "initRedis",
@@ -218,6 +221,7 @@ describe("redis-client wiring (AEH)", () => {
       [facade.initRedis, core.initRedis],
       [facade.getRedisCircuitBreakerStats, core.getRedisCircuitBreakerStats],
       [facade.redisGetJsonWithTtl, cache.redisGetJsonWithTtl],
+      [facade.getRedisCacheParseFailureCount, cache.getRedisCacheParseFailureCount],
       [facade.redisSetJson, cache.redisSetJson],
       [facade.redisGetJsonRaw, cache.redisGetJsonRaw],
       [facade.redisMergeFollowSyncState, cache.redisMergeFollowSyncState],

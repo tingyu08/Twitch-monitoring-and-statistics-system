@@ -6,6 +6,8 @@
 
 // wire 形狀以 types/heartbeat-contract 契約為準（與
 // extension 鏡像逐字相同），此處只留既有名稱別名。
+import type { ExtensionHeartbeatDedup, ViewerChannelDailyStat } from "@prisma/client";
+
 import type { HeartbeatRequestPayload } from "../../types/heartbeat-contract";
 
 export type HeartbeatBody = HeartbeatRequestPayload;
@@ -30,20 +32,16 @@ export interface TimeInterval {
   endMs: number;
 }
 
-export interface ExistingDedupInterval {
-  viewerId: string;
-  channelId: string;
-  heartbeatTimestamp: Date;
-  durationSeconds: number;
-}
+export type ExistingDedupInterval = Pick<
+  ExtensionHeartbeatDedup,
+  "viewerId" | "channelId" | "heartbeatTimestamp" | "durationSeconds"
+>;
 
-export interface DailyStatDelta {
-  viewerId: string;
-  channelId: string;
-  date: Date;
+// upsert RETURNING 與寫入前舊值的差；old/new 為聚合欄位非模型欄位。
+export type DailyStatDelta = Pick<ViewerChannelDailyStat, "viewerId" | "channelId" | "date"> & {
   oldWatchSeconds: number;
   newWatchSeconds: number;
-}
+};
 
 export interface LifetimeIncrement {
   viewerId: string;

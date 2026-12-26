@@ -18,8 +18,9 @@
 
 import { importTwurpleAuth } from "../utils/esm-import";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import type { TwurpleRefreshCallbackData } from "../types/twitch.types";
-import { persistRefreshedToken } from "./token-persistence";
+import { persistRefreshedToken, type PersistRefreshedTokenOptions } from "./token-persistence";
 import type { TokenOwnerRef } from "./twitch-token-revocation";
 
 export interface RefreshingAuthProviderOptions {
@@ -65,10 +66,15 @@ export async function createRefreshingAuthProvider(options: RefreshingAuthProvid
     try {
       // info log 不帶 userId，只記 tokenId
       logger.info(options.logTag, `Token 已刷新 (TokenID: ${options.tokenId})`);
-      const outcome = await persistRefreshedToken(options.tokenId, newTokenData, options.owner, {
-        knownRefreshTokens: new Set(knownRefreshTokens),
-        onPairRevoking: options.onPairRevoking,
-      });
+      const outcome = await persistRefreshedToken(
+        options.tokenId,
+        newTokenData,
+        options.owner,
+        omitUndefined<PersistRefreshedTokenOptions>({
+          knownRefreshTokens: new Set(knownRefreshTokens),
+          onPairRevoking: options.onPairRevoking,
+        })
+      );
       if (outcome === "applied" && latestRefreshToken === appliedRefreshToken) {
         knownRefreshTokens.clear();
         knownRefreshTokens.add(latestRefreshToken);

@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Request, Response, NextFunction } from "express";
 import {
   requireAuth,
@@ -30,7 +31,7 @@ import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 
 describe("auth.middleware", () => {
-  let mockReq: Partial<AuthRequest>;
+  let mockReq: PartialWithUndefined<AuthRequest>;
   let mockRes: Partial<Response>;
   let mockNext: NextFunction;
   let jsonMock: jest.Mock;
@@ -423,7 +424,7 @@ describe("auth.middleware - requireAdmin", () => {
 describe("resolveLogoutUser", () => {
   const findUniqueMock = prisma.viewer.findUnique as jest.Mock;
 
-  let mockReq: Partial<AuthRequest>;
+  let mockReq: PartialWithUndefined<AuthRequest>;
   let mockRes: Partial<Response>;
   let mockNext: NextFunction;
   let jsonMock: jest.Mock;

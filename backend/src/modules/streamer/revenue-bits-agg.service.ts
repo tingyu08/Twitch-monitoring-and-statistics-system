@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+import { parseRawRows } from "../../db/raw-rows";
+
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
@@ -172,11 +176,15 @@ export class RevenueBitsDailyAgg {
   // EventSub 不再增量累加。取聚合表最新一天，讓重算從那天補起，涵蓋「超過 3 天
   // 沒人看收益頁」的空窗；走 (streamerId, date) 主鍵，成本是一次索引查詢。
   async getLatestBitsDailyAggDateKey(streamerId: string): Promise<string | null> {
-    const rows = await prisma.$queryRaw<Array<{ latest: string | null }>>`
-      SELECT MAX(date)::text as latest
-      FROM cheer_daily_agg
-      WHERE "streamerId" = ${streamerId}
-    `;
+    const rows = parseRawRows(
+      "bits-daily-agg-latest",
+      z.object({ latest: z.string().nullable() }),
+      await prisma.$queryRaw`
+        SELECT MAX(date)::text as latest
+        FROM cheer_daily_agg
+        WHERE "streamerId" = ${streamerId}
+      `
+    );
 
     return rows[0]?.latest ?? null;
   }
@@ -199,7 +207,8 @@ export class RevenueBitsDailyAgg {
         return true;
       },
       BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS_AGG]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS_AGG],
+      { schema: z.boolean() }
     );
 
     const recentStartDate = startOfUtcDay(
@@ -231,7 +240,8 @@ export class RevenueBitsDailyAgg {
         return true;
       },
       BITS_DAILY_AGG_REFRESH_TTL_SECONDS,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS_AGG]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS_AGG],
+      { schema: z.boolean() }
     );
   }
 }

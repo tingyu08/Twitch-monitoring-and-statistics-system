@@ -11,6 +11,7 @@ import {
 import { cacheManager } from "../../utils/cache-manager";
 import { errorCodeOf, isDataError, isInfrastructureError } from "../../utils/db-errors";
 import { logger } from "../../utils/logger";
+import { omitUndefined } from "../../utils/omit-undefined";
 import { runWithoutRequestContext } from "../../utils/request-context";
 import {
   HEARTBEAT_BUFFER_MAX_SIZE,
@@ -118,7 +119,12 @@ async function attemptFlushWithBisect(
       if (isDataError(error)) {
         return {
           written: [],
-          dropped: [{ pending, errorCode: errorCodeOf(error) }],
+          dropped: [
+            omitUndefined<{ pending: PendingHeartbeat; errorCode?: string }>({
+              pending,
+              errorCode: errorCodeOf(error),
+            }),
+          ],
           failed: [],
         };
       }

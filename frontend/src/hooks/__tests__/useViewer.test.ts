@@ -1,3 +1,4 @@
+import { omitUndefined, type PartialWithUndefined } from "../../lib/omit-undefined";
 import React, { type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -49,8 +50,8 @@ function createWrapper(queryClient: QueryClient) {
   };
 }
 
-function createChannel(overrides: Partial<FollowedChannel> = {}): FollowedChannel {
-  return {
+function createChannel(overrides: PartialWithUndefined<FollowedChannel> = {}): FollowedChannel {
+  return omitUndefined<FollowedChannel>({
     id: "channel-1",
     channelName: "demo_channel",
     displayName: "Demo Channel",
@@ -66,7 +67,7 @@ function createChannel(overrides: Partial<FollowedChannel> = {}): FollowedChanne
     messageCount: 25,
     isExternal: false,
     ...overrides,
-  };
+  });
 }
 
 describe("mergeFollowedChannels", () => {

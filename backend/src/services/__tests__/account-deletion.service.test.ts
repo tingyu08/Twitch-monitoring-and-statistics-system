@@ -484,7 +484,7 @@ describe("AccountDeletionService", () => {
           }),
         })
       );
-      // Streamer 列一起匿名化（本名清掉；legacy email 改 raw scrub），頻道改外部
+      // Streamer 列一起匿名化（本名清掉），頻道改外部
       expect(tx.streamer.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "streamer-1" },
@@ -495,16 +495,16 @@ describe("AccountDeletionService", () => {
           },
         })
       );
-      // phase 1：ignored legacy 欄位只在刪帳以 raw SQL scrub
+      // 死欄位/死表已移除，刪帳 raw SQL 不再 scrub 它們
       const executeSql = (tx.$executeRaw as jest.Mock).mock.calls
         .map((call: unknown[]) => {
           const arg = call[0] as { strings?: string[] };
           return arg.strings?.join("?") ?? "";
         })
         .join("\n");
-      expect(executeSql).toContain("UPDATE streamers SET email = NULL");
-      expect(executeSql).toContain("UPDATE channel_daily_stats");
-      expect(executeSql).toContain("UPDATE cheer_events SET message = NULL");
+      expect(executeSql).not.toContain("email");
+      expect(executeSql).not.toContain("channel_daily_stats");
+      expect(executeSql).not.toContain("cheer_events SET message");
       // source 一併改 external，否則 cleanup 永遠不會停用
       expect(tx.channel.updateMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },

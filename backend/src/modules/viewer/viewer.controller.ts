@@ -1,4 +1,8 @@
+import { z } from "zod";
+
 import { sendError } from "../../utils/error-response";
+import { gameStatsSchema, viewerTrendPointSchema } from "../streamer/streamer.types";
+import { viewerChannelStatsResponseSchema } from "./viewer.types";
 import type { Response } from "express";
 import { readEnv } from "../../config/env-schema";
 import {
@@ -14,7 +18,10 @@ import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manage
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 import { getChannelGameStatsAndViewerTrendsForRange } from "../streamer/streamer.service";
-import { getViewerMessageStats } from "./viewer-message-stats.service";
+import {
+  getViewerMessageStats,
+  viewerMessageStatsResultSchema,
+} from "./viewer-message-stats.service";
 import { parseStatsDate } from "../../utils/iso-date";
 import { BffTimeoutError, ChannelStatsUnavailableError } from "../../utils/errors";
 
@@ -318,6 +325,13 @@ export class ViewerController {
             !hasPartialFailure &&
             (value as { channelStats?: { channel?: unknown } | null } | null)?.channelStats
               ?.channel !== null,
+          schema: z.object({
+            channelStats: viewerChannelStatsResponseSchema.nullable(),
+            messageStats: viewerMessageStatsResultSchema.nullable(),
+            gameStats: z.array(gameStatsSchema).nullable(),
+            viewerTrends: z.array(viewerTrendPointSchema).nullable(),
+            partialFailures: z.array(z.string()),
+          }),
         }
       );
 

@@ -1,6 +1,7 @@
 import { prisma } from "../db/prisma";
 import { ParsedMessage, RawChatMessage, MessageParser } from "../utils/message-parser";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { cacheManager } from "../utils/cache-manager";
 import { isTransientDbError } from "../utils/db-errors";
 import { createThrottledWarn } from "../utils/throttled-warn";
@@ -192,16 +193,18 @@ export class ViewerMessageRepository {
         bitsAmount: message.bits > 0 ? message.bits : null,
         emoteCount: message.emotes ? message.emotes.length : 0,
         retryCount: 0,
-        fingerprint: buildMessageFingerprint({
-          viewerId,
-          channelId,
-          channelName,
-          messageType: message.messageType,
-          messageText: message.messageText,
-          timestamp: message.timestamp,
-          bitsAmount: message.bits > 0 ? message.bits : null,
-          twitchMessageId: message.twitchMessageId,
-        }),
+        fingerprint: buildMessageFingerprint(
+          omitUndefined<Parameters<typeof buildMessageFingerprint>[0]>({
+            viewerId,
+            channelId,
+            channelName,
+            messageType: message.messageType,
+            messageText: message.messageText,
+            timestamp: message.timestamp,
+            bitsAmount: message.bits > 0 ? message.bits : null,
+            twitchMessageId: message.twitchMessageId,
+          })
+        ),
       });
 
       // Optimization: Removed real-time WebSocket stats-update broadcast
@@ -376,13 +379,15 @@ export class ViewerMessageRepository {
     // 但 transientAttempts 遞增拉長退避，避免 DB 長期故障時每 5 秒重打
     const transient = isTransientDbError(error);
     const retryableMessages = batch
-      .map((message) => ({
-        ...message,
-        retryCount: transient ? message.retryCount : message.retryCount + 1,
-        transientAttempts: transient
-          ? (message.transientAttempts ?? 0) + 1
-          : message.transientAttempts,
-      }))
+      .map((message) =>
+        omitUndefined<BufferedMessage>({
+          ...message,
+          retryCount: transient ? message.retryCount : message.retryCount + 1,
+          transientAttempts: transient
+            ? (message.transientAttempts ?? 0) + 1
+            : message.transientAttempts,
+        })
+      )
       .filter((message) => message.retryCount <= MESSAGE_BATCH_MAX_RETRIES);
 
     const droppedMessages = batch.length - retryableMessages.length;

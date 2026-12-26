@@ -1,8 +1,16 @@
-import { Queue, UnrecoverableError, Worker, type Job, type JobsOptions } from "bullmq";
+import {
+  Queue,
+  UnrecoverableError,
+  Worker,
+  type ConnectionOptions,
+  type Job,
+  type JobsOptions,
+} from "bullmq";
 import type { RedisOptions } from "ioredis";
 import { createThrottledBullMQErrorHandler } from "./bullmq-error-logger";
 import { hashLogId } from "./log-hash";
 import { logger } from "./logger";
+import { omitUndefined } from "./omit-undefined";
 import { MemoryQueue } from "./memory-queue";
 import { isNonRetryableError } from "./non-retryable-error";
 import { getBullMQConnectionOptions } from "./redis-client";
@@ -171,23 +179,28 @@ export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
 }
 
 export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
-  private readonly queue: Queue<T, unknown, string>;
+  private readonly queue: Queue<T, unknown, string, T, unknown, string>;
   private worker: Worker<T, unknown, string> | null = null;
 
   constructor(
     private readonly config: QueueAdapterConfig<T>,
     private readonly connection: RedisOptions
   ) {
-    this.queue = new Queue<T, unknown, string>(config.queueName, {
+    this.queue = new Queue<T, unknown, string, T, unknown, string>(config.queueName, {
       // commandTimeout 只加 producer 連線（見檔頭常數註解）；
       // Worker 展開 this.connection 原始選項，不繼承此值。
-      connection: { ...connection, commandTimeout: PRODUCER_COMMAND_TIMEOUT_MS },
-      defaultJobOptions: {
+      // ioredis 在依賴樹有兩份副本，型別身分不同；值本身是純
+      // 連線選項物件，邊界以 BullMQ 的 ConnectionOptions 收。
+      connection: {
+        ...omitUndefined<RedisOptions>(connection),
+        commandTimeout: PRODUCER_COMMAND_TIMEOUT_MS,
+      } as ConnectionOptions,
+      defaultJobOptions: omitUndefined<JobsOptions>({
         attempts: config.attempts,
         backoff: { type: "exponential", delay: config.retryDelayMs },
         removeOnComplete: config.removeOnComplete,
         removeOnFail: config.removeOnFail,
-      },
+      }),
     });
     // 掛 error listener 走 logger 並節流（同類錯誤每分鐘一次）
     this.queue.on("error", createThrottledBullMQErrorHandler(config.logName, "Queue"));
@@ -220,10 +233,10 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
         // producer 連線為 maxRetriesPerRequest:1 / offline queue 關閉，
         // Worker 需阻塞式長輪詢，必須覆寫回 BullMQ 要求的設定。
         connection: {
-          ...this.connection,
+          ...omitUndefined<RedisOptions>(this.connection),
           maxRetriesPerRequest: null,
           enableOfflineQueue: true,
-        },
+        } as ConnectionOptions,
         concurrency: config.concurrency,
       }
     );

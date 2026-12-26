@@ -13,7 +13,6 @@ import { Prisma } from "@prisma/client";
 /**
  * 產生一批降採樣 SQL：挑出 [from, before) 內「同一場、同一小時有多筆」的區段，最多 batchSize 個，
  * 刪掉原始資料並插入一筆合併結果（平均觀眾數四捨五入、時間取該小時最早一筆）。
- * chatCount 恆為預設值且無讀者，降採樣不再複製/加總。
  *
  * - 回傳筆數（executeRaw）= 本批合併的小時區段數；不足 batchSize 代表已處理完
  * - 冪等：合併後每個區段只剩一筆，不會再被 HAVING count(*) > 1 挑中

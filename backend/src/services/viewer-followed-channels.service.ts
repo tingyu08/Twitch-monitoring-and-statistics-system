@@ -13,9 +13,11 @@ import {
 } from "./viewer-summary-read.repository";
 import { scheduleSummaryStatsSync } from "./viewer-summary-refresh.service";
 import { applyLiveSnapshot } from "./viewer-live-snapshot.service";
-import type {
-  FollowedChannelResult as FollowedChannel,
-  ViewerChannelSummaryRow,
+import { z } from "zod";
+import {
+  followedChannelSchema,
+  type FollowedChannelResult as FollowedChannel,
+  type ViewerChannelSummaryRow,
 } from "./viewer-summary.types";
 
 /**
@@ -89,7 +91,8 @@ export async function getFollowedChannels(
       }
     },
     ttl, // 適應性 TTL（根據記憶體壓力從 30 秒到 3 分鐘）
-    [`viewer:${viewerId}`, CacheTags.VIEWER_CHANNELS]
+    [`viewer:${viewerId}`, CacheTags.VIEWER_CHANNELS],
+    { schema: z.array(followedChannelSchema) }
   );
 
   const overlaid = await applyLiveSnapshot(cached);

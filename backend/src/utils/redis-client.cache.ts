@@ -3,6 +3,8 @@
  * 以及不帶世代的持久化狀態（raw get、follow-sync 原子合併），
  * 後者跨重啟/世代提升仍讀得回來。狀態與熔斷在 redis-client.core。
  */
+import type { ZodType } from "zod";
+
 import { redactCacheKeyForLog } from "./log-hash";
 import { logger } from "./logger";
 import {
@@ -14,9 +16,46 @@ import {
   recordRedisFailureReason,
 } from "./redis-client.core";
 
+// 讀回值形狀不符（舊版寫入、schema 寫錯、資料損壞）的計數。
+// 與熔斷失敗分開：parse 失敗不是 Redis 故障，不呼叫
+// markRedisFailure；但 schema 寫錯會變無聲永久 miss，靠
+// warn + 此計數暴露。
+let redisCacheParseFailureCount = 0;
+
+export function getRedisCacheParseFailureCount(): number {
+  return redisCacheParseFailureCount;
+}
+
+function parseCachedJson<T>(
+  key: string,
+  data: string,
+  schema: ZodType<T>
+): { ok: true; value: T } | { ok: false } {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(data) as unknown;
+  } catch {
+    redisCacheParseFailureCount++;
+    logger.warn("Redis", `Redis 快取值非合法 JSON，視為 miss key=${redactCacheKeyForLog(key)}`);
+    return { ok: false };
+  }
+  const result = schema.safeParse(parsedJson);
+  if (!result.success) {
+    redisCacheParseFailureCount++;
+    logger.warn(
+      "Redis",
+      `Redis 快取值不符合 schema，視為 miss key=${redactCacheKeyForLog(key)} ` +
+        `issues=${result.error.issues.map((issue) => issue.path.join(".")).join(",")}`
+    );
+    return { ok: false };
+  }
+  return { ok: true, value: result.data };
+}
+
 // 回填本機時帶回 Redis 剩餘 TTL，避免本機再給滿 TTL 變 2 倍舊
 export async function redisGetJsonWithTtl<T>(
-  key: string
+  key: string,
+  schema: ZodType<T>
 ): Promise<{ value: T; ttlSeconds: number } | null> {
   const client = getHealthyRedisClient();
   if (!client) return null;
@@ -31,7 +70,9 @@ export async function redisGetJsonWithTtl<T>(
     const data = results?.[0]?.[1] as string | null | undefined;
     const pttl = results?.[1]?.[1] as number | undefined;
     if (!data || typeof pttl !== "number" || pttl <= 0) return null;
-    return { value: JSON.parse(data) as T, ttlSeconds: Math.max(1, Math.ceil(pttl / 1000)) };
+    const parsed = parseCachedJson(key, data, schema);
+    if (!parsed.ok) return null;
+    return { value: parsed.value, ttlSeconds: Math.max(1, Math.ceil(pttl / 1000)) };
   } catch (error) {
     recordRedisFailureReason(error);
     markRedisFailure();
@@ -56,13 +97,15 @@ export async function redisSetJson(key: string, value: unknown, ttlSeconds: numb
 
 // 持久化狀態（非快取）用不帶世代的 raw key，
 // 跨重啟/世代提升仍讀得回來
-export async function redisGetJsonRaw<T>(key: string): Promise<T | null> {
+export async function redisGetJsonRaw<T>(key: string, schema: ZodType<T>): Promise<T | null> {
   const client = getHealthyRedisClient();
   if (!client) return null;
   try {
     const data = await client.get(`${CACHE_PREFIX}raw:${key}`);
     markRedisSuccess();
-    return data ? (JSON.parse(data) as T) : null;
+    if (!data) return null;
+    const parsed = parseCachedJson(key, data, schema);
+    return parsed.ok ? parsed.value : null;
   } catch (error) {
     recordRedisFailureReason(error);
     markRedisFailure();

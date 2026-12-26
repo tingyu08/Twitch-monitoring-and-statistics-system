@@ -1,6 +1,8 @@
 /**
  * Data Export JSON 檔案生成（自 data-export.service 拆出）。
  */
+import type { RefreshTokenFamily } from "@prisma/client";
+
 import { prisma } from "../db/prisma";
 import * as fs from "fs";
 import * as path from "path";
@@ -313,7 +315,7 @@ export async function generateAccountRecordsJson(
       }),
       // raw SQL 比照 refresh-token-family.service 先例；明確只選時間欄，
       // fid/generation 不進匯出。
-      prisma.$queryRaw<Array<{ createdAt: Date; rotatedAt: Date; expiresAt: Date }>>`
+      prisma.$queryRaw<Array<Pick<RefreshTokenFamily, "createdAt" | "rotatedAt" | "expiresAt">>>`
         SELECT "createdAt", "rotatedAt", "expiresAt"
         FROM "refresh_token_families"
         WHERE "viewerId" = ${viewerId}

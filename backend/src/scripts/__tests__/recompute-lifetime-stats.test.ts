@@ -19,9 +19,9 @@ const mockJobModule = () => ({
 });
 jest.mock("../../db/prisma", () => mockPrismaModule());
 jest.mock("../../jobs/update-lifetime-stats.job", () => mockJobModule());
-if (typeof (jest as any).unstable_mockModule === "function") {
-  (jest as any).unstable_mockModule("../../db/prisma", mockPrismaModule);
-  (jest as any).unstable_mockModule("../../jobs/update-lifetime-stats.job", mockJobModule);
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../db/prisma", mockPrismaModule);
+  jest.unstable_mockModule("../../jobs/update-lifetime-stats.job", mockJobModule);
 }
 
 import { main } from "../recompute-lifetime-stats";

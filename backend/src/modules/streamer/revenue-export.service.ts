@@ -12,7 +12,10 @@
 import { toUtcDateKey, addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import type PDFDocument from "pdfkit";
 
+import { z } from "zod";
+
 import { prisma } from "../../db/prisma";
+import { parseRawRows, rawBigIntToNumber } from "../../db/raw-rows";
 import { BITS_TO_USD_RATE, PDF_EXPORT } from "../../config/revenue.config";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
@@ -68,10 +71,11 @@ async function loadRevenueCsvExportData(
   // DB 出錯時使用者拿到 200 的殘缺 CSV（只有標題列），看起來像沒有收益。
   // MAX_DAYS=365、訂閱快照每天至多一列，全部載入最多約 365 列，記憶體無虞。
   const bitsByDate = new Map<string, { totalBits: number; eventCount: number }>();
-  const bitsResults = await prisma.$queryRaw<
-    // to_char 回 string（WHERE 已排除 cheeredDate null）；SUM/COUNT 回 bigint
-    Array<{ date: string; totalBits: bigint; eventCount: bigint }>
-  >`
+  // to_char 回 string（WHERE 已排除 cheeredDate null）；SUM/COUNT 回 bigint
+  const bitsResults = parseRawRows(
+    "revenue-csv-bits",
+    z.object({ date: z.string(), totalBits: rawBigIntToNumber, eventCount: rawBigIntToNumber }),
+    await prisma.$queryRaw`
     SELECT
       to_char("cheeredDate", 'YYYY-MM-DD') as date,
       SUM(bits) as "totalBits",
@@ -81,7 +85,8 @@ async function loadRevenueCsvExportData(
       AND "cheeredDate" >= ${startDateOnly.toISOString().slice(0, 10)}::date
     GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')
     ORDER BY date ASC
-  `;
+  `
+  );
 
   for (const row of bitsResults) {
     const dateKey = row.date.slice(0, 10);

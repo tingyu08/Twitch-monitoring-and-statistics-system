@@ -38,16 +38,18 @@ export type ViewerConsentResponse = Schemas["ViewerConsentResponse"];
 
 export type FollowedChannel = Schemas["FollowedChannel"] & {
   // Real-time update fields (for WebSocket)
-  currentTitle?: string;
-  currentGameName?: string;
-  currentViewerCount?: number;
-  currentStreamStartedAt?: string;
+  // socket 合併時 undefined 代表清除即時值，與缺席同義但寫入端
+  // 會明確賦值，故型別明寫 | undefined。
+  currentTitle?: string | undefined;
+  currentGameName?: string | undefined;
+  currentViewerCount?: number | undefined;
+  currentStreamStartedAt?: string | undefined;
   // socket 推播觀眾數的時間（epoch ms），合併時防舊快取蓋回
-  viewerCountAt?: number;
+  viewerCountAt?: number | undefined;
   // socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
-  liveStatusAt?: number;
+  liveStatusAt?: number | undefined;
   // socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
-  messageCountAt?: number;
+  messageCountAt?: number | undefined;
 };
 
 function toNumberOrFallback(value: unknown, fallback: number): number {

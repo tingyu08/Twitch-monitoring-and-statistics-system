@@ -1,11 +1,16 @@
 "use client";
 
+import { omitUndefined } from "@/lib/omit-undefined";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { createStreamTemplate, deleteStreamTemplate, getStreamTemplates } from "@/lib/api/streamer";
-import type { GameSearchResult, StreamTemplate } from "@/lib/api/streamer";
+import type {
+  CreateStreamTemplatePayload,
+  GameSearchResult,
+  StreamTemplate,
+} from "@/lib/api/streamer";
 import type { HttpClientError } from "@/lib/api/httpClient";
 
 type Template = StreamTemplate;
@@ -98,15 +103,17 @@ export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTe
   });
 
   const handleCreateTemplate = () => {
-    createTemplateMutation.mutate({
-      templateName: newTemplateName,
-      // 後端 schema 會 trim；空白標題已在 UI 擋下。
-      title: title.trim(),
-      gameId: selectedGame?.id,
-      // 一併存 gameName，載入模板時才能顯示分類名稱。
-      gameName: selectedGame?.name,
-      tags,
-    });
+    createTemplateMutation.mutate(
+      omitUndefined<CreateStreamTemplatePayload>({
+        templateName: newTemplateName,
+        // 後端 schema 會 trim；空白標題已在 UI 擋下。
+        title: title.trim(),
+        gameId: selectedGame?.id,
+        // 一併存 gameName，載入模板時才能顯示分類名稱。
+        gameName: selectedGame?.name,
+        tags,
+      })
+    );
   };
 
   const deleteTemplateMutation = useMutation({

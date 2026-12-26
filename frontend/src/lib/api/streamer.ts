@@ -360,7 +360,7 @@ const STREAM_EDITOR_AUX_TIMEOUT_MS = 30_000;
 
 export function getStreamSettings(signal?: AbortSignal): Promise<ChannelSettings> {
   return httpClient<ChannelSettings>(getApiUrl("/api/streamer/settings"), {
-    signal,
+    ...(signal ? { signal } : {}),
     timeout: STREAM_SETTINGS_TIMEOUT_MS,
     validate: isChannelSettings,
   });
@@ -380,13 +380,17 @@ export function searchStreamGames(
 ): Promise<GameSearchResult[]> {
   return httpClient<GameSearchResult[]>(
     getApiUrl(`/api/streamer/games/search?q=${encodeURIComponent(query)}`),
-    { signal, timeout: STREAM_EDITOR_AUX_TIMEOUT_MS, validate: isGameSearchResultArray }
+    {
+      ...(signal ? { signal } : {}),
+      timeout: STREAM_EDITOR_AUX_TIMEOUT_MS,
+      validate: isGameSearchResultArray,
+    }
   );
 }
 
 export function getStreamTemplates(signal?: AbortSignal): Promise<StreamTemplate[]> {
   return httpClient<StreamTemplate[]>(getApiUrl("/api/streamer/templates"), {
-    signal,
+    ...(signal ? { signal } : {}),
     timeout: STREAM_EDITOR_AUX_TIMEOUT_MS,
     validate: isStreamTemplateArray,
   });

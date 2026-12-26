@@ -9,9 +9,11 @@ jest.mock("next-intl", () => ({
 type ResizeObserverCallback = ConstructorParameters<typeof ResizeObserver>[0];
 
 const mockDisconnect = jest.fn();
-const chartRender = jest.fn(({ width, height }: { width?: number; height?: number }) => (
-  <div data-testid="chart-dimensions">{`${width ?? "unset"}x${height ?? "unset"}`}</div>
-));
+const chartRender = jest.fn(
+  ({ width, height }: { width?: number | undefined; height?: number | undefined }) => (
+    <div data-testid="chart-dimensions">{`${width ?? "unset"}x${height ?? "unset"}`}</div>
+  )
+);
 
 let resizeObserverCallback: ResizeObserverCallback | null = null;
 
@@ -144,6 +146,6 @@ describe("SafeResponsiveContainer", () => {
   });
 });
 
-function ChartStub({ width, height }: { width?: number; height?: number }) {
+function ChartStub({ width, height }: { width?: number | undefined; height?: number | undefined }) {
   return chartRender({ width, height });
 }

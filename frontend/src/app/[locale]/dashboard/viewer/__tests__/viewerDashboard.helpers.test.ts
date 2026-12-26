@@ -1,3 +1,4 @@
+import { omitUndefined, type PartialWithUndefined } from "../../../../../lib/omit-undefined";
 import type { FollowedChannel } from "@/lib/api/viewer";
 
 import {
@@ -14,8 +15,8 @@ import {
   selectSocketRoomChannelIds,
 } from "../viewerDashboard.helpers";
 
-function makeChannel(overrides: Partial<FollowedChannel> = {}): FollowedChannel {
-  return {
+function makeChannel(overrides: PartialWithUndefined<FollowedChannel> = {}): FollowedChannel {
+  return omitUndefined<FollowedChannel>({
     id: "1",
     channelName: "alpha",
     displayName: "Alpha",
@@ -31,7 +32,7 @@ function makeChannel(overrides: Partial<FollowedChannel> = {}): FollowedChannel 
     messageCount: 0,
     isExternal: false,
     ...overrides,
-  };
+  });
 }
 
 describe("viewerDashboard.helpers", () => {

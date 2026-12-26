@@ -5,7 +5,9 @@
  * 重放時靜默跳過、messageText 沒 DEFAULT，flush 整批失敗），也有
  * FK guard 只比 pg_constraint.conname（同名約束在其他 schema
  * 存在時靜默跳過本 schema 的 FK）。本支在第一個 schema 還存在時
- * 重放第二個，斷言第二個 schema 的 DEFAULT 與 FK 齊全；只跑
+ * 重放第二個，斷言第二個 schema 的 FK 齊全，且死欄位 phase 2
+ * 真的在第二個 schema 執行（死欄/死表不存在、日欄位為 date，
+ * 守住 phase 2 的 current_schema() guard 不靜默跳過）；只跑
  * 單一 schema 抓不到 conname 跨 schema 誤判。
  */
 
@@ -32,16 +34,44 @@ describePg("migration 非 public schema 重放（PostgreSQL）", () => {
     await first.teardown(noPrisma);
   });
 
-  it("第二個 schema 的 messageText 有 DEFAULT ''", async () => {
-    const rows = await second.query<{ column_default: string | null }>(
-      `SELECT column_default FROM information_schema.columns
+  it("第二個 schema 的死欄/死表已刪、日欄位為 date（phase 2 有執行）", async () => {
+    const deadColumns = await second.query<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns
         WHERE table_schema = $1
-          AND table_name = 'viewer_channel_messages'
-          AND column_name = 'messageText'`,
+          AND (table_name, column_name) IN (
+            ('streamers', 'email'),
+            ('stream_metrics', 'chatCount'),
+            ('viewer_channel_messages', 'messageText'),
+            ('viewer_channel_messages', 'badges'),
+            ('viewer_channel_messages', 'emotesUsed'),
+            ('cheer_events', 'message')
+          )`,
       [second.schema]
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.column_default).toContain("''");
+    expect(deadColumns).toEqual([]);
+
+    const deadTable = await second.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_schema = $1 AND table_name = 'channel_daily_stats'`,
+      [second.schema]
+    );
+    expect(deadTable).toEqual([]);
+
+    const dateColumns = await second.query<{ table_name: string; data_type: string }>(
+      `SELECT table_name, data_type FROM information_schema.columns
+        WHERE table_schema = $1
+          AND (table_name, column_name) IN (
+            ('viewer_channel_daily_stats', 'date'),
+            ('viewer_channel_message_daily_aggs', 'date'),
+            ('subscription_snapshots', 'snapshotDate'),
+            ('cheer_events', 'cheeredDate'),
+            ('cheer_daily_agg', 'date')
+          )
+        ORDER BY table_name`,
+      [second.schema]
+    );
+    expect(dateColumns).toHaveLength(5);
+    expect(dateColumns.every((row) => row.data_type === "date")).toBe(true);
   });
 
   it("第二個 schema 的 refresh family 與 recalc queue FK 齊全", async () => {

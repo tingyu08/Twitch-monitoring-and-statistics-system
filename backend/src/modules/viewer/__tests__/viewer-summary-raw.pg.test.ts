@@ -472,8 +472,8 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
       messageCount: 9,
     });
     expect(Boolean(a.isLive)).toBe(true);
-    expect(new Date(a.lastWatched as string).toISOString().slice(0, 10)).toBe(dayKey(1));
-    expect(new Date(a.followedAt as string).toISOString().slice(0, 10)).toBe(dayKey(40));
+    expect(new Date(a.lastWatched!).toISOString().slice(0, 10)).toBe(dayKey(1));
+    expect(new Date(a.followedAt!).toISOString().slice(0, 10)).toBe(dayKey(40));
     const b = byChannel.get("channel-sraw-fetch-b")!;
     expect(b).toMatchObject({
       displayName: "OnlySummary",
@@ -485,7 +485,7 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
       messageCount: 4,
       isExternal: true,
     });
-    expect(new Date(b.followedAt as string).toISOString().slice(0, 10)).toBe(dayKey(20));
+    expect(new Date(b.followedAt!).toISOString().slice(0, 10)).toBe(dayKey(20));
   });
 
   it("buildFromSource：active session 判 live、daily FLOOR 與 lifetime 取大、排序", async () => {

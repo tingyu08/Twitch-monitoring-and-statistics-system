@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { toUtcDateKey, isSupportedStatsYear } from "../../utils/iso-date";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
@@ -6,35 +8,38 @@ import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 const MAX_RANGE_DAYS = MAX_STATS_RANGE_DAYS;
 const MAX_DAILY_BREAKDOWN_ROWS = 400;
 
-export interface ViewerMessageStatsResult {
-  channelId: string;
-  timeRange: {
-    startDate: string;
-    endDate: string;
-  };
-  summary: {
-    totalMessages: number;
-    avgMessagesPerStream: number;
-    mostActiveDate: string | null;
-    mostActiveDateCount: number;
-    lastMessageAt: string | null;
-  };
-  interactionBreakdown: {
-    chatMessages: number;
-    subscriptions: number;
-    cheers: number;
-    giftSubs: number;
-    raids: number;
-    totalBits: number;
-  };
-  dailyBreakdown: Array<{
-    date: string;
-    totalMessages: number;
-    chatMessages: number;
-    subscriptions: number;
-    cheers: number;
-  }>;
-}
+export const viewerMessageStatsResultSchema = z.object({
+  channelId: z.string(),
+  timeRange: z.object({
+    startDate: z.string(),
+    endDate: z.string(),
+  }),
+  summary: z.object({
+    totalMessages: z.number(),
+    avgMessagesPerStream: z.number(),
+    mostActiveDate: z.string().nullable(),
+    mostActiveDateCount: z.number(),
+    lastMessageAt: z.string().nullable(),
+  }),
+  interactionBreakdown: z.object({
+    chatMessages: z.number(),
+    subscriptions: z.number(),
+    cheers: z.number(),
+    giftSubs: z.number(),
+    raids: z.number(),
+    totalBits: z.number(),
+  }),
+  dailyBreakdown: z.array(
+    z.object({
+      date: z.string(),
+      totalMessages: z.number(),
+      chatMessages: z.number(),
+      subscriptions: z.number(),
+      cheers: z.number(),
+    })
+  ),
+});
+export type ViewerMessageStatsResult = z.infer<typeof viewerMessageStatsResultSchema>;
 
 // 日期範圍正規化自 getViewerMessageStats 抽出（純搬移，
 // fallback/截斷/floor-ceil 順序不變；now 留在 helper 內，endDate 原地
@@ -238,6 +243,7 @@ export async function getViewerMessageStats(
       };
     },
     ttl,
-    [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_MESSAGE_STATS]
+    [`viewer:${viewerId}`, `channel:${channelId}`, CacheTags.VIEWER_MESSAGE_STATS],
+    { schema: viewerMessageStatsResultSchema }
   );
 }

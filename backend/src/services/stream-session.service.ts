@@ -113,11 +113,12 @@ export async function endStreamSession(input: {
     data: { endedAt, durationSeconds, ...finalAvgViewersData(finalAvg) },
   });
   let count: number;
-  if (input.resetChannelLive) {
+  const resetChannelId = input.resetChannelLive ? session.channelId : undefined;
+  if (resetChannelId) {
     const [sessionResult] = await prisma.$transaction([
       sessionUpdate,
       prisma.channel.update({
-        where: { id: session.channelId },
+        where: { id: resetChannelId },
         data: {
           isLive: false,
           currentViewerCount: 0,

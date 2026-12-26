@@ -18,6 +18,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { createServer } from "node:http";
+
+import { z } from "zod";
+
+import { parseRawRows, rawBigIntToNumber } from "../src/db/raw-rows";
 import type { AddressInfo } from "node:net";
 
 // prisma 改需要時才載入。load/self-test 不碰 DB，
@@ -169,7 +173,7 @@ async function runEndpointLoad(
       const start = performance.now();
       try {
         const response = await fetch(`${baseUrl}${endpoint}`, {
-          headers: cookie ? { cookie } : undefined,
+          ...(cookie ? { headers: { cookie } } : {}),
         });
         statuses.push(response.status);
         await response.arrayBuffer();
@@ -207,7 +211,7 @@ async function runEndpointLoad(
 async function fetchBackendStats(baseUrl: string, cookie: string) {
   try {
     const response = await fetch(`${baseUrl}/api/admin/performance/stats`, {
-      headers: cookie ? { cookie } : undefined,
+      ...(cookie ? { headers: { cookie } } : {}),
     });
     if (!response.ok) {
       return {
@@ -275,10 +279,14 @@ async function fetchTableCounts(): Promise<TableCount[]> {
 
   for (const table of TRACKED_TABLES) {
     try {
-      const rows = await prisma.$queryRaw<Array<{ count: number | string }>>(Prisma.sql`
+      const rows = parseRawRows(
+        "perf-table-count",
+        z.object({ count: rawBigIntToNumber }),
+        await prisma.$queryRaw(Prisma.sql`
         SELECT COUNT(*) AS count
         FROM ${Prisma.raw(table)}
-      `);
+      `)
+      );
       results.push({ table, count: Number(rows[0]?.count || 0) });
     } catch {
       results.push({ table, count: -1 });

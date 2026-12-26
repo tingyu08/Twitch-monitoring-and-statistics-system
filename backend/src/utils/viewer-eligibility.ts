@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type Streamer, type Viewer } from "@prisma/client";
 import { AccountType, type AccountTypeValue } from "../types/db-values";
 
 /**
@@ -20,7 +20,7 @@ export async function lockViewerEligible(
   tx: Prisma.TransactionClient,
   viewerId: string
 ): Promise<boolean> {
-  const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  const rows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
     SELECT id FROM viewers
     WHERE id = ${viewerId}::text
       AND "isAnonymized" = false
@@ -48,7 +48,7 @@ export async function lockFollowOwnerEligible(
     }
     // 追蹤同步寫入交易內重查暫停狀態（抓取途中暫停也不寫入）。
     // 只給 follow-sync 用；登入/彙總等其他呼叫端不加此條件。
-    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    const rows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
       SELECT id FROM viewers
       WHERE id = ${userId}::text
         AND "isAnonymized" = false
@@ -57,7 +57,7 @@ export async function lockFollowOwnerEligible(
     `);
     return rows.length > 0;
   }
-  const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  const rows = await tx.$queryRaw<Array<Pick<Streamer, "id">>>(Prisma.sql`
     SELECT id FROM streamers
     WHERE id = ${userId}::text
       AND "twitchUserId" NOT LIKE ${`${ANONYMIZED_USER_ID_PREFIX.replace(/_/g, "\\_")}%`}

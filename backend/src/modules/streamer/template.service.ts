@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { BadRequestError } from "../../utils/errors";
+import { omitUndefined } from "../../utils/omit-undefined";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import type { CreateTemplateDto, UpdateTemplateDto } from "./streamer-settings.schema";
 
@@ -70,7 +71,7 @@ export class TemplateService {
         }
 
         return tx.streamerSettingTemplate.create({
-          data: {
+          data: omitUndefined<Prisma.StreamerSettingTemplateUncheckedCreateInput>({
             streamerId,
             templateName: data.templateName,
             title: data.title,
@@ -78,7 +79,7 @@ export class TemplateService {
             gameName: data.gameName,
             tags: data.tags ? JSON.stringify(data.tags) : null,
             language: data.language,
-          },
+          }),
         });
       },
       { maxWait: 6000, timeout: 15000 }
@@ -126,14 +127,14 @@ export class TemplateService {
     try {
       const template = await prisma.streamerSettingTemplate.update({
         where: { id, streamerId },
-        data: {
+        data: omitUndefined<Prisma.StreamerSettingTemplateUpdateInput>({
           templateName: data.templateName,
           title: data.title,
           gameId: data.gameId,
           gameName: data.gameName,
           tags: data.tags ? JSON.stringify(data.tags) : undefined,
           language: data.language,
-        },
+        }),
       });
 
       return this.toResponse(template);

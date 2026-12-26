@@ -1,18 +1,25 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../utils/cache-manager";
 import { ChannelSource } from "../types/db-values";
 import { isSummarySchemaNotReadyError } from "./viewer-summary.errors";
-import type { FollowedChannelResult, ViewerChannelSummaryRow } from "./viewer-summary.types";
+import { parseRawRows } from "../db/raw-rows";
+import {
+  viewerChannelSummaryRowSchema,
+  type FollowedChannelResult,
+  type ViewerChannelSummaryRow,
+} from "./viewer-summary.types";
 
-interface DailyWatchAggregateRow {
-  channelId: string;
-  dailyWatchMin: number;
+const dailyWatchAggregateRowSchema = z.object({
+  channelId: z.string(),
+  dailyWatchMin: z.number(),
   // ISO 字串（JSON 快取 L1/Redis 型別一致）；null = 無正秒數列
-  dailyLastWatched: string | null;
-}
+  dailyLastWatched: z.string().nullable(),
+});
+type DailyWatchAggregateRow = z.infer<typeof dailyWatchAggregateRowSchema>;
 
 /**
  * daily 全歷史加總拆成獨立快取，只掛 viewer tag。
@@ -47,7 +54,8 @@ async function getDailyWatchAggregate(viewerId: string): Promise<DailyWatchAggre
       }));
     },
     ttl,
-    [`viewer:${viewerId}`]
+    [`viewer:${viewerId}`],
+    { schema: z.array(dailyWatchAggregateRowSchema) }
   );
 }
 
@@ -71,7 +79,10 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
                    NULL::timestamp AS "dailyLastWatched"
             WHERE false
           )`;
-    return await prisma.$queryRaw<ViewerChannelSummaryRow[]>(Prisma.sql`
+    return parseRawRows(
+      "viewer-channel-summary-rows",
+      viewerChannelSummaryRowSchema,
+      await prisma.$queryRaw(Prisma.sql`
       WITH ${dailyWatchCte},
       follow_rows AS (
         SELECT "channelId", "followedAt"
@@ -120,7 +131,8 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
         ON l."viewerId" = ${viewerId} AND l."channelId" = mc."channelId"
       LEFT JOIN daily_watch dw ON dw."channelId" = mc."channelId"
       LEFT JOIN follow_rows f ON f."channelId" = mc."channelId"
-    `);
+    `)
+    );
   } catch (error) {
     //只有 schema 未就緒（summary 表/欄位不存在）才回退重建；
     // 連線/逾時/未知錯誤若也當未就緒，會無聲跑更重的來源重建（同樣打 DB
@@ -150,24 +162,28 @@ function toIsoStringOrNull(value: Date | string | null): string | null {
 export async function buildFollowedChannelsFromSource(
   viewerId: string
 ): Promise<FollowedChannelResult[]> {
-  type SourceRow = {
-    id: string;
-    channelName: string;
-    isLive: number | boolean;
-    hasActiveSession: number | boolean;
-    currentViewerCount: number | null;
-    currentStreamStartedAt: Date | string | null;
-    currentGameName: string | null;
-    source: string;
-    displayName: string | null;
-    avatarUrl: string | null;
-    totalWatchTimeMinutes: number | null;
-    totalMessages: number | null;
-    lastWatchedAt: Date | string | null;
-    followedAt: Date | string | null;
-  };
+  // hasActiveSession 是 COALESCE(1,0) 整數、其餘 boolean/timestamp 照欄位型別。
+  const sourceRowSchema = z.object({
+    id: z.string(),
+    channelName: z.string(),
+    isLive: z.boolean(),
+    hasActiveSession: z.number(),
+    currentViewerCount: z.number().nullable(),
+    currentStreamStartedAt: z.date().nullable(),
+    currentGameName: z.string().nullable(),
+    source: z.string(),
+    displayName: z.string().nullable(),
+    avatarUrl: z.string().nullable(),
+    totalWatchTimeMinutes: z.number().nullable(),
+    totalMessages: z.number().nullable(),
+    lastWatchedAt: z.date().nullable(),
+    followedAt: z.date().nullable(),
+  });
 
-  const rows = await prisma.$queryRaw<SourceRow[]>(Prisma.sql`
+  const rows = parseRawRows(
+    "followed-channels-source-rows",
+    sourceRowSchema,
+    await prisma.$queryRaw(Prisma.sql`
     WITH stat_rows AS (
       SELECT "channelId", "totalWatchTimeMinutes", "totalMessages", "lastWatchedAt"
       FROM viewer_channel_lifetime_stats
@@ -223,7 +239,8 @@ export async function buildFollowedChannelsFromSource(
     LEFT JOIN follow_rows f ON f."channelId" = c.id
     LEFT JOIN active_sessions a ON a."channelId" = c.id
     ORDER BY COALESCE(st."lastWatchedAt", f."followedAt", c."updatedAt") DESC
-  `);
+  `)
+  );
 
   return rows.map((row) => {
     const displayName = row.displayName || row.channelName;

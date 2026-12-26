@@ -21,12 +21,9 @@ import {
   isEncryptedWithCurrentKey,
   parseCiphertextFingerprint,
 } from "../utils/crypto.utils";
+import type { TwitchToken } from "@prisma/client";
 
-export interface TokenCiphertextRow {
-  id: string;
-  accessToken: string;
-  refreshToken: string | null;
-}
+export type TokenCiphertextRow = Pick<TwitchToken, "id" | "accessToken" | "refreshToken">;
 
 export interface ReencryptClient {
   findBatch(afterId: string, limit: number): Promise<TokenCiphertextRow[]>;

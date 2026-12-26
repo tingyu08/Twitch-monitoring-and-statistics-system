@@ -103,6 +103,7 @@ jest.mock("../services/twitch-video.service", () => ({
   twurpleVideoService: { syncVideos: jest.fn(), syncClips: jest.fn() },
 }));
 
+import type { PartialWithUndefined } from "../utils/omit-undefined";
 import type { Request, Response } from "express";
 
 import {
@@ -167,7 +168,7 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
           tokenType: "access",
         },
         query: {},
-      } satisfies Partial<AuthRequest> as Record<string, unknown>
+      } satisfies PartialWithUndefined<AuthRequest> as Record<string, unknown>
     );
     expectResponseMatchesSchema(doc, "get", "/api/streamer/me/videos", 200, body);
   });
@@ -239,7 +240,11 @@ describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
   // （此前 time-series 無 200 回應合約測試）。
   it("GET /api/streamer/me/time-series 符合 TimeSeriesResponse（無 isEstimated）", async () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
-      { bucketDate: new Date().toISOString().slice(0, 10), totalSeconds: 3600, sessionCount: 1 },
+      {
+        bucketDate: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`),
+        totalSeconds: 3600,
+        sessionCount: 1,
+      },
     ]);
     const body = await callHandler(getTimeSeriesHandler as never, {
       user: { streamerId: "streamer-1" },
@@ -256,7 +261,7 @@ describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
   it("GET /api/streamer/me/summary 符合 StreamerSummary（isEstimated 必填）", async () => {
     (prisma.$queryRaw as jest.Mock)
       .mockReset()
-      .mockResolvedValue([{ totalSeconds: 3600, sessionCount: 1 }]);
+      .mockResolvedValue([{ totalSeconds: 3600, sessionCount: BigInt(1) }]);
     const body = await callHandler(getSummaryHandler as never, {
       user: { streamerId: "streamer-1" },
       query: { range: "30d" },

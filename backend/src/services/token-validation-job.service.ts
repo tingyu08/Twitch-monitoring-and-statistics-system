@@ -10,6 +10,7 @@
 import { tokenValidationService } from "./token-validation.service";
 import type { TokenStatusType } from "../types/db-values";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
 const JOB_STATUS_NAME = "validate-tokens";
@@ -182,10 +183,15 @@ export async function validateSingleToken(tokenId: string): Promise<{
   notFound?: boolean;
 }> {
   const result = await tokenValidationService.validateAndUpdateToken(tokenId);
-  return {
+  return omitUndefined<{
+    isValid: boolean;
+    status: TokenStatusType;
+    message: string;
+    notFound?: boolean;
+  }>({
     isValid: result.isValid,
     status: result.status,
     message: result.message,
     notFound: result.notFound,
-  };
+  });
 }

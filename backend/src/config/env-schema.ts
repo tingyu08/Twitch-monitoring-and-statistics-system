@@ -60,7 +60,14 @@ function lenient<T>(
   fallback: T,
   fallbackLabel?: string
 ): Field<T> {
-  return { schema, hint, lenientFallback: fallback, fallbackLabel };
+  // lenientFallback 本身可能是 undefined，鍵必須存在（判斷用 in），
+  // 不能走 omitUndefined 一併刪掉，否則寬鬆欄位變嚴格欄位。
+  return {
+    schema,
+    hint,
+    lenientFallback: fallback,
+    ...(fallbackLabel !== undefined ? { fallbackLabel } : {}),
+  };
 }
 
 interface NumericOptions {

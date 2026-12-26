@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { PrismaClient } from "@prisma/client";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { recordQueryDuration } from "./query-metrics";
 import { getQueryLabel } from "./query-label";
 import { readEnv } from "../config/env-schema";
@@ -164,16 +165,19 @@ function recordSlowQueryAggregate(info: SlowQueryInfo): void {
       }
     }
 
-    slowQueryAggregates.set(queryKey, {
-      model,
-      operation,
-      label: info.label,
-      sqlFingerprint: info.sqlFingerprint,
-      count: 1,
-      maxDuration: duration,
-      totalDuration: duration,
-      lastDuration: duration,
-    });
+    slowQueryAggregates.set(
+      queryKey,
+      omitUndefined<SlowQueryAggregate>({
+        model,
+        operation,
+        label: info.label,
+        sqlFingerprint: info.sqlFingerprint,
+        count: 1,
+        maxDuration: duration,
+        totalDuration: duration,
+        lastDuration: duration,
+      })
+    );
     return;
   }
 
@@ -377,14 +381,14 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
             // model 為 undefined 才是 raw SQL；一般 model 查詢
             // args 是查詢物件、沒有靜態 SQL 可萃取。
             const fingerprint = model === undefined ? extractSqlFingerprint(args) : undefined;
-            const info: SlowQueryInfo = {
+            const info: SlowQueryInfo = omitUndefined<SlowQueryInfo>({
               model,
               operation,
               duration,
               label,
               sqlHash: fingerprint?.hash,
               sqlFingerprint: fingerprint?.text,
-            };
+            });
             if (SLOW_QUERY_TOP_N > 0) {
               recordSlowQueryAggregate(info);
             } else {

@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
@@ -32,7 +33,7 @@ import {
 import { streamerSettingsController } from "../streamer-settings.controller";
 import { streamerSettingsService } from "../streamer-settings.service";
 
-function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
+function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
   return {
     user: { streamerId: "streamer-1", viewerId: "viewer-1", role: "streamer" },
     body: {},

@@ -1707,12 +1707,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const message = {
       viewerId: "v1",
       channelId: "c1",
-      messageType: "chat",
+      messageType: "CHAT" as const,
       messageText: "hello",
       timestamp: new Date("2026-01-01T00:00:00.000Z"),
       bitsAmount: 0,
     };
-    const material = "v1|c1|chat|hello|2026-01-01T00:00:00.000Z|0";
+    const material = "v1|c1|CHAT|hello|2026-01-01T00:00:00.000Z|0";
     const bare = createHash("sha256").update(material).digest("hex");
     const original = process.env.APP_JWT_SECRET;
     try {

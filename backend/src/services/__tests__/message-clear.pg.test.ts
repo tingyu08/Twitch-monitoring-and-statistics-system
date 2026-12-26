@@ -41,8 +41,8 @@ async function insertMessage(viewerId: string, channelId: string): Promise<void>
   seq += 1;
   await pg.exec(
     `INSERT INTO viewer_channel_messages
-       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", "timestamp")
-     VALUES ($1, $2, $3, $4, 'hi', 'CHAT', CURRENT_TIMESTAMP)`,
+       (id, "messageDedupKey", "viewerId", "channelId", "messageType", "timestamp")
+     VALUES ($1, $2, $3, $4, 'CHAT', CURRENT_TIMESTAMP)`,
     [`msg-clear-${seq}`, `dedup-clear-${seq}`, viewerId, channelId]
   );
 }

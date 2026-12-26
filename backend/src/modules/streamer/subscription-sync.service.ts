@@ -1,5 +1,8 @@
 import { toUtcDateKey } from "../../utils/iso-date";
+import { z } from "zod";
+
 import { prisma } from "../../db/prisma";
+import { parseRawRows } from "../../db/raw-rows";
 
 export interface SubscriptionDataPoint {
   date: string; // ISO date string (YYYY-MM-DD)
@@ -57,16 +60,19 @@ export async function getSubscriptionTrend(
     };
   }
 
-  // cron（jobs/sync-subscriptions.job.ts -> revenueService）只寫
-  // subscription_snapshots，從不寫 channel_daily_stats.subsTotal，以前趨勢圖讀後者
-  // 所以永遠是空的。改讀 subscription_snapshots：totalSubscribers -> subsTotal，
+  // 趨勢讀 subscription_snapshots：totalSubscribers -> subsTotal，
   // subsDelta 用 LAG 取前一筆快照，只有前一筆剛好是前一天才算（沿用「相較前一日」
   // 語意，缺日回 null）；LAG 在內層對 cutoff 前一天起算，視窗第一天也能有 delta。
   // 日期一律以 UTC 取 YYYY-MM-DD（與 revenue 訂閱統計一致）。回傳欄位形狀不變。
   const lagStart = new Date(cutoffDate.getTime() - 24 * 60 * 60 * 1000);
-  const snapshotRows = await prisma.$queryRaw<
-    Array<{ snapshotDate: Date; subsTotal: number; subsDelta: number | null }>
-  >`
+  const snapshotRows = parseRawRows(
+    "subscription-trend",
+    z.object({
+      snapshotDate: z.date(),
+      subsTotal: z.number(),
+      subsDelta: z.number().nullable(),
+    }),
+    await prisma.$queryRaw`
     SELECT "snapshotDate"::timestamp AS "snapshotDate", "subsTotal", "subsDelta"
     FROM (
       SELECT
@@ -84,18 +90,14 @@ export async function getSubscriptionTrend(
     ) t
     WHERE "snapshotDate" >= ${cutoffDate.toISOString().slice(0, 10)}::date
     ORDER BY "snapshotDate" ASC
-  `;
+  `
+  );
 
   const dataPoints: SubscriptionDataPoint[] = snapshotRows.map((row) => ({
     date: toUtcDateKey(new Date(row.snapshotDate)),
     subsTotal: Number(row.subsTotal),
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
-
-  // channel_daily_stats 舊訂閱列 fallback 已移除（該表停寫、
-  // @@ignore，刪表待下一批）；歷史 subsTotal 處置（遷移或捨棄）須先依
-  // migrations README 盤點筆數/日期再由使用者決定，不直接遷入 snapshots
-  //（tier 全 0 的列會污染收益總覽/趨勢/CSV）。匯出仍以 raw SQL 保留舊列。
 
   // 5. 計算實際可用天數
   const availableDays = dataPoints.length;

@@ -1,5 +1,8 @@
 import { randomUUID } from "crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type RefreshTokenFamily } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
@@ -55,17 +58,17 @@ export type RefreshRotationOutcome =
       twitchUserId: string;
     };
 
-interface FamilyDiagnosticRow {
-  viewerId: string;
-  generation: number;
-  createdAt: Date;
-  rotatedAt: Date;
-  expiresAt: Date;
-  dbNow: Date;
-  tokenVersion: number;
-  isAnonymized: boolean;
-  twitchUserId: string;
-}
+const familyDiagnosticRowSchema = z.object({
+  viewerId: z.string(),
+  generation: z.number(),
+  createdAt: z.date(),
+  rotatedAt: z.date(),
+  expiresAt: z.date(),
+  dbNow: z.date(),
+  tokenVersion: z.number(),
+  isAnonymized: z.boolean(),
+  twitchUserId: z.string(),
+});
 
 /**
  * 登入 tx 內建立 family，回傳 fid。順刪該 viewer 已過期的 family，
@@ -116,7 +119,7 @@ export async function rotateRefreshTokenFamily(input: {
   const { fid, gen, viewerId, tokenVersion } = input;
 
   const absDays = absoluteMaxDays();
-  const rotated = await prisma.$queryRaw<Array<{ generation: number }>>`
+  const rotated = await prisma.$queryRaw<Array<Pick<RefreshTokenFamily, "generation">>>`
     UPDATE "refresh_token_families" f
     SET "generation" = f."generation" + 1,
         "rotatedAt" = now(),
@@ -137,12 +140,16 @@ export async function rotateRefreshTokenFamily(input: {
     return { kind: "rotated", gen: rotatedRow.generation };
   }
 
-  const rows = await prisma.$queryRaw<FamilyDiagnosticRow[]>`
+  const rows = parseRawRows(
+    "refresh-token-family-diagnostic",
+    familyDiagnosticRowSchema,
+    await prisma.$queryRaw`
     SELECT f."viewerId", f."generation", f."createdAt", f."rotatedAt", f."expiresAt",
            now() AS "dbNow", v."tokenVersion", v."isAnonymized", v."twitchUserId"
     FROM "refresh_token_families" f
     JOIN "viewers" v ON v."id" = f."viewerId"
-    WHERE f."id" = ${fid}`;
+    WHERE f."id" = ${fid}`
+  );
   const row = rows[0];
   if (
     !row ||

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type TwitchToken } from "@prisma/client";
 import {
   exchangeCodeForToken,
   fetchTwitchUser,
@@ -11,6 +11,7 @@ import { decryptToken, encryptToken } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { readEnv } from "../../config/env-schema";
 import { logger } from "../../utils/logger";
+import { omitUndefined } from "../../utils/omit-undefined";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 import { isDataError } from "../../utils/db-errors";
@@ -194,7 +195,7 @@ export function warmupFollowedChannelsCache(
 
 export function reinitializeChatServiceAfterLogin(
   chatServiceLoader: () => Promise<ChatServiceModule> = () =>
-    import("../../services/twitch-chat.service") as unknown as Promise<ChatServiceModule>
+    import("../../services/twitch-chat.service")
 ): void {
   try {
     chatServiceLoader()
@@ -393,25 +394,25 @@ async function completeStreamerLogin(
   const [streamerRecord, viewerRecord] = await Promise.all([
     prisma.streamer.upsert({
       where: { twitchUserId: user.id },
-      update: {
+      update: omitUndefined<Prisma.StreamerUpdateInput>({
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-      },
-      create: {
+      }),
+      create: omitUndefined<Prisma.StreamerCreateInput>({
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-      },
+      }),
     }),
     prisma.viewer.upsert({
       where: { twitchUserId: user.id },
       // 不要每次登入覆寫 consentedAt，保留首次同意時間（稽核語意）；
       // 既有列 consentedAt 為 null 時在下方補寫。
-      update: {
+      update: omitUndefined<Prisma.ViewerUpdateInput>({
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-      },
-      create: {
+      }),
+      create: omitUndefined<Prisma.ViewerCreateInput>({
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
@@ -420,7 +421,7 @@ async function completeStreamerLogin(
         ...(readEnv("CONSENT_MODE") === "explicit"
           ? {}
           : { consentedAt: new Date(), consentVersion: 1 }),
-      },
+      }),
     }),
   ]);
 
@@ -500,7 +501,7 @@ async function completeStreamerLogin(
 
       // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷
       const replacedRows = await tx.$queryRaw<
-        Array<{ accessToken: string; refreshToken: string | null }>
+        Array<Pick<TwitchToken, "accessToken" | "refreshToken">>
       >(
         Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerRecord.id} AND "ownerType" = 'streamer' RETURNING "accessToken", "refreshToken"`
       );

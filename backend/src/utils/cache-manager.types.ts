@@ -21,9 +21,16 @@ export interface CacheStats {
   pendingRequests?: number;
 }
 
-export interface CacheSetOptions {
+export interface CacheSetOptions<T = unknown> {
   /** 只使用本機快取，不讀寫 Redis。auth snapshot/tokenVersion 使用，避免舊值經 Redis 復活。 */
   localOnly?: boolean;
+  /**
+   * Redis 讀回值的 zod schema（非 localOnly 必填，型別強制二擇一）。
+   * JSON.parse 後先驗證才回傳，形狀不符視為 miss 重跑 factory，
+   * 不把舊版/壞形狀值當 T 往下傳。schema 須與 factory 回傳值
+   * JSON 往返後的形狀一致（Date 變字串、undefined 欄位消失）。
+   */
+  schema?: import("zod").ZodType<T>;
   /**
    * getOrSet 系列專用。factory 結果傳入後回 false 就不寫入快取
    * （本機與 Redis 皆不寫），但仍照常回傳給呼叫者與合併中的等待者。

@@ -9,10 +9,13 @@
  * 本機可用 PGlite socket server 驗證（--runInBand，最終以 CI 為準）。
  */
 
-jest.mock("../../../db/prisma", () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require("../../../../test-helpers/pg-test-db").mockPrismaModule("logout_pg")
-);
+jest.mock("../../../db/prisma", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const helper =
+    require("../../../../test-helpers/pg-test-db") as typeof import("../../../../test-helpers/pg-test-db");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return helper.mockPrismaModule("logout_pg");
+});
 
 import { prisma } from "../../../db/prisma";
 import { createPgTestDb, describePg } from "../../../../test-helpers/pg-test-db";

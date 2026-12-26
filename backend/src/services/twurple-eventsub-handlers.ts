@@ -8,6 +8,8 @@ import { webSocketGateway } from "./websocket.gateway";
 import { endStreamSession } from "./stream-session.service";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
+import type { Prisma, Viewer } from "@prisma/client";
 import { hashLogId } from "../utils/log-hash";
 import {
   markEventSubStreamOffline,
@@ -510,7 +512,7 @@ export class EventSubEventHandlers {
           // viewer → streamer 與刪帳 tx 一致，避免死鎖反轉。
           let anonymize = event.isAnonymous;
           if (!anonymize && event.userId) {
-            const rows = await tx.$queryRaw<Array<{ collectionPaused: boolean }>>`
+            const rows = await tx.$queryRaw<Array<Pick<Viewer, "collectionPaused">>>`
               SELECT "collectionPaused" FROM viewers
               WHERE "twitchUserId" = ${event.userId}
               FOR SHARE
@@ -523,16 +525,16 @@ export class EventSubEventHandlers {
             return false;
           }
           await tx.cheerEvent.create({
-            data: {
+            data: omitUndefined<Prisma.CheerEventUncheckedCreateInput>({
               streamerId: streamer.id,
               twitchUserId: anonymize ? null : event.userId,
               userName: anonymize ? null : event.userDisplayName,
               bits: event.bits,
-              // cheer 留言原文不落地，message 欄 phase 1 停寫。
+              // cheer 留言原文不落地。
               isAnonymous: anonymize,
               cheeredAt,
               cheeredDate,
-            },
+            }),
           });
           return true;
         },

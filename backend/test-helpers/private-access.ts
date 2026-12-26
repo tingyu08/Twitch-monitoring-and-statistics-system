@@ -27,7 +27,27 @@ export function spyOnPrivate<F extends (...args: never[]) => unknown>(
  * cast 封裝在此一處，呼叫端以目標型別標註/上下文推導，
  * 取代散落的 `as unknown as X`。
  */
-export function fake<T>(value: unknown): T {
+// 外層先分配 union（T | null 逐員處理），否則 conditional
+// 對 union 整體判斷會退化回 T 本身
+export type DeepPartial<T> = T extends unknown ? DeepPartialMember<T> : never;
+
+type DeepPartialMember<T> = T extends (...args: never[]) => unknown
+  ? // 方法只要求是函式：mock 的簽名/回傳不必與真方法一致
+    (...args: never[]) => unknown
+  : T extends Date
+    ? Date
+    : T extends readonly (infer U)[]
+      ? readonly DeepPartial<U>[]
+      : T extends object
+        ? // `as K` 破壞同態 mapped type，private/protected 成員
+          // 才會被丟掉（同態版會保留且仍必填，class 型別全紅）
+          { [K in keyof T as K]?: DeepPartial<T[K]> }
+        : T;
+
+// 先分配 T 再逐員 NoInfer：NoInfer 讓 T 只從上下文推導（否則
+// TS 同時從 value 反推、條件型別反推失敗時整批誤紅），但
+// NoInfer 包住 union 會阻斷 DeepPartial 的分配而退化回 T 本身
+export function fake<T>(value: T extends unknown ? DeepPartial<NoInfer<T>> | undefined : never): T {
   return value as T;
 }
 

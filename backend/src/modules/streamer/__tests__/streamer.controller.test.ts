@@ -1,3 +1,4 @@
+import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Request, Response } from "express";
 import * as StreamerController from "../streamer.controller";
 import * as StreamerService from "../streamer.service";
@@ -9,7 +10,7 @@ jest.mock("../streamer.service");
 jest.mock("../subscription-sync.service");
 
 describe("StreamerController", () => {
-  let mockReq: Partial<AuthRequest>;
+  let mockReq: PartialWithUndefined<AuthRequest>;
   let mockRes: Partial<Response>;
   let jsonMock: jest.Mock;
   let statusMock: jest.Mock;

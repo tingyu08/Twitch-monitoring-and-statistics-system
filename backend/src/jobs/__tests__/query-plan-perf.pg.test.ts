@@ -128,11 +128,11 @@ describePg("熱查詢執行計畫（PostgreSQL）", () => {
       SELECT 'cx' || g, 'tcx' || g, 'extra' || g, g <= 1500, CURRENT_TIMESTAMP
       FROM generate_series(1, 2000) AS g;
       INSERT INTO viewer_channel_messages
-        (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", timestamp)
+        (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
       SELECT
         'm' || v || '-' || c || '-' || d,
         'dk' || v || '-' || c || '-' || d,
-        'v' || v, 'c' || c, 'hello', 'CHAT',
+        'v' || v, 'c' || c, 'CHAT',
         TIMESTAMP '2026-11-01 12:00:00' + (d || ' days')::interval
       FROM generate_series(1, 50) AS v,
            generate_series(1, 20) AS c,

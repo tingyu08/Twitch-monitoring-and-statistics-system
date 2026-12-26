@@ -8,6 +8,9 @@
  */
 import fs from "fs";
 import path from "path";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 import { logger } from "./logger";
 
 // src/utils 與 dist/utils 深度相同，../../prisma/migrations 皆指向 backend/prisma
@@ -44,10 +47,14 @@ export async function getPendingMigrations(
 ): Promise<string[]> {
   if (process.env.NODE_ENV !== "production") return [];
   const local = listLocalMigrations(dir);
-  const rows = await client.$queryRaw<Array<{ migration_name: string }>>`
-    SELECT migration_name FROM "_prisma_migrations"
-    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-  `;
+  const rows = parseRawRows(
+    "applied-migrations",
+    z.object({ migration_name: z.string() }),
+    await client.$queryRaw`
+      SELECT migration_name FROM "_prisma_migrations"
+      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    `
+  );
   const pending = computePendingMigrations(
     local,
     rows.map((row) => row.migration_name)

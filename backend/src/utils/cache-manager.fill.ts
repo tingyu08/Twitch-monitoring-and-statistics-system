@@ -171,7 +171,7 @@ export class CacheFillCoordinator {
     factory: () => Promise<T>,
     ttlSeconds: number = 300,
     tags: string[] = [],
-    options: CacheSetOptions = {}
+    options: CacheSetOptions<T> = {}
   ): Promise<T> {
     const cached = this.ctx.get<T>(key);
     if (cached !== null) {
@@ -200,6 +200,29 @@ export class CacheFillCoordinator {
       this.registry.pendingPromises.set(key, promise as Promise<unknown>);
     }
 
+    // 測試環境驗證 factory 值 JSON 往返後仍符合 schema：
+    // schema 寫錯在 production 會變成無聲永久 miss（讀回永遠
+    // parse 失敗），先在測試 log 暴露。只 warn 不 throw，避免
+    // 既有測試的假資料形狀直接炸掉。
+    const runFactory = async (): Promise<T> => {
+      const value = await factory();
+      if (process.env.NODE_ENV === "test" && options.schema && !options.localOnly) {
+        try {
+          const roundTripped: unknown = JSON.parse(JSON.stringify(value) ?? "null");
+          const parsed = options.schema.safeParse(roundTripped);
+          if (!parsed.success) {
+            logger.warn(
+              "Cache",
+              `factory 值 JSON 往返後不符合快取 schema key=${redactCacheKeyForLog(key)}`
+            );
+          }
+        } catch {
+          logger.warn("Cache", `factory 值無法 JSON 序列化 key=${redactCacheKeyForLog(key)}`);
+        }
+      }
+      return value;
+    };
+
     void (async () => {
       try {
         // fill 開始先讀 tag version，之後的失效都會讓寫回被擋
@@ -212,7 +235,9 @@ export class CacheFillCoordinator {
           }
         }
         if (this.ctx.redisEnabled && !options.localOnly) {
-          const redisCached = await redisGetJsonWithTtl<T>(key);
+          const redisCached = options.schema
+            ? await redisGetJsonWithTtl(key, options.schema)
+            : null;
           if (redisCached !== null) {
             this.ctx.stats.hits++;
             // 本機 TTL 不超過 Redis 剩餘 TTL
@@ -239,7 +264,7 @@ export class CacheFillCoordinator {
           if (lockState === "held") {
             for (let i = 0; i < this.redisWaitRetries; i++) {
               await new Promise((resolve) => setTimeout(resolve, this.redisWaitIntervalMs));
-              const waited = await redisGetJsonWithTtl<T>(key);
+              const waited = options.schema ? await redisGetJsonWithTtl(key, options.schema) : null;
               if (waited !== null) {
                 this.ctx.stats.hits++;
                 resolvePromise(
@@ -257,7 +282,7 @@ export class CacheFillCoordinator {
             }
           } else if (lockState === "acquired") {
             try {
-              const value = await factory();
+              const value = await runFactory();
               resolvePromise(await this.commitFill(key, token, value, ttlSeconds, tags, options));
               return;
             } catch (error) {
@@ -269,7 +294,7 @@ export class CacheFillCoordinator {
           }
         }
 
-        const value = await factory();
+        const value = await runFactory();
         resolvePromise(await this.commitFill(key, token, value, ttlSeconds, tags, options));
       } catch (error) {
         rejectPromise(error);

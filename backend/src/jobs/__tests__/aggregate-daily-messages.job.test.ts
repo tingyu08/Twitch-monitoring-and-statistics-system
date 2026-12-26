@@ -50,6 +50,9 @@ function createMockTx(): MockTx {
     // 依 SQL 區分 advisory lock 與 FOR SHARE 鎖查詢回傳形狀
     $queryRaw: jest.fn(async (sqlArgs: unknown[]) => {
       const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      if (strings.join(" ").includes("AS mismatch")) {
+        return [{ mismatch: true }];
+      }
       if (strings.join(" ").includes("FOR SHARE")) {
         return [
           { id: "v1", isAnonymized: false },
@@ -210,6 +213,9 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
     mockTx.$queryRaw.mockImplementation(async (sqlArgs: unknown[]) => {
       const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
+      if (strings.join(" ").includes("AS mismatch")) {
+        return [{ mismatch: true }];
+      }
       if (strings.join(" ").includes("FOR SHARE")) {
         return [{ id: "v2", isAnonymized: true }];
       }

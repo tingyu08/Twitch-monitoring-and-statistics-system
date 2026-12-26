@@ -100,8 +100,8 @@ const mockTwitchHelixModule = () => ({
   },
 });
 jest.mock("../../services/twitch-helix.service", () => mockTwitchHelixModule());
-if (typeof (jest as any).unstable_mockModule === "function") {
-  (jest as any).unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../services/twitch-helix.service", mockTwitchHelixModule);
 }
 
 jest.mock("@prisma/client", () => ({

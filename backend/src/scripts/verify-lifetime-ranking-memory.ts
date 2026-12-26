@@ -1,4 +1,7 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows, rawBigIntToNumber } from "../db/raw-rows";
 
 import { prisma } from "../db/prisma";
 import { lifetimeStatsAggregator } from "../services/lifetime-stats-aggregator.service";
@@ -13,15 +16,17 @@ function toMb(bytes: number): number {
 }
 
 async function getTopChannels(limit: number): Promise<ChannelRow[]> {
-  const rows = await prisma.$queryRaw<
-    Array<{ channelId: string; cnt: number | string }>
-  >(Prisma.sql`
+  const rows = parseRawRows(
+    "lifetime-ranking-top-channels",
+    z.object({ channelId: z.string(), cnt: rawBigIntToNumber }),
+    await prisma.$queryRaw(Prisma.sql`
     SELECT "channelId", COUNT(*) AS cnt
     FROM viewer_channel_lifetime_stats
     GROUP BY "channelId"
     ORDER BY cnt DESC
     LIMIT ${limit}
-  `);
+  `)
+  );
 
   return rows.map((row) => ({
     channelId: row.channelId,

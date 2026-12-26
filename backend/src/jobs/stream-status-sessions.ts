@@ -7,6 +7,7 @@
 
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { endStreamSession } from "../services/stream-session.service";
 import { WriteGuardKeys } from "../constants";
@@ -239,7 +240,12 @@ export async function endStreamSessionJob(
   // 重開台切分以新場次 startedAt 結束舊 session 由 endedAtOverride 傳入。
   // 閘門不可重入，由呼叫端（此處）持有。
   const result = await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, () =>
-    endStreamSession({ session: activeSession, endedAtOverride })
+    endStreamSession(
+      omitUndefined<Parameters<typeof endStreamSession>[0]>({
+        session: activeSession,
+        endedAtOverride,
+      })
+    )
   );
 
   if (result.ended) {

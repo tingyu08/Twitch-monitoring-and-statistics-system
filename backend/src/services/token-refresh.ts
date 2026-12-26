@@ -36,10 +36,11 @@ import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
 import { decryptToken } from "../utils/crypto.utils";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { RefreshTokenInvalidError, TokenRevokedError } from "../utils/errors";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import type { TokenOwnerRef } from "./twitch-token-revocation";
-import { persistRefreshedToken } from "./token-persistence";
+import { persistRefreshedToken, type RefreshedTokenData } from "./token-persistence";
 import { TokenStatus } from "../types/db-values";
 
 const twitchClient = new TwitchOAuthClient();
@@ -287,11 +288,11 @@ async function runRefreshAndPersistToken(
 
   const outcome = await persistRefreshedToken(
     tokenId,
-    {
+    omitUndefined<RefreshedTokenData>({
       accessToken: newTokenData.access_token,
       refreshToken: newTokenData.refresh_token,
       expiresIn: newTokenData.expires_in,
-    },
+    }),
     owner,
     { knownRefreshTokens: new Set([refreshToken]) }
   );

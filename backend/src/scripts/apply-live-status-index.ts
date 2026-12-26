@@ -1,4 +1,7 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 
 import { prisma } from "../db/prisma";
 
@@ -21,12 +24,16 @@ async function main(): Promise<void> {
     return;
   }
 
-  const indexRows = await prisma.$queryRaw<Array<{ name: string }>>(Prisma.sql`
+  const indexRows = parseRawRows(
+    "apply-live-status-index",
+    z.object({ name: z.string() }),
+    await prisma.$queryRaw(Prisma.sql`
     SELECT indexname AS name
     FROM pg_indexes
     WHERE schemaname = 'public'
       AND indexname = 'channels_isMonitored_id_idx'
-  `);
+  `)
+  );
 
   if (indexRows.length === 0) {
     console.error("索引建立後仍查無結果，請手動檢查資料庫權限/連線。\n");

@@ -53,12 +53,15 @@
   套用狀態待確認：以 GitHub Actions run 結果、部署 log 的
   `pending migrations:` 與 VPS `~/twitch/REVISION` 是否為新版
   為準（health 回 200 只代表執行中映像自洽，部署中止時舊容器
-  照樣回 200，不可單獨當證據）。近期 8 支 migration 是否已在
-  VPS 套用待確認（前 7 支已隨 push 送出、第 8 支
-  `20261227010000` 只在未 push 的本地 commit；舊映像跑
+  照樣回 200，不可單獨當證據）。近期 9 支 migration 是否已在
+  VPS 套用待確認（前 7 支已隨 push 送出、fix_guards 與
+  phase 2 兩支只在未 push 的本地 commit；舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
-  支數依映像版本而定，會誤報無待套用），未套用
-  部署會中止，詳見 `docs/technical/pending-decisions.md` #19/#40：
+  支數依映像版本而定，會誤報無待套用；含 phase 2 的 commit
+  不可與前批一起 push：須先部署不含 phase 2 的版本（前
+  8 支）確認 phase 1 穩定，再 push 套第 9 支，否則
+  `migrate deploy` 一次套完），未套用部署會中止，詳見
+  `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token
@@ -72,7 +75,11 @@
   穩定後 phase 2 第二次部署）、
   `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
   guard 寫死 public schema 的漏加 DEFAULT，並補 FK guard 只比
-  conname 的漏建；正式環境等同 no-op）。共 8 支，套用順序與復原步驟見
+  conname 的漏建；正式環境等同 no-op）、
+  `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
+  `date`；須待 phase 1 版上線穩定、備份與唯讀盤點後，另開離峰
+  窗口套用，不與 phase 1 同批，排在前一支之後）。共 9 支，套用
+  順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

@@ -1,4 +1,9 @@
+import { z } from "zod";
+
+import type { SubscriptionSnapshot } from "@prisma/client";
+
 import { prisma } from "../../db/prisma";
+import { parseRawRows, rawBigIntToNumber } from "../../db/raw-rows";
 import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
 import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
@@ -7,7 +12,18 @@ import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { BITS_TO_USD_RATE, QUERY_LIMITS } from "../../config/revenue.config";
 import { REVENUE_QUERY_TIMEOUT, withRevenueQueryTimeout } from "./revenue.helpers";
 import { isTimeoutWithCode } from "../../utils/timeout.utils";
-import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
+import {
+  bitsStatsSchema,
+  revenueOverviewSchema,
+  subscriptionStatsSchema,
+  type BitsStats,
+  type RevenueOverview,
+  type SubscriptionStats,
+} from "./revenue.types";
+
+const topSupportersSchema = z.array(
+  z.object({ userName: z.string(), totalBits: z.number(), eventCount: z.number() })
+);
 
 // 自 revenue.service 拆出，行為與原版完全相同。
 // 收益查詢（訂閱/Bits 趨勢、總覽、Top 贊助者）。ensureBitsDailyAggFresh
@@ -46,14 +62,17 @@ export class RevenueStats {
           const snapshots = await withRevenueQueryTimeout(
             () =>
               prisma.$queryRaw<
-                Array<{
-                  snapshotDate: Date;
-                  tier1Count: number;
-                  tier2Count: number;
-                  tier3Count: number;
-                  totalSubscribers: number;
-                  estimatedRevenue: number | null;
-                }>
+                Array<
+                  Pick<
+                    SubscriptionSnapshot,
+                    | "snapshotDate"
+                    | "tier1Count"
+                    | "tier2Count"
+                    | "tier3Count"
+                    | "totalSubscribers"
+                    | "estimatedRevenue"
+                  >
+                >
               >`
               SELECT
                 "snapshotDate"::timestamp AS "snapshotDate",
@@ -90,7 +109,8 @@ export class RevenueStats {
         }
       },
       CacheTTL.MEDIUM,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_SUBSCRIPTIONS]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_SUBSCRIPTIONS],
+      { schema: z.array(subscriptionStatsSchema) }
     );
   }
 
@@ -126,14 +146,13 @@ export class RevenueStats {
             this.callbacks.ensureBitsDailyAggFresh(streamerId, startDateKey)
           );
 
-          const results = await withRevenueQueryTimeout(
-            () =>
-              prisma.$queryRaw<
-                // cheer_daily_agg.date 是 TEXT（YYYY-MM-DD），與 ISO 日字串
-                // 直接比較；加 ::date 會變 text >= date 無運算子。欄位轉
-                // date 型別後同一寫法仍相容。totalBits/eventCount 為 Int。
-                Array<{ date: string; totalBits: number; eventCount: number }>
-              >`
+          // date::text 回 YYYY-MM-DD 字串直接比較；totalBits/eventCount 為 Int。
+          const results = parseRawRows(
+            "revenue-bits-daily",
+            z.object({ date: z.string(), totalBits: z.number(), eventCount: z.number() }),
+            await withRevenueQueryTimeout(
+              () =>
+                prisma.$queryRaw`
               SELECT
                 date::text AS date,
                 "totalBits",
@@ -144,6 +163,7 @@ export class RevenueStats {
               ORDER BY date ASC
               LIMIT ${effectiveDays}
             `
+            )
           );
 
           return results.map((row) => ({
@@ -164,7 +184,8 @@ export class RevenueStats {
         }
       },
       CacheTTL.MEDIUM,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS],
+      { schema: z.array(bitsStatsSchema) }
     );
   }
 
@@ -230,10 +251,7 @@ export class RevenueStats {
               where: { streamerId },
               orderBy: { snapshotDate: "desc" },
             }),
-            prisma.$queryRaw<
-              // COALESCE(SUM(...),0) 非 null；SUM(Int) 回 bigint
-              Array<{ totalBits: bigint; eventCount: bigint }>
-            >`
+            prisma.$queryRaw`
               SELECT
                 COALESCE(SUM("totalBits"), 0) as "totalBits",
                 COALESCE(SUM("eventCount"), 0) as "eventCount"
@@ -244,8 +262,14 @@ export class RevenueStats {
           ])
         );
 
-        const totalBits = Number(bitsRows[0]?.totalBits || 0);
-        const bitsEventCount = Number(bitsRows[0]?.eventCount || 0);
+        // COALESCE(SUM(...),0) 非 null；SUM(Int) 回 bigint，邊界轉 number。
+        const parsedBitsRows = parseRawRows(
+          "revenue-overview-bits",
+          z.object({ totalBits: rawBigIntToNumber, eventCount: rawBigIntToNumber }),
+          bitsRows
+        );
+        const totalBits = Number(parsedBitsRows[0]?.totalBits || 0);
+        const bitsEventCount = Number(parsedBitsRows[0]?.eventCount || 0);
         const bitsRevenue = totalBits * BITS_TO_USD_RATE;
 
         const subRevenue = latestSnapshot?.estimatedRevenue || 0;
@@ -271,6 +295,7 @@ export class RevenueStats {
       CacheTTL.SHORT,
       [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW],
       {
+        schema: revenueOverviewSchema,
         // staleKey 在主鍵確定寫入後才寫（onFillCommitted），
         // 跨實例失效的 version 比對擋下主鍵時 staleKey 也不寫；
         // 讀取只讀 L1，寫入加 localOnly 不再死寫 Redis。
@@ -309,14 +334,15 @@ export class RevenueStats {
     return cacheManager.getOrSetWithTags(
       CacheKeys.revenueTopSupporters(streamerId, limit),
       async () => {
-        const rows = await prisma.$queryRaw<
-          Array<{
-            // LEFT JOIN LATERAL 無列時 userName null；SUM/COUNT 回 bigint
-            userName: string | null;
-            totalBits: bigint;
-            eventCount: bigint;
-          }>
-        >`
+        // LEFT JOIN LATERAL 無列時 userName null；SUM/COUNT 回 bigint。
+        const rows = parseRawRows(
+          "revenue-top-supporters",
+          z.object({
+            userName: z.string().nullable(),
+            totalBits: rawBigIntToNumber,
+            eventCount: rawBigIntToNumber,
+          }),
+          await prisma.$queryRaw`
           SELECT
             latest."userName" AS "userName",
             agg."totalBits" AS "totalBits",
@@ -344,7 +370,8 @@ export class RevenueStats {
             LIMIT 1
           ) latest ON true
           ORDER BY agg."totalBits" DESC, agg."twitchUserId" ASC
-        `;
+        `
+        );
         return rows.map((row) => ({
           userName: row.userName || "Unknown",
           totalBits: Number(row.totalBits),
@@ -352,7 +379,8 @@ export class RevenueStats {
         }));
       },
       CacheTTL.MEDIUM,
-      [`streamer:${streamerId}`, CacheTags.REVENUE_TOP_SUPPORTERS]
+      [`streamer:${streamerId}`, CacheTags.REVENUE_TOP_SUPPORTERS],
+      { schema: topSupportersSchema }
     );
   }
 }

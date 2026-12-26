@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { parseRawRows } from "../db/raw-rows";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { omitUndefined } from "../utils/omit-undefined";
 import { runWithoutRequestContext } from "../utils/request-context";
 import { updateViewerWatchTime } from "./watch-time.service";
 import { cacheManager } from "../utils/cache-manager";
@@ -129,16 +133,18 @@ export class WatchTimeRecalcQueue {
     const minDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     minDate.setUTCDate(minDate.getUTCDate() - WATCH_TIME_QUEUE_MAX_AGE_DAYS);
     try {
-      const rows = await prisma.$queryRaw<
-        Array<{ viewerId: string; channelId: string; date: string }>
-      >(Prisma.sql`
+      const rows = parseRawRows(
+        "watch-time-recalc-queue-refill",
+        z.object({ viewerId: z.string(), channelId: z.string(), date: z.string() }),
+        await prisma.$queryRaw(Prisma.sql`
         SELECT "viewerId", "channelId", date::text AS date
         FROM watch_time_recalc_queue
         WHERE "createdAt" < ${createdBefore}::timestamptz
           AND date >= ${minDate.toISOString().slice(0, 10)}::date
         ORDER BY "createdAt" ASC
         LIMIT ${room}::integer
-      `);
+      `)
+      );
       let added = 0;
       for (const row of rows) {
         const date = new Date(`${row.date}T00:00:00.000Z`);
@@ -269,7 +275,14 @@ export class WatchTimeRecalcQueue {
             const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
             if (withinLimit && !this.deps.isShuttingDown()) {
               if (!this.pendingWatchTimeTargets.has(key)) {
-                this.pendingWatchTimeTargets.set(key, { ...target, attempts, transientAttempts });
+                this.pendingWatchTimeTargets.set(
+                  key,
+                  omitUndefined<WatchTimeRecalculationTarget>({
+                    ...target,
+                    attempts,
+                    transientAttempts,
+                  })
+                );
               }
             } else if (!withinLimit && !this.pendingWatchTimeTargets.has(key)) {
               if (transientFailure) {

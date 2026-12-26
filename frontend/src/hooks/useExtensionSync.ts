@@ -5,6 +5,7 @@
  * Security: Now fetches dedicated JWT token instead of passing raw viewerId
  */
 
+import { omitUndefined } from "@/lib/omit-undefined";
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, type RefObject } from "react";
 import { captureAuthEpoch, isAuthEpochCurrent } from "@/lib/api/auth";
 import { httpClient } from "@/lib/api/httpClient";
@@ -79,13 +80,13 @@ async function fetchAndPostExtensionToken({
     return { ok: false };
   } catch (error) {
     console.error("[Bmad] Failed to fetch extension token:", error);
-    return {
+    return omitUndefined<{ ok: boolean; retryAfterMs?: number }>({
       ok: false,
       retryAfterMs:
         typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === "number"
           ? (error as { retryAfterMs: number }).retryAfterMs
           : undefined,
-    };
+    });
   }
 }
 

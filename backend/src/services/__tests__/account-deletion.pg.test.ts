@@ -73,8 +73,8 @@ async function seedDeletionRequest(viewerId: string): Promise<void> {
 async function insertMessage(id: string, viewerId: string, channelId: string): Promise<void> {
   await pg.exec(
     `INSERT INTO viewer_channel_messages
-       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", "timestamp")
-     VALUES ($1, $2, $3, $4, 'hi', 'CHAT', CURRENT_TIMESTAMP)`,
+       (id, "messageDedupKey", "viewerId", "channelId", "messageType", "timestamp")
+     VALUES ($1, $2, $3, $4, 'CHAT', CURRENT_TIMESTAMP)`,
     [id, `dedup-${id}`, viewerId, channelId]
   );
 }
@@ -92,9 +92,9 @@ describePg("executeAnonymization（PostgreSQL）", () => {
       [VIEWER_ID, VIEWER2_ID, OTHER_ID, TWITCH_ID]
     );
     await pg.exec(
-      `INSERT INTO streamers (id, "twitchUserId", "displayName", email, "updatedAt")
-       VALUES ($1, $3, 'AcctPg', 'acct@example.invalid', CURRENT_TIMESTAMP),
-              ($2, 'twitch-acct-other-pg', 'AcctOtherPg', NULL, CURRENT_TIMESTAMP)`,
+      `INSERT INTO streamers (id, "twitchUserId", "displayName", "updatedAt")
+       VALUES ($1, $3, 'AcctPg', CURRENT_TIMESTAMP),
+              ($2, 'twitch-acct-other-pg', 'AcctOtherPg', CURRENT_TIMESTAMP)`,
       [STREAMER_ID, OTHER_STREAMER_ID, TWITCH_ID]
     );
     await pg.exec(
@@ -119,8 +119,7 @@ describePg("executeAnonymization（PostgreSQL）", () => {
          twitch_tokens, watch_time_recalc_queue, cheer_events, cheer_daily_agg,
          clips, videos, streamer_setting_templates, subscription_snapshots,
          user_follows, extension_heartbeat_dedups, viewer_dashboard_layouts,
-         viewer_privacy_consents, privacy_audit_logs, deletion_requests,
-         channel_daily_stats`
+         viewer_privacy_consents, privacy_audit_logs, deletion_requests`
     );
   });
 
@@ -162,12 +161,6 @@ describePg("executeAnonymization（PostgreSQL）", () => {
       [VIEWER_ID, OTHER_ID, CHANNEL_ID, OTHER_CHANNEL_ID, CHANNEL2_ID]
     );
     await pg.exec(
-      `INSERT INTO channel_daily_stats (id, "channelId", date, "subsTotal", "subsDelta", "updatedAt")
-       VALUES ('cds-acct', $1, '2026-06-01 00:00:00'::timestamp, 100, 5, CURRENT_TIMESTAMP),
-              ('cds-other', $2, '2026-06-01 00:00:00'::timestamp, 50, 2, CURRENT_TIMESTAMP)`,
-      [CHANNEL_ID, OTHER_CHANNEL_ID]
-    );
-    await pg.exec(
       `INSERT INTO watch_time_recalc_queue ("viewerId", "channelId", date)
        VALUES ($1, $3, '2026-06-01'::date), ($2, $3, '2026-06-01'::date)`,
       [VIEWER_ID, OTHER_ID, CHANNEL_ID]
@@ -179,11 +172,11 @@ describePg("executeAnonymization（PostgreSQL）", () => {
       [VIEWER_ID, OTHER_ID]
     );
     await pg.exec(
-      `INSERT INTO cheer_events (id, "streamerId", "twitchUserId", "userName", bits, message,
+      `INSERT INTO cheer_events (id, "streamerId", "twitchUserId", "userName", bits,
                                  "isAnonymous", "cheeredAt")
-       VALUES ('cheer-own-stream', $1, 'someone', 'Someone', 10, 'gg', false, CURRENT_TIMESTAMP),
-              ('cheer-as-viewer', $2, $3, 'AcctPg', 200, 'secret hi', false, CURRENT_TIMESTAMP),
-              ('cheer-other', $2, 'twitch-acct-other-pg', 'AcctOtherPg', 30, 'yo', false,
+       VALUES ('cheer-own-stream', $1, 'someone', 'Someone', 10, false, CURRENT_TIMESTAMP),
+              ('cheer-as-viewer', $2, $3, 'AcctPg', 200, false, CURRENT_TIMESTAMP),
+              ('cheer-other', $2, 'twitch-acct-other-pg', 'AcctOtherPg', 30, false,
                CURRENT_TIMESTAMP)`,
       [STREAMER_ID, OTHER_STREAMER_ID, TWITCH_ID]
     );
@@ -318,10 +311,10 @@ describePg("executeAnonymization（PostgreSQL）", () => {
     expect(viewer[0]).toMatchObject({ isAnonymized: true, tokenVersion: 4, consentedAt: null });
     expect(String(viewer[0]!.twitchUserId)).toMatch(/^DELETED_USER_/);
     const streamer = await pg.query<Record<string, unknown>>(
-      `SELECT "twitchUserId", email FROM streamers WHERE id = $1`,
+      `SELECT "twitchUserId" FROM streamers WHERE id = $1`,
       [STREAMER_ID]
     );
-    expect(streamer[0]).toEqual({ twitchUserId: viewer[0]!.twitchUserId, email: null });
+    expect(streamer[0]).toEqual({ twitchUserId: viewer[0]!.twitchUserId });
 
     const channels = await pg.query<Record<string, unknown>>(
       `SELECT id, "streamerId", source, "isMonitored" FROM channels ORDER BY id`
@@ -377,7 +370,7 @@ describePg("executeAnonymization（PostgreSQL）", () => {
     });
 
     const cheers = await pg.query<Record<string, unknown>>(
-      `SELECT id, "twitchUserId", "userName", message, bits, "isAnonymous"
+      `SELECT id, "twitchUserId", "userName", bits, "isAnonymous"
        FROM cheer_events ORDER BY id`
     );
     expect(cheers).toEqual([
@@ -385,7 +378,6 @@ describePg("executeAnonymization（PostgreSQL）", () => {
         id: "cheer-as-viewer",
         twitchUserId: null,
         userName: null,
-        message: null,
         bits: 200,
         isAnonymous: true,
       },
@@ -393,7 +385,6 @@ describePg("executeAnonymization（PostgreSQL）", () => {
         id: "cheer-other",
         twitchUserId: "twitch-acct-other-pg",
         userName: "AcctOtherPg",
-        message: "yo",
         bits: 30,
         isAnonymous: false,
       },
@@ -405,14 +396,6 @@ describePg("executeAnonymization（PostgreSQL）", () => {
       { id: "clip-created", creatorId: null, creatorName: null },
       { id: "clip-other", creatorId: "twitch-acct-other-pg", creatorName: "AcctOtherPg" },
     ]);
-    const cds = await pg.query<Record<string, unknown>>(
-      `SELECT id, "subsTotal", "subsDelta" FROM channel_daily_stats ORDER BY id`
-    );
-    expect(cds).toEqual([
-      { id: "cds-acct", subsTotal: null, subsDelta: null },
-      { id: "cds-other", subsTotal: 50, subsDelta: 2 },
-    ]);
-
     const request = await pg.query<{ status: string }>(
       `SELECT status FROM deletion_requests WHERE "viewerId" = $1`,
       [VIEWER_ID]

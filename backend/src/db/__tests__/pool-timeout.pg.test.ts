@@ -15,6 +15,9 @@ import { Client } from "pg";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
+import { z } from "zod";
+
+import { parseRawRows } from "../raw-rows";
 import { describePg, TEST_POSTGRES_URL } from "../../../test-helpers/pg-test-db";
 import { resolvePoolConfig } from "../pool-config";
 import { isDataError, isInfrastructureError, isTransientDbError } from "../../utils/db-errors";
@@ -46,10 +49,12 @@ describePg("pool-config timeouts (YU, real PostgreSQL)", () => {
   });
 
   it("applies lock_timeout and idle_in_transaction_session_timeout as session settings", async () => {
-    const rows = await prisma.$queryRaw<
-      Array<{ lock_timeout: string; idle_timeout: string }>
-    >`SELECT current_setting('lock_timeout') AS lock_timeout,
-             current_setting('idle_in_transaction_session_timeout') AS idle_timeout`;
+    const rows = parseRawRows(
+      "pool-timeout-settings",
+      z.object({ lock_timeout: z.string(), idle_timeout: z.string() }),
+      await prisma.$queryRaw`SELECT current_setting('lock_timeout') AS lock_timeout,
+             current_setting('idle_in_transaction_session_timeout') AS idle_timeout`
+    );
     expect(rows[0]!.lock_timeout).toBe("1s");
     expect(rows[0]!.idle_timeout).toBe("30s");
   });

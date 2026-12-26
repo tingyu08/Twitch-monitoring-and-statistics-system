@@ -9,7 +9,7 @@
  * 交易失敗原樣 throw、不記 log，由呼叫端回 500 且不清 cookie 供重試。
  */
 
-import { Prisma } from "@prisma/client";
+import { Prisma, type TwitchToken } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { deleteRefreshTokenFamilies } from "../../services/refresh-token-family.service";
 
@@ -72,7 +72,7 @@ export async function runLogoutTransaction(
     }
 
     if (viewerId && streamerId) {
-      const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+      const rows = await tx.$queryRaw<Array<Pick<TwitchToken, "accessToken" | "refreshToken">>>(
         Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} OR "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
       );
       encryptedTokens = rows.flatMap((row) => [
@@ -80,7 +80,7 @@ export async function runLogoutTransaction(
         ...(row.refreshToken ? [row.refreshToken] : []),
       ]);
     } else if (viewerId) {
-      const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+      const rows = await tx.$queryRaw<Array<Pick<TwitchToken, "accessToken" | "refreshToken">>>(
         Prisma.sql`DELETE FROM "twitch_tokens" WHERE "viewerId" = ${viewerId} RETURNING "accessToken", "refreshToken"`
       );
       encryptedTokens = rows.flatMap((row) => [
@@ -88,7 +88,7 @@ export async function runLogoutTransaction(
         ...(row.refreshToken ? [row.refreshToken] : []),
       ]);
     } else if (streamerId) {
-      const rows = await tx.$queryRaw<Array<{ accessToken: string; refreshToken: string | null }>>(
+      const rows = await tx.$queryRaw<Array<Pick<TwitchToken, "accessToken" | "refreshToken">>>(
         Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerId} RETURNING "accessToken", "refreshToken"`
       );
       encryptedTokens = rows.flatMap((row) => [
